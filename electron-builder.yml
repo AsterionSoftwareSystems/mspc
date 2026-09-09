@@ -2,14 +2,18 @@ appId: in.munderdiffl.app
 productName: Munder Difflin
 copyright: Copyright © 2026 Chaitanya Giri
 
-# Where electron-updater looks for new versions (latest*.yml + assets on GitHub
-# releases). The release workflow still uploads assets itself (--publish never);
-# this block only stamps app-update.yml into the packaged app so the updater
-# knows which repo to poll.
-publish:
-  provider: github
-  owner: chaitanyagiri
-  repo: munder-difflin
+# NO `publish:` BLOCK, DELIBERATELY — this is layer 3 of the no-auto-update
+# invariant (see UPDATES_DISABLED in src/main/updater.ts).
+#
+# Upstream's block stamped `resources/app-update.yml` into the package, pointing
+# electron-updater at chaitanyagiri/munder-difflin. Inside the AppImage that file
+# sits in a READ-ONLY squashfs, so a fork that inherited it would offer itself
+# upstream's releases forever with no runtime way to stop it — and an accepted
+# install unlinks the running AppImage before doing anything else (t-353).
+#
+# Without this block electron-builder stamps no app-update.yml and
+# electron-updater has no provider to resolve. Restoring updates means pointing
+# this at the FORK's own release feed, on purpose.
 
 # Bake the update toast's "What's new" list straight into latest*.yml.
 #

@@ -44,6 +44,34 @@ import { reduceStatus, clampPercent, isNewer, installerUrl, shouldShowReleaseDro
  *      downgrade is per-check, not a permanent latch.
  */
 
+/**
+ * THE FORK DOES NOT AUTO-UPDATE. AT ALL. This is an invariant, not a preference.
+ *
+ * Upstream's feed is BAKED INTO THE PACKAGE at build time — electron-builder's
+ * `publish:` block becomes `resources/app-update.yml` inside a read-only squashfs,
+ * so a fork that kept it would offer itself upstream's releases forever, from a
+ * file it cannot edit at runtime. And an install is not "the app updates": the
+ * AppImage installer does `unlinkSync(process.env.APPIMAGE)` FIRST, unconditional,
+ * which for a hive build means deleting the AppImage the floor is running from.
+ * (research/munder-difflin t-353.)
+ *
+ * Three layers, because one is a flag someone can flip:
+ *   1. this constant — `start()` returns before any polling or native setup;
+ *   2. every user-triggered handler refuses, so the buttons that were never gated
+ *      by the `autoUpdate` config flag (checkNow / download / restartAndInstall)
+ *      cannot reach the network either;
+ *   3. `publish:` is gone from electron-builder.yml, so a fork build stamps NO
+ *      app-update.yml and electron-updater has no provider to resolve. That is
+ *      the layer that survives someone editing this file.
+ *
+ * Reinstating updates means giving the fork its OWN release feed, deliberately —
+ * not flipping this to false.
+ */
+const UPDATES_DISABLED = true;
+
+/** Upstream's repo. Retained only so the notify-only fallback keeps compiling and
+ *  so the reason this file is neutered is legible. Nothing reaches it while
+ *  UPDATES_DISABLED is true. */
 const REPO = 'chaitanyagiri/munder-difflin';
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6h
 const FALLBACK_CACHE_MS = 60 * 60 * 1000;     // 1h between releases/latest polls
@@ -368,6 +396,7 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
 
   // IPC surface is registered unconditionally so the renderer can always call it.
   ipcMain.handle('update:restartAndInstall', async () => {
+    if (UPDATES_DISABLED) return { ok: false, error: 'auto-update is disabled in this fork (see UPDATES_DISABLED in updater.ts)' };
     // Re-entry guard: a restart is already in flight. Firing quitAndInstall a
     // second time hits a native command Squirrel has already disabled and it
     // throws "The command is disabled and cannot be executed", the recurring
@@ -393,10 +422,12 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
     }
   });
   ipcMain.handle('update:checkNow', async () => {
+    if (UPDATES_DISABLED) return { ok: false, error: 'auto-update is disabled in this fork (see UPDATES_DISABLED in updater.ts)' };
     if (!app.isPackaged) return { ok: false, error: 'dev build — updates are only checked in packaged apps' };
     return runCheck();
   });
   ipcMain.handle('update:download', async () => {
+    if (UPDATES_DISABLED) return { ok: false, error: 'auto-update is disabled in this fork (see UPDATES_DISABLED in updater.ts)' };
     if (!app.isPackaged) return { ok: false, error: 'dev build — updates are only downloaded in packaged apps' };
     return runDownload();
   });
@@ -504,6 +535,9 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
     return { ok: true };
   });
 
+  // Layer 1: no polling timer, no native updater setup, no feed request. The IPC
+  // surface above stays registered so the renderer never calls a missing handler.
+  if (UPDATES_DISABLED) { logLine('auto-update disabled in this fork — not starting the updater'); return; }
   if (!app.isPackaged) return;
   if (started) return;
   started = true;
