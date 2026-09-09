@@ -12,7 +12,8 @@ import {
   clearCommandForProvider,
   compactionCommandForProvider,
   remoteControlCommandForProvider,
-  terminalReadyToReceive
+  terminalReadyToReceive,
+  pastePayloadFor
 } from '../../../shared/providerAutomation';
 import { DEFAULT_CONTEXT_TRIGGER, type ContextRule } from '../../../shared/triggers';
 import type { AgentProvider } from '../../../shared/agentProvider';
@@ -135,11 +136,14 @@ function submitToPty(
   const prev = writeChains.get(ptyId) ?? Promise.resolve();
   const next = prev.catch(() => { /* a failed prior write must not stall the chain */ }).then(async () => {
     await waitForTerminalReady(ptyId, provider);
-    // Bracketed paste (ESC[200~ … ESC[201~) only matters for MULTI-LINE text, so a
-    // stray "\n" doesn't submit early (#24). Single-line text (nudges, slash
-    // commands) is sent raw — some TUIs (Antigravity's agy) treat the paste
-    // markers as literal input and never submit, so skipping them is more robust.
-    const payload = text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text;
+    // Bracketed paste (ESC[200~ … ESC[201~) is mandatory for MULTI-LINE text so a
+    // stray "\n" doesn't submit early (#24). For SINGLE-LINE text it is decided
+    // per provider: raw is the default (some TUIs — Antigravity's agy — treat the
+    // markers as literal input and never submit), but Kimi needs the markers or its
+    // anti-paste window turns our Enter into a newline and the nudge never sends
+    // (t-354). The table and the reasoning live in providerAutomation.ts, shared
+    // with the main-process watchdog so the two wake paths cannot drift.
+    const payload = pastePayloadFor(provider, text);
     // writePty NEVER rejects for a dead pty — it resolves { ok:false, error:
     // 'no pty: …' } — so an unchecked await here made every failed delivery look
     // successful (the queue-drain then destroyed the message it had already

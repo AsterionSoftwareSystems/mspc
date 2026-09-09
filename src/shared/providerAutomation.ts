@@ -255,3 +255,85 @@ export function terminalReadyToReceive(
   }
   return hasOutput !== false && elapsedMs >= terminalReadySettleMs(provider);
 }
+
+/**
+ * Whether a SINGLE-LINE automated write to this provider's TUI must be wrapped in
+ * bracketed-paste markers (ESC[200~ … ESC[201~).
+ *
+ * MULTI-line text is already wrapped by every writer, for a different reason: an
+ * embedded "\n" would otherwise submit the message in fragments (#24). This table
+ * is about the OTHER reason, which only some TUIs have.
+ *
+ * Kimi (kimi-code 0.41.0) splits one raw write into ONE EVENT PER CHARACTER
+ * (`StdinBuffer.process` → `emitDataSequence`, whose own comment says it exists to
+ * "split batched input into individual sequences"), and its textarea feeds every
+ * printable character to an anti-paste detector: from the 8th consecutive
+ * character, each further character RE-ARMS a 120 ms window that hangs off the last
+ * character PROCESSED (`paste-burst.ts`: PASTE_ENTER_SUPPRESS_WINDOW_MS = 120,
+ * `extendWindow` called from `onPlainChar`). Our Enter goes out 140 ms after the
+ * text write is EMITTED, so the two clocks differ by however long Kimi takes to
+ * consume ~400 events — a design margin of 20 ms. An Enter inside that window is
+ * NOT dropped: it becomes `addNewLine()` and extends the window again, which is
+ * exactly the symptom — the nudge sits in the box, unsent (t-354).
+ *
+ * Bracketed paste removes the race rather than widening it. Kimi asks for the mode
+ * itself (`\x1B[?2004h` in `TUI.start()`), and on seeing the markers its textarea
+ * calls `pasteBurst.reset()` at BOTH paste-start and paste-end while every
+ * character of the body returns before ever reaching `onPlainChar`. `reset()`
+ * zeroes all four fields (lastPlainCharAt / consecutivePlainChars / activeUntil /
+ * enterSuppressUntil), so `shouldInsertNewlineInsteadOfSubmit` answers false no
+ * matter how slow the consume was, and the following "\r" reaches `submitValue()`.
+ * Kimi's own tui.toml comment calls the detector the "non-bracketed paste-burst
+ * FALLBACK": bracketing is the intended path, not a workaround.
+ *
+ * A total Record, and NOT `provider === 'kimi'`, for the same reason
+ * CONTEXT_COMMANDS is one. Turning this on for a TUI that renders the markers as
+ * literal text costs that provider EVERY submission, and we already know one:
+ * Antigravity's `agy` "treats the paste markers as literal input and never
+ * submits" (submitToPty's own note). The compiler now stops whoever adds the next
+ * provider until they have looked its behaviour up.
+ *
+ * `false` means "not established", never "checked and harmless".
+ */
+const BRACKET_PASTE_SINGLE_LINE: Record<AgentProvider, boolean> = {
+  // kimi-code 0.41.0 binary: requests bracketed paste in TUI.start(), parses both
+  // markers in the textarea's handleInput, and resets the burst detector on each.
+  kimi: true,
+
+  // agy prints the markers as literal text and never submits. This entry is the
+  // reason the table is a whitelist. Do not flip without a live check.
+  antigravity: false,
+
+  // NOT ESTABLISHED for the rest — which is not the same as "broken". They submit
+  // today on the raw single-line path, so the safe answer is to leave that path
+  // exactly as it is until someone measures one of them.
+  claude: false,
+  codex: false,
+  grok: false,
+  gemini: false,
+  qwen: false,
+  opencode: false,
+  crush: false,
+  pi: false,
+  copilot: false,
+  cursor: false,
+  custom: false
+};
+
+/**
+ * The exact bytes to write for one automated submission, before the trailing "\r".
+ *
+ * One helper, two callers (the renderer's `submitToPty` and the main process's
+ * `nudgeWorker` watchdog), so the two wake paths cannot drift: fixing only the
+ * renderer would leave the watchdog broken for Kimi precisely when the window is
+ * backgrounded, which is when the watchdog is the only path left.
+ *
+ * An unknown or missing provider falls through to RAW — today's behaviour. That
+ * conservative default is deliberate: a wrong `true` costs a provider every single
+ * submission, while a wrong `false` costs nothing that is not already the case.
+ */
+export function pastePayloadFor(provider: AgentProvider | undefined, text: string): string {
+  const bracket =
+    text.includes('\n') || (provider !== undefined && BRACKET_PASTE_SINGLE_LINE[provider] === true);
+  return bracket ? `\x1b[200~${text}\x1b[201~` : text;
+}

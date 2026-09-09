@@ -78,6 +78,7 @@ import {
   installInfoForProvider,
   type AgentProvider
 } from '../shared/agentProvider';
+import { pastePayloadFor } from '../shared/providerAutomation';
 import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
@@ -5014,13 +5015,24 @@ let workerWakeTimer: ReturnType<typeof setInterval> | null = null;
 
 /** Type the renderer's guarded nudge into one worker's PTY — text first, Enter a
  *  tick later (the exact submitToPty pattern: a single-chunk write would land the
- *  "\r" inside the input box and never submit). Best-effort + never throws. */
-function nudgeWorker(ptyId: string, ids: string[] = []): void {
+ *  "\r" inside the input box and never submit). Best-effort + never throws.
+ *
+ *  `provider` is REQUIRED rather than optional on purpose. This watchdog used to
+ *  write the nudge raw for every provider with no per-provider consideration at
+ *  all, which is how it stayed broken for Kimi after the renderer was understood
+ *  (t-354): the raw path turns our Enter into a newline inside Kimi's anti-paste
+ *  window. Making it a parameter means the compiler asks the next caller the
+ *  question instead of silently answering it. */
+function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: string[] = []): void {
   // Same text the renderer queues (#187's inboxNudgeText), so the two wake paths
   // produce byte-identical nudges: the queue's one-pending rule recognises either
   // via isInboxNudge, and a watchdog nudge names its ids so the agent can still
   // tell "I filed this last turn" from "woken for nothing".
-  const wrote = ptyManager.write(ptyId, inboxNudgeText(ids));
+  //
+  // …and the same BYTES, not just the same text: pastePayloadFor is the single
+  // decision point shared with submitToPty, so this path and the renderer's cannot
+  // drift on whether a provider needs bracketed paste.
+  const wrote = ptyManager.write(ptyId, pastePayloadFor(provider, inboxNudgeText(ids)));
   if (!wrote.ok) { console.warn(`[worker-wake] write failed for ${ptyId}: ${wrote.error}`); return; }
   setTimeout(() => {
     try {
@@ -5070,7 +5082,7 @@ function runWorkerWakeBeat(): void {
     const ids = hive.inbox(agentId).map((m) => m.id).filter(Boolean);
     if (!ids.length) { console.log(`[worker-wake] ${agentId} drained before delivery, skipping`); continue; }
     console.log(`[worker-wake] nudging ${agentId} on ${ptyId} (${ids.length} pending)`);
-    nudgeWorker(ptyId, ids);
+    nudgeWorker(ptyId, reg.agents[agentId]?.provider, ids);
   }
 }
 
