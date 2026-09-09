@@ -815,6 +815,12 @@ export class HiveManager {
               env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = this.installGeminiHooks(dir);
             }
             else if (desc.shim === 'grok') this.installGrokHooks();
+            else if (desc.shim === 'kimi') {
+              // Per-agent KIMI_CODE_HOME (the CODEX_HOME analogue: kimi resolves its
+              // data dir as `homeDir ?? KIMI_CODE_HOME ?? ~/.kimi-code`), so the
+              // user's own kimi config, sessions and TUI prefs are never mutated.
+              env.KIMI_CODE_HOME = this.installKimiHooks(dir);
+            }
           } else if (desc.kind === 'proxy') {
             // Stable per-spawn session id, stamped on every synthesized payload so
             // recordSession (registry resume key) and the cost ledger persist.
@@ -869,6 +875,23 @@ export class HiveManager {
       // seedPrompt; the renderer types it into the TUI after boot (ondev-b).
       const deg = degraded ? { degraded } : {};
       if (preset.seedDelivery === 'type-into-tui') return { args: [...preArgs], env, seedPrompt: prompt, ...deg };
+      // agent-file (Kimi): NEITHER a flag nor a positional works — a positional dies
+      // with `unknown command 'You are…'` (Commander root) and `-p` is print mode,
+      // which exits per turn. The protocol goes in as a frontmatter+Markdown agent
+      // definition and we pass the PATH. If the file cannot be written (the only
+      // known cause: an agent id kimi's parser rejects), spawn bare but say so —
+      // a worker with no protocol does not know it has an inbox, and that must not
+      // be silent.
+      if (preset.seedDelivery === 'agent-file') {
+        const agentFile = this.installKimiAgentFile(dir, meta, prompt);
+        return agentFile
+          ? { args: [...preArgs, '--agent-file', agentFile], env, ...deg }
+          : {
+            args: [...preArgs],
+            env,
+            degraded: `${meta.name} started WITHOUT the hive protocol: its agent id is not kebab-case, and Kimi rejects the agent file. It will not know it has an inbox.`
+          };
+      }
       // If a provider somehow exposes neither a flag nor a positional prompt, spawn bare.
       if (flag) return { args: [...preArgs, flag, prompt], env, ...deg };
       if (preset.positionalInitialPrompt) return { args: [...preArgs, prompt], env, ...deg };
@@ -2305,6 +2328,107 @@ export class HiveManager {
     } catch (e) { console.error('[hive] installGrokHooks failed:', e); }
   }
 
+  /** Kimi lifecycle-hook bridge → live status + Stop→inbox-drain for a `kimi`
+   *  worker. Structurally installCodexHooks (a per-agent HOME with our own config
+   *  seeded from the user's) with installGrokHooks's translating shim — Kimi needs
+   *  BOTH halves, and no existing bridge has them together.
+   *
+   *  ISOLATION: kimi resolves its data dir as
+   *  `homeDir ?? process.env.KIMI_CODE_HOME ?? join(homedir(), '.kimi-code')`, so a
+   *  per-agent KIMI_CODE_HOME gives this worker its own config.toml, sessions and
+   *  logs while the user's `kimi` runs untouched. The login (credentials/, oauth/,
+   *  device_id, region) is symlinked in so the isolated home authenticates as them.
+   *
+   *  `bin/` and `updates/` are symlinked too, and NOT for tidiness: kimi's tui.toml
+   *  ships `[upgrade] auto_install = true` and its update dir also hangs off
+   *  KIMI_CODE_HOME, so a per-agent home without them can re-download the ~183 MB
+   *  binary ONCE PER AGENT.
+   *
+   *  HOOK SHAPE — three things that differ from every other bridge we install, all
+   *  read out of the kimi binary (see research/kimi/t351):
+   *    1. `[[hooks]]` is a FLAT ARRAY with an `event` field — not codex's nested
+   *       `[[hooks.<Event>.hooks]]`, not gemini's per-event object.
+   *    2. The zod schema is `.strict()`: one extra key fails the WHOLE config.
+   *    3. `timeout` is SECONDS, `int().min(1).max(600)`. Claude's `timeout: 0`
+   *       sentinel and installGeminiHooks's `timeout: 30000` are both REJECTED by
+   *       validation here. 30 is the value; do not copy either neighbour.
+   *
+   *  Returns the KIMI_CODE_HOME path for the caller to put in the worker's env. */
+  private installKimiHooks(dir: string): string {
+    const home = join(dir, '.kimi-code');
+    try {
+      mkdirSync(home, { recursive: true });
+      const userHome = join(homedir(), '.kimi-code');
+      // Share the human's login and the installed binary; keep sessions/logs/cache
+      // per agent (that isolation is the point). Idempotent, best-effort, and a
+      // failure here degrades to "kimi asks the user to log in", never a crash.
+      for (const entry of ['credentials', 'oauth', 'device_id', 'region', 'bin', 'updates']) {
+        const src = join(userHome, entry);
+        const dest = join(home, entry);
+        if (!existsSync(src) || existsSync(dest)) continue;
+        try { symlinkSync(src, dest); }
+        catch { try { copyFileSync(src, dest); } catch { /* best-effort per entry */ } }
+      }
+      // Our own config.toml, seeded from the user's so their model/provider choices
+      // carry over, plus the [[hooks]] entries. Regenerated each spawn (idempotent).
+      const shim = join(home, 'kimi-hook.cjs');
+      writeFileSync(shim, KIMI_HOOK_SHIM, 'utf8');
+      let config = existsSync(join(userHome, 'config.toml'))
+        ? readFileSync(join(userHome, 'config.toml'), 'utf8') : '';
+      const events = ['PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop',
+        'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreCompact', 'PostCompact'];
+      config += '\n# --- munder-hive lifecycle hooks (auto-generated; do not edit) ---\n';
+      for (const ev of events) {
+        // `timeout` IS SECONDS and the schema is .strict() with min(1).max(600).
+        // Single-quoted TOML literal so the path needs no escaping (hive roots are
+        // space-free by construction), matching installCodexHooks.
+        config += `\n[[hooks]]\nevent = "${ev}"\ncommand = '${this.nodeRunUnquoted(shim)}'\ntimeout = 30\n`;
+      }
+      writeFileSync(join(home, 'config.toml'), config, 'utf8');
+    } catch (e) { console.error('[hive] installKimiHooks failed:', e); }
+    return home;
+  }
+
+  /** Write the hive protocol as a Kimi AGENT FILE and return its path, or
+   *  undefined when kimi would refuse it.
+   *
+   *  This is Kimi's nearest equivalent to Claude's `--append-system-prompt`: a
+   *  frontmatter + Markdown definition selected for the new session. The parser's
+   *  rules are strict and worth stating, because each one fails the SPAWN:
+   *    - frontmatter is mandatory and must be a top-level mapping;
+   *    - `description` is REQUIRED and non-empty;
+   *    - the body is REQUIRED and non-empty;
+   *    - `name` must be kebab-case /^[a-z0-9]+(?:-[a-z0-9]+)*$/ — hive ids
+   *      (`stanley-mthkru0l`) pass, anything with `_` or a capital does not;
+   *    - there is NO `model` field and NO `mcp` field. It is `model_preference`,
+   *      and it accepts only "primary" | "secondary". A `model:` key is a parse
+   *      error, not an ignored one.
+   *  Returns undefined rather than writing a file kimi will reject, so the caller
+   *  can degrade LOUDLY instead of spawning a worker that dies on startup. */
+  private installKimiAgentFile(dir: string, meta: AgentMeta, prompt: string): string | undefined {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(meta.id)) {
+      console.error(`[hive] installKimiAgentFile: id "${meta.id}" is not kebab-case; kimi would reject the agent file`);
+      return undefined;
+    }
+    const agentsDir = join(dir, '.kimi-code', 'agents');
+    const path = join(agentsDir, `${meta.id}.md`);
+    try {
+      mkdirSync(agentsDir, { recursive: true });
+      const front = [
+        '---',
+        `name: ${meta.id}`,
+        `description: Hive worker ${meta.name} on the Munder Difflin floor.`,
+        '---',
+        ''
+      ].join('\n');
+      writeFileSync(path, front + prompt + '\n', 'utf8');
+    } catch (e) {
+      console.error('[hive] installKimiAgentFile failed:', e);
+      return undefined;
+    }
+    return path;
+  }
+
   /** Write the live fleet snapshot Michael reads (`fleet.json`, gitignored).
    *  Best-effort — called from a timer, must never throw. */
   writeFleetSnapshot(snapshot: unknown): void {
@@ -3289,6 +3413,79 @@ process.stdin.on('end', () => {
       }
     } catch (_) {}
     if (out) { try { process.stdout.write(JSON.stringify(out)); } catch (_) {} }
+    process.exit(0);
+  };
+  try {
+    const c = net.createConnection(sock, () => c.write(JSON.stringify(payload) + '\\n'));
+    c.setEncoding('utf8');
+    c.on('data', (d) => { resp += d; });
+    c.on('end', done);
+    c.on('error', () => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  } catch (_) { process.exit(0); }
+});
+`;
+
+/**
+ * Kimi lifecycle-hook shim. The GROK shim with exactly two changes, and the second
+ * one is the whole reason this file exists.
+ *
+ * 1. NO event-name table. Grok emits snake_case event VALUES (`pre_tool_use`) and
+ *    needs a map; Kimi's `HOOK_EVENT_TYPES` are PascalCase already — the same
+ *    vocabulary HookServer speaks. The camelCase->snake_case KEY mapping below is
+ *    Grok's verbatim, because Kimi's payload keys are camelCase too.
+ *
+ * 2. THE REPLY IS AN EXIT CODE, NOT STDOUT JSON. Kimi's hook output schema is
+ *    `looseObject({ message, hookSpecificOutput })` - it has NO `decision` and NO
+ *    `reason`. Writing Claude's `{decision:'block', reason}` to stdout therefore
+ *    parses SUCCESSFULLY, drops both keys, and yields `allow`: the drain text is
+ *    discarded in silence and the agent stops with its inbox full. The only exit
+ *    code that blocks is 2, and the reason is read from STDERR:
+ *      resultFromExitCode: if (exitCode === 2) { message = stderr.trim(); action='block' }
+ *    A blocking Stop then does `context.append({role:'user', text: reason})` and
+ *    re-enqueues the loop - the same continue-with-prompt Claude and Codex give us.
+ *    (Kimi allows one such continuation per TURN; `notifyTurnEnded` resets the
+ *    latch, and drainForStop returns every fresh message in ONE reason, so one per
+ *    turn is exactly what the drain needs.)
+ */
+const KIMI_HOOK_SHIM = `#!/usr/bin/env node
+'use strict';
+const net = require('net');
+const agentId = process.env.AGENT_ID || null;
+let data = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (d) => { data += d; });
+process.stdin.on('end', () => {
+  const sock = process.env.HIVE_SOCK;
+  if (!agentId || !sock) { process.exit(0); }
+  let kimi = {};
+  try { kimi = JSON.parse(data || '{}'); } catch (_) {}
+  const payload = {
+    hook_event_name: kimi.hookEventName || 'Unknown',
+    agent_id: agentId,
+    session_id: kimi.sessionId,
+    cwd: kimi.cwd,
+    tool_name: kimi.toolName,
+    tool_input: kimi.toolInput,
+    tool_response: kimi.toolResponse,
+    stop_hook_active: kimi.stopHookActive,
+    prompt: kimi.prompt,
+    message: kimi.message
+  };
+  let resp = '';
+  const done = () => {
+    let r = {};
+    try { r = JSON.parse(resp || '{}'); } catch (_) {}
+    const reason =
+      (r.decision === 'block' && r.reason) ? r.reason
+        : (r.continue === false && r.stopReason) ? r.stopReason
+          : (r.hookSpecificOutput && r.hookSpecificOutput.permissionDecision === 'deny')
+            ? r.hookSpecificOutput.permissionDecisionReason
+            : undefined;
+    if (reason) {
+      try { process.stderr.write(String(reason)); } catch (_) {}
+      process.exit(2);
+    }
     process.exit(0);
   };
   try {

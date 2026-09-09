@@ -51,7 +51,7 @@ export type AgentProvider =
  *               and `inboxDelivery` is how mail reaches it ('terminal' work-order
  *               handoff today; 'serve' reserved for a future HTTP push path). */
 export type BridgeDescriptor =
-  | { kind: 'hooks'; shim: 'agy' | 'codex' | 'pi' | 'opencode' | 'grok' | 'gemini' }
+  | { kind: 'hooks'; shim: 'agy' | 'codex' | 'pi' | 'opencode' | 'grok' | 'gemini' | 'kimi' }
   | {
       kind: 'proxy';
       api: 'openai' | 'anthropic';
@@ -118,6 +118,17 @@ export interface AgentProviderPreset {
    *  Distinct from hiveAware: agy/codex/grok are NOT hiveAware (no Claude injection)
    *  but CAN receive inbox via their bridge. */
   canReceiveInbox: boolean;
+  /** Whether this provider may drive the GOD/orchestrator role. Defaults to
+   *  `canReceiveInbox` when unset — a god that cannot receive mail cannot
+   *  orchestrate — but a provider may be inbox-capable and still be a BAD god.
+   *
+   *  Kimi is the case that forced the split: its hook surface has no `Status`
+   *  event (`HOOK_EVENT_TYPES` has none, and `SessionHeartbeat` carries only
+   *  `{sessionTitle, uptimeMs}`), and `Status` is the ONLY source of
+   *  contextTokens/contextLimit — i.e. of the `ctx NN%` a human uses to route
+   *  work. Letting it become god silently was a CONSEQUENCE of flipping
+   *  canReceiveInbox, not a decision; this field makes it a decision. */
+  godEligible?: boolean;
   /** For non-hive-aware CLIs that still take an INITIAL prompt to orient the
    *  session (Antigravity's `agy -i "<prompt>"`), the flag to pass it under. The
    *  hive identity+protocol rides in as the first turn — the closest thing to
@@ -132,8 +143,14 @@ export interface AgentProviderPreset {
    *  append the protocol to argv — it spawns the bare TUI and hands the protocol
    *  back as `seedPrompt`, which the renderer types into the TUI's editor after boot
    *  (through the SAME per-pty write-chain as the inbox-wake nudge, so they can't
-   *  collide). Absent/undefined = today's flag-or-positional behavior. (ondev-b) */
-  seedDelivery?: 'type-into-tui';
+   *  collide).
+   *  `'agent-file'` = the CLI takes NEITHER a flag nor a positional, but DOES load a
+   *  frontmatter+Markdown agent definition from a path (Kimi: `--agent-file <md>`).
+   *  The harness writes the protocol to a file and passes the PATH; this is the
+   *  closest thing such a CLI has to Claude's `--append-system-prompt`, and unlike
+   *  type-into-tui it does not race the TUI's boot. Absent/undefined = today's
+   *  flag-or-positional behavior. (ondev-b) */
+  seedDelivery?: 'type-into-tui' | 'agent-file';
   /** This CLI accepts the initial hive prompt as a trailing positional argument.
    *  Codex does; Kimi/custom do not, so they must spawn bare when no prompt flag
    *  exists instead of receiving an invalid positional argument. */
@@ -277,10 +294,36 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     supportsModel: true,
     modelFlag: '--model',
     hiveAware: false,
-    // Kimi's interactive TUI has no positional initial-prompt form. It supports
-    // lifecycle hooks, but Munder Difflin does not yet install a Kimi hook bridge,
-    // so mail must bounce rather than being delivered with no drain path.
-    canReceiveInbox: false
+    // HOOKS bridge via the new `kimi` shim (installKimiHooks). NOT the codex class,
+    // and the difference is the whole fix: Kimi's hook payload is camelCase (grok
+    // class) and — the part that decides it — its hook OUTPUT schema has no
+    // `decision`/`reason` at all. It is a zod `looseObject`, so the Claude-shaped
+    // `{decision:'block', reason}` parses FINE, loses both keys, and returns allow.
+    // A bridge copied from codex would give an agent that boots, reports live
+    // status, shows green, and drains NOTHING, with no error anywhere. Blocking in
+    // Kimi is exit(2) with the reason on STDERR. Do not reuse cth-hook here.
+    bridge: { kind: 'hooks', shim: 'kimi' },
+    // Mail is DELIVERED as files into agents/<id>/inbox/ (renderer nudge + the
+    // pty-quiescence idle fallback are the guaranteed drain; the Stop hook is the
+    // authoritative one). This flag and installKimiHooks ship in the SAME commit,
+    // never separately: `true` without a working drain is strictly worse than
+    // `false`, because deliver() writes the file and reports success while the
+    // message rots unread (the send-only-assistant failure, hive.ts routeMessage).
+    canReceiveInbox: true,
+    // Kimi accepts the initial prompt NEITHER as a flag NOR positionally: its
+    // Commander root does `program.error("unknown command '<prompt>'")`, and `-p`
+    // is print mode (one turn, then exit). The protocol rides in as an agent-file.
+    initialPromptFlag: undefined,
+    positionalInitialPrompt: false,
+    seedDelivery: 'agent-file',
+    // `--agent-file` cannot be combined with `--session`/`--continue`, so a Kimi
+    // worker spawns FRESH on purpose. Do not "fix" this by adding a resumeFlag.
+    resumeFlag: undefined,
+    // Kimi has no `Status` event in its HOOK_EVENT_TYPES enum, and SessionHeartbeat
+    // carries only {sessionTitle, uptimeMs}, so this provider reports NO ctx% — by
+    // measurement, not by omission. That is also why it is not god-eligible below.
+    godEligible: false,
+    docsUrl: 'https://moonshotai.github.io/kimi-code/'
   },
   {
     // Google's official Gemini CLI. Unlike Antigravity (`agy`), this is the
@@ -617,6 +660,14 @@ export function isHiveAwareProvider(provider: AgentProvider | undefined): boolea
  *  for hookless custom commands. */
 export function canReceiveInbox(provider: AgentProvider | undefined): boolean {
   return providerPreset(provider ?? 'claude').canReceiveInbox;
+}
+
+/** Whether this provider may drive the GOD/orchestrator role. Defaults to
+ *  `canReceiveInbox`, so every provider keeps today's answer unless its preset
+ *  says otherwise explicitly. */
+export function isGodEligible(provider: AgentProvider | undefined): boolean {
+  const preset = providerPreset(provider ?? 'claude');
+  return preset.godEligible ?? preset.canReceiveInbox;
 }
 
 /** The bare executable from a command string ('agy --model x' → 'agy'). */

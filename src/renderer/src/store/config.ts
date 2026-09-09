@@ -5,7 +5,8 @@ import {
   providerPreset,
   inferAgentProvider,
   isClaudeProvider,
-  type AgentProvider
+  type AgentProvider,
+  isGodEligible
 } from '@shared/agentProvider';
 import type {
   ContextTriggerConfig,
@@ -298,10 +299,15 @@ export const AGENT_MODELS: ModelOption[] = modelsForProvider('claude');
 
 /** Providers shown in the Command Center's cross-provider model picker.
  *  God must remain on a provider with a working inbox drain; otherwise switching
- *  to a terminal-only provider would silently disable orchestration. */
+ *  to a terminal-only provider would silently disable orchestration.
+ *
+ *  The god filter reads `isGodEligible`, not `canReceiveInbox` directly: a
+ *  provider can receive mail and still be a bad orchestrator. Kimi is exactly
+ *  that — it drains fine but reports no ctx%, so a Kimi god would take away the
+ *  headroom signal the human routes work with (agentProvider.godEligible). */
 export function modelProvidersForAgent(isGod = false) {
   return AGENT_PROVIDER_PRESETS.filter((preset) =>
-    preset.supportsModel && (!isGod || preset.canReceiveInbox)
+    preset.supportsModel && (!isGod || isGodEligible(preset.id))
   );
 }
 
