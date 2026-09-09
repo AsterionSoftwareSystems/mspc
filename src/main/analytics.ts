@@ -39,6 +39,24 @@ import { PostHog } from 'posthog-node';
 // Injected by electron-vite `define` (electron.vite.config.ts) from the
 // POSTHOG_KEY / POSTHOG_HOST env at BUILD time. Empty in dev/fork builds.
 declare const __POSTHOG_KEY__: string;
+
+/**
+ * THE FORK SENDS NO PRODUCT ANALYTICS. Structural, not incidental.
+ *
+ * Upstream already made this module a no-op for forks — `__POSTHOG_KEY__` comes
+ * from a release-CI env var, so a fork compiles with '' and never builds a
+ * client. That is off BY ACCIDENT OF NOT HAVING A KEY, and it stops being true
+ * the day anyone sets POSTHOG_KEY in an environment. This constant makes it off
+ * because the fork says so.
+ *
+ * The one thing NOT removed is `telemetry.ts`, and the distinction is the whole
+ * point: that module is a LOOPBACK-ONLY OTel collector that never opens an
+ * outbound socket. It is how a spawned `claude` reports its own token/cost usage
+ * back to this app, and the circuit breaker and the cost ledger read it. Deleting
+ * it would not remove a phone-home; it would break the fleet's cost accounting.
+ * Outbound telemetry is this file. Local instrumentation is that one.
+ */
+const ANALYTICS_DISABLED = true;
 declare const __POSTHOG_HOST__: string;
 
 /** The complete event → allowed-property-keys contract. Mirrors TELEMETRY.md
@@ -188,6 +206,9 @@ export class Analytics {
       os: process.platform,
       arch: process.arch
     };
+    // Fork: dark by decision, ahead of the key/DNT checks — no client is built,
+    // no install-id file is minted, and no distinctId ever exists.
+    if (ANALYTICS_DISABLED) return;
     if (!__POSTHOG_KEY__ || dntSet()) return; // stay dark: no client, no id file
     try {
       this.distinctId = this.loadOrMintInstallId(opts.stateDir);
