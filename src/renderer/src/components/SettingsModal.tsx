@@ -15,6 +15,7 @@ import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { UpdatesSection } from './UpdatesSection';
 import { SettingsHeroCard } from './SettingsHeroCard';
+import { CreditsSection } from './CreditsSection';
 import { SetupPanel } from './SetupPanel';
 import { Icon } from './Icon';
 import { OfficeThemePicker } from './OfficeThemePicker';
@@ -977,6 +978,15 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           of the settings below. Slots for a future subscription
                           and a sponsor live here; both render nothing until set. */}
                       <SettingsHeroCard />
+
+                      <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
+
+                      {/* Credits — INVARIANT I1. The LimeZu licence requires a
+                          LIVE credit, so it needs a surface a user can reach.
+                          Sits directly under the hero card because that card is
+                          "what this install is", and whose work it is belongs
+                          there. Do not remove when renaming the app. */}
+                      <CreditsSection />
 
                       <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
 

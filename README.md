@@ -1,3 +1,24 @@
+> ### Michael Scott Paper Company
+>
+> **A PRIVATE fork of [Munder Difflin](https://github.com/chaitanyagiri/munder-difflin)
+> `v0.4.6` (`64bd64d`), MIT.** Not a rebrand and not a competitor: the same office,
+> with Kimi as a first-class citizen and without auto-update. The fork's name lives
+> in exactly one file — `src/shared/fork.ts` — and is provisional.
+>
+> **What this fork changes, and nothing else:** the Kimi hook bridge and the Enter
+> fix expressed in SOURCE (they existed only as hand-edited bundle bytes, which the
+> next build would have lost); auto-update removed in three layers, because
+> upstream's feed is baked into the package and an install unlinks the running
+> AppImage; outbound product analytics off by decision rather than by absence of a
+> key. Everything else is upstream's, unmodified.
+>
+> **Attribution is inherited, not replaced.** Upstream's MIT LICENSE (© 2026
+> Chaitanya Giri, including its asset carve-out) is kept verbatim in this tree.
+> The pixel art is **[Modern Interiors — RPG Tileset [16x16]](https://limezu.itch.io/moderninteriors)
+> by [LimeZu](https://limezu.itch.io/moderninteriors)**, used under the Complete
+> Version licence, which requires a live credit: it stays here and on the in-app
+> credits screen, and it does not come off if the app is renamed. See `NOTICE.md`.
+
 <div align="center">
 
 <img src="./docs/logo.png" alt="Munder Difflin — agent harness to run an office of your clones" width="340">
