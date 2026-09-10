@@ -34,7 +34,11 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { PostHog } from 'posthog-node';
+// TYPE-ONLY on purpose: the value is loaded at the construction site below, not
+// here. A value import compiles to a top-level `require("posthog-node")` that
+// runs on EVERY boot — 2.6 MB read and parsed — for a client this fork never
+// builds (ANALYTICS_DISABLED). `import type` is erased entirely.
+import type { PostHog } from 'posthog-node';
 
 // Injected by electron-vite `define` (electron.vite.config.ts) from the
 // POSTHOG_KEY / POSTHOG_HOST env at BUILD time. Empty in dev/fork builds.
@@ -212,7 +216,16 @@ export class Analytics {
     if (!__POSTHOG_KEY__ || dntSet()) return; // stay dark: no client, no id file
     try {
       this.distinctId = this.loadOrMintInstallId(opts.stateDir);
-      this.client = new PostHog(__POSTHOG_KEY__, {
+      // Deferred load, and this line is the whole point of the type-only import
+      // above: it sits AFTER the ANALYTICS_DISABLED / key / DNT guards, so an
+      // install that will never send anything never pays to load the SDK.
+      // Nothing is removed — flip the constant and this runs exactly as before.
+      // `require` rather than `await import` because init() is synchronous and
+      // its callers depend on that; main is bundled as CJS and this is the same
+      // idiom knowledge.ts:20 already uses.
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { PostHog: PostHogClient } = require('posthog-node') as typeof import('posthog-node');
+      this.client = new PostHogClient(__POSTHOG_KEY__, {
         host: __POSTHOG_HOST__ || 'https://us.i.posthog.com',
         // Events are rare (a handful per session) — send immediately so quit
         // loses at most the final session_ended, never a whole batch.
