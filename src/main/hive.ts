@@ -2445,10 +2445,19 @@ export class HiveManager {
     const path = join(agentsDir, `${meta.id}.md`);
     try {
       mkdirSync(agentsDir, { recursive: true });
+      // meta.name is the human's free-text display name, and this is YAML:
+      // `R&D: analyst` makes the description line a nested mapping ("mapping
+      // values are not allowed in this context") and `#` starts a comment. The
+      // id above is regex-guarded, this was not, and the failure lands on the
+      // side with NO guard — the file writes fine, the caller gets a path, and
+      // kimi dies at startup with AgentFileParseError. JSON.stringify emits a
+      // YAML double-quoted scalar (YAML 1.2 is a JSON superset, and every escape
+      // JSON produces — \n \t \" \\ \uXXXX — is legal there), so the value can
+      // hold anything a user types.
       const front = [
         '---',
         `name: ${meta.id}`,
-        `description: Hive worker ${meta.name} on the Munder Difflin floor.`,
+        `description: ${JSON.stringify(`Hive worker ${meta.name} on the Munder Difflin floor.`)}`,
         '---',
         ''
       ].join('\n');
