@@ -113,7 +113,7 @@ export function UpdateBadge() {
         margin: 0,
         background: chipBg,
         border: 'none',
-        borderRadius: 2,
+        borderRadius: 'var(--cth-radius-sm, 2px)',
         // 'latest' is a quiet word after the version, not a chip asking for a click.
         boxShadow: view.label && view.tone !== 'idle' ? 'inset 0 0 0 1px var(--cth-ink-300)' : 'none',
         fontFamily: 'var(--cth-font-ui)',
@@ -209,7 +209,7 @@ export function UpdateBadge() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--cth-font-mono, monospace)', fontWeight: 700, fontSize: 13 }}>
           <span aria-hidden style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            width: 18, height: 18, borderRadius: 999,
+            width: 18, height: 18, borderRadius: 'var(--cth-radius-pill, 999px)',
             background: 'var(--cth-mint-light, #d0f0e0)', color: 'var(--cth-ink-900)', fontSize: 12
           }}>&#10003;</span>
           You are on the latest version.

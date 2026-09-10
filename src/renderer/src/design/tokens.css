@@ -78,6 +78,20 @@
   --cth-lh-body-sm:    18px;
   --cth-lh-mono:       20px;
 
+  /* Corner radius — ADDED for the skin system, and in Office it is a no-op.
+     Office is square ON PURPOSE, so every step here is the 2px this app already
+     hardcoded at 13 call sites (census: 9 `borderRadius: 2` in TSX + 4
+     `border-radius: 2px` in global.css). Naming the steps costs nothing and is
+     what lets the Professional skin round corners without touching a single
+     component. `pill` is for status and count pills ONLY, never for a button.
+     Read them with a fallback — `var(--cth-radius-sm, 2px)` — so a stylesheet
+     that loads before these tokens still renders today's corners. */
+  --cth-radius-sm:   2px;
+  --cth-radius-md:   2px;
+  --cth-radius-lg:   2px;
+  --cth-radius-xl:   2px;
+  --cth-radius-pill: 999px;
+
   /* Hard drop shadow — no blur, softer than before */
   --cth-shadow-hard: 3px 3px 0 rgba(26, 19, 32, 0.14);
 

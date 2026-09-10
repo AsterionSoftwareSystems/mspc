@@ -338,7 +338,7 @@ export function App() {
             width: 28, height: 28, padding: 0,
             background: 'var(--cth-paper-100)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-            border: 'none', borderRadius: 2, cursor: 'pointer',
+            border: 'none', borderRadius: 'var(--cth-radius-sm, 2px)', cursor: 'pointer',
             color: 'var(--cth-ink-900)', fontSize: 13, lineHeight: 1
           }}
         >
@@ -356,7 +356,7 @@ export function App() {
             width: 28, height: 28, padding: 0,
             background: 'var(--cth-paper-100)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-            border: 'none', borderRadius: 2, cursor: 'pointer',
+            border: 'none', borderRadius: 'var(--cth-radius-sm, 2px)', cursor: 'pointer',
             color: 'var(--cth-ink-900)'
           }}
         >
@@ -383,7 +383,7 @@ export function App() {
             width: 28, height: 28, padding: 0,
             background: 'var(--cth-paper-100)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-            border: 'none', borderRadius: 2, cursor: 'pointer',
+            border: 'none', borderRadius: 'var(--cth-radius-sm, 2px)', cursor: 'pointer',
             color: 'var(--cth-ink-900)'
           }}
         >
