@@ -659,8 +659,53 @@ export function normalizeAgentProvider(value: unknown): AgentProvider | undefine
   return isAgentProvider(value) ? value : undefined;
 }
 
+/** Ids already reported by providerPreset, so an unknown one in a long-lived
+ *  registry warns ONCE instead of on every render. */
+const warnedUnknownProviders = new Set<string>();
+
+/** The preset for a provider id. An id this build does not know falls back to
+ *  `custom`, NOT to claude.
+ *
+ *  No code path produces an unknown id — `inferAgentProvider` always returns a
+ *  member of the union and `normalizeAgentProvider` returns undefined for junk.
+ *  The mouth of this hole is the DISK: a registry.json or config written by a
+ *  build that had an id this one no longer has, a migration, or a hand-edited
+ *  file (the spawn-request path already calls what lands in HIVE_ROOT untrusted
+ *  input). So the question is only "what should an unrecognized name inherit",
+ *  and the honest answer is: the preset that claims nothing.
+ *
+ *  Falling back to PRESETS[0] meant inheriting CLAUDE — and not just labels.
+ *  `installCommand` / `nativeInstallCommand` are the ones that matter: an
+ *  unknown provider whose binary is missing could make the app RUN an installer
+ *  (`npm install -g …`, or `curl -fsSL … | bash`). That is an execute
+ *  capability, inherited by an id nobody recognized. `custom` has neither, so
+ *  the install ladder drops to the manual rung, which prints a hint and runs
+ *  nothing. It also flips `hiveAware` to false, which is a change of BRANCH, not
+ *  of value: the caller stops taking the Claude-native path and enters the
+ *  bridge block, where `custom` has no initialPromptFlag, no positional prompt,
+ *  no seedDelivery and no bridge — so the hive protocol is not written into the
+ *  argv of a CLI we cannot identify. That is the intended outcome.
+ *
+ *  This is what the sibling table already does: `contextCommandsForProvider`
+ *  (providerAutomation.ts) sends an unknown id to NO_CONTEXT_COMMANDS, under the
+ *  house doctrine "Prefer null over guessing". providerPreset was the only one of
+ *  the two that did not follow it.
+ *
+ *  A safer default PROTECTS but does not INFORM — nothing would ever tell anyone
+ *  the registry names an engine this build lost — so it also warns, once per id. */
 export function providerPreset(provider: AgentProvider): AgentProviderPreset {
-  return AGENT_PROVIDER_PRESETS.find((p) => p.id === provider) ?? AGENT_PROVIDER_PRESETS[0];
+  const found = AGENT_PROVIDER_PRESETS.find((p) => p.id === provider);
+  if (found) return found;
+  const key = String(provider);
+  if (!warnedUnknownProviders.has(key)) {
+    warnedUnknownProviders.add(key);
+    console.warn(
+      `[provider] unknown engine id ${JSON.stringify(key)} — using the "custom" preset `
+      + '(no installer, not hive-aware, no inbox). Something on disk (registry.json or the '
+      + 'app config) names an engine this build does not have.'
+    );
+  }
+  return AGENT_PROVIDER_PRESETS.find((p) => p.id === 'custom') ?? AGENT_PROVIDER_PRESETS[0];
 }
 
 export function isClaudeProvider(provider: AgentProvider | undefined): boolean {
@@ -713,7 +758,16 @@ export function inferAgentProvider(command: string | undefined, explicit?: unkno
   // Cursor ships as `cursor-agent`; `agent` is a shorter alias (generic name — check last).
   if (bin === 'cursor-agent') return 'cursor';
   if (bin === 'agent') return 'cursor';
-  if (bin === 'claude' || !bin) return 'claude';
+  if (bin === 'claude') return 'claude';
+  // `no command` used to mean claude. That is defensible when there is NO data,
+  // and wrong when there IS: an `explicit` that was supplied and is not a member
+  // of the union is a positive statement that this agent is something else. This
+  // return value gets written back onto the spawn options and PERSISTED into the
+  // registry (spawnAgentCore), so answering 'claude' here does not merely guess —
+  // it launders an unrecognized id into Claude permanently, one spawn later, and
+  // the next launch builds a real claude command line from it. Without this the
+  // custom-preset fallback above does not cut the inheritance; it MOVES it.
+  if (!bin) return explicit !== undefined && explicit !== null && explicit !== '' ? 'custom' : 'claude';
   return 'custom';
 }
 

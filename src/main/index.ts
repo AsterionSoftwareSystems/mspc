@@ -72,6 +72,7 @@ import { ClosingTimeController } from './closingTime';
 import {
   argsWithAutoModeFlag,
   inferAgentProvider,
+  isAgentProvider,
   isClaudeProvider,
   nonInteractiveEnvForProvider,
   providerPreset,
@@ -2550,6 +2551,23 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // (claude/codex/grok/agy). Non-Claude providers skip every Claude-only spawn step
   // below. Persist the resolved provider onto opts (+ hive meta) so the registry
   // record and downstream provider-aware steps agree on one value.
+  // ── UNKNOWN ENGINE ID → refuse here, with a reason ──────────────────────────
+  // A safer preset default protects but does not inform: nothing would ever tell
+  // anyone the registry names an engine this build no longer has. No code path
+  // produces an unknown id (inferAgentProvider always returns a union member),
+  // so if one arrives it came off DISK — an old registry.json, a migration, or a
+  // hand-edited file. Refuse in the shape the worker path already uses
+  // ("refusing spawn: …", index.ts, spawn-request validation) instead of
+  // silently running SOMETHING and hoping it is right.
+  const rawProvider: unknown = opts.provider ?? opts.hive?.provider;
+  if (rawProvider !== undefined && rawProvider !== null && rawProvider !== '' && !isAgentProvider(rawProvider)) {
+    return {
+      ok: false,
+      error: `refusing spawn: engine "${String(rawProvider)}" is not one this build knows. `
+        + 'Its record (registry.json or the app config) names an id that no longer exists — '
+        + "pick the agent's engine again in the Command Center, or re-hire it."
+    };
+  }
   const provider = inferAgentProvider(opts.command, opts.provider ?? opts.hive?.provider);
   const claudeProvider = isClaudeProvider(provider);
   opts.provider = provider;
@@ -2576,7 +2594,19 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // isn't archived and no worktree is torn down) before the relaunch takes over.
   {
     const bin = opts.command.trim().split(/\s+/)[0] || opts.command;
-    if (bin && !opts.noAutoInstall && !ptyManager.isCommandAvailable(bin)) {
+    // An EMPTY command used to skip this whole block — and this block is the only
+    // thing that explains a missing engine. So the one value that guarantees the
+    // spawn fails was also the one that disarmed the diagnosis: the terminal
+    // opened, the process died, and the banner this code exists to print never
+    // ran. Refuse it here instead, with the reason.
+    if (!bin) {
+      return {
+        ok: false,
+        error: 'refusing spawn: this agent has no engine command. '
+          + "Set its engine in the Command Center (or the app's default command in Settings) and try again."
+      };
+    }
+    if (!opts.noAutoInstall && !ptyManager.isCommandAvailable(bin)) {
       // The installer commands are `npm install -g …`. Probe for npm the same way
       // we probe for the engine CLI, so a no-Node machine gets the node-free rung
       // (or an honest manual hint) instead of watching `npm: not found` scroll by.
