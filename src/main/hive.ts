@@ -894,19 +894,22 @@ export class HiveManager {
       // be silent.
       if (preset.seedDelivery === 'agent-file') {
         const agentFile = this.installKimiAgentFile(dir, meta, prompt);
-        return agentFile
-          ? { args: [...preArgs, '--agent-file', agentFile], env, ...deg }
-          : {
-            args: [...preArgs],
-            env,
-            // Keep any bridge-install failure alongside this one: two things
-            // broke, and dropping the first would hide it from the floor even
-            // though it is in log.jsonl.
-            degraded: [
-              degraded,
-              `${meta.name} started WITHOUT the hive protocol: its agent id is not kebab-case, and Kimi rejects the agent file. It will not know it has an inbox.`
-            ].filter(Boolean).join(' ')
-          };
+        if (agentFile.path) return { args: [...preArgs, '--agent-file', agentFile.path], env, ...deg };
+        // The message carries the REASON the writer measured. It used to state
+        // one cause ("its agent id is not kebab-case") for every failure,
+        // including the ones that were not that — an explanation asserted rather
+        // than observed, in the message whose whole job is to explain.
+        return {
+          args: [...preArgs],
+          env,
+          // Keep any bridge-install failure alongside this one: two things
+          // broke, and dropping the first would hide it from the floor even
+          // though it is in log.jsonl.
+          degraded: [
+            degraded,
+            `${meta.name} started WITHOUT the hive protocol: ${agentFile.reason}. It will not know it has an inbox.`
+          ].filter(Boolean).join(' ')
+        };
       }
       // If a provider somehow exposes neither a flag nor a positional prompt, spawn bare.
       if (flag) return { args: [...preArgs, flag, prompt], env, ...deg };
@@ -2436,13 +2439,27 @@ export class HiveManager {
    *      error, not an ignored one.
    *  Returns undefined rather than writing a file kimi will reject, so the caller
    *  can degrade LOUDLY instead of spawning a worker that dies on startup. */
-  private installKimiAgentFile(dir: string, meta: AgentMeta, prompt: string): string | undefined {
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(meta.id)) {
-      console.error(`[hive] installKimiAgentFile: id "${meta.id}" is not kebab-case; kimi would reject the agent file`);
-      return undefined;
-    }
+  private installKimiAgentFile(
+    dir: string, meta: AgentMeta, prompt: string
+  ): { path: string; reason?: undefined } | { path?: undefined; reason: string } {
     const agentsDir = join(dir, '.kimi-code', 'agents');
     const path = join(agentsDir, `${meta.id}.md`);
+    // Every refusal leaves the same durable line. The floor message is a toast;
+    // log.jsonl is what the operator still has tomorrow, when a Kimi worker died
+    // at boot and the question is whether we ever handed it the protocol.
+    const fail = (reason: string): { reason: string } => {
+      this.appendLog({ kind: 'agent-file', agentId: meta.id, provider: meta.provider, path, ok: false, reason });
+      return { reason };
+    };
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(meta.id)) {
+      return fail(`its agent id "${meta.id}" is not kebab-case, which Kimi's agent-file parser requires`);
+    }
+    // Kimi requires a NON-EMPTY body. An empty protocol text writes a file that
+    // looks fine and is rejected at startup — the exact shape this whole function
+    // now guards against, and one the caller cannot see.
+    if (!prompt.trim()) {
+      return fail('the hive protocol text came out empty, and Kimi requires a non-empty agent-file body');
+    }
     try {
       mkdirSync(agentsDir, { recursive: true });
       // meta.name is the human's free-text display name, and this is YAML:
@@ -2463,10 +2480,62 @@ export class HiveManager {
       ].join('\n');
       writeFileSync(path, front + prompt + '\n', 'utf8');
     } catch (e) {
-      console.error('[hive] installKimiAgentFile failed:', e);
-      return undefined;
+      return fail(`its agent file could not be written (${e instanceof Error ? e.message : String(e)})`);
     }
-    return path;
+    // ── Read it back and check it, because returning a path is a CLAIM ─────────
+    // Handing the caller a path is how this function says "the worker has the
+    // protocol". Until now it said that whenever the WRITE didn't throw, so a
+    // file written perfectly and rejected by Kimi's parser took the non-degraded
+    // branch: the hive believed it had delivered, and the one mechanism built to
+    // announce "started WITHOUT the protocol, it will not know it has an inbox"
+    // stayed silent. That is invariant I4 of the fork ("delivered is true, or a
+    // loud error") broken on the delivering side.
+    //
+    // BE PRECISE ABOUT WHAT THIS PROVES. It re-reads the BYTES ON DISK (not the
+    // string we just built, which would only prove we can concatenate) and
+    // replays the fence scan from Kimi's own parseFrontmatter — first line is the
+    // fence, the close is the FIRST later line that trims to the fence — then
+    // checks the contract this file is written against. It therefore catches: a
+    // truncated or partial write, an encoding surprise, an empty body, a
+    // frontmatter that lost its shape, a description that did not survive
+    // quoting. It does NOT prove Kimi accepts the file: their loader is js-yaml
+    // plus a zod schema, and re-implementing that here would be inventing a
+    // second source of truth for someone else's parser. The half this closes is
+    // "we wrote something broken and said nothing"; the half it does not close is
+    // "Kimi rejects a file we consider valid", which needs a live kimi (t-347).
+    const check = ((): string | undefined => {
+      let raw: string;
+      try { raw = readFileSync(path, 'utf8'); }
+      catch (e) { return `its agent file could not be read back (${e instanceof Error ? e.message : String(e)})`; }
+      if (!raw.trim()) return 'its agent file came out empty';
+      const lines = raw.split(/\r?\n/);
+      if (lines[0]?.trim() !== '---') return 'its agent file lost its opening frontmatter fence';
+      const close = lines.findIndex((line, i) => i > 0 && line.trim() === '---');
+      if (close === -1) return 'its agent file lost its closing frontmatter fence';
+      const front = lines.slice(1, close);
+      const nameLine = front.find((l) => l.startsWith('name: '));
+      const descLine = front.find((l) => l.startsWith('description: '));
+      if (!nameLine || !descLine) return 'its agent file is missing the required name/description keys';
+      if (nameLine.slice(6).trim() !== meta.id) return 'its agent file name key does not match the agent id';
+      // The description was written with JSON.stringify, so it must round-trip
+      // back through JSON.parse to a non-empty string. This is the check that
+      // would have caught the bug the quoting commit fixed, instead of it
+      // reaching Kimi.
+      try {
+        const desc: unknown = JSON.parse(descLine.slice(13).trim());
+        if (typeof desc !== 'string' || !desc.trim()) return 'its agent file description is empty';
+      } catch { return 'its agent file description is not a quoted string'; }
+      if (!lines.slice(close + 1).join('\n').trim()) return 'its agent file has an empty body';
+      return undefined;
+    })();
+    // Leave the trace either way: when a Kimi worker dies at boot, this is the
+    // line that says which file to look at, and whether we thought it was good.
+    if (check) return fail(check);
+    this.appendLog({
+      kind: 'agent-file', agentId: meta.id, provider: meta.provider, path,
+      bytes: (() => { try { return statSync(path).size; } catch { return -1; } })(), ok: true
+    });
+    return { path };
   }
 
   /** Write the live fleet snapshot Michael reads (`fleet.json`, gitignored).

@@ -663,6 +663,28 @@ export function normalizeAgentProvider(value: unknown): AgentProvider | undefine
  *  registry warns ONCE instead of on every render. */
 const warnedUnknownProviders = new Set<string>();
 
+/** The preset an unrecognized id falls back to, resolved once.
+ *
+ *  Throwing here rather than defaulting is deliberate. This line is only
+ *  reachable if the table itself is wrong — `custom` removed or renamed — and a
+ *  default would silence exactly that. Worse, the only sane default left is
+ *  `AGENT_PROVIDER_PRESETS[0]`, i.e. CLAUDE: the inheritance this fallback exists
+ *  to remove would survive as the last resort, in the same shape, reachable by a
+ *  one-line edit. An app that cannot boot with a clear message beats one that
+ *  quietly hands Claude's installers to an id nobody recognized. It fails at
+ *  module load, deterministically, instead of at some later render. */
+const UNKNOWN_PROVIDER_PRESET: AgentProviderPreset = (() => {
+  const custom = AGENT_PROVIDER_PRESETS.find((p) => p.id === 'custom');
+  if (!custom) {
+    throw new Error(
+      'agentProvider: the "custom" preset is missing from AGENT_PROVIDER_PRESETS. '
+      + 'It is the fallback for an unrecognized engine id; without it an unknown id '
+      + "would inherit the first preset's capabilities (installers included)."
+    );
+  }
+  return custom;
+})();
+
 /** The preset for a provider id. An id this build does not know falls back to
  *  `custom`, NOT to claude.
  *
@@ -705,7 +727,7 @@ export function providerPreset(provider: AgentProvider): AgentProviderPreset {
       + 'app config) names an engine this build does not have.'
     );
   }
-  return AGENT_PROVIDER_PRESETS.find((p) => p.id === 'custom') ?? AGENT_PROVIDER_PRESETS[0];
+  return UNKNOWN_PROVIDER_PRESET;
 }
 
 export function isClaudeProvider(provider: AgentProvider | undefined): boolean {
