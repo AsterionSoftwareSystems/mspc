@@ -13,6 +13,37 @@
  */
 export const FORK_NAME = 'Michael Scott Paper Company';
 
+/**
+ * VERSIONING — read this before "fixing" the number.
+ *
+ * The fork stays on the 0.4.6 line FOREVER and only the last number goes up:
+ * 0.4.646, 0.4.647, 0.4.648… Every bump is an update. Nicolás decided this.
+ *
+ * Why 646 and not something tidier:
+ *   - it keeps the literal string "0.4.6" inside the number, so the base this
+ *     fork came from is legible in the version itself;
+ *   - it does not collide with any 0.4.7 / 0.4.7-rc tag upstream may cut.
+ *
+ * Why not the shapes that look nicer. `0.4.6.1` is NOT valid semver — four
+ * parts; `semver.valid()` returns null, and npm lets you write it anyway, which
+ * is exactly how it slips in unnoticed. `0.4.6+1` IS valid, but the standard
+ * IGNORES build metadata when comparing, so +2 is not greater than +1 and every
+ * bump would compare equal. A large patch number is valid and compares
+ * NUMERICALLY, not alphabetically (measured with this repo's own semver:
+ * 0.4.646 > 0.4.6, 0.4.647 > 0.4.646, 0.4.646 < 0.5.2).
+ *
+ * Where it sits relative to upstream, measured rather than assumed: 0.4.646 is
+ * ABOVE upstream's whole 0.4.x patch line (> 0.4.7, > 0.4.99) and BELOW 0.5.0.
+ * So we never tie with an upstream tag, in either direction.
+ *
+ * THE NUMBER ITSELF LIVES IN package.json — one source of truth, which is what
+ * `app.getVersion()`, electron-builder's `${version}` artifact names and the
+ * runtime info handed to agents all read. JSON cannot carry a comment, which is
+ * why the rule is written here, next to `UPSTREAM.tag` — the value it is most
+ * likely to be confused with. `UPSTREAM.tag` is where we FORKED FROM and does
+ * not move; the package version is OURS and does.
+ */
+
 /** Upstream, and the licence we inherit. Kept alongside the name so an attribution
  *  surface cannot drift from the fork's identity. */
 export const UPSTREAM = {
