@@ -7,6 +7,7 @@ import {
   inferAgentProvider,
   isClaudeProvider,
   type AgentProvider,
+  type AgentProviderPreset,
   isGodEligible
 } from '@shared/agentProvider';
 import { tokenizeCommand as tokenize } from '@shared/commandLine';
@@ -311,6 +312,31 @@ export function modelProvidersForAgent(isGod = false) {
   return AGENT_PROVIDER_PRESETS.filter((preset) =>
     preset.supportsModel && (!isGod || isGodEligible(preset.id))
   );
+}
+
+/** The onboarding engine step's two groups (upstream issue #355). Hiding
+ *  inbox-less engines there read as "Copilot isn't supported at all", when the
+ *  truth is narrower: a print-mode / bridge-less CLI can be HIRED as a worker
+ *  but cannot run Michael. So the step shows those engines too, as disabled
+ *  workers-only rows — the selectable group is exactly `modelProvidersForAgent(true)`,
+ *  and every other preset except `custom` (bring-your-own command, not an engine)
+ *  goes in the disabled group.
+ *
+ *  In THIS fork the selectable group is narrower than upstream's, and that is the
+ *  point: our modelProvidersForAgent(true) filters by `isGodEligible`, not by
+ *  `canReceiveInbox`, so Kimi lands in workersOnly. Adopting this closes the
+ *  onboarding half of t-359's H1 — the wizard used to offer Kimi as an
+ *  orchestrator — through the same path upstream took. The reason shown per row
+ *  is derived, not assumed: see the wizard. */
+export function onboardingEngineChoices(): {
+  eligible: AgentProviderPreset[];
+  workersOnly: AgentProviderPreset[];
+} {
+  const eligible = modelProvidersForAgent(true);
+  const workersOnly = AGENT_PROVIDER_PRESETS.filter(
+    (preset) => preset.id !== 'custom' && !eligible.includes(preset)
+  );
+  return { eligible, workersOnly };
 }
 
 /** Native <select> values must carry both provider and model because each
