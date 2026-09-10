@@ -1,33 +1,30 @@
 /**
- * FORK IDENTITY — the one place the name lives IN CODE.
+ * FORK IDENTITY — where the name lives.
  *
- * `Gramercy` is the product; `Woods and Gramercy` is the house it belongs to,
- * for the places that want the long form (attribution, credits). Nicolás
- * decided both, and said they can still be edited — a decision, not a binding.
+ * The name is PROVISIONAL and Nicolás decides it, INCLUDING when it changes.
+ * "Michael Scott Paper Company" is the company that forks off Dunder Mifflin,
+ * which is exactly this repo's relationship to Munder Difflin.
  *
- * READ THIS BEFORE TRUSTING THE "ONE PLACE" CLAIM. This file is the one place
- * the name lives for CODE: every renderer surface that shows it imports from
- * here, and today that is the credits screen. It is NOT the one place for
- * PROSE. README.md and NOTICE.md carry the name as literal text, because
- * markdown cannot import a TypeScript constant — an earlier version of this
- * comment promised that the README "reads this", which was never possible.
- * Renaming therefore means: this file, plus those two documents. Two places,
- * stated, beats one place promised.
+ * READ THIS BEFORE TRUSTING A "ONE PLACE" CLAIM. This file is the one place the
+ * name lives for CODE: every renderer surface that shows it imports from here,
+ * and today that is exactly one — the credits screen (`grep -rn FORK_NAME`).
+ * It is NOT the one place for PROSE: README.md and NOTICE.md carry the name as
+ * literal text and always have, because markdown cannot import a TypeScript
+ * constant. An earlier version of this comment promised the README "reads
+ * this", which was never possible — a promise a .md file cannot keep, and the
+ * second source of truth this file claims to prevent. Renaming means this file
+ * PLUS those two documents. Two places stated beats one place promised.
  *
  * Upstream's own product strings (package.json `name`, electron-builder
  * `productName`/`appId`, the window title) are deliberately UNTOUCHED —
  * renaming those is a separate, deliberate step that would churn every future
- * diff against upstream. NOTE, because it is now an argument on the other
- * side: the app's config directory comes from `app.getPath('userData')`, which
- * follows `productName`, so renaming it would also isolate this fork's config
- * from the running app's. That is a decision for its own card, not a side
- * effect to slip in here.
+ * diff against upstream. NOTE, because it is an argument that did not exist
+ * when that call was made: the app's config directory comes from
+ * `app.getPath('userData')`, which follows `productName`, so renaming it would
+ * also isolate this fork's config from the running app's. That is a decision
+ * for its own card, not a side effect to slip in here.
  */
-export const FORK_NAME = 'Gramercy';
-
-/** The long form, for attribution surfaces that want the house rather than the
- *  product. Same source of truth as FORK_NAME so the two cannot drift. */
-export const FORK_LONG_NAME = 'Woods and Gramercy';
+export const FORK_NAME = 'Michael Scott Paper Company';
 
 /**
  * VERSIONING — read this before "fixing" the number.
