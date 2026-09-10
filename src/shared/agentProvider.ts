@@ -303,9 +303,12 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // status, shows green, and drains NOTHING, with no error anywhere. Blocking in
     // Kimi is exit(2) with the reason on STDERR. Do not reuse cth-hook here.
     bridge: { kind: 'hooks', shim: 'kimi' },
-    // Mail is DELIVERED as files into agents/<id>/inbox/ (renderer nudge + the
-    // pty-quiescence idle fallback are the guaranteed drain; the Stop hook is the
-    // authoritative one). This flag and installKimiHooks ship in the SAME commit,
+    // Mail is DELIVERED as files into agents/<id>/inbox/, and the renderer nudge +
+    // the pty-quiescence idle fallback are the WHOLE drain. NOT the Stop hook: this
+    // tree's Stop handler returns `{}` unconditionally (hooks.ts:220-230 — upstream
+    // removed the Stop-time drain on purpose, "never turn unread hive mail into a
+    // forced continuation at Stop", and drainForStop has ZERO callers). Nothing here
+    // rides on it. This flag and installKimiHooks ship in the SAME commit,
     // never separately: `true` without a working drain is strictly worse than
     // `false`, because deliver() writes the file and reports success while the
     // message rots unread (the send-only-assistant failure, hive.ts routeMessage).

@@ -3445,8 +3445,22 @@ process.stdin.on('end', () => {
  *    A blocking Stop then does `context.append({role:'user', text: reason})` and
  *    re-enqueues the loop - the same continue-with-prompt Claude and Codex give us.
  *    (Kimi allows one such continuation per TURN; `notifyTurnEnded` resets the
- *    latch, and drainForStop returns every fresh message in ONE reason, so one per
- *    turn is exactly what the drain needs.)
+ *    latch, so one-per-turn would be exactly what a Stop-time drain needs.)
+ *
+ * WHAT THIS SHIM ACTUALLY BUYS US TODAY - do not overstate it. In THIS tree the
+ * Stop path never blocks: HookServer's Stop/SubagentStop handler returns `{}`
+ * unconditionally (hooks.ts:220-230) and `drainForStop` (hive.ts:1330) has ZERO
+ * callers - upstream deliberately removed the Stop-time drain. So:
+ *   - Mail delivery rides ENTIRELY on the renderer nudge + pty-quiescence path.
+ *     The `decision:'block'` and `continue:false` branches below have no producer
+ *     on the server side; they are the forward-compatible half.
+ *   - The one blocking reply production DOES emit is the PreToolUse HITL deny
+ *     (hooks.ts:236-247, `permissionDecision:'deny'`), and that is real safety
+ *     surface: it is the third branch, and it is why installKimiHooks failing is
+ *     not cosmetic.
+ *   - Lifecycle events (SessionStart/Stop/PreToolUse/...) still reach HookServer,
+ *     which is what feeds live status and the circuit breaker.
+ * If a Stop-time drain ever returns, this shim already speaks it correctly.
  */
 const KIMI_HOOK_SHIM = `#!/usr/bin/env node
 'use strict';
