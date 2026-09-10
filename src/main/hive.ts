@@ -819,7 +819,17 @@ export class HiveManager {
               // Per-agent KIMI_CODE_HOME (the CODEX_HOME analogue: kimi resolves its
               // data dir as `homeDir ?? KIMI_CODE_HOME ?? ~/.kimi-code`), so the
               // user's own kimi config, sessions and TUI prefs are never mutated.
-              env.KIMI_CODE_HOME = this.installKimiHooks(dir);
+              const kimiHome = this.installKimiHooks(dir);
+              env.KIMI_CODE_HOME = kimiHome.home;
+              // A half-installed bridge used to be a console.error and nothing
+              // else: the spawn went ahead with canReceiveInbox true and no shim.
+              // Same loudness as the proxy-bind failure below, for the same
+              // reason — the operator has to be able to see it from the floor.
+              if (kimiHome.error) {
+                degraded = `${meta.name} is running WITHOUT its hook bridge (${kimiHome.error}). Live status and the operator's tool gate will not reach it — a paused agent can still run tools. Mail still arrives through the nudge. Respawn the agent to try again.`;
+                this.appendLog({ kind: 'bridge-degraded', agentId: meta.id, name: meta.name, provider: meta.provider, shim: 'kimi', error: kimiHome.error });
+                this.emit?.('hive:degraded', { agentId: meta.id, name: meta.name, reason: 'kimi-hooks', message: degraded });
+              }
             }
           } else if (desc.kind === 'proxy') {
             // Stable per-spawn session id, stamped on every synthesized payload so
@@ -889,7 +899,13 @@ export class HiveManager {
           : {
             args: [...preArgs],
             env,
-            degraded: `${meta.name} started WITHOUT the hive protocol: its agent id is not kebab-case, and Kimi rejects the agent file. It will not know it has an inbox.`
+            // Keep any bridge-install failure alongside this one: two things
+            // broke, and dropping the first would hide it from the floor even
+            // though it is in log.jsonl.
+            degraded: [
+              degraded,
+              `${meta.name} started WITHOUT the hive protocol: its agent id is not kebab-case, and Kimi rejects the agent file. It will not know it has an inbox.`
+            ].filter(Boolean).join(' ')
           };
       }
       // If a provider somehow exposes neither a flag nor a positional prompt, spawn bare.
@@ -2353,8 +2369,14 @@ export class HiveManager {
    *       sentinel and installGeminiHooks's `timeout: 30000` are both REJECTED by
    *       validation here. 30 is the value; do not copy either neighbour.
    *
-   *  Returns the KIMI_CODE_HOME path for the caller to put in the worker's env. */
-  private installKimiHooks(dir: string): string {
+   *  Returns the KIMI_CODE_HOME path for the caller to put in the worker's env,
+   *  plus an `error` when the bridge did NOT get installed. The caller MUST
+   *  surface that: `canReceiveInbox: true` with no bridge is the one state this
+   *  provider's flag and this function were shipped together to prevent, and the
+   *  thing lost in silence is not mail (the renderer nudge delivers it anyway) —
+   *  it is the PreToolUse HITL deny. A paused or tool-gated Kimi with no shim
+   *  runs the tools the operator believes are blocked. */
+  private installKimiHooks(dir: string): { home: string; error?: string } {
     const home = join(dir, '.kimi-code');
     try {
       mkdirSync(home, { recursive: true });
@@ -2385,8 +2407,17 @@ export class HiveManager {
         config += `\n[[hooks]]\nevent = "${ev}"\ncommand = '${this.nodeRunUnquoted(shim)}'\ntimeout = 30\n`;
       }
       writeFileSync(join(home, 'config.toml'), config, 'utf8');
-    } catch (e) { console.error('[hive] installKimiHooks failed:', e); }
-    return home;
+    } catch (e) {
+      console.error('[hive] installKimiHooks failed:', e);
+      return { home, error: e instanceof Error ? e.message : String(e) };
+    }
+    // Check the EFFECT, not the absence of a throw: these two files ARE the
+    // bridge. The symlink loop above stays best-effort on purpose (its worst
+    // case is "kimi asks the user to log in"); these are not the same class.
+    for (const f of ['kimi-hook.cjs', 'config.toml']) {
+      if (!existsSync(join(home, f))) return { home, error: `${f} was not written into ${home}` };
+    }
+    return { home };
   }
 
   /** Write the hive protocol as a Kimi AGENT FILE and return its path, or
