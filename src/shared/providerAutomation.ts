@@ -34,9 +34,12 @@ const NO_CONTEXT_COMMANDS: ProviderContextCommands = {
  * THE per-provider context-command table.
  *
  * Deliberately a total `Record<AgentProvider, …>` and NOT a switch with a
- * `default:` arm — the previous switch silently answered `null` for seven of the
- * eleven providers, so auto-compaction quietly did nothing for most of the fleet
- * and nobody found out. A total record makes the compiler stop the next person
+ * `default:` arm — the previous switch silently answered `null` for most of the
+ * providers, so auto-compaction quietly did nothing for most of the fleet and
+ * nobody found out. (This said "seven of the eleven", and the eleven was already
+ * stale when this fork inherited it: the table has THIRTEEN entries in v0.4.6
+ * and thirteen in 0.5.2 — counted, `AGENT_PROVIDER_PRESETS.length`. The ratio is
+ * the lesson; the count was history nobody re-measured.) A total record makes the compiler stop the next person
  * who adds a provider until they have actually looked its commands up.
  *
  * `null` means "we could not establish a command we trust", NOT "we didn't

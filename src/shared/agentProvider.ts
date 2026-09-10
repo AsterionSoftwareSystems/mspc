@@ -108,10 +108,20 @@ export interface AgentProviderPreset {
    *  single switch hive.ensureAgent dispatches on to wire the bridge. */
   hookBridge?: 'agy' | 'codex' | 'grok';
   /** Structured bridge descriptor (the forward-looking replacement for the legacy
-   *  `hookBridge`). Set explicitly only for PROXY-tier providers (qwen) that
-   *  have no hook file to install; agy/codex leave it undefined and `bridgeOf`
-   *  derives `{kind:'hooks'}` from their `hookBridge`. claude/custom leave it
-   *  undefined (no bridge). Prefer `bridgeOf(provider)` over reading this directly. */
+   *  `hookBridge`).
+   *
+   *  COUNTED, because the previous wording — "set explicitly only for PROXY-tier
+   *  providers (qwen)" — is no longer what the table below does. Of the 13
+   *  presets:
+   *    - SIX set this field: kimi, gemini, opencode and pi with `kind:'hooks'`;
+   *      qwen and crush with `kind:'proxy'`. So it is neither "only qwen" nor
+   *      "only proxy" — most of its users are hooks-tier.
+   *    - THREE carry the legacy `hookBridge` instead (codex, grok, antigravity)
+   *      and `bridgeOf` derives `{kind:'hooks'}` from it.
+   *    - FOUR have neither: claude (native `--settings`), cursor (terminal
+   *      nudge only), copilot and custom (nothing at all).
+   *  Prefer `bridgeOf(provider)` over reading this directly — it is the one
+   *  place that knows about both spellings. */
   bridge?: BridgeDescriptor;
   /** The model the GOD orchestrator ("Michael") defaults to when this provider
    *  powers it — surfaced as the picker default and the advisory "give Michael a
@@ -120,11 +130,24 @@ export interface AgentProviderPreset {
    *  Advisory + user-overridable. */
   recommendedOrchestratorModel?: string;
   /** Whether the router may DELIVER inbox mail to this provider (vs bouncing it
-   *  to the god). Requires lifecycle status so the renderer can deliver only at a
-   *  safe idle prompt: Claude natively, Antigravity/Codex/Grok via hook bridges.
-   *  A hookless custom provider cannot expose safe-idle state, so mail bounces.
-   *  Distinct from hiveAware: agy/codex/grok are NOT hiveAware (no Claude injection)
-   *  but CAN receive inbox via their bridge. */
+   *  to the god). COUNTED over the 13 presets: 11 true, 2 false (copilot,
+   *  custom).
+   *
+   *  There is no single mechanism behind a `true`, and the old wording — "a
+   *  hookless provider cannot expose safe-idle state, so mail bounces" — is
+   *  falsified by the table it describes:
+   *    - claude      native lifecycle through `--settings`;
+   *    - NINE        a bridge: 3 via the legacy `hookBridge`, 6 via `bridge`
+   *                  (4 of those hooks-tier, 2 proxy-tier);
+   *    - cursor      NO lifecycle surface at all. Delivery rides the renderer's
+   *                  terminal nudge + pty-quiescence fallback, which its own
+   *                  preset comment states out loud.
+   *  So this flag is a DECLARATION about what the router may do — not evidence
+   *  that the provider has a hook surface. A `true` is only as safe as whatever
+   *  that provider has for idle detection, and for one of them that is the
+   *  nudge path alone.
+   *  Distinct from hiveAware: 12 of the 13 are NOT hiveAware, and 10 of those
+   *  receive mail anyway. */
   canReceiveInbox: boolean;
   /** Whether this provider may drive the GOD/orchestrator role. Defaults to
    *  `canReceiveInbox` when unset — a god that cannot receive mail cannot
