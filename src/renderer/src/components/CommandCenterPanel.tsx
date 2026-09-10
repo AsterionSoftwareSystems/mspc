@@ -34,7 +34,7 @@ import {
   AGENT_PROVIDER_PRESETS,
   type AgentProvider
 } from '@/store/config';
-import { canReceiveInbox } from '@shared/agentProvider';
+import { isGodEligible } from '@shared/agentProvider';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
 
@@ -872,7 +872,12 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                     setEngineModel(preset?.recommendedOrchestratorModel);
                   }}
                 >
-                  {AGENT_PROVIDER_PRESETS.filter((p) => canReceiveInbox(p.id)).map((p) => (
+                  {/* isGodEligible, NOT canReceiveInbox: this Select PERSISTS godProvider
+                      (Apply, below), so it is one of the real god pickers. Receiving mail
+                      is necessary but not sufficient to run the floor — a provider with no
+                      ctx% signal cannot be routed against. Same filter as the models
+                      dropdown above (modelProvidersForAgent) and the onboarding radios. */}
+                  {AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.label}{p.id === 'claude' ? ' ★' : ''}
                     </option>

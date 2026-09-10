@@ -6,6 +6,7 @@ import {
   autoModeFlagForProvider,
   defaultCommandForProvider,
   inferAgentProvider,
+  isGodEligible,
   providerPreset,
   type AgentProvider
 } from '../shared/agentProvider';
@@ -654,6 +655,23 @@ function persistConfig(next: HarnessConfig): HarnessConfig {
 export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
   const current = readConfig();
   const next: HarnessConfig = { ...current, ...patch };
+  // GOD ELIGIBILITY, at the boundary — not in the pickers, which is where it was.
+  // `isGodEligible` used to have exactly one consumer (modelProvidersForAgent, the
+  // per-agent MODEL dropdown) while all three places that actually CHOOSE a god
+  // skipped it: the onboarding radios, the Command Center engine Select, and the
+  // voice `update_setting` allowlist. Those three are filtered now, but a filtered
+  // picker is a courtesy, not a guarantee: this is the one write every one of them
+  // funnels through, so the rule lives here, where the next caller cannot forget
+  // it. Throwing is deliberate — a provider that reports no ctx% leaves the human
+  // routing the floor blind, and silently keeping the old value would look like
+  // the change took. Only a godProvider being SET is checked; a value already on
+  // disk is left alone, so this can never wedge an existing install.
+  if (patch.godProvider !== undefined && !isGodEligible(patch.godProvider)) {
+    throw new Error(
+      `godProvider "${patch.godProvider}" is not god-eligible: that engine reports no `
+      + 'context-window signal, so the hive cannot be routed against it.'
+    );
+  }
   // Project INGESTION — a registered repo is typed by hand ("~/dev/foo") as often
   // as it is picked from the folder dialog. Expand `~` here so the persisted list
   // (and therefore every agent's default cwd) is ABSOLUTE; Node's fs/spawn treat

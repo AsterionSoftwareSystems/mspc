@@ -6,7 +6,7 @@ import { Icon, type IconName } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
 import { ProviderLogo } from './ProviderLogo';
 import { AGENT_PROVIDER_PRESETS, modelsForProvider, type AgentProvider, type HarnessConfig } from '@/store/config';
-import { canReceiveInbox, providerPreset } from '@shared/agentProvider';
+import { isGodEligible, providerPreset } from '@shared/agentProvider';
 import {
   classifyEngineAvailability, engineAvailabilityBadge, engineAvailabilityMessage, engineBlocksOnboarding
 } from '@shared/engineAvailability';
@@ -413,7 +413,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {AGENT_PROVIDER_PRESETS.filter((p) => canReceiveInbox(p.id)).map((p) => {
+                  {/* isGodEligible, NOT canReceiveInbox: this is the FIRST god picker a
+                      user ever sees, and step "finish" persists godProvider straight from
+                      it. A provider that reports no ctx% cannot be routed against. */}
+                  {AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => {
                     const sel = godProvider === p.id;
                     return (
                       <label key={p.id} style={{

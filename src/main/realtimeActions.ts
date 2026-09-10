@@ -37,7 +37,7 @@
 import { ipcMain } from 'electron';
 import type { HiveMessage, HiveTask, Registry } from './hive';
 import type { ScheduledMission } from './config';
-import { inferAgentProvider } from '../shared/agentProvider';
+import { AGENT_PROVIDER_PRESETS, inferAgentProvider, isGodEligible } from '../shared/agentProvider';
 import { clearCommandForProvider } from '../shared/providerAutomation';
 import { resolveGodName } from '../shared/godIdentity';
 
@@ -146,7 +146,16 @@ const SETTING_POLICY: Record<string, {
   // confirm: behavior-changing — echo old→new + distinct token
   autoMode: { tier: 'confirm', type: 'boolean' },
   defaultModel: { tier: 'confirm', type: 'string' },
-  godProvider: { tier: 'confirm', type: 'string' },
+  // Voice is a real god picker: "confirm" here persists godProvider. Restrict it
+  // to the same set the two UI pickers offer — a provider that reports no ctx%
+  // leaves the floor unroutable, and the policy table's own `values` check is the
+  // mechanism that already refuses junk for officeTheme, so the refusal comes out
+  // spoken and names the options instead of throwing out of writeConfig.
+  godProvider: {
+    tier: 'confirm',
+    type: 'string',
+    values: AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => p.id)
+  },
   godModel: { tier: 'confirm', type: 'string' },
   maxConcurrentWorkers: { tier: 'confirm', type: 'number', min: 1, max: 16 },
   costCapTokens: { tier: 'confirm', type: 'number', min: 0, max: 1_000_000_000 },
