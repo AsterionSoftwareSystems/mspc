@@ -4019,7 +4019,18 @@ ipcMain.handle('app:setLoginItem', (_evt, enabled: unknown) => {
 
 // ─── IPC: Slack integration ─────────────────────────────────────────────────
 ipcMain.handle('slack:start', () => startSlackServer());
-ipcMain.handle('slack:stop', () => { stopSlackServer(); return { ok: true }; });
+/** Stop also PERSISTS the off state. Without this the server stops but the
+ *  config still says slackEnabled:true, so Settings turns the pill back on the
+ *  next time it hydrates from config (SettingsModal:550) and the launch check
+ *  (`if (!cfg.slackEnabled || …) stopSlackServer()`) treats the integration as
+ *  wanted. Stop is the user turning the integration OFF, not pausing a process.
+ *  (Start persists the flag from the renderer, in `SettingsModal.startSlack`,
+ *  not here.) */
+ipcMain.handle('slack:stop', () => {
+  writeConfig({ slackEnabled: false });
+  stopSlackServer();
+  return { ok: true };
+});
 /** Current connection state + last Request URL — lets Settings hydrate the
  *  "Connected" badge and re-show the persisted tunnel URL on reopen. */
 ipcMain.handle('slack:status', () => ({ running: slackServer != null, url: lastSlackUrl }));
