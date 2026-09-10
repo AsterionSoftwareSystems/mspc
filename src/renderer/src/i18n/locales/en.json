@@ -240,6 +240,12 @@
       "autoUpdateDesc": "Check GitHub releases and download updates in the background; you choose when to restart. Never restarts on its own.",
       "telemetry": "Anonymous usage stats",
       "telemetryDesc": "A handful of anonymous events (app opened, agent spawned, feature used) — never prompts, code, paths, or agent output. Full list in TELEMETRY.md.",
+      "defaultView": "Default view",
+      "defaultViewDesc": "Office is the pixel look this app is built around. Professional is a denser, dark-first skin for using it as a tool. Same screens, same layout — only the look changes.",
+      "view": {
+        "office": "Office",
+        "professional": "Professional"
+      },
       "language": "Language",
       "languageDesc": "Choose the language for the app interface. English is the default.",
       "dangerZone": "DANGER ZONE",

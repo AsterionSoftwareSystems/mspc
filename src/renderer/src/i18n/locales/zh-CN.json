@@ -240,6 +240,12 @@
       "autoUpdateDesc": "后台检查 GitHub 发布并下载更新；由你选择何时重启。绝不会自行重启。",
       "telemetry": "匿名使用统计",
       "telemetryDesc": "少量匿名事件（打开应用、生成智能体、使用功能）——绝不包含提示词、代码、路径或智能体输出。完整清单见 TELEMETRY.md。",
+      "defaultView": "默认视图",
+      "defaultViewDesc": "“办公室”是本应用一贯的像素外观。“专业”是更紧凑、以深色为主的皮肤，适合把它当作工具来用。界面和布局完全相同——只有外观改变。",
+      "view": {
+        "office": "办公室",
+        "professional": "专业"
+      },
       "language": "语言",
       "languageDesc": "选择应用界面的语言。默认英文。",
       "dangerZone": "危险区",

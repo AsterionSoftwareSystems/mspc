@@ -2,6 +2,7 @@ import { useState, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AGENT_MODELS, type HarnessConfig } from '@/store/config';
 import { useStore } from '@/store/store';
+import { setAppSkin, useAppSkin } from '@/design/skin';
 import {
   CLONE_NODE_BLURB,
   DEFAULT_TRIGGER_MODE,
@@ -197,6 +198,7 @@ const NAV_SECTION_KEYS: Record<Section, string> = {
 export function SettingsModal({ config, onClose, initialSection }: SettingsModalProps) {
   const { t, i18n } = useTranslation();
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
+  const skin = useAppSkin();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<Section>(initialSection ?? 'General');
@@ -1073,6 +1075,43 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             >
                               {arabicTerminal ? t('common.on') : t('common.off')}
                             </PixelButton>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
+
+                      {/* Default view — which SKIN the app wears. Two sets of
+                          values for the same tokens, not two layouts: Office is
+                          the pixel look and the default, Professional is the
+                          denser dark-first one. Lives next to Language because
+                          both answer "how does the app present itself to me".
+                          The switch is instant and per-machine (localStorage),
+                          like the light/dark toggle it sits beside in spirit. */}
+                      <div>
+                        <div style={sectionHead}>
+                          {t('settings.general.defaultView')}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                              {t('settings.general.defaultView')}
+                            </span>
+                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              {t('settings.general.defaultViewDesc')}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                            {(['office', 'professional'] as const).map((id) => (
+                              <PixelButton
+                                key={id}
+                                variant={skin === id ? 'primary' : 'secondary'}
+                                size="sm"
+                                onClick={() => setAppSkin(id)}
+                              >
+                                {t(`settings.general.view.${id}`)}
+                              </PixelButton>
+                            ))}
                           </div>
                         </div>
                       </div>
