@@ -1,9 +1,10 @@
-> ### Michael Scott Paper Company
+> ### Gramercy
 >
 > **A PRIVATE fork of [Munder Difflin](https://github.com/chaitanyagiri/munder-difflin)
 > `v0.4.6` (`64bd64d`), MIT.** Not a rebrand and not a competitor: the same office,
 > with Kimi as a first-class citizen and without auto-update. The fork's name lives
-> in exactly one file — `src/shared/fork.ts` — and is provisional.
+> in `src/shared/fork.ts` for code (this header is prose, so it carries the name
+> as text — markdown cannot import a constant). The house is **Woods and Gramercy**.
 >
 > **What this fork changes, and nothing else:** the Kimi hook bridge and the Enter
 > fix expressed in SOURCE (they existed only as hand-edited bundle bytes, which the

@@ -1,5 +1,5 @@
 import { CSSProperties } from 'react';
-import { FORK_NAME, UPSTREAM, ART_CREDIT } from '@shared/fork';
+import { FORK_NAME, FORK_LONG_NAME, UPSTREAM, ART_CREDIT } from '@shared/fork';
 
 /**
  * Credits — the in-app half of INVARIANT I1.
@@ -31,7 +31,7 @@ export function CreditsSection() {
       </div>
       <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
         <div style={{ marginBottom: 8 }}>
-          <strong>{FORK_NAME}</strong> is a private fork of{' '}
+          <strong>{FORK_NAME}</strong> by {FORK_LONG_NAME} is a private fork of{' '}
           <span style={link} onClick={() => open(UPSTREAM.repo)}>{UPSTREAM.name}</span>{' '}
           {UPSTREAM.tag} ({UPSTREAM.commit}), {UPSTREAM.licence} © 2026 {UPSTREAM.author}.
         </div>

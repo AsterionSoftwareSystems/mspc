@@ -1,7 +1,7 @@
 # NOTICE
 
-**Michael Scott Paper Company** (provisional name — `src/shared/fork.ts`) is a
-PRIVATE fork of **Munder Difflin**.
+**Gramercy**, by **Woods and Gramercy** (both in `src/shared/fork.ts`; this file
+is prose and carries them as text) is a PRIVATE fork of **Munder Difflin**.
 
 ## Upstream
 

@@ -1,17 +1,33 @@
 /**
- * FORK IDENTITY — the one place the name lives.
+ * FORK IDENTITY — the one place the name lives IN CODE.
  *
- * The name is PROVISIONAL and Nicolás decides it. Change `FORK_NAME` here and
- * nothing else needs finding: the README header, the in-app credits screen and
- * the report all read this. Upstream's own product strings (package.json
- * `name`, electron-builder `productName`/`appId`, the window title) are
- * deliberately UNTOUCHED — renaming those is a separate, deliberate step, and
- * doing it now would churn every future diff against upstream for no gain.
+ * `Gramercy` is the product; `Woods and Gramercy` is the house it belongs to,
+ * for the places that want the long form (attribution, credits). Nicolás
+ * decided both, and said they can still be edited — a decision, not a binding.
  *
- * "Michael Scott Paper Company" is the company that forks off Dunder Mifflin,
- * which is exactly this repo's relationship to Munder Difflin.
+ * READ THIS BEFORE TRUSTING THE "ONE PLACE" CLAIM. This file is the one place
+ * the name lives for CODE: every renderer surface that shows it imports from
+ * here, and today that is the credits screen. It is NOT the one place for
+ * PROSE. README.md and NOTICE.md carry the name as literal text, because
+ * markdown cannot import a TypeScript constant — an earlier version of this
+ * comment promised that the README "reads this", which was never possible.
+ * Renaming therefore means: this file, plus those two documents. Two places,
+ * stated, beats one place promised.
+ *
+ * Upstream's own product strings (package.json `name`, electron-builder
+ * `productName`/`appId`, the window title) are deliberately UNTOUCHED —
+ * renaming those is a separate, deliberate step that would churn every future
+ * diff against upstream. NOTE, because it is now an argument on the other
+ * side: the app's config directory comes from `app.getPath('userData')`, which
+ * follows `productName`, so renaming it would also isolate this fork's config
+ * from the running app's. That is a decision for its own card, not a side
+ * effect to slip in here.
  */
-export const FORK_NAME = 'Michael Scott Paper Company';
+export const FORK_NAME = 'Gramercy';
+
+/** The long form, for attribution surfaces that want the house rather than the
+ *  product. Same source of truth as FORK_NAME so the two cannot drift. */
+export const FORK_LONG_NAME = 'Woods and Gramercy';
 
 /**
  * VERSIONING — read this before "fixing" the number.
