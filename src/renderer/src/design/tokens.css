@@ -185,3 +185,126 @@
   /* Hard shadow reads as depth, not void */
   --cth-shadow-hard: 4px 4px 0 rgba(0, 0, 0, 0.45);
 }
+
+/* ── Skin: Professional ──────────────────────────────────────────────────────
+   A SECOND SET OF VALUES for the tokens above. Not a second layout: spacing is
+   byte-identical in both skins, no component changes markup, and Office is
+   untouched and still the default. Stamped as data-cth-skin on <html> by
+   design/skin.ts, switched in Settings → General → Default view.
+
+   Reimplemented from MEASURED NUMBERS (t-368), not copied: the stylesheet that
+   inspired this is compiled artifact whose source was never published, so the
+   numbers — which are facts about a design — are what travelled, and the CSS
+   here is ours.
+
+   CASCADE, and it is the reason the light block carries `:not(...)`. The dark
+   block for Office is `:root[data-cth-theme='dark']` — specificity (0,2,0).
+   A bare `:root[data-cth-skin='professional']` block would tie with it, and a
+   tie is decided by SOURCE ORDER, which is a silent dependency on where in the
+   file a block happens to sit. The `:not([data-cth-theme='dark'])` guard makes
+   the light block (0,3,0) and the dark one (0,3,0) too, so both beat the Office
+   dark block outright and neither depends on ordering.
+
+   WHAT IS NOT HERE, because it was not measured and inventing it would be
+   worse than leaving it: the kit's single amber accent (this app expresses
+   accent PER AGENT — six named hues — so there is no slot for one global
+   accent, and remapping a hue that already means something would be a
+   different change); its control-surface ramp (no such tokens here); the
+   truncated lilac/peach light tints; and the hard shadow, which Office defines
+   as an unblurred 3px offset and which nobody measured for Pro. Everything
+   unset here INHERITS the Office value on purpose. */
+:root[data-cth-skin='professional'] {
+  /* The single most visible change, and it is free: 115 call sites already ask
+     for --cth-font-display, so dropping the pixel face swaps the entire brand
+     voice without touching one of them. Press Start 2P stays LOADED and stays
+     Office's display face; this skin simply does not ask for it. */
+  --cth-font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", sans-serif;
+
+  /* Type — mode-independent. MEASURED REACH: only 8 call sites in this tree read
+     --cth-text-* and 3 read --cth-lh-*, against 629 inline `fontSize:` numbers,
+     so this scale is CORRECT and nearly INERT here. See the report: the "one
+     step denser" half of this skin needs those 629 sites tokenised first, and
+     that is not this commit. */
+  --cth-text-display-lg: 24px;   --cth-lh-display-lg: 30px;
+  --cth-text-display-md: 15px;   --cth-lh-display-md: 20px;
+  --cth-text-display-sm: 11px;   --cth-lh-display-sm: 14px;
+  --cth-text-body-lg:    15px;   --cth-lh-body-lg:    20px;
+  --cth-text-body-md:    14px;   --cth-lh-body-md:    20px;
+  --cth-text-body-sm:    13px;   --cth-lh-body-sm:    18px;
+  --cth-text-mono-md:    12px;   --cth-lh-mono:       18px;
+  --cth-text-mono-sm:    11px;
+
+  /* Corners — mode-independent. Office is square on purpose (every step 2px);
+     here the scale opens up. "Never 0, never 4" is the kit's own rule and the
+     reason the ladder starts at 6. `pill` is for status and count pills only. */
+  --cth-radius-sm:   6px;
+  --cth-radius-md:   8px;
+  --cth-radius-lg:  10px;
+  --cth-radius-xl:  12px;
+  --cth-radius-pill: 999px;
+
+  /* Text that sits ON an accent fill — the one accent value the kit and this
+     app agree on the meaning of. */
+  --cth-on-accent: #17150E;
+}
+
+/* Professional · LIGHT. A 1:1 restatement of the dark set below, which is the
+   primary look. Measured against these surfaces: ink-900 13.2-17.6:1,
+   ink-700 7.5-10.1:1, ink-500 4.2-5.6:1. */
+:root[data-cth-skin='professional']:not([data-cth-theme='dark']) {
+  --cth-cream-50:  #F5F4EF;   /* app ground */
+  --cth-cream-100: #FFFFFF;
+  --cth-cream-200: #ECEAE3;
+  --cth-cream-300: #E2DFD6;
+  --cth-paper-100: #FFFFFF;   /* cards, inputs, terminals */
+  --cth-paper-200: #F7F6F1;
+
+  --cth-ink-900: #1A1916;
+  --cth-ink-700: #44423C;
+  --cth-ink-500: #6B685F;
+  --cth-ink-300: #DEDBD2;   /* borders — see the note in the dark block */
+  --cth-ink-100: #ECEAE3;
+}
+
+/* Professional · DARK — "the primary look" of this skin, and the one it was
+   designed in. Ground is a lifted near-black; structure is meant to come from
+   the SURFACE RAMP rather than from outlines.
+   Measured text contrast, and it is excellent: ink-900 11.9-15.4:1,
+   ink-700 8.4-10.9:1, ink-500 4.2-5.5:1 across all four surfaces.
+
+   ⚠️ THE ONE NUMBER TO LOOK AT THE FIRST TIME ANYONE SEES THIS RENDERED, and it
+   is recorded here rather than quietly changed. `ink-300` is this app's whole
+   structural language — 190 uses in this tree, 97 of them as
+   `inset 0 0 0 1px` hairlines — and at #2E2E32 it measures 1.06-1.37:1 against
+   these surfaces. Office's dark block sits at 3.4-4.0:1 and its comment records
+   why: below ~3:1 a 1px line is not perceivable, and the UI reads as flat
+   washes of grey. The ramp does not compensate either — adjacent surfaces are
+   1.06-1.08:1 apart.
+   It is kept VERBATIM anyway, deliberately: it is a measured value from a
+   coherent design (quiet seams on a graded ramp), nobody has seen ANY of this
+   rendered yet, and replacing someone's measurement with my arithmetic — the
+   nearest value clearing 3.0 on every surface is ~#6C6C70, which is Office's
+   loud hairline and throws the Pro look away — would be substituting a guess
+   for a fact. If it reads flat on a screen, lift THIS line and say so. */
+:root[data-cth-skin='professional'][data-cth-theme='dark'] {
+  --cth-cream-50:  #131315;   /* app ground */
+  --cth-cream-100: #1B1B1E;
+  --cth-cream-200: #232326;
+  --cth-cream-300: #2A2A2E;
+  --cth-paper-100: #1B1B1E;   /* cards, inputs, terminals */
+  --cth-paper-200: #202023;
+
+  --cth-ink-900: #ECEAE3;
+  --cth-ink-700: #C9C6BE;
+  --cth-ink-500: #8E8B83;
+  --cth-ink-300: #2E2E32;   /* ⚠️ see the note above before touching this */
+  --cth-ink-100: #26262A;
+
+  /* Accent tints, dark-tuned. Only the four that were measured are set; lilac's
+     paired tint and peach were truncated in the source measurement, so they
+     INHERIT the Office dark values rather than being invented here. */
+  --cth-coral: #E88CC4;       --cth-coral-light: #3B2431;
+  --cth-sky:   #7DB8E4;       --cth-sky-light:   #1F3238;
+  --cth-lemon: #E2CC55;       --cth-lemon-light: #332C1D;
+  --cth-lilac: #B4A5E8;
+}
