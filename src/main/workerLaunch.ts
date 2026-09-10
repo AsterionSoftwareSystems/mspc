@@ -3,7 +3,7 @@
  * pure function: this exact translation silently killed real workers for days
  * while reporting success, which is what earned it a unit test.
  */
-import { autoModeFlagForProvider, hasAutoModeStance, inferAgentProvider } from '../shared/agentProvider';
+import { autoModeExcludedByArgs, autoModeFlagForProvider, hasAutoModeStance, inferAgentProvider } from '../shared/agentProvider';
 import { tokenizeCommand } from '../shared/commandLine';
 
 export interface WorkerLaunch {
@@ -40,7 +40,14 @@ export function buildWorkerLaunch(opts: {
   // (not substring — copilot's flag starts with `-s`) means the request chose.
   const provider = inferAgentProvider(command, opts.requestProvider);
   const autoFlag = opts.autoMode ? autoModeFlagForProvider(provider) : '';
-  if (autoFlag && !hasAutoModeStance(tokenizeCommand(command), provider)) {
+  // ...and an explicit stance is not the only way the request can refuse the
+  // flag. Some CLIs REJECT the combination outright: `kimi -p … --auto` exits
+  // with "Cannot combine --prompt with --auto" (measured 2026-09-06) before the
+  // process is anything. This line is where the app — not the author — puts the
+  // flag on a command god wrote by hand, so this is where the exclusion has to
+  // be honoured; appending it anyway trades an ask-first worker for no worker.
+  const excluded = autoModeExcludedByArgs(provider, tokenizeCommand(command));
+  if (autoFlag && !hasAutoModeStance(tokenizeCommand(command), provider) && !excluded) {
     command += ` ${autoFlag}`;
   }
   // god authors `command` as a full command LINE ("claude --model … --permission-mode …"),

@@ -79,6 +79,14 @@ export interface AgentProviderPreset {
   /** Flag appended when the floor is in auto (skip-permissions) mode.
    *  PR #54 consumers read this; mirrors `autoModeFlag`. */
   autoFlag?: string;
+  /** Argv tokens this CLI REFUSES to combine with its own auto-mode flag. When
+   *  any of them is already on the command line, the auto flag must be left off
+   *  — the CLI would exit at spawn instead of starting. Kimi is the measured
+   *  case (`kimi -p … --auto` dies with "Cannot combine --prompt with --auto",
+   *  2026-09-06); the field is provider-general because the shape is not
+   *  Kimi-specific, and empty/undefined means "no exclusion", which is the
+   *  honest default for a CLI nobody has measured. */
+  autoModeExcludedBy?: string[];
   /** Claude Code accepts the hive identity injection (`--append-system-prompt`
    *  + hook `--settings`). Other CLIs don't — they spawn with the shared AGENT_*
    *  env only. Gates the Claude-specific spawn injection in hive.ensureAgent.
@@ -291,6 +299,12 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // matching Munder Difflin's autonomous Claude/Codex default.
     autoModeFlag: '--auto',
     autoFlag: '--auto',
+    // MEASURED (2026-09-06): `--prompt`/`-p` and `--auto` are mutually exclusive
+    // in the Kimi CLI — together it exits with "Cannot combine --prompt with
+    // --auto" before the TUI ever comes up. `-p` is print mode (one turn, then
+    // exit), so the combination is meaningless anyway; what matters is that the
+    // failure is at SPAWN, and a user-edited command is all it takes to reach it.
+    autoModeExcludedBy: ['-p', '--prompt'],
     supportsModel: true,
     modelFlag: '--model',
     hiveAware: false,
@@ -739,7 +753,20 @@ export function argsWithAutoModeFlag(args: string[], autoMode: boolean, provider
   const flag = autoModeFlagForProvider(provider);
   if (!flag) return args;
   if (hasAutoModeStance(args, provider)) return args;
+  if (autoModeExcludedByArgs(provider, args)) return args;
   return [...args, ...flag.trim().split(/\s+/)];
+}
+
+/** True when argv already carries a token this provider cannot combine with its
+ *  auto-mode flag (`autoModeExcludedBy`). Attaching the flag anyway does not
+ *  degrade the posture — the CLI exits at spawn and the agent never starts, so
+ *  the toggle must lose to the explicit flag the user typed. Matches the bare
+ *  token AND the `--flag=value` form, since `-p x` and `--prompt=x` are the same
+ *  argument to a CLI parser and only one of them is a bare token. */
+export function autoModeExcludedByArgs(provider: AgentProvider, args: string[]): boolean {
+  const excluded = providerPreset(provider).autoModeExcludedBy ?? [];
+  if (excluded.length === 0) return false;
+  return args.some((a) => excluded.some((x) => a === x || a.startsWith(`${x}=`)));
 }
 
 /** True when argv already states a permission posture for this provider: the

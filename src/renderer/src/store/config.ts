@@ -2,12 +2,14 @@
 // so we don't have to reach into the preload package to type-check.
 import {
   AGENT_PROVIDER_PRESETS,
+  autoModeExcludedByArgs,
   providerPreset,
   inferAgentProvider,
   isClaudeProvider,
   type AgentProvider,
   isGodEligible
 } from '@shared/agentProvider';
+import { tokenizeCommand as tokenize } from '@shared/commandLine';
 import type {
   ContextTriggerConfig,
   OrgTriggerConfig,
@@ -362,6 +364,16 @@ export function buildSpawnCommand(
   // Auto (skip-permissions) mode appends each provider's own flag — Claude's
   // bypassPermissions, Codex's dangerous bypass, Grok's always-approve, Kimi's
   // auto, or agy's skip flag.
-  if (config.autoMode && preset.autoFlag) cmd = `${cmd} ${preset.autoFlag}`;
+  // ...unless the command already carries a flag this CLI refuses to combine
+  // with it. `kimi -p … --auto` exits at spawn with "Cannot combine --prompt
+  // with --auto" (measured 2026-09-06), so appending the flag would not make
+  // the agent more autonomous — it would stop it existing. The explicit flag
+  // the user typed wins over the global toggle; declared per preset, checked
+  // here and in argsWithAutoModeFlag, which is the other place the flag is
+  // attached. This is the fifth piece of the hand-patched bundle the fork owes
+  // upstream in source (t-340): the other four shipped in the bridge commit.
+  if (config.autoMode && preset.autoFlag && !autoModeExcludedByArgs(provider, tokenize(cmd))) {
+    cmd = `${cmd} ${preset.autoFlag}`;
+  }
   return cmd;
 }
