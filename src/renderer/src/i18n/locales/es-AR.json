@@ -1,7 +1,7 @@
 {
   "common": {
-    "on": "sí",
-    "off": "no",
+    "on": "activado",
+    "off": "desactivado",
     "cancel": "cancelar",
     "save": "guardar",
     "close": "cerrar",
