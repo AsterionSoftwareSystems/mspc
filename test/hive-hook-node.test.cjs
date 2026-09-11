@@ -329,8 +329,38 @@ test('a hook fires with NO node on PATH, and its payload reaches HIVE_SOCK', { s
     conn.write(JSON.stringify({ ok: true }) + '\n', () => conn.end());
   });
   server.on('error', () => { /* keep a socket error out of the test process */ });
-  await new Promise((resolve) => server.listen(sock, resolve));
+
+  // THE BIND CAN BE REFUSED, AND THAT USED TO BE INVISIBLE.
+  //
+  // This was `await new Promise((resolve) => server.listen(sock, resolve))`. When
+  // the environment forbids AF_UNIX the listen fails, `server` emits 'error' —
+  // swallowed by the handler directly above — and the success callback NEVER
+  // runs, so that promise stays pending for the life of the process. node:test
+  // then reports the subtest as `failureType: 'cancelledByParent'`, and a
+  // cancelled test does NOT count toward `# fail`: the file exits with
+  // `# tests 10 / # pass 9 / # fail 0`, which reads as a clean run.
+  //
+  // MEASURED, not deduced: a bare `net.createServer().listen(<tmp>/x.sock)` in
+  // that sandbox emits `EPERM: operation not permitted` and neither callback
+  // fires. Outside it the bind succeeds and this test runs for real, which is the
+  // floor's standard anyway — the point is that the two are now distinguishable
+  // instead of both looking green.
+  //
+  // So the promise settles on BOTH outcomes, and a refused bind becomes a SKIP
+  // with its reason. A skip is counted and printed; a cancellation is neither.
+  // Anything else that goes wrong after a successful bind stays a real failure —
+  // this must not become a blanket "if it did not work, never mind".
+  const bind = await new Promise((resolve) => {
+    server.once('error', (err) => resolve({ ok: false, err }));
+    server.listen(sock, () => resolve({ ok: true }));
+  });
   t.after(() => server.close());
+  if (!bind.ok) {
+    t.skip(`cannot bind a unix socket in this environment (${bind.err.code}) — `
+      + 'the hook payload path is unobservable here. Run the suite with the sandbox off, '
+      + 'which is what the floor does, and this exercises the real handshake.');
+    return;
+  }
 
   const env = { PATH: STRIPPED_PATH, HIVE_SOCK: sock, AGENT_ID: 'a1', HOME: home };
   const shim = path.join(home, 'hive/bin/cth-hook.cjs');
@@ -352,6 +382,8 @@ test('a hook fires with NO node on PATH, and its payload reaches HIVE_SOCK', { s
   assert.equal(after.code, 0, `hook failed under a stripped PATH: ${after.stderr}`);
 
   await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.ok(received.length > 0, 'nothing arrived at HIVE_SOCK');
+  assert.ok(received.length > 0,
+    'nothing arrived at HIVE_SOCK. The bind succeeded, so this is the handshake failing rather '
+    + 'than the environment refusing sockets — that case skips above and never reaches here.');
   assert.match(received[0], /"hook_event_name"\s*:\s*"Stop"/);
 });
