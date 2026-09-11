@@ -141,10 +141,52 @@ test('AgentCard: accountLabel rides the existing context line, not a new row', (
   assert.match(src, /const infoLine = .*accountLabel.*` · \$\{accountLabel\}`/);
 });
 
-test('AgentStrip: the label is resolved via profileById, and only when the agent has an account', () => {
+test('AgentStrip: the label comes from the shared agentAccountLabel helper, not a re-inlined lookup', () => {
   const src = read(STRIP);
-  assert.match(src, /import \{ profileById \} from '@shared\/claudeProfiles';/);
-  assert.match(src, /accountLabel=\{a\.account && config \? profileById\(config, a\.account\)\?\.label : undefined\}/);
+  assert.match(src, /import \{ agentAccountLabel \} from '@shared\/claudeProfiles';/);
+  assert.match(src, /accountLabel=\{agentAccountLabel\(a, config\)\}/);
+});
+
+// ── t-481 follow-up (god, 2026-09-11T19-22Z): the same subtle label on focus
+//    mode's roster (FullscreenTerminal's SidebarRow, a SEPARATE component from
+//    AgentCard) — reusing the SAME helper, per "extract it if duplicated". ──
+
+const FST = 'src/renderer/src/components/FullscreenTerminal.tsx';
+
+test('FullscreenTerminal: SidebarRow also uses the shared agentAccountLabel helper', () => {
+  const src = read(FST);
+  assert.match(src, /import \{ agentAccountLabel \} from '@shared\/claudeProfiles';/);
+  const calls = src.match(/accountLabel=\{agentAccountLabel\(a, config\)\}/g) ?? [];
+  assert.equal(calls.length, 2, 'both SidebarRow call sites (gods + repo groups) must pass it');
+});
+
+test('SidebarRow: accountLabel rides the existing model·project line, no new row', () => {
+  const src = read(FST);
+  const i = src.indexOf('function SidebarRow({');
+  assert.ok(i >= 0);
+  const body = src.slice(i, src.indexOf('\nfunction ', i + 1));
+  assert.match(body, /accountLabel\?: string;/, 'the prop must exist on SidebarRow');
+  assert.match(body, /\{basename\(agent\.worktreePath \|\| agent\.cwd\) \|\| agent\.project\}\{accountLabel \? ` · \$\{accountLabel\}` : ''\}/,
+    'appended to the SAME span as the project text, not a sibling element');
+});
+
+test('control: accountLabel is genuinely absent from SidebarRow before this follow-up would have been a no-op check — the prop and its render are BOTH present, not just one', () => {
+  const src = read(FST);
+  const hasProp = /accountLabel\?: string;/.test(src);
+  const hasRender = /agent\.project\}\{accountLabel \? ` · \$\{accountLabel\}` : ''\}/.test(src);
+  assert.ok(hasProp && hasRender);
+});
+
+// ── the shared helper itself: undefined on every "nothing to show" case ────
+
+test('shared/claudeProfiles.ts: agentAccountLabel exists and is used by BOTH callers (no more duplicated lookup)', () => {
+  const src = read('src/shared/claudeProfiles.ts');
+  const i = src.indexOf('export function agentAccountLabel(');
+  assert.ok(i >= 0);
+  const body = src.slice(i, src.indexOf('\n}', i));
+  assert.match(body, /if \(!agent\.account \|\| !cfg\) return undefined;/,
+    'must short-circuit to undefined for an unset account or a missing config — never throw, never a stray label');
+  assert.match(body, /profileById\(cfg, agent\.account\)\?\.label/);
 });
 
 // ── Settings: the section is registered, and the component covers list+add+login+state ──

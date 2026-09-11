@@ -69,6 +69,19 @@ export function profileForDir(cfg: ClaudeAccountConfig, dir: string): ClaudeProf
   return sanitizeClaudeProfiles(cfg.claudeProfiles).find((p) => p.configDir === d);
 }
 
+/** What a roster row shows for an agent's account — subtly, and ONLY when it
+ *  names a real, resolvable, non-default profile. An unset `account`, an id
+ *  that no longer resolves, or a config with zero profiles (the CLI's own
+ *  account is never a config entry) all yield undefined here on purpose: the
+ *  caller appends this to an existing line rather than adding a new one, so
+ *  "nothing to show" must mean "render exactly what was there before" (t-481
+ *  follow-up — shared by AgentCard/AgentStrip and FullscreenTerminal's
+ *  SidebarRow, which used to duplicate this one-liner each). */
+export function agentAccountLabel(agent: { account?: string }, cfg: ClaudeAccountConfig | null | undefined): string | undefined {
+  if (!agent.account || !cfg) return undefined;
+  return profileById(cfg, agent.account)?.label;
+}
+
 /** True when the command's executable is the claude-alt wrapper (bare or by path). */
 export function usesClaudeAltWrapper(command: string | undefined): boolean {
   const first = (command ?? '').trim().split(/\s+/)[0] ?? '';

@@ -23,6 +23,7 @@ import { useAppTheme, toggleAppTheme } from '@/design/theme';
 import type { HarnessConfig } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
 import { FORK_NAME } from '@shared/fork';
+import { agentAccountLabel } from '@shared/claudeProfiles';
 
 /** Roster rail width. A fixed 232px is right on a 14" laptop but reads as a
  *  sliver on a 27" display, where names truncate for no reason — so it tracks
@@ -455,6 +456,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                 onEdit={a.isGod ? undefined : () => setEditAgentId(a.id)}
                 drag={drag}
                 scale={scale}
+                accountLabel={agentAccountLabel(a, config)}
               />
             ))}
             {groups.map(([repoKey, { label, members }]) => (
@@ -492,6 +494,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                     onEdit={a.isGod ? undefined : () => setEditAgentId(a.id)}
                     drag={drag}
                     scale={scale}
+                    accountLabel={agentAccountLabel(a, config)}
                   />
                 ))}
               </div>
@@ -672,7 +675,8 @@ function SidebarRow({
   onNoteChange,
   onEdit,
   drag,
-  scale
+  scale,
+  accountLabel
 }: {
   agent: Agent;
   active: boolean;
@@ -683,6 +687,10 @@ function SidebarRow({
   onEdit?: () => void;
   drag: RowDrag;
   scale: ReturnType<typeof rosterScale>;
+  /** Claude account (t-481 follow-up), already resolved by the caller via
+   *  agentAccountLabel — undefined for the default/unset account, so this
+   *  row looks exactly as it did before the feature existed. */
+  accountLabel?: string;
 }) {
   const { t } = useTranslation();
   const rtl = useRtl();
@@ -834,7 +842,7 @@ function SidebarRow({
               flex: 1, minWidth: 0,
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
             }} title={agent.worktreePath || agent.cwd}>
-              {basename(agent.worktreePath || agent.cwd) || agent.project}
+              {basename(agent.worktreePath || agent.cwd) || agent.project}{accountLabel ? ` · ${accountLabel}` : ''}
             </span>
           </div>
           <ContextBar tokens={agent.contextTokens} limit={agent.contextLimit} accent={agent.accent} />
