@@ -24,9 +24,11 @@
  * Branch feat/realtime-michael. See board.md "🎙 REALTIME MICHAEL".
  */
 import { useSyncExternalStore } from 'react';
-import { RealtimeAgent, RealtimeSession, OpenAIRealtimeWebRTC } from '@openai/agents-realtime';
-import { realtimeReadTools, realtimeSessionSummary } from './tools';
-import { realtimeActionTools } from './actions';
+// TYPE-ONLY on purpose (t-385): the SDK (+ agents-core + ws, ~1.1 MB) and the two
+// tool modules that call its `tool()` are loaded by `loadVoiceModules()` inside
+// connect(), i.e. only when the user arms the voice toggle. A value import here
+// would put all of it back in the initial chunk that every boot parses.
+import type { RealtimeSession } from '@openai/agents-realtime';
 import { resetRealtimeCost, recordRealtimeUsage, endRealtimeCost, isRealtimeIdle, getRealtimeCostSnapshot } from './costStore';
 
 /**
@@ -293,6 +295,16 @@ async function applyOutputSink(el: HTMLAudioElement, deviceId: string | null): P
   }
 }
 
+/** The voice SDK and the tool modules built on it, fetched on first connect. The
+ *  browser caches a resolved import(), so later connects cost nothing. */
+function loadVoiceModules() {
+  return Promise.all([
+    import('@openai/agents-realtime'),
+    import('./tools'),
+    import('./actions')
+  ]);
+}
+
 /**
  * Connect the voice loop: mint an ephemeral token, open the mic (EC/NS/AGC), open a
  * WebRTC RealtimeSession with semantic-VAD turn-taking, and start listening.
@@ -302,6 +314,12 @@ export async function connect(): Promise<void> {
   if (connecting || (session && state.status !== 'off')) return;
   connecting = true;
   setState({ status: 'connecting', error: null });
+  // Started now so the fetch overlaps the token mint and the mic prompt; awaited
+  // right before first use, inside this try, so a failed chunk load takes the same
+  // error path as any other connect failure. The no-op catch only keeps an early
+  // return (mint refused) from surfacing as an unhandled rejection.
+  const voiceModules = loadVoiceModules();
+  voiceModules.catch(() => {});
   try {
     const mint = await window.cth.realtimeMintToken();
     if (!mint.ok) {
@@ -329,6 +347,11 @@ export async function connect(): Promise<void> {
     audioEl.autoplay = true;
     await applyOutputSink(audioEl, state.outputDeviceId);
 
+    const [
+      { RealtimeAgent, RealtimeSession, OpenAIRealtimeWebRTC },
+      { realtimeReadTools, realtimeSessionSummary },
+      { realtimeActionTools }
+    ] = await voiceModules;
     const transport = new OpenAIRealtimeWebRTC({ mediaStream: stream, audioElement: audioEl });
     // Warm-start: a short, best-effort hive snapshot so Michael's first answer is grounded
     // without a tool round-trip (rt-4 realtimeSessionSummary). Returns '' on failure / never throws.
