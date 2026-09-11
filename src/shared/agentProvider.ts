@@ -363,6 +363,19 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // carries only {sessionTitle, uptimeMs}, so this provider reports NO ctx% — by
     // measurement, not by omission. That is also why it is not god-eligible below.
     godEligible: false,
+    // Kimi ships NO npm package — installation is the vendor's own script, so the
+    // native rung is the only one there is. Verified on the docs page already
+    // linked below (moonshotai.github.io/kimi-code, read 2026-09-11), which gives
+    // exactly these two commands and no `npm install -g`. Without either field
+    // engineAvailability classified kimi `not-installable` and the wizard refused
+    // to move on with it, handing the user a manual instruction instead.
+    // The win32 pipe is caret-escaped because this string is wrapped verbatim in
+    // `cmd /d /s /c "…"` (see the field's contract) — the same form the Claude
+    // entry uses. Trusted, hardcoded constants; never user or manifest input.
+    nativeInstallCommand: {
+      posix: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
+      win32: 'powershell -c irm https://code.kimi.com/kimi-code/install.ps1 ^| iex'
+    },
     docsUrl: 'https://moonshotai.github.io/kimi-code/'
   },
   {
