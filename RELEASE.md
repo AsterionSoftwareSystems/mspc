@@ -291,35 +291,41 @@ pull request or filed the bug that led to one.
 
 ## ⤓ Downloads
 
-Latest builds for every platform. The macOS build is **universal**, one DMG that runs on both
-Apple Silicon and Intel.
+**This is a private fork on the 0.4.6 line — it publishes no releases.** The download links
+that used to sit here pointed at upstream's `releases/latest`, which would hand you
+*upstream's* app, not this fork (and 404 besides, since upstream never ships this fork's
+version numbers). Every artifact is **built locally** with electron-builder; these are the
+exact filenames each target produces at the current version:
 
 ### 🍎 macOS
-| Build | File |
+| Build | File (`npm run dist:mac`) |
 |---|---|
-| Universal (Apple Silicon + Intel) | [`Munder-Difflin-0.4.6-mac-universal.dmg`](https://github.com/chaitanyagiri/munder-difflin/releases/latest/download/Munder-Difflin-0.4.6-mac-universal.dmg) |
+| Universal (Apple Silicon + Intel) | `Munder-Difflin-0.4.646-mac-universal.dmg` |
 
 ### 🪟 Windows
-| Build | File |
+| Build | File (`npm run dist:win`) |
 |---|---|
-| Installer (x64), *recommended* | [`Munder-Difflin-0.4.6-win-x64-setup.exe`](https://github.com/chaitanyagiri/munder-difflin/releases/latest/download/Munder-Difflin-0.4.6-win-x64-setup.exe) |
-| Portable (x64, no install) | [`Munder-Difflin-0.4.6-win-x64-portable.exe`](https://github.com/chaitanyagiri/munder-difflin/releases/latest/download/Munder-Difflin-0.4.6-win-x64-portable.exe) |
+| Installer (x64), *recommended* | `Munder-Difflin-0.4.646-win-x64-setup.exe` |
+| Portable (x64, no install) | `Munder-Difflin-0.4.646-win-x64-portable.exe` |
 
 ### 🐧 Linux
-| Build | File |
+| Build | File (`npm run dist:linux`) |
 |---|---|
-| AppImage (x86_64) | [`Munder-Difflin-0.4.6-linux-x86_64.AppImage`](https://github.com/chaitanyagiri/munder-difflin/releases/latest/download/Munder-Difflin-0.4.6-linux-x86_64.AppImage) |
+| AppImage (x86_64) | `Munder-Difflin-0.4.646-linux-x86_64.AppImage` |
 
 ### 📦 Source
-[Source code (zip)](https://github.com/chaitanyagiri/munder-difflin/archive/refs/tags/v0.4.6.zip) ·
-[Source code (tar.gz)](https://github.com/chaitanyagiri/munder-difflin/archive/refs/tags/v0.4.6.tar.gz)
+The source is this private repository itself — clone it; there is no public tarball. The
+upstream base this fork grew from is tag
+[`v0.4.6`](https://github.com/chaitanyagiri/munder-difflin/tree/v0.4.6) of
+chaitanyagiri/munder-difflin.
 
-> **Verify your download:** [`SHA256SUMS.txt`](https://github.com/chaitanyagiri/munder-difflin/releases/latest/download/SHA256SUMS.txt) — then `shasum -a 256 -c SHA256SUMS.txt` (macOS/Linux) or `Get-FileHash` (Windows).
+> **Verify your build:** electron-builder writes a `latest-*.yml` beside each artifact with
+> its sha512 — compare that against `shasum -a 512` (macOS/Linux) or `Get-FileHash` (Windows)
+> of the file you are about to install.
 
-> The filenames above carry a version number, so they only resolve while this is the
-> latest release. If a link 404s you are reading an old release page — grab the current
-> build from the [**releases page**](https://github.com/chaitanyagiri/munder-difflin/releases/latest),
-> which is always right.
+> The filenames above carry the version number from `package.json`, and
+> `npm run check:links` fails the build whenever this section drifts from it — the same gate
+> upstream added after its download table sat three releases stale.
 
 ---
 
