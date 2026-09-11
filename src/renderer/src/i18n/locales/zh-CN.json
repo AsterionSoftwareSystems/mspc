@@ -1617,6 +1617,17 @@
     "confirm": "Import {{count}}",
     "cancel": "cancel",
     "done": "Imported {{count}} as restorable — bring them up with the restore button.",
-    "nothing": "Nothing to import: every agent in the file is already here."
+    "nothing": "Nothing to import: every agent in the file is already here.",
+    "modeMerge": "Merge — add the new agents; everything here stays as it is",
+    "modeReplace": "Replace — the file's agents and settings become this floor's; a backup of the current floor is written first",
+    "settingsInFile": "{{count}} settings in the file — applied only on replace",
+    "replaceBlocked": "Replace needs a quiet floor: {{names}} still running. Stop them, or merge.",
+    "confirmReplace": "Back up and replace ({{count}})",
+    "replaced": "Replaced: {{count}} imported as restorable; the previous ones are archived. Backup of the previous floor: {{path}}",
+    "replaceFailed": "Replace stopped: {{error}}",
+    "wizardImport": "Import a floor…",
+    "wizardImportDesc": "Coming from another machine? Bring its agents and settings along — nothing starts until you restore it.",
+    "wizardLoaded": "{{count}} agents from {{file}} are added when you finish.",
+    "wizardClear": "don't import"
   }
 }

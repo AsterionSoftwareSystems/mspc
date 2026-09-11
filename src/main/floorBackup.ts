@@ -9,7 +9,8 @@
 // (secret-shaped data included), as defence in depth behind the renderer's export.
 
 import type { IpcMain } from 'electron';
-import { readFileSync, statSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { join } from 'path';
 import { MAX_FLOOR_BYTES, findSecretShapes } from '../shared/floorPackage';
 
 export interface FloorBackupDeps {
@@ -20,7 +21,14 @@ export interface FloorBackupDeps {
   openDialog: (evt: unknown) => Promise<string | null>;
   /** hive.ts's cwdValidity — "an ABSOLUTE path that exists as a directory". */
   cwdStatus: (cwd: string) => { valid: boolean; issue: string | null };
+  /** Stage 2 (Replace): the append-only backup folder of the open home
+   *  (roster-backups/), or null when no home is set. */
+  backupDir?: () => string | null;
+  /** Stage 2: copy roster.json into that folder now; its path, or null. */
+  snapshotRoster?: (reason: string) => string | null;
 }
+
+let preRestoreSeq = 0;
 
 export function checkPackageText(text: unknown): string | null {
   if (typeof text !== 'string') return 'not text';
@@ -48,6 +56,24 @@ export function registerFloorBackupIpc(d: FloorBackupDeps): void {
     try { size = statSync(path).size; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
     if (size > MAX_FLOOR_BYTES) return { ok: false, error: `the file is ${size} bytes; a floor package is at most ${MAX_FLOOR_BYTES}` };
     return { ok: true, text: readFileSync(path, 'utf8'), path };
+  });
+  // Stage 2: a Replace writes the CURRENT floor here, and only goes on if this
+  // answered ok. Same folder as the roster's own backups, which is never pruned;
+  // 'wx' means a backup is never written over another one.
+  d.ipcMain.handle('floor:preRestoreBackup', (_evt, text: unknown) => {
+    const bad = checkPackageText(text);
+    if (bad) return { ok: false, error: bad };
+    const dir = d.backupDir?.() ?? null;
+    if (!dir) return { ok: false, error: 'no home folder to back up into' };
+    try {
+      mkdirSync(dir, { recursive: true });
+      preRestoreSeq += 1;
+      const path = join(dir, `pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}-${preRestoreSeq}.mdfloor.json`);
+      writeFileSync(path, text as string, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      return { ok: true, path, rosterCopy: d.snapshotRoster?.('pre-restore') ?? null };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
   });
   d.ipcMain.handle('floor:cwdCheck', (_evt, paths: unknown) => {
     if (!Array.isArray(paths)) return {};

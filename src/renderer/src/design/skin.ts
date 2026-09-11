@@ -12,8 +12,9 @@
  * <html>: office+light, office+dark, professional+light, professional+dark are
  * all real states. tokens.css carries the four blocks.
  *
- * Same shape as design/theme.ts on purpose — one localStorage key, one dataset
- * stamp, one subscribable module — so there is one way to do this in the app
+ * Same shape as design/theme.ts on purpose — one localStorage key (mirrored into
+ * config.json since t-477 D5: see syncSkinWithConfig), one dataset stamp, one
+ * subscribable module — so there is one way to do this in the app
  * rather than two.
  */
 import { useSyncExternalStore } from 'react';
@@ -51,8 +52,58 @@ export function setAppSkin(next: AppSkin): void {
   if (next === skin) return;
   skin = next;
   try { window.localStorage.setItem(LS_KEY, next); } catch { /* noop */ }
+  seenInConfig = next;
+  persist(writeToConfig, next);
   apply();
   subscribers.forEach((fn) => fn());
+}
+
+/** What config.json last said about the skin. Since t-477 (D5) config is where the
+ *  skin LIVES — so a floor package carries it, and a dev run and the packaged app
+ *  share it — while localStorage keeps being read and written exactly as before:
+ *  it paints the first frame (config arrives async) and it is the fallback.
+ *  Nothing is removed from it. */
+let seenInConfig: AppSkin | undefined;
+
+type ConfigWrite = (patch: { appSkin: AppSkin }) => unknown;
+const writeToConfig: ConfigWrite = (patch) => window.cth?.updateConfig?.(patch);
+
+function persist(write: ConfigWrite, next: AppSkin): void {
+  try {
+    void Promise.resolve(write({ appSkin: next })).catch(() => { /* localStorage already has it */ });
+  } catch { /* same */ }
+}
+
+/**
+ * Reconcile with a config just read (boot) or just written (any window, an import).
+ *  - config has a skin, new to us → adopt it (and mirror it into localStorage);
+ *  - config has none, and this origin holds an explicit choice → ONE-TIME migration:
+ *    write that choice to config. Only after onboarding, so a bare first run never
+ *    conjures a config.json; a default (office) is never written.
+ * Idempotent: a second call with the same config does nothing.
+ */
+export function syncSkinWithConfig(
+  cfg: { appSkin?: unknown; onboardingComplete?: unknown } | null | undefined,
+  write: ConfigWrite = writeToConfig
+): 'adopted' | 'migrated' | 'none' {
+  const v = cfg?.appSkin;
+  if (v === 'office' || v === 'professional') {
+    if (v === seenInConfig) return 'none';
+    seenInConfig = v;
+    if (v === skin) return 'none';
+    skin = v;
+    try { window.localStorage.setItem(LS_KEY, v); } catch { /* noop */ }
+    apply();
+    subscribers.forEach((fn) => fn());
+    return 'adopted';
+  }
+  if (seenInConfig !== undefined || !cfg || cfg.onboardingComplete !== true) return 'none';
+  let stored: string | null = null;
+  try { stored = window.localStorage.getItem(LS_KEY); } catch { /* noop */ }
+  if (!(stored === 'office' || stored === 'professional')) return 'none';
+  seenInConfig = skin;
+  persist(write, skin);
+  return 'migrated';
 }
 
 export function useAppSkin(): AppSkin {

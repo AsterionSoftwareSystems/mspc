@@ -85,7 +85,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // UI gained Crush's distinct no-login state, Copilot's TUI-internal /login
   // hint, and the per-agent-home caveat note (+3, all nested in the existing
   // `settings.accounts` section — no new top-level section).
-  assert.equal(EN_KEYS.length, 1341, 'the key count is pinned so a silent gain or loss is visible');
+  // 1341 → 1352 (t-477 stage 2): `floorBackup` gains merge/replace, the pre-restore
+  // backup messages and the first-run wizard's import entry (+11, same section).
+  assert.equal(EN_KEYS.length, 1352, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 53, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

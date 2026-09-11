@@ -101,6 +101,18 @@ const FLOOR_BACKUP_PENDING = [
   'floorBackup.cancel',
   'floorBackup.done',
   'floorBackup.nothing',
+  // t-477 stage 2: merge/replace, the pre-restore backup, the wizard entry.
+  'floorBackup.modeMerge',
+  'floorBackup.modeReplace',
+  'floorBackup.settingsInFile',
+  'floorBackup.replaceBlocked',
+  'floorBackup.confirmReplace',
+  'floorBackup.replaced',
+  'floorBackup.replaceFailed',
+  'floorBackup.wizardImport',
+  'floorBackup.wizardImportDesc',
+  'floorBackup.wizardLoaded',
+  'floorBackup.wizardClear',
 ];
 const UPDATES_PENDING = [
   'toast.downloadedTitle', 'toast.availableTitle', 'toast.restartHint', 'toast.manualHint',

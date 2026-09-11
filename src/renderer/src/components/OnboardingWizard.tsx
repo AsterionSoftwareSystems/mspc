@@ -13,6 +13,7 @@ import {
 import type { ToolStatus } from '@shared/toolCatalog';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { FORK_NAME } from '@shared/fork';
+import { FloorWizardImport, applyWizardFloorImport, wizardFloorSettings, type WizardFloorImport } from './FloorBackupSection';
 
 export interface OnboardingWizardProps {
   onComplete: (config: HarnessConfig) => void;
@@ -110,6 +111,20 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   );
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  // t-477 stage 2: a floor package read on the home step, applied on Finish.
+  const [floorImport, setFloorImport] = useState<WizardFloorImport | null>(null);
+  const onFloorImport = (v: WizardFloorImport | null) => {
+    setFloorImport(v);
+    // The package's god engine pre-fills the orchestrator step, which is then
+    // skipped; finish() still refuses an engine that cannot boot on this machine.
+    const s = v?.pkg.settings;
+    if (s && typeof s.godProvider === 'string') {
+      const prov = s.godProvider as AgentProvider;
+      setGodProvider(prov);
+      setGodModel(typeof s.godModel === 'string' ? s.godModel : providerPreset(prov).recommendedOrchestratorModel);
+    }
+    if (s && typeof s.autoMode === 'boolean') setAutoMode(s.autoMode);
+  };
 
   // Which engine CLIs are actually on this machine. The picker used to record the
   // choice blind; the first check happened when Michael spawned, and for a
@@ -227,6 +242,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       return;
     }
     const next = await window.cth.updateConfig({
+      // An imported floor's whitelisted settings first; the wizard's own answers win.
+      ...wizardFloorSettings(floorImport),
       onboardingComplete: true,
       audience: audience ?? 'technical',
       harnessHome, // the same trimmed value we just mkdir'd, not the raw field
@@ -236,6 +253,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       godModel,
       telemetryEnabled: shareStats
     });
+    // The home folder is written now, so the imported agents land in its roster.
+    if (floorImport) applyWizardFloorImport(floorImport);
     setBusy(false);
     onComplete(next);
   };
@@ -399,6 +418,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
                   {plain ? t('onboarding.home.notePlain') : t('onboarding.home.note')}
                 </div>
+                <FloorWizardImport value={floorImport} onChange={onFloorImport} />
               </>
             )}
 
@@ -817,7 +837,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                         return;
                       }
                       setError(undefined);
-                      setStep(nextStep(step));
+                      // An imported floor already names its orchestrator: skip that step.
+                      setStep(step === 'home' && typeof floorImport?.pkg.settings?.godProvider === 'string' ? 'repos' : nextStep(step));
                     }}
                     disabled={(step === 'persona' && !audience) || (step === 'orchestrator' && engineBlocked)}
                   >

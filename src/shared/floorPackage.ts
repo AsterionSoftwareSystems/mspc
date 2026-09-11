@@ -1,5 +1,6 @@
-// Floor backup/restore — stage 1: the ROSTER travels (t-477; design by Jim,
-// decisions D1–D5 approved by Nicolás).
+// Floor backup/restore — stage 1: the ROSTER travels; stage 2: a WHITELIST of
+// settings travels too, and an import can REPLACE the floor (always after a
+// backup of the current one). t-477; design by Jim, D1–D5 approved by Nicolás.
 //
 // One auditable JSON file. A user can open it and SEE that no secret is in it
 // before mailing it to themselves; that is why it is plain JSON, not a zip.
@@ -17,7 +18,7 @@
 //
 // Pure: no fs, no Electron, no DOM. The file dialogs live in main/floorBackup.ts.
 
-import { isAgentProvider, type AgentProvider } from './agentProvider';
+import { isAgentProvider, isGodEligible, type AgentProvider } from './agentProvider';
 
 export const FLOOR_FORMAT = 'msp-floor';
 export const FLOOR_SCHEMA_VERSION = 1;
@@ -64,6 +65,8 @@ export interface FloorManifest {
 export interface FloorPackage {
   manifest: FloorManifest;
   floor: { godId?: string; agents: FloorAgent[]; archived: FloorAgent[] };
+  /** Stage 2: whitelisted config.json settings (FLOOR_SETTINGS). Absent = none. */
+  settings?: FloorSettings;
 }
 
 /** The whitelist, as data, so the test can pin it and nothing can add to it by accident. */
@@ -71,6 +74,89 @@ export const FLOOR_AGENT_FIELDS = [
   'id', 'name', 'character', 'accent', 'description', 'project', 'goal', 'note',
   'provider', 'model', 'isGod', 'isAssistant', 'onHold', 'cwdHint', 'account'
 ] as const;
+
+// ─── settings (stage 2 — Jim §1.3, the PORTABLE column) ───────────────────────
+
+type SettingCheck = (v: unknown) => boolean;
+const isBool: SettingCheck = (v) => typeof v === 'boolean';
+const num = (min: number, max: number): SettingCheck => (v) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+const oneOf = (...xs: readonly string[]): SettingCheck => (v) => typeof v === 'string' && xs.includes(v);
+const text = (cap: number): SettingCheck => (v) => typeof v === 'string' && v.length > 0 && v.length <= cap;
+const providerModels: SettingCheck = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+  && Object.entries(v as Record<string, unknown>).every(([k, m]) => isAgentProvider(k) && typeof m === 'string' && m.length > 0 && m.length <= 120);
+
+/** The config.json settings a package may carry, each with the check its value
+ *  must pass. NOT here, on purpose — and so REJECTED when a package brings them:
+ *  - the six secret families (slackSigningSecret, slackBotToken, groqApiKey,
+ *    webhookSecret, webhookTriggers[].secret, orgTrigger.apiKey) and integrations;
+ *  - claudeProfiles / defaultClaudeProfileId: a profile is a folder on THIS machine;
+ *  - machine paths and ports: harnessHome, recentHives, registeredRepos,
+ *    providerBaseUrls, knowledgeGraph, slackPort, webhookPort;
+ *  - consent and machine state: onboardingComplete, telemetryEnabled, autoUpdate,
+ *    strongKeepalive, the *Seeded flags;
+ *  - whatever later ends in a spawn or a dispatch (defaultCommand, missions): the
+ *    import never executes anything, and those would, later, unread;
+ *  - connection switches (slackEnabled, webhookEnabled, realtimeVoiceEnabled): a
+ *    connection needs its secret, and that never travels.
+ *  appSkin / appTheme are in config.json since D5, so the look travels too. */
+export const FLOOR_SETTINGS: Readonly<Record<string, SettingCheck>> = {
+  audience: oneOf('technical', 'non-technical'),
+  autoMode: isBool,
+  orchestratorMaySpawn: isBool,
+  defaultModel: text(120),
+  // writeConfig refuses a non-eligible god engine; the package must not carry one.
+  godProvider: (v) => isAgentProvider(v) && isGodEligible(v),
+  godModel: text(120),
+  semanticMemory: isBool,
+  embeddingModel: oneOf('minilm', 'embeddinggemma'),
+  costCapTokens: num(0, 1e13),
+  maxTurns: num(0, 1e6),
+  maxConcurrentWorkers: num(0, 1000),
+  workerIdleTimeoutMinutes: num(0, 1e6),
+  defaultWorkerTokenCap: num(0, 1e13),
+  notifications: isBool,
+  multiWindow: isBool,
+  terminalTheme: oneOf('light', 'dark'),
+  tvShowOffices: isBool,
+  officeTheme: oneOf('office', 'friends', 'brooklyn99', 'siliconvalley', 'got', 'hogwarts'),
+  providerDefaultModels: providerModels,
+  freeflowEnabled: isBool,
+  freeflowModel: text(120),
+  realtimeIdleDisconnectMs: num(0, 86_400_000),
+  reflectEnabled: isBool,
+  reflectIntervalMs: num(0, 30 * 86_400_000),
+  reflectByteTriggerPct: num(0, 100),
+  reflectSectionTrigger: num(0, 1e6),
+  reflectRecentKeep: num(0, 1e6),
+  reflectMinBytes: num(0, 1e9),
+  appSkin: oneOf('office', 'professional'),
+  appTheme: oneOf('light', 'dark')
+};
+export const FLOOR_SETTINGS_FIELDS: readonly string[] = Object.keys(FLOOR_SETTINGS);
+export type FloorSettings = Record<string, unknown>;
+
+const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/** Copy the whitelisted settings out of a config-shaped object, key by key. A
+ *  value that fails its check stays behind — it is never coerced. */
+export function pickFloorSettings(source: Readonly<Record<string, unknown>> | null | undefined): FloorSettings {
+  const out: FloorSettings = {};
+  if (!source || typeof source !== 'object') return out;
+  for (const k of FLOOR_SETTINGS_FIELDS) {
+    if (!hasOwn(source, k)) continue;
+    const v = source[k];
+    if (v === undefined || !FLOOR_SETTINGS[k](v)) continue;
+    out[k] = k === 'providerDefaultModels'
+      ? Object.fromEntries(Object.entries(v as Record<string, string>).filter(([p]) => isAgentProvider(p)))
+      : v;
+  }
+  return out;
+}
+
+/** The config patch a Replace writes: the package's settings, whitelisted again. */
+export function floorSettingsPatch(pkg: FloorPackage): FloorSettings {
+  return pickFloorSettings(pkg.settings);
+}
 
 const CAP = { name: 80, description: 2000, project: 200, goal: 4000, note: 4000, model: 120, cwdHint: 1024, label: 80 };
 
@@ -116,12 +202,21 @@ export function buildFloorPackage(input: {
   platform: string;
   profiles?: ReadonlyArray<{ id: string; label: string }>;
   now?: Date;
+  /** Stage 2: the config to take whitelisted settings from (never copied whole). */
+  settings?: Readonly<Record<string, unknown>> | null;
+  /** The live skin/theme, which win over config's copy of them. */
+  appearance?: { appSkin?: unknown; appTheme?: unknown };
 }): FloorPackage {
   const labels = new Map((input.profiles ?? []).map((p) => [p.id, p.label]));
   const labelOf = (id: string): string | undefined => labels.get(id);
   const seen = new Set<string>();
   const agents = input.agents.filter((a) => !seen.has(a.id) && seen.add(a.id)).map((a) => pickAgent(a, labelOf));
   const archived = input.archived.filter((a) => !seen.has(a.id) && seen.add(a.id)).map((a) => pickAgent(a, labelOf));
+  const settings = pickFloorSettings(input.settings);
+  const look = pickFloorSettings({ appSkin: input.appearance?.appSkin, appTheme: input.appearance?.appTheme });
+  if (look.appSkin !== undefined) settings.appSkin = look.appSkin;
+  if (look.appTheme !== undefined) settings.appTheme = look.appTheme;
+  const hasSettings = Object.keys(settings).length > 0;
   return {
     manifest: {
       format: FLOOR_FORMAT,
@@ -129,10 +224,11 @@ export function buildFloorPackage(input: {
       appVersion: input.appVersion,
       createdAt: (input.now ?? new Date()).toISOString(),
       sourcePlatform: input.platform,
-      sections: ['floor'],
+      sections: hasSettings ? ['floor', 'settings'] : ['floor'],
       counts: { agents: agents.length, archived: archived.length }
     },
-    floor: { ...(input.godId ? { godId: input.godId } : {}), agents, archived }
+    floor: { ...(input.godId ? { godId: input.godId } : {}), agents, archived },
+    ...(hasSettings ? { settings } : {})
   };
 }
 
@@ -141,7 +237,10 @@ export function buildFloorPackage(input: {
 /** Key names that carry secrets (the six config families, Jim §1.3) or machine
  *  identity that must never travel (a profile's dir, a resume key). */
 const SECRET_KEY = /(secret|token|api[-_]?key|password|passwd|credential|oauth|bearer|private[-_]?key|signing|cookie|session[-_]?id|^auth|auth$|authorization)/i;
-const FORBIDDEN_KEY = /^(configDir|CLAUDE_CONFIG_DIR|CODEX_HOME|KIMI_CODE_HOME|secretRef|__proto__|prototype|constructor)$/;
+const FORBIDDEN_KEY = /^(configDir|claudeProfiles|defaultClaudeProfileId|CLAUDE_CONFIG_DIR|CODEX_HOME|KIMI_CODE_HOME|secretRef|__proto__|prototype|constructor)$/;
+/** Whitelisted settings whose NAME trips SECRET_KEY ("token") but whose value is a
+ *  number cap, not a credential. Exact names only; their values are still scanned. */
+const NOT_A_SECRET = new Set(['costCapTokens', 'defaultWorkerTokenCap']);
 /** Values shaped like a live credential, whatever key they hide under. */
 const SECRET_VALUE = /(sk-(ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
 
@@ -153,7 +252,7 @@ export function findSecretShapes(v: unknown, at = '$'): string[] {
   if (Array.isArray(v)) { v.forEach((x, i) => hits.push(...findSecretShapes(x, `${at}[${i}]`))); return hits; }
   if (v && typeof v === 'object') {
     for (const k of Object.keys(v)) {
-      if (SECRET_KEY.test(k) || FORBIDDEN_KEY.test(k)) hits.push(`${at}.${k}`);
+      if ((SECRET_KEY.test(k) && !NOT_A_SECRET.has(k)) || FORBIDDEN_KEY.test(k)) hits.push(`${at}.${k}`);
       hits.push(...findSecretShapes((v as Record<string, unknown>)[k], `${at}.${k}`));
     }
   }
@@ -220,6 +319,18 @@ export function parseFloorPackage(text: string, cats: FloorCatalogs, maxBytes = 
   if (m.schemaVersion < 1) return { ok: false, error: 'unknown schema version' };
   const f = r.floor as Record<string, unknown> | undefined;
   if (!f || !Array.isArray(f.agents)) return { ok: false, error: 'the package has no agents list' };
+  let settings: FloorSettings | undefined;
+  if (r.settings !== undefined) {
+    const sv = r.settings;
+    if (!sv || typeof sv !== 'object' || Array.isArray(sv)) return { ok: false, error: 'settings is not an object' };
+    for (const k of Object.keys(sv)) {
+      // An unknown key is refused, not skipped: the whitelist is the schema.
+      if (!hasOwn(FLOOR_SETTINGS, k)) return { ok: false, error: `settings.${k} is not a setting a floor package carries` };
+      if (!FLOOR_SETTINGS[k]((sv as Record<string, unknown>)[k])) return { ok: false, error: `settings.${k} has a value this app does not accept` };
+    }
+    settings = pickFloorSettings(sv as Record<string, unknown>);
+    if (!Object.keys(settings).length) settings = undefined;
+  }
   const archivedRaw = Array.isArray(f.archived) ? f.archived : [];
   if (f.agents.length + archivedRaw.length > MAX_AGENTS) return { ok: false, error: `more than ${MAX_AGENTS} agents` };
   const agents: FloorAgent[] = [];
@@ -245,10 +356,11 @@ export function parseFloorPackage(text: string, cats: FloorCatalogs, maxBytes = 
         appVersion: typeof m.appVersion === 'string' ? m.appVersion.slice(0, 40) : '?',
         createdAt: typeof m.createdAt === 'string' ? m.createdAt.slice(0, 40) : '',
         sourcePlatform: typeof m.sourcePlatform === 'string' ? m.sourcePlatform.slice(0, 20) : '?',
-        sections: ['floor'],
+        sections: settings ? ['floor', 'settings'] : ['floor'],
         counts: { agents: agents.length, archived: archived.length }
       },
-      floor: { ...(godId ? { godId } : {}), agents, archived }
+      floor: { ...(godId ? { godId } : {}), agents, archived },
+      ...(settings ? { settings } : {})
     }
   };
 }
@@ -270,8 +382,10 @@ export interface FloorMergeRow {
   account: 'none' | 'matched' | 'unknown';
 }
 
-/** What an import WOULD do. Merge only (E1): agents whose id exists are skipped
- *  and listed; god and the prep assistant are skipped — this floor has its own. */
+/** What an import WOULD do: agents whose id is in `existingIds` are skipped and
+ *  listed; god and the prep assistant are skipped — this floor has its own. Merge
+ *  passes every id on the floor; Replace passes only the live ones (the dormant
+ *  ones are being replaced). */
 export function planFloorMerge(pkg: FloorPackage, here: {
   existingIds: ReadonlySet<string>;
   cwdValid: (cwdHint: string) => boolean;
@@ -319,4 +433,53 @@ export function applyFloorMerge(rows: FloorMergeRow[], remap: Readonly<Record<st
       ...(r.account === 'matched' && a.account ? { account: a.account.id } : {})
     };
   });
+}
+
+// ─── replace (stage 2, D2: merge stays preselected) ─────────────────────────
+
+/** Who keeps a Replace from running: anyone live on the floor who is not god or
+ *  the prep assistant. Replace never stops a running agent — it asks for a quiet
+ *  floor instead, and the user stops them or merges. */
+export function replaceBlockers(live: ReadonlyArray<{ id: string; name?: string; isGod?: boolean; isAssistant?: boolean }>): string[] {
+  return live.filter((a) => !a.isGod && !a.isAssistant).map((a) => a.name || a.id);
+}
+
+/** The roster slices after a Replace. Nothing is dropped: every dormant agent of
+ *  the current floor moves to the archive — except one the package brings back
+ *  under the same id, which the imported record supersedes (the pre-restore
+ *  backup keeps the old record; that is exactly how restoring a backup brings
+ *  those agents back). */
+export function replaceRosterSlices<T extends { id: string }>(
+  current: { archived: readonly T[]; restorable: readonly T[] },
+  incoming: readonly T[],
+  liveIds: ReadonlySet<string>,
+  toArchived: (a: T) => T
+): { archived: T[]; restorable: T[]; added: string[]; archivedIds: string[]; superseded: string[] } {
+  const seen = new Set(liveIds);
+  const restorable = incoming.filter((a) => !seen.has(a.id) && (seen.add(a.id), true));
+  const fresh = new Set(restorable.map((a) => a.id));
+  const superseded = [...current.archived, ...current.restorable].filter((a) => fresh.has(a.id)).map((a) => a.id);
+  const moved = current.restorable.filter((a) => !fresh.has(a.id));
+  const kept = new Set<string>();
+  const archived = [...current.archived.filter((a) => !fresh.has(a.id)), ...moved.map(toArchived)]
+    .filter((a) => !kept.has(a.id) && (kept.add(a.id), true));
+  return { archived, restorable, added: restorable.map((a) => a.id), archivedIds: moved.map((a) => a.id), superseded };
+}
+
+export type FloorReplaceResult =
+  | { ok: true; backupPath: string }
+  | { ok: false; error: string; backupPath?: string };
+
+/** A Replace, in the only safe order: the backup of the CURRENT floor is written
+ *  and confirmed first, and nothing changes unless it was. If applying fails after
+ *  the backup, its path still comes back — the old floor can be put back. */
+export async function runFloorReplace(steps: {
+  backup: () => Promise<{ ok: boolean; path?: string; error?: string }>;
+  apply: () => void | Promise<void>;
+}): Promise<FloorReplaceResult> {
+  let b: { ok: boolean; path?: string; error?: string };
+  try { b = await steps.backup(); } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  if (!b || !b.ok || !b.path) return { ok: false, error: b?.error || 'the backup of the current floor was not written' };
+  try { await steps.apply(); } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e), backupPath: b.path }; }
+  return { ok: true, backupPath: b.path };
 }

@@ -1617,6 +1617,17 @@
     "confirm": "Importar {{count}}",
     "cancel": "cancelar",
     "done": "Se importaron {{count}} como restaurables — levantalos con el botón de restaurar.",
-    "nothing": "Nada para importar: todos los agentes del archivo ya están acá."
+    "nothing": "Nada para importar: todos los agentes del archivo ya están acá.",
+    "modeMerge": "Sumar — agrega los agentes nuevos; todo lo de acá queda como está",
+    "modeReplace": "Reemplazar — los agentes y ajustes del archivo pasan a ser los de este piso; antes se guarda un respaldo del piso actual",
+    "settingsInFile": "{{count}} ajustes en el archivo — sólo se aplican al reemplazar",
+    "replaceBlocked": "Reemplazar necesita un piso quieto: {{names}} siguen andando. Frenalos, o sumá.",
+    "confirmReplace": "Respaldar y reemplazar ({{count}})",
+    "replaced": "Reemplazado: se importaron {{count}} como restaurables; los anteriores quedaron archivados. Respaldo del piso anterior: {{path}}",
+    "replaceFailed": "El reemplazo se frenó: {{error}}",
+    "wizardImport": "Importar un piso…",
+    "wizardImportDesc": "¿Venís de otra máquina? Traé sus agentes y ajustes — nada arranca hasta que lo restaures.",
+    "wizardLoaded": "{{count}} agentes de {{file}} se suman cuando termines.",
+    "wizardClear": "no importar"
   }
 }

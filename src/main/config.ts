@@ -318,6 +318,12 @@ export interface HarnessConfig {
    *  `tvShowOffices` is on; otherwise the office theme is used. Unbuilt show
    *  themes fall back to 'office' in the loader. */
   officeTheme?: 'office' | 'friends' | 'brooklyn99' | 'siliconvalley' | 'got' | 'hogwarts';
+  /** App skin and light/dark theme (t-477 D5). They lived only in the renderer's
+   *  localStorage, which is per-origin and per-machine, so a floor package could not
+   *  carry them. The renderer migrates its choice here once and keeps localStorage
+   *  as the first-paint source and the fallback. Unset = office / light. */
+  appSkin?: 'office' | 'professional';
+  appTheme?: 'light' | 'dark';
   /** Per-CLI-provider local/self-hosted base URL (Ollama/LM Studio/vLLM, …) for the
    *  OpenCode/Crush/pi/qwen engines; applied at spawn (config-injection or proxy
    *  upstream). API KEYS are NOT stored here — they live write-only in the secret

@@ -188,17 +188,27 @@ export class RosterStore {
     } catch { /* a reset must never fail on this */ }
   }
 
+  /** Copy roster.json into the backup folder NOW and say where it went (null =
+   *  no roster file, or the copy failed). A floor Replace (t-477) takes one before
+   *  it changes anything. */
+  backupNow(reason: string): string | null {
+    const home = this.home();
+    return home ? this.backup(home, rosterPath(home), reason) : null;
+  }
+
   /** Copy the current roster into the append-only backup folder. Never prunes:
    *  these files are the last line of defence, and a few KB per write is a price
    *  worth paying for that. */
-  private backup(home: string, p: string, reason: string): void {
+  private backup(home: string, p: string, reason: string): string | null {
     try {
-      if (!existsSync(p)) return;
+      if (!existsSync(p)) return null;
       const dir = rosterBackupDir(home);
       mkdirSync(dir, { recursive: true });
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       this.backupSeq += 1;
-      copyFileSync(p, join(dir, `roster-${stamp}-${this.backupSeq}-${reason}.json`));
-    } catch { /* a failed backup must never block the write */ }
+      const dest = join(dir, `roster-${stamp}-${this.backupSeq}-${reason}.json`);
+      copyFileSync(p, dest);
+      return dest;
+    } catch { return null; /* a failed backup must never block the write */ }
   }
 }

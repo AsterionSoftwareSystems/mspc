@@ -334,6 +334,9 @@ export interface HarnessConfig {
   tvShowOffices?: boolean;
   /** Active office map/cast theme (honored only when tvShowOffices is on). */
   officeTheme?: 'office' | 'friends' | 'brooklyn99' | 'siliconvalley' | 'got' | 'hogwarts';
+  /** App skin and light/dark theme (t-477 D5). Mirrors main. */
+  appSkin?: 'office' | 'professional';
+  appTheme?: 'light' | 'dark';
   /** Per-CLI-provider local/self-hosted base URL (Ollama/LM Studio/vLLM, …) for the
    *  OpenCode/Crush/pi/qwen engines; applied at spawn. API KEYS are NOT stored here —
    *  they live write-only in the secret broker. */
@@ -815,6 +818,10 @@ const api = {
     ipcRenderer.invoke('floor:openFile'),
   /** Which of these folders exist here, by hive's own cwd rule. */
   floorCwdCheck: (paths: string[]): Promise<Record<string, boolean>> => ipcRenderer.invoke('floor:cwdCheck', paths),
+  /** t-477 stage 2: before a Replace, write the CURRENT floor (a package) into the
+   *  home's append-only backups; Replace goes on only on ok. */
+  floorPreRestoreBackup: (text: string): Promise<{ ok: boolean; path?: string; rosterCopy?: string | null; error?: string }> =>
+    ipcRenderer.invoke('floor:preRestoreBackup', text),
 
   // ─── Claude accounts (t-480) ─────────────────────────────────────────────
   /** Profiles + login state (by file EXISTENCE only), the default, the CLI's own

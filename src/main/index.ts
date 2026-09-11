@@ -64,7 +64,7 @@ import type { SpawnFailReason } from './analytics';
 import { IntegrationBroker } from './integrationBroker';
 import * as integrations from './integrations';
 import { validateBaseUrl, buildAuthHeaders, resolveUpstreamUrl, secretRefFor, INTEGRATION_TEMPLATES } from '../shared/integrations';
-import { RosterStore } from './roster';
+import { RosterStore, rosterBackupDir } from './roster';
 import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
@@ -3080,7 +3080,9 @@ registerFloorBackupIpc({
     const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   },
-  cwdStatus: (cwd) => hive.cwdStatus(cwd)
+  cwdStatus: (cwd) => hive.cwdStatus(cwd),
+  backupDir: () => { const h = readConfig().harnessHome; return h ? rosterBackupDir(h) : null; },
+  snapshotRoster: (reason) => roster.backupNow(reason)
 });
 
 // Claude accounts (t-480): list / add / register ~/.claude-alt / rename / remove /

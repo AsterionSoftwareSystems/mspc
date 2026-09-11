@@ -20,7 +20,8 @@ import { QuitWarningModal, type ClosingTimeState } from '@/components/QuitWarnin
 import { CompletionToast } from '@/realtime/CompletionToast';
 import { UpdateToast } from '@/components/UpdateToast';
 import { UpdateBadge } from '@/components/UpdateBadge';
-import { useAppTheme, toggleAppTheme } from '@/design/theme';
+import { useAppTheme, toggleAppTheme, syncThemeWithConfig } from '@/design/theme';
+import { syncSkinWithConfig } from '@/design/skin';
 import { SettingsModal, type Section as SettingsSection } from '@/components/SettingsModal';
 import { PixelPanel } from '@/components/PixelPanel';
 import { PixelButton } from '@/components/PixelButton';
@@ -127,6 +128,10 @@ export function App() {
     window.cth.getConfig().then(c => {
       if (cancelled) return;
       setConfig(c);
+      // Skin + theme live in config.json since t-477 (D5): adopt what it says, or
+      // migrate this origin's localStorage choice into it once.
+      syncSkinWithConfig(c);
+      syncThemeWithConfig(c);
       // Mirror the Free Flow flag into the store so the composer mic button shows
       // only when enabled (Settings keeps this in sync on save).
       useStore.getState().setFreeflowEnabled(!!c.freeflowEnabled);
@@ -164,7 +169,12 @@ export function App() {
 
   // Config subscription — the copy loaded above would otherwise go stale the
   // moment anything saves a setting.
-  useEffect(() => window.cth.onConfigChanged(setConfig), []);
+  // A write from any window — or a floor Replace — can carry a new skin/theme.
+  useEffect(() => window.cth.onConfigChanged((c) => {
+    setConfig(c);
+    syncSkinWithConfig(c);
+    syncThemeWithConfig(c);
+  }), []);
 
   // Quit warning subscription
   useEffect(() => window.cth.onCloseRequested((info) => setQuitWarn(info)), []);

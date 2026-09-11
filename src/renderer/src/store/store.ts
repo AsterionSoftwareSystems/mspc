@@ -18,6 +18,7 @@ import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
 import { refocusAfterRemoval, focusOnLoad, restoreFocus } from './focusMode';
 import { chooseRosterSource } from './rosterSource';
+import { replaceRosterSlices } from '@shared/floorPackage';
 
 export type ToolKind =
   | 'Read' | 'Edit' | 'Write' | 'Bash' | 'WebFetch' | 'WebSearch'
@@ -246,6 +247,12 @@ interface State {
    *  id already on this floor (live, archived or restorable) is never touched.
    *  Returns the ids actually added; nothing to add = no write at all. */
   importRestorableAgents: (agents: Agent[]) => string[];
+  /** Floor Replace (t-477 stage 2): the imported agents become the dormant floor
+   *  and every current dormant agent moves to the archive — retained, never
+   *  deleted (replaceRosterSlices). Live agents are never touched; the caller
+   *  refuses a Replace while anyone but god/the assistant is live, and writes the
+   *  pre-restore backup BEFORE calling this. */
+  replaceRestorableAgents: (agents: Agent[]) => { added: string[]; archived: string[]; superseded: string[] };
   reorderAgents: (fromId: string, toId: string) => void; // move agent fromId into toId's slot (AgentStrip drag-reorder) and persist the new order
   /** One-shot request to open a Command-Center tab (e.g. clicking the office
    *  task board → 'tasks'). `seq` makes repeated identical requests distinct. */
@@ -858,6 +865,19 @@ export const useStore = create<State>((set, get) => ({
     persistRestorable(restorableAgents);
     set({ restorableAgents });
     return fresh.map((a) => a.id);
+  },
+  replaceRestorableAgents: (incoming) => {
+    const s = get();
+    const r = replaceRosterSlices(
+      { archived: s.archivedAgents, restorable: s.restorableAgents },
+      incoming,
+      new Set(s.agents.map((a) => a.id)),
+      (a) => ({ ...a, archived: true, status: 'idle' as const, ptyId: undefined })
+    );
+    persistArchived(r.archived);
+    persistRestorable(r.restorable);
+    set({ archivedAgents: r.archived, restorableAgents: r.restorable });
+    return { added: r.added, archived: r.archivedIds, superseded: r.superseded };
   },
   removeRestorableAgent: (id) =>
     set((s) => {

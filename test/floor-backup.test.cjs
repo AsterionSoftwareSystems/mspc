@@ -14,7 +14,7 @@
  * WHAT THIS DOES NOT PROVE: the Settings buttons and the remap table on screen
  * (stage 1 UI is its own commit), the native save/open dialogs (injected here), or
  * the restore flow actually spawning an imported agent (it is the existing
- * useRestoreTeam path, not re-driven). Skin/theme do not travel yet (Jim §1.5, D5).
+ * useRestoreTeam path, not re-driven). Skin/theme travel since stage 2 (floor-backup-e2).
  */
 
 const test = require('node:test');

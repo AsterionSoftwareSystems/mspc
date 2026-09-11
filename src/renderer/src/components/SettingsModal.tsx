@@ -1165,8 +1165,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           the pixel look and the default, Professional is the
                           denser dark-first one. Lives next to Language because
                           both answer "how does the app present itself to me".
-                          The switch is instant and per-machine (localStorage),
-                          like the light/dark toggle it sits beside in spirit. */}
+                          The switch is instant and, like the light/dark toggle
+                          it sits beside in spirit, kept in config.json since
+                          t-477 D5 (localStorage still paints the first frame),
+                          so it travels in a floor package. */}
                       <div>
                         <div style={sectionHead}>
                           {t('settings.general.defaultView')}
