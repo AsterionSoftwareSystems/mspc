@@ -584,61 +584,61 @@
   },
   "onboarding": {
     "titles": {
-      "persona": "WELCOME TO MUNDER DIFFLIN",
-      "welcome": "MEET YOUR OFFICE",
-      "home": "STEP 1 OF 4 · HARNESS HOME",
-      "homePlain": "STEP 1 OF 4 · A HOME FOR THE APP",
-      "orchestrator": "STEP 2 OF 4 · YOUR CLONE'S ENGINE",
-      "orchestratorPlain": "STEP 2 OF 4 · YOUR CLONE",
-      "repos": "STEP 3 OF 4 · YOUR REPOS",
-      "reposPlain": "STEP 3 OF 4 · YOUR PROJECTS",
-      "permissions": "STEP 4 OF 4 · PERMISSIONS & RELIABILITY",
-      "done": "ALL SET"
+      "persona": "BIENVENIDO A MUNDER DIFFLIN",
+      "welcome": "CONOCÉ TU OFICINA",
+      "home": "PASO 1 DE 4 · CASA DEL HARNESS",
+      "homePlain": "PASO 1 DE 4 · UNA CASA PARA LA APP",
+      "orchestrator": "PASO 2 DE 4 · EL MOTOR DE TU CLON",
+      "orchestratorPlain": "PASO 2 DE 4 · TU CLON",
+      "repos": "PASO 3 DE 4 · TUS REPOS",
+      "reposPlain": "PASO 3 DE 4 · TUS PROYECTOS",
+      "permissions": "PASO 4 DE 4 · PERMISOS Y CONTINUIDAD",
+      "done": "LISTO"
     },
     "persona": {
-      "headline": "A CLONE OF YOU, WORKING 24/7",
-      "body": "Munder Difflin turns the CLI agent you already use into a clone of you — one that runs an office of long-running agents and keeps working while you're away. It manages everything around them: context, memory, tasks, triggers, environment, files, and integrations.",
-      "bodyLocal": " Everything runs on this machine.",
-      "ask": "FIRST — WHO ARE YOU? (we'll tailor the setup)",
-      "technicalTitle": "I'M TECHNICAL",
-      "technicalDesc": "I write code or work in a terminal. Show me CLI commands, flags, and model ids.",
-      "nonTechnicalTitle": "I'M NON-TECHNICAL",
-      "nonTechnicalDesc": "I'm in marketing, sales, ops, or just starting out. Explain things in plain language."
+      "headline": "UN CLON TUYO, TRABAJANDO 24/7",
+      "body": "Munder Difflin convierte el agente de CLI que ya usás en un clon tuyo — uno que maneja una oficina de agentes de larga duración y sigue trabajando mientras no estás. Se ocupa de todo lo que los rodea: contexto, memoria, tareas, disparadores, entorno, archivos e integraciones.",
+      "bodyLocal": " Todo corre en esta máquina.",
+      "ask": "PRIMERO — ¿QUIÉN SOS? (adaptamos la configuración)",
+      "technicalTitle": "SOY TÉCNICO",
+      "technicalDesc": "Escribo código o trabajo en una terminal. Mostrame comandos de CLI, flags e ids de modelos.",
+      "nonTechnicalTitle": "NO SOY TÉCNICO",
+      "nonTechnicalDesc": "Trabajo en marketing, ventas, operaciones, o recién arranco. Explicame las cosas en criollo."
     },
     "welcome": {
-      "headline": "YOUR CLONE AND THE FLOOR IT RUNS",
-      "descPlain": "Your clone runs a small office of AI workers, and you watch it all from one screen. Here's what's inside:",
-      "desc": "Your clone coordinates a hive of AI coding agents — persistent, watchable, all local. Here's what's inside:",
+      "headline": "TU CLON Y EL PISO QUE MANEJA",
+      "descPlain": "Tu clon maneja una oficina chica de trabajadores de IA, y vos mirás todo desde una sola pantalla. Esto es lo que hay adentro:",
+      "desc": "Tu clon coordina una colmena de agentes de IA que programan — persistentes, observables y todos locales. Esto es lo que hay adentro:",
       "features": {
         "engines": {
-          "label": "ELEVEN ENGINES, ONE OFFICE",
-          "desc": "Claude Code, Codex, Grok, Kimi, Antigravity, Qwen, OpenCode, Crush, pi, Copilot & Cursor — live agents on one floor.",
-          "descPlain": "Eleven AI assistants — Claude, Codex, Cursor, Gemini, Grok and more — working side by side in one shared office."
+          "label": "ONCE MOTORES, UNA OFICINA",
+          "desc": "Claude Code, Codex, Grok, Kimi, Antigravity, Qwen, OpenCode, Crush, pi, Copilot y Cursor — agentes vivos en un mismo piso.",
+          "descPlain": "Once asistentes de IA — Claude, Codex, Cursor, Gemini, Grok y más — trabajando codo a codo en una oficina compartida."
         },
         "clone": {
-          "label": "{{godName}} IS YOUR CLONE",
-          "desc": "Your clone runs the floor — triages requests, routes tasks, and escalates only what needs you.",
-          "descPlain": "Your clone, {{godName}}, takes your requests, hands work to the right agent, and only interrupts you when it matters."
+          "label": "{{godName}} ES TU CLON",
+          "desc": "Tu clon maneja el piso — tría los pedidos, reparte tareas y sólo te escala lo que te necesita.",
+          "descPlain": "Tu clon, {{godName}}, toma tus pedidos, le pasa el trabajo al agente que corresponde y sólo te interrumpe cuando importa."
         },
         "memory": {
-          "label": "LONG-TERM MEMORY",
-          "desc": "Each agent keeps notes, mined into a shared, searchable MemPalace.",
-          "descPlain": "Agents remember what they've done, so they don't start from scratch every time."
+          "label": "MEMORIA DE LARGO PLAZO",
+          "desc": "Cada agente guarda sus notas, y de ahí se arma un MemPalace compartido y buscable.",
+          "descPlain": "Los agentes se acuerdan de lo que hicieron, así no arrancan de cero cada vez."
         },
         "commandCenter": {
-          "label": "COMMAND CENTER",
-          "desc": "Terminal · Floor · Memory · Activity · Tasks · Triggers in one control surface.",
-          "descPlain": "One dashboard to watch the work, the agents' memory, tasks, and triggers."
+          "label": "CENTRO DE MANDO",
+          "desc": "Terminal · Piso · Memoria · Actividad · Tareas · Disparadores en una sola superficie de control.",
+          "descPlain": "Un tablero para mirar el trabajo, la memoria de los agentes, las tareas y los disparadores."
         },
         "guardrails": {
-          "label": "GUARDRAILS",
-          "desc": "Per-agent token budgets, a steer→constrain→stop circuit breaker, and human approvals.",
-          "descPlain": "Spending limits and safety stops keep agents in check — and they can ask you before big actions."
+          "label": "BARANDAS",
+          "desc": "Presupuestos de tokens por agente, un disyuntor orientar→acotar→frenar, y aprobaciones humanas.",
+          "descPlain": "Límites de gasto y frenos de seguridad mantienen a raya a los agentes — y pueden preguntarte antes de una acción grande."
         },
         "hires": {
-          "label": "READY-MADE HIRES",
-          "desc": "Grab a pre-configured agent from the Agent Gallery and spawn it in one click.",
-          "descPlain": "Hire a ready-made agent from the gallery in one click — no setup needed."
+          "label": "FICHAJES LISTOS",
+          "desc": "Agarrá un agente ya configurado de la Galería de Agentes y abrilo de un clic.",
+          "descPlain": "Contratá un agente ya armado desde la galería con un clic — sin configurar nada."
         }
       }
     },
@@ -646,72 +646,72 @@
       "claude": "Claude Code — Anthropic",
       "codex": "Codex — OpenAI",
       "antigravity": "Antigravity — Google Gemini",
-      "qwen": "Qwen — runs a local Qwen model on your machine",
+      "qwen": "Qwen — corre un modelo Qwen local en tu máquina",
       "gemini": "Gemini CLI - Google Gemini",
-      "cursor": "Cursor Agent CLI — uses your Cursor credits (Luna, Composer, …)"
+      "cursor": "Cursor Agent CLI — usa tus créditos de Cursor (Luna, Composer, …)"
     },
     "home": {
-      "descPlain": "Create a new, empty folder for the app to call home. Everything the app remembers — its own settings and your agents' memory — is stored here. Something like ~/HarnessAgents works well. We'll create it for you if it doesn't exist.",
-      "desc": "Pick a folder where the harness will keep its own files — agent metadata, logs, and any new repos you create from here. Something like ~/HarnessAgents is a fine default. We'll create it if it doesn't exist.",
-      "placeholder": "/path/to/HarnessAgents",
-      "createPick": "create / pick",
-      "pick": "pick",
-      "notePlain": "You won't need to open this folder day-to-day — it's just where the app keeps its notes so nothing is lost when you restart.",
-      "note": "Think of this as the \"town hall.\" The harness pins agent state there so sessions can be picked back up after a restart."
+      "descPlain": "Creá una carpeta nueva y vacía para que la app la use de casa. Todo lo que la app recuerda —sus propios ajustes y la memoria de tus agentes— se guarda acá. Algo como ~/HarnessAgents anda bien. Si no existe, la creamos nosotros.",
+      "desc": "Elegí una carpeta donde el harness guarde sus propios archivos — metadatos de agentes, logs y cualquier repo nuevo que crees desde acá. Algo como ~/HarnessAgents es un buen valor por defecto. Si no existe, la creamos.",
+      "placeholder": "/ruta/a/HarnessAgents",
+      "createPick": "crear / elegir",
+      "pick": "elegir",
+      "notePlain": "No vas a necesitar abrir esta carpeta en el día a día — es sólo donde la app deja sus notas para que no se pierda nada al reiniciar.",
+      "note": "Pensalo como la «municipalidad». El harness fija ahí el estado de los agentes para poder retomar las sesiones después de un reinicio."
     },
     "orchestrator": {
-      "descPlain": "{{godName}} is your clone — he reads your requests, breaks them into tasks, and hands them to the right agent. He's the boss of the floor; you're still the boss of him. Choose which AI engine powers him.",
-      "desc": "{{godName}} is your clone — the boss of the floor you just met. He triages your requests, assigns tasks, and manages the team, while escalating anything that genuinely needs you. Pick the engine and model that power him; give him a longer-context, higher-capability model.",
-      "cliAgentPlain": "A <strong>CLI agent</strong> is an AI coding assistant that runs on your computer — popular ones are Claude Code (Anthropic), Codex (OpenAI) and Antigravity (Google Gemini). <strong>Your clone</strong> is the always-on one that runs your whole office. We recommend Claude Code on Opus 4.8 (1M). You can add or switch the others later.",
-      "cliAgent": "Each option is a <strong>CLI engine</strong> (Claude Code, Codex, Antigravity/Gemini, or a local proxy like Qwen). Engines marked INSTALLED are already on this machine; INSTALLS ON FIRST RUN means the app sets it up when {{godName}} first starts. <strong>Your clone</strong> ({{godName}}) is the engine that orchestrates the whole hive. Recommended: Claude Code · Opus 4.8 · 1M. Other providers can be wired per agent later.",
-      "recommended": "RECOMMENDED",
-      "workersOnly": "WORKERS ONLY",
-      "workersOnlyHint": "Can't drain hive mail yet, so it can't run your clone — still available when hiring workers.",
-      "workersOnlyHintNoContext": "Doesn't report its context window yet, so it can't run your clone — still available when hiring workers.",
-      "model": "Model",
-      "modelNote": "This only sets {{godName}}'s engine. You can run other providers per agent later."
+      "descPlain": "{{godName}} es tu clon — lee tus pedidos, los parte en tareas y se las da al agente que corresponde. Es el jefe del piso; vos seguís siendo el jefe de él. Elegí qué motor de IA lo mueve.",
+      "desc": "{{godName}} es tu clon — el jefe del piso que acabás de conocer. Tría tus pedidos, asigna tareas y maneja al equipo, y te escala solamente lo que de verdad te necesita. Elegí el motor y el modelo que lo mueven; dale un modelo de contexto largo y más capacidad.",
+      "cliAgentPlain": "Un <strong>agente de CLI</strong> es un asistente de IA para programar que corre en tu computadora — los más conocidos son Claude Code (Anthropic), Codex (OpenAI) y Antigravity (Google Gemini). <strong>Tu clon</strong> es el que está siempre prendido y maneja toda tu oficina. Recomendamos Claude Code con Opus 4.8 (1M). Los otros los podés agregar o cambiar después.",
+      "cliAgent": "Cada opción es un <strong>motor de CLI</strong> (Claude Code, Codex, Antigravity/Gemini, o un proxy local como Qwen). Los motores marcados INSTALADO ya están en esta máquina; SE INSTALA AL PRIMER ARRANQUE quiere decir que la app lo configura cuando {{godName}} arranca por primera vez. <strong>Tu clon</strong> ({{godName}}) es el motor que orquesta toda la colmena. Recomendado: Claude Code · Opus 4.8 · 1M. Los otros proveedores se pueden cablear por agente más adelante.",
+      "recommended": "RECOMENDADO",
+      "workersOnly": "SÓLO TRABAJADORES",
+      "workersOnlyHint": "Todavía no puede drenar el correo de la colmena, así que no puede ser tu clon — igual está disponible para contratar trabajadores.",
+      "workersOnlyHintNoContext": "Todavía no reporta su ventana de contexto, así que no puede ser tu clon — igual está disponible para contratar trabajadores.",
+      "model": "Modelo",
+      "modelNote": "Esto define solamente el motor de {{godName}}. Después podés correr otros proveedores por agente."
     },
     "repos": {
-      "descPlain": "Add your projects. A project is simply a folder — it can hold code, documents, notes, or any files you want your agents to work with. You can create a brand-new folder or pick an existing one, and add more anytime.",
-      "desc": "Add the repos you want your agents to work in. Each folder becomes a project (a room on the floor) — multiple agents can share one. You can add more later.",
-      "emptyPlain": "No projects added yet. Optional — you can add one later.",
-      "empty": "No repos added yet. Optional, but recommended.",
-      "addProject": "add a project",
-      "addRepo": "add a repo"
+      "descPlain": "Agregá tus proyectos. Un proyecto es simplemente una carpeta — puede tener código, documentos, notas o cualquier archivo con el que quieras que trabajen tus agentes. Podés crear una carpeta nueva o elegir una que ya tengas, y agregar más cuando quieras.",
+      "desc": "Agregá los repos en los que querés que trabajen tus agentes. Cada carpeta se vuelve un proyecto (una sala del piso) — varios agentes pueden compartir uno. Después podés agregar más.",
+      "emptyPlain": "Todavía no agregaste proyectos. Es opcional — podés agregar uno después.",
+      "empty": "Todavía no agregaste repos. Es opcional, pero conviene.",
+      "addProject": "agregar un proyecto",
+      "addRepo": "agregar un repo"
     },
     "permissions": {
-      "autonomyHead": "HOW MUCH CAN AGENTS DO ON THEIR OWN?",
-      "autoLabelPlain": "LET AGENTS WORK ON THEIR OWN",
-      "autoLabel": "WORK AUTONOMOUSLY (AUTO MODE)",
-      "autoOnPlain": "On. Agents carry out tasks without stopping to ask — the smoothest experience.",
-      "autoOffPlain": "Off. Agents pause and ask you before changing files or running commands.",
-      "autoOn": "On. Agents never pause — Claude runs bypassPermissions, Codex bypasses approvals + sandbox, etc.",
-      "autoOff": "Off. Each agent asks before edits / shell commands (Claude default, codex -a untrusted, …).",
-      "autoNotePlain": "Best when agents work in their own projects. You can change this later, including for individual agents.",
-      "autoNote": "The right default for the \"control room\" experience; a foot-gun on production repos. Override per agent in the Add Agent dialog.",
-      "reliabilityHead": "KEEP THINGS RUNNING WHILE YOU'RE AWAY",
-      "reliabilityDescPlain": "Your agents keep working on a schedule and in live terminals, even when you step away. These settings keep you in the loop and keep things running.",
-      "reliabilityDesc": "Your agents keep working on a schedule and in live terminals. If your computer fully sleeps those timers pause and catch up the moment you're back — nothing is lost, it may just run late.",
-      "keepAwake": "KEEP WORKING WHILE AWAY",
-      "keepAwakeDesc": "Strong keep-alive: stops your computer from sleeping while an agent is live, so schedules and terminals fire on time even when you step away. Uses more battery — best on power. Off by default.",
-      "notifications": "DESKTOP NOTIFICATIONS",
-      "notificationsDesc": "Get pinged when an agent needs you or a terminal needs reviving — even while you're away. Your system may ask permission the first time one fires.",
-      "openAtLogin": "OPEN AT LOGIN",
-      "openAtLoginDesc": "Relaunch the harness after a reboot so scheduled missions resume on their own. No prompt — applies immediately.",
-      "shareStats": "SHARE ANONYMOUS USAGE STATS",
-      "shareStatsDesc": "A handful of anonymous events (app opened, agent spawned, feature used) that help improve Munder Difflin — never prompts, code, file paths, or agent output. Full list in TELEMETRY.md; change anytime in Settings.",
-      "stayAwake": "STAY AWAKE ON POWER (MANUAL)",
-      "stayAwakeDescLinux": "Your desktop environment only lets you set this one yourself. Look for a Power Settings panel (e.g. GNOME Settings → Power, or KDE System Settings → Power Management) and disable automatic sleep/suspend while on power. Without a sleep-preventing setting your machine still truly sleeps — work survives and catches up on wake.",
-      "stayAwakeDescMac": "macOS only lets you set this one yourself. In Battery → Options, turn on \"Prevent automatic sleeping when the display is off\" (on power adapter) so timers keep firing with the display asleep. Without a sleep-preventing setting the Mac still truly sleeps — work survives and catches up on wake.",
-      "stayAwakeDescWindows": "Windows only lets you set this one yourself. In Settings → System → Power & battery → Screen, blank & sleep, set \"On battery power, put my device to sleep\" and \"When plugged in\" to Never (or increase them) so timers keep firing. Without a sleep-preventing setting Windows still truly sleeps — work survives and catches up on wake.",
-      "openBatteryMac": "open Battery settings",
-      "openBatteryWindows": "open Power settings",
-      "setItUp": "set it up",
-      "next": "next"
+      "autonomyHead": "¿CUÁNTO PUEDEN HACER LOS AGENTES POR SU CUENTA?",
+      "autoLabelPlain": "DEJAR QUE LOS AGENTES TRABAJEN SOLOS",
+      "autoLabel": "TRABAJAR DE FORMA AUTÓNOMA (MODO AUTO)",
+      "autoOnPlain": "Sí. Los agentes hacen las tareas sin frenar a preguntar — la experiencia más fluida.",
+      "autoOffPlain": "No. Los agentes frenan y te preguntan antes de cambiar archivos o ejecutar comandos.",
+      "autoOn": "Sí. Los agentes no frenan nunca — Claude corre con bypassPermissions, Codex saltea aprobaciones + sandbox, etc.",
+      "autoOff": "No. Cada agente pregunta antes de editar o de ejecutar comandos (el default de Claude, codex -a untrusted, …).",
+      "autoNotePlain": "Va mejor cuando los agentes trabajan en sus propios proyectos. Podés cambiarlo después, incluso agente por agente.",
+      "autoNote": "Es el default correcto para la experiencia de «sala de control»; es un tiro en el pie sobre repos de producción. Se puede sobrescribir por agente en el diálogo de Agregar agente.",
+      "reliabilityHead": "QUE TODO SIGA ANDANDO MIENTRAS NO ESTÁS",
+      "reliabilityDescPlain": "Tus agentes siguen trabajando con horarios y en terminales vivas, incluso cuando te alejás. Estos ajustes te mantienen al tanto y mantienen todo andando.",
+      "reliabilityDesc": "Tus agentes siguen trabajando con horarios y en terminales vivas. Si tu computadora se duerme del todo, esos temporizadores se pausan y se ponen al día apenas volvés — no se pierde nada, sólo puede llegar tarde.",
+      "keepAwake": "SEGUIR TRABAJANDO MIENTRAS NO ESTÁS",
+      "keepAwakeDesc": "Mantener despierto a full: evita que tu computadora se duerma mientras hay un agente vivo, así los horarios y las terminales disparan a tiempo aunque te vayas. Gasta más batería — mejor enchufado. Apagado por defecto.",
+      "notifications": "NOTIFICACIONES DE ESCRITORIO",
+      "notificationsDesc": "Que te avise cuando un agente te necesita o hay que revivir una terminal — incluso mientras no estás. Tu sistema puede pedirte permiso la primera vez que salte una.",
+      "openAtLogin": "ABRIR AL INICIAR SESIÓN",
+      "openAtLoginDesc": "Volver a abrir el harness después de un reinicio para que las misiones programadas retomen solas. No pregunta nada — se aplica al toque.",
+      "shareStats": "COMPARTIR ESTADÍSTICAS DE USO ANÓNIMAS",
+      "shareStatsDesc": "Un puñado de eventos anónimos (app abierta, agente creado, función usada) que ayudan a mejorar Munder Difflin — nunca prompts, código, rutas de archivos ni salida de los agentes. La lista completa está en TELEMETRY.md; lo podés cambiar cuando quieras en Ajustes.",
+      "stayAwake": "NO DORMIR ESTANDO ENCHUFADO (MANUAL)",
+      "stayAwakeDescLinux": "Este lo tenés que poner vos en tu entorno de escritorio. Buscá un panel de Configuración de energía (por ejemplo GNOME Settings → Power, o KDE System Settings → Power Management) y desactivá el suspender/dormir automático mientras esté enchufada. Sin un ajuste que evite el sueño, tu máquina igual se duerme de verdad — el trabajo sobrevive y se pone al día al despertar.",
+      "stayAwakeDescMac": "Este lo tenés que poner vos en macOS. En Batería → Opciones, activá «Prevent automatic sleeping when the display is off» (con el adaptador de corriente) para que los temporizadores sigan disparando con la pantalla dormida. Sin un ajuste que evite el sueño, la Mac igual se duerme de verdad — el trabajo sobrevive y se pone al día al despertar.",
+      "stayAwakeDescWindows": "Este lo tenés que poner vos en Windows. En Configuración → Sistema → Energía y batería → Pantalla, suspensión y bloqueo, poné «Con batería, suspender el dispositivo» y «Enchufado» en Nunca (o subilos) para que los temporizadores sigan disparando. Sin un ajuste que evite el sueño, Windows igual se duerme de verdad — el trabajo sobrevive y se pone al día al despertar.",
+      "openBatteryMac": "abrir los ajustes de Batería",
+      "openBatteryWindows": "abrir los ajustes de Energía",
+      "setItUp": "configurarlo",
+      "next": "siguiente"
     },
-    "errPickHome": "Pick a harness home folder first.",
-    "errCreateHome": "could not create harness home",
-    "errEngineNotInstalled": "{{label}} is not installed. Install it and press \"check again\", or pick another engine."
+    "errPickHome": "Elegí primero una carpeta casa del harness.",
+    "errCreateHome": "no se pudo crear la casa del harness",
+    "errEngineNotInstalled": "{{label}} no está instalado. Instalalo y apretá «volver a chequear», o elegí otro motor."
   },
   "office": {
     "gpuError": "The office floor lost its GPU context.\n\nToo many terminals are using the GPU at once.\nClose a few agent terminals, or restart the app, to bring it back.",
