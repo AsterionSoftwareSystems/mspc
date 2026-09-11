@@ -2719,13 +2719,17 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // Proxy-tier CLIs (qwen/crush) route their LLM traffic through a loopback sidecar
   // whose UPSTREAM is read from the preset's bridge.baseUrlEnv inside hive.ensureAgent.
   // For the local-LLM path, feed the user's configured base URL as that upstream so the
-  // proxy forwards to their endpoint (Ollama/LM Studio/vLLM). Set on process.env BEFORE
-  // ensureAgent reads it. (Crush's baseUrlEnv is an inert sentinel used ONLY as this
-  // upstream source; its real routing is the per-agent CRUSH_GLOBAL_CONFIG base_url.)
+  // proxy forwards to their endpoint (Ollama/LM Studio/vLLM). Passed to ensureAgent as
+  // an option, read fresh on every spawn. It used to be written into the main
+  // process.env and never deleted, so clearing the field in Settings kept the old
+  // endpoint until restart — and every later spawn inherited it (t-461).
+  // (Crush's baseUrlEnv is an inert sentinel used ONLY as this upstream source; its
+  // real routing is the per-agent CRUSH_GLOBAL_CONFIG base_url.)
+  let proxyUpstream: string | undefined;
   if (opts.hive && (provider === 'crush' || provider === 'qwen')) {
     const bridge = providerPreset(provider).bridge;
     const baseUrl = readConfig().providerBaseUrls?.[provider];
-    if (bridge && bridge.kind === 'proxy' && baseUrl) process.env[bridge.baseUrlEnv] = baseUrl;
+    if (bridge && bridge.kind === 'proxy' && baseUrl) proxyUpstream = baseUrl;
   }
   // If the agent carries hive metadata, provision its workspace and add
   // provider-specific spawn injection. Non-Claude providers get shared AGENT_*
@@ -2752,7 +2756,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           skillsDir: skillsResourceDir(),
           // The shared palace is mutated by the agent's own `mempalace` calls, so
           // the OS sandbox must let it through (empty when memory is off).
-          extraWritableDirs: [memory.env().MEMPALACE_PALACE_PATH].filter((p): p is string => !!p)
+          extraWritableDirs: [memory.env().MEMPALACE_PALACE_PATH].filter((p): p is string => !!p),
+          proxyUpstream
         }
       );
       opts.args = [...(opts.args ?? []), ...inj.args];

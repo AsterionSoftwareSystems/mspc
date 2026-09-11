@@ -650,6 +650,12 @@ export class HiveManager {
        *  MemPalace dir, which `mempalace` mutates). Absolute paths; ignored
        *  for providers without a sandbox. */
       extraWritableDirs?: string[];
+      /** Upstream for a PROXY-tier bridge (qwen/crush): the base URL the user set in
+       *  Settings, passed per spawn. It used to reach here by being written into the
+       *  main process.env, which is never cleared — so emptying the field kept the old
+       *  endpoint until an app restart (t-461). Empty/undefined falls back to the
+       *  inherited env var, then to the cloud default, exactly as before. */
+      proxyUpstream?: string;
     } = {}
   ): Promise<SpawnInjection> {
     const root = this.root();
@@ -860,9 +866,10 @@ export class HiveManager {
             env.HIVE_PROXY_SESSION = sessionId;
             // The CLI normally reads its upstream base URL from `baseUrlEnv`; capture
             // the user's configured value as the sidecar's UPSTREAM, then point the
-            // CLI at the loopback proxy instead. Fall back to the cloud default if
-            // the user hasn't set one.
-            const upstream = process.env[desc.baseUrlEnv]
+            // CLI at the loopback proxy instead. The Settings value comes in as
+            // opts.proxyUpstream (never via process.env: t-461); without one, an
+            // inherited env var, then the cloud default.
+            const upstream = opts.proxyUpstream || process.env[desc.baseUrlEnv]
               || (desc.api === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1');
             // A loopback bind on port 0 fails only transiently (a busy moment, a
             // slow sidecar start past the 4s ceiling), so try a few times before
