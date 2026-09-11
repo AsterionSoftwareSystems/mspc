@@ -1649,16 +1649,16 @@
     "buttonTip": "Delete {{name}} for good: off the floor, the roster and the hive registry"
   },
   "knightRider": {
-    "portraitAlt": "Portrait of {{name}} — art by Nicolás",
+    "portraitAlt": "صورة {{name}} — رسم نيكولاس",
     "roles": {
-      "director": "Director",
-      "fieldOperative": "Field operative",
-      "chiefEngineer": "Chief engineer",
-      "fieldSupport": "Field support",
-      "technicalSpecialist": "Technical specialist",
-      "founder": "Founder",
-      "engineerOperative": "Engineer / operative",
-      "federalAgent": "Federal agent"
+      "director": "مدير",
+      "fieldOperative": "عميل ميداني",
+      "chiefEngineer": "كبيرة المهندسين",
+      "fieldSupport": "دعم ميداني",
+      "technicalSpecialist": "أخصائية تقنية",
+      "founder": "مؤسس",
+      "engineerOperative": "مهندس / عميل",
+      "federalAgent": "عميل فيدرالي"
     }
   }
 }

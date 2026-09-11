@@ -18,3 +18,17 @@ export const KNIGHT_RIDER_IDS: ReadonlySet<string> = new Set([
 export function isKnightRiderCharacter(name: string): name is KnightRiderCharacterName | KnightRiderBenchCharacterName {
   return KNIGHT_RIDER_IDS.has(name);
 }
+
+/** Which of a cast's characters an agent is drawn as (t-500). The agent's own
+ *  character when this cast has it — whatever the user picked is never replaced.
+ *  Otherwise the fallback: the cast's `godCharacter` for god when the theme sets
+ *  one (Knight Rider: Devon), else `defaultCharacter`, for everyone. */
+export function resolveCastCharacter(
+  cast: { byName: Readonly<Record<string, unknown>>; defaultCharacter: string; godCharacter?: string },
+  character: string,
+  isGod: boolean | undefined
+): string {
+  if (Object.prototype.hasOwnProperty.call(cast.byName, character)) return character;
+  if (isGod && cast.godCharacter && Object.prototype.hasOwnProperty.call(cast.byName, cast.godCharacter)) return cast.godCharacter;
+  return cast.defaultCharacter;
+}

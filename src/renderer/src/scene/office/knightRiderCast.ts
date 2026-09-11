@@ -146,6 +146,11 @@ export const KR_CAST_BY_NAME: Record<
  *  a freshly-added agent. Michael is the closest equivalent here. */
 export const KR_DEFAULT_CHARACTER: KnightRiderCharacterName = 'michael-knight';
 
+/** Devon Miles in the boss's chair (t-500): Nicolás put him there when he settled
+ *  the cast. God falls back to him on this theme instead of to Michael — only a
+ *  FALLBACK: a Knight Rider character god was given by hand is kept. */
+export const KR_GOD_CHARACTER: KnightRiderCharacterName = 'devon-miles';
+
 /** PLACEHOLDER mapping — see the file header. Arbitrary by list position:
  *  KNIGHT_RIDER_ALL_CAST[i] borrows OFFICE_CAST[i]'s already-rendered frames
  *  (core 0-7, then the bench continuing the same count). Re-indexed when
@@ -274,5 +279,6 @@ export async function paintKnightRiderPortrait(
 export const KNIGHT_RIDER_THEME_CAST: ThemeCast = {
   byName: KR_CAST_BY_NAME as Record<string, ThemeCastMember>,
   getFrames: getKnightRiderCastFrames,
-  defaultCharacter: KR_DEFAULT_CHARACTER
+  defaultCharacter: KR_DEFAULT_CHARACTER,
+  godCharacter: KR_GOD_CHARACTER
 };

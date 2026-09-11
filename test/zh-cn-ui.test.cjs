@@ -114,19 +114,6 @@ const FLOOR_BACKUP_PENDING = [
   'floorBackup.wizardLoaded',
   'floorBackup.wizardClear',
 ];
-// t-499: the Knight Rider info card (role labels + portrait alt). es-AR is done;
-// this language waits for a human, never an invented string.
-const KNIGHT_RIDER_PENDING = [
-  'knightRider.portraitAlt',
-  'knightRider.roles.director',
-  'knightRider.roles.fieldOperative',
-  'knightRider.roles.chiefEngineer',
-  'knightRider.roles.fieldSupport',
-  'knightRider.roles.technicalSpecialist',
-  'knightRider.roles.founder',
-  'knightRider.roles.engineerOperative',
-  'knightRider.roles.federalAgent',
-];
 const UPDATES_PENDING = [
   'toast.downloadedTitle', 'toast.availableTitle', 'toast.restartHint', 'toast.manualHint',
   'toast.whatsNew', 'toast.readMore', 'toast.star', 'toast.later', 'toast.restarting',
@@ -184,7 +171,6 @@ test('no Chinese string is left as its English source', () => {
     ...QUIT_WARNING_PENDING,
     ...UPDATES_PENDING,
     ...FLOOR_BACKUP_PENDING,
-    ...KNIGHT_RIDER_PENDING,
     ...UPDATE_STATE_PENDING,
     ...APP_SHELL_PENDING,
     'editAgent.title',                       // t-472 addendum: the Edit Agent dialog title

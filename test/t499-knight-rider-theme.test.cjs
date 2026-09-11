@@ -102,9 +102,10 @@ test('the theme is registered — on the Office map as a PLACEHOLDER, with its o
     assert.match(kr, new RegExp(`\\n  ${f}: OFFICE_THEME\\.${f},`), `${f} is the office's (placeholder)`);
   assert.match(kr, /\n  cast: KNIGHT_RIDER_THEME_CAST,/, 'the one field that is its own');
   assert.match(kr, /PLACEHOLDER MAP/, 'said plainly in the code');
-  // Why reusing the seats is clean: the floor resolves an unknown name to the theme's default.
+  // Why reusing the seats is clean: the floor resolves an unknown name to a fallback of
+  // the theme's own cast (since t-500 through resolveCastCharacter; t500 test drives it).
   assert.match(read('src/renderer/src/scene/office/OfficeFloor.tsx'),
-    /theme\.cast\.byName\[agent\.character\] \? agent\.character : theme\.cast\.defaultCharacter/);
+    /const charName = resolveCastCharacter\(theme\.cast, agent\.character, agent\.isGod\);/);
 });
 
 test('selectable: the picker offers it as built, saying the map is a placeholder; every officeTheme gate accepts it', () => {

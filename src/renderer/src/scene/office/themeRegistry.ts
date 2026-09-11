@@ -131,6 +131,12 @@ export interface ThemeCast {
   byName: Record<string, ThemeCastMember>;
   getFrames: (name: string) => Promise<Texture[][]>;
   defaultCharacter: string;
+  /** Optional (t-500): the character GOD falls back to on this theme when god's
+   *  own character is not in this cast — the boss's chair. Unset = god falls back
+   *  to `defaultCharacter` like everyone else, which is exactly what Office and
+   *  Brooklyn 99 do (they do not set it). A character god was GIVEN that this cast
+   *  has is always kept; see resolveCastCharacter. */
+  godCharacter?: string;
 }
 
 /** The full contract a theme must supply. See report §A (theme contract). */

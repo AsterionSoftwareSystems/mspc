@@ -1649,16 +1649,16 @@
     "buttonTip": "Delete {{name}} for good: off the floor, the roster and the hive registry"
   },
   "knightRider": {
-    "portraitAlt": "Portrait of {{name}} — art by Nicolás",
+    "portraitAlt": "{{name}} 的肖像 — 尼古拉斯 绘",
     "roles": {
-      "director": "Director",
-      "fieldOperative": "Field operative",
-      "chiefEngineer": "Chief engineer",
-      "fieldSupport": "Field support",
-      "technicalSpecialist": "Technical specialist",
-      "founder": "Founder",
-      "engineerOperative": "Engineer / operative",
-      "federalAgent": "Federal agent"
+      "director": "主管",
+      "fieldOperative": "外勤特工",
+      "chiefEngineer": "首席工程师",
+      "fieldSupport": "外勤支援",
+      "technicalSpecialist": "技术专家",
+      "founder": "创始人",
+      "engineerOperative": "工程师 / 特工",
+      "federalAgent": "联邦探员"
     }
   }
 }
