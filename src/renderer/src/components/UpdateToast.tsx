@@ -39,6 +39,7 @@ import { Icon } from '@/components/Icon';
 import { summarizeReleaseNotes } from '@shared/releaseNotes';
 import { extractDropHtml } from '@shared/releaseDrop';
 import { ReleaseDrop } from '@/components/ReleaseDrop';
+import { FORK_NAME } from '@shared/fork';
 import type { UpdateStatus } from '@shared/updateState';
 
 /** The toast is the LOUD half — it only interrupts for the two states a user has
@@ -237,7 +238,7 @@ export function UpdateToast() {
       </div>
       <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
         {status.state === 'downloaded'
-          ? 'Restart Munder Difflin whenever you like to apply it — nothing restarts on its own.'
+          ? `Restart ${FORK_NAME} whenever you like to apply it — nothing restarts on its own.`
           : 'This install can’t update itself — grab the new build from the releases page.'}
       </span>
 

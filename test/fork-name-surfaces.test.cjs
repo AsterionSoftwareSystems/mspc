@@ -70,6 +70,35 @@ test('the window title is the fork name — the HTML <title> and the BrowserWind
   assert.doesNotMatch(main, /title:\s*[^,\n]*Munder Difflin/, 'a BrowserWindow still titles itself Munder Difflin');
 });
 
+// t-469: the rest of the user-visible upstream brand. The boot splash is static
+// HTML (no import), so its literals are pinned to FORK_NAME here; every other
+// surface imports it. NOT here, on purpose: the Slack connect steps (they name
+// the user's own Slack app) and agent-facing prompts (they change behaviour).
+test('the boot splash shows the fork name and initials', () => {
+  const html = read('src/renderer/index.html').replace(/<!--[\s\S]*?-->/g, '');
+  const initials = FORK_NAME.split(/\s+/).map((w) => w[0]).join('').toUpperCase();
+  assert.match(html, new RegExp(`<div class="mk">${initials}</div>`), `splash mark must be ${initials}`);
+  assert.match(html, new RegExp(`<div class="title">${FORK_NAME.toUpperCase()}</div>`));
+  assert.doesNotMatch(html, UPSTREAM, 'index.html still shows the upstream name');
+  assert.doesNotMatch(html, /class="mk">MD</, 'the splash mark still reads MD');
+});
+
+test('the logo alts, the update toast and the release drop name the fork via FORK_NAME', () => {
+  for (const [file, imp, needles] of [
+    ['src/renderer/src/main.tsx', "'@shared/fork'", ['img.alt = FORK_NAME;']],
+    ['src/renderer/src/App.tsx', "'@shared/fork'", ['alt={FORK_NAME}']],
+    ['src/renderer/src/components/UpdateToast.tsx', "'@shared/fork'",
+      ['`Restart ${FORK_NAME} whenever you like to apply it']],
+    ['src/renderer/src/components/ReleaseDrop.tsx', "'../../../shared/fork'",
+      ["aria-label={`What's new in ${FORK_NAME} ${version}`}", '{FORK_NAME} <span style={{ color: YELLOW }}>']]
+  ]) {
+    const src = code(file);
+    assert.ok(src.includes(`import { FORK_NAME } from ${imp};`), `${file} must import FORK_NAME`);
+    for (const n of needles) assert.ok(src.includes(n), `${file}: missing ${n}`);
+    assert.ok(!UPSTREAM.test(src), `${file} still renders the upstream name`);
+  }
+});
+
 test('the focus-mode and IDE title bars are built from FORK_NAME, not a literal', () => {
   for (const [file, label] of [
     ['src/renderer/src/components/FullscreenTerminal.tsx', 'FOCUS MODE'],
