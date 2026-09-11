@@ -159,7 +159,9 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
   const addAgentOpen = useStore(s => s.addAgentOpen);
   // Owned HERE, not in Header, purely so the Esc handler below can see it:
   // Esc closing the dialog must not also throw you out of focus mode.
-  const [editAgentOpen, setEditAgentOpen] = useState(false);
+  // t-479: an id, not a boolean — the roster's quick edit opens ANY row's
+  // agent, not only the focused one (the header's edit passes the focused id).
+  const [editAgentId, setEditAgentId] = useState<string | null>(null);
   const setAgentNote = useStore(s => s.setAgentNote);
   const updateAgent = useStore(s => s.updateAgent);
   // The floor strip (and with it the restore button) is hidden behind the
@@ -253,14 +255,14 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
       if (e.key === 'Escape') {
         // A modal above fullscreen owns the interaction until it closes. Without
         // this guard, Esc from the Add Agent form unexpectedly exits fullscreen.
-        if (addAgentOpen || editAgentOpen) return;
+        if (addAgentOpen || editAgentId) return;
         e.preventDefault();
         setFullscreen(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [addAgentOpen, editAgentOpen, setFullscreen]);
+  }, [addAgentOpen, editAgentId, setFullscreen]);
 
   // Focus mode is pointing at something we cannot render. Re-home to another live
   // agent rather than dropping the user out; leave only when nothing is left.
@@ -450,6 +452,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                 active={a.id === agent.id}
                 onClick={() => { select(a.id); setFullscreen(a.id); }}
                 onNoteChange={(note) => setAgentNote(a.id, note)}
+                onEdit={a.isGod ? undefined : () => setEditAgentId(a.id)}
                 drag={drag}
                 scale={scale}
               />
@@ -486,6 +489,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                     active={a.id === agent.id}
                     onClick={() => { select(a.id); setFullscreen(a.id); }}
                     onNoteChange={(note) => setAgentNote(a.id, note)}
+                    onEdit={a.isGod ? undefined : () => setEditAgentId(a.id)}
                     drag={drag}
                     scale={scale}
                   />
@@ -582,10 +586,8 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             </div>
           ) : (
             <>
-              <Header agent={agent} onEdit={() => setEditAgentOpen(true)} />
-              {editAgentOpen && (
-                <EditAgentModal agent={agent} onClose={() => setEditAgentOpen(false)} />
-              )}
+              {/* The dialog itself renders once, at the root (t-479). */}
+              <Header agent={agent} onEdit={() => setEditAgentId(agent.id)} />
 
               {/* #7C — pause / halt / steer. These only existed in the docked
                   sidebar, so going fullscreen took the operator controls away. */}
@@ -614,6 +616,13 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           )}
         </div>
       </div>
+      {/* t-479: focus mode's one EditAgentModal, at the root so it opens from
+          the header's edit AND from any roster row's quick edit — whichever
+          agent (Michael or a worker) the view is showing. Looked up live. */}
+      {(() => {
+        const editing = editAgentId ? agents.find((x) => x.id === editAgentId) : undefined;
+        return editing ? <EditAgentModal agent={editing} onClose={() => setEditAgentId(null)} /> : null;
+      })()}
     </div>
   );
 }
@@ -661,6 +670,7 @@ function SidebarRow({
   active,
   onClick,
   onNoteChange,
+  onEdit,
   drag,
   scale
 }: {
@@ -668,6 +678,9 @@ function SidebarRow({
   active: boolean;
   onClick: () => void;
   onNoteChange: (note: string) => void;
+  /** t-479: double-clicking the portrait opens EditAgentModal for this row's
+   *  agent (the header's edit button is the keyboard path). Unset for god. */
+  onEdit?: () => void;
   drag: RowDrag;
   scale: ReturnType<typeof rosterScale>;
 }) {
@@ -725,7 +738,11 @@ function SidebarRow({
         onDragLeave={() => drag.leave(agent.id)}
         onDrop={(e) => { e.preventDefault(); drag.drop(agent.id); }}
         onDragEnd={drag.end}
-        onClick={onClick}
+        // The 2nd click of a double-click (detail 2) is dropped: the portrait's
+        // double-click opens the editor (t-479), and re-running select +
+        // setFullscreen for the same row adds nothing. Keyboard clicks have
+        // detail 0, so Enter/Space on the row still focus the agent.
+        onClick={(e) => { if (e.detail > 1) return; onClick(); }}
         aria-label={`${agent.name} · ${agent.project}`}
         aria-current={active ? 'true' : undefined}
         style={{
@@ -749,7 +766,7 @@ function SidebarRow({
           transition: 'opacity 120ms ease'
         }}
       >
-        <div style={{
+        <div onDoubleClick={onEdit ? (e) => { e.stopPropagation(); onEdit(); } : undefined} style={{
           width: scale.portrait, height: Math.round(scale.portrait * 1.3), flexShrink: 0,
           background: `var(--cth-${agent.accent}-light)`,
           boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
@@ -978,8 +995,8 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
         <PixelButton variant="secondary" size="sm" onClick={onEdit}>
           <span
             className="cth-tip cth-tip-left cth-tip-wrap"
-            data-tip={`Edit ${agent.name}: their name and face, which engine they run on, and the briefing that tells them what they are for.`}
-            aria-label={`Edit ${agent.name}`}
+            data-tip={t('fullscreenTerminal.editTip', { name: agent.name })}
+            aria-label={t('fullscreenTerminal.editAria', { name: agent.name })}
             style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 0 }}
           >
             <Icon name="edit" />

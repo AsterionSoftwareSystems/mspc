@@ -67,7 +67,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // steps moved out of shared/updateState.ts into `updateState` (+22).
   // 1270 → 1275 (t-475): the rest of EditAgentModal, 5 new editAgent keys; the other
   // 15 strings reuse addAgent.* / common.* (one concept, one word).
-  assert.equal(EN_KEYS.length, 1275, 'the key count is pinned so a silent gain or loss is visible');
+  // 1275 → 1277 (t-479): focus mode's header edit button — its tooltip + aria-label
+  // moved out of hard-coded English into fullscreenTerminal.* (+2).
+  assert.equal(EN_KEYS.length, 1277, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 52, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

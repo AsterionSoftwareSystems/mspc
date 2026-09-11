@@ -130,7 +130,9 @@ test('no Chinese string is left as its English source', () => {
     'editAgent.title',                       // t-472 addendum: the Edit Agent dialog title
     // t-475: the rest of EditAgentModal that has no Add twin (the other 15 reuse addAgent.* / common.*)
     'editAgent.engineHint', 'editAgent.engineNote', 'editAgent.descriptionPlaceholder',
-    'editAgent.saveChanges', 'editAgent.modelCurrent'
+    'editAgent.saveChanges', 'editAgent.modelCurrent',
+    // t-479: focus mode's header edit button, out of hard-coded English. es-AR is done.
+    'fullscreenTerminal.editTip', 'fullscreenTerminal.editAria'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

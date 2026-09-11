@@ -1119,7 +1119,9 @@
     "ideTip": "打开 IDE：浏览并编辑 {{name}} 工作区中的文件，并将他们未提交的更改作为差异查看。",
     "openIdeAria": "打开 IDE",
     "openTerminalTip": "在 {{cwd}} 中打开你的系统终端应用 —— 位于该智能体文件夹中的普通 shell，与该智能体自己的终端相互独立。",
-    "openTerminalAria": "在该智能体的文件夹中打开系统终端"
+    "openTerminalAria": "在该智能体的文件夹中打开系统终端",
+    "editTip": "Edit {{name}}: their name and face, which engine they run on, and the briefing that tells them what they are for.",
+    "editAria": "Edit {{name}}"
   },
   "memoryPanel": {
     "pill": "🧠 记忆",

@@ -1119,7 +1119,9 @@
     "ideTip": "Abrir el IDE: recorré y editá los archivos del espacio de trabajo de {{name}}, y mirá sus cambios sin commitear como diff.",
     "openIdeAria": "Abrir el IDE",
     "openTerminalTip": "Abrí la app de terminal de tu sistema en {{cwd}} — una shell común en la carpeta de este agente, aparte de la terminal propia del agente.",
-    "openTerminalAria": "Abrir una terminal del sistema en la carpeta de este agente"
+    "openTerminalAria": "Abrir una terminal del sistema en la carpeta de este agente",
+    "editTip": "Editá a {{name}}: su nombre y su cara, en qué motor corre y la consigna que le dice para qué está.",
+    "editAria": "Editar a {{name}}"
   },
   "memoryPanel": {
     "pill": "🧠 memoria",
