@@ -306,8 +306,15 @@ export function AgentStrip({ config }: AgentStripProps) {
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {a.name}
                 </span>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>
-                  {a.description ? a.description.slice(0, 24) : ''}
+                {/* CSS ellipsis instead of a hard slice(0, 24), which cut mid-word
+                    with no "…" (unlike the name beside it); the full text rides
+                    the tooltip so nothing is lost (t-468 #11). 160px is about
+                    the old 24 characters at 11px. */}
+                <span
+                  title={a.description || undefined}
+                  style={{ fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}
+                >
+                  {a.description ?? ''}
                 </span>
                 <button
                   onClick={() => useStore.getState().removeRestorableAgent(a.id)}
