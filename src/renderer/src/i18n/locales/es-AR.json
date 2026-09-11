@@ -340,7 +340,7 @@
       "secret": "Secreto",
       "rotate": "rotar",
       "mode": "Modo",
-      "webhooksHint": "Quien llama hace POST a la URL del webhook con su secreto en el header x-md-webhook-secret. Cada uno valida el cuerpo contra su propio esquema JSON — eso se edita en la pestaña Disparadores del Centro de Mando de {{godName}}, donde también vive el historial de todo lo que llegó.",
+      "webhooksHint": "Quien llama hace POST a la URL del webhook con su secreto en el header x-md-webhook-secret. Cada uno valida el cuerpo contra su propio esquema JSON — eso se edita en la pestaña Disparadores del Centro de comando de {{godName}}, donde también vive el historial de todo lo que llegó.",
       "organisation": "Organización",
       "orgKey": "Clave de organización",
       "orgKeyDesc": "Cómo la instalación de un compañero le habla a la tuya.",
@@ -631,7 +631,7 @@
           "descPlain": "Los agentes se acuerdan de lo que hicieron, así no arrancan de cero cada vez."
         },
         "commandCenter": {
-          "label": "CENTRO DE MANDO",
+          "label": "CENTRO DE COMANDO",
           "desc": "Terminal · Piso · Memoria · Actividad · Tareas · Disparadores en una sola superficie de control.",
           "descPlain": "Un tablero para mirar el trabajo, la memoria de los agentes, las tareas y los disparadores."
         },
