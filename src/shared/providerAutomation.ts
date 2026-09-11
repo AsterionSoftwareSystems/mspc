@@ -74,10 +74,28 @@ const CONTEXT_COMMANDS: Record<AgentProvider, ProviderContextCommands> = {
   // records), so prefer it over the alias.
   grok: { compact: '/compact', clear: '/new', compactTakesFocus: true },
 
-  // Moonshot kimi-cli slash-command reference: `/compact` accepts appended
-  // custom instructions ("/compact preserve database-related discussions");
-  // `/clear` (alias /reset) "Clear the current session's context and start a
-  // new conversation". NB `/new` there forks a session rather than discarding.
+  // ⚠️ THIS COMMENT CITED THE WRONG PRODUCT, AND HAD TWO COMMANDS BACKWARDS.
+  // It said it came from a "Moonshot kimi-cli" reference, and noted that "`/new`
+  // there forks a session rather than discarding". The binary this preset spawns
+  // is kimi-code, whose own slash-command reference says the OPPOSITE and was
+  // transcribed into kimiCommands.ts in t-419 (page read 2026-09-11):
+  //     /new   "Start a fresh session, discarding the current context"
+  //     /fork  "Fork a new session from the current one, preserving the full
+  //             conversation history"
+  // So discard is `/new` and it is `/fork` that preserves. They are opposites and
+  // this file had them swapped, which is how `/clear` got chosen below.
+  //
+  // THE VALUES ARE UNCHANGED ON PURPOSE, and that is a decision, not an oversight
+  // (t-434). Two things here are still unverified rather than known false:
+  //   - `/clear` is NOT on kimi-code's reference page. That means UNDOCUMENTED,
+  //     which is not the same as absent — plenty of TUIs keep an alias off the
+  //     table — and the difference can only be settled by running the binary,
+  //     which this floor does not do.
+  //   - `compactTakesFocus: true` claims `/compact` takes appended instructions.
+  //     `/compact` IS documented ("Compact the current conversation context to
+  //     free up token usage") but nothing on that page says it accepts a focus.
+  // Both change what gets TYPED INTO A LIVE TUI, so they wait for a probe rather
+  // than for a plausible argument.
   kimi: { compact: '/compact', clear: '/clear', compactTakesFocus: true },
 
   // antigravity.google/docs/cli/reference (Google's own command table):
