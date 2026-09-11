@@ -69,7 +69,9 @@ for (const code of LOCALES) {
     const extra = keys.filter((k) => !EN_KEYS.includes(k));
     assert.deepEqual(missing, [],
       `${code} is MISSING these keys — i18next will quietly serve English for them, `
-      + 'which is indistinguishable from a deliberate choice to leave them English');
+      + 'which is indistinguishable from a deliberate choice to leave them English. '
+      + 'Before you write the Spanish, read docs/ES-AR-VOICE.md — it is two minutes and '
+      + 'it is why every batch so far sounds like one person.');
     assert.deepEqual(extra, [],
       `${code} has keys English does NOT have — dead weight that looks like coverage `
       + 'and will outlive the next rename of the real key');
@@ -85,6 +87,10 @@ for (const code of LOCALES) {
       + 'Leave the English text in place instead, which is honest and visible.');
   });
 
+  // The voice of es-AR is written down in docs/ES-AR-VOICE.md: voseo, the
+  // tie-breaker (natural over elegant), what is never translated, and what to do
+  // when the ENGLISH string is the one that is wrong. This file is where someone
+  // stands when they are about to break it, so the pointer lives here too.
   test(`${code}: every interpolation from English survives, intact`, () => {
     const data = read(code);
     const at = (obj, k) => k.split('.').reduce((o, p) => (o ?? {})[p], obj);

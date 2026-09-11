@@ -23,6 +23,16 @@
  * an entry to `LANGUAGES` (Settings → General exposes the picker from that
  * list). Give it `dir: 'rtl'` if it is a right-to-left script. No other code
  * needs to change.
+ *
+ * `test/locale-parity.test.cjs` enforces that key tree by FULL PATH — a locale
+ * with the right number of keys and the wrong ones still fails — and also
+ * rejects empty strings and dropped {{interpolations}}. It goes red while a
+ * translation is in progress; that is the progress bar, not a fault.
+ *
+ * Writing or editing Spanish: `docs/ES-AR-VOICE.md`. It carries the decisions
+ * already made (voseo, typography preserved rather than translated, the glossary,
+ * what is never translated) so the fifth person to touch a string does not have
+ * to guess what the first four were doing.
  */
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
