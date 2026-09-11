@@ -71,13 +71,17 @@ function newWebhookId(): string {
   return `wh-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Pixel-aesthetic text input, mirroring AddAgentModal's inputStyle. */
+/** Pixel-aesthetic text input, mirroring AddAgentModal's inputStyle.
+ *  Every field using it also carries `className="cth-input"` (t-470): the
+ *  resting 1px border lives in that class, NOT here, because an inline
+ *  boxShadow outranks the stylesheet and `.cth-input:focus-visible` could then
+ *  never draw its focus border. With `outline: 'none'` below also killing the
+ *  global ring, tabbing through Settings showed no focus at all. */
 const slackInputStyle: CSSProperties = {
   width: '100%',
   padding: '6px 8px 4px',
   background: 'var(--cth-paper-100)',
   border: 'none',
-  boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
   fontFamily: 'var(--cth-font-ui)',
   fontSize: 13,
   color: 'var(--cth-ink-900)',
@@ -1198,6 +1202,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <select
                             value={i18n.language}
                             onChange={(e) => setLanguage(e.target.value)}
+                            className="cth-input"
                             style={slackInputStyle}
                             aria-label={t('settings.general.language')}
                           >
@@ -1354,6 +1359,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             type="number" min="1" step="10" value={maxTurnsVal}
                             onChange={(e) => setMaxTurnsVal(e.target.value)}
                             placeholder={t('settings.agentsModels.unlimited')}
+                            className="cth-input"
                             style={{ ...slackInputStyle, width: 120 }}
                           />
                           <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.agentsModels.blankUnlimited')}</span>
@@ -1428,6 +1434,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 type="number" min="0" step="100000" value={agentBudget}
                                 onChange={(e) => setAgentBudget(e.target.value)}
                                 placeholder={t('settings.autonomy.budgetPlaceholder')}
+                                className="cth-input"
                                 style={{ ...slackInputStyle, width: 180 }}
                               />
                               <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
@@ -1440,6 +1447,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 type="number" min="0" step="1000" value={velocityCeiling}
                                 onChange={(e) => setVelocityCeiling(e.target.value)}
                                 placeholder={t('settings.autonomy.velocityPlaceholder')}
+                                className="cth-input"
                                 style={{ ...slackInputStyle, width: 180 }}
                               />
                             </label>
@@ -1449,6 +1457,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 type="number" min="0" step="5" value={brkRepeated}
                                 onChange={(e) => setBrkRepeated(e.target.value)}
                                 placeholder={t('settings.autonomy.defaultPlaceholder')}
+                                className="cth-input"
                                 style={{ ...slackInputStyle, width: 140 }}
                               />
                             </label>
@@ -1458,6 +1467,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 type="number" min="0" step="5" value={brkErrStorm}
                                 onChange={(e) => setBrkErrStorm(e.target.value)}
                                 placeholder={t('settings.autonomy.defaultPlaceholder')}
+                                className="cth-input"
                                 style={{ ...slackInputStyle, width: 140 }}
                               />
                             </label>
@@ -1627,6 +1637,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                   value={slackSecret}
                                   onChange={(e) => setSlackSecret(e.target.value)}
                                   placeholder={t('settings.connections.signingSecretPlaceholder')}
+                                  className="cth-input"
                                   style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                 />
                               </label>
@@ -1638,6 +1649,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                   value={slackBotToken}
                                   onChange={(e) => setSlackBotToken(e.target.value)}
                                   placeholder="xoxb-..."
+                                  className="cth-input"
                                   style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                 />
                               </label>
@@ -1650,6 +1662,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                   value={slackChannel}
                                   onChange={(e) => setSlackChannel(e.target.value)}
                                   placeholder={t('settings.connections.channelPlaceholder')}
+                                  className="cth-input"
                                   style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                 />
                               </label>
@@ -1660,6 +1673,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                   value={slackPort}
                                   onChange={(e) => setSlackPort(e.target.value)}
                                   placeholder="3847"
+                                  className="cth-input"
                                   style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                 />
                               </label>
@@ -1713,6 +1727,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                     readOnly
                                     value={tunnelUrl}
                                     onFocus={(e) => e.currentTarget.select()}
+                                    className="cth-input"
                                     style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 12 }}
                                   />
                                   <PixelButton variant="secondary" size="sm" onClick={copyTunnel} disabled={!tunnelUrl}>{t('common.copy')}</PixelButton>
@@ -1816,6 +1831,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                       onChange={(e) => { void patchWebhook(w.id, { name: e.target.value }, false); }}
                                       onBlur={() => { void applyWebhooks(webhookTriggers); }}
                                       placeholder={t('settings.connections.namePlaceholder')}
+                                      className="cth-input"
                                       style={{ ...slackInputStyle, flex: 1 }}
                                     />
                                     <PixelButton
@@ -1846,6 +1862,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                       readOnly
                                       value={endpoint || t('settings.connections.endpointPlaceholder')}
                                       onFocus={(e) => e.currentTarget.select()}
+                                      className="cth-input"
                                       style={{
                                         ...slackInputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 12,
                                         color: endpoint ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)'
@@ -1869,6 +1886,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                       readOnly
                                       value={w.secret}
                                       onFocus={(e) => e.currentTarget.select()}
+                                      className="cth-input"
                                       style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                     />
                                     <PixelButton
@@ -1900,6 +1918,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                     <select
                                       value={w.mode}
                                       onChange={(e) => { void patchWebhook(w.id, { mode: e.target.value as TriggerMode }); }}
+                                      className="cth-input"
                                       style={{ ...slackInputStyle, width: 160, flexShrink: 0 }}
                                     >
                                       {TRIGGER_MODES.map((m) => (
@@ -1961,6 +1980,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                               onChange={(e) => { void applyOrg({ ...orgTrigger, apiKey: e.target.value }, false); }}
                               onBlur={() => { void applyOrg(orgTrigger); }}
                               placeholder={t('settings.connections.orgKeyPlaceholder')}
+                              className="cth-input"
                               style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                             />
                             <PixelButton
@@ -1983,6 +2003,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <select
                             value={orgTrigger.mode}
                             onChange={(e) => { void applyOrg({ ...orgTrigger, mode: e.target.value as TriggerMode }); }}
+                            className="cth-input"
                             style={slackInputStyle}
                           >
                             {TRIGGER_MODES.map((m) => (
@@ -2049,6 +2070,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                   value={groqKey}
                                   onChange={(e) => setGroqKey(e.target.value)}
                                   placeholder={t('settings.voice.groqPlaceholder')}
+                                  className="cth-input"
                                   style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                 />
                                 <PixelButton variant="secondary" size="sm" onClick={() => setShowGroqKey((v) => !v)} disabled={!groqKey}>
@@ -2063,6 +2085,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                               <select
                                 value={freeflowModel}
                                 onChange={(e) => setFreeflowModel(e.target.value)}
+                                className="cth-input"
                                 style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                               >
                                 <option value="whisper-large-v3-turbo">{t('settings.voice.fast')}</option>
@@ -2131,6 +2154,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                               onChange={(e) => setOpenAiVoiceKey(e.target.value)}
                               onKeyDown={(e) => { if (isComposingKey(e)) return; if (e.key === 'Enter') void saveOpenAiVoiceKey(); }}
                               placeholder={hasOpenAiKey ? t('settings.voice.keyPlaceholderSaved') : 'sk-…'}
+                              className="cth-input"
                               style={{ ...slackInputStyle, flex: 1, fontFamily: 'var(--cth-font-mono)' }}
                             />
                             <PixelButton
@@ -2171,6 +2195,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                               setIdleDisconnectMs(v);
                               stage({ realtimeIdleDisconnectMs: v } as Partial<HarnessConfig>);
                             }}
+                            className="cth-input"
                             style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                           >
                             <option value="30000">{t('settings.voice.30s')}</option>
