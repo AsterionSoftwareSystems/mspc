@@ -16,6 +16,7 @@ import { acquireTerminal, disposeTerminal, resetTerminal } from './terminalPool'
 import { terminalInstanceKey } from './terminalRecovery';
 import { Icon } from './Icon';
 import { MemoryGraphPanel } from './MemoryGraphPanel';
+import { BlockedBanner } from './BlockedBanner';
 import { useFleetTelemetry } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
@@ -224,6 +225,40 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
           </PixelButton>
         </div>
       </div>
+
+      {/* THE LAST CENTIMETRE OF A FINISHED FEATURE. usePtyParser has been
+          producing `blockReason` all along — summary, detail, the approve/deny
+          actions — and nothing rendered it, so an agent stuck waiting on the
+          human said so only inside the terminal scrollback.
+
+          IT MOUNTS HERE AND NOT ON AgentDetailPanel, which is measured rather
+          than assumed: the parser writes blockReason ONLY for the god agent
+          (usePtyParser.ts:155, `if (isGod)`), and AgentDetailPanel returns
+          <CommandCenterPanel/> for god before it renders anything of its own.
+          Mounting it there would have put the banner where the data can never
+          arrive.
+
+          THE `status === 'blocked'` GUARD IS LOAD-BEARING, not belt-and-braces.
+          `updateAgent` is a shallow merge and the parser clears blockReason on
+          exactly one path — the non-god arm. The four other status writes (idle,
+          working ×2, blocked) leave it in place, so once the god has blocked
+          once the object survives every later transition. Rendering on the
+          object alone would show a banner that never goes away. Status and
+          reason are written in the SAME updateAgent call and 'blocked' is set
+          nowhere else, so the guard is exactly "the reason is current". */}
+      {agent.status === 'blocked' && agent.blockReason && (
+        <div style={{ padding: '8px 8px 0', flexShrink: 0 }}>
+          <BlockedBanner
+            reason={agent.blockReason}
+            onAction={(label, send) => {
+              void label;
+              // A raw write, not a bracketed paste: these are single keystrokes
+              // answering a TUI prompt that is already waiting for one.
+              if (send && agent.ptyId) void window.cth.writePty(agent.ptyId, send);
+            }}
+          />
+        </div>
+      )}
 
       {/* Tab bar — ONE row, tabs at their natural width, scrolling only if the
           panel is genuinely too narrow for all of them.
