@@ -100,6 +100,20 @@ test('the logo alts, the update toast and the release drop name the fork via FOR
   }
 });
 
+// t-472 addendum: the Slack walkthrough tells a NEW user what to name their Slack
+// app. Nothing depends on that name (slack.ts matches the bot by bot_id), so it
+// follows the fork. Read raw, not comment-stripped: stripping `//` could cut the
+// template short. Upstream's blog under docs/blog is upstream's article: untouched.
+test('the Slack connect steps name the app after the fork', () => {
+  const src = read('src/renderer/src/components/SettingsModal.tsx');
+  assert.match(src, /import \{ FORK_NAME \} from '@shared\/fork';/);
+  const steps = src.match(/const SLACK_CONNECT_STEPS = `([\s\S]*?)`;/);
+  assert.ok(steps, 'SLACK_CONNECT_STEPS moved');
+  assert.ok(steps[1].startsWith('Connect ${FORK_NAME} to Slack'), 'the heading must come from FORK_NAME');
+  assert.ok(steps[1].includes('Name it\n   "${FORK_NAME}" and pick your workspace.'), 'the "Name it" step must come from FORK_NAME');
+  assert.doesNotMatch(steps[1], UPSTREAM, 'the Slack steps still name the upstream app');
+});
+
 test('the focus-mode and IDE title bars are built from FORK_NAME, not a literal', () => {
   for (const [file, label] of [
     ['src/renderer/src/components/FullscreenTerminal.tsx', 'FOCUS MODE'],
