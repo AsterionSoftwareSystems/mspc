@@ -151,8 +151,15 @@ test('layer 1, by its EFFECT: no poll timer is left running', async () => {
 
 test('layer 3: electron-builder.yml stamps no update feed', () => {
   const yml = fs.readFileSync(path.join(__dirname, '..', 'electron-builder.yml'), 'utf8');
+  // This test used to assert the ABSENCE of any publish: line — the belief that
+  // omitting the block meant no app-update.yml. t-432's first real package
+  // REFUTED that: with no publish block, electron-builder derives a github feed
+  // from package.json's `repository` and stamps app-update.yml pointing at
+  // UPSTREAM anyway. The working layer 3 is an EXPLICIT `publish: null`
+  // (verified by packaging: resources/ comes out with no app-update.yml), so
+  // the invariant is now "exactly one publish line, and it is null".
   const topLevelPublish = yml.split('\n').filter((line) => /^publish\s*:/.test(line));
-  assert.deepEqual(topLevelPublish, [], 'a top-level publish: block would point the fork at a feed again');
+  assert.deepEqual(topLevelPublish, ['publish: null'], 'layer 3 is an explicit top-level `publish: null` — absent, electron-builder derives upstream\'s feed from package.json `repository`; any other value points the fork at a feed again');
   // Nested forms (mac:/win:/linux: publish) resolve just as well, so refuse those too.
   const nestedPublish = yml.split('\n').filter((line) => /^\s+publish\s*:/.test(line));
   assert.deepEqual(nestedPublish, [], 'no per-target publish either');

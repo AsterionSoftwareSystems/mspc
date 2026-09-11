@@ -2,18 +2,26 @@ appId: in.munderdiffl.app
 productName: Munder Difflin
 copyright: Copyright © 2026 Chaitanya Giri
 
-# NO `publish:` BLOCK, DELIBERATELY — this is layer 3 of the no-auto-update
-# invariant (see UPDATES_DISABLED in src/main/updater.ts).
+# `publish: null`, EXPLICITLY — this is layer 3 of the no-auto-update invariant
+# (see UPDATES_DISABLED in src/main/updater.ts), and the explicitness is the fix.
 #
-# Upstream's block stamped `resources/app-update.yml` into the package, pointing
-# electron-updater at chaitanyagiri/munder-difflin. Inside the AppImage that file
-# sits in a READ-ONLY squashfs, so a fork that inherited it would offer itself
-# upstream's releases forever with no runtime way to stop it — and an accepted
-# install unlinks the running AppImage before doing anything else (t-353).
+# Upstream's publish block stamped `resources/app-update.yml` into the package,
+# pointing electron-updater at chaitanyagiri/munder-difflin. Inside the AppImage
+# that file sits in a READ-ONLY squashfs, so a fork that inherited it would offer
+# itself upstream's releases forever with no runtime way to stop it — and an
+# accepted install unlinks the running AppImage before doing anything else (t-353).
 #
-# Without this block electron-builder stamps no app-update.yml and
-# electron-updater has no provider to resolve. Restoring updates means pointing
-# this at the FORK's own release feed, on purpose.
+# An earlier version of this comment claimed that merely OMITTING the publish
+# block meant "electron-builder stamps no app-update.yml". FALSE, by measurement
+# (t-432, the fork's first real package): with no publish block, electron-builder
+# DERIVES a github feed from package.json's `repository` field and stamps
+# app-update.yml with upstream's owner/repo anyway. The file was inert only
+# because layers 1-2 constant-fold electron-updater out of the compiled main
+# (zero references, measured) — the layer everyone trusted was the one not
+# working. `publish: null` disables that derivation; verified by packaging and
+# checking the produced resources/, not by reading this file. Restoring updates
+# means replacing this null with the FORK's own release feed, on purpose.
+publish: null
 
 # Bake the update toast's "What's new" list straight into latest*.yml.
 #
