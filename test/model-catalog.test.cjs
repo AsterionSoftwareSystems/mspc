@@ -115,13 +115,30 @@ const BOUNDED = {
 
 const ids = (models) => models.map((model) => model.id);
 
-test('the pickers offer exactly the models that shipped before the catalog', () => {
-  for (const [provider, expected] of Object.entries(SHIPPED)) {
-    assert.deepEqual(
-      modelsForProvider(provider).map((model) => [model.id, model.label]),
-      expected,
-      provider
-    );
+test('the pickers still offer, unchanged, every model that shipped before the catalog', () => {
+  // This was `deepEqual(offered, SHIPPED)`, and t-443 hit the difference between
+  // what that asserted and what it was FOR. SHIPPED's own docstring says it is
+  // "the only record of what shipped before the move" — a migration guard: the
+  // JSON must not drop or alter a byte of what the hardcoded arrays showed. An
+  // equality also forbade the catalog from ever GROWING, which froze the pickers
+  // at 2026-08-27 and turned the first vendor launch into a red.
+  //
+  // Neither obvious fix was honest. Rewriting SHIPPED to the new list would
+  // falsify the one record it exists to keep — GPT-6 Astra did not ship before the
+  // move. Leaving the equality would forbid the catalog update this card is for.
+  // So the guarantee is kept exactly as the docstring states it — every shipped
+  // [id, label] pair is still offered, byte for byte, in its original relative
+  // order — and only the accidental "nothing may ever be added" is dropped.
+  for (const [provider, shipped] of Object.entries(SHIPPED)) {
+    const offered = modelsForProvider(provider).map((model) => [model.id, model.label]);
+    const key = ([id, label]) => `${id}\u0000${label}`;
+    const positions = shipped.map((pair) => offered.map(key).indexOf(key(pair)));
+    shipped.forEach((pair, i) => {
+      assert.notEqual(positions[i], -1,
+        `${provider}: shipped ${JSON.stringify(pair)} is gone or relabelled — the move lost what a user saw`);
+    });
+    assert.deepEqual([...positions].sort((a, b) => a - b), positions,
+      `${provider}: shipped entries are still offered but REORDERED`);
   }
 });
 

@@ -85,10 +85,19 @@ test('model picker options stay provider-specific', () => {
     modelsForProvider('claude').find((model) => model.id === 'claude-opus-5')?.label,
     'Opus 5 · 1M'
   );
-  assert.deepEqual(
-    modelsForProvider('codex').map((model) => model.id),
-    [undefined, 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna']
-  );
+  // Codex is the list that GREW in t-443 (gpt-6-astra, gpt-5.5, gpt-5.3-codex-spark,
+  // from the vendor's own Codex model page). What this test guards is that codex
+  // keeps ITS OWN list — the no-flag row first, then the models that shipped — not
+  // that the list can never gain a model. Same correction as SHIPPED in
+  // model-catalog.test.cjs, for the same reason.
+  const codex = modelsForProvider('codex').map((model) => model.id);
+  assert.equal(codex[0], undefined, 'codex: the CLI-default row must stay first');
+  const shippedCodex = ['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'];
+  const at = shippedCodex.map((id) => codex.indexOf(id));
+  assert.ok(at.every((i) => i > 0), `codex: a shipped model is gone (${codex.join(', ')})`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, 'codex: shipped models reordered');
+  assert.ok(codex.slice(1).every((id) => /^gpt-/.test(id)),
+    `codex: a non-OpenAI id leaked into the codex picker (${codex.join(', ')})`);
   assert.deepEqual(
     modelsForProvider('grok').map((model) => model.id),
     [undefined, 'grok-4.6', 'grok-4.5']
