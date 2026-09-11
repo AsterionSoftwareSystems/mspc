@@ -65,6 +65,7 @@ import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
+import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
 import { resolveGodName } from '../shared/godIdentity';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
@@ -3071,19 +3072,73 @@ ipcMain.handle('dialog:chooseFolder', async (evt) => {
   return { ok: true as const, path: res.filePaths[0] };
 });
 
-// ─── IPC: Terminal.app at a folder ──────────────────────────────────────────
+// ─── IPC: a terminal at a folder ────────────────────────────────────────────
+/**
+ * This ran `open -a Terminal <cwd>` on every platform, which is macOS syntax and
+ * this build ships on Linux. The failure was not the clean "command not found"
+ * you would hope for: on a Debian-family box `open` is an alternatives symlink to
+ * `xdg-open`, which rejects `-a` as an unexpected option and prints its usage —
+ * so the button answered with xdg-open's help text in the error strip, reading
+ * like a bug in the user's folder path. Candidate order and the reason for it
+ * live in shared/terminalLauncher.ts.
+ *
+ * RESOLVED ON LAUNCH, NOT ON EXIT, and that is not a shortcut. `open` returns
+ * immediately once Terminal.app is up, but a Linux emulator is the window: konsole
+ * and xterm stay alive for as long as the user keeps it open, so waiting for
+ * 'close' would leave this promise pending for minutes — or forever — which is
+ * exactly the immortal-promise shape that made a test cancel silently in t-418.
+ * So a candidate counts as launched when it has survived a short grace without
+ * erroring or exiting non-zero, and an emulator that dies inside that window is
+ * treated as "this one is not usable here" and the next is tried.
+ */
+const TERMINAL_LAUNCH_GRACE_MS = 400;
+
 ipcMain.handle('terminal:openAtFolder', async (_evt, cwd: unknown) => {
   if (typeof cwd !== 'string' || cwd.length === 0) return { ok: false, error: 'invalid cwd' };
-  return new Promise<{ ok: boolean; error?: string }>((resolve) => {
-    const p = spawn('open', ['-a', 'Terminal', cwd]);
-    let err = '';
-    p.stderr.on('data', (d) => { err += d.toString(); });
-    p.on('error', (e) => resolve({ ok: false, error: e.message }));
-    p.on('close', (code) => {
-      if (code === 0) resolve({ ok: true });
-      else resolve({ ok: false, error: err.trim() || `open exited ${code}` });
+
+  const candidates = terminalCandidates(process.platform, process.env);
+  const tried: string[] = [];
+
+  for (const candidate of candidates) {
+    // PATH first: spawning a missing binary only to catch ENOENT works, but it
+    // makes every miss cost a process, and the list is long on Linux.
+    let resolved: string;
+    try {
+      resolved = resolveCliCommand(candidate.bin);
+      if (resolved === candidate.bin && !existsSync(resolved)) continue;
+    } catch { continue; }
+    tried.push(candidate.bin);
+
+    const args = candidate.cwdAsArg ? [...candidate.args, cwd] : candidate.args;
+    const started = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      let settled = false;
+      const done = (r: { ok: boolean; error?: string }) => { if (!settled) { settled = true; resolve(r); } };
+      let err = '';
+      try {
+        const child = spawn(resolved, args, {
+          // The folder is the working directory for everything but macOS, where
+          // `open` hands it to Terminal.app as an argument instead.
+          cwd: candidate.cwdAsArg ? undefined : cwd,
+          detached: true,
+          stdio: ['ignore', 'ignore', 'pipe']
+        });
+        child.stderr?.on('data', (d) => { err += d.toString(); });
+        child.on('error', (e) => done({ ok: false, error: e.message }));
+        child.on('exit', (code) => {
+          // An emulator that exits 0 has usually forked its window away; one that
+          // exits non-zero refused, and the next candidate gets a turn.
+          done(code === 0 ? { ok: true } : { ok: false, error: err.trim() || `${candidate.bin} exited ${code}` });
+        });
+        // Still running after the grace = the window is up and holding the process.
+        setTimeout(() => { child.unref(); done({ ok: true }); }, TERMINAL_LAUNCH_GRACE_MS).unref();
+      } catch (e) {
+        done({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
     });
-  });
+    if (started.ok) return { ok: true };
+  }
+
+  return { ok: false, error: noTerminalMessage(process.platform, tried) };
 });
 
 // ─── IPC: integrations (Phase 2 registry — backend for Ryan's Settings UI) ────
