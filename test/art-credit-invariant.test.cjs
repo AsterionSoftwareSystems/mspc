@@ -20,13 +20,20 @@
  * silently dropping it, and that the strings it renders come from the shared
  * fork module — so a rename cannot orphan them.
  *
- * MEASURED WHILE WRITING THIS, and worth knowing: the link to LimeZu's page is a
- * <span onClick> that calls window.cth.openExternal, not an <a href>. The URL
- * therefore does NOT appear in the rendered markup at all — it is reachable only
- * by clicking. Nothing about the licence obligation depends on it (the author and
- * the work do render), but it means the URL cannot be observed by a render, and
- * an assertion that looked for it in the HTML would have been asserting something
- * the component never emits. The url is pinned at the data level instead.
+ * THE URL IS NOW IN THE MARKUP, and this test guards that. It used to be the
+ * opposite: the link was a <span onClick> calling window.cth.openExternal, so the
+ * URL appeared nowhere in the rendered HTML and was reachable only by clicking —
+ * not copyable, not openable in a new tab, invisible to anything reading the DOM
+ * for links. This file documented that limitation with a `doesNotMatch(/href=/)`.
+ * t-407 turned both credit links into real <a href> elements whose click is
+ * cancelled and handed to the OS browser, so the assertion below was flipped: it
+ * now REQUIRES the href. A test that pinned a limitation became one that
+ * guarantees the improvement, which is the only honest way to leave it.
+ *
+ * The cancellation is not decoration. Main registers a `setWindowOpenHandler`
+ * (ctrl/middle-click → OS browser, window denied) but NO `will-navigate`, so a
+ * plain click allowed to run its default would navigate the renderer away from
+ * the app. The preventDefault in the component is what stops that.
  *
  * The component is loaded with a local .tsx transpile because load-ts.cjs
  * resolves .ts only; no test file is modified and no dependency is added
@@ -71,9 +78,19 @@ test('the credit screen renders the author and the work', () => {
   assert.match(html, /Complete Version licence/, 'naming the licence the credit is owed under');
 });
 
-test('the source URL is carried, even though only the click path can reach it', () => {
+test('the source URL is observable in the rendered markup, not only on click', () => {
   assert.match(ART_CREDIT.url, /^https:\/\/limezu\.itch\.io\//, 'the credit points at the author, not at a mirror');
-  assert.doesNotMatch(html, /href=/, 'documenting the shape: there is no anchor here, so this is not testable by render');
+  // The point of the whole change: a reader of the DOM can see where the credit
+  // leads. A <span onClick> satisfied the eye and nothing else.
+  assert.ok(
+    html.includes(`href="${ART_CREDIT.url}"`),
+    "the author's URL must be a real href, reachable without clicking"
+  );
+  assert.ok(
+    html.includes(`href="${UPSTREAM.repo}"`),
+    'and so must upstream — the same span/anchor defect covered both links'
+  );
+  assert.match(html, /<a /, 'the credit must contain a real anchor element');
 });
 
 test('the rendered strings come from the shared fork module, not from the component', () => {

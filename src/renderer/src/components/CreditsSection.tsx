@@ -17,7 +17,19 @@ import { FORK_NAME, UPSTREAM, ART_CREDIT } from '@shared/fork';
  * translatable string that can.
  */
 export function CreditsSection() {
+  // A REAL <a href>, with the navigation cancelled. The href is what makes the
+  // URL observable: copyable, openable in a new tab, and visible to anything that
+  // reads the DOM for links — a <span onClick> emits no URL at all. The click
+  // itself must still go to the OS browser, so preventDefault stops the in-app
+  // navigation first. That preventDefault is load-bearing: main registers a
+  // `setWindowOpenHandler` (which sends ctrl/middle-click to the browser and
+  // denies the window) but NO `will-navigate`, so a plain click left to its
+  // default would navigate the renderer away from the app.
   const open = (url: string) => { void window.cth.openExternal(url); };
+  const openFromAnchor = (e: { preventDefault: () => void }, url: string) => {
+    e.preventDefault();
+    open(url);
+  };
   const link: CSSProperties = {
     color: 'var(--cth-ink-900)', textDecoration: 'underline', cursor: 'pointer'
   };
@@ -32,12 +44,22 @@ export function CreditsSection() {
       <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
         <div style={{ marginBottom: 8 }}>
           <strong>{FORK_NAME}</strong> is a private fork of{' '}
-          <span style={link} onClick={() => open(UPSTREAM.repo)}>{UPSTREAM.name}</span>{' '}
+          <a
+            href={UPSTREAM.repo}
+            rel="noreferrer"
+            style={link}
+            onClick={(e) => openFromAnchor(e, UPSTREAM.repo)}
+          >{UPSTREAM.name}</a>{' '}
           {UPSTREAM.tag} ({UPSTREAM.commit}), {UPSTREAM.licence} © 2026 {UPSTREAM.author}.
         </div>
         <div>
           Pixel art: <strong>{ART_CREDIT.work}</strong> by{' '}
-          <span style={link} onClick={() => open(ART_CREDIT.url)}>{ART_CREDIT.author}</span>,
+          <a
+            href={ART_CREDIT.url}
+            rel="noreferrer"
+            style={link}
+            onClick={(e) => openFromAnchor(e, ART_CREDIT.url)}
+          >{ART_CREDIT.author}</a>,
           used under the Complete Version licence.
         </div>
       </div>
