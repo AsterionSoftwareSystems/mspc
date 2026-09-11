@@ -135,6 +135,31 @@ function uniqueId(name: string): string {
   return `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
 }
 
+/** `addAgent.byokNote` already names both OSS links in prose — in every shipped
+ *  locale (en/ar/es-AR/zh-CN) it literally contains the exact text of
+ *  `addAgent.runOnOpenModels` and `addAgent.setUpMacMini`. Rendering the note
+ *  as plain text and then appending those same two labels again as real links
+ *  shows the same words twice (t-449). This swaps each label for its link
+ *  node in place, where the prose already reads as if it were clickable there.
+ *  A label the note doesn't contain (a future locale phrased differently)
+ *  falls back to appending that one link after the note, so a translation
+ *  change made without touching this component can never silently drop a
+ *  link — it just stops being inlined until the two are worded to match again. */
+export function withInlineLinks(text: string, links: Array<{ label: string; node: React.ReactNode }>): React.ReactNode {
+  const parts: React.ReactNode[] = [];
+  const missing: React.ReactNode[] = [];
+  let rest = text;
+  for (const { label, node } of links) {
+    const idx = rest.indexOf(label);
+    if (idx === -1) { missing.push(node); continue; }
+    if (idx > 0) parts.push(rest.slice(0, idx));
+    parts.push(node);
+    rest = rest.slice(idx + label.length);
+  }
+  if (rest) parts.push(rest);
+  return missing.length ? [...parts, ' ', ...missing] : parts;
+}
+
 export interface AddAgentModalProps {
   onClose: () => void;
   config: HarnessConfig;
@@ -1016,19 +1041,30 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
 
                     {(provider === 'opencode' || provider === 'crush' || provider === 'pi' || provider === 'qwen') && (
                       <div style={{ fontSize: 12, color: 'var(--cth-ink-500)', lineHeight: '16px', margin: '2px 0 6px' }}>
-                        {tr('addAgent.byokNote')}
-                        {' '}
-                        <a
-                          href={OSS_BLOG_LINKS.openModels}
-                          onClick={(e) => { e.preventDefault(); void window.cth.openExternal(OSS_BLOG_LINKS.openModels); }}
-                          style={ossLink}
-                        >{tr('addAgent.runOnOpenModels')}</a>
-                        {' '}
-                        <a
-                          href={OSS_BLOG_LINKS.macMini}
-                          onClick={(e) => { e.preventDefault(); void window.cth.openExternal(OSS_BLOG_LINKS.macMini); }}
-                          style={ossLink}
-                        >{tr('addAgent.setUpMacMini')}</a>.
+                        {withInlineLinks(tr('addAgent.byokNote'), [
+                          {
+                            label: tr('addAgent.runOnOpenModels'),
+                            node: (
+                              <a
+                                key="run-open-models"
+                                href={OSS_BLOG_LINKS.openModels}
+                                onClick={(e) => { e.preventDefault(); void window.cth.openExternal(OSS_BLOG_LINKS.openModels); }}
+                                style={ossLink}
+                              >{tr('addAgent.runOnOpenModels')}</a>
+                            ),
+                          },
+                          {
+                            label: tr('addAgent.setUpMacMini'),
+                            node: (
+                              <a
+                                key="setup-mac-mini"
+                                href={OSS_BLOG_LINKS.macMini}
+                                onClick={(e) => { e.preventDefault(); void window.cth.openExternal(OSS_BLOG_LINKS.macMini); }}
+                                style={ossLink}
+                              >{tr('addAgent.setUpMacMini')}</a>
+                            ),
+                          },
+                        ])}
                       </div>
                     )}
 
