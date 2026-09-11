@@ -1,0 +1,142 @@
+'use strict';
+
+/**
+ * t-471 #5 — Shared hover feedback for the pointer-without-hover gap jim
+ * measured against the 0.5.2 reference (70 :hover rules there, 4 here;
+ * t468-ui-audit-jim.md #5, appendix lists 20 files).
+ *
+ * ONE class (`.cth-hoverable`, plus `-dark` for dark grounds), not 20
+ * component-local useState hooks. It has to win over each component's own
+ * inline `background` (which normally beats any CSS rule of any specificity)
+ * — this follows the SAME !important-over-inline trick `.cth-settings-btn`
+ * already uses one rule above it in global.css, rather than inventing a new
+ * pattern.
+ *
+ * CodeEditor is the audit's 20th file but is dead code (zero importers,
+ * t-395) — skipped, matching the audit's own instruction not to spend time
+ * there.
+ *
+ * Four sites were found and deliberately LEFT OFF the class, because their
+ * background IS the information, not decoration — !important-ing it to
+ * cream-200 on hover would erase or corrupt that signal:
+ *   - AddAgentModal's accent-color swatches (the button's fill IS the color
+ *     being picked)
+ *   - CommandCenterPanel's per-agent tab strip (the active tab's fill is the
+ *     AGENT'S accent color; the inactive fill already equals cream-200, so
+ *     the "fix" would be invisible there and would blank the accent on the
+ *     active tab)
+ *   - CommandCenterPanel's token-limit chip (lemon means "a limit is set")
+ *   - CommandCenterPanel's mint checkmark commit button (a state color, not
+ *     a neutral chip) and its sibling native <select> (hovering a native
+ *     select isn't meaningful, and jim's audit itself refutes styling
+ *     selects — 0.5.2 doesn't either)
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function read(rel) {
+  return fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+}
+
+// ── the shared class itself ─────────────────────────────────────────────
+
+test('.cth-hoverable and .cth-hoverable-dark exist with a transition and an !important hover background', () => {
+  const css = read('src/renderer/src/design/global.css');
+  assert.match(css, /\.cth-hoverable\s*\{\s*transition:\s*background/);
+  assert.match(css, /\.cth-hoverable:hover\s*\{\s*background:\s*var\(--cth-cream-200\)\s*!important;\s*\}/);
+  assert.match(css, /\.cth-hoverable-dark\s*\{\s*transition:\s*background/);
+  assert.match(css, /\.cth-hoverable-dark:hover\s*\{\s*background:\s*var\(--cth-ink-700\)\s*!important;\s*\}/);
+});
+
+// ── the 19 files (audit's 20, minus the dead CodeEditor) ───────────────────
+
+const SITES = [
+  ['CommandBar', 'src/renderer/src/components/CommandBar.tsx', 1],
+  ['FileTree', 'src/renderer/src/components/FileTree.tsx', 2],
+  ['GitTab', 'src/renderer/src/components/GitTab.tsx', 1],
+  ['McpDefaultsSettings', 'src/renderer/src/components/McpDefaultsSettings.tsx', 1],
+  ['AddAgentModal', 'src/renderer/src/components/AddAgentModal.tsx', 14],
+  ['AiEnginesSettings', 'src/renderer/src/components/AiEnginesSettings.tsx', 2],
+  ['SkillsTab', 'src/renderer/src/components/SkillsTab.tsx', 8],
+  ['RealtimeMichaelToggle', 'src/renderer/src/components/RealtimeMichaelToggle.tsx', 2],
+  ['MemoryPanel', 'src/renderer/src/components/MemoryPanel.tsx', 2],
+  ['ReleaseDrop', 'src/renderer/src/components/ReleaseDrop.tsx', 1],
+  ['SidebarTabs', 'src/renderer/src/components/SidebarTabs.tsx', 1],
+  ['MessageQueueComposer', 'src/renderer/src/components/MessageQueueComposer.tsx', 8],
+  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 6],
+  ['SetupPanel', 'src/renderer/src/components/SetupPanel.tsx', 1],
+  ['CreditsSection', 'src/renderer/src/components/CreditsSection.tsx', 2],
+  ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 4],
+  ['UpdateToast', 'src/renderer/src/components/UpdateToast.tsx', 5],
+  ['PtyTerminalView', 'src/renderer/src/components/PtyTerminalView.tsx', 4],
+  ['AgentStrip', 'src/renderer/src/components/AgentStrip.tsx', 2]
+];
+
+for (const [name, rel, expected] of SITES) {
+  test(`${name}: exactly ${expected} clickable element(s) carry the hover class`, () => {
+    const src = read(rel);
+    const matches = src.match(/className="cth-hoverable(?:-dark)?"/g) ?? [];
+    assert.equal(matches.length, expected, `${rel}: expected ${expected}, found ${matches.length}`);
+  });
+}
+
+test('total: 67 hover sites across the 19 live files from the audit appendix', () => {
+  const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
+  assert.equal(total, 67);
+  let actual = 0;
+  for (const [, rel] of SITES) {
+    actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;
+  }
+  assert.equal(actual, total, 'the per-file counts above must sum to what is actually in the files');
+});
+
+// ── no duplicate className on a single JSX tag (the bug this test would have
+//    caught: FullscreenTerminal's own Settings button already carried
+//    className="cth-settings-btn" — it has its own dedicated hover already,
+//    a second className attribute on the same tag is a TS17001 build error) ──
+
+test('FullscreenTerminal\'s Settings button keeps its OWN existing hover (cth-settings-btn), not the shared class', () => {
+  const src = read('src/renderer/src/components/FullscreenTerminal.tsx');
+  const i = src.indexOf('className="cth-settings-btn"');
+  assert.ok(i >= 0, 'the settings button must still carry its dedicated class');
+  const nearby = src.slice(i, i + 300);
+  assert.doesNotMatch(nearby, /className="cth-hoverable"/,
+    'this button already has a working hover treatment; the shared class must not be stacked onto the same tag');
+});
+
+// ── CodeEditor is untouched on purpose (dead code, t-395) ──────────────────
+
+test('CodeEditor is untouched — orphaned since t-395, per the audit\'s own instruction not to spend time there', () => {
+  const src = read('src/renderer/src/components/CodeEditor.tsx');
+  assert.doesNotMatch(src, /cth-hoverable/);
+});
+
+// ── the four deliberate exclusions, proven non-vacuous ──────────────────────
+
+test('AddAgentModal accent-color swatches keep their own solid fill — no hover class', () => {
+  const src = read('src/renderer/src/components/AddAgentModal.tsx');
+  const i = src.indexOf("onClick={() => setAccent(a)}");
+  assert.ok(i >= 0, 'the accent swatch button must still exist');
+  const close = src.indexOf('aria-label={a}', i);
+  assert.ok(close >= 0 && close - i < 600, 'aria-label={a} must be the self-closing swatch button, close to its onClick');
+  const block = src.slice(i, close + 20);
+  assert.doesNotMatch(block, /cth-hoverable/,
+    'the swatch background IS the color being picked — an !important cream-200 hover would erase it');
+});
+
+test('CommandCenterPanel: the agent-accent tab strip, the token-limit chip, and the mint confirm button keep no hover class', () => {
+  const src = read('src/renderer/src/components/CommandCenterPanel.tsx');
+  for (const anchor of [
+    "onClick={() => setTab(tabDef.key)}",
+    "setText(value != null ? String(value) : ''); setEditing(true);",
+    "onMouseDown={(e) => e.preventDefault()} onClick={commit}"
+  ]) {
+    const i = src.indexOf(anchor);
+    assert.ok(i >= 0, `anchor not found: ${anchor}`);
+    const block = src.slice(i, i + 400);
+    assert.doesNotMatch(block, /cth-hoverable/, `state-colored control near "${anchor}" must not carry the shared hover class`);
+  }
+});

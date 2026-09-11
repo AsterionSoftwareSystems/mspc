@@ -677,6 +677,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                     <button
                       key={s.key}
                       onClick={() => setSection(s.key)}
+                      className="cth-hoverable"
                       style={{
                         textAlign: 'left', padding: '6px 9px 5px', border: 'none', cursor: 'pointer',
                         background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -727,6 +728,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                             key={c.name}
                             onClick={() => { setCharacter(c.name); setName(c.displayName); }}
                             title={c.blurb}
+                            className="cth-hoverable"
                             style={{
                               padding: 4,
                               background: character === c.name ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -780,6 +782,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         <button
                           onClick={addProject}
                           title={tr('addAgent.addProjectTitle')}
+                          className="cth-hoverable"
                           style={{
                             flexShrink: 0, padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
                             background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
@@ -811,6 +814,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               <button
                                 onClick={() => setCwd(r)}
                                 title={r}
+                                className="cth-hoverable"
                                 style={{
                                   padding: '3px 4px 1px 8px',
                                   background: 'transparent',
@@ -826,6 +830,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                 onClick={() => unregisterProject(r)}
                                 title={`Remove ${basename(r)} from this list. The folder itself is left alone.`}
                                 aria-label={`Remove ${basename(r)} from the project list`}
+                                className="cth-hoverable"
                                 style={{
                                   padding: '3px 6px 1px 2px',
                                   background: 'transparent',
@@ -860,6 +865,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         <button
                           onClick={() => registerProject(cwd)}
                           title={tr('addAgent.saveAsProjectTitle')}
+                          className="cth-hoverable"
                           style={{
                             alignSelf: 'flex-start', marginTop: 2,
                             padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
@@ -940,6 +946,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                       ? tr('addAgent.providerCustom')
                                       : p.label
                               }
+                              className="cth-hoverable"
                               style={{
                                 padding: '3px 8px 1px',
                                 background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -977,6 +984,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               key={m.label}
                               onClick={() => pickModel(m.id)}
                               title={m.id ?? tr('addAgent.cliDefaultModel')}
+                              className="cth-hoverable"
                               style={{
                                 padding: '3px 8px 1px',
                                 background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -1013,7 +1021,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                     key={p.tag}
                                     onClick={() => pickModel(slug)}
                                     title={tr('addAgent.ossLocalTitle', { slug, ram: p.minRam, tag: p.tag })}
-                                    style={ossChip(active, accent)}
+                                    className="cth-hoverable" style={ossChip(active, accent)}
                                   >
                                     {p.label}
                                   </button>
@@ -1031,7 +1039,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                     key={p.slug}
                                     onClick={() => pickModel(p.slug)}
                                     title={tr('addAgent.ossByokTitle', { slug: p.slug, keyEnv: p.keyEnv })}
-                                    style={ossChip(active, accent)}
+                                    className="cth-hoverable" style={ossChip(active, accent)}
                                   >
                                     {p.label}
                                   </button>
@@ -1053,7 +1061,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                 key="run-open-models"
                                 href={OSS_BLOG_LINKS.openModels}
                                 onClick={(e) => { e.preventDefault(); void window.cth.openExternal(OSS_BLOG_LINKS.openModels); }}
-                                style={ossLink}
+                                className="cth-hoverable" style={ossLink}
                               >{tr('addAgent.runOnOpenModels')}</a>
                             ),
                           },
@@ -1064,7 +1072,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                 key="setup-mac-mini"
                                 href={OSS_BLOG_LINKS.macMini}
                                 onClick={(e) => { e.preventDefault(); void window.cth.openExternal(OSS_BLOG_LINKS.macMini); }}
-                                style={ossLink}
+                                className="cth-hoverable" style={ossLink}
                               >{tr('addAgent.setUpMacMini')}</a>
                             ),
                           },
@@ -1100,6 +1108,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                             key={t.labelKey}
                             onClick={() => { setDescription(t.description); setGoal(t.goal); }}
                             title={t.goal}
+                            className="cth-hoverable"
                             style={{
                               padding: '3px 8px 1px',
                               background: 'var(--cth-cream-100)',
@@ -1163,6 +1172,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                 </span>
                 <button
                   onClick={() => setShowHirePrompt((v) => !v)}
+                  className="cth-hoverable"
                   style={{
                     flexShrink: 0,
                     padding: '2px 8px 1px', border: 'none', cursor: 'pointer',

@@ -47,6 +47,7 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
           <button
             key={m}
             onClick={() => setMode(m)}
+            className="cth-hoverable"
             style={{
               padding: '4px 10px 2px',
               border: 'none',

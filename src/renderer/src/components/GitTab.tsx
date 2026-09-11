@@ -252,6 +252,7 @@ function StatusGroup({ label, entries }: {
           <button
             onClick={() => navigator.clipboard.writeText(e.path).catch(() => {})}
             title={t('gitTab.copyPath')}
+            className="cth-hoverable"
             style={{
               padding: 0, background: 'transparent', border: 'none',
               cursor: 'pointer', color: 'var(--cth-ink-500)'

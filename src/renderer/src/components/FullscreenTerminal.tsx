@@ -318,6 +318,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             title={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
             aria-label={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
             aria-pressed={rosterCollapsed}
+            className="cth-hoverable"
             style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               width: 28, height: 28, padding: 0,
@@ -342,6 +343,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             }}
             title={appThemeNow === 'dark' ? t('fullscreenTerminal.lightTheme') : t('fullscreenTerminal.darkTheme')}
             aria-label={t('fullscreenTerminal.toggleTheme')}
+            className="cth-hoverable"
             style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               width: 28, height: 28, padding: 0,
@@ -384,6 +386,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             onClick={() => setFullscreen(null)}
             title={t('fullscreenTerminal.exitFullscreen')}
             aria-label={t('fullscreenTerminal.exitFullscreen')}
+            className="cth-hoverable"
             style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               width: 28, height: 28, padding: 0,
@@ -420,6 +423,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             <button
               onClick={() => setAddAgentOpen(true)}
               title={t('fullscreenTerminal.addAgent')}
+              className="cth-hoverable"
               style={{
                 width: '100%', height: 32,
                 background: 'var(--cth-cream-100)',
@@ -544,6 +548,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                         onClick={() => useStore.getState().removeRestorableAgent(a.id)}
                         title={`Dismiss ${a.name} — remove permanently from the restore list`}
                         aria-label={`Dismiss ${a.name}`}
+                        className="cth-hoverable"
                         style={{
                           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                           width: 14, height: 14, padding: 0, lineHeight: 1,
@@ -780,6 +785,7 @@ function SidebarRow({
               }}
               title={agent.note ? t('agentCard.editNote') : t('agentCard.addNote')}
               aria-label={t('agentCard.editNoteAria', { name: agent.name })}
+              className="cth-hoverable"
               style={{
                 flexShrink: 0, width: 20, height: 20,
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center',

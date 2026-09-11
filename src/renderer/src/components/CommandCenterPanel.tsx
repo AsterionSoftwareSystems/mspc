@@ -738,6 +738,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
               </div>
               <button
                 onClick={() => select(a.id)}
+                className="cth-hoverable"
                 style={{
                   border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
                   fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
@@ -989,6 +990,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
             <button
               onClick={() => window.cth.openTerminalAt(r)}
               title={t(`commandCenter.openInTerminal${osVariant()}`)}
+              className="cth-hoverable"
               style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--cth-ink-500)' }}
             ><Icon name="terminal" /></button>
           </div>
@@ -1063,6 +1065,7 @@ function ArchivedSection() {
     <Section title={t('commandCenter.archived', { count: archivedAgents.length })}>
       <button
         onClick={() => setOpen((v) => !v)}
+        className="cth-hoverable"
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 4,
           padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
@@ -1090,6 +1093,7 @@ function ArchivedSection() {
           </div>
           <button
             onClick={() => removeArchivedAgent(a.id)}
+            className="cth-hoverable"
             style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--cth-ink-500)', flexShrink: 0 }}
           ><Icon name="x" /></button>
         </div>

@@ -47,6 +47,7 @@ export function CreditsSection() {
           <a
             href={UPSTREAM.repo}
             rel="noreferrer"
+            className="cth-hoverable"
             style={link}
             onClick={(e) => openFromAnchor(e, UPSTREAM.repo)}
           >{UPSTREAM.name}</a>{' '}
@@ -57,6 +58,7 @@ export function CreditsSection() {
           <a
             href={ART_CREDIT.url}
             rel="noreferrer"
+            className="cth-hoverable"
             style={link}
             onClick={(e) => openFromAnchor(e, ART_CREDIT.url)}
           >{ART_CREDIT.author}</a>,

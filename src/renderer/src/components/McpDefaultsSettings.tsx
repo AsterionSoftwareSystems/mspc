@@ -109,6 +109,7 @@ export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {
                     <button
                       type="button"
                       onClick={() => { void toggle(entry.id); }}
+                      className="cth-hoverable"
                       style={{
                         flexShrink: 0,
                         padding: '3px 10px 1px',

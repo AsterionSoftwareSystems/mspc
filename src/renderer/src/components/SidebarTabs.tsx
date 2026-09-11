@@ -34,6 +34,7 @@ export function SidebarTabs({ current, accent, onChange }: SidebarTabsProps) {
           <button
             key={tab.key}
             onClick={() => onChange(tab.key)}
+            className="cth-hoverable"
             style={{
               flex: 1,
               height: 36,

@@ -193,12 +193,14 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
           <a
             href={OSS_BLOG_LINKS.openModels}
             onClick={(e) => { e.preventDefault(); void window.cth.openExternal(OSS_BLOG_LINKS.openModels); }}
+            className="cth-hoverable"
             style={linkStyle}
           >{t('aiEngines.runOnOpenModels')}</a>
           {' '}·{' '}
           <a
             href={OSS_BLOG_LINKS.macMini}
             onClick={(e) => { e.preventDefault(); void window.cth.openExternal(OSS_BLOG_LINKS.macMini); }}
+            className="cth-hoverable"
             style={linkStyle}
           >{t('aiEngines.setUpMacMini')}</a>.
         </div>

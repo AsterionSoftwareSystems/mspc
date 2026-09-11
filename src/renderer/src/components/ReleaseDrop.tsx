@@ -164,6 +164,7 @@ export function ReleaseDrop({ version, html, onDismiss }: ReleaseDropProps) {
             onClick={onDismiss}
             aria-label="Close release notes"
             title="Close (Esc)"
+            className="cth-hoverable"
             style={{
               flexShrink: 0, width: 26, height: 26, padding: 0,
               background: PAPER, color: INK, border: `2px solid ${PAPER}`,

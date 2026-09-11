@@ -84,6 +84,7 @@ export function MemoryPanel() {
         <button
           onClick={() => { setOpen(true); refreshStatus(); }}
           title={t('memoryPanel.openTitle')}
+          className="cth-hoverable"
           style={{
             padding: '5px 10px 3px',
             background: active ? 'var(--cth-lemon-light)' : 'var(--cth-cream-200)',
@@ -172,6 +173,7 @@ export function MemoryPanel() {
                       <button
                         key={m.id}
                         onClick={() => setModel(m.id)}
+                        className="cth-hoverable"
                         style={{
                           flex: 1, textAlign: 'left', cursor: 'pointer', border: 'none',
                           padding: '7px 9px 6px',

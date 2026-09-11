@@ -118,6 +118,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath }: FileTreePr
       <div key={node.rel}>
         <div
           onClick={() => toggle(node)}
+          className="cth-hoverable"
           style={{
             display: 'flex', alignItems: 'center', gap: 4,
             padding: '2px 6px',
@@ -147,6 +148,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath }: FileTreePr
           <button
             onClick={(e) => { e.stopPropagation(); onCopyPath(node.rel); }}
             title={t('fileTree.copyPathTitle')}
+            className="cth-hoverable"
             style={{
               padding: '0 4px',
               fontSize: 10,

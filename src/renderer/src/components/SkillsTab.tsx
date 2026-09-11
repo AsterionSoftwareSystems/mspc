@@ -170,10 +170,10 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
         flexShrink: 0, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
         padding: 10, borderBottom: '1px solid var(--cth-ink-300)'
       }}>
-        <button onClick={() => setMode('installed')} style={tabBtn('installed', t('skillsTab.installed'))}>
+        <button onClick={() => setMode('installed')} className="cth-hoverable" style={tabBtn('installed', t('skillsTab.installed'))}>
           {t('skillsTab.installed')}{local ? ` (${local.length})` : ''}
         </button>
-        <button onClick={() => setMode('browse')} style={tabBtn('browse', t('skillsTab.browse'))}>
+        <button onClick={() => setMode('browse')} className="cth-hoverable" style={tabBtn('browse', t('skillsTab.browse'))}>
           {t('skillsTab.browse')}{catalog ? ` (${catalog.length})` : ''}
         </button>
         <input
@@ -257,7 +257,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                     color: 'var(--cth-ink-500)', wordBreak: 'break-all'
                   }}>{s.path}</div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <button onClick={() => void window.cth.skillsReveal(s.path)} style={actionBtn('quiet')}>
+                    <button onClick={() => void window.cth.skillsReveal(s.path)} className="cth-hoverable" style={actionBtn('quiet')}>
                       {t('skillsTab.openFolder')}
                     </button>
                     {s.scope === 'bundled' ? (
@@ -269,15 +269,16 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                       </span>
                     ) : confirming === s.path ? (
                       <>
-                        <button onClick={() => void uninstall(s)} style={actionBtn('danger')}>
+                        <button onClick={() => void uninstall(s)} className="cth-hoverable" style={actionBtn('danger')}>
                           {t('skillsTab.deleteConfirm', { name: s.name })}
                         </button>
-                        <button onClick={() => setConfirming(null)} style={actionBtn('quiet')}>{t('common.cancel')}</button>
+                        <button onClick={() => setConfirming(null)} className="cth-hoverable" style={actionBtn('quiet')}>{t('common.cancel')}</button>
                       </>
                     ) : (
                       <button
                         onClick={() => setConfirming(s.path)}
                         disabled={action[s.path]?.busy}
+                        className="cth-hoverable"
                         style={actionBtn('quiet')}
                       >{action[s.path]?.busy ? t('skillsTab.removing') : t('skillsTab.uninstall')}</button>
                     )}
@@ -323,12 +324,14 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                     <button
                       onClick={() => void install(s)}
                       disabled={!!action[s.url]?.busy || !!action[s.url]?.done}
+                      className="cth-hoverable"
                       style={actionBtn(action[s.url]?.done ? 'quiet' : 'primary')}
                     >
                       {action[s.url]?.busy ? t('skillsTab.installing') : action[s.url]?.done ?? t('skillsTab.install')}
                     </button>
                     <button
                       onClick={() => void window.cth.openExternal(s.url)}
+                      className="cth-hoverable"
                       style={actionBtn('quiet')}
                     >{t('skillsTab.learnMore')}</button>
                     {action[s.url]?.error && (

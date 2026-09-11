@@ -192,6 +192,7 @@ export function AgentStrip({ config }: AgentStripProps) {
                       onClick={() => setNoteEditId(null)}
                       title={t('agentStrip.done')}
                       aria-label={t('agentStrip.closeNoteEditor')}
+                      className="cth-hoverable"
                       style={{
                         flexShrink: 0, width: 18, height: 18, padding: 0, lineHeight: 1,
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -320,6 +321,7 @@ export function AgentStrip({ config }: AgentStripProps) {
                   onClick={() => useStore.getState().removeRestorableAgent(a.id)}
                   title={t('agentStrip.dismiss', { name: a.name })}
                   aria-label={t('agentStrip.dismissAria', { name: a.name })}
+                  className="cth-hoverable"
                   style={{
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                     width: 18, height: 18, padding: 0, lineHeight: 1,

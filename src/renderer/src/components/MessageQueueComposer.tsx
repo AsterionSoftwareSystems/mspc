@@ -257,6 +257,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
             title={block === 'picker'
               ? "Close the picker this agent has open so queued messages can be delivered"
               : "Move the leftover text on this agent's prompt into this box so queued messages can be delivered"}
+            className="cth-hoverable"
             style={{
               border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
               fontFamily: 'var(--cth-font-ui)', fontSize: 12,
@@ -268,6 +269,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
           <button
             onClick={() => clearQueue(agent.id)}
             title={t('queueComposer.clearAllTitle')}
+            className="cth-hoverable"
             style={{
               marginLeft: 'auto', flexShrink: 0, whiteSpace: 'nowrap',
               border: 'none', background: 'transparent', cursor: 'pointer',
@@ -330,6 +332,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
               <button
                 onClick={() => removeAttachment(a.path)}
                 title={t('queueComposer.removeAttachment')}
+                className="cth-hoverable"
                 style={{
                   flexShrink: 0, border: 'none', background: 'transparent', cursor: 'pointer',
                   color: 'var(--cth-ink-500)', padding: 0,
@@ -508,6 +511,7 @@ function QueuedMessageRow(
               <button
                 onClick={() => setExpanded((e) => !e)}
                 title={expanded ? t('queueComposer.collapse') : t('queueComposer.showFull')}
+                className="cth-hoverable"
                 style={{
                   border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
                   fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
@@ -519,6 +523,7 @@ function QueuedMessageRow(
               <button
                 onClick={onSendNow}
                 title={t('queueComposer.sendNowTitle')}
+                className="cth-hoverable"
                 style={{
                   border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
                   fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
@@ -537,6 +542,7 @@ function QueuedMessageRow(
       <button
         onClick={onRemove}
         title={t('queueComposer.removeFromQueue')}
+        className="cth-hoverable"
         style={{
           flexShrink: 0, border: 'none', background: 'transparent',
           cursor: 'pointer',
@@ -661,6 +667,7 @@ function FreeFlowButton({ agentId, hasGroqKey }: { agentId: string; hasGroqKey: 
             aria-label={t('queueComposer.ffHowEnable')}
             aria-expanded={hintOpen}
             onClick={toggleHint}
+            className="cth-hoverable"
             style={{
               border: 'none', background: 'none', padding: 0, cursor: 'pointer',
               display: 'inline-flex', alignItems: 'center',
@@ -717,6 +724,7 @@ function FreeFlowButton({ agentId, hasGroqKey }: { agentId: string; hasGroqKey: 
               <button
                 type="button"
                 onClick={openKeySettings}
+                className="cth-hoverable"
                 style={{
                   border: 'none', background: 'none', padding: 0, cursor: 'pointer',
                   alignSelf: 'flex-start',

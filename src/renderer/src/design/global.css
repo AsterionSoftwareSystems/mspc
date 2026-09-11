@@ -171,6 +171,20 @@ canvas, img, svg { image-rendering: pixelated; image-rendering: crisp-edges; }
   box-shadow: inset 0 0 0 1px var(--cth-ink-300) !important;
 }
 
+/* Shared hover feedback (t-471 #5) — the gap jim measured against the 0.5.2
+   reference (70 :hover rules there, 4 here) is mostly 20 components with
+   cursor:pointer and zero hover feedback, because their background is an
+   inline style keyed off local state (active/selected/etc) and inline styles
+   always beat a plain CSS rule of any specificity. Rather than give each one
+   its own PixelButton-style useState, this is ONE class, following the same
+   !important-over-inline trick `.cth-settings-btn` above already uses.
+   `-dark` is for surfaces that sit on a dark ground (terminal chrome,
+   fullscreen overlays) where cream-200 would vanish or clash. */
+.cth-hoverable { transition: background 80ms steps(2); }
+.cth-hoverable:hover { background: var(--cth-cream-200) !important; }
+.cth-hoverable-dark { transition: background 80ms steps(2); }
+.cth-hoverable-dark:hover { background: var(--cth-ink-700) !important; }
+
 /* Keyframes — pixel-style: step-based, no easing */
 @keyframes cth-blink {
   0%, 49% { opacity: 1; }

@@ -242,6 +242,7 @@ export function RealtimeMichaelToggle({ compact = false }: RealtimeMichaelToggle
             aria-label={t('realtimeToggle.whyDisabled')}
             aria-expanded={hintOpen}
             onClick={toggleHint}
+            className="cth-hoverable"
             style={{
               border: 'none', background: 'none', padding: 0, cursor: 'pointer',
               display: 'inline-flex', alignItems: 'center',
@@ -284,6 +285,7 @@ export function RealtimeMichaelToggle({ compact = false }: RealtimeMichaelToggle
               <button
                 type="button"
                 onClick={openKeySettings}
+                className="cth-hoverable"
                 style={{
                   border: 'none', background: 'none', padding: 0, cursor: 'pointer',
                   alignSelf: 'flex-start',

@@ -91,6 +91,7 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
           }}>{tool.installCommand}</code>
           <button
             onClick={copy}
+            className="cth-hoverable"
             style={{
               flexShrink: 0, fontFamily: 'var(--cth-font-ui)', fontSize: 11, padding: '0 8px',
               background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
