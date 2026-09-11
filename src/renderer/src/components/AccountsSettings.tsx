@@ -7,6 +7,7 @@ import { ClaudeAccountsSettings, loginBadgeStyle } from './ClaudeAccountsSetting
 import { AGENT_PROVIDER_PRESETS, type HarnessConfig } from '@/store/config';
 import { classifyEngineAvailability } from '@shared/engineAvailability';
 import type { AgentProvider } from '@shared/agentProvider';
+import type { AccountLoginState } from '@shared/providerAccounts';
 import type { ProviderAccountStatus } from '../../../preload';
 
 /**
@@ -23,10 +24,15 @@ import type { ProviderAccountStatus } from '../../../preload';
  * state detected by file EXISTENCE only (shared/providerAccounts.ts, main/
  * providerAccounts.ts) — 'unknown' whenever there is no verified signal for
  * that CLI anywhere in this codebase (most of them: see the report), never a
- * guess. A login action ("iniciar sesión") exists ONLY for a provider with a
- * verified CLI subcommand (today: just Codex, `codex login`) — everyone else
- * shows the state with no action, which is honest given what is actually
- * known versus assumed.
+ * guess. A login action exists ONLY for a provider with a verified CLI
+ * subcommand — everyone else shows the state with no action, which is
+ * honest given what is actually known versus assumed.
+ *
+ * t-486/487 extended the signal table (grok/opencode/copilot/gemini) and the
+ * login commands (grok/opencode/cursor, plus copilot's TUI-internal /login
+ * launched via a hint over the bare CLI) — see t486-cli-credentials-jim.md.
+ * Crush has no login concept at all (API keys only), so it gets a distinct
+ * 'api-key' state and no action.
  */
 
 const groupHeadStyle: CSSProperties = {
@@ -34,12 +40,20 @@ const groupHeadStyle: CSSProperties = {
   color: 'var(--cth-ink-500)', textTransform: 'uppercase', marginBottom: 2
 };
 
+/** Crush's 'api-key' state is not one of loginBadgeStyle's four LoginState
+ *  values (that type is Claude's own — see ClaudeAccountsSettings.tsx) — it
+ *  borrows the neutral 'missing-dir' look rather than widening a type that
+ *  Claude's own component also depends on. */
+function stateBadgeStyle(login: AccountLoginState): CSSProperties {
+  return loginBadgeStyle(login === 'api-key' ? 'missing-dir' : login);
+}
+
 export function AccountsSettings({ config }: { config: HarnessConfig }) {
   const { t } = useTranslation();
   const [statuses, setStatuses] = useState<ProviderAccountStatus[] | null>(null);
   const [tools, setTools] = useState<Awaited<ReturnType<typeof window.cth.toolsStatus>> | null>(null);
   const [error, setError] = useState('');
-  const [loginFor, setLoginFor] = useState<{ provider: AgentProvider; label: string; ptyId: string } | null>(null);
+  const [loginFor, setLoginFor] = useState<{ provider: AgentProvider; label: string; ptyId: string; hintKey?: string } | null>(null);
   const loginForRef = useRef(loginFor);
   loginForRef.current = loginFor;
 
@@ -73,11 +87,11 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
     void refresh();
   };
 
-  const startLogin = async (provider: AgentProvider, label: string) => {
+  const startLogin = async (provider: AgentProvider, label: string, hintKey?: string) => {
     setError('');
     const res = await window.cth.accountsLogin(provider);
     if (!res.ok || !res.ptyId) { setError(res.error ?? t('settings.accounts.loginFailed')); return; }
-    setLoginFor({ provider, label, ptyId: res.ptyId });
+    setLoginFor({ provider, label, ptyId: res.ptyId, hintKey });
   };
 
   const otherProviders = AGENT_PROVIDER_PRESETS.filter((p) => p.id !== 'claude' && p.id !== 'custom');
@@ -114,7 +128,7 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ flex: 1, fontSize: 13, color: 'var(--cth-ink-900)' }}>{p.label}</span>
                   {installed ? (
-                    <span style={loginBadgeStyle(row?.login ?? 'unknown')}>
+                    <span style={stateBadgeStyle(row?.login ?? 'unknown')}>
                       {t(`settings.accounts.login.${row?.login ?? 'unknown'}`)}
                     </span>
                   ) : (
@@ -131,7 +145,7 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
                 )}
                 {installed && row?.canLogin && (
                   <div>
-                    <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(p.id, p.label)}>
+                    <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(p.id, p.label, row.loginHintKey)}>
                       {t('settings.accounts.login.action')}
                     </PixelButton>
                   </div>
@@ -141,6 +155,10 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
           })}
         </div>
       )}
+
+      <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', lineHeight: '15px', fontStyle: 'italic' }}>
+        {t('settings.accounts.machineWideNote')}
+      </div>
 
       {error && <span style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{error}</span>}
 
@@ -170,6 +188,11 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
                 {t('common.close')}
               </PixelButton>
             </div>
+            {loginFor.hintKey && (
+              <div style={{ padding: '6px 10px', background: 'var(--cth-lemon-light, #fbeec2)', fontSize: 11, color: 'var(--cth-ink-900)', flexShrink: 0 }}>
+                {t(loginFor.hintKey)}
+              </div>
+            )}
             <div style={{ flex: 1, minHeight: 0 }}>
               <PtyTerminalView ptyId={loginFor.ptyId} embedded />
             </div>

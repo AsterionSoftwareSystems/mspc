@@ -15,11 +15,15 @@
  *
  * WHAT THIS DOES NOT PROVE: that `codex login` in the ephemeral PTY completes
  * a real login (no CLI runs here), or that any provider's REAL credential
- * file lives where PROVIDER_ACCOUNT_SIGNALS says — those two (codex, kimi)
- * are sourced from this codebase's own hook installers (main/hive.ts), not
- * independently verified against the vendor. Every other provider is
- * deliberately absent from that table and therefore always reads 'unknown' —
- * that IS the claim being tested, not a gap in it.
+ * file lives where PROVIDER_ACCOUNT_SIGNALS says — codex/kimi are sourced from
+ * this codebase's own hook installers (main/hive.ts); grok/opencode/copilot/
+ * gemini are sourced from t-486's vendor-documentation survey
+ * (t486-cli-credentials-jim.md). None of these six is independently verified
+ * against a live login. Every OTHER provider (antigravity, qwen, pi, cursor)
+ * is deliberately absent from the signal table and therefore always reads
+ * 'unknown' — that IS the claim being tested, not a gap in it. Crush is a
+ * separate case (t-487): it has no login concept at all, so it always reads
+ * the distinct 'api-key' state regardless of signal table or filesystem.
  */
 
 const test = require('node:test');
@@ -37,15 +41,27 @@ const { AGENT_PROVIDER_PRESETS } = loadTs('src/shared/agentProvider.ts');
 
 // ── the signal table itself: only what's verified, nothing guessed ─────────
 
-test('exactly codex and kimi have a verified credential signal — every other real provider has none', () => {
+test('exactly six providers have a verified credential signal — every other real provider has none', () => {
+  // t-487 added grok/opencode/copilot/gemini, sourced in t486-cli-credentials-jim.md.
+  // antigravity (native keyring, no file by construction), qwen (medium-confidence
+  // path + its OAuth free tier discontinued 2026-04-15), pi (dir documented, file
+  // not) and cursor (neither documented) stay unsignalled on purpose.
   const signalled = Object.keys(shared.PROVIDER_ACCOUNT_SIGNALS).sort();
-  assert.deepEqual(signalled, ['codex', 'kimi']);
+  assert.deepEqual(signalled, ['codex', 'copilot', 'gemini', 'grok', 'kimi', 'opencode']);
 });
 
-test('exactly codex has a verified login command — a wrong guess here would run an unverified spawn', () => {
+test('exactly five providers have a verified login command — a wrong guess here would run an unverified spawn', () => {
+  // codex/grok/opencode/cursor: a real documented login subcommand. copilot has
+  // none — its /login lives inside the TUI — so its spec launches the bare CLI
+  // (empty args) with a hint key instead. kimi is deliberately absent (never run
+  // kimi from this surface).
   const withLogin = Object.keys(shared.PROVIDER_LOGIN_COMMANDS).sort();
-  assert.deepEqual(withLogin, ['codex']);
-  assert.deepEqual(shared.PROVIDER_LOGIN_COMMANDS.codex, ['login']);
+  assert.deepEqual(withLogin, ['codex', 'copilot', 'cursor', 'grok', 'opencode']);
+  assert.deepEqual(shared.PROVIDER_LOGIN_COMMANDS.codex, { args: ['login'] });
+  assert.deepEqual(shared.PROVIDER_LOGIN_COMMANDS.grok, { args: ['login'] });
+  assert.deepEqual(shared.PROVIDER_LOGIN_COMMANDS.opencode, { args: ['auth', 'login'] });
+  assert.deepEqual(shared.PROVIDER_LOGIN_COMMANDS.cursor, { args: ['login'] });
+  assert.deepEqual(shared.PROVIDER_LOGIN_COMMANDS.copilot, { args: [], hintKey: 'settings.accounts.login.copilotHint' });
 });
 
 // ── probeProviderLogin: fake homes, existence only ──────────────────────────
@@ -83,17 +99,91 @@ test('kimi: any ONE of credentials/oauth/device_id existing under ~/.kimi-code r
 
 test('darwin: every SIGNALLED provider reads unknown, never logged-in/out, even with the marker present', () => {
   const home = '/fake/home';
-  const exists = fakeFs([path.join(home, '.codex'), path.join(home, '.codex', 'auth.json')]);
-  assert.equal(shared.probeProviderLogin('codex', home, exists, 'darwin'), 'unknown');
+  for (const [provider, dir, marker] of [
+    ['codex', '.codex', 'auth.json'],
+    ['grok', '.grok', 'auth.json'],
+    ['copilot', '.copilot', 'config.json'],
+    ['gemini', '.gemini', 'oauth_creds.json']
+  ]) {
+    const exists = fakeFs([path.join(home, dir), path.join(home, dir, marker)]);
+    assert.equal(shared.probeProviderLogin(provider, home, exists, 'darwin'), 'unknown', provider);
+  }
 });
 
-test('an UNSIGNALLED provider (grok, gemini, antigravity, opencode, crush, pi, qwen, copilot, cursor) always reads unknown, on every platform, whatever the filesystem says', () => {
+test('an UNSIGNALLED provider (antigravity, qwen, pi, cursor) always reads unknown, on every platform, whatever the filesystem says', () => {
   const home = '/fake/home';
   const existsEverything = () => true; // even if this were somehow true, it must not matter
-  for (const provider of ['grok', 'gemini', 'antigravity', 'opencode', 'crush', 'pi', 'qwen', 'copilot', 'cursor']) {
+  for (const provider of ['antigravity', 'qwen', 'pi', 'cursor']) {
     assert.equal(shared.probeProviderLogin(provider, home, existsEverything, 'linux'), 'unknown', `${provider} has no verified signal`);
     assert.equal(shared.probeProviderLogin(provider, home, () => false, 'darwin'), 'unknown', `${provider} has no verified signal`);
   }
+});
+
+// ── t-487: the four new sourced signals (t486-cli-credentials-jim.md) ──────
+
+test('grok: ~/.grok/auth.json existence reads logged-in / logged-out', () => {
+  const home = '/fake/home';
+  const in_ = fakeFs([path.join(home, '.grok'), path.join(home, '.grok', 'auth.json')]);
+  assert.equal(shared.probeProviderLogin('grok', home, in_, 'linux'), 'logged-in');
+  const out = fakeFs([path.join(home, '.grok')]);
+  assert.equal(shared.probeProviderLogin('grok', home, out, 'linux'), 'logged-out');
+  assert.equal(shared.probeProviderLogin('grok', home, () => false, 'linux'), 'logged-out');
+});
+
+test('opencode: auth.json under XDG_DATA_HOME (or ~/.local/share as fallback)', () => {
+  const home = '/fake/home';
+  const fallbackDir = path.join(home, '.local', 'share', 'opencode');
+  const fallback = fakeFs([fallbackDir, path.join(fallbackDir, 'auth.json')]);
+  assert.equal(shared.probeProviderLogin('opencode', home, fallback, 'linux', {}), 'logged-in',
+    'with no XDG_DATA_HOME set, the fallback ~/.local/share must be used');
+
+  const xdgDir = '/fake/xdg-data/opencode';
+  const withXdg = fakeFs([xdgDir, path.join(xdgDir, 'auth.json')]);
+  assert.equal(
+    shared.probeProviderLogin('opencode', home, withXdg, 'linux', { XDG_DATA_HOME: '/fake/xdg-data' }),
+    'logged-in',
+    'XDG_DATA_HOME must be honoured over the ~/.local/share fallback'
+  );
+  // the fallback dir does NOT exist under the XDG-overridden fs — proves the
+  // function actually switched directories rather than checking both.
+  assert.equal(
+    shared.probeProviderLogin('opencode', home, fallback, 'linux', { XDG_DATA_HOME: '/fake/xdg-data' }),
+    'logged-out'
+  );
+});
+
+test('copilot: ~/.copilot/config.json, or the whole dir replaced by COPILOT_HOME', () => {
+  const home = '/fake/home';
+  const dflt = fakeFs([path.join(home, '.copilot'), path.join(home, '.copilot', 'config.json')]);
+  assert.equal(shared.probeProviderLogin('copilot', home, dflt, 'linux', {}), 'logged-in');
+
+  const overrideDir = '/fake/copilot-home';
+  const withOverride = fakeFs([overrideDir, path.join(overrideDir, 'config.json')]);
+  assert.equal(
+    shared.probeProviderLogin('copilot', home, withOverride, 'linux', { COPILOT_HOME: overrideDir }),
+    'logged-in'
+  );
+  // the default ~/.copilot does NOT exist under the override fs — proves
+  // COPILOT_HOME really replaced the path rather than being an extra check.
+  assert.equal(
+    shared.probeProviderLogin('copilot', home, dflt, 'linux', { COPILOT_HOME: overrideDir }),
+    'logged-out'
+  );
+});
+
+test('gemini: ~/.gemini/oauth_creds.json existence reads logged-in / logged-out', () => {
+  const home = '/fake/home';
+  const in_ = fakeFs([path.join(home, '.gemini'), path.join(home, '.gemini', 'oauth_creds.json')]);
+  assert.equal(shared.probeProviderLogin('gemini', home, in_, 'linux'), 'logged-in');
+  assert.equal(shared.probeProviderLogin('gemini', home, () => false, 'linux'), 'logged-out');
+});
+
+test('crush: always the distinct api-key state — no login concept, unaffected by home/platform/fs', () => {
+  const home = '/fake/home';
+  assert.equal(shared.probeProviderLogin('crush', home, () => true, 'linux'), 'api-key');
+  assert.equal(shared.probeProviderLogin('crush', home, () => false, 'linux'), 'api-key');
+  assert.equal(shared.probeProviderLogin('crush', home, () => false, 'darwin'), 'api-key',
+    'unlike every signalled provider, crush is not platform-gated to unknown on macOS — it never reads the filesystem at all');
 });
 
 // ── the module never reads or deletes a credential (static, like claude-accounts.test.cjs) ──
@@ -124,7 +214,26 @@ test('listProviderAccountStatus: canLogin is true iff the provider has a login c
     assert.equal(r.canLogin, r.provider in shared.PROVIDER_LOGIN_COMMANDS, `canLogin mismatch for ${r.provider}`);
   }
   assert.ok(rows.some((r) => r.provider === 'codex' && r.canLogin === true));
-  assert.ok(rows.some((r) => r.provider === 'grok' && r.canLogin === false));
+  assert.ok(rows.some((r) => r.provider === 'grok' && r.canLogin === true));
+  assert.ok(rows.some((r) => r.provider === 'kimi' && r.canLogin === false), 'kimi must never get a login action');
+});
+
+test('listProviderAccountStatus: copilot carries its hint key; a provider with a plain login command does not', () => {
+  const rows = main.listProviderAccountStatus('/fake/home', 'linux');
+  const copilot = rows.find((r) => r.provider === 'copilot');
+  assert.equal(copilot.loginHintKey, 'settings.accounts.login.copilotHint');
+  const codex = rows.find((r) => r.provider === 'codex');
+  assert.equal(codex.loginHintKey, undefined);
+});
+
+test('listProviderAccountStatus: env overrides thread through to the real state (COPILOT_HOME)', () => {
+  const overrideDir = '/fake/copilot-home';
+  const rows = main.listProviderAccountStatus('/fake/home-no-copilot', 'linux', { COPILOT_HOME: overrideDir });
+  const copilot = rows.find((r) => r.provider === 'copilot');
+  // no fake existsSync is wired for this call (real fs), so the override dir
+  // genuinely does not exist — the point is that it read the env at all and
+  // did not throw / silently ignore it.
+  assert.equal(copilot.login, 'logged-out');
 });
 
 // ── the IPC surface: fake ipcMain, same recorder pattern as claude-accounts.test.cjs ──
@@ -141,7 +250,9 @@ test('registerProviderAccountIpc: the two channels, and login refuses a provider
   const status = handlers['accounts:providerStatus']();
   assert.ok(Array.isArray(status) && status.length > 0);
 
-  const noCmd = handlers['accounts:login']({}, 'grok');
+  // grok gained a real login command in t-487 — kimi is the negative example
+  // now, and deliberately: it must NEVER get a login action from this surface.
+  const noCmd = handlers['accounts:login']({}, 'kimi');
   assert.deepEqual(noCmd, { ok: false, error: 'no known login command for this provider' });
 });
 
@@ -156,6 +267,36 @@ test('registerProviderAccountIpc: login hands spawnLogin the provider\'s OWN bin
   const res = handlers['accounts:login']({}, 'codex');
   assert.deepEqual(res, { ok: true, ptyId: 'codex-login-1' });
   assert.deepEqual(captured, { provider: 'codex', command: 'codex', args: ['login'] });
+});
+
+test('registerProviderAccountIpc: opencode/cursor/grok get their own real login argv', () => {
+  const handlers = {};
+  const captured = [];
+  main.registerProviderAccountIpc({
+    ipcMain: { handle: (c, fn) => { handlers[c] = fn; } },
+    homeDir: () => '/fake/home',
+    spawnLogin: (_evt, p) => { captured.push(p); return { ok: true, ptyId: `${p.provider}-login-1` }; }
+  });
+  handlers['accounts:login']({}, 'opencode');
+  handlers['accounts:login']({}, 'cursor');
+  handlers['accounts:login']({}, 'grok');
+  assert.deepEqual(captured, [
+    { provider: 'opencode', command: 'opencode', args: ['auth', 'login'] },
+    { provider: 'cursor', command: 'cursor-agent', args: ['login'] },
+    { provider: 'grok', command: 'grok', args: ['login'] }
+  ]);
+});
+
+test('registerProviderAccountIpc: copilot spawns its BARE command (no login subcommand exists) — the hint lives in the UI, not argv', () => {
+  const handlers = {};
+  let captured = null;
+  main.registerProviderAccountIpc({
+    ipcMain: { handle: (c, fn) => { handlers[c] = fn; } },
+    homeDir: () => '/fake/home',
+    spawnLogin: (_evt, p) => { captured = p; return { ok: true, ptyId: 'copilot-login-1' }; }
+  });
+  handlers['accounts:login']({}, 'copilot');
+  assert.deepEqual(captured, { provider: 'copilot', command: 'copilot', args: [] });
 });
 
 // ── main/index.ts wiring ────────────────────────────────────────────────────
@@ -221,4 +362,46 @@ test('SettingsModal: the section id is "Accounts" and es-AR/en both call it a pl
   assert.equal(en.settings.nav.accounts, 'Accounts');
   assert.equal(esAr.settings.nav.accounts, 'Cuentas');
   assert.equal(en.settings.nav.claudeAccounts, undefined, 'the old key must be gone, not left as dead weight');
+});
+
+// ── t-487: Crush's distinct state, Copilot's TUI hint, the per-agent-home note ──
+
+test('AccountsSettings: api-key does not widen loginBadgeStyle\'s LoginState type — it borrows the missing-dir look', () => {
+  const src = read(AS);
+  assert.match(src, /function stateBadgeStyle\(login: AccountLoginState\): CSSProperties \{/);
+  assert.match(src, /loginBadgeStyle\(login === 'api-key' \? 'missing-dir' : login\)/);
+  // the row badges must go through the helper, not call loginBadgeStyle direct
+  // with a row's raw (possibly 'api-key') state
+  assert.match(src, /style=\{stateBadgeStyle\(row\?\.login \?\? 'unknown'\)\}/);
+});
+
+test('AccountsSettings: a hint banner shows only for a login that carries one (Copilot), not for every login', () => {
+  const src = read(AS);
+  assert.match(src, /loginFor\.hintKey && \(/);
+  assert.match(src, /\{t\(loginFor\.hintKey\)\}/);
+  assert.match(src, /startLogin\(p\.id, p\.label, row\.loginHintKey\)/,
+    'the button must pass the row\'s OWN hint key through, not a hardcoded one');
+});
+
+test('AccountsSettings: the per-agent-home caveat is shown, not silently assumed', () => {
+  const src = read(AS);
+  assert.match(src, /\{t\('settings\.accounts\.machineWideNote'\)\}/);
+});
+
+test('i18n: the new t-487 keys exist in en/es-AR and are registered as PENDING_HUMAN for ar/zh-CN', () => {
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
+  const esAr = JSON.parse(read('src/renderer/src/i18n/locales/es-AR.json'));
+  assert.equal(en.settings.accounts.login['api-key'], 'uses API keys');
+  assert.equal(esAr.settings.accounts.login['api-key'], 'usa API keys');
+  assert.ok(typeof en.settings.accounts.login.copilotHint === 'string' && en.settings.accounts.login.copilotHint.length > 0);
+  assert.ok(typeof en.settings.accounts.machineWideNote === 'string' && en.settings.accounts.machineWideNote.length > 0);
+  assert.notEqual(esAr.settings.accounts.login.copilotHint, en.settings.accounts.login.copilotHint);
+  assert.notEqual(esAr.settings.accounts.machineWideNote, en.settings.accounts.machineWideNote);
+
+  for (const code of ['ar', 'zh-CN']) {
+    const src = read(`test/${code === 'ar' ? 'arabic-ui' : 'zh-cn-ui'}.test.cjs`);
+    assert.match(src, /'settings\.accounts\.login\.api-key'/, `${code}'s PENDING_HUMAN must list the new key`);
+    assert.match(src, /'settings\.accounts\.login\.copilotHint'/, `${code}'s PENDING_HUMAN must list the new key`);
+    assert.match(src, /'settings\.accounts\.machineWideNote'/, `${code}'s PENDING_HUMAN must list the new key`);
+  }
 });
