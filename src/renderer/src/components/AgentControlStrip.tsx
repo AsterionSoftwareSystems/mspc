@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { AgentHoldButton } from './AgentHoldButton';
@@ -33,7 +33,7 @@ interface Snapshot {
   pendingSteers: number;
 }
 
-export function AgentControlStrip({ agentId }: { agentId: string }) {
+export function AgentControlStrip({ agentId, containerStyle }: { agentId: string; containerStyle?: CSSProperties }) {
   const { t } = useTranslation();
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [steer, setSteer] = useState('');
@@ -75,7 +75,8 @@ export function AgentControlStrip({ agentId }: { agentId: string }) {
     <div style={{
       display: 'flex', flexDirection: 'column', gap: 6,
       padding: '6px 8px', background: 'var(--cth-paper-100)',
-      borderBottom: '1px solid var(--cth-ink-300)', flexShrink: 0
+      borderBottom: '1px solid var(--cth-ink-300)', flexShrink: 0,
+      ...containerStyle
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         {/* Neither of these kills anything, and the old two-word labels never
