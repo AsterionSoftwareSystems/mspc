@@ -21,12 +21,19 @@
  * announcement block, a dark offer band) and carries the v0.5.0 Pro announcement and the
  * Founders' Wall offer, so the one card people see in Settings says the same
  * thing the release modal does. Plan label and blurb still come from hero.json.
+ *
+ * In the fork (t-463) the header names the fork, and the Pro announcement, the
+ * Founders' Wall strip and upstream's action row are hidden behind
+ * UPSTREAM_PROMO_HIDDEN — third-party ads in this build, per Nicolás. Hidden, not
+ * removed: the JSX and the locale keys stay, and the flag restores them.
  */
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import { DEFAULT_HERO, type HeroPayload } from '@shared/heroPayload';
+import { UPSTREAM_PROMO_HIDDEN } from '@shared/buildFlags';
+import { FORK_NAME } from '@shared/fork';
 import { manualDownloadUrl, pendingVersion, reduceStatus, type UpdateStatus } from '@shared/updateState';
 
 const GITHUB_REPO_URL = 'https://github.com/chaitanyagiri/munder-difflin';
@@ -92,7 +99,7 @@ export function SettingsHeroCard() {
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
             <span style={{
               fontFamily: 'var(--cth-font-display)', fontSize: 13, lineHeight: '20px', color: INK
-            }}>MUNDER DIFFLIN</span>
+            }}>{FORK_NAME}</span>
             {version && (
               <span style={{
                 fontFamily: MONO, fontSize: 15, fontWeight: 700, color: INK
@@ -130,6 +137,7 @@ export function SettingsHeroCard() {
         )}
 
         {/* Pro announcement. Same block the release drop carries. */}
+        {!UPSTREAM_PROMO_HIDDEN && (<>
         <div style={{
           padding: '12px 14px',
           background: 'var(--cth-lilac-light)',
@@ -180,6 +188,7 @@ export function SettingsHeroCard() {
             </PixelButton>
           )}
         </div>
+        </>)}
 
         {/* Sponsor — only when there is one. */}
         {SPONSOR && (
@@ -202,6 +211,7 @@ export function SettingsHeroCard() {
         )}
 
         {/* Actions that belong to the app rather than to any setting below. */}
+        {!UPSTREAM_PROMO_HIDDEN && (
         <div style={{
           display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center',
           paddingTop: 12, borderTop: `2px solid ${INK}`
@@ -234,6 +244,7 @@ export function SettingsHeroCard() {
             style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}
           >{t('settingsHero.fullChangelog')}</a>
         </div>
+        )}
       </div>
     </div>
   );

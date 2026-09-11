@@ -27,3 +27,11 @@ export const UPDATES_DISABLED = true;
 
 /** The fork's build sends no product analytics (analytics.ts). */
 export const ANALYTICS_DISABLED = true;
+
+/** The fork's Settings → General card shows none of upstream's promotion: the
+ *  v0.5.0 Pro announcement, the Founders' Wall offer and upstream's action row
+ *  (release notes, star, Discord, report a problem, changelog). Nicolás marked the
+ *  whole block "Anuncios de terceros" (t-463). HIDDEN, not deleted — the client
+ *  rule is "no quitar nada": the JSX and every locale key stay, and flipping this
+ *  brings the block back unchanged. */
+export const UPSTREAM_PROMO_HIDDEN = true;
