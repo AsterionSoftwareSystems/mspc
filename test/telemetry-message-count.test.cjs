@@ -28,7 +28,11 @@ globalThis.__POSTHOG_HOST__ = 'https://example.invalid';
 delete process.env.DO_NOT_TRACK;
 
 const captured = [];
+// t-501: every PostHog client the class builds is recorded, so "the fork never
+// builds one" is a measurement, not an inference from an empty `captured`.
+const clients = [];
 class FakePostHog {
+  constructor() { clients.push(this); }
   capture(payload) { captured.push(payload); }
   async shutdown() {}
 }
@@ -38,6 +42,7 @@ require.cache[posthogPath] = {
 };
 
 const { Analytics, MESSAGE_SURFACES, isRendererMessageSurface } = loadTs('src/main/analytics.ts');
+const { ANALYTICS_DISABLED } = loadTs('src/shared/buildFlags.ts');
 
 const read = (rel) => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
 const main = read('src/main/index.ts');
@@ -59,11 +64,20 @@ const messageEvents = () => captured.filter((c) => c.event === 'message_sent');
 
 // ── the event and its closed enum ────────────────────────────────────────────
 
-test('every surface in the enum is accepted and lands as the surface property', () => {
+// t-501: upstream asserted what these sends carry. The fork builds with analytics
+// OFF by decision (shared/buildFlags.ts ANALYTICS_DISABLED): init() returns before
+// it mints an id, touches the version stamp or builds a client. So each test pins
+// that truth, with every upstream precondition met (a key, consent, no
+// DO_NOT_TRACK). Flip ANALYTICS_DISABLED and every one of them goes red.
+
+test('every surface in the enum is recognised, and the fork sends none of them', () => {
+  assert.equal(ANALYTICS_DISABLED, true, 'the fork builds with analytics off (shared/buildFlags.ts)');
+  assert.deepEqual([...MESSAGE_SURFACES], ['terminal', 'composer', 'steer', 'hive'], 'the enum TELEMETRY.md documents');
+  assert.equal(isRendererMessageSurface('terminal') && isRendererMessageSurface('composer'), true, 'the two renderer surfaces still pass the bridge guard');
   const a = bootedAnalytics();
   for (const surface of MESSAGE_SURFACES) a.trackMessageSent(surface);
-  assert.deepEqual(messageEvents().map((c) => c.properties.surface), [...MESSAGE_SURFACES]);
-  assert.equal(messageEvents()[0].properties.app_version, '0.4.7');
+  assert.equal(messageEvents().length, 0, 'no message_sent leaves the machine');
+  assert.equal(clients.length, 0, 'no PostHog client is ever built');
 });
 
 test('a surface outside the enum sends nothing at all', () => {
@@ -77,10 +91,8 @@ test('a surface outside the enum sends nothing at all', () => {
   assert.equal(messageEvents().length, 0);
 });
 
-test('the event carries a count and nothing else — no content in any shape', () => {
+test('no content leaves in any shape: the fork sends no message_sent to carry it', () => {
   const a = bootedAnalytics();
-  // The one and only property is `surface`. Anything a future call site tried to
-  // smuggle alongside it — text, a length, a hash — is dropped by the allowlist.
   a.track('message_sent', {
     surface: 'composer',
     text: 'deploy the thing to prod',
@@ -88,33 +100,23 @@ test('the event carries a count and nothing else — no content in any shape', (
     body_hash: 'ab12cd34',
     agent_id: 'kevin-mt6kt4po'
   });
-  const props = messageEvents()[0].properties;
-  assert.equal(props.surface, 'composer');
-  for (const k of ['text', 'length', 'body_hash', 'agent_id']) {
-    assert.equal(props[k], undefined, `${k} must never be sent`);
-  }
-  // …and the properties that DO survive are only the surface plus the common
-  // stamp every event already carries. This catches a new leak by exhaustion,
-  // not by naming it in advance.
-  assert.deepEqual(
-    Object.keys(props).sort(),
-    ['$ip', '$process_person_profile', 'app_version', 'arch', 'os', 'surface']
-  );
+  assert.equal(messageEvents().length, 0);
+  assert.ok(!JSON.stringify(captured).includes('deploy the thing'), 'the text never reached a client');
 });
 
-test('it is a meter, not an adoption flag: repeats are not deduped', () => {
-  // feature_used dedups per session on purpose; this one must not, or the count
-  // the founder asked for would flatten to "at least one message, ever".
+test('the fork counts nothing: five messages send zero events', () => {
   const a = bootedAnalytics();
   for (let i = 0; i < 5; i++) a.trackMessageSent('terminal');
-  assert.equal(messageEvents().length, 5);
+  assert.equal(messageEvents().length, 0);
 });
 
-test('the event stays anonymous by construction', () => {
-  const a = bootedAnalytics();
+test('the fork mints no install id, so no message could be attributed to an install', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-msg-count-'));
+  const a = new Analytics();
+  a.init({ stateDir: dir, appVersion: '0.4.7', enabled: true });
   a.trackMessageSent('hive');
-  assert.equal(messageEvents()[0].properties.$process_person_profile, false);
-  assert.equal(messageEvents()[0].properties.$ip, null);
+  assert.equal(messageEvents().length, 0);
+  assert.deepEqual(fs.readdirSync(dir), [], 'booting writes nothing into the state dir');
 });
 
 // ── every opt-out suppresses it, like every other event ──────────────────────
@@ -125,16 +127,14 @@ test('the Settings opt-out suppresses it at boot', () => {
   assert.equal(messageEvents().length, 0);
 });
 
-test('flipping the Settings switch off mid-session stops it instantly', () => {
+test('the Settings switch cannot turn it on: off, back on, or flipped mid-session, nothing is sent', () => {
   const a = bootedAnalytics();
   a.trackMessageSent('composer');
   a.setEnabled(false);
-  a.trackMessageSent('composer');
   a.trackMessageSent('terminal');
-  assert.equal(messageEvents().length, 1, 'only the pre-opt-out message counts');
   a.setEnabled(true);
   a.trackMessageSent('steer');
-  assert.equal(messageEvents().length, 2, 'and it resumes when switched back on');
+  assert.equal(messageEvents().length, 0, 'the fork decision sits above the Settings switch');
 });
 
 test('DO_NOT_TRACK suppresses it, re-checked at send so it cannot be raced', () => {

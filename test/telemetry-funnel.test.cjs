@@ -20,7 +20,11 @@ globalThis.__POSTHOG_HOST__ = 'https://example.invalid';
 delete process.env.DO_NOT_TRACK;
 
 const captured = [];
+// t-501: every PostHog client the class builds is recorded, so "the fork never
+// builds one" is a measurement, not an inference from an empty `captured`.
+const clients = [];
 class FakePostHog {
+  constructor() { clients.push(this); }
   capture(payload) { captured.push(payload); }
   async shutdown() {}
 }
@@ -30,52 +34,57 @@ require.cache[posthogPath] = {
 };
 
 const { Analytics } = loadTs('src/main/analytics.ts');
+const { ANALYTICS_DISABLED } = loadTs('src/shared/buildFlags.ts');
 
 function freshDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'md-telemetry-funnel-'));
 }
 
+/** One boot with every upstream precondition met, so what it sends is down to
+ *  the fork's own decision alone. */
 function bootedAnalytics() {
+  const dir = freshDir();
   const a = new Analytics();
-  a.init({ stateDir: freshDir(), appVersion: '0.4.7', enabled: true });
-  captured.length = 0; // drop the first_run / app_launched from init
-  return a;
+  a.init({ stateDir: dir, appVersion: '0.4.7', enabled: true });
+  return { a, dir };
 }
 
-// ── the allowlist accepts the new events and enforces their enums ─────────────
+const FUNNEL = [
+  ['onboarding_completed', { provider: 'gemini' }],
+  ['agent_spawn_attempted', { provider: 'claude' }],
+  ['agent_spawn_failed', { provider: 'codex', reason: 'cli_missing' }],
+  ['agent_install_started', { provider: 'claude', rung: 'npm' }],
+  ['agent_install_finished', { provider: 'claude', rung: 'npm', outcome: 'install_failed' }]
+];
 
-test('all five funnel events are on the allowlist and carry their properties', () => {
-  const a = bootedAnalytics();
-  a.track('onboarding_completed', { provider: 'gemini' });
-  a.track('agent_spawn_attempted', { provider: 'claude' });
-  a.track('agent_spawn_failed', { provider: 'codex', reason: 'cli_missing' });
-  a.track('agent_install_started', { provider: 'claude', rung: 'npm' });
-  a.track('agent_install_finished', { provider: 'claude', rung: 'npm', outcome: 'install_failed' });
+// t-501: upstream asserted what these sends carry. The fork builds with analytics
+// OFF by decision (shared/buildFlags.ts ANALYTICS_DISABLED): init() returns before
+// it mints an id, touches the version stamp or builds a client. So each test pins
+// that truth, with every upstream precondition met (a key, consent, no
+// DO_NOT_TRACK). Flip ANALYTICS_DISABLED and every one of them goes red.
 
-  const byEvent = Object.fromEntries(captured.map((c) => [c.event, c.properties]));
-  assert.equal(byEvent.onboarding_completed.provider, 'gemini');
-  assert.equal(byEvent.agent_spawn_attempted.provider, 'claude');
-  assert.equal(byEvent.agent_spawn_failed.reason, 'cli_missing');
-  assert.equal(byEvent.agent_install_started.rung, 'npm');
-  assert.equal(byEvent.agent_install_finished.outcome, 'install_failed');
-  // Common props still stamped on the new events.
-  assert.equal(byEvent.agent_spawn_attempted.app_version, '0.4.7');
+test('the fork sends none of the five funnel events, even with a key, consent and no DO_NOT_TRACK', () => {
+  assert.equal(ANALYTICS_DISABLED, true, 'the fork builds with analytics off (shared/buildFlags.ts)');
+  const before = captured.length;
+  const { a } = bootedAnalytics();
+  for (const [event, props] of FUNNEL) a.track(event, props);
+  assert.equal(captured.length, before, 'no funnel event may be captured');
+  assert.equal(clients.length, 0, 'no PostHog client is ever built');
 });
 
-test('an unknown property on a new event is dropped, never sent', () => {
-  const a = bootedAnalytics();
-  // A caller that tries to smuggle a free-form value must not leak it.
+test('a smuggled property goes nowhere: the fork sends no event to carry it', () => {
+  const before = captured.length;
+  const { a } = bootedAnalytics();
   a.track('agent_spawn_failed', { provider: 'claude', reason: 'spawn_error', cwd: '/Users/someone/secret-repo' });
-  const props = captured.find((c) => c.event === 'agent_spawn_failed').properties;
-  assert.equal(props.reason, 'spawn_error');
-  assert.equal(props.cwd, undefined, 'the un-allowlisted key must be dropped');
+  assert.equal(captured.length, before);
+  assert.ok(!JSON.stringify(captured).includes('secret-repo'), 'the path never reached a client');
 });
 
-test('the new events stay anonymous by construction', () => {
-  const a = bootedAnalytics();
+test('the fork mints no install id, so no funnel event could ever be tied to an install', () => {
+  const { a, dir } = bootedAnalytics();
   a.track('agent_install_finished', { provider: 'claude', rung: 'native', outcome: 'agent_launched' });
-  const props = captured.find((c) => c.event === 'agent_install_finished').properties;
-  assert.equal(props.$process_person_profile, false);
+  assert.equal(fs.existsSync(path.join(dir, 'telemetry-install-id')), false);
+  assert.deepEqual(fs.readdirSync(dir), [], 'booting writes nothing into the state dir');
 });
 
 // ── index.ts wires the funnel at the four spawn sites ─────────────────────────

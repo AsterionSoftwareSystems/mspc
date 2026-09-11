@@ -15,7 +15,11 @@ globalThis.__POSTHOG_HOST__ = 'https://example.invalid';
 delete process.env.DO_NOT_TRACK;
 
 const captured = [];
+// t-501: every PostHog client the class builds is recorded, so "the fork never
+// builds one" is a measurement, not an inference from an empty `captured`.
+const clients = [];
 class FakePostHog {
+  constructor() { clients.push(this); }
   capture(payload) { captured.push(payload); }
   async shutdown() {}
 }
@@ -26,6 +30,7 @@ require.cache[posthogPath] = {
 
 const { updateTransition, readVersionStamp, writeVersionStamp, updateVia, readUpdaterLogTail, Analytics } =
   loadTs('src/main/analytics.ts');
+const { ANALYTICS_DISABLED } = loadTs('src/shared/buildFlags.ts');
 
 function stateDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'md-update-applied-'));
@@ -169,47 +174,44 @@ function bootApp(dir, appVersion, { enabled = true } = {}) {
   return captured.slice(before).map((c) => ({ event: c.event, props: c.properties }));
 }
 
-test('e2e: a fresh install sends first_run and app_launched, never update_applied', () => {
-  const names = bootApp(stateDir(), '0.4.5').map((e) => e.event);
-  assert.deepEqual(names, ['first_run', 'app_launched']);
-});
+// t-501: upstream asserted what these sends carry. The fork builds with analytics
+// OFF by decision (shared/buildFlags.ts ANALYTICS_DISABLED): init() returns before
+// it mints an id, touches the version stamp or builds a client. So each test pins
+// that truth, with every upstream precondition met (a key, consent, no
+// DO_NOT_TRACK). Flip ANALYTICS_DISABLED and every one of them goes red.
 
-test('e2e: an existing 0.4.4 install starting 0.4.5 reports the upgrade once', () => {
+test('e2e: a fresh fork install sends nothing and writes nothing', () => {
+  assert.equal(ANALYTICS_DISABLED, true, 'the fork builds with analytics off (shared/buildFlags.ts)');
   const dir = stateDir();
-  bootApp(dir, '0.4.4');                       // the install exists and is stamped
-  const second = bootApp(dir, '0.4.5');        // the update lands
-  assert.deepEqual(second.map((e) => e.event), ['update_applied', 'app_launched']);
-  const props = second[0].props;
-  assert.equal(props.from_version, '0.4.4');
-  assert.equal(props.to_version, '0.4.5');
-  assert.equal(props.app_version, '0.4.5');    // common props still stamped
-  assert.equal(props.$process_person_profile, false); // still an anonymous event
-
-  const third = bootApp(dir, '0.4.5');         // relaunch: nothing extra
-  assert.deepEqual(third.map((e) => e.event), ['app_launched']);
+  assert.deepEqual(bootApp(dir, '0.4.5'), []);
+  assert.deepEqual(fs.readdirSync(dir), [], 'no install id, no stamp');
+  assert.equal(clients.length, 0, 'no PostHog client is ever built');
 });
 
-test('e2e: a live 0.4.4 install with no stamp reports unknown, exactly once', () => {
-  // The real 0.4.4 -> 0.4.5 fleet: telemetry-install-id exists, no stamp does.
+test('e2e: an existing 0.4.4 install starting 0.4.5 reports nothing, and its stamp stays at 0.4.4', () => {
   const dir = stateDir();
   fs.writeFileSync(path.join(dir, 'telemetry-install-id'), 'a-uuid-from-0.4.4\n');
-
-  const first = bootApp(dir, '0.4.5');
-  assert.deepEqual(first.map((e) => e.event), ['update_applied', 'app_launched']);
-  assert.equal(first[0].props.from_version, 'unknown');
-
-  assert.deepEqual(bootApp(dir, '0.4.5').map((e) => e.event), ['app_launched']);
+  writeVersionStamp(dir, '0.4.4');
+  assert.deepEqual(bootApp(dir, '0.4.5'), [], 'the update lands and nothing is reported');
+  assert.equal(readVersionStamp(dir), '0.4.4', 'the fork does not advance the stamp');
+  assert.deepEqual(bootApp(dir, '0.4.5'), [], 'nor on a relaunch');
 });
 
-test('e2e: an opted-out install sends nothing and is not back-filled on opting in', () => {
+test('e2e: a live 0.4.4 install with no stamp reports nothing on any boot, and gets no stamp', () => {
+  const dir = stateDir();
+  fs.writeFileSync(path.join(dir, 'telemetry-install-id'), 'a-uuid-from-0.4.4\n');
+  assert.deepEqual(bootApp(dir, '0.4.5'), []);
+  assert.deepEqual(bootApp(dir, '0.4.5'), []);
+  assert.equal(readVersionStamp(dir), null);
+  assert.equal(fs.readFileSync(path.join(dir, 'telemetry-install-id'), 'utf8'), 'a-uuid-from-0.4.4\n', 'its id is left as it was');
+});
+
+test('e2e: an opted-out install sends nothing, and opting back in sends nothing either', () => {
   const dir = stateDir();
   fs.writeFileSync(path.join(dir, 'telemetry-install-id'), 'a-uuid\n');
-
   assert.deepEqual(bootApp(dir, '0.4.5', { enabled: false }), []);
-  // The stamp still advanced locally, so opting back in later does NOT replay a
-  // transition that happened while we were dark.
-  assert.equal(readVersionStamp(dir), '0.4.5');
-  assert.deepEqual(bootApp(dir, '0.4.5').map((e) => e.event), ['app_launched']);
+  assert.equal(readVersionStamp(dir), null, 'the fork records nothing locally either');
+  assert.deepEqual(bootApp(dir, '0.4.5'), [], 'consent does not turn the fork on');
 });
 
 test('e2e: DO_NOT_TRACK sends nothing and writes no stamp at all', () => {
@@ -224,34 +226,25 @@ test('e2e: DO_NOT_TRACK sends nothing and writes no stamp at all', () => {
   }
 });
 
-test('e2e: an unwritable state dir reports no transition, on any boot', () => {
-  // The ephemeral-id fallback cannot recognise the install across boots, so a
-  // version transition here would fire on EVERY launch. It must fire on none.
-  // A FIXED name here is shared with every other suite run on the machine, and
-  // the collision is destructive: a concurrent run removes this file in its own
-  // finally, analytics' mkdirSync(stateDir, {recursive:true}) then recreates the
-  // path as a real state DIRECTORY, and the cleanup below throws EISDIR. Worse,
-  // the directory outlives the run and every later suite on that machine fails
-  // here until someone deletes it by hand. Per-run name, so runs cannot collide.
+test('e2e: an unwritable state dir sends nothing and throws nothing, on any boot', () => {
+  // Per-run name (a fixed one collides across concurrent suite runs; see git history).
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'md-update-applied-')), 'file-not-a-dir');
-  fs.writeFileSync(dir, 'x');                  // mkdirSync/writeFileSync will throw
+  fs.writeFileSync(dir, 'x');
   try {
-    for (let i = 0; i < 3; i++) {
-      assert.deepEqual(bootApp(dir, '0.4.5').map((e) => e.event), ['app_launched']);
-    }
+    for (let i = 0; i < 3; i++) assert.deepEqual(bootApp(dir, '0.4.5'), []);
+    assert.equal(fs.readFileSync(dir, 'utf8'), 'x', 'the file in the way is left alone');
   } finally {
     fs.rmSync(path.dirname(dir), { recursive: true, force: true });
   }
 });
 
-test('e2e: the allowlist still drops a property nobody declared', () => {
+test('e2e: even an explicit track() of update_applied sends nothing in the fork', () => {
   const a = new Analytics();
   a.init({ stateDir: stateDir(), appVersion: '0.4.5', enabled: true });
   const before = captured.length;
   a.track('update_applied', { from_version: '0.4.4', to_version: '0.4.5', repo_path: '/Users/me/secret' });
-  const props = captured[before].properties;
-  assert.equal(props.from_version, '0.4.4');
-  assert.equal('repo_path' in props, false);
+  assert.equal(captured.length, before);
+  assert.ok(!JSON.stringify(captured).includes('/Users/me/secret'));
 });
 
 
@@ -450,39 +443,34 @@ test('the manual-download breadcrumb matches the URL the badge actually opens', 
 
 // ── via, end to end ─────────────────────────────────────────────────────────
 
-test('e2e: a real 0.4.4 install that auto-updated reports via auto', () => {
+test('e2e: an auto-updated install reports nothing, and via still reads its log as auto', () => {
   const dir = stateDir();
   fs.writeFileSync(path.join(dir, 'telemetry-install-id'), 'a-uuid-from-0.4.4\n');
   fs.writeFileSync(path.join(dir, 'updater.log'), log(L.downloaded('0.4.5'), L.requested));
-
-  const sent = bootApp(dir, '0.4.5');
-  assert.deepEqual(sent.map((e) => e.event), ['update_applied', 'app_launched']);
-  assert.equal(sent[0].props.from_version, 'unknown');
-  assert.equal(sent[0].props.via, 'auto');
+  assert.deepEqual(bootApp(dir, '0.4.5'), []);
+  assert.equal(updateVia(readUpdaterLogTail(dir), '0.4.5'), 'auto', 'the classifier still reads the same log');
 });
 
-test('e2e: the same install reinstalled by hand reports via manual', () => {
+test('e2e: the same install reinstalled by hand reports nothing, and via reads it as manual', () => {
   const dir = stateDir();
   fs.writeFileSync(path.join(dir, 'telemetry-install-id'), 'a-uuid-from-0.4.4\n');
   fs.writeFileSync(path.join(dir, 'updater.log'), log(L.ready('0.4.4')));
-
-  assert.equal(bootApp(dir, '0.4.5')[0].props.via, 'manual');
+  assert.deepEqual(bootApp(dir, '0.4.5'), []);
+  assert.equal(updateVia(readUpdaterLogTail(dir), '0.4.5'), 'manual');
 });
 
-test('e2e: an install with no updater.log reports via unknown', () => {
+test('e2e: an install with no updater.log reports nothing, and via reads it as unknown', () => {
   const dir = stateDir();
   fs.writeFileSync(path.join(dir, 'telemetry-install-id'), 'a-uuid-from-0.4.4\n');
-  assert.equal(bootApp(dir, '0.4.5')[0].props.via, 'unknown');
+  assert.deepEqual(bootApp(dir, '0.4.5'), []);
+  assert.equal(updateVia(readUpdaterLogTail(dir), '0.4.5'), 'unknown');
 });
 
-test('e2e: via is only ever one of the three enum values', () => {
+test('e2e: via is only ever one of the three enum values, and the fork sends none of them', () => {
   const dir = stateDir();
   fs.writeFileSync(path.join(dir, 'telemetry-install-id'), 'a-uuid\n');
   fs.writeFileSync(path.join(dir, 'updater.log'), log(L.downloaded('0.4.5'), L.requested));
-  const props = bootApp(dir, '0.4.5')[0].props;
-  assert.ok(['auto', 'manual', 'unknown'].includes(props.via));
-  // and nothing from the log itself rode along
-  assert.deepEqual(Object.keys(props).sort(), [
-    '$ip', '$process_person_profile', 'app_version', 'arch', 'from_version', 'os', 'to_version', 'via'
-  ]);
+  assert.ok(['auto', 'manual', 'unknown'].includes(updateVia(readUpdaterLogTail(dir), '0.4.5')));
+  assert.deepEqual(bootApp(dir, '0.4.5'), []);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['telemetry-install-id', 'updater.log'], 'nothing added beside what the install already had');
 });

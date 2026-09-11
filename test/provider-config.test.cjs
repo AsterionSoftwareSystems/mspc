@@ -19,15 +19,21 @@ const {
 
 const autoConfig = { defaultCommand: 'claude', autoMode: true };
 
-test('Kimi is a first-class inferred provider with autonomous defaults', () => {
+test("Kimi is a first-class inferred provider with autonomous defaults and the fork's hook bridge", () => {
   assert.equal(isAgentProvider('kimi'), true);
   assert.equal(inferAgentProvider('kimi --auto'), 'kimi');
   const preset = providerPreset('kimi');
   assert.equal(preset.defaultCommand, 'kimi');
   assert.equal(preset.autoFlag, '--auto');
   assert.equal(preset.supportsModel, true);
-  assert.equal(preset.canReceiveInbox, false);
-  assert.equal(preset.positionalInitialPrompt, undefined);
+  // t-501: upstream's Kimi could not take hive mail (canReceiveInbox false, no
+  // bridge). The fork's first commit (0f5a509) gave it the `kimi` hooks shim and,
+  // in the same commit, the drain that makes canReceiveInbox true.
+  assert.equal(preset.canReceiveInbox, true, "the fork drains a Kimi worker's inbox");
+  assert.deepEqual(preset.bridge, { kind: 'hooks', shim: 'kimi' });
+  // Kimi's CLI takes the protocol neither as a flag nor positionally, so a
+  // positional initial prompt stays off.
+  assert.equal(preset.positionalInitialPrompt, false);
 });
 
 test('Gemini CLI has hooks, interactive seeding, resume, and current yolo mode', () => {
