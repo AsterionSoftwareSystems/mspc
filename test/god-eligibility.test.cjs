@@ -70,6 +70,26 @@ test('the whole table, by name: who may orchestrate today', () => {
   const eligible = AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => p.id);
   const refused = AGENT_PROVIDER_PRESETS.filter((p) => !isGodEligible(p.id)).map((p) => p.id);
   assert.deepEqual(refused, ['kimi', 'copilot', 'custom'], 'three refuse: one by decision, two by inheritance');
-  assert.equal(eligible.length + refused.length, AGENT_PROVIDER_PRESETS.length, 'every preset answers');
-  assert.equal(eligible.length, 10);
+  // BOTH lists by name, which is what the title promises. This used to be
+  // `eligible.length === 10`, and t-409 flagged it for the opposite of the usual
+  // reason: not too loose but too TIGHT, and uninformative with it. A bare count
+  // goes red when ANY preset is added — including one that has nothing to do with
+  // orchestration — and tells the reader nothing about what changed. Naming them
+  // fires on the same event and prints the new provider in the diff, which is a
+  // question worth answering: may this engine drive the god role?
+  assert.deepEqual(
+    eligible,
+    ['claude', 'codex', 'grok', 'gemini', 'antigravity', 'qwen', 'opencode', 'crush', 'pi', 'cursor'],
+    'the ten engines that may orchestrate today'
+  );
+  // Replaces a partition tautology. `filter(f).length + filter(!f).length` is the
+  // array's length for ANY f, so it could not fail for any state of the code.
+  // What can fail, and is what that line meant to say, is that every preset gets
+  // a real boolean back. Measured against a version that answered 1/0 instead of
+  // true/false: the SETS are identical there, so nothing else in this file moves,
+  // and only this assertion names the problem.
+  for (const preset of AGENT_PROVIDER_PRESETS) {
+    assert.equal(typeof isGodEligible(preset.id), 'boolean',
+      `${preset.id}: must get a definite boolean, not undefined and not a truthy stand-in`);
+  }
 });

@@ -171,11 +171,29 @@ test('nothing Arabic is wired into a terminal unless the setting says so', () =>
     assert.equal(occurrences, 1,
       `${call} appears more than once — a second path around the gate`);
   }
-  for (const [i, _] of [...src.matchAll(/enableArabicRendering\(entry\)/g)].map((m) => [m.index])) {
+  // CALL SITES, and the empty set is a FAILURE rather than a pass. This loop used
+  // to stand alone, and t-409 measured what that cost: deleting BOTH calls to
+  // enableArabicRendering — the feature wired to no terminal at all — left this
+  // whole file 14/14 GREEN. A `for` over search results is a universal
+  // quantifier, and a universal quantifier over an empty set is vacuously true,
+  // so the count has to be asserted BEFORE the loop that walks it. The
+  // body.includes() checks above cannot catch it either: the function stays
+  // there in full, it is simply never called.
+  const calls = [...src.matchAll(/enableArabicRendering\(entry\)/g)].map((m) => m.index);
+  assert.ok(calls.length > 0,
+    'enableArabicRendering is never CALLED — Arabic rendering reaches no terminal at all, '
+    + 'and the function existing is not the same as the feature being wired');
+  for (const i of calls) {
     const guard = src.lastIndexOf('isArabicTerminalEnabled()', i);
     assert.ok(guard > 0 && i - guard < 900,
       'a call to enableArabicRendering is not behind the enabled check');
   }
+  // And the call has to be on the path a NEW terminal takes. Without this, the
+  // live switch alone would satisfy the loop above while a terminal opened with
+  // the setting already on came up unshaped.
+  const attach = src.slice(src.indexOf('export function attachTerminal'));
+  assert.match(attach.slice(0, attach.indexOf('\n}\n')), /enableArabicRendering\(entry\)/,
+    'a terminal opened with the setting already on never gets Arabic rendering');
 });
 
 test('turning it off is a real undo, not a terminal rebuild', () => {
@@ -189,8 +207,20 @@ test('turning it off is a real undo, not a terminal rebuild', () => {
   assert.match(body, /classList\.remove\('cth-bidi'\)/, 'the bidi class is never removed');
   assert.match(body, /detachSpacing\(\)/, 'the spacing observer is never detached');
   const sweep = src.slice(src.indexOf('export function notifyArabicTerminalChangeAll'));
-  assert.doesNotMatch(sweep.slice(0, sweep.indexOf('\n}\n')), /\bterm\.dispose\b|acquireTerminal/,
+  const sweepBody = sweep.slice(0, sweep.indexOf('\n}\n'));
+  assert.doesNotMatch(sweepBody, /\bterm\.dispose\b|acquireTerminal/,
     'the live switch must not dispose or recreate a terminal');
+  // The three assertions above read the BODY of disableArabicRendering, and t-409
+  // measured that blind spot: deleting the one call to it — so that turning the
+  // setting off stopped undoing anything on an open terminal, which is exactly
+  // what this test is named after — left the file 14/14 GREEN. Nothing had been
+  // removed, so a pin on the text saw nothing. What makes the undo real is that
+  // the live switch CALLS it, so that is what is pinned.
+  assert.match(sweepBody, /disableArabicRendering\(/,
+    'the live switch never calls disableArabicRendering — turning the setting off '
+    + 'leaves every open terminal shaped, and the undo exists only as dead code');
+  assert.match(sweepBody, /enableArabicRendering\(/,
+    'and the same switch must still turn it ON for terminals already open');
 });
 
 test('the bidi CSS is scoped, so it cannot reach a terminal that never opted in', () => {
