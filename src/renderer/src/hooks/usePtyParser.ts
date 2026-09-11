@@ -64,7 +64,10 @@ export function usePtyParser(agentId: string) {
         status: 'idle',
         action: 'awaiting',
         carrying: undefined,
-        currentStation: 'desk'
+        currentStation: 'desk',
+        // See the note on the working transitions below: leaving a block reason
+        // behind here would age into a lie the moment anyone reads it.
+        blockReason: undefined
       });
     }, 4000) as unknown as number;
   }, [agentId, updateAgent]);
@@ -127,7 +130,19 @@ export function usePtyParser(agentId: string) {
         status: 'working',
         action: summary,
         currentStation: station,
-        carrying
+        carrying,
+        // THE AGENT IS NOT BLOCKED ANY MORE, SO THE REASON MUST GO WITH IT.
+        // updateAgent is a shallow merge, and until t-416 this object was
+        // cleared on exactly ONE of the five status writes — the sub-agent arm
+        // below. So once the god blocked once, the reason outlived the
+        // condition that produced it and survived every later transition. It
+        // was unobservable only because the banner's mount also checks
+        // `status === 'blocked'`; any future reader of `agent.blockReason` who
+        // did not know to repeat that check — and there is no reason they would
+        // suspect it — got a stale reason presented as a current one.
+        // The key must be PRESENT and undefined, not absent: a shallow merge
+        // only overwrites the keys it is given.
+        blockReason: undefined
       });
       // Mirror into the in-app feed so the mock terminal view shows it too if
       // ever toggled — harmless for real ptys.
@@ -141,7 +156,7 @@ export function usePtyParser(agentId: string) {
     // prose) → keep the agent working at its desk, don't let it drift to idle.
     if (running) {
       cancelIdle();
-      updateAgent(agentId, { status: 'working' });
+      updateAgent(agentId, { status: 'working', blockReason: undefined });
       return;
     }
 
