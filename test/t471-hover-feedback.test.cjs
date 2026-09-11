@@ -66,7 +66,7 @@ const SITES = [
   ['ReleaseDrop', 'src/renderer/src/components/ReleaseDrop.tsx', 1],
   ['SidebarTabs', 'src/renderer/src/components/SidebarTabs.tsx', 1],
   ['MessageQueueComposer', 'src/renderer/src/components/MessageQueueComposer.tsx', 8],
-  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 6],
+  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 7], // +1: t-493 stage A's roster collapse chevron
   ['SetupPanel', 'src/renderer/src/components/SetupPanel.tsx', 1],
   ['CreditsSection', 'src/renderer/src/components/CreditsSection.tsx', 2],
   ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 4],
@@ -83,9 +83,9 @@ for (const [name, rel, expected] of SITES) {
   });
 }
 
-test('total: 68 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker)', () => {
+test('total: 69 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron)', () => {
   const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
-  assert.equal(total, 68);
+  assert.equal(total, 69);
   let actual = 0;
   for (const [, rel] of SITES) {
     actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;
