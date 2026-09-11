@@ -81,7 +81,8 @@ const slackInputStyle: CSSProperties = {
   fontFamily: 'var(--cth-font-ui)',
   fontSize: 13,
   color: 'var(--cth-ink-900)',
-  outline: 'none'
+  outline: 'none',
+  borderRadius: 'var(--cth-radius-control)'
 };
 
 const slackLabelStyle: CSSProperties = {
@@ -1574,7 +1575,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 style={{
                                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                                   width: 16, height: 16, padding: 0, cursor: 'pointer',
-                                  border: 'none', borderRadius: '50%',
+                                  border: 'none', borderRadius: 'var(--cth-radius-pill)',
                                   background: showSlackHelp ? 'var(--cth-ink-700)' : 'var(--cth-ink-300)',
                                   color: showSlackHelp ? 'var(--cth-paper-100)' : 'var(--cth-ink-900)',
                                   fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '16px'
@@ -1748,7 +1749,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 style={{
                                   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                                   width: 16, height: 16, padding: 0, cursor: 'pointer',
-                                  border: 'none', borderRadius: '50%',
+                                  border: 'none', borderRadius: 'var(--cth-radius-pill)',
                                   background: showWebhookHelp ? 'var(--cth-ink-700)' : 'var(--cth-ink-300)',
                                   color: showWebhookHelp ? 'var(--cth-paper-100)' : 'var(--cth-ink-900)',
                                   fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '16px'

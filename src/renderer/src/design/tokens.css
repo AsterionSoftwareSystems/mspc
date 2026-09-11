@@ -99,6 +99,15 @@
   --cth-radius-control: 0;
   --cth-radius-surface: 0;
   --cth-radius-badge: 0;
+  /* The ~12 header/toolbar buttons (App.tsx, FullscreenTerminal.tsx,
+     IdePanel.tsx) read --cth-radius-sm directly, which is ALSO the badge/code
+     -block radius — so routing them straight to --cth-radius-control would
+     have moved every badge along with them, and reading --cth-radius-control
+     directly would have changed Office's 2px corner on these specific buttons
+     (control is 0 in Office; sm is 2px). This token exists only so those
+     buttons can move to the control value IN PROFESSIONAL ONLY, while Office
+     keeps the exact 2px it has always rendered here (t-471). */
+  --cth-radius-header-btn: 2px;
   /* The code editor's face. VT323 is a pixel font, which is the Office look;
      Professional swaps it for the neutral mono below. */
   --cth-font-code: VT323, "JetBrains Mono", monospace;
@@ -259,6 +268,9 @@
   --cth-radius-control: var(--cth-radius-md);
   --cth-radius-surface: var(--cth-radius-lg);
   --cth-radius-badge: var(--cth-radius-pill);
+  /* Header/toolbar buttons unified with every other control (t-471): 6px
+     (--cth-radius-sm) here was the last holdout against PixelButton's 8px. */
+  --cth-radius-header-btn: var(--cth-radius-control);
   --cth-font-code: var(--cth-font-mono);
 
   /* Text that sits ON an accent fill — the one accent value the kit and this

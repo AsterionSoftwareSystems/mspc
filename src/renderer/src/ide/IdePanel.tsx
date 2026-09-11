@@ -432,7 +432,7 @@ export function IdePanel() {
             width: 28, height: 28, padding: 0,
             background: 'var(--cth-paper-100)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-            border: 'none', borderRadius: 'var(--cth-radius-sm, 2px)', cursor: 'pointer', color: 'var(--cth-ink-900)'
+            border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer', color: 'var(--cth-ink-900)'
           }}
         >
           <Icon name="x" size={1} style={{ width: 16, height: 16 }} />
