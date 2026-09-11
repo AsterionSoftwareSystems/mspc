@@ -43,6 +43,33 @@ test('the wizard hands the title the upper-cased FORK_NAME', () => {
   assert.match(src, /t\('onboarding\.titles\.persona', \{ forkName: FORK_NAME\.toUpperCase\(\) \}\)/);
 });
 
+// t-467: the welcome BODY (same wizard step, sentence case — not upper-cased)
+// and the window title. Only the brand token moved; every locale keeps its words.
+test('the welcome persona body names the fork, in every locale', () => {
+  for (const code of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const body = JSON.parse(read(`src/renderer/src/i18n/locales/${code}.json`)).onboarding.persona.body;
+    assert.ok(!UPSTREAM.test(body), `${code}: persona body still says the upstream name: ${body}`);
+    assert.ok(body.includes('{{forkName}}'), `${code}: persona body must interpolate {{forkName}}: ${body}`);
+  }
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).onboarding.persona.body;
+  assert.ok(en.replace('{{forkName}}', FORK_NAME).startsWith('Michael Scott Paper Company turns the CLI agent'));
+  assert.match(code('src/renderer/src/components/OnboardingWizard.tsx'),
+    /t\('onboarding\.persona\.body', \{ forkName: FORK_NAME \}\)/);
+});
+
+test('the window title is the fork name — the HTML <title> and the BrowserWindow', () => {
+  // Static HTML cannot import FORK_NAME, so it carries the literal, pinned equal.
+  const title = read('src/renderer/index.html').match(/<title>([^<]*)<\/title>/);
+  assert.ok(title, 'index.html has no <title>');
+  assert.equal(title[1], FORK_NAME);
+  // Electron shows the BrowserWindow title until the page's <title> replaces it.
+  const main = code('src/main/index.ts');
+  assert.match(main, /import \{ FORK_NAME \} from '\.\.\/shared\/fork';/);
+  assert.ok(main.includes("title: isFloor ? `${FORK_NAME} — Floor` : FORK_NAME,"),
+    'the BrowserWindow title must come from FORK_NAME');
+  assert.doesNotMatch(main, /title:\s*[^,\n]*Munder Difflin/, 'a BrowserWindow still titles itself Munder Difflin');
+});
+
 test('the focus-mode and IDE title bars are built from FORK_NAME, not a literal', () => {
   for (const [file, label] of [
     ['src/renderer/src/components/FullscreenTerminal.tsx', 'FOCUS MODE'],

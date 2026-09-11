@@ -6,17 +6,21 @@
  * which is exactly this repo's relationship to Munder Difflin.
  *
  * READ THIS BEFORE TRUSTING A "ONE PLACE" CLAIM. This file is the one place the
- * name lives for CODE: every renderer surface that shows it imports from here,
- * and today that is exactly one — the credits screen (`grep -rn FORK_NAME`).
- * It is NOT the one place for PROSE: README.md and NOTICE.md carry the name as
- * literal text and always have, because markdown cannot import a TypeScript
- * constant. An earlier version of this comment promised the README "reads
- * this", which was never possible — a promise a .md file cannot keep, and the
- * second source of truth this file claims to prevent. Renaming means this file
- * PLUS those two documents. Two places stated beats one place promised.
+ * name lives for CODE: every surface that shows it imports from here — credits,
+ * the welcome title and body, focus mode, the IDE bar, the BrowserWindow title
+ * (`grep -rn FORK_NAME`; test/fork-name-surfaces pins them).
+ * It is NOT the one place for PROSE: README.md, NOTICE.md and the <title> in
+ * src/renderer/index.html carry the name as literal text, because markdown and
+ * static HTML cannot import a TypeScript constant (the <title> is pinned equal
+ * to FORK_NAME by that same test). An earlier version of this comment promised
+ * the README "reads this", which was never possible — a promise a .md file
+ * cannot keep, and the second source of truth this file claims to prevent.
+ * Renaming means this file PLUS those three. Three places stated beats one
+ * place promised.
  *
  * Upstream's own product strings (package.json `name`, electron-builder
- * `productName`/`appId`, the window title) are deliberately UNTOUCHED —
+ * `productName`/`appId`, app.setName) are deliberately UNTOUCHED — the window
+ * title was renamed in t-467, on Nicolás's say-so; those stay —
  * renaming those is a separate, deliberate step that would churn every future
  * diff against upstream. NOTE, because it is an argument that did not exist
  * when that call was made: the app's config directory comes from

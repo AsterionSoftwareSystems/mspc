@@ -602,7 +602,7 @@
     },
     "persona": {
       "headline": "UN CLON TUYO, TRABAJANDO 24/7",
-      "body": "Munder Difflin convierte el agente de CLI que ya usás en un clon tuyo — uno que maneja una oficina de agentes de larga duración y sigue trabajando mientras no estás. Se ocupa de todo lo que los rodea: contexto, memoria, tareas, disparadores, entorno, archivos e integraciones.",
+      "body": "{{forkName}} convierte el agente de CLI que ya usás en un clon tuyo — uno que maneja una oficina de agentes de larga duración y sigue trabajando mientras no estás. Se ocupa de todo lo que los rodea: contexto, memoria, tareas, disparadores, entorno, archivos e integraciones.",
       "bodyLocal": " Todo corre en esta máquina.",
       "ask": "PRIMERO — ¿QUIÉN SOS? (adaptamos la configuración)",
       "technicalTitle": "SOY TÉCNICO",

@@ -291,7 +291,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                       {t('onboarding.persona.headline')}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: '19px' }}>
-                      {t('onboarding.persona.body')}
+                      {t('onboarding.persona.body', { forkName: FORK_NAME })}
                       <span style={{ color: 'var(--cth-ink-500)' }}>{t('onboarding.persona.bodyLocal')}</span>
                     </div>
                   </div>
