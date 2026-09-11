@@ -1459,6 +1459,10 @@ function downloadSlackFile(
         let written = 0;
         let aborted = false;
         const stream = createWriteStream(destPath);
+        // Mid-body 'error' fires on res with no listener otherwise — an
+        // uncaught exception in main, and neither 'end' nor the stream finish
+        // would run (t-442). Same contract as every other failure here: null.
+        res.on('error', () => { aborted = true; stream.destroy(); resolve(null); });
         res.on('data', (chunk: Buffer) => {
           if (aborted) return;
           written += chunk.length;

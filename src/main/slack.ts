@@ -380,6 +380,9 @@ export function postSlackReply(opts: {
     }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
+      // Mid-body 'error' fires on res, not req: without a listener it is an
+      // uncaught exception in main and 'end' never comes (t-442).
+      res.on('error', (e) => resolve({ ok: false, error: errMsg(e) }));
       res.on('end', () => {
         try {
           const json = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { ok?: boolean; error?: string };

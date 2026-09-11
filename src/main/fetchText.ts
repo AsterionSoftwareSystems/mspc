@@ -27,6 +27,10 @@ export function getText(url: string, opts: { timeoutMs?: number } = {}): Promise
       res.setEncoding('utf8');
       res.on('data', (c) => { body += c; });
       res.on('end', () => resolve(body));
+      // A response that errors MID-body emits 'error' on res, not on req — with
+      // no listener that is an uncaught exception in main, and 'end' never
+      // fires (t-442). Rejecting after resolve is a no-op, so this cannot race.
+      res.on('error', (e) => reject(e));
     });
     req.on('error', reject);
     req.setTimeout(timeoutMs, () => req.destroy(new Error('timed out')));
