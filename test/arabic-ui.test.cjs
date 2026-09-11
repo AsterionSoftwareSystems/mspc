@@ -380,7 +380,9 @@ test('no Arabic string is left as its English source', () => {
     // t-487: sourced signals for grok/opencode/copilot/gemini + Crush's
     // distinct no-login state + Copilot's TUI-internal /login hint.
     'settings.accounts.login.api-key', 'settings.accounts.login.copilotHint',
-    'settings.accounts.machineWideNote'
+    'settings.accounts.machineWideNote',
+    // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Arabic waits for a human.
+    'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

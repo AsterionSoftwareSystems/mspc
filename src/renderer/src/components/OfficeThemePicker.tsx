@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { HarnessConfig } from '@/store/config';
 import { useStore } from '@/store/store';
 import { disposeTerminal } from './terminalPool';
+import { switchOfficeTheme } from './officeThemeSwitch';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
@@ -68,15 +69,18 @@ export function OfficeThemePicker({ config }: { config: HarnessConfig }) {
       // dispose terminal → archive). god + the prep assistant carry over; god's
       // PTY is never touched. If a PTY won't die, abort the switch (surface the
       // error, don't persist the new theme) rather than leave a half-switched floor.
-      const victims = nonGodAgents();
-      for (const a of victims) {
-        if (a.ptyId) {
-          await window.cth.killPty(a.ptyId);
-          disposeTerminal(a.ptyId);
-        }
+      // killPty RESOLVES {ok:false} instead of throwing, so its answer is what
+      // decides (t-494, officeThemeSwitch.ts).
+      const r = await switchOfficeTheme(id, nonGodAgents(), {
+        killPty: (ptyId) => window.cth.killPty(ptyId),
+        disposeTerminal,
+        archiveAgent,
+        writeTheme: (theme) => window.cth.updateConfig({ officeTheme: theme })
+      });
+      if (!r.ok) {
+        setNote(t('officeTheme.switchAbortedAgent', { name: r.name, error: r.error }));
+        return;
       }
-      for (const a of victims) archiveAgent(a.id);
-      await window.cth.updateConfig({ officeTheme: id });
       setCurrent(id);
       setOfficeTheme(id); // → OfficeFloor rebuilds the scene on the new map/cast
       const meta = THEME_META.find((t) => t.id === id);

@@ -183,16 +183,17 @@
     "soon": "pronto",
     "notBuiltYet": "{{label}} todavía no está hecho — por ahora se muestra la oficina.",
     "switchAborted": "Cambio cancelado — una terminal no se quiso cerrar: {{error}}",
+    "switchAbortedAgent": "Cambio cancelado: la terminal de {{name}} no se quiso cerrar ({{error}}). El tema no cambió y todos los agentes siguen en el piso.",
     "confirmTitle": "¿CAMBIAR LA OFICINA A «{{label}}»?",
     "startsFreshCast": "ARRANCA UN ELENCO NUEVO",
-    "deleteCount": "Se va a borrar tu {{count}} agente actual — su terminal se cierra y cualquier trabajo en curso frena.",
-    "deleteCountPlural": "Se van a borrar tus {{count}} agentes actuales — sus terminales se cierran y cualquier trabajo en curso frena.",
+    "deleteCount": "Se va a archivar tu {{count}} agente actual (fuera del piso, con su historial en Archivados, en el Centro de comando) — su terminal se cierra y cualquier trabajo en curso frena.",
+    "deleteCountPlural": "Se van a archivar tus {{count}} agentes actuales (fuera del piso, con su historial en Archivados, en el Centro de comando) — sus terminales se cierran y cualquier trabajo en curso frena.",
     "onlyCarries": "Sólo sigue {{god}}.",
     "stillWorking": "⚠ {{count}} agente sigue trabajando.",
     "stillWorkingPlural": "⚠ {{count}} agentes siguen trabajando.",
     "cantUndo": "Esto no se puede deshacer.",
     "switching": "cambiando…",
-    "deleteSwitch": "borrar {{count}} y cambiar"
+    "deleteSwitch": "archivar {{count}} y cambiar"
   },
   "settings": {
     "title": "AJUSTES",

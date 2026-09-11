@@ -87,7 +87,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `settings.accounts` section — no new top-level section).
   // 1341 → 1352 (t-477 stage 2): `floorBackup` gains merge/replace, the pre-restore
   // backup messages and the first-run wizard's import entry (+11, same section).
-  assert.equal(EN_KEYS.length, 1352, 'the key count is pinned so a silent gain or loss is visible');
+  // 1352 → 1353 (t-494): the office-theme switch names the agent whose terminal
+  // would not close, `officeTheme.switchAbortedAgent` (+1, same section).
+  assert.equal(EN_KEYS.length, 1353, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 53, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

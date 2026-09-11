@@ -183,16 +183,17 @@
     "soon": "قريبًا",
     "notBuiltYet": "{{label}} لم يُبنَ بعد — يُعرَض المكتب في الوقت الحالي.",
     "switchAborted": "أُلغي التبديل — تعذّر إغلاق إحدى الطرفيات: {{error}}",
+    "switchAbortedAgent": "Switch aborted: {{name}}'s terminal wouldn't close ({{error}}). The theme didn't change and every agent is still on the floor.",
     "confirmTitle": "تبديل المكتب إلى \"{{label}}\"؟",
     "startsFreshCast": "يبدأ طاقمًا جديدًا",
-    "deleteCount": "سيُحذف وكيلك الحالي البالغ {{count}} — تُغلق طرفيته ويتوقّف أي عمل جارٍ.",
-    "deleteCountPlural": "سيُحذف وكلاؤك الحاليون البالغ عددهم {{count}} — تُغلق طرفياتهم ويتوقّف أي عمل جارٍ.",
+    "deleteCount": "Your {{count}} current agent will be archived (off the floor, history kept under Archived in the Command Center) — their terminals close and any in-progress work stops.",
+    "deleteCountPlural": "Your {{count}} current agents will be archived (off the floor, history kept under Archived in the Command Center) — their terminals close and any in-progress work stops.",
     "onlyCarries": "لا ينتقل سوى {{god}}.",
     "stillWorking": "⚠ ما زال {{count}} وكيل يعمل.",
     "stillWorkingPlural": "⚠ ما زال {{count}} وكلاء يعملون.",
     "cantUndo": "لا يمكن التراجع عن هذا.",
     "switching": "جارٍ التبديل…",
-    "deleteSwitch": "احذف {{count}} وبدِّل"
+    "deleteSwitch": "archive {{count}} & switch"
   },
   "settings": {
     "title": "الإعدادات",

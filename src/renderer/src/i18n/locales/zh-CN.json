@@ -183,16 +183,17 @@
     "soon": "即将推出",
     "notBuiltYet": "{{label}} 尚未构建——暂时显示办公室。",
     "switchAborted": "切换中止——终端无法关闭：{{error}}",
+    "switchAbortedAgent": "Switch aborted: {{name}}'s terminal wouldn't close ({{error}}). The theme didn't change and every agent is still on the floor.",
     "confirmTitle": "切换到「{{label}}」？",
     "startsFreshCast": "开启全新演员阵容",
-    "deleteCount": "你的 {{count}} 个当前智能体将被删除——它们的终端会关闭，进行中的工作会停止。",
-    "deleteCountPlural": "你的 {{count}} 个当前智能体将被删除——它们的终端会关闭，进行中的工作会停止。",
+    "deleteCount": "Your {{count}} current agent will be archived (off the floor, history kept under Archived in the Command Center) — their terminals close and any in-progress work stops.",
+    "deleteCountPlural": "Your {{count}} current agents will be archived (off the floor, history kept under Archived in the Command Center) — their terminals close and any in-progress work stops.",
     "onlyCarries": "只有 {{god}} 会保留。",
     "stillWorking": "⚠ {{count}} 个智能体仍在工作。",
     "stillWorkingPlural": "⚠ {{count}} 个智能体仍在工作。",
     "cantUndo": "此操作无法撤销。",
     "switching": "切换中…",
-    "deleteSwitch": "删除 {{count}} 个并切换"
+    "deleteSwitch": "archive {{count}} & switch"
   },
   "settings": {
     "title": "设置",
