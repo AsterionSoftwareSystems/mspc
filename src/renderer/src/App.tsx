@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useStore, selectedAgent } from '@/store/store';
 import { startMockLoop, stopMockLoop } from '@/store/mockEvents';
 import type { HarnessConfig } from '@/store/config';
@@ -29,7 +29,16 @@ import { SidebarSplitter } from '@/components/SidebarSplitter';
 import { acquireTerminal, notifyThemeChangeAll } from '@/components/terminalPool';
 import { FullscreenTerminal } from '@/components/FullscreenTerminal';
 import { TaskDetailOverlay } from '@/components/TaskDetailOverlay';
-import { IdePanel } from '@/ide/IdePanel';
+// THE MONACO CUT (t-383): IdePanel is the ONLY eager importer of the Monaco
+// core — 6,428,173 B, 52.4% of the initial renderer chunk, measured twice
+// (manualChunks split vs this exact cut prototyped: index 12,271,275 →
+// 5,788,689 B). Lazy-loading it here defers all of that to the first IDE
+// open. Safe by construction: the mount below is already conditional
+// (`{ideOpen && …}`), so the Suspense fallback can only ever appear on the
+// open gesture, never at boot; Monaco's workers were always separate files;
+// and the floor↔IDE coordination rides the store (OfficeFloor reads ideOpen),
+// not imports, so nothing else re-anchors the chunk.
+const IdePanel = lazy(() => import('@/ide/IdePanel').then((m) => ({ default: m.IdePanel })));
 import { useHoldOptionToTalk } from '@/freeflow/holdOption';
 import brandLogo from '@brand/logo.png?url';
 
@@ -510,7 +519,26 @@ export function App() {
       )}
 
       {fullscreenAgentId && <FullscreenTerminal config={config} />}
-      {ideOpen && <IdePanel />}
+      {ideOpen && (
+        // The fallback mirrors IdePanel's own shell (fixed, inset 0, z 290,
+        // cream ground) so the first open paints the panel's canvas at once
+        // and the editor lands into it — never a naked flash of the floor.
+        <Suspense
+          fallback={
+            <div style={{
+              position: 'fixed', inset: 0, zIndex: 290,
+              background: 'var(--cth-cream-100)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontFamily: 'var(--cth-font-ui)', fontSize: 13,
+              color: 'var(--cth-ink-500)'
+            }}>
+              loading the IDE…
+            </div>
+          }
+        >
+          <IdePanel />
+        </Suspense>
+      )}
       <TaskDetailOverlay />
     </div>
   );
