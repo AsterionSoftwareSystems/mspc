@@ -599,9 +599,13 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 <p style={{ margin: 0, lineHeight: '22px' }}>
                   {plain ? t('onboarding.repos.descPlain') : t('onboarding.repos.desc')}
                 </p>
+                {/* flexShrink 0 (t-479): a scroll container's automatic minimum
+                    height is 0, so inside the fixed-height step column (t-470)
+                    this list was squashed below its 200px on a short window
+                    instead of the column scrolling (134px measured at 640). */}
                 <div style={{
                   display: 'flex', flexDirection: 'column', gap: 6,
-                  maxHeight: 200, overflowY: 'auto'
+                  maxHeight: 200, overflowY: 'auto', flexShrink: 0
                 }}>
                   {repos.length === 0 && (
                     <div style={{
@@ -678,7 +682,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   {plain ? t('onboarding.permissions.autoNotePlain') : t('onboarding.permissions.autoNote')}
                 </div>
 
-                <div style={{ height: 1, background: 'var(--cth-ink-300)', margin: '2px 0' }} />
+                {/* flexShrink 0 (t-479): an explicitly sized item in the fixed-height
+                    column shrank below 1px (measured 0.4–0.75px) — the rule faded. */}
+                <div style={{ height: 1, background: 'var(--cth-ink-300)', margin: '2px 0', flexShrink: 0 }} />
 
                 {/* RELIABILITY "— keeping work firing while you're away. */}
                 <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 10, color: 'var(--cth-ink-700)' }}>
