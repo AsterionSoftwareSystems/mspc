@@ -893,7 +893,7 @@
     "downloadingHeadline": "جارٍ تنزيل v{{version}}",
     "downloadingDetail": "اكتمل {{percent}}%. يمكنك مواصلة العمل؛ وإعادة التشغيل قرارك أنت.",
     "downloadedHeadline": "الإصدار v{{version}} جاهز للتثبيت",
-    "downloadedDetail": "أعِد تشغيل Munder Difflin لإتمام التحديث من v{{v}}.",
+    "downloadedDetail": "أعِد تشغيل {{forkName}} لإتمام التحديث من v{{v}}.",
     "restartBtn": "أعِد التشغيل للتحديث",
     "manualDetail": "لا تستطيع هذه النسخة تحديث نفسها — نزّلها من صفحة الإصدارات.",
     "manualDetailReason": "لا تستطيع هذه النسخة تحديث نفسها ({{reason}}) — نزّلها من صفحة الإصدارات.",

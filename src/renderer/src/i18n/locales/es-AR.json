@@ -893,7 +893,7 @@
     "downloadingHeadline": "Bajando la v{{version}}",
     "downloadingDetail": "Va {{percent}}%. Podés seguir trabajando; el reinicio lo disparás vos.",
     "downloadedHeadline": "La v{{version}} está lista para instalar",
-    "downloadedDetail": "Reiniciá Munder Difflin para terminar de actualizar desde la v{{v}}.",
+    "downloadedDetail": "Reiniciá {{forkName}} para terminar de actualizar desde la v{{v}}.",
     "restartBtn": "Reiniciar para actualizar",
     "manualDetail": "Esta instalación no se puede actualizar sola — bajala desde la página de la release.",
     "manualDetailReason": "Esta instalación no se puede actualizar sola ({{reason}}) — bajala desde la página de la release.",

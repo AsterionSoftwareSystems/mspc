@@ -16,6 +16,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { summarizeReleaseNotes } from '@shared/releaseNotes';
 import { describeUpdateSettings, manualDownloadUrl, manualInstallSteps, pendingVersion, reduceStatus, clampPercent, type UpdateStatus } from '@shared/updateState';
 import { PixelButton } from './PixelButton';
+import { FORK_NAME } from '@shared/fork';
 
 declare const __APP_VERSION__: string;
 
@@ -71,7 +72,7 @@ export function UpdatesSection() {
       case 'downloaded':
         return {
           headline: t('updatesSection.downloadedHeadline', { version: status.version }),
-          detail: t('updatesSection.downloadedDetail', { v }),
+          detail: t('updatesSection.downloadedDetail', { v, forkName: FORK_NAME }),
           button: t('updatesSection.restartBtn')
         };
       case 'available-manual':

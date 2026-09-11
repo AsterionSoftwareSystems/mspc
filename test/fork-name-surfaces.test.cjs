@@ -114,6 +114,20 @@ test('the Slack connect steps name the app after the fork', () => {
   assert.doesNotMatch(steps[1], UPSTREAM, 'the Slack steps still name the upstream app');
 });
 
+// t-472 follow-up: Settings > Updates' "restart to finish updating" line — the
+// same sentence t-469 renamed in the toast. The name comes from FORK_NAME.
+test('the Settings update card names the fork in its restart line', () => {
+  for (const c of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const d = JSON.parse(read(`src/renderer/src/i18n/locales/${c}.json`)).updatesSection.downloadedDetail;
+    assert.ok(d.includes('{{forkName}}'), `${c}: downloadedDetail must interpolate {{forkName}}`);
+    assert.doesNotMatch(d, UPSTREAM, `${c}: downloadedDetail still names the upstream app`);
+  }
+  const src = code('src/renderer/src/components/UpdatesSection.tsx');
+  assert.match(src, /import \{ FORK_NAME \} from '@shared\/fork';/);
+  assert.ok(src.includes("t('updatesSection.downloadedDetail', { v, forkName: FORK_NAME })"),
+    'the restart line must get the name from FORK_NAME');
+});
+
 test('the focus-mode and IDE title bars are built from FORK_NAME, not a literal', () => {
   for (const [file, label] of [
     ['src/renderer/src/components/FullscreenTerminal.tsx', 'FOCUS MODE'],
