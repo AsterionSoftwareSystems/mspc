@@ -15,10 +15,13 @@
  * perfectly in a total. This suite has already been bitten by a count that
  * hid a difference, so the assertion names the paths.
  *
- * This guard is RED while a locale is being translated, and that is its job: it
- * is the progress bar for the Spanish batches. `es-AR.json` starts as a byte
- * copy of `en.json` so parity holds from the first commit and each batch can be
- * verified on its own.
+ * This guard must be GREEN at all times — a red here is a real fault, never
+ * "translation in progress". `es-AR.json` started as a byte copy of `en.json`,
+ * so the tree matched from the first commit and stays matched while strings are
+ * translated in place. Translation progress is a different number — how many
+ * es-AR values still equal en's — and it is read as a report, not asserted here:
+ * a test that stayed red for a whole translation would teach everyone to ignore
+ * red. The one-liner lives in `docs/ES-AR-VOICE.md`, under "El guard".
  *
  * WHAT IT DOES NOT CHECK: that the Spanish is good Spanish, or that a string was
  * translated at all rather than left in English. Parity is structure. Meaning is

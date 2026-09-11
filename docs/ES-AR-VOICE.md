@@ -88,6 +88,16 @@ que conviene que la voz la lleve una sola mano — o, ahora, esta guía.
 | trigger | disparador | |
 | circuit breaker | disyuntor | |
 | plain language | en criollo | en las variantes `*Plain`, para público no técnico |
+| spawn | abrir | «abrí un agente»; `respawn` → reabrir |
+| hire | fichaje | el verbo en las variantes `*Plain` sigue siendo *contratar* |
+| dispatch | encargar | el botón, y «su casilla de encargos» donde se lo nombra |
+| board (`board.md`) | pizarrón | el kanban de tareas es el *tablero* |
+| briefing | consigna | |
+| worker | trabajador | |
+| god (etiqueta junto al nombre) | (jefe) | igual que el badge `JEFE` |
+| Talk | Hablar | nombre de la función de voz, con mayúscula |
+| Prerequisites | Requisitos | la página de Ajustes; los punteros «→ Requisitos» la nombran así |
+| detached HEAD | HEAD desacoplado | los estados de git, como los dice git en español: *sin seguimiento*, *sin fusionar*, *árbol de trabajo limpio* |
 
 ## Lo que NO se traduce
 
@@ -116,5 +126,17 @@ locales a la vez.
 
 `test/locale-parity.test.cjs` exige el **mismo árbol de claves que `en`, por ruta
 completa**, sin cadenas vacías (una cadena vacía **no** cae al inglés: renderiza
-nada) y con todas las interpolaciones intactas. Está rojo mientras falte
-traducir: **eso es la barra de progreso**, no un fallo.
+nada) y con todas las interpolaciones intactas. **Tiene que estar VERDE siempre**,
+también a mitad de una traducción: `es-AR` arrancó como copia de `en`, así que el
+árbol coincide desde el primer commit. **Un rojo es un fallo de verdad** — una
+clave que falta o sobra, una cadena vacía, una llave rota —, nunca «falta traducir».
+
+**La barra de progreso real es otra cosa, y se lee como informe, no como test:**
+cuántas cadenas de `es-AR` siguen idénticas a `en`. (Un test rojo durante toda una
+traducción enseñaría a ignorar el rojo.) Al cerrar t-445 quedan 52, todas a
+propósito: identificadores, nombres de producto, etiquetas ajenas, cadenas que son
+sólo interpolación y palabras que se escriben igual (Color, General, monitor…).
+
+```
+node -e 'const e=require("./src/renderer/src/i18n/locales/en.json"),s=require("./src/renderer/src/i18n/locales/es-AR.json");(function w(a,b,p){for(const k in a){const q=p?p+"."+k:k;typeof a[k]=="object"?w(a[k],b[k],q):b[k]===a[k]&&console.log(q)}})(e,s,"")'
+```

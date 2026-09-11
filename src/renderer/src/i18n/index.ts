@@ -26,8 +26,9 @@
  *
  * `test/locale-parity.test.cjs` enforces that key tree by FULL PATH — a locale
  * with the right number of keys and the wrong ones still fails — and also
- * rejects empty strings and dropped {{interpolations}}. It goes red while a
- * translation is in progress; that is the progress bar, not a fault.
+ * rejects empty strings and dropped {{interpolations}}. It must stay green
+ * always, mid-translation included (a new locale starts as a copy of `en.json`);
+ * a red there is a real fault, not progress.
  *
  * Writing or editing Spanish: `docs/ES-AR-VOICE.md`. It carries the decisions
  * already made (voseo, typography preserved rather than translated, the glossary,
