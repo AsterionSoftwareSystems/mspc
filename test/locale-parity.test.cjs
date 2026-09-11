@@ -76,7 +76,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `common.loading` (+23, no new top-level section — all nested in existing
   // ones).
   // 1300 → 1329, 52 → 53 (t-477 stage 1): the floor backup section, `floorBackup` (+29).
-  assert.equal(EN_KEYS.length, 1329, 'the key count is pinned so a silent gain or loss is visible');
+  // 1329 → 1338 (t-484): Settings' Claude-only accounts section became a general
+  // `settings.accounts` one (9 new keys incl. nested `login`); `settings.nav.
+  // claudeAccounts` was renamed to `settings.nav.accounts` in place (net 0);
+  // `settings.claudeAccounts.*` itself is untouched — no new top-level section.
+  assert.equal(EN_KEYS.length, 1338, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 53, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

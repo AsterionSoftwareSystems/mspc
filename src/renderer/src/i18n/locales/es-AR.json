@@ -209,7 +209,7 @@
       "general": "General",
       "prerequisites": "Requisitos",
       "agentsModels": "Agentes y modelos",
-      "claudeAccounts": "Cuentas de Claude",
+      "accounts": "Cuentas",
       "autonomyBudgets": "Autonomía y presupuestos",
       "connections": "Conexiones",
       "voice": "Voz",
@@ -290,6 +290,19 @@
       "loggingIn": "Iniciando sesión en {{label}}… completala en la terminal de abajo y después cerrá esto.",
       "loginFailed": "no se pudo iniciar sesión",
       "setDefaultFailed": "no se pudo cambiar la cuenta por defecto"
+    },
+    "accounts": {
+      "otherProviders": "Otros motores",
+      "otherProvidersExplainer": "Detectado revisando si existe el archivo de login propio de cada CLI — nunca se abre, nunca se copia. \"Desconocido\" significa que no hay una señal de archivo confiable para ese motor (o puede usar el Keychain de macOS), no que esté sin sesión.",
+      "notInstalled": "no instalado",
+      "login": {
+        "logged-in": "con sesión iniciada",
+        "logged-out": "sin sesión",
+        "unknown": "desconocido",
+        "action": "iniciar sesión…"
+      },
+      "loggingIn": "Iniciando sesión en {{label}}… completala en la terminal de abajo y después cerrá esto.",
+      "loginFailed": "no se pudo iniciar sesión"
     },
     "autonomy": {
       "autonomy": "Autonomía",

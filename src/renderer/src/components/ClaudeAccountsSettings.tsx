@@ -36,7 +36,10 @@ const headStyle: CSSProperties = {
   color: 'var(--cth-ink-500)', textTransform: 'uppercase', marginBottom: 2
 };
 
-function loginBadgeStyle(state: LoginState): CSSProperties {
+/** Exported for AccountsSettings.tsx (t-484): the generic provider rows use
+ *  the SAME badge look, keyed by the same LoginState shape (their 3-value
+ *  AccountLoginState is a subset — 'logged-in'|'logged-out'|'unknown'). */
+export function loginBadgeStyle(state: LoginState): CSSProperties {
   const byState: Record<LoginState, { bg: string; ring: string }> = {
     'logged-in': { bg: 'var(--cth-mint-light)', ring: 'var(--cth-mint)' },
     'logged-out': { bg: 'var(--cth-coral-light)', ring: 'var(--cth-coral)' },

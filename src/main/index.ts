@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, pow
 import { registerFloorBackupIpc } from './floorBackup';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
 import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
+import { registerProviderAccountIpc } from './providerAccounts';
 import { spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
@@ -3094,6 +3095,20 @@ registerClaudeProfileIpc({
     const owner = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender)?.webContents ?? null;
     const ptyId = `claude-login-${p.id}-${Date.now()}`;
     const r = ptyManager.spawn({ id: ptyId, cwd: homedir(), command: 'claude', args: ['/login'], env: { CLAUDE_CONFIG_DIR: p.configDir } }, owner);
+    return r.ok ? { ok: true, ptyId } : { ok: false, error: r.error };
+  }
+});
+
+// Other providers' accounts (t-484): state only, by file EXISTENCE — never a
+// token read. A login action only exists for a provider with a KNOWN CLI
+// subcommand (see PROVIDER_LOGIN_COMMANDS); everything else is a state label.
+registerProviderAccountIpc({
+  ipcMain,
+  homeDir: () => homedir(),
+  spawnLogin: (evt, p) => {
+    const owner = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender)?.webContents ?? null;
+    const ptyId = `${p.provider}-login-${Date.now()}`;
+    const r = ptyManager.spawn({ id: ptyId, cwd: homedir(), command: p.command, args: p.args }, owner);
     return r.ok ? { ok: true, ptyId } : { ok: false, error: r.error };
   }
 });

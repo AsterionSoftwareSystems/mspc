@@ -191,11 +191,12 @@ test('shared/claudeProfiles.ts: agentAccountLabel exists and is used by BOTH cal
 
 // ── Settings: the section is registered, and the component covers list+add+login+state ──
 
-test('SettingsModal: Claude Accounts is a registered nav section, wired to ClaudeAccountsSettings', () => {
+test('SettingsModal: Accounts is a registered nav section, wired to AccountsSettings (t-484 rename — ClaudeAccountsSettings now mounts inside it, see t481-and-484-accounts-ui.test.cjs)', () => {
   const src = read(SETTINGS_MODAL);
-  assert.match(src, /'Claude Accounts'/);
-  assert.match(src, /import \{ ClaudeAccountsSettings \} from '\.\/ClaudeAccountsSettings';/);
-  assert.match(src, /activeSection === 'Claude Accounts' && <ClaudeAccountsSettings config=\{config\} \/>/);
+  assert.match(src, /'Accounts'/);
+  assert.match(src, /import \{ AccountsSettings \} from '\.\/AccountsSettings';/);
+  assert.match(src, /activeSection === 'Accounts' && <AccountsSettings config=\{config\} \/>/);
+  assert.doesNotMatch(src, /'Claude Accounts'/, 'the old Claude-only nav label must be gone, not just superseded');
 });
 
 test('ClaudeAccountsSettings: lists profiles with login state, and can add + start login', () => {

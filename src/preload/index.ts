@@ -3,6 +3,8 @@ import type { ClaudeProfile } from '../shared/claudeProfiles';
 import type { ClaudeProfilesListing, ProfileEdit } from '../main/claudeProfiles';
 export type { ClaudeProfile } from '../shared/claudeProfiles';
 export type { ClaudeProfilesListing, ProfileEdit, LoginState } from '../main/claudeProfiles';
+import type { ProviderAccountStatus } from '../main/providerAccounts';
+export type { ProviderAccountStatus } from '../main/providerAccounts';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { HireManifest } from '../shared/hire';
 export type { HireManifest } from '../shared/hire';
@@ -830,6 +832,14 @@ const api = {
   /** Opens an ephemeral PTY running `claude /login` in that account's dir; attach
    *  to `ptyId` with the usual PTY data/exit events. */
   claudeProfilesLogin: (id: string): Promise<{ ok: boolean; ptyId?: string; error?: string }> => ipcRenderer.invoke('claudeProfiles:login', id),
+
+  // ─── Other providers' accounts (t-484) ──────────────────────────────────
+  /** Login state for every provider except claude (its own richer flow above)
+   *  and custom — by file EXISTENCE only, never a token read. */
+  accountsProviderStatus: (): Promise<ProviderAccountStatus[]> => ipcRenderer.invoke('accounts:providerStatus'),
+  /** Ephemeral PTY running that provider's OWN login subcommand — only for a
+   *  provider with a known one (canLogin on its status row); errors otherwise. */
+  accountsLogin: (provider: AgentProvider): Promise<{ ok: boolean; ptyId?: string; error?: string }> => ipcRenderer.invoke('accounts:login', provider),
 
   heroPayload: (force?: boolean): Promise<{ hero: HeroPayload; fetchedAt: number; stale: boolean }> =>
     ipcRenderer.invoke('hero:payload', force),

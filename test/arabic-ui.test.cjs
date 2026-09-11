@@ -347,7 +347,7 @@ test('no Arabic string is left as its English source', () => {
     // t-481: Claude accounts (new Settings section + Add/Edit picker + Edit's
     // new-session warning). es-AR is done; Arabic waits for a human.
     'common.loading',
-    'settings.nav.claudeAccounts',
+    'settings.nav.accounts',
     'settings.claudeAccounts.heading', 'settings.claudeAccounts.explainer',
     'settings.claudeAccounts.builtin',
     'settings.claudeAccounts.login.logged-in', 'settings.claudeAccounts.login.logged-out',
@@ -358,6 +358,12 @@ test('no Arabic string is left as its English source', () => {
     'settings.claudeAccounts.legacyFound', 'settings.claudeAccounts.legacyRegister',
     'settings.claudeAccounts.add', 'settings.claudeAccounts.loggingIn',
     'settings.claudeAccounts.loginFailed', 'settings.claudeAccounts.setDefaultFailed',
+    // t-484: the general Cuentas section — every other provider's row.
+    'settings.accounts.otherProviders', 'settings.accounts.otherProvidersExplainer',
+    'settings.accounts.notInstalled',
+    'settings.accounts.login.logged-in', 'settings.accounts.login.logged-out',
+    'settings.accounts.login.unknown', 'settings.accounts.login.action',
+    'settings.accounts.loggingIn', 'settings.accounts.loginFailed',
     'addAgent.account', 'addAgent.accountDefault', 'editAgent.confirmAccountChange'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);

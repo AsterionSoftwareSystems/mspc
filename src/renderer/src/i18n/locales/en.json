@@ -209,7 +209,7 @@
       "general": "General",
       "prerequisites": "Prerequisites",
       "agentsModels": "Agents & Models",
-      "claudeAccounts": "Claude Accounts",
+      "accounts": "Accounts",
       "autonomyBudgets": "Autonomy & Budgets",
       "connections": "Connections",
       "voice": "Voice",
@@ -290,6 +290,19 @@
       "loggingIn": "Logging in to {{label}}… complete it in the terminal below, then close this.",
       "loginFailed": "could not start login",
       "setDefaultFailed": "could not set default"
+    },
+    "accounts": {
+      "otherProviders": "Other engines",
+      "otherProvidersExplainer": "Detected by checking for that CLI's own login file — never opened, never copied. \"Unknown\" means there is no reliable file signal for that engine (or it may use macOS Keychain), not that it is logged out.",
+      "notInstalled": "not installed",
+      "login": {
+        "logged-in": "logged in",
+        "logged-out": "not logged in",
+        "unknown": "unknown",
+        "action": "log in…"
+      },
+      "loggingIn": "Logging in to {{label}}… complete it in the terminal below, then close this.",
+      "loginFailed": "could not start login"
     },
     "autonomy": {
       "autonomy": "Autonomy",
