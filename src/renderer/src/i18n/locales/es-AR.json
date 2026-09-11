@@ -1478,5 +1478,33 @@
       "latestTitle": "Estás en la última versión.",
       "latestDetail": "La v{{version}} es la release más nueva. Recién chequeado."
     }
+  },
+  "appShell": {
+    "header": {
+      "autoModeOn": "modo auto activado",
+      "autoModeOff": "modo auto desactivado",
+      "lightTheme": "Tema claro",
+      "darkTheme": "Tema oscuro",
+      "toggleTheme": "Alternar el modo oscuro",
+      "settings": "Ajustes",
+      "exitFocus": "Salir del modo foco (Esc)",
+      "focusMode": "Modo foco",
+      "toggleFocus": "Alternar el modo foco"
+    },
+    "emptyFloor": {
+      "title": "PISO VACÍO",
+      "body": "Todavía no hay agentes en el piso. Abrí uno para ver acá la salida real de claude."
+    },
+    "waking": {
+      "title": "DESPERTANDO EL PISO",
+      "line1": "{{godName}} está marcando tarjeta.",
+      "line2": "La terminal va a aparecer acá cuando esté en su lugar."
+    },
+    "noAgent": {
+      "title": "NINGÚN AGENTE SELECCIONADO",
+      "line1": "Abrí un agente desde la tira de abajo.",
+      "line2": "La terminal y la barra de comandos van a aparecer acá."
+    },
+    "loadingIde": "cargando el IDE…"
   }
 }

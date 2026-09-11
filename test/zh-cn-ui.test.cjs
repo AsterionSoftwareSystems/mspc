@@ -51,6 +51,15 @@ const UPDATES_PENDING = [
   'badge.installDialog', 'badge.downloadingTitle', 'badge.downloadingBody', 'badge.gotIt',
   'badge.latestTitle', 'badge.latestDetail'
 ].map((k) => `updates.${k}`);
+// t-472 (audit #10): the App shell — header tooltips, placeholders, IDE fallback.
+const APP_SHELL_PENDING = [
+  'header.autoModeOn', 'header.autoModeOff', 'header.lightTheme', 'header.darkTheme',
+  'header.toggleTheme', 'header.settings', 'header.exitFocus', 'header.focusMode', 'header.toggleFocus',
+  'emptyFloor.title', 'emptyFloor.body',
+  'waking.title', 'waking.line1', 'waking.line2',
+  'noAgent.title', 'noAgent.line1', 'noAgent.line2',
+  'loadingIde'
+].map((k) => `appShell.${k}`);
 
 test('no Chinese string is left as its English source', () => {
   // Strings that are IDENTICAL ON PURPOSE. Each is a proper noun, a literal
@@ -88,7 +97,8 @@ test('no Chinese string is left as its English source', () => {
     // t-472: QuitWarningModal moved out of hard-coded English. es-AR is done;
     // Chinese waits for a human, never an invented string.
     ...QUIT_WARNING_PENDING,
-    ...UPDATES_PENDING
+    ...UPDATES_PENDING,
+    ...APP_SHELL_PENDING
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

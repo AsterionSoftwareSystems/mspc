@@ -1478,5 +1478,33 @@
       "latestTitle": "You are on the latest version.",
       "latestDetail": "v{{version}} is the newest release. Checked just now."
     }
+  },
+  "appShell": {
+    "header": {
+      "autoModeOn": "auto mode on",
+      "autoModeOff": "auto mode off",
+      "lightTheme": "Light theme",
+      "darkTheme": "Dark theme",
+      "toggleTheme": "Toggle dark mode",
+      "settings": "Settings",
+      "exitFocus": "Exit focus mode (Esc)",
+      "focusMode": "Focus mode",
+      "toggleFocus": "Toggle focus mode"
+    },
+    "emptyFloor": {
+      "title": "EMPTY FLOOR",
+      "body": "No agents on the floor yet. Spawn one to see real claude output stream in here."
+    },
+    "waking": {
+      "title": "WAKING THE FLOOR",
+      "line1": "{{godName}} is clocking in.",
+      "line2": "The terminal will land here once he's seated."
+    },
+    "noAgent": {
+      "title": "NO AGENT SELECTED",
+      "line1": "Spawn an agent from the strip below.",
+      "line2": "The terminal and command bar will land here."
+    },
+    "loadingIde": "loading the IDE…"
   }
 }

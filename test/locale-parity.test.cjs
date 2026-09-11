@@ -60,8 +60,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // moved into the new `quitWarning` section (+24).
   // 1207 → 1229, 48 → 49 (t-472, audit #7): the update toast and title-bar badge
   // moved into the new `updates` section (+22).
-  assert.equal(EN_KEYS.length, 1229, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 49, 'top-level sections');
+  // 1229 → 1247, 49 → 50 (t-472, audit #10): the App shell's header tooltips,
+  // placeholder panels and IDE loading fallback moved into `appShell` (+18).
+  assert.equal(EN_KEYS.length, 1247, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 50, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });
