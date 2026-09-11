@@ -420,6 +420,38 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           background: 'var(--cth-cream-200)',
           borderRight: '1px solid var(--cth-ink-300)'
         }}>
+          {/* Pro only (t-493 stage A): brand + a collapse chevron beside it,
+              reading as zone A's own header (0.5.2 key-003) instead of relying
+              solely on the title bar's toggle. ADDITIVE — the title bar's own
+              toggle (above) is untouched and stays the way back in when
+              collapsed, so nothing here removes a function, it only adds a
+              second, in-place way to collapse while expanded. */}
+          {skin === 'professional' && (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 6,
+              padding: '8px 10px', borderBottom: '1px solid var(--cth-ink-300)'
+            }}>
+              <span style={{
+                flex: 1, minWidth: 0,
+                fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
+                color: 'var(--cth-ink-900)',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+              }}>{FORK_NAME}</span>
+              <button
+                onClick={toggleRoster}
+                title={t('fullscreenTerminal.hideAgentList')}
+                aria-label={t('fullscreenTerminal.hideAgentList')}
+                className="cth-hoverable"
+                style={{
+                  flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  width: 22, height: 22, padding: 0,
+                  background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                  border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
+                  color: 'var(--cth-ink-900)', fontSize: 12, lineHeight: 1
+                }}
+              >‹</button>
+            </div>
+          )}
           <div style={{ padding: 8, borderBottom: '1px solid var(--cth-ink-300)' }}>
             <button
               onClick={() => setAddAgentOpen(true)}
