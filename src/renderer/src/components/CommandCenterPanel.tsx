@@ -4,6 +4,8 @@ import { PixelPanel } from './PixelPanel';
 import { PixelBadge } from './PixelBadge';
 import { PixelButton } from './PixelButton';
 import { SpritePortrait } from './SpritePortrait';
+import { KnightRiderInfoCard, hasKnightRiderCard } from './KnightRiderInfoCard';
+import { drawnCharacterFor } from '@/scene/office/pickableCast';
 import { PtyTerminalView } from './PtyTerminalView';
 import { MessageQueueComposer } from './MessageQueueComposer';
 import { TasksKanban } from './TasksKanban';
@@ -132,6 +134,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
   }, [dispatchSeedRequest]);
   // Lifted so the memory-graph tab can jump to a specific agent's memory file.
   const [selectedMemoryAgent, setSelectedMemoryAgent] = useState<string | null>(null);
+  // t-502: in Pro mode (this panel as the fullscreen overlay) the god is DRAWN
+  // through the theme's rule — Devon on Knight Rider. The docked panel (chill)
+  // keeps drawing his own character, exactly as before.
+  const officeTheme = useStore((s) => s.officeTheme);
+  const drawn = fullscreen ? drawnCharacterFor(officeTheme, agent) : agent.character;
   const updateAgent = useStore((s) => s.updateAgent);
   const setFullscreen = useStore((s) => s.setFullscreen);
   const fullscreenAgentId = useStore((s) => s.fullscreenAgentId);
@@ -169,6 +176,12 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
         padding: '6px 8px', background: 'var(--cth-cream-100)',
         borderBottom: '1px solid var(--cth-ink-700)', flexShrink: 0
       }}>
+        {/* t-502: Pro + a Knight Rider card for the drawn character → the card
+            (Nicolás's portrait, name, role) takes the sprite box's place. Any
+            other case keeps the box exactly as it was. */}
+        {fullscreen && hasKnightRiderCard(drawn) ? (
+          <KnightRiderInfoCard character={drawn} height={32} />
+        ) : (
         <div style={{
           width: 32, height: 32, background: `var(--cth-${agent.accent}-light)`,
           boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
@@ -176,6 +189,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
         }}>
           <SpritePortrait character={agent.character} scale={1} />
         </div>
+        )}
         {/* Title + subtitle truncate; the control cluster never shrinks. At
             sidebar width the old header wrapped its 24-char display-font title
             onto three lines and "runs the floor" word-per-line under the two

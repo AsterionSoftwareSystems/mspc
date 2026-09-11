@@ -172,7 +172,7 @@ test('wired only into Pro mode (the focus view): the header card and the roster 
   const ft = read('src/renderer/src/components/FullscreenTerminal.tsx');
   const header = ft.slice(ft.indexOf('function Header('));
   assert.match(header, /<KnightRiderInfoCard character=\{agent\.character\} \/>/);
-  assert.match(ft, /<SpritePortrait character=\{agent\.character\} scale=\{scale\.portraitScale\} art \/>/);
+  assert.match(ft, /<SpritePortrait character=\{drawnCharacterFor\(officeTheme, agent\)\} scale=\{scale\.portraitScale\} art \/>/); // t-502
   const dir = path.join(ROOT, 'src/renderer/src');
   const users = { art: [], card: [] };
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -185,7 +185,8 @@ test('wired only into Pro mode (the focus view): the header card and the roster 
     }
   } };
   walk(dir);
-  assert.deepEqual(users, { art: ['FullscreenTerminal.tsx'], card: ['FullscreenTerminal.tsx'] },
+  // t-502: CommandCenterPanel draws the card too — only as the Pro overlay (`fullscreen`), pinned in t502.
+  assert.deepEqual({ art: users.art.sort(), card: users.card.sort() }, { art: ['FullscreenTerminal.tsx'], card: ['CommandCenterPanel.tsx', 'FullscreenTerminal.tsx'] },
     'the floor (OfficeFloor), the Office cards and the pickers never draw the art');
 });
 

@@ -21,6 +21,12 @@ export function krCardPortrait(character: string): string | undefined {
   return krCardPortraitFor(character, KR_CARD_URLS);
 }
 
+/** Whether KnightRiderInfoCard draws anything for this character (t-502), so a
+ *  caller can put the card in place of something rather than beside it. */
+export function hasKnightRiderCard(character: string): boolean {
+  return !!krCardPortrait(character) && !!krCardRole(character);
+}
+
 const nameStyle: CSSProperties = {
   fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)'
 };

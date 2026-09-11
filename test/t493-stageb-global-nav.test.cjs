@@ -167,6 +167,7 @@ test('AgentDetailPanel.tsx (chill) carries no trace of the Pro nav rail — chil
 test('Stanley\'s Knight Rider hunks are undisturbed — the rail sits in the aside, not inside Header() or SidebarRow()', () => {
   const src = read(FS_TERM);
   assert.match(src, /import \{ KnightRiderInfoCard \} from '\.\/KnightRiderInfoCard';/);
-  assert.match(src, /<SpritePortrait character=\{agent\.character\} scale=\{scale\.portraitScale\} art \/>/);
+  // t-502 (Stanley) routes this row's character through the theme rule — same hunk, new form.
+  assert.match(src, /<SpritePortrait character=\{drawnCharacterFor\(officeTheme, agent\)\} scale=\{scale\.portraitScale\} art \/>/);
   assert.match(src, /<KnightRiderInfoCard character=\{agent\.character\} \/>/);
 });

@@ -13,6 +13,7 @@ import { DeleteAgentModal } from './DeleteAgentModal';
 import { Icon } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
 import { KnightRiderInfoCard } from './KnightRiderInfoCard';
+import { drawnCharacterFor } from '@/scene/office/pickableCast';
 import { PORTRAIT_W } from '@/scene/office/portraitArt';
 import { RealtimeMichaelToggle } from './RealtimeMichaelToggle';
 import { CostHud } from '@/realtime/CostHud';
@@ -784,6 +785,8 @@ function SidebarRow({
 }) {
   const { t } = useTranslation();
   const rtl = useRtl();
+  // t-502: the god is drawn through the theme's rule (Devon on Knight Rider).
+  const officeTheme = useStore((s) => s.officeTheme);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
   const [notePosition, setNotePosition] = useState<{ left: number; top: number } | null>(null);
@@ -875,8 +878,9 @@ function SidebarRow({
         }}>
           {/* The sprite is drawn at exactly the tile's width, so the figure
               grows with the tile instead of floating in it. */}
-          {/* t-499: Pro mode shows Nicolás's card art for a Knight Rider character. */}
-          <SpritePortrait character={agent.character} scale={scale.portraitScale} art />
+          {/* t-499: Pro mode shows Nicolás's card art for a Knight Rider character;
+              t-502: the god through the theme's rule (Devon on Knight Rider). */}
+          <SpritePortrait character={drawnCharacterFor(officeTheme, agent)} scale={scale.portraitScale} art />
         </div>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>

@@ -59,6 +59,9 @@ const STUBS = {
   './PixelBadge': { PixelBadge: passthrough('span') },
   './PixelButton': { PixelButton: passthrough('button') },
   './SpritePortrait': { SpritePortrait: nothing },
+  // t-502: the Pro header's Knight Rider card + the theme rule (themeRegistry pulls in pixi).
+  './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
+  '@/scene/office/pickableCast': { drawnCharacterFor: (_theme, a) => a.character },
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },
   './TasksKanban': { TasksKanban: nothing },
