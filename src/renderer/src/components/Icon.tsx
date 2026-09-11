@@ -1,13 +1,52 @@
 // 16×16 pixel icons. 2 colors max. Integer paths only.
 // Add to library by extending `paths` below.
+//
+// SKIN-AWARE (t-495). The Office skin draws this pixel set, unchanged. The
+// Professional skin draws the SAME names as Lucide line icons (lucide-react, ISC —
+// see NOTICE.md), so no call site knows or cares which skin is on. Every name has
+// a Lucide mapping (`LUCIDE` is a full Record, so a new name without one fails the
+// typecheck), and each lucide icon is imported BY NAME so the bundle carries only
+// the ~30 used, never the whole set.
 
-import { CSSProperties } from 'react';
+import { CSSProperties, ReactNode } from 'react';
+import {
+  Activity, ArrowRight, Bell, Brain, Building, Check, Clock, Code, Folder,
+  GitBranch, Globe, Image, Info, Maximize2, MessageCircleQuestionMark, Mic,
+  Minimize2, Moon, Network, PanelLeft, Pause, Play, Plug, Plus, ScrollText,
+  Settings, Sparkles, SquarePen, SquareTerminal, Sun, Users, Wrench, X,
+  type LucideIcon
+} from 'lucide-react';
+import { useAppSkin } from '@/design/skin';
 
-export type IconName =
+/** The drawn pixel set. */
+type PixelName =
   | 'gear' | 'plus' | 'x' | 'check' | 'arrow-right' | 'pause' | 'play'
   | 'bell' | 'folder' | 'terminal' | 'code' | 'web' | 'mcp' | 'sparkle'
   | 'expand' | 'minimize' | 'clock' | 'mic' | 'ledger' | 'info' | 'sidebar'
   | 'image' | 'edit' | 'git';
+
+/** Names for a CONCEPT rather than a drawing. They exist because two tool tabs
+ *  shared a glyph (bell = ask-me AND activity, sparkle = memory AND skills, gear =
+ *  workers AND, beside it, Settings): a concept name lets Professional give each
+ *  its own icon. In Office each is an alias of the pixel drawing it always used, so
+ *  Office renders exactly what it did — new pixel art is a separate call. */
+const PIXEL_ALIAS = {
+  ask: 'bell',
+  activity: 'bell',
+  memory: 'sparkle',
+  skills: 'sparkle',
+  workers: 'gear',
+  floor: 'mcp',
+  graph: 'web'
+} as const satisfies Record<string, PixelName>;
+
+/** Title-bar chrome. Office never drew these with the pixel set — they sit beside
+ *  the OS window controls, where a pixel grid reads as a blurry asset — so their
+ *  Office rendering is the stroke glyphs (and the ☀/☾ text) App.tsx had inline,
+ *  moved here verbatim. */
+type ChromeName = 'settings' | 'focus-enter' | 'focus-exit' | 'theme-light' | 'theme-dark';
+
+export type IconName = PixelName | keyof typeof PIXEL_ALIAS | ChromeName;
 
 interface IconDef {
   ink: string;     // primary color path d
@@ -15,7 +54,7 @@ interface IconDef {
   accentColor: string; // CSS var name
 }
 
-const paths: Record<IconName, IconDef> = {
+const paths: Record<PixelName, IconDef> = {
   // 16x16 each, designed on pixel grid
   // Cog with four teeth (N/S/E/W) + a square hub hole. The hole is a second
   // subpath cut out via fill-rule: evenodd (set on the <path> below).
@@ -148,6 +187,93 @@ const paths: Record<IconName, IconDef> = {
   }
 };
 
+const LUCIDE: Record<IconName, LucideIcon> = {
+  gear: Settings,
+  plus: Plus,
+  x: X,
+  check: Check,
+  'arrow-right': ArrowRight,
+  pause: Pause,
+  play: Play,
+  bell: Bell,
+  folder: Folder,
+  terminal: SquareTerminal,
+  code: Code,
+  web: Globe,
+  mcp: Plug,
+  sparkle: Sparkles,
+  expand: Maximize2,
+  minimize: Minimize2,
+  clock: Clock,
+  mic: Mic,
+  ledger: ScrollText,
+  info: Info,
+  sidebar: PanelLeft,
+  image: Image,
+  edit: SquarePen,
+  git: GitBranch,
+  // One icon per tool tab — the four that used to be two pairs are distinct.
+  ask: MessageCircleQuestionMark,
+  activity: Activity,
+  memory: Brain,
+  skills: Sparkles,
+  workers: Users,
+  floor: Building,
+  graph: Network,
+  // A wrench, not a cog, for the same reason the Office glyph is one: it sits
+  // beside the theme toggle, and a cog at 16px is a sun's twin.
+  settings: Wrench,
+  'focus-enter': Maximize2,
+  'focus-exit': Minimize2,
+  'theme-light': Sun,
+  'theme-dark': Moon
+};
+
+/** Stroke glyph on a 16 unit box (moved from App.tsx). */
+function Glyph({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      width="16" height="16" viewBox="0 0 16 16" fill="none"
+      stroke="currentColor" strokeWidth={1.4}
+      strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true" focusable="false"
+    >{children}</svg>
+  );
+}
+
+function officeChrome(name: ChromeName): ReactNode {
+  switch (name) {
+    // Four outward corner brackets — enter fullscreen.
+    case 'focus-enter':
+      return <Glyph><path d="M6.2 3H3v3.2M9.8 3H13v3.2M6.2 13H3V9.8M9.8 13H13V9.8" /></Glyph>;
+    // The same brackets turned inward — leave fullscreen.
+    case 'focus-exit':
+      return <Glyph><path d="M3 6.2h3.2V3M13 6.2H9.8V3M3 9.8h3.2V13M13 9.8H9.8V13" /></Glyph>;
+    // A wrench. The previous glyph was a hub with eight radiating spokes, which at
+    // 18px is indistinguishable from a sun — sitting immediately beside a theme
+    // toggle whose light-mode icon IS a sun. Drawn on a 24 box for curve headroom
+    // and rendered at 16.
+    case 'settings':
+      return (
+        <svg
+          width="16" height="16" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth={2}
+          strokeLinecap="round" strokeLinejoin="round"
+          aria-hidden="true" focusable="false"
+        >
+          <path d="M15.5 3.5a5 5 0 0 0-6.1 6.1l-5.6 5.6a2.3 2.3 0 1 0 3.2 3.2l5.6-5.6a5 5 0 0 0 6.1-6.1l-3 3-2.2-.6-.6-2.2z" />
+        </svg>
+      );
+    // Plain text, as the theme buttons always had it: the button's font draws it.
+    case 'theme-light': return '☀';
+    case 'theme-dark': return '☾';
+  }
+}
+
+const isChrome = (name: IconName): name is ChromeName =>
+  name === 'settings' || name === 'focus-enter' || name === 'focus-exit'
+  || name === 'theme-light' || name === 'theme-dark';
+
 export interface IconProps {
   name: IconName;
   size?: number; // integer scale: 1 = 16px, 2 = 32px, ...
@@ -155,8 +281,25 @@ export interface IconProps {
 }
 
 export function Icon({ name, size = 1, style }: IconProps) {
-  const def = paths[name];
+  const skin = useAppSkin();
   const dim = 16 * size;
+  if (skin === 'professional') {
+    const Line = LUCIDE[name];
+    // currentColor by default, like the pixel set: an icon is the colour of the
+    // text beside it. 1.75 rather than Lucide's 2: at 16px a 2-unit stroke is
+    // heavier than the 13px Inter labels these sit next to.
+    return (
+      <Line
+        size={dim}
+        strokeWidth={1.75}
+        style={{ display: 'inline-block', ...style }}
+        aria-hidden="true"
+        focusable="false"
+      />
+    );
+  }
+  if (isChrome(name)) return <>{officeChrome(name)}</>;
+  const def = paths[(PIXEL_ALIAS as Record<string, PixelName>)[name] ?? (name as PixelName)];
   return (
     <svg
       viewBox="0 0 16 16"

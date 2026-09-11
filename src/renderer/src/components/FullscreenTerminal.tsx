@@ -356,7 +356,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
               color: 'var(--cth-ink-900)', fontSize: 13, lineHeight: 1
             }}
           >
-            {appThemeNow === 'dark' ? '☀' : '☾'}
+            <Icon name={appThemeNow === 'dark' ? 'theme-light' : 'theme-dark'} />
           </button>
           {/* Settings — the main title bar has it, so fullscreen must too:
               anything reachable in one mode and not the other is a trap. Uses
@@ -365,8 +365,8 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           <button
             className="cth-settings-btn"
             onClick={() => window.dispatchEvent(new CustomEvent('cth:open-settings'))}
-            title="Settings"
-            aria-label="Settings"
+            title={t('appShell.header.settings')}
+            aria-label={t('appShell.header.settings')}
             style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               width: 28, height: 28, padding: 0,
@@ -376,14 +376,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
               color: 'var(--cth-ink-900)'
             }}
           >
-            <svg
-              width="16" height="16" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" strokeWidth={2}
-              strokeLinecap="round" strokeLinejoin="round"
-              aria-hidden="true" focusable="false"
-            >
-              <path d="M15.5 3.5a5 5 0 0 0-6.1 6.1l-5.6 5.6a2.3 2.3 0 1 0 3.2 3.2l5.6-5.6a5 5 0 0 0 6.1-6.1l-3 3-2.2-.6-.6-2.2z" />
-            </svg>
+            <Icon name="settings" />
           </button>
           <button
             onClick={() => setFullscreen(null)}

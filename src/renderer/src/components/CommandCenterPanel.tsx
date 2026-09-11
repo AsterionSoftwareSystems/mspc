@@ -69,16 +69,16 @@ interface GHIssue {
 /** Canonical tab order. Not every entry is always shown — see `visibleTabs`. */
 const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['name'] }[] = [
   { key: 'terminal', labelKey: 'commandCenter.tabs.terminal', icon: 'terminal' },
-  { key: 'floor', labelKey: 'commandCenter.tabs.floor', icon: 'mcp' },
+  { key: 'floor', labelKey: 'commandCenter.tabs.floor', icon: 'floor' },
   { key: 'tasks', labelKey: 'commandCenter.tabs.tasks', icon: 'check' },
-  { key: 'human', labelKey: 'commandCenter.tabs.human', icon: 'bell' },
+  { key: 'human', labelKey: 'commandCenter.tabs.human', icon: 'ask' },
   { key: 'triggers', labelKey: 'commandCenter.tabs.triggers', icon: 'clock' },
   { key: 'trigger-history', labelKey: 'commandCenter.tabs.history', icon: 'ledger' },
-  { key: 'memory', labelKey: 'commandCenter.tabs.memory', icon: 'sparkle' },
-  { key: 'graph', labelKey: 'commandCenter.tabs.graph', icon: 'web' },
-  { key: 'activity', labelKey: 'commandCenter.tabs.activity', icon: 'bell' },
-  { key: 'skills', labelKey: 'commandCenter.tabs.skills', icon: 'sparkle' },
-  { key: 'workers', labelKey: 'commandCenter.tabs.workers', icon: 'gear' }
+  { key: 'memory', labelKey: 'commandCenter.tabs.memory', icon: 'memory' },
+  { key: 'graph', labelKey: 'commandCenter.tabs.graph', icon: 'graph' },
+  { key: 'activity', labelKey: 'commandCenter.tabs.activity', icon: 'activity' },
+  { key: 'skills', labelKey: 'commandCenter.tabs.skills', icon: 'skills' },
+  { key: 'workers', labelKey: 'commandCenter.tabs.workers', icon: 'workers' }
 ];
 
 /** @param fullscreen this instance IS the fullscreen overlay, so it owns the pty
