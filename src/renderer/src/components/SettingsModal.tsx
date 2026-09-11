@@ -23,6 +23,7 @@ import { OfficeThemePicker } from './OfficeThemePicker';
 import { McpDefaultsSettings } from './McpDefaultsSettings';
 import { IntegrationsRegistry } from './IntegrationsRegistry';
 import { AiEnginesSettings } from './AiEnginesSettings';
+import { ClaudeAccountsSettings } from './ClaudeAccountsSettings';
 import { REALTIME_MODEL } from '@shared/realtimePricing';
 import { UPDATES_DISABLED, ANALYTICS_DISABLED } from '@shared/buildFlags';
 import { RealtimeDevicePicker } from '@/realtime/DevicePicker';
@@ -190,14 +191,15 @@ const sectionHeadFlush = { ...sectionHead, marginBottom: 0 } as const;
 /** The 2px rule between Settings sections. */
 const sectionRule = { height: 2, background: 'var(--cth-ink-300)' } as const;
 
-export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Autonomy & Budgets' | 'Connections' | 'Voice' | 'Memory & Knowledge';
-const NAV_SECTIONS: Section[] = ['General', 'Prerequisites', 'Agents & Models', 'Autonomy & Budgets', 'Connections', 'Voice', 'Memory & Knowledge'];
+export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Claude Accounts' | 'Autonomy & Budgets' | 'Connections' | 'Voice' | 'Memory & Knowledge';
+const NAV_SECTIONS: Section[] = ['General', 'Prerequisites', 'Agents & Models', 'Claude Accounts', 'Autonomy & Budgets', 'Connections', 'Voice', 'Memory & Knowledge'];
 /** i18n key for each nav section's label — the Section values themselves stay
  *  as stable identifiers (tab state, deep links). */
 const NAV_SECTION_KEYS: Record<Section, string> = {
   'General': 'settings.nav.general',
   'Prerequisites': 'settings.nav.prerequisites',
   'Agents & Models': 'settings.nav.agentsModels',
+  'Claude Accounts': 'settings.nav.claudeAccounts',
   'Autonomy & Budgets': 'settings.nav.autonomyBudgets',
   'Connections': 'settings.nav.connections',
   'Voice': 'settings.nav.voice',
@@ -1368,6 +1370,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                       </div>
                     </>
                   )}
+
+                  {/* CLAUDE ACCOUNTS (t-480/481) — named CLAUDE_CONFIG_DIR profiles, each
+                      with its own CLI login. */}
+                  {activeSection === 'Claude Accounts' && <ClaudeAccountsSettings config={config} />}
 
                   {/* AUTONOMY & BUDGETS — the safety tab */}
                   {activeSection === 'Autonomy & Budgets' && (

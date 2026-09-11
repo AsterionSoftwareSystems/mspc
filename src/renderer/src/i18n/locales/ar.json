@@ -9,6 +9,7 @@
     "next": "التالي",
     "finish": "إنهاء",
     "saving": "جارٍ الحفظ...",
+    "loading": "loading…",
     "copy": "نسخ",
     "delete": "حذف",
     "hide": "إخفاء",
@@ -208,6 +209,7 @@
       "general": "عام",
       "prerequisites": "المتطلّبات",
       "agentsModels": "الوكلاء والنماذج",
+      "claudeAccounts": "Claude Accounts",
       "autonomyBudgets": "الاستقلالية والميزانيات",
       "connections": "الاتصالات",
       "voice": "الصوت",
@@ -266,6 +268,28 @@
       "maxTurns": "أقصى عدد أدوار لكل تشغيل",
       "unlimited": "بلا حدّ",
       "blankUnlimited": "فارغ = بلا حدّ"
+    },
+    "claudeAccounts": {
+      "heading": "Claude accounts",
+      "explainer": "Each account is a separate Claude CLI login. Assign one per agent in Add/Edit Agent — the app never sees, stores or copies a token; it only remembers where each account's own login lives.",
+      "builtin": "Default (Account 1) — the CLI's own login",
+      "login": {
+        "logged-in": "logged in",
+        "logged-out": "logged out",
+        "unknown": "unknown (Keychain)",
+        "missing-dir": "not set up",
+        "action": "log in…"
+      },
+      "empty": "No accounts added yet.",
+      "isDefault": "default",
+      "makeDefault": "make default",
+      "clearDefault": "clear default",
+      "legacyFound": "Found ~/.claude-alt (already in use by some agents) — register it as an account to track and assign it.",
+      "legacyRegister": "register ~/.claude-alt",
+      "add": "add account",
+      "loggingIn": "Logging in to {{label}}… complete it in the terminal below, then close this.",
+      "loginFailed": "could not start login",
+      "setDefaultFailed": "could not set default"
     },
     "autonomy": {
       "autonomy": "الاستقلالية",
@@ -538,6 +562,8 @@
     "model": "النموذج",
     "cliDefaultModel": "النموذج الافتراضي للـCLI",
     "fromHire": "{{model}} (من التعيين)",
+    "account": "Account",
+    "accountDefault": "Default (Account 1)",
     "ossModels": "نماذج مفتوحة المصدر",
     "ossLocal": "محلي · بلا مفتاح (Ollama / LM Studio)",
     "ossByok": "عبر مزوّد مفتوح · بمفتاحك",
@@ -1515,7 +1541,8 @@
     "engineNote": "Engine changes are saved for the next restart. Use Command Center → Floor to restart a live session onto a new provider/model now.",
     "descriptionPlaceholder": "what is this agent for",
     "saveChanges": "save changes",
-    "modelCurrent": "{{model}} (current)"
+    "modelCurrent": "{{model}} (current)",
+    "confirmAccountChange": "This starts a new session for {{name}}; its current conversation can't be resumed on the new account."
   },
   "updateState": {
     "chip": {

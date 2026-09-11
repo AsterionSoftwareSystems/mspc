@@ -231,6 +231,11 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   );
   const [description, setDescription] = useState(pendingHire?.description ?? 'a fresh harness');
   const [hireMeta, setHireMeta] = useState<HireManifest | null>(pendingHire);
+  // Claude account (t-480): a profile id from config.claudeProfiles, or undefined
+  // for the default (the CLI's own login — "Cuenta 1", never a config entry).
+  // Preselects the configured default so a fresh agent lands where Nicolás put it.
+  const [account, setAccount] = useState<string | undefined>(config.defaultClaudeProfileId);
+  const claudeProfiles = config.claudeProfiles ?? [];
 
   // Picking a model rebuilds the command; the command field stays editable for
   // power users (it's the source of truth for the actual spawn).
@@ -453,6 +458,9 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       isolate: resuming ? false : isolate,
       // #2 — continue an existing Claude session in this agent's cwd.
       resumeSessionId: resuming ? resumeSessionId.trim() : undefined,
+      // Claude account (t-480); null = explicitly the default, since the picker
+      // has no selection to omit here (unlike a respawn, which may inherit one).
+      account: account ?? null,
       // Provision this agent in the hive (memory + mailbox + identity/protocol).
       hive: {
         id,
@@ -473,6 +481,16 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     // to a fresh session. Don't block the spawn, but make it visible.
     if (resuming && spawnRes.resumeNotFound) {
       console.warn(`[add-agent] resume session "${resumeSessionId.trim()}" not found — started a fresh session`);
+    }
+    // Claude account (t-480): never a silent switch. A missing account/default
+    // falls back with a warning; a claude-alt command with an unregistered dir
+    // stays on the wrapper untouched. Neither blocks the spawn — both are
+    // console-visible the same way the resume fallback above is.
+    if (spawnRes.accountWarning) {
+      console.warn(`[add-agent] ${spawnRes.accountWarning}`);
+    }
+    if (spawnRes.legacyAccountUnregistered) {
+      console.warn('[add-agent] this agent runs on the claude-alt wrapper, whose folder is not registered as an account — register it in Settings > Claude accounts to track it.');
     }
 
     // Main expands `~` at ingestion and echoes back the absolute path it actually
@@ -501,9 +519,14 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       progress: 0,
       currentStation: 'desk',
       ptyId,
-      command: command.trim(),
+      // normalizedCommand: main folds a claude-alt wrapper it recognised into
+      // plain `claude` once the account travels by env instead (t-480).
+      command: spawnRes.normalizedCommand ?? command.trim(),
       provider,
       model,
+      // spawnRes.account: main's resolved account (may differ from what was
+      // picked if main migrated a claude-alt command — see normalizedCommand).
+      account: spawnRes.account ?? account,
       // Persist the resolved worktree path (set only when isolation provisioned
       // one) so a restart can re-enter this exact worktree — see restoreTeam.
       worktreePath: spawnRes.worktreePath,
@@ -1004,6 +1027,43 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         })}
                       </div>
                     </Row>}
+
+                    {/* Claude account (t-480) — claude-only; shown but disabled+greyed
+                        with a single account, since there is nothing to pick between
+                        (Nicolás's spec). Options: the CLI's own login ("Cuenta 1", never
+                        a config entry) + every registered profile. */}
+                    {isClaudeProvider(provider) && (
+                      <Row label={tr('addAgent.account')}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {[{ id: undefined, label: tr('addAgent.accountDefault') }, ...claudeProfiles].map((p) => {
+                            const active = (account ?? '') === (p.id ?? '');
+                            return (
+                              <button
+                                key={p.id ?? '__default__'}
+                                type="button"
+                                disabled={claudeProfiles.length === 0}
+                                onClick={() => setAccount(p.id)}
+                                className="cth-hoverable"
+                                style={{
+                                  padding: '3px 8px 1px',
+                                  background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
+                                  boxShadow: active
+                                    ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
+                                    : 'inset 0 0 0 1px var(--cth-ink-100)',
+                                  fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+                                  color: claudeProfiles.length === 0 ? 'var(--cth-ink-300)' : 'var(--cth-ink-900)',
+                                  cursor: claudeProfiles.length === 0 ? 'default' : 'pointer',
+                                  border: 'none',
+                                  opacity: claudeProfiles.length === 0 ? 0.6 : 1
+                                }}
+                              >
+                                {p.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </Row>
+                    )}
 
                     {/* OSS-model quick-picks (ondev-c) — local + third-party-provider
                         shortlists from the verified catalog. Clicking sets the

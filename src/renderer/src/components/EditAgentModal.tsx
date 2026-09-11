@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { keepLegacyWrapper } from '@shared/claudeProfiles';
+import { keepLegacyWrapper, accountChangeStartsNewSession } from '@shared/claudeProfiles';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -43,6 +43,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     inferAgentProvider(agent.command, agent.provider)
   );
   const [model, setModel] = useState<string | undefined>(agent.model);
+  const [account, setAccount] = useState<string | undefined>(agent.account);
   const [description, setDescription] = useState(agent.description);
   const [goal, setGoal] = useState(agent.goal ?? '');
 
@@ -57,6 +58,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setAccent(agent.accent);
     setProvider(inferAgentProvider(agent.command, agent.provider));
     setModel(agent.model);
+    setAccount(agent.account);
     setDescription(agent.description);
     setGoal(agent.goal ?? '');
   }, [agent.id]);
@@ -74,6 +76,15 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const preset = providerPreset(provider);
 
   const save = () => {
+    // Changing the account starts a NEW session: transcripts live inside the
+    // config dir, so --resume cannot cross accounts (t-480). Ask before
+    // committing anything — the same "this can't be undone" gate other
+    // engine-affecting changes get elsewhere (CommandCenterPanel's live
+    // restart), just at the point where THIS modal can still say no.
+    if (config && accountChangeStartsNewSession(config, agent.account, account)) {
+      if (!window.confirm(t('editAgent.confirmAccountChange', { name: agent.name }))) return;
+    }
+
     const trimmedName = name.trim() || agent.name;
     const trimmedDescription = description.trim() || 'a fresh harness';
     const trimmedGoal = goal.trim();
@@ -87,6 +98,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
       accent,
       provider,
       model,
+      account,
       command,
       description: trimmedDescription,
       goal: trimmedGoal || undefined
@@ -253,6 +265,40 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                           }}
                         >
                           {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Row>
+              )}
+
+              {isClaudeProvider(provider) && (
+                <Row label={t('addAgent.account')}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[{ id: undefined, label: t('addAgent.accountDefault') }, ...(config?.claudeProfiles ?? [])].map((p) => {
+                      const active = (account ?? '') === (p.id ?? '');
+                      const disabled = (config?.claudeProfiles ?? []).length === 0;
+                      return (
+                        <button
+                          key={p.id ?? '__default__'}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => setAccount(p.id)}
+                          className="cth-hoverable"
+                          style={{
+                            padding: '3px 8px 1px',
+                            background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
+                            boxShadow: active
+                              ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
+                              : 'inset 0 0 0 1px var(--cth-ink-100)',
+                            fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+                            color: disabled ? 'var(--cth-ink-300)' : 'var(--cth-ink-900)',
+                            cursor: disabled ? 'default' : 'pointer',
+                            border: 'none',
+                            opacity: disabled ? 0.6 : 1
+                          }}
+                        >
+                          {p.label}
                         </button>
                       );
                     })}

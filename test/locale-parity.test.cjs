@@ -69,7 +69,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 15 strings reuse addAgent.* / common.* (one concept, one word).
   // 1275 → 1277 (t-479): focus mode's header edit button — its tooltip + aria-label
   // moved out of hard-coded English into fullscreenTerminal.* (+2).
-  assert.equal(EN_KEYS.length, 1277, 'the key count is pinned so a silent gain or loss is visible');
+  // 1277 → 1300 (t-481): Claude accounts — the new `settings.claudeAccounts`
+  // block (17 keys incl. nested `login`, +1 nav label), the Add/Edit account
+  // picker (`addAgent.account`/`accountDefault`, reused by both modals), and
+  // Edit's new-session warning (`editAgent.confirmAccountChange`), plus
+  // `common.loading` (+23, no new top-level section — all nested in existing
+  // ones).
+  assert.equal(EN_KEYS.length, 1300, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 52, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

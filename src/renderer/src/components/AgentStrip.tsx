@@ -5,6 +5,7 @@ import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import { useStore, type Agent } from '@/store/store';
 import { type HarnessConfig } from '@/store/config';
+import { profileById } from '@shared/claudeProfiles';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
 import { useRtl } from '@/i18n/useDirection';
 
@@ -154,6 +155,10 @@ export function AgentStrip({ config }: AgentStripProps) {
             }}
             note={a.note}
             onEditNote={a.isGod ? undefined : () => setNoteEditId(a.id)}
+            // Subtle account badge (t-480): only when this agent is on a
+            // NAMED, non-default account — an unset `account` or a config
+            // with no claudeProfiles yields undefined here, same as today.
+            accountLabel={a.account && config ? profileById(config, a.account)?.label : undefined}
           />
           {/* The note itself lives INSIDE the card (its own row above the gauge).
               This is the transient EDITOR: a fixed popover ABOVE the card —

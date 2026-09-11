@@ -9,6 +9,7 @@
     "next": "下一步",
     "finish": "完成",
     "saving": "保存中…",
+    "loading": "loading…",
     "copy": "复制",
     "delete": "删除",
     "hide": "隐藏",
@@ -208,6 +209,7 @@
       "general": "通用",
       "prerequisites": "前置条件",
       "agentsModels": "智能体与模型",
+      "claudeAccounts": "Claude Accounts",
       "autonomyBudgets": "自主权与预算",
       "connections": "连接",
       "voice": "语音",
@@ -266,6 +268,28 @@
       "maxTurns": "每次运行最大轮数",
       "unlimited": "无限制",
       "blankUnlimited": "留空 = 无限制"
+    },
+    "claudeAccounts": {
+      "heading": "Claude accounts",
+      "explainer": "Each account is a separate Claude CLI login. Assign one per agent in Add/Edit Agent — the app never sees, stores or copies a token; it only remembers where each account's own login lives.",
+      "builtin": "Default (Account 1) — the CLI's own login",
+      "login": {
+        "logged-in": "logged in",
+        "logged-out": "logged out",
+        "unknown": "unknown (Keychain)",
+        "missing-dir": "not set up",
+        "action": "log in…"
+      },
+      "empty": "No accounts added yet.",
+      "isDefault": "default",
+      "makeDefault": "make default",
+      "clearDefault": "clear default",
+      "legacyFound": "Found ~/.claude-alt (already in use by some agents) — register it as an account to track and assign it.",
+      "legacyRegister": "register ~/.claude-alt",
+      "add": "add account",
+      "loggingIn": "Logging in to {{label}}… complete it in the terminal below, then close this.",
+      "loginFailed": "could not start login",
+      "setDefaultFailed": "could not set default"
     },
     "autonomy": {
       "autonomy": "自主权",
@@ -538,6 +562,8 @@
     "model": "模型",
     "cliDefaultModel": "CLI 默认模型",
     "fromHire": "{{model}}（来自 hire）",
+    "account": "Account",
+    "accountDefault": "Default (Account 1)",
     "ossModels": "开源模型",
     "ossLocal": "本地 · 无需密钥（Ollama / LM Studio）",
     "ossByok": "通过 OSS 提供商 · BYOK",
@@ -1515,7 +1541,8 @@
     "engineNote": "Engine changes are saved for the next restart. Use Command Center → Floor to restart a live session onto a new provider/model now.",
     "descriptionPlaceholder": "what is this agent for",
     "saveChanges": "save changes",
-    "modelCurrent": "{{model}} (current)"
+    "modelCurrent": "{{model}} (current)",
+    "confirmAccountChange": "This starts a new session for {{name}}; its current conversation can't be resumed on the new account."
   },
   "updateState": {
     "chip": {

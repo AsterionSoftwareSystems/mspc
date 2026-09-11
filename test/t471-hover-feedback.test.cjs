@@ -58,7 +58,7 @@ const SITES = [
   ['FileTree', 'src/renderer/src/components/FileTree.tsx', 2],
   ['GitTab', 'src/renderer/src/components/GitTab.tsx', 1],
   ['McpDefaultsSettings', 'src/renderer/src/components/McpDefaultsSettings.tsx', 1],
-  ['AddAgentModal', 'src/renderer/src/components/AddAgentModal.tsx', 14],
+  ['AddAgentModal', 'src/renderer/src/components/AddAgentModal.tsx', 15], // +1: t-481's Claude account picker
   ['AiEnginesSettings', 'src/renderer/src/components/AiEnginesSettings.tsx', 2],
   ['SkillsTab', 'src/renderer/src/components/SkillsTab.tsx', 8],
   ['RealtimeMichaelToggle', 'src/renderer/src/components/RealtimeMichaelToggle.tsx', 2],
@@ -83,9 +83,9 @@ for (const [name, rel, expected] of SITES) {
   });
 }
 
-test('total: 67 hover sites across the 19 live files from the audit appendix', () => {
+test('total: 68 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker)', () => {
   const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
-  assert.equal(total, 67);
+  assert.equal(total, 68);
   let actual = 0;
   for (const [, rel] of SITES) {
     actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;

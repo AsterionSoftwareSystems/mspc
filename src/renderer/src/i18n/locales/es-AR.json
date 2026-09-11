@@ -9,6 +9,7 @@
     "next": "siguiente",
     "finish": "terminar",
     "saving": "guardando...",
+    "loading": "cargando…",
     "copy": "copiar",
     "delete": "borrar",
     "hide": "ocultar",
@@ -208,6 +209,7 @@
       "general": "General",
       "prerequisites": "Requisitos",
       "agentsModels": "Agentes y modelos",
+      "claudeAccounts": "Cuentas de Claude",
       "autonomyBudgets": "Autonomía y presupuestos",
       "connections": "Conexiones",
       "voice": "Voz",
@@ -266,6 +268,28 @@
       "maxTurns": "Máximo de turnos por corrida",
       "unlimited": "sin límite",
       "blankUnlimited": "vacío = sin límite"
+    },
+    "claudeAccounts": {
+      "heading": "Cuentas de Claude",
+      "explainer": "Cada cuenta es un login separado de la CLI de Claude. Asigná una por agente en Agregar/Editar agente — la app nunca ve, guarda ni copia un token; solo recuerda dónde vive el login de cada cuenta.",
+      "builtin": "Por defecto (Cuenta 1) — el login propio de la CLI",
+      "login": {
+        "logged-in": "con sesión iniciada",
+        "logged-out": "sin sesión",
+        "unknown": "desconocido (Keychain)",
+        "missing-dir": "sin configurar",
+        "action": "iniciar sesión…"
+      },
+      "empty": "Todavía no agregaste ninguna cuenta.",
+      "isDefault": "por defecto",
+      "makeDefault": "hacer por defecto",
+      "clearDefault": "sacar como por defecto",
+      "legacyFound": "Encontramos ~/.claude-alt (ya la usan algunos agentes) — registrala como cuenta para poder verla y asignarla.",
+      "legacyRegister": "registrar ~/.claude-alt",
+      "add": "agregar cuenta",
+      "loggingIn": "Iniciando sesión en {{label}}… completala en la terminal de abajo y después cerrá esto.",
+      "loginFailed": "no se pudo iniciar sesión",
+      "setDefaultFailed": "no se pudo cambiar la cuenta por defecto"
     },
     "autonomy": {
       "autonomy": "Autonomía",
@@ -538,6 +562,8 @@
     "model": "Modelo",
     "cliDefaultModel": "Modelo por defecto de la CLI",
     "fromHire": "{{model}} (del fichaje)",
+    "account": "Cuenta",
+    "accountDefault": "Por defecto (Cuenta 1)",
     "ossModels": "Modelos OSS",
     "ossLocal": "Local · sin clave (Ollama / LM Studio)",
     "ossByok": "Vía proveedor OSS · BYOK",
@@ -1515,7 +1541,8 @@
     "engineNote": "Los cambios de motor se guardan para el próximo reinicio. Usá Centro de comando → Piso para reiniciar ahora una sesión en vivo con otro proveedor/modelo.",
     "descriptionPlaceholder": "para qué está este agente",
     "saveChanges": "guardar cambios",
-    "modelCurrent": "{{model}} (actual)"
+    "modelCurrent": "{{model}} (actual)",
+    "confirmAccountChange": "Esto arranca una sesión nueva para {{name}}; su conversación actual no se puede retomar con la cuenta nueva."
   },
   "updateState": {
     "chip": {

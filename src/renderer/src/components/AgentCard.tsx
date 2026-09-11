@@ -45,6 +45,11 @@ export interface AgentCardProps {
   /** Opens the note editor (the strip owns the editing overlay). When set, the
    *  card shows a small ✎ affordance on its note row. */
   onEditNote?: () => void;
+  /** The Claude account's LABEL (already resolved by the caller — the card has
+   *  no config to look up an id), shown subtly beside the context line ONLY
+   *  when the agent is on a non-default account (t-480). Unset/default agents
+   *  show nothing new here — that's the "subtle" the card asked for. */
+  accountLabel?: string;
 }
 
 const fmtK = (n: number): string => `${Math.round(n / 1000)}k`;
@@ -57,7 +62,7 @@ const fmtK = (n: number): string => `${Math.round(n / 1000)}k`;
 export function AgentCard({
   name, character, accent, status, ptyId, project, action, progress = 0,
   contextTokens, contextLimit, selected, isGod, onClick, onRename,
-  doingCount = 0, onTaskNoteClick, draggable, note, onEditNote
+  doingCount = 0, onTaskNoteClick, draggable, note, onEditNote, accountLabel
 }: AgentCardProps) {
   const { t } = useTranslation();
   const [hover, setHover] = useState(false);
@@ -125,7 +130,9 @@ export function AgentCard({
     .filter(Boolean).join(', ') || 'none';
 
   // One context line: what it's DOING while working, WHERE it lives while idle.
-  const infoLine = (status !== 'idle' && action) ? action : project;
+  // The account label, when the agent isn't on the default one, rides the SAME
+  // line rather than adding a new row — "subtly" per the card's own ask.
+  const infoLine = ((status !== 'idle' && action) ? action : project) + (accountLabel ? ` · ${accountLabel}` : '');
   const noteFirstLine = (note ?? '').split('\n').find((l) => l.trim()) ?? '';
 
   return (

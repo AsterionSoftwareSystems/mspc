@@ -132,7 +132,22 @@ test('no Chinese string is left as its English source', () => {
     'editAgent.engineHint', 'editAgent.engineNote', 'editAgent.descriptionPlaceholder',
     'editAgent.saveChanges', 'editAgent.modelCurrent',
     // t-479: focus mode's header edit button, out of hard-coded English. es-AR is done.
-    'fullscreenTerminal.editTip', 'fullscreenTerminal.editAria'
+    'fullscreenTerminal.editTip', 'fullscreenTerminal.editAria',
+    // t-481: Claude accounts (new Settings section + Add/Edit picker + Edit's
+    // new-session warning). es-AR is done; Chinese waits for a human.
+    'common.loading',
+    'settings.nav.claudeAccounts',
+    'settings.claudeAccounts.heading', 'settings.claudeAccounts.explainer',
+    'settings.claudeAccounts.builtin',
+    'settings.claudeAccounts.login.logged-in', 'settings.claudeAccounts.login.logged-out',
+    'settings.claudeAccounts.login.unknown', 'settings.claudeAccounts.login.missing-dir',
+    'settings.claudeAccounts.login.action',
+    'settings.claudeAccounts.empty', 'settings.claudeAccounts.isDefault',
+    'settings.claudeAccounts.makeDefault', 'settings.claudeAccounts.clearDefault',
+    'settings.claudeAccounts.legacyFound', 'settings.claudeAccounts.legacyRegister',
+    'settings.claudeAccounts.add', 'settings.claudeAccounts.loggingIn',
+    'settings.claudeAccounts.loginFailed', 'settings.claudeAccounts.setDefaultFailed',
+    'addAgent.account', 'addAgent.accountDefault', 'editAgent.confirmAccountChange'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

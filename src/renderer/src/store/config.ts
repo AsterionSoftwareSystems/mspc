@@ -19,6 +19,7 @@ import type {
 } from '@shared/triggers';
 import { isNewer } from '@shared/updateState';
 import modelCatalog from '@shared/modelCatalog.json';
+import type { ClaudeProfile } from '@shared/claudeProfiles';
 
 export {
   AGENT_PROVIDER_PRESETS,
@@ -135,6 +136,14 @@ export interface HarnessConfig {
   providerBaseUrls?: Partial<Record<AgentProvider, string>>;
   /** Per-CLI-provider default model slug, used to pre-fill the model picker. */
   providerDefaultModels?: Partial<Record<AgentProvider, string>>;
+  /** Claude accounts (t-480, design t-478). Paths and labels only — never a
+   *  token (shared/claudeProfiles.ts sanitizes every entry down to
+   *  {id, label, configDir}). Unset = one account, the CLI's own: today exactly.
+   *  Mirrors src/main/config.ts. */
+  claudeProfiles?: ClaudeProfile[];
+  /** The account new agents get. Unset = the CLI's own login (~/.claude).
+   *  Mirrors src/main/config.ts. */
+  defaultClaudeProfileId?: string;
   /** Legacy single-webhook fields (mirrors src/main/config.ts, where they are
    *  deprecated in favour of `webhookTriggers` but still read until the server is
    *  rewired). Declared here so the surfaces that show them can stop widening this
