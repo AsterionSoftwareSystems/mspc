@@ -77,13 +77,18 @@ test('the onboarding wizard does not pre-fill the live hive folder', () => {
   assert.match(src, /setHome\('~\/MSPCAgents'\)/, 'the wizard must pre-fill the fork-own folder (~/MSPCAgents)');
   assert.doesNotMatch(src, /setHome\('~\/HarnessAgents'\)/, "the wizard must never pre-fill ~/HarnessAgents — on this fork's target machine that is the LIVE hive, and accepting the default would undo the config isolation");
 
-  // …and the compiled renderer actually ships the new default (any index-*.js).
+  // …and the compiled renderer actually ships the new default — in the ENTRY chunk,
+  // the one out/renderer/index.html loads. Not "the first index-*.js": since the
+  // voice SDK became a lazy chunk (t-385) Vite emits a second index-<hash>.js (the
+  // OpenAI realtime SDK), and which one sorts first depends on the content hashes —
+  // so the old pick passed or failed per build with no change to the wizard (t-483).
   const assets = join(ROOT, 'out/renderer/assets');
   assert.ok(existsSync(assets), 'out/renderer/assets is missing — run `npm run build` first');
-  const indexJs = readdirSync(assets).find((f) => /^index-.*\.js$/.test(f));
-  assert.ok(indexJs, 'no renderer index bundle found');
+  const html = readFileSync(join(ROOT, 'out/renderer/index.html'), 'utf8');
+  const entry = (html.match(/<script[^>]*type="module"[^>]*src="\.\/assets\/([^"]+\.js)"/) || [])[1];
+  assert.ok(entry && existsSync(join(assets, entry)), 'out/renderer/index.html names no entry script under assets/');
   assert.ok(
-    readFileSync(join(assets, indexJs), 'utf8').includes('~/MSPCAgents'),
-    'the compiled renderer bundle does not carry the ~/MSPCAgents default — stale out/? rebuild'
+    readFileSync(join(assets, entry), 'utf8').includes('~/MSPCAgents'),
+    `the renderer entry chunk (${entry}) does not carry the ~/MSPCAgents default — stale out/? rebuild`
   );
 });
