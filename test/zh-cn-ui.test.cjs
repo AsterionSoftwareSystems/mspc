@@ -1,0 +1,80 @@
+'use strict';
+
+// The zh-CN twin of arabic-ui's "no Arabic string is left as its English
+// source" (t-460). A missing key falls back to English on purpose; a COPIED
+// English string is worse — it looks translated and is not, and nothing else in
+// the suite can tell the two apart (locale-parity compares key paths, not text).
+//
+// Chinese CORRECTNESS is NOT tested here and is NOT claimed. Like the Arabic,
+// the strings were written by an agent, not reviewed by a Chinese reader. This
+// checks coverage only — never whether the Chinese reads well.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const locale = (code) =>
+  JSON.parse(fs.readFileSync(path.join(root, `src/renderer/src/i18n/locales/${code}.json`), 'utf8'));
+
+/** Every leaf path in a locale tree, arrays included by index. */
+function leaves(node, prefix = '') {
+  if (Array.isArray(node)) return node.flatMap((v, i) => leaves(v, `${prefix}.${i}`));
+  if (node && typeof node === 'object') {
+    return Object.entries(node).flatMap(([k, v]) => leaves(v, prefix ? `${prefix}.${k}` : k));
+  }
+  return [[prefix, node]];
+}
+const pathsOf = (o) => new Map(leaves(o));
+
+const en = locale('en');
+const zh = locale('zh-CN');
+
+test('no Chinese string is left as its English source', () => {
+  // Strings that are IDENTICAL ON PURPOSE. Each is a proper noun, a literal
+  // path the user types, or a pure format string — translating any of them
+  // would make the UI wrong, not more Chinese. Measured on zh-CN itself, not
+  // copied from the Arabic list: the two locales made different calls.
+  const SAME_ON_PURPOSE = new Set([
+    'settings.connections.slack',            // product name
+    'onboarding.providerBlurb.claude',       // "Claude Code — Anthropic": two product names
+    'onboarding.providerBlurb.codex',
+    'onboarding.providerBlurb.antigravity',
+    'addAgent.projectPlaceholder',           // /path/to/your/project — a filesystem path
+    'onboarding.home.placeholder',           // /path/to/HarnessAgents — same
+    'webhooksSection.summary',               // "{{count}} · {{state}}" — pure interpolation
+    'commandCenter.fleetTokens'              // "Σ {{value}} tok" — same
+  ]);
+  // PENDING HUMAN TRANSLATION, declared (t-437 / t-411). The English was fixed
+  // at the source for all four locales at once, and the new or changed keys
+  // carry the English here rather than invented Chinese. Named, not hidden:
+  // every entry must still BE the English, so the day a human translates one,
+  // the anti-rot check below demands it leave this list.
+  const PENDING_HUMAN = new Set([
+    'settings.general.keepAwakeWindows',
+    'settings.general.keepAwakeLinux',
+    'settings.voice.freeFlowHintMac',        // the false mic-permission sentence dropped
+    'settings.voice.freeFlowHintAlt',
+    'commandCenter.openInTerminalWindows',
+    'commandCenter.openInTerminalLinux',
+    'queueComposer.ffTitleAlt',
+    'queueComposer.ffClickOrHoldMac',        // "right Option" → "either Option"
+    'queueComposer.ffClickOrHoldAlt',
+    'queueComposer.ffHoldHintAlt',
+    'onboarding.welcome.features.engines.label',     // the count removed
+    'onboarding.welcome.features.engines.descPlain'
+  ]);
+  const e = pathsOf(en), z = pathsOf(zh);
+  const untranslated = [];
+  for (const [k, v] of e) {
+    if (typeof v !== 'string' || !/[A-Za-z]{4}/.test(v)) continue; // symbols, ids, brands
+    if (z.get(k) === v && !SAME_ON_PURPOSE.has(k) && !PENDING_HUMAN.has(k)) untranslated.push(k);
+  }
+  assert.deepEqual(untranslated, [], `${untranslated.length} Chinese strings are still English`);
+  // The allowlists must not rot into a way of hiding real gaps.
+  const stale = [...SAME_ON_PURPOSE].filter((k) => z.get(k) !== e.get(k));
+  assert.deepEqual(stale, [], 'allowlisted keys that ARE translated — drop them from the list');
+  const done = [...PENDING_HUMAN].filter((k) => z.get(k) !== e.get(k));
+  assert.deepEqual(done, [], 'pending keys that ARE translated now — drop them from PENDING_HUMAN');
+});
