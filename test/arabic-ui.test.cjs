@@ -171,12 +171,21 @@ test('no unbundled webfont rides in with the Arabic locale', () => {
 
 // --- coverage and shape: what makes a PARTIAL translation safe -------------
 
-test('English is still the default, and still not auto-detected', () => {
+test('English is still the fallback, and Arabic is still never auto-detected', () => {
+  // ADAPTED, not dropped (2026-09-11). This used to forbid the token `navigator`
+  // outright, to stop a new locale from switching on OS auto-detect for
+  // everybody. The fork's owner then asked for ONE language to be followed —
+  // Spanish — so the blanket ban is no longer true, but the thing it protected
+  // still is: no Arabic machine's UI may move on its own.
+  //
+  // That guarantee is now behavioural, in `language-startup.test.cjs`, which
+  // boots i18n with a stubbed OS locale and checks the language that comes out.
+  // A source-text pin could never have proved it; it only forbade a word.
   const code = strip(read('src/renderer/src/i18n/index.ts'));
   assert.match(code, /return 'en';/, 'the fallback language must stay English');
   assert.match(code, /fallbackLng: 'en'/, 'a missing Arabic key must fall back to English');
-  assert.ok(!code.includes('navigator'),
-    'adding a locale must not turn on OS auto-detect');
+  assert.ok(!/['\"`]ar['\"`]\s*;?\s*\/\/.*auto|return 'ar'/.test(code),
+    'no path may hand back Arabic without the user asking for it');
 });
 
 test('ar is registered everywhere a language has to be registered', () => {

@@ -1,13 +1,22 @@
 /**
  * i18n bootstrap — react-i18next with inline JSON resources.
  *
- * English is the default language (and the fallback for any missing key).
- * The user's choice is persisted in localStorage (`cth.language`). With nothing
- * saved the app starts in English, ALWAYS — it deliberately does not read
- * navigator.language. Auto-detect would change the UI out from under every
- * existing user on a non-English machine, who never asked for a translation and
- * may not want a partial one. Nothing moves until someone picks a language in
- * Settings.
+ * English is the fallback for any missing key, in every language.
+ * The user's choice is persisted in localStorage (`cth.language`) and always
+ * wins.
+ *
+ * With nothing saved the app starts in Spanish on a Spanish-language machine,
+ * and in English everywhere else. That is NARROWER than auto-detect, and the
+ * difference is the whole point: this file used to refuse to read the OS locale
+ * at all, because turning an existing user's UI into a PARTIAL translation they
+ * never asked for is a regression. Spanish is the one locale the fork's owner
+ * asked to have followed, so it is the one code that gets to arrive on its own;
+ * a Chinese or Arabic machine still starts in English exactly as before, and
+ * anyone who has already picked a language is untouched.
+ *
+ * The one behaviour this does change: a Spanish-OS user who never picked a
+ * language and was happy in English now opens in Spanish. That is the intended
+ * trade, not an oversight.
  *
  * Adding a language: drop a `locales/<code>.json` with the exact same key
  * tree as `en.json`, register it in `resources` and `supportedLngs`, and add
@@ -21,6 +30,7 @@ import { DEFAULT_GOD_NAME } from '@shared/godIdentity';
 import en from './locales/en.json';
 import zhCN from './locales/zh-CN.json';
 import ar from './locales/ar.json';
+import esAR from './locales/es-AR.json';
 
 /**
  * The languages the Settings picker offers, in display order.
@@ -35,7 +45,8 @@ import ar from './locales/ar.json';
 export const LANGUAGES = [
   { code: 'en', label: 'English', dir: 'ltr' },
   { code: 'zh-CN', label: '简体中文', dir: 'ltr' },
-  { code: 'ar', label: 'العربية', dir: 'rtl' }
+  { code: 'ar', label: 'العربية', dir: 'rtl' },
+  { code: 'es-AR', label: 'Español', dir: 'ltr' }
 ] as const;
 
 export type LanguageCode = (typeof LANGUAGES)[number]['code'];
@@ -89,12 +100,26 @@ export function setGodName(name: string | undefined | null): void {
   i18n.emit('languageChanged', i18n.language);
 }
 
-/** The saved choice, or English. Never the OS locale — see the note above. */
+/**
+ * The saved choice; failing that, Spanish on a Spanish-language machine; failing
+ * that, English.
+ *
+ * A saved choice ALWAYS wins, including a saved 'en' on a Spanish machine — the
+ * OS is a default, never an override.
+ *
+ * The match is on the language SUBTAG only (`es`, `es-ES`, `es-419`, `es-AR`…):
+ * this fork ships one Spanish, so every Spanish-speaking machine gets it rather
+ * than only the handful tagged es-AR. No other language is auto-detected.
+ */
 function detectLanguage(): string {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved && SUPPORTED.includes(saved as LanguageCode)) return saved;
-  } catch { /* localStorage unavailable — English it is */ }
+  } catch { /* localStorage unavailable — fall through to the OS */ }
+  try {
+    const osLang = typeof navigator !== 'undefined' ? navigator.language : '';
+    if (/^es\b/i.test(osLang ?? '')) return 'es-AR';
+  } catch { /* no navigator (tests/SSR) — English it is */ }
   return 'en';
 }
 
@@ -110,11 +135,12 @@ void i18n
     resources: {
       en: { translation: en },
       'zh-CN': { translation: zhCN },
-      ar: { translation: ar }
+      ar: { translation: ar },
+      'es-AR': { translation: esAR }
     },
     lng: detectLanguage(),
     fallbackLng: 'en',
-    supportedLngs: ['en', 'zh-CN', 'ar'],
+    supportedLngs: ['en', 'zh-CN', 'ar', 'es-AR'],
     // Resources are bundled inline, so nothing ever suspends — the string is
     // there at init time. Keeping this false lets every component call
     // useTranslation() without wrapping the tree in <Suspense>.

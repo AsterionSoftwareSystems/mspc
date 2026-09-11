@@ -92,12 +92,18 @@ test('every {{placeholder}} in en has the same placeholders in zh-CN', () => {
 
 // --- the language default ---------------------------------------------------
 
-test('with nothing saved the app starts in English, never the OS locale', () => {
+test('with nothing saved the app starts in English — unless the OS is Spanish', () => {
+  // ADAPTED, not dropped (2026-09-11). The old assertion forbade the token
+  // `navigator` in detectLanguage, which pinned "never the OS locale". The
+  // fork's owner asked for Spanish to be followed, so that is now false; what
+  // survives is that English remains the last word for everyone else.
+  // The real guarantee — which OS locale produces which language, and that a
+  // saved choice always wins — is exercised in `language-startup.test.cjs`.
   const src = read('src/renderer/src/i18n/index.ts');
   const fn = src.slice(src.indexOf('function detectLanguage'));
   const body = fn.slice(0, fn.indexOf('\n}'));
-  assert.doesNotMatch(body, /navigator/, 'detectLanguage reads the OS locale again');
   assert.match(body, /return 'en';/, 'detectLanguage does not fall back to English');
+  assert.match(body, /STORAGE_KEY/, 'the saved choice must still be read first');
 });
 
 test('godName reaches i18next as a default variable, so no call site must pass it', () => {

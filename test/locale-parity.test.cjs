@@ -1,0 +1,102 @@
+'use strict';
+
+/**
+ * Every locale must carry EXACTLY the key tree of `en.json` — not a key more,
+ * not a key less.
+ *
+ * A missing key does not crash: i18next falls back to English, so half a
+ * translation looks like a finished one with a few stubborn English lines, and
+ * nobody can tell "not translated yet" from "translated back into English on
+ * purpose". An EXTRA key is worse in the other direction: it is dead weight that
+ * looks like coverage, and it survives every future rename of the real key.
+ *
+ * COMPARED BY FULL KEY PATH, NEVER BY COUNT. Two locales can hold the same
+ * number of keys and still differ — one missing and one invented cancel out
+ * perfectly in a total. This suite has already been bitten by a count that
+ * hid a difference, so the assertion names the paths.
+ *
+ * This guard is RED while a locale is being translated, and that is its job: it
+ * is the progress bar for the Spanish batches. `es-AR.json` starts as a byte
+ * copy of `en.json` so parity holds from the first commit and each batch can be
+ * verified on its own.
+ *
+ * WHAT IT DOES NOT CHECK: that the Spanish is good Spanish, or that a string was
+ * translated at all rather than left in English. Parity is structure. Meaning is
+ * read by a person — and for this fork, by its owner.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DIR = path.join(__dirname, '..', 'src/renderer/src/i18n/locales');
+const read = (code) => JSON.parse(fs.readFileSync(path.join(DIR, `${code}.json`), 'utf8'));
+
+/** Every leaf path in the tree, dotted: `settings.general.homeFolder`. */
+function keyPaths(node, prefix = '') {
+  if (node === null || typeof node !== 'object' || Array.isArray(node)) return [prefix];
+  return Object.entries(node).flatMap(([k, v]) => keyPaths(v, prefix ? `${prefix}.${k}` : k));
+}
+
+const EN = read('en');
+const EN_KEYS = keyPaths(EN).sort();
+
+/** The locales on disk, minus English itself — derived, so a new locale file is
+ *  covered the moment it is dropped in and cannot be forgotten here. */
+const LOCALES = fs.readdirSync(DIR)
+  .filter((f) => f.endsWith('.json'))
+  .map((f) => f.slice(0, -'.json'.length))
+  .filter((code) => code !== 'en')
+  .sort();
+
+test('English itself is a sane baseline: keys, sections, and no empty strings', () => {
+  assert.equal(EN_KEYS.length, 1175, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 47, 'top-level sections');
+  const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
+  assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
+});
+
+test('every locale on disk is covered by this guard', () => {
+  assert.ok(LOCALES.includes('es-AR'), 'es-AR must exist');
+  assert.ok(LOCALES.includes('ar') && LOCALES.includes('zh-CN'), 'the locales that already shipped');
+});
+
+for (const code of LOCALES) {
+  test(`${code}: the key tree is EXACTLY English's — by path, not by count`, () => {
+    const keys = keyPaths(read(code)).sort();
+    const missing = EN_KEYS.filter((k) => !keys.includes(k));
+    const extra = keys.filter((k) => !EN_KEYS.includes(k));
+    assert.deepEqual(missing, [],
+      `${code} is MISSING these keys — i18next will quietly serve English for them, `
+      + 'which is indistinguishable from a deliberate choice to leave them English');
+    assert.deepEqual(extra, [],
+      `${code} has keys English does NOT have — dead weight that looks like coverage `
+      + 'and will outlive the next rename of the real key');
+    // Only after the paths match does a count comparison mean anything.
+    assert.equal(keys.length, EN_KEYS.length);
+  });
+
+  test(`${code}: no empty translations — an empty string is not a fallback`, () => {
+    const data = read(code);
+    const blank = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => (o ?? {})[p], data) === '');
+    assert.deepEqual(blank, [],
+      `${code}: an empty value does NOT fall back to English — it renders as nothing. `
+      + 'Leave the English text in place instead, which is honest and visible.');
+  });
+
+  test(`${code}: every interpolation from English survives, intact`, () => {
+    const data = read(code);
+    const at = (obj, k) => k.split('.').reduce((o, p) => (o ?? {})[p], obj);
+    const vars = (s) => (typeof s === 'string' ? (s.match(/\{\{[^}]+\}\}/g) ?? []).sort() : []);
+    const broken = [];
+    for (const k of EN_KEYS) {
+      const want = vars(at(EN, k));
+      const got = vars(at(data, k));
+      if (want.join('|') !== got.join('|')) broken.push({ key: k, en: want, [code]: got });
+    }
+    assert.deepEqual(broken, [],
+      'a placeholder that was dropped, renamed or mistyped does NOT raise an error — '
+      + 'i18next prints the literal text on screen, so {{godName}} becomes visible UI');
+  });
+}
