@@ -1630,5 +1630,22 @@
     "wizardImportDesc": "Coming from another machine? Bring its agents and settings along — nothing starts until you restore it.",
     "wizardLoaded": "{{count}} agents from {{file}} are added when you finish.",
     "wizardClear": "don't import"
+  },
+  "deleteAgent": {
+    "title": "DELETE {{name}}?",
+    "goes": "{{name}} leaves the floor and the roster, and its entry in the hive registry (role, session id) is removed.",
+    "stopsFirst": "Its terminal is stopped first. If it won't stop, nothing is deleted.",
+    "transcripts": "Its conversation transcripts stay where its engine keeps them: the app never deletes an engine's config folder.",
+    "folderLabel": "also delete its folder (memory, inbox, outbox)",
+    "folderKeeps": "Inside it, {{names}} stays: that is its engine's config.",
+    "folderNone": "It has no folder in the hive on this machine.",
+    "backup": "The roster is copied into roster-backups first, so its card can be recovered from there. A deleted folder cannot: that copy does not include it.",
+    "confirm": "delete {{name}}",
+    "deleting": "deleting…",
+    "killFailed": "Not deleted: {{name}}'s terminal wouldn't stop ({{error}}).",
+    "failed": "Not deleted: {{error}}",
+    "protected": "{{name}} can't be deleted: the orchestrator and the prep assistant always stay.",
+    "button": "delete",
+    "buttonTip": "Delete {{name}} for good: off the floor, the roster and the hive registry"
   }
 }

@@ -205,7 +205,9 @@ test('no Chinese string is left as its English source', () => {
     'settings.accounts.machineWideNote',
     'addAgent.account', 'addAgent.accountDefault', 'editAgent.confirmAccountChange',
     // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Chinese waits for a human.
-    'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent'
+    'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent',
+    // t-496: the direct agent delete (its confirm and buttons). es-AR is done; Chinese waits for a human.
+    'deleteAgent.title', 'deleteAgent.goes', 'deleteAgent.stopsFirst', 'deleteAgent.transcripts', 'deleteAgent.folderLabel', 'deleteAgent.folderKeeps', 'deleteAgent.folderNone', 'deleteAgent.backup', 'deleteAgent.confirm', 'deleteAgent.deleting', 'deleteAgent.killFailed', 'deleteAgent.failed', 'deleteAgent.protected', 'deleteAgent.button', 'deleteAgent.buttonTip'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

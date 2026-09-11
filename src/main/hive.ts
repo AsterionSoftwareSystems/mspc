@@ -1031,6 +1031,18 @@ export class HiveManager {
     } catch { /* best-effort — never crash a lifecycle handler */ }
   }
 
+  /** t-496: forget an agent in the registry, the direct delete. Its folder is
+   *  not touched here; main/agentDelete.ts decides that, after the roster backup. */
+  removeAgentRecord(id: string): void {
+    const root = this.root();
+    if (!root) return;
+    const reg = this.registry();
+    if (!reg.agents[id]) return;
+    delete reg.agents[id];
+    this.atomicWriteJson(join(root, 'registry.json'), reg);
+    this.appendLog({ kind: 'delete', agentId: id });
+  }
+
   /**
    * Change an agent's display name without changing its durable identity.
    * The registry key, agent directory, session id, and every mailbox path remain

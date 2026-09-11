@@ -240,6 +240,9 @@ interface State {
   /** Permanently forget an archived agent (drops the renderer entry only; the
    *  hive registry keeps its record). */
   removeArchivedAgent: (id: string) => void;
+  /** t-496: delete an agent outright, from the floor, the archive and the
+   *  restorable list. Called only after main has deleted its record. */
+  deleteAgent: (id: string) => void;
   /** Drop one agent from the restorable list (it was respawned or dismissed). */
   removeRestorableAgent: (id: string) => void;
   /** Floor import, stage 1 (t-477): add agents from a package as RESTORABLE — dormant
@@ -855,6 +858,23 @@ export const useStore = create<State>((set, get) => ({
       const archivedAgents = s.archivedAgents.filter((a) => a.id !== id);
       persistArchived(archivedAgents);
       return { archivedAgents };
+    }),
+  deleteAgent: (id) =>
+    set((s) => {
+      const agents = s.agents.filter((a) => a.id !== id);
+      const archivedAgents = s.archivedAgents.filter((a) => a.id !== id);
+      const restorableAgents = s.restorableAgents.filter((a) => a.id !== id);
+      if (agents.length === s.agents.length && archivedAgents.length === s.archivedAgents.length
+        && restorableAgents.length === s.restorableAgents.length) return s;
+      const { [id]: _feedGone, ...feeds } = s.feeds;
+      const { [id]: _queueGone, ...messageQueues } = s.messageQueues;
+      const selectedId = s.selectedId === id ? (agents[0]?.id ?? null) : s.selectedId;
+      const fullscreenAgentId = refocusAfterRemoval(s.fullscreenAgentId, agents, selectedId);
+      persistAgents(agents, selectedId);
+      persistArchived(archivedAgents);
+      persistRestorable(restorableAgents);
+      if (_queueGone) persistQueues(messageQueues);
+      return { agents, archivedAgents, restorableAgents, feeds, selectedId, messageQueues, fullscreenAgentId };
     }),
   importRestorableAgents: (incoming) => {
     const s = get();

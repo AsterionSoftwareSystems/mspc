@@ -1630,5 +1630,22 @@
     "wizardImportDesc": "¿Venís de otra máquina? Traé sus agentes y ajustes — nada arranca hasta que lo restaures.",
     "wizardLoaded": "{{count}} agentes de {{file}} se suman cuando termines.",
     "wizardClear": "no importar"
+  },
+  "deleteAgent": {
+    "title": "¿BORRAR A {{name}}?",
+    "goes": "{{name}} sale del piso y del plantel, y se quita su entrada del registro de la colmena (rol, id de sesión).",
+    "stopsFirst": "Primero se frena su terminal. Si no frena, no se borra nada.",
+    "transcripts": "Sus transcripciones quedan donde las guarda su motor: la app nunca borra la carpeta de configuración de un motor.",
+    "folderLabel": "también borrar su carpeta (memoria y bandejas de entrada y salida)",
+    "folderKeeps": "Adentro, {{names}} se queda: es la configuración de su motor.",
+    "folderNone": "No tiene carpeta en la colmena en esta máquina.",
+    "backup": "Primero se copia el plantel en roster-backups, así su tarjeta se puede recuperar desde ahí. Una carpeta borrada no: esa copia no la incluye.",
+    "confirm": "borrar a {{name}}",
+    "deleting": "borrando…",
+    "killFailed": "No se borró: la terminal de {{name}} no quiso frenar ({{error}}).",
+    "failed": "No se borró: {{error}}",
+    "protected": "{{name}} no se puede borrar: el orquestador y el asistente de preparación se quedan siempre.",
+    "button": "borrar",
+    "buttonTip": "Borrar a {{name}} para siempre: sale del piso, del plantel y del registro de la colmena"
   }
 }

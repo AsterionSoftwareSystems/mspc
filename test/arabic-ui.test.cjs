@@ -382,7 +382,9 @@ test('no Arabic string is left as its English source', () => {
     'settings.accounts.login.api-key', 'settings.accounts.login.copilotHint',
     'settings.accounts.machineWideNote',
     // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Arabic waits for a human.
-    'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent'
+    'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent',
+    // t-496: the direct agent delete (its confirm and buttons). es-AR is done; Arabic waits for a human.
+    'deleteAgent.title', 'deleteAgent.goes', 'deleteAgent.stopsFirst', 'deleteAgent.transcripts', 'deleteAgent.folderLabel', 'deleteAgent.folderKeeps', 'deleteAgent.folderNone', 'deleteAgent.backup', 'deleteAgent.confirm', 'deleteAgent.deleting', 'deleteAgent.killFailed', 'deleteAgent.failed', 'deleteAgent.protected', 'deleteAgent.button', 'deleteAgent.buttonTip'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

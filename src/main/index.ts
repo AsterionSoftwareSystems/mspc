@@ -65,6 +65,7 @@ import { IntegrationBroker } from './integrationBroker';
 import * as integrations from './integrations';
 import { validateBaseUrl, buildAuthHeaders, resolveUpstreamUrl, secretRefFor, INTEGRATION_TEMPLATES } from '../shared/integrations';
 import { RosterStore, rosterBackupDir } from './roster';
+import { deleteAgentRecord, previewAgentDelete, type AgentDeleteDeps } from './agentDelete';
 import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
@@ -3650,6 +3651,20 @@ ipcMain.handle('hive:setArchived', (_evt, id: unknown, archived: unknown) => {
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   hive.setArchived(id, archived === true);
   return { ok: true };
+});
+// t-496: delete an agent directly. Roster backup first, then its registry entry,
+// then (only when asked) its own hive folder, minus the engine config homes.
+const agentDeleteDeps: AgentDeleteDeps = {
+  hiveRoot: () => hive.root(),
+  registry: () => hive.registry(),
+  removeRegistryEntry: (id) => hive.removeAgentRecord(id),
+  backupNow: (reason) => roster.backupNow(reason)
+};
+ipcMain.handle('hive:deletePreview', (_evt, id: unknown) => previewAgentDelete(agentDeleteDeps, id));
+ipcMain.handle('hive:deleteAgent', (_evt, id: unknown, deleteFolder: unknown) => {
+  const r = deleteAgentRecord(agentDeleteDeps, id, deleteFolder === true);
+  if (r.ok) hive.commit(`hive: delete ${String(id)}`);
+  return r;
 });
 ipcMain.handle('hive:patchAgentRole', (_evt, id: unknown, role: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id' };

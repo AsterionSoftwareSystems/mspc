@@ -17,6 +17,7 @@ import { terminalInstanceKey } from './terminalRecovery';
 import { Icon } from './Icon';
 import { MemoryGraphPanel } from './MemoryGraphPanel';
 import { BlockedBanner } from './BlockedBanner';
+import { DeleteAgentModal } from './DeleteAgentModal';
 import { useFleetTelemetry } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
@@ -1062,6 +1063,7 @@ function ArchivedSection() {
   const archivedAgents = useStore((s) => s.archivedAgents);
   const removeArchivedAgent = useStore((s) => s.removeArchivedAgent);
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Agent | null>(null);
   if (archivedAgents.length === 0) return null;
   return (
     <Section title={t('commandCenter.archived', { count: archivedAgents.length })}>
@@ -1093,6 +1095,11 @@ function ArchivedSection() {
             <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)' }}>{a.name}</div>
             <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
           </div>
+          {!a.isGod && !a.isAssistant && (
+            <PixelButton variant="ghost" size="sm" onClick={() => setDeleting(a)} title={t('deleteAgent.buttonTip', { name: a.name })}>
+              {t('deleteAgent.button')}
+            </PixelButton>
+          )}
           <button
             onClick={() => removeArchivedAgent(a.id)}
             className="cth-hoverable"
@@ -1100,6 +1107,7 @@ function ArchivedSection() {
           ><Icon name="x" /></button>
         </div>
       ))}
+      {deleting && <DeleteAgentModal agent={deleting} onClose={() => setDeleting(null)} />}
     </Section>
   );
 }

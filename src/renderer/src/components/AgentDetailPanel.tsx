@@ -14,6 +14,7 @@ import { ThreadsPanel } from './ThreadsPanel';
 import { ToolWaterfall } from './ToolWaterfall';
 import { AgentControlStrip } from './AgentControlStrip';
 import { EditAgentModal } from './EditAgentModal';
+import { DeleteAgentModal } from './DeleteAgentModal';
 import { GitTab } from './GitTab';
 import { Icon } from './Icon';
 import { AgentNameEditor } from './AgentNameEditor';
@@ -80,6 +81,7 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
     return () => ro.disconnect();
   }, []);
   const archiveAgent = useStore(s => s.archiveAgent);
+  const [deleting, setDeleting] = useState(false);
   const updateAgent = useStore(s => s.updateAgent);
   const renameAgent = useStore(s => s.renameAgent);
   const setFullscreen = useStore(s => s.setFullscreen);
@@ -225,6 +227,12 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
             <Icon name="x" />
           </PixelButton>
         )}
+        {!agent.isGod && !agent.isAssistant && (
+          <PixelButton variant="ghost" size="sm" onClick={() => setDeleting(true)} title={t('deleteAgent.buttonTip', { name: agent.name })}>
+            {t('deleteAgent.button')}
+          </PixelButton>
+        )}
+        {deleting && <DeleteAgentModal agent={agent} onClose={() => setDeleting(false)} />}
       </div>
 
       {/* Pro (t-493 stage 2): fused onto the header immediately, before the

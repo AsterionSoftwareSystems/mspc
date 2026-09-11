@@ -68,6 +68,7 @@ const STUBS = {
   './WorkersTab': { WorkersTab: nothing },
   './SkillsTab': { SkillsTab: nothing },
   './MemoryGraphPanel': { MemoryGraphPanel: nothing },
+  './DeleteAgentModal': { DeleteAgentModal: nothing }, // t-496: the Archived list's delete confirm
   './Icon': { Icon: nothing }
 };
 

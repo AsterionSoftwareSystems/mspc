@@ -1199,6 +1199,14 @@ const api = {
    *  archives it automatically via pty:kill; this is the explicit primitive. */
   hiveSetArchived: (id: string, archived: boolean): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:setArchived', id, archived),
+  /** t-496: what a direct delete would take: the agent's hive folder (null when
+   *  none) and the engine config homes inside it that are kept. Removes nothing. */
+  hiveDeletePreview: (id: string): Promise<{ ok: boolean; folder?: string | null; kept?: string[]; error?: string }> =>
+    ipcRenderer.invoke('hive:deletePreview', id),
+  /** t-496: delete an agent. Roster backup first, then its registry entry, and its
+   *  hive folder only when `deleteFolder` is true. */
+  hiveDeleteAgent: (id: string, deleteFolder: boolean): Promise<{ ok: boolean; backup?: string; folderRemoved?: boolean; kept?: string[]; error?: string }> =>
+    ipcRenderer.invoke('hive:deleteAgent', id, deleteFolder),
 
   // ─── Slack integration (Slack message → Michael's queue) ─────────────────────
   /** Register a listener for inbound Slack messages; returns an unsubscribe fn.

@@ -9,6 +9,7 @@ import { MessageQueueComposer } from './MessageQueueComposer';
 import { AgentControlStrip } from './AgentControlStrip';
 import { CommandCenterPanel } from './CommandCenterPanel';
 import { EditAgentModal } from './EditAgentModal';
+import { DeleteAgentModal } from './DeleteAgentModal';
 import { Icon } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
 import { PORTRAIT_W } from '@/scene/office/portraitArt';
@@ -960,6 +961,7 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
   const { t } = useTranslation();
   const typing = useHasTerminalDraft(agent.ptyId);
   const archiveAgent = useStore((st) => st.archiveAgent);
+  const [deleting, setDeleting] = useState(false);
   const [openState, setOpenState] = useState<'idle' | 'opening' | 'ok' | 'error'>('idle');
 
   /** Same action as the docked panel: open the OS terminal in this agent's
@@ -1084,6 +1086,12 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
             </span>
           </PixelButton>
         )}
+        {!agent.isGod && !agent.isAssistant && (
+          <PixelButton variant="ghost" size="sm" onClick={() => setDeleting(true)} title={t('deleteAgent.buttonTip', { name: agent.name })}>
+            {t('deleteAgent.button')}
+          </PixelButton>
+        )}
+        {deleting && <DeleteAgentModal agent={agent} onClose={() => setDeleting(false)} />}
       </div>
     </div>
   );

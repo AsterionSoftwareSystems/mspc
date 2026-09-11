@@ -89,8 +89,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // backup messages and the first-run wizard's import entry (+11, same section).
   // 1352 → 1353 (t-494): the office-theme switch names the agent whose terminal
   // would not close, `officeTheme.switchAbortedAgent` (+1, same section).
-  assert.equal(EN_KEYS.length, 1353, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 53, 'top-level sections');
+  // 1353 → 1368, 53 → 54 (t-496): the direct agent delete, its confirm and
+  // buttons, the new `deleteAgent` section (+15).
+  assert.equal(EN_KEYS.length, 1368, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 54, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });
