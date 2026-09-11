@@ -1154,6 +1154,7 @@
     "toggleTheme": "Alternar el modo oscuro",
     "exitFullscreen": "Pasar al modo chill (Esc)",
     "addAgent": "Agregar agente",
+    "noGodForNav": "Todavía no hay un orquestador corriendo",
     "respawnTitle": "Reabrir desde la última sesión: {{names}} — mismos ids; la memoria y las bandejas se reenganchan solas",
     "contextTitle": "Contexto: {{used}} / {{limit}} tokens ({{pct}}%)",
     "modelTitle": "Modelo: {{model}}",

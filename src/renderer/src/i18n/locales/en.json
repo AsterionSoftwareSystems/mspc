@@ -1154,6 +1154,7 @@
     "toggleTheme": "Toggle dark mode",
     "exitFullscreen": "Switch to Chill mode (Esc)",
     "addAgent": "Add agent",
+    "noGodForNav": "No orchestrator is running yet",
     "respawnTitle": "Respawn from last session: {{names}} — same ids, memory and inboxes reattach automatically",
     "contextTitle": "Context: {{used}} / {{limit}} tokens ({{pct}}%)",
     "modelTitle": "Model: {{model}}",

@@ -211,7 +211,9 @@ test('no Chinese string is left as its English source', () => {
     // t-498: the two views are named Pro mode and Chill mode now; the changed strings carry the English until a human translates them.
     'fullscreenTerminal.exitFullscreen', 'agentDetail.fullscreenDesc', 'agentDetail.inFullscreen', 'commandCenter.terminalFullscreen',
     // t-498: Settings → Default view chooses the VIEW now (the skin follows it).
-    'settings.general.defaultViewDesc', 'settings.general.view.office', 'settings.general.view.professional'
+    'settings.general.defaultViewDesc', 'settings.general.view.office', 'settings.general.view.professional',
+    // t-493 stage B: the Pro nav rail's disabled-tooltip when no god is running.
+    'fullscreenTerminal.noGodForNav'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

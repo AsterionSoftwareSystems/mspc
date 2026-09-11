@@ -7,7 +7,7 @@ import { PtyTerminalView } from './PtyTerminalView';
 import { terminalInstanceKey } from './terminalRecovery';
 import { MessageQueueComposer } from './MessageQueueComposer';
 import { AgentControlStrip } from './AgentControlStrip';
-import { CommandCenterPanel } from './CommandCenterPanel';
+import { CommandCenterPanel, GLOBAL_NAV_TABS } from './CommandCenterPanel';
 import { EditAgentModal } from './EditAgentModal';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { Icon } from './Icon';
@@ -16,7 +16,7 @@ import { KnightRiderInfoCard } from './KnightRiderInfoCard';
 import { PORTRAIT_W } from '@/scene/office/portraitArt';
 import { RealtimeMichaelToggle } from './RealtimeMichaelToggle';
 import { CostHud } from '@/realtime/CostHud';
-import { useStore, type Agent } from '@/store/store';
+import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
 import { useTerminalFontSize } from './terminalFontSize';
@@ -164,6 +164,13 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
   const select = useStore(s => s.select);
   const setAddAgentOpen = useStore(s => s.setAddAgentOpen);
   const addAgentOpen = useStore(s => s.addAgentOpen);
+  // t-493 stage B (Pro nav rail): jump to one of the god's Command Center
+  // tabs from here regardless of which agent is currently focused. Reads
+  // `triggerHistoryVisible` the SAME way CommandCenterPanel does — the live
+  // store selector, never a copy of the rule — so the rail's own trigger-
+  // history item appears/disappears in lockstep with CC's own tab.
+  const openGodTab = useStore(s => s.openGodTab);
+  const showTriggerHistory = useStore(triggerHistoryVisible);
   // Owned HERE, not in Header, purely so the Esc handler below can see it:
   // Esc closing the dialog must not also throw you out of focus mode.
   // t-479: an id, not a boolean — the roster's quick edit opens ANY row's
@@ -178,6 +185,11 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
 
   const agent = agents.find(a => a.id === fullscreenAgentId);
   const parser = usePtyParser(agent?.id ?? '__none__');
+  // t-493 stage B: the nav rail disables itself with NO god running rather
+  // than firing a click that silently does nothing (a cold boot, or god
+  // archived — openGodTab itself also no-ops here as a safety net, but the
+  // control must never look clickable when it cannot do anything).
+  const godAgent = agents.find(a => a.isGod);
 
   const repoVersion = useResolvedRepoNames(agents);
   const scale = rosterScale(useTerminalFontSize());
@@ -451,6 +463,44 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   color: 'var(--cth-ink-900)', fontSize: 12, lineHeight: 1
                 }}
               >‹</button>
+            </div>
+          )}
+          {/* Pro nav rail (t-493 stage B): reach any of the god's Command
+              Center tabs regardless of which agent is currently focused.
+              REDIRECT design, not a combined view — each click is exactly
+              TaskDetailOverlay's/OfficeFloor's own "jump to Michael on tab X"
+              sequence (select → setFullscreen → requestCommandCenterTab,
+              request LAST because select() clears it), now shared as the
+              store's openGodTab so nobody has to get that order right by
+              hand. CommandCenterPanel and the god-selected branch below are
+              UNCHANGED — when god is already focused, this simply asks his
+              already-mounted panel to switch its own tab; when he isn't, it
+              also brings him into focus. No 'active' item is highlighted:
+              CC keeps its OWN tab in local state, so this rail has no way to
+              know which one is currently open without pretending. */}
+          {skin === 'professional' && (
+            <div style={{ display: 'flex', flexDirection: 'column', padding: '4px 6px', borderBottom: '1px solid var(--cth-ink-300)' }}>
+              {GLOBAL_NAV_TABS
+                .filter((tb) => tb.key !== 'trigger-history' || showTriggerHistory)
+                .map((tb) => (
+                  <button
+                    key={tb.key}
+                    onClick={() => openGodTab(tb.key)}
+                    disabled={!godAgent}
+                    title={godAgent ? undefined : t('fullscreenTerminal.noGodForNav')}
+                    className="cth-hoverable"
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      width: '100%', padding: '5px 6px', border: 'none', background: 'transparent',
+                      fontFamily: 'var(--cth-font-ui)', fontSize: 12, textAlign: 'left',
+                      color: 'var(--cth-ink-900)',
+                      cursor: godAgent ? 'pointer' : 'not-allowed',
+                      opacity: godAgent ? 1 : 0.4
+                    }}
+                  >
+                    <Icon name={tb.icon} /> {t(tb.labelKey)}
+                  </button>
+                ))}
             </div>
           )}
           <div style={{ padding: 8, borderBottom: '1px solid var(--cth-ink-300)' }}>

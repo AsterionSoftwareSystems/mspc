@@ -82,6 +82,12 @@ const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['na
   { key: 'workers', labelKey: 'commandCenter.tabs.workers', icon: 'workers' }
 ];
 
+/** The tool tabs, canonical order preserved, minus 'terminal' — that one stays
+ *  each agent's own default view, never a "tool" to jump to. Exported so t-493's
+ *  Pro nav rail (FullscreenTerminal.tsx) reuses this list and these icons
+ *  rather than keeping a second copy that can drift from Dwight's t-495 set. */
+export const GLOBAL_NAV_TABS = TABS.filter((tb) => tb.key !== 'terminal');
+
 /** @param fullscreen this instance IS the fullscreen overlay, so it owns the pty
  *  and renders the real terminal. The docked instance renders the "open in
  *  fullscreen" placeholder instead — two live xterms on one pty fight over its

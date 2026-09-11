@@ -262,6 +262,15 @@ interface State {
    *  task board → 'tasks'). `seq` makes repeated identical requests distinct. */
   ccTabRequest: { tab: string; seq: number } | null;
   requestCommandCenterTab: (tab: string) => void;
+  /** Jump to one of the god's Command Center tabs from ANYWHERE in the app —
+   *  the single call every "take me to Michael's tab X" site should share
+   *  (t-493's Pro nav rail; TaskDetailOverlay's assign and SetupPanel's
+   *  askMichael can both switch to this instead of hand-rolling the sequence).
+   *  Guards internally against no god running (a safety net, a no-op), but a
+   *  CALLER whose control can be clicked with no god live must disable that
+   *  control itself — a click that silently does nothing is worse than one
+   *  that cannot be made. */
+  openGodTab: (tab: string) => void;
   /** The task whose detail overlay is open (rendered app-wide over the office
    *  floor — the card content grows: contracts, deps, the human Q&A trail). */
   taskDetailId: string | null;
@@ -707,6 +716,17 @@ export const useStore = create<State>((set, get) => ({
   ccTabRequest: null,
   requestCommandCenterTab: (tab) =>
     set((s) => ({ ccTabRequest: { tab, seq: (s.ccTabRequest?.seq ?? 0) + 1 } })),
+  // t-493: select() CLEARS ccTabRequest (see select() below), so the request
+  // must be set LAST — reordering this silently drops it and the click lands
+  // on Michael's plain 'terminal' tab instead, with no error anywhere.
+  openGodTab: (tab) => {
+    const s = get();
+    const god = s.agents.find((a) => a.isGod);
+    if (!god) return;
+    s.select(god.id);
+    s.setFullscreen(god.id);
+    s.requestCommandCenterTab(tab);
+  },
   fullscreenAgentId: focusOnLoad(initialPrefersFocusMode, initialSelectedId),
   prefersFocusMode: initialPrefersFocusMode,
   ideInitialFile: null,

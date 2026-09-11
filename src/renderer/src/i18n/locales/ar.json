@@ -1154,6 +1154,7 @@
     "toggleTheme": "تبديل الوضع الداكن",
     "exitFullscreen": "Switch to Chill mode (Esc)",
     "addAgent": "إضافة وكيل",
+    "noGodForNav": "No orchestrator is running yet",
     "respawnTitle": "إعادة الإنشاء من الجلسة الماضية: {{names}} — بالمعرّفات نفسها، وتعود الذاكرة وصناديق الوارد تلقائيًا",
     "contextTitle": "السياق: {{used}} / {{limit}} رمز ({{pct}}%)",
     "modelTitle": "النموذج: {{model}}",

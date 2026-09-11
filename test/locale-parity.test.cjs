@@ -93,7 +93,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // buttons, the new `deleteAgent` section (+15).
   // 1368 → 1377, 54 → 55 (t-499): the Knight Rider info card, `knightRider` —
   // the 8 roles as Nicolás's sheet prints them + the portrait's alt text (+9).
-  assert.equal(EN_KEYS.length, 1377, 'the key count is pinned so a silent gain or loss is visible');
+  // 1377 → 1378 (t-493 stage B): the Pro nav rail's disabled tooltip when no
+  // god is running, `fullscreenTerminal.noGodForNav` (+1, same section).
+  assert.equal(EN_KEYS.length, 1378, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 55, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
