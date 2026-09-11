@@ -146,8 +146,8 @@
     "opening": "...",
     "ok": "ok",
     "err": "err",
-    "inFullscreen": "In focus mode",
-    "fullscreenDesc": "This terminal is open in focus mode. Press Esc or exit focus mode to bring it back here.",
+    "inFullscreen": "In Pro mode",
+    "fullscreenDesc": "This terminal is open in Pro mode. Press Esc or switch to Chill mode to bring it back here.",
     "noPty": "No PTY",
     "noPtyDesc": "This agent has no live terminal. Spawn an agent through \"add agent\" to use the terminal tab.",
     "killConfirm": "Close {{name}}? The PTY process will terminate and the agent is archived (kept in history, off the floor).",
@@ -246,10 +246,10 @@
       "telemetry": "Anonymous usage stats",
       "telemetryDesc": "A handful of anonymous events (app opened, agent spawned, feature used) — never prompts, code, paths, or agent output. Full list in TELEMETRY.md.",
       "defaultView": "Default view",
-      "defaultViewDesc": "Office is the pixel look this app is built around. Professional is a denser, dark-first skin for using it as a tool. Same screens, same layout — only the look changes.",
+      "defaultViewDesc": "Chill mode is the pixel office this app is built around; Pro mode is the denser, dark-first view for using it as a tool. The look follows the view: Chill mode wears the Office pixel skin, Pro mode the Professional skin.",
       "view": {
-        "office": "Office",
-        "professional": "Professional"
+        "office": "Chill mode",
+        "professional": "Pro mode"
       },
       "language": "Language",
       "languageDesc": "Choose the language for the app interface. English is the default.",
@@ -449,7 +449,7 @@
       "skills": "skills",
       "workers": "workers"
     },
-    "terminalFullscreen": "Terminal is open in fullscreen. Press Esc to bring it back.",
+    "terminalFullscreen": "The terminal is open in Pro mode. Press Esc to bring it back.",
     "noTerminal": "{{name}} has no live terminal.",
     "dispatchViaMichael": "DISPATCH — VIA {{godName}}",
     "suggestedOwner": "SUGGESTED OWNER",
@@ -1152,7 +1152,7 @@
     "lightTheme": "Switch to the light theme",
     "darkTheme": "Switch to the dark theme",
     "toggleTheme": "Toggle dark mode",
-    "exitFullscreen": "Exit focus mode (Esc)",
+    "exitFullscreen": "Switch to Chill mode (Esc)",
     "addAgent": "Add agent",
     "respawnTitle": "Respawn from last session: {{names}} — same ids, memory and inboxes reattach automatically",
     "contextTitle": "Context: {{used}} / {{limit}} tokens ({{pct}}%)",
@@ -1532,9 +1532,9 @@
       "darkTheme": "Dark theme",
       "toggleTheme": "Toggle dark mode",
       "settings": "Settings",
-      "exitFocus": "Exit focus mode (Esc)",
-      "focusMode": "Focus mode",
-      "toggleFocus": "Toggle focus mode"
+      "exitFocus": "Switch to Chill mode (Esc)",
+      "focusMode": "Pro mode",
+      "toggleFocus": "Switch between Pro mode and Chill mode"
     },
     "emptyFloor": {
       "title": "EMPTY FLOOR",

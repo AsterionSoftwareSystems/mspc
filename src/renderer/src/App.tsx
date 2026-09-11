@@ -22,6 +22,8 @@ import { UpdateToast } from '@/components/UpdateToast';
 import { UpdateBadge } from '@/components/UpdateBadge';
 import { useAppTheme, toggleAppTheme, syncThemeWithConfig } from '@/design/theme';
 import { syncSkinWithConfig, useAppSkin } from '@/design/skin';
+import { setAppSkin } from '@/design/skin';
+import { skinForView } from '@/store/focusMode';
 import { SettingsModal, type Section as SettingsSection } from '@/components/SettingsModal';
 import { PixelPanel } from '@/components/PixelPanel';
 import { PixelButton } from '@/components/PixelButton';
@@ -79,6 +81,7 @@ export function App() {
   const clearPendingHires = useStore(s => s.clearPendingHires);
   const godStatus = useStore(s => s.godStatus);
   const fullscreenAgentId = useStore(s => s.fullscreenAgentId);
+  const prefersFocusMode = useStore(s => s.prefersFocusMode);
   const appThemeNow = useAppTheme();
   // t-493 stage 1: the roster moves from a bottom horizontal strip (Office,
   // unchanged) to a left vertical sidebar column, Professional skin only —
@@ -286,6 +289,20 @@ export function App() {
     useStore.getState().restoreFocusMode();
   }, [config?.onboardingComplete, agents]);
 
+  // t-498 (Nicolás): the SKIN FOLLOWS THE VIEW — Pro mode wears Professional,
+  // Chill mode wears the Office pixel skin. One rule in one place, enforced as an
+  // invariant rather than set once on a toggle, so a skin that arrives from
+  // anywhere else (config adoption at boot, a floor package) is brought back in
+  // line with the view the user chose. setAppSkin is the existing skin switch —
+  // tokens only, nothing is stopped or archived (that is the office THEME switch,
+  // officeThemeSwitch.ts, which this never touches). Gated on onboarding like the
+  // focus restore above, so the wizard renders exactly as before.
+  useEffect(() => {
+    if (!config?.onboardingComplete) return;
+    const want = skinForView(prefersFocusMode);
+    if (skin !== want) setAppSkin(want);
+  }, [config?.onboardingComplete, prefersFocusMode, skin]);
+
   // Track viewport width for splitter clamping
   useEffect(() => {
     const onResize = () => setVpWidth(window.innerWidth);
@@ -443,7 +460,7 @@ export function App() {
             column instead of Office's bottom strip. Same <AgentStrip>, same
             props, only the container's flex axis differs — see AgentStrip's
             `orientation` prop. */}
-        {skin === 'professional' && (
+        {prefersFocusMode && skin === 'professional' && (
           <div style={{ flexShrink: 0, minHeight: 0, marginRight: 16 }}>
             <AgentStrip config={config} orientation="vertical" />
           </div>
@@ -537,7 +554,10 @@ export function App() {
         </div>
       </div>
 
-      {skin !== 'professional' && <AgentStrip config={config} />}
+      {/* t-498 (Nicolás): Chill mode is always this bottom strip, Pro mode alone gets the
+          left column. Gated on the VIEW as well as the skin because the skin catches up
+          with the view in an effect, one painted frame late. */}
+      {(skin !== 'professional' || !prefersFocusMode) && <AgentStrip config={config} />}
 
       {addAgentOpen && (
         <AddAgentModal

@@ -146,8 +146,8 @@
     "opening": "...",
     "ok": "تم",
     "err": "خطأ",
-    "inFullscreen": "في وضع التركيز",
-    "fullscreenDesc": "هذه الطرفية مفتوحة في وضع التركيز. اضغط Esc أو اخرج من وضع التركيز لإعادتها إلى هنا.",
+    "inFullscreen": "In Pro mode",
+    "fullscreenDesc": "This terminal is open in Pro mode. Press Esc or switch to Chill mode to bring it back here.",
     "noPty": "لا PTY",
     "noPtyDesc": "لا توجد طرفية حيّة لهذا الوكيل. أنشئ وكيلًا عبر \"إضافة وكيل\" لاستخدام تبويب الطرفية.",
     "killConfirm": "إغلاق {{name}}؟ ستنتهي عملية PTY ويُؤرشَف الوكيل (يبقى في السجل، خارج الأرضية).",
@@ -246,10 +246,10 @@
       "telemetry": "إحصاءات استخدام مجهولة",
       "telemetryDesc": "حفنة من الأحداث المجهولة (فتح التطبيق، إنشاء وكيل، استخدام ميزة) — لا موجّهات ولا شيفرة ولا مسارات ولا مخرجات وكلاء أبدًا. القائمة الكاملة في TELEMETRY.md.",
       "defaultView": "العرض الافتراضي",
-      "defaultViewDesc": "\"المكتب\" هو المظهر البكسلي الذي بُني عليه هذا التطبيق. و\"احترافي\" مظهر أكثر كثافة يبدأ من الوضع الداكن، لاستخدام التطبيق كأداة عمل. الشاشات والتخطيط نفسها — يتغيّر المظهر فقط.",
+      "defaultViewDesc": "Chill mode is the pixel office this app is built around; Pro mode is the denser, dark-first view for using it as a tool. The look follows the view: Chill mode wears the Office pixel skin, Pro mode the Professional skin.",
       "view": {
-        "office": "المكتب",
-        "professional": "احترافي"
+        "office": "Chill mode",
+        "professional": "Pro mode"
       },
       "language": "اللغة",
       "languageDesc": "اختر لغة واجهة التطبيق. الإنجليزية هي الافتراضية.",
@@ -449,7 +449,7 @@
       "skills": "المهارات",
       "workers": "العمّال"
     },
-    "terminalFullscreen": "الطرفية مفتوحة بملء الشاشة. اضغط Esc لإعادتها.",
+    "terminalFullscreen": "The terminal is open in Pro mode. Press Esc to bring it back.",
     "noTerminal": "{{name}} ليس لديه طرفية حيّة.",
     "dispatchViaMichael": "إرسال — عبر {{godName}}",
     "suggestedOwner": "المالك المقترَح",
@@ -1152,7 +1152,7 @@
     "lightTheme": "التبديل إلى السِمة الفاتحة",
     "darkTheme": "التبديل إلى السِمة الداكنة",
     "toggleTheme": "تبديل الوضع الداكن",
-    "exitFullscreen": "الخروج من وضع التركيز (Esc)",
+    "exitFullscreen": "Switch to Chill mode (Esc)",
     "addAgent": "إضافة وكيل",
     "respawnTitle": "إعادة الإنشاء من الجلسة الماضية: {{names}} — بالمعرّفات نفسها، وتعود الذاكرة وصناديق الوارد تلقائيًا",
     "contextTitle": "السياق: {{used}} / {{limit}} رمز ({{pct}}%)",
@@ -1532,9 +1532,9 @@
       "darkTheme": "Dark theme",
       "toggleTheme": "Toggle dark mode",
       "settings": "Settings",
-      "exitFocus": "Exit focus mode (Esc)",
-      "focusMode": "Focus mode",
-      "toggleFocus": "Toggle focus mode"
+      "exitFocus": "Switch to Chill mode (Esc)",
+      "focusMode": "Pro mode",
+      "toggleFocus": "Switch between Pro mode and Chill mode"
     },
     "emptyFloor": {
       "title": "EMPTY FLOOR",

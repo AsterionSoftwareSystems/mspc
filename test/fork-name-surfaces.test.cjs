@@ -130,7 +130,8 @@ test('the Settings update card names the fork in its restart line', () => {
 
 test('the focus-mode and IDE title bars are built from FORK_NAME, not a literal', () => {
   for (const [file, label] of [
-    ['src/renderer/src/components/FullscreenTerminal.tsx', 'FOCUS MODE'],
+    // t-498: the view is named PRO MODE now (it was FOCUS MODE); the rule here — the name comes from FORK_NAME — is unchanged.
+    ['src/renderer/src/components/FullscreenTerminal.tsx', 'PRO MODE'],
     ['src/renderer/src/ide/IdePanel.tsx', 'IDE']
   ]) {
     const src = code(file);

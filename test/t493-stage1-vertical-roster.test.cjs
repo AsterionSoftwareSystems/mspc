@@ -77,7 +77,8 @@ test('App.tsx: the vertical roster column is gated on the Professional skin, not
 
 test('App.tsx: Office\'s bottom-strip render site is gated OFF for Professional and carries no orientation prop', () => {
   const src = read(APP);
-  assert.match(src, /\{skin !== 'professional' && <AgentStrip config=\{config\} \/>\}/,
+  // t-498: the site is also on in Chill mode whatever the skin (the skin follows the view one frame late).
+  assert.match(src, /\{\(skin !== 'professional' \|\| !prefersFocusMode\) && <AgentStrip config=\{config\} \/>\}/,
     'Office\'s call site must be the exact old <AgentStrip config={config} /> — no orientation override');
   // Exactly two <AgentStrip mounts total: the new vertical one and this one.
   const mounts = src.match(/<AgentStrip /g) ?? [];

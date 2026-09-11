@@ -146,8 +146,8 @@
     "opening": "...",
     "ok": "ok",
     "err": "error",
-    "inFullscreen": "En modo foco",
-    "fullscreenDesc": "Esta terminal está abierta en modo foco. Apretá Esc o salí del modo foco para traerla de vuelta acá.",
+    "inFullscreen": "En modo Pro",
+    "fullscreenDesc": "Esta terminal está abierta en modo Pro. Apretá Esc o pasá al modo chill para traerla de vuelta acá.",
     "noPty": "Sin PTY",
     "noPtyDesc": "Este agente no tiene terminal viva. Abrí un agente con «agregar agente» para usar la pestaña de terminal.",
     "killConfirm": "¿Cerrar a {{name}}? El proceso PTY se termina y el agente queda archivado (se guarda en el historial, fuera del piso).",
@@ -246,10 +246,10 @@
       "telemetry": "Estadísticas de uso anónimas",
       "telemetryDesc": "Un puñado de eventos anónimos (app abierta, agente creado, función usada) — nunca prompts, código, rutas ni salida de los agentes. La lista completa está en TELEMETRY.md.",
       "defaultView": "Vista por defecto",
-      "defaultViewDesc": "Office es el look de píxeles alrededor del cual está hecha esta app. Professional es una piel más densa y oscura para usarla como herramienta. Las mismas pantallas, el mismo layout — sólo cambia el aspecto.",
+      "defaultViewDesc": "El modo chill es la oficina de píxeles alrededor de la cual está hecha esta app; el modo Pro es la vista más densa y oscura para usarla como herramienta. El aspecto sigue a la vista: el modo chill usa la piel Office de píxeles y el modo Pro, la Professional.",
       "view": {
-        "office": "Office",
-        "professional": "Professional"
+        "office": "Modo chill",
+        "professional": "Modo Pro"
       },
       "language": "Idioma",
       "languageDesc": "Elegí el idioma de la interfaz. El inglés es el que viene por defecto.",
@@ -449,7 +449,7 @@
       "skills": "skills",
       "workers": "trabajadores"
     },
-    "terminalFullscreen": "La terminal está abierta en pantalla completa. Apretá Esc para traerla de vuelta.",
+    "terminalFullscreen": "La terminal está abierta en modo Pro. Apretá Esc para traerla de vuelta.",
     "noTerminal": "{{name}} no tiene una terminal activa.",
     "dispatchViaMichael": "ENCARGO — VÍA {{godName}}",
     "suggestedOwner": "RESPONSABLE SUGERIDO",
@@ -1152,7 +1152,7 @@
     "lightTheme": "Pasar al tema claro",
     "darkTheme": "Pasar al tema oscuro",
     "toggleTheme": "Alternar el modo oscuro",
-    "exitFullscreen": "Salir del modo foco (Esc)",
+    "exitFullscreen": "Pasar al modo chill (Esc)",
     "addAgent": "Agregar agente",
     "respawnTitle": "Reabrir desde la última sesión: {{names}} — mismos ids; la memoria y las bandejas se reenganchan solas",
     "contextTitle": "Contexto: {{used}} / {{limit}} tokens ({{pct}}%)",
@@ -1532,9 +1532,9 @@
       "darkTheme": "Tema oscuro",
       "toggleTheme": "Alternar el modo oscuro",
       "settings": "Ajustes",
-      "exitFocus": "Salir del modo foco (Esc)",
-      "focusMode": "Modo foco",
-      "toggleFocus": "Alternar el modo foco"
+      "exitFocus": "Pasar al modo chill (Esc)",
+      "focusMode": "Modo Pro",
+      "toggleFocus": "Alternar entre el modo Pro y el modo chill"
     },
     "emptyFloor": {
       "title": "PISO VACÍO",

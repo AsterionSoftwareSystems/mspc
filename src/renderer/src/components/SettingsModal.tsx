@@ -2,7 +2,7 @@ import { useState, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AGENT_MODELS, type HarnessConfig } from '@/store/config';
 import { useStore } from '@/store/store';
-import { setAppSkin, useAppSkin } from '@/design/skin';
+import { useAppSkin } from '@/design/skin';
 import {
   CLONE_NODE_BLURB,
   DEFAULT_TRIGGER_MODE,
@@ -211,6 +211,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   const { t, i18n } = useTranslation();
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
   const skin = useAppSkin();
+  const setViewMode = useStore((s) => s.setViewMode);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<Section>(initialSection ?? 'General');
@@ -1188,7 +1189,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 key={id}
                                 variant={skin === id ? 'primary' : 'secondary'}
                                 size="sm"
-                                onClick={() => setAppSkin(id)}
+                                // t-498: the skin follows the view, so this chooses the
+                                // VIEW — Office is Chill mode, Professional is Pro mode —
+                                // and the skin (hence the highlight) follows it (App.tsx).
+                                onClick={() => setViewMode(id === 'professional' ? 'pro' : 'chill')}
                               >
                                 {t(`settings.general.view.${id}`)}
                               </PixelButton>

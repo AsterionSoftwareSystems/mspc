@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { refocusAfterRemoval, focusOnLoad, restoreFocus } =
+const { refocusAfterRemoval, focusOnLoad, restoreFocus, prefersFocusModeFrom, skinForView } =
   loadTs('src/renderer/src/store/focusMode.ts');
 
 const agents = (...ids) => ids.map((id) => ({ id }));
@@ -97,4 +97,36 @@ test('the restore prefers the selected agent, then falls back to any live one', 
 
 test('nothing live yet returns null, and the preference survives for next time', () => {
   assert.equal(restoreFocus(true, null, [], null), null);
+});
+
+// --- t-498: focus mode (the UI's "Pro mode") is the STANDARD view; the classic one is Chill mode ---
+// The stored value is written only by an explicit toggle: '1' entering focus
+// mode, '0' leaving it. A profile that never toggled has no value at all.
+
+test('a fresh or never-set profile opens in focus mode', () => {
+  assert.equal(prefersFocusModeFrom(null), true);
+});
+
+test('someone who switched to chill mode stays in chill mode', () => {
+  assert.equal(prefersFocusModeFrom('0'), false, "the '0' an explicit exit writes must survive a restart");
+});
+
+test('someone who chose focus mode stays in focus mode', () => {
+  assert.equal(prefersFocusModeFrom('1'), true);
+});
+
+test('with no live selection the restore opens on Michael before anyone else', () => {
+  const roster = [{ id: 'a', ptyId: 'pty-a' }, { id: 'god', isGod: true, ptyId: 'pty-god' }];
+  assert.equal(restoreFocus(true, null, roster, null), 'god');
+  assert.equal(restoreFocus(true, null, roster, 'missing'), 'god');
+  assert.equal(restoreFocus(true, null, roster, 'a'), 'a', 'the last focused (selected) agent still wins');
+  assert.equal(restoreFocus(true, null, [{ id: 'a', ptyId: 'pty-a' }, { id: 'god', isGod: true }], null), 'a',
+    'Michael without a live terminal is not focusable; anyone live is');
+});
+
+test('the skin follows the view: Pro mode wears Professional, Chill mode wears Office', () => {
+  assert.equal(skinForView(true), 'professional');
+  assert.equal(skinForView(false), 'office');
+  assert.equal(skinForView(prefersFocusModeFrom(null)), 'professional', 'a fresh profile opens in Pro mode, in the Pro skin');
+  assert.equal(skinForView(prefersFocusModeFrom('0')), 'office', 'someone in Chill mode keeps the pixel office');
 });

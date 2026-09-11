@@ -146,8 +146,8 @@
     "opening": "...",
     "ok": "正常",
     "err": "错误",
-    "inFullscreen": "聚焦模式中",
-    "fullscreenDesc": "此终端已在聚焦模式中打开。按 Esc 或退出聚焦模式将其带回此处。",
+    "inFullscreen": "In Pro mode",
+    "fullscreenDesc": "This terminal is open in Pro mode. Press Esc or switch to Chill mode to bring it back here.",
     "noPty": "没有终端",
     "noPtyDesc": "该智能体没有实时终端。通过「添加智能体」生成一个，即可使用终端标签页。",
     "killConfirm": "关闭 {{name}}？PTY 进程将被终止，智能体将被归档（保留在历史中，移出楼层）。",
@@ -246,10 +246,10 @@
       "telemetry": "匿名使用统计",
       "telemetryDesc": "少量匿名事件（打开应用、生成智能体、使用功能）——绝不包含提示词、代码、路径或智能体输出。完整清单见 TELEMETRY.md。",
       "defaultView": "默认视图",
-      "defaultViewDesc": "“办公室”是本应用一贯的像素外观。“专业”是更紧凑、以深色为主的皮肤，适合把它当作工具来用。界面和布局完全相同——只有外观改变。",
+      "defaultViewDesc": "Chill mode is the pixel office this app is built around; Pro mode is the denser, dark-first view for using it as a tool. The look follows the view: Chill mode wears the Office pixel skin, Pro mode the Professional skin.",
       "view": {
-        "office": "办公室",
-        "professional": "专业"
+        "office": "Chill mode",
+        "professional": "Pro mode"
       },
       "language": "语言",
       "languageDesc": "选择应用界面的语言。默认英文。",
@@ -449,7 +449,7 @@
       "skills": "技能",
       "workers": "工人"
     },
-    "terminalFullscreen": "终端已全屏打开。按 Esc 返回。",
+    "terminalFullscreen": "The terminal is open in Pro mode. Press Esc to bring it back.",
     "noTerminal": "{{name}} 没有实时终端。",
     "dispatchViaMichael": "派发——经由 {{godName}}",
     "suggestedOwner": "建议负责人",
@@ -1152,7 +1152,7 @@
     "lightTheme": "切换到浅色主题",
     "darkTheme": "切换到深色主题",
     "toggleTheme": "切换深色模式",
-    "exitFullscreen": "退出聚焦模式（Esc）",
+    "exitFullscreen": "Switch to Chill mode (Esc)",
     "addAgent": "添加智能体",
     "respawnTitle": "从上次会话重新生成：{{names}}——ID 相同，记忆和收件箱会自动重新挂载",
     "contextTitle": "上下文：{{used}} / {{limit}} 令牌（{{pct}}%）",
@@ -1532,9 +1532,9 @@
       "darkTheme": "Dark theme",
       "toggleTheme": "Toggle dark mode",
       "settings": "Settings",
-      "exitFocus": "Exit focus mode (Esc)",
-      "focusMode": "Focus mode",
-      "toggleFocus": "Toggle focus mode"
+      "exitFocus": "Switch to Chill mode (Esc)",
+      "focusMode": "Pro mode",
+      "toggleFocus": "Switch between Pro mode and Chill mode"
     },
     "emptyFloor": {
       "title": "EMPTY FLOOR",

@@ -16,7 +16,7 @@ import { DEFAULT_ORG_TRIGGER, type OrgTriggerConfig, type WebhookTrigger } from 
 import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
-import { refocusAfterRemoval, focusOnLoad, restoreFocus } from './focusMode';
+import { refocusAfterRemoval, focusOnLoad, restoreFocus, prefersFocusModeFrom } from './focusMode';
 import { chooseRosterSource } from './rosterSource';
 import { replaceRosterSlices } from '@shared/floorPackage';
 
@@ -340,6 +340,10 @@ interface State {
   refocusFullscreen: (id: string | null) => void;
   /** Re-apply the persisted preference now that the roster has changed. */
   restoreFocusMode: () => void;
+  /** t-498: choose the VIEW — 'pro' (focus mode) or 'chill' (the classic floor) —
+   *  from a control that has no agent in hand (Settings → Default view). Goes
+   *  through `setFullscreen`, the explicit toggle; the skin follows (App.tsx). */
+  setViewMode: (mode: 'pro' | 'chill') => void;
   /** Open an absolute path in the IDE — the ONE way to show a file.
    *
    *  v0.4.5 removed a second, worse file surface (a fullscreen overlay wrapping
@@ -653,12 +657,14 @@ const initialSidebarTab: SidebarTab = (() => {
  *  meaningless across a restart: that agent may have been closed, or its PTY may
  *  not come back, and restoring a stale one lands us straight in the dangling
  *  reference `refocusAfterRemoval` exists to prevent. The preference is "I work
- *  in focus mode", so on load we resolve it against whoever is selected now. */
+ *  in focus mode", so on load we resolve it against whoever is selected now.
+ *  t-498: focus mode is the default — never set means focus; only the '0' an
+ *  explicit exit writes keeps the user in chill mode (see prefersFocusModeFrom). */
 const initialPrefersFocusMode = (() => {
   try {
-    return window.localStorage.getItem(LS_FOCUS_MODE) === '1';
+    return prefersFocusModeFrom(window.localStorage.getItem(LS_FOCUS_MODE));
   } catch { /* noop */ }
-  return false;
+  return prefersFocusModeFrom(null);
 })();
 
 
@@ -1070,6 +1076,18 @@ export const useStore = create<State>((set, get) => ({
       const id = restoreFocus(s.prefersFocusMode, s.fullscreenAgentId, s.agents, s.selectedId);
       return id === s.fullscreenAgentId ? s : { fullscreenAgentId: id };
     }),
+  setViewMode: (mode) => {
+    const s = get();
+    if (mode === 'chill') { s.setFullscreen(null); return; }
+    if (s.fullscreenAgentId) return; // already in Pro mode
+    // Same target as the launch restore: the selected agent, then Michael, then anyone live.
+    const id = restoreFocus(true, null, s.agents, s.selectedId);
+    if (id) { s.setFullscreen(id); return; }
+    // Nothing has a terminal yet: record the choice, exactly as setFullscreen would,
+    // and restoreFocusMode enters Pro mode as soon as an agent is live.
+    try { window.localStorage.setItem(LS_FOCUS_MODE, '1'); } catch { /* noop */ }
+    set({ prefersFocusMode: true });
+  },
   openFileInIde: (absPath) => {
     const s = get();
     // Resolve the OWNING agent here rather than in each caller: a terminal link

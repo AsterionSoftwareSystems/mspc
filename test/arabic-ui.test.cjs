@@ -384,7 +384,11 @@ test('no Arabic string is left as its English source', () => {
     // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Arabic waits for a human.
     'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent',
     // t-496: the direct agent delete (its confirm and buttons). es-AR is done; Arabic waits for a human.
-    'deleteAgent.title', 'deleteAgent.goes', 'deleteAgent.stopsFirst', 'deleteAgent.transcripts', 'deleteAgent.folderLabel', 'deleteAgent.folderKeeps', 'deleteAgent.folderNone', 'deleteAgent.backup', 'deleteAgent.confirm', 'deleteAgent.deleting', 'deleteAgent.killFailed', 'deleteAgent.failed', 'deleteAgent.protected', 'deleteAgent.button', 'deleteAgent.buttonTip'
+    'deleteAgent.title', 'deleteAgent.goes', 'deleteAgent.stopsFirst', 'deleteAgent.transcripts', 'deleteAgent.folderLabel', 'deleteAgent.folderKeeps', 'deleteAgent.folderNone', 'deleteAgent.backup', 'deleteAgent.confirm', 'deleteAgent.deleting', 'deleteAgent.killFailed', 'deleteAgent.failed', 'deleteAgent.protected', 'deleteAgent.button', 'deleteAgent.buttonTip',
+    // t-498: the two views are named Pro mode and Chill mode now; the changed strings carry the English until a human translates them.
+    'fullscreenTerminal.exitFullscreen', 'agentDetail.fullscreenDesc', 'agentDetail.inFullscreen', 'commandCenter.terminalFullscreen',
+    // t-498: Settings → Default view chooses the VIEW now (the skin follows it).
+    'settings.general.defaultViewDesc', 'settings.general.view.office', 'settings.general.view.professional'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

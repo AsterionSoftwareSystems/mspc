@@ -13,6 +13,30 @@ export interface FocusCandidate {
   /** Present once the agent has a terminal. Absent for synthetic agents and for
    *  a persisted agent whose PTY has not been re-established yet. */
   ptyId?: string;
+  /** Michael. The restore falls back to him before any other live agent. */
+  isGod?: boolean;
+}
+
+/**
+ * What the stored preference means (t-498). Focus mode is the STANDARD view and
+ * the classic floor view is "chill mode": only an explicit '0' — written when the
+ * user leaves focus mode — keeps someone in chill mode. A fresh install, or a
+ * profile that never toggled (no value at all), opens in focus mode.
+ */
+export function prefersFocusModeFrom(stored: string | null): boolean {
+  return stored !== '0';
+}
+
+/**
+ * The skin follows the view (t-498, Nicolás): Pro mode — focus mode — wears the
+ * Professional skin, Chill mode — the classic floor — wears the Office pixel
+ * skin. Keyed on the CHOSEN view (the persisted preference), not on whether the
+ * focus overlay happens to be up: at launch the preference is known at once
+ * while the overlay waits for a live terminal, and keying on the overlay would
+ * flash the other skin in between.
+ */
+export function skinForView(prefersFocusMode: boolean): 'professional' | 'office' {
+  return prefersFocusMode ? 'professional' : 'office';
 }
 
 /**
@@ -87,6 +111,10 @@ export function restoreFocus(
 ): string | null {
   if (!prefersFocusMode) return fullscreenAgentId;
   if (fullscreenAgentId) return fullscreenAgentId;
+  // The last focused agent is the selected one — every way into focus mode
+  // focuses the agent that is selected, and selectedId is what persists. With no
+  // live selection, Michael; then anyone live.
   const selected = agents.find((a) => a.id === selectedId && a.ptyId);
-  return selected?.id ?? agents.find((a) => a.ptyId)?.id ?? null;
+  const god = agents.find((a) => a.isGod && a.ptyId);
+  return selected?.id ?? god?.id ?? agents.find((a) => a.ptyId)?.id ?? null;
 }
