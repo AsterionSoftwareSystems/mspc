@@ -33,6 +33,14 @@ precisely the moment a credit like this gets dropped, so it is written down here
 
 The art and the two derived `.tmj` maps do **not** leave this private repository.
 
+## Icons — Lucide (ISC)
+
+In the Professional skin, `src/renderer/src/components/Icon.tsx` draws its icons
+with **[Lucide](https://lucide.dev)** (`lucide-react`, pinned in `package.json`),
+© 2026 Lucide Icons and Contributors, used under the **ISC licence** (full text:
+`node_modules/lucide-react/LICENSE`). Only the icons imported by name are bundled.
+The Office skin's pixel icons are this project's own and carry no third-party licence.
+
 ## What this fork changes
 
 | area | change | why |
