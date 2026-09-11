@@ -182,7 +182,7 @@ function clearLocalState(): void {
    seventeen times, in three slightly different forms, which is how a tab ends
    up looking subtly unlike its neighbours. */
 const sectionHead = {
-  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+  fontFamily: 'var(--cth-font-display)', fontSize: 'var(--cth-text-label)', lineHeight: 'var(--cth-lh-label)',
   color: 'var(--cth-ink-500)', textTransform: 'uppercase', marginBottom: 10
 } as const;
 /** Same heading, tight under a section that supplies its own spacing. */
@@ -994,8 +994,9 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           background: active ? 'var(--cth-ink-900)' : 'transparent',
                           color: active ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
                           fontFamily: 'var(--cth-font-display)',
-                          fontSize: 8,
-                          lineHeight: '12px',
+                          // Skin-aware (t-485): 8px pixel face in Office, 13px in Pro.
+                          fontSize: 'var(--cth-text-label)',
+                          lineHeight: 'var(--cth-lh-label)',
                           cursor: 'pointer',
                           letterSpacing: 0
                         }}

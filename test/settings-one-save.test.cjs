@@ -80,8 +80,15 @@ test('Free Flow still saves immediately: it arms a global hotkey', () => {
 
 test('the section heading is defined once, not written out seventeen times', () => {
   assert.match(MODAL, /const sectionHead = \{/);
-  const inline = MODAL.match(/fontFamily: 'var\(--cth-font-display\)', fontSize: 8, lineHeight: '12px',/g) ?? [];
+  // t-485: the heading reads the skin-aware label tokens now (8px Office / 13px Pro).
+  // Same invariant — exactly one definition, inside the const — plus: no inline copy of
+  // the pre-t-485 raw-8px form may come back anywhere.
+  const inline = MODAL.match(/fontFamily: 'var\(--cth-font-display\)', fontSize: 'var\(--cth-text-label\)', lineHeight: 'var\(--cth-lh-label\)',/g) ?? [];
   assert.equal(inline.length, 1, `${inline.length} inline copies remain — only the const should define it`);
+  const at = MODAL.indexOf('const sectionHead = {');
+  assert.ok(MODAL.slice(at, MODAL.indexOf('} as const;', at)).includes("fontSize: 'var(--cth-text-label)'"), 'the one definition must be the const');
+  const legacy = MODAL.match(/fontFamily: 'var\(--cth-font-display\)', fontSize: 8, lineHeight: '12px',/g) ?? [];
+  assert.equal(legacy.length, 0, 'an inline copy of the old raw-8px heading survived');
 });
 
 test('the divider between Connections sections is defined once too', () => {

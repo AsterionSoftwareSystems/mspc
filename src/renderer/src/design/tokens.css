@@ -73,6 +73,11 @@
   --cth-lh-display-lg: 24px;
   --cth-lh-display-md: 20px;
   --cth-lh-display-sm: 12px;
+  /* Settings' left nav + section headings (t-485). Office keeps the pixel face's
+     native 8px: it is 1em per glyph, so any larger size only overflows the 160px
+     nav further, and a non-multiple of 8 blurs the pixels. */
+  --cth-text-label: 8px;
+  --cth-lh-label: 12px;
   --cth-lh-body-lg:    24px;
   --cth-lh-body-md:    20px;
   --cth-lh-body-sm:    18px;
@@ -248,6 +253,10 @@
   --cth-text-display-lg: 24px;   --cth-lh-display-lg: 30px;
   --cth-text-display-md: 15px;   --cth-lh-display-md: 20px;
   --cth-text-display-sm: 11px;   --cth-lh-display-sm: 14px;
+  /* t-485: Settings' nav + section headings at body-sm. A hard-coded 8px there was
+     8px Inter in this skin — the smallest text in the dialog. At 13px the two
+     longest es-AR labels wrap to a second line inside the 160px nav (measured). */
+  --cth-text-label:      13px;   --cth-lh-label:      18px;
   --cth-text-body-lg:    15px;   --cth-lh-body-lg:    20px;
   --cth-text-body-md:    14px;   --cth-lh-body-md:    20px;
   --cth-text-body-sm:    13px;   --cth-lh-body-sm:    18px;
