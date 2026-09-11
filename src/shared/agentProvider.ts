@@ -16,6 +16,7 @@ import type { CmdGroup } from './claudeCommands';
 import { COMMAND_GROUPS as CLAUDE_COMMAND_GROUPS } from './claudeCommands';
 import { CODEX_COMMAND_GROUPS } from './codexCommands';
 import { GROK_COMMAND_GROUPS } from './grokCommands';
+import { KIMI_COMMAND_GROUPS } from './kimiCommands';
 
 // NOTE: 'claw' (claw-code) was removed as a selectable provider — its upstream is
 // an unmaintained "museum exhibit" repo, not a production CLI. Re-add a supported
@@ -332,7 +333,10 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     id: 'kimi',
     label: 'Kimi Code',
     defaultCommand: 'kimi',
-    commandGroups: [],
+    // Transcribed from the vendor's own slash-command reference (the page this
+    // preset already links as docsUrl), not inferred and not obtained by running
+    // the binary. See kimiCommands.ts for what was deliberately left out.
+    commandGroups: KIMI_COMMAND_GROUPS,
     // Kimi --auto handles every approval and does not stop to ask questions,
     // matching Munder Difflin's autonomous Claude/Codex default.
     autoModeFlag: '--auto',

@@ -50,9 +50,12 @@ function commandsFor(t, provider) {
 const WITH_TABLE = AGENT_PROVIDER_PRESETS.filter((p) => commandGroupsForProvider(p.id).length > 0).map((p) => p.id);
 const WITHOUT_TABLE = AGENT_PROVIDER_PRESETS.filter((p) => commandGroupsForProvider(p.id).length === 0).map((p) => p.id);
 
-test('the split is the one this decision was made for: three engines ship a table, ten do not', () => {
-  assert.deepEqual(WITH_TABLE, ['claude', 'codex', 'grok']);
-  assert.equal(WITHOUT_TABLE.length, 10, 'ten engines have nothing to list');
+test('the split is the one this decision was made for: four engines ship a table, nine do not', () => {
+  // kimi joined in t-419, transcribed from the vendor's own slash-command
+  // reference. Updated here rather than loosened: the exact split is what this
+  // test is for, and it moving is the event worth noticing.
+  assert.deepEqual(WITH_TABLE, ['claude', 'codex', 'grok', 'kimi']);
+  assert.equal(WITHOUT_TABLE.length, 9, 'nine engines have nothing to list');
 });
 
 test('an engine with a table gets ITS OWN commands, not Claude\'s', (t) => {
@@ -69,7 +72,21 @@ test('an engine with a table gets ITS OWN commands, not Claude\'s', (t) => {
 test('a non-Claude orchestrator is never handed Claude branding or Claude CLI advice', (t) => {
   for (const id of AGENT_PROVIDER_PRESETS.map((p) => p.id).filter((id) => id !== 'claude')) {
     const md = commandsFor(t, id);
-    assert.doesNotMatch(md, /Claude Code/, `${id}: must not be headed as Claude`);
+    // NARROWED in t-419, and narrowed rather than deleted. A blanket ban on the
+    // string caught a case it never meant to: kimi's OWN reference documents
+    // `/import-from-cc-codex`, "Import Claude Code and Codex instructions, skills
+    // and MCP settings into Kimi Code". That is not Claude branding handed to
+    // another engine — it is a kimi command that happens to name Claude, and
+    // deleting the row to keep the assertion green would have been corrupting the
+    // data to fit the test. What the test MEANS is: the file must not present
+    // itself as Claude's, and must not carry Claude-only CLI advice. So the
+    // string is allowed only on a line that is one of this engine's own rows.
+    const ownCommands = commandGroupsForProvider(id).flatMap((g) => g.items).map((i) => i.cmd);
+    const strayClaude = md.split('\n')
+      .filter((line) => line.includes('Claude Code'))
+      .filter((line) => !ownCommands.some((cmd) => line.includes(cmd)));
+    assert.deepEqual(strayClaude, [], `${id}: Claude branding outside this engine's own command rows`);
+    assert.ok(!md.startsWith('# Claude Code commands'), `${id}: must not be headed as Claude`);
     assert.doesNotMatch(md, /claude agents/, `${id}: the "claude agents" warning is Claude-only`);
     assert.doesNotMatch(md, /claude -p/, `${id}: the headless-query tip is Claude-only`);
   }

@@ -18,7 +18,10 @@ const ts = require('typescript');
 
 const SHARED = path.join(__dirname, '..', 'src', 'shared');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'agentprov-'));
-for (const name of ['claudeCommands', 'codexCommands', 'grokCommands', 'agentProvider']) {
+// Every LOCAL module agentProvider.ts imports has to be transpiled beside it, or
+// the require fails at load with MODULE_NOT_FOUND and the whole file reports as
+// one dead test rather than an assertion. kimiCommands joined the list in t-419.
+for (const name of ['claudeCommands', 'codexCommands', 'grokCommands', 'kimiCommands', 'agentProvider']) {
   const src = fs.readFileSync(path.join(SHARED, `${name}.ts`), 'utf8');
   const js = ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
