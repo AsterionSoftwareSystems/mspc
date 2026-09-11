@@ -79,6 +79,32 @@ test('claude answers true without a preset flag, because it resumes by another p
   assert.equal(providerCanResume(undefined), true, 'undefined means claude, as everywhere else');
 });
 
+test('the THIRD copy is gone too — Restart & Continue asks the same predicate', () => {
+  // CommandCenterPanel derived the rule by hand a third time, to decide whether
+  // to offer "Restart & Continue". Measured equivalent BEFORE swapping it, across
+  // all thirteen presets: the hand-written form and the predicate agree on every
+  // one. They differ on exactly one input, `undefined` — the inline resolves it
+  // through providerPreset to the `custom` fallback (false) while the predicate
+  // reads it as claude (true), which is the house convention isGodEligible and
+  // canReceiveInbox already follow. That input cannot reach this site:
+  // `inferAgentProvider` is typed to return an AgentProvider, never undefined.
+  // So this was a refactor, not a behaviour change — which is the thing worth
+  // checking before calling something a refactor.
+  const ui = read('src/renderer/src/components/CommandCenterPanel.tsx');
+  assert.match(ui, /providerCanResume\(agentProvider\)/,
+    'Restart & Continue must ask the predicate, not re-derive the rule a third time');
+  assert.doesNotMatch(ui, /agentProvider === 'claude' \|\| agentPreset\.resumeFlag/,
+    'the hand-written copy is back — three copies is how the first two stopped agreeing');
+
+  // And the equivalence itself, so a future preset that breaks it is caught here
+  // rather than by a user wondering why a button vanished.
+  for (const preset of AGENT_PROVIDER_PRESETS) {
+    const inline = preset.id === 'claude' || !!preset.resumeFlag || !!preset.resumeSubcommand;
+    assert.equal(providerCanResume(preset.id), inline,
+      `${preset.id}: the predicate no longer agrees with the rule it replaced`);
+  }
+});
+
 test('the field and the provider reset ask the SAME predicate — CALL-SITE pin', () => {
   // A call-site pin rather than a definition pin: it goes red when nobody calls
   // the predicate, not merely when the function disappears. It is still weaker

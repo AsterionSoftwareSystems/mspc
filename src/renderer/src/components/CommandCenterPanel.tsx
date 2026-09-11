@@ -29,6 +29,7 @@ import {
   isClaudeProvider,
   modelProvidersForAgent,
   modelsForProvider,
+  providerCanResume,
   providerPreset,
   tokenizeCommand,
   AGENT_PROVIDER_PRESETS,
@@ -873,7 +874,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   resuming the prior conversation (--resume). Use this to redraw a
                   garbled TUI (e.g. after dragging the window across displays)
                   without losing the thread. */}
-              {(agentProvider === 'claude' || agentPreset.resumeFlag || agentPreset.resumeSubcommand) && <>
+              {providerCanResume(agentProvider) && <>
                 <span style={{ flex: 1 }} />
                 <PixelButton
                   variant="secondary"
