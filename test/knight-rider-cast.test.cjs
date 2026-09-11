@@ -129,3 +129,66 @@ test('control: this file would have caught Garthe still being in the roster', ()
     'sanity: a roster containing Garthe must fail the "Garthe is gone" assertion above'
   );
 });
+
+// --- Chuck Wallyburton: bench, not core (added after the 8 were locked) ----
+
+function benchBlock() {
+  const start = KR_CAST_SRC.indexOf('export const KNIGHT_RIDER_BENCH');
+  const end = KR_CAST_SRC.indexOf('];', start);
+  assert.ok(start > 0 && end > start, 'could not find the KNIGHT_RIDER_BENCH array literal');
+  return KR_CAST_SRC.slice(start, end);
+}
+
+test('the core 8 are UNTOUCHED — Chuck did not displace anyone', () => {
+  const block = rosterBlock();
+  const found = [...block.matchAll(/name: '([^']+)', displayName: '([^']+)'/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(found, EXPECTED, 'KNIGHT_RIDER_CAST must still be exactly the 8, in the same order');
+  assert.doesNotMatch(block, /chuck/i, 'Chuck must not be mixed into the core array');
+});
+
+test('Chuck Wallyburton is on the bench, with his verified source cited', () => {
+  const block = benchBlock();
+  assert.match(block, /name: 'chuck-wallyburton', displayName: 'Chuck Wallyburton'/);
+  const header = KR_CAST_SRC.slice(KR_CAST_SRC.indexOf('/** Chuck Wallyburton'), KR_CAST_SRC.indexOf('export const KNIGHT_RIDER_BENCH'));
+  assert.match(header, /Knight in Disgrace/, 'the episode title must be cited');
+  assert.match(header, /S3E7|Season 3.*7|1984-11-18/, 'season/episode or air date must be cited');
+  assert.match(header, /Lee Ryan/, 'the actor must be cited');
+});
+
+test('Nicolás\'s persona rule is honored: competent, not stupid — the joke is his ego, not his ability', () => {
+  const header = KR_CAST_SRC.slice(KR_CAST_SRC.indexOf('/** Chuck Wallyburton'), KR_CAST_SRC.indexOf('export const KNIGHT_RIDER_BENCH'));
+  // Nicolás's rule is a NEGATIVE instruction ("must NOT be written as stupid or
+  // incompetent"), so the correct way to honor it in a doc comment is to STATE
+  // that negation — the words legitimately appear as part of "NOT ... stupid or
+  // incompetent". What must never appear is Chuck's own player-facing `blurb`
+  // calling him that, unqualified — checked separately below.
+  assert.match(header, /NOT written as stupid or[\s\S]{0,10}incompetent/,
+    'the rule itself must be stated in the source, not just followed implicitly');
+  assert.match(header, /competent and legitimately qualified/i, 'his competence must be affirmed, not just his incompetence denied');
+  const block = benchBlock();
+  const blurbMatch = block.match(/blurb: '([^']*(?:\\'[^']*)*)'/);
+  assert.ok(blurbMatch, 'could not find Chuck\'s blurb field');
+  assert.doesNotMatch(blurbMatch[1], /\b(stupid|incompetent|idiot|dumb)\b/i,
+    'the player-facing blurb itself must never call Chuck stupid/incompetent — that is the one rule Nicolás was explicit about');
+});
+
+test('KNIGHT_RIDER_ALL_CAST is core + bench (9 total), and that pool feeds the lookup, not the core alone', () => {
+  assert.match(KR_CAST_SRC, /KNIGHT_RIDER_ALL_CAST: ThemeCastMember\[\] = \[\.\.\.KNIGHT_RIDER_CAST, \.\.\.KNIGHT_RIDER_BENCH\]/,
+    'KNIGHT_RIDER_ALL_CAST must be the spread of both arrays, not a hand-copied list that can drift');
+  assert.match(KR_CAST_SRC, /KR_CAST_BY_NAME[\s\S]{0,120}Object\.fromEntries\(KNIGHT_RIDER_ALL_CAST\.map/,
+    'the byName lookup must be built from the full pool (core + bench), or Chuck would be unpickable');
+});
+
+test('Chuck has a placeholder frame-source entry — no gap', () => {
+  const block = frameSourceBlock();
+  assert.match(block, /'chuck-wallyburton':\s*'/, 'Chuck has no borrowed-frame entry — would silently fall through to the default');
+});
+
+test('control: a bench array missing Chuck would fail the bench-presence assertion', () => {
+  const emptyBench = 'export const KNIGHT_RIDER_BENCH: ThemeCastMember[] = [\n];';
+  assert.throws(
+    () => assert.match(emptyBench, /name: 'chuck-wallyburton', displayName: 'Chuck Wallyburton'/),
+    /AssertionError/,
+    'sanity: an empty bench must fail the Chuck-presence assertion above'
+  );
+});

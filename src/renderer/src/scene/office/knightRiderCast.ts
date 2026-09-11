@@ -29,6 +29,25 @@
 // `BORROWED_FRAME_SOURCE` (and eventually replaces this file's getFrames
 // with a real recipe engine); the roster data below (names, blurbs, colors)
 // is already real Knight Rider data, not placeholder.
+//
+// CORE vs BENCH: `KNIGHT_RIDER_CAST` is exactly the 8 Nicolás and god settled
+// on — a `primarySeatNames` list of that same length is the plan for a future
+// map (t-456 report), one desk per core member. `KNIGHT_RIDER_BENCH` holds
+// characters that exist in the pickable roster WITHOUT a dedicated desk —
+// Chuck Wallyburton today. This split is possible because the engine already
+// decouples cast size from seat count: `ThemeCast.byName` is a plain lookup
+// keyed by whatever character name an agent was given at creation time
+// (AddAgentModal's character picker), and `primarySeatNames` is a list of map
+// spawn-point NAMES (physical desks) that OfficeFloor.tsx claims independently
+// — a seat is assigned by availability, never by which character occupies it
+// (verified reading OfficeFloor.tsx's `claimSeat`). Two things already prove
+// this works with a size mismatch in production: Office ships 15 named cast
+// members against 16 `primarySeatNames` (already uneven, the other direction),
+// and OfficeFloor.tsx's seat list itself has a built-in overflow tier
+// (`addZoneSeats('boardroom')`, "conference room overflow") for when there are
+// more AGENTS than named desks. A bench character needing no desk of its own
+// is the same kind of slack the engine already relies on, just on the cast
+// side instead of the seat side.
 
 import type { Texture } from 'pixi.js';
 import { getCastFrames, type OfficeCharacterName } from './cast';
@@ -37,6 +56,10 @@ import type { ThemeCast, ThemeCastMember } from './themeRegistry';
 export type KnightRiderCharacterName =
   | 'devon-miles' | 'michael-knight' | 'bonnie-barstow' | 'rc3'
   | 'april-curtis' | 'wilton-knight' | 'elliot-sykes' | 'stevie';
+
+/** Bench characters: pickable, no dedicated seat. See the CORE vs BENCH note
+ *  in the file header. */
+export type KnightRiderBenchCharacterName = 'chuck-wallyburton';
 
 /** The 8, in the iconicity order from the t-456 report (Devon first as the
  *  fixed boss seat, then the rest by episode count / narrative weight /
@@ -76,9 +99,30 @@ export const KNIGHT_RIDER_CAST: ThemeCastMember[] = [
   }
 ];
 
-export const KR_CAST_BY_NAME: Record<KnightRiderCharacterName, ThemeCastMember> =
-  Object.fromEntries(KNIGHT_RIDER_CAST.map((c) => [c.name, c])) as
-    Record<KnightRiderCharacterName, ThemeCastMember>;
+/** Chuck Wallyburton (t-456, added by Nicolás after the core 8 were locked).
+ *  Verified: "Knight in Disgrace", S3E7, aired 1984-11-18, played by Lee Ryan
+ *  — Devon considers Chuck as Michael's replacement after Michael is
+ *  apparently dismissed from FLAG. Persona per Nicolás's explicit rule:
+ *  competent and legitimately qualified, NOT written as stupid or
+ *  incompetent — vain, overconfident, over-enthusiastic, a comic foil KITT
+ *  strongly dislikes. Bench, not core: a secondary field operative who
+ *  sometimes runs his own missions, not one of the 8 desk-holders. */
+export const KNIGHT_RIDER_BENCH: ThemeCastMember[] = [
+  {
+    name: 'chuck-wallyburton', displayName: 'Chuck Wallyburton', shirt: '#9a7a2a',
+    blurb: 'Federal agent, genuinely capable — thinks he\'s cooler than he is; KITT can\'t stand him'
+  }
+];
+
+/** Every pickable character — the 8 core plus the bench. This, not
+ *  `KNIGHT_RIDER_CAST` alone, is what a future character picker (and
+ *  `KNIGHT_RIDER_THEME_CAST.byName` below) should offer. */
+export const KNIGHT_RIDER_ALL_CAST: ThemeCastMember[] = [...KNIGHT_RIDER_CAST, ...KNIGHT_RIDER_BENCH];
+
+export const KR_CAST_BY_NAME: Record<
+  KnightRiderCharacterName | KnightRiderBenchCharacterName, ThemeCastMember
+> = Object.fromEntries(KNIGHT_RIDER_ALL_CAST.map((c) => [c.name, c])) as
+  Record<KnightRiderCharacterName | KnightRiderBenchCharacterName, ThemeCastMember>;
 
 /** Michael Knight, not Devon — mirrors cast.ts's own convention: seat 0 /
  *  the god is the "boss" by construction, but `defaultCharacter` there is
@@ -87,8 +131,12 @@ export const KR_CAST_BY_NAME: Record<KnightRiderCharacterName, ThemeCastMember> 
 export const KR_DEFAULT_CHARACTER: KnightRiderCharacterName = 'michael-knight';
 
 /** PLACEHOLDER mapping — see the file header. Arbitrary by list position:
- *  KNIGHT_RIDER_CAST[i] borrows OFFICE_CAST[i]'s already-rendered frames. */
-const BORROWED_FRAME_SOURCE: Record<KnightRiderCharacterName, OfficeCharacterName> = {
+ *  KNIGHT_RIDER_ALL_CAST[i] borrows OFFICE_CAST[i]'s already-rendered frames
+ *  (core 0-7, then the bench continuing the same count — Chuck is index 8,
+ *  so he borrows OFFICE_CAST[8] = 'phyllis'; still no resemblance implied). */
+const BORROWED_FRAME_SOURCE: Record<
+  KnightRiderCharacterName | KnightRiderBenchCharacterName, OfficeCharacterName
+> = {
   'devon-miles': 'michael',
   'michael-knight': 'jim',
   'bonnie-barstow': 'pam',
@@ -96,7 +144,8 @@ const BORROWED_FRAME_SOURCE: Record<KnightRiderCharacterName, OfficeCharacterNam
   'april-curtis': 'kevin',
   'wilton-knight': 'angela',
   'elliot-sykes': 'oscar',
-  'stevie': 'stanley'
+  'stevie': 'stanley',
+  'chuck-wallyburton': 'phyllis'
 };
 
 /** Same 3-row x 7-frame shape as cast.ts's getCastFrames, because this IS
@@ -105,7 +154,7 @@ const BORROWED_FRAME_SOURCE: Record<KnightRiderCharacterName, OfficeCharacterNam
  *  throwing, matching themeLoader's "never break the floor" convention. */
 export function getKnightRiderCastFrames(name: string): Promise<Texture[][]> {
   const officeName =
-    BORROWED_FRAME_SOURCE[name as KnightRiderCharacterName] ??
+    BORROWED_FRAME_SOURCE[name as KnightRiderCharacterName | KnightRiderBenchCharacterName] ??
     BORROWED_FRAME_SOURCE[KR_DEFAULT_CHARACTER];
   return getCastFrames(officeName);
 }
