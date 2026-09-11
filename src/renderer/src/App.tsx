@@ -21,7 +21,7 @@ import { CompletionToast } from '@/realtime/CompletionToast';
 import { UpdateToast } from '@/components/UpdateToast';
 import { UpdateBadge } from '@/components/UpdateBadge';
 import { useAppTheme, toggleAppTheme, syncThemeWithConfig } from '@/design/theme';
-import { syncSkinWithConfig } from '@/design/skin';
+import { syncSkinWithConfig, useAppSkin } from '@/design/skin';
 import { SettingsModal, type Section as SettingsSection } from '@/components/SettingsModal';
 import { PixelPanel } from '@/components/PixelPanel';
 import { PixelButton } from '@/components/PixelButton';
@@ -80,6 +80,11 @@ export function App() {
   const godStatus = useStore(s => s.godStatus);
   const fullscreenAgentId = useStore(s => s.fullscreenAgentId);
   const appThemeNow = useAppTheme();
+  // t-493 stage 1: the roster moves from a bottom horizontal strip (Office,
+  // unchanged) to a left vertical sidebar column, Professional skin only —
+  // the "cousin" layout's zone A. Office's <AgentStrip> render below is
+  // untouched; this only decides WHICH of the two render sites is used.
+  const skin = useAppSkin();
   const sidebarWidth = useStore(s => s.sidebarWidth);
   const setSidebarWidth = useStore(s => s.setSidebarWidth);
   const ideOpen = useStore(s => s.ideOpen);
@@ -434,6 +439,15 @@ export function App() {
         padding: 16,
         gap: 0
       }}>
+        {/* t-493 stage 1 (Professional only): the roster as a fixed-width left
+            column instead of Office's bottom strip. Same <AgentStrip>, same
+            props, only the container's flex axis differs — see AgentStrip's
+            `orientation` prop. */}
+        {skin === 'professional' && (
+          <div style={{ flexShrink: 0, minHeight: 0, marginRight: 16 }}>
+            <AgentStrip config={config} orientation="vertical" />
+          </div>
+        )}
         <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative' }}>
           <Suspense
             fallback={
@@ -523,7 +537,7 @@ export function App() {
         </div>
       </div>
 
-      <AgentStrip config={config} />
+      {skin !== 'professional' && <AgentStrip config={config} />}
 
       {addAgentOpen && (
         <AddAgentModal

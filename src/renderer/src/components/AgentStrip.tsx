@@ -13,9 +13,15 @@ export interface AgentStripProps {
   /** Needed to rebuild a spawn command when a restorable agent predates the
    *  persisted `command` field. Optional so the strip renders without config. */
   config?: HarnessConfig | null;
+  /** 'horizontal' (default) is Office's bottom strip, byte-identical to
+   *  before this prop existed. 'vertical' is the Professional-skin left
+   *  sidebar column (t-493 stage 1) — same cards, same handlers, the
+   *  container just stacks instead of scrolling sideways. */
+  orientation?: 'horizontal' | 'vertical';
 }
 
-export function AgentStrip({ config }: AgentStripProps) {
+export function AgentStrip({ config, orientation = 'horizontal' }: AgentStripProps) {
+  const vertical = orientation === 'vertical';
   const { t } = useTranslation();
   const rtl = useRtl();
   const agents = useStore(s => s.agents);
@@ -85,17 +91,22 @@ export function AgentStrip({ config }: AgentStripProps) {
   return (
     <div style={{
       display: 'flex',
+      flexDirection: vertical ? 'column' : 'row',
       gap: 12,
-      padding: '14px 16px',
-      overflowX: 'auto',
-      overflowY: 'hidden',
-      borderTop: '1px solid var(--cth-ink-300)',
+      padding: vertical ? '16px 12px' : '14px 16px',
+      overflowX: vertical ? 'hidden' : 'auto',
+      overflowY: vertical ? 'auto' : 'hidden',
+      borderTop: vertical ? 'none' : '1px solid var(--cth-ink-300)',
+      borderRight: vertical ? '1px solid var(--cth-ink-300)' : 'none',
       background: 'var(--cth-cream-200)',
-      // Tall enough for the god card to stand proud of the row (it's taller and
-      // rides a drop shadow) plus the hover-lift on every card, without clipping.
-      height: 112,
-      minHeight: 112,
-      alignItems: 'center'
+      // Horizontal: tall enough for the god card to stand proud of the row
+      // (it's taller and rides a drop shadow) plus the hover-lift on every
+      // card, without clipping. Vertical: a fixed column width instead —
+      // AgentCard's own width (220, AgentCard.tsx) plus this padding.
+      height: vertical ? '100%' : 112,
+      minHeight: vertical ? 0 : 112,
+      width: vertical ? 244 : undefined,
+      alignItems: vertical ? 'stretch' : 'center'
     }}>
       {agents.map(a => (
         // Draggable wrapper: reorder the roster by dragging one card onto another.
@@ -255,7 +266,10 @@ export function AgentStrip({ config }: AgentStripProps) {
       {(restorableAgents.length > 0 || restoreBusy) && (
         <span
           ref={restoreBtnRef}
-          style={{ alignSelf: 'center', flexShrink: 0, marginLeft: 'auto' }}
+          style={{
+            alignSelf: vertical ? 'stretch' : 'center', flexShrink: 0,
+            marginLeft: vertical ? 0 : 'auto', marginTop: vertical ? 'auto' : 0
+          }}
           title={restoreBusy
             ? t('agentStrip.restoringTitle')
             : t('agentStrip.restoreTitle', { names: restorableAgents.map((a: Agent) => a.name).join(', ') })}
