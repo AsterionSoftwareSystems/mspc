@@ -6,9 +6,20 @@ const ts = require('typescript');
 
 const cache = new Map();
 
+// The two path aliases the app's tsconfigs declare. `@/` was missing here, so the
+// first renderer module imported through it (t-437's `@/i18n/platformCopy`) was
+// handed to node's `require` and died as MODULE_NOT_FOUND — a load failure that
+// looks nothing like the alias it is.
+const ALIASES = [
+  ['@shared/', 'src/shared'],
+  ['@/', 'src/renderer/src']
+];
+const aliasOf = (request) => ALIASES.find(([prefix]) => request.startsWith(prefix));
+
 function resolveTs(fromDir, request) {
-  const base = request.startsWith('@shared/')
-    ? path.resolve(__dirname, '..', 'src/shared', request.slice('@shared/'.length))
+  const alias = aliasOf(request);
+  const base = alias
+    ? path.resolve(__dirname, '..', alias[1], request.slice(alias[0].length))
     : path.resolve(fromDir, request);
   for (const candidate of [base, `${base}.ts`, path.join(base, 'index.ts')]) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
@@ -52,7 +63,7 @@ function loadFile(filename) {
   const mod = { exports: {} };
   cache.set(filename, mod);
   const localRequire = (request) => {
-    if (request.startsWith('.') || request.startsWith('@shared/')) {
+    if (request.startsWith('.') || aliasOf(request)) {
       const resolved = resolveTs(path.dirname(filename), request);
       if (resolved) return loadFile(resolved);
     }

@@ -76,6 +76,18 @@ test('nothing tells the user the RIGHT Option/Alt key arms dictation on its own'
   assert.deepEqual(offenders, []);
 });
 
+test('the helper maps each platform to the variant its copy was written for', () => {
+  // Loaded through the `@/` alias (the fixture re-exports it), so this also
+  // pins that test/load-ts.cjs resolves `@/` — it did not before t-437.
+  const { osVariant, holdKeyVariant } = require('./load-ts.cjs')('test/fixtures/alias-probe.ts');
+  assert.equal(osVariant('darwin'), 'Mac');
+  assert.equal(osVariant('win32'), 'Windows');
+  assert.equal(osVariant('linux'), 'Linux');
+  assert.equal(holdKeyVariant('darwin'), 'Mac');
+  assert.equal(holdKeyVariant('win32'), 'Alt');
+  assert.equal(holdKeyVariant('linux'), 'Alt');
+});
+
 test('the engines card states no count the table will outgrow', () => {
   const { label, descPlain } = en.onboarding.welcome.features.engines;
   for (const s of [label, descPlain]) assert.ok(!/\b(eleven|twelve|thirteen|\d+)\b/i.test(s), s);
