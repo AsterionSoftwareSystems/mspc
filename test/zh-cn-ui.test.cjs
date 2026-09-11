@@ -187,6 +187,10 @@ test('no Chinese string is left as its English source', () => {
     'settings.accounts.login.logged-in', 'settings.accounts.login.logged-out',
     'settings.accounts.login.unknown', 'settings.accounts.login.action',
     'settings.accounts.loggingIn', 'settings.accounts.loginFailed',
+    // t-487: sourced signals for grok/opencode/copilot/gemini + Crush's
+    // distinct no-login state + Copilot's TUI-internal /login hint.
+    'settings.accounts.login.api-key', 'settings.accounts.login.copilotHint',
+    'settings.accounts.machineWideNote',
     'addAgent.account', 'addAgent.accountDefault', 'editAgent.confirmAccountChange'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);

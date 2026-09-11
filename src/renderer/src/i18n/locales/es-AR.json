@@ -299,10 +299,13 @@
         "logged-in": "con sesión iniciada",
         "logged-out": "sin sesión",
         "unknown": "desconocido",
-        "action": "iniciar sesión…"
+        "api-key": "usa API keys",
+        "action": "iniciar sesión…",
+        "copilotHint": "Escribí /login apenas se abra la terminal para iniciar sesión."
       },
       "loggingIn": "Iniciando sesión en {{label}}… completala en la terminal de abajo y después cerrá esto.",
-      "loginFailed": "no se pudo iniciar sesión"
+      "loginFailed": "no se pudo iniciar sesión",
+      "machineWideNote": "Estos estados reflejan el login global de la máquina. Un agente con su propia carpeta de configuración privada (Codex, Kimi, Pi, OpenCode) puede tener sesión iniciada ahí aunque acá figure sin sesión, o al revés."
     },
     "autonomy": {
       "autonomy": "Autonomía",

@@ -80,7 +80,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `settings.accounts` one (9 new keys incl. nested `login`); `settings.nav.
   // claudeAccounts` was renamed to `settings.nav.accounts` in place (net 0);
   // `settings.claudeAccounts.*` itself is untouched — no new top-level section.
-  assert.equal(EN_KEYS.length, 1338, 'the key count is pinned so a silent gain or loss is visible');
+  // 1338 → 1341 (t-487): sourced signals for grok/opencode/copilot/gemini added
+  // no new keys of their own (pure data-table entries, not UI strings), but the
+  // UI gained Crush's distinct no-login state, Copilot's TUI-internal /login
+  // hint, and the per-agent-home caveat note (+3, all nested in the existing
+  // `settings.accounts` section — no new top-level section).
+  assert.equal(EN_KEYS.length, 1341, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 53, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

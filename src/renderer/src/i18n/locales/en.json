@@ -299,10 +299,13 @@
         "logged-in": "logged in",
         "logged-out": "not logged in",
         "unknown": "unknown",
-        "action": "log in…"
+        "api-key": "uses API keys",
+        "action": "log in…",
+        "copilotHint": "Type /login once the terminal opens to sign in."
       },
       "loggingIn": "Logging in to {{label}}… complete it in the terminal below, then close this.",
-      "loginFailed": "could not start login"
+      "loginFailed": "could not start login",
+      "machineWideNote": "These states reflect the machine-wide login. An agent with its own private config folder (Codex, Kimi, Pi, OpenCode) may be logged in there even when this shows logged out, or vice versa."
     },
     "autonomy": {
       "autonomy": "Autonomy",
