@@ -33,6 +33,25 @@ ofrece una opción. Por eso dicen **`activado`/`desactivado`**.
 **La ambigüedad de una etiqueta no se resuelve eligiendo mejor la palabra: se
 resuelve mirando quién la pinta.**
 
+## Cuando el texto tiene que COINCIDIR con algo de afuera, gana la fidelidad
+
+**No es una excepción: es una regla, y apareció dos veces.**
+
+1. **Etiquetas de ajustes del sistema operativo** — «Prevent automatic sleeping
+   when the display is off», «Configuración → Sistema → Energía y batería».
+2. **Campos y conceptos de productos ajenos** — «Signing secret», «Bot token»,
+   «Request URL», «Event Subscriptions», `message.channels`, el header
+   `x-md-webhook-secret`.
+
+El caso que lo cierra: **Slack no traduce «Signing Secret» en su propia
+pantalla.** Si nosotros lo traducimos, mandamos a alguien a buscar un campo que no
+existe. Lo mismo con una casilla de macOS, o con un endpoint de nuestra propia
+API que el que llama tiene que escribir tal cual.
+
+**La prosa alrededor sí se traduce** — eso es lo que vuelve la regla usable en vez
+de una rendición. Se traduce todo menos la cadena exacta que el usuario tiene que
+reconocer o tipear.
+
 ## Etiqueta abstracta + descripción concreta
 
 Cuando un gesto es del producto y no del idioma, no fuerces una sola palabra que
@@ -40,6 +59,17 @@ cargue todo. `steer` es **`orientar`** en la etiqueta y **«mandale una nota»**
 la descripción. (`guiar` sugiere llevar desde el principio, y esto interrumpe a
 mitad de camino; `encarrilar` implica que se había descarrilado, un juicio que la
 UI no hace.)
+
+## Una acción, una palabra, en todas las pantallas
+
+El disyuntor **orienta → acota → frena**; el control de agente dice «frenar
+después de este paso»; el botón de Slack dice «frenar». Es a propósito: **si tres
+pantallas distintas frenan cosas, tienen que frenarlas con la misma palabra.**
+Por eso `stop` es `frenar` y no *parar* ni *detener*, y `steer` es `orientar`
+tanto en el botón como en la descripción del disyuntor.
+
+Esta es la coherencia que se pierde traduciendo clave por clave, y la razón por la
+que conviene que la voz la lleve una sola mano — o, ahora, esta guía.
 
 ## Glosario
 
