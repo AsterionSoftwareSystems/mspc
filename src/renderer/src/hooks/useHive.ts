@@ -993,11 +993,22 @@ export function useHive(config: HarnessConfig | null): void {
     });
   }, [config?.onboardingComplete]);
 
-  // 5b) Pipe hive tasks addressed to non-Claude agents (e.g. Codex) into their
-  //     terminal queues. When main routes a message to a non-claude provider it
-  //     emits 'hive:enqueueToAgent' instead of bouncing; we enqueue the raw
-  //     task text here so effect #4 types it into the REPL when the agent idles.
-  //     No inbox nudge, no /compact — just the verbatim subject+body text.
+  // 5b) A RECEIVER WITH NO SENDER. This enqueues hive task text into an agent's
+  //     terminal queue when main emits 'hive:enqueueToAgent' — and NOTHING emits
+  //     that channel. Counted with comments stripped: three mentions in the whole
+  //     tree, this one, plus the `on`/`removeListener` pair in preload. No
+  //     `send('hive:enqueueToAgent')` anywhere, in any build since v0.4.6.
+  //
+  //     The live path is `hive:terminalHandoff`, emitted by
+  //     `emitTerminalHandoff` (main/hive.ts:1676) and listened for by
+  //     `onHiveTerminalHandoff` (preload). Upstream replaced the sender and left
+  //     the receiver; the comment that used to sit here described the sender as
+  //     if it were still there, which is how t-404 lost an afternoon chasing a
+  //     channel that is never emitted.
+  //
+  //     KEPT ON PURPOSE, not overlooked: the dead pair is inherited surface that
+  //     upstream still carries and it costs nothing to hold (t-395). What is
+  //     fixed here is the comment, which claimed the opposite.
   useEffect(() => {
     if (!config?.onboardingComplete) return;
     return window.cth.onHiveEnqueue?.((msg) => {

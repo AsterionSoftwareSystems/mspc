@@ -876,9 +876,15 @@ const api = {
     ipcRenderer.on('hive:message', listener);
     return () => ipcRenderer.removeListener('hive:message', listener);
   },
-  /** Register a listener for hive tasks routed to non-Claude agents (e.g.
-   *  Codex). Main emits this instead of bouncing; the renderer enqueues the
-   *  raw text so the drain effect types it into the agent's REPL when idle. */
+  /** DEAD RECEIVER — nothing emits 'hive:enqueueToAgent'. Kept because it is
+   *  inherited surface upstream still carries and it costs nothing (t-395); the
+   *  claim that "main emits this instead of bouncing" was the part that was
+   *  false, and false since before v0.4.6.
+   *
+   *  The live equivalent is `onHiveTerminalHandoff` below, on
+   *  'hive:terminalHandoff', which main really does emit (hive.ts:1676). Anyone
+   *  following this listener looking for its sender will not find one — that is
+   *  the measurement, not a suspicion. */
   onHiveEnqueue: (cb: (e: { targetId: string; text: string }) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, payload: { targetId: string; text: string }) => cb(payload);
     ipcRenderer.on('hive:enqueueToAgent', listener);

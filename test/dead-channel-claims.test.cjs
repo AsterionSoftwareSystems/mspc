@@ -1,0 +1,140 @@
+'use strict';
+
+/**
+ * COMMENTS THAT DESCRIBE A SENDER THAT IS NOT THERE.
+ *
+ * The pattern has now bitten three times: upstream replaces a producer, the
+ * consumer and its comment stay, and the comment keeps announcing the producer
+ * in the present tense. It is worse than no comment, because it is evidence —
+ * t-404 spent an afternoon following one of these to a channel nothing emits.
+ *
+ * Two claims are pinned here, both measured rather than read:
+ *   1. 'hive:enqueueToAgent' has NO emitter. The comments now say so; if someone
+ *      adds one, this goes red and the comments must change back.
+ *   2. The Stop boundary returns `{}` — no {decision:'block'} continuation. The
+ *      codex preset promised "Stop→drain works natively, exactly like Claude",
+ *      and the continuation it named was removed on purpose (it bypassed
+ *      terminal-draft/HITL safety and could spend credits mid-answer).
+ *
+ * WHAT THIS DOES NOT PROVE: that the terminal-handoff path WORKS end to end.
+ * That an emitter exists is checked; that its payload reaches a REPL needs the
+ * app. The claim under test is only about which channels have senders.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+
+// electron is imported for `Notification`; hooks.ts is otherwise plain Node.
+const electronPath = require.resolve('electron');
+require.cache[electronPath] = {
+  id: electronPath, filename: electronPath, loaded: true, children: [], paths: [],
+  exports: { Notification: class { constructor() {} show() {} static isSupported() { return false; } } }
+};
+
+const loadTs = require('./load-ts.cjs');
+const { HookServer } = loadTs('src/main/hooks.ts');
+
+/** Every .ts/.tsx under src/, comments stripped — a name in prose is not a use. */
+function sources() {
+  const out = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) walk(rel);
+      else if (/\.(ts|tsx)$/.test(e.name)) {
+        const raw = fs.readFileSync(path.join(root, rel), 'utf8');
+        out.push([rel, raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')]);
+      }
+    }
+  })('src');
+  return out;
+}
+
+/** Files that SEND on an IPC channel.
+ *
+ *  The shapes main actually uses are `emit?.('ch', …)`, `getWebContents()?.send('ch', …)`
+ *  and `sendTo?.()?.send('ch', …)` — the optional-call `?.(` is why a naive
+ *  /send\('ch'/ finds nothing. Getting this wrong is not hypothetical: t-403
+ *  reported 21 false "listened but never emitted" findings from exactly that
+ *  regex, which is why the positive control below is not optional. */
+const sendersOf = (channel) => sources()
+  .filter(([, code]) => new RegExp(`(send|emit)\\s*(<[^>]*>)?\\s*\\??\\.?\\(\\s*['"\`]${channel}['"\`]`).test(code))
+  .map(([rel]) => rel);
+
+test("'hive:enqueueToAgent' has no sender — the comments now say so, and this keeps them honest", () => {
+  // POSITIVE CONTROL FIRST. If the detector cannot find a sender that exists, a
+  // clean "no senders" result means nothing at all. 'hive:terminalHandoff' is the
+  // channel that REPLACED this one, and main really does emit it.
+  const live = sendersOf('hive:terminalHandoff');
+  assert.ok(live.length > 0,
+    'the detector found no sender for a channel that HAS one — it cannot be trusted for the next assertion');
+  assert.ok(live.some((f) => f.startsWith('src/main/')), `the live emitter must be in main (found: ${live.join(', ')})`);
+
+  assert.deepEqual(sendersOf('hive:enqueueToAgent'), [],
+    'something now emits hive:enqueueToAgent — the comments calling it a dead receiver are wrong again');
+});
+
+test('the dead receiver itself is KEPT — this is about the comment, not a deletion', () => {
+  // t-395: inherited surface upstream still carries, costing nothing. Deleting it
+  // would be a second, separate decision that nobody took.
+  const preload = fs.readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
+  assert.match(preload, /ipcRenderer\.on\('hive:enqueueToAgent'/, 'the receiver was removed rather than corrected');
+  assert.match(preload, /onHiveEnqueue:/, 'and so was the API it is exposed under');
+});
+
+/** A HookServer wired with the smallest collaborators its own constructor
+ *  documents as "optional so tests can omit it" — plus the few methods the
+ *  dispatch calls unconditionally, learned by running it. */
+const collaborators = () => ({
+  hive: {
+    recordSession: () => {}, lastSession: () => undefined, appendLog: () => {},
+    noteHookSeen: () => {}, isGod: () => false, standingGoal: () => null
+  },
+  // `deny: true` on every tool: this is the CONTROL, not the subject. It gives
+  // the dispatch one event it must answer with content.
+  control: {
+    toolDecision: () => ({ deny: true, reason: 'paused by the operator' }),
+    takeSteer: () => null, shouldHalt: () => false, noteHalted: () => {}
+  }
+});
+
+const dispatch = (payload) => {
+  const { hive, control } = collaborators();
+  return new HookServer(hive, () => null, () => ({}), control).handle({
+    cwd: '/tmp', session_id: 's1', agent_id: 'jim-1', tool_name: 'Bash', tool_input: {}, ...payload
+  });
+};
+
+test('the control: `{}` is an ANSWER here, not the shape everything returns', () => {
+  // WITHOUT THIS THE NEXT TEST IS A DECORATIVE GREEN, and that is measured, not
+  // imagined: with a thinner set of stubs EVERY event came back `{}` — Stop,
+  // SessionStart, PreToolUse and a nonsense event alike — so an assertion that
+  // "Stop returns {}" would have passed against a build with no Stop arm at all.
+  // The HITL gate is the discriminator: same server, same stubs, one event that
+  // must answer with content.
+  const denied = dispatch({ hook_event_name: 'PreToolUse' });
+  assert.equal(denied?.hookSpecificOutput?.permissionDecision, 'deny',
+    'the dispatch answers every event with {} — it cannot tell the Stop arm from a fallthrough');
+});
+
+test('the Stop boundary returns no continuation — "Stop→drain" is not what this tree does', () => {
+  // The codex preset promised a Stop hook returning {decision:'block',reason} to
+  // continue with unread mail, "exactly like Claude". That continuation was
+  // removed on purpose: it bypassed terminal-draft/HITL safety and could spend
+  // credits while a user was mid-answer. The comment outlived the mechanism.
+  for (const payload of [
+    { hook_event_name: 'Stop' },
+    { hook_event_name: 'Stop', stop_hook_active: true },
+    { hook_event_name: 'SubagentStop' }
+  ]) {
+    const out = dispatch(payload);
+    assert.equal(typeof out, 'object', `${payload.hook_event_name} must still answer the shim`);
+    assert.deepEqual(out, {},
+      `${payload.hook_event_name} returned ${JSON.stringify(out)} — the removed continuation is back, `
+      + 'and the preset comments that say it is gone have to change with it');
+  }
+});

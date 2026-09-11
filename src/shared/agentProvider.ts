@@ -270,13 +270,28 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // hence initialPromptFlag is undefined and hive.ts appends it as a trailing arg.
     hiveAware: false,
     // …but Codex DOES expose a Claude-style hooks system (hooks.json / config.toml
-    // [hooks]; PreToolUse/PostToolUse/Stop/…), so it gets full hive parity via the
-    // 'codex' bridge: a per-agent CODEX_HOME/hooks.json wired to the cth-hook shim
-    // (see hive.installCodexHooks). Stop→drain works natively (Codex's Stop honors
-    // {decision:'block',reason} = continue-with-prompt, exactly like Claude).
+    // [hooks]; PreToolUse/PostToolUse/Stop/…), and it gets that bridge: a per-agent
+    // CODEX_HOME wired to the cth-hook shim, written by hive.installCodexHooks
+    // (hive.ts:2033, called from :797). That half is real.
+    //
+    // WHAT IS NOT REAL IN THIS TREE IS Stop→drain. This used to promise that a
+    // Stop hook returns {decision:'block',reason} to continue with the unread
+    // mail, "exactly like Claude". Measured: hooks.ts:220 handles Stop and
+    // SubagentStop and returns `{}` UNCONDITIONALLY, on both of its paths, and the
+    // comment beside it says that continuation was removed deliberately — it
+    // bypassed terminal-draft/HITL safety and could spend credits while a user was
+    // mid-answer. hive.ts:3625 says the same from the other end: the
+    // `decision:'block'` branches in the translation layer "have no producer".
+    // So this is not missing for Codex, it is gone for everyone, on purpose.
+    // Inbox files stay durable and the renderer's guarded idle-only path is what
+    // wakes the agent.
     hookBridge: 'codex',
-    // Inbox drains via the codex-hook bridge's Stop→drain (the renderer's idle
-    // inbox-wake nudge remains as a harmless fallback for an idle worker).
+    // The SAME false claim, two lines down from the one above, so it goes with it:
+    // this said the inbox drains via the bridge's Stop→drain and that the idle
+    // nudge is "a harmless fallback". With Stop returning `{}` unconditionally
+    // the order is reversed — the renderer's guarded idle-only delivery is the
+    // ONLY path, not the fallback. The value stays `true` because it is correct:
+    // mail does reach a Codex worker. It is the mechanism that was misnamed.
     canReceiveInbox: true,
     initialPromptFlag: undefined,
     positionalInitialPrompt: true,
