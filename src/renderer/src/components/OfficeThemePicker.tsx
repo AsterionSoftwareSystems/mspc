@@ -22,9 +22,11 @@ const THEME_META: ThemeMeta[] = [
   { id: 'siliconvalley', label: 'Silicon Valley',     blurb: 'The Hacker Hostel',                   built: false, swatch: '#4a6a4a' },
   { id: 'got',           label: 'Game of Thrones',    blurb: 'The Red Keep throne room',            built: false, swatch: '#6a2630' },
   { id: 'hogwarts',      label: 'Harry Potter',       blurb: 'Hogwarts great hall',                 built: false, swatch: '#39305a' },
+  // t-499: its own cast on a PLACEHOLDER MAP (the office's) until FLAG's is drawn.
+  { id: 'knightrider',   label: 'Knight Rider',       blurb: 'FLAG — placeholder map: the office',  built: true,  swatch: '#8a1a1a' },
 ];
 
-/** Settings "Office Theme" section: an experimental flag toggle + a 6-card
+/** Settings "Office Theme" section: an experimental flag toggle + a 7-card
  *  theme picker with the destructive switch flow (report §E). Self-contained so
  *  it stays out of SettingsModal's bulk. */
 export function OfficeThemePicker({ config }: { config: HarnessConfig }) {

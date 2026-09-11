@@ -184,12 +184,13 @@ test('the renderer wiring: bundled from the assets folder, sheet cells become te
   assert.match(src, /rows\.map\(\(row\) => row\.map\(bufToTexture\)\)/);
   assert.match(src, /\.catch\([\s\S]{0,200}?return getCastFrames\(borrowedName\(name\)\)/, 'a failed load also falls back');
   assert.match(src, /await paintCastPortrait\(ctx, borrowedName\(name\), scale\)/, 'no portrait → borrowed portrait');
-  // Out of bounds for this card: the theme is not registered.
+  // t-466 kept the theme unregistered; t-499 registered it (on the office map, as a
+  // placeholder) — so this now pins that the loader above is what that theme draws with.
   const reg = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/scene/office/themeRegistry.ts'), 'utf8');
-  // Only the REGISTRY is checked: the file's comments may name the theme (they do).
   const themeId = reg.match(/export type ThemeId =[\s\S]*?;/)[0];
   const themes = reg.match(/export const THEMES[\s\S]*?\n\};/)[0];
   assert.match(themes, /office: OFFICE_THEME/, 'presence: the THEMES block was actually found');
-  assert.doesNotMatch(themeId, /knight/i, 'ThemeId must not gain a Knight Rider id yet');
-  assert.doesNotMatch(themes, /knight/i, 'THEMES must not register Knight Rider yet');
+  assert.match(themeId, /'knightrider'/, 'ThemeId names Knight Rider (t-499)');
+  assert.match(themes, /knightrider: KNIGHT_RIDER_THEME/, 'THEMES registers it (t-499)');
+  assert.match(reg, /cast: KNIGHT_RIDER_THEME_CAST,/, 'with this module\'s cast');
 });

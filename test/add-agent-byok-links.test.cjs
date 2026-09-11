@@ -49,6 +49,8 @@ const STUBS = {
   './ProviderLogo': { ProviderLogo: () => null },
   '@/store/store': { useStore: () => undefined },
   '@/scene/office/cast': { OFFICE_CAST: [], DEFAULT_CHARACTER: 'jim' },
+  // t-499: the pickers list the ACTIVE theme's cast (themeRegistry pulls in pixi + maps).
+  '@/scene/office/pickableCast': { pickableCast: () => [], defaultCharacterFor: () => 'jim' },
   '@/design/tokens': {},
   '@shared/hireQueue': { hireQueueProgress: () => ({}) },
   // t-480: pure, no side effects — the REAL module, not a stand-in.

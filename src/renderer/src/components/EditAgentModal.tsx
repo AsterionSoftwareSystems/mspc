@@ -6,7 +6,8 @@ import { PixelButton } from './PixelButton';
 import { SpritePortrait } from './SpritePortrait';
 import { ProviderLogo } from './ProviderLogo';
 import { useStore, type Agent } from '@/store/store';
-import { OFFICE_CAST, type OfficeCharacterName } from '@/scene/office/cast';
+import { pickableCast } from '@/scene/office/pickableCast';
+import type { AgentCharacterName } from '@/scene/office/characterNames';
 import { type AccentColorName } from '@/design/tokens';
 import {
   type AgentProvider,
@@ -37,7 +38,9 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const [config, setConfig] = useState<HarnessConfig | null>(null);
 
   const [name, setName] = useState(agent.name);
-  const [character, setCharacter] = useState<OfficeCharacterName>(agent.character);
+  const [character, setCharacter] = useState<AgentCharacterName>(agent.character);
+  // The ACTIVE theme's cast (t-499), as in AddAgentModal.
+  const castList = pickableCast(useStore((s) => s.officeTheme));
   const [accent, setAccent] = useState<AccentColorName>(agent.accent);
   const [provider, setProvider] = useState<AgentProvider>(
     inferAgentProvider(agent.command, agent.provider)
@@ -154,7 +157,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
               <Row label={t('addAgent.character')}>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {OFFICE_CAST.map((c) => {
+                  {castList.map((c) => {
                     const active = character === c.name;
                     return (
                       <button

@@ -1647,5 +1647,18 @@
     "protected": "{{name}} can't be deleted: the orchestrator and the prep assistant always stay.",
     "button": "delete",
     "buttonTip": "Delete {{name}} for good: off the floor, the roster and the hive registry"
+  },
+  "knightRider": {
+    "portraitAlt": "Portrait of {{name}} — art by Nicolás",
+    "roles": {
+      "director": "Director",
+      "fieldOperative": "Field operative",
+      "chiefEngineer": "Chief engineer",
+      "fieldSupport": "Field support",
+      "technicalSpecialist": "Technical specialist",
+      "founder": "Founder",
+      "engineerOperative": "Engineer / operative",
+      "federalAgent": "Federal agent"
+    }
   }
 }

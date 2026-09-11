@@ -20,6 +20,7 @@ import {
   DEFAULT_CHARACTER,
   type OfficeCharacterName,
 } from './cast';
+import { KNIGHT_RIDER_THEME_CAST } from './knightRiderCast';
 
 import officeTilesetUrl from '@/assets/tilesets/office-tileset.png?url';
 import a5FloorsWallsUrl from '@/assets/tilesets/a5-office-floors-walls.png?url';
@@ -36,7 +37,8 @@ export type ThemeId =
   | 'brooklyn99'
   | 'siliconvalley'
   | 'got'
-  | 'hogwarts';
+  | 'hogwarts'
+  | 'knightrider';
 
 export interface Tile { x: number; y: number; }
 export type Facing = 'up' | 'down' | 'left' | 'right';
@@ -299,11 +301,40 @@ export const BROOKLYN99_THEME: ThemeConfig = {
   cast: OFFICE_THEME.cast,
 };
 
+/** Knight Rider — FLAG (t-499). PLACEHOLDER MAP: FLAG's mobile command unit has
+ *  no Tiled map or tileset yet (t-456, t-452 §4), so this theme is THE OFFICE's
+ *  map, tilesets, seats, café, coffee economy, props, errands, monitor and palette,
+ *  verbatim — the same seats with a different cast. That is clean because nothing
+ *  in the engine ties a seat to a character: OfficeFloor claims seats by
+ *  availability and resolves each agent's sprite through `cast.byName`, falling
+ *  back to `cast.defaultCharacter` for a name this cast lacks. Only `cast` is
+ *  Knight Rider's own: the 8 core + Stevie on the bench, whose scene sprites are
+ *  still borrowed Office frames (knightRiderCast.ts) until Nicolás's sprite sheets
+ *  land. When FLAG's map exists, it replaces the fields marked here and nothing
+ *  else moves. */
+export const KNIGHT_RIDER_THEME: ThemeConfig = {
+  id: 'knightrider',
+  // PLACEHOLDER MAP: the office floor, until FLAG's trailer is drawn.
+  mapRaw: OFFICE_THEME.mapRaw,
+  tilesets: OFFICE_THEME.tilesets,
+  primarySeatNames: OFFICE_THEME.primarySeatNames,
+  cafeSeatNames: OFFICE_THEME.cafeSeatNames,
+  cafeStands: OFFICE_THEME.cafeStands,
+  coffee: OFFICE_THEME.coffee,
+  anchors: OFFICE_THEME.anchors,
+  errandSpots: OFFICE_THEME.errandSpots,
+  monitor: OFFICE_THEME.monitor,
+  palette: OFFICE_THEME.palette,
+  // The one field that is Knight Rider's own.
+  cast: KNIGHT_RIDER_THEME_CAST,
+};
+
 /** All registered themes. Phase 0 ships only the office; show themes register
  *  here as their content lands (Phase 2). */
 export const THEMES: Partial<Record<ThemeId, ThemeConfig>> = {
   office: OFFICE_THEME,
   brooklyn99: BROOKLYN99_THEME,
+  knightrider: KNIGHT_RIDER_THEME,
 };
 
 /** Look up a theme by id, falling back to the office theme if unknown/missing

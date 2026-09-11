@@ -103,9 +103,13 @@ test('KNIGHT_RIDER_THEME_CAST is shaped like a real ThemeCast (byName, getFrames
   assert.match(block, /defaultCharacter: KR_DEFAULT_CHARACTER/);
 });
 
-test('not wired into ThemeId/THEMES yet — t-456 is cast data only, no map/tileset exists', () => {
-  assert.doesNotMatch(REGISTRY_SRC, /knightrider|knight-rider|knightRider/i,
-    'themeRegistry.ts should not reference Knight Rider yet — the theme is not assembled, only its cast');
+// t-499 changed this on purpose: t-456 shipped cast data only; Knight Rider is now
+// REGISTERED — on a placeholder map (the office's), with this cast as its one own field.
+test('registered in ThemeId/THEMES on a PLACEHOLDER MAP, with this cast (t-499; was cast-only in t-456)', () => {
+  assert.match(REGISTRY_SRC, /\| 'knightrider';/, 'ThemeId names it');
+  assert.match(REGISTRY_SRC, /knightrider: KNIGHT_RIDER_THEME,/, 'THEMES registers it');
+  assert.match(REGISTRY_SRC, /PLACEHOLDER MAP/, 'and says plainly that the map is the office\'s');
+  assert.match(REGISTRY_SRC, /cast: KNIGHT_RIDER_THEME_CAST,/, 'its cast is this module\'s');
 });
 
 test('ThemeCast was actually widened to accept a non-Office roster (the type-level half of this fix)', () => {

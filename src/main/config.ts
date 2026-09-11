@@ -317,7 +317,7 @@ export interface HarnessConfig {
   /** Which office map/cast theme the pixel office renders. Only honored when
    *  `tvShowOffices` is on; otherwise the office theme is used. Unbuilt show
    *  themes fall back to 'office' in the loader. */
-  officeTheme?: 'office' | 'friends' | 'brooklyn99' | 'siliconvalley' | 'got' | 'hogwarts';
+  officeTheme?: 'office' | 'friends' | 'brooklyn99' | 'siliconvalley' | 'got' | 'hogwarts' | 'knightrider';
   /** App skin and light/dark theme (t-477 D5). They lived only in the renderer's
    *  localStorage, which is per-origin and per-machine, so a floor package could not
    *  carry them. The renderer migrates its choice here once and keeps localStorage

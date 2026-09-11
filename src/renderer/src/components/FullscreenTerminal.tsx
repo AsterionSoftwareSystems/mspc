@@ -12,6 +12,7 @@ import { EditAgentModal } from './EditAgentModal';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { Icon } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
+import { KnightRiderInfoCard } from './KnightRiderInfoCard';
 import { PORTRAIT_W } from '@/scene/office/portraitArt';
 import { RealtimeMichaelToggle } from './RealtimeMichaelToggle';
 import { CostHud } from '@/realtime/CostHud';
@@ -824,7 +825,8 @@ function SidebarRow({
         }}>
           {/* The sprite is drawn at exactly the tile's width, so the figure
               grows with the tile instead of floating in it. */}
-          <SpritePortrait character={agent.character} scale={scale.portraitScale} />
+          {/* t-499: Pro mode shows Nicolás's card art for a Knight Rider character. */}
+          <SpritePortrait character={agent.character} scale={scale.portraitScale} art />
         </div>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
@@ -1030,6 +1032,9 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
       background: 'var(--cth-cream-50)',
       boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
     }}>
+      {/* t-499: the Knight Rider info card — Nicolás's portrait, the character's
+          name and role. Renders nothing for anyone else. */}
+      <KnightRiderInfoCard character={agent.character} />
       <span style={{
         fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '16px',
         color: 'var(--cth-ink-900)'

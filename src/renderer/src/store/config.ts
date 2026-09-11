@@ -129,7 +129,7 @@ export interface HarnessConfig {
   /** TV-show office themes feature flag (Settings picker + switch flow). Default OFF. */
   tvShowOffices?: boolean;
   /** Active office map/cast theme (honored only when tvShowOffices is on). */
-  officeTheme?: 'office' | 'friends' | 'brooklyn99' | 'siliconvalley' | 'got' | 'hogwarts';
+  officeTheme?: 'office' | 'friends' | 'brooklyn99' | 'siliconvalley' | 'got' | 'hogwarts' | 'knightrider';
   /** App skin and light/dark theme (t-477 D5). Mirrors src/main/config.ts. */
   appSkin?: 'office' | 'professional';
   appTheme?: 'light' | 'dark';

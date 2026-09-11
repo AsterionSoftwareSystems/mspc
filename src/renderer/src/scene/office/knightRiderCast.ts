@@ -8,13 +8,12 @@
 // citations. Devon Miles occupies the god/boss seat; the other 7 are ordered
 // by the iconicity ranking in the report, not by anything in this file.
 //
-// This is ONLY the cast slice of a Knight Rider ThemeConfig — there is no
-// `mapRaw`/`tilesets`/seats/coffee/anchors/errandSpots/monitor/palette yet
-// (that's a separate, much larger card: a new Tiled map for FLAG's trailer,
-// plus tileset art the LimeZu "Modern Interiors" pack doesn't cover — see
-// t-452 §4). `ThemeId` and `THEMES` in themeRegistry.ts are UNCHANGED: this
-// module is not registered as a selectable theme, it just exists ready to be
-// assigned to a future `KNIGHT_RIDER_THEME.cast` field.
+// This is the cast slice of the Knight Rider theme. Since t-499 the theme IS
+// registered (themeRegistry.ts, KNIGHT_RIDER_THEME) — on a PLACEHOLDER MAP: the
+// office's map, tilesets and seats verbatim, because FLAG's own Tiled map and the
+// tileset art the LimeZu "Modern Interiors" pack doesn't cover (t-452 §4) are a
+// separate, much larger card. This file's `KNIGHT_RIDER_THEME_CAST` is the one
+// field of that theme that is Knight Rider's own.
 //
 // PLACEHOLDER ART, same situation as Brooklyn 99 in themeRegistry.ts:
 // portraitArt.ts's recipe engine is hard-typed to `OfficeCharacterName` and
@@ -247,8 +246,9 @@ export function getKnightRiderCastFrames(name: string): Promise<Texture[][]> {
 
 /** Portrait for cards / the picker, at the same nearest-neighbour `scale`
  *  contract as cast.ts's paintCastPortrait: the character's 18x28 PNG when one is
- *  bundled, the borrowed Office portrait otherwise. Not wired to any card yet —
- *  the theme is not registered (it still needs a map and a tileset). */
+ *  bundled, the borrowed Office portrait otherwise. SpritePortrait uses it for
+ *  every Knight Rider character since t-499. (Nicolás's larger info-card art is a
+ *  different thing — see knightRiderCardArt.ts.) */
 export async function paintKnightRiderPortrait(
   ctx: CanvasRenderingContext2D, name: string, scale = 2
 ): Promise<void> {
@@ -270,9 +270,7 @@ export async function paintKnightRiderPortrait(
   await paintCastPortrait(ctx, borrowedName(name), scale);
 }
 
-/** The full `ThemeCast` shape, ready to assign to a future
- *  `KNIGHT_RIDER_THEME.cast` — nothing else in this module needs to change
- *  for that assignment to typecheck once the rest of the theme exists. */
+/** The full `ThemeCast` shape — `KNIGHT_RIDER_THEME.cast` in themeRegistry.ts. */
 export const KNIGHT_RIDER_THEME_CAST: ThemeCast = {
   byName: KR_CAST_BY_NAME as Record<string, ThemeCastMember>,
   getFrames: getKnightRiderCastFrames,

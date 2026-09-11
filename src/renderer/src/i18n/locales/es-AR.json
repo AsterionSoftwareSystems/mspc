@@ -1647,5 +1647,18 @@
     "protected": "{{name}} no se puede borrar: el orquestador y el asistente de preparación se quedan siempre.",
     "button": "borrar",
     "buttonTip": "Borrar a {{name}} para siempre: sale del piso, del plantel y del registro de la colmena"
+  },
+  "knightRider": {
+    "portraitAlt": "Retrato de {{name}} — arte de Nicolás",
+    "roles": {
+      "director": "Director",
+      "fieldOperative": "Agente de campo",
+      "chiefEngineer": "Ingeniera en jefe",
+      "fieldSupport": "Apoyo de campo",
+      "technicalSpecialist": "Especialista técnica",
+      "founder": "Fundador",
+      "engineerOperative": "Ingeniero / operativo",
+      "federalAgent": "Agente federal"
+    }
   }
 }

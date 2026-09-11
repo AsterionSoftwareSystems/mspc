@@ -118,7 +118,7 @@ export const FLOOR_SETTINGS: Readonly<Record<string, SettingCheck>> = {
   multiWindow: isBool,
   terminalTheme: oneOf('light', 'dark'),
   tvShowOffices: isBool,
-  officeTheme: oneOf('office', 'friends', 'brooklyn99', 'siliconvalley', 'got', 'hogwarts'),
+  officeTheme: oneOf('office', 'friends', 'brooklyn99', 'siliconvalley', 'got', 'hogwarts', 'knightrider'),
   providerDefaultModels: providerModels,
   freeflowEnabled: isBool,
   freeflowModel: text(120),
