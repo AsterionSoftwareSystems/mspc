@@ -1508,7 +1508,12 @@
     "loadingIde": "loading the IDE…"
   },
   "editAgent": {
-    "title": "EDIT AGENT"
+    "title": "EDIT AGENT",
+    "engineHint": "provider · model · next restart",
+    "engineNote": "Engine changes are saved for the next restart. Use Command Center → Floor to restart a live session onto a new provider/model now.",
+    "descriptionPlaceholder": "what is this agent for",
+    "saveChanges": "save changes",
+    "modelCurrent": "{{model}} (current)"
   },
   "updateState": {
     "chip": {

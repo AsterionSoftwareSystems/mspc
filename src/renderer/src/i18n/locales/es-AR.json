@@ -1508,7 +1508,12 @@
     "loadingIde": "cargando el IDE…"
   },
   "editAgent": {
-    "title": "EDITAR AGENTE"
+    "title": "EDITAR AGENTE",
+    "engineHint": "proveedor · modelo · próximo reinicio",
+    "engineNote": "Los cambios de motor se guardan para el próximo reinicio. Usá Centro de comando → Piso para reiniciar ahora una sesión en vivo con otro proveedor/modelo.",
+    "descriptionPlaceholder": "para qué está este agente",
+    "saveChanges": "guardar cambios",
+    "modelCurrent": "{{model}} (actual)"
   },
   "updateState": {
     "chip": {

@@ -304,7 +304,10 @@ test('no Arabic string is left as its English source', () => {
     ...UPDATES_PENDING,
     ...UPDATE_STATE_PENDING,
     ...APP_SHELL_PENDING,
-    'editAgent.title'                        // t-472 addendum: the Edit Agent dialog title
+    'editAgent.title',                       // t-472 addendum: the Edit Agent dialog title
+    // t-475: the rest of EditAgentModal that has no Add twin (the other 15 reuse addAgent.* / common.*)
+    'editAgent.engineHint', 'editAgent.engineNote', 'editAgent.descriptionPlaceholder',
+    'editAgent.saveChanges', 'editAgent.modelCurrent'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];
