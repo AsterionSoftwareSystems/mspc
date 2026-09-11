@@ -122,7 +122,7 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
   const [tools, setTools] = useState<ToolStatus[] | null>(null);
   const [busy, setBusy] = useState(false);
   const requestDispatchSeed = useStore((s) => s.requestDispatchSeed);
-  const requestCommandCenterTab = useStore((s) => s.requestCommandCenterTab);
+  const openGodTab = useStore((s) => s.openGodTab);
 
   const refresh = useCallback(async () => {
     setBusy(true);
@@ -143,7 +143,7 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
   const askMichael = () => {
     if (missingEssential.length === 0) return;
     requestDispatchSeed(setupPrompt(missingEssential));
-    requestCommandCenterTab('floor'); // the dispatch box lives on the monitor tab
+    openGodTab('floor'); // t-503: select + focus the god, THEN his monitor tab, where the dispatch box lives
     // This panel lives in a modal now — leaving it open would hide the very box
     // we just filled in.
     onDone?.();

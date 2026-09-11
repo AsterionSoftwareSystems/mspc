@@ -59,11 +59,10 @@ export function TaskDetailOverlay() {
     // Route through the Command Center's dispatch box (which mails the god —
     // the human never writes into a worker's inbox directly).
     const st = useStore.getState();
-    const god = st.agents.find((a) => a.isGod);
-    if (god) st.select(god.id);
     const desc = task.description?.trim() ? task.description.trim() : '(no description)';
     st.requestDispatchSeed(`Task: ${task.title}\nContext: ${desc}\n`);
-    st.requestCommandCenterTab('floor');
+    // t-503: select + focus the god, then his monitor tab (openGodTab owns that order).
+    st.openGodTab('floor');
     closeTaskDetail();
   };
 
