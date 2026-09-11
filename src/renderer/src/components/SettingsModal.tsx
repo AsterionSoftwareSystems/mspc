@@ -951,7 +951,16 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
           /* === Main two-pane settings layout === */
           ) : (
             <>
-              <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
+              {/* Fixed height so switching sections never resizes the dialog
+                  (t-462): a short section (e.g. About) used to shrink this
+                  row to its own content, and a tall one (e.g. Engine) grew it
+                  back — the frame visibly jumped on every click. `height`
+                  here (not `flex: 1`, which only bounds growth inside an
+                  already-sized parent — this row's old parent had none) pins
+                  one size for all sections; each pane still scrolls its own
+                  content via `overflowY: auto` below. Capped by `80vh` so a
+                  short window shrinks it instead of clipping off-screen. */}
+              <div style={{ display: 'flex', height: 'min(640px, 80vh)', overflow: 'hidden', minHeight: 0 }}>
 
                 {/* Left nav */}
                 <div style={{
