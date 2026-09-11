@@ -65,6 +65,9 @@ export function PixelBadge({ status, label, style }: PixelBadgeProps) {
         padding: '2px 8px 0',
         background: 'var(--cth-cream-100)',
         boxShadow: `inset 0 0 0 1px ${colorByStatus[status]}`,
+        // A status pill in Professional (the one place the kit allows a pill);
+        // square in Office, as before.
+        borderRadius: 'var(--cth-radius-badge)',
         fontFamily: 'var(--cth-font-ui)',
         fontSize: 'var(--cth-text-body-sm)',
         lineHeight: '18px',

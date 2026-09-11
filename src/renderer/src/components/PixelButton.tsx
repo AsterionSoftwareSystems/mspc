@@ -117,6 +117,9 @@ export function PixelButton({
         background: palette.fill,
         color: palette.text,
         border: 'none',
+        // 0 in Office (square, as it always was); 8px in Professional. The
+        // inset ring below follows the radius, so the hairline rounds with it.
+        borderRadius: 'var(--cth-radius-control)',
         // v0.3.4: 1px hairline + 1px lift — the 2px chrome read as heavy boxes
         boxShadow: pressed && !disabled
           ? `inset 0 0 0 1px ${palette.border}`

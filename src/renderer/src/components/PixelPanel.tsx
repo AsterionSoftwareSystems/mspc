@@ -41,6 +41,9 @@ export function PixelPanel({
   const baseStyle: CSSProperties = {
     background: fillByVariant[variant],
     boxShadow: borderByVariant[variant],
+    // 0 in Office, 10px in Professional. Before `...style`, so a caller that
+    // needs a specific corner still wins.
+    borderRadius: 'var(--cth-radius-surface)',
     padding: noPadding ? 0 : 'var(--cth-space-3)',
     position: 'relative',
     ...style

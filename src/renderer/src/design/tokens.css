@@ -91,6 +91,17 @@
   --cth-radius-lg:   2px;
   --cth-radius-xl:   2px;
   --cth-radius-pill: 999px;
+  /* Radii for the CORE components (buttons & toggles, panels & cards, status
+     badges). They are 0 here on purpose: those components were square in Office
+     because they declared no radius at all, and --cth-radius-md is 2px — reading
+     it would have rounded every Office button. 0 computes exactly like "no
+     radius", so Office renders byte-for-byte as before. (t-451) */
+  --cth-radius-control: 0;
+  --cth-radius-surface: 0;
+  --cth-radius-badge: 0;
+  /* The code editor's face. VT323 is a pixel font, which is the Office look;
+     Professional swaps it for the neutral mono below. */
+  --cth-font-code: VT323, "JetBrains Mono", monospace;
 
   /* Hard drop shadow — no blur, softer than before */
   --cth-shadow-hard: 3px 3px 0 rgba(26, 19, 32, 0.14);
@@ -242,6 +253,13 @@
   --cth-radius-lg:  10px;
   --cth-radius-xl:  12px;
   --cth-radius-pill: 999px;
+  /* 0.5.2 Pro kit values (numbers only, t-368): controls md 8, surfaces lg 10,
+     and the pill — which the kit reserves for STATUS and COUNT pills, "never a
+     button" — only on the status badge. "Never 0, never 4" in this skin. */
+  --cth-radius-control: var(--cth-radius-md);
+  --cth-radius-surface: var(--cth-radius-lg);
+  --cth-radius-badge: var(--cth-radius-pill);
+  --cth-font-code: var(--cth-font-mono);
 
   /* Text that sits ON an accent fill — the one accent value the kit and this
      app agree on the meaning of. */
