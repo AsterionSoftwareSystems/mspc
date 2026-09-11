@@ -34,7 +34,9 @@
 // on — a `primarySeatNames` list of that same length is the plan for a future
 // map (t-456 report), one desk per core member. `KNIGHT_RIDER_BENCH` holds
 // characters that exist in the pickable roster WITHOUT a dedicated desk —
-// Chuck Wallyburton today. This split is possible because the engine already
+// Stevie today, moved there (not deleted — client rule "no quitar nada",
+// t-367) when Chuck Wallyburton took her seat in the core 8, to match
+// Nicolás's art sheet. This split is possible because the engine already
 // decouples cast size from seat count: `ThemeCast.byName` is a plain lookup
 // keyed by whatever character name an agent was given at creation time
 // (AddAgentModal's character picker), and `primarySeatNames` is a list of map
@@ -55,11 +57,11 @@ import type { ThemeCast, ThemeCastMember } from './themeRegistry';
 
 export type KnightRiderCharacterName =
   | 'devon-miles' | 'michael-knight' | 'bonnie-barstow' | 'rc3'
-  | 'april-curtis' | 'wilton-knight' | 'elliot-sykes' | 'stevie';
+  | 'april-curtis' | 'wilton-knight' | 'elliot-sykes' | 'chuck-wallyburton';
 
 /** Bench characters: pickable, no dedicated seat. See the CORE vs BENCH note
  *  in the file header. */
-export type KnightRiderBenchCharacterName = 'chuck-wallyburton';
+export type KnightRiderBenchCharacterName = 'stevie';
 
 /** The 8, in the iconicity order from the t-456 report (Devon first as the
  *  fixed boss seat, then the rest by episode count / narrative weight /
@@ -93,24 +95,30 @@ export const KNIGHT_RIDER_CAST: ThemeCastMember[] = [
     name: 'elliot-sykes', displayName: 'Elliot Sykes', shirt: '#5a6a3a',
     blurb: 'FLAG engineer, clumsy but brilliant'
   },
-  {
-    name: 'stevie', displayName: 'Stevie', shirt: '#8a5a6a',
-    blurb: "Recurring ally, Michael's on-and-off flame"
-  }
-];
-
-/** Chuck Wallyburton (t-456, added by Nicolás after the core 8 were locked).
- *  Verified: "Knight in Disgrace", S3E7, aired 1984-11-18, played by Lee Ryan
- *  — Devon considers Chuck as Michael's replacement after Michael is
- *  apparently dismissed from FLAG. Persona per Nicolás's explicit rule:
- *  competent and legitimately qualified, NOT written as stupid or
- *  incompetent — vain, overconfident, over-enthusiastic, a comic foil KITT
- *  strongly dislikes. Bench, not core: a secondary field operative who
- *  sometimes runs his own missions, not one of the 8 desk-holders. */
-export const KNIGHT_RIDER_BENCH: ThemeCastMember[] = [
+  // Chuck Wallyburton — swapped in for Stevie (Nicolás, t-456): his art-sheet
+  // cast lands on these exact 8, Chuck included. Verified: "Knight in
+  // Disgrace", S3E7, aired 1984-11-18, played by Lee Ryan — Devon considers
+  // Chuck as Michael's replacement after Michael is apparently dismissed from
+  // FLAG. Persona per Nicolás's explicit rule: competent and legitimately
+  // qualified, NOT written as stupid or incompetent — vain, overconfident,
+  // over-enthusiastic, a comic foil KITT strongly dislikes.
   {
     name: 'chuck-wallyburton', displayName: 'Chuck Wallyburton', shirt: '#9a7a2a',
     blurb: 'Federal agent, genuinely capable — thinks he\'s cooler than he is; KITT can\'t stand him'
+  }
+];
+
+/** Stevie (Stephanie Mason/March, Catherine Hickland) — moved to the bench
+ *  when Chuck Wallyburton took her seat in the core 8 (Nicolás, t-456: his
+ *  art sheet's 8 are Devon/Michael/Bonnie/RC3/April/Wilton/Elliot/Chuck, no
+ *  Stevie). Client rule "no quitar nada" (t-367): she is NOT deleted, only
+ *  moved — still pickable, just without a dedicated desk. Sourcing (3
+ *  episodes across S1/S2/S4: "White Bird", "Let It Be Me", "The Scent of
+ *  Roses") is in the t-456 report, unchanged by this move. */
+export const KNIGHT_RIDER_BENCH: ThemeCastMember[] = [
+  {
+    name: 'stevie', displayName: 'Stevie', shirt: '#8a5a6a',
+    blurb: "Recurring ally, Michael's on-and-off flame"
   }
 ];
 
@@ -132,8 +140,9 @@ export const KR_DEFAULT_CHARACTER: KnightRiderCharacterName = 'michael-knight';
 
 /** PLACEHOLDER mapping — see the file header. Arbitrary by list position:
  *  KNIGHT_RIDER_ALL_CAST[i] borrows OFFICE_CAST[i]'s already-rendered frames
- *  (core 0-7, then the bench continuing the same count — Chuck is index 8,
- *  so he borrows OFFICE_CAST[8] = 'phyllis'; still no resemblance implied). */
+ *  (core 0-7, then the bench continuing the same count). Re-indexed when
+ *  Chuck swapped into core position 7 and Stevie moved to bench position 8
+ *  (Nicolás, t-456) — still no resemblance implied, purely positional. */
 const BORROWED_FRAME_SOURCE: Record<
   KnightRiderCharacterName | KnightRiderBenchCharacterName, OfficeCharacterName
 > = {
@@ -144,8 +153,8 @@ const BORROWED_FRAME_SOURCE: Record<
   'april-curtis': 'kevin',
   'wilton-knight': 'angela',
   'elliot-sykes': 'oscar',
-  'stevie': 'stanley',
-  'chuck-wallyburton': 'phyllis'
+  'chuck-wallyburton': 'stanley',
+  'stevie': 'phyllis'
 };
 
 /** Same 3-row x 7-frame shape as cast.ts's getCastFrames, because this IS

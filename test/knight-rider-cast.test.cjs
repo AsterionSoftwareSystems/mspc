@@ -52,7 +52,7 @@ const EXPECTED = [
   ['april-curtis', 'April Curtis'],
   ['wilton-knight', 'Wilton Knight'],
   ['elliot-sykes', 'Elliot Sykes'],
-  ['stevie', 'Stevie']
+  ['chuck-wallyburton', 'Chuck Wallyburton']
 ];
 
 test('all 8 characters are present, in the reported iconicity order, Devon first', () => {
@@ -130,7 +130,10 @@ test('control: this file would have caught Garthe still being in the roster', ()
   );
 });
 
-// --- Chuck Wallyburton: bench, not core (added after the 8 were locked) ----
+// --- The swap: Chuck takes Stevie's seat in the core 8, Stevie -> bench ----
+// (Nicolás, later same day: his art sheet's 8 are Devon/Michael/Bonnie/RC3/
+// April/Wilton/Elliot/Chuck — no Stevie. Client rule "no quitar nada", t-367:
+// Stevie is moved, not deleted.)
 
 function benchBlock() {
   const start = KR_CAST_SRC.indexOf('export const KNIGHT_RIDER_BENCH');
@@ -139,56 +142,64 @@ function benchBlock() {
   return KR_CAST_SRC.slice(start, end);
 }
 
-test('the core 8 are UNTOUCHED — Chuck did not displace anyone', () => {
+test('Chuck Wallyburton is CORE now, with his verified source cited inline', () => {
   const block = rosterBlock();
-  const found = [...block.matchAll(/name: '([^']+)', displayName: '([^']+)'/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(found, EXPECTED, 'KNIGHT_RIDER_CAST must still be exactly the 8, in the same order');
-  assert.doesNotMatch(block, /chuck/i, 'Chuck must not be mixed into the core array');
-});
-
-test('Chuck Wallyburton is on the bench, with his verified source cited', () => {
-  const block = benchBlock();
-  assert.match(block, /name: 'chuck-wallyburton', displayName: 'Chuck Wallyburton'/);
-  const header = KR_CAST_SRC.slice(KR_CAST_SRC.indexOf('/** Chuck Wallyburton'), KR_CAST_SRC.indexOf('export const KNIGHT_RIDER_BENCH'));
-  assert.match(header, /Knight in Disgrace/, 'the episode title must be cited');
-  assert.match(header, /S3E7|Season 3.*7|1984-11-18/, 'season/episode or air date must be cited');
-  assert.match(header, /Lee Ryan/, 'the actor must be cited');
+  assert.match(block, /name: 'chuck-wallyburton', displayName: 'Chuck Wallyburton'/, 'Chuck must be one of the 8');
+  const i = block.indexOf('// Chuck Wallyburton');
+  assert.ok(i >= 0, 'Chuck\'s sourcing comment must live next to his core entry, not just in the old bench comment');
+  const note = block.slice(i, block.indexOf('{', i));
+  assert.match(note, /Knight in[\s\S]{0,15}Disgrace/, 'the episode title must be cited');
+  assert.match(note, /S3E7|Season 3.*7|1984-11-18/, 'season/episode or air date must be cited');
+  assert.match(note, /Lee Ryan/, 'the actor must be cited');
 });
 
 test('Nicolás\'s persona rule is honored: competent, not stupid — the joke is his ego, not his ability', () => {
-  const header = KR_CAST_SRC.slice(KR_CAST_SRC.indexOf('/** Chuck Wallyburton'), KR_CAST_SRC.indexOf('export const KNIGHT_RIDER_BENCH'));
+  const block = rosterBlock();
+  const i = block.indexOf('// Chuck Wallyburton');
+  const note = block.slice(i, block.indexOf('{', i));
   // Nicolás's rule is a NEGATIVE instruction ("must NOT be written as stupid or
   // incompetent"), so the correct way to honor it in a doc comment is to STATE
   // that negation — the words legitimately appear as part of "NOT ... stupid or
   // incompetent". What must never appear is Chuck's own player-facing `blurb`
   // calling him that, unqualified — checked separately below.
-  assert.match(header, /NOT written as stupid or[\s\S]{0,10}incompetent/,
+  assert.match(note, /NOT written as stupid or[\s\S]{0,10}incompetent/,
     'the rule itself must be stated in the source, not just followed implicitly');
-  assert.match(header, /competent and legitimately qualified/i, 'his competence must be affirmed, not just his incompetence denied');
-  const block = benchBlock();
-  const blurbMatch = block.match(/blurb: '([^']*(?:\\'[^']*)*)'/);
+  assert.match(note, /competent and legitimately[\s\S]{0,15}qualified/i, 'his competence must be affirmed, not just his incompetence denied');
+  const blurbMatch = block.match(/name: 'chuck-wallyburton'[\s\S]{0,120}?blurb: '([^']*(?:\\'[^']*)*)'/);
   assert.ok(blurbMatch, 'could not find Chuck\'s blurb field');
   assert.doesNotMatch(blurbMatch[1], /\b(stupid|incompetent|idiot|dumb)\b/i,
     'the player-facing blurb itself must never call Chuck stupid/incompetent — that is the one rule Nicolás was explicit about');
+});
+
+test('Stevie is BENCH now — moved, not deleted (client rule "no quitar nada")', () => {
+  const core = rosterBlock();
+  // Check the DATA (a real `name: 'stevie'` entry), not the whole block —
+  // the block legitimately mentions "Stevie" in prose, in the comment
+  // explaining Chuck's swap. That is documentation, not a roster entry.
+  assert.doesNotMatch(core, /name: 'stevie'/, 'Stevie must not remain as a core 8 entry — she was swapped out for Chuck');
+  const bench = benchBlock();
+  assert.match(bench, /name: 'stevie', displayName: 'Stevie'/, 'Stevie must still exist, on the bench');
+  assert.match(bench, /"Recurring ally, Michael's on-and-off flame"/, 'her original blurb must survive the move — moved, not rewritten from scratch');
+});
+
+test('control: a core roster still containing a Stevie entry (the pre-swap shape) fails the "Stevie is bench" assertion', () => {
+  const oldCoreEntry = "{ name: 'stevie', displayName: 'Stevie', shirt: '#8a5a6a' }";
+  assert.throws(
+    () => assert.doesNotMatch(oldCoreEntry, /name: 'stevie'/),
+    /AssertionError/,
+    'sanity: Stevie still in core must fail the assertion above, or this test is vacuous'
+  );
 });
 
 test('KNIGHT_RIDER_ALL_CAST is core + bench (9 total), and that pool feeds the lookup, not the core alone', () => {
   assert.match(KR_CAST_SRC, /KNIGHT_RIDER_ALL_CAST: ThemeCastMember\[\] = \[\.\.\.KNIGHT_RIDER_CAST, \.\.\.KNIGHT_RIDER_BENCH\]/,
     'KNIGHT_RIDER_ALL_CAST must be the spread of both arrays, not a hand-copied list that can drift');
   assert.match(KR_CAST_SRC, /KR_CAST_BY_NAME[\s\S]{0,120}Object\.fromEntries\(KNIGHT_RIDER_ALL_CAST\.map/,
-    'the byName lookup must be built from the full pool (core + bench), or Chuck would be unpickable');
+    'the byName lookup must be built from the full pool (core + bench), or Stevie would be unpickable now that she is bench');
 });
 
-test('Chuck has a placeholder frame-source entry — no gap', () => {
+test('both Chuck (core) and Stevie (bench) have placeholder frame-source entries — no gap either way', () => {
   const block = frameSourceBlock();
   assert.match(block, /'chuck-wallyburton':\s*'/, 'Chuck has no borrowed-frame entry — would silently fall through to the default');
-});
-
-test('control: a bench array missing Chuck would fail the bench-presence assertion', () => {
-  const emptyBench = 'export const KNIGHT_RIDER_BENCH: ThemeCastMember[] = [\n];';
-  assert.throws(
-    () => assert.match(emptyBench, /name: 'chuck-wallyburton', displayName: 'Chuck Wallyburton'/),
-    /AssertionError/,
-    'sanity: an empty bench must fail the Chuck-presence assertion above'
-  );
+  assert.match(block, /'stevie':\s*'/, 'Stevie has no borrowed-frame entry — would silently fall through to the default');
 });
