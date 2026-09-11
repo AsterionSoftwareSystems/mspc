@@ -204,7 +204,14 @@ interface ModelCatalog {
  *  What the arrays used to say — kept, because it explains why the entries look
  *  the way they do:
  *
- *  - claude: `[1m]` selects the 1M-token context-window variant. The list
+ *  - claude: transcribed from the verified Anthropic table supplied for t-443.
+ *    The ids are COMPLETE as written — no date suffixes appended — and
+ *    claude-mythos-5-1 is deliberately absent (restricted-access programme, not a
+ *    general-selector entry). One id predates that rule and was left alone:
+ *    `claude-haiku-4-5-20251001` carries a date because that is how it already
+ *    shipped here, and rewriting a working selection on a table that disagrees
+ *    with the file was not a change worth making unasked — see the t-443 report.
+ *    `[1m]` selects the 1M-token context-window variant. The list
  *    deliberately has NO "pass no --model flag" entry: every option names a real
  *    model, because the whole reason to open this picker is to know which model
  *    an agent is on, and a no-flag option resolves to whatever Claude Code
@@ -214,8 +221,16 @@ interface ModelCatalog {
  *    flag at all — whatever the CLI itself defaults to. That is NOT the harness's
  *    `config.defaultModel`; the pickers mark that one separately, and labelling
  *    both "default" is what made the two impossible to tell apart.
- *  - codex: current OpenAI models offered by Codex. The command field stays
- *    editable and `codex --model <id>` is the source of truth.
+ *  - codex: transcribed from the vendor's own Codex model page
+ *    (learn.chatgpt.com/codex/models, read 2026-09-11), not inferred. Ids as
+ *    written there: gpt-6-astra, gpt-5.6-sol/terra/luna, gpt-5.5,
+ *    gpt-5.3-codex-spark. DELIBERATELY EXCLUDED, with the reason: gpt-5.4 and
+ *    gpt-5.4-mini, which that page says RETIRE FROM CODEX on 2026-08-31 — already
+ *    past — and whose replacements it names itself (5.6 Terra and 5.6 Luna);
+ *    offering a retired model is worse than offering none. Also excluded:
+ *    gpt-5.6-cyber, which the API model list carries but the Codex page does not,
+ *    so there is no evidence Codex accepts it. The command field stays editable
+ *    and `codex --model <id>` remains the live source of truth.
  *  - antigravity: agy's `--model` takes the DISPLAY-NAME LABEL exactly as
  *    `agy models` prints it (verified: agy logs `Propagating selected model
  *    override … label="…"`), not a slug — so these ids ARE labels, spaces and

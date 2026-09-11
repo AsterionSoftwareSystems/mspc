@@ -296,9 +296,18 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     canReceiveInbox: true,
     initialPromptFlag: undefined,
     positionalInitialPrompt: true,
-    // Codex's long-context coding model for the orchestrator role. // TODO-verify
-    // the exact codex CLI model id (couldn't install the codex CLI to confirm).
-    recommendedOrchestratorModel: 'gpt-5-codex',
+    // VERIFIED at last, and it changed the answer. This carried `gpt-5-codex` with
+    // a standing // TODO-verify admitting nobody had confirmed it. The vendor's own
+    // Codex model page (learn.chatgpt.com/codex/models, read 2026-09-11) lists
+    // gpt-6-astra, gpt-5.6-sol/terra/luna, gpt-5.5 and gpt-5.3-codex-spark —
+    // `gpt-5-codex` is on NONE of them. A recommendation absent from the engine's
+    // own list is a model the user is spawned on and cannot find in the picker.
+    //
+    // Astra is the flagship ("built for the hardest end-to-end work"), which is the
+    // orchestrator's job description. That much is a JUDGEMENT rather than a
+    // measurement, and it is cheap to overrule: any other id from the list above
+    // works here, and the cost/capability trade is not mine to settle.
+    recommendedOrchestratorModel: 'gpt-6-astra',
     // Codex resumes via a SUBCOMMAND, not a flag: `codex resume [OPTIONS]
     // [SESSION_ID]`. A `--resume <id>` flag does not exist, which is why restarts
     // used to silently start a brand-new session instead of continuing.
