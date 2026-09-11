@@ -98,7 +98,8 @@ test('no Chinese string is left as its English source', () => {
     // Chinese waits for a human, never an invented string.
     ...QUIT_WARNING_PENDING,
     ...UPDATES_PENDING,
-    ...APP_SHELL_PENDING
+    ...APP_SHELL_PENDING,
+    'editAgent.title'                        // t-472 addendum: the Edit Agent dialog title
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

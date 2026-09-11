@@ -7,8 +7,8 @@
  * 86vh cap. This pins Edit's column to Add's by READING Add's values, so the
  * twins cannot drift again without this going red.
  *
- * NOT covered here: Edit's hard-coded "EDIT AGENT" title. Translating it needs a
- * new locale key in four languages — copy work routed back to god, not done.
+ * NOT covered here: Edit's title. It now reads `editAgent.title` (t-472
+ * addendum), pinned by test/edit-agent-title-i18n.test.cjs.
  */
 
 const test = require('node:test');

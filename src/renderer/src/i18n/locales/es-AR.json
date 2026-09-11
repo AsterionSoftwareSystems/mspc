@@ -1506,5 +1506,8 @@
       "line2": "La terminal y la barra de comandos van a aparecer acá."
     },
     "loadingIde": "cargando el IDE…"
+  },
+  "editAgent": {
+    "title": "EDITAR AGENTE"
   }
 }
