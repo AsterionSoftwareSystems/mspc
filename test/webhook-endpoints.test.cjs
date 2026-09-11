@@ -60,9 +60,26 @@ function makeServer(overrides = {}) {
   return { server, seen };
 }
 
-/** Fire one request through the handler and resolve with `{status, body}`. */
+/** Fire one request through the handler and resolve with `{status, body}`.
+ *
+ * SETTLES ON EVERY PATH (t-441). This used to resolve ONLY inside the
+ * handler's `res.end()` — the exact shape t-418 autopsied in
+ * hive-hook-node.test.cjs:335: a handler path that throws or returns without
+ * `end()` left the promise pending, node:test reported the subtest as
+ * `cancelledByParent`, and a cancelled test does NOT count toward `# fail` —
+ * the file read as a clean run with a dead test inside. So: a thrown handler
+ * settles as HANDLER_THREW, and a handler that simply never answers settles as
+ * DID_NOT_SETTLE via an unref'd deadline — either way the assertion that
+ * expected a status now fails LOUDLY instead of being cancelled. */
 function request(server, { method = 'POST', url = '/', headers = {}, body = undefined }) {
   return new Promise((resolve) => {
+    let settled = false;
+    const settle = (r) => { if (!settled) { settled = true; clearTimeout(deadline); resolve(r); } };
+    // REFERENCED on purpose: an unref'd deadline dies with an otherwise-empty
+    // event loop before it can fire, and the promise it was guarding goes back
+    // to pending — measured in this fix's own control run. settle() clears it,
+    // so the happy path never waits on it.
+    const deadline = setTimeout(() => settle({ status: 'DID_NOT_SETTLE', body: null }), 2000);
     const req = new EventEmitter();
     req.method = method;
     req.url = url;
@@ -73,13 +90,17 @@ function request(server, { method = 'POST', url = '/', headers = {}, body = unde
       end(payload) {
         let parsed = null;
         try { parsed = payload ? JSON.parse(payload) : null; } catch { parsed = payload; }
-        resolve({ status: res._status, body: parsed });
+        settle({ status: res._status, body: parsed });
       }
     };
-    server.handleRequest(req, res);
-    if (method === 'POST') {
-      if (body !== undefined) req.emit('data', Buffer.from(body));
-      req.emit('end');
+    try {
+      server.handleRequest(req, res);
+      if (method === 'POST') {
+        if (body !== undefined) req.emit('data', Buffer.from(body));
+        req.emit('end');
+      }
+    } catch (e) {
+      settle({ status: 'HANDLER_THREW', body: e instanceof Error ? e.message : String(e) });
     }
   });
 }

@@ -99,7 +99,15 @@ async function run(cmd, env) {
       if (e.code !== 'EPIPE') stderr += `stdin: ${e.message}\n`;
     });
     child.stdin.end(JSON.stringify({ hook_event_name: 'Stop', session_id: 's1' }));
-    child.on('close', (code) => resolve({ code, stderr }));
+    // SETTLES ON EVERY PATH (t-441): a spawn 'error' (shell missing, EACCES)
+    // may never emit 'close', and this helper used to resolve only there — the
+    // same only-happy-path shape as the :335 autopsy below, with the same
+    // symptom: a pending promise, a cancelled test, `# fail 0`. A settle guard
+    // keeps close-after-error from double-resolving.
+    let settled = false;
+    const settle = (r) => { if (!settled) { settled = true; resolve(r); } };
+    child.on('error', (e) => settle({ code: null, stderr: `${stderr}spawn: ${e.message}\n` }));
+    child.on('close', (code) => settle({ code, stderr }));
   });
 }
 
