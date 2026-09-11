@@ -18,16 +18,64 @@ const ts = require('typescript');
 
 const SHARED = path.join(__dirname, '..', 'src', 'shared');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'agentprov-'));
-// Every LOCAL module agentProvider.ts imports has to be transpiled beside it, or
-// the require fails at load with MODULE_NOT_FOUND and the whole file reports as
-// one dead test rather than an assertion. kimiCommands joined the list in t-419.
-for (const name of ['claudeCommands', 'codexCommands', 'grokCommands', 'kimiCommands', 'agentProvider']) {
-  const src = fs.readFileSync(path.join(SHARED, `${name}.ts`), 'utf8');
-  const js = ts.transpileModule(src, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
-  }).outputText;
-  fs.writeFileSync(path.join(out, `${name}.js`), js, 'utf8');
+
+/**
+ * WALK THE IMPORT GRAPH INSTEAD OF LISTING IT.
+ *
+ * This used to be a hardcoded array of the local modules agentProvider.ts
+ * imports. Adding one import to that file — kimiCommands, t-419 — made the
+ * require fail at LOAD with MODULE_NOT_FOUND, so node:test reported the whole
+ * file as ONE dead test called `agent-provider.test.cjs` with the message
+ * "test failed". The build was fine; the list was stale. A red that does not say
+ * what broke costs more than the bug it is hiding, and the list would have gone
+ * stale again on the next import.
+ *
+ * So the graph is discovered: start at the entry, transpile it, queue every
+ * relative import it declares, repeat. `import type` lines are queued too — they
+ * are erased by the transpile, and transpiling one extra dependency-free sibling
+ * is cheaper than parsing TypeScript well enough to tell them apart.
+ *
+ * Anything that is NOT a relative path is left alone: bare specifiers resolve
+ * through node_modules like they would anywhere else. A relative import that
+ * cannot be resolved is a hard error that NAMES the file and the importer, which
+ * is the whole point of this change.
+ */
+function transpileGraph(entry) {
+  const queue = [{ name: entry, from: 'the test itself' }];
+  const done = new Set();
+  while (queue.length) {
+    const { name, from } = queue.shift();
+    if (done.has(name)) continue;
+    done.add(name);
+
+    const file = path.join(SHARED, `${name}.ts`);
+    if (!fs.existsSync(file)) {
+      throw new Error(
+        `cannot resolve the local import "./${name}" declared by ${from}: ` +
+        `${path.relative(process.cwd(), file)} does not exist. ` +
+        'Every relative import under src/shared is transpiled into a temp dir for these ' +
+        'tests; if this module moved or was renamed, fix the import, and if it lives ' +
+        'outside src/shared this walker needs to learn about that directory.'
+      );
+    }
+
+    const src = fs.readFileSync(file, 'utf8');
+    const js = ts.transpileModule(src, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+    }).outputText;
+    const dest = path.join(out, `${name}.js`);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, js, 'utf8');
+
+    // `import … from './x'`, `export … from './x'`, and the bare `import './x'`.
+    for (const m of src.matchAll(/(?:from|import)\s*['"](\.[^'"]+)['"]/g)) {
+      const rel = m[1].replace(/\.(ts|js)$/, '');
+      queue.push({ name: path.posix.normalize(path.posix.join(path.posix.dirname(name), rel)), from: `${name}.ts` });
+    }
+  }
 }
+
+transpileGraph('agentProvider');
 const ap = require(path.join(out, 'agentProvider.js'));
 
 let failures = 0;
