@@ -244,6 +244,38 @@ const UPDATE_STATE_PENDING = [
   'updateState.steps.linux1',
   'updateState.steps.linux2',
 ];
+// t-477: the floor backup section (Settings → General). es-AR is done; this
+// language waits for a human, never an invented string.
+const FLOOR_BACKUP_PENDING = [
+  'floorBackup.title',
+  'floorBackup.desc',
+  'floorBackup.exportBtn',
+  'floorBackup.importBtn',
+  'floorBackup.exported',
+  'floorBackup.exportFailed',
+  'floorBackup.importFailed',
+  'floorBackup.planTitle',
+  'floorBackup.colAgent',
+  'floorBackup.colFolder',
+  'floorBackup.colEngine',
+  'floorBackup.colAccount',
+  'floorBackup.skipExists',
+  'floorBackup.skipGod',
+  'floorBackup.skipAssistant',
+  'floorBackup.folderOk',
+  'floorBackup.folderMissing',
+  'floorBackup.pickFolder',
+  'floorBackup.engineInstalled',
+  'floorBackup.engineFirstRun',
+  'floorBackup.engineManual',
+  'floorBackup.engineUnknown',
+  'floorBackup.accountNone',
+  'floorBackup.accountUnknown',
+  'floorBackup.confirm',
+  'floorBackup.cancel',
+  'floorBackup.done',
+  'floorBackup.nothing',
+];
 const UPDATES_PENDING = [
   'toast.downloadedTitle', 'toast.availableTitle', 'toast.restartHint', 'toast.manualHint',
   'toast.whatsNew', 'toast.readMore', 'toast.star', 'toast.later', 'toast.restarting',
@@ -269,6 +301,7 @@ test('no Arabic string is left as its English source', () => {
   // path the user types, or a pure format string — translating any of them
   // would make the UI wrong, not more Arabic.
   const SAME_ON_PURPOSE = new Set([
+    'floorBackup.accountMatched',            // "{{label}}" — pure interpolation (t-477)
     'settings.connections.slack',            // product name
     'onboarding.providerBlurb.claude',       // "Claude Code — Anthropic": two product names
     'onboarding.providerBlurb.codex',
@@ -302,6 +335,7 @@ test('no Arabic string is left as its English source', () => {
     // Arabic waits for a human, never an invented string.
     ...QUIT_WARNING_PENDING,
     ...UPDATES_PENDING,
+    ...FLOOR_BACKUP_PENDING,
     ...UPDATE_STATE_PENDING,
     ...APP_SHELL_PENDING,
     'editAgent.title',                       // t-472 addendum: the Edit Agent dialog title

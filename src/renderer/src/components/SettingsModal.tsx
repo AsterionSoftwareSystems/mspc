@@ -24,6 +24,7 @@ import { McpDefaultsSettings } from './McpDefaultsSettings';
 import { IntegrationsRegistry } from './IntegrationsRegistry';
 import { AiEnginesSettings } from './AiEnginesSettings';
 import { ClaudeAccountsSettings } from './ClaudeAccountsSettings';
+import { FloorBackupSection } from './FloorBackupSection';
 import { REALTIME_MODEL } from '@shared/realtimePricing';
 import { UPDATES_DISABLED, ANALYTICS_DISABLED } from '@shared/buildFlags';
 import { RealtimeDevicePicker } from '@/realtime/DevicePicker';
@@ -1055,6 +1056,11 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <PixelButton variant="secondary" size="sm" onClick={pickNewHome}>{t('settings.change')}</PixelButton>
                         </div>
                       </div>
+
+                      <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
+
+                      {/* Floor backup, stage 1 (t-477): export the roster / merge one in. */}
+                      <FloorBackupSection config={config} />
 
                       <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
 

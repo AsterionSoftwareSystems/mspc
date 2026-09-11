@@ -1571,5 +1571,36 @@
       "linux1": "Hacé ejecutable el .AppImage que bajaste (chmod +x) y movelo encima del que usás ahora.",
       "linux2": "Cerrá esta app, abrí el AppImage nuevo y elegí el mismo proyecto."
     }
+  },
+  "floorBackup": {
+    "title": "Respaldo del piso",
+    "desc": "Guardá el plantel de este piso en un solo archivo que podés leer antes de mandarlo — sin secretos, sin terminales — o sumá uno.",
+    "exportBtn": "Exportar piso…",
+    "importBtn": "Importar piso…",
+    "exported": "Guardado en {{path}}",
+    "exportFailed": "Falló la exportación: {{error}}",
+    "importFailed": "Importación rechazada: {{error}}",
+    "planTitle": "{{count}} agentes en {{file}}",
+    "colAgent": "agente",
+    "colFolder": "carpeta",
+    "colEngine": "motor",
+    "colAccount": "cuenta",
+    "skipExists": "ya está en este piso — se saltea",
+    "skipGod": "el orquestador — este piso tiene el suyo",
+    "skipAssistant": "el asistente de preparación — este piso tiene el suyo",
+    "folderOk": "está en esta máquina",
+    "folderMissing": "no está en esta máquina — elegí una, o queda en espera",
+    "pickFolder": "elegir…",
+    "engineInstalled": "instalado",
+    "engineFirstRun": "se instala en el primer arranque",
+    "engineManual": "instalalo a mano: {{command}}",
+    "engineUnknown": "sin chequear",
+    "accountNone": "por defecto",
+    "accountMatched": "{{label}}",
+    "accountUnknown": "{{label}} — no está en esta máquina, usa la por defecto",
+    "confirm": "Importar {{count}}",
+    "cancel": "cancelar",
+    "done": "Se importaron {{count}} como restaurables — levantalos con el botón de restaurar.",
+    "nothing": "Nada para importar: todos los agentes del archivo ya están acá."
   }
 }

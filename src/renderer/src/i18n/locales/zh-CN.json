@@ -1571,5 +1571,36 @@
       "linux1": "Make the downloaded .AppImage executable (chmod +x) and move it over the one you run now.",
       "linux2": "Quit this app, launch the new AppImage, and pick the same project."
     }
+  },
+  "floorBackup": {
+    "title": "Floor backup",
+    "desc": "Save this floor's roster to one file you can read before you send it — no secrets, no terminals — or merge one in.",
+    "exportBtn": "Export floor…",
+    "importBtn": "Import floor…",
+    "exported": "Saved to {{path}}",
+    "exportFailed": "Export failed: {{error}}",
+    "importFailed": "Import refused: {{error}}",
+    "planTitle": "{{count}} agents in {{file}}",
+    "colAgent": "agent",
+    "colFolder": "folder",
+    "colEngine": "engine",
+    "colAccount": "account",
+    "skipExists": "already on this floor — skipped",
+    "skipGod": "the orchestrator — this floor has its own",
+    "skipAssistant": "the prep assistant — this floor has its own",
+    "folderOk": "found here",
+    "folderMissing": "not on this machine — pick one, or it waits",
+    "pickFolder": "pick…",
+    "engineInstalled": "installed",
+    "engineFirstRun": "installs on first run",
+    "engineManual": "install it by hand: {{command}}",
+    "engineUnknown": "not checked",
+    "accountNone": "default",
+    "accountMatched": "{{label}}",
+    "accountUnknown": "{{label}} — not on this machine, uses the default",
+    "confirm": "Import {{count}}",
+    "cancel": "cancel",
+    "done": "Imported {{count}} as restorable — bring them up with the restore button.",
+    "nothing": "Nothing to import: every agent in the file is already here."
   }
 }

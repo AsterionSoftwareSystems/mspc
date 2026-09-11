@@ -75,8 +75,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // Edit's new-session warning (`editAgent.confirmAccountChange`), plus
   // `common.loading` (+23, no new top-level section — all nested in existing
   // ones).
-  assert.equal(EN_KEYS.length, 1300, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 52, 'top-level sections');
+  // 1300 → 1329, 52 → 53 (t-477 stage 1): the floor backup section, `floorBackup` (+29).
+  assert.equal(EN_KEYS.length, 1329, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 53, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });
