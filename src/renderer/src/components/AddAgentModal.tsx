@@ -560,9 +560,13 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
               so they're grouped into 4 sections (Identity / Workspace / Engine /
               Briefing) shown one at a time; the sidebar jumps between them. The
               hire-import review banner, the error, and the footer stay pinned
-              around the section pane. maxHeight keeps the dialog within the
-              viewport (title bar stays pinned). */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, maxHeight: '86vh', overflowY: 'auto' }}>
+              around the section pane. A fixed height (t-470), not a maxHeight
+              cap: with only a cap this column sized to its content, so a short
+              section shrank the whole dialog and a tall one grew it back on
+              every sidebar click — the t-462 bug in Settings. Capped by 80vh so
+              a short window shrinks it instead of clipping; a section taller
+              than the frame scrolls inside it (title bar stays pinned). */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, height: 'min(720px, 80vh)', overflowY: 'auto' }}>
             {hireMeta && (
               <div style={{
                 padding: '6px 10px',
@@ -1196,7 +1200,9 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
               )}
             </div>
 
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+            {/* marginTop auto: the column above is a fixed height now (t-470),
+                so a short section would leave the buttons floating mid-frame. */}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 'auto' }}>
               <PixelButton
                 variant="secondary"
                 size="md"

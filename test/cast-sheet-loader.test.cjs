@@ -15,9 +15,14 @@
  * size, row order (down, up, right) and column order in one comparison, against
  * the thing the sheet has to replace.
  *
- * The template files live OUTSIDE the repo (references/, next to msp-company).
- * They are read, never copied in: the card says no character art is committed.
- * If they are not there, these tests fail loudly rather than skip.
+ * The four fixtures are COPIES of Oscar's template files (t-464), kept in
+ * test/fixtures/cast-sheet/ so the test is hermetic: every NIGHTLY control runs in
+ * an isolated clone, and reading them from references/ next to the repo made that
+ * clone show 4 phantom reds (t-385). None is character art for the new cast: two
+ * are fully transparent grids, and the two examples are Michael (Office) as the
+ * engine renders him — fork-original, not LimeZu. A missing fixture still fails
+ * loudly (ENOENT) rather than skipping: a detector that cannot see the case is not
+ * evidence of absence.
  *
  * WHAT THIS DOES NOT PROVE: the browser half — the <img> load, the
  * createImageBitmap/canvas read-back, Pixi textures and the console warning on a
@@ -35,7 +40,7 @@ const loadTs = require('./load-ts.cjs');
 
 const sheet = loadTs('src/renderer/src/scene/office/castSheet.ts');
 const art = loadTs('src/renderer/src/scene/office/portraitArt.ts');
-const TEMPLATE = path.resolve(__dirname, '..', '..', 'references', 'knight-rider', 'template');
+const TEMPLATE = path.join(__dirname, 'fixtures', 'cast-sheet');
 
 /** Minimal PNG reader for what the template uses: 8-bit RGBA, not interlaced.
  *  Anything else throws — a decoder that guessed would make every assertion

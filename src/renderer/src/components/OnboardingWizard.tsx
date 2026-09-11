@@ -273,7 +273,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
           }
           noPadding
         >
-          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16, maxHeight: '86vh', overflowY: 'auto' }}>
+          {/* Fixed height (t-470), not a maxHeight cap: with only a cap the
+              column sized to each step's content, so the frame jumped on every
+              "next" (the t-462 bug in Settings). Capped by 80vh so a short
+              window shrinks it; a step taller than the frame scrolls inside. */}
+          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16, height: 'min(680px, 80vh)', overflowY: 'auto' }}>
 
             {step === 'persona' && (
               <>
@@ -772,8 +776,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
               }}>{error}</div>
             )}
 
-            {/* Footer / nav */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+            {/* Footer / nav — marginTop auto keeps it at the bottom of the fixed
+                frame on a short step instead of floating mid-panel (t-470). */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
               <Dots step={step} />
               <div style={{ display: 'flex', gap: 8 }}>
                 {step !== 'persona' && step !== 'welcome' && (
