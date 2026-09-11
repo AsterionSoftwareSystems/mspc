@@ -108,6 +108,54 @@ test('the override is three-valued, so a deliberate choice survives a language s
     'an explicit choice must be persisted unconditionally');
 });
 
+test('the way back to following the language is REACHED, not merely defined', () => {
+  // This is the assertion above grown a spine. `removeItem(KEY)` pins that the
+  // way back EXISTS in arabicSetting.ts, and that pin was green for the whole
+  // time clearArabicTerminalOverride had ZERO callers in the tree: 224 source
+  // files, one word-boundary mention, its own definition. The third state was
+  // unreachable — one touch of the toggle and the user was locked into on/off
+  // forever — and a definition pin cannot see that, because nothing was deleted.
+  // A function that exists and is never called is not a feature. So this pins
+  // the CALL SITE instead, and goes red when nobody calls it.
+  const DEF = 'src/renderer/src/terminal/arabicSetting.ts';
+  const files = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) walk(rel);
+      else if (/\.(ts|tsx|js|jsx)$/.test(e.name)) files.push(rel);
+    }
+  })('src');
+
+  // Comments stripped for the same reason the OS-locale test strips them: this
+  // file's own prose names the function, and naming it must not read as a call.
+  const callers = files.filter((f) => {
+    if (f === DEF) return false;
+    const code = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    return /\bclearArabicTerminalOverride\s*\(/.test(code);
+  });
+
+  assert.ok(callers.length > 0,
+    'clearArabicTerminalOverride is never CALLED, so "follow the app language" is a '
+    + 'state the user can leave and never return to');
+  // An import is not a use, and a caller buried in code the user cannot reach is
+  // not a way back either: the settings surface that owns this toggle has to be
+  // the one that clears it.
+  assert.ok(callers.includes('src/renderer/src/components/SettingsModal.tsx'),
+    `the way back is not wired into the settings UI (callers: ${callers.join(', ') || 'none'})`);
+
+  // And all three states have to stay reachable from the control. The cycle is
+  // written against the two booleans the component holds, so it is checkable:
+  // the branch that follows the language must FORCE a value, and the branch with
+  // a forced value must be able to reach the clear.
+  const ui = read('src/renderer/src/components/SettingsModal.tsx');
+  const click = ui.slice(ui.indexOf('if (arabicFollowsLanguage) {'));
+  const body = click.slice(0, click.indexOf('notifyArabicTerminalChangeAll()'));
+  assert.match(body, /setArabicTerminalEnabled\(true\)/, 'forced on is unreachable');
+  assert.match(body, /setArabicTerminalEnabled\(false\)/, 'forced off is unreachable');
+  assert.match(body, /clearArabicTerminalOverride\(\)/, 'following the language is unreachable');
+});
+
 test('nothing Arabic is wired into a terminal unless the setting says so', () => {
   const src = read('src/renderer/src/components/terminalPool.ts');
   // All three now live in enableArabicRendering(), which exists so the first

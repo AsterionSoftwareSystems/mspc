@@ -27,6 +27,7 @@ import { REALTIME_MODEL } from '@shared/realtimePricing';
 import { RealtimeDevicePicker } from '@/realtime/DevicePicker';
 import { CostHud } from '@/realtime/CostHud';
 import {
+  clearArabicTerminalOverride,
   isArabicTerminalEnabled,
   isArabicTerminalFollowingLanguage,
   setArabicTerminalEnabled
@@ -1064,10 +1065,42 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                               variant={arabicTerminal ? 'primary' : 'secondary'}
                               size="sm"
                               onClick={() => {
-                                const next = !arabicTerminal;
-                                setArabicTerminalEnabled(next);
-                                setArabicTerminal(next);
-                                setArabicFollowsLanguage(false);
+                                // THREE states, one control. The setting has always
+                                // been three-valued — follow the app language, forced
+                                // on, forced off — but this button only ever wrote two
+                                // of them, so the first touch was a ONE-WAY DOOR out of
+                                // the automatic state: clearArabicTerminalOverride had
+                                // zero callers in the whole tree, and nothing else
+                                // removes the key. Measured, not assumed.
+                                //
+                                // The cycle is fixed and language-INDEPENDENT —
+                                //   following -> forced on -> forced off -> following
+                                // — because an order derived from the current value
+                                // leaves one state unreachable on one side: cycling by
+                                // `!effective` never reaches forced-on for a user whose
+                                // language already defaults it on, which is precisely
+                                // the user the three-valued model exists for (they keep
+                                // their choice when they move OFF Arabic).
+                                //
+                                // On an RTL language the first step keeps the same
+                                // visible value, since automatic had already resolved
+                                // to on. The note below disappearing is the feedback
+                                // that the value is now pinned rather than inherited.
+                                if (arabicFollowsLanguage) {
+                                  setArabicTerminalEnabled(true);
+                                  setArabicTerminal(true);
+                                  setArabicFollowsLanguage(false);
+                                } else if (arabicTerminal) {
+                                  setArabicTerminalEnabled(false);
+                                  setArabicTerminal(false);
+                                } else {
+                                  clearArabicTerminalOverride();
+                                  // Re-read rather than assume: with the override gone
+                                  // the value comes from the language again, and that
+                                  // is not necessarily the one just cleared.
+                                  setArabicTerminal(isArabicTerminalEnabled());
+                                  setArabicFollowsLanguage(true);
+                                }
                                 // Reach the terminals that are already open, the
                                 // same way a language switch does.
                                 notifyArabicTerminalChangeAll();
