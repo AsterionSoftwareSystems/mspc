@@ -32,8 +32,29 @@ import { freeflowRecorder } from './recorder';
  *  normal Alt+key combo (which disqualifies immediately) never trips it. */
 const ARM_MS = 320;
 
+/** SEMANTIC-first on purpose (t-444). The old matcher also accepted
+ *  `code === 'AltRight'` and `key === 'AltGraph'` — and on an AltGr layout
+ *  those are the SAME physical key wearing both names: measured on this
+ *  house's `es` layout, xkb routes <RALT> through level3(ralt_switch) to
+ *  ISO_Level3_Shift, which Chromium reports as {code:'AltRight',
+ *  key:'AltGraph'}. That key types @ # ~ \ | [ ] { } — so resting on it for
+ *  320ms while thinking would open the microphone. Deleting only the
+ *  AltGraph clause fixes nothing: the positional AltRight clause still
+ *  matches the same press.
+ *
+ *  `key === 'Alt'` is what an Alt key that MEANS Alt reports everywhere it
+ *  exists: both macOS Options (right-Option keeps working — macOS has no
+ *  AltGraph), both Windows Alts on non-AltGr layouts, left Alt here. A key
+ *  reporting AltGraph is by definition a character-input modifier on that
+ *  layout and must never arm the mic — same rule on Windows AltGr layouts,
+ *  where right Alt types characters too. `code === 'AltLeft'` stays as the
+ *  belt for environments that misreport `key` for the left key; there is
+ *  deliberately NO `code === 'AltRight'` belt, because that code is exactly
+ *  the AltGr leak. Known cost, accepted: an exotic layout whose right Alt is
+ *  a plain Alt but misreports `key` loses the right-side gesture — the left
+ *  key still works there. */
 function isOptionKey(e: KeyboardEvent): boolean {
-  return e.code === 'AltLeft' || e.code === 'AltRight' || e.key === 'Alt' || e.key === 'AltGraph';
+  return e.key === 'Alt' || e.code === 'AltLeft';
 }
 
 /** Install the hold-Option-to-talk gesture for as long as the component is
