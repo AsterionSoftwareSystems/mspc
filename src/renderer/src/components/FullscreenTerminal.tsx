@@ -18,6 +18,7 @@ import { useStore, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
 import { useTerminalFontSize } from './terminalFontSize';
+import { useAppSkin } from '@/design/skin';
 import { useHasTerminalDraft, disposeTerminal, reflowTerminal, notifyThemeChangeAll } from './terminalPool';
 import { useAppTheme, toggleAppTheme } from '@/design/theme';
 import type { HarnessConfig } from '@/store/config';
@@ -151,6 +152,9 @@ export interface FullscreenTerminalProps {
 
 export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
   const { t } = useTranslation();
+  // t-493 stage 2 (Professional only): AgentControlStrip visually fuses with
+  // the Header row above it instead of reading as separate body chrome.
+  const skin = useAppSkin();
   const agents = useStore(s => s.agents);
   const restorableAgents = useStore(s => s.restorableAgents);
   const fullscreenAgentId = useStore(s => s.fullscreenAgentId);
@@ -586,8 +590,17 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
               <Header agent={agent} onEdit={() => setEditAgentId(agent.id)} />
 
               {/* #7C — pause / halt / steer. These only existed in the docked
-                  sidebar, so going fullscreen took the operator controls away. */}
-              <AgentControlStrip key={agent.id} agentId={agent.id} />
+                  sidebar, so going fullscreen took the operator controls away.
+                  Pro (t-493 stage 2): same background + ring as Header right
+                  above it, so the two read as one header block with two rows —
+                  Office's own strip (paper-100, its own border) is untouched. */}
+              <AgentControlStrip
+                key={agent.id}
+                agentId={agent.id}
+                containerStyle={skin === 'professional'
+                  ? { background: 'var(--cth-cream-50)', borderBottom: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }
+                  : undefined}
+              />
 
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>

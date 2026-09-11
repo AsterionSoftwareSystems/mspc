@@ -19,6 +19,7 @@ import { Icon } from './Icon';
 import { AgentNameEditor } from './AgentNameEditor';
 import { useStore, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
+import { useAppSkin } from '@/design/skin';
 
 export interface AgentDetailPanelProps {
   agent: Agent;
@@ -26,6 +27,9 @@ export interface AgentDetailPanelProps {
 
 export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
   const { t } = useTranslation();
+  // t-493 stage 2 (Professional only): AgentControlStrip moves up to fuse
+  // with the identity header instead of reading as separate body chrome.
+  const skin = useAppSkin();
   const [openTerminalState, setOpenTerminalState] = useState<'idle' | 'opening' | 'ok' | 'error'>('idle');
   const [openTerminalError, setOpenTerminalError] = useState<string | undefined>();
   const [editOpen, setEditOpen] = useState(false);
@@ -135,12 +139,14 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
       }}
       noPadding
     >
-      {/* Thin header strip */}
+      {/* Thin header strip. Pro (t-493 stage 2): the border moves down to
+          AgentControlStrip, which fuses onto this row as a second header
+          line — Office keeps its own border here, unchanged. */}
       <div ref={headerRef} style={{
         display: 'flex', alignItems: 'center', gap: 8,
         padding: '6px 8px',
         background: 'var(--cth-cream-100)',
-        borderBottom: '1px solid var(--cth-ink-700)',
+        borderBottom: skin === 'professional' ? 'none' : '1px solid var(--cth-ink-700)',
         flexShrink: 0
       }}>
         <div style={{
@@ -221,6 +227,17 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
         )}
       </div>
 
+      {/* Pro (t-493 stage 2): fused onto the header immediately, before the
+          (rare) terminal-open error line, same background as the row above —
+          reads as the header's second line, not body content. Office's own
+          render site (below, unstyled) is unmoved. */}
+      {skin === 'professional' && isReal && (
+        <AgentControlStrip
+          agentId={agent.id}
+          containerStyle={{ background: 'var(--cth-cream-100)', borderBottom: '1px solid var(--cth-ink-700)' }}
+        />
+      )}
+
       {openTerminalError && (
         <div style={{
           fontSize: 12, color: 'var(--cth-coral)',
@@ -230,8 +247,8 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
         }}>{openTerminalError}</div>
       )}
 
-      {/* #7C — operator control (pause / halt / steer) for live agents */}
-      {isReal && <AgentControlStrip agentId={agent.id} />}
+      {/* #7C — operator control (pause / halt / steer) for live agents (Office) */}
+      {skin !== 'professional' && isReal && <AgentControlStrip agentId={agent.id} />}
 
       {/* Tabs */}
       <SidebarTabs current={sidebarTab} accent={agent.accent} onChange={setSidebarTab} />
