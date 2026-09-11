@@ -27,7 +27,8 @@ import {
   modelsForProvider,
   inferAgentProvider,
   providerPreset,
-  isClaudeProvider
+  isClaudeProvider,
+  providerCanResume
 } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
 
@@ -223,7 +224,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     const nextModel = isClaudeProvider(id) ? config.defaultModel : config.providerDefaultModels?.[id];
     setModel(nextModel);
     const nextPreset = providerPreset(id);
-    if (!isClaudeProvider(id) && !nextPreset.resumeFlag && !nextPreset.resumeSubcommand) {
+    // Same question as the field's `disabled` below, asked through the same
+    // predicate on purpose: two copies of "can this engine resume?" is how one
+    // of them silently stops agreeing with the spawn.
+    if (!providerCanResume(id)) {
       setResumeSessionId('');
       setFolderNote(undefined);
     }
@@ -239,7 +243,11 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   // #2 — optional Claude session id to continue. When set, the spawn seeds that
   // session's transcript into the cwd's project dir and launches `--resume`.
   const [resumeSessionId, setResumeSessionId] = useState('');
-  const resuming = resumeSessionId.trim().length > 0;
+  // An engine with no resume mechanism never resumes, whatever is in the box.
+  // This gates the submit payload as well as the field, so a value that somehow
+  // survives a provider switch still cannot be sent somewhere it is dropped.
+  const canResume = providerCanResume(provider);
+  const resuming = canResume && resumeSessionId.trim().length > 0;
   // Note shown when the folder was auto-filled from the pasted session id.
   const [folderNote, setFolderNote] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -850,12 +858,25 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                     </label>
 
                     <Row label={tr('addAgent.resumeSession')}>
+                      {/* DISABLED RATHER THAN IGNORED. For an engine with no
+                          resume mechanism the id used to be typed, accepted, and
+                          dropped in silence: the spawn's generic arm needs a
+                          resumeFlag or a resumeSubcommand to act, and
+                          `resumeNotFound` — the only signal that reaches this
+                          dialog — is raised on the Codex path alone. Refusing
+                          the input is the honest form; the same pattern as the
+                          git-isolation checkbox above, which is disabled while
+                          resuming without a sentence of its own. */}
                       <input
                         value={resumeSessionId}
+                        disabled={!canResume}
                         onChange={(e) => { setResumeSessionId(e.target.value); setFolderNote(undefined); }}
                         onBlur={resolveFolderFromSession}
                         placeholder={tr('addAgent.resumePlaceholder')}
-                        style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 13 }}
+                        style={{
+                          ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 13,
+                          ...(canResume ? {} : { cursor: 'not-allowed', opacity: 0.5 })
+                        }}
                       />
                       {folderNote && (
                         <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-mint, var(--cth-ink-700))' }}>

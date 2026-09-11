@@ -6,6 +6,7 @@ import {
   providerPreset,
   inferAgentProvider,
   isClaudeProvider,
+  providerCanResume,
   type AgentProvider,
   type AgentProviderPreset,
   isGodEligible
@@ -24,6 +25,7 @@ export {
   providerPreset,
   inferAgentProvider,
   isClaudeProvider,
+  providerCanResume,
   type AgentProvider
 };
 

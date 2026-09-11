@@ -769,6 +769,32 @@ export function canReceiveInbox(provider: AgentProvider | undefined): boolean {
   return providerPreset(provider ?? 'claude').canReceiveInbox;
 }
 
+/** Whether a session id means anything to this provider.
+ *
+ *  Claude is resumed by a path of its own (transcript seeding plus `--resume`,
+ *  handled before the generic flag path), so it answers true without a preset
+ *  flag. Everything else needs one of the two mechanisms the spawn actually
+ *  uses: a `resumeFlag` appended as `<flag> <id>`, or a `resumeSubcommand` put
+ *  at argv[0].
+ *
+ *  THIS EXISTS SO THE UI CANNOT LIE. Add Agent offers a "resume session id"
+ *  field to every engine, and for one with neither mechanism the id was accepted
+ *  and then dropped without a word: the spawn's generic arm needs `rf` or `rsub`
+ *  to do anything, and `resumeNotFound` — the one signal that reaches the dialog
+ *  — is raised only on the Codex path. Typed, accepted, gone. A feature that
+ *  does not exist is fine; a field that pretends to accept one is not.
+ *
+ *  Four providers answer false today (kimi, qwen, opencode, custom) and the
+ *  reasons differ, which is why this reads the MECHANISM rather than naming
+ *  engines: kimi cannot combine `--agent-file` with `--session`/`--continue` and
+ *  its preset says so in as many words, so a resumeFlag here would break the
+ *  bridge rather than fix the field. */
+export function providerCanResume(provider: AgentProvider | undefined): boolean {
+  if (isClaudeProvider(provider)) return true;
+  const preset = providerPreset(provider ?? 'claude');
+  return !!preset.resumeFlag || !!preset.resumeSubcommand;
+}
+
 /** Whether this provider may drive the GOD/orchestrator role. Defaults to
  *  `canReceiveInbox`, so every provider keeps today's answer unless its preset
  *  says otherwise explicitly. */
