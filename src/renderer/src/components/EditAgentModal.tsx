@@ -118,9 +118,15 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                 Identity and Engine are short field lists; Briefing is free
                 text and takes the taller side. minHeight keeps the dialog from
                 collapsing into a wide thin strip on a small form. */}
+            {/* flexShrink 0 (t-479): the column above has a fixed height, and an
+                explicit minHeight replaces a flex item's "never smaller than its
+                content" minimum — so when the fields outgrew the frame this grid
+                shrank to 260px, its content spilled out, and the footer's cancel
+                was drawn over the engine restart note (Nicolás's 0.4.6
+                screenshot). Now the grid keeps its height and the column scrolls. */}
             <div style={{
               display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-              gap: 16, alignItems: 'start', minHeight: 260
+              gap: 16, alignItems: 'start', minHeight: 260, flexShrink: 0
             }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
             <Section label={t('addAgent.sections.identity.label')} hint={t('addAgent.sections.identity.hint')}>
