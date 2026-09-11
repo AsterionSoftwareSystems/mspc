@@ -509,11 +509,30 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
       // so firing here would reopen the drop on every single boot forever.
       // Showing it zero times on an unwritable userData is the lesser failure.
       if (stamped && shouldShowReleaseDrop(previous, current)) {
-        logLine(`first run of ${current} (previous ${previous ?? 'none'}); fetching its release page`);
-        fetchReleaseBody(current, (notes) => {
-          emit({ state: 'just-updated', version: current, notes });
-          logLine(`just-updated ${current} ${notes ? 'with' : 'without'} release notes`);
-        });
+        // Layer 4 of the no-auto-update invariant. This block runs BEFORE the
+        // Layer 1 return below, so UPDATES_DISABLED never covered it: on every
+        // fresh install and every upgrade the fork asked api.github.com for
+        // UPSTREAM's release tagged v{current} — a release this fork never
+        // publishes, so the answer was always "no notes". Measured on the fork's
+        // own first launch: "first run of 0.4.646 (previous none); fetching its
+        // release page", then "just-updated 0.4.646 without release notes".
+        //
+        // The drop is NOT removed: it is still announced, with no notes — which
+        // is exactly what the fork showed once the upstream lookup came back
+        // empty. The one thing gone is the request to someone else's feed. The
+        // status is recorded in lastStatus, so a window that loads after this
+        // still gets it through update:current.
+        if (UPDATES_DISABLED) {
+          logLine(`first run of ${current} (previous ${previous ?? 'none'}); not fetching a release page — this fork does not contact upstream`);
+          emit({ state: 'just-updated', version: current });
+          logLine(`just-updated ${current} without release notes`);
+        } else {
+          logLine(`first run of ${current} (previous ${previous ?? 'none'}); fetching its release page`);
+          fetchReleaseBody(current, (notes) => {
+            emit({ state: 'just-updated', version: current, notes });
+            logLine(`just-updated ${current} ${notes ? 'with' : 'without'} release notes`);
+          });
+        }
       }
     } catch (e) {
       logLine(`post-update check failed: ${errText(e)}`);

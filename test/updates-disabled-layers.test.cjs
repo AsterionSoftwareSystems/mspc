@@ -49,7 +49,13 @@ const electronStub = {
   // isPackaged TRUE on purpose: the guard below `UPDATES_DISABLED` in each
   // handler is `!app.isPackaged`. With a dev build the handlers would refuse for
   // the WRONG reason and the test would pass while proving nothing.
-  app: { isPackaged: true, getPath: (name) => (name === 'userData' ? USER_DATA : USER_DATA) },
+  // getVersion is load-bearing, and its absence is how this file went blind.
+  // Without it the first-run block in initAutoUpdater throws a TypeError that
+  // its own catch swallows as "post-update check failed" — so the upstream
+  // release fetch (layer 4 below) never ran HERE, and this suite passed green
+  // while the fork asked GitHub for upstream's release on every fresh install.
+  // The door was found by running the fork, not by this test. Now it is here.
+  app: { isPackaged: true, getVersion: () => '0.4.646', getPath: (name) => (name === 'userData' ? USER_DATA : USER_DATA) },
   ipcMain: { handle: (channel, fn) => { handlers.set(channel, fn); } },
   shell: { openExternal: () => Promise.resolve() }
 };
@@ -86,10 +92,27 @@ function releaseTimerCapture() {
 const LONG_LIVED_MS = 10_000;
 const longLived = () => scheduled.filter((s) => s.delay >= LONG_LIVED_MS);
 
+// Every outbound HTTPS request is recorded and NONE is ever answered. The fake
+// request never calls back, so nothing is left waiting on a network reply that
+// will not come — the hang this file already had once (t-413). updater.ts reads
+// `request` off node:https at call time, so patching the property is enough.
+const httpsCalls = [];
+const https = require('node:https');
+const realHttpsRequest = https.request;
+https.request = (opts) => {
+  httpsCalls.push(`${opts && opts.hostname}${opts && opts.path}`);
+  const req = { on() { return req; }, end() {}, destroy() {}, setTimeout() { return req; } };
+  return req;
+};
+
+// A window that records every status the updater pushes to it.
+const sent = [];
+const fakeWindow = { send: (_channel, status) => { sent.push(status); } };
+
 const loadTs = require('./load-ts.cjs');
 const { initAutoUpdater } = loadTs('src/main/updater.ts');
 
-initAutoUpdater(() => null);
+initAutoUpdater(() => fakeWindow);
 
 const REFUSAL = /auto-update is disabled in this fork/;
 const TRIGGERED = ['update:checkNow', 'update:download', 'update:restartAndInstall'];
@@ -124,7 +147,13 @@ test('layer 2: the three user-triggered handlers refuse, on a PACKAGED build', a
 test('the IPC surface stays registered — the renderer must never call a missing handler', async () => {
   const current = handlers.get('update:current');
   assert.ok(current, 'update:current is registered even with updates off');
-  assert.deepEqual(await current({}), { state: 'idle' }, 'and answers a fresh window');
+  // This used to assert { state: 'idle' } — and was only true because the
+  // harness crashed the first-run path before it could emit anything. On a
+  // fresh install the last known status is the release drop, and a window that
+  // loads late must get THAT, not a blank.
+  const cur = await current({});
+  assert.equal(cur.state, 'just-updated', 'a late window must get the first-run status');
+  assert.equal(cur.version, '0.4.646');
 });
 
 test('layer 1: initAutoUpdater returns before starting anything, and says so on disk', () => {
@@ -165,7 +194,30 @@ test('layer 3: electron-builder.yml stamps no update feed', () => {
   assert.deepEqual(nestedPublish, [], 'no per-target publish either');
 });
 
+test('layer 4: a fresh install asks NOBODY for a release page — upstream least of all', () => {
+  // The first-run "what's new" drop runs BEFORE the layer 1 return, so the
+  // kill switch never covered it. With the fork's flag set it must not reach
+  // api.github.com at all: that request always went to UPSTREAM's repo, for a
+  // release tag this fork never publishes.
+  assert.deepEqual(httpsCalls, [],
+    'with UPDATES_DISABLED the first-run drop must not contact GitHub — it was asking '
+    + 'upstream for a release tagged with the FORK\'s version, on every fresh install and upgrade');
+});
+
+test('layer 4 takes nothing away: the drop is still announced, just without notes', () => {
+  // Not quitting anything: the fork showed exactly this after the upstream
+  // lookup came back empty. Only the request is gone.
+  const drop = sent.find((s) => s && s.state === 'just-updated');
+  assert.ok(drop, 'the first-run drop must still be emitted');
+  assert.equal(drop.version, '0.4.646');
+  assert.equal(drop.notes, undefined, 'no notes — there is no feed of our own to read them from');
+  const log = fs.readFileSync(path.join(USER_DATA, 'updater.log'), 'utf8');
+  assert.match(log, /this fork does not contact upstream/, 'and the log says why, on disk');
+  assert.doesNotMatch(log, /fetching its release page/);
+});
+
 test.after(() => {
+  https.request = realHttpsRequest;
   // Clear the updater's timers even when the assertion above just failed: a red
   // that hangs is reported as a slow suite, not as a broken invariant.
   releaseTimerCapture();
