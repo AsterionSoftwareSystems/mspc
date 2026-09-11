@@ -57,11 +57,13 @@ test('the default never claims a preference the build refuses', () => {
   // Couples the two decisions so they cannot drift: if someone re-enables
   // updates in updater.ts, this does not force the default either way — but while
   // the build refuses them, a default of true is a lie, and this goes red.
-  const updater = fs.readFileSync(path.join(__dirname, '..', 'src/main/updater.ts'), 'utf8');
-  const m = updater.match(/^const UPDATES_DISABLED = (true|false);/m);
-  assert.ok(m, 'UPDATES_DISABLED moved or was renamed in updater.ts — this pin has to follow it');
+  // Imported, not regex-read: since t-450 the flag lives in shared/buildFlags.ts,
+  // the one value updater.ts and Settings both obey. Reading the real export means
+  // this cannot drift out of sync with a renamed or relocated literal.
+  const { UPDATES_DISABLED } = loadTs('src/shared/buildFlags.ts');
+  assert.equal(typeof UPDATES_DISABLED, 'boolean', 'shared/buildFlags.ts no longer exports UPDATES_DISABLED');
   fresh();
-  if (m[1] === 'true') {
+  if (UPDATES_DISABLED) {
     assert.equal(readConfig().autoUpdate, false,
       'updates are disabled by the build, yet a fresh config says autoUpdate: true');
   }

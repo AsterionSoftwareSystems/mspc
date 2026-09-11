@@ -34,6 +34,7 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { ANALYTICS_DISABLED } from '../shared/buildFlags';
 // TYPE-ONLY on purpose: the value is loaded at the construction site below, not
 // here. A value import compiles to a top-level `require("posthog-node")` that
 // runs on EVERY boot — 2.6 MB read and parsed — for a client this fork never
@@ -60,7 +61,7 @@ declare const __POSTHOG_KEY__: string;
  * it would not remove a phone-home; it would break the fleet's cost accounting.
  * Outbound telemetry is this file. Local instrumentation is that one.
  */
-const ANALYTICS_DISABLED = true;
+// ANALYTICS_DISABLED lives in shared/buildFlags.ts, so Settings can read the same decision (t-450).
 declare const __POSTHOG_HOST__: string;
 
 /** The complete event → allowed-property-keys contract. Mirrors TELEMETRY.md

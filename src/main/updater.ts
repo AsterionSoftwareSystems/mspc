@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { readConfig } from './config';
 import { DEFAULT_DROP_HTML } from '../shared/releaseDrop';
 import { reduceStatus, clampPercent, isNewer, installerUrl, shouldShowReleaseDrop, type UpdateStatus } from '../shared/updateState';
+import { UPDATES_DISABLED } from '../shared/buildFlags';
 
 /**
  * Auto-update from GitHub releases.
@@ -67,7 +68,7 @@ import { reduceStatus, clampPercent, isNewer, installerUrl, shouldShowReleaseDro
  * Reinstating updates means giving the fork its OWN release feed, deliberately —
  * not flipping this to false.
  */
-const UPDATES_DISABLED = true;
+// UPDATES_DISABLED lives in shared/buildFlags.ts, so Settings can read the same decision (t-450).
 
 /** Upstream's repo. Retained only so the notify-only fallback keeps compiling and
  *  so the reason this file is neutered is legible. Nothing reaches it while

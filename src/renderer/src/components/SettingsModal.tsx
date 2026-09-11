@@ -24,6 +24,7 @@ import { McpDefaultsSettings } from './McpDefaultsSettings';
 import { IntegrationsRegistry } from './IntegrationsRegistry';
 import { AiEnginesSettings } from './AiEnginesSettings';
 import { REALTIME_MODEL } from '@shared/realtimePricing';
+import { UPDATES_DISABLED, ANALYTICS_DISABLED } from '@shared/buildFlags';
 import { RealtimeDevicePicker } from '@/realtime/DevicePicker';
 import { CostHud } from '@/realtime/CostHud';
 import {
@@ -488,11 +489,17 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   // this preference gates NOTHING — the build decides first. UPDATES_DISABLED in
   // updater.ts returns before any check runs, so a user who flips this ON gets no
   // update, and one who sees it ON on an older install is looking at a preference
-  // the build will never honour. The toggle does not yet say so on screen: the
-  // renderer has no read-only signal for "updates are disabled by the build", and
-  // adding one means touching updater.ts (t-450, reported).
+  // the build will never honour. So the toggle shows the EFFECTIVE state and
+  // refuses input while UPDATES_DISABLED is true — read from shared/buildFlags.ts,
+  // the same value updater.ts obeys, so the screen and the build cannot disagree.
+  // It is the pattern AddAgentModal uses for the resume field (t-415): disabled,
+  // no new words. The stored preference is left alone; only what is SHOWN changes.
   const [autoUpdateOn, setAutoUpdateOn] = useState<boolean>(config.autoUpdate !== false);
+  const autoUpdateEffective = autoUpdateOn && !UPDATES_DISABLED;
   const toggleAutoUpdate = async () => {
+    // Belt as well as braces: the button is disabled, but a preference must not be
+    // flippable for a feature the build refuses, whatever renders the button.
+    if (UPDATES_DISABLED) return;
     const next = !autoUpdateOn;
     setAutoUpdateOn(next);
     try { stage({ autoUpdate: next }); }
@@ -500,8 +507,14 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   };
 
   // ─── Anonymous usage stats (default ON = opt-out; contract in TELEMETRY.md) ─
+  // The fork's BUILD sends nothing (ANALYTICS_DISABLED, shared/buildFlags.ts), so
+  // this toggle shows the effective state and refuses input, like auto-update
+  // above. The opt-out DEFAULT is untouched on purpose: it is TELEMETRY.md's
+  // contract, and changing a documented consent default is a product decision.
   const [telemetryOn, setTelemetryOn] = useState<boolean>(config.telemetryEnabled !== false);
+  const telemetryEffective = telemetryOn && !ANALYTICS_DISABLED;
   const toggleTelemetry = async () => {
+    if (ANALYTICS_DISABLED) return;
     const next = !telemetryOn;
     setTelemetryOn(next);
     try { stage({ telemetryEnabled: next }); }
@@ -1245,11 +1258,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             </span>
                           </div>
                           <PixelButton
-                            variant={autoUpdateOn ? 'primary' : 'secondary'}
+                            variant={autoUpdateEffective ? 'primary' : 'secondary'}
                             size="sm"
                             onClick={toggleAutoUpdate}
+                            disabled={UPDATES_DISABLED}
                           >
-                            {autoUpdateOn ? t('common.on') : t('common.off')}
+                            {autoUpdateEffective ? t('common.on') : t('common.off')}
                           </PixelButton>
                         </div>
                         <div style={{ height: 10 }} />
@@ -1263,11 +1277,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             </span>
                           </div>
                           <PixelButton
-                            variant={telemetryOn ? 'primary' : 'secondary'}
+                            variant={telemetryEffective ? 'primary' : 'secondary'}
                             size="sm"
                             onClick={toggleTelemetry}
+                            disabled={ANALYTICS_DISABLED}
                           >
-                            {telemetryOn ? t('common.on') : t('common.off')}
+                            {telemetryEffective ? t('common.on') : t('common.off')}
                           </PixelButton>
                         </div>
                       </div>
