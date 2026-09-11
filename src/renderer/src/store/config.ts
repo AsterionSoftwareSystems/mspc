@@ -221,16 +221,24 @@ interface ModelCatalog {
  *    flag at all — whatever the CLI itself defaults to. That is NOT the harness's
  *    `config.defaultModel`; the pickers mark that one separately, and labelling
  *    both "default" is what made the two impossible to tell apart.
- *  - codex: transcribed from the vendor's own Codex model page
- *    (learn.chatgpt.com/codex/models, read 2026-09-11), not inferred. Ids as
- *    written there: gpt-6-astra, gpt-5.6-sol/terra/luna, gpt-5.5,
- *    gpt-5.3-codex-spark. DELIBERATELY EXCLUDED, with the reason: gpt-5.4 and
- *    gpt-5.4-mini, which that page says RETIRE FROM CODEX on 2026-08-31 — already
- *    past — and whose replacements it names itself (5.6 Terra and 5.6 Luna);
- *    offering a retired model is worse than offering none. Also excluded:
- *    gpt-5.6-cyber, which the API model list carries but the Codex page does not,
- *    so there is no evidence Codex accepts it. The command field stays editable
- *    and `codex --model <id>` remains the live source of truth.
+ *  - codex: the ids are the SLUGS of the installed CLI's own catalog
+ *    (`codex debug models`, codex-cli 0.154.0, read 2026-09-11) — the flag-side
+ *    source, because what `--model` accepts is the catalog `slug`, and a web page
+ *    is only a screen. Offered: gpt-6-astra, gpt-5.6-sol/terra/luna, gpt-5.5 —
+ *    every slug the CLI marks `visibility: list`. Cross-checked offline against
+ *    the engine binary itself, with a positive control on the 5.6 slugs.
+ *    EXCLUDED, each with its reason:
+ *      gpt-5.3-codex-spark — on the vendor's web page, but absent from BOTH the
+ *        CLI catalog and the engine binary; offering it would put a model this
+ *        install does not know in the picker. The screen lost to the flag.
+ *      gpt-reserve, codex-auto-review — in the catalog, but `visibility: hide`:
+ *        the CLI hides them from its own picker, so this one does too.
+ *      gpt-5.4, gpt-5.4-mini — the vendor page says they RETIRE FROM CODEX on
+ *        2026-08-31, already past; neither is in the CLI catalog either.
+ *      gpt-5.6-cyber — API model list only; not in the Codex catalog.
+ *    Reasoning effort (low/medium/high/xhigh/max/ultra) is NOT part of the id:
+ *    it is the `model_reasoning_effort` config key, and nothing in a preset can
+ *    carry it today — see the recommendation note in agentProvider.ts.
  *  - antigravity: agy's `--model` takes the DISPLAY-NAME LABEL exactly as
  *    `agy models` prints it (verified: agy logs `Propagating selected model
  *    override … label="…"`), not a slug — so these ids ARE labels, spaces and

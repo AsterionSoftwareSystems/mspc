@@ -307,6 +307,15 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // orchestrator's job description. That much is a JUDGEMENT rather than a
     // measurement, and it is cheap to overrule: any other id from the list above
     // works here, and the cost/capability trade is not mine to settle.
+    // CONFIRMED AS THE FLAG VALUE, not just the display: `gpt-6-astra` is the
+    // `slug` in the installed CLI's own catalog (`codex debug models`) and is
+    // compiled into the engine binary; "GPT-6-Astra" is only its display name.
+    // One consequence worth knowing before relying on this: that catalog gives
+    // Astra `default_reasoning_level: "low"`. Effort is set with the
+    // `model_reasoning_effort` config key (`-c model_reasoning_effort="medium"`),
+    // and this preset has no field to carry it — so a god spawned from this
+    // recommendation runs Astra at LOW, not at the "medium" a hand-picked session
+    // shows. Adding an effort field is new surface, reported rather than invented.
     recommendedOrchestratorModel: 'gpt-6-astra',
     // Codex resumes via a SUBCOMMAND, not a flag: `codex resume [OPTIONS]
     // [SESSION_ID]`. A `--resume <id>` flag does not exist, which is why restarts
