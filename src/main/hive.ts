@@ -28,8 +28,9 @@ import { homedir } from 'node:os';
 import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import type { AgentUsageSample } from './usage';
-import { COMMAND_GROUPS } from '../shared/claudeCommands';
+import type { CmdGroup } from '../shared/claudeCommands';
 import {
+  commandGroupsForProvider,
   isClaudeProvider,
   isHiveAwareProvider,
   canReceiveInbox,
@@ -523,6 +524,21 @@ export class HiveManager {
 
   // — bootstrap —
 
+  /** The engine the ORCHESTRATOR runs, which is who COMMANDS.md is written for.
+   *  Claude when no god has registered yet: a fresh hive writes this file before
+   *  any agent exists, so "unknown" is a real state and not an error. */
+  private godProvider(): AgentProvider {
+    const reg = this.registry();
+    const godId = reg.godId;
+    return (godId ? reg.agents[godId]?.provider : undefined) ?? 'claude';
+  }
+
+  /** Write <hive>/COMMANDS.md for the god's engine. One writer, two callers
+   *  (bootstrap and god registration), so the two cannot drift. */
+  private writeCommandsMd(root: string): void {
+    writeFileSync(join(root, 'COMMANDS.md'), renderCommandsMd(this.godProvider()), 'utf8');
+  }
+
   /** Create the hive skeleton + git repo if missing. Idempotent. */
   ensureHive(): void {
     const root = this.root();
@@ -557,9 +573,9 @@ export class HiveManager {
     const log = join(root, 'log.jsonl');
     if (!existsSync(log)) writeFileSync(log, '', 'utf8');
 
-    // The Claude Code command reference Michael consults (refreshed each bootstrap
-    // so it tracks the bundled list).
-    writeFileSync(join(root, 'COMMANDS.md'), COMMANDS_MD, 'utf8');
+    // The command reference the orchestrator consults (refreshed each bootstrap
+    // so it tracks the bundled list AND the engine the god is running).
+    this.writeCommandsMd(root);
 
     // Keep the churny/ephemeral live files out of the hive git repo.
     const gitignore = join(root, '.gitignore');
@@ -693,6 +709,11 @@ export class HiveManager {
     };
     if (meta.isGod) reg.godId = meta.id;
     this.atomicWriteJson(join(root, 'registry.json'), reg);
+    // ensureHive() above ran BEFORE this write, so on the god's own first spawn
+    // it could not know which engine the orchestrator would be. Refresh now that
+    // the registry says, or a new god reads the previous god's engine until the
+    // next bootstrap.
+    if (meta.isGod) this.writeCommandsMd(root);
 
     this.appendLog({ kind: 'spawn', agentId: meta.id, name: meta.name, isGod: !!meta.isGod });
     // Only logs on an invalid cwd (rare) — not a per-spawn line, so no log spam.
@@ -2820,22 +2841,63 @@ export class HiveManager {
 
 // ─── PROTOCOL.md (written into the hive, readable by every agent) ────────────
 
-/** The Claude Code command reference written to <hive>/COMMANDS.md, rendered from
- *  the SAME source as the UI "commands" tab so they never drift. Leads with the
- *  orchestrator note: slash = own session only, cli = shell/fleet; monitor
- *  siblings via fleet.json (claude agents does NOT see them). */
-function renderCommandsMd(): string {
-  const lines: string[] = [
-    '# Claude Code commands',
-    '',
-    'Reference of the Claude Code commands available to you. Two kinds:',
+/**
+ * The command reference written to <hive>/COMMANDS.md — for the engine the
+ * ORCHESTRATOR is actually running, which is not always Claude.
+ *
+ * THIS FILE HAS ONE READER: THE GOD. Every pointer at it is orchestrator-gated —
+ * the two prompt lines are behind `meta.isGod`, and PROTOCOL.md names it inside
+ * "Fleet monitoring (orchestrator)" — and it is ONE file at the hive root, not
+ * one per agent. No worker is ever sent here.
+ *
+ * It used to render Claude's list unconditionally, so a Codex or Grok
+ * orchestrator was handed another engine's commands under a "# Claude Code
+ * commands" heading: wrong AND authoritative-looking, which is worse than
+ * wrong. Three presets ship a table (claude 12 groups, codex 6, grok 3); the
+ * other ten do not. For those the file SAYS SO rather than going empty or
+ * borrowing Claude's — an empty file tells the orchestrator "no commands",
+ * Claude's tells it "use these", and the second is false and actionable.
+ *
+ * The comment here used to promise this was "rendered from the SAME source as
+ * the UI commands tab so they never drift". There is no such tab: nothing in
+ * src/renderer reads these tables, and upstream v0.4.6 only IMPORTED the Claude
+ * list into CommandCenterPanel without using it. The tab was removed or never
+ * connected; the scaffolding outlived it.
+ *
+ * Deliberately not translated, like PROTOCOL.md: this is prose written for an
+ * agent, not UI copy.
+ */
+function renderCommandsMd(provider: AgentProvider): string {
+  const preset = providerPreset(provider);
+  const groups: CmdGroup[] = commandGroupsForProvider(provider);
+  const lines: string[] = [`# ${preset.label} commands`, ''];
+
+  // Every engine gets this: fleet.json is the hive's own surface, not Claude's.
+  const monitor = 'To MONITOR the other agents in this hive, read `fleet.json` in the hive root (live per-agent tokens, cost, status, last tool, breaker level, inbox backlog) plus `registry.json`.';
+  // …and this tail is true only for Claude Code, so only Claude is told it.
+  const claudeTail = ' `claude agents` does NOT list your hive siblings. Use `claude -p "..." --output-format json` for a one-off headless query.';
+
+  if (groups.length === 0) {
+    lines.push(
+      `${preset.label} does not ship a command reference in this app yet, so there is no list to give you here.`,
+      '',
+      'Nothing else changes: the hive is file-based, `PROTOCOL.md` in the hive root is the contract you work from, and the commands your own engine provides are documented by its vendor.',
+      '',
+      monitor,
+      ''
+    );
+    return lines.join('\n');
+  }
+
+  lines.push(
+    `Reference of the ${preset.label} commands available to you. Two kinds:`,
     '- **slash** commands act ONLY on your own session — you CANNOT run them on another agent\'s terminal.',
     '- **cli** commands run in your shell (Bash) and can target the fleet, spawn, or query.',
     '',
-    'To MONITOR the other agents in this hive, read `fleet.json` in the hive root (live per-agent tokens, cost, status, last tool, breaker level, inbox backlog) plus `registry.json` — `claude agents` does NOT list your hive siblings. Use `claude -p "..." --output-format json` for a one-off headless query.',
+    monitor + (isClaudeProvider(provider) ? claudeTail : ''),
     ''
-  ];
-  for (const g of COMMAND_GROUPS) {
+  );
+  for (const g of groups) {
     lines.push(`## ${g.title}`, '');
     for (const it of g.items) {
       lines.push(`- \`${it.cmd.trim()}\` _(${it.kind})_ — ${it.desc}${it.usage ? ` e.g. \`${it.usage}\`` : ''}`);
@@ -2844,7 +2906,6 @@ function renderCommandsMd(): string {
   }
   return lines.join('\n');
 }
-const COMMANDS_MD = renderCommandsMd();
 
 const PROTOCOL_MD = `# Hive protocol
 
