@@ -3,7 +3,6 @@ import { useStore, selectedAgent } from '@/store/store';
 import { startMockLoop, stopMockLoop } from '@/store/mockEvents';
 import type { HarnessConfig } from '@/store/config';
 import { DEFAULT_ORG_TRIGGER } from '@shared/triggers';
-import { OfficeFloor } from '@/scene/office/OfficeFloor';
 import { useHive } from '@/hooks/useHive';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { useGodNameSync } from '@/i18n/useGodNameSync';
@@ -39,6 +38,21 @@ import { TaskDetailOverlay } from '@/components/TaskDetailOverlay';
 // and the floor↔IDE coordination rides the store (OfficeFloor reads ideOpen),
 // not imports, so nothing else re-anchors the chunk.
 const IdePanel = lazy(() => import('@/ide/IdePanel').then((m) => ({ default: m.IdePanel })));
+// THE PIXI CUT (t-382): OfficeFloor is the ONLY eager importer of pixi.js
+// (Application, Container, Graphics, Ticker, Texture, plus the unsafe-eval
+// shim) — pixi renders nothing until it has a real WebGL context, so there is
+// no way to shrink it further than "not in the boot bundle". Unlike the IDE
+// panel, OfficeFloor mounts unconditionally at boot (it's the always-on main
+// scene), so the Suspense fallback below *will* paint briefly on first load —
+// that's expected and is the whole point of moving pixi off the critical
+// path. The fallback fills the same flex:1 box OfficeFloor renders into
+// (`width:100%, height:100%`) with OfficeFloor's own resting background
+// (colors.ink[900] = #1a1320) so there's no flash-to-white and no layout
+// jump: the parent's position:relative box already has its size before
+// either child paints.
+const OfficeFloor = lazy(() =>
+  import('@/scene/office/OfficeFloor').then((m) => ({ default: m.OfficeFloor }))
+);
 import { useHoldOptionToTalk } from '@/freeflow/holdOption';
 import brandLogo from '@brand/logo.png?url';
 
@@ -408,7 +422,17 @@ export function App() {
         gap: 0
       }}>
         <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative' }}>
-          <OfficeFloor />
+          <Suspense
+            fallback={
+              <div style={{
+                width: '100%', height: '100%',
+                boxShadow: 'var(--cth-panel-border)',
+                background: '#1a1320'
+              }} />
+            }
+          >
+            <OfficeFloor />
+          </Suspense>
           <MemoryPanel />
           {agentCount === 0 && godStatus === 'booting' && <MichaelBooting />}
           {agentCount === 0 && godStatus !== 'booting' && (
