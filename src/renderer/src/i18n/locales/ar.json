@@ -1507,7 +1507,32 @@
     },
     "loadingIde": "loading the IDE…"
   },
-  "editAgent": {
-    "title": "EDIT AGENT"
+  "updateState": {
+    "chip": {
+      "downloadingLabel": "downloading {{percent}}%",
+      "downloadingTitle": "Downloading v{{version}}… {{percent}}%",
+      "restartLabel": "v{{version}} · restart",
+      "restartTitle": "Click to restart and install v{{version}}",
+      "updateLabel": "v{{version}} · update",
+      "updateTitle": "Downloading v{{version}} in the background; click to start it if it has not begun",
+      "downloadLabel": "v{{version}} · download",
+      "downloadTitle": "Click to download v{{version}}, then replace the app you have",
+      "downloadTitleReason": "Click to download v{{version}}, then replace the app you have (this install could not update itself: {{reason}})",
+      "checkingLabel": "checking…",
+      "checkingTitle": "Checking for updates (you're on v{{v}})",
+      "errorLabel": "update check failed",
+      "errorTitle": "{{message}} — click to try again",
+      "latestLabel": "latest",
+      "latestTitle": "v{{v}} is the latest version — click to check again",
+      "idleTitle": "v{{v}} — click to check for updates"
+    },
+    "steps": {
+      "mac1": "Open the .dmg and drag Munder Difflin onto Applications. Choose Replace when asked.",
+      "mac2": "Quit this app, open the new one from Applications, and pick the same project.",
+      "win1": "Quit this app, then run the downloaded setup .exe. It replaces the installed version.",
+      "win2": "Open Munder Difflin again and pick the same project.",
+      "linux1": "Make the downloaded .AppImage executable (chmod +x) and move it over the one you run now.",
+      "linux2": "Quit this app, launch the new AppImage, and pick the same project."
+    }
   }
 }

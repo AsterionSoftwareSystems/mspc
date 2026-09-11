@@ -196,7 +196,7 @@ export function UpdatesSection() {
             pick the same project. On {steps.os}:
           </Trans>
           <ol style={{ margin: '4px 0 0', paddingLeft: 18, color: 'var(--cth-ink-700)' }}>
-            {steps.steps.map((t) => <li key={t}>{t}</li>)}
+            {steps.steps.map((step) => <li key={step.key}>{t(step.key, step.params)}</li>)}
           </ol>
         </div>
       )}

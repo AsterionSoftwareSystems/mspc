@@ -18,6 +18,22 @@ const loadTs = require('./load-ts.cjs');
 const { parseVersion, isNewer, clampPercent, reduceStatus, describeUpdate } =
   loadTs('src/shared/updateState.ts');
 
+// t-474: describeUpdate and manualInstallSteps return i18n keys + params, not
+// English, so the renderer can translate them. `say` resolves a message against
+// the English locale exactly the way i18next would, so the pins below keep their
+// original intent ("the label says restart") instead of being loosened to "some
+// key came back". A key missing from en.json fails loudly.
+const EN = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
+function say(msg) {
+  if (msg === null) return null;
+  const s = msg.key.split('.').reduce((o, k) => (o == null ? o : o[k]), EN);
+  assert.equal(typeof s, 'string', `no English for ${msg.key}`);
+  return s.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, n) => {
+    assert.ok(msg.params && n in msg.params, `${msg.key} needs {{${n}}}`);
+    return String(msg.params[n]);
+  });
+}
+
 test('parseVersion accepts v-prefixed and bare semver, rejects junk', () => {
   assert.deepEqual(parseVersion('0.3.6'), [0, 3, 6]);
   assert.deepEqual(parseVersion('v0.3.6'), [0, 3, 6]);
@@ -76,7 +92,7 @@ test('every actionable state offers the action its label promises', () => {
   const check = (status, expected) => {
     const v = describeUpdate(status, '0.3.6');
     assert.equal(v.action, expected.action, `action for ${status ? status.state : 'null'}`);
-    if ('label' in expected) assert.equal(v.label, expected.label);
+    if ('label' in expected) assert.equal(say(v.label), expected.label);
     if ('busy' in expected) assert.equal(v.busy, expected.busy);
   };
 
@@ -95,22 +111,24 @@ test('every actionable state offers the action its label promises', () => {
 });
 
 test('labels name the version so the badge is self-explanatory', () => {
-  assert.match(describeUpdate({ state: 'available', version: '0.3.7' }, '0.3.6').label, /0\.3\.7/);
-  assert.match(describeUpdate({ state: 'downloaded', version: '0.3.7' }, '0.3.6').label, /restart/i);
-  assert.match(describeUpdate({ state: 'downloading', version: '0.3.7', percent: 42.4 }, '0.3.6').label, /42%/);
+  assert.match(say(describeUpdate({ state: 'available', version: '0.3.7' }, '0.3.6').label), /0\.3\.7/);
+  const staged = describeUpdate({ state: 'downloaded', version: '0.3.7' }, '0.3.6').label;
+  assert.equal(staged.key, 'updateState.chip.restartLabel', 'the restart pin now rides the key');
+  assert.match(say(staged), /restart/i);
+  assert.match(say(describeUpdate({ state: 'downloading', version: '0.3.7', percent: 42.4 }, '0.3.6').label), /42%/);
 });
 
 test('the underlying failure reaches the tooltip instead of being swallowed', () => {
   // This is the regression guard for the v0.3.4-0.3.6 bug: the real error was
   // caught and dropped, leaving "open the releases page" with no explanation.
   const err = describeUpdate({ state: 'error', message: 'Cannot set properties of undefined' }, '0.3.6');
-  assert.match(err.title, /Cannot set properties of undefined/);
+  assert.match(say(err.title), /Cannot set properties of undefined/);
 
   const manual = describeUpdate(
     { state: 'available-manual', version: '0.3.7', url: 'https://x', reason: 'ENOTFOUND github.com' },
     '0.3.6'
   );
-  assert.match(manual.title, /ENOTFOUND github\.com/);
+  assert.match(say(manual.title), /ENOTFOUND github\.com/);
 });
 
 // ---------------------------------------------------------------------------
@@ -195,19 +213,19 @@ test('manual update with a direct installer reads as a download, not a page to h
     { state: 'available-manual', version: '0.4.5', url: 'https://x', downloadUrl: 'https://x/a.dmg' },
     '0.4.4'
   );
-  assert.match(v.label, /download/);
+  assert.match(say(v.label), /download/);
   assert.equal(v.action, 'manual');
   assert.equal(v.tone, 'ready');
   for (const p of ['darwin', 'win32', 'linux']) {
     const s = manualInstallSteps(p);
     assert.equal(s.steps.length, 2);
-    assert.match(s.steps.join(' '), /same project/);
+    assert.match(s.steps.map(say).join(' '), /same project/);
   }
 });
 
 test('just-updated is quiet on the badge and loses to a newer available release', () => {
   const v = describeUpdate({ state: 'just-updated', version: '0.4.5' }, '0.4.5');
-  assert.equal(v.label, 'latest');
+  assert.equal(say(v.label), 'latest');
   const next = reduceStatus(
     { state: 'just-updated', version: '0.4.5' },
     { state: 'available', version: '0.4.6' }

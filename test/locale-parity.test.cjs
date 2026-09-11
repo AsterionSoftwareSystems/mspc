@@ -62,8 +62,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // moved into the new `updates` section (+22).
   // 1229 → 1247, 49 → 50 (t-472, audit #10): the App shell's header tooltips,
   // placeholder panels and IDE loading fallback moved into `appShell` (+18).
-  // 1247 → 1248, 50 → 51 (t-472 addendum): EditAgentModal's title, `editAgent`.
-  assert.equal(EN_KEYS.length, 1248, 'the key count is pinned so a silent gain or loss is visible');
+  // 1247 → 1269, 50 → 51 (t-474): the update chip's labels/titles and the per-OS install
+  // steps moved out of shared/updateState.ts into `updateState` (+22).
+  assert.equal(EN_KEYS.length, 1269, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 51, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

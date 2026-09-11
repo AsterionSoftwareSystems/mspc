@@ -1507,7 +1507,32 @@
     },
     "loadingIde": "cargando el IDE…"
   },
-  "editAgent": {
-    "title": "EDITAR AGENTE"
+  "updateState": {
+    "chip": {
+      "downloadingLabel": "bajando {{percent}}%",
+      "downloadingTitle": "Bajando la v{{version}}… {{percent}}%",
+      "restartLabel": "v{{version}} · reiniciar",
+      "restartTitle": "Tocá para reiniciar e instalar la v{{version}}",
+      "updateLabel": "v{{version}} · actualizar",
+      "updateTitle": "Bajando la v{{version}} en segundo plano; tocá para arrancarla si todavía no empezó",
+      "downloadLabel": "v{{version}} · bajar",
+      "downloadTitle": "Tocá para bajar la v{{version}} y después reemplazá la app que tenés",
+      "downloadTitleReason": "Tocá para bajar la v{{version}} y después reemplazá la app que tenés (esta instalación no se pudo actualizar sola: {{reason}})",
+      "checkingLabel": "buscando…",
+      "checkingTitle": "Buscando actualizaciones (estás en la v{{v}})",
+      "errorLabel": "falló la búsqueda",
+      "errorTitle": "{{message}} — tocá para probar de nuevo",
+      "latestLabel": "al día",
+      "latestTitle": "La v{{v}} es la última versión — tocá para volver a chequear",
+      "idleTitle": "v{{v}} — tocá para buscar actualizaciones"
+    },
+    "steps": {
+      "mac1": "Abrí el .dmg y arrastrá Munder Difflin a Aplicaciones. Elegí Reemplazar cuando te pregunte.",
+      "mac2": "Cerrá esta app, abrí la nueva desde Aplicaciones y elegí el mismo proyecto.",
+      "win1": "Cerrá esta app y ejecutá el instalador .exe que bajaste. Reemplaza la versión instalada.",
+      "win2": "Abrí Munder Difflin de nuevo y elegí el mismo proyecto.",
+      "linux1": "Hacé ejecutable el .AppImage que bajaste (chmod +x) y movelo encima del que usás ahora.",
+      "linux2": "Cerrá esta app, abrí el AppImage nuevo y elegí el mismo proyecto."
+    }
   }
 }

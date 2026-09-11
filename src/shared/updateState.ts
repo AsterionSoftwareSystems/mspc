@@ -63,14 +63,23 @@ export function manualDownloadUrl(status: UpdateStatus, platform: string, arch: 
   return installerUrl(status.version, platform, arch);
 }
 
+/** A piece of user-visible copy, as an i18n key plus its interpolation values.
+ *  This module is shared (main imports it too), so it returns WHAT to say and the
+ *  renderer says it with `t(key, params)` — no i18n in shared/ (t-474). Keys live
+ *  under `updateState.*` in the renderer's locale files. */
+export interface UpdateMsg {
+  key: string;
+  params?: Record<string, string | number>;
+}
+
 export interface UpdateBadgeView {
   /** Extra text beside the version, or null to show the version alone. */
-  label: string | null;
+  label: UpdateMsg | null;
   /** What a click does. 'none' renders the badge non-interactive. */
   action: UpdateAction;
   tone: 'idle' | 'busy' | 'ready' | 'warn';
   /** Tooltip — the only place the underlying error is ever surfaced verbatim. */
-  title: string;
+  title: UpdateMsg;
   busy: boolean;
 }
 
@@ -182,8 +191,9 @@ export function describeUpdate(status: UpdateStatus | null, currentVersion: stri
     // Settings started the automatic download; the chip reports progress and
     // nothing else, so the two paths are not raced against each other.
     return {
-      label: `downloading ${clampPercent(status.percent)}%`, action: 'none', tone: 'busy', busy: true,
-      title: `Downloading v${status.version}… ${clampPercent(status.percent)}%`
+      label: { key: 'updateState.chip.downloadingLabel', params: { percent: clampPercent(status.percent) } },
+      action: 'none', tone: 'busy', busy: true,
+      title: { key: 'updateState.chip.downloadingTitle', params: { version: status.version, percent: clampPercent(status.percent) } }
     };
   }
   const pending = pendingVersion(status, v);
@@ -195,38 +205,48 @@ export function describeUpdate(status: UpdateStatus | null, currentVersion: stri
     // native updater could NOT fetch it, so the user replaces the app by hand.
     if (status?.state === 'downloaded') {
       return {
-        label: `v${pending} · restart`, action: 'restart', tone: 'ready', busy: false,
-        title: `Click to restart and install v${pending}`
+        label: { key: 'updateState.chip.restartLabel', params: { version: pending } },
+        action: 'restart', tone: 'ready', busy: false,
+        title: { key: 'updateState.chip.restartTitle', params: { version: pending } }
       };
     }
     if (status?.state === 'available') {
       return {
-        label: `v${pending} · update`, action: 'download', tone: 'ready', busy: false,
-        title: `Downloading v${pending} in the background; click to start it if it has not begun`
+        label: { key: 'updateState.chip.updateLabel', params: { version: pending } },
+        action: 'download', tone: 'ready', busy: false,
+        title: { key: 'updateState.chip.updateTitle', params: { version: pending } }
       };
     }
-    const why = status?.state === 'available-manual' && status.reason
-      ? ` (this install could not update itself: ${status.reason})` : '';
+    const reason = status?.state === 'available-manual' ? status.reason : undefined;
     return {
-      label: `v${pending} · download`, action: 'manual', tone: 'ready', busy: false,
-      title: `Click to download v${pending}, then replace the app you have${why}`
+      label: { key: 'updateState.chip.downloadLabel', params: { version: pending } },
+      action: 'manual', tone: 'ready', busy: false,
+      title: reason
+        ? { key: 'updateState.chip.downloadTitleReason', params: { version: pending, reason } }
+        : { key: 'updateState.chip.downloadTitle', params: { version: pending } }
     };
   }
   switch (status?.state) {
     case 'checking':
-      return { label: 'checking…', action: 'none', tone: 'busy', busy: true, title: `Checking for updates (you're on v${v})` };
+      return {
+        label: { key: 'updateState.chip.checkingLabel' }, action: 'none', tone: 'busy', busy: true,
+        title: { key: 'updateState.chip.checkingTitle', params: { v } }
+      };
     case 'error':
       return {
-        label: 'update check failed', action: 'check', tone: 'warn', busy: false,
-        title: `${status.message} — click to try again`
+        label: { key: 'updateState.chip.errorLabel' }, action: 'check', tone: 'warn', busy: false,
+        title: { key: 'updateState.chip.errorTitle', params: { message: status.message } }
       };
     case 'not-available':
     case 'just-updated':
       // A check has confirmed it, so say so. Idle (no check yet) stays bare.
-      return { label: 'latest', action: 'check', tone: 'idle', busy: false, title: `v${v} is the latest version — click to check again` };
+      return {
+        label: { key: 'updateState.chip.latestLabel' }, action: 'check', tone: 'idle', busy: false,
+        title: { key: 'updateState.chip.latestTitle', params: { v } }
+      };
     case 'idle':
     default:
-      return { label: null, action: 'check', tone: 'idle', busy: false, title: `v${v} — click to check for updates` };
+      return { label: null, action: 'check', tone: 'idle', busy: false, title: { key: 'updateState.chip.idleTitle', params: { v } } };
   }
 }
 
@@ -322,30 +342,13 @@ export function describeUpdateSettings(
 
 /** What to do with the installer once it has downloaded, per platform. Shown
  *  on the title-bar badge's hover card and in the notice after the click. */
-export function manualInstallSteps(platform: string): { os: string; steps: string[] } {
+export function manualInstallSteps(platform: string): { os: string; steps: UpdateMsg[] } {
+  // `os` stays a plain string: it is the platform's own name, not copy.
   if (platform === 'darwin') {
-    return {
-      os: 'macOS',
-      steps: [
-        'Open the .dmg and drag Munder Difflin onto Applications. Choose Replace when asked.',
-        'Quit this app, open the new one from Applications, and pick the same project.'
-      ]
-    };
+    return { os: 'macOS', steps: [{ key: 'updateState.steps.mac1' }, { key: 'updateState.steps.mac2' }] };
   }
   if (platform === 'win32') {
-    return {
-      os: 'Windows',
-      steps: [
-        'Quit this app, then run the downloaded setup .exe. It replaces the installed version.',
-        'Open Munder Difflin again and pick the same project.'
-      ]
-    };
+    return { os: 'Windows', steps: [{ key: 'updateState.steps.win1' }, { key: 'updateState.steps.win2' }] };
   }
-  return {
-    os: 'Linux',
-    steps: [
-      'Make the downloaded .AppImage executable (chmod +x) and move it over the one you run now.',
-      'Quit this app, launch the new AppImage, and pick the same project.'
-    ]
-  };
+  return { os: 'Linux', steps: [{ key: 'updateState.steps.linux1' }, { key: 'updateState.steps.linux2' }] };
 }

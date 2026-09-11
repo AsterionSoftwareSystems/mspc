@@ -106,8 +106,8 @@ export function UpdateBadge() {
       className="cth-titlebar-nodrag"
       onClick={() => { void onClick(); }}
       disabled={!interactive}
-      title={view.title}
-      aria-label={view.label ? `${view.title}` : t('updates.badge.ariaCheck', { version: __APP_VERSION__ })}
+      title={t(view.title.key, view.title.params)}
+      aria-label={view.label ? t(view.title.key, view.title.params) : t('updates.badge.ariaCheck', { version: __APP_VERSION__ })}
       aria-busy={view.busy || busy}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 6,
@@ -129,7 +129,7 @@ export function UpdateBadge() {
       {view.label && (
         <>
           <span aria-hidden style={{ color: 'var(--cth-ink-500)' }}>·</span>
-          <span style={{ fontWeight: view.tone === 'idle' ? 400 : 600 }}>{view.label}</span>
+          <span style={{ fontWeight: view.tone === 'idle' ? 400 : 600 }}>{t(view.label.key, view.label.params)}</span>
         </>
       )}
     </button>
@@ -158,7 +158,7 @@ export function UpdateBadge() {
           letterSpacing: '.18em', textTransform: 'uppercase', color: 'var(--cth-ink-500)'
         }}>{t('updates.badge.onOs', { os: steps.os })}</div>
         <ol style={{ margin: '4px 0 0', paddingLeft: 18, color: 'var(--cth-ink-700)' }}>
-          {steps.steps.map((t) => <li key={t}>{t}</li>)}
+          {steps.steps.map((step) => <li key={step.key}>{t(step.key, step.params)}</li>)}
         </ol>
       </div>
     )}
@@ -184,7 +184,7 @@ export function UpdateBadge() {
           {t('updates.badge.downloadingBody')}
         </div>
         <ol style={{ margin: '8px 0 0', paddingLeft: 18, color: 'var(--cth-ink-700)' }}>
-          {steps.steps.map((t) => <li key={t}>{t}</li>)}
+          {steps.steps.map((step) => <li key={step.key}>{t(step.key, step.params)}</li>)}
         </ol>
         <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
           <PixelButton variant="ghost" size="sm" onClick={() => setStarted(null)}>{t('updates.badge.gotIt')}</PixelButton>

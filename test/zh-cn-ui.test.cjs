@@ -43,6 +43,33 @@ const QUIT_WARNING_PENDING = [
   'warn.startError', 'warn.keepRunning', 'warn.closingTime', 'warn.killOne', 'warn.killAll'
 ].map((k) => `quitWarning.${k}`);
 // t-472 (audit #7): the update toast and the title-bar badge, same rule.
+// t-474: the update chip labels/titles and per-OS install steps moved out of
+// src/shared/updateState.ts into `updateState.*`. es-AR is done; this language
+// waits for a human, never an invented string.
+const UPDATE_STATE_PENDING = [
+  'updateState.chip.downloadingLabel',
+  'updateState.chip.downloadingTitle',
+  'updateState.chip.restartLabel',
+  'updateState.chip.restartTitle',
+  'updateState.chip.updateLabel',
+  'updateState.chip.updateTitle',
+  'updateState.chip.downloadLabel',
+  'updateState.chip.downloadTitle',
+  'updateState.chip.downloadTitleReason',
+  'updateState.chip.checkingLabel',
+  'updateState.chip.checkingTitle',
+  'updateState.chip.errorLabel',
+  'updateState.chip.errorTitle',
+  'updateState.chip.latestLabel',
+  'updateState.chip.latestTitle',
+  'updateState.chip.idleTitle',
+  'updateState.steps.mac1',
+  'updateState.steps.mac2',
+  'updateState.steps.win1',
+  'updateState.steps.win2',
+  'updateState.steps.linux1',
+  'updateState.steps.linux2',
+];
 const UPDATES_PENDING = [
   'toast.downloadedTitle', 'toast.availableTitle', 'toast.restartHint', 'toast.manualHint',
   'toast.whatsNew', 'toast.readMore', 'toast.star', 'toast.later', 'toast.restarting',
@@ -98,8 +125,8 @@ test('no Chinese string is left as its English source', () => {
     // Chinese waits for a human, never an invented string.
     ...QUIT_WARNING_PENDING,
     ...UPDATES_PENDING,
-    ...APP_SHELL_PENDING,
-    'editAgent.title'                        // t-472 addendum: the Edit Agent dialog title
+    ...UPDATE_STATE_PENDING,
+    ...APP_SHELL_PENDING
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];
