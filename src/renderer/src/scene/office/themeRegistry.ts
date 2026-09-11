@@ -18,7 +18,6 @@ import {
   CAST_BY_NAME,
   getCastFrames,
   DEFAULT_CHARACTER,
-  type CastMember,
   type OfficeCharacterName,
 } from './cast';
 
@@ -109,10 +108,25 @@ export interface PaletteConfig {
   noteColors: Record<string, number>;
 }
 
+/** One roster entry, generic across shows — see `ThemeCastMember` note below. */
+export interface ThemeCastMember {
+  name: string;
+  displayName: string;
+  shirt: string;
+  blurb: string;
+}
+
 /** Per-theme cast loader — the indirection point so a future show can swap its
- *  own roster + sprite frames. The office theme points at cast.ts's exports. */
+ *  own roster + sprite frames. The office theme points at cast.ts's exports.
+ *
+ *  `byName` is typed on `ThemeCastMember`, not on cast.ts's `CastMember` —
+ *  that type's `name` field is `OfficeCharacterName`, so importing it here
+ *  would make this "a future show can swap its own roster" comment false for
+ *  any roster whose names aren't Office cast members (t-456: Knight Rider's
+ *  are not). `CastMember`'s `name` is a subtype of `string`, so every
+ *  existing assignment here (Office, Brooklyn 99) keeps typechecking as-is. */
 export interface ThemeCast {
-  byName: Record<string, CastMember>;
+  byName: Record<string, ThemeCastMember>;
   getFrames: (name: string) => Promise<Texture[][]>;
   defaultCharacter: string;
 }
@@ -210,7 +224,7 @@ export const OFFICE_THEME: ThemeConfig = {
     noteColors: { todo: 0xf2df8a, doing: 0x9ecbf0, blocked: 0xf0a3a3, done: 0xa8e0b0 },
   },
   cast: {
-    byName: CAST_BY_NAME as Record<string, CastMember>,
+    byName: CAST_BY_NAME as Record<string, ThemeCastMember>,
     getFrames: (name: string) => getCastFrames(name as OfficeCharacterName),
     defaultCharacter: DEFAULT_CHARACTER,
   },

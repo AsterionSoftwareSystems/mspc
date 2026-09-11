@@ -1,0 +1,131 @@
+'use strict';
+
+/**
+ * t-456 — the 8-person Knight Rider cast Nicolás and god settled on, as data
+ * ready to plug into a future Knight Rider ThemeConfig. See
+ * hive/research/munder-difflin/t456-elenco-knight-rider-kevin.md for the
+ * episode-by-episode sourcing this data is transcribed from.
+ *
+ * SOURCE-READ, not module-loaded, same house pattern as
+ * settings-one-save.test.cjs: `knightRiderCast.ts` pulls in cast.ts, which
+ * pulls in the real `pixi.js` — and `require('pixi.js')` throws under plain
+ * Node here (ERR_REQUIRE_ESM, deep in pixi's earcut dependency; not this
+ * card's bug, a pre-existing gap in this harness — no jsdom/bundler in the
+ * loop). So this reads the .ts files as text and asserts on them.
+ *
+ * WHAT THIS DOES NOT PROVE: that `getKnightRiderCastFrames` actually paints
+ * anything on screen — that needs a real canvas (jsdom or the running app),
+ * same wall t-377/t-408 already declared. What IS pinned: the cast data is
+ * correct and complete, the placeholder frame-source map has no gaps, and
+ * the ThemeCast type was actually widened to accept a non-Office roster.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const KR_CAST_SRC = read('src/renderer/src/scene/office/knightRiderCast.ts');
+const REGISTRY_SRC = read('src/renderer/src/scene/office/themeRegistry.ts');
+
+function rosterBlock() {
+  const start = KR_CAST_SRC.indexOf('export const KNIGHT_RIDER_CAST');
+  const end = KR_CAST_SRC.indexOf('];', start);
+  assert.ok(start > 0 && end > start, 'could not find the KNIGHT_RIDER_CAST array literal');
+  return KR_CAST_SRC.slice(start, end);
+}
+
+function frameSourceBlock() {
+  const start = KR_CAST_SRC.indexOf('const BORROWED_FRAME_SOURCE');
+  const end = KR_CAST_SRC.indexOf('};', start);
+  assert.ok(start > 0 && end > start, 'could not find BORROWED_FRAME_SOURCE');
+  return KR_CAST_SRC.slice(start, end);
+}
+
+const EXPECTED = [
+  ['devon-miles', 'Devon Miles'],
+  ['michael-knight', 'Michael Knight'],
+  ['bonnie-barstow', 'Bonnie Barstow'],
+  ['rc3', 'RC3'],
+  ['april-curtis', 'April Curtis'],
+  ['wilton-knight', 'Wilton Knight'],
+  ['elliot-sykes', 'Elliot Sykes'],
+  ['stevie', 'Stevie']
+];
+
+test('all 8 characters are present, in the reported iconicity order, Devon first', () => {
+  const block = rosterBlock();
+  const found = [...block.matchAll(/name: '([^']+)', displayName: '([^']+)'/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(found, EXPECTED, 'names/order must match the t-456 report exactly');
+});
+
+test('Garthe Knight is gone; Elliot Sykes replaced him, as god relayed', () => {
+  const block = rosterBlock();
+  assert.doesNotMatch(block, /garthe/i, 'Garthe Knight must not be in the roster');
+  assert.match(block, /Elliot Sykes/, 'Elliot Sykes must be in the roster');
+});
+
+test('David Dalton and Joanna St. John are NOT in the roster — Nicolás has not decided', () => {
+  const block = rosterBlock();
+  assert.doesNotMatch(block, /dalton/i, 'David Dalton must stay out until Nicolás decides');
+  assert.doesNotMatch(block, /st\.? john/i, 'Joanna St. John must stay out until Nicolás decides');
+});
+
+test('every member has a hex shirt color, and none are duplicated', () => {
+  const block = rosterBlock();
+  const colors = [...block.matchAll(/shirt: '(#[0-9a-fA-F]{6})'/g)].map((m) => m[1]);
+  assert.equal(colors.length, 8, 'every one of the 8 entries must declare a shirt color');
+  assert.equal(new Set(colors.map((c) => c.toLowerCase())).size, 8, 'two characters share the same shirt color');
+});
+
+test('the placeholder frame-source map has an entry for every one of the 8 names, no gaps', () => {
+  const block = frameSourceBlock();
+  for (const [name] of EXPECTED) {
+    assert.match(block, new RegExp(`'${name}':\\s*'`),
+      `${name} has no borrowed-frame entry — getKnightRiderCastFrames would silently fall through to the default`);
+  }
+});
+
+test('the default character names a real roster member', () => {
+  const m = KR_CAST_SRC.match(/KR_DEFAULT_CHARACTER: KnightRiderCharacterName = '([^']+)'/);
+  assert.ok(m, 'KR_DEFAULT_CHARACTER declaration not found');
+  assert.ok(EXPECTED.some(([name]) => name === m[1]), `KR_DEFAULT_CHARACTER ('${m[1]}') is not one of the 8`);
+});
+
+test('KNIGHT_RIDER_THEME_CAST is shaped like a real ThemeCast (byName, getFrames, defaultCharacter)', () => {
+  const i = KR_CAST_SRC.indexOf('export const KNIGHT_RIDER_THEME_CAST: ThemeCast');
+  assert.ok(i > 0, 'KNIGHT_RIDER_THEME_CAST must be typed as ThemeCast, ready to assign into a future ThemeConfig.cast');
+  const block = KR_CAST_SRC.slice(i, KR_CAST_SRC.indexOf('};', i));
+  assert.match(block, /byName: KR_CAST_BY_NAME/);
+  assert.match(block, /getFrames: getKnightRiderCastFrames/);
+  assert.match(block, /defaultCharacter: KR_DEFAULT_CHARACTER/);
+});
+
+test('not wired into ThemeId/THEMES yet — t-456 is cast data only, no map/tileset exists', () => {
+  assert.doesNotMatch(REGISTRY_SRC, /knightrider|knight-rider|knightRider/i,
+    'themeRegistry.ts should not reference Knight Rider yet — the theme is not assembled, only its cast');
+});
+
+test('ThemeCast was actually widened to accept a non-Office roster (the type-level half of this fix)', () => {
+  assert.match(REGISTRY_SRC, /export interface ThemeCastMember \{\s*\n\s*name: string;/,
+    'ThemeCastMember.name must be string, not OfficeCharacterName, or a non-Office roster is a type error');
+  assert.match(REGISTRY_SRC, /byName: Record<string, ThemeCastMember>;/,
+    'ThemeCast.byName must be typed on the generic ThemeCastMember');
+  assert.match(REGISTRY_SRC, /byName: CAST_BY_NAME as Record<string, ThemeCastMember>,/,
+    "OFFICE_THEME's own cast assignment must use the widened type too");
+  assert.doesNotMatch(REGISTRY_SRC, /\btype CastMember\b/,
+    "cast.ts's Office-specific CastMember type should no longer be imported here — ThemeCastMember replaced it");
+});
+
+test('control: this file would have caught Garthe still being in the roster', () => {
+  // Not hypothetical — literally what the roster block looked like this
+  // morning, before the swap this card was asked to make.
+  const oldEntry = "{ name: 'garthe-knight', displayName: 'Garthe Knight', shirt: '#6a2630', blurb: 'FLAG antagonist' }";
+  assert.throws(
+    () => assert.doesNotMatch(oldEntry, /garthe/i),
+    /AssertionError/,
+    'sanity: a roster containing Garthe must fail the "Garthe is gone" assertion above'
+  );
+});
