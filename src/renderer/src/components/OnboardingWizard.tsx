@@ -174,12 +174,20 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   // field rendered empty "— leaving the copy above promising a default the user
   // could not accept, and Finish failing with "Pick a harness home folder first."
   //
-  // Suggest the literal `~/HarnessAgents` instead. That is exactly the string
+  // Suggest a literal `~/…` default instead. That is exactly the string shape
   // #140's normalizeHiveHome()/expandTilde() were built to absorb: it is expanded
   // at the config-write boundary AND at ensureHarnessHome's mkdir, so every
   // downstream reader still sees one absolute path. No new IPC surface.
+  //
+  // The folder is ~/MSPCAgents, NOT upstream's ~/HarnessAgents — on purpose
+  // (t-377). On a machine where the upstream app already runs, ~/HarnessAgents
+  // IS the live hive; a fork whose welcome screen pre-fills that path would
+  // undo its own config isolation the moment someone presses Finish. The i18n
+  // descriptions still mention ~/HarnessAgents as prose EXAMPLES — text-only
+  // residue for the next translation batch; the value the user actually
+  // accepts is this one.
   useEffect(() => {
-    if (!home) setHome('~/HarnessAgents');
+    if (!home) setHome('~/MSPCAgents');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -93,6 +93,21 @@ import {
   withCodexRemoteArgs
 } from '../shared/codexRemote';
 
+// CONFIG ISOLATION (t-377) — must run before ready() and before any
+// app.getPath('userData') call. The shipped package.json carries no
+// `productName`, so app.name falls back to `name` = 'munder-difflin' in dev
+// AND packaged — meaning this fork would otherwise read and write the RUNNING
+// upstream app's config dir (~/.config/munder-difflin, where autoUpdate:false
+// lives), and even `npm run dev` would touch it. One call moves all fourteen
+// userData consumers (config.json, harness.db, integration secrets, …) to
+// ~/.config/msp-company at once, and the single-instance lock moves with them,
+// so fork and upstream can run side by side. The visible product name is NOT
+// this string — brand rename is a separate decision Nicolás holds.
+// Known residues, on purpose: the munderdifflin:// deep link stays registered
+// by both apps (hire-link ambiguity, no config risk), and integration secrets
+// do not migrate (a probe build should start without them).
+app.setName('msp-company');
+
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
 
 // Keep the main process alive on an unexpected throw/rejection. The harness is a
