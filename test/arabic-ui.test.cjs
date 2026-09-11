@@ -303,7 +303,8 @@ test('no Arabic string is left as its English source', () => {
     ...QUIT_WARNING_PENDING,
     ...UPDATES_PENDING,
     ...UPDATE_STATE_PENDING,
-    ...APP_SHELL_PENDING
+    ...APP_SHELL_PENDING,
+    'editAgent.title'                        // t-472 addendum: the Edit Agent dialog title
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

@@ -1507,6 +1507,9 @@
     },
     "loadingIde": "loading the IDE…"
   },
+  "editAgent": {
+    "title": "EDIT AGENT"
+  },
   "updateState": {
     "chip": {
       "downloadingLabel": "downloading {{percent}}%",
