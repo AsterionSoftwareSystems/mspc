@@ -1441,8 +1441,8 @@
     "warn": {
       "headlineOne": "{{n}} AGENTE SIGUE CORRIENDO",
       "headlineMany": "{{n}} AGENTES SIGUEN CORRIENDO",
-      "bodyOne": "Cerrar el harness va a terminar la sesión de claude que está corriendo y descartar el avance sin guardar que tenga en memoria. El historial de la conversación de cada sesión se pierde cuando sale el PTY.",
-      "bodyMany": "Cerrar el harness va a terminar las {{n}} sesiones de claude que están corriendo y descartar el avance sin guardar que tengan en memoria. El historial de la conversación de cada sesión se pierde cuando sale el PTY.",
+      "bodyOne": "Cerrar el harness va a terminar la sesión del agente que está corriendo y descartar el avance sin guardar que tenga en memoria. El historial de la conversación de esa sesión se pierde cuando sale el PTY.",
+      "bodyMany": "Cerrar el harness va a terminar las {{n}} sesiones de agentes que están corriendo y descartar el avance sin guardar que tengan en memoria. El historial de la conversación de cada sesión se pierde cuando sale el PTY.",
       "tip": "Dato: la <strong>hora de cierre</strong> es la salida segura — el orquestador hace que cada agente haga commit de su trabajo y guarde su memoria, y la app se cierra sola cuando todo el piso confirmó. Sin pérdida de datos.",
       "startError": "La hora de cierre no pudo arrancar.",
       "keepRunning": "dejalos corriendo",
@@ -1498,7 +1498,7 @@
     "waking": {
       "title": "DESPERTANDO EL PISO",
       "line1": "{{godName}} está marcando tarjeta.",
-      "line2": "La terminal va a aparecer acá cuando esté en su lugar."
+      "line2": "La terminal va a aparecer acá cuando la oficina esté lista."
     },
     "noAgent": {
       "title": "NINGÚN AGENTE SELECCIONADO",

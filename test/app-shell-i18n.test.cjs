@@ -59,3 +59,12 @@ test('es-AR translates every appShell string', () => {
   assert.deepEqual([...en].filter(([k, v]) => es.get(k) === v).map(([k]) => k), [],
     'es-AR appShell strings still in English');
 });
+
+// t-472 follow-up (god): the god name is the user's choice, so the line after it
+// must not guess a pronoun (it said "once he's seated").
+test('the waking line after the god name guesses no pronoun', () => {
+  assert.doesNotMatch(locale('en').appShell.waking.line2, /\b(he|she|they|him|her|them)\b/i,
+    'en waking.line2 guesses a pronoun for a name the user chose');
+  assert.doesNotMatch(locale('es-AR').appShell.waking.line2, /(^|\s)(él|ella)(\s|[.,]|$)/i,
+    'es-AR waking.line2 guesses a pronoun');
+});

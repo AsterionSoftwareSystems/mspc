@@ -1441,8 +1441,8 @@
     "warn": {
       "headlineOne": "{{n}} AGENT STILL RUNNING",
       "headlineMany": "{{n}} AGENTS STILL RUNNING",
-      "bodyOne": "Closing the harness will terminate the running claude session and discard any unsaved progress they were holding in memory. The conversation history inside each session is lost when the PTY exits.",
-      "bodyMany": "Closing the harness will terminate all {{n}} running claude sessions and discard any unsaved progress they were holding in memory. The conversation history inside each session is lost when the PTY exits.",
+      "bodyOne": "Closing the harness will terminate the running agent session and discard any unsaved progress it was holding in memory. The conversation history inside that session is lost when the PTY exits.",
+      "bodyMany": "Closing the harness will terminate all {{n}} running agent sessions and discard any unsaved progress they were holding in memory. The conversation history inside each session is lost when the PTY exits.",
       "tip": "Tip: <strong>closing time</strong> is the safe way out — the orchestrator has every agent commit its work and save its memory, and the app closes itself once the whole floor has confirmed. No data loss.",
       "startError": "Closing time could not start.",
       "keepRunning": "keep them running",
@@ -1498,7 +1498,7 @@
     "waking": {
       "title": "WAKING THE FLOOR",
       "line1": "{{godName}} is clocking in.",
-      "line2": "The terminal will land here once he's seated."
+      "line2": "The terminal will land here once the office is ready."
     },
     "noAgent": {
       "title": "NO AGENT SELECTED",

@@ -81,3 +81,15 @@ test('es-AR translates every quitWarning string', () => {
   assert.ok(es.get('warn.tip').includes('<strong>') && es.get('warn.tip').includes('</strong>'),
     'es-AR tip must keep the <strong> tag the <Trans> component fills');
 });
+
+// t-472 follow-up (god): the copy is engine-neutral and the one-session body is
+// singular. An agent may run claude, codex, gemini…, so "claude session" was
+// wrong for most of them; and "they were holding" was wrong for ONE session.
+test('the quit copy names no engine, and one session is singular', () => {
+  const q = locale('en').quitWarning;
+  for (const [k, v] of leaves(q)) assert.doesNotMatch(v, /claude|codex|gemini/i, `quitWarning.${k} names an engine`);
+  assert.doesNotMatch(q.warn.bodyOne, /\bthey\b|\beach session\b/i, 'the one-session body must be singular');
+  assert.match(q.warn.bodyMany, /all \{\{n\}\} running agent sessions/);
+  const es = locale('es-AR').quitWarning.warn;
+  assert.doesNotMatch(`${es.bodyOne} ${es.bodyMany}`, /claude/i, 'es-AR still names claude');
+});
