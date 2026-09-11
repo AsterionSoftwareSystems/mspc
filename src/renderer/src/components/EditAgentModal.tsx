@@ -101,14 +101,15 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
         zIndex: 500
       }}
     >
-      {/* Same box as Add Agent (940 / 95vw / 86vh). They are the two halves of
-          one job — describe an agent — and a tall narrow dialog next to a wide
-          one reads as two unrelated screens. */}
+      {/* Same box as Add Agent (940 / 95vw / min(720px, 80vh), gap 12). They are
+          the two halves of one job — describe an agent — and a tall narrow
+          dialog next to a wide one reads as two unrelated screens. Kept in step
+          with AddAgentModal's column by test/edit-agent-twin.test.cjs (t-468 #9). */}
       <div onClick={(e) => e.stopPropagation()} style={{ width: 940, maxWidth: '95vw' }}>
         <PixelPanel variant="dialog" title="EDIT AGENT" style={{ padding: 16 }} noPadding>
           <div style={{
-            display: 'flex', flexDirection: 'column', gap: 14,
-            padding: 16, maxHeight: '86vh', overflowY: 'auto'
+            display: 'flex', flexDirection: 'column', gap: 12,
+            padding: 16, height: 'min(720px, 80vh)', overflowY: 'auto'
           }}>
             {/* Two columns so the extra width is used rather than padded.
                 Identity and Engine are short field lists; Briefing is free
@@ -280,7 +281,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 'auto' }}>
               <PixelButton variant="ghost" size="md" onClick={onClose}>cancel</PixelButton>
               <div style={{ flex: 1 }} />
               <PixelButton variant="primary" size="md" onClick={save}>save changes</PixelButton>
