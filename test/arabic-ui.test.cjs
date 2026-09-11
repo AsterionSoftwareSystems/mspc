@@ -205,6 +205,18 @@ test('every locale has exactly the same key tree', () => {
   assert.ok(e.size > 1000, `sanity: only ${e.size} keys found`);
 });
 
+// t-472: the 24 QuitWarningModal keys, named one by one (not derived from the
+// section) so translating one makes the stale check below point at it.
+const QUIT_WARNING_PENDING = [
+  'titleQuit', 'titleClosing',
+  'closing.headlineComplete', 'closing.headlineTimeout', 'closing.headlineRunning',
+  'closing.bodyComplete', 'closing.bodyRunning', 'closing.progress', 'closing.progressWaiting',
+  'closing.noWorkers', 'closing.timeoutHint', 'closing.cancel', 'closing.forceQuit',
+  'killing',
+  'warn.headlineOne', 'warn.headlineMany', 'warn.bodyOne', 'warn.bodyMany', 'warn.tip',
+  'warn.startError', 'warn.keepRunning', 'warn.closingTime', 'warn.killOne', 'warn.killAll'
+].map((k) => `quitWarning.${k}`);
+
 test('no Arabic string is left as its English source', () => {
   // A copied English string is worse than a missing one: a missing key falls
   // back to English deliberately, a copied one looks translated and is not.
@@ -240,7 +252,10 @@ test('no Arabic string is left as its English source', () => {
     'queueComposer.ffClickOrHoldAlt',
     'queueComposer.ffHoldHintAlt',
     'onboarding.welcome.features.engines.label',     // the count removed
-    'onboarding.welcome.features.engines.descPlain'
+    'onboarding.welcome.features.engines.descPlain',
+    // t-472: QuitWarningModal moved out of hard-coded English. es-AR is done;
+    // Arabic waits for a human, never an invented string.
+    ...QUIT_WARNING_PENDING
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

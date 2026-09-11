@@ -1420,5 +1420,35 @@
     "viewSource": "查看源码",
     "loading": "正在加载图片…",
     "decodeFailed": "无法解码此图片——文件可能已损坏或扩展名有误"
+  },
+  "quitWarning": {
+    "titleQuit": "QUITTING NOW?",
+    "titleClosing": "CLOSING TIME",
+    "closing": {
+      "headlineComplete": "FLOOR SAVED — SEE YOU TOMORROW",
+      "headlineTimeout": "STILL WRAPPING UP…",
+      "headlineRunning": "WRAPPING UP THE FLOOR",
+      "bodyComplete": "Every agent saved its memory and the orchestrator confirmed the shutdown. The harness closes itself in a moment.",
+      "bodyRunning": "The orchestrator broadcast closing time. Every worker parks its work, saves its memory, and reports back — the app closes only after the orchestrator confirms nothing will be lost.",
+      "progress": "{{acked}} / {{total}} WORKERS CONFIRMED",
+      "progressWaiting": "{{acked}} / {{total}} WORKERS CONFIRMED — WAITING FOR THE ORCHESTRATOR",
+      "noWorkers": "NO WORKERS ON THE FLOOR — WAITING FOR THE ORCHESTRATOR",
+      "timeoutHint": "This is taking a while (an agent may be mid-compaction or deep in a tool call). Keep waiting, or force quit and accept the data loss.",
+      "cancel": "cancel — back to work",
+      "forceQuit": "force quit now"
+    },
+    "killing": "killing...",
+    "warn": {
+      "headlineOne": "{{n}} AGENT STILL RUNNING",
+      "headlineMany": "{{n}} AGENTS STILL RUNNING",
+      "bodyOne": "Closing the harness will terminate the running claude session and discard any unsaved progress they were holding in memory. The conversation history inside each session is lost when the PTY exits.",
+      "bodyMany": "Closing the harness will terminate all {{n}} running claude sessions and discard any unsaved progress they were holding in memory. The conversation history inside each session is lost when the PTY exits.",
+      "tip": "Tip: <strong>closing time</strong> is the safe way out — the orchestrator has every agent commit its work and save its memory, and the app closes itself once the whole floor has confirmed. No data loss.",
+      "startError": "Closing time could not start.",
+      "keepRunning": "keep them running",
+      "closingTime": "closing time",
+      "killOne": "kill it & quit",
+      "killAll": "kill all & quit"
+    }
   }
 }

@@ -56,8 +56,10 @@ const LOCALES = fs.readdirSync(DIR)
 test('English itself is a sane baseline: keys, sections, and no empty strings', () => {
   // 1175 → 1183 (t-437): six keys that stated one platform's thing on every
   // platform were split into per-platform variants (+8). Deliberate, not silent.
-  assert.equal(EN_KEYS.length, 1183, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 47, 'top-level sections');
+  // 1183 → 1207, 47 → 48 sections (t-472): QuitWarningModal's hard-coded English
+  // moved into the new `quitWarning` section (+24).
+  assert.equal(EN_KEYS.length, 1207, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 48, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

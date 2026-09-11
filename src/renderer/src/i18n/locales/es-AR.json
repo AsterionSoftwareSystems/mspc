@@ -1420,5 +1420,35 @@
     "viewSource": "ver fuente",
     "loading": "cargando imagen…",
     "decodeFailed": "no se pudo decodificar esta imagen — el archivo puede estar corrupto o mal nombrado"
+  },
+  "quitWarning": {
+    "titleQuit": "¿YA TE VAS?",
+    "titleClosing": "HORA DE CIERRE",
+    "closing": {
+      "headlineComplete": "PISO GUARDADO — HASTA MAÑANA",
+      "headlineTimeout": "TODAVÍA CERRANDO…",
+      "headlineRunning": "CERRANDO EL PISO",
+      "bodyComplete": "Cada agente guardó su memoria y el orquestador confirmó el cierre. El harness se cierra solo en un momento.",
+      "bodyRunning": "El orquestador anunció la hora de cierre. Cada trabajador deja su trabajo en orden, guarda su memoria y avisa — la app se cierra recién cuando el orquestador confirma que no se va a perder nada.",
+      "progress": "{{acked}} / {{total}} TRABAJADORES CONFIRMARON",
+      "progressWaiting": "{{acked}} / {{total}} TRABAJADORES CONFIRMARON — ESPERANDO AL ORQUESTADOR",
+      "noWorkers": "NO HAY TRABAJADORES EN EL PISO — ESPERANDO AL ORQUESTADOR",
+      "timeoutHint": "Esto está tardando (puede que un agente esté compactando o metido en una llamada a una herramienta). Seguí esperando, o forzá la salida y aceptá perder datos.",
+      "cancel": "cancelar — volver al trabajo",
+      "forceQuit": "forzar la salida ya"
+    },
+    "killing": "matando...",
+    "warn": {
+      "headlineOne": "{{n}} AGENTE SIGUE CORRIENDO",
+      "headlineMany": "{{n}} AGENTES SIGUEN CORRIENDO",
+      "bodyOne": "Cerrar el harness va a terminar la sesión de claude que está corriendo y descartar el avance sin guardar que tenga en memoria. El historial de la conversación de cada sesión se pierde cuando sale el PTY.",
+      "bodyMany": "Cerrar el harness va a terminar las {{n}} sesiones de claude que están corriendo y descartar el avance sin guardar que tengan en memoria. El historial de la conversación de cada sesión se pierde cuando sale el PTY.",
+      "tip": "Dato: la <strong>hora de cierre</strong> es la salida segura — el orquestador hace que cada agente haga commit de su trabajo y guarde su memoria, y la app se cierra sola cuando todo el piso confirmó. Sin pérdida de datos.",
+      "startError": "La hora de cierre no pudo arrancar.",
+      "keepRunning": "dejalos corriendo",
+      "closingTime": "hora de cierre",
+      "killOne": "matarlo y salir",
+      "killAll": "matar todos y salir"
+    }
   }
 }
