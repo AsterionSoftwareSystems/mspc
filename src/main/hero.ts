@@ -17,10 +17,31 @@ const HERO_URL =
 /** Plan copy and sponsors change on a human timescale. */
 const TTL_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * The fork does not fetch this card from upstream.
+ *
+ * HERO_URL is upstream's repository, and this payload exists precisely so that
+ * it "can change without a release" — which, in a fork, means upstream deciding
+ * what the fork's Settings dialog says: its plan copy, a sponsor, a notice. The
+ * fetch fires whenever the card mounts and the cache is older than TTL_MS, so it
+ * is not a one-off: it recurs every six hours for as long as Settings is opened.
+ * The first launch of this fork fetched it at 10:09.
+ *
+ * The card is NOT removed. It renders DEFAULT_HERO, the copy compiled into the
+ * app — which is what it already fell back to whenever the network failed. The
+ * cache is ignored on purpose too: a hero.json already on disk came from
+ * upstream, so serving it would still be upstream's words in the fork's dialog.
+ * `stale: false` because this is the fork's final answer, not a degraded one.
+ *
+ * Same criterion as UPDATES_DISABLED in updater.ts: the build decision wins.
+ */
+const HERO_REMOTE_DISABLED = true;
+
 export async function loadHero(
   cachePath: string,
   opts: { force?: boolean } = {}
 ): Promise<{ hero: HeroPayload; fetchedAt: number; stale: boolean }> {
+  if (HERO_REMOTE_DISABLED) return { hero: DEFAULT_HERO, fetchedAt: 0, stale: false };
   let cached: { hero: HeroPayload; fetchedAt: number } | null = null;
   try {
     if (existsSync(cachePath)) cached = JSON.parse(readFileSync(cachePath, 'utf8'));
