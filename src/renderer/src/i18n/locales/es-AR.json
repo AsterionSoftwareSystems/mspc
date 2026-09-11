@@ -589,7 +589,7 @@
   },
   "onboarding": {
     "titles": {
-      "persona": "BIENVENIDO A MUNDER DIFFLIN",
+      "persona": "BIENVENIDO A {{forkName}}",
       "welcome": "CONOCÉ TU OFICINA",
       "home": "PASO 1 DE 4 · CASA DEL HARNESS",
       "homePlain": "PASO 1 DE 4 · UNA CASA PARA LA APP",
