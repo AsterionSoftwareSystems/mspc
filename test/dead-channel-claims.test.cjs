@@ -86,6 +86,36 @@ test('the dead receiver itself is KEPT — this is about the comment, not a dele
   assert.match(preload, /onHiveEnqueue:/, 'and so was the API it is exposed under');
 });
 
+/** Call sites of a name, comments stripped, excluding its own definition line. */
+function callersOf(name) {
+  const re = new RegExp(`\\b${name}\\s*\\(`);
+  const decl = new RegExp(`(function|private|public|async)\\s+${name}\\s*\\(|\\b${name}\\s*\\([^)]*\\)\\s*:`);
+  const out = [];
+  for (const [rel, code] of sources()) {
+    code.split('\n').forEach((line, i) => {
+      if (re.test(line) && !decl.test(line)) out.push(`${rel}:${i + 1}`);
+    });
+  }
+  return out;
+}
+
+test('drainForStop has NO callers — the whole Stop→drain family of claims rests on this', () => {
+  // Four preset comments described a "Stop→drain" in the present tense: codex,
+  // antigravity, opencode and crush. They are all false for ONE reason, and this
+  // is it — the function that would return the continuation is never called, by
+  // anyone, on any bridge. Pinned so that re-wiring it forces those comments to
+  // change back rather than leaving four new lies.
+  //
+  // POSITIVE CONTROL FIRST: an absence is only a measurement if the counter can
+  // find a presence. installCodexHooks is the neighbour with a real caller.
+  const live = callersOf('installCodexHooks');
+  assert.ok(live.length > 0,
+    'the caller counter found none for a method that HAS one — it is measuring its own blindness');
+
+  assert.deepEqual(callersOf('drainForStop'), [],
+    'drainForStop is wired again — the preset comments saying Stop→drain is gone must change with it');
+});
+
 /** A HookServer wired with the smallest collaborators its own constructor
  *  documents as "optional so tests can omit it" — plus the few methods the
  *  dispatch calls unconditionally, learned by running it. */

@@ -427,7 +427,18 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     autoFlag: '--dangerously-skip-permissions',
     hiveAware: false,
     hookBridge: 'agy', // installAgyHooks() → ~/.gemini/.../hooks.json (translating shim)
-    canReceiveInbox: true, // via the agy-hook bridge (Stop→drain); verified agy honors hook decisions
+    // `true` is right — mail does reach an agy worker — but NOT by the mechanism
+    // this used to name. It said "via the agy-hook bridge (Stop→drain)". Measured
+    // in t-429: `drainForStop` (hive.ts:1118) has ZERO callers — one mention in
+    // the whole tree with comments stripped, its own definition — and hooks.ts:220
+    // answers Stop and SubagentStop with `{}` on both paths. No hook returns a
+    // continuation for any provider.
+    // What the Stop event still does is real and is the actual chain: it drives
+    // status → idle (hooks.ts:227-228), and idle is what arms the renderer's
+    // guarded inbox-wake. So it is Stop → idle → renderer nudge, not Stop → drain.
+    // The second half stands as written: agy honours hook decisions, which is why
+    // the translating shim is worth having at all.
+    canReceiveInbox: true,
     initialPromptFlag: '-i', // agy --prompt-interactive: orient the session, then continue
     recommendedOrchestratorModel: 'Gemini 3.1 Pro (High)', // agy takes the display-name label
     resumeFlag: '--conversation' // agy: resume a previous conversation by ID
@@ -477,11 +488,22 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     hiveAware: false, // no --append-system-prompt/--settings; protocol rides in via --prompt
     // NATIVE PLUGIN bridge (god Decision 1): OpenCode has no Claude-shaped Stop hook,
     // but its plugin API DOES expose a real lifecycle event (session.idle). A bundled
-    // per-agent plugin drains the inbox on idle and posts HIVE_SOCK payloads — the
-    // same Stop→drain semantics as codex's hooks, provider-agnostic, no traffic
+    // per-agent plugin posts HIVE_SOCK payloads on it — provider-agnostic, no traffic
     // interception. Modeled as a `hooks` bridge with a new `opencode` shim so it
     // reuses the existing hooks dispatch arm (installOpenCodePlugin, sibling of
     // installCodexHooks). The config-injection proxy is the documented fallback only.
+    //
+    // This used to say the plugin "drains the inbox on idle — the same Stop→drain
+    // semantics as codex's hooks". Both halves were wrong, and in the same way.
+    // Measured (t-429): the plugin posts `{hook_event_name:'Stop'}` on session.idle
+    // (hive.ts, OPENCODE_PLUGIN), that lands on hooks.ts:220, and that arm returns
+    // `{}` — `drainForStop` (hive.ts:1118) has ZERO callers anywhere. So it is not
+    // the same semantics as codex's hooks, and codex's hooks do not have those
+    // semantics either: the continuation was removed for everyone, on purpose.
+    // What the Stop post really buys is status → idle, which arms the renderer's
+    // guarded inbox-wake. installOpenCodePlugin already says exactly this two
+    // hundred lines away ("the agent's only inbox drain becomes the renderer
+    // nudge"); this comment is the one that had not caught up.
     bridge: { kind: 'hooks', shim: 'opencode' },
     // god-eligible. NOTE: the plugin bridge is architecturally verified (event surface
     // + payload contract) but its live runtime (auto-load + session.idle firing +
@@ -529,8 +551,18 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // Crush — Charmbracelet's Go TUI coding agent (charmbracelet/crush), successor to
     // the archived Go opencode-ai/opencode. Non-hiveAware. Its hook surface is
     // Claude-shaped but exposes ONLY PreToolUse today (NO Stop/SessionEnd) — so a
-    // hooks bridge can't drain on turn-end. Hence a PROXY bridge (qwen tier): a
-    // loopback sidecar observes its LLM traffic and SYNTHESIZES the Stop→drain.
+    // hooks bridge has no turn-end event at all. Hence a PROXY bridge (qwen tier):
+    // a loopback sidecar observes its LLM traffic and SYNTHESIZES a Stop.
+    //
+    // The synthesis is real; what it used to be called was not. This said the
+    // sidecar "SYNTHESIZES the Stop→drain", which reads as if the synthetic event
+    // then drains the inbox. Measured (t-429): the sidecar emits
+    // `{hook_event_name:'Stop'}` (hive.ts:3295, PROXY_BRIDGE_SHIM) into the same
+    // socket every other bridge uses, hooks.ts:220 answers it with `{}`, and
+    // `drainForStop` (hive.ts:1118) has ZERO callers. The synthetic Stop earns
+    // status → idle, and idle is what arms the renderer's guarded inbox-wake —
+    // which is how mail actually arrives. Worth keeping and worth naming right:
+    // a CLI with no turn-end event gets one, and that is the whole point.
     id: 'crush',
     label: 'Crush · Charm',
     defaultCommand: 'crush',
