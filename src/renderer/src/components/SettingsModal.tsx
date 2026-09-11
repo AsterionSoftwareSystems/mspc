@@ -482,7 +482,15 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setAutoCompactPending(next);
   };
 
-  // ─── Auto-update (default ON; gates main's updater checks entirely) ────────
+  // ─── Auto-update ────────────────────────────────────────────────────────────
+  // This used to say "default ON; gates main's updater checks entirely". Both
+  // halves are false in the fork: the default is now `false` (main/config.ts), and
+  // this preference gates NOTHING — the build decides first. UPDATES_DISABLED in
+  // updater.ts returns before any check runs, so a user who flips this ON gets no
+  // update, and one who sees it ON on an older install is looking at a preference
+  // the build will never honour. The toggle does not yet say so on screen: the
+  // renderer has no read-only signal for "updates are disabled by the build", and
+  // adding one means touching updater.ts (t-450, reported).
   const [autoUpdateOn, setAutoUpdateOn] = useState<boolean>(config.autoUpdate !== false);
   const toggleAutoUpdate = async () => {
     const next = !autoUpdateOn;

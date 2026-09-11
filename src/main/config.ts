@@ -444,7 +444,22 @@ const DEFAULTS: HarnessConfig = {
   missions: [OPS_STANDUP_MISSION],
   notifications: false,
   strongKeepalive: false,
-  autoUpdate: true,
+  // FALSE, because the fork's BUILD refuses updates (UPDATES_DISABLED in
+  // updater.ts) and a default of `true` recorded a preference the build will
+  // never honour — a flag that lies at rest. Jim's forensics on a real first
+  // boot (t-448) found config.json born with `autoUpdate: true`, and Settings
+  // read it straight into an ON toggle that could not do anything.
+  //
+  // WHAT THIS REACHES, stated rather than implied: defaults are merged at read
+  // (`{...DEFAULTS, ...parsed}`) and written to disk on first boot, so this fixes
+  // NEW installs and any config missing the key. It does NOT rewrite a config that
+  // already says `true` — that value is indistinguishable from a user's choice,
+  // and silently flipping a stored preference is not this file's call. Those
+  // installs still need the toggle to tell the truth on its own (t-450, reported).
+  //
+  // If the fork ever restores updates, this goes back to `true` together with
+  // UPDATES_DISABLED and electron-builder's `publish:` — on purpose, in one change.
+  autoUpdate: false,
   telemetryEnabled: true,
   multiWindow: true,
   tvShowOffices: false,
