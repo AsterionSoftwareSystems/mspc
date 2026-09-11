@@ -98,7 +98,7 @@
     "openDetail": "abrir el detalle completo de la tarea",
     "dismissTitle": "descartar — sacarlo del tablero PREGUNTAME sin responder (el historial queda)",
     "dismissAria": "descartar esta pregunta",
-    "answerPlaceholder": "Tu respuesta — o 'done', con el resultado… (Ctrl+Enter para mandar)",
+    "answerPlaceholder": "Tu respuesta — o 'done', con el resultado… (Cmd/Ctrl+Enter para mandar)",
     "sending": "mandando…",
     "respond": "responder y desbloquear",
     "viewAnswers": "VER {{count}} RESPUESTA ANTERIOR",
@@ -226,7 +226,9 @@
     "general": {
       "homeFolder": "Carpeta casa",
       "environment": "Entorno",
-      "keepAwake": "Mantener la Mac despierta mientras corren los agentes",
+      "keepAwakeMac": "Mantener la Mac despierta mientras corren los agentes",
+      "keepAwakeWindows": "Mantener la PC despierta mientras corren los agentes",
+      "keepAwakeLinux": "Mantener la compu despierta mientras corren los agentes",
       "keepAwakeDesc": "Impide que se duerma la pantalla, así los horarios y las terminales siguen disparando a tiempo. Gasta batería — mejor enchufada.",
       "simpleMode": "Explicar las cosas simple",
       "simpleModeDesc": "Los agentes te resumen en criollo en vez de con jerga de ingeniería.",
@@ -355,7 +357,8 @@
       "model": "Modelo",
       "fast": "whisper-large-v3-turbo (rápido)",
       "accurate": "whisper-large-v3 (preciso)",
-      "freeFlowHint": "Hay dos formas de dictar: tocá el botón del micrófono arriba de Enviar en el compositor de la cola (tocá para grabar, tocá de nuevo para transcribir), o —mientras estés mirando la terminal de cualquier agente— mantené Option (⌥) para hablar y soltá para transcribir. De las dos formas el texto cae en el borrador del compositor para que lo revises antes de mandarlo. macOS te va a pedir permiso del micrófono la primera vez que grabes.",
+      "freeFlowHintMac": "Hay dos formas de dictar: tocá el botón del micrófono arriba de Enviar en el compositor de la cola (tocá para grabar, tocá de nuevo para transcribir), o —mientras estés mirando la terminal de cualquier agente— mantené cualquiera de las dos Option (⌥) para hablar y soltá para transcribir. De las dos formas el texto cae en el borrador del compositor para que lo revises antes de mandarlo.",
+      "freeFlowHintAlt": "Hay dos formas de dictar: tocá el botón del micrófono arriba de Enviar en el compositor de la cola (tocá para grabar, tocá de nuevo para transcribir), o —mientras estés mirando la terminal de cualquier agente— mantené la tecla Alt izquierda para hablar y soltá para transcribir. La Alt derecha también sirve en distribuciones sin AltGr; donde es AltGr escribe caracteres, así que nunca abre el micrófono. De las dos formas el texto cae en el borrador del compositor para que lo revises antes de mandarlo.",
       "realtime": "{{godName}} en tiempo real",
       "voiceChat": "Charla por voz con {{godName}}",
       "voiceChatDesc": "Hablale al orquestador en tiempo real. Prendelo desde la pestaña de {{godName}}; acá elegís qué micrófono y qué parlante usa el circuito de voz.",
@@ -440,7 +443,9 @@
     "hideClosed": "ocultar agentes cerrados",
     "directories": "DIRECTORIOS",
     "noRepos": "No hay repos registrados.",
-    "openInTerminal": "Abrir en Terminal.app",
+    "openInTerminalMac": "Abrir en Terminal.app",
+    "openInTerminalWindows": "Abrir una terminal acá todavía no está conectado en Windows",
+    "openInTerminalLinux": "Abrir en tu terminal ($TERMINAL, o si no la del sistema)",
     "issues": "ISSUES",
     "fetching": "trayendo…",
     "fetchIssues": "Traer issues",
@@ -611,9 +616,9 @@
       "desc": "Tu clon coordina una colmena de agentes de IA que programan — persistentes, observables y todos locales. Esto es lo que hay adentro:",
       "features": {
         "engines": {
-          "label": "ONCE MOTORES, UNA OFICINA",
+          "label": "TUS MOTORES, UNA OFICINA",
           "desc": "Claude Code, Codex, Grok, Kimi, Antigravity, Qwen, OpenCode, Crush, pi, Copilot y Cursor — agentes vivos en un mismo piso.",
-          "descPlain": "Once asistentes de IA — Claude, Codex, Cursor, Gemini, Grok y más — trabajando codo a codo en una oficina compartida."
+          "descPlain": "Asistentes de IA de muchos laboratorios — Claude, Codex, Cursor, Gemini, Grok y más — trabajando codo a codo en una oficina compartida."
         },
         "clone": {
           "label": "{{godName}} ES TU CLON",
@@ -1334,15 +1339,18 @@
     "removeFromQueue": "Sacar de la cola",
     "ffNoKeyTitle": "El dictado necesita una clave gratis de la API de Groq. Tocá el signo de info para ver los pasos.",
     "ffStopTranscribe": "Frenar y transcribir",
-    "ffTitle": "Free Flow — dictá a la cola. Tocá, o mantené apretado Option (⌥).",
+    "ffTitleMac": "Free Flow — dictá a la cola. Tocá, o mantené apretado Option (⌥).",
+    "ffTitleAlt": "Free Flow — dictá a la cola. Tocá, o mantené apretada la Alt izquierda.",
     "stop": "frenar",
     "ffHowEnable": "¿Cómo activo el dictado?",
     "ffSetupTitle": "Configurar el dictado",
     "ffSetupIntro": "Hablá en vez de escribir. Groq lo transcribe, y su plan gratis alcanza para esto — sin tarjeta, sin costo.",
     "ffCreateKey": "Creá una clave gratis en",
     "ffPasteKey": "Pegala en Ajustes → Voz → Clave de API de Groq",
-    "ffClickOrHold": "Tocá voz, o mantené apretada la tecla Option derecha para hablar",
-    "ffHoldHint": "Mantenela SOLA un momento para arrancar; soltala para transcribir al compositor, donde podés editar antes de mandar. Sirve cualquiera de las dos Option, y las combinaciones Option+tecla siguen llegando a la terminal sin tocar."
+    "ffClickOrHoldMac": "Tocá voz, o mantené apretada cualquiera de las dos Option para hablar",
+    "ffClickOrHoldAlt": "Tocá voz, o mantené apretada la tecla Alt izquierda para hablar",
+    "ffHoldHintMac": "Mantenela SOLA un momento para arrancar; soltala para transcribir al compositor, donde podés editar antes de mandar. Sirve cualquiera de las dos Option, y las combinaciones Option+tecla siguen llegando a la terminal sin tocar.",
+    "ffHoldHintAlt": "Mantenela SOLA un momento para arrancar; soltala para transcribir al compositor, donde podés editar antes de mandar. La Alt derecha también sirve en distribuciones sin AltGr — una tecla AltGr escribe caracteres y nunca abre el micrófono. Las combinaciones Alt+tecla siguen llegando a la terminal sin tocar."
   },
   "idePanel": {
     "workspace": "espacio de trabajo de {{name}}",

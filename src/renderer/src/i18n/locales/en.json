@@ -98,7 +98,7 @@
     "openDetail": "open the full task detail",
     "dismissTitle": "dismiss — clear this off the ASK ME board without answering (history kept)",
     "dismissAria": "dismiss this ask",
-    "answerPlaceholder": "Your answer — or 'done', with the result… (Ctrl+Enter to send)",
+    "answerPlaceholder": "Your answer — or 'done', with the result… (Cmd/Ctrl+Enter to send)",
     "sending": "sending…",
     "respond": "respond & unblock",
     "viewAnswers": "VIEW {{count}} EARLIER ANSWER",
@@ -226,7 +226,9 @@
     "general": {
       "homeFolder": "Home folder",
       "environment": "Environment",
-      "keepAwake": "Keep Mac awake while agents run",
+      "keepAwakeMac": "Keep Mac awake while agents run",
+      "keepAwakeWindows": "Keep PC awake while agents run",
+      "keepAwakeLinux": "Keep computer awake while agents run",
       "keepAwakeDesc": "Blocks display sleep so schedules and terminals keep firing on time. Costs battery — best on AC.",
       "simpleMode": "Explain things simply",
       "simpleModeDesc": "Agents brief you in plain language instead of engineering shorthand.",
@@ -355,7 +357,8 @@
       "model": "Model",
       "fast": "whisper-large-v3-turbo (fast)",
       "accurate": "whisper-large-v3 (accurate)",
-      "freeFlowHint": "Two ways to dictate: click the mic button above Send in the queue composer (click to record, click again to transcribe), or — while viewing any agent's terminal — hold Option (⌥) to talk and release to transcribe. Either way the text lands in the composer draft for you to review before sending. macOS will ask for microphone permission the first time you record.",
+      "freeFlowHintMac": "Two ways to dictate: click the mic button above Send in the queue composer (click to record, click again to transcribe), or — while viewing any agent's terminal — hold either Option (⌥) key to talk and release to transcribe. Either way the text lands in the composer draft for you to review before sending.",
+      "freeFlowHintAlt": "Two ways to dictate: click the mic button above Send in the queue composer (click to record, click again to transcribe), or — while viewing any agent's terminal — hold the left Alt key to talk and release to transcribe. The right Alt works too on layouts without AltGr; where it is AltGr it types characters, so it never opens the mic. Either way the text lands in the composer draft for you to review before sending.",
       "realtime": "Realtime {{godName}}",
       "voiceChat": "Voice chat with {{godName}}",
       "voiceChatDesc": "Talk to the orchestrator in real time. Toggle it on from {{godName}}'s tab; choose which microphone and speaker the voice loop uses here.",
@@ -440,7 +443,9 @@
     "hideClosed": "hide closed agents",
     "directories": "DIRECTORIES",
     "noRepos": "No registered repos.",
-    "openInTerminal": "Open in Terminal.app",
+    "openInTerminalMac": "Open in Terminal.app",
+    "openInTerminalWindows": "Opening a terminal here is not wired up on Windows yet",
+    "openInTerminalLinux": "Open in your terminal ($TERMINAL, else the system default)",
     "issues": "ISSUES",
     "fetching": "fetching…",
     "fetchIssues": "Fetch issues",
@@ -611,9 +616,9 @@
       "desc": "Your clone coordinates a hive of AI coding agents — persistent, watchable, all local. Here's what's inside:",
       "features": {
         "engines": {
-          "label": "ELEVEN ENGINES, ONE OFFICE",
+          "label": "YOUR ENGINES, ONE OFFICE",
           "desc": "Claude Code, Codex, Grok, Kimi, Antigravity, Qwen, OpenCode, Crush, pi, Copilot & Cursor — live agents on one floor.",
-          "descPlain": "Eleven AI assistants — Claude, Codex, Cursor, Gemini, Grok and more — working side by side in one shared office."
+          "descPlain": "AI assistants from many labs — Claude, Codex, Cursor, Gemini, Grok and more — working side by side in one shared office."
         },
         "clone": {
           "label": "{{godName}} IS YOUR CLONE",
@@ -1334,15 +1339,18 @@
     "removeFromQueue": "Remove from queue",
     "ffNoKeyTitle": "Dictation needs a free Groq API key. Click the info mark for the steps.",
     "ffStopTranscribe": "Stop & transcribe",
-    "ffTitle": "Free Flow — dictate into the queue. Click, or hold Option (⌥).",
+    "ffTitleMac": "Free Flow — dictate into the queue. Click, or hold Option (⌥).",
+    "ffTitleAlt": "Free Flow — dictate into the queue. Click, or hold the left Alt.",
     "stop": "stop",
     "ffHowEnable": "How do I enable dictation?",
     "ffSetupTitle": "Set up dictation",
     "ffSetupIntro": "Speak instead of typing. Groq transcribes it, and their free tier covers this — no card, no cost.",
     "ffCreateKey": "Create a free key at",
     "ffPasteKey": "Paste it into Settings → Voice → Groq API key",
-    "ffClickOrHold": "Click voice, or hold the right Option key to talk",
-    "ffHoldHint": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. Either Option key works, and Option+key combos still reach the terminal untouched."
+    "ffClickOrHoldMac": "Click voice, or hold either Option key to talk",
+    "ffClickOrHoldAlt": "Click voice, or hold the left Alt key to talk",
+    "ffHoldHintMac": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. Either Option key works, and Option+key combos still reach the terminal untouched.",
+    "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched."
   },
   "idePanel": {
     "workspace": "{{name}}'s workspace",

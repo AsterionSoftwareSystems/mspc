@@ -54,7 +54,9 @@ const LOCALES = fs.readdirSync(DIR)
   .sort();
 
 test('English itself is a sane baseline: keys, sections, and no empty strings', () => {
-  assert.equal(EN_KEYS.length, 1175, 'the key count is pinned so a silent gain or loss is visible');
+  // 1175 → 1183 (t-437): six keys that stated one platform's thing on every
+  // platform were split into per-platform variants (+8). Deliberate, not silent.
+  assert.equal(EN_KEYS.length, 1183, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 47, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

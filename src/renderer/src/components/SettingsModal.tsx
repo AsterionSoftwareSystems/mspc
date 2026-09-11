@@ -36,6 +36,7 @@ import {
 import { notifyArabicTerminalChangeAll } from '@/components/terminalPool';
 import { isComposingKey } from '@shared/imeGuard';
 import { LANGUAGES, setLanguage } from '@/i18n';
+import { osVariant, holdKeyVariant } from '@/i18n/platformCopy';
 
 export interface SettingsModalProps {
   config: HarnessConfig;
@@ -1048,7 +1049,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.keepAwake')}</span>
+                              <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t(`settings.general.keepAwake${osVariant()}`)}</span>
                               <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                                 {t('settings.general.keepAwakeDesc')}
                               </span>
@@ -2069,7 +2070,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             </div>
 
                             <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
-                              {t('settings.voice.freeFlowHint')}
+                              {t(`settings.voice.freeFlowHint${holdKeyVariant()}`)}
                             </span>
                           </div>
                         )}

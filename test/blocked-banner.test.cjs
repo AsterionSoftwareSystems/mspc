@@ -85,6 +85,7 @@ STUBS['@/store/store'] = { useStore, triggerHistoryVisible: () => false };
 STUBS['@shared/agentRole'] = { roleForHiveSpawn: () => '' };
 STUBS['@shared/agentProvider'] = { isGodEligible: () => true };
 STUBS['@shared/imeGuard'] = { isComposingKey: () => false };
+STUBS['@/i18n/platformCopy'] = { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' };
 STUBS['@/store/config'] = {
   buildSpawnCommand: () => '', decodeProviderModel: () => null,
   encodeProviderModel: () => '', inferAgentProvider: () => 'claude',

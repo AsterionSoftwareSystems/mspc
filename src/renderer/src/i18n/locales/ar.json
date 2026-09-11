@@ -98,7 +98,7 @@
     "openDetail": "افتح تفاصيل المهمة كاملة",
     "dismissTitle": "تجاهل — أزِل هذا من لوحة \"اسألني\" دون إجابة (يبقى في السجل)",
     "dismissAria": "تجاهل هذا الطلب",
-    "answerPlaceholder": "إجابتك — أو \"تم\"، مع النتيجة… (Ctrl+Enter للإرسال)",
+    "answerPlaceholder": "إجابتك — أو \"تم\"، مع النتيجة… (Cmd/Ctrl+Enter للإرسال)",
     "sending": "جارٍ الإرسال…",
     "respond": "أجب وارفع الحظر",
     "viewAnswers": "عرض {{count}} إجابة سابقة",
@@ -226,7 +226,9 @@
     "general": {
       "homeFolder": "مجلد المنزل",
       "environment": "البيئة",
-      "keepAwake": "أبقِ جهاز Mac مستيقظًا أثناء عمل الوكلاء",
+      "keepAwakeMac": "أبقِ جهاز Mac مستيقظًا أثناء عمل الوكلاء",
+      "keepAwakeWindows": "Keep PC awake while agents run",
+      "keepAwakeLinux": "Keep computer awake while agents run",
       "keepAwakeDesc": "يمنع سكون الشاشة لتستمر الجداول والطرفيات في العمل في وقتها. يستهلك البطارية — الأفضل عند التوصيل بالكهرباء.",
       "simpleMode": "اشرح الأمور ببساطة",
       "simpleModeDesc": "يوجز لك الوكلاء بلغة واضحة بدل المصطلحات الهندسية المختصرة.",
@@ -355,7 +357,8 @@
       "model": "النموذج",
       "fast": "whisper-large-v3-turbo (سريع)",
       "accurate": "whisper-large-v3 (دقيق)",
-      "freeFlowHint": "طريقتان للإملاء: انقر زرّ الميكروفون فوق \"إرسال\" في محرّر الطابور (انقر للتسجيل، وانقر ثانيةً للتفريغ النصي)، أو — أثناء عرض طرفية أي وكيل — اضغط مع الاستمرار على Option (⌥) للتحدّث وأفلِت للتفريغ النصي. في الحالتين يصل النص إلى مسودّة المحرّر لتراجعه قبل الإرسال. سيطلب macOS إذن الميكروفون في أول تسجيل.",
+      "freeFlowHintMac": "Two ways to dictate: click the mic button above Send in the queue composer (click to record, click again to transcribe), or — while viewing any agent's terminal — hold either Option (⌥) key to talk and release to transcribe. Either way the text lands in the composer draft for you to review before sending.",
+      "freeFlowHintAlt": "Two ways to dictate: click the mic button above Send in the queue composer (click to record, click again to transcribe), or — while viewing any agent's terminal — hold the left Alt key to talk and release to transcribe. The right Alt works too on layouts without AltGr; where it is AltGr it types characters, so it never opens the mic. Either way the text lands in the composer draft for you to review before sending.",
       "realtime": "{{godName}} الفوري",
       "voiceChat": "محادثة صوتية مع {{godName}}",
       "voiceChatDesc": "تحدّث إلى المنسّق في الوقت الفعلي. فعّلها من تبويب {{godName}}؛ واختر هنا الميكروفون والسمّاعة اللذين تستخدمهما الحلقة الصوتية.",
@@ -440,7 +443,9 @@
     "hideClosed": "أخفِ الوكلاء المغلقين",
     "directories": "المجلدات",
     "noRepos": "لا مستودعات مسجَّلة.",
-    "openInTerminal": "افتح في Terminal.app",
+    "openInTerminalMac": "افتح في Terminal.app",
+    "openInTerminalWindows": "Opening a terminal here is not wired up on Windows yet",
+    "openInTerminalLinux": "Open in your terminal ($TERMINAL, else the system default)",
     "issues": "المشكلات",
     "fetching": "جارٍ الجلب…",
     "fetchIssues": "اجلب المشكلات",
@@ -611,9 +616,9 @@
       "desc": "تنسّق نسختك خليةً من وكلاء البرمجة بالذكاء الاصطناعي — دائمين، وقابلين للمراقبة، وكلهم محليون. إليك ما بالداخل:",
       "features": {
         "engines": {
-          "label": "أحد عشر محرّكًا، مكتب واحد",
+          "label": "YOUR ENGINES, ONE OFFICE",
           "desc": "Claude Code وCodex وGrok وKimi وAntigravity وQwen وOpenCode وCrush وpi وCopilot وCursor — وكلاء أحياء على أرضية واحدة.",
-          "descPlain": "أحد عشر مساعدًا ذكيًا — Claude وCodex وCursor وGemini وGrok وغيرهم — يعملون جنبًا إلى جنب في مكتب واحد مشترك."
+          "descPlain": "AI assistants from many labs — Claude, Codex, Cursor, Gemini, Grok and more — working side by side in one shared office."
         },
         "clone": {
           "label": "{{godName}} هو نسختك",
@@ -1334,15 +1339,18 @@
     "removeFromQueue": "أزِل من الطابور",
     "ffNoKeyTitle": "الإملاء الصوتي يحتاج مفتاح Groq API مجانيًا. انقر علامة المعلومات لمعرفة الخطوات.",
     "ffStopTranscribe": "إيقاف وتفريغ نصي",
-    "ffTitle": "التدفّق الحر — أملِ في الطابور. انقر، أو اضغط مع الاستمرار على Option (⌥).",
+    "ffTitleMac": "التدفّق الحر — أملِ في الطابور. انقر، أو اضغط مع الاستمرار على Option (⌥).",
+    "ffTitleAlt": "Free Flow — dictate into the queue. Click, or hold the left Alt.",
     "stop": "إيقاف",
     "ffHowEnable": "كيف أفعّل الإملاء الصوتي؟",
     "ffSetupTitle": "إعداد الإملاء الصوتي",
     "ffSetupIntro": "تحدّث بدل الكتابة. تتولّى Groq التفريغ النصي، وطبقتها المجانية تغطّي هذا — بلا بطاقة وبلا تكلفة.",
     "ffCreateKey": "أنشئ مفتاحًا مجانيًا من",
     "ffPasteKey": "الصقه في الإعدادات ← الصوت ← مفتاح Groq API",
-    "ffClickOrHold": "انقر \"صوت\"، أو اضغط مع الاستمرار على مفتاح Option الأيمن للتحدّث",
-    "ffHoldHint": "اضغط عليه وحده لحظةً للبدء؛ وأفلته ليُفرَّغ النص في المحرّر حيث يمكنك التعديل قبل الإرسال. يعمل أي من مفتاحَي Option، وتصل تركيبات Option+مفتاح إلى الطرفية كما هي."
+    "ffClickOrHoldMac": "Click voice, or hold either Option key to talk",
+    "ffClickOrHoldAlt": "Click voice, or hold the left Alt key to talk",
+    "ffHoldHintMac": "اضغط عليه وحده لحظةً للبدء؛ وأفلته ليُفرَّغ النص في المحرّر حيث يمكنك التعديل قبل الإرسال. يعمل أي من مفتاحَي Option، وتصل تركيبات Option+مفتاح إلى الطرفية كما هي.",
+    "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched."
   },
   "idePanel": {
     "workspace": "مساحة عمل {{name}}",

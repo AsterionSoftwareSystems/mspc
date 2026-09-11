@@ -38,6 +38,7 @@ import {
 import { isGodEligible } from '@shared/agentProvider';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
+import { osVariant } from '@/i18n/platformCopy';
 
 /** Michael's control surface. Shown instead of the plain terminal/files panel
  *  when the god agent is selected: terminal + queue, the floor roster (with
@@ -987,7 +988,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
             <span style={{ flex: 1, fontSize: 12, color: 'var(--cth-ink-700)', wordBreak: 'break-all' }}>{r}</span>
             <button
               onClick={() => window.cth.openTerminalAt(r)}
-              title={t('commandCenter.openInTerminal')}
+              title={t(`commandCenter.openInTerminal${osVariant()}`)}
               style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--cth-ink-500)' }}
             ><Icon name="terminal" /></button>
           </div>

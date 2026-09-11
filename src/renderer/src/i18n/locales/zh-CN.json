@@ -98,7 +98,7 @@
     "openDetail": "打开完整任务详情",
     "dismissTitle": "忽略——不回答，把它从「问我」看板清掉（历史记录保留）",
     "dismissAria": "忽略此提问",
-    "answerPlaceholder": "你的回答——或「完成」，附上结果…（Ctrl+Enter 发送）",
+    "answerPlaceholder": "你的回答——或「完成」，附上结果…（Cmd/Ctrl+Enter 发送）",
     "sending": "发送中…",
     "respond": "回答并解除阻塞",
     "viewAnswers": "查看 {{count}} 条历史回答",
@@ -226,7 +226,9 @@
     "general": {
       "homeFolder": "主文件夹",
       "environment": "环境",
-      "keepAwake": "智能体运行时保持 Mac 唤醒",
+      "keepAwakeMac": "智能体运行时保持 Mac 唤醒",
+      "keepAwakeWindows": "Keep PC awake while agents run",
+      "keepAwakeLinux": "Keep computer awake while agents run",
       "keepAwakeDesc": "阻止显示屏休眠，让计划任务和终端准时触发。更耗电——最好接电源。",
       "simpleMode": "用通俗方式解释",
       "simpleModeDesc": "智能体用日常语言而不是工程术语向你汇报。",
@@ -355,7 +357,8 @@
       "model": "模型",
       "fast": "whisper-large-v3-turbo（快速）",
       "accurate": "whisper-large-v3（准确）",
-      "freeFlowHint": "两种听写方式：点击队列编辑器发送键上方的麦克风按钮（点击开始录音，再点一次转写）；或在查看任意智能体终端时按住 Option（⌥）说话、松手转写。两种方式都会把文字放进编辑器草稿，供你发送前检查。首次录音时 macOS 会请求麦克风权限。",
+      "freeFlowHintMac": "Two ways to dictate: click the mic button above Send in the queue composer (click to record, click again to transcribe), or — while viewing any agent's terminal — hold either Option (⌥) key to talk and release to transcribe. Either way the text lands in the composer draft for you to review before sending.",
+      "freeFlowHintAlt": "Two ways to dictate: click the mic button above Send in the queue composer (click to record, click again to transcribe), or — while viewing any agent's terminal — hold the left Alt key to talk and release to transcribe. The right Alt works too on layouts without AltGr; where it is AltGr it types characters, so it never opens the mic. Either way the text lands in the composer draft for you to review before sending.",
       "realtime": "实时 {{godName}}",
       "voiceChat": "与 {{godName}} 语音对话",
       "voiceChatDesc": "实时与调度者对话。从 {{godName}} 的标签页开启；在这里选择语音回路使用的麦克风和扬声器。",
@@ -440,7 +443,9 @@
     "hideClosed": "隐藏已关闭的智能体",
     "directories": "目录",
     "noRepos": "没有已注册的仓库。",
-    "openInTerminal": "在 Terminal.app 中打开",
+    "openInTerminalMac": "在 Terminal.app 中打开",
+    "openInTerminalWindows": "Opening a terminal here is not wired up on Windows yet",
+    "openInTerminalLinux": "Open in your terminal ($TERMINAL, else the system default)",
     "issues": "Issue",
     "fetching": "获取中…",
     "fetchIssues": "获取 Issues",
@@ -611,9 +616,9 @@
       "desc": "你的克隆协调着一窝 AI 编程智能体——持久、可观察、全本地。里面有什么：",
       "features": {
         "engines": {
-          "label": "十一大引擎，一间办公室",
+          "label": "YOUR ENGINES, ONE OFFICE",
           "desc": "Claude Code、Codex、Grok、Kimi、Antigravity、Qwen、OpenCode、Crush、pi、Copilot 与 Cursor —— 在同一楼层并肩工作的实时智能体。",
-          "descPlain": "十一个 AI 助手 —— Claude、Codex、Cursor、Gemini、Grok 等 —— 在同一间共享办公室里并肩工作。"
+          "descPlain": "AI assistants from many labs — Claude, Codex, Cursor, Gemini, Grok and more — working side by side in one shared office."
         },
         "clone": {
           "label": "{{godName}} 就是你的克隆",
@@ -1334,15 +1339,18 @@
     "removeFromQueue": "从队列移除",
     "ffNoKeyTitle": "听写需要一个免费的 Groq API 密钥。点击信息标记查看步骤。",
     "ffStopTranscribe": "停止并转写",
-    "ffTitle": "自由输入——向队列听写。点击，或按住 Option（⌥）。",
+    "ffTitleMac": "自由输入——向队列听写。点击，或按住 Option（⌥）。",
+    "ffTitleAlt": "Free Flow — dictate into the queue. Click, or hold the left Alt.",
     "stop": "停止",
     "ffHowEnable": "如何启用听写？",
     "ffSetupTitle": "设置听写",
     "ffSetupIntro": "说话代替打字。Groq 负责转写，其免费额度足以覆盖——无需绑卡，零成本。",
     "ffCreateKey": "在以下地址免费创建密钥",
     "ffPasteKey": "粘贴到设置 → 语音 → Groq API 密钥",
-    "ffClickOrHold": "点击「语音」，或按住右侧 Option 键说话",
-    "ffHoldHint": "单独按住一会儿即可开始；松开后转写到编辑器，发送前可修改。两个 Option 键都可以，Option+按键组合仍会原样到达终端。"
+    "ffClickOrHoldMac": "Click voice, or hold either Option key to talk",
+    "ffClickOrHoldAlt": "Click voice, or hold the left Alt key to talk",
+    "ffHoldHintMac": "单独按住一会儿即可开始；松开后转写到编辑器，发送前可修改。两个 Option 键都可以，Option+按键组合仍会原样到达终端。",
+    "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched."
   },
   "idePanel": {
     "workspace": "{{name}} 的工作区",

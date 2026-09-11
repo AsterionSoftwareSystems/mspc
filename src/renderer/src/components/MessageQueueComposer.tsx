@@ -10,6 +10,7 @@ import { freeflowRecorder, useFreeflow } from '@/freeflow/recorder';
 import { useTerminalFontSize } from './terminalFontSize';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
+import { holdKeyVariant } from '@/i18n/platformCopy';
 
 const EMPTY_QUEUE: QueuedMessage[] = [];
 
@@ -585,7 +586,7 @@ function FreeFlowButton({ agentId, hasGroqKey }: { agentId: string; hasGroqKey: 
     ? t('queueComposer.ffNoKeyTitle')
     : recording ? t('queueComposer.ffStopTranscribe')
     : transcribing ? t('queueComposer.transcribing')
-    : t('queueComposer.ffTitle');
+    : t(`queueComposer.ffTitle${holdKeyVariant()}`);
 
   /** Same placement rule as RealtimeMichaelToggle's hint: prefer above (the
    *  composer sits low in the panel), flip below only when there is no room, and
@@ -706,11 +707,11 @@ function FreeFlowButton({ agentId, hasGroqKey }: { agentId: string; hasGroqKey: 
                   >console.groq.com/keys</a>
                 </li>
                 <li>{t('queueComposer.ffPasteKey')}</li>
-                <li>{t('queueComposer.ffClickOrHold')}</li>
+                <li>{t(`queueComposer.ffClickOrHold${holdKeyVariant()}`)}</li>
               </ol>
 
               <span style={{ color: 'var(--cth-ink-500)' }}>
-                {t('queueComposer.ffHoldHint')}
+                {t(`queueComposer.ffHoldHint${holdKeyVariant()}`)}
               </span>
 
               <button
