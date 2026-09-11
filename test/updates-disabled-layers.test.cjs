@@ -23,6 +23,17 @@
  * Layer 3 asserts on electron-builder.yml, which is DECLARATIVE CONFIG: there the
  * text is not a proxy for the wiring, it IS the wiring — electron-builder reads
  * this exact file. That is not the definition-pin this suite avoids.
+ *
+ * AND THE FILE MUST FAIL, NOT HANG. With UPDATES_DISABLED flipped the assertions
+ * below go red and the updater really starts, leaving two un-unref'd timers
+ * (updater.ts:586 `setTimeout(tick, 30_000)` and :587 `setInterval(tick, 6h)`)
+ * that keep the process alive forever. `npm run test:focused` is a single
+ * `node --test test/*.test.cjs`, so the child that never finishes takes the
+ * WHOLE suite with it: measured, `timeout 45` exits 124 with the four subtests
+ * printed and not one `# tests` / `# pass` / `# fail` line. The symptom an
+ * operator sees is "CI is slow", not "the updater is back on" — a regression
+ * that hides behind an infrastructure complaint. So this file captures what the
+ * module schedules, asserts layer 1 by that EFFECT, and clears it on the way out.
  */
 
 const test = require('node:test');
@@ -47,6 +58,33 @@ const electronPath = require.resolve('electron');
 require.cache[electronPath] = {
   id: electronPath, filename: electronPath, loaded: true, children: [], paths: [], exports: electronStub
 };
+
+// Every timer scheduled from here on is recorded. It has to be installed BEFORE
+// the module loads: initAutoUpdater schedules its poll timers inside an async
+// IIFE, AFTER an await, so they appear ~175ms later (measured) and a wrap that is
+// restored synchronously around the call sees nothing at all.
+const scheduled = [];
+const realSetTimeout = global.setTimeout;
+const realSetInterval = global.setInterval;
+global.setTimeout = (fn, delay, ...rest) => {
+  const handle = realSetTimeout(fn, delay, ...rest);
+  scheduled.push({ handle, delay: Number(delay) || 0 });
+  return handle;
+};
+global.setInterval = (fn, delay, ...rest) => {
+  const handle = realSetInterval(fn, delay, ...rest);
+  scheduled.push({ handle, delay: Number(delay) || 0 });
+  return handle;
+};
+function releaseTimerCapture() {
+  global.setTimeout = realSetTimeout;
+  global.setInterval = realSetInterval;
+}
+/** The updater's own timers are 30s and 6h. Only timers at least this long are
+ *  ever inspected or cleared, so a short-lived timer the test runner happens to
+ *  create while the capture is installed is never touched. */
+const LONG_LIVED_MS = 10_000;
+const longLived = () => scheduled.filter((s) => s.delay >= LONG_LIVED_MS);
 
 const loadTs = require('./load-ts.cjs');
 const { initAutoUpdater } = loadTs('src/main/updater.ts');
@@ -92,8 +130,23 @@ test('the IPC surface stays registered — the renderer must never call a missin
 test('layer 1: initAutoUpdater returns before starting anything, and says so on disk', () => {
   const log = fs.readFileSync(path.join(USER_DATA, 'updater.log'), 'utf8');
   assert.match(log, /auto-update disabled in this fork — not starting the updater/);
-  // Nothing after that line: no feed request, no version check, no download.
-  assert.doesNotMatch(log, /checking for updates|update available|download/i);
+});
+
+test('layer 1, by its EFFECT: no poll timer is left running', async () => {
+  // This replaces a word blacklist that could not fail. It forbade "update
+  // available" / "update downloaded", but those are written from
+  // `autoUpdater.on(...)` handlers (updater.ts:551, :559) that only fire when a
+  // real feed answers — unreachable in this harness, so the assertion passed
+  // whether the invariant held or not. What layer 1 actually promises is in the
+  // code's own words: "no polling timer, no native updater setup, no feed
+  // request". The timer is the half this can observe, so observe it.
+  await new Promise((resolve) => realSetTimeout(resolve, 1000));
+  releaseTimerCapture();
+  assert.deepEqual(
+    longLived().map((s) => s.delay),
+    [],
+    'a timer this long can only be the updater\'s poll loop — and it also prevents this process from ever exiting'
+  );
 });
 
 test('layer 3: electron-builder.yml stamps no update feed', () => {
@@ -105,4 +158,10 @@ test('layer 3: electron-builder.yml stamps no update feed', () => {
   assert.deepEqual(nestedPublish, [], 'no per-target publish either');
 });
 
-test.after(() => { fs.rmSync(USER_DATA, { recursive: true, force: true }); });
+test.after(() => {
+  // Clear the updater's timers even when the assertion above just failed: a red
+  // that hangs is reported as a slow suite, not as a broken invariant.
+  releaseTimerCapture();
+  for (const { handle } of longLived()) { clearTimeout(handle); clearInterval(handle); }
+  fs.rmSync(USER_DATA, { recursive: true, force: true });
+});
