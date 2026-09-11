@@ -610,6 +610,12 @@ export class HiveManager {
    *  that exists as a directory. Surfaced as `cwdValid` on the registry entry so
    *  the roster reliably exposes whether a worker's working directory is usable.
    *  Best-effort; never throws (a stat error degrades to invalid). */
+  /** The same rule, for callers outside the spawn (the floor import's folder
+   *  remap, t-477): reused rather than re-implemented so they cannot disagree. */
+  cwdStatus(cwd: string | undefined): { valid: boolean; issue: string | null } {
+    return this.cwdValidity(cwd);
+  }
+
   private cwdValidity(cwd: string | undefined): { valid: boolean; issue: string | null } {
     if (!cwd || typeof cwd !== 'string') return { valid: false, issue: 'missing' };
     // Defense-in-depth: a `~/…` cwd from an older registry entry (written before

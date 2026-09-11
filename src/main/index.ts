@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
+import { registerFloorBackupIpc } from './floorBackup';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
 import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
 import { spawn } from 'node:child_process';
@@ -3061,6 +3062,25 @@ ipcMain.handle('pty:kill', (_evt, id: string) => {
   return res;
 });
 ipcMain.handle('pty:list', () => ptyManager.list());
+
+// Floor backup/restore, stage 1 (t-477): save / open a package through a dialog
+// the user drives, and check which imported folders exist here (hive's own rule).
+registerFloorBackupIpc({
+  ipcMain,
+  saveDialog: async (evt, defaultName) => {
+    const win = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender);
+    const opts = { defaultPath: join(app.getPath('documents'), defaultName), filters: [{ name: 'Floor package', extensions: ['json'] }] };
+    const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+    return r.canceled || !r.filePath ? null : r.filePath;
+  },
+  openDialog: async (evt) => {
+    const win = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender);
+    const opts = { properties: ['openFile' as const], filters: [{ name: 'Floor package', extensions: ['json'] }] };
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+  },
+  cwdStatus: (cwd) => hive.cwdStatus(cwd)
+});
 
 // Claude accounts (t-480): list / add / register ~/.claude-alt / rename / remove /
 // default / login. The login is the CLI's own `/login`, in an ephemeral PTY whose

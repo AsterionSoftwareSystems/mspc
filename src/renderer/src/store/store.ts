@@ -241,6 +241,11 @@ interface State {
   removeArchivedAgent: (id: string) => void;
   /** Drop one agent from the restorable list (it was respawned or dismissed). */
   removeRestorableAgent: (id: string) => void;
+  /** Floor import, stage 1 (t-477): add agents from a package as RESTORABLE — dormant
+   *  records with no PTY, brought up by the existing restore flow. Merge only: an
+   *  id already on this floor (live, archived or restorable) is never touched.
+   *  Returns the ids actually added; nothing to add = no write at all. */
+  importRestorableAgents: (agents: Agent[]) => string[];
   reorderAgents: (fromId: string, toId: string) => void; // move agent fromId into toId's slot (AgentStrip drag-reorder) and persist the new order
   /** One-shot request to open a Command-Center tab (e.g. clicking the office
    *  task board → 'tasks'). `seq` makes repeated identical requests distinct. */
@@ -844,6 +849,16 @@ export const useStore = create<State>((set, get) => ({
       persistArchived(archivedAgents);
       return { archivedAgents };
     }),
+  importRestorableAgents: (incoming) => {
+    const s = get();
+    const taken = new Set([...s.agents, ...s.archivedAgents, ...s.restorableAgents].map((a) => a.id));
+    const fresh = incoming.filter((a) => !taken.has(a.id) && taken.add(a.id));
+    if (!fresh.length) return [];
+    const restorableAgents = [...s.restorableAgents, ...fresh];
+    persistRestorable(restorableAgents);
+    set({ restorableAgents });
+    return fresh.map((a) => a.id);
+  },
   removeRestorableAgent: (id) =>
     set((s) => {
       if (!s.restorableAgents.some((a) => a.id === id)) return s;

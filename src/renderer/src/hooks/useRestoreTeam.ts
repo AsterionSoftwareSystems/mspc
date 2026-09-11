@@ -101,6 +101,12 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
         try {
           const provider = inferAgentProvider(a.command, a.provider);
           const command = (a.command ?? '').trim() || (config ? buildSpawnCommand(config, a.model, provider) : '');
+          // An imported agent (t-477) whose source folder does not exist here stays
+          // restorable with no cwd until one is picked — say THAT, not "no saved command".
+          if (!a.cwd) {
+            failures.push(`${a.name}: no folder assigned yet`);
+            return null;
+          }
           if (!command || !a.cwd) {
             // No spawn recipe (an old entry persisted before `command`, with no
             // config to rebuild one). Keep it restorable and SAY why rather than

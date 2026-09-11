@@ -803,6 +803,17 @@ const api = {
    *  present on this machine, with a platform-resolved install command each. */
   toolsStatus: (): Promise<ToolStatus[]> => ipcRenderer.invoke('tools:status'),
   /** Settings hero payload — plan + sponsor, fetched from the repo and cached. */
+  // ─── Floor backup/restore, stage 1 (t-477) ────────────────────────────────
+  /** Save a package the renderer built (main re-checks: size, JSON, no secret shapes). */
+  floorSaveFile: (text: string, defaultName: string): Promise<{ ok: boolean; path?: string; cancelled?: boolean; error?: string }> =>
+    ipcRenderer.invoke('floor:saveFile', text, defaultName),
+  /** Pick a package; its size is checked BEFORE it is read. The text is untrusted:
+   *  run it through parseFloorPackage (@shared/floorPackage). */
+  floorOpenFile: (): Promise<{ ok: boolean; text?: string; path?: string; cancelled?: boolean; error?: string }> =>
+    ipcRenderer.invoke('floor:openFile'),
+  /** Which of these folders exist here, by hive's own cwd rule. */
+  floorCwdCheck: (paths: string[]): Promise<Record<string, boolean>> => ipcRenderer.invoke('floor:cwdCheck', paths),
+
   // ─── Claude accounts (t-480) ─────────────────────────────────────────────
   /** Profiles + login state (by file EXISTENCE only), the default, the CLI's own
    *  login, and ~/.claude-alt when it exists (offer it as an account). */
