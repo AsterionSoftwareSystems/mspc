@@ -1450,5 +1450,33 @@
       "killOne": "matarlo y salir",
       "killAll": "matar todos y salir"
     }
+  },
+  "updates": {
+    "toast": {
+      "downloadedTitle": "La v{{version}} ya se bajó",
+      "availableTitle": "Salió la v{{version}}",
+      "restartHint": "Reiniciá {{forkName}} cuando quieras para aplicarla — nada se reinicia solo.",
+      "manualHint": "Esta instalación no se puede actualizar sola — bajate la versión nueva desde la página de releases.",
+      "whatsNew": "Novedades",
+      "readMore": "Leer más",
+      "star": "⭐ Danos una estrella en GitHub",
+      "later": "después",
+      "restarting": "reiniciando…",
+      "restartToUpdate": "reiniciar para actualizar",
+      "downloadVersion": "bajar la {{version}}",
+      "openReleases": "abrir releases"
+    },
+    "badge": {
+      "ariaCheck": "Versión {{version}} — buscar actualizaciones",
+      "clickToDownload": "Tocá para bajar la v{{version}}",
+      "manualBody": "Bajá la última versión y reemplazá la app que tenés. ¿Preferís que la app se actualice sola? Ajustes → Actualizaciones.",
+      "onOs": "En {{os}}",
+      "installDialog": "Instalar la actualización",
+      "downloadingTitle": "La v{{version}} se está bajando en tu navegador.",
+      "downloadingBody": "Cuando termine, cerrá esta app e instalá la versión nueva encima de la actual. Abrila y elegí el mismo proyecto. Tus agentes, tu memoria y tus ajustes quedan donde están.",
+      "gotIt": "entendido",
+      "latestTitle": "Estás en la última versión.",
+      "latestDetail": "La v{{version}} es la release más nueva. Recién chequeado."
+    }
   }
 }

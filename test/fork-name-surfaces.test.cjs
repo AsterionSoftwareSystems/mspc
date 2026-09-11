@@ -87,8 +87,9 @@ test('the logo alts, the update toast and the release drop name the fork via FOR
   for (const [file, imp, needles] of [
     ['src/renderer/src/main.tsx', "'@shared/fork'", ['img.alt = FORK_NAME;']],
     ['src/renderer/src/App.tsx', "'@shared/fork'", ['alt={FORK_NAME}']],
+    // t-472 moved the line into i18n; the name still comes from FORK_NAME.
     ['src/renderer/src/components/UpdateToast.tsx', "'@shared/fork'",
-      ['`Restart ${FORK_NAME} whenever you like to apply it']],
+      ["t('updates.toast.restartHint', { forkName: FORK_NAME })"]],
     ['src/renderer/src/components/ReleaseDrop.tsx', "'../../../shared/fork'",
       ["aria-label={`What's new in ${FORK_NAME} ${version}`}", '{FORK_NAME} <span style={{ color: YELLOW }}>']]
   ]) {

@@ -42,6 +42,15 @@ const QUIT_WARNING_PENDING = [
   'warn.headlineOne', 'warn.headlineMany', 'warn.bodyOne', 'warn.bodyMany', 'warn.tip',
   'warn.startError', 'warn.keepRunning', 'warn.closingTime', 'warn.killOne', 'warn.killAll'
 ].map((k) => `quitWarning.${k}`);
+// t-472 (audit #7): the update toast and the title-bar badge, same rule.
+const UPDATES_PENDING = [
+  'toast.downloadedTitle', 'toast.availableTitle', 'toast.restartHint', 'toast.manualHint',
+  'toast.whatsNew', 'toast.readMore', 'toast.star', 'toast.later', 'toast.restarting',
+  'toast.restartToUpdate', 'toast.downloadVersion', 'toast.openReleases',
+  'badge.ariaCheck', 'badge.clickToDownload', 'badge.manualBody', 'badge.onOs',
+  'badge.installDialog', 'badge.downloadingTitle', 'badge.downloadingBody', 'badge.gotIt',
+  'badge.latestTitle', 'badge.latestDetail'
+].map((k) => `updates.${k}`);
 
 test('no Chinese string is left as its English source', () => {
   // Strings that are IDENTICAL ON PURPOSE. Each is a proper noun, a literal
@@ -78,7 +87,8 @@ test('no Chinese string is left as its English source', () => {
     'onboarding.welcome.features.engines.descPlain',
     // t-472: QuitWarningModal moved out of hard-coded English. es-AR is done;
     // Chinese waits for a human, never an invented string.
-    ...QUIT_WARNING_PENDING
+    ...QUIT_WARNING_PENDING,
+    ...UPDATES_PENDING
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];
