@@ -54,7 +54,10 @@ export function hexToNumber(hex: string): number {
 // ─── scene frames ────────────────────────────────────────────────────────────
 const frameCache = new Map<OfficeCharacterName, Texture[][]>();
 
-function bufToTexture(buf: Uint8ClampedArray): Texture {
+/** Exported for the PNG sheet loader (knightRiderCast.ts, t-466): a sliced sheet
+ *  cell is the same SCENE_W × SCENE_H RGBA buffer, so it becomes a texture the
+ *  same way. Office's own frames are unchanged. */
+export function bufToTexture(buf: Uint8ClampedArray): Texture {
   const canvas = document.createElement('canvas');
   canvas.width = SCENE_W; canvas.height = SCENE_H;
   const ctx = canvas.getContext('2d')!;

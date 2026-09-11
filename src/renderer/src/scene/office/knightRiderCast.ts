@@ -51,8 +51,17 @@
 // is the same kind of slack the engine already relies on, just on the cast
 // side instead of the seat side.
 
+//
+// REAL ART, WHEN IT EXISTS (t-466): Nicolás is drawing the 8 as PNG sheets in
+// the format Oscar measured (t-464, references/knight-rider/template/SPEC.md).
+// Any character whose PNG is bundled from src/renderer/src/assets/cast/
+// knight-rider/ uses it — scene sheet and portrait separately — and every other
+// character keeps the borrowed Office frames below. So the art plugs in by
+// copying files, with no code change, one character at a time.
+
 import type { Texture } from 'pixi.js';
-import { getCastFrames, type OfficeCharacterName } from './cast';
+import { bufToTexture, getCastFrames, paintCastPortrait, type OfficeCharacterName } from './cast';
+import { castArtFor, isPortraitFile, sliceCastSheet, PORTRAIT_FILE_W, PORTRAIT_FILE_H } from './castSheet';
 import type { ThemeCast, ThemeCastMember } from './themeRegistry';
 
 export type KnightRiderCharacterName =
@@ -157,15 +166,108 @@ const BORROWED_FRAME_SOURCE: Record<
   'stevie': 'phyllis'
 };
 
-/** Same 3-row x 7-frame shape as cast.ts's getCastFrames, because this IS
- *  that function underneath — see the file header for why. An unrecognized
- *  name falls back to the default character's borrowed frames rather than
- *  throwing, matching themeLoader's "never break the floor" convention. */
+type KrName = KnightRiderCharacterName | KnightRiderBenchCharacterName;
+
+/** An unrecognized name falls back to the default character's borrowed frames
+ *  rather than throwing, matching themeLoader's "never break the floor"
+ *  convention. */
+function borrowedName(name: string): OfficeCharacterName {
+  return BORROWED_FRAME_SOURCE[name as KrName] ?? BORROWED_FRAME_SOURCE[KR_DEFAULT_CHARACTER];
+}
+
+/** The short file names SPEC.md gives the artist (t-464), so Nicolás's files
+ *  load exactly as dropped. The engine id is tried first. Stevie (bench) has no
+ *  short name in the SPEC and is found by her engine id only. */
+const SPEC_FILE_ID: Partial<Record<KrName, string>> = {
+  'devon-miles': 'devon', 'michael-knight': 'michael', 'bonnie-barstow': 'bonnie', 'rc3': 'rc3',
+  'april-curtis': 'april', 'wilton-knight': 'wilton', 'elliot-sykes': 'elliot', 'chuck-wallyburton': 'chuck'
+};
+
+/** Bundled by Vite from src/renderer/src/assets/cast/knight-rider/ (a hashed
+ *  URL, or a data: URL under the inline limit — the renderer CSP's img-src
+ *  allows both). Until the PNGs are copied in, this is {} and every character
+ *  takes the borrowed fallback. */
+const KR_ART_URLS = import.meta.glob('../../assets/cast/knight-rider/*.png', {
+  eager: true, query: '?url', import: 'default'
+}) as Record<string, string>;
+
+function krArt(name: string) {
+  if (!(name in KR_CAST_BY_NAME)) return {};
+  const id = name as KrName;
+  return castArtFor([id, SPEC_FILE_ID[id]].filter((s): s is string => !!s), KR_ART_URLS);
+}
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('failed to load ' + url.slice(0, 40)));
+    img.src = url;
+  });
+}
+
+/** The file's own pixels. colorSpaceConversion:'none' keeps an embedded
+ *  gAMA/iCCP chunk from nudging the colours; 0/255 alpha survives the canvas's
+ *  premultiply exactly, which is all this pixel art uses. */
+async function readRgba(url: string): Promise<{ data: Uint8ClampedArray; width: number; height: number }> {
+  const bmp = await createImageBitmap(await loadImage(url), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const canvas = document.createElement('canvas');
+  canvas.width = bmp.width; canvas.height = bmp.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  return { data: ctx.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height };
+}
+
+const sheetFrames = new Map<string, Promise<Texture[][]>>();
+
+/** Same 3-row x 7-frame shape as cast.ts's getCastFrames. From the character's
+ *  PNG sheet when one is bundled; otherwise — or if the file fails to load or is
+ *  the wrong size, which is said in the console rather than drawn wrong — the
+ *  borrowed Office frames, exactly as before t-466. */
 export function getKnightRiderCastFrames(name: string): Promise<Texture[][]> {
-  const officeName =
-    BORROWED_FRAME_SOURCE[name as KnightRiderCharacterName | KnightRiderBenchCharacterName] ??
-    BORROWED_FRAME_SOURCE[KR_DEFAULT_CHARACTER];
-  return getCastFrames(officeName);
+  const { sheet } = krArt(name);
+  if (!sheet) return getCastFrames(borrowedName(name));
+  let frames = sheetFrames.get(sheet);
+  if (!frames) {
+    frames = readRgba(sheet)
+      .then(({ data, width, height }) => {
+        const rows = sliceCastSheet(data, width, height);
+        if (!rows) throw new Error(`sheet is ${width}x${height}, expected 126x96`);
+        return rows.map((row) => row.map(bufToTexture));
+      })
+      .catch((e: unknown) => {
+        console.warn(`[knight-rider] ${name}: sheet not used (${e instanceof Error ? e.message : String(e)}); showing borrowed frames`);
+        return getCastFrames(borrowedName(name));
+      });
+    sheetFrames.set(sheet, frames);
+  }
+  return frames;
+}
+
+/** Portrait for cards / the picker, at the same nearest-neighbour `scale`
+ *  contract as cast.ts's paintCastPortrait: the character's 18x28 PNG when one is
+ *  bundled, the borrowed Office portrait otherwise. Not wired to any card yet —
+ *  the theme is not registered (it still needs a map and a tileset). */
+export async function paintKnightRiderPortrait(
+  ctx: CanvasRenderingContext2D, name: string, scale = 2
+): Promise<void> {
+  const { portrait } = krArt(name);
+  if (portrait) {
+    try {
+      const img = await loadImage(portrait);
+      if (!isPortraitFile(img.naturalWidth, img.naturalHeight)) {
+        throw new Error(`portrait is ${img.naturalWidth}x${img.naturalHeight}, expected 18x28`);
+      }
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, PORTRAIT_FILE_W * scale, PORTRAIT_FILE_H * scale);
+      ctx.drawImage(img, 0, 0, PORTRAIT_FILE_W, PORTRAIT_FILE_H, 0, 0, PORTRAIT_FILE_W * scale, PORTRAIT_FILE_H * scale);
+      return;
+    } catch (e) {
+      console.warn(`[knight-rider] ${name}: portrait not used (${e instanceof Error ? e.message : String(e)}); showing borrowed portrait`);
+    }
+  }
+  await paintCastPortrait(ctx, borrowedName(name), scale);
 }
 
 /** The full `ThemeCast` shape, ready to assign to a future
