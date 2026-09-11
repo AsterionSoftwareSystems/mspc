@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { keepLegacyWrapper } from '@shared/claudeProfiles';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -77,7 +78,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     const trimmedDescription = description.trim() || 'a fresh harness';
     const trimmedGoal = goal.trim();
     const command = config
-      ? buildSpawnCommand(config, model, provider)
+      ? keepLegacyWrapper(agent.command, buildSpawnCommand(config, model, provider))
       : agent.command;
 
     updateAgent(agent.id, {

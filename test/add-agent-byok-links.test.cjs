@@ -51,6 +51,8 @@ const STUBS = {
   '@/scene/office/cast': { OFFICE_CAST: [], DEFAULT_CHARACTER: 'jim' },
   '@/design/tokens': {},
   '@shared/hireQueue': { hireQueueProgress: () => ({}) },
+  // t-480: pure, no side effects — the REAL module, not a stand-in.
+  '@shared/claudeProfiles': require('./load-ts.cjs')('src/shared/claudeProfiles.ts'),
   '@shared/mcpCatalog': { MCP_CATALOG: [] },
   '@shared/ossModels': {
     OSS_LOCAL_PICKS: [], OSS_PROVIDER_PICKS: [], localSlugFor: () => undefined,

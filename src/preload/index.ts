@@ -1,4 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import type { ClaudeProfile } from '../shared/claudeProfiles';
+import type { ClaudeProfilesListing, ProfileEdit } from '../main/claudeProfiles';
+export type { ClaudeProfile } from '../shared/claudeProfiles';
+export type { ClaudeProfilesListing, ProfileEdit, LoginState } from '../main/claudeProfiles';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { HireManifest } from '../shared/hire';
 export type { HireManifest } from '../shared/hire';
@@ -54,6 +58,8 @@ export interface HiveAgentMeta {
   isGod?: boolean;
   /** Michael's prep assistant — send-only; enriches prompts and forwards them. */
   isAssistant?: boolean;
+  /** Claude account (profile id, t-480). Persisted in registry.json. */
+  account?: string;
 }
 
 export interface HiveMessage {
@@ -221,6 +227,9 @@ export interface SpawnPtyOptions {
    *  main process seeds that session's `.jsonl` into the target cwd's project dir
    *  (copying it from wherever it lives) and launches `claude --resume <id>`. */
   resumeSessionId?: string;
+  /** Claude account for this spawn (profile id, t-480). null = explicitly the
+   *  default account; omitted = whatever the hive registry recorded, else the default. */
+  account?: string | null;
 }
 
 export interface PtyExit { exitCode: number; signal?: number | undefined }
@@ -329,6 +338,10 @@ export interface HarnessConfig {
   providerBaseUrls?: Partial<Record<AgentProvider, string>>;
   /** Per-CLI-provider default model slug, used to pre-fill the model picker. */
   providerDefaultModels?: Partial<Record<AgentProvider, string>>;
+  /** Claude accounts (t-480). Paths and labels only — never a token. Mirrors main. */
+  claudeProfiles?: ClaudeProfile[];
+  /** The account new agents get; unset = the CLI's own login. */
+  defaultClaudeProfileId?: string;
 }
 
 export interface MemoryStatus {
@@ -577,7 +590,11 @@ const api = {
   // ─── PTY ─────────────────────────────────────────────────────────────────
   /** `cwd` in the result is the TILDE-EXPANDED absolute path main actually spawned
    *  into — the renderer stores that, not the raw `~/…` the user typed. */
-  spawnPty: (opts: SpawnPtyOptions): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string }> =>
+  spawnPty: (opts: SpawnPtyOptions): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string;
+    /** t-480: the account the spawn used, a visible fallback warning, the command
+     *  after claude-alt was folded into the account, or 'claude-alt in use but its
+     *  dir is not registered'. */
+    account?: string; accountWarning?: string; normalizedCommand?: string; legacyAccountUnregistered?: boolean }> =>
     ipcRenderer.invoke('pty:spawn', opts),
   writePty: (id: string, data: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('pty:write', id, data),
@@ -786,6 +803,23 @@ const api = {
    *  present on this machine, with a platform-resolved install command each. */
   toolsStatus: (): Promise<ToolStatus[]> => ipcRenderer.invoke('tools:status'),
   /** Settings hero payload — plan + sponsor, fetched from the repo and cached. */
+  // ─── Claude accounts (t-480) ─────────────────────────────────────────────
+  /** Profiles + login state (by file EXISTENCE only), the default, the CLI's own
+   *  login, and ~/.claude-alt when it exists (offer it as an account). */
+  claudeProfilesList: (): Promise<ClaudeProfilesListing> => ipcRenderer.invoke('claudeProfiles:list'),
+  /** New account. No configDir = the app creates an empty one under userData;
+   *  with one = register an existing folder as-is. Label defaults to 'Cuenta N'. */
+  claudeProfilesAdd: (input?: { label?: string; configDir?: string }): Promise<ProfileEdit> => ipcRenderer.invoke('claudeProfiles:add', input),
+  /** Adopt ~/.claude-alt (keeps its login; nothing inside is touched). */
+  claudeProfilesRegisterLegacy: (): Promise<ProfileEdit> => ipcRenderer.invoke('claudeProfiles:registerLegacy'),
+  claudeProfilesRename: (id: string, label: string): Promise<{ ok: boolean; error?: string; claudeProfiles?: ClaudeProfile[] }> => ipcRenderer.invoke('claudeProfiles:rename', id, label),
+  /** Drops the config entry only — the folder and its login stay on disk. */
+  claudeProfilesRemove: (id: string): Promise<{ ok: boolean; claudeProfiles: ClaudeProfile[]; defaultClaudeProfileId?: string }> => ipcRenderer.invoke('claudeProfiles:remove', id),
+  claudeProfilesSetDefault: (id: string | null): Promise<{ ok: boolean; error?: string; defaultClaudeProfileId?: string }> => ipcRenderer.invoke('claudeProfiles:setDefault', id),
+  /** Opens an ephemeral PTY running `claude /login` in that account's dir; attach
+   *  to `ptyId` with the usual PTY data/exit events. */
+  claudeProfilesLogin: (id: string): Promise<{ ok: boolean; ptyId?: string; error?: string }> => ipcRenderer.invoke('claudeProfiles:login', id),
+
   heroPayload: (force?: boolean): Promise<{ hero: HeroPayload; fetchedAt: number; stale: boolean }> =>
     ipcRenderer.invoke('hero:payload', force),
   /** Skills already installed for the coding agents on this machine. */

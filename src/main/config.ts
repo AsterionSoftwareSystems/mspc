@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import type { ClaudeProfile } from '../shared/claudeProfiles';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -416,6 +417,14 @@ export interface HarnessConfig {
   /** Never condense a file smaller than this; also the section-trigger byte floor.
    *  DECIDED: 16 KB. */
   reflectMinBytes?: number;
+
+  // ─── Claude accounts (t-480, design t-478) ─────────────────────────────────
+  /** Named Claude config dirs, each with its own CLI login. PATHS AND LABELS ONLY
+   *  — never a token (shared/claudeProfiles.ts sanitizes every entry down to
+   *  {id, label, configDir}). Unset = one account, the CLI's own: today exactly. */
+  claudeProfiles?: ClaudeProfile[];
+  /** The account new agents get. Unset = the CLI's own login (~/.claude). */
+  defaultClaudeProfileId?: string;
 }
 
 const DEFAULTS: HarnessConfig = {

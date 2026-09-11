@@ -79,6 +79,9 @@ export interface Agent {
   /** the model this agent runs on (e.g. 'claude-sonnet-4-6[1m]' or 'gemini-3-pro');
    *  drives the model selector + the --model arg used when (re)spawning the agent */
   model?: string;
+  /** Claude account (profile id in config.claudeProfiles, t-480). Unset = the
+   *  default account. Kept apart from `command`, so no picker can drop it. */
+  account?: string;
   /** the last prompt the user submitted to this agent in Claude Code —
    *  shown on the floor as a card above the seated avatar */
   lastPrompt?: string;

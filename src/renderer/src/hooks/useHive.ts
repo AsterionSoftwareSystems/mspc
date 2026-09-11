@@ -1240,7 +1240,9 @@ export function useHive(config: HarnessConfig | null): void {
           isolate: false,
           // Reattach the agent's prior session so no context is lost on revive.
           resume: true,
-          hive
+          hive,
+          // The agent's own account (t-480); null = explicitly the default.
+          account: a.account ?? null
         });
         if (res.ok) {
           reviving.current[deadId] = Date.now(); // re-stamp so the debounce covers the spawn

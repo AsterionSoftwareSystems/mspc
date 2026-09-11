@@ -542,7 +542,9 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         hive,
         resume,
         resumeSessionId,
-        requireResume: resume
+        requireResume: resume,
+        // The agent's own account (t-480); null = explicitly the default.
+        account: a.account ?? null
       });
       if (!res.ok) throw new Error(res.error ?? 'Restart failed.');
       if (resume && res.resumed !== true) {

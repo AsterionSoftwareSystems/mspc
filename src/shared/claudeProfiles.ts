@@ -1,0 +1,187 @@
+// Claude accounts — multi-account stage 1 (t-480; design t-478 by Jim, all four
+// decisions approved by Nicolás).
+//
+// A profile is a NAMED CLAUDE_CONFIG_DIR with its own CLI login. The app stores
+// paths and labels ONLY — never a token: the login is the CLI's, inside its own
+// dir, and a profile's "logged in" state is judged by the existence of files,
+// never by reading them (main/claudeProfiles.ts).
+//
+// Pure on purpose (no fs, no Electron): the spawn, the IPC layer and the renderer
+// all ask the SAME functions, so the rules below cannot drift between copies.
+//
+// Assignment is STATIC per agent (Nicolás, t-478 §5): no failover, no rotation.
+// Nothing in here ever switches an agent's account on its own; when the account an
+// agent names is gone, the fallback is announced (`warning`), never silent.
+
+export interface ClaudeProfile {
+  /** Stable slug, e.g. 'cuenta-2'. What an agent's `account` field names. */
+  id: string;
+  /** What the user sees, e.g. 'Cuenta 2' or 'Max 20 — proyectos B'. */
+  label: string;
+  /** Absolute path, machine-specific. The CLI's CLAUDE_CONFIG_DIR. */
+  configDir: string;
+}
+
+export interface ClaudeAccountConfig {
+  claudeProfiles?: ClaudeProfile[];
+  /** Unset = the CLI's own default login (~/.claude): exactly today's behaviour. */
+  defaultClaudeProfileId?: string;
+}
+
+/** The operator's hand-made wrapper for "account 2" (exports
+ *  CLAUDE_CONFIG_DIR=$HOME/.claude-alt, then execs claude). The fork stops
+ *  depending on it; it is never modified or deleted — the packaged 0.4.6 app
+ *  still uses it. */
+export const LEGACY_WRAPPER = 'claude-alt';
+
+export function isAbsolutePath(p: string): boolean {
+  return /^\//.test(p) || /^[A-Za-z]:[\\/]/.test(p) || /^\\\\/.test(p);
+}
+
+const trimSlash = (p: string): string => (p.length > 1 ? p.replace(/[\\/]+$/, '') : p);
+
+/** Keep only well-formed {id, label, configDir} string triples with an absolute
+ *  dir and a unique id. Any other field is DROPPED — this is the gate that keeps a
+ *  token (or anything else) from ever being persisted as part of a profile. */
+export function sanitizeClaudeProfiles(raw: unknown): ClaudeProfile[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ClaudeProfile[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue;
+    const { id, label, configDir } = r as Record<string, unknown>;
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || seen.has(id)) continue;
+    if (typeof label !== 'string' || !label.trim()) continue;
+    if (typeof configDir !== 'string' || !isAbsolutePath(configDir)) continue;
+    seen.add(id);
+    out.push({ id, label: label.trim().slice(0, 80), configDir: trimSlash(configDir) });
+  }
+  return out;
+}
+
+export function profileById(cfg: ClaudeAccountConfig, id: string | undefined): ClaudeProfile | undefined {
+  if (!id) return undefined;
+  return sanitizeClaudeProfiles(cfg.claudeProfiles).find((p) => p.id === id);
+}
+
+export function profileForDir(cfg: ClaudeAccountConfig, dir: string): ClaudeProfile | undefined {
+  const d = trimSlash(dir);
+  return sanitizeClaudeProfiles(cfg.claudeProfiles).find((p) => p.configDir === d);
+}
+
+/** True when the command's executable is the claude-alt wrapper (bare or by path). */
+export function usesClaudeAltWrapper(command: string | undefined): boolean {
+  const first = (command ?? '').trim().split(/\s+/)[0] ?? '';
+  return first.replace(/\\/g, '/').split('/').pop() === LEGACY_WRAPPER;
+}
+
+/** Swap ONLY the wrapper for the plain `claude` binary; every argument is kept
+ *  byte for byte. A command that is not the wrapper is returned unchanged. */
+export function normalizeLegacyCommand(command: string): string {
+  return usesClaudeAltWrapper(command) ? command.trim().replace(/^\S+/, 'claude') : command;
+}
+
+export interface ClaudeAccountResolution {
+  /** The profile whose dir becomes CLAUDE_CONFIG_DIR. Undefined = no env is set:
+   *  the CLI's own default login, exactly as before this feature. */
+  profile?: ClaudeProfile;
+  /** What to spawn. Unchanged, except that the claude-alt wrapper is swapped for
+   *  `claude` whenever the account travels by env instead — the wrapper would
+   *  otherwise force its own dir over the agent's account. */
+  command: string;
+  /** The account the agent (or the default) names no longer exists and a
+   *  fallback is in use. Must reach the user: never a silent account switch. */
+  warning?: string;
+  /** The agent ran through claude-alt and now runs on the matching registered
+   *  profile: the caller should persist `account` + the normalised command. */
+  migratedFromWrapper?: boolean;
+  /** claude-alt is in use but its dir is not registered as a profile. Nothing
+   *  changes (the wrapper still selects its account); the UI can offer to
+   *  register it. */
+  legacyUnregistered?: boolean;
+}
+
+/**
+ * Which account a Claude agent spawns on. `legacyDir` is where claude-alt points
+ * (~/.claude-alt), passed in so this stays pure.
+ *
+ * Zero-change guarantee: no profiles, no default, no account and a plain command
+ * resolve to `{ command }` — no env, no rewrite, nothing.
+ */
+export function resolveClaudeAccount(
+  cfg: ClaudeAccountConfig,
+  agent: { account?: string; command: string },
+  legacyDir: string
+): ClaudeAccountResolution {
+  const fallback = (): { profile?: ClaudeProfile; note: string; warn?: string } => {
+    const id = cfg.defaultClaudeProfileId;
+    if (!id) return { note: 'the default Claude login' };
+    const d = profileById(cfg, id);
+    return d ? { profile: d, note: d.label }
+      : { note: 'the default Claude login', warn: `the default account "${id}" no longer exists` };
+  };
+  const wrapper = usesClaudeAltWrapper(agent.command);
+  if (agent.account) {
+    const p = profileById(cfg, agent.account);
+    if (p) {
+      return { profile: p, command: normalizeLegacyCommand(agent.command), ...(wrapper ? { migratedFromWrapper: true } : {}) };
+    }
+    const f = fallback();
+    return {
+      ...(f.profile ? { profile: f.profile } : {}),
+      command: normalizeLegacyCommand(agent.command),
+      warning: `The Claude account "${agent.account}" this agent was assigned no longer exists; `
+        + `it is running on ${f.note} instead.${f.warn ? ` (Also: ${f.warn}.)` : ''}`
+    };
+  }
+  if (wrapper) {
+    const p = profileForDir(cfg, legacyDir);
+    return p
+      ? { profile: p, command: normalizeLegacyCommand(agent.command), migratedFromWrapper: true }
+      : { command: agent.command, legacyUnregistered: true };
+  }
+  const f = fallback();
+  return {
+    ...(f.profile ? { profile: f.profile } : {}),
+    command: agent.command,
+    ...(f.warn ? { warning: `${f.warn[0].toUpperCase()}${f.warn.slice(1)}; new agents run on the default Claude login.` } : {})
+  };
+}
+
+/** The account id a command implies — for seeding an Add/Edit form from a
+ *  legacy claude-alt command BEFORE the model picker rebuilds that command. */
+export function accountForCommand(cfg: ClaudeAccountConfig, command: string | undefined, legacyDir: string): string | undefined {
+  return usesClaudeAltWrapper(command) ? profileForDir(cfg, legacyDir)?.id : undefined;
+}
+
+/** Changing an agent's account starts a NEW session: transcripts live inside the
+ *  config dir, so `--resume` cannot cross accounts. The UI warns when this is true. */
+export function accountChangeStartsNewSession(cfg: ClaudeAccountConfig, from: string | undefined, to: string | undefined): boolean {
+  const dir = (a: string | undefined): string => resolveClaudeAccount(cfg, { account: a, command: 'claude' }, '').profile?.configDir ?? '';
+  return dir(from) !== dir(to);
+}
+
+/** id/label for the next profile. The CLI's own login is account 1, so the first
+ *  added profile is 'Cuenta 2'. */
+export function nextProfileIdentity(profiles: ClaudeProfile[]): { id: string; label: string } {
+  const ids = new Set(profiles.map((p) => p.id));
+  let n = profiles.length + 2;
+  while (ids.has(`cuenta-${n}`)) n++;
+  return { id: `cuenta-${n}`, label: `Cuenta ${n}` };
+}
+
+/**
+ * Rebuilding a command from the preset (the model picker, the provider picker,
+ * Edit Agent's save) used to turn `claude-alt …` into `claude …` — the agent
+ * silently fell to account 1 (AddAgentModal.tsx:236-239, t-478 §1.3.1). Keep the
+ * wrapper when the previous command had it and the rebuilt one runs plain
+ * `claude`; the spawn then moves the account onto CLAUDE_CONFIG_DIR once the
+ * wrapper's dir is a registered profile (resolveClaudeAccount).
+ */
+export function keepLegacyWrapper(previous: string | undefined, rebuilt: string): string {
+  if (!usesClaudeAltWrapper(previous)) return rebuilt;
+  const exe = (rebuilt.trim().split(/\s+/)[0] ?? '').replace(/\\/g, '/').split('/').pop();
+  if (exe !== 'claude') return rebuilt;
+  const wrapper = (previous ?? '').trim().split(/\s+/)[0];
+  return rebuilt.trim().replace(/^\S+/, wrapper);
+}

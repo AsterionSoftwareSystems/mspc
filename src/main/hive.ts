@@ -143,6 +143,9 @@ export interface AgentMeta {
   /** Michael's prep assistant — enriches prompts and forwards them to Michael.
    *  Send-only: excluded from broadcast fan-out so it never drains an inbox. */
   isAssistant?: boolean;
+  /** Claude account (profile id in config.claudeProfiles, t-480). Persisted in
+   *  registry.json like the other identity fields; unset = the default account. */
+  account?: string;
 }
 
 export interface RegistryAgent extends AgentMeta {
@@ -1134,6 +1137,12 @@ export class HiveManager {
    *  `claude --resume <id>` spawn so a restarted agent resumes its thread. */
   lastSession(agentId: string): string | undefined {
     return this.registry().agents[agentId]?.sessionId;
+  }
+
+  /** The Claude account (profile id) the registry recorded for this agent — the
+   *  spawn's fallback when the caller did not say (t-480). */
+  registeredAccount(agentId: string | undefined): string | undefined {
+    return agentId ? this.registry().agents[agentId]?.account : undefined;
   }
 
   /** Claude Code settings that route every relevant hook through the shim, plus

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { keepLegacyWrapper } from '@shared/claudeProfiles';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -235,7 +236,9 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   // power users (it's the source of truth for the actual spawn).
   const pickModel = (id?: string) => {
     setModel(id);
-    setCommand(buildSpawnCommand(config, id, provider));
+    // keepLegacyWrapper: a claude-alt command stays claude-alt — rebuilding it to
+    // plain `claude` used to drop the agent to account 1 in silence (t-480).
+    setCommand(keepLegacyWrapper(command, buildSpawnCommand(config, id, provider)));
   };
   // Switching provider resets the model to that CLI's default and rebuilds the
   // command from the provider's preset binary (so Antigravity spawns `agy` and
@@ -260,7 +263,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       setCommand(command.trim() || config.defaultCommand || '');
       return;
     }
-    setCommand(buildSpawnCommand(config, nextModel, id));
+    setCommand(keepLegacyWrapper(command, buildSpawnCommand(config, nextModel, id)));
   };
   const preset = providerPreset(provider);
   const [goal, setGoal] = useState(pendingHire?.goal ?? '');

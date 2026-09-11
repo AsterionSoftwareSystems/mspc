@@ -1,4 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
+import { resolveClaudeAccount } from '../shared/claudeProfiles';
+import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
 import { spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
@@ -2529,7 +2531,10 @@ function findCodexHomeForSession(sessionId: string, siblingsRoot: string): strin
 
 /** Spawn options shared by the `pty:spawn` IPC handler and the god-triggered
  *  ephemeral-worker watcher. */
-type AgentSpawnOptions = SpawnOptions & { hive?: AgentMeta; isolate?: boolean; resume?: boolean; requireResume?: boolean; resumeSessionId?: string; provider?: AgentProvider; noAutoInstall?: boolean };
+type AgentSpawnOptions = SpawnOptions & { hive?: AgentMeta; isolate?: boolean; resume?: boolean; requireResume?: boolean; resumeSessionId?: string; provider?: AgentProvider; noAutoInstall?: boolean;
+  /** Claude account (profile id, t-480). null = explicitly the default account;
+   *  omitted = what the hive registry recorded for this agent, else the default. */
+  account?: string | null };
 
 /** Map a `ptyManager.spawn` failure string to the closed `agent_spawn_failed.reason`
  *  enum (analytics.ts). The two known strings come from PtyManager.spawn; anything
@@ -2557,7 +2562,7 @@ ipcMain.handle('pty:spawn', async (evt, opts: AgentSpawnOptions) => {
  *  it can ALSO be invoked by the god-triggered ephemeral-worker watcher (which has
  *  no renderer `evt`). `owner` is the window that should receive this PTY's output
  *  (null → the primary window). Behavior-identical to the prior inline handler. */
-async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebContents | null): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string }> {
+async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebContents | null): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; account?: string; accountWarning?: string; normalizedCommand?: string; legacyAccountUnregistered?: boolean }> {
   // ── cwd INGESTION — expand `~` exactly once, here ───────────────────────────
   // This is the single door every agent spawn comes through (`pty:spawn` IPC and
   // the god-triggered ephemeral-worker watcher), so it is where a user-typed
@@ -2593,6 +2598,27 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   const claudeProvider = isClaudeProvider(provider);
   opts.provider = provider;
   if (opts.hive) opts.hive = { ...opts.hive, provider };
+  // Claude account (t-480, design t-478). Resolved HERE, before anything reads the
+  // command or writes the registry: a claude-alt command whose dir is a registered
+  // profile is rewritten to plain `claude` (args byte for byte) and the account
+  // moves to CLAUDE_CONFIG_DIR, applied as the LAST env write below. With no
+  // profiles, no default and no account this is a no-op — today's spawn exactly.
+  const requestedAccount = opts.account === null ? undefined
+    : (opts.account ?? opts.hive?.account ?? hive.registeredAccount(opts.hive?.id));
+  const claudeAccount = claudeProvider
+    ? resolveClaudeAccount(readConfig(), { account: requestedAccount, command: opts.command }, legacyClaudeAltDir())
+    : null;
+  if (claudeAccount) {
+    opts.command = claudeAccount.command;
+    // The registry records the account in USE — except after a fallback, where it
+    // keeps the one asked for, so the warning repeats on every spawn until someone
+    // fixes the assignment instead of quietly becoming the new truth.
+    if (opts.hive) opts.hive = { ...opts.hive, account: claudeAccount.warning ? requestedAccount : claudeAccount.profile?.id };
+    if (claudeAccount.warning) {
+      console.warn(`[account] ${opts.hive?.id ?? opts.id}: ${claudeAccount.warning}`);
+      if (opts.hive?.id) hive.appendLog({ kind: 'account-fallback', agentId: opts.hive.id, requested: requestedAccount ?? null, warning: claudeAccount.warning });
+    }
+  }
   // Activation-funnel entry (v0.4.6): every spawn REQUEST, so (attempted − spawned)
   // measures the fallout the whole rebuild exists to see. Gated on !noAutoInstall so
   // the missing-CLI relaunch (the only re-entry, index.ts install-exit handler) does
@@ -2984,6 +3010,11 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   if (provider === 'codex' && opts.hive?.id) {
     await enableCodexRemoteForSpawn(opts, opts.hive.id);
   }
+  // The agent's Claude account, as its LAST env write, so nothing merged above can
+  // move it. buildPtyEnv's layer 3 then wins over any CLAUDE_CONFIG_DIR inherited
+  // from the shell that launched the app (ptyEnv.ts:52-55) — the launcher never
+  // picks an agent's account by accident. The command string is not touched here.
+  if (claudeAccount?.profile) opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeAccount.profile.configDir };
   const res = ptyManager.spawn(opts, owner);
   if (res.ok) analytics.track('agent_spawned', { provider });
   else analytics.track('agent_spawn_failed', { provider, reason: spawnFailReason(res.error) });
@@ -2995,7 +3026,18 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   const worktreePath = worktreePaths.get(opts.id);
   // `cwd` echoes back the TILDE-EXPANDED absolute path so the renderer's agent
   // record matches what the registry and the PTY actually used.
-  return { ...res, cwd: opts.cwd, ...(worktreePath ? { worktreePath } : {}), ...(resumeNotFound ? { resumeNotFound: true } : {}), ...(didResume ? { resumed: true } : {}), ...(seedPrompt ? { seedPrompt } : {}) };
+  return { ...res, cwd: opts.cwd, ...(worktreePath ? { worktreePath } : {}), ...(resumeNotFound ? { resumeNotFound: true } : {}), ...(didResume ? { resumed: true } : {}), ...(seedPrompt ? { seedPrompt } : {}), ...accountResult(claudeAccount) };
+}
+
+/** What the renderer learns about the account a spawn used (t-480). */
+function accountResult(a: ReturnType<typeof resolveClaudeAccount> | null): { account?: string; accountWarning?: string; normalizedCommand?: string; legacyAccountUnregistered?: boolean } {
+  if (!a) return {};
+  return {
+    ...(a.profile ? { account: a.profile.id } : {}),
+    ...(a.warning ? { accountWarning: a.warning } : {}),
+    ...(a.migratedFromWrapper ? { normalizedCommand: a.command } : {}),
+    ...(a.legacyUnregistered ? { legacyAccountUnregistered: true } : {})
+  };
 }
 ipcMain.handle('pty:write', (_evt, id: string, data: string) => {
   if (typeof id !== 'string' || typeof data !== 'string') return { ok: false, error: 'invalid args' };
@@ -3019,6 +3061,22 @@ ipcMain.handle('pty:kill', (_evt, id: string) => {
   return res;
 });
 ipcMain.handle('pty:list', () => ptyManager.list());
+
+// Claude accounts (t-480): list / add / register ~/.claude-alt / rename / remove /
+// default / login. The login is the CLI's own `/login`, in an ephemeral PTY whose
+// only difference is CLAUDE_CONFIG_DIR — the app never sees the token.
+registerClaudeProfileIpc({
+  ipcMain,
+  readConfig,
+  writeConfig,
+  userDataDir: () => app.getPath('userData'),
+  spawnLogin: (evt, p) => {
+    const owner = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender)?.webContents ?? null;
+    const ptyId = `claude-login-${p.id}-${Date.now()}`;
+    const r = ptyManager.spawn({ id: ptyId, cwd: homedir(), command: 'claude', args: ['/login'], env: { CLAUDE_CONFIG_DIR: p.configDir } }, owner);
+    return r.ok ? { ok: true, ptyId } : { ok: false, error: r.error };
+  }
+});
 
 // ─── IPC: analytics (the ONE renderer-facing seam) ──────────────────────────
 /** Count one human-sent message (TELEMETRY.md → `message_sent`). A COUNT, and

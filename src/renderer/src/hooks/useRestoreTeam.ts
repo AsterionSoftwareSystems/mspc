@@ -147,6 +147,8 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
             // agent id is preserved across restart, so its registry entry,
             // memory.md and inbox reattach by id. No-op without a recorded session.
             resume: true,
+            // The agent's own account (t-480); null = explicitly the default.
+            account: a.account ?? null,
             hive: { id: a.id, name: a.name, provider, cwd, role: roleForHiveSpawn(a) }
           });
           if (res.ok) {
