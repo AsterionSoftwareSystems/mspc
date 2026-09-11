@@ -80,6 +80,23 @@ extraResources:
   - from: resources/skills
     to: skills
 
+# WHAT GETS PACKED — and the trap (t-421, guarded by test/packed-closure.test.cjs).
+#
+# electron-builder always packs `dependencies` (plus their transitive closure)
+# and never `devDependencies`. This app's renderer is a browser context that
+# CANNOT require() from node_modules at runtime, so every renderer-only package
+# lives in devDependencies on purpose — it already ships bundled inside out/.
+# Only the packages main can actually load at runtime stay in `dependencies`:
+# better-sqlite3, node-pty (native, asarUnpack below) and tunnelmole (loaded
+# lazily for the webhook tunnel). Measured: -212,583,993 B of asar content.
+#
+# THE TRAP: posthog-node and electron-updater sit in devDependencies TODAY only
+# because the fork's kill-switches (__POSTHOG_KEY__='', UPDATES_DISABLED)
+# constant-fold their lazy imports out of the compiled bundle. If either
+# integration is ever re-enabled, its package MUST move back to `dependencies`
+# — otherwise the packaged app boots fine and dies at first use. The
+# packed-closure test fails with exactly that instruction when it happens.
+
 asarUnpack:
   - "**/node_modules/node-pty/**"
   # better-sqlite3 is native (bindings/prebuild need the .node on the real FS).
