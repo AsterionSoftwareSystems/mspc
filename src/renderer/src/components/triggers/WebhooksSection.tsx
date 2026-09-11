@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from '../PixelButton';
 import { useStore } from '@/store/store';
@@ -7,11 +7,20 @@ import {
   deleteWebhook, generateWebhookSecret, listWebhooks, newWebhook, saveWebhooks,
   webhooksStatus, type WebhooksStatus
 } from './api';
-import { JsonEditor } from './JsonEditor';
 import {
   Callout, Field, Hint, MiniButton, ModePicker, Muted, SecretField, SubCard, SubHeader,
   Toggle, inputStyle
 } from './ui';
+
+// LAZY on purpose (t-384): JsonEditor is the only live consumer of the second
+// editor stack (@uiw/react-codemirror + @codemirror/* + @lezer/*, ~0.87 MB), and
+// it only mounts once "edit schema" is pressed. A static import here put all of
+// it in the initial chunk every boot parses. The fallback is the editor's own box
+// (same 180px, ground and hairline) so nothing jumps when it lands.
+const JsonEditor = lazy(() => import('./JsonEditor').then((m) => ({ default: m.JsonEditor })));
+const JSON_EDITOR_FALLBACK = (
+  <div style={{ height: 180, background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }} />
+);
 
 /**
  * WEBHOOKS — one inbound HTTP endpoint per caller. Several share one port and
@@ -248,7 +257,9 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
             )}
             {schemaOpen && (
               <>
-                <JsonEditor value={schemaText} onChange={(v) => { setSchemaText(v); setSchemaError(null); }} />
+                <Suspense fallback={JSON_EDITOR_FALLBACK}>
+                  <JsonEditor value={schemaText} onChange={(v) => { setSchemaText(v); setSchemaError(null); }} />
+                </Suspense>
                 {schemaError && <Callout>{t('webhooksSection.notValidJson', { error: schemaError })}</Callout>}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
                   <PixelButton variant="primary" size="sm" onClick={saveSchema}>
