@@ -67,6 +67,18 @@ export function taskCounts(tasks: HiveTask[]): Record<Status, number> {
   return counts;
 }
 
+/** t-517b's chip filter, pulled out to an exported pure function (t-517c,
+ *  Stanley's review) — the ORIGINAL inline ternary let a mutant that dropped
+ *  unassigned cards from 'all' (e.g. `tasks.filter((t) => !!t.assignee)`)
+ *  stay green, because nothing exercised it against real task data, only a
+ *  source regex. This is now unit-testable the same way taskCounts/
+ *  waitsOnHuman already are. */
+export function filterTasksByAgent(tasks: HiveTask[], agents: { id: string }[], filterAgent: string): HiveTask[] {
+  if (filterAgent === 'all') return tasks;
+  if (filterAgent === 'archived') return tasks.filter((t) => t.assignee && !agents.some((a) => a.id === t.assignee));
+  return tasks.filter((t) => t.assignee === filterAgent);
+}
+
 // t-505 stage 2: routed through the new --cth-kanban-* tokens (t-504 jim §A.1)
 // instead of the raw agent-hue tokens. Office aliases each one 1:1 to the SAME
 // hue it always used (sky/lemon/coral/mint — see tokens.css, t-505 stage 1), so
@@ -216,6 +228,14 @@ export function TasksKanban() {
   // tokens already carry full Pro-dark coverage (aliased through
   // --cth-lemon-light/--cth-cream-200, same pattern as --cth-surface-card).
   const [filterAgent, setFilterAgent] = useState<'all' | 'archived' | string>('all');
+  // t-517c (Stanley's review): if the filtered agent leaves the roster
+  // (archived/deleted) while its chip is selected, fall back to 'all' rather
+  // than silently filtering to a chip that no longer exists on screen.
+  useEffect(() => {
+    if (filterAgent !== 'all' && filterAgent !== 'archived' && !agents.some((a) => a.id === filterAgent)) {
+      setFilterAgent('all');
+    }
+  }, [agents, filterAgent]);
 
   // Dismiss a card off the board (human-initiated). The kanban is otherwise the
   // god's to write, but a person can clear a card they no longer want tracked.
@@ -244,11 +264,7 @@ export function TasksKanban() {
 
   // t-517b: the filtered view the chips control. 'all' is EXACTLY `tasks` —
   // no chip active means the board is byte-identical to before this stage.
-  const visibleTasks = filterAgent === 'all'
-    ? tasks
-    : filterAgent === 'archived'
-      ? tasks.filter((t) => t.assignee && !agents.some((a) => a.id === t.assignee))
-      : tasks.filter((t) => t.assignee === filterAgent);
+  const visibleTasks = filterTasksByAgent(tasks, agents, filterAgent);
 
   // t-511 stage 3: the SAME function Command Center's header uses for its
   // live "N doing · M blocked" subtitle — one source, not two hand-written
@@ -343,16 +359,27 @@ export function TasksKanban() {
  *  both redefined in the dark block) — no new token, so the dark-cascade
  *  class of bug does not apply here. */
 function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  // t-517c (Stanley's review, a11y): active vs inactive differed ONLY by
+  // fill (--cth-chip-active vs --cth-chip-inactive measure 1.02-1.13:1
+  // against each other — below the 3:1 non-text contrast floor), and the
+  // shared .cth-hoverable:hover rule (!important background) would paint the
+  // ACTIVE chip's hover state with the SAME background as an inactive chip,
+  // making it read as deselected while hovered. Fix: a non-fill cue (an
+  // inset border + heavier weight, both token-driven) carries the state, and
+  // the hover class is only applied when NOT active — the active chip never
+  // gets a hover treatment that could mask its own state.
   return (
     <button
       onClick={onClick}
       aria-pressed={active}
-      className="cth-hoverable"
+      className={active ? undefined : 'cth-hoverable'}
       style={{
-        padding: '3px 10px', border: 'none', borderRadius: 'var(--cth-radius-pill, 999px)', cursor: 'pointer',
+        padding: '3px 10px', borderRadius: 'var(--cth-radius-pill, 999px)', cursor: 'pointer',
         background: active ? 'var(--cth-chip-active)' : 'var(--cth-chip-inactive)',
+        border: 'none',
+        boxShadow: active ? 'inset 0 0 0 1px var(--cth-ink-700)' : 'none',
         color: 'var(--cth-ink-900)',
-        fontFamily: 'var(--cth-font-ui)', fontSize: 11, whiteSpace: 'nowrap'
+        fontFamily: 'var(--cth-font-ui)', fontSize: 11, fontWeight: active ? 700 : 400, whiteSpace: 'nowrap'
       }}
     >
       {children}

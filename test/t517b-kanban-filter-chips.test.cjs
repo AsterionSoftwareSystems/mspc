@@ -39,12 +39,14 @@ test('t517b: filterAgent state exists, defaulting to \'all\'', () => {
   assert.match(src, /const \[filterAgent, setFilterAgent\] = useState<'all' \| 'archived' \| string>\('all'\);/);
 });
 
-test('t517b: visibleTasks is EXACTLY `tasks` when filterAgent is \'all\' — no chip active means byte-identical to before this stage', () => {
-  assert.match(src, /const visibleTasks = filterAgent === 'all'\s*\n\s*\? tasks/);
-});
-
-test('t517b: \'archived\' filters to an assignee no longer in the live roster; an agent id filters to that exact assignee', () => {
-  assert.match(src, /: filterAgent === 'archived'\s*\n\s*\? tasks\.filter\(\(t\) => t\.assignee && !agents\.some\(\(a\) => a\.id === t\.assignee\)\)\s*\n\s*: tasks\.filter\(\(t\) => t\.assignee === filterAgent\);/);
+// t-517c (Stanley's review) pulled the filter logic out of this inline
+// ternary into an exported `filterTasksByAgent` — the ORIGINAL regex here
+// matched loosely enough that a mutant dropping unassigned cards from 'all'
+// stayed green. The structural check stays (the call site must exist); the
+// actual BEHAVIOR (including that exact mutant) is now proven for real
+// against real task data in test/t517c-chip-a11y-fixes.test.cjs.
+test('t517b: visibleTasks is derived by calling the exported filterTasksByAgent — see t517c for the behavioral proof', () => {
+  assert.match(src, /const visibleTasks = filterTasksByAgent\(tasks, agents, filterAgent\);/);
 });
 
 test('t517b: column counts and cards both read visibleTasks, not the raw ledger — a chip moves counters and cards together', () => {
@@ -96,8 +98,13 @@ test('t517b: FilterChip reads the active/inactive tokens, never a hardcoded colo
   assert.match(chipDef, /background: active \? 'var\(--cth-chip-active\)' : 'var\(--cth-chip-inactive\)'/);
 });
 
-test('t517b: FilterChip carries the shared hover class (t-471\'s pattern), same as every other clickable chrome control', () => {
-  assert.match(chipDef, /className="cth-hoverable"/);
+// t-517c (Stanley's review, a11y): the hover class is now withheld from the
+// ACTIVE chip (hovering it must not repaint it to look inactive) — see
+// t517c-chip-a11y-fixes.test.cjs for the full a11y story. What stays true
+// here is that an INACTIVE chip still gets it, same as every other
+// clickable chrome control.
+test('t517b: an INACTIVE FilterChip still carries the shared hover class (t-471\'s pattern) — see t517c for the active-chip exception', () => {
+  assert.match(chipDef, /className=\{active \? undefined : 'cth-hoverable'\}/);
 });
 
 // ── i18n plumbing ────────────────────────────────────────────────────────────
@@ -132,8 +139,21 @@ const PRE_T517B_SHA256 = 'f9b197232b8422b272772bf3ef8126e9a1d329f330b2440554d47e
 function reconstructPreT517b(source) {
   let s = source;
 
-  // R1: the filterAgent state, a pure contiguous addition right after the
-  // pre-existing `refresh` line.
+  // R0 (t-517c): filterTasksByAgent, a pure contiguous addition right after
+  // the pre-existing taskCounts, before the pre-existing COLUMNS comment.
+  // Added when t-517c pulled t-517b's own inline ternary out into this
+  // exported function — pre-t-517b had neither the ternary nor this.
+  {
+    const start = s.indexOf("/** t-517b's chip filter, pulled out to an exported pure function");
+    const end = s.indexOf('// t-505 stage 2: routed through', start);
+    assert.ok(start !== -1 && end !== -1 && start < end, 'R0 markers must be found');
+    s = s.slice(0, start) + s.slice(end);
+  }
+
+  // R1: the filterAgent state (t-517b) plus the roster-leave reset effect
+  // (t-517c, added directly after it) — a pure contiguous addition right
+  // after the pre-existing `refresh` line, both undone together since the
+  // end marker (the next pre-existing comment) is unmoved by either stage.
   {
     const start = s.indexOf("  // t-517b (S3, t512-backlog-jim.md item 7): the agent-filter chips");
     const end = s.indexOf('\n\n  // Dismiss a card off the board', start) + 1;
