@@ -61,12 +61,12 @@ test('after a crash (closing time still active), the next start tells each recip
   const f = floor(t);
   f.writeMarker({ startedAt: '2026-09-12T10:00:00Z', recipients: ['god', 'pam', 'jim', 'old', 'gone'], state: 'active' });
   const told = f.run().settleAfterRestart();
-  assert.deepEqual(told.sort(), ['god', 'jim', 'pam'], 'archived and unknown recipients are skipped');
+  assert.deepEqual(told.sort(), ['god', 'jim', 'old', 'pam'], 't-545 fix: only an unknown recipient is skipped; an archived one reads the note when restored');
   assert.ok(f.sent.every((m) => m.subject === CT.NEW_SHIFT_SUBJECT && m.from === 'human'));
   assert.equal(f.marker().reason, 'restart');
   assert.ok(f.marker().notifiedAt);
   assert.deepEqual(f.run().settleAfterRestart(), [], 'idempotent: another start sends nothing');
-  assert.equal(f.sent.length, 3);
+  assert.equal(f.sent.length, 4);
 });
 
 test('after a COMPLETED closing time the next start announces the new shift', async (t) => {

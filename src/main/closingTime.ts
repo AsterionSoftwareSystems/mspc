@@ -148,7 +148,12 @@ export class ClosingTimeController {
     const reg = this.hive.registry();
     for (const id of new Set(m.recipients)) {
       const a = reg.agents[id];
-      if (!a || a.archived || a.disconnected || notified.has(id)) continue; // t-545: like archived
+      // t-545 fix (Kelly, god): only an unknown id is skipped. The boot sweep marks every
+      // worker disconnected right before this runs, and the team restore brings it back
+      // with the old order in its transcript; hive.send writes the note into its inbox with
+      // or without a PTY, so it reads it on reconnect. An archived agent the user restores
+      // later resumes under the same order, so it is told too.
+      if (!a || notified.has(id)) continue;
       try { this.hive.send({ to: id, act: 'inform', subject: NEW_SHIFT_SUBJECT, body: NEW_SHIFT_BODY }, 'human'); told.push(id); notified.add(id); } catch { pending++; }
     }
     const now = new Date().toISOString();

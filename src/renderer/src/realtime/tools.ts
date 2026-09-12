@@ -122,8 +122,9 @@ export function realtimeReadTools(): ReturnType<typeof tool>[] {
           const reg = await window.cth.hiveRegistry();
           const entries = Object.entries(obj(reg.agents));
           if (!entries.length) return 'The hive has no registered agents yet.';
-          const active = entries.filter(([, a]) => !obj(a).archived);
-          const archived = entries.length - active.length;
+          const active = entries.filter(([, a]) => !obj(a).archived && !obj(a).disconnected);
+          const archived = entries.filter(([, a]) => !!obj(a).archived).length;
+          const disconnected = entries.length - active.length - archived; // t-545
           const godId = reg.godId;
           const godName = godId ? str(obj(obj(reg.agents)[godId]).name) || godId : null;
           const lines = active
@@ -137,7 +138,8 @@ export function realtimeReadTools(): ReturnType<typeof tool>[] {
               return `${name}${role ? `, the ${role},` : ''} on ${provider} (${status})`;
             });
           const head = `There ${active.length === 1 ? 'is' : 'are'} ${plural(active.length, 'agent')} active${
-            archived ? ` and ${plural(archived, 'archived agent')}` : ''
+            (archived ? ` and ${plural(archived, 'archived agent')}` : '') +
+            (disconnected ? ` and ${plural(disconnected, 'disconnected agent')} the team restore will reconnect` : '')
           }.`;
           const god = godName ? ` ${godName} is the god orchestrator.` : '';
           const roster = lines.length ? ` Active workers: ${lines.join('; ')}.` : '';
@@ -528,8 +530,9 @@ export function realtimeReadTools(): ReturnType<typeof tool>[] {
           const dir = await window.cth.hiveAgentDirectory();
           const all = Array.isArray(dir.agents) ? dir.agents : [];
           if (!all.length) return 'The hive has no registered agents.';
-          const active = all.filter((e) => !e.archived);
+          const active = all.filter((e) => !e.archived && !e.disconnected);
           const archived = all.filter((e) => e.archived);
+          const disconnected = all.filter((e) => !e.archived && e.disconnected); // t-545
           const near = active
             .filter((e) => typeof e.contextPct === 'number' && e.contextPct >= 70)
             .map((e) => `${e.name} at ${e.contextPct} percent`);
@@ -539,9 +542,10 @@ export function realtimeReadTools(): ReturnType<typeof tool>[] {
             }`;
           const parts: string[] = [];
           parts.push(
-            `${plural(active.length, 'active agent')}${archived.length ? ` and ${plural(archived.length, 'archived agent')}` : ''}.`
+            `${plural(active.length, 'active agent')}${archived.length ? ` and ${plural(archived.length, 'archived agent')}` : ''}${disconnected.length ? ` and ${plural(disconnected.length, 'disconnected agent')}` : ''}.`
           );
           if (active.length) parts.push(`Active: ${active.slice(0, 12).map(describe).join('; ')}.`);
+          if (disconnected.length) parts.push(`Disconnected since the restart, the team restore reconnects them: ${disconnected.slice(0, 12).map((e) => e.name).join('; ')}.`);
           if (includeArchived && archived.length)
             parts.push(
               `Archived: ${archived
@@ -582,7 +586,7 @@ export function realtimeReadTools(): ReturnType<typeof tool>[] {
           const tasks = Array.isArray(tasksRaw?.tasks) ? (tasksRaw!.tasks as unknown[]).map(obj) : [];
           const rows = (Array.isArray(dir?.agents) ? (dir.agents as unknown[]) : [])
             .map(obj)
-            .filter((a) => !a.archived)
+            .filter((a) => !a.archived && !a.disconnected)
             .map((a) => ({
               name: str(a.name) || str(a.id),
               status: str(a.status) || 'unknown',
@@ -632,7 +636,7 @@ export async function realtimeSessionSummary(): Promise<string> {
       window.cth.hiveAgentDirectory(),
       window.cth.hiveTasks()
     ]);
-    const rows = (Array.isArray(dir?.agents) ? (dir.agents as unknown[]) : []).map(obj).filter((a) => !a.archived);
+    const rows = (Array.isArray(dir?.agents) ? (dir.agents as unknown[]) : []).map(obj).filter((a) => !a.archived && !a.disconnected);
     const godRow = rows.find((a) => a.isGod === true);
     const lines = rows.slice(0, 20).map((a) => {
       const bits = [

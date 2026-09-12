@@ -915,8 +915,8 @@ function syncContextTriggers(): void {
  *  BEFORE the renderer can respawn anything, so at this point NO agent owns a PTY. Left
  *  unmarked, such an entry would be steered by the breaker beat, and the steer bounces
  *  to GOD as a requires_reply GOD can't clear → inbox flood (a broadcast bounces the
- *  same way for a hookless provider). The mark keeps those guards (the breaker, the
- *  broadcast fan-out, closing-time notes) but leaves the agent on the floor: the team
+ *  same way for a hookless provider). The mark keeps those guards (the breaker and the
+ *  broadcast fan-out; a closing-time note still reaches its inbox) but leaves the agent on the floor: the team
  *  restore reconnects it through ensureAgent, which clears the mark. Archiving here
  *  made every restart look like the agents were gone (t-542). An agent the user
  *  archived stays archived; god is never touched; nothing is deleted. The rule lives

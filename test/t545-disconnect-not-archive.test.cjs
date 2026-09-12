@@ -115,7 +115,7 @@ test('main: the boot runs the sweep (never setArchived) right before the closing
   const bAt = idx.indexOf('function runBreakerBeat');
   assert.match(idx.slice(bAt, bAt + 600), /if \(a\.archived \|\| a\.disconnected\) continue;/);
   assert.match(idx, /\.filter\(\(\[id, a\]\) => !a\.archived && !a\.disconnected && id !== reg\.godId\);/);
-  assert.match(code('src/main/closingTime.ts'), /if \(!a \|\| a\.archived \|\| a\.disconnected \|\| notified\.has\(id\)\) continue;/);
+  assert.match(code('src/main/closingTime.ts'), /if \(!a \|\| notified\.has\(id\)\) continue;/, 't-545 fix: the settle tells disconnected agents (t545b)');
 });
 
 test('the voice directory carries the state and says it (the minimal UI, pins)', () => {

@@ -2,7 +2,7 @@
 // At startup no agent owns a PTY yet, so every non-god, non-archived entry is PTY-less.
 // It used to be ARCHIVED, which made every restart look like the agents were gone. It is
 // now marked DISCONNECTED: the guards the sweep exists for still hold (the breaker never
-// steers it, broadcasts and closing-time notes skip it), but the agent stays on the floor
+// steers it, broadcasts skip it; a closing-time note still reaches its inbox), but the agent stays on the floor
 // until the team restore reconnects it (ensureAgent clears the mark).
 
 export interface SweepAgent {
