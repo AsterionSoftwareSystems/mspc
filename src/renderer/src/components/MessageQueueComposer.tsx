@@ -1,4 +1,4 @@
-import { ClipboardEvent, DragEvent, KeyboardEvent, type MouseEvent as ReactMouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ClipboardEvent, DragEvent, KeyboardEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
@@ -14,6 +14,38 @@ import { holdKeyVariant } from '@/i18n/platformCopy';
 import { useAppSkin } from '@/design/skin';
 
 const EMPTY_QUEUE: QueuedMessage[] = [];
+
+/** t-508 (Pro only): the same 0.5.2 micro-label as the Pro roster's section
+ *  headers (FullscreenTerminal's PRO_MICRO_LABEL, sec-01/sec-19), so COLA reads
+ *  as the composer card's own label. */
+const PRO_MICRO_LABEL: CSSProperties = {
+  fontFamily: 'var(--cth-font-ui)', fontSize: 11, fontWeight: 600,
+  lineHeight: '16px', letterSpacing: '0.06em', textTransform: 'uppercase',
+  color: 'var(--cth-ink-500)'
+};
+
+/** t-508 (Pro only): the composer becomes ONE soft card (0.5.2 sec-19, t-505
+ *  card tokens): label, queue, field and every action inside the same edge.
+ *  Office renders its children bare, so its markup does not change. */
+function ComposerCard({ pro, children }: { pro: boolean; children: ReactNode }) {
+  const [focused, setFocused] = useState(false);
+  if (!pro) return <>{children}</>;
+  return (
+    <div
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}
+      style={{
+        display: 'flex', flexDirection: 'column', gap: 6,
+        padding: '8px 10px',
+        background: 'var(--cth-surface-card)',
+        // The field inside drops its own ring, so focus shows on the card: the
+        // same 2px ink-700 that .cth-input:focus draws.
+        boxShadow: focused ? 'inset 0 0 0 2px var(--cth-ink-700)' : 'inset 0 0 0 1px var(--cth-border-hairline)',
+        borderRadius: 'var(--cth-radius-sm)'
+      }}
+    >{children}</div>
+  );
+}
 
 /** A file/image attached to the draft. Travels to the agent as a PATH it Reads. */
 interface Attachment {
@@ -36,6 +68,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
   const { t } = useTranslation();
   const rtl = useRtl();
   const skin = useAppSkin();
+  const pro = skin === 'professional';
   const queue = useStore((s) => s.messageQueues[agent.id]) ?? EMPTY_QUEUE;
   const enqueueMessage = useStore((s) => s.enqueueMessage);
   const removeQueuedMessage = useStore((s) => s.removeQueuedMessage);
@@ -212,6 +245,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
         padding: 8,
         boxShadow: dragOver ? 'inset 0 0 0 2px var(--cth-lilac)' : undefined
       }}>
+      <ComposerCard pro={pro}>
       {dragOver && (
         <span style={{
           fontFamily: 'var(--cth-font-display)', fontSize: 9, lineHeight: '12px',
@@ -220,7 +254,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
       )}
       {/* Header: label, count, status, clear-all */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{
+        <span style={pro ? PRO_MICRO_LABEL : {
           fontFamily: 'var(--cth-font-display)',
           fontSize: 9, lineHeight: '12px',
           color: 'var(--cth-ink-700)'
@@ -356,7 +390,8 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <textarea
           dir={rtl ? 'auto' : undefined}
-          className="cth-input"
+          // t-508 (Pro): no ring of its own inside the card; the card shows focus.
+          className={pro ? undefined : 'cth-input'}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
@@ -372,8 +407,8 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
             // derived from the same size so the visible line count is stable.
             minHeight: composerLineHeight * 5 + 14,
             maxHeight: composerLineHeight * 18,
-            padding: '6px 8px',
-            background: 'var(--cth-paper-100)',
+            padding: pro ? '2px 0' : '6px 8px',
+            background: pro ? 'transparent' : 'var(--cth-paper-100)',
             border: 'none',
             // Border lives in .cth-input so :focus can change it — an inline
             // boxShadow here would outrank the stylesheet and the focus state
@@ -387,15 +422,17 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
         />
         {/* Control bar: Attach + voice + Send aligned right. flexWrap so a
             narrow sidebar wraps the buttons onto a second row instead of
-            pushing Send off-screen. */}
+            pushing Send off-screen. Pro (t-508, sec-19): attach + voice sit on
+            the card's bottom-left edge and Send on its bottom-right. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, rowGap: 6, flexWrap: 'wrap', minWidth: 0 }}>
-          <span style={{ flex: 1 }} />
+          {!pro && <span style={{ flex: 1 }} />}
           <PixelButton variant="secondary" size="sm" onClick={pickFiles}>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               <Icon name="plus" /> {t('queueComposer.files')}
             </span>
           </PixelButton>
           {freeflowEnabled && <FreeFlowButton agentId={agent.id} hasGroqKey={hasGroqKey} />}
+          {pro && <span style={{ flex: 1 }} />}
           <PixelButton variant="primary" size="sm" onClick={queueIt} disabled={!canSend}>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               {t('commandBar.send')} <Icon name="arrow-right" />
@@ -403,6 +440,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
           </PixelButton>
         </div>
       </div>
+      </ComposerCard>
     </div>
   );
 }

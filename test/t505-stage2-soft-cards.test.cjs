@@ -112,7 +112,12 @@ const COMPOSER = read('src/renderer/src/components/MessageQueueComposer.tsx');
 test('MessageQueueComposer\'s docked card: Professional swaps background + the top hairline, Office keeps its exact original literals, no invented radius', () => {
   assert.match(COMPOSER, /borderTop: skin === 'professional' \? '1px solid var\(--cth-border-hairline\)' : '1px solid var\(--cth-ink-700\)'/);
   assert.match(COMPOSER, /background: skin === 'professional' \? 'var\(--cth-surface-card\)' : 'var\(--cth-cream-100\)'/);
-  assert.doesNotMatch(COMPOSER, /borderTopLeftRadius|borderTopRightRadius|borderRadius: 'var\(--cth-radius/,
+  // t-508: the Pro composer's inner soft CARD (sec-19) is rounded like every
+  // t-505 card; the flush-docked strip that holds it still invents no radius.
+  const i = COMPOSER.indexOf('onDrop={onDrop}');
+  assert.ok(i >= 0, 'the docked strip must exist');
+  const docked = COMPOSER.slice(i, COMPOSER.indexOf('}}>', i));
+  assert.doesNotMatch(docked, /borderTopLeftRadius|borderTopRightRadius|borderRadius/,
     'no radius was measured for the flush-docked composer — none is invented here');
 });
 

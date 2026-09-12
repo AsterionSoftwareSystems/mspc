@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { PixelBadge } from './PixelBadge';
@@ -135,6 +135,15 @@ function useResolvedRepoNames(agents: Agent[]): number {
 function groupKey(agent: Agent): string {
   return agent.isGod ? '__god__' : repoKeyOf(agent);
 }
+
+/** t-508 (Pro only): 0.5.2's section micro-label (sec-01 "AGENTS", sec-19
+ *  "TEAM"): small neutral caps with air above instead of a rule. One style
+ *  for every roster section header, so they read as one family. */
+const PRO_MICRO_LABEL: CSSProperties = {
+  fontFamily: 'var(--cth-font-ui)', fontSize: 11, fontWeight: 600,
+  lineHeight: '16px', letterSpacing: '0.06em', textTransform: 'uppercase',
+  color: 'var(--cth-ink-500)'
+};
 
 /** Drag-reorder wiring handed down to each row. */
 interface RowDrag {
@@ -504,6 +513,30 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                 ))}
             </div>
           )}
+          {skin === 'professional' ? (
+            // t-508 (Pro): the big "+ add agent" no longer splits the column. It
+            // becomes the roster section's own small "+" (0.5.2 sec-01, beside the
+            // AGENTS micro-label): same handler, same Add flow, and the full text
+            // lives on as its aria-label and tooltip. Office keeps its button.
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 8px 4px 10px' }}>
+              <span style={{ ...PRO_MICRO_LABEL, flex: 1, minWidth: 0 }}>{t('commandCenter.agents')}</span>
+              <button
+                onClick={() => setAddAgentOpen(true)}
+                title={t('fullscreenTerminal.addAgent')}
+                aria-label={t('agentStrip.addAgent')}
+                className="cth-hoverable"
+                style={{
+                  flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  width: 22, height: 22, padding: 0,
+                  background: 'transparent', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)',
+                  border: 'none', borderRadius: 'var(--cth-radius-control)', cursor: 'pointer',
+                  color: 'var(--cth-ink-700)'
+                }}
+              >
+                <Icon name="plus" />
+              </button>
+            </div>
+          ) : (
           <div style={{ padding: 8, borderBottom: '1px solid var(--cth-ink-300)' }}>
             <button
               onClick={() => setAddAgentOpen(true)}
@@ -524,6 +557,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
               <Icon name="plus" /> {t('agentStrip.addAgent')}
             </button>
           </div>
+          )}
 
           <div className="cth-scroll-hidden" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 0' }}>
             {/* The god agent runs the floor rather than a checkout, so it gets no
@@ -544,10 +578,16 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             {groups.map(([repoKey, { label, members }]) => (
               // Repos are the roster's real structure, so they get real
               // separation — a hairline plus air above, not just a label.
-              <div key={repoKey} style={{ marginTop: 16, paddingTop: 10, borderTop: '1px solid var(--cth-ink-300)' }}>
+              // t-508 (Pro): 0.5.2's micro-label section (sec-19) — air above, no
+              // rule. Grouping is untouched; Office keeps its hairline.
+              <div key={repoKey} style={skin === 'professional' ? { marginTop: 12 } : { marginTop: 16, paddingTop: 10, borderTop: '1px solid var(--cth-ink-300)' }}>
                 <div
                   title={repoKey}
-                  style={{
+                  style={skin === 'professional' ? {
+                    display: 'flex', alignItems: 'center', gap: 6,
+                    padding: '0 10px 4px',
+                    ...PRO_MICRO_LABEL
+                  } : {
                     display: 'flex', alignItems: 'center', gap: 6,
                     padding: '0 10px 6px',
                     fontFamily: 'var(--cth-font-display)',
