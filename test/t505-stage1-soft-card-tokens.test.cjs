@@ -89,13 +89,10 @@ test('Office defines the SAME token names with its OWN faithful values, never th
   assert.equal(OFFICE_DARK['--cth-paper'], undefined, 'Office dark inherits the base :root value — no separate override needed here');
 });
 
-test('Office kanban aliases match TasksKanban.tsx\'s own hardcoded COLUMNS hues exactly, todo/doing/blocked/done', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/TasksKanban.tsx'), 'utf8');
-  assert.match(src, /key:\s*'todo',\s*labelKey:\s*'kanban\.colTodo',\s*accent:\s*'var\(--cth-sky\)'/);
-  assert.match(src, /key:\s*'doing',\s*labelKey:\s*'kanban\.colDoing',\s*accent:\s*'var\(--cth-lemon\)'/);
-  assert.match(src, /key:\s*'blocked',\s*labelKey:\s*'kanban\.colBlocked',\s*accent:\s*'var\(--cth-coral\)'/);
-  assert.match(src, /key:\s*'done',\s*labelKey:\s*'kanban\.colDone',\s*accent:\s*'var\(--cth-mint\)'/);
-});
+// TasksKanban.tsx's own COLUMNS array was rewired in stage 2 to read these
+// --cth-kanban-* tokens instead of the raw hues directly — see
+// t505-stage2-soft-cards.test.cjs for that assertion (and the var()-chain
+// resolution proving Office renders byte-identically despite the indirection).
 
 test('none of the new tokens leak into Professional-dark or the mode-independent Professional block — light-only, as measured (dark is stage 5, not approved)', () => {
   for (const k of Object.keys(NEW_TOKENS)) {

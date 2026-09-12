@@ -7,6 +7,7 @@ import { Icon } from './Icon';
 import { useStore } from '@/store/store';
 import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { useRtl } from '@/i18n/useDirection';
+import { useAppSkin } from '@/design/skin';
 
 /** A card on the task kanban. Mirrors HiveTask in the main/preload process —
  *  re-declared locally so the renderer doesn't reach into the preload package
@@ -54,11 +55,16 @@ export function waitsOnHuman(t: HiveTask): boolean {
 
 type Status = HiveTask['status'];
 
+// t-505 stage 2: routed through the new --cth-kanban-* tokens (t-504 jim §A.1)
+// instead of the raw agent-hue tokens. Office aliases each one 1:1 to the SAME
+// hue it always used (sky/lemon/coral/mint — see tokens.css, t-505 stage 1), so
+// this is byte-identical there; Professional gets the measured hues plus a
+// muted-grey DONE (done is de-emphasized, never mint, once it's finished).
 const COLUMNS: { key: Status; labelKey: string; accent: string }[] = [
-  { key: 'todo',    labelKey: 'kanban.colTodo',    accent: 'var(--cth-sky)' },
-  { key: 'doing',   labelKey: 'kanban.colDoing',   accent: 'var(--cth-lemon)' },
-  { key: 'blocked', labelKey: 'kanban.colBlocked', accent: 'var(--cth-coral)' },
-  { key: 'done',    labelKey: 'kanban.colDone',    accent: 'var(--cth-mint)' }
+  { key: 'todo',    labelKey: 'kanban.colTodo',    accent: 'var(--cth-kanban-todo)' },
+  { key: 'doing',   labelKey: 'kanban.colDoing',   accent: 'var(--cth-kanban-doing)' },
+  { key: 'blocked', labelKey: 'kanban.colBlocked', accent: 'var(--cth-kanban-blocked)' },
+  { key: 'done',    labelKey: 'kanban.colDone',    accent: 'var(--cth-kanban-done)' }
 ];
 
 const POLL_MS = 5000;
@@ -234,6 +240,13 @@ function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
   onDismiss: () => void;
 }) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
+  // t-505 stage 2: Professional's soft-card surface (t-504 jim §A.2/§A.3 — a
+  // hairline border, no drop shadow, radius scaled to the CARD elevation
+  // level). Office's own background/border are untouched, unconditional.
+  const cardSurface = skin === 'professional'
+    ? { background: 'var(--cth-surface-card)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)', borderRadius: 'var(--cth-radius-sm)', overflow: 'hidden' as const }
+    : { background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' };
   return (
     <div style={{ position: 'relative', display: 'flex' }}>
       <button
@@ -243,8 +256,7 @@ function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
           flex: 1, minWidth: 0,
           display: 'flex', alignItems: 'stretch', gap: 0, padding: 0,
           border: 'none', cursor: 'pointer', textAlign: 'left',
-          background: 'var(--cth-paper-100)',
-          boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
+          ...cardSurface
         }}
       >
         <span style={{ width: 4, flexShrink: 0, background: accent, boxShadow: 'inset -1px 0 0 var(--cth-ink-700)' }} />

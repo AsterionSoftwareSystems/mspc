@@ -11,6 +11,7 @@ import { useTerminalFontSize } from './terminalFontSize';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
 import { holdKeyVariant } from '@/i18n/platformCopy';
+import { useAppSkin } from '@/design/skin';
 
 const EMPTY_QUEUE: QueuedMessage[] = [];
 
@@ -34,6 +35,7 @@ export interface MessageQueueComposerProps {
 export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
   const { t } = useTranslation();
   const rtl = useRtl();
+  const skin = useAppSkin();
   const queue = useStore((s) => s.messageQueues[agent.id]) ?? EMPTY_QUEUE;
   const enqueueMessage = useStore((s) => s.enqueueMessage);
   const removeQueuedMessage = useStore((s) => s.removeQueuedMessage);
@@ -199,8 +201,11 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
       onDrop={onDrop}
       style={{
         flexShrink: 0,
-        borderTop: '1px solid var(--cth-ink-700)',
-        background: 'var(--cth-cream-100)',
+        // t-505 stage 2: docked "carta blanca" (t-504 jim §A.5, sec-19) — flush
+        // to the bottom edge, so no radius is invented for it (none was
+        // measured); background + the top edge's own hairline swap under Pro.
+        borderTop: skin === 'professional' ? '1px solid var(--cth-border-hairline)' : '1px solid var(--cth-ink-700)',
+        background: skin === 'professional' ? 'var(--cth-surface-card)' : 'var(--cth-cream-100)',
         display: 'flex',
         flexDirection: 'column',
         gap: 6,

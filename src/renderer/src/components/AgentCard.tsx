@@ -9,6 +9,7 @@ import { CostHud } from '@/realtime/CostHud';
 import { AccentColorName } from '@/design/tokens';
 import type { AgentCharacterName } from '@/scene/office/characterNames';
 import { AgentNameEditor } from './AgentNameEditor';
+import { useAppSkin } from '@/design/skin';
 
 export interface AgentCardProps {
   name: string;
@@ -65,6 +66,7 @@ export function AgentCard({
   doingCount = 0, onTaskNoteClick, draggable, note, onEditNote, accountLabel
 }: AgentCardProps) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const [hover, setHover] = useState(false);
   const typing = useHasTerminalDraft(ptyId);
   // IDENTITY and SELECTION are two different things, and conflating them is why
@@ -122,12 +124,25 @@ export function AgentCard({
         boxShadow: `inset 0 0 0 1px var(--cth-${accent})`
       }
     : {};
-  const dropShadow = isGod
-    ? `2px 3px 0 0 rgba(26,19,32,${hover ? 0.2 : 0.14})`
-    : (hover ? '1px 2px 0 0 rgba(26,19,32,0.12)' : 'none');
+  // t-505 stage 2: a plain card gets no drop shadow in Professional (t-504
+  // jim §A.3 — measured: the low elevation level has a hairline border and
+  // contrast, never a shadow; only overlays get one, stage 4). Office's own
+  // hard-shadow relief is untouched.
+  const dropShadow = skin === 'professional'
+    ? 'none'
+    : (isGod
+      ? `2px 3px 0 0 rgba(26,19,32,${hover ? 0.2 : 0.14})`
+      : (hover ? '1px 2px 0 0 rgba(26,19,32,0.12)' : 'none'));
   // Ring first so it sits tight to the card, then the existing drop shadow.
   const outerShadow = [selectionRing, dropShadow === 'none' ? '' : dropShadow]
     .filter(Boolean).join(', ') || 'none';
+  // The soft-card surface itself: radius applies to EVERY card structurally;
+  // the neutral background/hairline border only replaces the non-god surface
+  // — god keeps its own accent-tinted godSurface below, a distinct, already-
+  // existing semantic marker this stage does not touch.
+  const cardSurface: React.CSSProperties = skin === 'professional'
+    ? { borderRadius: 'var(--cth-radius-sm)', ...(isGod ? {} : { background: 'var(--cth-surface-card)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)' }) }
+    : {};
 
   // One context line: what it's DOING while working, WHERE it lives while idle.
   // The account label, when the agent isn't on the default one, rides the SAME
@@ -187,7 +202,7 @@ export function AgentCard({
       )}
       <PixelPanel
         variant="default"
-        style={{ height: '100%', padding: '6px 8px', ...godSurface }}
+        style={{ height: '100%', padding: '6px 8px', ...cardSurface, ...godSurface }}
         noPadding
       >
         <div style={{ display: 'flex', gap: 8, height: '100%' }}>
