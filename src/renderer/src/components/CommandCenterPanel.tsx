@@ -22,7 +22,7 @@ import { Icon } from './Icon';
 import { MemoryGraphPanel } from './MemoryGraphPanel';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
-import { useFleetTelemetry, isBreakerArmed, totalTokens } from '@/hooks/useTelemetry';
+import { useFleetTelemetry, isBreakerArmed, fleetTokenTotal } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
@@ -191,7 +191,12 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
   const { breakers: headerBreakers, samples: headerSamples } = useFleetTelemetry();
   const headerAgents = useStore((s) => s.agents);
   const headerAnyBreakerArmed = headerAgents.some((a) => isBreakerArmed(headerBreakers[a.id]));
-  const headerTotalTokens = Object.values(headerSamples).reduce((sum, s) => sum + totalTokens(s), 0);
+  // B3 fix (Stanley, stanley-t511s3-god-001): Object.values(headerSamples)
+  // alone would also count a sample for an archived/deleted agent (telemetry
+  // never prunes them) that the monitor tab's own roster loop does NOT count
+  // — "same floor, two numbers." fleetTokenTotal sums by iterating the
+  // roster, not the samples map, so an id outside it can never be added.
+  const headerTotalTokens = fleetTokenTotal(headerAgents, headerSamples);
   const headerWebhookCount = useStore((s) => s.webhookTriggers.length);
 
   /** The active tab's subtitle. Static text (stage 1) for every screen with
@@ -796,11 +801,16 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   // headroom visible, never pinned to a useless 100%.
   const floorCap = tokenCap && tokenCap > 0 ? tokenCap : DEFAULT_TOKEN_CAP;
   // Fleet totals across the roster (for the AGENTS summary band).
-  let sumTokens = 0, sumInput = 0, sumCacheRead = 0, sumRate = 0;
+  // B3 fix (Stanley, stanley-t511s3-god-001): sumTokens now comes from the
+  // SAME fleetTokenTotal the header calls, instead of a second inline sum —
+  // both iterate the roster, so an archived/deleted agent's stale sample
+  // (useFleetTelemetry never prunes `samples`) can never be counted here but
+  // not there, or vice versa.
+  const sumTokens = fleetTokenTotal(agents, samples);
+  let sumInput = 0, sumCacheRead = 0, sumRate = 0;
   for (const a of agents) {
     const s = samples[a.id];
     if (s) {
-      sumTokens += s.input + s.output + s.cacheRead + s.cacheCreation;
       sumInput += s.input + s.cacheRead + s.cacheCreation;
       sumCacheRead += s.cacheRead;
     }

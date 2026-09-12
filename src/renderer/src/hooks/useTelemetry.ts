@@ -69,6 +69,21 @@ export function isBreakerArmed(breaker?: BreakerState): boolean {
   return !!breaker && (breaker.level === 'constrained' || breaker.level === 'stopped');
 }
 
+/** t-511 stage 3 B3 fix (Stanley, stanley-t511s3-god-001): the floor-wide
+ *  Σtokens, summed over the CURRENT ROSTER only. `useFleetTelemetry` never
+ *  prunes `samples` when an agent is archived/deleted (see its own comment
+ *  above `foldUsage`), so `Object.values(samples)` alone silently counts a
+ *  ghost agent that Command Center's header and the monitor tab's own roster
+ *  loop disagree about — "same floor, two numbers." Summing by iterating the
+ *  roster (not the samples map) is what makes this exact: an id with no
+ *  live sample contributes 0, and a stale sample for an id NOT in the
+ *  roster is never added. Exported so the header, FloorTab's own sumTokens,
+ *  and t-517a's BUDGET stat-card all call this ONE function — never a
+ *  second, independently-typed sum. */
+export function fleetTokenTotal(agents: { id: string }[], samples: Record<string, AgentUsageSample>): number {
+  return agents.reduce((sum, a) => sum + (samples[a.id] ? totalTokens(samples[a.id]) : 0), 0);
+}
+
 /** Per-agent rolling token deltas (for the sparkline) plus a simple tokens/min. */
 interface Rate {
   deltas: number[]; // most recent first-N token deltas between pushes
