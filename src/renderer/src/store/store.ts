@@ -743,6 +743,13 @@ export const useStore = create<State>((set, get) => ({
   select: (id) => set((s) => { persistAgents(s.agents, id); return { selectedId: id, ccTabRequest: null }; }),
   updateAgent: (id, patch) =>
     set((s) => {
+      // t-514 F1: a patch that changes nothing is a no-op, and returning the SAME
+      // state means zustand notifies nobody. The pty parser sends
+      // {status:'working'} on every stream chunk while an agent runs; each one
+      // used to mint a new agents array and re-render every s.agents subscriber
+      // (FullscreenTerminal, App, the roster, the Command Center…) for nothing.
+      const cur = s.agents.find((a) => a.id === id);
+      if (!cur || (Object.keys(patch) as Array<keyof Agent>).every((k) => Object.is(cur[k], patch[k]))) return s;
       const agents = s.agents.map(a => a.id === id ? { ...a, ...patch } : a);
       // Persist only when something DURABLE changed. `updateAgent` is also the
       // pty parser's per-chunk write (status/action/progress), so persisting

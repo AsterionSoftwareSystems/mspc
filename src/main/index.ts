@@ -3623,7 +3623,9 @@ ipcMain.handle('hive:setAgentHold', (_evt, id: unknown, hold: unknown) => {
   return hive.setAgentHold(id, hold);
 });
 ipcMain.handle('hive:board', () => hive.board());
-ipcMain.handle('hive:tasks', () => hive.tasks());
+// t-514 F2: the renderer's pollers (roster strip, floor, kanban, ask-me…) only read,
+// and IPC copies the value anyway, so they get the cached parse.
+ipcMain.handle('hive:tasks', () => hive.tasksShared());
 ipcMain.handle('hive:log', (_evt, n: unknown) => hive.logTail(typeof n === 'number' ? n : 200));
 ipcMain.handle('hive:memory', (_evt, id: unknown) => (typeof id === 'string' ? hive.memory(id) : ''));
 ipcMain.handle('hive:inbox', (_evt, id: unknown) => (typeof id === 'string' ? hive.inbox(id) : []));
@@ -4677,7 +4679,7 @@ completionWatcher.onCompletion((evt) => { try { liveWebContents()?.send('realtim
 const floorWatcher = new RealtimeFloorWatcher({
   enabled: () => hive.enabled(),
   registry: () => hive.registry(),
-  tasks: () => hive.tasks(),
+  tasks: () => hive.tasksShared(), // t-514 F2: read-only (diffs ids/status every 5 s)
   ptys: () => ptyManager.list().map((p) => ({ id: p.id, lastOutputAt: p.lastOutputAt })),
   push: (text) => { try { liveWebContents()?.send('realtime:floorDelta', { text }); } catch { /* window gone */ } }
 });

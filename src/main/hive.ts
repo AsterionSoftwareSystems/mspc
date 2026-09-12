@@ -19,8 +19,8 @@
  * Everything here runs in the Electron main process.
  */
 import {
-  existsSync, mkdirSync, readFileSync, writeFileSync, renameSync,
-  readdirSync, statSync, lstatSync, realpathSync, rmSync, appendFileSync,
+  existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, readSync, closeSync,
+  readdirSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
   symlinkSync, unlinkSync, copyFileSync, cpSync, chmodSync
 } from 'node:fs';
 import { join, dirname, basename, isAbsolute, relative } from 'node:path';
@@ -293,6 +293,59 @@ export function redactSecrets(text: unknown): string {
 }
 
 // ─── HiveManager ────────────────────────────────────────────────────────────
+
+/** t-514 F4: the last n non-empty lines of a file, reading only its TAIL. logTail
+ *  used to read the whole append-only log.jsonl on every call (the Activity tab
+ *  asks every 3 s, the memory graph every 5 s). This reads a window from the end
+ *  and grows it only while it holds fewer than n lines. The result is exactly that
+ *  of readFileSync(p).trim().split('\n').filter(Boolean).slice(-n), which is also
+ *  what any n that is not a positive integer still uses. */
+export function readTailLines(p: string, n: number, firstWindow = 256 * 1024): string[] {
+  const whole = (): string[] => readFileSync(p, 'utf8').trim().split('\n').filter(Boolean);
+  if (!Number.isInteger(n) || n <= 0) return whole().slice(-n);
+  const fd = openSync(p, 'r');
+  try {
+    const size = fstatSync(fd).size;
+    for (let win = Math.max(1, firstWindow); ; win *= 4) {
+      const start = Math.max(0, size - win);
+      const buf = Buffer.alloc(size - start);
+      readSync(fd, buf, 0, buf.length, start);
+      const text = buf.toString('utf8');
+      const lines = (start > 0 ? text.trimEnd() : text.trim()).split('\n').filter(Boolean);
+      // Answer only once the result starts AFTER the window's first line with
+      // content, or once the window reaches the file start. That one guard
+      // covers both edge cases. The window may start mid-line, even mid UTF-8
+      // character, so its first line can be cut. And the whole-file trim() also
+      // strips the indentation of the file's first line with content when only
+      // whitespace precedes it, which a window cannot see. Neither ever reaches
+      // the answer.
+      const k = lines.findIndex((l) => /\S/.test(l));
+      if (start === 0 || (k >= 0 && lines.length - n > k)) return lines.slice(-n);
+    }
+  } finally { closeSync(fd); }
+}
+
+/** t-514 F2 (main side): parsed JSON, cached on the file's identity and change stamp
+ *  (ino, size, mtimeMs, ctimeMs). For READ-ONLY callers only: the object is SHARED,
+ *  so it must never be mutated. Anything that edits cards keeps its own fresh parse
+ *  (HiveManager.tasks()). A write through this class drops the entry; any other
+ *  writer (an agent editing the file) changes the stamp. */
+const jsonCache = new Map<string, { key: string; value: unknown }>();
+export function readJsonCached<T>(p: string, fallback: T): T {
+  let key: string;
+  try {
+    const st = statSync(p);
+    key = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+  } catch { jsonCache.delete(p); return fallback; }
+  const hit = jsonCache.get(p);
+  if (hit && hit.key === key) return hit.value as T;
+  try {
+    const value = JSON.parse(readFileSync(p, 'utf8')) as T;
+    jsonCache.set(p, { key, value });
+    return value;
+  } catch { jsonCache.delete(p); return fallback; }
+}
+export function invalidateJsonCache(p: string): void { jsonCache.delete(p); }
 
 export class HiveManager {
   /**
@@ -1786,6 +1839,14 @@ export class HiveManager {
     const root = this.root();
     return root ? this.readJson(join(root, 'tasks.json'), { tasks: [] }) : { tasks: [] };
   }
+  /** t-514 F2: the ledger for READ-ONLY callers (the renderer's IPC poll, the
+   *  realtime floor watcher): parsed once per change of tasks.json, not once per
+   *  call. SHARED, so never mutate it. Anything that edits cards uses tasks(),
+   *  which is a fresh parse. */
+  tasksShared(): unknown {
+    const root = this.root();
+    return root ? readJsonCached(join(root, 'tasks.json'), { tasks: [] }) : { tasks: [] };
+  }
 
   /** Persist the task ledger to hive/tasks.json and commit it. Mirrors the
    *  board/message persist pattern: write JSON, log the change, single-commit.
@@ -1808,6 +1869,7 @@ export class HiveManager {
     const current = this.readJson<{ tasks?: unknown }>(path, { tasks: [] });
     const merged = mergeTaskLedger(current?.tasks, tasks);
     this.writeJson(path, { tasks: merged });
+    invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });
     this.commit(`hive: tasks (${merged.length})`);
   }
@@ -2710,8 +2772,9 @@ export class HiveManager {
   logTail(n = 200): unknown[] {
     const root = this.root();
     if (!root || !existsSync(join(root, 'log.jsonl'))) return [];
-    const lines = readFileSync(join(root, 'log.jsonl'), 'utf8').trim().split('\n').filter(Boolean);
-    return lines.slice(-n).map((l) => { try { return JSON.parse(l); } catch { return { raw: l }; } });
+    // t-514 F4: only the tail of the append-only log is read (readTailLines).
+    const lines = readTailLines(join(root, 'log.jsonl'), n);
+    return lines.map((l) => { try { return JSON.parse(l); } catch { return { raw: l }; } });
   }
 
   private listMessages(dir: string): HiveMessage[] {

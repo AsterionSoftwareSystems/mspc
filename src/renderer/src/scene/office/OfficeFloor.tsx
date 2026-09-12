@@ -224,6 +224,8 @@ export function OfficeFloor() {
     const ticker = appRef.current?.ticker;
     if (!ticker) return; // app.init() hasn't created it yet — init() applies it
     if (paused) ticker.stop(); else ticker.start();
+    // t-514 F3: the board poll skips while paused, so catch up at once on resume.
+    if (!paused) void (appRef.current as any)?.__pollTaskBoard?.();
   }, [paused]);
 
   useEffect(() => {
@@ -1375,8 +1377,13 @@ export function OfficeFloor() {
         } catch { /* keep the last drawing */ }
       };
       void pollTaskBoard();
-      const taskBoardPoll = setInterval(() => { void pollTaskBoard(); }, 5000);
+      // t-514 F3: the ticker stops in Pro focus, in the IDE and in a hidden window
+      // (pausedRef, above), and the board poll now stops with it: it polled
+      // hiveTasks every 5 s for a floor nobody could see. The paused effect polls
+      // once on resume, so the board is never staler than before.
+      const taskBoardPoll = setInterval(() => { if (!pausedRef.current) void pollTaskBoard(); }, 5000);
       (app as any).__taskBoardPoll = taskBoardPoll;
+      (app as any).__pollTaskBoard = pollTaskBoard;
 
       const addCharacter = async (agent: Agent) => {
         // The agent's own character if this cast has it; else the fallback — god's
