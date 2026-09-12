@@ -2282,6 +2282,9 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
     title: isFloor ? `${FORK_NAME} — Floor` : FORK_NAME,
     backgroundColor: '#FFF8E7',
     titleBarStyle: 'hiddenInset',
+    // t-539 (Nicolás): no native menu bar (File/Edit/View/Window) on Linux/Windows. autoHideMenuBar stays false so
+    // Alt cannot bring it back; the bar itself is hidden right after construction, and the MENU is kept.
+    autoHideMenuBar: false,
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -2301,6 +2304,10 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
       ...(isFloor ? { partition: `persist:floor-${++floorSeq}` } : {})
     }
   });
+
+  // t-539: hide the bar, keep the menu. Menu.setApplicationMenu(null) or removeMenu() would also drop every
+  // accelerator it carries (reload, devtools, zoom, New Floor). macOS has a global menu and no per-window bar.
+  if (process.platform !== 'darwin') win.setMenuBarVisibility(false);
 
   // Capture the webContents once: after 'closed' the window is gone, but this
   // reference stays valid as the per-PTY ownership key.
