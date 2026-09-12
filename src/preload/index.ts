@@ -616,6 +616,10 @@ const api = {
     ipcRenderer.invoke('pty:redraw', id),
   killPty: (id: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('pty:kill', id),
+  /** t-524: force-stop an agent's WHOLE process tree, verified gone before any
+   *  teardown (it works while a normal stop hangs). survivors = pids still alive. */
+  agentForceStop: (id: string): Promise<{ ok: boolean; error?: string; targeted?: number; forced?: number; survivors: number[] }> =>
+    ipcRenderer.invoke('agent:forceStop', id),
   listPtys: (): Promise<Array<{
     id: string;
     cwd: string;

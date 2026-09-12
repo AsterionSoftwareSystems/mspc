@@ -764,6 +764,16 @@ export class PtyManager {
     }
   }
 
+  /** t-524: forget a session whose WHOLE process tree is already verified gone
+   *  (procTree.killTreeVerified). No signal and no timer: a pid that is gone may
+   *  be recycled, and nothing here may ever reach a process outside that tree.
+   *  node-pty's own exit handling closes the pty; its onExit then finds the
+   *  session gone and stays quiet, exactly as after kill(). */
+  release(id: string): void {
+    if (!this.sessions.has(id)) return;
+    this.sessions.delete(id); // t-524
+  }
+
   list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean }> {
     return Array.from(this.sessions.values()).map(s => ({
       id: s.id,

@@ -73,6 +73,7 @@ import { RosterStore, rosterBackupDir } from './roster';
 import { deleteAgentRecord, previewAgentDelete, type AgentDeleteDeps } from './agentDelete';
 import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
+import { killTreeVerified } from './procTree';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
@@ -3077,6 +3078,26 @@ ipcMain.handle('pty:kill', (_evt, id: string) => {
   const res = ptyManager.kill(id);
   teardownPty(id);
   return res;
+});
+// t-524 stage 1: a FORCED stop of the agent's WHOLE process tree (procTree.ts),
+// VERIFIED gone before any teardown. It asks the agent nothing, so it works while
+// a cooperative halt ("stop after this step") hangs. It clears the halt/pause
+// flags AND any queued steer (a closing-time order still waiting for a hook
+// must never reach the respawned session), so a respawn starts clean. If
+// anything survives, it tears nothing down and says so.
+ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
+  if (typeof id !== 'string') return { ok: false, error: 'invalid id', survivors: [] };
+  const pid = ptyManager.list().find((p) => p.id === id)?.pid;
+  const res: { targeted: number; forced: number; survivors: Array<{ pid: number }> } =
+    pid ? await killTreeVerified(pid) : { targeted: 0, forced: 0, survivors: [] };
+  if (res.survivors.length) {
+    return { ok: false, error: `${res.survivors.length} process(es) of this agent survived SIGKILL`, survivors: res.survivors.map((e) => e.pid) };
+  }
+  ptyManager.release(id);
+  const agentId = ptyToAgent.get(id);
+  if (agentId) { control.resume(agentId); control.clearSteers(agentId); }
+  teardownPty(id);
+  return { ok: true, targeted: res.targeted, forced: res.forced, survivors: [] };
 });
 ipcMain.handle('pty:list', () => ptyManager.list());
 
