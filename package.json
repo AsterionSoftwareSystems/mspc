@@ -81,6 +81,12 @@
   "overrides": {
     "app-builder-lib": {
       "@electron/rebuild": "$@electron/rebuild"
+    },
+    "localtunnel": {
+      "axios": "0.33.0"
+    },
+    "tunnelmole": {
+      "multer": "2.3.0"
     }
   }
 }

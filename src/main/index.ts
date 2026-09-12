@@ -1,5 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
 import { registerFloorBackupIpc } from './floorBackup';
+import { isInAppNavigation } from './navigationGuard';
+import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
 import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
@@ -2300,8 +2302,8 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   // there's zero mic access even at the Electron layer. We deliberately do NOT
   // gate on OpenAI-key presence: that key (`apikey:openai`) is shared with the CLI
   // engines, so a CLI-only user must not have the mic gate opened. Every other
-  // permission keeps the app's prior permissive behavior (e.g. clipboard for
-  // xterm/editor copy must keep working).
+  // permission is deny-by-default except what the app uses (t-526 F6, see
+  // permissionPolicy.ts: the clipboard write behind the copy buttons).
   const micFeatureLive = (): boolean => {
     const cfg = readConfig();
     return cfg.freeflowEnabled === true || cfg.realtimeVoiceEnabled === true;
@@ -2311,15 +2313,12 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
     if (permission === 'media') {
       const mediaTypes = details && 'mediaTypes' in details ? details.mediaTypes : undefined;
       const wantsAudio = !mediaTypes || mediaTypes.includes('audio');
-      callback(micFeatureLive() && wantsAudio);
+      callback(allowPermissionRequest(permission, micFeatureLive(), wantsAudio));
       return;
     }
-    callback(true);
+    callback(allowPermissionRequest(permission, false, false));
   });
-  ses.setPermissionCheckHandler((_wc, permission) => {
-    if (permission === 'media') return micFeatureLive();
-    return true;
-  });
+  ses.setPermissionCheckHandler((_wc, permission) => allowPermissionCheck(permission, permission === 'media' && micFeatureLive()));
 
   // Only the primary persists geometry (kv `window.bounds`); floors cascade
   // fresh each launch. Skip while maximized/minimized so a restore doesn't save
@@ -2349,6 +2348,13 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
+  });
+
+  // t-526 F3: nothing navigates this window away from the app's own page (a plain
+  // <a href> left to its default, a `location =`). External links keep going
+  // through the scheme-checked handler above / openExternal; see navigationGuard.ts.
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!isInAppNavigation(url, win.webContents.getURL())) e.preventDefault();
   });
 
   // Close interception when live PTYs exist. The red-X destroys the window;

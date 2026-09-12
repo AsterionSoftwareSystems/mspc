@@ -21,10 +21,10 @@ export function CreditsSection() {
   // URL observable: copyable, openable in a new tab, and visible to anything that
   // reads the DOM for links — a <span onClick> emits no URL at all. The click
   // itself must still go to the OS browser, so preventDefault stops the in-app
-  // navigation first. That preventDefault is load-bearing: main registers a
-  // `setWindowOpenHandler` (which sends ctrl/middle-click to the browser and
-  // denies the window) but NO `will-navigate`, so a plain click left to its
-  // default would navigate the renderer away from the app.
+  // navigation first. That preventDefault is load-bearing: main's
+  // `setWindowOpenHandler` sends ctrl/middle-click to the browser, and since
+  // t-526 its `will-navigate` guard CANCELS a plain click left to its default —
+  // so without this handler the link would do nothing at all.
   const open = (url: string) => { void window.cth.openExternal(url); };
   const openFromAnchor = (e: { preventDefault: () => void }, url: string) => {
     e.preventDefault();
