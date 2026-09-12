@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -544,6 +544,17 @@ function moveCorruptConfigAside(p: string): string | null {
   }
 }
 
+/** t-529c (e): the stamp of a config.json that PARSED but failed migration or
+ *  normalization in readConfig, which then served defaults. persistConfig moves that
+ *  exact file aside before a save replaces it, so a save built on defaults never
+ *  destroys settings the app could not read. Cleared by the next read that migrates.
+ *  Defensive today: migrateTriggersV1 swallows its own errors and the other two steps
+ *  only spread and filter, so no JSON value reaches this path; a future migration might. */
+let unmigratableStamp: string | null = null;
+function configStamp(p: string): string | null {
+  try { const st = statSync(p); return `${st.ino}:${st.size}:${st.mtimeMs}`; } catch { return null; }
+}
+
 /**
  * Deep-fill the trigger sub-objects, and hand back copies of them.
  *
@@ -662,8 +673,11 @@ export function readConfig(): HarnessConfig {
     return withTriggerDefaults({ ...DEFAULTS });
   }
   try {
-    return normalizeStoredHomes(migrateTriggersV1(withTriggerDefaults({ ...DEFAULTS, ...parsed })));
+    const migrated = normalizeStoredHomes(migrateTriggersV1(withTriggerDefaults({ ...DEFAULTS, ...parsed })));
+    unmigratableStamp = null;
+    return migrated;
   } catch {
+    unmigratableStamp = configStamp(p); // t-529c (e): keep this file's bytes if a save comes next
     // Not corruption — the file parses. A migration/normalize bug falls back to
     // defaults for this run and leaves the file on disk untouched, exactly the
     // pre-t-529 behavior for this path.
@@ -726,6 +740,19 @@ function persistConfig(next: HarnessConfig): HarnessConfig {
   // Temp + rename, the roster's pattern (roster.ts): `rename` is atomic within
   // a filesystem, so a crash leaves either the old file or the new one — never
   // a truncated half of either. The old direct writeFileSync could truncate.
+  // t-529c (e): the file on disk parsed but could not be migrated, so this save was
+  // built on defaults. Keep the original bytes (secrets included, hence 0600) aside.
+  if (unmigratableStamp !== null && configStamp(p) === unmigratableStamp) {
+    const aside = `${p}.unmigrated-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`;
+    try {
+      renameSync(p, aside);
+      try { chmodSync(aside, 0o600); } catch { /* the bytes matter more than the mode */ }
+      console.error(`[config] config.json could not be migrated; its original was kept at ${aside}`);
+    } catch {
+      throw new Error('config.json could not be migrated and could not be moved aside; refusing to overwrite it');
+    }
+    unmigratableStamp = null;
+  }
   const tmp = `${p}.tmp`;
   try {
     // t-529b: the config holds secrets, and rename carries the tmp's mode onto

@@ -46,6 +46,9 @@ import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
 import { expandTilde } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
 
+/** t-529c (a): marker left by an unrestored tasks.json corruption (see readTasksLedger). */
+const UNRESOLVED_TASKS_MARKER = 'tasks.json.unresolved';
+
 /** The subset of HarnessConfig the hive consumes for the default-MCP merge.
  *  Kept as a local shape so hive.ts never imports the foundation-owned config
  *  module just for a type. */
@@ -1892,6 +1895,22 @@ export class HiveManager {
    *       committed the shrunken ledger — t523-integrity-audit W2).
    *  If even the aside fails (read-only disk), the file is left alone and
    *  `corrupt: true` still blocks writes — never overwrite the only copy. */
+  /** t-529c (a): the first write after an UNRESTORED corruption that starts from an EMPTY
+   *  ledger (ensureHive seeds one, so emptiness, not absence, is the sign) logs tasks-write-fresh-after-corruption with the aside(s) and clears the
+   *  marker. A write on a healthy ledger (someone restored tasks.json) just clears it.
+   *  Why not a sticky refusal: the bytes are unparseable and HEAD has no good copy, so
+   *  refusing every later write recovers nothing (they are already safe in the aside)
+   *  and would stop the floor until a human steps in; what must not happen is a silent
+   *  restart from nothing, and this makes both paths (reader-first and writer-first) loud. */
+  private reportFreshAfterCorruption(root: string, fromEmpty: boolean): void {
+    const marker = join(root, UNRESOLVED_TASKS_MARKER);
+    if (!existsSync(marker)) return;
+    let asides: string[] = [];
+    try { asides = readFileSync(marker, 'utf8').split('\n').filter(Boolean); } catch { /* unreadable: still clear it below */ }
+    if (fromEmpty) this.appendLog({ kind: 'tasks-write-fresh-after-corruption', asides });
+    try { rmSync(marker, { force: true }); } catch { /* a stale marker only repeats this log once */ }
+  }
+
   private readTasksLedger(root: string): { ledger: { tasks?: unknown }; corrupt: boolean } {
     const p = join(root, 'tasks.json');
     if (!existsSync(p)) return { ledger: { tasks: [] }, corrupt: false };
@@ -1917,6 +1936,10 @@ export class HiveManager {
       }
     } catch { /* HEAD's copy is unusable too; fall through */ }
     this.appendLog({ kind: 'tasks-corrupt', aside, restored: false });
+    // t-529c (a): remember the unrestored aside. Whoever tripped the protocol (often the
+    // renderer's 5 s poll, a READER), the first write that then starts a fresh ledger
+    // says so in the log and names the aside, so a restart from nothing is never silent.
+    try { appendFileSync(join(root, UNRESOLVED_TASKS_MARKER), aside + '\n', 'utf8'); } catch { /* best effort */ }
     return { ledger: { tasks: [] }, corrupt: true };
   }
 
@@ -1984,6 +2007,7 @@ export class HiveManager {
     this.atomicWriteJson(path, { tasks: merged }, { mode: 0o600 }); // t-529: was writeJson — a crash mid-write truncated the ledger
     invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });
+    this.reportFreshAfterCorruption(root, !(Array.isArray(base.ledger?.tasks) && base.ledger.tasks.length > 0));
     this.commit(`hive: tasks (${merged.length})`);
   }
 
