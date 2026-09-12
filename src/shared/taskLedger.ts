@@ -67,6 +67,51 @@ export function mergeTaskLedger(existing: unknown, incoming: unknown): unknown[]
 }
 
 /**
+ * t-530: rebase a pending write onto a ledger that changed underneath it.
+ *
+ * `base` is the ledger the write was merged against, `latest` is what is on
+ * disk now (another writer landed in between), and `incoming` is this writer's
+ * list. mergeTaskLedger alone takes membership from `incoming`, so a card the
+ * other writer ADDED would vanish and a card it DELETED would come back. Feed
+ * the result to mergeTaskLedger(latest, ·) and both writers' work survives:
+ *   - a card that appeared since `base` stays (the other writer added it);
+ *   - a card that disappeared since `base` stays gone (the other writer deleted it);
+ *   - on a card both hold, a field this writer left as it was in `base` yields to
+ *     the other writer's value, and a field this writer changed still wins.
+ * A card `base` never had is this writer's own addition and is kept as sent.
+ * Entries without an id pass through, as in mergeTaskLedger.
+ */
+export function rebaseTaskWrite(base: unknown, latest: unknown, incoming: unknown): unknown[] {
+  const baseList = Array.isArray(base) ? base : [];
+  const latestList = Array.isArray(latest) ? latest : [];
+  const incomingList = Array.isArray(incoming) ? incoming : [];
+  const baseById = new Map<string, RawTask>();
+  for (const entry of baseList) {
+    const id = idOf(entry);
+    if (id && !baseById.has(id)) baseById.set(id, entry as RawTask);
+  }
+  const latestIds = new Set(latestList.map(idOf).filter((id): id is string => id !== null));
+  const incomingIds = new Set(incomingList.map(idOf).filter((id): id is string => id !== null));
+  const out: unknown[] = [];
+  for (const entry of incomingList) {
+    const id = idOf(entry);
+    const prior = id ? baseById.get(id) : undefined;
+    if (!id || !prior) { out.push(entry); continue; }
+    if (!latestIds.has(id)) continue; // the other writer deleted it
+    const changed: RawTask = { id };
+    for (const [key, value] of Object.entries(entry as RawTask)) {
+      if (key !== 'id' && JSON.stringify(value) !== JSON.stringify(prior[key])) changed[key] = value;
+    }
+    out.push(changed);
+  }
+  for (const entry of latestList) {
+    const id = idOf(entry);
+    if (id && !baseById.has(id) && !incomingIds.has(id)) out.push(entry);
+  }
+  return out;
+}
+
+/**
  * Apply `patch` to one card in a RAW ledger array, leaving every other card —
  * and every other field of the patched card — byte-identical.
  *

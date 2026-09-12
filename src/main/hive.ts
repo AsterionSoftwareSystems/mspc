@@ -42,7 +42,7 @@ import {
 import { MCP_CATALOG } from '../shared/mcpCatalog';
 import { selectBroadcastTargets } from '../shared/broadcast';
 import { preferredAgentRole } from '../shared/agentRole';
-import { mergeTaskLedger } from '../shared/taskLedger';
+import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
 import { expandTilde } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
 
@@ -347,6 +347,15 @@ export function readJsonCached<T>(p: string, fallback: T): T {
   } catch { jsonCache.delete(p); return fallback; }
 }
 export function invalidateJsonCache(p: string): void { jsonCache.delete(p); }
+
+/** t-530: a file's identity and change stamp (the same key readJsonCached
+ *  uses), or 'missing'. Any write, in place or by rename, changes it. */
+function fileStamp(p: string): string {
+  try {
+    const st = statSync(p);
+    return `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+  } catch { return 'missing'; }
+}
 
 export class HiveManager {
   /** t-530: size at which log.jsonl and cost-ledger.jsonl roll into a numbered
@@ -1928,12 +1937,39 @@ export class HiveManager {
     // ledger refuses this write outright: the caller's list was read before
     // the corruption was discovered, so acting on it would finish the loss.
     // The bytes are already aside; the NEXT write starts a fresh ledger.
-    const current = this.readTasksLedger(root);
-    if (current.corrupt) {
+    // t-530: the stamp is taken around the read, so a write that lands DURING
+    // the read counts as a change too (stamp null).
+    const read = (): { ledger: { tasks?: unknown }; corrupt: boolean; stamp: string | null } => {
+      const before = fileStamp(path);
+      const current = this.readTasksLedger(root);
+      return { ...current, stamp: fileStamp(path) === before ? before : null };
+    };
+    let base = read();
+    if (base.corrupt) {
       this.appendLog({ kind: 'tasks-write-refused', reason: 'corrupt-ledger' });
       return;
     }
-    const merged = mergeTaskLedger(current.ledger?.tasks, tasks);
+    let incoming: unknown[] = tasks;
+    let merged = mergeTaskLedger(base.ledger?.tasks, incoming);
+    // t-530 (t-523 §2): another writer (the god's shell, a webhook, an agent)
+    // can write tasks.json between the read above and the write below, and the
+    // old read-modify-write silently dropped their change: a card they added
+    // was not in this caller's list, so it vanished. Re-stat just before the
+    // write; if the file moved, re-read it and rebase this write onto it
+    // (rebaseTaskWrite), at most 3 times. What is left is the microseconds
+    // between this check and the rename; closing that needs a cross-process
+    // lock, which this deliberately avoids.
+    for (let attempt = 1; attempt <= 3 && fileStamp(path) !== base.stamp; attempt++) {
+      const latest = read();
+      if (latest.corrupt) {
+        this.appendLog({ kind: 'tasks-write-refused', reason: 'corrupt-ledger' });
+        return;
+      }
+      incoming = rebaseTaskWrite(base.ledger?.tasks, latest.ledger?.tasks, incoming);
+      merged = mergeTaskLedger(latest.ledger?.tasks, incoming);
+      base = latest;
+      this.appendLog({ kind: 'tasks-write-rebased', attempt });
+    }
     this.atomicWriteJson(path, { tasks: merged }); // t-529: was writeJson — a crash mid-write truncated the ledger
     invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });
