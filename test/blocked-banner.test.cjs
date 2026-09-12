@@ -90,6 +90,8 @@ STUBS['@shared/agentRole'] = { roleForHiveSpawn: () => '' };
 STUBS['@shared/agentProvider'] = { isGodEligible: () => true };
 STUBS['@shared/imeGuard'] = { isComposingKey: () => false };
 STUBS['@/i18n/platformCopy'] = { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' };
+// t-505 stage 3: CommandCenterPanel's tab row now branches on this hook.
+STUBS['@/design/skin'] = { useAppSkin: () => 'office' };
 STUBS['@/store/config'] = {
   buildSpawnCommand: () => '', decodeProviderModel: () => null,
   encodeProviderModel: () => '', inferAgentProvider: () => 'claude',

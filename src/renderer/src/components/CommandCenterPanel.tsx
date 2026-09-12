@@ -41,6 +41,7 @@ import {
 import { isGodEligible } from '@shared/agentProvider';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
+import { useAppSkin } from '@/design/skin';
 import { osVariant } from '@/i18n/platformCopy';
 
 /** Michael's control surface. Shown instead of the plain terminal/files panel
@@ -96,6 +97,7 @@ export const GLOBAL_NAV_TABS = TABS.filter((tb) => tb.key !== 'terminal');
  *  cols/rows and corrupt the display. */
 export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent; fullscreen?: boolean }) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const [tab, setTab] = useState<CCTab>('terminal');
   // The trigger-history ledger has nothing to say until an outside party can
   // reach us, so its tab appears only once an org key or a webhook exists. This
@@ -321,25 +323,41 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
           <button
             key={tabDef.key}
             onClick={() => setTab(tabDef.key)}
-            style={{
-              whiteSpace: 'nowrap',
-              // grow to share any spare width (so the strip still spans the panel
-              // exactly as the old grid did), never shrink below the label (a
-              // squashed tab is unreadable — overflow into the scroll instead).
-              flex: '1 0 auto',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-              padding: '4px 8px 3px', border: 'none', cursor: 'pointer',
-              background: tab === tabDef.key ? `var(--cth-${agent.accent})` : 'var(--cth-cream-200)',
-              // The selected tab is filled with the agent's accent, which is a
-              // LIGHT colour in both themes. ink-900 flips to near-white in dark
-              // mode, so the active tab's label was pale-on-pale — the one tab
-              // you most need to read. On-accent text is dark in both themes.
-              color: tab === tabDef.key ? 'var(--cth-on-accent)' : 'var(--cth-ink-900)',
-              boxShadow: tab === tabDef.key
-                ? 'inset 0 0 0 1px var(--cth-ink-300)'
-                : 'inset 0 0 0 1px var(--cth-ink-100)',
-              fontFamily: 'var(--cth-font-ui)', fontSize: 13
-            }}
+            style={skin === 'professional'
+              ? {
+                  // t-505 stage 3, Option 1 (t-504 jim §C/§D row 3, sec-19): with
+                  // the nav rail (t-493 fae1ec2) as the primary way in, this row
+                  // is re-dressed as a SUBORDINATE sub-nav — no box, a small
+                  // underline on the active item, secondary ink at rest. Every
+                  // tab stays, both entry points stay; only the paint changes.
+                  whiteSpace: 'nowrap', flex: '1 0 auto',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
+                  padding: '4px 2px 6px', border: 'none', cursor: 'pointer',
+                  background: 'transparent',
+                  borderBottom: tab === tabDef.key ? `2px solid var(--cth-${agent.accent})` : '2px solid transparent',
+                  color: tab === tabDef.key ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)',
+                  boxShadow: 'none',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 12
+                }
+              : {
+                  whiteSpace: 'nowrap',
+                  // grow to share any spare width (so the strip still spans the panel
+                  // exactly as the old grid did), never shrink below the label (a
+                  // squashed tab is unreadable — overflow into the scroll instead).
+                  flex: '1 0 auto',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
+                  padding: '4px 8px 3px', border: 'none', cursor: 'pointer',
+                  background: tab === tabDef.key ? `var(--cth-${agent.accent})` : 'var(--cth-cream-200)',
+                  // The selected tab is filled with the agent's accent, which is a
+                  // LIGHT colour in both themes. ink-900 flips to near-white in dark
+                  // mode, so the active tab's label was pale-on-pale — the one tab
+                  // you most need to read. On-accent text is dark in both themes.
+                  color: tab === tabDef.key ? 'var(--cth-on-accent)' : 'var(--cth-ink-900)',
+                  boxShadow: tab === tabDef.key
+                    ? 'inset 0 0 0 1px var(--cth-ink-300)'
+                    : 'inset 0 0 0 1px var(--cth-ink-100)',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 13
+                }}
           >
             <Icon name={tabDef.icon} /> {t(tabDef.labelKey)}
           </button>
