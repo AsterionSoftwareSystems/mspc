@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import {
@@ -529,7 +530,9 @@ function configPath(): string {
  *  (secrets included, hence 0600) for manual recovery. Returns the aside path,
  *  or null when even the move failed (read-only disk, permissions). */
 function moveCorruptConfigAside(p: string): string | null {
-  const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  // t-529b: the random tail keeps two corruptions in the same millisecond from
+  // renaming onto the same aside — renameSync would silently clobber the first.
+  const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}`;
   try {
     renameSync(p, aside);
     try { chmodSync(aside, 0o600); } catch { /* the bytes matter more than the mode */ }
@@ -725,7 +728,9 @@ function persistConfig(next: HarnessConfig): HarnessConfig {
   // a truncated half of either. The old direct writeFileSync could truncate.
   const tmp = `${p}.tmp`;
   try {
-    writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+    // t-529b: the config holds secrets, and rename carries the tmp's mode onto
+    // config.json itself — so every save closes the file to owner-only.
+    writeFileSync(tmp, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 });
     renameSync(tmp, p);
   } catch (e) {
     try { rmSync(tmp, { force: true }); } catch { /* noop */ }

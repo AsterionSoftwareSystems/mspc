@@ -1898,7 +1898,9 @@ export class HiveManager {
     try {
       return { ledger: JSON.parse(readFileSync(p, 'utf8')) as { tasks?: unknown }, corrupt: false };
     } catch { /* fall through to the corruption protocol */ }
-    const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    // t-529b: the random tail keeps two corruptions in the same millisecond from
+    // renaming onto the same aside — renameSync would silently clobber the first.
+    const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${shortRand()}`;
     try { renameSync(p, aside); } catch {
       this.appendLog({ kind: 'tasks-corrupt', aside: null, restored: false });
       return { ledger: { tasks: [] }, corrupt: true };
@@ -1908,7 +1910,7 @@ export class HiveManager {
       const res = this.git(['show', 'HEAD:tasks.json'], root);
       if (res.ok) {
         const restored = JSON.parse(res.out) as { tasks?: unknown };
-        this.atomicWriteJson(p, restored);
+        this.atomicWriteJson(p, restored, { mode: 0o600 });
         invalidateJsonCache(p);
         this.appendLog({ kind: 'tasks-corrupt', aside, restored: true });
         return { ledger: restored, corrupt: false };
@@ -1979,7 +1981,7 @@ export class HiveManager {
       this.appendLog({ kind: 'tasks-write-rebased', attempt });
     }
     if (fileStamp(path) !== base.stamp) this.appendLog({ kind: 'tasks-write-rebase-exhausted', attempts: 3 });
-    this.atomicWriteJson(path, { tasks: merged }); // t-529: was writeJson — a crash mid-write truncated the ledger
+    this.atomicWriteJson(path, { tasks: merged }, { mode: 0o600 }); // t-529: was writeJson — a crash mid-write truncated the ledger
     invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });
     this.commit(`hive: tasks (${merged.length})`);
@@ -2978,10 +2980,13 @@ export class HiveManager {
   /** Temp + rename, the roster pattern (roster.ts write): `rename` is atomic
    *  within a filesystem, so a crash leaves the old file or the new one, never
    *  half of either. A write that fails removes its temp file and rethrows. */
-  private atomicWriteJson(p: string, data: unknown): void {
+  private atomicWriteJson(p: string, data: unknown, opts?: { mode?: number }): void {
     const tmp = `${p}.tmp-${shortRand()}`;
     try {
-      writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+      // t-529b: rename carries the tmp's mode onto the target, so a caller that
+      // passes one (the tasks ledger uses 0o600) fixes the final file's mode here.
+      writeFileSync(tmp, JSON.stringify(data, null, 2),
+        opts?.mode === undefined ? 'utf8' : { encoding: 'utf8', mode: opts.mode });
       renameSync(tmp, p);
     } catch (e) {
       try { rmSync(tmp, { force: true }); } catch { /* noop */ }

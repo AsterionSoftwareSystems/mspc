@@ -215,7 +215,7 @@ test('W2 negative control: the pre-t-529 pattern commits the shrunken ledger', (
 test('W2 source pin: writeTasks writes atomically and reads through the ledger guard', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'hive.ts'), 'utf8');
   const body = src.slice(src.indexOf('writeTasks(tasks: HiveTask[])'), src.indexOf('addTask(task: HiveTask)'));
-  assert.ok(/this\.atomicWriteJson\(path, \{ tasks: merged \}\)/.test(body), 'atomic write in writeTasks');
+  assert.ok(/this\.atomicWriteJson\(path, \{ tasks: merged \}, \{ mode: 0o600 \}\)/.test(body), 'atomic write in writeTasks (0600 since t-529b)');
   assert.ok(!/this\.writeJson\(path, \{ tasks: merged \}\)/.test(body), 'the plain write is gone');
   assert.ok(/readTasksLedger/.test(body), 'writeTasks reads through the corrupt/missing-aware reader');
   assert.ok(/git\(\['show', 'HEAD:tasks\.json'\]/.test(src), 'the git restore path exists');
@@ -280,6 +280,107 @@ test('B2 negative control: the pre-t-529 resetConfig destroys the corrupt bytes'
   assert.equal(asideOf(dir, 'config.json').length, 0, 'old code: no copy anywhere');
   assert.ok(!fs.readFileSync(p, 'utf8').includes('groqApiKey'),
     'old code: the only copy of the secret is gone — the loss B2 pins against');
+});
+
+// ─── t-529b: owner-only tmp writes (c) + random aside suffix (d) ─────────────
+
+test('t-529b (c): a config save lands config.json owner-only (0600) even under a permissive umask', () => {
+  const prevMask = process.umask(0o022); // the umask that would open the file without the mode arg
+  try {
+    inConfigDir((dir, p) => {
+      CONFIG.writeConfig({ analyticsEnabled: false });
+      assert.equal(fs.statSync(p).mode & 0o777, 0o600,
+        'the tmp is created 0600 and rename carries that mode onto config.json');
+      assert.ok(!fs.existsSync(`${p}.tmp`), 'no tmp left behind');
+    });
+  } finally { process.umask(prevMask); }
+});
+
+test('t-529b (c): writeTasks lands tasks.json owner-only (0600) even under a permissive umask', () => {
+  const prevMask = process.umask(0o022);
+  try {
+    const { mgr, root } = makeHive();
+    mgr.writeTasks([card('t-mode', 'mode probe')]);
+    assert.equal(fs.statSync(path.join(root, 'tasks.json')).mode & 0o777, 0o600,
+      'atomicWriteJson honored the 0600 mode the ledger write passes');
+  } finally { process.umask(prevMask); }
+});
+
+test('(c) negative control: the pre-t-529b write shape leaves the secret-bearing file world-readable', () => {
+  // Verbatim shape of the old write: writeFileSync(tmp, json, 'utf8') + rename.
+  // The tmp is created at 0666 & ~umask and rename carries THAT onto the target,
+  // so under the same 0o022 umask the file ends up group/world-readable.
+  const prevMask = process.umask(0o022);
+  try {
+    const dir = tmpDir();
+    const p = path.join(dir, 'config.json');
+    const tmp = `${p}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ groqApiKey: 'synthetic-not-a-real-key' }, null, 2), 'utf8');
+    fs.renameSync(tmp, p);
+    assert.equal(fs.statSync(p).mode & 0o777, 0o644,
+      'old code: the file holding the secret is readable by group and world');
+  } finally { process.umask(prevMask); }
+});
+
+test('t-529b (d): two config corruptions in the same millisecond keep BOTH asides', () => {
+  // The aside name embeds a millisecond timestamp; the random tail is what keeps
+  // a same-ms second corruption from renaming onto the first aside. Freeze the
+  // clock so both asides would collide without it.
+  const realToISOString = Date.prototype.toISOString;
+  Date.prototype.toISOString = function () { return '2026-09-12T00:00:00.000Z'; };
+  try {
+    inConfigDir((dir, p) => {
+      fs.writeFileSync(p, '{"first-corruption', 'utf8');
+      CONFIG.readConfig(); // → aside #1
+      fs.writeFileSync(p, '{"second-corruption', 'utf8');
+      CONFIG.readConfig(); // → aside #2, same frozen timestamp
+      const asides = asideOf(dir, 'config.json');
+      assert.equal(asides.length, 2, 'the random tail keeps same-ms asides apart');
+      const bodies = asides.map((f) => fs.readFileSync(f, 'utf8')).sort();
+      assert.deepEqual(bodies, ['{"first-corruption', '{"second-corruption'],
+        'both corruptions kept their bytes');
+    });
+  } finally { Date.prototype.toISOString = realToISOString; }
+});
+
+test('t-529b (d): two tasks.json corruptions in the same millisecond keep BOTH asides', () => {
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-keep', 'seeded to HEAD')]); // real clock; commits to HEAD
+  const p = path.join(root, 'tasks.json');
+  const realToISOString = Date.prototype.toISOString;
+  Date.prototype.toISOString = function () { return '2026-09-12T00:00:00.000Z'; };
+  try {
+    fs.writeFileSync(p, '{"tasks":[{"id":"one', 'utf8');
+    mgr.tasks(); // aside #1, then restore from HEAD
+    fs.writeFileSync(p, '{"tasks":[{"id":"two', 'utf8');
+    mgr.tasks(); // aside #2, same frozen timestamp
+    const asides = asideOf(root, 'tasks.json');
+    assert.equal(asides.length, 2, 'the random tail keeps same-ms asides apart');
+    const bodies = asides.map((f) => fs.readFileSync(f, 'utf8')).sort();
+    assert.deepEqual(bodies, ['{"tasks":[{"id":"one', '{"tasks":[{"id":"two'],
+      'both corruptions kept their bytes');
+  } finally { Date.prototype.toISOString = realToISOString; }
+});
+
+test('(d) negative control: the pre-t-529b aside name clobbers the earlier aside in the same ms', () => {
+  // Verbatim shape of the old naming — `${p}.corrupt-<ISO ts, : and . escaped>`
+  // with no random tail. renameSync onto an existing name replaces it silently,
+  // so the second same-ms corruption destroys the first one's only copy.
+  const realToISOString = Date.prototype.toISOString;
+  Date.prototype.toISOString = function () { return '2026-09-12T00:00:00.000Z'; };
+  try {
+    const dir = tmpDir();
+    const p = path.join(dir, 'tasks.json');
+    const asideName = () => `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    fs.writeFileSync(p, '{"tasks":[{"id":"one', 'utf8');
+    fs.renameSync(p, asideName());
+    fs.writeFileSync(p, '{"tasks":[{"id":"two', 'utf8');
+    fs.renameSync(p, asideName());
+    const asides = asideOf(dir, 'tasks.json');
+    assert.equal(asides.length, 1, 'old code: one name, one survivor');
+    assert.equal(fs.readFileSync(asides[0], 'utf8'), '{"tasks":[{"id":"two',
+      "old code: the first corruption's only copy is gone");
+  } finally { Date.prototype.toISOString = realToISOString; }
 });
 
 // git must exist for the restore test to mean anything; fail loudly if not.
