@@ -611,7 +611,7 @@ export class HiveManager {
 
     const registry = join(root, 'registry.json');
     if (!existsSync(registry)) {
-      this.writeJson(registry, { godId: null, agents: {} } as Registry);
+      this.atomicWriteJson(registry, { godId: null, agents: {} } as Registry);
     }
     const userCodexHome = join(homedir(), '.codex');
     for (const [id, agent] of Object.entries(this.registry().agents)) {
@@ -1053,7 +1053,7 @@ export class HiveManager {
       if (agent.role === next) return { ok: true };
       agent.role = next;
       agent.lastSeen = Date.now();
-      this.writeJson(join(root, 'registry.json'), reg);
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
       writeFileSync(join(this.agentDir(id), 'identity.md'), this.identityText(agent), 'utf8');
       this.appendLog({ kind: 'role', agentId: id, role: next });
       this.commit(`hive: role ${id}`);
@@ -1122,7 +1122,7 @@ export class HiveManager {
       if (!!agent.onHold === hold) return { ok: true, onHold: hold };
 
       agent.onHold = hold;
-      this.writeJson(join(root, 'registry.json'), reg);
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
 
       const fleetPath = join(root, 'fleet.json');
       if (existsSync(fleetPath)) {
@@ -1130,7 +1130,7 @@ export class HiveManager {
           const fleet = this.readJson<{ agents?: Array<{ id?: string; onHold?: boolean }> }>(fleetPath, {});
           if (Array.isArray(fleet.agents)) {
             const row = fleet.agents.find((candidate) => candidate.id === id);
-            if (row) { row.onHold = hold; this.writeJson(fleetPath, fleet); }
+            if (row) { row.onHold = hold; this.atomicWriteJson(fleetPath, fleet); }
           }
         } catch { /* fleet is a cache — the registry above is the record */ }
       }
@@ -1156,7 +1156,7 @@ export class HiveManager {
 
       const previousName = agent.name;
       agent.name = nextName;
-      this.writeJson(join(root, 'registry.json'), reg);
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
 
       // fleet.json is ephemeral and may not exist yet. When it does, keep its
       // display name in lockstep with the registry so rosterContext() is fresh.
@@ -1168,7 +1168,7 @@ export class HiveManager {
             const row = fleet.agents.find((candidate) => candidate.id === id);
             if (row) {
               row.name = nextName;
-              this.writeJson(fleetPath, fleet);
+              this.atomicWriteJson(fleetPath, fleet);
             }
           }
         } catch { /* periodic snapshot will repair a malformed/stale fleet file */ }
@@ -2660,7 +2660,7 @@ export class HiveManager {
   writeFleetSnapshot(snapshot: unknown): void {
     const root = this.root();
     if (!root) return;
-    try { writeFileSync(join(root, 'fleet.json'), JSON.stringify(snapshot, null, 2), 'utf8'); } catch { /* noop */ }
+    try { this.atomicWriteJson(join(root, 'fleet.json'), snapshot); } catch { /* noop */ }
   }
 
   /** Is this agent the hive's god/orchestrator? */
@@ -2837,10 +2837,18 @@ export class HiveManager {
   private writeJson(p: string, data: unknown): void {
     writeFileSync(p, JSON.stringify(data, null, 2), 'utf8');
   }
+  /** Temp + rename, the roster pattern (roster.ts write): `rename` is atomic
+   *  within a filesystem, so a crash leaves the old file or the new one, never
+   *  half of either. A write that fails removes its temp file and rethrows. */
   private atomicWriteJson(p: string, data: unknown): void {
     const tmp = `${p}.tmp-${shortRand()}`;
-    writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-    renameSync(tmp, p);
+    try {
+      writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+      renameSync(tmp, p);
+    } catch (e) {
+      try { rmSync(tmp, { force: true }); } catch { /* noop */ }
+      throw e;
+    }
   }
 
   // — git (single committer, retry + stale-lock recovery) —
