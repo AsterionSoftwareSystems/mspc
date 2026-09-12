@@ -29,6 +29,17 @@ function isRawTask(value: unknown): value is RawTask {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** t-530e (D3): JSON with object keys sorted at every depth, so two serializations
+ *  of the same id-less entry compare equal whatever their key order. */
+function canonicalJson(value: unknown): string {
+  const sort = (v: unknown): unknown => Array.isArray(v)
+    ? v.map(sort)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v as Record<string, unknown>).sort().map((k) => [k, sort((v as Record<string, unknown>)[k])]))
+      : v;
+  return JSON.stringify(sort(value));
+}
+
 function idOf(value: unknown): string | null {
   if (!isRawTask(value)) return null;
   return typeof value.id === 'string' && value.id ? value.id : null;
@@ -80,14 +91,21 @@ export function mergeTaskLedger(existing: unknown, incoming: unknown): unknown[]
  *     the other writer's value, and a field this writer changed still wins.
  * A card `base` never had is this writer's own addition and is kept as sent.
  *
- * t-530d: entries WITHOUT an id have no key, so they are matched by content. One
- * the other writer added (a copy in `latest` beyond those already in `base`) is
- * carried over, the way mergeTaskLedger lets them pass through; one this writer
- * dropped stays dropped.
+ * t-530d/t-530e: entries WITHOUT an id have no key, so they are matched by content,
+ * as multisets of canonical JSON (keys sorted, so a re-serialization in another key
+ * order is the same entry). A copy the other writer added (in `latest` beyond those
+ * in `base`) is carried over, the way mergeTaskLedger lets them pass through; one
+ * this writer dropped stays dropped; one this writer kept from `base` but the other
+ * writer removed stays removed (D1), as a deletion does for a card.
  *
- * Declared limits: a card this writer changed and the other writer deleted stays
- * deleted (the deletion wins). A field whose value only differs from `base` in key
- * order counts as changed, so this writer's copy wins, as before t-530.
+ * Declared limits:
+ * - A card this writer changed and the other writer deleted stays deleted (the
+ *   deletion wins).
+ * - A field whose value only differs from `base` in key order counts as changed,
+ *   so this writer's copy wins, as before t-530.
+ * - An id-less entry has no identity (D2). The other writer's edit reads as "removed
+ *   + added", so its version survives. If this writer edited the same entry too,
+ *   both edited versions stay: nothing says they were one entry.
  */
 export function rebaseTaskWrite(base: unknown, latest: unknown, incoming: unknown): unknown[] {
   const baseList = Array.isArray(base) ? base : [];
@@ -100,11 +118,36 @@ export function rebaseTaskWrite(base: unknown, latest: unknown, incoming: unknow
   }
   const latestIds = new Set(latestList.map(idOf).filter((id): id is string => id !== null));
   const incomingIds = new Set(incomingList.map(idOf).filter((id): id is string => id !== null));
+  const countBy = (list: unknown[]): Map<string, number> => {
+    const m = new Map<string, number>();
+    for (const e of list) {
+      if (idOf(e)) continue;
+      const k = canonicalJson(e);
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return m;
+  };
+  const baseLeft = countBy(baseList);
+  const latestLeft = countBy(latestList);
   const out: unknown[] = [];
   for (const entry of incomingList) {
     const id = idOf(entry);
-    const prior = id ? baseById.get(id) : undefined;
-    if (!id || !prior) { out.push(entry); continue; }
+    if (!id) {
+      // t-530e (D1): an id-less copy this writer kept from base, which the other
+      // writer has since removed, stays removed.
+      const key = canonicalJson(entry);
+      const inBase = baseLeft.get(key) ?? 0;
+      if (inBase > 0) {
+        baseLeft.set(key, inBase - 1);
+        const inLatest = latestLeft.get(key) ?? 0;
+        if (inLatest === 0) continue;
+        latestLeft.set(key, inLatest - 1);
+      }
+      out.push(entry);
+      continue;
+    }
+    const prior = baseById.get(id);
+    if (!prior) { out.push(entry); continue; }
     if (!latestIds.has(id)) continue; // the other writer deleted it
     const changed: RawTask = { id };
     for (const [key, value] of Object.entries(entry as RawTask)) {
@@ -118,7 +161,7 @@ export function rebaseTaskWrite(base: unknown, latest: unknown, incoming: unknow
   const held = new Map<string, number>();
   for (const entry of baseList) {
     if (idOf(entry)) continue;
-    const key = JSON.stringify(entry);
+    const key = canonicalJson(entry);
     held.set(key, (held.get(key) ?? 0) + 1);
   }
   for (const entry of latestList) {
@@ -127,7 +170,7 @@ export function rebaseTaskWrite(base: unknown, latest: unknown, incoming: unknow
       if (!baseById.has(id) && !incomingIds.has(id)) out.push(entry);
       continue;
     }
-    const key = JSON.stringify(entry);
+    const key = canonicalJson(entry);
     const n = held.get(key) ?? 0;
     if (n > 0) held.set(key, n - 1); else out.push(entry);
   }

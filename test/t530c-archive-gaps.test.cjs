@@ -127,3 +127,51 @@ test('log.jsonl archives stay out of the hive git, next to the cost ledger archi
   assert.match(SRC, /const want = \[[^\]]*'cost-ledger\.jsonl\.\*'[^\]]*'log\.jsonl\.\*'/);
   assert.doesNotMatch(SRC, /const want = \[[^\]]*'log\.jsonl'[,\]]/, 'log.jsonl itself stays tracked');
 });
+
+// ── t-530e (Stanley's review of 3cda89c, god 4b1685) ─────────────────────────
+
+test('a name that only looks like an archive (.01, .0, .1.bak, .tmp, .x3) is never one: not counted, not read, not touched', (t) => {
+  const { root, hive } = hiveIn(t, 300);
+  const p = path.join(root, 'log.jsonl');
+  const decoy = `${JSON.stringify({ kind: 'decoy' })}\n`;
+  for (const n of [1, 2]) fs.writeFileSync(`${p}.${n}`, `${JSON.stringify({ kind: 'probe', i: n })}\n`);
+  for (const name of ['log.jsonl.01', 'log.jsonl.0', 'log.jsonl.1.bak', 'log.jsonl.tmp', 'log.jsonl.x3']) fs.writeFileSync(path.join(root, name), decoy);
+  assert.deepEqual(jsonlArchiveNumbers(p), [1, 2]);
+  fs.writeFileSync(p, `${'x'.repeat(400)}\n`);
+  hive.appendLog({ kind: 'probe', i: 3 }); // rotates the active file
+  assert.deepEqual(jsonlArchiveNumbers(p), [1, 2, 3], 'the next archive is .3; ".01" never counted as .1');
+  assert.ok(!hive.logTail(200).some((e) => e.kind === 'decoy'), 'logTail reads no decoy');
+  for (const name of ['log.jsonl.01', 'log.jsonl.0', 'log.jsonl.1.bak', 'log.jsonl.tmp', 'log.jsonl.x3']) {
+    assert.equal(fs.readFileSync(path.join(root, name), 'utf8'), decoy, `${name} is left alone`);
+  }
+});
+
+test('a failed rotation is reported once PER FILE: a cost-ledger failure does not silence the log\'s own', (t) => {
+  const { root, hive } = hiveIn(t, 200);
+  const real = fs.renameSync;
+  fs.renameSync = function (from, to) {
+    if (/(log\.jsonl|cost-ledger\.jsonl)\.\d+$/.test(String(to))) { const e = new Error('EPERM'); e.code = 'EPERM'; throw e; }
+    return real.call(fs, from, to);
+  };
+  t.after(() => { fs.renameSync = real; });
+  for (let i = 0; i < 20; i++) {
+    hive.appendCostLedger({ agentId: 'a', sessionId: 's1', ts: i, input: 0, output: 0, cacheRead: 0, cacheCreation: 0, model: 'm', usd: i });
+    hive.appendLog({ kind: 'probe', i });
+  }
+  const warnings = events(path.join(root, 'log.jsonl')).filter((e) => e.kind === 'jsonl-rotate-failed');
+  assert.deepEqual(warnings.map((w) => w.file).sort(), ['cost-ledger.jsonl', 'log.jsonl']);
+});
+
+test('an archive restored by hand with a LOWER number than the fold already read is counted, not skipped', async (t) => {
+  const d = tmp(t);
+  const p = path.join(d, 'cost-ledger.jsonl');
+  fs.writeFileSync(`${p}.2`, `${row('a', 's1', 2)}\n`);
+  fs.writeFileSync(p, `${row('b', 's2', 4)}\n`);
+  const totals = new CostLedgerTotals();
+  await totals.refreshFully(p);
+  assert.equal(totals.floorTotal(), 6);
+  fs.writeFileSync(`${p}.1`, `${row('c', 's3', 1)}\n`); // .1 comes back
+  await totals.refreshFully(p);
+  assert.equal(totals.usdFor('c'), 1);
+  assert.deepEqual(totals.all(), lifetimeUsdFromLedger([row('c', 's3', 1), row('a', 's1', 2), row('b', 's2', 4)].join('\n')));
+});

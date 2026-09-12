@@ -203,3 +203,30 @@ test('a second writer landing during the rebase is folded in too, within the 3 a
   assert.equal((log.match(/"tasks-write-rebased"/g) ?? []).length, 2);
   assert.doesNotMatch(log, /"tasks-write-rebase-exhausted"/);
 });
+
+// ── t-530e (Stanley's review of 242834d, god 58dc16) ─────────────────────────
+
+test('D1: an id-less entry the other writer removed stays removed, even though this writer still holds it', () => {
+  const base = [{ id: 'a' }, { note: 'x' }];
+  const latest = [{ id: 'a' }];
+  const incoming = [{ id: 'a', s: 1 }, { note: 'x' }];
+  assert.deepEqual(L.mergeTaskLedger(latest, L.rebaseTaskWrite(base, latest, incoming)), [{ id: 'a', s: 1 }]);
+});
+
+test('D3: the same id-less entry re-serialized with another key order is one entry, not two', () => {
+  const base = [{ a: 1, b: { c: 2, d: 3 } }];
+  const latest = [{ b: { d: 3, c: 2 }, a: 1 }];
+  const incoming = [{ a: 1, b: { c: 2, d: 3 } }];
+  assert.equal(L.rebaseTaskWrite(base, latest, incoming).length, 1);
+  // Where key order decides the outcome: this writer deleted the entry, and the other
+  // writer only re-serialized it. Matched by content, it is the SAME entry, so this
+  // writer's deletion stands; compared as raw strings, it would come back as an "addition".
+  assert.deepEqual(L.rebaseTaskWrite(base, latest, []), [], "a re-serialization does not undo this writer's deletion");
+});
+
+test('D2 (declared): an id-less entry has no identity, so the other writer\'s edit wins, and two edits both stay', () => {
+  const base = [{ note: 'x', s: 'todo' }];
+  const theirs = [{ note: 'x', s: 'done' }];
+  assert.deepEqual(L.rebaseTaskWrite(base, theirs, [{ note: 'x', s: 'todo' }]), [{ note: 'x', s: 'done' }], 'only their edit changed it: theirs survives');
+  assert.deepEqual(L.rebaseTaskWrite(base, theirs, [{ note: 'x', s: 'blocked' }]), [{ note: 'x', s: 'blocked' }, { note: 'x', s: 'done' }], 'both edited it: both versions stay');
+});

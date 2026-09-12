@@ -143,7 +143,12 @@ export class CostLedgerTotals {
     // archive deleted by hand is skipped; rotation never refills it.
     const numbers = jsonlArchiveNumbers(ledgerPath);
     const present = new Set(numbers);
-    if (this.folded.some((n) => !present.has(n))) this.reset(); // an archive we folded is gone: start clean
+    // Start clean when an archive we folded is gone (deleted by hand), or when one
+    // OLDER than what we already read appears (t-530e: restored by hand), so the
+    // lifetime total never skips it.
+    const lastFolded = this.folded.length ? this.folded[this.folded.length - 1] : 0;
+    const foldedSet = new Set(this.folded);
+    if (this.folded.some((n) => !present.has(n)) || numbers.some((n) => n < lastFolded && !foldedSet.has(n))) this.reset();
     const doneThrough = this.folded.length ? this.folded[this.folded.length - 1] : 0;
     const nextArchive = numbers.find((n) => n > doneThrough);
     const file = nextArchive !== undefined ? jsonlArchivePath(ledgerPath, nextArchive) : ledgerPath;
