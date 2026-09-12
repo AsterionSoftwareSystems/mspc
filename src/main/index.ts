@@ -83,7 +83,7 @@ import { resolveGodName } from '../shared/godIdentity';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
-import { stuckSignals } from './stuckAgent';
+import { stuckSignals, stuckFactsFor } from './stuckAgent';
 import {
   argsWithAutoModeFlag,
   inferAgentProvider,
@@ -3124,23 +3124,28 @@ ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
   teardownPty(id);
   return { ok: true, targeted: res.targeted, forced: res.forced, survivors: [] };
 });
-// t-524 banner: the measurable signs that an agent is stuck (stuckAgent.ts). The
-// renderer passes the agent's folder; everything else is read here, and only read.
-ipcMain.handle('agent:stuckSignals', (_evt, agentId: unknown, cwd: unknown) => {
+// t-524 banner: the measurable signs that an agent is stuck (stuckAgent.ts), read here and
+// only read. The renderer sends ONLY the agent's id: its folder is the REGISTERED one, so
+// no renderer-supplied path is ever probed (fb502f8 review).
+ipcMain.handle('agent:stuckSignals', (_evt, agentId: unknown) => {
   if (typeof agentId !== 'string') return [];
-  const ptyId = ptyForAgent(agentId);
-  const pty = ptyId ? ptyManager.list().find((p) => p.id === ptyId) : undefined;
-  return stuckSignals({
-    agentId,
-    now: Date.now(),
-    halted: control.snapshot(agentId).halted,
-    lastOutputAt: pty ? pty.lastOutputAt : null,
-    cwdExists: typeof cwd === 'string' && cwd ? existsSync(cwd) : null,
-    closingActive: closingTime.isActive(),
-    steers: control.peekSteers(agentId),
-    inboxSubjects: hive.inbox(agentId).map((m) => String(m.subject ?? '')),
-    marker: closingTime.readMarker()
-  });
+  return stuckSignals(stuckFactsFor(agentId, {
+    now: Date.now,
+    registeredCwd: (id) => hive.registry().agents[id]?.cwd,
+    expand: expandTilde,
+    exists: existsSync,
+    halted: (id) => control.snapshot(id).halted,
+    haltInfo: (id) => control.haltInfo(id),
+    lastOutputAt: (id) => {
+      const ptyId = ptyForAgent(id);
+      const pty = ptyId ? ptyManager.list().find((p) => p.id === ptyId) : undefined;
+      return pty ? pty.lastOutputAt : null;
+    },
+    closingActive: () => closingTime.isActive(),
+    steers: (id) => control.peekSteers(id),
+    inboxSubjects: (id) => hive.inbox(id).map((m) => String(m.subject ?? '')),
+    marker: () => closingTime.readMarker()
+  }));
 });
 ipcMain.handle('pty:list', () => ptyManager.list());
 

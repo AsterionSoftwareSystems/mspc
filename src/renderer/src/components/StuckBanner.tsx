@@ -16,7 +16,8 @@ export function StuckBanner({ agent, onRecover }: { agent: Agent; onRecover: () 
   useEffect(() => {
     let live = true;
     const load = async (): Promise<void> => {
-      const s = await window.cth.agentStuckSignals(agent.id, agent.cwd ?? '').catch(() => [] as string[]);
+      // Only the id: main reads the agent's REGISTERED folder (no renderer path is probed).
+      const s = await window.cth.agentStuckSignals(agent.id).catch(() => [] as string[]);
       if (live) setSignals(s);
     };
     void load();

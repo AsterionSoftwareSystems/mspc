@@ -621,8 +621,8 @@ const api = {
   agentForceStop: (id: string): Promise<{ ok: boolean; error?: string; targeted?: number; forced?: number; survivors: number[] }> =>
     ipcRenderer.invoke('agent:forceStop', id),
   /** t-524 banner: the measurable signs that this agent is stuck ([] = none). */
-  agentStuckSignals: (agentId: string, cwd: string): Promise<string[]> =>
-    ipcRenderer.invoke('agent:stuckSignals', agentId, cwd),
+  agentStuckSignals: (agentId: string): Promise<string[]> =>
+    ipcRenderer.invoke('agent:stuckSignals', agentId),
   listPtys: (): Promise<Array<{
     id: string;
     cwd: string;

@@ -163,6 +163,7 @@ export class HookServer {
     // killing the PTY. session_id is in the payload for a later --resume.
     if (agentId && this.control?.shouldHalt(agentId)) {
       this.emit(agentId, event, p);
+      this.control?.markHaltEnforced(agentId); // t-524: this halt took effect (the stuck banner reads it)
       return { continue: false, stopReason: 'Halted by the operator from the floor.' };
     }
 

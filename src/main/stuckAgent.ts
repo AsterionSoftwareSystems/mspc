@@ -2,7 +2,7 @@
  *  (stage 0 report: row 3, and the closing-time addendum §3). The transcript is never
  *  scanned. A spawn that failed with `cwd does not exist` shows up as cwdMissing: the
  *  folder is checked live, so no spawn error has to be stored. */
-import type { ClosingMarker } from './closingTime';
+import { CLOSING_BRIEF_SUBJECT, CLOSING_STEER_GOD, CLOSING_STEER_WORKER, type ClosingMarker } from './closingTime';
 
 /** Halted and silent for longer than this = the stop never finished. */
 export const STUCK_SILENT_MS = 60_000;
@@ -13,6 +13,9 @@ export interface StuckFacts {
   agentId: string;
   now: number;
   halted: boolean;
+  /** When the operator halted it (null = not halted), and whether a hook enforced it. */
+  haltedAt: number | null;
+  haltEnforced: boolean;
   /** The agent's PTY last output (0 = none yet), or null when it has no PTY. */
   lastOutputAt: number | null;
   /** null = unknown (no folder recorded). */
@@ -23,19 +26,22 @@ export interface StuckFacts {
   marker: ClosingMarker | null;
 }
 
-const ORDER = /^\s*CLOSING[-_\s]*TIME\b/i;
-/** The cure (cancelled, new shift) and the protocol's own replies (ACK, COMPLETE). */
-const CURE_OR_REPLY = /^\s*CLOSING[-_\s]*TIME[-_\s]*(ACK|COMPLETE|CANCELLED|IS OVER)/i;
-
-/** A closing-time ORDER: its steer or its brief. Anchored at the start, because the
- *  worker steer itself names "CLOSING-TIME-ACK" further on. */
+/** The closing-time ORDERS are fixed texts closingTime.ts itself emits (god's brief subject
+ *  and the two steers), so they are matched EXACTLY (fb502f8 review): a prefix match flagged
+ *  ordinary chatter about the feature ("Closing time fix: …"). God's own free-text broadcast
+ *  is not matched by text; its recipients are covered per agent by closingNoNewShift. */
+const CLOSING_ORDERS = new Set([CLOSING_BRIEF_SUBJECT, CLOSING_STEER_GOD, CLOSING_STEER_WORKER]);
 export function isClosingOrder(text: string): boolean {
-  return ORDER.test(text) && !CURE_OR_REPLY.test(text);
+  return CLOSING_ORDERS.has(text.trim());
 }
 
 export function stuckSignals(f: StuckFacts): StuckSignal[] {
   const out: StuckSignal[] = [];
-  if (f.halted && f.lastOutputAt !== null && f.now - f.lastOutputAt > STUCK_SILENT_MS) out.push('haltedSilent');
+  // Kelly (fb502f8): a halt a hook ENFORCED is an agent stopped as asked, not a wedge. Only
+  // a halt asked for over a minute ago that no hook boundary has enforced, with nothing
+  // printing for over a minute, counts.
+  if (f.halted && !f.haltEnforced && f.haltedAt !== null && f.now - f.haltedAt > STUCK_SILENT_MS
+    && f.lastOutputAt !== null && f.now - f.lastOutputAt > STUCK_SILENT_MS) out.push('haltedSilent');
   if (f.cwdExists === false) out.push('cwdMissing');
   // While a closing time IS active its order is current, not old.
   if (!f.closingActive) {
@@ -47,4 +53,38 @@ export function stuckSignals(f: StuckFacts): StuckSignal[] {
     if (m && !m.notifiedAt && m.recipients.includes(f.agentId) && !(m.notified ?? []).includes(f.agentId)) out.push('closingNoNewShift');
   }
   return out;
+}
+
+/** Everything stuckSignals needs, read from main's own state. The folder is the agent's
+ *  REGISTERED one: nothing the renderer sends is ever probed (fb502f8 review: a renderer
+ *  path made existsSync an existence oracle for arbitrary paths). */
+export interface StuckDeps {
+  now: () => number;
+  registeredCwd: (agentId: string) => string | undefined;
+  expand: (p: string) => string;
+  exists: (p: string) => boolean;
+  halted: (agentId: string) => boolean;
+  haltInfo: (agentId: string) => { haltedAt: number | null; enforced: boolean };
+  lastOutputAt: (agentId: string) => number | null;
+  closingActive: () => boolean;
+  steers: (agentId: string) => string[];
+  inboxSubjects: (agentId: string) => string[];
+  marker: () => ClosingMarker | null;
+}
+export function stuckFactsFor(agentId: string, d: StuckDeps): StuckFacts {
+  const cwd = d.registeredCwd(agentId);
+  const h = d.haltInfo(agentId);
+  return {
+    agentId,
+    now: d.now(),
+    halted: d.halted(agentId),
+    haltedAt: h.haltedAt,
+    haltEnforced: h.enforced,
+    lastOutputAt: d.lastOutputAt(agentId),
+    cwdExists: cwd ? d.exists(d.expand(cwd)) : null,
+    closingActive: d.closingActive(),
+    steers: d.steers(agentId),
+    inboxSubjects: d.inboxSubjects(agentId),
+    marker: d.marker()
+  };
 }

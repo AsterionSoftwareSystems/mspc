@@ -25,22 +25,67 @@ const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s
 const C = (n) => `src/renderer/src/components/${n}.tsx`;
 const S = loadTs('src/main/stuckAgent.ts');
 const NOW = 1_800_000_000_000;
-const base = (o = {}) => ({ agentId: 'pam', now: NOW, halted: false, lastOutputAt: NOW - 1000, cwdExists: true,
+const base = (o = {}) => ({ agentId: 'pam', now: NOW, halted: false, haltedAt: null, haltEnforced: false, lastOutputAt: NOW - 1000, cwdExists: true,
   closingActive: false, steers: [], inboxSubjects: [], marker: null, ...o });
-/** The shape of the real worker steer: it names CLOSING-TIME-ACK further on. */
-const WORKER_STEER = 'CLOSING TIME — the office is shutting down. Finish your current step but do NOT start new work. Reply to god with an inbox message whose subject is exactly "CLOSING-TIME-ACK".';
-const BRIEF = 'CLOSING TIME — run the shutdown protocol now';
+const CT = loadTs('src/main/closingTime.ts');
+/** The REAL order texts closingTime.ts emits (the worker steer names CLOSING-TIME-ACK inside). */
+const WORKER_STEER = CT.CLOSING_STEER_WORKER;
+const BRIEF = CT.CLOSING_BRIEF_SUBJECT;
 
 test('a healthy agent is not flagged', () => {
   assert.deepEqual(S.stuckSignals(base()), []);
 });
 
 test('haltedSilent: halted AND silent for over a minute; either half alone is not stuck', () => {
-  assert.deepEqual(S.stuckSignals(base({ halted: true, lastOutputAt: NOW - S.STUCK_SILENT_MS - 1 })), ['haltedSilent']);
-  assert.deepEqual(S.stuckSignals(base({ halted: true, lastOutputAt: 0 })), ['haltedSilent'], 'never printed anything');
-  assert.deepEqual(S.stuckSignals(base({ halted: true, lastOutputAt: NOW - 5000 })), [], 'halted but still printing');
+  const H = { halted: true, haltedAt: NOW - S.STUCK_SILENT_MS - 1 };
+  assert.deepEqual(S.stuckSignals(base({ ...H, lastOutputAt: NOW - S.STUCK_SILENT_MS - 1 })), ['haltedSilent'], 'a halt no hook enforced, over a minute old, silent');
+  assert.deepEqual(S.stuckSignals(base({ ...H, lastOutputAt: 0 })), ['haltedSilent'], 'never printed anything');
+  assert.deepEqual(S.stuckSignals(base({ ...H, haltEnforced: true, lastOutputAt: 0 })), [], 'Kelly: an ENFORCED halt is an agent stopped as asked, not stuck');
+  assert.deepEqual(S.stuckSignals(base({ ...H, lastOutputAt: NOW - 5000 })), [], 'halted, not yet enforced, but printing (a long tool call)');
+  assert.deepEqual(S.stuckSignals(base({ halted: true, haltedAt: NOW - 5000, lastOutputAt: 0 })), [], 'halted only seconds ago');
   assert.deepEqual(S.stuckSignals(base({ lastOutputAt: NOW - 10 * S.STUCK_SILENT_MS })), [], 'silent but not halted: just idle');
-  assert.deepEqual(S.stuckSignals(base({ halted: true, lastOutputAt: null })), [], 'no PTY: not running');
+  assert.deepEqual(S.stuckSignals(base({ ...H, lastOutputAt: null })), [], 'no PTY: not running');
+});
+
+test('Kelly\'s demo on a REAL ControlRegistry: a halt a hook enforced stays quiet and is NOT stuck; resume clears it', () => {
+  const { ControlRegistry } = loadTs('src/main/control.ts');
+  const c = new ControlRegistry();
+  c.halt('pam');
+  const first = c.haltInfo('pam');
+  assert.equal(first.enforced, false);
+  assert.ok(first.haltedAt > 0);
+  const late = first.haltedAt + S.STUCK_SILENT_MS + 1;
+  const facts = () => { const h = c.haltInfo('pam'); return base({ now: late, halted: c.shouldHalt('pam'), haltedAt: h.haltedAt, haltEnforced: h.enforced, lastOutputAt: 0 }); };
+  assert.deepEqual(S.stuckSignals(facts()), ['haltedSilent'], 'asked, never enforced, silent: a wedge');
+  c.markHaltEnforced('pam'); // what the hook does when it stops the agent for the halt
+  assert.deepEqual(S.stuckSignals(facts()), [], 'enforced: stopped as asked');
+  c.halt('pam'); // pressed again while already halted and stopped
+  assert.deepEqual(c.haltInfo('pam'), { haltedAt: first.haltedAt, enforced: true }, 'a repeated halt does not un-enforce an agent already stopped');
+  c.resume('pam');
+  assert.deepEqual(c.haltInfo('pam'), { haltedAt: null, enforced: false });
+  c.halt('pam');
+  assert.equal(c.haltInfo('pam').enforced, false, 'a NEW halt has to be enforced again');
+});
+
+test('the hook that enforces a halt marks it', () => {
+  assert.match(code('src/main/hooks.ts'), /if \(agentId && this\.control\?\.shouldHalt\(agentId\)\) \{\s*this\.emit\(agentId, event, p\);\s*this\.control\?\.markHaltEnforced\(agentId\);/);
+});
+
+test('the folder probed is the REGISTERED one: a renderer path can never reach existsSync (spy)', () => {
+  const probed = [];
+  const deps = {
+    now: () => NOW, registeredCwd: (id) => ({ pam: '~/work/pam' })[id], expand: (p) => p.replace(/^~/, '/home/u'),
+    exists: (p) => { probed.push(p); return false; },
+    halted: () => false, haltInfo: () => ({ haltedAt: null, enforced: false }), lastOutputAt: () => NOW,
+    closingActive: () => false, steers: () => [], inboxSubjects: () => [], marker: () => null
+  };
+  assert.deepEqual(S.stuckSignals(S.stuckFactsFor('pam', deps)), ['cwdMissing']);
+  assert.deepEqual(probed, ['/home/u/work/pam'], 'only the registered folder, tilde-expanded');
+  probed.length = 0;
+  assert.equal(S.stuckFactsFor('ghost', deps).cwdExists, null, 'no registered folder: nothing is probed');
+  assert.deepEqual(probed, []);
+  assert.equal(S.stuckFactsFor.length, 2, 'stuckFactsFor(agentId, deps): there is no path argument');
+  assert.doesNotMatch(code(C('StuckBanner')), /agentStuckSignals\([^)]*cwd/, 'the banner sends no folder');
 });
 
 test('cwdMissing: only when the folder was checked and is gone', () => {
@@ -51,7 +96,9 @@ test('cwdMissing: only when the folder was checked and is gone', () => {
 test('an old closing-time ORDER still pending (steer or inbox) is flagged; the cure and the replies are not', () => {
   assert.deepEqual(S.stuckSignals(base({ steers: ['keep going', WORKER_STEER] })), ['closingSteer']);
   assert.deepEqual(S.stuckSignals(base({ inboxSubjects: [BRIEF] })), ['closingInbox']);
-  for (const s of ['CLOSING TIME CANCELLED', 'CLOSING TIME IS OVER — new shift', 'CLOSING-TIME-ACK', 'closing time ack', 'CLOSING-TIME-COMPLETE', 'Re: t-524 status']) {
+  assert.deepEqual(S.stuckSignals(base({ steers: [CT.CLOSING_STEER_GOD] })), ['closingSteer'], 'god\'s steer too');
+  // Chatter ABOUT the feature is not an order (fb502f8 review): only the exact order texts are.
+  for (const s of ['Closing time fix: review dfd76aa before stage 5', 'closing-time.json marker nit', 'Closing time review OK', 'Closing time, anyone?', 'CLOSING TIME CANCELLED', 'CLOSING TIME IS OVER — new shift', 'CLOSING-TIME-ACK', 'closing time ack', 'CLOSING-TIME-COMPLETE', 'Re: t-524 status']) {
     assert.deepEqual(S.stuckSignals(base({ inboxSubjects: [s], steers: [s] })), [], s);
   }
 });
@@ -88,10 +135,12 @@ test('main gathers the facts in ONE read-only IPC; preload exposes it', () => {
   const i = idx.indexOf("ipcMain.handle('agent:stuckSignals'");
   assert.ok(i >= 0, 'the handler exists');
   const body = idx.slice(i, idx.indexOf("ipcMain.handle('pty:list'", i));
-  for (const s of ['ptyForAgent(agentId)', 'control.snapshot(agentId).halted', 'control.peekSteers(agentId)', 'closingTime.isActive()',
-    'hive.inbox(agentId)', 'closingTime.readMarker()', 'existsSync(cwd)']) assert.ok(body.includes(s), s);
+  assert.match(body, /ipcMain\.handle\('agent:stuckSignals', \(_evt, agentId: unknown\) => \{/, 'the renderer sends ONLY the id');
+  for (const s of ['stuckFactsFor(agentId', 'registeredCwd: (id) => hive.registry().agents[id]?.cwd', 'expand: expandTilde', 'exists: existsSync',
+    'ptyForAgent(id)', 'control.snapshot(id).halted', 'control.haltInfo(id)', 'control.peekSteers(id)', 'closingTime.isActive()',
+    'hive.inbox(id)', 'closingTime.readMarker()']) assert.ok(body.includes(s), s);
   assert.doesNotMatch(body, /takeSteer|clearSteers|writeFileSync|renameSync|rmSync/, 'it only reads');
-  assert.match(code('src/preload/index.ts'), /agentStuckSignals: \(agentId: string, cwd: string\): Promise<string\[\]> =>\s*ipcRenderer\.invoke\('agent:stuckSignals', agentId, cwd\)/);
+  assert.match(code('src/preload/index.ts'), /agentStuckSignals: \(agentId: string\): Promise<string\[\]> =>\s*ipcRenderer\.invoke\('agent:stuckSignals', agentId\)/);
 });
 
 test('StuckBanner polls while visible, renders nothing when not stuck, and opens Recover; it sits in both agent headers AND god\'s Command Center header', () => {

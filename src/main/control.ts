@@ -38,6 +38,10 @@ interface AgentControl {
   autoDeliveryPaused: boolean;
   gatedTools: Set<string>;
   steerQueue: string[];
+  /** t-524 banner fix (Kelly, fb502f8): when the operator halted it, and when a hook
+   *  boundary enforced that halt (the agent stopped as asked). */
+  haltedAt?: number;
+  haltEnforcedAt?: number;
 }
 
 export class ControlRegistry {
@@ -89,16 +93,27 @@ export class ControlRegistry {
     q.push(t.slice(0, 10000)); // hook additionalContext cap
   }
   /** Request a graceful stop at the next hook boundary. */
-  halt(id: string): void { this.ensure(id).halted = true; }
+  /** A repeated halt while already halted changes nothing: an agent a hook already stopped
+   *  must stay enforced, since no hook will run again to re-mark it. */
+  halt(id: string): void { const c = this.ensure(id); if (!c.halted) { c.halted = true; c.haltedAt = Date.now(); c.haltEnforcedAt = undefined; } }
   /** Drop all queued-but-undelivered steer notes (e.g. closing time cancelled
    *  before a busy agent's next hook boundary consumed the instruction). */
   clearSteers(id: string): void { const c = this.map.get(id); if (c) c.steerQueue.length = 0; }
   /** Clear pause + halt (lets a paused/halted agent run again). Keeps gates. */
-  resume(id: string): void { const c = this.ensure(id); c.paused = false; c.halted = false; }
+  resume(id: string): void { const c = this.ensure(id); c.paused = false; c.halted = false; c.haltedAt = undefined; c.haltEnforcedAt = undefined; }
 
   // ─── Reads (used by HookServer) ────────────────────────────────────────────
 
   shouldHalt(id: string): boolean { return this.map.get(id)?.halted ?? false; }
+
+  /** t-524 banner fix: a hook boundary stopped the agent for its halt (it took effect). */
+  markHaltEnforced(id: string): void { const c = this.map.get(id); if (c?.halted) c.haltEnforcedAt = Date.now(); }
+
+  /** When it was halted (null = not halted), and whether a hook enforced it. Read-only. */
+  haltInfo(id: string): { haltedAt: number | null; enforced: boolean } {
+    const c = this.map.get(id);
+    return { haltedAt: c?.halted && c.haltedAt ? c.haltedAt : null, enforced: !!(c?.halted && c.haltEnforcedAt) };
+  }
   isAutoDeliveryPaused(id: string): boolean {
     return this.map.get(id)?.autoDeliveryPaused ?? false;
   }

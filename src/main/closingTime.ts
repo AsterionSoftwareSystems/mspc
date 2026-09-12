@@ -71,6 +71,11 @@ export interface ClosingMarker {
   notified?: string[];
 }
 export const NEW_SHIFT_SUBJECT = 'CLOSING TIME IS OVER — new shift';
+/** t-524 (fb502f8 review): the closing-time ORDERS as fixed texts, so the stuck banner
+ *  recognises exactly these and not chatter that happens to start with "closing time". */
+export const CLOSING_BRIEF_SUBJECT = 'CLOSING TIME — run the shutdown protocol now';
+export const CLOSING_STEER_GOD = 'CLOSING TIME was pressed by the human: pause your current work at the next sensible point and drain your inbox NOW — a shutdown brief is waiting there. Coordinate the floor shutdown before anything else.';
+export const CLOSING_STEER_WORKER = 'CLOSING TIME — the office is shutting down. Finish your current step but do NOT start new work. Park or commit your work-in-progress safely, append your current state + concrete next steps to your memory.md, then reply to god with a message whose subject is exactly "CLOSING-TIME-ACK".';
 const NEW_SHIFT_BODY = 'The closing time you were told about has ended (it completed, or the app stopped before it could finish). This is a new shift: disregard any earlier "closing time: do not start new work" instruction and resume normal work, new tasks included.';
 
 export class ClosingTimeController {
@@ -190,7 +195,7 @@ export class ClosingTimeController {
     this.hive.send({
       to: 'god',
       act: 'request',
-      subject: 'CLOSING TIME — run the shutdown protocol now',
+      subject: CLOSING_BRIEF_SUBJECT,
       body: [
         'The human pressed "closing time": the harness will close as soon as you confirm the floor is safe. Run this protocol now, before anything else:',
         '',
@@ -213,11 +218,9 @@ export class ClosingTimeController {
     // (PostToolUse/UserPromptSubmit) instead, so every live agent learns about
     // closing time within one tool call. Idle agents are covered by the
     // inbox-wake nudge; busy ones by the steer — both rails, no PTY typing.
-    this.control?.steer(this.godId,
-      'CLOSING TIME was pressed by the human: pause your current work at the next sensible point and drain your inbox NOW — a shutdown brief is waiting there. Coordinate the floor shutdown before anything else.');
+    this.control?.steer(this.godId, CLOSING_STEER_GOD);
     for (const id of this.workers) {
-      this.control?.steer(id,
-        'CLOSING TIME — the office is shutting down. Finish your current step but do NOT start new work. Park or commit your work-in-progress safely, append your current state + concrete next steps to your memory.md, then reply to god with a message whose subject is exactly "CLOSING-TIME-ACK".');
+      this.control?.steer(id, CLOSING_STEER_WORKER);
     }
 
     this.armTimeout();
