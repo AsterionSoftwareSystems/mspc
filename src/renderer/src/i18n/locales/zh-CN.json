@@ -1066,7 +1066,8 @@
     "noPrompt": "未设置提示词。",
     "saved": "已保存",
     "when": "何时",
-    "beatCeiling": "心跳频率会根据楼层的繁忙程度调整，因此这是上限，而非精确间隔。"
+    "beatCeiling": "心跳频率会根据楼层的繁忙程度调整，因此这是上限，而非精确间隔。",
+    "autoCompact": "Compact full terminals when this fires"
   },
   "webhooksSection": {
     "summaryNone": "无",

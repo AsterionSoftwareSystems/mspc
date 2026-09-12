@@ -150,8 +150,50 @@ export function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
   onPatch: (fields: Partial<WebhookTrigger>, persist?: boolean) => void;
   onDelete: () => void;
 }) {
-  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  return (
+    <SubCard>
+      <WebhookRowHeader hook={hook} url={url} serverRunning={serverRunning} open={open} onToggleOpen={() => setOpen((o) => !o)} onPatch={onPatch} />
+      {/* A closed row keeps no revealed secret and no half-edited schema on screen:
+          the editor (and its state) exists only while the row is open. */}
+      {open && <WebhookEditor hook={hook} url={url} serverRunning={serverRunning} onPatch={onPatch} onDelete={onDelete} />}
+    </SubCard>
+  );
+}
+
+/** An endpoint's header line: name, "mode · reachability", and its on/off. t-546:
+ *  shared with the Pro Automations list. */
+export function WebhookRowHeader({ hook, url, serverRunning, open, onToggleOpen, onPatch }: {
+  hook: WebhookTrigger;
+  url: string;
+  serverRunning: boolean;
+  open: boolean;
+  onToggleOpen: () => void;
+  onPatch: (fields: Partial<WebhookTrigger>, persist?: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const modeLabel = TRIGGER_MODES.find((m) => m.value === hook.mode)?.label ?? hook.mode;
+  return (
+    <SubHeader
+      open={open}
+      onToggle={onToggleOpen}
+      title={hook.name || t('webhooksSection.unnamed')}
+      sub={<>{modeLabel} · {url ? t('webhooksSection.reachable') : serverRunning ? t('webhooksSection.noUrlYet') : t('webhooksSection.serverOffline')}</>}
+      right={<Toggle on={hook.enabled} onClick={() => onPatch({ enabled: !hook.enabled })} />}
+    />
+  );
+}
+
+/** An endpoint's editor: name, its URL, its secret, trust, the body schema, delete
+ *  (confirmed). t-546: moved out of WebhookRow as it was, for the Pro detail panel. */
+export function WebhookEditor({ hook, url, serverRunning, onPatch, onDelete }: {
+  hook: WebhookTrigger;
+  url: string;
+  serverRunning: boolean;
+  onPatch: (fields: Partial<WebhookTrigger>, persist?: boolean) => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation();
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState<'url' | 'secret' | null>(null);
   const [schemaOpen, setSchemaOpen] = useState(false);
@@ -161,15 +203,7 @@ export function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // A closed row must not keep a revealed secret on screen, and re-opening the
-  // schema editor should start from what is actually stored.
-  useEffect(() => {
-    if (open) return;
-    setRevealed(false);
-    setSchemaOpen(false);
-    setConfirmDelete(false);
-  }, [open]);
-
+  // Re-opening the schema editor starts from what is actually stored.
   useEffect(() => {
     if (!schemaOpen) return;
     setSchemaText(hook.schema);
@@ -202,106 +236,92 @@ export function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
     setTimeout(() => setSchemaSaved(false), 1300);
   };
 
-  const modeLabel = TRIGGER_MODES.find((m) => m.value === hook.mode)?.label ?? hook.mode;
-
   return (
-    <SubCard>
-      <SubHeader
-        open={open}
-        onToggle={() => setOpen((o) => !o)}
-        title={hook.name || t('webhooksSection.unnamed')}
-        sub={<>{modeLabel} · {url ? t('webhooksSection.reachable') : serverRunning ? t('webhooksSection.noUrlYet') : t('webhooksSection.serverOffline')}</>}
-        right={<Toggle on={hook.enabled} onClick={() => onPatch({ enabled: !hook.enabled })} />}
-      />
+      <div style={{ marginTop: 4 }}>
+        <Field label={t('webhooksSection.name')}>
+          {/* Mirror while typing, write through on blur. */}
+          <input
+            value={hook.name}
+            onChange={(e) => onPatch({ name: e.target.value }, false)}
+            onBlur={() => onPatch({ name: hook.name })}
+            placeholder={t('webhooksSection.namePlaceholder')}
+            style={inputStyle}
+          />
+        </Field>
 
-      {open && (
-        <div style={{ marginTop: 4 }}>
-          <Field label={t('webhooksSection.name')}>
-            {/* Mirror while typing, write through on blur. */}
-            <input
-              value={hook.name}
-              onChange={(e) => onPatch({ name: e.target.value }, false)}
-              onBlur={() => onPatch({ name: hook.name })}
-              placeholder={t('webhooksSection.namePlaceholder')}
-              style={inputStyle}
-            />
-          </Field>
+        <Field label={t('webhooksSection.postTo')}>
+          {url ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{
+                flex: 1, minWidth: 0, padding: '4px 6px',
+                background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
+                fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '15px',
+                color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+              }}>{url}</span>
+              <MiniButton onClick={() => copy('url', url)} tone={copied === 'url' ? 'good' : 'plain'}>
+                {copied === 'url' ? `${t('common.copy')} ✓` : t('common.copy')}
+              </MiniButton>
+            </div>
+          ) : (
+            <Hint>
+              {serverRunning
+                ? t('webhooksSection.noAddressYet')
+                : t('webhooksSection.serverNotListening')}
+            </Hint>
+          )}
+        </Field>
 
-          <Field label={t('webhooksSection.postTo')}>
-            {url ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{
-                  flex: 1, minWidth: 0, padding: '4px 6px',
-                  background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-                  fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '15px',
-                  color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-                }}>{url}</span>
-                <MiniButton onClick={() => copy('url', url)} tone={copied === 'url' ? 'good' : 'plain'}>
-                  {copied === 'url' ? `${t('common.copy')} ✓` : t('common.copy')}
-                </MiniButton>
+        <Field label={t('webhooksSection.secret')}>
+          <SecretField
+            value={hook.secret}
+            revealed={revealed}
+            onReveal={() => setRevealed((r) => !r)}
+            onCopy={() => copy('secret', hook.secret)}
+            copied={copied === 'secret'}
+          />
+          <Hint>{t('webhooksSection.secretHint')}</Hint>
+        </Field>
+
+        <Field label={t('webhooksSection.trust')}>
+          <ModePicker value={hook.mode} onChange={(mode: TriggerMode) => onPatch({ mode })} />
+        </Field>
+
+        <Field label={t('webhooksSection.bodySchema')}>
+          {!schemaOpen && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <MiniButton onClick={() => setSchemaOpen(true)}>{t('webhooksSection.editSchema')}</MiniButton>
+              <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                {t('webhooksSection.schemaDesc')}
+              </span>
+            </div>
+          )}
+          {schemaOpen && (
+            <>
+              <Suspense fallback={JSON_EDITOR_FALLBACK}>
+                <JsonEditor value={schemaText} onChange={(v) => { setSchemaText(v); setSchemaError(null); }} />
+              </Suspense>
+              {schemaError && <Callout>{t('webhooksSection.notValidJson', { error: schemaError })}</Callout>}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
+                <PixelButton variant="primary" size="sm" onClick={saveSchema}>
+                  {schemaSaved ? t('webhooksSection.saved') : t('webhooksSection.saveSchema')}
+                </PixelButton>
+                <PixelButton variant="ghost" size="sm" onClick={() => setSchemaOpen(false)}>{t('common.close')}</PixelButton>
               </div>
-            ) : (
-              <Hint>
-                {serverRunning
-                  ? t('webhooksSection.noAddressYet')
-                  : t('webhooksSection.serverNotListening')}
-              </Hint>
-            )}
-          </Field>
+            </>
+          )}
+        </Field>
 
-          <Field label={t('webhooksSection.secret')}>
-            <SecretField
-              value={hook.secret}
-              revealed={revealed}
-              onReveal={() => setRevealed((r) => !r)}
-              onCopy={() => copy('secret', hook.secret)}
-              copied={copied === 'secret'}
-            />
-            <Hint>{t('webhooksSection.secretHint')}</Hint>
-          </Field>
-
-          <Field label={t('webhooksSection.trust')}>
-            <ModePicker value={hook.mode} onChange={(mode: TriggerMode) => onPatch({ mode })} />
-          </Field>
-
-          <Field label={t('webhooksSection.bodySchema')}>
-            {!schemaOpen && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <MiniButton onClick={() => setSchemaOpen(true)}>{t('webhooksSection.editSchema')}</MiniButton>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
-                  {t('webhooksSection.schemaDesc')}
-                </span>
-              </div>
-            )}
-            {schemaOpen && (
-              <>
-                <Suspense fallback={JSON_EDITOR_FALLBACK}>
-                  <JsonEditor value={schemaText} onChange={(v) => { setSchemaText(v); setSchemaError(null); }} />
-                </Suspense>
-                {schemaError && <Callout>{t('webhooksSection.notValidJson', { error: schemaError })}</Callout>}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
-                  <PixelButton variant="primary" size="sm" onClick={saveSchema}>
-                    {schemaSaved ? t('webhooksSection.saved') : t('webhooksSection.saveSchema')}
-                  </PixelButton>
-                  <PixelButton variant="ghost" size="sm" onClick={() => setSchemaOpen(false)}>{t('common.close')}</PixelButton>
-                </div>
-              </>
-            )}
-          </Field>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
-            <span style={{ flex: 1 }} />
-            {!confirmDelete && <MiniButton tone="danger" onClick={() => setConfirmDelete(true)}>{t('common.delete')}</MiniButton>}
-            {confirmDelete && (
-              <>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('webhooksSection.sure')}</span>
-                <MiniButton tone="danger" onClick={onDelete}>{t('webhooksSection.deleteIt')}</MiniButton>
-                <MiniButton onClick={() => setConfirmDelete(false)}>{t('webhooksSection.keep')}</MiniButton>
-              </>
-            )}
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
+          <span style={{ flex: 1 }} />
+          {!confirmDelete && <MiniButton tone="danger" onClick={() => setConfirmDelete(true)}>{t('common.delete')}</MiniButton>}
+          {confirmDelete && (
+            <>
+              <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('webhooksSection.sure')}</span>
+              <MiniButton tone="danger" onClick={onDelete}>{t('webhooksSection.deleteIt')}</MiniButton>
+              <MiniButton onClick={() => setConfirmDelete(false)}>{t('webhooksSection.keep')}</MiniButton>
+            </>
+          )}
         </div>
-      )}
-    </SubCard>
+      </div>
   );
 }

@@ -1066,7 +1066,8 @@
     "noPrompt": "No prompt set.",
     "saved": "saved",
     "when": "WHEN",
-    "beatCeiling": "The beat adapts to how quiet the floor is, so this is the ceiling, not the exact gap."
+    "beatCeiling": "The beat adapts to how quiet the floor is, so this is the ceiling, not the exact gap.",
+    "autoCompact": "Compact full terminals when this fires"
   },
   "webhooksSection": {
     "summaryNone": "none",

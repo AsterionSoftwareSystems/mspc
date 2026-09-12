@@ -224,37 +224,40 @@ export function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const rtl = useRtl();
   const [open, setOpen] = useState(false);
-  const [label, setLabel] = useState(mission.label);
-  const [to, setTo] = useState(mission.to);
-  const [intervalMs, setIntervalMs] = useState(mission.intervalMs);
-  const [weekly, setWeekly] = useState<WeeklyDraft | null>(weeklyDraft(mission.weekly));
-  const [body, setBody] = useState(mission.body);
-  const [saved, setSaved] = useState(false);
 
-  // Seed the draft when the row opens — never on every render, or the scheduler
-  // stamping `lastFiredAt` mid-edit would wipe what you are typing.
-  useEffect(() => {
-    if (!open) return;
-    setLabel(mission.label);
-    setTo(mission.to);
-    setIntervalMs(mission.intervalMs);
-    setWeekly(weeklyDraft(mission.weekly));
-    setBody(mission.body);
-    setSaved(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  return (
+    <SubCard>
+      <MissionRowHeader mission={mission} targetName={targetName} open={open} onToggleOpen={() => setOpen((o) => !o)} onPatch={onPatch} />
 
+      {/* The prompt is the mission. Closed, you get the first line of it; open,
+          you get the whole thing in an editor. It used to be invisible. */}
+      {!open && (
+        <div style={{
+          marginTop: 6, padding: '4px 6px',
+          background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
+          fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '15px',
+          color: 'var(--cth-ink-700)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+        }}>{mission.body.trim() || t('schedulesSection.noPrompt')}</div>
+      )}
+
+      {open && <MissionEditor mission={mission} agents={agents} onPatch={onPatch} onDelete={onDelete} />}
+    </SubCard>
+  );
+}
+
+/** A mission's header line: its cadence chip and label, "→ who · fired … · next …",
+ *  and its on/off. t-546: shared with the Pro Automations list. */
+export function MissionRowHeader({ mission, targetName, open, onToggleOpen, onPatch }: {
+  mission: ScheduledMission;
+  targetName: (to: string) => string;
+  open: boolean;
+  onToggleOpen: () => void;
+  onPatch: (fields: Partial<ScheduledMission>) => void;
+}) {
+  const { t } = useTranslation();
   const heartbeat = mission.kind === 'heartbeat';
   const storedWeekly = weeklyDraft(mission.weekly);
-  // Compare the CANONICAL form, not the raw object: [1,3] and [3,1] mean the
-  // same schedule, and a row that reads as dirty after a no-op click is noise.
-  const weeklyKey = (w: WeeklyDraft | null) => (w ? `${[...w.days].sort((a, b) => a - b).join(',')}@${w.minute}` : '');
-  const dirty = label !== mission.label || to !== mission.to
-    || intervalMs !== mission.intervalMs || body !== mission.body
-    || weeklyKey(weekly) !== weeklyKey(storedWeekly);
-  const whenIsUsable = !weekly || weeklyIsUsable(weekly);
 
   const fired = mission.lastFiredAt
     ? t('schedulesSection.fired', { time: relTime(Date.now() - mission.lastFiredAt, t) })
@@ -268,6 +271,57 @@ export function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
   const next = mission.enabled && nextAt !== null
     ? ` · ${t('schedulesSection.next', { time: relTime(Date.now() - nextAt, t) })}`
     : '';
+
+  return (
+    <SubHeader
+      open={open}
+      onToggle={onToggleOpen}
+      title={
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <Chip tone={mission.enabled ? 'on' : 'off'}>
+            {heartbeat ? t('schedulesSection.beat') : storedWeekly ? formatWeekly(storedWeekly) : fmtInterval(mission.intervalMs)}
+          </Chip>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {mission.label}
+          </span>
+        </span>
+      }
+      sub={<>{`→ ${targetName(mission.to)}`} · {fired}{next}</>}
+      right={<Toggle on={mission.enabled} onClick={() => onPatch({ enabled: !mission.enabled })} />}
+    />
+  );
+}
+
+/** A mission's editor: label, target, when, prompt, save, delete. Its draft is seeded
+ *  from the mission when it mounts (the row mounts it on open; the Pro detail panel
+ *  keys it by id), never on every render, or the scheduler stamping `lastFiredAt`
+ *  mid-edit would wipe what you are typing. t-546: moved out of MissionRow as it was;
+ *  the Pro detail panel adds the `autoCompact` checkbox (showAutoCompact). */
+export function MissionEditor({ mission, agents, onPatch, onDelete, showAutoCompact = false }: {
+  mission: ScheduledMission;
+  agents: RosterAgent[];
+  onPatch: (fields: Partial<ScheduledMission>) => void;
+  onDelete: () => void;
+  showAutoCompact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const rtl = useRtl();
+  const [label, setLabel] = useState(mission.label);
+  const [to, setTo] = useState(mission.to);
+  const [intervalMs, setIntervalMs] = useState(mission.intervalMs);
+  const [weekly, setWeekly] = useState<WeeklyDraft | null>(weeklyDraft(mission.weekly));
+  const [body, setBody] = useState(mission.body);
+  const [saved, setSaved] = useState(false);
+
+  const heartbeat = mission.kind === 'heartbeat';
+  const storedWeekly = weeklyDraft(mission.weekly);
+  // Compare the CANONICAL form, not the raw object: [1,3] and [3,1] mean the
+  // same schedule, and a row that reads as dirty after a no-op click is noise.
+  const weeklyKey = (w: WeeklyDraft | null) => (w ? `${[...w.days].sort((a, b) => a - b).join(',')}@${w.minute}` : '');
+  const dirty = label !== mission.label || to !== mission.to
+    || intervalMs !== mission.intervalMs || body !== mission.body
+    || weeklyKey(weekly) !== weeklyKey(storedWeekly);
+  const whenIsUsable = !weekly || weeklyIsUsable(weekly);
 
   const save = () => {
     const trimmed = label.trim();
@@ -284,74 +338,51 @@ export function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
   };
 
   return (
-    <SubCard>
-      <SubHeader
-        open={open}
-        onToggle={() => setOpen((o) => !o)}
-        title={
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            <Chip tone={mission.enabled ? 'on' : 'off'}>
-              {heartbeat ? t('schedulesSection.beat') : storedWeekly ? formatWeekly(storedWeekly) : fmtInterval(mission.intervalMs)}
-            </Chip>
-            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {mission.label}
-            </span>
-          </span>
-        }
-        sub={<>{`→ ${targetName(mission.to)}`} · {fired}{next}</>}
-        right={<Toggle on={mission.enabled} onClick={() => onPatch({ enabled: !mission.enabled })} />}
-      />
-
-      {/* The prompt is the mission. Closed, you get the first line of it; open,
-          you get the whole thing in an editor. It used to be invisible. */}
-      {!open && (
-        <div style={{
-          marginTop: 6, padding: '4px 6px',
-          background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-          fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '15px',
-          color: 'var(--cth-ink-700)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-        }}>{mission.body.trim() || t('schedulesSection.noPrompt')}</div>
+    <div style={{ marginTop: 4 }}>
+      <Field label={t('schedulesSection.label')}>
+        <input value={label} onChange={(e) => setLabel(e.target.value)} style={inputStyle} />
+      </Field>
+      <Field label={t('schedulesSection.goesTo')}>
+        <Select value={to} onChange={setTo} style={{ width: '100%' }}>
+          <option value="broadcast">{t('schedulesSection.everyone')}</option>
+          <option value="god">{agents.find((a) => a.isGod)?.name ?? 'the orchestrator'}</option>
+          {agents.filter((a) => !a.isGod).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </Select>
+      </Field>
+      <Field label={t('schedulesSection.when')}>
+        {/* The heartbeat has no calendar: it is a cadence that adapts to how
+            busy the floor is, so pinning it to Tuesdays would be a lie. */}
+        {heartbeat
+          ? <SchedulePicker intervalMs={intervalMs} weekly={null} onInterval={setIntervalMs} onWeekly={() => { /* interval only */ }} />
+          : <SchedulePicker intervalMs={intervalMs} weekly={weekly} onInterval={setIntervalMs} onWeekly={setWeekly} />}
+        {heartbeat && <Hint>{t('schedulesSection.beatCeiling')}</Hint>}
+      </Field>
+      <Field label={t('schedulesSection.prompt')}>
+        <textarea
+          dir={rtl ? 'auto' : undefined}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          rows={4}
+          placeholder={t('schedulesSection.promptPlaceholder')}
+          style={textareaStyle}
+        />
+      </Field>
+      {/* t-546 stage 2 (the 0.5.2 frame's "Compact full terminals when this fires"):
+          the mission's EXISTING autoCompact field, which no UI exposed. Pro's detail
+          panel only; it writes on the spot, like the on/off. */}
+      {showAutoCompact && (
+        <label data-autocompact style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 12, color: 'var(--cth-ink-700)', cursor: 'pointer' }}>
+          <input type="checkbox" checked={!!mission.autoCompact} onChange={(e) => onPatch({ autoCompact: e.target.checked })} />
+          {t('schedulesSection.autoCompact')}
+        </label>
       )}
-
-      {open && (
-        <div style={{ marginTop: 4 }}>
-          <Field label={t('schedulesSection.label')}>
-            <input value={label} onChange={(e) => setLabel(e.target.value)} style={inputStyle} />
-          </Field>
-          <Field label={t('schedulesSection.goesTo')}>
-            <Select value={to} onChange={setTo} style={{ width: '100%' }}>
-              <option value="broadcast">{t('schedulesSection.everyone')}</option>
-              <option value="god">{agents.find((a) => a.isGod)?.name ?? 'the orchestrator'}</option>
-              {agents.filter((a) => !a.isGod).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </Select>
-          </Field>
-          <Field label={t('schedulesSection.when')}>
-            {/* The heartbeat has no calendar: it is a cadence that adapts to how
-                busy the floor is, so pinning it to Tuesdays would be a lie. */}
-            {heartbeat
-              ? <SchedulePicker intervalMs={intervalMs} weekly={null} onInterval={setIntervalMs} onWeekly={() => { /* interval only */ }} />
-              : <SchedulePicker intervalMs={intervalMs} weekly={weekly} onInterval={setIntervalMs} onWeekly={setWeekly} />}
-            {heartbeat && <Hint>{t('schedulesSection.beatCeiling')}</Hint>}
-          </Field>
-          <Field label={t('schedulesSection.prompt')}>
-            <textarea
-              dir={rtl ? 'auto' : undefined}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              rows={4}
-              placeholder={t('schedulesSection.promptPlaceholder')}
-              style={textareaStyle}
-            />
-          </Field>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
-            <PixelButton variant="primary" size="sm" onClick={save} disabled={!dirty || !label.trim() || !whenIsUsable}>
-              {saved && !dirty ? t('schedulesSection.saved') : t('common.save')}
-            </PixelButton>
-            <span style={{ flex: 1 }} />
-            <MiniButton tone="danger" onClick={onDelete}>{t('common.delete')}</MiniButton>
-          </div>
-        </div>
-      )}
-    </SubCard>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
+        <PixelButton variant="primary" size="sm" onClick={save} disabled={!dirty || !label.trim() || !whenIsUsable}>
+          {saved && !dirty ? t('schedulesSection.saved') : t('common.save')}
+        </PixelButton>
+        <span style={{ flex: 1 }} />
+        <MiniButton tone="danger" onClick={onDelete}>{t('common.delete')}</MiniButton>
+      </div>
+    </div>
   );
 }

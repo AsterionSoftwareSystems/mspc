@@ -269,7 +269,9 @@ test('no Chinese string is left as its English source', () => {
     'commandCenter.memoryViews.whose', 'commandCenter.memoryViews.everyone',
     // t-546 stage 1: the Automations screen's title and filters. es-AR is done; Chinese waits for a human.
     'triggersTab.automations', 'triggersTab.filterAll', 'triggersTab.filterScheduled', 'triggersTab.filterContext',
-    'triggersTab.filterWebhooks', 'triggersTab.filterOrganisation'
+    'triggersTab.filterWebhooks', 'triggersTab.filterOrganisation',
+    // t-546 stage 2: the schedule editor's autoCompact checkbox. es-AR is done; Chinese waits for a human.
+    'schedulesSection.autoCompact'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

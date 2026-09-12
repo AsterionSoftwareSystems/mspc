@@ -1066,7 +1066,8 @@
     "noPrompt": "لا موجّه محدَّد.",
     "saved": "حُفِظ",
     "when": "متى",
-    "beatCeiling": "تتكيّف النبضة مع هدوء الأرضية، فهذا هو الحدّ الأعلى لا الفاصل الدقيق."
+    "beatCeiling": "تتكيّف النبضة مع هدوء الأرضية، فهذا هو الحدّ الأعلى لا الفاصل الدقيق.",
+    "autoCompact": "Compact full terminals when this fires"
   },
   "webhooksSection": {
     "summaryNone": "لا شيء",

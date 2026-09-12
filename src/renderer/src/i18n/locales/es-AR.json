@@ -1066,7 +1066,8 @@
     "noPrompt": "No hay prompt.",
     "saved": "guardado",
     "when": "CUÁNDO",
-    "beatCeiling": "El latido se adapta a qué tan tranquilo está el piso, así que esto es el techo, no el intervalo exacto."
+    "beatCeiling": "El latido se adapta a qué tan tranquilo está el piso, así que esto es el techo, no el intervalo exacto.",
+    "autoCompact": "Compactar las terminales llenas cuando se dispara"
   },
   "webhooksSection": {
     "summaryNone": "ninguno",

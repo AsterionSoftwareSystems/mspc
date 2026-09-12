@@ -47,6 +47,26 @@ export function useContextTriggerConfig() {
   return { cfg, patch };
 }
 
+/** The fixed pair's copy, in one place for the Office card and the Pro list/editor (t-546). */
+export function useContextRuleCopy() {
+  const { t } = useTranslation();
+  return (which: 'compact' | 'clear') => (which === 'compact' ? {
+    title: t('contextSection.compact'),
+    blurb: t('contextSection.compactBlurb'),
+    messageLabel: t('contextSection.extraFocus'),
+    messageHint: t('contextSection.extraFocusHint'),
+    messagePlaceholder: t('contextSection.extraFocusPlaceholder'),
+    caution: undefined as ReactNode
+  } : {
+    title: t('contextSection.clear'),
+    blurb: t('contextSection.clearBlurb'),
+    messageLabel: t('contextSection.command'),
+    messageHint: t('contextSection.commandHint'),
+    messagePlaceholder: '/clear',
+    caution: t('contextSection.clearCaution') as ReactNode
+  });
+}
+
 /** One of the fixed pair, with the copy it has always had (t-546: shared with the
  *  Pro Automations screen). */
 export function ContextRuleCard({ which, rule, onPatch }: {
@@ -54,26 +74,16 @@ export function ContextRuleCard({ which, rule, onPatch }: {
   rule: ContextRule;
   onPatch: (fields: Partial<ContextRule>) => void;
 }) {
-  const { t } = useTranslation();
-  return which === 'compact' ? (
+  const copy = useContextRuleCopy()(which);
+  return (
     <RuleCard
-      title={t('contextSection.compact')}
-      blurb={t('contextSection.compactBlurb')}
+      title={copy.title}
+      blurb={copy.blurb}
       rule={rule}
-      messageLabel={t('contextSection.extraFocus')}
-      messageHint={t('contextSection.extraFocusHint')}
-      messagePlaceholder={t('contextSection.extraFocusPlaceholder')}
-      onPatch={onPatch}
-    />
-  ) : (
-    <RuleCard
-      title={t('contextSection.clear')}
-      blurb={t('contextSection.clearBlurb')}
-      rule={rule}
-      messageLabel={t('contextSection.command')}
-      messageHint={t('contextSection.commandHint')}
-      messagePlaceholder="/clear"
-      caution={t('contextSection.clearCaution')}
+      messageLabel={copy.messageLabel}
+      messageHint={copy.messageHint}
+      messagePlaceholder={copy.messagePlaceholder}
+      caution={copy.caution}
       onPatch={onPatch}
     />
   );
@@ -119,7 +129,6 @@ function RuleCard({ title, blurb, rule, messageLabel, messageHint, messagePlaceh
   onPatch: (fields: Partial<ContextRule>) => void;
 }) {
   const { t } = useTranslation();
-  const rtl = useRtl();
   const [open, setOpen] = useState(false);
   return (
     <SubCard>
@@ -141,43 +150,57 @@ function RuleCard({ title, blurb, rule, messageLabel, messageHint, messagePlaceh
             : t('contextSection.off')}
         </Hint>
       )}
-      {open && (
-        <div style={{ marginTop: 4 }}>
-          <Field label={t('contextSection.noSoonerThan')}>
-            {/* Main clamps a context cadence to 1 minute … 24 hours, so the
-                picker offers exactly that range and never labels a value it
-                cannot actually store. */}
-            <IntervalPicker
-              value={rule.everyMs}
-              onChange={(everyMs) => onPatch({ everyMs })}
-              minMs={60_000}
-              maxMs={86_400_000}
-            />
-          </Field>
-          <Field label={t('contextSection.contextBar')}>
-            <PctField value={rule.minContextPct} onChange={(minContextPct) => onPatch({ minContextPct })} />
-            <Hint>{t('contextSection.contextBarHint')}</Hint>
-          </Field>
-          <Field label={t('contextSection.bigWindows')}>
-            <PctField
-              value={rule.minContextPctLargeWindow}
-              onChange={(minContextPctLargeWindow) => onPatch({ minContextPctLargeWindow })}
-            />
-            <Hint>{t('contextSection.bigWindowsHint')}</Hint>
-          </Field>
-          <Field label={messageLabel}>
-            <textarea
-              dir={rtl ? 'auto' : undefined}
-              value={rule.message}
-              onChange={(e) => onPatch({ message: e.target.value })}
-              rows={3}
-              placeholder={messagePlaceholder}
-              style={textareaStyle}
-            />
-            <Hint>{messageHint}</Hint>
-          </Field>
-        </div>
-      )}
+      {open && <RuleEditor rule={rule} messageLabel={messageLabel} messageHint={messageHint} messagePlaceholder={messagePlaceholder} onPatch={onPatch} />}
     </SubCard>
+  );
+}
+
+/** A context rule's fields: cadence, the two bars, the message. No delete: the pair is
+ *  fixed. t-546: moved out of RuleCard as it was, for the Pro detail panel. */
+export function RuleEditor({ rule, messageLabel, messageHint, messagePlaceholder, onPatch }: {
+  rule: ContextRule;
+  messageLabel: string;
+  messageHint: string;
+  messagePlaceholder: string;
+  onPatch: (fields: Partial<ContextRule>) => void;
+}) {
+  const { t } = useTranslation();
+  const rtl = useRtl();
+  return (
+    <div style={{ marginTop: 4 }}>
+      <Field label={t('contextSection.noSoonerThan')}>
+        {/* Main clamps a context cadence to 1 minute … 24 hours, so the
+            picker offers exactly that range and never labels a value it
+            cannot actually store. */}
+        <IntervalPicker
+          value={rule.everyMs}
+          onChange={(everyMs) => onPatch({ everyMs })}
+          minMs={60_000}
+          maxMs={86_400_000}
+        />
+      </Field>
+      <Field label={t('contextSection.contextBar')}>
+        <PctField value={rule.minContextPct} onChange={(minContextPct) => onPatch({ minContextPct })} />
+        <Hint>{t('contextSection.contextBarHint')}</Hint>
+      </Field>
+      <Field label={t('contextSection.bigWindows')}>
+        <PctField
+          value={rule.minContextPctLargeWindow}
+          onChange={(minContextPctLargeWindow) => onPatch({ minContextPctLargeWindow })}
+        />
+        <Hint>{t('contextSection.bigWindowsHint')}</Hint>
+      </Field>
+      <Field label={messageLabel}>
+        <textarea
+          dir={rtl ? 'auto' : undefined}
+          value={rule.message}
+          onChange={(e) => onPatch({ message: e.target.value })}
+          rows={3}
+          placeholder={messagePlaceholder}
+          style={textareaStyle}
+        />
+        <Hint>{messageHint}</Hint>
+      </Field>
+    </div>
   );
 }

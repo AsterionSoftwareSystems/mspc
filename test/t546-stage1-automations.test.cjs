@@ -117,8 +117,9 @@ const kinds = (tree) => findAll(tree, (el) => el.props['data-automation-kind']).
 test('Pro: one list of every kind, from the existing rows: 2 schedules + the context pair + 1 webhook + the organisation row', async () => {
   const s = await pro();
   assert.deepEqual(kinds(s.tree), ['scheduled', 'scheduled', 'context', 'context', 'webhooks', 'organisation']);
-  const rowTypes = findAll(s.tree, (el) => el.props['data-automation-kind']).map((el) => [].concat(el.props.children)[0].type.name);
-  assert.deepEqual(rowTypes, ['MissionRow', 'MissionRow', 'ContextRuleCard', 'ContextRuleCard', 'WebhookRow', 'OrgRow'], 'the rows ARE the existing components');
+  // t-546 stage 2: a row is its kind's EXISTING header line (the editor moved to the detail panel).
+  const rowTypes = findAll(s.tree, (el) => el.props['data-automation-kind']).map((el) => findAll(el, (c) => typeof c.type === 'function' && /Header$/.test(c.type.name))[0].type.name);
+  assert.deepEqual(rowTypes, ['MissionRowHeader', 'MissionRowHeader', 'SubHeader', 'SubHeader', 'WebhookRowHeader', 'SubHeader'], 'the rows are the existing header lines');
   const bar = findAll(s.tree, (el) => el.props.role === 'tablist')[0];
   assert.deepEqual(findAll(bar, (el) => el.props['data-automation-filter']).map((el) => el.props['data-automation-filter']), ['all', 'scheduled', 'context', 'webhooks', 'organisation']);
   assert.ok(findAll(s.tree, (el) => el.type && el.type.name === 'AddScheduleForm').length === 1 && findAll(s.tree, (el) => el.type && el.type.name === 'AddWebhookButton').length === 1, 'adding a schedule / a webhook stays reachable');
@@ -143,7 +144,7 @@ test('Pro: a row\'s toggle writes through the SAME path its Office section uses 
   const s = await pro();
   saved = [];
   const row = findAll(s.tree, (el) => el.props['data-automation-kind'] === 'scheduled')[0];
-  const rowEl = [].concat(row.props.children)[0];
+  const rowEl = findAll(row, (c) => typeof c.type === 'function' && c.type.name === 'MissionRowHeader')[0]; // stage 2: the header line
   const r = mount(rowEl.type, rowEl.props);
   const toggle = findAll(r.tree, (el) => el.type && el.type.name === 'Toggle')[0];
   toggle.props.onClick();
