@@ -70,8 +70,8 @@ test('opt-in, all OFF by default: nothing ticked, nothing read, no content in th
   const exp = sec.slice(sec.indexOf('const exportFloor'), sec.indexOf('const importFloor'));
   before(exp, 'if (anyPart(include))', 'readFloorContent(include,', 'nothing is read unless a box is ticked');
   const rd = sec.slice(sec.indexOf('async function readFloorContent'), sec.indexOf('async function applyImportedContent'));
-  assert.deepEqual([...rd.matchAll(/window\.cth\.(\w+)/g)].map((m) => m[1]).sort(), ['hiveBoard', 'hiveMemory', 'hiveTasks'],
-    "the hive's three readers — nothing that lists or opens a folder");
+  assert.deepEqual([...rd.matchAll(/window\.cth\.(\w+)/g)].map((m) => m[1]).sort(), ['floorReadContent', 'hiveTasks'],
+    "main's guarded export reader (memory.md, board.md) and the ledger's reader: nothing that lists or opens a folder, and never hiveMemory/hiveBoard, which follow links (E3 fix)");
   const imp = sec.slice(sec.indexOf('async function applyImportedContent'), sec.indexOf('export function FloorBackupSection'));
   assert.match(imp, /if \(!anyPart\(use\) \|\| !pkg\.content\) return null;/, 'an unticked import writes nothing');
 });
@@ -273,6 +273,6 @@ test('wired in that order: agents first, then content; replace writes content in
   assert.match(read('src/preload/index.ts'), /floorApplyContent: \(plan: FloorContentPlan, mode: FloorContentMode\): Promise<FloorContentResult> =>\s*ipcRenderer\.invoke\('floor:applyContent', plan, mode\)/);
   const mc = code('src/main/floorContent.ts');
   assert.doesNotMatch(mc, /readdir|opendir|\.codex|child_process|execSync|spawn/, 'no directory walk, nothing executed');
-  assert.equal(mc.split('readFileSync(').length - 1, 1, 'the only read is the target about to be backed up');
+  assert.equal(mc.split('readFileSync(').length - 1, 1, 'every read goes through readPlain: no-follow, plain files only (E3 fix)');
   assert.match(mc, /flag: 'wx'/);
 });

@@ -116,15 +116,20 @@ const adds = (rows: FloorMergeRow[] | undefined): number => rows?.filter((r) => 
 const NO_PARTS: Record<FloorContentPart, boolean> = { memories: false, board: false, tasks: false };
 const anyPart = (p: Record<FloorContentPart, boolean>): boolean => p.memories || p.board || p.tasks;
 
-/** Export: read ONLY the ticked parts, through the hive's own readers — the
- *  memory.md of each agent in the package, board.md, tasks.json. Never a folder. */
-async function readFloorContent(parts: Record<FloorContentPart, boolean>, ids: string[]): Promise<ReturnType<typeof pickFloorContent>> {
-  const [memories, board, tasks] = await Promise.all([
-    parts.memories ? Promise.all(ids.map(async (id) => ({ id, text: await window.cth.hiveMemory(id).catch(() => '') }))) : undefined,
-    parts.board ? window.cth.hiveBoard().catch(() => '') : undefined,
+/** Export: read ONLY the ticked parts — memory.md of each agent in the package and
+ *  board.md through main's floor:readContent (t-477 E3 fix: it refuses the WHOLE
+ *  export on a symlink, a non-plain file or a path outside the hive; the hive's
+ *  general readers follow links), tasks.json through the hive's reader (every card
+ *  then goes through the whitelist). Never a folder. */
+async function readFloorContent(parts: Record<FloorContentPart, boolean>, ids: string[]): Promise<ReturnType<typeof pickFloorContent> | { error: string }> {
+  const [files, tasks] = await Promise.all([
+    parts.memories || parts.board
+      ? window.cth.floorReadContent(ids, { memories: parts.memories, board: parts.board }).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+      : undefined,
     parts.tasks ? window.cth.hiveTasks().catch(() => undefined) : undefined
   ]);
-  return pickFloorContent({ memories, board, tasks }, new Set(ids));
+  if (files && !files.ok) return { error: files.error };
+  return pickFloorContent({ memories: parts.memories ? files?.memories : undefined, board: parts.board ? files?.board : undefined, tasks }, new Set(ids));
 }
 
 /** Import, after the agents: plan (only the ticked parts, memories only for the
@@ -218,6 +223,10 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
     if (anyPart(include)) {
       const s = useStore.getState();
       const picked = await readFloorContent(include, [...s.agents, ...s.restorableAgents, ...s.archivedAgents].map((a) => a.id));
+      if ('error' in picked) {
+        setMsg(t('floorBackup.exportFailed', { error: picked.error }));
+        return;
+      }
       if (picked.tooBig.length) {
         setMsg(t('floorBackup.exportFailed', { error: t('floorBackup.contentTooBig', { parts: picked.tooBig.join(', ') }) }));
         return;

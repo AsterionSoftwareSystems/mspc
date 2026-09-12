@@ -257,8 +257,12 @@ const FORBIDDEN_KEY = /^(configDir|claudeProfiles|defaultClaudeProfileId|CLAUDE_
 /** Whitelisted settings whose NAME trips SECRET_KEY ("token") but whose value is a
  *  number cap, not a credential. Exact names only; their values are still scanned. */
 const NOT_A_SECRET = new Set(['costCapTokens', 'defaultWorkerTokenCap']);
-/** Values shaped like a live credential, whatever key they hide under. */
-const SECRET_VALUE = /(sk-(ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+/** Values shaped like a live credential, whatever key they hide under. t-477 E3 fix:
+ *  also a JWT (an OAuth access/id token: base64url header and payload, both "{"),
+ *  an OpenAI/Codex refresh token (rt_…), and a refresh-token KEY written inside text
+ *  ("refresh_token": / refreshToken=) — a credential file pasted or linked into a
+ *  memory is text, so its key names never reach SECRET_KEY. */
+const SECRET_VALUE = /(sk-(ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*|\brt_[A-Za-z0-9_-]{16,}|["']?refresh_?[Tt]oken["']?\s*[:=])/;
 
 /** Every path at which the parsed value holds a secret-shaped key or value, or a
  *  forbidden key. Empty = clean. Walks arrays and objects to any depth. */

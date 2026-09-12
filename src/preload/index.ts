@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { FloorContentMode, FloorContentPlan, FloorContentResult } from '../shared/floorPackage';
+import type { FloorExportRead } from '../main/floorContent';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
 import type { ClaudeProfilesListing, ProfileEdit } from '../main/claudeProfiles';
 export type { ClaudeProfile } from '../shared/claudeProfiles';
@@ -828,6 +829,10 @@ const api = {
    *  merge keeps a memory/board that has content, replace backs it up first. */
   floorApplyContent: (plan: FloorContentPlan, mode: FloorContentMode): Promise<FloorContentResult> =>
     ipcRenderer.invoke('floor:applyContent', plan, mode),
+  /** t-477 E3 fix: memory.md / board.md for a floor EXPORT. Main refuses the whole
+   *  export on a symlink, a non-plain file or a path outside the hive. */
+  floorReadContent: (ids: string[], parts: { memories?: boolean; board?: boolean }): Promise<FloorExportRead> =>
+    ipcRenderer.invoke('floor:readContent', ids, parts),
 
   // ─── Claude accounts (t-480) ─────────────────────────────────────────────
   /** Profiles + login state (by file EXISTENCE only), the default, the CLI's own
