@@ -1837,7 +1837,8 @@ export class HiveManager {
   }
   tasks(): unknown {
     const root = this.root();
-    return root ? this.readJson(join(root, 'tasks.json'), { tasks: [] }) : { tasks: [] };
+    // t-529 (W2): corrupt and missing are different things — see readTasksLedger.
+    return root ? this.readTasksLedger(root).ledger : { tasks: [] };
   }
   /** t-514 F2: the ledger for READ-ONLY callers (the renderer's IPC poll, the
    *  realtime floor watcher): parsed once per change of tasks.json, not once per
@@ -1845,7 +1846,55 @@ export class HiveManager {
    *  which is a fresh parse. */
   tasksShared(): unknown {
     const root = this.root();
-    return root ? readJsonCached(join(root, 'tasks.json'), { tasks: [] }) : { tasks: [] };
+    if (!root) return { tasks: [] };
+    const p = join(root, 'tasks.json');
+    // t-529 (W2): a `null` fallback tells a failed read apart from a real parse.
+    // Missing file = empty ledger, same as ever. A file that EXISTS but did not
+    // parse goes through the corruption protocol (aside + git restore) instead
+    // of being served as silently empty.
+    const cached = readJsonCached<Record<string, unknown> | null>(p, null);
+    if (cached !== null) return cached;
+    if (!existsSync(p)) return { tasks: [] };
+    return this.readTasksLedger(root).ledger;
+  }
+
+  /** t-529 (W2): read the task ledger telling 'corrupt' apart from 'missing'.
+   *
+   *  Missing = a fresh hive: an empty ledger, and writing against it is fine.
+   *  Corrupt = the file EXISTS and does not parse. Protocol, in order:
+   *    1. Move it aside as `tasks.json.corrupt-<ts>` — the bytes always survive.
+   *    2. Try `git show HEAD:tasks.json` in the hive repo: every writeTasks
+   *       commits, so HEAD usually holds the last good ledger. A restore is
+   *       written back atomically and served as if nothing had happened.
+   *    3. Unrestorable → `corrupt: true`; writeTasks refuses to merge or commit
+   *       against it (the pre-t-529 behavior merged against silently-empty and
+   *       committed the shrunken ledger — t523-integrity-audit W2).
+   *  If even the aside fails (read-only disk), the file is left alone and
+   *  `corrupt: true` still blocks writes — never overwrite the only copy. */
+  private readTasksLedger(root: string): { ledger: { tasks?: unknown }; corrupt: boolean } {
+    const p = join(root, 'tasks.json');
+    if (!existsSync(p)) return { ledger: { tasks: [] }, corrupt: false };
+    try {
+      return { ledger: JSON.parse(readFileSync(p, 'utf8')) as { tasks?: unknown }, corrupt: false };
+    } catch { /* fall through to the corruption protocol */ }
+    const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    try { renameSync(p, aside); } catch {
+      this.appendLog({ kind: 'tasks-corrupt', aside: null, restored: false });
+      return { ledger: { tasks: [] }, corrupt: true };
+    }
+    invalidateJsonCache(p);
+    try {
+      const res = this.git(['show', 'HEAD:tasks.json'], root);
+      if (res.ok) {
+        const restored = JSON.parse(res.out) as { tasks?: unknown };
+        this.atomicWriteJson(p, restored);
+        invalidateJsonCache(p);
+        this.appendLog({ kind: 'tasks-corrupt', aside, restored: true });
+        return { ledger: restored, corrupt: false };
+      }
+    } catch { /* HEAD's copy is unusable too; fall through */ }
+    this.appendLog({ kind: 'tasks-corrupt', aside, restored: false });
+    return { ledger: { tasks: [] }, corrupt: true };
   }
 
   /** Persist the task ledger to hive/tasks.json and commit it. Mirrors the
@@ -1866,9 +1915,19 @@ export class HiveManager {
     if (!root) return;
     this.ensureHive();
     const path = join(root, 'tasks.json');
-    const current = this.readJson<{ tasks?: unknown }>(path, { tasks: [] });
-    const merged = mergeTaskLedger(current?.tasks, tasks);
-    this.writeJson(path, { tasks: merged });
+    // t-529 (W2): the old read used the shared fallback, so a CORRUPT ledger
+    // arrived here as silently empty, the merge ran against nothing, and the
+    // commit below cemented the shrunken ledger. Now a corrupt-and-unrestored
+    // ledger refuses this write outright: the caller's list was read before
+    // the corruption was discovered, so acting on it would finish the loss.
+    // The bytes are already aside; the NEXT write starts a fresh ledger.
+    const current = this.readTasksLedger(root);
+    if (current.corrupt) {
+      this.appendLog({ kind: 'tasks-write-refused', reason: 'corrupt-ledger' });
+      return;
+    }
+    const merged = mergeTaskLedger(current.ledger?.tasks, tasks);
+    this.atomicWriteJson(path, { tasks: merged }); // t-529: was writeJson — a crash mid-write truncated the ledger
     invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });
     this.commit(`hive: tasks (${merged.length})`);

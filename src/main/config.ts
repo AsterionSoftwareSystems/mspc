@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import {
@@ -517,7 +517,28 @@ const DEFAULTS: HarnessConfig = {
 };
 
 function configPath(): string {
-  return join(app.getPath('userData'), 'config.json');
+  // Test seam only: node:test loads this module through test/load-ts.cjs, where
+  // Electron's `app` is not a real app object, so behavioral tests point the
+  // config at a temp dir instead. Production never sets this variable.
+  const testDir = process.env.CTH_TEST_CONFIG_DIR;
+  return join(testDir ?? app.getPath('userData'), 'config.json');
+}
+
+/** t-529 (W1): a config.json that EXISTS but cannot be used is moved aside as
+ *  `config.json.corrupt-<ts>` — never overwritten. The aside keeps the bytes
+ *  (secrets included, hence 0600) for manual recovery. Returns the aside path,
+ *  or null when even the move failed (read-only disk, permissions). */
+function moveCorruptConfigAside(p: string): string | null {
+  const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  try {
+    renameSync(p, aside);
+    try { chmodSync(aside, 0o600); } catch { /* the bytes matter more than the mode */ }
+    console.error(`[config] config.json failed to parse; moved aside to ${aside}`);
+    return aside;
+  } catch (e) {
+    console.error('[config] config.json failed to parse AND could not be moved aside:', e);
+    return null;
+  }
 }
 
 /**
@@ -620,11 +641,29 @@ export function readConfig(): HarnessConfig {
   // post-migration shape. Deliberately does not persist — a bare read must not
   // conjure a config.json before onboarding has written one.
   if (!existsSync(p)) return withTriggerDefaults({ ...DEFAULTS });
+  let parsed: unknown;
   try {
-    const raw = readFileSync(p, 'utf8');
-    const parsed = JSON.parse(raw);
+    parsed = JSON.parse(readFileSync(p, 'utf8'));
+    // Valid JSON that is not an object ("null", a string, an array) is just as
+    // unusable as a truncated file — spreading it below would produce garbage.
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('config.json is not a JSON object');
+    }
+  } catch {
+    // t-529 (W1): an EXISTING file that fails to parse is corruption, not a
+    // fresh install. The old behavior returned defaults in silence, and the
+    // next writeConfig then overwrote the corrupt file with those defaults —
+    // every setting and secret gone with no trace. Move it aside instead: the
+    // bytes survive for recovery, and this run continues on defaults.
+    moveCorruptConfigAside(p);
+    return withTriggerDefaults({ ...DEFAULTS });
+  }
+  try {
     return normalizeStoredHomes(migrateTriggersV1(withTriggerDefaults({ ...DEFAULTS, ...parsed })));
   } catch {
+    // Not corruption — the file parses. A migration/normalize bug falls back to
+    // defaults for this run and leaves the file on disk untouched, exactly the
+    // pre-t-529 behavior for this path.
     return withTriggerDefaults({ ...DEFAULTS });
   }
 }
@@ -668,7 +707,30 @@ export function onConfigWritten(listener: ConfigWriteListener): () => void {
 function persistConfig(next: HarnessConfig): HarnessConfig {
   const p = configPath();
   mkdirSync(dirname(p), { recursive: true });
-  writeFileSync(p, JSON.stringify(next, null, 2), 'utf8');
+  // t-529 (W1): never overwrite a corrupt config with a rebuilt one. readConfig
+  // already moves a corrupt file aside, but this is the one write every save
+  // funnels through, so the guarantee lives here too: if the file on disk does
+  // not parse, it goes aside first (bytes preserved); if even that fails, the
+  // save is refused rather than destroying the only copy of the user's config.
+  if (existsSync(p)) {
+    try { JSON.parse(readFileSync(p, 'utf8')); }
+    catch {
+      if (moveCorruptConfigAside(p) === null) {
+        throw new Error('config.json is corrupt and could not be moved aside; refusing to overwrite it');
+      }
+    }
+  }
+  // Temp + rename, the roster's pattern (roster.ts): `rename` is atomic within
+  // a filesystem, so a crash leaves either the old file or the new one — never
+  // a truncated half of either. The old direct writeFileSync could truncate.
+  const tmp = `${p}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
+    renameSync(tmp, p);
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch { /* noop */ }
+    throw e;
+  }
   // Saving one setting stores only that setting, so fill the rest back in first:
   // subscribers must see the same complete config a read gives them, never a
   // half-filled one. Skip the migration — it saves in its own right, and has

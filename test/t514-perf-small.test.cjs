@@ -143,7 +143,9 @@ test('F2: only the two READ-ONLY callers get the shared ledger; every mutator ke
   assert.equal(idx.split('hive.tasksShared()').length - 1, 2, 'exactly the IPC poll and the floor watcher');
   assert.ok(idx.split('hive.tasks()').length - 1 >= 6, 'the slack/webhook observers, appendTasks and the voice tools keep a fresh parse');
   const hv = code('src/main/hive.ts');
-  assert.match(hv, /this\.writeJson\(path, \{ tasks: merged \}\);\s*invalidateJsonCache\(path\);/);
+  // t-529 keeps this pin's INTENT (the ledger write is immediately followed by the
+  // cache drop) and upgrades the write itself to the atomic helper.
+  assert.match(hv, /this\.atomicWriteJson\(path, \{ tasks: merged \}\);[^\n]*\n\s*invalidateJsonCache\(path\);/);
   assert.equal(hv.split('this.tasksShared()').length - 1, 0, 'no mutator inside HiveManager reads the shared copy');
 });
 

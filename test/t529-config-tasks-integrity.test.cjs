@@ -1,0 +1,228 @@
+'use strict';
+
+// t-529 (W1+W2 of t523-integrity-audit-jim.md): config.json and tasks.json must
+// never reset silently.
+//
+//   W1 config.json — atomic write (tmp+rename, the roster's pattern) and, on a
+//   file that EXISTS but does not parse, a move-aside to config.json.corrupt-<ts>
+//   (0600) instead of the old silent return of DEFAULTS that the next save then
+//   cemented over the corrupt file.
+//
+//   W2 tasks.json — atomicWriteJson instead of the plain write, and 'corrupt'
+//   told apart from 'missing': corrupt goes aside and is restored from
+//   `git show HEAD:tasks.json`; unrestorable refuses the write. The old code
+//   merged against silently-empty and committed the shrunken ledger.
+//
+// Each failure path has a NEGATIVE CONTROL reproducing the pre-t-529 pattern
+// verbatim on the same fixture, proving that pattern loses the data — so if the
+// guards regress to it, the loss the controls demonstrate is what returns.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const loadTs = require('./load-ts.cjs');
+
+const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 't529-'));
+const asideOf = (dir, base) =>
+  fs.readdirSync(dir).filter((f) => f.startsWith(`${base}.corrupt-`)).map((f) => path.join(dir, f));
+
+// ─── W1: config.json ─────────────────────────────────────────────────────────
+// configPath() honors CTH_TEST_CONFIG_DIR (the module's test seam), read at
+// call time — so one loaded module serves every test, each in its own dir.
+const CONFIG = loadTs('src/main/config.ts');
+
+function inConfigDir(fn) {
+  const dir = tmpDir();
+  const prev = process.env.CTH_TEST_CONFIG_DIR;
+  process.env.CTH_TEST_CONFIG_DIR = dir;
+  try { return fn(dir, path.join(dir, 'config.json')); }
+  finally {
+    if (prev === undefined) delete process.env.CTH_TEST_CONFIG_DIR;
+    else process.env.CTH_TEST_CONFIG_DIR = prev;
+  }
+}
+
+test('W1: writeConfig lands atomically and leaves no tmp behind', () => {
+  inConfigDir((dir, p) => {
+    CONFIG.writeConfig({ analyticsEnabled: false });
+    const onDisk = JSON.parse(fs.readFileSync(p, 'utf8'));
+    assert.equal(onDisk.analyticsEnabled, false);
+    assert.ok(!fs.existsSync(`${p}.tmp`), 'no tmp file left behind');
+  });
+});
+
+test('W1: a stale partial tmp from a crashed write never reaches config.json', () => {
+  inConfigDir((dir, p) => {
+    fs.writeFileSync(p, JSON.stringify({ analyticsEnabled: true }), 'utf8');
+    fs.writeFileSync(`${p}.tmp`, '{"analyticsEn', 'utf8'); // the crash's leftovers
+    CONFIG.writeConfig({ freeflowEnabled: false });
+    const onDisk = JSON.parse(fs.readFileSync(p, 'utf8')); // parses — never truncated
+    assert.equal(onDisk.freeflowEnabled, false);
+    assert.ok(!fs.existsSync(`${p}.tmp`), 'the stale tmp was consumed by the rename');
+  });
+});
+
+test('W1: corrupt config.json is moved aside (0600) and readConfig returns defaults', () => {
+  inConfigDir((dir, p) => {
+    fs.writeFileSync(p, '{"slackBotToken":"synthetic-not-a-real-secret', 'utf8'); // truncated
+    const cfg = CONFIG.readConfig();
+    assert.equal(typeof cfg, 'object');
+    assert.ok(!fs.existsSync(p), 'the corrupt file no longer sits at the live path');
+    const asides = asideOf(dir, 'config.json');
+    assert.equal(asides.length, 1, 'exactly one aside');
+    assert.equal(fs.readFileSync(asides[0], 'utf8'), '{"slackBotToken":"synthetic-not-a-real-secret',
+      'the corrupt bytes survive, byte for byte');
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(asides[0]).mode & 0o777, 0o600, 'aside is 0600');
+    }
+  });
+});
+
+test('W1: valid JSON that is not an object counts as corrupt too', () => {
+  inConfigDir((dir, p) => {
+    fs.writeFileSync(p, '"just a string"', 'utf8');
+    CONFIG.readConfig();
+    assert.ok(!fs.existsSync(p));
+    assert.equal(asideOf(dir, 'config.json').length, 1);
+  });
+});
+
+test('W1: writeConfig over a corrupt file preserves the corrupt bytes in an aside', () => {
+  inConfigDir((dir, p) => {
+    const corrupt = '{"webhookSecret":"synthetic-value-tr';
+    fs.writeFileSync(p, corrupt, 'utf8');
+    CONFIG.writeConfig({ analyticsEnabled: false }); // internally reads (→ aside) then persists fresh
+    const asides = asideOf(dir, 'config.json');
+    assert.equal(asides.length, 1, 'the corrupt copy went aside, not into the void');
+    assert.equal(fs.readFileSync(asides[0], 'utf8'), corrupt);
+    const onDisk = JSON.parse(fs.readFileSync(p, 'utf8'));
+    assert.equal(onDisk.analyticsEnabled, false, 'the save itself landed, on a fresh file');
+  });
+});
+
+test('W1 negative control: the pre-t-529 pattern destroys a corrupt config', () => {
+  // Verbatim shape of the old code: readConfig's `catch { return DEFAULTS }`
+  // followed by persistConfig's direct writeFileSync of {current+patch}.
+  const dir = tmpDir();
+  const p = path.join(dir, 'config.json');
+  const corrupt = '{"slackSigningSecret":"synthetic-si';
+  fs.writeFileSync(p, corrupt, 'utf8');
+  let current;
+  try { current = JSON.parse(fs.readFileSync(p, 'utf8')); } catch { current = { /* DEFAULTS */ }; }
+  fs.writeFileSync(p, JSON.stringify({ ...current, analyticsEnabled: false }, null, 2), 'utf8');
+  assert.equal(asideOf(dir, 'config.json').length, 0, 'old code keeps no copy anywhere');
+  assert.ok(!fs.readFileSync(p, 'utf8').includes('slackSigningSecret'),
+    'the only copy of the secret is gone — this loss is what t-529 prevents');
+});
+
+test('W1 source pin: persistConfig writes via tmp+rename, not directly', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'config.ts'), 'utf8');
+  assert.ok(!/writeFileSync\(p, JSON\.stringify\(next/.test(src),
+    'the direct config write is gone');
+  assert.ok(/renameSync\(tmp, p\)/.test(src), 'the atomic rename is present');
+  assert.ok(/moveCorruptConfigAside/.test(src), 'the corrupt-aside protocol is present');
+});
+
+// ─── W2: tasks.json ──────────────────────────────────────────────────────────
+const HIVE = loadTs('src/main/hive.ts');
+
+/** A manager over a temp home. CTH_TEST_CONFIG_DIR stays pointed at a temp dir
+ *  for the whole block: hive's scaffolding reads config, which must never touch
+ *  Electron's app object under node:test. */
+function makeHive() {
+  const home = tmpDir();
+  const cfgDir = tmpDir();
+  process.env.CTH_TEST_CONFIG_DIR = cfgDir;
+  const mgr = new HIVE.HiveManager(() => home);
+  return { mgr, home, root: path.join(home, 'hive') };
+}
+const card = (id, title) => ({ id, title, status: 'todo', detail: '', createdAt: new Date().toISOString() });
+
+test('W2: missing tasks.json is an empty ledger, and NOT treated as corruption', () => {
+  const { mgr, root } = makeHive();
+  const ledger = mgr.tasks();
+  assert.deepEqual(ledger, { tasks: [] });
+  assert.ok(!fs.existsSync(root) || asideOf(root, 'tasks.json').length === 0, 'no aside for a missing file');
+});
+
+test('W2: corrupt tasks.json is moved aside and restored from git HEAD', () => {
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-good', 'the surviving card')]); // seeds hive, writes, commits to HEAD
+  const p = path.join(root, 'tasks.json');
+  assert.ok(JSON.parse(fs.readFileSync(p, 'utf8')).tasks.length === 1, 'fixture sane');
+  fs.writeFileSync(p, '{"tasks":[{"id":"t-good","tit', 'utf8'); // the truncation a crash leaves
+
+  const ledger = mgr.tasks(); // first reader trips the protocol
+  assert.equal(ledger.tasks.length, 1, 'the ledger came back from HEAD');
+  assert.equal(ledger.tasks[0].id, 't-good');
+  assert.deepEqual(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-good', 'the file on disk is healed');
+  const asides = asideOf(root, 'tasks.json');
+  assert.equal(asides.length, 1, 'the corrupt bytes went aside');
+  assert.ok(fs.readFileSync(asides[0], 'utf8').startsWith('{"tasks":[{"id":"t-good","tit'));
+  assert.deepEqual(mgr.tasksShared(), ledger, 'the shared cache serves the restored ledger, not a stale one');
+  const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
+  assert.ok(log.includes('"tasks-corrupt"') && log.includes('"restored":true'), 'the event is on the record');
+});
+
+test('W2: unrestorable corruption refuses the write instead of merging against empty', () => {
+  const { mgr, root } = makeHive();
+  // A hive whose HEAD has never held a parseable ledger: the corrupt file is
+  // present BEFORE the first ensureHive, so the init commit snapshots it broken.
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'tasks.json'), '{"tasks":[{"id":"t-lost"', 'utf8');
+
+  mgr.writeTasks([card('t-new', 'arrives during the corruption')]);
+
+  const p = path.join(root, 'tasks.json');
+  assert.ok(!fs.existsSync(p), 'nothing was written over the corruption');
+  assert.equal(asideOf(root, 'tasks.json').length, 1, 'the corrupt bytes are aside');
+  const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
+  assert.ok(log.includes('"tasks-write-refused"'), 'the refusal is on the record');
+
+  // The path is now free and the bytes are safe: the NEXT write legitimately
+  // starts a fresh ledger, so the floor keeps working.
+  mgr.writeTasks([card('t-new', 'arrives during the corruption')]);
+  assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-new');
+});
+
+test('W2: writeTasks leaves no tmp files behind (atomic write)', () => {
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-1', 'one')]);
+  const leftovers = fs.readdirSync(root).filter((f) => f.includes('.tmp-'));
+  assert.deepEqual(leftovers, []);
+});
+
+test('W2 negative control: the pre-t-529 pattern commits the shrunken ledger', () => {
+  // Verbatim shape of the old code: readJson's shared `catch { return fallback }`
+  // then merge-and-plain-write. On a corrupt fixture holding one card, the
+  // "merge" runs against nothing and the surviving file holds only the new card.
+  const dir = tmpDir();
+  const p = path.join(dir, 'tasks.json');
+  fs.writeFileSync(p, '{"tasks":[{"id":"t-lost","title":"was here"', 'utf8');
+  let current;
+  try { current = JSON.parse(fs.readFileSync(p, 'utf8')); } catch { current = { tasks: [] }; }
+  const merged = [...current.tasks, card('t-new', 'the only survivor')];
+  fs.writeFileSync(p, JSON.stringify({ tasks: merged }, null, 2), 'utf8');
+  const after = JSON.parse(fs.readFileSync(p, 'utf8'));
+  assert.equal(after.tasks.length, 1, 'old code: t-lost is simply gone');
+  assert.equal(after.tasks[0].id, 't-new');
+  assert.equal(asideOf(dir, 'tasks.json').length, 0, 'old code: and no copy survives anywhere');
+});
+
+test('W2 source pin: writeTasks writes atomically and reads through the ledger guard', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'hive.ts'), 'utf8');
+  const body = src.slice(src.indexOf('writeTasks(tasks: HiveTask[])'), src.indexOf('addTask(task: HiveTask)'));
+  assert.ok(/this\.atomicWriteJson\(path, \{ tasks: merged \}\)/.test(body), 'atomic write in writeTasks');
+  assert.ok(!/this\.writeJson\(path, \{ tasks: merged \}\)/.test(body), 'the plain write is gone');
+  assert.ok(/readTasksLedger/.test(body), 'writeTasks reads through the corrupt/missing-aware reader');
+  assert.ok(/git\(\['show', 'HEAD:tasks\.json'\]/.test(src), 'the git restore path exists');
+});
+
+// git must exist for the restore test to mean anything; fail loudly if not.
+test('fixture sanity: git is available to the suite', () => {
+  const res = spawnSync('git', ['--version'], { encoding: 'utf8' });
+  assert.equal(res.status, 0);
+});
