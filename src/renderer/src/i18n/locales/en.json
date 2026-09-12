@@ -562,7 +562,9 @@
     "deliveryHoldAria": "Hold automatic delivery for the whole floor",
     "openIdeAria": "Open the IDE",
     "agentChipAria": "{{name}} · {{status}} — open role, description and controls",
-    "agentChipPopoverAria": "{{name}}'s role, description and controls"
+    "agentChipPopoverAria": "{{name}}'s role, description and controls",
+    "restartFolderMissing": "Not restarted: its folder is gone ({{path}}). Nothing was stopped.",
+    "restartChangeFolder": "change folder…"
   },
   "addAgent": {
     "title": "ADD AGENT",

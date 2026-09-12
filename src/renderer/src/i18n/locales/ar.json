@@ -562,7 +562,9 @@
     "deliveryHoldAria": "احتجز التسليم التلقائي للأرضية كلها",
     "openIdeAria": "افتح بيئة التطوير",
     "agentChipAria": "{{name}} · {{status}} — open role, description and controls",
-    "agentChipPopoverAria": "{{name}}'s role, description and controls"
+    "agentChipPopoverAria": "{{name}}'s role, description and controls",
+    "restartFolderMissing": "Not restarted: its folder is gone ({{path}}). Nothing was stopped.",
+    "restartChangeFolder": "change folder…"
   },
   "addAgent": {
     "title": "إضافة وكيل",

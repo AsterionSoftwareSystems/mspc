@@ -28,7 +28,9 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // setWho clearing it, the TopicsPanel and its card style).
 // t-524 banner: god's StuckBanner in CommandCenterPanel: re-pinned (the value differs from HEAD's only by 3
 // lines this unit inserts; checked at build time by repinCC).
-const PRE_T532_SHA256 = '9b9aca1516fc04613ec4f53aa0e89eb1fd36bea93f6756ba2e7497f5935111d9';
+// t-524 stage 4: the restart checks the folder first: re-pinned (the value differs from HEAD's only by 21
+// lines this unit inserts; checked at build time by repinCC).
+const PRE_T532_SHA256 = '88b0b709a0ec8b61d93a8cfcc32292123a2ca1b4ce034415d98f3f4a21f3daac';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';

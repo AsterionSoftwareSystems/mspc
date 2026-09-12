@@ -562,7 +562,9 @@
     "deliveryHoldAria": "暂停整个楼层的自动投递",
     "openIdeAria": "打开 IDE",
     "agentChipAria": "{{name}} · {{status}} — open role, description and controls",
-    "agentChipPopoverAria": "{{name}}'s role, description and controls"
+    "agentChipPopoverAria": "{{name}}'s role, description and controls",
+    "restartFolderMissing": "Not restarted: its folder is gone ({{path}}). Nothing was stopped.",
+    "restartChangeFolder": "change folder…"
   },
   "addAgent": {
     "title": "添加智能体",

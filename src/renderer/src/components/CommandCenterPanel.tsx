@@ -587,6 +587,9 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
   const [engineProvider, setEngineProvider] = useState<AgentProvider>('claude');
   const [engineModel, setEngineModel] = useState<string | undefined>(undefined);
   const [restartErrors, setRestartErrors] = useState<Record<string, string>>({});
+  // t-524 stage 4: agents whose restart stopped at a missing folder, and the one being recovered.
+  const [folderGone, setFolderGone] = useState<Record<string, string>>({});
+  const [recoverFor, setRecoverFor] = useState<Agent | null>(null);
   // The harness's own default model (Settings → default model). Michael and every
   // new agent spawn on this, so the picker marks it — otherwise the only entry
   // reading "default" was the CLI's, which is a different thing entirely.
@@ -641,6 +644,7 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
     if (!a.ptyId) return;
     setRestarting(a.id);
     setRestartErrors((errors) => ({ ...errors, [a.id]: '' }));
+    setFolderGone((g) => ({ ...g, [a.id]: '' })); // t-524 stage 4
     try {
       const cfg = await window.cth.getConfig();
       // Respawn on the same CLI this agent already runs on (inferred from its
@@ -668,6 +672,16 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
           giveUpOnResume('No recorded session ID; current process was left running.');
         } else if (provider === 'claude' && !(await window.cth.resolveSessionCwd(resumeSessionId))) {
           giveUpOnResume('Session transcript not found; current process was left running.');
+        }
+      }
+      // t-524 stage 4: check the folder BEFORE anything is stopped. A restart into a
+      // folder that is gone used to kill the agent first and only then fail to
+      // spawn (`cwd does not exist`), turning a stuck-but-alive agent into a dead one.
+      if (a.cwd) {
+        const found = await window.cth.floorCwdCheck([a.cwd]).catch(() => ({} as Record<string, boolean>));
+        if (found[a.cwd] === false) {
+          setFolderGone((g) => ({ ...g, [a.id]: a.cwd as string }));
+          throw new Error(t('commandCenter.restartFolderMissing', { path: a.cwd }));
         }
       }
       // Capture the live grid before replacing anything. Restart & Continue
@@ -1168,6 +1182,13 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
             {restartErrors[a.id] && (
               <div style={{ fontSize: 11, color: 'var(--cth-coral)' }}>
                 {restartErrors[a.id]}
+                {/* t-524 stage 4: its folder is gone and nothing was stopped: change it here. */}
+                {folderGone[a.id] && (
+                  <PixelButton variant="ghost" size="sm" onClick={() => setRecoverFor(a)}>
+                    {t('commandCenter.restartChangeFolder')}
+                  </PixelButton>
+                )}
+                {recoverFor?.id === a.id && <RecoverAgentModal agent={a} onClose={() => setRecoverFor(null)} />}
               </div>
             )}
             {a.isGod && (

@@ -137,7 +137,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `commandCenter.memoryViews.whose`/`everyone` (+2, same section).
   // 1464 → 1472, 56 → 57 sections (t-524 banner): the stuck-agent banner, `stuckBanner.*`
   // (8 keys in a new section).
-  assert.equal(EN_KEYS.length, 1472, 'the key count is pinned so a silent gain or loss is visible');
+  // 1472 → 1474 (t-524 stage 4): the restart's missing-folder line,
+  // `commandCenter.restartFolderMissing`/`restartChangeFolder` (+2, same section).
+  assert.equal(EN_KEYS.length, 1474, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 57, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

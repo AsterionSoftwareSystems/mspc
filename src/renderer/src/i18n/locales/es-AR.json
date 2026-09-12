@@ -562,7 +562,9 @@
     "deliveryHoldAria": "Retener la entrega automática para todo el piso",
     "openIdeAria": "Abrir el IDE",
     "agentChipAria": "{{name}} · {{status}} — abrir rol, descripción y controles",
-    "agentChipPopoverAria": "Rol, descripción y controles de {{name}}"
+    "agentChipPopoverAria": "Rol, descripción y controles de {{name}}",
+    "restartFolderMissing": "No se reinició: su carpeta ya no existe ({{path}}). No se frenó nada.",
+    "restartChangeFolder": "cambiar carpeta…"
   },
   "addAgent": {
     "title": "AGREGAR AGENTE",

@@ -115,7 +115,7 @@ test('a marker write that fails is logged, not swallowed', (t) => {
   const ct = f.run();
   t.after(() => ct.cleanup()); // the 6-minute timeout start() arms
   assert.equal(ct.start().ok, true);
-  assert.ok(f.logs.some((e) => e.type === 'closing-time-marker-write-failed'), 'a log line says the marker was not written');
+  assert.ok(f.logs.some((e) => e.kind === 'closing-time-marker-write-failed'), 'a log line says the marker was not written');
 });
 
 test('the marker and its temp file are kept out of the hive git', () => {

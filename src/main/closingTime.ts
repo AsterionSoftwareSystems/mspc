@@ -123,7 +123,7 @@ export class ClosingTimeController {
     if (!p) return;
     try { writeFileSync(`${p}.tmp`, JSON.stringify(m, null, 2), 'utf8'); renameSync(`${p}.tmp`, p); } catch (e) {
       // Kelly (44671d5): a marker that was not written must at least leave a trace.
-      try { this.hive.appendLog({ type: 'closing-time-marker-write-failed', error: String(e) }); } catch { /* the log itself failed */ }
+      try { this.hive.appendLog({ kind: 'closing-time-marker-write-failed', error: String(e) }); } catch { /* the log itself failed */ }
     }
   }
   private endMarker(reason: 'cancelled' | 'complete', notified: string[] = []): void {

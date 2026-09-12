@@ -169,6 +169,8 @@ test('no Chinese string is left as its English source', () => {
   // every entry must still BE the English, so the day a human translates one,
   // the anti-rot check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // t-524 stage 4: the restart's missing-folder line carries English until a native speaker translates it.
+    'commandCenter.restartFolderMissing', 'commandCenter.restartChangeFolder',
     // t-524 banner: the stuck-agent banner carries English until a native speaker translates it.
     'stuckBanner.label', 'stuckBanner.more', 'stuckBanner.tip', 'stuckBanner.haltedSilent', 'stuckBanner.cwdMissing', 'stuckBanner.closingSteer', 'stuckBanner.closingInbox', 'stuckBanner.closingNoNewShift',
     // t-524 stage 2: the Recover modal carries English until a native speaker translates it.

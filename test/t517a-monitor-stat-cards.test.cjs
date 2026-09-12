@@ -114,7 +114,9 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // setWho clearing it, the TopicsPanel and its card style).
 // t-524 banner: god's StuckBanner in CommandCenterPanel: re-pinned (the value differs from HEAD's only by 3
 // lines this unit inserts; checked at build time by repinCC).
-const PRE_T517A_SHA256 = '72f6c727fc0cd741adfa3a284e915088ce650e90fa141466be9c335ecdcb0b78'; // sha256 of 242834d's whole CommandCenterPanel.tsx
+// t-524 stage 4: the restart checks the folder first: re-pinned (the value differs from HEAD's only by 21
+// lines this unit inserts; checked at build time by repinCC).
+const PRE_T517A_SHA256 = '90f486e7e08a9c09e16cfb0a2a63eaaf26ffe7043bb9c6292e159fb078b38991'; // sha256 of 242834d's whole CommandCenterPanel.tsx
 
 function reconstructPreT517a(source) {
   let s = source;
