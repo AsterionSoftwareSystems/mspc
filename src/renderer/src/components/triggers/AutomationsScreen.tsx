@@ -1,11 +1,15 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
+import type { IconName } from '../Icon';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '@/store/store';
-import { AddScheduleForm, MissionEditor, MissionRowHeader, useMissions, useTargetName } from './SchedulesSection';
+import { AddScheduleForm, MissionEditor, relTime, useMissions, useTargetName } from './SchedulesSection';
 import { RuleEditor, useContextRuleCopy, useContextTriggerConfig } from './ContextSection';
-import { AddWebhookButton, WebhookEditor, WebhookRowHeader, useWebhooks } from './WebhooksSection';
+import { AddWebhookButton, WebhookEditor, useWebhooks } from './WebhooksSection';
 import { OrgSection, useOrgTrigger } from './OrgSection';
-import { Callout, Muted, Scroll, SubCard, SubHeader, Toggle } from './ui';
+import { Callout, Muted, Scroll, Toggle, fmtInterval, weeklyDraft } from './ui';
+import { Icon } from '../Icon';
+import { formatWeekly } from '@shared/weeklySchedule';
+import { TRIGGER_MODES } from '@shared/triggers';
 
 /**
  * AUTOMATIONS — the Pro screen for everything that can start work without a
@@ -18,6 +22,11 @@ import { Callout, Muted, Scroll, SubCard, SubHeader, Toggle } from './ui';
  * (name, what it does, its on/off); selecting one puts that kind's EXISTING editor,
  * moved out of its row as it was, in the panel beside it (under it when narrow).
  * The schedule editor here also exposes the mission's existing `autoCompact` field.
+ * Stage 3: each row is the 0.5.2 compact line: a kind icon, the name, ONE descriptor
+ * built only from fields the automation has ("Scheduled · every 1h · Pam"), the
+ * last-fired stamp where one exists (schedules only: context, webhooks and the
+ * organisation record no fire time, so they show none rather than a made-up one),
+ * and the same on/off its Office row has.
  * Adding a schedule or a webhook stays under the list until "New automation" (stage 4).
  */
 export type AutomationKind = 'scheduled' | 'context' | 'webhooks' | 'organisation';
@@ -31,7 +40,9 @@ export const AUTOMATION_FILTERS: ReadonlyArray<{ key: AutomationFilter; labelKey
   { key: 'organisation', labelKey: 'triggersTab.filterOrganisation' }
 ];
 
-interface Row { key: string; kind: AutomationKind; header: (selected: boolean, select: () => void) => ReactNode; editor: () => ReactNode }
+interface Row { key: string; kind: AutomationKind; line: RowLine; editor: () => ReactNode }
+/** A row's compact line: every part comes from the automation's own fields. */
+interface RowLine { icon: IconName; name: string; descriptor: string[]; stamp?: string; on: boolean; onToggle: () => void }
 
 export function AutomationsScreen() {
   const { t } = useTranslation();
@@ -47,11 +58,28 @@ export function AutomationsScreen() {
   const webhooks = useWebhooks();
   const org = useOrgTrigger();
 
+  // The cadence a schedule already shows on its Office chip: the heartbeat, a weekly
+  // calendar, or "every <interval>".
+  const cadenceOf = (m: (typeof schedules.missions)[number]) => {
+    const weekly = weeklyDraft(m.weekly);
+    return m.kind === 'heartbeat' ? t('schedulesSection.beat')
+      : weekly ? formatWeekly(weekly)
+        : t('triggersTab.descEvery', { interval: fmtInterval(m.intervalMs) });
+  };
+  const modeLabel = (mode: string) => TRIGGER_MODES.find((x) => x.value === mode)?.label ?? mode;
+
   const rows: Row[] = [];
   if (shows('scheduled')) {
     for (const m of schedules.missions) rows.push({
       key: `scheduled:${m.id}`, kind: 'scheduled',
-      header: (sel, select) => <MissionRowHeader mission={m} targetName={targetName} open={sel} onToggleOpen={select} onPatch={(f) => schedules.patch(m.id, f)} />,
+      line: {
+        icon: 'clock',
+        name: m.label,
+        descriptor: [t('triggersTab.filterScheduled'), cadenceOf(m), targetName(m.to)],
+        stamp: m.lastFiredAt ? t('schedulesSection.fired', { time: relTime(Date.now() - m.lastFiredAt, t) }) : t('schedulesSection.notFired'),
+        on: m.enabled,
+        onToggle: () => schedules.patch(m.id, { enabled: !m.enabled })
+      },
       editor: () => <MissionEditor key={m.id} mission={m} agents={agents} onPatch={(f) => schedules.patch(m.id, f)} onDelete={() => schedules.remove(m.id)} showAutoCompact />
     });
   }
@@ -61,10 +89,17 @@ export function AutomationsScreen() {
       const copy = ruleCopy(which);
       rows.push({
         key: `context:${which}`, kind: 'context',
-        header: (sel, select) => (
-          <SubHeader open={sel} onToggle={select} title={copy.title} sub={copy.blurb}
-            right={<Toggle on={cfg[which].enabled} onClick={() => context.patch(which, { enabled: !cfg[which].enabled })} />} />
-        ),
+        line: {
+          icon: 'activity',
+          name: copy.title,
+          descriptor: [
+            t('triggersTab.filterContext'),
+            t('triggersTab.descChecksEvery', { interval: fmtInterval(cfg[which].everyMs) }),
+            t('triggersTab.descFromPct', { pct: cfg[which].minContextPct, large: cfg[which].minContextPctLargeWindow })
+          ],
+          on: cfg[which].enabled,
+          onToggle: () => context.patch(which, { enabled: !cfg[which].enabled })
+        },
         editor: () => (
           <>
             {copy.caution && <Callout tone={cfg[which].enabled ? 'warn' : 'note'}>{copy.caution}</Callout>}
@@ -77,16 +112,33 @@ export function AutomationsScreen() {
   if (shows('webhooks')) {
     for (const w of webhooks.hooks) rows.push({
       key: `webhooks:${w.id}`, kind: 'webhooks',
-      header: (sel, select) => <WebhookRowHeader hook={w} url={webhooks.urlFor(w.id)} serverRunning={webhooks.status.running} open={sel} onToggleOpen={select} onPatch={(f, persist) => webhooks.patch(w.id, f, persist)} />,
+      line: {
+        icon: 'web',
+        name: w.name || t('webhooksSection.unnamed'),
+        descriptor: [
+          t('triggersTab.filterWebhooks'),
+          modeLabel(w.mode),
+          webhooks.urlFor(w.id) ? t('webhooksSection.reachable') : webhooks.status.running ? t('webhooksSection.noUrlYet') : t('webhooksSection.serverOffline')
+        ],
+        on: w.enabled,
+        onToggle: () => webhooks.patch(w.id, { enabled: !w.enabled })
+      },
       editor: () => <WebhookEditor key={w.id} hook={w} url={webhooks.urlFor(w.id)} serverRunning={webhooks.status.running} onPatch={(f, persist) => webhooks.patch(w.id, f, persist)} onDelete={() => webhooks.remove(w.id)} />
     });
   }
   if (shows('organisation')) rows.push({
     key: 'organisation', kind: 'organisation',
-    header: (sel, select) => (
-      <SubHeader open={sel} onToggle={select} title={t('triggersTab.filterOrganisation')} sub={t('triggersTab.organisationBlurb')}
-        right={<Toggle on={org.cfg.enabled} onClick={() => org.apply({ ...org.cfg, enabled: !org.cfg.enabled })} />} />
-    ),
+    line: {
+      icon: 'workers',
+      name: t('triggersTab.orgRowName'),
+      descriptor: [
+        t('triggersTab.filterOrganisation'),
+        ...(org.cfg.apiKey.trim() ? [] : [t('orgSection.noKey')]),
+        modeLabel(org.cfg.mode)
+      ],
+      on: org.cfg.enabled,
+      onToggle: () => org.apply({ ...org.cfg, enabled: !org.cfg.enabled })
+    },
     editor: () => <OrgSection />
   });
 
@@ -128,7 +180,7 @@ export function AutomationsScreen() {
             const sel = selected?.key === r.key;
             return (
               <div key={r.key} data-automation-kind={r.kind} data-automation-key={r.key} aria-selected={sel} style={sel ? rowOn : rowOff}>
-                <SubCard>{r.header(sel, () => setSelectedKey(r.key))}</SubCard>
+                <AutomationRow line={r.line} selected={sel} onSelect={() => setSelectedKey(r.key)} />
               </div>
             );
           })}
@@ -142,6 +194,24 @@ export function AutomationsScreen() {
         </div>
       </div>
     </Scroll>
+  );
+}
+
+/** The 0.5.2 compact row: kind icon, name, descriptor, stamp (only where one exists), on/off.
+ *  The name area is the select button; the on/off stays its own control. */
+function AutomationRow({ line, selected, onSelect }: { line: RowLine; selected: boolean; onSelect: () => void }) {
+  return (
+    <div style={rowBox}>
+      <button type="button" data-automation-select aria-pressed={selected} onClick={onSelect} style={rowSelect}>
+        <span style={rowIcon}><Icon name={line.icon} /></span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span data-automation-name style={rowName}>{line.name}</span>
+          <span data-automation-desc style={rowDesc}>{line.descriptor.join(' · ')}</span>
+        </span>
+      </button>
+      {line.stamp && <span data-automation-stamp style={rowStamp}>{line.stamp}</span>}
+      <Toggle on={line.on} onClick={line.onToggle} />
+    </div>
   );
 }
 
@@ -161,6 +231,27 @@ const filterOn: CSSProperties = {
 // The selected row carries t-517c's cue: a ring, not a fill alone.
 const rowOff: CSSProperties = { borderRadius: 2 };
 const rowOn: CSSProperties = { borderRadius: 2, boxShadow: '0 0 0 2px var(--cth-ink-700)' };
+const rowBox: CSSProperties = {
+  display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, padding: '8px 10px',
+  background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
+};
+const rowSelect: CSSProperties = {
+  flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left',
+  padding: 0, border: 'none', background: 'transparent', cursor: 'pointer'
+};
+const rowIcon: CSSProperties = {
+  flexShrink: 0, width: 26, height: 26, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  borderRadius: 999, background: 'var(--cth-paper-200)', color: 'var(--cth-ink-700)'
+};
+const rowName: CSSProperties = {
+  display: 'block', fontSize: 12, fontWeight: 600, lineHeight: '16px', color: 'var(--cth-ink-900)',
+  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+};
+const rowDesc: CSSProperties = {
+  display: 'block', fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-500)',
+  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+};
+const rowStamp: CSSProperties = { flexShrink: 0, fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' };
 const detailPanel: CSSProperties = {
   flex: '1 1 300px', minWidth: 0, padding: '8px 10px 10px',
   background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'

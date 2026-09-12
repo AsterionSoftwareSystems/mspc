@@ -1011,7 +1011,11 @@
     "filterScheduled": "Scheduled",
     "filterContext": "Context",
     "filterWebhooks": "Webhooks",
-    "filterOrganisation": "Organisation"
+    "filterOrganisation": "Organisation",
+    "descEvery": "every {{interval}}",
+    "descChecksEvery": "checks every {{interval}}",
+    "descFromPct": "from {{pct}}% ({{large}}% on large windows)",
+    "orgRowName": "Organisation peers"
   },
   "orgSection": {
     "acceptMessages": "Accept messages from your organisation",

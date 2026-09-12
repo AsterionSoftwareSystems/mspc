@@ -448,7 +448,9 @@ test('no Arabic string is left as its English source', () => {
     'triggersTab.automations', 'triggersTab.filterAll', 'triggersTab.filterScheduled', 'triggersTab.filterContext',
     'triggersTab.filterWebhooks', 'triggersTab.filterOrganisation',
     // t-546 stage 2: the schedule editor's autoCompact checkbox. es-AR is done; Arabic waits for a human.
-    'schedulesSection.autoCompact'
+    'schedulesSection.autoCompact',
+    // t-546 stage 3: the Automations rows' descriptors. es-AR is done; Arabic waits for a human.
+    'triggersTab.descEvery', 'triggersTab.descChecksEvery', 'triggersTab.descFromPct', 'triggersTab.orgRowName'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

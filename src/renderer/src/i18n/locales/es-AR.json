@@ -1011,7 +1011,11 @@
     "filterScheduled": "Programadas",
     "filterContext": "Contexto",
     "filterWebhooks": "Webhooks",
-    "filterOrganisation": "Organización"
+    "filterOrganisation": "Organización",
+    "descEvery": "cada {{interval}}",
+    "descChecksEvery": "revisa cada {{interval}}",
+    "descFromPct": "desde {{pct}}% ({{large}}% en ventanas grandes)",
+    "orgRowName": "Pares de la organización"
   },
   "orgSection": {
     "acceptMessages": "Aceptar mensajes de tu organización",

@@ -51,7 +51,7 @@ global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: 
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
 const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore },
-  '../PixelButton': { PixelButton: passthrough('button') }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => skin },
+  '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => skin },
   './api': { getContextTrigger: async () => CTX, setContextTrigger(c) { calls.push(['setContextTrigger', c]); }, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => l, deleteWebhook: async (id) => { calls.push(['deleteWebhook', id]); return HOOKS; },
     webhooksStatus: async () => ({ running: true, endpoints: [{ id: 'wh1', url: 'https://x/wh1' }] }), generateWebhookSecret: async () => 's',
     newWebhook: (s, i) => ({ id: 'n' + i, name: '', secret: s, enabled: false, mode: 'strict', schema: '{}', createdAt: 0 }), getOrgTrigger: async () => ORG, setOrgTrigger(c) { calls.push(['setOrgTrigger', c]); } },
@@ -121,7 +121,7 @@ async function pro() {
 }
 const detail = (tree) => findAll(tree, (el) => 'data-automation-detail' in el.props)[0];
 const editorIn = (tree) => findAll(detail(tree), (el) => typeof el.type === 'function')[0];
-const selectRow = (s, key) => { const row = findAll(s.tree, (el) => el.props['data-automation-key'] === key)[0]; const h = findAll(row, (c) => typeof c.props.onToggleOpen === 'function' || typeof c.props.onToggle === 'function')[0]; (h.props.onToggleOpen || h.props.onToggle)(); s.render(); };
+const selectRow = (s, key) => { const row = findAll(s.tree, (el) => el.props['data-automation-key'] === key)[0]; findAll(row, (c) => typeof c.type === 'function' && c.type.name === 'AutomationRow')[0].props.onSelect(); s.render(); }; // stage 3: the compact line's select
 
 test('master-detail: the first row is selected by default and its EXISTING editor is in the one detail panel', async () => {
   const s = await pro();
@@ -174,8 +174,7 @@ test('the panel writes through the SAME calls the Office rows use', async () => 
   assert.deepEqual(calls.filter((c) => c[0] === 'deleteWebhook').map((c) => c[1]), ['wh1']);
   // the organisation row's on/off → setOrgTrigger
   const orgRow = findAll(s.tree, (el) => el.props['data-automation-key'] === 'organisation')[0];
-  const toggle = findAll(orgRow, (el) => typeof el.type === 'function' && el.type.name === 'Toggle')[0];
-  toggle.props.onClick();
+  findAll(orgRow, (el) => typeof el.type === 'function' && el.type.name === 'AutomationRow')[0].props.line.onToggle(); // stage 3: the compact line's on/off
   assert.equal(calls.filter((c) => c[0] === 'setOrgTrigger').at(-1)[1].enabled, true);
 });
 

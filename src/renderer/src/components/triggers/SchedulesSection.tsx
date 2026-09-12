@@ -42,7 +42,7 @@ const DEFAULT_INTERVAL_MS = 3_600_000;
 
 /** Relative-time label. Needs the translator because the qualifiers ("ago",
  *  "in", "just now") are UI copy, not data. */
-function relTime(ms: number, t: TFunction): string {
+export function relTime(ms: number, t: TFunction): string {
   const past = ms >= 0;
   const a = Math.abs(ms);
   if (a < 45_000) return t('schedulesSection.justNow');
