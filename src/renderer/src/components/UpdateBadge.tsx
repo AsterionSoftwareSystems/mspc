@@ -16,11 +16,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { describeUpdate, manualDownloadUrl, manualInstallSteps, pendingVersion, reduceStatus, type UpdateStatus } from '@shared/updateState';
 import { PixelButton } from './PixelButton';
+import { useAppSkin } from '@/design/skin';
 
 declare const __APP_VERSION__: string;
 
 export function UpdateBadge() {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [hover, setHover] = useState(false);
@@ -91,6 +93,9 @@ export function UpdateBadge() {
     view.tone === 'ready' ? 'var(--cth-mint-light, #d0f0e0)'
       : view.tone === 'warn' ? 'var(--cth-amber-light, #f6e2b3)'
         : 'transparent';
+  // t-534 (0.5.2 sec-01): under Pro the QUIET badge is the version pill — a status pill from tokens.css,
+  // no accent (not a call to action). The update chips above keep their own look; Office is untouched.
+  const pill = skin === 'professional' && view.tone === 'idle';
 
   const pending = pendingVersion(status, __APP_VERSION__);
   const steps = manualInstallSteps(window.cth.platform ?? 'darwin');
@@ -111,15 +116,15 @@ export function UpdateBadge() {
       aria-busy={view.busy || busy}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 6,
-        padding: view.label && view.tone !== 'idle' ? '2px 8px' : '2px 4px',
+        padding: pill ? '1px 8px' : view.label && view.tone !== 'idle' ? '2px 8px' : '2px 4px',
         margin: 0,
-        background: chipBg,
+        background: pill ? 'var(--cth-chip-inactive)' : chipBg,
         border: 'none',
-        borderRadius: 'var(--cth-radius-sm, 2px)',
+        borderRadius: pill ? 'var(--cth-radius-pill, 999px)' : 'var(--cth-radius-sm, 2px)',
         // 'latest' is a quiet word after the version, not a chip asking for a click.
-        boxShadow: view.label && view.tone !== 'idle' ? 'inset 0 0 0 1px var(--cth-ink-300)' : 'none',
-        fontFamily: 'var(--cth-font-ui)',
-        fontSize: 13,
+        boxShadow: pill ? 'inset 0 0 0 1px var(--cth-border-hairline)' : view.label && view.tone !== 'idle' ? 'inset 0 0 0 1px var(--cth-ink-300)' : 'none',
+        fontFamily: pill ? 'var(--cth-font-mono)' : 'var(--cth-font-ui)',
+        fontSize: pill ? 12 : 13,
         lineHeight: '18px',
         color: view.tone === 'idle' ? 'var(--cth-ink-500)' : 'var(--cth-ink-900)',
         cursor: interactive ? 'pointer' : 'default'
