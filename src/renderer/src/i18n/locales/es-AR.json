@@ -449,6 +449,11 @@
       "skills": "skills",
       "workers": "trabajadores"
     },
+    "memoryViews": {
+      "label": "Vistas de memoria",
+      "graph": "Grafo",
+      "list": "Lista"
+    },
     "screenSubtitle": {
       "floor": "{{agents}} agentes · {{tokens}} tok",
       "floorBreakerArmedSuffix": " · breaker activado",

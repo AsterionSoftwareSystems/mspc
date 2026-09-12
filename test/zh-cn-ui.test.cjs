@@ -249,7 +249,9 @@ test('no Chinese string is left as its English source', () => {
     // t-521: the effect lines + the Pro composer's delivery hint.
     'commandCenter.dispatchEffect', 'quitWarning.warn.effect', 'floorBackup.replaceEffect', 'queueComposer.deliveryHint',
     // t-517b (S3, t512-backlog-jim.md item 7): the kanban agent-filter chips.
-    'kanban.filterGroupAria', 'kanban.filterAll', 'kanban.filterArchived'
+    'kanban.filterGroupAria', 'kanban.filterAll', 'kanban.filterArchived',
+    // t-520 stage 1: the Pro Memory screen's Graph | List switcher. es-AR is done; Chinese waits for a human.
+    'commandCenter.memoryViews.label', 'commandCenter.memoryViews.graph', 'commandCenter.memoryViews.list'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

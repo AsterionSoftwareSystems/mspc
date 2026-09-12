@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelBadge } from './PixelBadge';
@@ -21,6 +21,7 @@ import { acquireTerminal, disposeTerminal, resetTerminal } from './terminalPool'
 import { terminalInstanceKey } from './terminalRecovery';
 import { Icon } from './Icon';
 import { MemoryGraphPanel } from './MemoryGraphPanel';
+import type { MessageLogEntry } from './memoryGraph/buildGraph';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { useFleetTelemetry, isBreakerArmed, fleetTokenTotal } from '@/hooks/useTelemetry';
@@ -516,13 +517,26 @@ export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed,
         {tab === 'human' && <AskMeTab />}
         {tab === 'triggers' && <TriggersTab />}
         {tab === 'trigger-history' && <TriggerHistoryTab />}
-        {tab === 'memory' && (
+        {tab === 'memory' && skin !== 'professional' && (
           <MemoryTab godId={agent.id} who={selectedMemoryAgent ?? undefined} onWho={setSelectedMemoryAgent} />
         )}
-        {tab === 'graph' && (
+        {tab === 'graph' && skin !== 'professional' && (
           <MemoryGraphPanel
             godId={agent.id}
             onJumpToMemory={(id) => { setSelectedMemoryAgent(id); setTab('memory'); }}
+          />
+        )}
+        {/* t-520 stage 1: under Pro, Memory and Graph are ONE screen (0.5.2 sec-05).
+            One slot for both tabs, so switching views never remounts it; the
+            switcher moves the tab, so the sub-nav and the view stay 1:1. The
+            office skin keeps the two renders above, unchanged. */}
+        {skin === 'professional' && (tab === 'memory' || tab === 'graph') && (
+          <FusedMemoryScreen
+            godId={agent.id}
+            view={tab === 'graph' ? 'graph' : 'list'}
+            onView={(v) => setTab(v === 'graph' ? 'graph' : 'memory')}
+            who={selectedMemoryAgent ?? undefined}
+            onWho={setSelectedMemoryAgent}
           />
         )}
         {tab === 'activity' && <ActivityTab />}
@@ -1319,6 +1333,84 @@ function ArchivedSection() {
 }
 
 // ─── Memory tab ──────────────────────────────────────────────────────────────
+
+/** t-520 stage 1 (hive/research/munder-difflin/t520-memory-fusion-jim.md §C, §D.1):
+ *  Pro's Memory screen. It wraps the EXISTING graph panel and memory tab as two
+ *  views behind a Graph | List switcher (0.5.2 frame sec-05); nothing is
+ *  rewritten or removed. Entering from the `memory` tab shows List, from `graph`
+ *  shows Graph. The message-log poll lives here (§C.5), running only while the
+ *  Graph view is up: the List view never polled, so it still does not, and
+ *  switching back to Graph shows the last log at once.
+ *  Defined here beside MemoryTab rather than in a new file: several test
+ *  harnesses render this panel with every child import stubbed, and a new
+ *  import would break each of them. */
+export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
+  godId: string;
+  view: 'graph' | 'list';
+  onView: (view: 'graph' | 'list') => void;
+  who?: string;
+  onWho: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [log, setLog] = useState<MessageLogEntry[]>([]);
+  const refreshLog = useCallback(async () => {
+    try { setLog((await window.cth.hiveLog(200)) as MessageLogEntry[]); } catch { /* keep the last log */ }
+  }, []);
+  useEffect(() => {
+    if (view !== 'graph') return;
+    refreshLog();
+    const timer = setInterval(whenVisible(refreshLog), 5000);
+    return () => clearInterval(timer);
+  }, [view, refreshLog]);
+  const views: Array<{ key: 'graph' | 'list'; label: string }> = [
+    { key: 'graph', label: t('commandCenter.memoryViews.graph') },
+    { key: 'list', label: t('commandCenter.memoryViews.list') }
+  ];
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '6px 8px', flexShrink: 0 }}>
+        <div role="tablist" aria-label={t('commandCenter.memoryViews.label')} style={memoryViewSwitcher}>
+          {views.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              role="tab"
+              aria-selected={view === v.key}
+              data-memory-view={v.key}
+              onClick={() => onView(v.key)}
+              style={view === v.key ? memoryViewOn : memoryViewOff}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {view === 'graph' ? (
+        <MemoryGraphPanel
+          godId={godId}
+          log={log}
+          onRefreshLog={refreshLog}
+          onJumpToMemory={(id) => { onWho(id); onView('list'); }}
+        />
+      ) : (
+        <MemoryTab godId={godId} who={who} onWho={onWho} />
+      )}
+    </div>
+  );
+}
+
+const memoryViewSwitcher: React.CSSProperties = {
+  display: 'inline-flex', gap: 2, padding: 2, borderRadius: 8,
+  background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+};
+const memoryViewOff: React.CSSProperties = {
+  padding: '3px 12px', border: 'none', borderRadius: 6, background: 'transparent',
+  color: 'var(--cth-ink-500)', fontSize: 12, cursor: 'pointer'
+};
+const memoryViewOn: React.CSSProperties = {
+  ...memoryViewOff, background: 'var(--cth-cream-100)', color: 'var(--cth-ink-900)', fontWeight: 600,
+  boxShadow: '0 0 0 1px var(--cth-ink-300)'
+};
 
 function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: string; onWho?: (id: string) => void }) {
   const { t } = useTranslation();

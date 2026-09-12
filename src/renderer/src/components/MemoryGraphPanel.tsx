@@ -23,15 +23,22 @@ import { forceLayout, type Positions } from './memoryGraph/forceLayout';
  *  hiveMemory. No new IPC. Click an agent to jump to its memory; hover to peek. */
 export function MemoryGraphPanel({
   godId,
-  onJumpToMemory
+  onJumpToMemory,
+  log: externalLog,
+  onRefreshLog
 }: {
   godId: string;
   onJumpToMemory: (agentId: string) => void;
+  /** t-520: the fused Pro Memory screen polls the log and hands it in; without
+   *  it (the office skin) this panel polls on its own, as it always has. */
+  log?: MessageLogEntry[];
+  onRefreshLog?: () => void;
 }) {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
 
-  const [log, setLog] = useState<MessageLogEntry[]>([]);
+  const [ownLog, setLog] = useState<MessageLogEntry[]>([]);
+  const log = externalLog ?? ownLog;
   const [showTopics, setShowTopics] = useState(false);
   const [memories, setMemories] = useState<Record<string, string>>({});
   const [loadingTopics, setLoadingTopics] = useState(false);
@@ -40,11 +47,13 @@ export function MemoryGraphPanel({
   const refresh = useCallback(async () => {
     try { setLog((await window.cth.hiveLog(200)) as MessageLogEntry[]); } catch { /* noop */ }
   }, []);
+  const pollsItself = externalLog === undefined;
   useEffect(() => {
+    if (!pollsItself) return; // t-520: the fused Pro screen polls for this panel
     refresh();
     const t = setInterval(whenVisible(refresh), 5000); // t-516 C2
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, pollsItself]);
 
   // ── lazy memory loads: one on hover, all when the topic layer turns on ───────
   const fetchMemory = useCallback(async (id: string) => {
@@ -191,7 +200,7 @@ export function MemoryGraphPanel({
         borderBottom: '1px solid var(--cth-ink-300)', background: 'var(--cth-cream-100)', flexWrap: 'wrap'
       }}>
         <Toggle on={showTopics} onClick={() => setShowTopics((v) => !v)} label={t('memoryGraph.topics')} />
-        <button onClick={refresh} title={t('memoryGraph.refresh')} style={iconBtn}>
+        <button onClick={onRefreshLog ?? refresh} title={t('memoryGraph.refresh')} style={iconBtn}>
           <Icon name="gear" /> {t('memoryGraph.refresh')}
         </button>
         <div style={{ flex: 1 }} />

@@ -125,7 +125,12 @@ test('C1: all four consumers read the shared ledger; exactly ONE hiveTasks read 
   assert.match(src.TaskDetailOverlay, /const \[tasks, setTasks\] = useLedgerTasks\(!!taskDetailId\);/, 'subscribed only while a card is open');
   assert.doesNotMatch(src.TaskDetailOverlay, /setInterval\(/);
   assert.match(src.CommandCenterPanel, /const headerTasks: HiveTask\[\] = useHiveTasks\(\);/);
-  assert.equal(src.CommandCenterPanel.split('setInterval(').length - 1, 1, 'only the Activity poll is left in the Command Center');
+  // t-520 stage 1: the Pro Memory screen's message-log poll moved UP from
+  // MemoryGraphPanel (Jim's t520 doc §C.5, Graph view only). It is not a task
+  // poll, so the task-poll claim above is unchanged; the count now names both.
+  assert.match(src.CommandCenterPanel, /setInterval\(whenVisible\(refresh\), 3000\)/, 'the Activity poll');
+  assert.match(src.CommandCenterPanel, /setInterval\(whenVisible\(refreshLog\), 5000\)/, 't-520: the Memory screen log poll');
+  assert.equal(src.CommandCenterPanel.split('setInterval(').length - 1, 2, 'only the Activity poll and the Memory screen log poll are in the Command Center');
 });
 
 test('C1: the optimistic overlay keeps the old per-component semantics (a local edit until the next ledger refresh)', () => {

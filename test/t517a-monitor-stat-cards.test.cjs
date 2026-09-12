@@ -93,7 +93,12 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 
 // ── Office / chill untouched: reconstruct the pre-t517a file and hash it ──
 
-const PRE_T517A_SHA256 = '8064e26a31d3f4e8b86dd26219015d80cd812fc058640d85f66f11ccb7a83bb5'; // sha256 of 242834d's whole CommandCenterPanel.tsx
+// t-520 stage 1 re-pinned deliberately, as the failure message asks: the Pro
+// Memory screen changed CommandCenterPanel OUTSIDE every t-517a region. Checked:
+// reconstructPreT517a(this file) differs from 242834d ONLY by t-520's hunks (the
+// useCallback + MessageLogEntry imports, the two office gates, the one Pro slot,
+// FusedMemoryScreen and its styles).
+const PRE_T517A_SHA256 = '127c6dfeab43e8c266b8d1450bca0ce0125b14cd9a5a8f374eefac8430073672'; // sha256 of 242834d's whole CommandCenterPanel.tsx
 
 function reconstructPreT517a(source) {
   let s = source;

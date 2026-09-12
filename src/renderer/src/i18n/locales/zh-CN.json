@@ -449,6 +449,11 @@
       "skills": "技能",
       "workers": "工人"
     },
+    "memoryViews": {
+      "label": "Memory views",
+      "graph": "Graph",
+      "list": "List"
+    },
     "screenSubtitle": {
       "floor": "{{agents}} agents · {{tokens}} tok",
       "floorBreakerArmedSuffix": " · breaker armed",
