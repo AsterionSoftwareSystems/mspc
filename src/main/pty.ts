@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ensureKilled, hardKillTree } from './procKill';
+import { AgentScopes, raiseOomScoreAdj } from './oomScope';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
 import { captureFromLoginShell, isSafeCommandName, userShellPath } from './shellEnv';
@@ -40,6 +41,8 @@ interface PtySession {
    *  never leaks into another. Null falls back to the default attached sink
    *  (the primary window), preserving single-window behavior. */
   owner: WebContents | null;
+  /** t-531 (Linux): the systemd scope this agent's tree was moved into, if any. */
+  scopeUnit?: string | null;
   /** Epoch ms of the most recent byte this PTY emitted (bumped in onData). The
    *  heartbeat (Lane A #1) reads this for two things: floor-quiet detection (an
    *  agent printing/thinking counts as activity even before it writes a hive
@@ -309,7 +312,9 @@ export class PtyManager {
    *  externally), so the main process can run the SAME lifecycle teardown
    *  (archive, worktree removal, map cleanup) that the explicit kill() path
    *  runs. Best-effort — set once by the main process. */
-  private exitHandler: ((id: string, exitCode?: number) => void) | null = null;
+  private exitHandler: ((id: string, exitCode?: number, oom?: boolean) => void) | null = null;
+  /** t-531: per-agent OOM boundary on Linux (oomScope.ts). */
+  private readonly scopes = new AgentScopes();
 
   /** The default/fallback output sink — set to the PRIMARY window. Used only for
    *  sessions with no recorded owner; owned sessions route to their owner. */
@@ -345,7 +350,7 @@ export class PtyManager {
    *  onExit after the session is cleaned up. The exit code is forwarded so the
    *  handler can distinguish a clean exit (e.g. a successful first-time CLI
    *  install → auto restart-and-continue) from a crash. */
-  setExitHandler(handler: (id: string, exitCode?: number) => void): void {
+  setExitHandler(handler: (id: string, exitCode?: number, oom?: boolean) => void): void {
     this.exitHandler = handler;
   }
 
@@ -671,6 +676,13 @@ export class PtyManager {
       };
       this.sessions.set(opts.id, session);
 
+      // t-531 (Linux, best-effort): an OOM boundary of its own and a higher OOM
+      // score, so the kernel's OOM killer takes this agent, never the app.
+      if (process.platform === 'linux') {
+        raiseOomScoreAdj(proc.pid);
+        session.scopeUnit = this.scopes.attach(opts.id, proc.pid);
+      }
+
       proc.onData((data) => {
         // Drop trailing output from a process whose id was already reclaimed by
         // a respawn (or killed) — it would corrupt the new session's screen.
@@ -684,11 +696,16 @@ export class PtyManager {
         // Stale exit from a process whose id was reclaimed (kill()+respawn) — do
         // NOT touch the live session or tell the renderer the new pty died.
         if (this.sessions.get(opts.id) !== session) return;
-        this.safeSend(`pty:exit:${opts.id}`, { exitCode, signal }, session.owner);
+        // t-531: killed inside its own scope? Only the scope's Result decides, so
+        // an app-initiated kill can never read as out of memory. An OOM kill of a
+        // descendant makes systemd stop the scope, so the leader may die by
+        // SIGTERM rather than SIGKILL.
+        const oom = !!session.scopeUnit && (signal === 9 || signal === 15) && this.scopes.wasOomKilled(session.scopeUnit);
+        this.safeSend(`pty:exit:${opts.id}`, oom ? { exitCode, signal, oom } : { exitCode, signal }, session.owner);
         this.sessions.delete(opts.id);
         // Natural exit must run the same lifecycle teardown as an explicit kill.
         // Guarded so a teardown error can never crash node-pty's exit callback.
-        try { this.exitHandler?.(opts.id, exitCode); } catch { /* never throw out of onExit */ }
+        try { this.exitHandler?.(opts.id, exitCode, oom); } catch { /* never throw out of onExit */ }
       });
 
       return { ok: true };

@@ -201,9 +201,12 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
   // removes the session from the map synchronously (main/pty.ts kill), and the
   // process's own onExit checks it still owns that id before emitting — so the
   // stale event is suppressed in the main process and never reaches here.
-  entry.unsub.push(window.cth.onPtyExit(ptyId, ({ exitCode, signal }) => {
+  entry.unsub.push(window.cth.onPtyExit(ptyId, ({ exitCode, signal, oom }) => {
     entry.exited = true;
-    term.writeln(`\r\n\x1b[2m─ process exited (code ${exitCode}${signal ? `, signal ${signal}` : ''}) ─\x1b[0m`);
+    // t-531: an OOM kill says so, instead of looking like a silent exit.
+    term.writeln(oom
+      ? `\r\n\x1b[31m─ killed: out of memory (code ${exitCode}${signal ? `, signal ${signal}` : ''}) ─\x1b[0m`
+      : `\r\n\x1b[2m─ process exited (code ${exitCode}${signal ? `, signal ${signal}` : ''}) ─\x1b[0m`);
   }));
   // A first-time engine-CLI install just finished and the agent is auto
   // restart-and-continuing into THIS same pty (main re-ran the spawn). Re-arm the

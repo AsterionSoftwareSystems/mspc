@@ -608,7 +608,13 @@ function removeWorkerScratch(workerId: string): void {
 // SAME pty/window (no user click). Provider-agnostic. Idempotent by construction: the
 // relaunch carries `noAutoInstall`, so the installer can never fire (let alone loop) a
 // second time — a binary that's somehow still missing just spawns and exits normally.
-ptyManager.setExitHandler((id, exitCode) => {
+ptyManager.setExitHandler((id, exitCode, oom) => {
+  if (oom) {
+    // t-531: the kernel's OOM killer stopped this agent's own scope. The app and
+    // every other agent are untouched; say so where the floor looks.
+    console.warn(`[pty] ${id} was killed by the kernel's OOM killer`);
+    try { hive.appendLog({ kind: 'agent-oom', ptyId: id }); } catch { /* best-effort */ }
+  }
   const pending = pendingInstallRelaunch.get(id);
   if (pending) {
     pendingInstallRelaunch.delete(id);

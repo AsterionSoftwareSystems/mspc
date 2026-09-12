@@ -236,7 +236,12 @@ export interface SpawnPtyOptions {
   account?: string | null;
 }
 
-export interface PtyExit { exitCode: number; signal?: number | undefined }
+export interface PtyExit {
+  exitCode: number;
+  signal?: number | undefined;
+  /** t-531 (Linux): the kernel's OOM killer stopped this agent's own scope. */
+  oom?: boolean;
+}
 
 /** A recurring auto-dispatched mission fired on an interval by the scheduler. */
 export interface ScheduledMission {
