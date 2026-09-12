@@ -1,5 +1,6 @@
 import { CSSProperties, ReactNode } from 'react';
 import { AccentColorName } from '@/design/tokens';
+import { useAppSkin } from '@/design/skin';
 
 type Variant = 'default' | 'inset' | 'active' | 'terminal' | 'dialog';
 
@@ -38,9 +39,17 @@ export function PixelPanel({
   className,
   noPadding = false
 }: PixelPanelProps) {
+  const skin = useAppSkin();
+  // t-505 stage 4 (t-504 jim §A.3/§D row 4): the wide shadow is an OVERLAY-only
+  // thing — a plain card (variant='default'/'inset'/etc, stage 2) never gets
+  // one, only 'dialog' does. Radius needs no change here: --cth-radius-surface
+  // is already 10px in Professional, inside the 10-12px measured range.
+  const boxShadow = (skin === 'professional' && variant === 'dialog')
+    ? `${borderByVariant[variant]}, var(--cth-shadow-overlay)`
+    : borderByVariant[variant];
   const baseStyle: CSSProperties = {
     background: fillByVariant[variant],
-    boxShadow: borderByVariant[variant],
+    boxShadow,
     // 0 in Office, 10px in Professional. Before `...style`, so a caller that
     // needs a specific corner still wins.
     borderRadius: 'var(--cth-radius-surface)',

@@ -36,7 +36,11 @@ const { renderToStaticMarkup } = require('react-dom/server');
 
 const STUBS = {
   'react-i18next': { useTranslation: () => ({ t: (k) => k }) },
-  '@/design/tokens': {}
+  '@/design/tokens': {},
+  // t-505 stage 4: PixelPanel now reads this for its dialog-only overlay
+  // shadow — irrelevant to the radius assertion below (variant defaults to
+  // 'default', not 'dialog'), so a fixed value is fine here.
+  '@/design/skin': { useAppSkin: () => 'office' }
 };
 
 function loadTsx(rel) {
