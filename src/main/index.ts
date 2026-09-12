@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
 import { registerFloorBackupIpc } from './floorBackup';
+import { registerFloorContentIpc } from './floorContent';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
 import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
@@ -3084,6 +3085,23 @@ registerFloorBackupIpc({
   cwdStatus: (cwd) => hive.cwdStatus(cwd),
   backupDir: () => { const h = readConfig().harnessHome; return h ? rosterBackupDir(h) : null; },
   snapshotRoster: (reason) => roster.backupNow(reason)
+});
+
+// Floor backup, stage 3 (t-477 E3): the opt-in content an import writes into the
+// hive — memory.md, board.md, and cards through the ledger's own writer.
+registerFloorContentIpc({
+  ipcMain,
+  hiveRoot: () => hive.root(),
+  backupDir: () => { const h = readConfig().harnessHome; return h ? rosterBackupDir(h) : null; },
+  appendTasks: (incoming) => {
+    const ledger = hive.tasks() as { tasks?: HiveTask[] };
+    const current = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
+    const taken = new Set(current.map((t) => t?.id));
+    const fresh = incoming.filter((t) => !taken.has(t.id) && taken.add(t.id)) as HiveTask[];
+    if (fresh.length) hive.writeTasks([...current, ...fresh]);
+    return fresh.length;
+  },
+  commit: (message) => hive.commit(message)
 });
 
 // Claude accounts (t-480): list / add / register ~/.claude-alt / rename / remove /

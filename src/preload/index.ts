@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import type { FloorContentMode, FloorContentPlan, FloorContentResult } from '../shared/floorPackage';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
 import type { ClaudeProfilesListing, ProfileEdit } from '../main/claudeProfiles';
 export type { ClaudeProfile } from '../shared/claudeProfiles';
@@ -822,6 +823,11 @@ const api = {
    *  home's append-only backups; Replace goes on only on ok. */
   floorPreRestoreBackup: (text: string): Promise<{ ok: boolean; path?: string; rosterCopy?: string | null; error?: string }> =>
     ipcRenderer.invoke('floor:preRestoreBackup', text),
+  /** t-477 stage 3: write an import's opt-in content — memories for the agents it
+   *  added, the board, cards under new ids. Main re-checks the plan as untrusted;
+   *  merge keeps a memory/board that has content, replace backs it up first. */
+  floorApplyContent: (plan: FloorContentPlan, mode: FloorContentMode): Promise<FloorContentResult> =>
+    ipcRenderer.invoke('floor:applyContent', plan, mode),
 
   // ─── Claude accounts (t-480) ─────────────────────────────────────────────
   /** Profiles + login state (by file EXISTENCE only), the default, the CLI's own

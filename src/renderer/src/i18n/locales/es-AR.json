@@ -1630,7 +1630,20 @@
     "wizardImport": "Importar un piso…",
     "wizardImportDesc": "¿Venís de otra máquina? Traé sus agentes y ajustes — nada arranca hasta que lo restaures.",
     "wizardLoaded": "{{count}} agentes de {{file}} se suman cuando termines.",
-    "wizardClear": "no importar"
+    "wizardClear": "no importar",
+    "includeLabel": "Llevar también (cada uno apagado salvo que lo marques):",
+    "includeMemories": "la memoria de cada agente",
+    "includeBoard": "el board",
+    "includeTasks": "las tareas",
+    "contentTooBig": "demasiado grande para llevar, no se escribió nada: {{parts}}",
+    "contentInFile": "El archivo trae además — marcá lo que quieras traer:",
+    "useMemories": "{{count}} memorias — sólo para los agentes que suma esta importación; una que ya tiene notas se deja (sumar) o se respalda antes (reemplazar)",
+    "useBoard": "el board — si el de este piso tiene contenido se deja (sumar) o se respalda antes (reemplazar)",
+    "useTasks": "{{count}} tareas — entran con ids nuevos; no se pisa nada de acá",
+    "contentApplied": "Se trajo: {{memories}} memorias, {{tasks}} tareas, {{boards}} board.",
+    "contentKept": "Quedaron como estaban: {{list}}.",
+    "contentBackups": "Respaldado antes de pisar: {{list}}.",
+    "contentFailed": "El contenido no se trajo: {{error}}"
   },
   "deleteAgent": {
     "title": "¿BORRAR A {{name}}?",

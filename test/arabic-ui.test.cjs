@@ -287,6 +287,20 @@ const FLOOR_BACKUP_PENDING = [
   'floorBackup.wizardImportDesc',
   'floorBackup.wizardLoaded',
   'floorBackup.wizardClear',
+  // t-477 stage 3: the opt-in content boxes (memories, board, tasks) and their messages.
+  'floorBackup.includeLabel',
+  'floorBackup.includeMemories',
+  'floorBackup.includeBoard',
+  'floorBackup.includeTasks',
+  'floorBackup.contentTooBig',
+  'floorBackup.contentInFile',
+  'floorBackup.useMemories',
+  'floorBackup.useBoard',
+  'floorBackup.useTasks',
+  'floorBackup.contentApplied',
+  'floorBackup.contentKept',
+  'floorBackup.contentBackups',
+  'floorBackup.contentFailed',
 ];
 const UPDATES_PENDING = [
   'toast.downloadedTitle', 'toast.availableTitle', 'toast.restartHint', 'toast.manualHint',

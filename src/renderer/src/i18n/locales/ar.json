@@ -1630,7 +1630,20 @@
     "wizardImport": "Import a floor…",
     "wizardImportDesc": "Coming from another machine? Bring its agents and settings along — nothing starts until you restore it.",
     "wizardLoaded": "{{count}} agents from {{file}} are added when you finish.",
-    "wizardClear": "don't import"
+    "wizardClear": "don't import",
+    "includeLabel": "Also carry (each one off unless you tick it):",
+    "includeMemories": "each agent's memory",
+    "includeBoard": "the board",
+    "includeTasks": "the tasks",
+    "contentTooBig": "too big to carry, nothing was written: {{parts}}",
+    "contentInFile": "The file also carries — tick what to bring in:",
+    "useMemories": "{{count}} memories — only for the agents this import adds; one that already has notes is kept (merge) or backed up first (replace)",
+    "useBoard": "the board — kept if this floor's has content (merge), backed up first (replace)",
+    "useTasks": "{{count}} tasks — they come in under new ids; nothing here is overwritten",
+    "contentApplied": "Brought in: {{memories}} memories, {{tasks}} tasks, {{boards}} board.",
+    "contentKept": "Kept as they were: {{list}}.",
+    "contentBackups": "Backed up before overwriting: {{list}}.",
+    "contentFailed": "Content not brought in: {{error}}"
   },
   "deleteAgent": {
     "title": "DELETE {{name}}?",

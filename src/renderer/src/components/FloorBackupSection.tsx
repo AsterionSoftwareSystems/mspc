@@ -14,6 +14,11 @@
  * settings) is written to the home's append-only roster-backups/ first, and the
  * path is shown. That file is a normal package, so importing it with Replace puts
  * the old floor back.
+ *
+ * Stage 3: memories, board and tasks can ride along — three boxes on each side,
+ * all OFF by default (D1). The export reads exactly those files through the hive's
+ * own readers; the import writes them through main's floor:applyContent, which keeps
+ * (merge) or backs up first (replace) whatever already has content.
  */
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +32,8 @@ import { appTheme } from '@/design/theme';
 import { classifyEngineAvailability } from '@shared/engineAvailability';
 import {
   applyFloorMerge, buildFloorPackage, floorSettingsPatch, parseFloorPackage, planFloorMerge,
-  replaceBlockers, runFloorReplace, type FloorMergeRow, type FloorPackage
+  replaceBlockers, runFloorReplace, type FloorMergeRow, type FloorPackage,
+  contentParts, pickFloorContent, planFloorContent, type FloorContent, type FloorContentPart, type FloorContentResult
 } from '@shared/floorPackage';
 
 declare const __APP_VERSION__: string;
@@ -42,7 +48,7 @@ type Profiles = ReadonlyArray<{ id: string; label: string }>;
 type ConfigPatch = Parameters<typeof window.cth.updateConfig>[0];
 
 /** The floor as it is now, as a package: the export, and the pre-restore backup. */
-async function currentFloorPackage(profiles: Profiles): Promise<FloorPackage> {
+async function currentFloorPackage(profiles: Profiles, content?: FloorContent): Promise<FloorPackage> {
   const s = useStore.getState();
   const cfg = await window.cth.getConfig().catch(() => null);
   return buildFloorPackage({
@@ -53,6 +59,7 @@ async function currentFloorPackage(profiles: Profiles): Promise<FloorPackage> {
     platform: window.cth.platform,
     settings: cfg as unknown as Record<string, unknown> | null,
     appearance: { appSkin: appSkin(), appTheme: appTheme() },
+    content,
     profiles
   });
 }
@@ -103,6 +110,33 @@ function floorIds(mode: 'merge' | 'replace'): Set<string> {
 }
 
 const adds = (rows: FloorMergeRow[] | undefined): number => rows?.filter((r) => r.action === 'add').length ?? 0;
+
+// ─── stage 3: the opt-in content ─────────────────────────────────────────────
+
+const NO_PARTS: Record<FloorContentPart, boolean> = { memories: false, board: false, tasks: false };
+const anyPart = (p: Record<FloorContentPart, boolean>): boolean => p.memories || p.board || p.tasks;
+
+/** Export: read ONLY the ticked parts, through the hive's own readers — the
+ *  memory.md of each agent in the package, board.md, tasks.json. Never a folder. */
+async function readFloorContent(parts: Record<FloorContentPart, boolean>, ids: string[]): Promise<ReturnType<typeof pickFloorContent>> {
+  const [memories, board, tasks] = await Promise.all([
+    parts.memories ? Promise.all(ids.map(async (id) => ({ id, text: await window.cth.hiveMemory(id).catch(() => '') }))) : undefined,
+    parts.board ? window.cth.hiveBoard().catch(() => '') : undefined,
+    parts.tasks ? window.cth.hiveTasks().catch(() => undefined) : undefined
+  ]);
+  return pickFloorContent({ memories, board, tasks }, new Set(ids));
+}
+
+/** Import, after the agents: plan (only the ticked parts, memories only for the
+ *  agents this import added, cards under new ids) → main writes it. null = nothing to do. */
+async function applyImportedContent(pkg: FloorPackage, use: Record<FloorContentPart, boolean>, importedIds: ReadonlySet<string>, mode: 'merge' | 'replace'): Promise<FloorContentResult | null> {
+  if (!anyPart(use) || !pkg.content) return null;
+  const ledger = await window.cth.hiveTasks().catch(() => null) as { tasks?: Array<{ id?: unknown }> } | null;
+  const existingTaskIds = new Set((Array.isArray(ledger?.tasks) ? ledger.tasks : []).map((c) => String(c?.id)));
+  const plan = planFloorContent(pkg, { use, importedIds, existingTaskIds, stamp: new Date().toISOString().replace(/\D/g, '').slice(0, 14) });
+  if (!plan.memories.length && plan.board === undefined && !plan.tasks.length) return null;
+  return window.cth.floorApplyContent(plan, mode);
+}
 
 /** The remap table, shared by Settings and the wizard. */
 function FloorPlanTable({ rows, remap, onPick }: {
@@ -163,24 +197,48 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
   // D2: merge is preselected; replace is one deliberate click away.
   const [mode, setMode] = useState<'merge' | 'replace'>('merge');
   const [busy, setBusy] = useState(false);
+  // Stage 3 (D1): each content part is its own opt-in, all OFF by default — on the
+  // export, and again on the import (a file that carries memories brings none unticked).
+  const [include, setInclude] = useState<Record<FloorContentPart, boolean>>(NO_PARTS);
+  const [use, setUse] = useState<Record<FloorContentPart, boolean>>(NO_PARTS);
   const profiles = config.claudeProfiles ?? [];
 
+  const contentMsg = (r: FloorContentResult | null): string => {
+    if (!r) return '';
+    if (!r.ok) return ` ${t('floorBackup.contentFailed', { error: r.error ?? '' })}`;
+    let out = ` ${t('floorBackup.contentApplied', { memories: r.memories.length, tasks: r.tasks, boards: r.board ? 1 : 0 })}`;
+    if (r.kept.length) out += ` ${t('floorBackup.contentKept', { list: r.kept.join(', ') })}`;
+    if (r.backups.length) out += ` ${t('floorBackup.contentBackups', { list: r.backups.join(', ') })}`;
+    if (r.problems.length) out += ` ${t('floorBackup.contentFailed', { error: r.problems.join('; ') })}`;
+    return out;
+  };
+
   const exportFloor = async () => {
-    const pkg = await currentFloorPackage(profiles);
+    let content: FloorContent | undefined;
+    if (anyPart(include)) {
+      const s = useStore.getState();
+      const picked = await readFloorContent(include, [...s.agents, ...s.restorableAgents, ...s.archivedAgents].map((a) => a.id));
+      if (picked.tooBig.length) {
+        setMsg(t('floorBackup.exportFailed', { error: t('floorBackup.contentTooBig', { parts: picked.tooBig.join(', ') }) }));
+        return;
+      }
+      content = picked.content;
+    }
+    const pkg = await currentFloorPackage(profiles, content);
     const r = await window.cth.floorSaveFile(JSON.stringify(pkg, null, 2), `floor-${new Date().toISOString().slice(0, 10)}.mdfloor.json`);
     if (r.ok) setMsg(t('floorBackup.exported', { path: r.path ?? '' }));
     else if (!r.cancelled) setMsg(t('floorBackup.exportFailed', { error: r.error ?? '' }));
   };
 
   const importFloor = async () => {
-    setMsg(null); setPlan(null); setRemap({}); setMode('merge');
+    setMsg(null); setPlan(null); setRemap({}); setMode('merge'); setUse(NO_PARTS);
     const r = await loadFloorFile(new Set(profiles.map((pr) => pr.id)));
     if (!r.ok) {
       if (r.error !== undefined) setMsg(t('floorBackup.importFailed', { error: r.error }));
       return;
     }
     const rows = r.loaded.planFor(floorIds('merge'));
-    if (!adds(rows) && !adds(r.loaded.planFor(floorIds('replace'))) && !r.loaded.pkg.settings) {
+    if (!adds(rows) && !adds(r.loaded.planFor(floorIds('replace'))) && !r.loaded.pkg.settings && !r.loaded.pkg.content) {
       setMsg(t('floorBackup.nothing'));
       return;
     }
@@ -198,13 +256,15 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
     if (r.ok) setRemap((m) => ({ ...m, [id]: r.path }));
   };
 
-  const confirm = () => {
+  const confirm = async () => {
     if (!plan) return;
     const records = applyFloorMerge(plan.rows, remap);
     // Validated against this app's cast/accent/engine catalogs by parseFloorPackage.
     const added = useStore.getState().importRestorableAgents(records as unknown as Agent[]);
-    setPlan(null); setRemap({});
-    setMsg(t('floorBackup.done', { count: added.length }));
+    // Stage 3, after the agents: memories only for the ones just added.
+    const content = await applyImportedContent(plan.loaded.pkg, use, new Set(added), 'merge');
+    setPlan(null); setRemap({}); setUse(NO_PARTS);
+    setMsg(t('floorBackup.done', { count: added.length }) + contentMsg(content));
   };
 
   const confirmReplace = async () => {
@@ -215,26 +275,40 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
     const before = await currentFloorPackage(profiles);
     const records = applyFloorMerge(plan.rows, remap);
     const patch = floorSettingsPatch(plan.loaded.pkg);
+    let content: FloorContentResult | null = null;
     const r = await runFloorReplace({
       // FIRST, and awaited: nothing below runs unless this answered ok.
       backup: () => window.cth.floorPreRestoreBackup(JSON.stringify(before, null, 2)),
       apply: async () => {
         if (Object.keys(patch).length) await window.cth.updateConfig(patch as ConfigPatch);
         useStore.getState().replaceRestorableAgents(records as unknown as Agent[]);
+        // Stage 3, after the floor's backup and the agents: main backs up any
+        // memory/board it overwrites before writing it.
+        content = await applyImportedContent(plan.loaded.pkg, use, new Set(records.map((a) => a.id)), 'replace');
       }
     });
-    setBusy(false); setPlan(null); setRemap({}); setMode('merge');
+    setBusy(false); setPlan(null); setRemap({}); setMode('merge'); setUse(NO_PARTS);
     setMsg(r.ok
-      ? t('floorBackup.replaced', { count: records.length, path: r.backupPath })
+      ? t('floorBackup.replaced', { count: records.length, path: r.backupPath }) + contentMsg(content)
       : t('floorBackup.replaceFailed', { error: r.backupPath ? `${r.error} — ${r.backupPath}` : r.error }));
   };
 
   const settingsCount = Object.keys(plan?.loaded.pkg.settings ?? {}).length;
+  const inFile = contentParts(plan?.loaded.pkg.content);
 
   return (
     <div>
       <div style={headStyle}>{t('floorBackup.title')}</div>
       <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--cth-ink-700)', marginBottom: 8 }}>{t('floorBackup.desc')}</div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', fontSize: 12, marginBottom: 8 }}>
+        <span style={{ color: 'var(--cth-ink-500)' }}>{t('floorBackup.includeLabel')}</span>
+        {([['memories', t('floorBackup.includeMemories')], ['board', t('floorBackup.includeBoard')], ['tasks', t('floorBackup.includeTasks')]] as const).map(([k, label]) => (
+          <label key={k} style={{ display: 'flex', gap: 4, alignItems: 'baseline', cursor: 'pointer' }}>
+            <input type="checkbox" checked={include[k]} onChange={(e) => setInclude({ ...include, [k]: e.target.checked })} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <PixelButton variant="secondary" size="sm" onClick={() => { void exportFloor(); }}>{t('floorBackup.exportBtn')}</PixelButton>
         <PixelButton variant="secondary" size="sm" onClick={() => { void importFloor(); }}>{t('floorBackup.importBtn')}</PixelButton>
@@ -253,13 +327,26 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
               </label>
             ))}
             {settingsCount > 0 && <div style={{ color: 'var(--cth-ink-500)' }}>{t('floorBackup.settingsInFile', { count: settingsCount })}</div>}
+            {inFile.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 }}>
+                <span style={{ color: 'var(--cth-ink-500)' }}>{t('floorBackup.contentInFile')}</span>
+                {inFile.map((k) => (
+                  <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'baseline', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={use[k]} onChange={(e) => setUse({ ...use, [k]: e.target.checked })} />
+                    <span>{k === 'memories' ? t('floorBackup.useMemories', { count: plan.loaded.pkg.content?.memories?.length ?? 0 })
+                      : k === 'board' ? t('floorBackup.useBoard')
+                        : t('floorBackup.useTasks', { count: plan.loaded.pkg.content?.tasks?.length ?? 0 })}</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
           <FloorPlanTable rows={plan.rows} remap={remap} onPick={(id) => { void pickFolder(id); }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             {mode === 'merge'
-              ? <PixelButton variant="primary" size="sm" onClick={confirm}>{t('floorBackup.confirm', { count: adds(plan.rows) })}</PixelButton>
+              ? <PixelButton variant="primary" size="sm" onClick={() => { void confirm(); }}>{t('floorBackup.confirm', { count: adds(plan.rows) })}</PixelButton>
               : <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => { void confirmReplace(); }}>{t('floorBackup.confirmReplace', { count: adds(plan.rows) })}</PixelButton>}
-            <PixelButton variant="ghost" size="sm" onClick={() => { setPlan(null); setRemap({}); setMode('merge'); }}>{t('floorBackup.cancel')}</PixelButton>
+            <PixelButton variant="ghost" size="sm" onClick={() => { setPlan(null); setRemap({}); setMode('merge'); setUse(NO_PARTS); }}>{t('floorBackup.cancel')}</PixelButton>
           </div>
         </div>
       )}

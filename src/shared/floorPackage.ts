@@ -1,6 +1,8 @@
 // Floor backup/restore — stage 1: the ROSTER travels; stage 2: a WHITELIST of
 // settings travels too, and an import can REPLACE the floor (always after a
 // backup of the current one). t-477; design by Jim, D1–D5 approved by Nicolás.
+// Stage 3: each agent's memory.md, board.md and tasks.json can travel too —
+// each its own opt-in, all off by default (D1).
 //
 // One auditable JSON file. A user can open it and SEE that no secret is in it
 // before mailing it to themselves; that is why it is plain JSON, not a zip.
@@ -22,8 +24,9 @@ import { isAgentProvider, isGodEligible, type AgentProvider } from './agentProvi
 
 export const FLOOR_FORMAT = 'msp-floor';
 export const FLOOR_SCHEMA_VERSION = 1;
-/** Jim §5.2: a stage-1 package is tens of KB; 5 MB is generous and still bounded. */
-export const MAX_FLOOR_BYTES = 5 * 1024 * 1024;
+/** Jim §5.2: a stage-1 package is tens of KB; with stage 3's memories (≤ 256 KB
+ *  each, CONTENT_CAP) it is a few MB — 16 MB is generous and still bounded. */
+export const MAX_FLOOR_BYTES = 16 * 1024 * 1024;
 const MAX_AGENTS = 1000;
 
 /** The account as it travels: an id and what the user called it. NEVER the
@@ -67,6 +70,8 @@ export interface FloorPackage {
   floor: { godId?: string; agents: FloorAgent[]; archived: FloorAgent[] };
   /** Stage 2: whitelisted config.json settings (FLOOR_SETTINGS). Absent = none. */
   settings?: FloorSettings;
+  /** Stage 3: opt-in memories/board/tasks (FloorContent). Absent = none. */
+  content?: FloorContent;
 }
 
 /** The whitelist, as data, so the test can pin it and nothing can add to it by accident. */
@@ -206,6 +211,8 @@ export function buildFloorPackage(input: {
   settings?: Readonly<Record<string, unknown>> | null;
   /** The live skin/theme, which win over config's copy of them. */
   appearance?: { appSkin?: unknown; appTheme?: unknown };
+  /** Stage 3: only the parts the user ticked, from pickFloorContent. */
+  content?: FloorContent;
 }): FloorPackage {
   const labels = new Map((input.profiles ?? []).map((p) => [p.id, p.label]));
   const labelOf = (id: string): string | undefined => labels.get(id);
@@ -217,6 +224,14 @@ export function buildFloorPackage(input: {
   if (look.appSkin !== undefined) settings.appSkin = look.appSkin;
   if (look.appTheme !== undefined) settings.appTheme = look.appTheme;
   const hasSettings = Object.keys(settings).length > 0;
+  // Rebuilt from known keys even here: whatever the caller handed in, only the
+  // whitelist reaches the file, and only for agents the package carries.
+  let content: FloorContent | undefined;
+  if (input.content) {
+    const got = contentFrom(input.content, new Set([...agents, ...archived].map((a) => a.id)));
+    if (typeof got === 'string') throw new Error(got);
+    if (contentParts(got).length) content = got;
+  }
   return {
     manifest: {
       format: FLOOR_FORMAT,
@@ -224,11 +239,12 @@ export function buildFloorPackage(input: {
       appVersion: input.appVersion,
       createdAt: (input.now ?? new Date()).toISOString(),
       sourcePlatform: input.platform,
-      sections: hasSettings ? ['floor', 'settings'] : ['floor'],
+      sections: ['floor', ...(hasSettings ? ['settings'] : []), ...contentParts(content)],
       counts: { agents: agents.length, archived: archived.length }
     },
     floor: { ...(input.godId ? { godId: input.godId } : {}), agents, archived },
-    ...(hasSettings ? { settings } : {})
+    ...(hasSettings ? { settings } : {}),
+    ...(content ? { content } : {})
   };
 }
 
@@ -347,6 +363,14 @@ export function parseFloorPackage(text: string, cats: FloorCatalogs, maxBytes = 
     if (typeof got === 'string') return { ok: false, error: `archived ${got}` };
     archived.push(got);
   }
+  // Stage 3: content is untrusted like everything else — caps, shape, whitelist,
+  // and a memory only for an agent this package carries. `null` = no content (Jim §2).
+  let content: FloorContent | undefined;
+  if (r.content !== undefined && r.content !== null) {
+    const got = contentFrom(r.content, new Set([...agents, ...archived].map((a) => a.id)));
+    if (typeof got === 'string') return { ok: false, error: got };
+    if (contentParts(got).length) content = got;
+  }
   const godId = typeof f.godId === 'string' && AGENT_ID_RE.test(f.godId) ? f.godId : undefined;
   return {
     ok: true,
@@ -356,13 +380,332 @@ export function parseFloorPackage(text: string, cats: FloorCatalogs, maxBytes = 
         appVersion: typeof m.appVersion === 'string' ? m.appVersion.slice(0, 40) : '?',
         createdAt: typeof m.createdAt === 'string' ? m.createdAt.slice(0, 40) : '',
         sourcePlatform: typeof m.sourcePlatform === 'string' ? m.sourcePlatform.slice(0, 20) : '?',
-        sections: settings ? ['floor', 'settings'] : ['floor'],
+        sections: ['floor', ...(settings ? ['settings'] : []), ...contentParts(content)],
         counts: { agents: agents.length, archived: archived.length }
       },
       floor: { ...(godId ? { godId } : {}), agents, archived },
-      ...(settings ? { settings } : {})
+      ...(settings ? { settings } : {}),
+      ...(content ? { content } : {})
     }
   };
+}
+
+// ─── content (stage 3 — opt-in: memories, board, tasks) ───────────────────────
+//
+// Each part is its own checkbox and all are OFF by default (Jim D1): a memory is
+// free text an agent wrote, and may quote paths, project names or pasted
+// material. Nothing here is a secret by design, and the whole-package secret scan
+// still runs over every byte of it — a memory holding a token-shaped value makes
+// the export refuse and the import reject the WHOLE package, never a silent
+// filter.
+//
+// Still one JSON file, not the zip Jim's §2 sketched for this stage: a zip needs
+// a dependency, and D3's reason for JSON — a user can open the file and audit it
+// before mailing it — holds with the memories inside.
+
+export const FLOOR_CONTENT_PARTS = ['memories', 'board', 'tasks'] as const;
+export type FloorContentPart = typeof FLOOR_CONTENT_PARTS[number];
+
+/** Bytes and counts. A memory's budget is 128 KB (config.ts reflect*), condensed
+ *  at half of it; twice the budget leaves room for a floor that has not condensed. */
+export const CONTENT_CAP = {
+  memory: 256 * 1024, board: 512 * 1024, tasks: 5000, text: 20000, title: 500,
+  deps: 100, humanQA: 200, stamp: 40, taskId: 128
+} as const;
+
+export interface FloorMemory { id: string; text: string }
+export interface FloorTaskQA { q: string; a?: string; askedAt?: string; answeredAt?: string; dismissedAt?: string }
+export type FloorTaskStatus = 'todo' | 'doing' | 'blocked' | 'done';
+/** A task card as it travels. NOT its Slack thread (another workspace's ids), NOT
+ *  its webhook tokenHash (a capability of THIS machine's endpoint), nothing else
+ *  a writer added to the card. */
+export interface FloorTask {
+  id: string; title: string; description?: string; assignee?: string; status: FloorTaskStatus;
+  dependsOn: string[]; priority: number; createdAt: string; humanQA?: FloorTaskQA[]; result?: string;
+}
+export interface FloorContent { memories?: FloorMemory[]; board?: string; tasks?: FloorTask[] }
+
+/** The whitelists, as data, so the test can pin them. */
+export const FLOOR_TASK_FIELDS = ['id', 'title', 'description', 'assignee', 'status', 'dependsOn', 'priority', 'createdAt', 'humanQA', 'result'] as const;
+export const FLOOR_TASK_QA_FIELDS = ['q', 'a', 'askedAt', 'answeredAt', 'dismissedAt'] as const;
+const TASK_STATUS: readonly string[] = ['todo', 'doing', 'blocked', 'done'];
+/** A card id is data inside tasks.json, never a path: 1-128 characters, none of
+ *  them a control character. */
+const isCardId = (s: string): boolean => s.length >= 1 && s.length <= CONTENT_CAP.taskId
+  && [...s].every((ch) => { const c = ch.charCodeAt(0); return c >= 32 && c !== 127; });
+const bytesOf = (s: string): number => new TextEncoder().encode(s).length;
+
+export function contentParts(c: FloorContent | undefined): FloorContentPart[] {
+  return c ? FLOOR_CONTENT_PARTS.filter((p) => c[p] !== undefined) : [];
+}
+
+/** What the renderer read (memory.md per agent, board.md, tasks.json), before the whitelist. */
+export interface FloorContentSource {
+  memories?: ReadonlyArray<{ id: string; text: unknown }>;
+  board?: unknown;
+  tasks?: unknown;
+}
+
+/** One card, field by field (export). Normalises what the kanban tolerates; a
+ *  text over its cap is reported, never cut. */
+function pickTask(r: Record<string, unknown>, tooBig: string[]): FloorTask {
+  const id = r.id as string;
+  const txt = (v: unknown, cap: number, what: string): string | undefined => {
+    if (typeof v !== 'string' || !v.length) return undefined;
+    if (v.length > cap) { tooBig.push(`task ${id} (${what})`); return undefined; }
+    return v;
+  };
+  const t: FloorTask = {
+    id,
+    title: txt(r.title, CONTENT_CAP.title, 'title') ?? id,
+    status: TASK_STATUS.includes(r.status as string) ? (r.status as FloorTaskStatus) : 'todo',
+    dependsOn: Array.isArray(r.dependsOn)
+      ? r.dependsOn.filter((d): d is string => typeof d === 'string' && isCardId(d)).slice(0, CONTENT_CAP.deps) : [],
+    priority: typeof r.priority === 'number' && Number.isFinite(r.priority) ? r.priority : 0,
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt.slice(0, CONTENT_CAP.stamp) : ''
+  };
+  const description = txt(r.description, CONTENT_CAP.text, 'description'); if (description) t.description = description;
+  const result = txt(r.result, CONTENT_CAP.text, 'result'); if (result) t.result = result;
+  if (typeof r.assignee === 'string' && AGENT_ID_RE.test(r.assignee)) t.assignee = r.assignee;
+  if (Array.isArray(r.humanQA)) {
+    if (r.humanQA.length > CONTENT_CAP.humanQA) tooBig.push(`task ${id} (${r.humanQA.length} questions)`);
+    else {
+      const qa: FloorTaskQA[] = [];
+      for (const e of r.humanQA) {
+        if (!e || typeof e !== 'object' || typeof (e as { q?: unknown }).q !== 'string') continue;
+        const q = e as Record<string, unknown>;
+        const entry: FloorTaskQA = { q: txt(q.q, CONTENT_CAP.text, 'question') ?? '' };
+        const a = txt(q.a, CONTENT_CAP.text, 'answer'); if (a) entry.a = a;
+        for (const k of ['askedAt', 'answeredAt', 'dismissedAt'] as const) {
+          if (typeof q[k] === 'string') entry[k] = (q[k] as string).slice(0, CONTENT_CAP.stamp);
+        }
+        qa.push(entry);
+      }
+      if (qa.length) t.humanQA = qa;
+    }
+  }
+  return t;
+}
+
+/** Export side: only the parts the caller read (= the boxes the user ticked), each
+ *  through its whitelist. A memory only for an agent the package carries. Anything
+ *  over its cap lands in `tooBig` and the caller refuses the export — content is
+ *  never truncated in silence. `dropped` = cards without a usable id. */
+export function pickFloorContent(src: FloorContentSource, packageIds: ReadonlySet<string>): { content?: FloorContent; tooBig: string[]; dropped: number } {
+  const tooBig: string[] = [];
+  let dropped = 0;
+  const c: FloorContent = {};
+  if (src.memories) {
+    const mem: FloorMemory[] = [];
+    const seen = new Set<string>();
+    for (const m of src.memories) {
+      if (!packageIds.has(m.id) || seen.has(m.id) || typeof m.text !== 'string' || !m.text.trim()) continue;
+      seen.add(m.id);
+      if (bytesOf(m.text) > CONTENT_CAP.memory) { tooBig.push(`memory of ${m.id}`); continue; }
+      mem.push({ id: m.id, text: m.text });
+    }
+    if (mem.length) c.memories = mem;
+  }
+  if (typeof src.board === 'string' && src.board.trim()) {
+    if (bytesOf(src.board) > CONTENT_CAP.board) tooBig.push('board.md');
+    else c.board = src.board;
+  }
+  if (src.tasks !== undefined) {
+    const ledger = src.tasks as { tasks?: unknown } | unknown[] | null;
+    const list: unknown[] = Array.isArray(ledger) ? ledger : (ledger && Array.isArray(ledger.tasks) ? ledger.tasks : []);
+    if (list.length > CONTENT_CAP.tasks) tooBig.push(`tasks.json (${list.length} cards)`);
+    else {
+      const tasks: FloorTask[] = [];
+      const ids = new Set<string>();
+      for (const raw of list) {
+        const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+        if (!r || typeof r.id !== 'string' || !isCardId(r.id) || ids.has(r.id)) { dropped += 1; continue; }
+        ids.add(r.id);
+        tasks.push(pickTask(r, tooBig));
+      }
+      if (tasks.length) c.tasks = tasks;
+    }
+  }
+  return { ...(contentParts(c).length ? { content: c } : {}), tooBig, dropped };
+}
+
+/** One card from an untrusted package: every field checked, an unknown field is a
+ *  refusal (the export is a whitelist, so a package from this app has none). */
+function taskFrom(raw: unknown, i: number): FloorTask | string {
+  const where = `content.tasks #${i + 1}`;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return `${where} is not an object`;
+  const r = raw as Record<string, unknown>;
+  const extra = Object.keys(r).find((k) => !(FLOOR_TASK_FIELDS as readonly string[]).includes(k));
+  if (extra !== undefined) return `${where}: ${extra} is not a field a floor package carries`;
+  if (typeof r.id !== 'string' || !isCardId(r.id)) return `${where}: no usable id`;
+  const at = `${where} (${r.id})`;
+  if (typeof r.title !== 'string' || !r.title.trim() || r.title.length > CONTENT_CAP.title) return `${at}: no title, or a title over ${CONTENT_CAP.title} characters`;
+  if (!TASK_STATUS.includes(r.status as string)) return `${at}: status "${String(r.status)}" is not todo/doing/blocked/done`;
+  if (!Array.isArray(r.dependsOn) || r.dependsOn.length > CONTENT_CAP.deps
+    || !r.dependsOn.every((d) => typeof d === 'string' && isCardId(d))) return `${at}: dependsOn is not a list of card ids`;
+  if (typeof r.priority !== 'number' || !Number.isFinite(r.priority)) return `${at}: priority is not a number`;
+  if (typeof r.createdAt !== 'string' || r.createdAt.length > CONTENT_CAP.stamp) return `${at}: createdAt is not a date`;
+  for (const k of ['description', 'result'] as const) {
+    if (r[k] !== undefined && (typeof r[k] !== 'string' || (r[k] as string).length > CONTENT_CAP.text)) return `${at}: ${k} is not text, or over ${CONTENT_CAP.text} characters`;
+  }
+  if (r.assignee !== undefined && (typeof r.assignee !== 'string' || !AGENT_ID_RE.test(r.assignee))) return `${at}: assignee is not an agent id`;
+  const t: FloorTask = {
+    id: r.id, title: r.title, status: r.status as FloorTaskStatus,
+    dependsOn: (r.dependsOn as string[]).map((d) => d), priority: r.priority, createdAt: r.createdAt
+  };
+  if (typeof r.description === 'string' && r.description) t.description = r.description;
+  if (typeof r.result === 'string' && r.result) t.result = r.result;
+  if (typeof r.assignee === 'string') t.assignee = r.assignee;
+  if (r.humanQA !== undefined) {
+    if (!Array.isArray(r.humanQA) || r.humanQA.length > CONTENT_CAP.humanQA) return `${at}: humanQA is not a list of at most ${CONTENT_CAP.humanQA}`;
+    const qa: FloorTaskQA[] = [];
+    for (const e of r.humanQA) {
+      if (!e || typeof e !== 'object' || Array.isArray(e)) return `${at}: a humanQA entry is not an object`;
+      const q = e as Record<string, unknown>;
+      const bad = Object.keys(q).find((k) => !(FLOOR_TASK_QA_FIELDS as readonly string[]).includes(k));
+      if (bad !== undefined) return `${at}: humanQA.${bad} is not a field a floor package carries`;
+      if (typeof q.q !== 'string' || q.q.length > CONTENT_CAP.text) return `${at}: a humanQA question is not text, or too long`;
+      const entry: FloorTaskQA = { q: q.q };
+      if (q.a !== undefined) {
+        if (typeof q.a !== 'string' || q.a.length > CONTENT_CAP.text) return `${at}: a humanQA answer is not text, or too long`;
+        entry.a = q.a;
+      }
+      for (const k of ['askedAt', 'answeredAt', 'dismissedAt'] as const) {
+        if (q[k] === undefined) continue;
+        if (typeof q[k] !== 'string' || (q[k] as string).length > CONTENT_CAP.stamp) return `${at}: humanQA.${k} is not a date`;
+        entry[k] = q[k] as string;
+      }
+      qa.push(entry);
+    }
+    if (qa.length) t.humanQA = qa;
+  }
+  return t;
+}
+
+/** Validate untrusted content and build it again from known keys. `packageIds`:
+ *  a memory must belong to an agent the package carries (null = the main process,
+ *  which re-checks a plan and has no package — ids are still folder-name safe). */
+export function contentFrom(raw: unknown, packageIds: ReadonlySet<string> | null): FloorContent | string {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'content is not an object';
+  const r = raw as Record<string, unknown>;
+  const extra = Object.keys(r).find((k) => !(FLOOR_CONTENT_PARTS as readonly string[]).includes(k));
+  if (extra !== undefined) return `content.${extra} is not a part a floor package carries`;
+  const out: FloorContent = {};
+  if (r.memories !== undefined) {
+    if (!Array.isArray(r.memories) || r.memories.length > MAX_AGENTS) return `content.memories is not a list of at most ${MAX_AGENTS}`;
+    const seen = new Set<string>();
+    const mem: FloorMemory[] = [];
+    for (const [i, m] of r.memories.entries()) {
+      const where = `content.memories #${i + 1}`;
+      if (!m || typeof m !== 'object' || Array.isArray(m) || Object.keys(m).some((k) => k !== 'id' && k !== 'text')) return `${where} must be exactly {id, text}`;
+      const { id, text } = m as { id: unknown; text: unknown };
+      if (typeof id !== 'string' || !AGENT_ID_RE.test(id) || id.includes('..')) return `${where}: its id is not a safe folder name`;
+      if (packageIds && !packageIds.has(id)) return `${where} (${id}): no agent with that id in the package`;
+      if (seen.has(id)) return `${where} (${id}): a second memory for the same agent`;
+      if (typeof text !== 'string') return `${where} (${id}): its text is not text`;
+      const n = bytesOf(text);
+      if (n > CONTENT_CAP.memory) return `${where} (${id}): ${n} bytes; a memory is at most ${CONTENT_CAP.memory}`;
+      seen.add(id);
+      mem.push({ id, text });
+    }
+    out.memories = mem;
+  }
+  if (r.board !== undefined) {
+    if (typeof r.board !== 'string') return 'content.board is not text';
+    const n = bytesOf(r.board);
+    if (n > CONTENT_CAP.board) return `content.board is ${n} bytes; a board is at most ${CONTENT_CAP.board}`;
+    out.board = r.board;
+  }
+  if (r.tasks !== undefined) {
+    if (!Array.isArray(r.tasks) || r.tasks.length > CONTENT_CAP.tasks) return `content.tasks is not a list of at most ${CONTENT_CAP.tasks} cards`;
+    const ids = new Set<string>();
+    const tasks: FloorTask[] = [];
+    for (const [i, raw] of r.tasks.entries()) {
+      const got = taskFrom(raw, i);
+      if (typeof got === 'string') return got;
+      if (ids.has(got.id)) return `content.tasks: card id "${got.id}" appears twice`;
+      ids.add(got.id);
+      tasks.push(got);
+    }
+    out.tasks = tasks;
+  }
+  return out;
+}
+
+/** What an import writes: memories ONLY for agents this import added (Jim: never
+ *  towards an agent already here), the board, and the cards under NEW ids — a
+ *  card on this floor is never overwritten, and dependsOn follows the renumbering
+ *  (a dependency outside the package is dropped). Each part only if its box is ticked. */
+export interface FloorContentPlan { memories: FloorMemory[]; board?: string; tasks: FloorTask[] }
+
+export function planFloorContent(pkg: FloorPackage, o: {
+  use: Partial<Record<FloorContentPart, boolean>>;
+  importedIds: ReadonlySet<string>;
+  existingTaskIds: ReadonlySet<string>;
+  stamp: string;
+}): FloorContentPlan {
+  const c = pkg.content ?? {};
+  const memories = o.use.memories === true
+    ? (c.memories ?? []).filter((m) => o.importedIds.has(m.id)).map((m) => ({ id: m.id, text: m.text })) : [];
+  const tasks: FloorTask[] = [];
+  if (o.use.tasks === true && c.tasks?.length) {
+    const taken = new Set(o.existingTaskIds);
+    const renamed = new Map<string, string>();
+    for (const t of c.tasks) {
+      let id = `imp-${o.stamp}-${t.id}`.slice(0, CONTENT_CAP.taskId);
+      for (let n = 2; taken.has(id); n += 1) id = `imp-${o.stamp}-${n}-${t.id}`.slice(0, CONTENT_CAP.taskId);
+      taken.add(id); renamed.set(t.id, id);
+    }
+    for (const t of c.tasks) {
+      const copy: FloorTask = {
+        id: renamed.get(t.id) as string, title: t.title, status: t.status, priority: t.priority, createdAt: t.createdAt,
+        dependsOn: t.dependsOn.filter((d) => renamed.has(d)).map((d) => renamed.get(d) as string)
+      };
+      if (t.description) copy.description = t.description;
+      if (t.result) copy.result = t.result;
+      if (t.assignee) copy.assignee = t.assignee;
+      if (t.humanQA) copy.humanQA = t.humanQA.map((q) => {
+        const e: FloorTaskQA = { q: q.q };
+        if (q.a !== undefined) e.a = q.a;
+        if (q.askedAt !== undefined) e.askedAt = q.askedAt;
+        if (q.answeredAt !== undefined) e.answeredAt = q.answeredAt;
+        if (q.dismissedAt !== undefined) e.dismissedAt = q.dismissedAt;
+        return e;
+      });
+      tasks.push(copy);
+    }
+  }
+  return { memories, ...(o.use.board === true && c.board !== undefined ? { board: c.board } : {}), tasks };
+}
+
+export type FloorContentMode = 'merge' | 'replace';
+
+/** What the main process did with a plan. `kept`: targets that already had
+ *  content and were left as they were (merge); `backups`: files written before an
+ *  overwrite (replace). */
+export interface FloorContentResult {
+  ok: boolean;
+  error?: string;
+  memories: string[];
+  board: boolean;
+  tasks: number;
+  kept: string[];
+  backups: string[];
+  problems: string[];
+}
+
+/** The main process re-checks the renderer's plan as untrusted: size, secrets,
+ *  shape — the same validators the import uses. */
+export function checkContentPayload(payload: unknown): { ok: true; plan: FloorContentPlan } | { ok: false; error: string } {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { ok: false, error: 'not a content plan' };
+  let text: string;
+  try { text = JSON.stringify(payload); } catch { return { ok: false, error: 'not a content plan' }; }
+  if (bytesOf(text) > MAX_FLOOR_BYTES) return { ok: false, error: `the plan is over ${MAX_FLOOR_BYTES} bytes` };
+  const hits = findSecretShapes(payload);
+  if (hits.length) return { ok: false, error: `REJECTED: secret-shaped data at ${hits.slice(0, 3).join(', ')}` };
+  const c = contentFrom(payload, null);
+  if (typeof c === 'string') return { ok: false, error: c };
+  return { ok: true, plan: { memories: c.memories ?? [], ...(c.board !== undefined ? { board: c.board } : {}), tasks: c.tasks ?? [] } };
 }
 
 // ─── merge plan ────────────────────────────────────────────────────────────
