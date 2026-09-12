@@ -117,6 +117,8 @@ STUBS['@shared/imeGuard'] = { isComposingKey: () => false };
 STUBS['@/i18n/platformCopy'] = { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' };
 // t-505 stage 3: CommandCenterPanel's tab row now branches on this hook.
 STUBS['@/design/skin'] = { useAppSkin: () => 'office' };
+// t-532: the Pro card tails (a hook that reads the terminal pool) are off in office.
+STUBS['@/hooks/useTerminalTails'] = { useTerminalTails: () => ({}) };
 STUBS['@/store/config'] = {
   buildSpawnCommand: () => '', decodeProviderModel: () => null,
   encodeProviderModel: () => '', inferAgentProvider: () => 'claude',

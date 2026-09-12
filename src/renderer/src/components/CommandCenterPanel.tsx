@@ -12,6 +12,7 @@ import { PtyTerminalView } from './PtyTerminalView';
 import { MessageQueueComposer } from './MessageQueueComposer';
 import { TasksKanban, taskCounts, waitsOnHuman, useHiveTasks, type HiveTask } from './TasksKanban';
 import { whenVisible } from '@/hooks/whenVisible';
+import { useTerminalTails } from '@/hooks/useTerminalTails';
 import { AskMeTab } from './AskMeTab';
 import { TriggersTab } from './triggers/TriggersTab';
 import { TriggerHistoryTab } from './triggers/TriggerHistoryTab';
@@ -556,6 +557,9 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
   const agents = useStore((s) => s.agents);
   const godName = agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
   const select = useStore((s) => s.select);
+  // t-532: the live terminal tail of every agent card, Pro only (see
+  // useTerminalTails). Off in the other skins: no interval, no reads.
+  const terminalTails = useTerminalTails(agents.flatMap((a) => (a.ptyId ? [a.ptyId] : [])), skin === 'professional');
   const updateAgent = useStore((s) => s.updateAgent);
   const toolCounts = useStore((s) => s.toolCounts);
   // Live OpenTelemetry per agent — merged into each agent card below (the old
@@ -975,6 +979,41 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
               <TokenLimitEditor value={agentCap} onSet={(t) => setAgentCap(a.id, t)} />
             </div>
             <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
+            {/* t-532 (Pro only): the agent's ticket in mono, the frames' "N tok" chip,
+                and a live 3-line tail of its terminal, read as plain text from
+                its OWN pooled xterm (keyed by its own ptyId), never a new one. */}
+            {skin === 'professional' && (() => {
+              const ticket = tasks.find((tk) => tk.assignee === a.id && tk.status === 'doing');
+              const tail = a.ptyId ? terminalTails[a.ptyId] ?? [] : [];
+              return (
+                <>
+                  {ticket && (
+                    <div title={`${ticket.id} ${ticket.title}`} style={{
+                      fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)',
+                      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                      padding: '3px 6px', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                    }}>{ticket.id} {ticket.title}</div>
+                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{
+                      fontFamily: 'var(--cth-font-display)', fontSize: 9, letterSpacing: '0.04em',
+                      textTransform: 'uppercase', color: 'var(--cth-ink-500)'
+                    }}>{t('commandCenter.tabs.terminal')}</span>
+                    <span style={{
+                      marginLeft: 'auto', fontFamily: 'var(--cth-font-mono)', fontSize: 10, lineHeight: '16px',
+                      padding: '0 6px', background: 'var(--cth-paper-200)',
+                      boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-700)'
+                    }}>{fmtTokens(tokens)} {t('costHud.tok')}</span>
+                  </div>
+                  <pre style={{
+                    margin: 0, height: 46, boxSizing: 'border-box', padding: '2px 6px', overflow: 'hidden',
+                    fontFamily: 'var(--cth-font-mono)', fontSize: 10, lineHeight: '14px', whiteSpace: 'pre',
+                    color: 'var(--cth-ink-700)', background: 'var(--cth-surface-card)',
+                    boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                  }}>{tail.join('\n')}</pre>
+                </>
+              );
+            })()}
             {/* Live telemetry (folded in from the old Fleet tab) */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {hasSpark ? (

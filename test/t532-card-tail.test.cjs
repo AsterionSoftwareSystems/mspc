@@ -1,0 +1,94 @@
+'use strict';
+
+/**
+ * t-532 stage 2 — the Pro monitor's agent cards render the ticket in mono, the
+ * frames' "N tok" chip and a live 3-line terminal tail. Pro only: everything
+ * else in CommandCenterPanel.tsx is byte-identical to the file this stage was
+ * built on (sha256 below, of fac2fc7's CommandCenterPanel.tsx).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/CommandCenterPanel.tsx'), 'utf8');
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const PRE_T532_SHA256 = 'd5bd25d25e602c0ffa7380b42b55d01309e0d7c89af3ceaa8c4f36aa808feb81';
+
+const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
+const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';
+const BLOCK_START = '            {/* t-532 (Pro only): the agent\'s ticket in mono';
+const BLOCK_END = '            })()}\n';
+
+function region(s, startMark, endMark) {
+  const a = s.indexOf(startMark);
+  assert.ok(a >= 0, `missing ${startMark.slice(0, 40)}`);
+  const b = s.indexOf(endMark, a);
+  assert.ok(b > a, 'unterminated region');
+  return [a, b + endMark.length];
+}
+function strip(s) {
+  let out = s.replace(IMPORT, '');
+  const [h0, h1] = region(out, HOOK_START, "skin === 'professional');\n");
+  out = out.slice(0, h0) + out.slice(h1);
+  const [b0, b1] = region(out, BLOCK_START, BLOCK_END);
+  return out.slice(0, b0) + out.slice(b1);
+}
+const block = () => { const [a, b] = region(src, BLOCK_START, BLOCK_END); return src.slice(a, b); };
+const floorTab = () => src.slice(src.indexOf('function FloorTab('), src.indexOf('// ─── ', src.indexOf('function FloorTab(')) >>> 0 || undefined);
+
+test('t532: stripping every t-532 edit reconstructs fac2fc7\'s CommandCenterPanel.tsx byte-for-byte (other skins untouched)', () => {
+  assert.equal(sha256(strip(src)), PRE_T532_SHA256);
+});
+
+test('t532 NEGATIVE CONTROL: the reconstruction notices an edit outside the t-532 regions', () => {
+  const touched = src.replace("{t('commandCenter.agents')}", "{t('commandCenter.agents') + ''}");
+  assert.notEqual(touched, src, 'the control edit must land');
+  assert.notEqual(sha256(strip(touched)), PRE_T532_SHA256);
+});
+
+test('t532: the card block renders only under the Pro skin', () => {
+  assert.ok(block().includes("{skin === 'professional' && (() => {"));
+});
+
+test('t532: the tails poll only under Pro, from inside FloorTab', () => {
+  const ft = floorTab();
+  assert.match(ft, /const terminalTails = useTerminalTails\(agents\.flatMap\(\(a\) => \(a\.ptyId \? \[a\.ptyId\] : \[\]\)\), skin === 'professional'\);/);
+});
+
+test('t532: each card reads the tail of ITS OWN pty, never a neighbour\'s', () => {
+  assert.match(block(), /const tail = a\.ptyId \? terminalTails\[a\.ptyId\] \?\? \[\] : \[\];/);
+});
+
+test('t532: the ticket is the agent\'s own card in progress on the task board, shown as "id title"', () => {
+  const b = block();
+  assert.match(b, /tasks\.find\(\(tk\) => tk\.assignee === a\.id && tk\.status === 'doing'\)/);
+  assert.match(b, /\{ticket\.id\} \{ticket\.title\}/);
+  assert.match(b, /fontFamily: 'var\(--cth-font-mono\)', fontSize: 11/);
+});
+
+test('t532: the "N tok" chip shows the same per-agent token number the card already computes', () => {
+  assert.match(block(), /\{fmtTokens\(tokens\)\} \{t\('costHud\.tok'\)\}/);
+});
+
+test('t532: the tail box is 3 lines tall, plain text, and no terminal is built for it', () => {
+  const b = block();
+  assert.match(b, /height: 46, boxSizing: 'border-box', padding: '2px 6px'/);
+  assert.match(b, /lineHeight: '14px'/);
+  assert.match(b, /\{tail\.join\('\\n'\)\}<\/pre>/);
+  assert.doesNotMatch(b, /acquireTerminal|new Terminal|PtyTerminalView|dangerouslySetInnerHTML/);
+});
+
+test('t532: no Prompt button and no "Add a ticket" (left out, as god confirmed)', () => {
+  assert.doesNotMatch(block(), /Prompt|addTicket|Add a ticket/);
+});
+
+test('t532: every label reuses an existing i18n key (no new strings for ar/zh to chase)', () => {
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
+  assert.equal(typeof en.commandCenter.tabs.terminal, 'string');
+  assert.equal(typeof en.costHud.tok, 'string');
+  const keys = [...block().matchAll(/t\('([^']+)'\)/g)].map((m) => m[1]);
+  assert.deepEqual(keys.sort(), ['commandCenter.tabs.terminal', 'costHud.tok']);
+});

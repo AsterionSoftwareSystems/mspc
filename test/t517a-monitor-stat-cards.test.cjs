@@ -159,6 +159,27 @@ function reconstructPreT517a(source) {
     s = s.slice(0, start) + s.slice(end);
   }
 
+  // R7 (t-532): the Pro card tails, three pure additions OUTSIDE every t-517a
+  // region: the hook's import, its one call in FloorTab, and the Pro-only card
+  // block after each agent's cwd line. Stripped here (same markers as
+  // t532-card-tail.test.cjs) rather than re-pinning, so this pin still proves
+  // that nothing else in the file moved.
+  s = s.replace("import { useTerminalTails } from '@/hooks/useTerminalTails';\n", '');
+  {
+    const start = s.indexOf('  // t-532: the live terminal tail of every agent card, Pro only (see\n');
+    const endMark = "skin === 'professional');\n";
+    const end = s.indexOf(endMark, start);
+    assert.ok(start !== -1 && end !== -1 && start < end, 'R7 hook markers must be found');
+    s = s.slice(0, start) + s.slice(end + endMark.length);
+  }
+  {
+    const start = s.indexOf("            {/* t-532 (Pro only): the agent's ticket in mono");
+    const endMark = '            })()}\n';
+    const end = s.indexOf(endMark, start);
+    assert.ok(start !== -1 && end !== -1 && start < end, 'R7 block markers must be found');
+    s = s.slice(0, start) + s.slice(end + endMark.length);
+  }
+
   return s;
 }
 

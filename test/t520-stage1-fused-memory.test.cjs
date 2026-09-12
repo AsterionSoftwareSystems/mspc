@@ -56,6 +56,7 @@ const STUBS = {
   './TasksKanban': { TasksKanban: nothing, parseTasks: () => [], taskCounts: () => ({ todo: 0, doing: 0, blocked: 0, done: 0 }), waitsOnHuman: () => false, POLL_MS: 5000, useHiveTasks: () => [] },
   './AskMeTab': { AskMeTab: nothing },
   '@/hooks/whenVisible': { whenVisible: (f) => f },
+  '@/hooks/useTerminalTails': { useTerminalTails: () => ({}) }, // t-532: the Pro card tails
   './triggers/TriggersTab': { TriggersTab: nothing },
   './triggers/TriggerHistoryTab': { TriggerHistoryTab: nothing },
   './WorkersTab': { WorkersTab: nothing },
