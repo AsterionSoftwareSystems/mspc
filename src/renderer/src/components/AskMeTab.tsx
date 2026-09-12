@@ -4,7 +4,7 @@ import { PixelButton } from './PixelButton';
 import { PixelBadge } from './PixelBadge';
 import { useStore } from '@/store/store';
 import { MarkdownPreview } from '@/markdown/MarkdownPreview';
-import { type HiveTask, type HumanQA, openQuestion, waitsOnHuman, parseTasks } from './TasksKanban';
+import { type HiveTask, type HumanQA, openQuestion, waitsOnHuman, useLedgerTasks } from './TasksKanban';
 import { compareByNewestAsk } from './askMeOrder';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
@@ -42,29 +42,20 @@ export function AskMeTab() {
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
   const restorable = useStore((s) => s.restorableAgents);
-  const [tasks, setTasks] = useState<HiveTask[]>([]);
+  const [tasks, setTasks] = useLedgerTasks(); // t-516 C1: the shared ledger
   // Drafts live in the STORE (keyed by task id) — switching tabs unmounts this
   // view, and a half-typed answer must survive the round trip.
   const drafts = useStore((s) => s.answerDrafts);
   const setAnswerDraft = useStore((s) => s.setAnswerDraft);
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const [sending, setSending] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
   // t-511 stage 3: was a hand-rolled local parse (shape check only, no field
   // normalization) — now the SAME exported `parseTasks` TasksKanban itself
   // uses, so "waiting" here and the counts on the kanban/header can never
   // silently diverge over a malformed record (see t511-stage3's own note on
   // the one real behavior change this causes, in the commit message).
-  const refresh = useCallback(async () => {
-    try { setTasks(parseTasks(await window.cth.hiveTasks())); } catch { /* keep last good */ }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-    timer.current = setInterval(refresh, POLL_MS);
-    return () => { if (timer.current) clearInterval(timer.current); };
-  }, [refresh]);
+  // t-516 C1: and now the same READ too. The shared ledger (useLedgerTasks)
+  // polls once for every subscriber and parses with that same parseTasks.
 
   const nameFor = (id?: string): string | undefined =>
     id ? (agents.find((a) => a.id === id)?.name ?? restorable.find((a) => a.id === id)?.name ?? id) : undefined;

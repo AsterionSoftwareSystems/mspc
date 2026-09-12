@@ -71,6 +71,7 @@ const STUBS = {
   '@/scene/office/portraitArt': { PORTRAIT_W: 16 },
   '@/realtime/CostHud': { CostHud: nothing },
   './terminalFontSize': { useTerminalFontSize: () => 13 },
+  '@/hooks/whenVisible': { whenVisible: (f) => f }, // t-516 C2
   './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
     clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },
   './terminalRecovery': { terminalInstanceKey: (id) => String(id) },

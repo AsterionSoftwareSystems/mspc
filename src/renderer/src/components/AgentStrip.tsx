@@ -4,6 +4,7 @@ import { AgentCard } from './AgentCard';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import { useStore, type Agent } from '@/store/store';
+import { whenVisible } from '@/hooks/whenVisible';
 import { type HarnessConfig } from '@/store/config';
 import { agentAccountLabel } from '@shared/claudeProfiles';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
@@ -84,7 +85,7 @@ export function AgentStrip({ config, orientation = 'horizontal' }: AgentStripPro
       } catch { /* keep last good */ }
     };
     void poll();
-    const iv = setInterval(() => { void poll(); }, 5000);
+    const iv = setInterval(whenVisible(poll), 5000); // t-516 C2
     return () => { cancelled = true; clearInterval(iv); };
   }, []);
 

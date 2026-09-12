@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '@/store/store';
-import { TaskDetail, parseTasks, type HiveTask } from './TasksKanban';
+import { TaskDetail, useLedgerTasks, refreshHiveTasks, type HiveTask } from './TasksKanban';
 
 /**
  * App-wide host for the task detail: whoever calls store.openTaskDetail(id) —
@@ -16,22 +16,13 @@ export function TaskDetailOverlay() {
   const closeTaskDetail = useStore((s) => s.closeTaskDetail);
   const agents = useStore((s) => s.agents);
   const restorable = useStore((s) => s.restorableAgents);
-  const [tasks, setTasks] = useState<HiveTask[]>([]);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const refresh = useCallback(async () => {
-    // parseTasks NORMALIZES (the ledger is a hand-written file; cards may lack
-    // dependsOn/priority/etc.) — a raw card without dependsOn crashed the
-    // detail once. Never feed TaskDetail unparsed ledger entries.
-    try { setTasks(parseTasks(await window.cth.hiveTasks())); } catch { /* keep last good */ }
-  }, []);
-
-  useEffect(() => {
-    if (!taskDetailId) return;
-    void refresh();
-    timer.current = setInterval(() => { void refresh(); }, POLL_MS);
-    return () => { if (timer.current) clearInterval(timer.current); };
-  }, [taskDetailId, refresh]);
+  // t-516 C1: the shared ledger, subscribed ONLY while a card is open (a closed
+  // overlay does not poll, as before). parseTasks NORMALIZES (the ledger is a
+  // hand-written file; cards may lack dependsOn/priority/etc.), and a raw card
+  // without dependsOn crashed the detail once. The shared ledger only ever holds
+  // parsed cards, so TaskDetail is never fed unparsed entries.
+  const [tasks, setTasks] = useLedgerTasks(!!taskDetailId);
+  const refresh = refreshHiveTasks;
 
   if (!taskDetailId) return null;
   const task = tasks.find((t) => t.id === taskDetailId);

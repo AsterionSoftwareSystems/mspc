@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
+import { whenVisible } from '@/hooks/whenVisible';
 import { PixelBadge } from './PixelBadge';
 import { Icon } from './Icon';
 import type { MessageAct } from '@/scene/office/MessageEnvelope';
@@ -41,7 +42,7 @@ export function MemoryGraphPanel({
   }, []);
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, 5000);
+    const t = setInterval(whenVisible(refresh), 5000); // t-516 C2
     return () => clearInterval(t);
   }, [refresh]);
 

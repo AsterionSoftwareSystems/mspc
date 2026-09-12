@@ -84,9 +84,11 @@ const STUBS = {
     parseTasks: () => [],
     taskCounts: () => ({ todo: 0, doing: 0, blocked: 0, done: 0 }),
     waitsOnHuman: () => false,
-    POLL_MS: 5000
+    POLL_MS: 5000,
+    useHiveTasks: () => [] // t-516 C1: the header reads the shared ledger
   },
   './AskMeTab': { AskMeTab: nothing },
+  '@/hooks/whenVisible': { whenVisible: (f) => f }, // t-516 C2
   './triggers/TriggersTab': { TriggersTab: nothing },
   './triggers/TriggerHistoryTab': { TriggerHistoryTab: nothing },
   './WorkersTab': { WorkersTab: nothing },

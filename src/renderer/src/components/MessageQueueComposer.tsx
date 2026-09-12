@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import { useStore, type Agent, type QueuedMessage } from '@/store/store';
+import { whenVisible } from '@/hooks/whenVisible';
 import { clearTerminalDraft, dismissTerminalPicker, terminalAutomationBlockFor } from './terminalPool';
 import type { TerminalAutomationBlock } from './terminalAutomation';
 import { freeflowRecorder, useFreeflow } from '@/freeflow/recorder';
@@ -457,7 +458,7 @@ function useTerminalBlock(ptyId: string | undefined, active: boolean): TerminalA
     if (!ptyId || !active) { setBlock(null); return; }
     const read = () => setBlock(terminalAutomationBlockFor(ptyId));
     read();
-    const iv = setInterval(read, 1000);
+    const iv = setInterval(whenVisible(read), 1000); // t-516 C2
     return () => clearInterval(iv);
   }, [ptyId, active]);
   // 'settling' is a sub-second gap between writes — not worth telling anyone.
@@ -478,7 +479,7 @@ function useDeliveryPaused(agentId: string, active: boolean): boolean {
         .catch(() => { /* main not ready — assume not paused */ });
     };
     read();
-    const iv = setInterval(read, 2000);
+    const iv = setInterval(whenVisible(read), 2000); // t-516 C2
     return () => { alive = false; clearInterval(iv); };
   }, [agentId, active]);
   return paused;

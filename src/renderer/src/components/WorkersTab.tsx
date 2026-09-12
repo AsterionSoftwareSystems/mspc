@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { useStore } from '@/store/store';
+import { whenVisible } from '@/hooks/whenVisible';
 
 /**
  * WORKERS — live god-triggered ephemeral Slack workers (the Phase-1 spawn loop):
@@ -76,7 +77,7 @@ export function WorkersTab() {
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, POLL_MS);
+    const timer = setInterval(whenVisible(refresh), POLL_MS); // t-516 C2
     return () => clearInterval(timer);
   }, [refresh]);
 

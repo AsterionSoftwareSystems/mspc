@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { whenVisible } from '@/hooks/whenVisible';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { CommitGraph } from './git/CommitGraph';
@@ -82,7 +83,7 @@ export function GitTab({ cwd }: GitTabProps) {
   useEffect(() => {
     refresh();
     // Poll the working-tree status every 4s so freshly-edited files show up.
-    const id = window.setInterval(refresh, 4000);
+    const id = window.setInterval(whenVisible(refresh), 4000); // t-516 C2
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cwd]);

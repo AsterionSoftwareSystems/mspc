@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -8,6 +8,7 @@ import { useStore } from '@/store/store';
 import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { useRtl } from '@/i18n/useDirection';
 import { useAppSkin } from '@/design/skin';
+import { whenVisible } from '@/hooks/whenVisible';
 
 /** A card on the task kanban. Mirrors HiveTask in the main/preload process —
  *  re-declared locally so the renderer doesn't reach into the preload package
@@ -136,20 +137,78 @@ export function parseTasks(raw: unknown): HiveTask[] {
  * is the ledger's writer: new work enters via the dispatch box (mailed to the
  * god), never by the human inserting cards the orchestrator never heard about.
  */
+// ─── the shared ledger (t-516 C1, Jim t-512 item 1) ──────────────────────────
+//
+// FOUR components used to poll hiveTasks on their own 5 s timers: this board,
+// AskMeTab, TaskDetailOverlay and the Command Center header (t-511 stage 3). Now
+// there is ONE module-level subscription. The first subscriber starts a single
+// POLL_MS interval, the last one stops it, and every new subscriber gets an
+// immediate refresh. Everyone reads the same parsed HiveTask[], so the header and
+// the tabs cannot even tick apart. A tick while the window is hidden is skipped
+// (whenVisible, C2).
+let sharedTasks: HiveTask[] = [];
+const sharedListeners = new Set<() => void>();
+let sharedTimer: ReturnType<typeof setInterval> | null = null;
+let sharedSeq = 0;
+
+/** Re-read the ledger for every subscriber. The latest request wins, so a slow
+ *  older answer never overwrites a newer one. */
+export async function refreshHiveTasks(): Promise<void> {
+  const seq = ++sharedSeq;
+  try {
+    const next = parseTasks(await window.cth.hiveTasks());
+    if (seq !== sharedSeq) return;
+    sharedTasks = next;
+    sharedListeners.forEach((l) => l());
+  } catch { /* keep last good */ }
+}
+
+export function subscribeHiveTasks(listener: () => void): () => void {
+  sharedListeners.add(listener);
+  if (!sharedTimer) sharedTimer = setInterval(whenVisible(refreshHiveTasks), POLL_MS);
+  void refreshHiveTasks();
+  return () => {
+    sharedListeners.delete(listener);
+    if (!sharedListeners.size && sharedTimer) { clearInterval(sharedTimer); sharedTimer = null; }
+  };
+}
+
+export function getHiveTasksSnapshot(): HiveTask[] { return sharedTasks; }
+const noSubscribe = (): (() => void) => () => {};
+
+/** The shared ledger. enabled=false reads it WITHOUT subscribing, so a closed
+ *  overlay does not poll. */
+export function useHiveTasks(enabled = true): HiveTask[] {
+  return useSyncExternalStore(enabled ? subscribeHiveTasks : noSubscribe, getHiveTasksSnapshot);
+}
+
+/** The shared ledger plus a LOCAL optimistic edit, exactly like the old
+ *  per-component state: an edit shows at once in this component and is replaced
+ *  by the next refresh of the ledger. */
+export function useLedgerTasks(enabled = true): [HiveTask[], (u: HiveTask[] | ((prev: HiveTask[]) => HiveTask[])) => void] {
+  const shared = useHiveTasks(enabled);
+  const [local, setLocal] = useState<{ base: HiveTask[]; tasks: HiveTask[] } | null>(null);
+  const tasks = local && local.base === shared ? local.tasks : shared;
+  const setTasks = useCallback((u: HiveTask[] | ((prev: HiveTask[]) => HiveTask[])) => {
+    setLocal((prev) => {
+      const base = sharedTasks;
+      const cur = prev && prev.base === base ? prev.tasks : base;
+      return { base, tasks: typeof u === 'function' ? u(cur) : u };
+    });
+  }, []);
+  return [tasks, setTasks];
+}
+
 export function TasksKanban() {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
-  const [tasks, setTasks] = useState<HiveTask[]>([]);
+  const [tasks, setTasks] = useLedgerTasks(); // t-516 C1: the shared ledger
   // Detail view: cards show just the title — clicking one opens the full
   // breakdown as an APP-WIDE overlay over the office floor (see
   // TaskDetailOverlay) — the content grows (contracts, deps, human Q&A), so it
   // gets the big stage instead of the narrow side panel.
   const openTaskDetail = useStore((s) => s.openTaskDetail);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const refresh = useCallback(async () => {
-    try { setTasks(parseTasks(await window.cth.hiveTasks())); } catch { /* keep last good */ }
-  }, []);
+  const refresh = refreshHiveTasks; // t-516 C1: one shared re-read for every subscriber
 
   // Dismiss a card off the board (human-initiated). The kanban is otherwise the
   // god's to write, but a person can clear a card they no longer want tracked.
@@ -163,11 +222,7 @@ export function TasksKanban() {
     } catch { /* keep last good; the next poll re-syncs from disk */ }
   }, [refresh]);
 
-  useEffect(() => {
-    refresh();
-    timer.current = setInterval(refresh, POLL_MS);
-    return () => { if (timer.current) clearInterval(timer.current); };
-  }, [refresh]);
+  // t-516 C1: the polling lives in the shared ledger (useLedgerTasks subscribes).
 
   const restorableAgents = useStore((s) => s.restorableAgents);
   /** Resolve an assignee id to a display name — falls back to the restorable

@@ -46,7 +46,8 @@ const STUBS = {
   // t-505 stage 2: TaskCard (not TaskDetail, the only thing rendered here)
   // reads this hook, but the transpiled module still `require`s it eagerly
   // at load time — 'office' matches this whole file's Office-rendered premise.
-  '@/design/skin': { useAppSkin: () => 'office' }
+  '@/design/skin': { useAppSkin: () => 'office' },
+  '@/hooks/whenVisible': { whenVisible: (f) => f } // t-516 C2
 };
 
 function loadTsx(relativePath) {

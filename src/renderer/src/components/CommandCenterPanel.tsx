@@ -10,7 +10,8 @@ import { AgentChip } from './AgentChip';
 import { drawnCharacterFor } from '@/scene/office/pickableCast';
 import { PtyTerminalView } from './PtyTerminalView';
 import { MessageQueueComposer } from './MessageQueueComposer';
-import { TasksKanban, parseTasks, taskCounts, waitsOnHuman, POLL_MS as TASKS_POLL_MS, type HiveTask } from './TasksKanban';
+import { TasksKanban, taskCounts, waitsOnHuman, useHiveTasks, type HiveTask } from './TasksKanban';
+import { whenVisible } from '@/hooks/whenVisible';
 import { AskMeTab } from './AskMeTab';
 import { TriggersTab } from './triggers/TriggersTab';
 import { TriggerHistoryTab } from './triggers/TriggerHistoryTab';
@@ -170,22 +171,12 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
 
   // t-511 stage 3 (O3): live subtitles, using ONLY items Jim marked EXISTS.
   // The header is ALWAYS mounted (unlike the tab bodies, which unmount when
-  // another tab is picked), so it needs its OWN poll of the same ledger
-  // rather than piggy-backing on TasksKanban's/AskMeTab's component-local
-  // state — but it derives every number through the SAME exported functions
+  // another tab is picked), so it subscribes to the shared ledger itself
+  // (t-516 C1: ONE poll now serves the header and every tab), and it derives every number through the SAME exported functions
   // those tabs use (taskCounts, waitsOnHuman, isBreakerArmed), never a second
   // hand-written filter, so the header and the tab can never silently
   // disagree (see test/t511-stage3-live-subtitles.test.cjs's coherence check).
-  const [headerTasks, setHeaderTasks] = useState<HiveTask[]>([]);
-  useEffect(() => {
-    let alive = true;
-    const refresh = async () => {
-      try { const list = parseTasks(await window.cth.hiveTasks()); if (alive) setHeaderTasks(list); } catch { /* keep last good */ }
-    };
-    refresh();
-    const timer = setInterval(refresh, TASKS_POLL_MS);
-    return () => { alive = false; clearInterval(timer); };
-  }, []);
+  const headerTasks: HiveTask[] = useHiveTasks(); // t-516 C1: the same ledger the tabs read
   const headerTaskCounts = taskCounts(headerTasks);
   const headerWaitingCount = headerTasks.filter(waitsOnHuman).length;
   const { breakers: headerBreakers, samples: headerSamples } = useFleetTelemetry();
@@ -1449,7 +1440,7 @@ function ActivityTab() {
       try { setBoard(await window.cth.hiveBoard()); } catch { /* noop */ }
     };
     refresh();
-    timer.current = setInterval(refresh, 3000);
+    timer.current = setInterval(whenVisible(refresh), 3000); // t-516 C2
     return () => { if (timer.current) clearInterval(timer.current); };
   }, []);
 

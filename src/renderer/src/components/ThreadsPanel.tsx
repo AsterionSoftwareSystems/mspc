@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { whenVisible } from '@/hooks/whenVisible';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -64,7 +65,7 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
       } catch { /* keep last good state */ }
     };
     load();
-    const timer = setInterval(load, 3000);
+    const timer = setInterval(whenVisible(load), 3000); // t-516 C2
     return () => { alive = false; clearInterval(timer); };
   }, [agentId]);
 
