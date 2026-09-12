@@ -440,6 +440,9 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
           </PixelButton>
         </div>
       </div>
+      {/* t-521 (sec-19): the card says the queue's rule, Pro only (Office has no fixed hint).
+          TRUE of canDeliverToAgent: idle (or a quiet loop) delivers; mid-turn and an open prompt hold. */}
+      {pro && <span style={{ fontSize: 11, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('queueComposer.deliveryHint', { name: agent.name })}</span>}
       </ComposerCard>
     </div>
   );

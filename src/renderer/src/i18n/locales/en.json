@@ -472,6 +472,7 @@
     "sentToMichael": "sent to {{godName}}",
     "sentToWithSuggestion": "sent to {{godName}} (suggesting {{name}})",
     "dispatchFailed": "failed: {{error}}",
+    "dispatchEffect": "This goes to {{godName}}'s inbox as a request. {{godName}} writes the card and picks who does it: nothing reaches a worker or the task board from here.",
     "dispatchSuggestion": "(The human suggests {{name}} ({{id}}) for this — your call as orchestrator.)",
     "taskFromHuman": "Task from the human",
     "agents": "AGENTS",
@@ -1400,6 +1401,7 @@
     "sendNowTitle": "Deliver this message even though auto-delivery is paused. It moves to the front of the queue and types in as soon as the terminal is free.",
     "sendNow": "send now",
     "sendingWhenFree": "sending when free…",
+    "deliveryHint": "Messages wait here and go in one at a time when {{name}} is free: never mid-turn, never over an open prompt.",
     "removeFromQueue": "Remove from queue",
     "ffNoKeyTitle": "Dictation needs a free Groq API key. Click the info mark for the steps.",
     "ffStopTranscribe": "Stop & transcribe",
@@ -1512,7 +1514,8 @@
       "keepRunning": "keep them running",
       "closingTime": "closing time",
       "killOne": "kill it & quit",
-      "killAll": "kill all & quit"
+      "killAll": "kill all & quit",
+      "effect": "The kill button does not wait: every terminal is stopped at once and the app closes, with no chance for agents to save first."
     }
   },
   "updates": {
@@ -1645,6 +1648,7 @@
     "confirmReplace": "Back up and replace ({{count}})",
     "replaced": "Replaced: {{count}} imported as restorable; the previous ones are archived. Backup of the previous floor: {{path}}",
     "replaceFailed": "Replace stopped: {{error}}",
+    "replaceEffect": "If the backup can't be written, nothing on this floor changes.",
     "wizardImport": "Import a floor…",
     "wizardImportDesc": "Coming from another machine? Bring its agents and settings along — nothing starts until you restore it.",
     "wizardLoaded": "{{count}} agents from {{file}} are added when you finish.",

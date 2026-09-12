@@ -472,6 +472,7 @@
     "sentToMichael": "enviado a {{godName}}",
     "sentToWithSuggestion": "enviado a {{godName}} (sugiriendo a {{name}})",
     "dispatchFailed": "falló: {{error}}",
+    "dispatchEffect": "Esto va al inbox de {{godName}} como pedido. {{godName}} escribe la tarjeta y elige quién la hace: desde acá no le llega nada a ningún worker ni al tablero.",
     "dispatchSuggestion": "(El humano sugiere a {{name}} ({{id}}) para esto — la decisión es tuya como orquestador.)",
     "taskFromHuman": "Tarea del humano",
     "agents": "AGENTES",
@@ -1400,6 +1401,7 @@
     "sendNowTitle": "Entregar este mensaje aunque la entrega automática esté en pausa. Pasa al frente de la cola y se tipea apenas la terminal esté libre.",
     "sendNow": "mandar ya",
     "sendingWhenFree": "se manda cuando esté libre…",
+    "deliveryHint": "Los mensajes esperan acá y entran de a uno cuando {{name}} está libre: nunca a mitad de un turno, nunca encima de un prompt abierto.",
     "removeFromQueue": "Sacar de la cola",
     "ffNoKeyTitle": "El dictado necesita una clave gratis de la API de Groq. Tocá el signo de info para ver los pasos.",
     "ffStopTranscribe": "Frenar y transcribir",
@@ -1512,7 +1514,8 @@
       "keepRunning": "dejalos corriendo",
       "closingTime": "hora de cierre",
       "killOne": "matarlo y salir",
-      "killAll": "matar todos y salir"
+      "killAll": "matar todos y salir",
+      "effect": "El botón de matar no espera: todas las terminales se cortan ya y la app se cierra, sin que los agentes puedan guardar antes."
     }
   },
   "updates": {
@@ -1645,6 +1648,7 @@
     "confirmReplace": "Respaldar y reemplazar ({{count}})",
     "replaced": "Reemplazado: se importaron {{count}} como restaurables; los anteriores quedaron archivados. Respaldo del piso anterior: {{path}}",
     "replaceFailed": "El reemplazo se frenó: {{error}}",
+    "replaceEffect": "Si el respaldo no se puede escribir, no cambia nada en este piso.",
     "wizardImport": "Importar un piso…",
     "wizardImportDesc": "¿Venís de otra máquina? Traé sus agentes y ajustes — nada arranca hasta que lo restaures.",
     "wizardLoaded": "{{count}} agentes de {{file}} se suman cuando termines.",

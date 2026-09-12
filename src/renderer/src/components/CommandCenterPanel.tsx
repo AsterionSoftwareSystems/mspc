@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelBadge } from './PixelBadge';
 import { PixelButton } from './PixelButton';
+import { ProEffectNote } from './ProEffectNote';
 import { SpritePortrait } from './SpritePortrait';
 import { KnightRiderInfoCard, hasKnightRiderCard } from './KnightRiderInfoCard';
 import { AgentChip } from './AgentChip';
@@ -835,6 +836,8 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
           </PixelButton>
           {dispatchMsg && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{dispatchMsg}</span>}
         </div>
+        {/* t-521: dispatch() only hiveSends a request to god; it writes no card and reaches no worker. */}
+        <ProEffectNote style={{ marginTop: 6 }}>{t('commandCenter.dispatchEffect', { godName })}</ProEffectNote>
       </Section>
 
       <Section title={t('commandCenter.agents')}>

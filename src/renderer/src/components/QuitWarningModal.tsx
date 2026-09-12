@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
+import { ProEffectNote } from './ProEffectNote';
 import { Icon } from './Icon';
 import { useAppSkin } from '@/design/skin';
 
@@ -179,6 +180,9 @@ export function QuitWarningModal({ ptyCount, closing, onCancel, onConfirm, onClo
                     {closing.error ?? t('quitWarning.warn.startError')}
                   </div>
                 )}
+
+                {/* t-521: confirmClose -> teardownAndQuit(): ptyManager.killAll() then app.quit(), no wait. */}
+                <ProEffectNote>{t('quitWarning.warn.effect')}</ProEffectNote>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
                   <PixelButton variant="secondary" size="md" onClick={onCancel} disabled={busy}>

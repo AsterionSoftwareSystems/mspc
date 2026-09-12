@@ -416,7 +416,9 @@ test('no Arabic string is left as its English source', () => {
     // t-511 stage 2 (O3): the agent chip's aria labels.
     'commandCenter.agentChipAria', 'commandCenter.agentChipPopoverAria',
     // t-511 stage 3 (O3): the floor screen's conditional breaker suffix.
-    'commandCenter.screenSubtitle.floorBreakerArmedSuffix'
+    'commandCenter.screenSubtitle.floorBreakerArmedSuffix',
+    // t-521: the effect lines + the Pro composer's delivery hint.
+    'commandCenter.dispatchEffect', 'quitWarning.warn.effect', 'floorBackup.replaceEffect', 'queueComposer.deliveryHint'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

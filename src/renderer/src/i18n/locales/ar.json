@@ -472,6 +472,7 @@
     "sentToMichael": "أُرسلت إلى {{godName}}",
     "sentToWithSuggestion": "أُرسلت إلى {{godName}} (باقتراح {{name}})",
     "dispatchFailed": "فشل: {{error}}",
+    "dispatchEffect": "This goes to {{godName}}'s inbox as a request. {{godName}} writes the card and picks who does it: nothing reaches a worker or the task board from here.",
     "dispatchSuggestion": "(يقترح المستخدم {{name}} ({{id}}) لهذه المهمة — والقرار لك كمنسّق.)",
     "taskFromHuman": "مهمة من المستخدم",
     "agents": "الوكلاء",
@@ -1400,6 +1401,7 @@
     "sendNowTitle": "سلّم هذه الرسالة رغم إيقاف التسليم التلقائي. تنتقل إلى مقدّمة الطابور وتُكتَب فور تفرّغ الطرفية.",
     "sendNow": "أرسل الآن",
     "sendingWhenFree": "سيُرسَل عند التفرّغ…",
+    "deliveryHint": "Messages wait here and go in one at a time when {{name}} is free: never mid-turn, never over an open prompt.",
     "removeFromQueue": "أزِل من الطابور",
     "ffNoKeyTitle": "الإملاء الصوتي يحتاج مفتاح Groq API مجانيًا. انقر علامة المعلومات لمعرفة الخطوات.",
     "ffStopTranscribe": "إيقاف وتفريغ نصي",
@@ -1512,7 +1514,8 @@
       "keepRunning": "keep them running",
       "closingTime": "closing time",
       "killOne": "kill it & quit",
-      "killAll": "kill all & quit"
+      "killAll": "kill all & quit",
+      "effect": "The kill button does not wait: every terminal is stopped at once and the app closes, with no chance for agents to save first."
     }
   },
   "updates": {
@@ -1645,6 +1648,7 @@
     "confirmReplace": "Back up and replace ({{count}})",
     "replaced": "Replaced: {{count}} imported as restorable; the previous ones are archived. Backup of the previous floor: {{path}}",
     "replaceFailed": "Replace stopped: {{error}}",
+    "replaceEffect": "If the backup can't be written, nothing on this floor changes.",
     "wizardImport": "Import a floor…",
     "wizardImportDesc": "Coming from another machine? Bring its agents and settings along — nothing starts until you restore it.",
     "wizardLoaded": "{{count}} agents from {{file}} are added when you finish.",

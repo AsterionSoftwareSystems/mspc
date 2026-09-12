@@ -472,6 +472,7 @@
     "sentToMichael": "已发送给 {{godName}}",
     "sentToWithSuggestion": "已发送给 {{godName}}（建议 {{name}}）",
     "dispatchFailed": "失败：{{error}}",
+    "dispatchEffect": "This goes to {{godName}}'s inbox as a request. {{godName}} writes the card and picks who does it: nothing reaches a worker or the task board from here.",
     "dispatchSuggestion": "（人类建议由 {{name}}（{{id}}）处理——你是调度者，你来定。）",
     "taskFromHuman": "来自人类的任务",
     "agents": "智能体",
@@ -1400,6 +1401,7 @@
     "sendNowTitle": "即使自动投递已暂停也投递此消息。它会移到队列最前，终端一空闲就输入。",
     "sendNow": "立即发送",
     "sendingWhenFree": "空闲后发送…",
+    "deliveryHint": "Messages wait here and go in one at a time when {{name}} is free: never mid-turn, never over an open prompt.",
     "removeFromQueue": "从队列移除",
     "ffNoKeyTitle": "听写需要一个免费的 Groq API 密钥。点击信息标记查看步骤。",
     "ffStopTranscribe": "停止并转写",
@@ -1512,7 +1514,8 @@
       "keepRunning": "keep them running",
       "closingTime": "closing time",
       "killOne": "kill it & quit",
-      "killAll": "kill all & quit"
+      "killAll": "kill all & quit",
+      "effect": "The kill button does not wait: every terminal is stopped at once and the app closes, with no chance for agents to save first."
     }
   },
   "updates": {
@@ -1645,6 +1648,7 @@
     "confirmReplace": "Back up and replace ({{count}})",
     "replaced": "Replaced: {{count}} imported as restorable; the previous ones are archived. Backup of the previous floor: {{path}}",
     "replaceFailed": "Replace stopped: {{error}}",
+    "replaceEffect": "If the backup can't be written, nothing on this floor changes.",
     "wizardImport": "Import a floor…",
     "wizardImportDesc": "Coming from another machine? Bring its agents and settings along — nothing starts until you restore it.",
     "wizardLoaded": "{{count}} agents from {{file}} are added when you finish.",

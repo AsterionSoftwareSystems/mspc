@@ -23,6 +23,7 @@
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
+import { ProEffectNote } from './ProEffectNote';
 import { useStore, type Agent } from '@/store/store';
 import type { HarnessConfig } from '@/store/config';
 import { THEMES } from '@/scene/office/themeRegistry';
@@ -357,6 +358,8 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
               : <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => { void confirmReplace(); }}>{t('floorBackup.confirmReplace', { count: adds(plan.rows) })}</PixelButton>}
             <PixelButton variant="ghost" size="sm" onClick={() => { setPlan(null); setRemap({}); setMode('merge'); setUse(NO_PARTS); }}>{t('floorBackup.cancel')}</PixelButton>
           </div>
+          {/* t-521: runFloorReplace returns before apply() when the backup is not written. */}
+          {mode === 'replace' && <ProEffectNote style={{ marginTop: 6 }}>{t('floorBackup.replaceEffect')}</ProEffectNote>}
         </div>
       )}
     </div>
