@@ -123,9 +123,12 @@ export interface PtyTerminalViewProps {
   fullscreen?: boolean;
   /** Edge-to-edge mode for the sidebar tab: no outer chrome/border. */
   embedded?: boolean;
+  /** t-541 (Pro, Nicolás's markup #2, G3): draw the live·pty toolbar at the
+   *  terminal's FOOT, just above the composer, instead of at its head. */
+  toolbarAtFoot?: boolean;
 }
 
-export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded }: PtyTerminalViewProps) {
+export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded, toolbarAtFoot }: PtyTerminalViewProps) {
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const onStreamDataRef = useRef(onStreamData);
@@ -351,6 +354,75 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // t-541: one toolbar, drawn at the head (Office, and every caller that doesn't ask) or at the foot (Pro).
+  const toolbar = (
+        <div style={toolbarAtFoot ? {
+          display: 'flex', alignItems: 'center', gap: 6,
+          fontFamily: 'var(--cth-font-ui)',
+          fontSize: 12,
+          color: 'var(--cth-ink-500)',
+          borderTop: '1px dashed var(--cth-ink-300)',
+          paddingTop: 4,
+          marginTop: 4,
+          paddingLeft: embedded ? 8 : 0,
+          paddingRight: embedded ? 8 : 0,
+          paddingBottom: embedded ? 6 : 0
+        } : {
+          display: 'flex', alignItems: 'center', gap: 6,
+          fontFamily: 'var(--cth-font-ui)',
+          fontSize: 12,
+          color: 'var(--cth-ink-500)',
+          borderBottom: '1px dashed var(--cth-ink-300)',
+          paddingBottom: 4,
+          marginBottom: 4,
+          paddingLeft: embedded ? 8 : 0,
+          paddingRight: embedded ? 8 : 0,
+          paddingTop: embedded ? 6 : 0
+        }}>
+          <span style={{
+            width: 8, height: 8, background: 'var(--cth-mint)',
+            boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+            animation: 'cth-pulse 1200ms steps(2, end) infinite'
+          }} />
+          live · pty {ptyId}
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2 }}>
+            {/* v0.3.4: the theme + enter-fullscreen buttons moved to the TITLE BAR
+                (top right) — more accessible, and the theme now darkens the whole
+                app. Only the EXIT affordance stays here, in fullscreen. */}
+            <button
+              onClick={() => zoom(-1)}
+              disabled={fontSize <= MIN_FONT_SIZE}
+              title="Zoom out (Cmd -)"
+              className="cth-hoverable"
+              style={zoomBtnStyle}
+            >−</button>
+            <button
+              onClick={resetZoom}
+              title="Reset zoom (Cmd 0)"
+              className="cth-hoverable"
+              style={{ ...zoomBtnStyle, width: 'auto', padding: '0 4px', minWidth: 28 }}
+            >{fontSize}px</button>
+            <button
+              onClick={() => zoom(1)}
+              disabled={fontSize >= MAX_FONT_SIZE}
+              title="Zoom in (Cmd +)"
+              className="cth-hoverable"
+              style={zoomBtnStyle}
+            >+</button>
+            {fullscreen && onToggleFullscreen && (
+              <button
+                onClick={onToggleFullscreen}
+                title={t('fullscreenTerminal.exitFullscreen')}
+                className="cth-hoverable"
+                style={{ ...zoomBtnStyle, width: 22, height: 22, marginLeft: 4 }}
+              >
+                <Icon name="minimize" />
+              </button>
+            )}
+          </div>
+        </div>
+  );
+
   return (
     <div style={{
       background: 'var(--cth-paper-100)',
@@ -362,64 +434,12 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
       display: 'flex',
       flexDirection: 'column'
     }}>
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 6,
-        fontFamily: 'var(--cth-font-ui)',
-        fontSize: 12,
-        color: 'var(--cth-ink-500)',
-        borderBottom: '1px dashed var(--cth-ink-300)',
-        paddingBottom: 4,
-        marginBottom: 4,
-        paddingLeft: embedded ? 8 : 0,
-        paddingRight: embedded ? 8 : 0,
-        paddingTop: embedded ? 6 : 0
-      }}>
-        <span style={{
-          width: 8, height: 8, background: 'var(--cth-mint)',
-          boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-          animation: 'cth-pulse 1200ms steps(2, end) infinite'
-        }} />
-        live · pty {ptyId}
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2 }}>
-          {/* v0.3.4: the theme + enter-fullscreen buttons moved to the TITLE BAR
-              (top right) — more accessible, and the theme now darkens the whole
-              app. Only the EXIT affordance stays here, in fullscreen. */}
-          <button
-            onClick={() => zoom(-1)}
-            disabled={fontSize <= MIN_FONT_SIZE}
-            title="Zoom out (Cmd -)"
-            className="cth-hoverable"
-            style={zoomBtnStyle}
-          >−</button>
-          <button
-            onClick={resetZoom}
-            title="Reset zoom (Cmd 0)"
-            className="cth-hoverable"
-            style={{ ...zoomBtnStyle, width: 'auto', padding: '0 4px', minWidth: 28 }}
-          >{fontSize}px</button>
-          <button
-            onClick={() => zoom(1)}
-            disabled={fontSize >= MAX_FONT_SIZE}
-            title="Zoom in (Cmd +)"
-            className="cth-hoverable"
-            style={zoomBtnStyle}
-          >+</button>
-          {fullscreen && onToggleFullscreen && (
-            <button
-              onClick={onToggleFullscreen}
-              title={t('fullscreenTerminal.exitFullscreen')}
-              className="cth-hoverable"
-              style={{ ...zoomBtnStyle, width: 22, height: 22, marginLeft: 4 }}
-            >
-              <Icon name="minimize" />
-            </button>
-          )}
-        </div>
-      </div>
+      {!toolbarAtFoot && toolbar}
       <div ref={hostRef} onDragOver={onDragOver} onDrop={onDrop} style={{
         flex: 1, minHeight: 0,
         padding: embedded ? '0 8px 8px' : 0
       }} />
+      {toolbarAtFoot && toolbar}
     </div>
   );
 }

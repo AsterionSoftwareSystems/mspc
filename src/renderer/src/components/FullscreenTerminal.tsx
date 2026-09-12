@@ -797,6 +797,34 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           )}
         </aside>
         )}
+        {/* t-541 (Nicolás's markup #2, R1): ⧉ left the Pro headers because the
+            rail's own chevron does the same thing. With the rail collapsed that
+            chevron is gone with it, so the rail keeps a thin edge holding the SAME
+            control, pointing the other way: a real <button>, reachable by
+            keyboard, so a collapsed roster always has a way back. Office keeps
+            its title-bar ⧉ and gets no edge. */}
+        {rosterCollapsed && skin === 'professional' && (
+          <aside style={{
+            flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center',
+            padding: '8px 4px', background: 'var(--cth-cream-200)',
+            borderRight: '1px solid var(--cth-ink-300)'
+          }}>
+            <button
+              onClick={toggleRoster}
+              title={t('fullscreenTerminal.showAgentList')}
+              aria-label={t('fullscreenTerminal.showAgentList')}
+              aria-expanded={false}
+              className="cth-hoverable"
+              style={{
+                flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                width: 22, height: 22, padding: 0,
+                background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
+                color: 'var(--cth-ink-900)', fontSize: 12, lineHeight: 1
+              }}
+            >›</button>
+          </aside>
+        )}
 
         <div style={{
           flex: 1, minWidth: 0, minHeight: 0,
@@ -810,25 +838,24 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             // Column so the panel's `height: 100%` resolves against a definite
             // height and `align-items: stretch` gives it the full width.
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-              <CommandCenterPanel agent={agent} fullscreen rosterCollapsed={rosterCollapsed} onToggleRoster={toggleRoster} />
+              <CommandCenterPanel agent={agent} fullscreen />
             </div>
           ) : (
             <>
               {/* The dialog itself renders once, at the root (t-479). */}
-              <Header agent={agent} onEdit={() => setEditAgentId(agent.id)} rosterCollapsed={rosterCollapsed} onToggleRoster={toggleRoster} />
+              <Header agent={agent} onEdit={() => setEditAgentId(agent.id)} />
 
               {/* #7C — pause / halt / steer. These only existed in the docked
                   sidebar, so going fullscreen took the operator controls away.
                   Pro (t-493 stage 2): same background + ring as Header right
                   above it, so the two read as one header block with two rows —
                   Office's own strip (paper-100, its own border) is untouched. */}
-              <AgentControlStrip
-                key={agent.id}
-                agentId={agent.id}
-                containerStyle={skin === 'professional'
-                  ? { background: 'var(--cth-cream-50)', borderBottom: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }
-                  : undefined}
-              />
+              {/* t-541: under Pro its buttons moved INTO the Header row above and the
+                  note/steer row is gone (Nicolás's markup #2, R2). Office keeps the
+                  whole strip here, exactly as before. */}
+              {skin !== 'professional' && (
+                <AgentControlStrip key={agent.id} agentId={agent.id} />
+              )}
 
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
@@ -845,9 +872,10 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                     }}
                     onToggleFullscreen={() => setFullscreen(null)}
                     fullscreen
+                    toolbarAtFoot={skin === 'professional'}
                   />
                 </div>
-                <MessageQueueComposer agent={agent} />
+                <MessageQueueComposer agent={agent} trailing={skin === 'professional' ? <RealtimeMichaelToggle /> : undefined} />
               </div>
             </>
           )}
@@ -1188,12 +1216,8 @@ function SidebarRow({
   );
 }
 
-function Header({ agent, onEdit, rosterCollapsed, onToggleRoster }: {
+function Header({ agent, onEdit }: {
   agent: Agent; onEdit: () => void;
-  /** t-528 (Pro only): the roster-toggle's own copy for a non-god focus —
-   *  without this, collapsing the roster while a WORKER (not god) is
-   *  focused would leave no way back once ⧉ left the title bar for Pro. */
-  rosterCollapsed: boolean; onToggleRoster: () => void;
 }) {
   const { t } = useTranslation();
   const skin = useAppSkin();
@@ -1290,7 +1314,12 @@ function Header({ agent, onEdit, rosterCollapsed, onToggleRoster }: {
             god orchestrator) globally, not the agent in view, so users can start a
             voice session even while a worker's terminal fills the screen. The cost
             HUD stays Michael-only (it belongs to his card). */}
-        <RealtimeMichaelToggle />
+        {/* t-541 (Nicolás's markup #2, G1 + G2): under Pro the agent's controls
+            (block tools / stop after this step / 1:1) take this spot in the
+            header row, and "talk" moves down beside the composer's Send. */}
+        {skin === 'professional'
+          ? <AgentControlStrip key={agent.id} agentId={agent.id} buttonsOnly />
+          : <RealtimeMichaelToggle />}
         {agent.isGod && <CostHud compact />}
         <PixelButton variant="secondary" size="sm" onClick={openTerminal} disabled={openState === 'opening'}>
           <span
@@ -1342,32 +1371,6 @@ function Header({ agent, onEdit, rosterCollapsed, onToggleRoster }: {
         </PixelButton>
         {deleting && <DeleteAgentModal agent={agent} onClose={() => setDeleting(false)} />}
         {recovering && <RecoverAgentModal agent={agent} onClose={() => setRecovering(false)} />}
-        {/* t-528 (Nicolás's markup, point D): ⧉ moved out of the title bar
-            for Pro — this is its copy for whichever agent is ALREADY
-            focused when that agent isn't god (the CC header carries the
-            god's own copy, right after auto/IDE). Same handler, same
-            aria-pressed, so collapsing here and re-expanding from a
-            different agent's header both hit the one `rosterCollapsed`
-            state — there is no second, parallel toggle. */}
-        {skin === 'professional' && (
-          <button
-            onClick={onToggleRoster}
-            title={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
-            aria-label={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
-            aria-pressed={rosterCollapsed}
-            className="cth-hoverable"
-            style={{
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              width: 24, height: 24, padding: 0,
-              background: rosterCollapsed ? 'var(--cth-lemon)' : 'var(--cth-paper-100)',
-              boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-              border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
-              color: 'var(--cth-ink-900)'
-            }}
-          >
-            <Icon name="sidebar" size={1} style={{ width: 14, height: 14 }} />
-          </button>
-        )}
       </div>
     </div>
   );

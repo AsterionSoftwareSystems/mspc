@@ -58,6 +58,9 @@ interface Attachment {
 
 export interface MessageQueueComposerProps {
   agent: Agent;
+  /** t-541 (Pro): one control placed beside Send; FullscreenTerminal hands it
+   *  "talk" for a focused worker (Nicolás's markup #2, G2). Office never passes it. */
+  trailing?: ReactNode;
 }
 
 /**
@@ -65,7 +68,7 @@ export interface MessageQueueComposerProps {
  * messages park in a per-agent queue and are submitted to the agent's Claude
  * TUI one-by-one as soon as it goes idle (see useHive's flush loop).
  */
-export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
+export function MessageQueueComposer({ agent, trailing }: MessageQueueComposerProps) {
   const { t } = useTranslation();
   const rtl = useRtl();
   const skin = useAppSkin();
@@ -434,6 +437,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
           </PixelButton>
           {freeflowEnabled && <FreeFlowButton agentId={agent.id} hasGroqKey={hasGroqKey} />}
           {pro && <span style={{ flex: 1 }} />}
+          {trailing}
           <PixelButton variant="primary" size="sm" onClick={queueIt} disabled={!canSend}>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               {t('commandBar.send')} <Icon name="arrow-right" />

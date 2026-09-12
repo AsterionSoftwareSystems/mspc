@@ -66,10 +66,10 @@ const SITES = [
   ['ReleaseDrop', 'src/renderer/src/components/ReleaseDrop.tsx', 1],
   ['SidebarTabs', 'src/renderer/src/components/SidebarTabs.tsx', 1],
   ['MessageQueueComposer', 'src/renderer/src/components/MessageQueueComposer.tsx', 8],
-  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 11], // +1 stage A's chevron, +1 stage B's nav rail (one literal className, mapped over 10 tabs at runtime), +1 t-508's Pro roster "+", +1 t-528's 'terminal' rail item, +1 t-528's roster-toggle copy in the non-god Header
+  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 11], // +1 stage A's chevron, +1 stage B's nav rail (one literal className, mapped over 10 tabs at runtime), +1 t-508's Pro roster "+", +1 t-528's 'terminal' rail item, +1 t-528's roster-toggle copy in the non-god Header (t-541 took that copy out and added the collapsed rail edge's chevron instead: net 0)
   ['SetupPanel', 'src/renderer/src/components/SetupPanel.tsx', 1],
   ['CreditsSection', 'src/renderer/src/components/CreditsSection.tsx', 2],
-  ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 5], // +1 t-528's roster-toggle copy after auto/IDE (Pro fullscreen, god only)
+  ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 4], // t-528's roster-toggle copy after auto/IDE was +1; t-541 (Nicolás's markup #2, R1) removed it again
   ['UpdateToast', 'src/renderer/src/components/UpdateToast.tsx', 5],
   ['PtyTerminalView', 'src/renderer/src/components/PtyTerminalView.tsx', 4],
   ['AgentStrip', 'src/renderer/src/components/AgentStrip.tsx', 2]
@@ -83,9 +83,9 @@ for (const [name, rel, expected] of SITES) {
   });
 }
 
-test('total: 76 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder)', () => {
+test('total: 75 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder)', () => {
   const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
-  assert.equal(total, 76);
+  assert.equal(total, 75); // t-541 removed CC's ⧉ copy (−1); FullscreenTerminal nets 0
   let actual = 0;
   for (const [, rel] of SITES) {
     actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;

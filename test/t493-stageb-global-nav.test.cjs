@@ -159,7 +159,7 @@ test('CommandCenterPanel and the god-selected branch are untouched — only an a
   // not a regression of this stage. What this stage actually cares about
   // (agent/fullscreen still the first two params, `agent` still required)
   // is what stays pinned.
-  assert.match(src, /export function CommandCenterPanel\(\{ agent, fullscreen = false, rosterCollapsed, onToggleRoster \}: \{\s*\n\s*agent: Agent; fullscreen\?: boolean;/);
+  assert.match(src, /export function CommandCenterPanel\(\{ agent, fullscreen = false \}: \{\s*\n\s*agent: Agent; fullscreen\?: boolean;/); // t-541 removed t-528's two roster props again
 });
 
 test('AgentDetailPanel.tsx (chill) carries no trace of the Pro nav rail — chill is byte-unaffected', () => {

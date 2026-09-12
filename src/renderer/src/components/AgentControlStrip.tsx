@@ -33,7 +33,12 @@ interface Snapshot {
   pendingSteers: number;
 }
 
-export function AgentControlStrip({ agentId, containerStyle }: { agentId: string; containerStyle?: CSSProperties }) {
+export function AgentControlStrip({ agentId, containerStyle, buttonsOnly }: {
+  agentId: string; containerStyle?: CSSProperties;
+  /** t-541 (Pro, Nicolás's markup #2): only the controls row, for a header that
+   *  carries it inline. No box and no note/steer row (Office never passes this). */
+  buttonsOnly?: boolean;
+}) {
   const { t } = useTranslation();
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [steer, setSteer] = useState('');
@@ -71,6 +76,55 @@ export function AgentControlStrip({ agentId, containerStyle }: { agentId: string
     flash(t('agentControl.flashSteer'));
   };
 
+  const controls = (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {/* Neither of these kills anything, and the old two-word labels never
+              said so — the difference is WHEN the agent stops and whether it keeps
+              its session. Say the consequence on the button, the detail on hover. */}
+          <PixelButton variant={snap?.paused ? 'primary' : 'secondary'} size="sm" onClick={togglePause}>
+            <span
+              className="cth-tip cth-tip-left cth-tip-wrap"
+              data-tip={snap?.paused
+                ? t('agentControl.allowToolsTip')
+                : t('agentControl.blockToolsTip')}
+              aria-label={snap?.paused ? t('agentControl.allowToolsAria') : t('agentControl.blockToolsAria')}
+            >
+              {snap?.paused ? t('agentControl.allowTools') : t('agentControl.blockTools')}
+            </span>
+          </PixelButton>
+          <PixelButton variant="destructive" size="sm" onClick={halt}>
+            <span
+              className="cth-tip cth-tip-left cth-tip-wrap"
+              data-tip={t('agentControl.stopAfterStepTip')}
+              aria-label={t('agentControl.stopAfterStepAria')}
+            >
+              {t('agentControl.stopAfterStep')}
+            </span>
+          </PixelButton>
+          {/* Sits with them at the founder's call. It is a different KIND of
+              control — the two above restrain the agent, this one restrains
+              Michael — so the tooltip carries that distinction now that the
+              grouping no longer does. */}
+          <AgentHoldButton agentId={agentId} />
+          {/* v0.3.4: the auto-delivery switch moved to the god's Command Center
+              header — ONE floor-wide control instead of a per-agent toggle. */}
+          {snap?.autoDeliveryPaused && (
+            <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('agentControl.deliveryPaused')}</span>
+          )}
+          {snap?.halted && <span style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{t('agentControl.halting')}</span>}
+          {!!snap?.pendingSteers && <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('agentControl.steersQueued', { count: snap.pendingSteers })}</span>}
+        </div>
+  );
+
+  if (buttonsOnly) {
+    return (
+      <>
+        {controls}
+        {note && <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{note}</span>}
+      </>
+    );
+  }
+
   return (
     <div style={{
       display: 'flex', flexDirection: 'column', gap: 6,
@@ -78,43 +132,7 @@ export function AgentControlStrip({ agentId, containerStyle }: { agentId: string
       borderBottom: '1px solid var(--cth-ink-300)', flexShrink: 0,
       ...containerStyle
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        {/* Neither of these kills anything, and the old two-word labels never
-            said so — the difference is WHEN the agent stops and whether it keeps
-            its session. Say the consequence on the button, the detail on hover. */}
-        <PixelButton variant={snap?.paused ? 'primary' : 'secondary'} size="sm" onClick={togglePause}>
-          <span
-            className="cth-tip cth-tip-left cth-tip-wrap"
-            data-tip={snap?.paused
-              ? t('agentControl.allowToolsTip')
-              : t('agentControl.blockToolsTip')}
-            aria-label={snap?.paused ? t('agentControl.allowToolsAria') : t('agentControl.blockToolsAria')}
-          >
-            {snap?.paused ? t('agentControl.allowTools') : t('agentControl.blockTools')}
-          </span>
-        </PixelButton>
-        <PixelButton variant="destructive" size="sm" onClick={halt}>
-          <span
-            className="cth-tip cth-tip-left cth-tip-wrap"
-            data-tip={t('agentControl.stopAfterStepTip')}
-            aria-label={t('agentControl.stopAfterStepAria')}
-          >
-            {t('agentControl.stopAfterStep')}
-          </span>
-        </PixelButton>
-        {/* Sits with them at the founder's call. It is a different KIND of
-            control — the two above restrain the agent, this one restrains
-            Michael — so the tooltip carries that distinction now that the
-            grouping no longer does. */}
-        <AgentHoldButton agentId={agentId} />
-        {/* v0.3.4: the auto-delivery switch moved to the god's Command Center
-            header — ONE floor-wide control instead of a per-agent toggle. */}
-        {snap?.autoDeliveryPaused && (
-          <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('agentControl.deliveryPaused')}</span>
-        )}
-        {snap?.halted && <span style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{t('agentControl.halting')}</span>}
-        {!!snap?.pendingSteers && <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('agentControl.steersQueued', { count: snap.pendingSteers })}</span>}
-      </div>
+      {controls}
       <div style={{ display: 'flex', gap: 6 }}>
         <input
           className="cth-input"

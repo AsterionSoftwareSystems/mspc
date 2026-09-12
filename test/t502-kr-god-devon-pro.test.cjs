@@ -82,7 +82,8 @@ test('wired where the god is shown in Pro: CommandCenterPanel as the overlay, an
   assert.match(ft, /<SpritePortrait character=\{drawnCharacterFor\(officeTheme, agent\)\} scale=\{scale\.portraitScale\} art \/>/);
   // t-528 (point D) added rosterCollapsed/onToggleRoster to this call site —
   // still the SAME CommandCenterPanel fullscreen overlay this test cares about.
-  assert.match(ft, /\{agent\.isGod \? \(\s*<div[^>]*>\s*<CommandCenterPanel agent=\{agent\} fullscreen rosterCollapsed=\{rosterCollapsed\} onToggleRoster=\{toggleRoster\} \/>/, 'god in Pro IS CommandCenterPanel fullscreen — so that is his header');
+  // t-541: the roster props are gone again from this call.
+  assert.match(ft, /\{agent\.isGod \? \(\s*<div[^>]*>\s*<CommandCenterPanel agent=\{agent\} fullscreen \/>/, 'god in Pro IS CommandCenterPanel fullscreen — so that is his header');
   // Chill never draws through the rule: the docked panel and the Office surfaces are untouched.
   assert.doesNotMatch(code('src/renderer/src/components/AgentDetailPanel.tsx'), /drawnCharacterFor|KnightRiderInfoCard/);
   assert.doesNotMatch(code('src/renderer/src/scene/office/OfficeFloor.tsx'), /drawnCharacterFor/);

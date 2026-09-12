@@ -88,7 +88,9 @@ test('t511 stage2: the FALSE branch is exactly the pre-stage-2 header, modulo in
 // lines this unit inserts; checked at build time by repinCC).
 // t-524 banner: god's StuckBanner in CommandCenterPanel: re-pinned (the value differs from HEAD's only by 2
 // lines this unit inserts; checked at build time by repinCC).
-const PRE_STAGE2_RIGHT_CONTROLS_SHA256 = '17986e43e1ffec9bb3d53401668eb869e135eafa0ff5f672de245dd358d903a1';
+// t-541 (Nicolás's markup #2, R1): re-pinned. This slice differs from the previous baseline
+// ONLY by the deletion of t-528's ⧉ copy (checked with this test's own markers).
+const PRE_STAGE2_RIGHT_CONTROLS_SHA256 = '0f268c3fbe542ba28e417c5e2446e6fa342d119460caba18021b80e5e1bbe5a2';
 
 test('t511 stage2: the right-side controls (auto + IDE + t-528\'s roster toggle) match the current baseline', () => {
   const marker = "{/* v0.3.4: floor-wide auto-delivery lives HERE";
@@ -171,7 +173,10 @@ test('t511 stage2: AgentControlStrip is rendered unconditionally inside the popo
 
 // sha256 of fa15c1d's own AgentControlStrip.tsx — "kept intact as a
 // component" per the dispatch, proven rather than just claimed.
-const AGENT_CONTROL_STRIP_SHA256 = '8dcae202245021249cb6408a014edbdc596f7da7699caef459dd5cd29c3047c0';
+// t-541: re-pinned deliberately. AgentControlStrip gained an ADDITIVE buttonsOnly prop (its
+// controls row reused inline in the Pro Header); the default render that Office and this
+// chip's popover use is unchanged (test/t541-agent-header-markup.test.cjs renders and pins it).
+const AGENT_CONTROL_STRIP_SHA256 = 'a7702cb754c4d1c7364c8ffcf5232ae6890fab7ba295911968e74393e476349a';
 
 test('t511 stage2: AgentControlStrip.tsx itself is untouched by this stage', () => {
   const now = read('src/renderer/src/components/AgentControlStrip.tsx');

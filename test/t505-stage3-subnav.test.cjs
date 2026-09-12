@@ -72,7 +72,7 @@ test('the nav rail (t-493 stage B) and the god-gate are untouched by either stag
   assert.match(CCP, /export const GLOBAL_NAV_TABS = TABS\.filter\(\(tb\) => tb\.key !== 'terminal'\);/);
   // t-528 (point D) added optional rosterCollapsed/onToggleRoster props —
   // see test/t493-stageb-global-nav.test.cjs for that pin's own update.
-  assert.match(CCP, /export function CommandCenterPanel\(\{ agent, fullscreen = false, rosterCollapsed, onToggleRoster \}: \{/);
+  assert.match(CCP, /export function CommandCenterPanel\(\{ agent, fullscreen = false \}: \{/); // t-541 removed t-528's two roster props again
 });
 
 // ── NEGATIVE CONTROL ────────────────────────────────────────────────────────

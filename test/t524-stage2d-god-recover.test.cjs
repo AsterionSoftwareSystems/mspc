@@ -113,7 +113,7 @@ test('god in the PROFESSIONAL skin, docked and fullscreen: exactly one "recover�
   assert.equal(buttons(render('professional', { fullscreen: true, rosterCollapsed: false, onToggleRoster: () => {} })), 1, 'fullscreen');
 });
 
-test('the button opens RecoverAgentModal for god; it sits after auto and IDE, before ⧉', () => {
+test('the button opens RecoverAgentModal for god; it sits after auto and IDE (⧉ is gone since t-541)', () => {
   const cc = read('src/renderer/src/components/CommandCenterPanel.tsx');
   assert.match(cc, /import \{ RecoverAgentModal \} from '\.\/RecoverAgentModal';/);
   assert.match(cc, /const \[recovering, setRecovering\] = useState\(false\);/);
@@ -121,6 +121,7 @@ test('the button opens RecoverAgentModal for god; it sits after auto and IDE, be
   assert.match(cc, /\{recovering && <RecoverAgentModal agent=\{agent\} onClose=\{\(\) => setRecovering\(false\)\} \/>\}/);
   const ide = cc.indexOf("t('commandCenter.ide')");
   const rec = cc.indexOf("t('recoverAgent.button')");
-  const roster = cc.indexOf('{fullscreen && rosterCollapsed !== undefined && onToggleRoster && (');
-  assert.ok(ide > 0 && ide < rec && rec < roster, 'auto/IDE, then recover…, then ⧉');
+  // t-541 (Nicolás's markup #2, R1) removed ⧉ from god's header, so recover… is last.
+  assert.ok(ide > 0 && ide < rec, 'auto/IDE, then recover…');
+  assert.doesNotMatch(cc, /onToggleRoster/, "no ⧉ in god's header any more");
 });

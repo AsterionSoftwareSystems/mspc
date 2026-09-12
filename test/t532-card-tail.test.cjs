@@ -30,7 +30,10 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // lines this unit inserts; checked at build time by repinCC).
 // t-524 stage 4: the restart checks the folder first: re-pinned (the value differs from HEAD's only by 21
 // lines this unit inserts; checked at build time by repinCC).
-const PRE_T532_SHA256 = '88b0b709a0ec8b61d93a8cfcc32292123a2ca1b4ce034415d98f3f4a21f3daac';
+// t-541 (Nicolás's markup #2): re-pinned. The reconstructions of 0650744's file and of this
+// one differ ONLY by t-541's hunks: t-528's two roster props and the ⧉ copy removed, and
+// toolbarAtFoot handed to the terminal (the two reconstruction diffs are identical).
+const PRE_T532_SHA256 = '3fa00a91a05af6b47afdfd5c0b79070d9b259ff817e8df3be48b671fd69332f8';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';

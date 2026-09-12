@@ -59,13 +59,20 @@ test('FullscreenTerminal: Office keeps AgentControlStrip with NO containerStyle 
   const src = read(FS_TERM);
   assert.match(src, /import \{ useAppSkin \} from '@\/design\/skin';/);
   assert.match(src, /const skin = useAppSkin\(\);/);
-  assert.match(src, /containerStyle=\{skin === 'professional'\s*\n\s*\? \{ background: 'var\(--cth-cream-50\)', borderBottom: 'none', boxShadow: 'inset 0 0 0 1px var\(--cth-ink-100\)' \}\s*\n\s*: undefined\}/,
-    'Office branch of the ternary must be exactly `undefined` — no style object at all');
+  // t-541 (Nicolás's markup #2): under Pro the strip's BUTTONS moved into the Header row
+  // (buttonsOnly) and its note/steer row is gone, so this standalone mount is Office-only
+  // now, and it passes no containerStyle at all (= its own defaults, as before).
+  assert.match(src, /\{skin !== 'professional' && \(\s*\n\s*<AgentControlStrip key=\{agent\.id\} agentId=\{agent\.id\} \/>/,
+    'Office keeps the whole strip here, with no containerStyle');
 });
 
 test('control: exactly two AgentControlStrip mounts exist, one per file, both now skin-aware', () => {
   const panelMounts = (read(PANEL).match(/<AgentControlStrip/g) ?? []).length;
   const fsMounts = (read(FS_TERM).match(/<AgentControlStrip/g) ?? []).length;
   assert.equal(panelMounts, 2, 'AgentDetailPanel must have exactly the Pro-fused site + the Office site');
-  assert.equal(fsMounts, 1, 'FullscreenTerminal has one site, parameterized by skin rather than duplicated');
+  // t-541: two sites now, one per skin: Pro's buttons-only strip inside the Header row, and
+  // Office's whole strip under it (see the test above).
+  assert.equal(fsMounts, 2, 'FullscreenTerminal: the Pro header site + the Office site');
+  assert.match(read(FS_TERM), /\{skin === 'professional'\s*\n\s*\? <AgentControlStrip key=\{agent\.id\} agentId=\{agent\.id\} buttonsOnly \/>\s*\n\s*: <RealtimeMichaelToggle \/>\}/,
+    'the Pro site is the buttons-only strip, in the Header where "talk" was');
 });

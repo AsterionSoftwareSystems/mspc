@@ -82,10 +82,10 @@ test('the header edit button: kept, workers only, a real button, i18n tooltip + 
 
 test('one dialog, at the root, keyed by id — the header edit opens the focused agent', () => {
   assert.doesNotMatch(FT, /editAgentOpen/, 'the old boolean only ever opened the focused agent');
-  // t-528 (point D) added rosterCollapsed/onToggleRoster to this call site so
-  // the non-god Header can mirror the roster-toggle button — agent/onEdit are
-  // still what this test actually cares about.
-  assert.match(FT, /<Header agent=\{agent\} onEdit=\{\(\) => setEditAgentId\(agent\.id\)\} rosterCollapsed=\{rosterCollapsed\} onToggleRoster=\{toggleRoster\} \/>/);
+  // t-528 (point D) had added rosterCollapsed/onToggleRoster here; t-541 (Nicolás's
+  // markup #2, R1) took ⧉ out of the Header again, so the call is back to what this
+  // test actually cares about: agent + onEdit.
+  assert.match(FT, /<Header agent=\{agent\} onEdit=\{\(\) => setEditAgentId\(agent\.id\)\} \/>/);
   assert.match(FT, /agents\.find\(\(x\) => x\.id === editAgentId\)/);
   assert.equal((FT.match(/<EditAgentModal /g) ?? []).length, 1);
   assert.match(FT, /if \(addAgentOpen \|\| editAgentId\) return;/, 'Esc with the dialog open must not also leave focus mode');

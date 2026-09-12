@@ -113,46 +113,25 @@ test('t528 D: the title-bar copy is now Office-only — no empty box left behind
   assert.match(block, /onClick=\{toggleRoster\}/);
 });
 
-test('t528 D: CommandCenterPanel accepts rosterCollapsed/onToggleRoster as OPTIONAL props (undefined when docked)', () => {
-  assert.match(ccSrc, /export function CommandCenterPanel\(\{ agent, fullscreen = false, rosterCollapsed, onToggleRoster \}: \{/);
-  assert.match(ccSrc, /rosterCollapsed\?: boolean; onToggleRoster\?: \(\) => void;/);
+test('t528 D, superseded by t-541 (Nicolás\'s markup #2, R1): CommandCenterPanel no longer takes the roster props, and god\'s header has no ⧉', () => {
+  assert.match(ccSrc, /export function CommandCenterPanel\(\{ agent, fullscreen = false \}: \{/);
+  assert.doesNotMatch(ccSrc, /rosterCollapsed|onToggleRoster/);
 });
 
-test('t528 D (GOD focus, rosterCollapsed=true): the CC-header toggle is rendered, is a real <button> (keyboard-reachable), and reflects the collapsed state', () => {
-  const btnIdx = ccSrc.indexOf("t-528 (Nicolás's markup, point D): ⧉'s copy for whenever GOD is");
-  assert.ok(btnIdx !== -1, 'the CC-header button\'s own marker must exist');
-  const guardIdx = ccSrc.indexOf('{fullscreen && rosterCollapsed !== undefined && onToggleRoster && (', btnIdx);
-  const guardEnd = ccSrc.indexOf('\n          )}', guardIdx);
-  assert.ok(guardIdx !== -1 && guardEnd > guardIdx);
-  const block = ccSrc.slice(guardIdx, guardEnd);
-  // The gate does NOT depend on the VALUE of rosterCollapsed — it renders
-  // whenever fullscreen (a real toggle, not just an "expand" button), so a
-  // caller with rosterCollapsed=true renders it exactly the same way as
-  // rosterCollapsed=false. Confirmed by construction: the guard checks
-  // `!== undefined`, never `=== true`.
-  assert.doesNotMatch(guardIdx >= 0 ? ccSrc.slice(guardIdx, guardIdx + 60) : '', /rosterCollapsed === true|rosterCollapsed &&/,
-    'must not be gated on rosterCollapsed being true specifically — it is a toggle, always present when fullscreen');
-  assert.match(block, /<button/, 'a real <button> element — native keyboard activation (Enter/Space), no custom role needed');
-  assert.match(block, /onClick=\{onToggleRoster\}/);
-  assert.match(block, /aria-pressed=\{rosterCollapsed\}/, 'the collapsed state must be exposed to assistive tech');
-  assert.doesNotMatch(block, /tabIndex=\{-1\}|disabled(?!State)/, 'must not be removed from the tab order or disabled');
+test('t-541: the non-god Header() has no ⧉ in Pro either; it takes agent + onEdit only', () => {
+  const fnIdx = fsSrc.indexOf('function Header({ agent, onEdit }');
+  assert.ok(fnIdx !== -1);
+  assert.doesNotMatch(fsSrc.slice(fnIdx), /onToggleRoster/);
 });
 
-test('t528 D (NON-GOD focus, rosterCollapsed=true): Header()\'s own toggle is rendered, is a real <button>, and reflects the collapsed state', () => {
-  const fnIdx = fsSrc.indexOf('function Header({ agent, onEdit, rosterCollapsed, onToggleRoster }');
-  assert.ok(fnIdx !== -1, 'Header must accept the two new props');
-  const btnMarkerIdx = fsSrc.indexOf("t-528 (Nicolás's markup, point D): ⧉ moved out of the title bar", fnIdx);
-  assert.ok(btnMarkerIdx !== -1);
-  const guardIdx = fsSrc.indexOf("{skin === 'professional' && (", btnMarkerIdx);
-  const guardEnd = fsSrc.indexOf('\n        )}', guardIdx);
-  assert.ok(guardIdx !== -1 && guardEnd > guardIdx);
-  const block = fsSrc.slice(guardIdx, guardEnd);
-  assert.doesNotMatch(fsSrc.slice(guardIdx, guardIdx + 40), /rosterCollapsed === true|rosterCollapsed &&/,
-    'gated on skin only, not on the collapsed VALUE — always present in Pro, regardless of state');
-  assert.match(block, /<button/);
-  assert.match(block, /onClick=\{onToggleRoster\}/);
-  assert.match(block, /aria-pressed=\{rosterCollapsed\}/);
-  assert.doesNotMatch(block, /tabIndex=\{-1\}|disabled(?!State)/);
+test('t-541 (rosterCollapsed=true, ANY focus): the collapsed rail edge carries the SAME chevron, a real <button>, keyboard-reachable', () => {
+  const edgeIdx = fsSrc.indexOf("{rosterCollapsed && skin === 'professional' && (");
+  assert.ok(edgeIdx !== -1, 'the collapsed edge exists under Pro, whichever agent (god or worker) is focused');
+  const block = fsSrc.slice(edgeIdx, fsSrc.indexOf('\n        )}', edgeIdx));
+  assert.match(block, /<button/, 'native keyboard activation (Enter/Space)');
+  assert.match(block, /onClick=\{toggleRoster\}/, 'the ONE toggleRoster, no parallel mechanism');
+  assert.match(block, /aria-label=\{t\('fullscreenTerminal\.showAgentList'\)\}/);
+  assert.doesNotMatch(block, /tabIndex=\{-1\}|disabled/);
 });
 
 test('t528 D: both header copies and the title-bar copy drive the ONE SAME state — no parallel toggle mechanism invented', () => {
@@ -167,20 +146,15 @@ test('t528 D: both header copies and the title-bar copy drive the ONE SAME state
   assert.doesNotMatch(ccSrc, /setRosterCollapsed/, 'CommandCenterPanel must never touch the state directly, only via the passed-in callback');
 });
 
-test('t528 D NEGATIVE CONTROL: removing the non-god Header\'s toggle would strand roster-expand for a focused worker', () => {
-  const fnIdx = fsSrc.indexOf('function Header({ agent, onEdit, rosterCollapsed, onToggleRoster }');
-  const btnMarkerIdx = fsSrc.indexOf("t-528 (Nicolás's markup, point D): ⧉ moved out of the title bar", fnIdx);
-  const guardIdx = fsSrc.indexOf("{skin === 'professional' && (", btnMarkerIdx);
-  const guardEnd = fsSrc.indexOf('\n        )}', guardIdx) + '\n        )}'.length;
-  const withoutHeaderToggle = fsSrc.slice(0, guardIdx) + fsSrc.slice(guardEnd);
-  // With this block gone AND the title bar's own copy Office-only (t528 A/B
-  // above), a non-god agent focused in Pro with the roster already
-  // collapsed would have NO control anywhere in the DOM that calls
-  // toggleRoster — the exact stranding this stage's pre-code check caught.
-  const titleBarOfficeOnlyIdx = withoutHeaderToggle.indexOf("{skin !== 'professional' && (");
-  const ccHeaderCopyIdx = ccSrc.indexOf('{fullscreen && rosterCollapsed !== undefined && onToggleRoster && (');
-  assert.ok(titleBarOfficeOnlyIdx !== -1, 'sanity: the title bar copy really is Office-only in this scenario');
-  assert.ok(ccHeaderCopyIdx !== -1, 'sanity: the CC header copy exists, but it is UNREACHABLE for a non-god focus (CommandCenterPanel never mounts there)');
-  assert.doesNotMatch(withoutHeaderToggle.slice(fnIdx), /onClick=\{onToggleRoster\}/,
-    'once the non-god Header\'s own copy is removed, no control in that render path calls onToggleRoster at all');
+test('t-541 NEGATIVE CONTROL: removing the collapsed edge would strand roster-expand for EVERY focus under Pro', () => {
+  const edgeIdx = fsSrc.indexOf("{rosterCollapsed && skin === 'professional' && (");
+  const edgeEnd = fsSrc.indexOf('\n        )}', edgeIdx) + '\n        )}'.length;
+  const without = fsSrc.slice(0, edgeIdx) + fsSrc.slice(edgeEnd);
+  assert.notEqual(without, fsSrc, 'sanity: the edge was found');
+  // What would remain: the title bar's copy (Office-only, t528 D above) and the expanded
+  // roster's chevron (inside `{!rosterCollapsed && (`). Neither renders for a collapsed Pro
+  // roster, and neither header carries ⧉ any more.
+  assert.doesNotMatch(without, /\{rosterCollapsed && skin === 'professional' && \(/);
+  assert.doesNotMatch(ccSrc, /onToggleRoster/);
+  assert.doesNotMatch(without.slice(without.indexOf('function Header({ agent, onEdit }')), /onToggleRoster|toggleRoster/);
 });

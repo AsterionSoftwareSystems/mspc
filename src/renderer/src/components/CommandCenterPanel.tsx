@@ -102,13 +102,8 @@ export const GLOBAL_NAV_TABS = TABS.filter((tb) => tb.key !== 'terminal');
  *  and renders the real terminal. The docked instance renders the "open in
  *  fullscreen" placeholder instead — two live xterms on one pty fight over its
  *  cols/rows and corrupt the display. */
-export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed, onToggleRoster }: {
+export function CommandCenterPanel({ agent, fullscreen = false }: {
   agent: Agent; fullscreen?: boolean;
-  /** t-528 (Pro fullscreen only, point D): the roster-toggle's copy for
-   *  whenever GOD is the one focused — after auto/IDE, right where Nicolás's
-   *  arrow pointed. Docked (fullscreen=false) never has a roster to toggle,
-   *  so these stay undefined there and the button doesn't render. */
-  rosterCollapsed?: boolean; onToggleRoster?: () => void;
 }) {
   const { t } = useTranslation();
   const skin = useAppSkin();
@@ -331,31 +326,6 @@ export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed,
             {t('recoverAgent.button')}
           </PixelButton>
           {recovering && <RecoverAgentModal agent={agent} onClose={() => setRecovering(false)} />}
-          {/* t-528 (Nicolás's markup, point D): ⧉'s copy for whenever GOD is
-              the one focused — after auto/IDE, exactly where his arrow
-              pointed. Only in the Pro fullscreen overlay: docked never gets
-              these two props, so nothing renders there, and Office never
-              passes them either. Same toggleRoster the title bar and the
-              non-god Header both call — one state, three places to reach it. */}
-          {fullscreen && rosterCollapsed !== undefined && onToggleRoster && (
-            <button
-              onClick={onToggleRoster}
-              title={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
-              aria-label={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
-              aria-pressed={rosterCollapsed}
-              className="cth-hoverable"
-              style={{
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                width: 24, height: 24, padding: 0,
-                background: rosterCollapsed ? 'var(--cth-lemon)' : 'var(--cth-paper-100)',
-                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
-                color: 'var(--cth-ink-900)'
-              }}
-            >
-              <Icon name="sidebar" size={1} style={{ width: 14, height: 14 }} />
-            </button>
-          )}
         </div>
       </div>
 
@@ -510,6 +480,7 @@ export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed,
                     void window.cth.historyAdd({ agentId: agent.id, cwd: agent.cwd, text: t });
                   }}
                   onToggleFullscreen={() => setFullscreen(fullscreen ? null : agent.id)}
+                  toolbarAtFoot={skin === 'professional'} // t-541 (G3): the live·pty row at the terminal's foot under Pro
                   fullscreen={fullscreen}
                   embedded={!fullscreen}
                 />
