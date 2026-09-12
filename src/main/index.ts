@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
-import { registerFloorBackupIpc } from './floorBackup';
+import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
@@ -3160,6 +3160,8 @@ ipcMain.handle('pty:list', () => ptyManager.list());
 // the user drives, and check which imported folders exist here (hive's own rule).
 registerFloorBackupIpc({
   ipcMain,
+  registeredCwds: () => Object.values(hive.registry().agents).map((a) => a?.cwd).filter((c): c is string => typeof c === 'string' && c.length > 0),
+  expand: expandTilde, // t-540: floor:cwdCheck answers only for folders main knows (floorBackup.ts)
   saveDialog: async (evt, defaultName) => {
     const win = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender);
     const opts = { defaultPath: join(app.getPath('documents'), defaultName), filters: [{ name: 'Floor package', extensions: ['json'] }] };
@@ -3283,6 +3285,7 @@ ipcMain.handle('dialog:chooseFolder', async (evt) => {
     title: 'Pick a folder'
   });
   if (res.canceled || res.filePaths.length === 0) return { ok: false as const, error: 'cancelled' };
+  noteKnownFolder(res.filePaths[0]); // t-540: floor:cwdCheck may answer for a folder the user picked
   return { ok: true as const, path: res.filePaths[0] };
 });
 

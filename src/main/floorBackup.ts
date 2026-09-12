@@ -21,6 +21,10 @@ export interface FloorBackupDeps {
   openDialog: (evt: unknown) => Promise<string | null>;
   /** hive.ts's cwdValidity — "an ABSOLUTE path that exists as a directory". */
   cwdStatus: (cwd: string) => { valid: boolean; issue: string | null };
+  /** t-540: the folders registered to the floor's agents (floor:cwdCheck answers for them). */
+  registeredCwds?: () => Iterable<string>;
+  /** t-540: a folder's canonical spelling (expandTilde), so '~/x' and '/home/u/x' match. */
+  expand?: (p: string) => string;
   /** Stage 2 (Replace): the append-only backup folder of the open home
    *  (roster-backups/), or null when no home is set. */
   backupDir?: () => string | null;
@@ -29,6 +33,30 @@ export interface FloorBackupDeps {
 }
 
 let preRestoreSeq = 0;
+
+/** t-540: floor:cwdCheck answers only for folders main already knows, never for an
+ *  arbitrary renderer path (that made it an existence oracle): the agents' registered
+ *  folders, folders main's own picker returned, and the cwd hints of the floor package
+ *  main read itself (the last one; the next package replaces them). */
+const pickedFolders = new Set<string>();
+let packageHints = new Set<string>();
+export function noteKnownFolder(p: string): void {
+  if (typeof p === 'string' && p.length > 0 && p.length <= 1024) pickedFolders.add(p);
+}
+/** The cwd hints of a floor package's text. Tolerant: text that is not a package has none. */
+export function cwdHintsOf(text: string): Set<string> {
+  const out = new Set<string>();
+  try {
+    const agents = (JSON.parse(text) as { floor?: { agents?: unknown } } | null)?.floor?.agents;
+    if (Array.isArray(agents)) {
+      for (const a of agents) {
+        const h = (a as { cwdHint?: unknown } | null)?.cwdHint;
+        if (typeof h === 'string' && h.length > 0 && h.length <= 1024) out.add(h);
+      }
+    }
+  } catch { /* not a package: no hints */ }
+  return out;
+}
 
 export function checkPackageText(text: unknown): string | null {
   if (typeof text !== 'string') return 'not text';
@@ -55,7 +83,9 @@ export function registerFloorBackupIpc(d: FloorBackupDeps): void {
     let size: number;
     try { size = statSync(path).size; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
     if (size > MAX_FLOOR_BYTES) return { ok: false, error: `the file is ${size} bytes; a floor package is at most ${MAX_FLOOR_BYTES}` };
-    return { ok: true, text: readFileSync(path, 'utf8'), path };
+    const text = readFileSync(path, 'utf8');
+    packageHints = cwdHintsOf(text); // t-540: the only package whose folders floor:cwdCheck answers for
+    return { ok: true, text, path };
   });
   // Stage 2: a Replace writes the CURRENT floor here, and only goes on if this
   // answered ok. Same folder as the roster's own backups, which is never pruned;
@@ -77,8 +107,20 @@ export function registerFloorBackupIpc(d: FloorBackupDeps): void {
   });
   d.ipcMain.handle('floor:cwdCheck', (_evt, paths: unknown) => {
     if (!Array.isArray(paths)) return {};
+    // t-540: only folders main already knows are answered. Any other path is skipped and
+    // never reaches the filesystem, so this is no existence oracle for renderer paths.
+    const key = (p: string): string => (d.expand ? d.expand(p) : p);
+    const allowed = new Set<string>(
+      [...(d.registeredCwds?.() ?? []), ...pickedFolders, ...packageHints]
+        .filter((p): p is string => typeof p === 'string' && p.length > 0)
+        .map(key)
+    );
     const out: Record<string, boolean> = {};
-    for (const p of paths.slice(0, 1000)) if (typeof p === 'string' && p.length <= 1024) out[p] = d.cwdStatus(p).valid;
+    for (const p of paths.slice(0, 1000)) {
+      if (typeof p !== 'string' || p.length > 1024) continue;
+      if (!allowed.has(key(p))) continue;
+      out[p] = d.cwdStatus(p).valid;
+    }
     return out;
   });
 }

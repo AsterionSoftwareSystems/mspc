@@ -178,10 +178,11 @@ test('main: open refuses an oversize file BEFORE reading it; cwdCheck answers by
   const big = path.join(dir, 'big.json');
   fs.writeFileSync(big, 'x'.repeat(F.MAX_FLOOR_BYTES + 1));
   const handlers = {};
-  MB.registerFloorBackupIpc({ ipcMain: { handle: (c, fn) => { handlers[c] = fn; } }, saveDialog: async () => null, openDialog: async () => big, cwdStatus: (p) => ({ valid: p === dir, issue: null }) });
+  MB.registerFloorBackupIpc({ ipcMain: { handle: (c, fn) => { handlers[c] = fn; } }, saveDialog: async () => null, openDialog: async () => big, cwdStatus: (p) => ({ valid: p === dir, issue: null }),
+    registeredCwds: () => [dir, '/nope'] }); // t-540: cwdCheck answers only for folders main knows
   const r = await handlers['floor:openFile']({});
   assert.equal(r.ok, false); assert.match(r.error, /at most/);
   assert.equal(r.text, undefined);
-  assert.deepEqual(await handlers['floor:cwdCheck']({}, [dir, '/nope', 7]), { [dir]: true, '/nope': false });
+  assert.deepEqual(await handlers['floor:cwdCheck']({}, [dir, '/nope', 7, '/etc']), { [dir]: true, '/nope': false }, 't-540: an unknown path gets no answer');
   assert.deepEqual(await handlers['floor:saveFile']({}, JSON.stringify(build([])), 'x.json'), { ok: false, cancelled: true });
 });
