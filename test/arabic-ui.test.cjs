@@ -430,7 +430,7 @@ test('no Arabic string is left as its English source', () => {
     // t-517b (S3, t512-backlog-jim.md item 7): the kanban agent-filter chips.
     'kanban.filterGroupAria', 'kanban.filterAll', 'kanban.filterArchived',
     // t-520 stage 1: the Pro Memory screen's Graph | List switcher. es-AR is done; Arabic waits for a human.
-    'commandCenter.memoryViews.label', 'commandCenter.memoryViews.graph', 'commandCenter.memoryViews.list'
+    'commandCenter.memoryViews.label', 'commandCenter.memoryViews.graph', 'commandCenter.memoryViews.list', 'commandCenter.memoryHeader'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

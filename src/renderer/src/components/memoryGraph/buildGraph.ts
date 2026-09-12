@@ -10,6 +10,9 @@ import type { StatusKind } from '@/components/PixelBadge';
 import type { MessageAct } from '@/scene/office/MessageEnvelope';
 import { extractTopics } from './extractTopics';
 
+/** How many topics the graph shows at most (t-520 stage 2: shared with topicTotalOf). */
+export const DEFAULT_MAX_TOPICS = 24;
+
 export interface AgentNode {
   kind: 'agent';
   id: string;
@@ -173,7 +176,7 @@ export function buildGraph(
   let topicShown = 0;
   let topicTotal = 0;
   if (opts.showTopics && opts.memories) {
-    const { topics, total } = extractTopics(opts.memories, opts.maxTopics ?? 24);
+    const { topics, total } = extractTopics(opts.memories, opts.maxTopics ?? DEFAULT_MAX_TOPICS);
     topicTotal = total;
     topicShown = topics.length;
     for (const t of topics) {
@@ -186,4 +189,12 @@ export function buildGraph(
   }
 
   return { nodes, edges, topicShown, topicTotal };
+}
+
+/** t-520 stage 2 (Jim's t520 doc §D.2): the total number of topics across these
+ *  memories, from the SAME extractTopics call and the same default cap that
+ *  buildGraph uses for its "showing N of M", so the Memory screen's header and
+ *  the graph can never disagree. */
+export function topicTotalOf(memories: Record<string, string>, maxTopics = DEFAULT_MAX_TOPICS): number {
+  return extractTopics(memories, maxTopics).total;
 }

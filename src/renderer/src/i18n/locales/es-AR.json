@@ -449,6 +449,7 @@
       "skills": "skills",
       "workers": "trabajadores"
     },
+    "memoryHeader": "{{topics}} temas · {{agents}} agentes",
     "memoryViews": {
       "label": "Vistas de memoria",
       "graph": "Grafo",

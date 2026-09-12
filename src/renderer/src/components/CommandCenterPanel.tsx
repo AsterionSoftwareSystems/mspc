@@ -20,7 +20,7 @@ import { SkillsTab } from './SkillsTab';
 import { acquireTerminal, disposeTerminal, resetTerminal } from './terminalPool';
 import { terminalInstanceKey } from './terminalRecovery';
 import { Icon } from './Icon';
-import { MemoryGraphPanel } from './MemoryGraphPanel';
+import { MemoryGraphPanel, topicTotalOf } from './MemoryGraphPanel';
 import type { MessageLogEntry } from './memoryGraph/buildGraph';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
@@ -1352,6 +1352,21 @@ export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
   onWho: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const agents = useStore((s) => s.agents);
+  // t-520 stage 2 (§D.2): every agent's memory, loaded ONCE per visit (again only
+  // when the roster changes) into one cache that the header count and the
+  // graph's topic layer both read. Nothing is shown until it has loaded, never a
+  // confident 0.
+  const [memories, setMemories] = useState<Record<string, string>>({});
+  const [memoriesLoaded, setMemoriesLoaded] = useState(false);
+  const agentIds = agents.map((a) => a.id).join('\n');
+  useEffect(() => {
+    let alive = true;
+    const ids = agentIds ? agentIds.split('\n') : [];
+    Promise.all(ids.map((id) => window.cth.hiveMemory(id).then((text) => [id, text ?? ''] as const, () => [id, ''] as const)))
+      .then((pairs) => { if (alive) { setMemories(Object.fromEntries(pairs)); setMemoriesLoaded(true); } });
+    return () => { alive = false; };
+  }, [agentIds]);
   const [log, setLog] = useState<MessageLogEntry[]>([]);
   const refreshLog = useCallback(async () => {
     try { setLog((await window.cth.hiveLog(200)) as MessageLogEntry[]); } catch { /* keep the last log */ }
@@ -1368,7 +1383,10 @@ export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
   ];
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '6px 8px', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 8px', flexShrink: 0 }}>
+        <span data-memory-counts style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+          {memoriesLoaded ? t('commandCenter.memoryHeader', { topics: topicTotalOf(memories), agents: agents.length }) : ''}
+        </span>
         <div role="tablist" aria-label={t('commandCenter.memoryViews.label')} style={memoryViewSwitcher}>
           {views.map((v) => (
             <button
@@ -1390,6 +1408,7 @@ export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
           godId={godId}
           log={log}
           onRefreshLog={refreshLog}
+          memories={memoriesLoaded ? memories : undefined}
           onJumpToMemory={(id) => { onWho(id); onView('list'); }}
         />
       ) : (

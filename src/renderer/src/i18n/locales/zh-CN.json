@@ -449,6 +449,7 @@
       "skills": "技能",
       "workers": "工人"
     },
+    "memoryHeader": "{{topics}} topics · {{agents}} agents",
     "memoryViews": {
       "label": "Memory views",
       "graph": "Graph",

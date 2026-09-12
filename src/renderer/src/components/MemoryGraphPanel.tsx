@@ -21,11 +21,16 @@ import { forceLayout, type Positions } from './memoryGraph/forceLayout';
  *
  *  All data comes from the existing preload bridge: store.agents + hiveLog +
  *  hiveMemory. No new IPC. Click an agent to jump to its memory; hover to peek. */
+/** t-520 stage 2: re-exported so CommandCenterPanel counts topics from the same
+ *  source without a new runtime import (its test harnesses stub this module). */
+export { topicTotalOf } from './memoryGraph/buildGraph';
+
 export function MemoryGraphPanel({
   godId,
   onJumpToMemory,
   log: externalLog,
-  onRefreshLog
+  onRefreshLog,
+  memories: externalMemories
 }: {
   godId: string;
   onJumpToMemory: (agentId: string) => void;
@@ -33,6 +38,10 @@ export function MemoryGraphPanel({
    *  it (the office skin) this panel polls on its own, as it always has. */
   log?: MessageLogEntry[];
   onRefreshLog?: () => void;
+  /** t-520 stage 2: the fused Pro Memory screen loads every agent's memory once and
+   *  hands it in, and this panel then fetches none of its own. Without it (the
+   *  office skin) it loads lazily, as it always has. */
+  memories?: Record<string, string>;
 }) {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
@@ -40,7 +49,8 @@ export function MemoryGraphPanel({
   const [ownLog, setLog] = useState<MessageLogEntry[]>([]);
   const log = externalLog ?? ownLog;
   const [showTopics, setShowTopics] = useState(false);
-  const [memories, setMemories] = useState<Record<string, string>>({});
+  const [ownMemories, setMemories] = useState<Record<string, string>>({});
+  const memories = externalMemories ?? ownMemories;
   const [loadingTopics, setLoadingTopics] = useState(false);
 
   // ── poll the message log (same cadence as the Activity tab) ──────────────────
@@ -64,7 +74,7 @@ export function MemoryGraphPanel({
   }, []);
 
   useEffect(() => {
-    if (!showTopics) return;
+    if (!showTopics || externalMemories) return; // t-520: the fused Pro screen loaded them
     const missing = agents.map((a) => a.id).filter((id) => !(id in memories));
     if (missing.length === 0) return;
     setLoadingTopics(true);
@@ -75,7 +85,7 @@ export function MemoryGraphPanel({
       setMemories((m) => ({ ...m, ...Object.fromEntries(pairs) }));
       setLoadingTopics(false);
     });
-  }, [showTopics, agents, memories]);
+  }, [showTopics, agents, memories, externalMemories]);
 
   // ── graph model ──────────────────────────────────────────────────────────────
   const graph: GraphData = useMemo(
@@ -184,8 +194,8 @@ export function MemoryGraphPanel({
 
   const hoverNode = useCallback((node: GraphNode) => {
     setHover({ kind: 'node', node });
-    if (node.kind === 'agent' && !(node.id in memories)) fetchMemory(node.id);
-  }, [memories, fetchMemory]);
+    if (!externalMemories && node.kind === 'agent' && !(node.id in memories)) fetchMemory(node.id);
+  }, [memories, fetchMemory, externalMemories]);
 
   const hoverNodeId = hover?.kind === 'node' ? hover.node.id : null;
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
