@@ -97,7 +97,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // god is running, `fullscreenTerminal.noGodForNav` (+1, same section).
   // 1378 → 1391 (t-477 stage 3): `floorBackup` gains the opt-in content boxes —
   // memories, board, tasks — on export and import, and their messages (+13, same section).
-  assert.equal(EN_KEYS.length, 1391, 'the key count is pinned so a silent gain or loss is visible');
+  // 1391 → 1394 (t-509): the Pro rail's 3 micro-labeled groups (O2) —
+  // `fullscreenTerminal.navGroupWork/Memory/Floor` (+3, same section).
+  assert.equal(EN_KEYS.length, 1394, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 55, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

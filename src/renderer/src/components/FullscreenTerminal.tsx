@@ -145,6 +145,22 @@ const PRO_MICRO_LABEL: CSSProperties = {
   color: 'var(--cth-ink-500)'
 };
 
+/** t-509 (Pro only, O2 from t507-pro-layout-reorg-jim.md): 0.5.2's own
+ *  "short global nav + local per-screen detail" split (sec-11's grouped
+ *  micro-labels — the PATTERN is cited; these 3 names/boundaries are
+ *  Kevin's own proposal, confirmed by Stanley 2026-09-12, since 0.5.2's own
+ *  global nav — Tasks/Inbox/Automations/Memory/Capabilities/Stapler — has
+ *  no 1:1 equivalent to map onto). GLOBAL_NAV_TABS itself is UNTOUCHED —
+ *  this is a separate grouping map, covering every one of its items exactly
+ *  once (see test/t509-nav-groups.test.cjs's coverage assertion). skills
+ *  sits in FLOOR, not WORK: in this fork a skill is configured PER WORKER
+ *  (WorkersTab/SkillsTab manage the same roster), not in-progress work. */
+const RAIL_GROUPS: { labelKey: string; keys: string[] }[] = [
+  { labelKey: 'fullscreenTerminal.navGroupWork', keys: ['tasks', 'human', 'triggers', 'trigger-history'] },
+  { labelKey: 'fullscreenTerminal.navGroupMemory', keys: ['memory', 'graph'] },
+  { labelKey: 'fullscreenTerminal.navGroupFloor', keys: ['floor', 'activity', 'workers', 'skills'] }
+];
+
 /** Drag-reorder wiring handed down to each row. */
 interface RowDrag {
   dragId: string | null;
@@ -490,27 +506,43 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
               know which one is currently open without pretending. */}
           {skin === 'professional' && (
             <div style={{ display: 'flex', flexDirection: 'column', padding: '4px 6px', borderBottom: '1px solid var(--cth-ink-300)' }}>
-              {GLOBAL_NAV_TABS
-                .filter((tb) => tb.key !== 'trigger-history' || showTriggerHistory)
-                .map((tb) => (
-                  <button
-                    key={tb.key}
-                    onClick={() => openGodTab(tb.key)}
-                    disabled={!godAgent}
-                    title={godAgent ? undefined : t('fullscreenTerminal.noGodForNav')}
-                    className="cth-hoverable"
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 6,
-                      width: '100%', padding: '5px 6px', border: 'none', background: 'transparent',
-                      fontFamily: 'var(--cth-font-ui)', fontSize: 12, textAlign: 'left',
-                      color: 'var(--cth-ink-900)',
-                      cursor: godAgent ? 'pointer' : 'not-allowed',
-                      opacity: godAgent ? 1 : 0.4
-                    }}
-                  >
-                    <Icon name={tb.icon} /> {t(tb.labelKey)}
-                  </button>
-                ))}
+              {RAIL_GROUPS.map(({ labelKey, keys }) => {
+                const items = GLOBAL_NAV_TABS
+                  .filter((tb) => keys.includes(tb.key))
+                  .filter((tb) => tb.key !== 'trigger-history' || showTriggerHistory);
+                // A group that empties out (only trigger-history's own
+                // visibility can do that today, and WORK also always has
+                // `tasks`, so it never actually happens) must never leave an
+                // orphan label with nothing under it.
+                if (items.length === 0) return null;
+                return (
+                  <div key={labelKey} style={{ marginTop: 4 }}>
+                    {/* Reuses Oscar's t-508 micro-label style verbatim (same
+                        family as the roster's own AGENTS/repo-group labels) —
+                        not a button: no onClick, no hover class, no tab role. */}
+                    <div style={{ padding: '4px 6px 2px', ...PRO_MICRO_LABEL }}>{t(labelKey)}</div>
+                    {items.map((tb) => (
+                      <button
+                        key={tb.key}
+                        onClick={() => openGodTab(tb.key)}
+                        disabled={!godAgent}
+                        title={godAgent ? undefined : t('fullscreenTerminal.noGodForNav')}
+                        className="cth-hoverable"
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 6,
+                          width: '100%', padding: '5px 6px', border: 'none', background: 'transparent',
+                          fontFamily: 'var(--cth-font-ui)', fontSize: 12, textAlign: 'left',
+                          color: 'var(--cth-ink-900)',
+                          cursor: godAgent ? 'pointer' : 'not-allowed',
+                          opacity: godAgent ? 1 : 0.4
+                        }}
+                      >
+                        <Icon name={tb.icon} /> {t(tb.labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           )}
           {skin === 'professional' ? (

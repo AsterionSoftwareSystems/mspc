@@ -227,7 +227,9 @@ test('no Chinese string is left as its English source', () => {
     // t-498: Settings → Default view chooses the VIEW now (the skin follows it).
     'settings.general.defaultViewDesc', 'settings.general.view.office', 'settings.general.view.professional',
     // t-493 stage B: the Pro nav rail's disabled-tooltip when no god is running.
-    'fullscreenTerminal.noGodForNav'
+    'fullscreenTerminal.noGodForNav',
+    // t-509: the rail's 3 micro-labeled groups (O2).
+    'fullscreenTerminal.navGroupWork', 'fullscreenTerminal.navGroupMemory', 'fullscreenTerminal.navGroupFloor'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];
