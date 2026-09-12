@@ -253,6 +253,8 @@ test('no Chinese string is left as its English source', () => {
     'commandCenter.dispatchEffect', 'quitWarning.warn.effect', 'floorBackup.replaceEffect', 'queueComposer.deliveryHint',
     // t-517b (S3, t512-backlog-jim.md item 7): the kanban agent-filter chips.
     'kanban.filterGroupAria', 'kanban.filterAll', 'kanban.filterArchived',
+    // t-535 (t512-backlog-jim.md item 12): the Pro skills grid.
+    'skillsTab.badgeSkill', 'skillsTab.thisMachine', 'skillsTab.foundOnMachine', 'skillsTab.onThisMachine', 'skillsTab.viewGrid', 'skillsTab.viewList', 'skillsTab.viewLabel',
     // t-520 stage 1: the Pro Memory screen's Graph | List switcher. es-AR is done; Chinese waits for a human.
     'commandCenter.memoryViews.label', 'commandCenter.memoryViews.graph', 'commandCenter.memoryViews.list', 'commandCenter.memoryHeader',
     // t-533 (B3, t512-backlog-jim.md item 6): the ask-me rail badge's aria label. es-AR is done; Chinese waits for a human.

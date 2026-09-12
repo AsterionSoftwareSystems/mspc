@@ -1268,7 +1268,14 @@
     "installFailed": "فشل التثبيت",
     "removeFailed": "تعذّرت إزالته",
     "uninstallFailed": "فشل إلغاء التثبيت",
-    "catalogUnreachable": "تعذّر الوصول إلى الفهرس"
+    "catalogUnreachable": "تعذّر الوصول إلى الفهرس",
+    "badgeSkill": "skill",
+    "thisMachine": "this machine",
+    "foundOnMachine": "Found on this machine",
+    "onThisMachine": "Skills on this machine",
+    "viewGrid": "Grid",
+    "viewList": "List",
+    "viewLabel": "Installed skills view"
   },
   "workersTab": {
     "stopping": "يتوقّف",

@@ -12,6 +12,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
+import { SpritePortrait } from './SpritePortrait';
+import { useStore } from '@/store/store';
+import { useAppSkin } from '@/design/skin';
+import { inferAgentProvider } from '@shared/agentProvider';
+import { skillHolders, skillKey } from '@shared/skillHolders';
 import type { LocalSkill, CatalogSkill } from '../../../preload';
 
 type Mode = 'installed' | 'browse';
@@ -50,6 +55,28 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
   /** Uninstall is destructive, so it is two clicks: the first arms this, the
    *  second does it. No modal — the row itself becomes the confirmation. */
   const [confirming, setConfirming] = useState<string | null>(null);
+  // t-535 (Pro only, 0.5.2 sec-08): the installed skills as a grid of cards with
+  // "who has what", behind a Grid | List switch. List is the rows below,
+  // unchanged. Office never scans, never switches: the list, as before.
+  const pro = useAppSkin() === 'professional';
+  const agents = useStore((s) => s.agents);
+  const [installedView, setInstalledView] = useState<'grid' | 'list'>('grid');
+  const [holders, setHolders] = useState<Map<string, string[]>>(() => new Map());
+  // Keyed on what the join reads (id, cwd, provider), so a status tick on the
+  // roster does not re-scan the disk.
+  const rosterKey = agents.map((a) => `${a.id}\t${a.cwd}\t${inferAgentProvider(a.command, a.provider)}`).join('\n');
+  const holderAgents = useMemo(() => (rosterKey
+    ? rosterKey.split('\n').map((l) => { const [id, cwd, provider] = l.split('\t'); return { id, cwd, provider }; })
+    : []), [rosterKey]);
+  const agentById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
+  const loadHolders = useCallback(async () => {
+    if (!pro) return;
+    try {
+      const scans = await window.cth.skillsPerCwd([...new Set(holderAgents.map((a) => a.cwd).filter(Boolean))]);
+      setHolders(skillHolders(holderAgents, scans));
+    } catch { setHolders(new Map()); }
+  }, [pro, holderAgents]);
+  useEffect(() => { void loadHolders(); }, [loadHolders]);
 
   const loadLocal = useCallback(async () => {
     try { setLocal(await window.cth.skillsLocal(agentCwd)); } catch { setLocal([]); }
@@ -237,6 +264,86 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                 : t('skillsTab.nothingMatches')}
             </Muted>
           ) : (
+            <>
+            {/* t-535 (Pro only): "Skills on this machine N", the Grid | List switch,
+                and the grid. Each card: name, badges, description, who has it,
+                Open folder (the SAME skills:reveal the list uses). */}
+            {pro && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <span style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)' }}>
+                  {t('skillsTab.onThisMachine')}
+                </span>
+                <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{local.length}</span>
+                <div role="tablist" aria-label={t('skillsTab.viewLabel')} style={{ marginLeft: 'auto', display: 'flex', gap: 2 }}>
+                  {(['grid', 'list'] as const).map((v) => (
+                    <button
+                      key={v}
+                      role="tab"
+                      aria-selected={installedView === v}
+                      onClick={() => setInstalledView(v)}
+                      className="cth-hoverable"
+                      style={{
+                        padding: '3px 10px', border: 'none', cursor: 'pointer', fontSize: 12,
+                        fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-900)',
+                        fontWeight: installedView === v ? 700 : 400,
+                        background: installedView === v ? 'var(--cth-chip-active)' : 'var(--cth-chip-inactive)',
+                        boxShadow: installedView === v ? 'inset 0 0 0 1px var(--cth-ink-700)' : 'none'
+                      }}
+                    >{v === 'grid' ? t('skillsTab.viewGrid') : t('skillsTab.viewList')}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {pro && installedView === 'grid' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
+                {shownLocal.map((s) => {
+                  const ids = holders.get(skillKey(s)) ?? [];
+                  const shown = ids.slice(0, 8);
+                  return (
+                    <div key={s.id + s.path} style={{
+                      display: 'flex', flexDirection: 'column', gap: 6, padding: 12, minHeight: 140,
+                      background: 'var(--cth-surface-card)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)',
+                      borderRadius: 'var(--cth-radius-md)'
+                    }}>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{
+                          flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                          fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)'
+                        }}>{s.name}</span>
+                        <Chip text={t('skillsTab.badgeSkill')} tone="accent" />
+                        <Chip text={PROVIDER_LABEL[s.provider]} />
+                        <Chip text={s.scope === 'bundled' ? t('skillsTab.shipsWithApp') : t('skillsTab.thisMachine')} />
+                      </div>
+                      {s.description && (
+                        <div style={{
+                          fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45,
+                          display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden'
+                        }}>{s.description}</div>
+                      )}
+                      <div style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('skillsTab.foundOnMachine')}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 'auto' }}>
+                        {shown.map((id) => {
+                          const a = agentById.get(id);
+                          return a ? (
+                            <span key={id} role="img" aria-label={a.name} title={a.name} style={{
+                              width: 24, height: 24, flexShrink: 0, overflow: 'hidden',
+                              display: 'inline-flex', alignItems: 'flex-end', justifyContent: 'center',
+                              background: `var(--cth-${a.accent}-light)`, boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                            }}><SpritePortrait character={a.character} scale={1} /></span>
+                          ) : null;
+                        })}
+                        {ids.length > shown.length && (
+                          <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>+{ids.length - shown.length}</span>
+                        )}
+                        <button onClick={() => void window.cth.skillsReveal(s.path)} className="cth-hoverable" style={{ ...actionBtn('quiet'), marginLeft: 'auto' }}>
+                          {t('skillsTab.openFolder')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {shownLocal.map((s) => (
                 <div key={s.id + s.path} style={rowStyle}>
@@ -289,6 +396,8 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                 </div>
               ))}
             </div>
+            )}
+            </>
           )
         ) : catalog === null ? <Muted>{t('skillsTab.loadingCatalog')}</Muted>
         : (

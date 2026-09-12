@@ -1268,7 +1268,14 @@
     "installFailed": "安装失败",
     "removeFailed": "无法移除",
     "uninstallFailed": "卸载失败",
-    "catalogUnreachable": "无法访问目录"
+    "catalogUnreachable": "无法访问目录",
+    "badgeSkill": "skill",
+    "thisMachine": "this machine",
+    "foundOnMachine": "Found on this machine",
+    "onThisMachine": "Skills on this machine",
+    "viewGrid": "Grid",
+    "viewList": "List",
+    "viewLabel": "Installed skills view"
   },
   "workersTab": {
     "stopping": "停止中",

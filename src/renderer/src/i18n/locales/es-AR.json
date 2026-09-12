@@ -1268,7 +1268,14 @@
     "installFailed": "falló la instalación",
     "removeFailed": "no se pudo quitar",
     "uninstallFailed": "falló la desinstalación",
-    "catalogUnreachable": "no se pudo llegar al catálogo"
+    "catalogUnreachable": "no se pudo llegar al catálogo",
+    "badgeSkill": "skill",
+    "thisMachine": "esta máquina",
+    "foundOnMachine": "Encontrada en esta máquina",
+    "onThisMachine": "Skills en esta máquina",
+    "viewGrid": "Grilla",
+    "viewList": "Lista",
+    "viewLabel": "Vista de skills instaladas"
   },
   "workersTab": {
     "stopping": "frenando",

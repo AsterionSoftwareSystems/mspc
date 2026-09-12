@@ -128,7 +128,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // the ask-me rail badge's aria label
   // (`fullscreenTerminal.askMeWaitingAria`/`askMeWaitingAriaPlural`) (+4,
   // both existing sections).
-  assert.equal(EN_KEYS.length, 1453, 'the key count is pinned so a silent gain or loss is visible');
+  // 1453 → 1460 (t-535, t512-backlog-jim.md item 12): the Pro skills grid's seven
+  // skillsTab.* keys (badgeSkill/thisMachine/foundOnMachine/onThisMachine/viewGrid/
+  // viewList/viewLabel), same section.
+  assert.equal(EN_KEYS.length, 1460, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 56, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

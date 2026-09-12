@@ -1268,7 +1268,14 @@
     "installFailed": "install failed",
     "removeFailed": "could not remove it",
     "uninstallFailed": "uninstall failed",
-    "catalogUnreachable": "could not reach the catalog"
+    "catalogUnreachable": "could not reach the catalog",
+    "badgeSkill": "skill",
+    "thisMachine": "this machine",
+    "foundOnMachine": "Found on this machine",
+    "onThisMachine": "Skills on this machine",
+    "viewGrid": "Grid",
+    "viewList": "List",
+    "viewLabel": "Installed skills view"
   },
   "workersTab": {
     "stopping": "stopping",

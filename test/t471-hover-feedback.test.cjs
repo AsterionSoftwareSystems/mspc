@@ -60,7 +60,7 @@ const SITES = [
   ['McpDefaultsSettings', 'src/renderer/src/components/McpDefaultsSettings.tsx', 1],
   ['AddAgentModal', 'src/renderer/src/components/AddAgentModal.tsx', 15], // +1: t-481's Claude account picker
   ['AiEnginesSettings', 'src/renderer/src/components/AiEnginesSettings.tsx', 2],
-  ['SkillsTab', 'src/renderer/src/components/SkillsTab.tsx', 8],
+  ['SkillsTab', 'src/renderer/src/components/SkillsTab.tsx', 10], // +1 t-535's Grid | List switch (one literal, mapped over 2), +1 the grid card's Open folder
   ['RealtimeMichaelToggle', 'src/renderer/src/components/RealtimeMichaelToggle.tsx', 2],
   ['MemoryPanel', 'src/renderer/src/components/MemoryPanel.tsx', 2],
   ['ReleaseDrop', 'src/renderer/src/components/ReleaseDrop.tsx', 1],
@@ -83,9 +83,9 @@ for (const [name, rel, expected] of SITES) {
   });
 }
 
-test('total: 74 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies)', () => {
+test('total: 76 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder)', () => {
   const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
-  assert.equal(total, 74);
+  assert.equal(total, 76);
   let actual = 0;
   for (const [, rel] of SITES) {
     actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;
