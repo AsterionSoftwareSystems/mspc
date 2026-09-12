@@ -44,29 +44,43 @@ test('RAIL_GROUPS exists as a plain data map — separate from GLOBAL_NAV_TABS, 
     'GLOBAL_NAV_TABS import itself is unchanged');
 });
 
-const RAIL_GROUPS = [
-  { labelKey: 'fullscreenTerminal.navGroupWork', keys: ['tasks', 'human', 'triggers', 'trigger-history'] },
-  { labelKey: 'fullscreenTerminal.navGroupMemory', keys: ['memory', 'graph'] },
-  { labelKey: 'fullscreenTerminal.navGroupFloor', keys: ['floor', 'activity', 'workers', 'skills'] }
-];
+const groupMapEnd = src.indexOf('];', groupMapStart);
+const groupMapBlock = src.slice(groupMapStart, groupMapEnd);
 
-test('Stanley #1: the group map is exactly what the source declares (verbatim, not re-derived)', () => {
-  const groupMapEnd = src.indexOf('];', groupMapStart);
-  const block = src.slice(groupMapStart, groupMapEnd);
-  for (const { labelKey, keys } of RAIL_GROUPS) {
-    assert.ok(block.includes(labelKey), `${labelKey} must appear in the source's own group map`);
-    for (const k of keys) assert.ok(block.includes(`'${k}'`), `'${k}' must appear under ${labelKey}`);
-  }
+/** Parse RAIL_GROUPS FROM THE SOURCE TEXT itself — not a hand-typed copy.
+ *  B1 (Stanley, stanley-t509-kevin-001): a hand-typed copy here is exactly
+ *  what let his P2 ('memory' duplicated into WORK too) and P3 (a fabricated
+ *  'workerz' key) both pass silently — the coverage/dupe check ran on the
+ *  copy, and the only check against the real source was a per-key presence
+ *  scan, which cannot see an EXTRA or DUPLICATE key, only a missing one. */
+function parseRailGroups(block) {
+  return [...block.matchAll(/labelKey: '([^']+)', keys: \[([^\]]*)\]/g)].map((m) => ({
+    labelKey: m[1],
+    keys: [...m[2].matchAll(/'([^']+)'/g)].map((x) => x[1])
+  }));
+}
+
+// Every later test that needs "which items are in which group" reads FROM
+// THE SOURCE via this, never a hand-typed copy — that hand-typed copy was
+// B1 itself.
+const PARSED_GROUPS = parseRailGroups(groupMapBlock);
+
+test('Stanley #1 / B1 fix: exactly 3 groups parsed from the real source', () => {
+  const groups = parseRailGroups(groupMapBlock);
+  assert.equal(groups.length, 3);
+  assert.deepEqual(groups.map((g) => g.labelKey), [
+    'fullscreenTerminal.navGroupWork', 'fullscreenTerminal.navGroupMemory', 'fullscreenTerminal.navGroupFloor'
+  ]);
 });
 
-test('Stanley #1: the union of all groups equals GLOBAL_NAV_TABS exactly — no duplicates, nothing missing', () => {
+test('Stanley #1 / B1 fix: the union of the SOURCE-PARSED groups equals GLOBAL_NAV_TABS exactly — no duplicates, nothing missing, nothing extra', () => {
   const ccp = read('src/renderer/src/components/CommandCenterPanel.tsx');
   const tabsIdx = ccp.indexOf('const TABS: {');
   const tabsEnd = ccp.indexOf('];', tabsIdx);
   const allKeys = [...ccp.slice(tabsIdx, tabsEnd).matchAll(/key: '([a-z-]+)'/g)].map((m) => m[1]);
   const globalNavKeys = allKeys.filter((k) => k !== 'terminal'); // mirrors GLOBAL_NAV_TABS's own filter
 
-  const grouped = RAIL_GROUPS.flatMap((g) => g.keys);
+  const grouped = parseRailGroups(groupMapBlock).flatMap((g) => g.keys);
   const dupes = grouped.filter((k, i) => grouped.indexOf(k) !== i);
   assert.deepEqual(dupes, [], 'no item may appear in two groups');
 
@@ -76,11 +90,37 @@ test('Stanley #1: the union of all groups equals GLOBAL_NAV_TABS exactly — no 
   assert.deepEqual(extra, [], `the group map must not invent an item GLOBAL_NAV_TABS doesn't have — extra: ${extra}`);
 });
 
+test('NEGATIVE CONTROL (Stanley\'s P2): duplicating \'memory\' into WORK on an in-memory copy of the source must go red', () => {
+  const dupedSrc = groupMapBlock.replace(
+    "keys: ['tasks', 'human', 'triggers', 'trigger-history']",
+    "keys: ['tasks', 'human', 'triggers', 'trigger-history', 'memory']"
+  );
+  assert.notEqual(dupedSrc, groupMapBlock, 'sanity: the substitution must find something to change');
+  const grouped = parseRailGroups(dupedSrc).flatMap((g) => g.keys);
+  const dupes = grouped.filter((k, i) => grouped.indexOf(k) !== i);
+  assert.deepEqual(dupes, ['memory'], 'this is EXACTLY P2 — memory would render twice in the rail and this must catch it');
+});
+
+test('NEGATIVE CONTROL (Stanley\'s P3): a fabricated key on an in-memory copy of the source must go red', () => {
+  const fabricatedSrc = groupMapBlock.replace(
+    "keys: ['memory', 'graph']",
+    "keys: ['memory', 'graph', 'workerz']"
+  );
+  assert.notEqual(fabricatedSrc, groupMapBlock, 'sanity: the substitution must find something to change');
+  const ccp = read('src/renderer/src/components/CommandCenterPanel.tsx');
+  const tabsIdx = ccp.indexOf('const TABS: {');
+  const tabsEnd = ccp.indexOf('];', tabsIdx);
+  const globalNavKeys = [...ccp.slice(tabsIdx, tabsEnd).matchAll(/key: '([a-z-]+)'/g)].map((m) => m[1]).filter((k) => k !== 'terminal');
+  const grouped = parseRailGroups(fabricatedSrc).flatMap((g) => g.keys);
+  const extra = grouped.filter((k) => !globalNavKeys.includes(k));
+  assert.deepEqual(extra, ['workerz'], 'this is EXACTLY P3 — an invented key GLOBAL_NAV_TABS never had, and this must catch it');
+});
+
 // ── trigger-history stays conditioned, no orphan label ──────────────────────
 
 test('Stanley #2: trigger-history is still filtered by showTriggerHistory, inside its group, not removed from the map', () => {
   assert.match(src, /\.filter\(\(tb\) => tb\.key !== 'trigger-history' \|\| showTriggerHistory\)/);
-  const workGroup = RAIL_GROUPS.find((g) => g.labelKey === 'fullscreenTerminal.navGroupWork');
+  const workGroup = PARSED_GROUPS.find((g) => g.labelKey === 'fullscreenTerminal.navGroupWork');
   assert.ok(workGroup.keys.includes('trigger-history'), 'trigger-history belongs to WORK');
 });
 
@@ -89,7 +129,7 @@ test('Stanley #2: a group that empties out renders no orphan label (the guard ex
 });
 
 test('Stanley #2: WORK can never actually empty out — it always has the unconditional `tasks`, so the orphan case is theoretical, not reachable today', () => {
-  const workGroup = RAIL_GROUPS.find((g) => g.labelKey === 'fullscreenTerminal.navGroupWork');
+  const workGroup = PARSED_GROUPS.find((g) => g.labelKey === 'fullscreenTerminal.navGroupWork');
   assert.ok(workGroup.keys.includes('tasks'), 'tasks is unconditional — WORK is never actually empty');
 });
 
@@ -110,7 +150,7 @@ test('Stanley #3: group micro-labels are not buttons — no onClick, and they re
 test('Stanley #3: all 3 group-label i18n keys exist in every locale (ar/zh may carry English, matching the established PENDING_HUMAN pattern)', () => {
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
   const esAr = JSON.parse(read('src/renderer/src/i18n/locales/es-AR.json'));
-  for (const { labelKey } of RAIL_GROUPS) {
+  for (const { labelKey } of PARSED_GROUPS) {
     const key = labelKey.split('.')[1];
     assert.ok(en.fullscreenTerminal[key], `en.json must have fullscreenTerminal.${key}`);
     assert.ok(esAr.fullscreenTerminal[key], `es-AR.json must have fullscreenTerminal.${key}`);
