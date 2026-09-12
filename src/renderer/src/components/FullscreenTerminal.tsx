@@ -204,7 +204,10 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
   // the SAME shared ledger subscription CommandCenterPanel's header already
   // holds (t-516's refcounted interval: one more subscriber, not a new
   // poller) and the SAME waitsOnHuman predicate t-511 stage 3 exports.
-  const railTasks = useHiveTasks();
+  // t-533b (Angela's review): enabled=false under Office — the badge never
+  // draws there (the whole rail is Pro-only), so an Office session with no
+  // OTHER subscriber must not start the shared 5s poll just for this.
+  const railTasks = useHiveTasks(skin === 'professional');
   const railWaitingCount = railTasks.filter(waitsOnHuman).length;
   // Owned HERE, not in Header, purely so the Esc handler below can see it:
   // Esc closing the dialog must not also throw you out of focus mode.

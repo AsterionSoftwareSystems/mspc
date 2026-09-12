@@ -40,7 +40,9 @@ const ftSrc = read(FS_TERM);
 
 test('t533: FullscreenTerminal reads the shared ledger via useHiveTasks — no new poller (t-516 C1)', () => {
   assert.match(ftSrc, /import \{ useHiveTasks, waitsOnHuman \} from '\.\/TasksKanban';/);
-  assert.match(ftSrc, /const railTasks = useHiveTasks\(\);/);
+  // t-533b (Angela's review): enabled is now skin===professional, not the
+  // bare default-true call — see the dedicated section below for the proof.
+  assert.match(ftSrc, /const railTasks = useHiveTasks\(skin === 'professional'\);/);
   assert.match(ftSrc, /const railWaitingCount = railTasks\.filter\(waitsOnHuman\)\.length;/);
 });
 
