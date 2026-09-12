@@ -84,7 +84,9 @@ test('t511 stage2: the FALSE branch is exactly the pre-stage-2 header, modulo in
 // longer byte-identical to fa15c1d, and the pin below is the new baseline,
 // not a relaxation of the rule. What this test still protects is that
 // nothing UNPLANNED lands in that cluster next.
-const PRE_STAGE2_RIGHT_CONTROLS_SHA256 = 'bda9f8d53455b49b3ee5dc27be5901d92619057d597aa035d4cdd960e1008e65';
+// t-524 stage 2 fix: god's "recover…" in CommandCenterPanel: re-pinned (the value differs from HEAD's only by 7
+// lines this unit inserts; checked at build time by repinCC).
+const PRE_STAGE2_RIGHT_CONTROLS_SHA256 = '1f129c3d96fd9fb205bf063e17d3cdb4b105e68e13fc7bf7340ef185cd010e9a';
 
 test('t511 stage2: the right-side controls (auto + IDE + t-528\'s roster toggle) match the current baseline', () => {
   const marker = "{/* v0.3.4: floor-wide auto-delivery lives HERE";

@@ -56,6 +56,8 @@ export async function recoverAgentFlow(
     }
     deps.disposeTerminal(agent.ptyId);
   }
+  // The new folder is saved BEFORE the respawn. It was verified above, so a failed
+  // respawn keeps it and a retry starts there (Kelly, review of a26a945).
   if (action === 'folder' && cwd !== agent.cwd) deps.setCwd(agent.id, cwd);
   if (action === 'clean' && opts.clearQueue === true) deps.clearQueue(agent.id);
   const r = await deps.respawn({ cwd, resume: action !== 'clean' });

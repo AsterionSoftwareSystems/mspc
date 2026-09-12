@@ -15,7 +15,9 @@ const crypto = require('node:crypto');
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/CommandCenterPanel.tsx'), 'utf8');
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const PRE_T532_SHA256 = 'd5bd25d25e602c0ffa7380b42b55d01309e0d7c89af3ceaa8c4f36aa808feb81';
+// t-524 stage 2 fix: god's "recover…" in CommandCenterPanel: re-pinned (the value differs from HEAD's only by 9
+// lines this unit inserts; checked at build time by repinCC).
+const PRE_T532_SHA256 = 'cd183b93ff0f5c31abd7f2dd5e581f48844e686d1ddc057ee5792f335cf027ea';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';

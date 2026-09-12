@@ -16,9 +16,26 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+test('behaviour (Kelly): on a real PtyManager the mark decides the OOM label, and clearStopping gives it back', () => {
+  const { PtyManager } = loadTs('src/main/pty.ts');
+  const O = loadTs('src/main/oomScope.ts');
+  const mgr = new PtyManager();
+  const session = { appStopping: false };
+  mgr['sessions'].set('a', session);
+  const recent = { killedRecently: () => true };
+  mgr.markStopping('a');
+  assert.equal(session.appStopping, true);
+  assert.equal(O.isOomExit(9, !!session.appStopping, recent), false, 'the app stopping it is never out of memory');
+  mgr.clearStopping('a');
+  assert.equal(session.appStopping, false);
+  assert.equal(O.isOomExit(9, !!session.appStopping, recent), true, 'a real OOM after a failed stop is labelled again');
+  assert.doesNotThrow(() => mgr.clearStopping('nobody'));
+});
 
 test('PtyManager.clearStopping drops the mark that markStopping set', () => {
   const pty = code('src/main/pty.ts');

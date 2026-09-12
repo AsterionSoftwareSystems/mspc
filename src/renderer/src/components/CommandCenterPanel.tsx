@@ -25,6 +25,7 @@ import { MemoryGraphPanel, topicTotalOf } from './MemoryGraphPanel';
 import type { MessageLogEntry } from './memoryGraph/buildGraph';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
+import { RecoverAgentModal } from './RecoverAgentModal';
 import { useFleetTelemetry, isBreakerArmed, fleetTokenTotal } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
@@ -164,6 +165,7 @@ export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed,
   // Seeded from the god's own control state (the floor is kept in sync by
   // this single control, so any agent's state reflects the floor's).
   const [floorDeliveryPaused, setFloorDeliveryPaused] = useState(false);
+  const [recovering, setRecovering] = useState(false); // t-524: god's recover…
   useEffect(() => {
     let alive = true;
     window.cth.controlSnapshot(agent.id)
@@ -319,6 +321,13 @@ export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed,
               <Icon name="code" /> {t('commandCenter.ide')}
             </span>
           </PixelButton>
+          {/* t-524 (Kelly's review of a26a945): god's own "recover…". God's view is
+              this panel in BOTH skins, so the agent headers' button never reaches
+              god, whose stall freezes the whole floor. */}
+          <PixelButton variant="ghost" size="sm" onClick={() => setRecovering(true)} title={t('recoverAgent.buttonTip', { name: agent.name })}>
+            {t('recoverAgent.button')}
+          </PixelButton>
+          {recovering && <RecoverAgentModal agent={agent} onClose={() => setRecovering(false)} />}
           {/* t-528 (Nicolás's markup, point D): ⧉'s copy for whenever GOD is
               the one focused — after auto/IDE, exactly where his arrow
               pointed. Only in the Pro fullscreen overlay: docked never gets
