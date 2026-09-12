@@ -620,6 +620,9 @@ const api = {
    *  teardown (it works while a normal stop hangs). survivors = pids still alive. */
   agentForceStop: (id: string): Promise<{ ok: boolean; error?: string; targeted?: number; forced?: number; survivors: number[] }> =>
     ipcRenderer.invoke('agent:forceStop', id),
+  /** t-524 banner: the measurable signs that this agent is stuck ([] = none). */
+  agentStuckSignals: (agentId: string, cwd: string): Promise<string[]> =>
+    ipcRenderer.invoke('agent:stuckSignals', agentId, cwd),
   listPtys: (): Promise<Array<{
     id: string;
     cwd: string;

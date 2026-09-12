@@ -112,7 +112,9 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-520 stage 5 (the TOPICS panel): re-pinned. The reconstructions of b5b5639's file
 // and of this one differ ONLY by stage 5's hunks (topicsOf imported, the topic highlight,
 // setWho clearing it, the TopicsPanel and its card style).
-const PRE_T517A_SHA256 = '65920579ad08809f59b73c0e6dee63b722036d1e3f0afaa57855e32d7be559ba'; // sha256 of 242834d's whole CommandCenterPanel.tsx
+// t-524 banner: god's StuckBanner in CommandCenterPanel: re-pinned (the value differs from HEAD's only by 3
+// lines this unit inserts; checked at build time by repinCC).
+const PRE_T517A_SHA256 = '72f6c727fc0cd741adfa3a284e915088ce650e90fa141466be9c335ecdcb0b78'; // sha256 of 242834d's whole CommandCenterPanel.tsx
 
 function reconstructPreT517a(source) {
   let s = source;

@@ -96,6 +96,7 @@ const STUBS = {
   './MemoryGraphPanel': { MemoryGraphPanel: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing }, // t-496: the Archived list's delete confirm
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524: god's recover…
+  './StuckBanner': { StuckBanner: nothing }, // t-524 banner
   './ProEffectNote': { ProEffectNote: nothing }, // t-521: renders nothing in the office skin this suite stubs
   './Icon': { Icon: nothing }
 };

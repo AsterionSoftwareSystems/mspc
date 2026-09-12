@@ -86,6 +86,7 @@ const STUBS = {
   './EditAgentModal': { EditAgentModal: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing },
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524
+  './StuckBanner': { StuckBanner: nothing }, // t-524 banner
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },

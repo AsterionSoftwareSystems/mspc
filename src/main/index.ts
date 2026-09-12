@@ -83,6 +83,7 @@ import { resolveGodName } from '../shared/godIdentity';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
+import { stuckSignals } from './stuckAgent';
 import {
   argsWithAutoModeFlag,
   inferAgentProvider,
@@ -3122,6 +3123,24 @@ ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
   if (agentId) { control.resume(agentId); control.clearSteers(agentId); }
   teardownPty(id);
   return { ok: true, targeted: res.targeted, forced: res.forced, survivors: [] };
+});
+// t-524 banner: the measurable signs that an agent is stuck (stuckAgent.ts). The
+// renderer passes the agent's folder; everything else is read here, and only read.
+ipcMain.handle('agent:stuckSignals', (_evt, agentId: unknown, cwd: unknown) => {
+  if (typeof agentId !== 'string') return [];
+  const ptyId = ptyForAgent(agentId);
+  const pty = ptyId ? ptyManager.list().find((p) => p.id === ptyId) : undefined;
+  return stuckSignals({
+    agentId,
+    now: Date.now(),
+    halted: control.snapshot(agentId).halted,
+    lastOutputAt: pty ? pty.lastOutputAt : null,
+    cwdExists: typeof cwd === 'string' && cwd ? existsSync(cwd) : null,
+    closingActive: closingTime.isActive(),
+    steers: control.peekSteers(agentId),
+    inboxSubjects: hive.inbox(agentId).map((m) => String(m.subject ?? '')),
+    marker: closingTime.readMarker()
+  });
 });
 ipcMain.handle('pty:list', () => ptyManager.list());
 

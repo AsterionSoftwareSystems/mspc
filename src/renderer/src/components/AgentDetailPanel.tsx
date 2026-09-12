@@ -16,6 +16,7 @@ import { AgentControlStrip } from './AgentControlStrip';
 import { EditAgentModal } from './EditAgentModal';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { RecoverAgentModal } from './RecoverAgentModal';
+import { StuckBanner } from './StuckBanner';
 import { GitTab } from './GitTab';
 import { Icon } from './Icon';
 import { AgentNameEditor } from './AgentNameEditor';
@@ -234,6 +235,8 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
             {t('deleteAgent.button')}
           </PixelButton>
         )}
+        {/* t-524 banner: only while the agent looks stuck (measured in main). */}
+        <StuckBanner agent={agent} onRecover={() => setRecovering(true)} />
         {/* t-524: recover a stuck agent (forced restart, change folder, clean
             start) without restarting the app. Every agent, god included. */}
         <PixelButton variant="ghost" size="sm" onClick={() => setRecovering(true)} title={t('recoverAgent.buttonTip', { name: agent.name })}>

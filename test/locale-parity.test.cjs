@@ -135,8 +135,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // search box, `commandCenter.memoryViews.results`/`searchPlaceholder` (+2, same section).
   // 1462 → 1464 (t-520 stage 4): the Pro Memory screen's WHOSE MEMORY chips,
   // `commandCenter.memoryViews.whose`/`everyone` (+2, same section).
-  assert.equal(EN_KEYS.length, 1464, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 56, 'top-level sections');
+  // 1464 → 1472, 56 → 57 sections (t-524 banner): the stuck-agent banner, `stuckBanner.*`
+  // (8 keys in a new section).
+  assert.equal(EN_KEYS.length, 1472, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 57, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

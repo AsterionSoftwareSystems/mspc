@@ -169,6 +169,8 @@ test('no Chinese string is left as its English source', () => {
   // every entry must still BE the English, so the day a human translates one,
   // the anti-rot check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // t-524 banner: the stuck-agent banner carries English until a native speaker translates it.
+    'stuckBanner.label', 'stuckBanner.more', 'stuckBanner.tip', 'stuckBanner.haltedSilent', 'stuckBanner.cwdMissing', 'stuckBanner.closingSteer', 'stuckBanner.closingInbox', 'stuckBanner.closingNoNewShift',
     // t-524 stage 2: the Recover modal carries English until a native speaker translates it.
     'recoverAgent.title', 'recoverAgent.intro', 'recoverAgent.godNote', 'recoverAgent.restartLabel', 'recoverAgent.restartEffect', 'recoverAgent.folderLabel', 'recoverAgent.folderEffect', 'recoverAgent.folderMissing', 'recoverAgent.folderPick', 'recoverAgent.folderChosen', 'recoverAgent.cleanLabel', 'recoverAgent.cleanEffect', 'recoverAgent.clearQueueLabel', 'recoverAgent.confirm', 'recoverAgent.working', 'recoverAgent.cancel', 'recoverAgent.folderFailed', 'recoverAgent.killFailed', 'recoverAgent.spawnFailed', 'recoverAgent.button', 'recoverAgent.buttonTip',
     'settings.general.keepAwakeWindows',

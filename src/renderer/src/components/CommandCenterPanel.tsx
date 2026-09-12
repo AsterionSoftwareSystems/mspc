@@ -26,6 +26,7 @@ import type { MessageLogEntry } from './memoryGraph/buildGraph';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { RecoverAgentModal } from './RecoverAgentModal';
+import { StuckBanner } from './StuckBanner';
 import { useFleetTelemetry, isBreakerArmed, fleetTokenTotal } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
@@ -321,6 +322,8 @@ export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed,
               <Icon name="code" /> {t('commandCenter.ide')}
             </span>
           </PixelButton>
+          {/* t-524 banner: only while god looks stuck (measured in main). */}
+          <StuckBanner agent={agent} onRecover={() => setRecovering(true)} />
           {/* t-524 (Kelly's review of a26a945): god's own "recover…". God's view is
               this panel in BOTH skins, so the agent headers' button never reaches
               god, whose stall freezes the whole floor. */}

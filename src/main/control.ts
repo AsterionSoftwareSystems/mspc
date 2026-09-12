@@ -115,6 +115,9 @@ export class ControlRegistry {
   /** Dequeue one pending steer note for delivery, or undefined. */
   takeSteer(id: string): string | undefined { return this.map.get(id)?.steerQueue.shift(); }
 
+  /** t-524 banner: the queued steers, read WITHOUT delivering them (a copy). */
+  peekSteers(id: string): string[] { return [...(this.map.get(id)?.steerQueue ?? [])]; }
+
   snapshot(id: string): AgentControlSnapshot {
     const c = this.map.get(id);
     return {

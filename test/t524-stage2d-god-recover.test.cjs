@@ -62,6 +62,7 @@ const STUBS = {
   './MemoryGraphPanel': { MemoryGraphPanel: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing },
   './RecoverAgentModal': { RecoverAgentModal: nothing },
+  './StuckBanner': { StuckBanner: nothing }, // t-524 banner
   './ProEffectNote': { ProEffectNote: nothing },
   './Icon': { Icon: nothing },
   './BlockedBanner': { BlockedBanner: nothing },

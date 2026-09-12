@@ -71,6 +71,7 @@ const STUBS = {
   './MemoryGraphPanel': { MemoryGraphPanel: (props) => { graphProps = props; return React.createElement('div', { 'data-stub': 'graph' }); }, topicTotalOf: () => 0, topicsOf: () => ({ topics: [], total: 0 }) }, // t-520 s2: the header count
   './DeleteAgentModal': { DeleteAgentModal: nothing },
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524: god's recover…
+  './StuckBanner': { StuckBanner: nothing }, // t-524 banner
   './ProEffectNote': { ProEffectNote: nothing },
   './Icon': { Icon: nothing },
   './BlockedBanner': { BlockedBanner: nothing }, // 4c32a3b (t-517a/b) imports it

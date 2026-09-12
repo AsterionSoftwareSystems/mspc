@@ -1755,5 +1755,15 @@
     "spawnFailed": "Stopped, but it did not start again: {{error}}",
     "button": "recover…",
     "buttonTip": "Recover {{name}} when it is stuck: forced restart, change folder, or a clean start"
+  },
+  "stuckBanner": {
+    "label": "⚠ stuck: {{reason}}",
+    "more": "(+{{count}} more)",
+    "tip": "{{name}} looks stuck. Click to recover it: forced restart, change folder or clean start.",
+    "haltedSilent": "halted and silent for over a minute",
+    "cwdMissing": "its folder no longer exists",
+    "closingSteer": "an old closing-time order is still queued for it",
+    "closingInbox": "a closing-time message is still in its inbox",
+    "closingNoNewShift": "it got a closing time and never the new-shift note"
   }
 }

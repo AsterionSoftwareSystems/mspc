@@ -1755,5 +1755,15 @@
     "spawnFailed": "Se frenó, pero no volvió a arrancar: {{error}}",
     "button": "recuperar…",
     "buttonTip": "Recuperar a {{name}} cuando está trabado: reinicio forzado, cambiar carpeta o arranque limpio"
+  },
+  "stuckBanner": {
+    "label": "⚠ trabado: {{reason}}",
+    "more": "(+{{count}} más)",
+    "tip": "{{name}} parece trabado. Hacé clic para recuperarlo: reinicio forzado, cambiar carpeta o arranque limpio.",
+    "haltedSilent": "frenado y en silencio hace más de un minuto",
+    "cwdMissing": "su carpeta ya no existe",
+    "closingSteer": "todavía tiene en cola una orden vieja de cierre",
+    "closingInbox": "todavía tiene un mensaje de cierre en su bandeja",
+    "closingNoNewShift": "recibió un cierre y nunca el aviso de turno nuevo"
   }
 }
