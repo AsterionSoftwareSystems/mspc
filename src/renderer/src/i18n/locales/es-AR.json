@@ -455,7 +455,9 @@
       "graph": "Grafo",
       "list": "Lista",
       "results": "Resultados",
-      "searchPlaceholder": "Buscar en la memoria de todos los agentes…"
+      "searchPlaceholder": "Buscar en la memoria de todos los agentes…",
+      "whose": "Memoria de",
+      "everyone": "Todos"
     },
     "screenSubtitle": {
       "floor": "{{agents}} agentes · {{tokens}} tok",

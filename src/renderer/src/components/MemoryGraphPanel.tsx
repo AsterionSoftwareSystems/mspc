@@ -30,7 +30,8 @@ export function MemoryGraphPanel({
   onJumpToMemory,
   log: externalLog,
   onRefreshLog,
-  memories: externalMemories
+  memories: externalMemories,
+  highlightId
 }: {
   godId: string;
   onJumpToMemory: (agentId: string) => void;
@@ -42,6 +43,10 @@ export function MemoryGraphPanel({
    *  hands it in, and this panel then fetches none of its own. Without it (the
    *  office skin) it loads lazily, as it always has. */
   memories?: Record<string, string>;
+  /** t-520 stage 4: the fused Pro Memory screen's active WHOSE MEMORY chip. That
+   *  agent stays lit and the rest dim, as on hover; hovering still wins. Without
+   *  it (no chip, or the office skin) the graph renders exactly as before. */
+  highlightId?: string;
 }) {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
@@ -198,6 +203,7 @@ export function MemoryGraphPanel({
   }, [memories, fetchMemory, externalMemories]);
 
   const hoverNodeId = hover?.kind === 'node' ? hover.node.id : null;
+  const focusId = hoverNodeId ?? highlightId ?? null; // t-520 stage 4
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
 
   const messageEdgeCount = graph.edges.filter((e) => e.kind === 'message').length;
@@ -259,7 +265,7 @@ export function MemoryGraphPanel({
               const tn = nodeById.get(e.target);
               if (!sp || !tp || !sn || !tn) return null;
               const isTopic = e.kind === 'topic';
-              const touches = !hoverNodeId || e.source === hoverNodeId || e.target === hoverNodeId;
+              const touches = !focusId || e.source === focusId || e.target === focusId;
               const dx = tp.x - sp.x;
               const dy = tp.y - sp.y;
               const dist = Math.hypot(dx, dy) || 1;
@@ -300,7 +306,7 @@ export function MemoryGraphPanel({
               if (!p) return null;
               const s = nodeSize(n);
               const half = s / 2;
-              const dim = hoverNodeId && hoverNodeId !== n.id && !isNeighbor(graph, hoverNodeId, n.id);
+              const dim = focusId && focusId !== n.id && !isNeighbor(graph, focusId, n.id);
               const navigable = n.kind === 'agent';
               return (
                 <g
@@ -342,7 +348,7 @@ export function MemoryGraphPanel({
             {graph.nodes.map((n) => {
               const p = posOf(n.id);
               if (!p) return null;
-              const dim = hoverNodeId && hoverNodeId !== n.id && !isNeighbor(graph, hoverNodeId, n.id);
+              const dim = focusId && focusId !== n.id && !isNeighbor(graph, focusId, n.id);
               const below = nodeSize(n) / 2 + 12;
               const isTopic = n.kind === 'topic';
               return (

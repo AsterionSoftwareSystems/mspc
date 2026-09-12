@@ -437,7 +437,9 @@ test('no Arabic string is left as its English source', () => {
     // t-533 (B3, t512-backlog-jim.md item 6): the ask-me rail badge's aria label. es-AR is done; Arabic waits for a human.
     'fullscreenTerminal.askMeWaitingAria', 'fullscreenTerminal.askMeWaitingAriaPlural',
     // t-520 stage 3: the Results view and its search box. es-AR is done; Arabic waits for a human.
-    'commandCenter.memoryViews.results', 'commandCenter.memoryViews.searchPlaceholder'
+    'commandCenter.memoryViews.results', 'commandCenter.memoryViews.searchPlaceholder',
+    // t-520 stage 4: the WHOSE MEMORY chips. es-AR is done; Arabic waits for a human.
+    'commandCenter.memoryViews.whose', 'commandCenter.memoryViews.everyone'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

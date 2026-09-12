@@ -1397,7 +1397,7 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
   view: 'graph' | 'list';
   onView: (view: 'graph' | 'list') => void;
   who?: string;
-  onWho: (id: string) => void;
+  onWho: (id: string | null) => void;
 }) {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
@@ -1487,12 +1487,15 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
           ))}
         </div>
       </div>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+      <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {view === 'graph' ? (
         <MemoryGraphPanel
           godId={godId}
           log={log}
           onRefreshLog={refreshLog}
           memories={memoriesLoaded ? memories : undefined}
+          highlightId={who}
           onJumpToMemory={(id) => { onWho(id); onView('list'); }}
         />
       ) : view === 'list' ? (
@@ -1514,9 +1517,66 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
           </div>
         </Scroll>
       )}
+      </div>
+      {view !== 'results' && (
+        <WhoseMemoryChips godId={godId} who={who} onWho={onWho} withEveryone={view === 'graph'} />
+      )}
+      </div>
     </div>
   );
 }
+
+/** t-520 stage 4 (§D.4, sec-05's WHOSE MEMORY panel): one chip per agent, with its
+ *  avatar, over the SAME lifted selection MemoryTab's Select uses, so the two can
+ *  never disagree. "Everyone" exists only in the Graph view, where it means what
+ *  the graph already shows (no highlight). The List view has no "Everyone": there
+ *  is no merged memory file to show, and none is invented. */
+function WhoseMemoryChips({ godId, who, onWho, withEveryone }: {
+  godId: string;
+  who?: string;
+  onWho: (id: string | null) => void;
+  withEveryone: boolean;
+}) {
+  const { t } = useTranslation();
+  const agents = useStore((s) => s.agents);
+  // The List view shows god's file until someone is picked (MemoryTab's own fallback).
+  const active = who ?? (withEveryone ? null : godId);
+  return (
+    <div data-memory-whose style={{ width: 190, flexShrink: 0, overflowY: 'auto', padding: '8px 10px', borderLeft: '1px solid var(--cth-ink-300)' }}>
+      <div style={{ fontSize: 11, letterSpacing: 0.6, textTransform: 'uppercase', color: 'var(--cth-ink-500)', marginBottom: 6 }}>
+        {t('commandCenter.memoryViews.whose')}
+      </div>
+      <div role="group" aria-label={t('commandCenter.memoryViews.whose')} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {withEveryone && (
+          <button type="button" data-memory-who="everyone" aria-pressed={active === null} onClick={() => onWho(null)} style={whoseChip(active === null)}>
+            {t('commandCenter.memoryViews.everyone')}
+          </button>
+        )}
+        {agents.map((a) => (
+          <button key={a.id} type="button" data-memory-who={a.id} aria-pressed={active === a.id} onClick={() => onWho(a.id)} style={whoseChip(active === a.id)}>
+            <span style={{
+              width: 16, height: 16, background: `var(--cth-${a.accent}-light)`, overflow: 'hidden', flexShrink: 0,
+              display: 'inline-flex', alignItems: 'flex-end', justifyContent: 'center', borderRadius: 999
+            }}>
+              <SpritePortrait character={a.character} scale={1} />
+            </span>
+            {a.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// The kanban agent-filter chips' look (TasksKanban FilterChip, t-517c a11y): the
+// state is carried by an inset border and weight, not by fill alone.
+const whoseChip = (on: boolean): React.CSSProperties => ({
+  display: 'inline-flex', alignItems: 'center', gap: 5,
+  padding: '3px 10px', borderRadius: 'var(--cth-radius-pill, 999px)', cursor: 'pointer', border: 'none',
+  background: on ? 'var(--cth-chip-active)' : 'var(--cth-chip-inactive)',
+  boxShadow: on ? 'inset 0 0 0 1px var(--cth-ink-700)' : 'none',
+  color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-ui)', fontSize: 11, fontWeight: on ? 700 : 400, whiteSpace: 'nowrap'
+});
 
 const memoryViewSwitcher: React.CSSProperties = {
   display: 'inline-flex', gap: 2, padding: 2, borderRadius: 8,
