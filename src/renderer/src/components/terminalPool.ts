@@ -39,6 +39,7 @@ import {
   type TerminalAutomationBlock
 } from './terminalAutomation';
 import { sanitizeTerminalSelection } from './terminalSelection';
+import { tailFromBuffer } from './terminalTail';
 import '@xterm/xterm/css/xterm.css';
 
 export interface TerminalEntry {
@@ -400,6 +401,20 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
 
   pool.set(ptyId, entry);
   return entry;
+}
+
+/** t-532: the last `n` rows with content of this pty's pooled terminal, as plain
+ *  text (see terminalTail.ts). Read-only: a pty with no pooled terminal gets an
+ *  empty tail, never a new Terminal (it must not call acquireTerminal), and a
+ *  buffer read can never throw into the caller's render. */
+export function peekTerminalTail(ptyId: string, n: number): string[] {
+  const entry = pool.get(ptyId);
+  if (!entry) return [];
+  try {
+    return tailFromBuffer(entry.term.buffer.active, n);
+  } catch {
+    return [];
+  }
 }
 
 /** Whether queued automation can safely own this terminal's input line. A PTY
