@@ -49,7 +49,7 @@
  */
 
 import { createReadStream, statSync } from 'fs';
-import { jsonlArchiveCount, jsonlArchivePath } from './jsonlRotate';
+import { jsonlArchiveNumbers, jsonlArchivePath } from './jsonlRotate';
 
 /** Per (agent, session) fold state: closed segments plus the open one. */
 interface Segment {
@@ -70,8 +70,8 @@ const MAX_BYTES_PER_PASS = 8 * 1024 * 1024;
 export class CostLedgerTotals {
   /** Bytes already folded of the file being read (an archive or the active file). */
   private offset = 0;
-  /** t-530: archives (`<ledger>.1` … `.archives`) already folded to their end. */
-  private archives = 0;
+  /** t-530c: the archive numbers already folded to their end, in the order read. */
+  private folded: number[] = [];
   /** Inode of the file `offset` points into; null before its first byte. */
   private ino: number | null = null;
   /** Trailing partial line, kept as BYTES so a multi-byte character split
@@ -139,9 +139,14 @@ export class CostLedgerTotals {
   }
 
   private async fold(ledgerPath: string): Promise<void> {
-    const count = jsonlArchiveCount(ledgerPath);
-    if (this.archives > count) this.reset(); // an archive we folded is gone: start clean
-    const file = this.archives < count ? jsonlArchivePath(ledgerPath, this.archives + 1) : ledgerPath;
+    // t-530c: follow the archive numbers that EXIST, ascending. A gap left by an
+    // archive deleted by hand is skipped; rotation never refills it.
+    const numbers = jsonlArchiveNumbers(ledgerPath);
+    const present = new Set(numbers);
+    if (this.folded.some((n) => !present.has(n))) this.reset(); // an archive we folded is gone: start clean
+    const doneThrough = this.folded.length ? this.folded[this.folded.length - 1] : 0;
+    const nextArchive = numbers.find((n) => n > doneThrough);
+    const file = nextArchive !== undefined ? jsonlArchivePath(ledgerPath, nextArchive) : ledgerPath;
 
     let size: number;
     let ino: number;
@@ -157,7 +162,7 @@ export class CostLedgerTotals {
       return this.fold(ledgerPath);
     }
     if (size === this.offset) {
-      if (file !== ledgerPath) { this.nextFile(); return this.fold(ledgerPath); }
+      if (file !== ledgerPath) { this.nextFile(nextArchive as number); return this.fold(ledgerPath); }
       this.caughtUp = true;
       this.warm = true;
       return;
@@ -182,7 +187,7 @@ export class CostLedgerTotals {
     // A capped pass is still behind; the next one resumes here.
     if (this.offset < size) { this.caughtUp = false; return; }
     // An archive read to its end: go on to the next file in the chain.
-    if (file !== ledgerPath) { this.nextFile(); return this.fold(ledgerPath); }
+    if (file !== ledgerPath) { this.nextFile(nextArchive as number); return this.fold(ledgerPath); }
     // Only "warm" once we have caught up to the end of the ACTIVE file.
     this.caughtUp = true;
     this.warm = true;
@@ -191,9 +196,9 @@ export class CostLedgerTotals {
   /** The archive being read is finished. A partial line left at its end was
    *  torn by a crash and nothing will ever complete it, so it is dropped rather
    *  than glued onto the first row of the next file. */
-  private nextFile(): void {
+  private nextFile(n: number): void {
     this.tail = Buffer.alloc(0);
-    this.archives += 1;
+    this.folded.push(n);
     this.offset = 0;
     this.ino = null;
   }
@@ -239,7 +244,7 @@ export class CostLedgerTotals {
 
   private reset(): void {
     this.offset = 0;
-    this.archives = 0;
+    this.folded = [];
     this.ino = null;
     this.caughtUp = false;
     this.tail = Buffer.alloc(0);

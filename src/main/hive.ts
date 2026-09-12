@@ -27,7 +27,7 @@ import { join, dirname, basename, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
-import { JSONL_ROTATE_BYTES, jsonlArchiveCount, jsonlArchivePath, rotateJsonlIfLarge } from './jsonlRotate';
+import { JSONL_ROTATE_BYTES, jsonlArchiveNumbers, jsonlArchivePath, rotateJsonlIfLarge } from './jsonlRotate';
 import type { AgentUsageSample } from './usage';
 import type { CmdGroup } from '../shared/claudeCommands';
 import {
@@ -361,6 +361,9 @@ export class HiveManager {
   /** t-530: size at which log.jsonl and cost-ledger.jsonl roll into a numbered
    *  archive (jsonlRotate.ts). A field so a test can use a small one. */
   jsonlRotateBytes = JSONL_ROTATE_BYTES;
+  /** t-530c: files whose rotation failed and was already reported; cleared by the
+   *  next rotation of that file that works. */
+  private rotateWarned = new Set<string>();
 
   /**
    * @param getHome  Lazily resolve harnessHome so the hive follows config changes.
@@ -650,8 +653,10 @@ export class HiveManager {
     // Keep the churny/ephemeral live files out of the hive git repo.
     const gitignore = join(root, '.gitignore');
     // cost-ledger.jsonl.* are its numbered archives (t-530), kept out for the
-    // same reason as the ledger itself (see untrackCostLedger).
-    const want = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*', '.DS_Store'];
+    // same reason as the ledger itself (see untrackCostLedger). log.jsonl.* too
+    // (t-530c): log.jsonl stays tracked, but each 50 MB archive would otherwise be
+    // committed once more into the hive repo on every rotation.
+    const want = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*', 'log.jsonl.*', '.DS_Store'];
     let lines: string[] = [];
     if (existsSync(gitignore)) { try { lines = readFileSync(gitignore, 'utf8').split('\n'); } catch { lines = []; } }
     const missing = want.filter((w) => !lines.includes(w));
@@ -2880,7 +2885,8 @@ export class HiveManager {
     // the rest of the tail comes from the archives, newest first, and the
     // Activity feed does not go blank. Each read is a tail read too.
     if (Number.isInteger(n) && n > 0) {
-      for (let k = jsonlArchiveCount(join(root, 'log.jsonl')); k >= 1 && lines.length < n; k--) {
+      for (const k of jsonlArchiveNumbers(join(root, 'log.jsonl')).reverse()) {
+        if (lines.length >= n) break;
         lines.unshift(...readTailLines(jsonlArchivePath(join(root, 'log.jsonl'), k), n - lines.length));
       }
     }
@@ -2902,7 +2908,7 @@ export class HiveManager {
     if (!root) return;
     const line = JSON.stringify({ ts: Date.now(), ...event }) + '\n';
     const p = join(root, 'log.jsonl');
-    rotateJsonlIfLarge(p, this.jsonlRotateBytes); // t-530: numbered archive, never pruned
+    if (rotateJsonlIfLarge(p, this.jsonlRotateBytes, (e) => this.rotateFailed(p, e))) this.rotateWarned.delete(p); // t-530: numbered archive, never pruned
     try { appendFileSync(p, line, 'utf8'); } catch { /* noop */ }
   }
 
@@ -2940,8 +2946,22 @@ export class HiveManager {
       usd: sample.usd
     };
     const p = join(root, 'cost-ledger.jsonl');
-    rotateJsonlIfLarge(p, this.jsonlRotateBytes); // t-530: CostLedgerTotals folds the archives too
+    if (rotateJsonlIfLarge(p, this.jsonlRotateBytes, (e) => this.rotateFailed(p, e))) this.rotateWarned.delete(p); // t-530: CostLedgerTotals folds the archives too
     try { appendFileSync(p, JSON.stringify(row) + '\n', 'utf8'); } catch { /* noop */ }
+  }
+
+  /** t-530c: a rename that fails (on Windows, a reader holding the file) leaves the
+   *  active file growing past the size. Say so ONCE per failure streak, written
+   *  straight to log.jsonl: going through appendLog would call back into the
+   *  rotation that just failed. */
+  private rotateFailed(p: string, err: unknown): void {
+    if (this.rotateWarned.has(p)) return;
+    this.rotateWarned.add(p);
+    const root = this.root();
+    if (!root) return;
+    const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : String(err);
+    const line = JSON.stringify({ ts: Date.now(), kind: 'jsonl-rotate-failed', file: p.split(/[\\/]/).pop(), error: code }) + '\n';
+    try { appendFileSync(join(root, 'log.jsonl'), line, 'utf8'); } catch { /* noop */ }
   }
 
   // — json + atomic io —
