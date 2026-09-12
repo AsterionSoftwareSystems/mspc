@@ -23,7 +23,7 @@ import { forceLayout, type Positions } from './memoryGraph/forceLayout';
  *  hiveMemory. No new IPC. Click an agent to jump to its memory; hover to peek. */
 /** t-520 stage 2: re-exported so CommandCenterPanel counts topics from the same
  *  source without a new runtime import (its test harnesses stub this module). */
-export { topicTotalOf } from './memoryGraph/buildGraph';
+export { topicTotalOf, topicsOf } from './memoryGraph/buildGraph';
 
 export function MemoryGraphPanel({
   godId,
@@ -54,6 +54,10 @@ export function MemoryGraphPanel({
   const [ownLog, setLog] = useState<MessageLogEntry[]>([]);
   const log = externalLog ?? ownLog;
   const [showTopics, setShowTopics] = useState(false);
+  // t-520 stage 5: a highlighted TOPIC needs the topic layer drawn, so it stays on
+  // while one is highlighted. Without a topic highlight (and always in the office
+  // skin) the toggle alone decides, as before.
+  const topicsOn = showTopics || !!highlightId?.startsWith('topic:');
   const [ownMemories, setMemories] = useState<Record<string, string>>({});
   const memories = externalMemories ?? ownMemories;
   const [loadingTopics, setLoadingTopics] = useState(false);
@@ -94,8 +98,8 @@ export function MemoryGraphPanel({
 
   // ── graph model ──────────────────────────────────────────────────────────────
   const graph: GraphData = useMemo(
-    () => buildGraph(agents, log, { showTopics, memories }),
-    [agents, log, showTopics, memories]
+    () => buildGraph(agents, log, { showTopics: topicsOn, memories }),
+    [agents, log, topicsOn, memories]
   );
 
   // ── canvas sizing ─────────────────────────────────────────────────────────────
@@ -203,7 +207,10 @@ export function MemoryGraphPanel({
   }, [memories, fetchMemory, externalMemories]);
 
   const hoverNodeId = hover?.kind === 'node' ? hover.node.id : null;
-  const focusId = hoverNodeId ?? highlightId ?? null; // t-520 stage 4
+  // t-520 stage 4: a highlight lights that node and its neighbours, as hover does.
+  // Stage 5: an id that is not drawn (yet) highlights nothing, never dims everything.
+  const lit = highlightId && graph.nodes.some((n) => n.id === highlightId) ? highlightId : null;
+  const focusId = hoverNodeId ?? lit;
   const nodeById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
 
   const messageEdgeCount = graph.edges.filter((e) => e.kind === 'message').length;
@@ -215,12 +222,12 @@ export function MemoryGraphPanel({
         display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', flexShrink: 0,
         borderBottom: '1px solid var(--cth-ink-300)', background: 'var(--cth-cream-100)', flexWrap: 'wrap'
       }}>
-        <Toggle on={showTopics} onClick={() => setShowTopics((v) => !v)} label={t('memoryGraph.topics')} />
+        <Toggle on={topicsOn} onClick={() => setShowTopics((v) => !v)} label={t('memoryGraph.topics')} />
         <button onClick={onRefreshLog ?? refresh} title={t('memoryGraph.refresh')} style={iconBtn}>
           <Icon name="gear" /> {t('memoryGraph.refresh')}
         </button>
         <div style={{ flex: 1 }} />
-        {showTopics && (
+        {topicsOn && (
           <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
             {loadingTopics ? t('memoryGraph.readingMemory') : t('memoryGraph.topicsShown', { shown: graph.topicShown, total: graph.topicTotal })}
           </span>

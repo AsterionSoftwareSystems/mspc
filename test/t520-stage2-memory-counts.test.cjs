@@ -35,7 +35,7 @@ test('COHERENCE: the header topic count is exactly the graph\'s "of M", from the
 test('the header reads that count and the roster length, and shows nothing until the memories have loaded', () => {
   const cc = read('src/renderer/src/components/CommandCenterPanel.tsx');
   assert.match(cc, /\{memoriesLoaded \? t\('commandCenter\.memoryHeader', \{ topics: topicTotalOf\(memories\), agents: agents\.length \}\) : ''\}/);
-  assert.match(cc, /import \{ MemoryGraphPanel, topicTotalOf \} from '\.\/MemoryGraphPanel';/);
+  assert.match(cc, /import \{ MemoryGraphPanel, topicTotalOf(, topicsOf)? \} from '\.\/MemoryGraphPanel';/); // t-520 s5 adds topicsOf
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).commandCenter.memoryHeader;
   assert.equal(en, '{{topics}} topics · {{agents}} agents', 'the frame\'s "1814 topics · 12 agents"');
 });

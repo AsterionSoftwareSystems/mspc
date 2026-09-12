@@ -23,7 +23,10 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // t-520 stage 4 (the WHOSE MEMORY chips): re-pinned. The reconstructions of 44671d5's
 // file and of this one differ ONLY by stage 4's hunks (onWho widened to string | null,
 // highlightId handed to the graph, the WhoseMemoryChips panel).
-const PRE_T532_SHA256 = '4c54be954fa599eaa2e0587bcdabc37f163a231a1c545df16a778cf7642ae867';
+// t-520 stage 5 (the TOPICS panel): re-pinned. The reconstructions of b5b5639's file
+// and of this one differ ONLY by stage 5's hunks (topicsOf imported, the topic highlight,
+// setWho clearing it, the TopicsPanel and its card style).
+const PRE_T532_SHA256 = '229bd95d5b79a191f94bdb694d048ceddfe89265dc9a6ffdd6acef4bc9561a73';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';

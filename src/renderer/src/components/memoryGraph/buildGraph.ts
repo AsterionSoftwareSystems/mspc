@@ -198,3 +198,10 @@ export function buildGraph(
 export function topicTotalOf(memories: Record<string, string>, maxTopics = DEFAULT_MAX_TOPICS): number {
   return extractTopics(memories, maxTopics).total;
 }
+
+/** t-520 stage 5 (§D.5): the topics themselves (the shown ones, capped) plus the
+ *  same total, from the SAME extractTopics call and cap as topicTotalOf and the
+ *  graph's topic layer, so the TOPICS panel, the header and the graph agree. */
+export function topicsOf(memories: Record<string, string>, maxTopics = DEFAULT_MAX_TOPICS) {
+  return extractTopics(memories, maxTopics);
+}

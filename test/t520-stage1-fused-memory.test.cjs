@@ -61,7 +61,7 @@ const STUBS = {
   './triggers/TriggerHistoryTab': { TriggerHistoryTab: nothing },
   './WorkersTab': { WorkersTab: nothing },
   './SkillsTab': { SkillsTab: nothing },
-  './MemoryGraphPanel': { MemoryGraphPanel: (props) => { graphProps = props; return React.createElement('div', { 'data-stub': 'graph' }); }, topicTotalOf: () => 0 }, // t-520 s2: the header count
+  './MemoryGraphPanel': { MemoryGraphPanel: (props) => { graphProps = props; return React.createElement('div', { 'data-stub': 'graph' }); }, topicTotalOf: () => 0, topicsOf: () => ({ topics: [], total: 0 }) }, // t-520 s2: the header count
   './DeleteAgentModal': { DeleteAgentModal: nothing },
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524: god's recover…
   './ProEffectNote': { ProEffectNote: nothing },

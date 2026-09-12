@@ -109,7 +109,10 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-520 stage 4 (the WHOSE MEMORY chips): re-pinned. The reconstructions of 44671d5's
 // file and of this one differ ONLY by stage 4's hunks (onWho widened to string | null,
 // highlightId handed to the graph, the WhoseMemoryChips panel).
-const PRE_T517A_SHA256 = '75b402681afb31782bb70e0ad54509438200866103d0053c455b19eb65f3ed2e'; // sha256 of 242834d's whole CommandCenterPanel.tsx
+// t-520 stage 5 (the TOPICS panel): re-pinned. The reconstructions of b5b5639's file
+// and of this one differ ONLY by stage 5's hunks (topicsOf imported, the topic highlight,
+// setWho clearing it, the TopicsPanel and its card style).
+const PRE_T517A_SHA256 = '65920579ad08809f59b73c0e6dee63b722036d1e3f0afaa57855e32d7be559ba'; // sha256 of 242834d's whole CommandCenterPanel.tsx
 
 function reconstructPreT517a(source) {
   let s = source;

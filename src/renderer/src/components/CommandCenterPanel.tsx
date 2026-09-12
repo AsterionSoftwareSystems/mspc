@@ -21,7 +21,7 @@ import { SkillsTab } from './SkillsTab';
 import { acquireTerminal, disposeTerminal, resetTerminal } from './terminalPool';
 import { terminalInstanceKey } from './terminalRecovery';
 import { Icon } from './Icon';
-import { MemoryGraphPanel, topicTotalOf } from './MemoryGraphPanel';
+import { MemoryGraphPanel, topicTotalOf, topicsOf } from './MemoryGraphPanel';
 import type { MessageLogEntry } from './memoryGraph/buildGraph';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
@@ -1426,6 +1426,12 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
     setResultsOpen(false);
     onTabView(v);
   };
+  // t-520 stage 5 (§D.5): the TOPICS panel's cards, from the same cache and the same
+  // extractTopics call as the header count. A picked topic is highlighted in the
+  // graph; picking an agent (chip, Select or a graph node) clears it.
+  const topicList = memoriesLoaded ? topicsOf(memories) : null;
+  const [topicId, setTopicId] = useState<string | null>(null);
+  const setWho = (id: string | null) => { setTopicId(null); onWho(id); };
   // The one box fires BOTH existing engines, the same two MemoryTab runs.
   const [query, setQuery] = useState('');
   const text = useTextSearch();
@@ -1495,11 +1501,11 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
           log={log}
           onRefreshLog={refreshLog}
           memories={memoriesLoaded ? memories : undefined}
-          highlightId={who}
-          onJumpToMemory={(id) => { onWho(id); onView('list'); }}
+          highlightId={topicId ?? who}
+          onJumpToMemory={(id) => { setWho(id); onView('list'); }}
         />
       ) : view === 'list' ? (
-        <MemoryTab godId={godId} who={who} onWho={onWho} />
+        <MemoryTab godId={godId} who={who} onWho={setWho} />
       ) : (
         <Scroll>
           {/* Each engine's results under its own label, the labels MemoryTab uses. */}
@@ -1519,7 +1525,11 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
       )}
       </div>
       {view !== 'results' && (
-        <WhoseMemoryChips godId={godId} who={who} onWho={onWho} withEveryone={view === 'graph'} />
+        <WhoseMemoryChips godId={godId} who={who} onWho={setWho} withEveryone={view === 'graph'}>
+          {view === 'graph' && topicList && (
+            <TopicsPanel topics={topicList} active={topicId} onPick={(id) => setTopicId((cur) => (cur === id ? null : id))} />
+          )}
+        </WhoseMemoryChips>
       )}
       </div>
     </div>
@@ -1531,11 +1541,12 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
  *  never disagree. "Everyone" exists only in the Graph view, where it means what
  *  the graph already shows (no highlight). The List view has no "Everyone": there
  *  is no merged memory file to show, and none is invented. */
-function WhoseMemoryChips({ godId, who, onWho, withEveryone }: {
+function WhoseMemoryChips({ godId, who, onWho, withEveryone, children }: {
   godId: string;
   who?: string;
   onWho: (id: string | null) => void;
   withEveryone: boolean;
+  children?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
@@ -1564,9 +1575,51 @@ function WhoseMemoryChips({ godId, who, onWho, withEveryone }: {
           </button>
         ))}
       </div>
+      {children}
     </div>
   );
 }
+
+/** t-520 stage 5 (§D.5, sec-05's TOPICS panel, Graph view only as in the frame):
+ *  the counter and one card per shown topic, from topicsOf, the SAME extractTopics
+ *  call and cap the header counts, so the two can never disagree. Each card shows
+ *  the topic and the agents who share it. The frame's snippet and "Pinned" badge
+ *  have no data behind them here, so neither is drawn. A card highlights its topic
+ *  in the graph; clicking it again clears the highlight. */
+function TopicsPanel({ topics, active, onPick }: {
+  topics: ReturnType<typeof topicsOf>;
+  active: string | null;
+  onPick: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const agents = useStore((s) => s.agents);
+  const nameOf = (id: string) => agents.find((a) => a.id === id)?.name ?? id;
+  return (
+    <div data-memory-topics style={{ marginTop: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, letterSpacing: 0.6, textTransform: 'uppercase', color: 'var(--cth-ink-500)', marginBottom: 6 }}>
+        <span>{t('memoryGraph.topics')}</span>
+        <span data-topic-total>{topics.total}</span>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {topics.topics.map((tp) => (
+          <button key={tp.id} type="button" data-topic={tp.id} aria-pressed={active === tp.id} onClick={() => onPick(tp.id)} style={topicCard(active === tp.id)}>
+            <span>{tp.label}</span>
+            <span data-topic-agents style={{ fontSize: 11, fontWeight: 400, color: 'var(--cth-ink-500)' }}>{tp.agentIds.map(nameOf).join(', ')}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Same state cue as the chips (t-517c): the ring and the weight change, not fill alone.
+const topicCard = (on: boolean): React.CSSProperties => ({
+  display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, textAlign: 'left',
+  padding: '6px 8px', borderRadius: 6, border: 'none', cursor: 'pointer',
+  background: on ? 'var(--cth-chip-active)' : 'var(--cth-cream-100)',
+  boxShadow: on ? 'inset 0 0 0 1px var(--cth-ink-700)' : 'inset 0 0 0 1px var(--cth-ink-300)',
+  color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: on ? 700 : 400
+});
 
 // The kanban agent-filter chips' look (TasksKanban FilterChip, t-517c a11y): the
 // state is carried by an inset border and weight, not by fill alone.
