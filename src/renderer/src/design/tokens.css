@@ -146,10 +146,10 @@
   --cth-sidebar-row-active: var(--cth-cream-200);
   --cth-chip-active: var(--cth-lemon-light);
   --cth-chip-inactive: var(--cth-cream-200);
-  --cth-accent-primary: var(--cth-lemon);
+  --cth-accent-primary: var(--cth-lemon);     /* closest existing hue to the measured #FFC249 */
   /* t-518: the keyboard focus ring. Light blocks use a dark ink, dark blocks the accent — the accent alone
      measures under WCAG 1.4.11's 3:1 on every light background (see test/t518-focus-ring-version.test.cjs). */
-  --cth-focus-ring: var(--cth-ink-700);     /* closest existing hue to the measured #FFC249 */
+  --cth-focus-ring: var(--cth-ink-700);
   --cth-veil: rgba(26, 19, 32, 0.7);          /* Office's own existing modal veil literal (6+ modals) */
   --cth-shadow-overlay: var(--cth-shadow-hard); /* Office's own overlay shadow language */
   /* Office's kanban columns already use these exact hues (TasksKanban.tsx
