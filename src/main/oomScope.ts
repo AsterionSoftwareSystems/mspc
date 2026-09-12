@@ -176,6 +176,20 @@ export class OomEventsWatch {
   }
 }
 
+/** t-531c: is this exit an out-of-memory kill? Only an exit by SIGKILL/SIGTERM,
+ *  only right after an OOM kill landed in the agent's scope, and NEVER when the
+ *  app itself was stopping the agent (PtyManager.kill, killByOwner, t-524's forced
+ *  stop). Otherwise a forced stop that happened to land within the window of a
+ *  child's OOM kill would be labelled out of memory. */
+export function isOomExit(
+  signal: number | undefined,
+  appStopping: boolean,
+  watch: { killedRecently(): boolean } | null | undefined
+): boolean {
+  if (appStopping || !(signal === 9 || signal === 15) || !watch) return false;
+  return watch.killedRecently();
+}
+
 export interface AttachedScope { unit: string; eventsPath: string }
 
 export class AgentScopes {

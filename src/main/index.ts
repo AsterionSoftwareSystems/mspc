@@ -3097,6 +3097,9 @@ ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id', survivors: [] };
   const pid = ptyManager.list().find((p) => p.id === id)?.pid;
   // The agent's OWN scope (Linux, t-531), read BEFORE any signal while the leader lives.
+  // t-531c: this is the app's own stop, so its exit is never labelled 'killed: out
+  // of memory' by the OOM window, even if a child was just OOM-killed.
+  if (pid) ptyManager.markStopping(id);
   const scopeDir = pid ? scopeCgroupDir(pid, ptyManager.scopeOf(id)) : null;
   const tree: { targeted: number; forced: number; survivors: Array<{ pid: number }> } =
     pid ? await killTreeVerified(pid) : { targeted: 0, forced: 0, survivors: [] };

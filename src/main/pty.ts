@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ensureKilled, hardKillTree } from './procKill';
-import { AgentScopes, OomEventsWatch, raiseOomScoreAdj } from './oomScope';
+import { AgentScopes, OomEventsWatch, isOomExit, raiseOomScoreAdj } from './oomScope';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
 import { captureFromLoginShell, isSafeCommandName, userShellPath } from './shellEnv';
@@ -45,6 +45,9 @@ interface PtySession {
   scopeUnit?: string | null;
   /** t-531b: follows that scope's memory.events for OOM kills. */
   oomWatch?: OomEventsWatch | null;
+  /** t-531c: the app itself is stopping this agent, so its exit is never
+   *  labelled out of memory (see isOomExit). */
+  appStopping?: boolean;
   /** Epoch ms of the most recent byte this PTY emitted (bumped in onData). The
    *  heartbeat (Lane A #1) reads this for two things: floor-quiet detection (an
    *  agent printing/thinking counts as activity even before it writes a hive
@@ -340,6 +343,7 @@ export class PtyManager {
   killByOwner(wc: WebContents): void {
     for (const [id, s] of [...this.sessions.entries()]) {
       if (s.owner === wc) {
+        s.appStopping = true; // t-531c: the app's own stop is never out of memory
         try {
           const pid = s.proc.pid;
           s.proc.kill();
@@ -362,6 +366,14 @@ export class PtyManager {
    *  scope (a build, a test suite) while the agent itself keeps running. */
   setOomChildHandler(handler: (id: string) => void): void {
     this.oomChildHandler = handler;
+  }
+
+  /** t-531c: the app is about to stop this agent itself. t-524's forced stop calls
+   *  it before any signal; kill() and killByOwner() set the same flag. Its exit is
+   *  then never labelled 'killed: out of memory', whatever the OOM window says. */
+  markStopping(id: string): void {
+    const s = this.sessions.get(id);
+    if (s) s.appStopping = true;
   }
 
   /** Send to the renderer only if it's still alive. During app quit, killing a
@@ -716,8 +728,8 @@ export class PtyManager {
         // agent's own scope in the last 2 s says so (OomEventsWatch), so an
         // app-initiated kill can never read as out of memory, and no systemd call
         // runs on the exit path. check() first: the exit can beat the watch event.
-        if (signal === 9 || signal === 15) session.oomWatch?.check();
-        const oom = (signal === 9 || signal === 15) && !!session.oomWatch?.killedRecently();
+        if (!session.appStopping && (signal === 9 || signal === 15)) session.oomWatch?.check();
+        const oom = isOomExit(signal, !!session.appStopping, session.oomWatch);
         session.oomWatch?.close();
         this.safeSend(`pty:exit:${opts.id}`, oom ? { exitCode, signal, oom } : { exitCode, signal }, session.owner);
         this.sessions.delete(opts.id);
@@ -772,6 +784,7 @@ export class PtyManager {
     const s = this.sessions.get(id);
     if (!s) return { ok: false, error: `no pty: ${id}` };
     try {
+      s.appStopping = true; // t-531c
       const pid = s.proc.pid;
       s.proc.kill();
       ensureKilled(pid); // verify + sweep the process group so no PID leaks

@@ -167,7 +167,7 @@ test('the spawn and exit paths are wired: watch after attach, the counter decide
   const pty = src('src/main/pty.ts');
   assert.match(pty, /raiseOomScoreAdj\(proc\.pid\);\s*const scope = this\.scopes\.attach\(opts\.id, proc\.pid\);/);
   assert.match(pty, /session\.oomWatch = scope \? new OomEventsWatch\(scope\.eventsPath,/);
-  assert.match(pty, /const oom = \(signal === 9 \|\| signal === 15\) && !!session\.oomWatch\?\.killedRecently\(\);/);
+  assert.match(pty, /const oom = isOomExit\(signal, !!session\.appStopping, session\.oomWatch\);/);
   assert.doesNotMatch(pty, /systemctl|wasOomKilled/, 'no systemd call on the exit path');
   assert.match(pty, /oom \? \{ exitCode, signal, oom \} : \{ exitCode, signal \}/);
   assert.match(pty, /this\.exitHandler\?\.\(opts\.id, exitCode, oom\)/);
@@ -176,4 +176,39 @@ test('the spawn and exit paths are wired: watch after attach, the counter decide
   const index = src('src/main/index.ts');
   assert.match(index, /hive\.appendLog\(\{ kind: 'agent-oom', ptyId: id \}\)/);
   assert.match(index, /ptyManager\.setOomChildHandler\(\(id\) => \{[\s\S]*?kind: 'agent-oom-child'[\s\S]*?breakerToast\(/);
+});
+
+// ── t-531c (Stanley's review of 4767682) ─────────────────────────────────────
+
+test("an exit is out of memory only by SIGKILL/SIGTERM right after an OOM kill, and never when the app itself was stopping the agent", () => {
+  const recent = { killedRecently: () => true };
+  const stale = { killedRecently: () => false };
+  assert.equal(O.isOomExit(9, false, recent), true);
+  assert.equal(O.isOomExit(15, false, recent), true);
+  assert.equal(O.isOomExit(9, true, recent), false, "a forced stop inside a child's OOM window is the app's own stop, not an OOM");
+  assert.equal(O.isOomExit(1, false, recent), false, 'SIGHUP is how the app itself stops a pty');
+  assert.equal(O.isOomExit(9, false, stale), false);
+  assert.equal(O.isOomExit(9, false, null), false, 'no scope, no claim');
+});
+
+test('every app-initiated stop marks the session first: markStopping, kill and killByOwner', () => {
+  const pty = src('src/main/pty.ts');
+  assert.match(pty, /markStopping\(id: string\): void \{\s*const s = this\.sessions\.get\(id\);\s*if \(s\) s\.appStopping = true;/);
+  assert.match(pty, /if \(s\.owner === wc\) \{\s*s\.appStopping = true;/, 'killByOwner');
+  assert.match(pty, /try \{\s*s\.appStopping = true; \/\/ t-531c\s*const pid = s\.proc\.pid;\s*s\.proc\.kill\(\);/, 'kill');
+});
+
+test("the child-kill notice only ever speaks for the live session, and every end of a session closes its watch (Stanley's Y7, Y8)", () => {
+  const pty = src('src/main/pty.ts');
+  assert.match(pty, /new OomEventsWatch\(scope\.eventsPath, \(\) => \{\s*if \(this\.sessions\.get\(opts\.id\) === session\) this\.oomChildHandler\?\.\(opts\.id\);/, 'Y7: a respawn under the same id never gets the old scope\'s notice');
+  assert.match(pty, /const oom = isOomExit\([^)]*\);\s*session\.oomWatch\?\.close\(\);/, 'Y8: on exit');
+  assert.match(pty, /release\(id: string\): void \{\s*if \(!this\.sessions\.has\(id\)\) return;\s*this\.sessions\.get\(id\)\?\.oomWatch\?\.close\(\);/, 'Y8: on release');
+  assert.match(pty, /this\.sessions\.delete\(id\);\s*s\.oomWatch\?\.close\(\); \/\/ t-531b/, 'Y8: on kill');
+});
+
+test("t-524's forced stop marks the session as the app's own stop BEFORE it reads the scope or sends any signal", () => {
+  const index = src('src/main/index.ts');
+  const handler = index.slice(index.indexOf("ipcMain.handle('agent:forceStop'"));
+  assert.match(handler, /if \(pid\) ptyManager\.markStopping\(id\);\s*const scopeDir = pid \? scopeCgroupDir\(/);
+  assert.ok(handler.indexOf('markStopping(id)') < handler.indexOf('killTreeVerified('), 'marked before the first signal');
 });
