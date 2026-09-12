@@ -390,4 +390,15 @@
   --cth-sky:   #7DB8E4;       --cth-sky-light:   #1F3238;
   --cth-lemon: #E2CC55;       --cth-lemon-light: #332C1D;
   --cth-lilac: #B4A5E8;
+
+  /* t-505 stage 4 fix (Stanley's B1): --cth-shadow-overlay is only defined
+     for Office (aliased to --cth-shadow-hard) and Pro-light. Left unset here,
+     it fell through the cascade to Office's OWN dark block
+     (:root[data-cth-theme='dark'], also matches under this skin) and every
+     Pro-dark dialog picked up Office's hard 3D shadow — a change nobody
+     asked for, in the opposite visual language from §A.3 (soft, wide, no
+     hard edge). Stage 5 (dark) is not approved, so `none` is the
+     conservative default: it restores the pre-f0674ac behavior (no overlay
+     shadow at all in Pro dark) rather than inventing a dark elevation look. */
+  --cth-shadow-overlay: none;
 }
