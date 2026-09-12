@@ -35,6 +35,13 @@
  * This file's tests now assert the COMPOSED value PixelPanel.tsx actually
  * produces for a dialog, in every block — not just the raw token text —
  * because B2 is exactly the class of bug a token-only pin cannot see.
+ *
+ * Hardened per Stanley's two non-blocking notes on his B2 re-verification:
+ * DIALOG_BORDER is now READ from tokens.css's own --cth-panel-border-dialog
+ * (was hand-typed, so it could silently drift from PixelPanel.tsx's real
+ * composition), and the comma-splitter is paren-aware (a naive split would
+ * fracture rgba(13, 11, 5, 0.4)'s internal commas — harmless today only by
+ * coincidence, not because it was actually correct).
  */
 
 const test = require('node:test');
@@ -59,19 +66,40 @@ const OFFICE = block(css, ':root');
 const OFFICE_DARK = block(css, ":root[data-cth-theme='dark']");
 const PRO_LIGHT = block(css, ":root[data-cth-skin='professional']:not([data-cth-theme='dark'])");
 const PRO_DARK = block(css, ":root[data-cth-skin='professional'][data-cth-theme='dark']");
+const MODE_INDEPENDENT = block(css, ':root'); // --cth-panel-border-dialog lives here, shared by every skin/theme
 
 // Mirrors PixelPanel.tsx's own composition exactly: `${border}, var(overlay)`.
-// A crude but sufficient var()-chain resolver — one hop is all this needs.
-const DIALOG_BORDER = 'inset 0 0 0 1px var(--cth-ink-500)'; // --cth-panel-border-dialog, mode-independent
+// Read from tokens.css itself rather than hand-typed, per Stanley's own
+// non-blocking note on the first version of this test: a hardcoded copy
+// would silently drift if PixelPanel ever changed how it composes the value.
+const DIALOG_BORDER = MODE_INDEPENDENT['--cth-panel-border-dialog'];
 function composedDialogShadow(overlayToken) {
   return `${DIALOG_BORDER}, ${overlayToken}`;
+}
+
+/** Split a CSS value list on top-level commas only — commas nested inside
+ *  rgba(...)/var(...)/etc must NOT split. Stanley's other non-blocking note:
+ *  a naive `.split(',')` would fracture `rgba(13, 11, 5, 0.4)` into four
+ *  pieces; harmless today only because none of those pieces happens to equal
+ *  the literal 'none', not because the parser is actually correct. */
+function splitTopLevel(value) {
+  const parts = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth--;
+    else if (c === ',' && depth === 0) { parts.push(value.slice(start, i)); start = i + 1; }
+  }
+  parts.push(value.slice(start));
+  return parts.map((s) => s.trim());
 }
 
 /** Is this a syntactically valid <box-shadow> LIST (2+ comma-separated
  *  <shadow> values)? The one grammar rule that matters here: `none` may
  *  only ever be the WHOLE value, never a member of a list. */
 function isValidShadowList(value) {
-  const parts = value.split(',').map((s) => s.trim());
+  const parts = splitTopLevel(value);
   if (parts.length < 2) return true; // a single value is not "as a list member"
   return parts.every((p) => p !== 'none' && p.length > 0);
 }
@@ -115,6 +143,14 @@ test('the mechanism cited in B1 is real: Office\'s OWN dark block does define a 
   assert.ok(OFFICE_DARK['--cth-shadow-hard'] !== undefined, 'Office dark redefines --cth-shadow-hard to its own value');
   assert.notEqual(OFFICE_DARK['--cth-shadow-hard'], PRO_LIGHT['--cth-shadow-overlay'],
     'confirms this was genuinely Office\'s shadow leaking in, not a coincidental match with the measured Pro one');
+});
+
+test('splitTopLevel does not fracture an rgba(...) argument list into extra parts — the naive .split(\',\') this replaced would have', () => {
+  const proLightComposed = composedDialogShadow(PRO_LIGHT['--cth-shadow-overlay']);
+  assert.equal(splitTopLevel(proLightComposed).length, 2,
+    'exactly the border shadow and the overlay shadow — rgba(13, 11, 5, 0.4)\'s internal commas must not count as separators');
+  assert.ok(proLightComposed.split(',').length > 2,
+    'sanity: the naive split really would have over-fractured this value, which is why the fix was worth making');
 });
 
 test('the radius call from Stanley\'s review needs no change: --cth-radius-surface is still 10px, inside the 10-12px measured range — untouched by this fix', () => {
