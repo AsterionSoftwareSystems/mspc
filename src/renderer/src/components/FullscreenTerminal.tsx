@@ -347,7 +347,9 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
         className="cth-titlebar-drag"
         style={{
           position: 'absolute', top: 0, left: 0, right: 0, height: 36,
-          background: 'linear-gradient(180deg, var(--cth-cream-100) 0%, var(--cth-cream-200) 100%)',
+          // t-515b (Jim's ruling on t-515): Pro sits on the measured floor, --cth-paper (Pro-dark #131016 via cream-50,
+          // Pro-light #F3F1EB, t-504 §A.1/§A.6). Office keeps its gradient byte-identical; cream-200 does not move.
+          background: skin === 'professional' ? 'var(--cth-paper)' : 'linear-gradient(180deg, var(--cth-cream-100) 0%, var(--cth-cream-200) 100%)',
           borderBottom: '1px solid var(--cth-ink-300)',
           display: 'flex', alignItems: 'center',
           paddingLeft: 96, paddingRight: 12, gap: 12,
