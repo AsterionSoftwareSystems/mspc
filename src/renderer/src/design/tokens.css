@@ -133,6 +133,29 @@
   --cth-panel-border-inset:    inset 0 0 0 1px var(--cth-ink-100);
   --cth-panel-border-terminal: inset 0 0 0 1px var(--cth-ink-300);
   --cth-panel-border-dialog:   inset 0 0 0 1px var(--cth-ink-500);
+
+  /* t-505 stage 1 — Office-side values for the new "soft card" tokens
+     Professional defines below. Nothing here consumes them yet, but a token
+     that exists ONLY under professional evaluates to nothing at all in Office
+     (skin-office-default.test.cjs's OFFICE IS NOT DEGRADED guard), so each one
+     gets Office's own true closest existing value — not the Pro measurement —
+     aliased via var() so a future change to the underlying token still tracks. */
+  --cth-paper: var(--cth-cream-50);           /* Office's own app ground */
+  --cth-surface-card: var(--cth-paper-100);   /* Office's own card/input/terminal surface */
+  --cth-border-hairline: var(--cth-ink-300);  /* Office's own general border tone */
+  --cth-sidebar-row-active: var(--cth-cream-200);
+  --cth-chip-active: var(--cth-lemon-light);
+  --cth-chip-inactive: var(--cth-cream-200);
+  --cth-accent-primary: var(--cth-lemon);     /* closest existing hue to the measured #FFC249 */
+  --cth-veil: rgba(26, 19, 32, 0.7);          /* Office's own existing modal veil literal (6+ modals) */
+  --cth-shadow-overlay: var(--cth-shadow-hard); /* Office's own overlay shadow language */
+  /* Office's kanban columns already use these exact hues (TasksKanban.tsx
+     COLUMNS), done included — aliasing keeps Office byte-identical once stage
+     2 wires the component to read tokens instead of the hardcoded literals. */
+  --cth-kanban-todo: var(--cth-sky);
+  --cth-kanban-doing: var(--cth-lemon);
+  --cth-kanban-blocked: var(--cth-coral);
+  --cth-kanban-done: var(--cth-mint);
 }
 
 /* ── Dark theme ──────────────────────────────────────────────────────────────
@@ -303,6 +326,27 @@
   --cth-ink-500: #6B685F;
   --cth-ink-300: #DEDBD2;   /* borders — see the note in the dark block */
   --cth-ink-100: #ECEAE3;
+
+  /* t-505 stage 1 — 0.5.2 "soft cards" (t-504 jim §A, measured, cited per line).
+     Defined here only: nothing in the app reads these yet. Stage 2 wires cards/
+     roster/panels, stage 4 wires overlay elevation — this stage is pure token
+     definition, so Office and the rest of this block are untouched by construction. */
+  --cth-paper: #F3F1EB;              /* content bg + titlebar, sec-01 (700,700)/(700,17) */
+  --cth-surface-card: #FCFCFC;       /* task card fill, sec-01 (440,200) */
+  --cth-border-hairline: #DCDCD9;    /* card's own 1px border, no drop shadow, sec-01 y=278 */
+  --cth-sidebar-row-active: #ECE5DE; /* active row, sec-01 (140,121) */
+  --cth-chip-active: #F0DCAA;        /* active filter chip, sec-01 (850,62) */
+  --cth-chip-inactive: #E2E0DA;      /* inactive filter chip, sec-01 (674,62) */
+  --cth-accent-primary: #FFC249;     /* single CTA/primary accent, sec-01 (1395,55) */
+  --cth-veil: rgba(13, 11, 5, 0.48); /* modal veil: sidebar white → #8B8987 ≈ 45-50% black, key-002 (150,450) */
+  /* Overlay-only wide shadow: key-002 col x=700 samples #615F5B→#6B6663→…, settling
+     near the veil tone (#85837F) tens of px later — a CSS box-shadow blur is a
+     necessary approximation of that sampled falloff, not a literal pixel copy. */
+  --cth-shadow-overlay: 0 16px 40px rgba(13, 11, 5, 0.4);
+  --cth-kanban-todo: #2A70A7;        /* sec-01 (316,121) */
+  --cth-kanban-doing: #387A60;       /* sec-01 (599,121) */
+  --cth-kanban-blocked: #AF397B;     /* sec-01 (881,121) */
+  --cth-kanban-done: #D8D6D0;        /* muted grey — done is de-emphasized, sec-01 (1165,121) */
 }
 
 /* Professional · DARK — "the primary look" of this skin, and the one it was
