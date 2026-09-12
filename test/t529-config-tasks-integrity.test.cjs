@@ -221,6 +221,67 @@ test('W2 source pin: writeTasks writes atomically and reads through the ledger g
   assert.ok(/git\(\['show', 'HEAD:tasks\.json'\]/.test(src), 'the git restore path exists');
 });
 
+// ─── t-529 review blockers (Stanley B1/B2): the two paths mutations slipped past ──
+
+test('W2 (review B1): tasksShared as the FIRST reader of a corrupt ledger serves the restored one, never silent empty', () => {
+  // The renderer's 5s poll reads through tasksShared, so it is almost always the
+  // FIRST to meet the corruption. Stanley's M8 (tasksShared back on the silent
+  // empty fallback) passed every earlier test; this one exists to catch it.
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-first', 'survives')]);
+  const p = path.join(root, 'tasks.json');
+  fs.writeFileSync(p, '{"tasks":[{"id":"t-first"', 'utf8');
+  const shared = mgr.tasksShared(); // FIRST reader — no tasks() call before it
+  assert.equal(shared.tasks.length, 1, 'restored from HEAD, not the silent empty fallback');
+  assert.equal(shared.tasks[0].id, 't-first');
+  assert.equal(asideOf(root, 'tasks.json').length, 1, 'the corrupt bytes went aside');
+  assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-first', 'the file on disk is healed');
+});
+
+test('W1 (review B2): resetConfig over a corrupt config preserves the bytes in an aside', () => {
+  // resetConfig is persistConfig's ONE caller that does not read first (writeConfig
+  // and the rest go through readConfig, which already moves the file aside), so it
+  // is the only path that exercises the guard INSIDE persistConfig. Stanley's M2
+  // (guard removed) passed every earlier test; this one exists to catch it.
+  inConfigDir((dir, p) => {
+    const corrupt = '{"groqApiKey":"synthetic-not-a-real-key-g';
+    fs.writeFileSync(p, corrupt, 'utf8');
+    CONFIG.resetConfig();
+    const asides = asideOf(dir, 'config.json');
+    assert.equal(asides.length, 1, 'the persistConfig guard moved it aside');
+    assert.equal(fs.readFileSync(asides[0], 'utf8'), corrupt, 'byte for byte');
+    assert.ok(JSON.parse(fs.readFileSync(p, 'utf8')), 'the reset itself landed on a fresh file');
+  });
+});
+
+test('B1 negative control: the pre-t-529 tasksShared serves silent empty and keeps no copy', () => {
+  // Verbatim shape of the old path: readJsonCached(p, { tasks: [] }) — a parse
+  // failure returns the fallback with no aside and no restore. Same fixture as
+  // the B1 test above; the old reader loses the ledger from the renderer's view.
+  const dir = tmpDir();
+  const p = path.join(dir, 'tasks.json');
+  fs.writeFileSync(p, '{"tasks":[{"id":"t-first"', 'utf8');
+  let served;
+  try { served = JSON.parse(fs.readFileSync(p, 'utf8')); } catch { served = { tasks: [] }; }
+  assert.equal(served.tasks.length, 0, 'old code: the renderer poll sees an empty board');
+  assert.equal(asideOf(dir, 'tasks.json').length, 0, 'old code: and no copy went aside');
+  assert.ok(fs.readFileSync(p, 'utf8').startsWith('{"tasks":[{"id":"t-first"'),
+    'the corruption still sits at the live path, one write away from being cemented');
+});
+
+test('B2 negative control: the pre-t-529 resetConfig destroys the corrupt bytes', () => {
+  // Verbatim shape of the old path: resetConfig -> persistConfig({...DEFAULTS})
+  // with NO read before it — a direct writeFileSync over whatever is on disk.
+  const dir = tmpDir();
+  const p = path.join(dir, 'config.json');
+  const corrupt = '{"groqApiKey":"synthetic-not-a-real-key-g';
+  fs.writeFileSync(p, corrupt, 'utf8');
+  fs.writeFileSync(p, JSON.stringify({ /* DEFAULTS */ }, null, 2), 'utf8');
+  assert.equal(asideOf(dir, 'config.json').length, 0, 'old code: no copy anywhere');
+  assert.ok(!fs.readFileSync(p, 'utf8').includes('groqApiKey'),
+    'old code: the only copy of the secret is gone — the loss B2 pins against');
+});
+
 // git must exist for the restore test to mean anything; fail loudly if not.
 test('fixture sanity: git is available to the suite', () => {
   const res = spawnSync('git', ['--version'], { encoding: 'utf8' });
