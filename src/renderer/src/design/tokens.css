@@ -370,11 +370,11 @@
    loud hairline and throws the Pro look away — would be substituting a guess
    for a fact. If it reads flat on a screen, lift THIS line and say so. */
 :root[data-cth-skin='professional'][data-cth-theme='dark'] {
-  --cth-cream-50:  #131315;   /* app ground */
-  --cth-cream-100: #1B1B1E;
+  --cth-cream-50:  #131016;   /* app ground + titlebar/header — t-515, cold, key-004 (t-504 §A.6) */
+  --cth-cream-100: #1A171D;   /* content — t-515, key-004 */
   --cth-cream-200: #232326;
   --cth-cream-300: #2A2A2E;
-  --cth-paper-100: #1B1B1E;   /* cards, inputs, terminals */
+  --cth-paper-100: #1B181E;   /* cards, inputs, terminals — t-515: composer top edge, key-004 (#1B181E→#221F25) */
   --cth-paper-200: #202023;
 
   --cth-ink-900: #ECEAE3;
