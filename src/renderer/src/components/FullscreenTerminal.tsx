@@ -10,6 +10,7 @@ import { AgentControlStrip } from './AgentControlStrip';
 import { CommandCenterPanel, GLOBAL_NAV_TABS } from './CommandCenterPanel';
 import { EditAgentModal } from './EditAgentModal';
 import { DeleteAgentModal } from './DeleteAgentModal';
+import { RecoverAgentModal } from './RecoverAgentModal';
 import { Icon } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
 import { KnightRiderInfoCard } from './KnightRiderInfoCard';
@@ -1169,6 +1170,7 @@ function Header({ agent, onEdit, rosterCollapsed, onToggleRoster }: {
   const typing = useHasTerminalDraft(agent.ptyId);
   const archiveAgent = useStore((st) => st.archiveAgent);
   const [deleting, setDeleting] = useState(false);
+  const [recovering, setRecovering] = useState(false); // t-524
   const [openState, setOpenState] = useState<'idle' | 'opening' | 'ok' | 'error'>('idle');
 
   /** Same action as the docked panel: open the OS terminal in this agent's
@@ -1301,7 +1303,13 @@ function Header({ agent, onEdit, rosterCollapsed, onToggleRoster }: {
             {t('deleteAgent.button')}
           </PixelButton>
         )}
+        {/* t-524: recover a stuck agent (forced restart, change folder, clean
+            start) without restarting the app. Every agent, god included. */}
+        <PixelButton variant="ghost" size="sm" onClick={() => setRecovering(true)} title={t('recoverAgent.buttonTip', { name: agent.name })}>
+          {t('recoverAgent.button')}
+        </PixelButton>
         {deleting && <DeleteAgentModal agent={agent} onClose={() => setDeleting(false)} />}
+        {recovering && <RecoverAgentModal agent={agent} onClose={() => setRecovering(false)} />}
         {/* t-528 (Nicolás's markup, point D): ⧉ moved out of the title bar
             for Pro — this is its copy for whichever agent is ALREADY
             focused when that agent isn't god (the CC header carries the

@@ -119,8 +119,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // (+3, same section).
   // 1424 → 1427 (t-520 stage 1): the Pro Memory screen's Graph | List switcher,
   // `commandCenter.memoryViews.label`/`graph`/`list` (+3, same section).
-  assert.equal(EN_KEYS.length, 1427, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 55, 'top-level sections');
+  // 1427 → 1448, 55 → 56 sections (t-524 stage 2): the Recover modal, `recoverAgent.*`
+  // (21 keys in a new section).
+  assert.equal(EN_KEYS.length, 1448, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 56, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

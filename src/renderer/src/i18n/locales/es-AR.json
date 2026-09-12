@@ -1716,5 +1716,28 @@
       "engineerOperative": "Ingeniero / operativo",
       "federalAgent": "Agente federal"
     }
+  },
+  "recoverAgent": {
+    "title": "RECUPERAR A {{name}}",
+    "intro": "Para un agente trabado: una orden de frenar que nunca termina, una carpeta que ya no existe o una orden vieja que sigue obedeciendo. Nada de esto borra su memoria, sus tareas ni su historial.",
+    "godNote": "{{name}} maneja el piso: mientras reinicia, los demás agentes lo esperan.",
+    "restartLabel": "Reinicio forzado",
+    "restartEffect": "Frena todo el árbol de procesos de {{name}} y comprueba que no quede nada antes de seguir; después lo arranca de nuevo con la misma configuración, retomando su sesión si puede.",
+    "folderLabel": "Cambiar carpeta y reiniciar",
+    "folderEffect": "Arranca a {{name}} en la carpeta que elijas y la guarda. Su sesión se retoma si su motor la encuentra ahí; si no, arranca una nueva.",
+    "folderMissing": "Su carpeta ya no existe: {{path}}",
+    "folderPick": "elegir carpeta",
+    "folderChosen": "carpeta nueva: {{path}}",
+    "cleanLabel": "Arranque limpio",
+    "cleanEffect": "Frena el árbol y arranca una sesión NUEVA: sin conversación retomada, sin frenar ni pausa pendientes, sin indicaciones en cola (incluida una orden vieja de cierre). Memoria, configuración, carpeta, tareas e historial se quedan.",
+    "clearQueueLabel": "también descartar sus {{count}} mensajes en cola",
+    "confirm": "recuperar a {{name}}",
+    "working": "recuperando…",
+    "cancel": "cancelar",
+    "folderFailed": "No se frenó nada: {{error}}",
+    "killFailed": "No se reinició: sobrevivieron {{count}} procesos de {{name}} ({{pids}}). No se tocó nada más.",
+    "spawnFailed": "Se frenó, pero no volvió a arrancar: {{error}}",
+    "button": "recuperar…",
+    "buttonTip": "Recuperar a {{name}} cuando está trabado: reinicio forzado, cambiar carpeta o arranque limpio"
   }
 }

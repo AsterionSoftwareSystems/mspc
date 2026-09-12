@@ -73,7 +73,8 @@ import { RosterStore, rosterBackupDir } from './roster';
 import { deleteAgentRecord, previewAgentDelete, type AgentDeleteDeps } from './agentDelete';
 import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
-import { killTreeVerified, killScopeVerified, scopeCgroupDir } from './procTree';
+import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
+import type { TreeKillResult } from './procTree';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
@@ -3101,13 +3102,18 @@ ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
   // of memory' by the OOM window, even if a child was just OOM-killed.
   if (pid) ptyManager.markStopping(id);
   const scopeDir = pid ? scopeCgroupDir(pid, ptyManager.scopeOf(id)) : null;
-  const tree: { targeted: number; forced: number; survivors: Array<{ pid: number }> } =
+  const tree: TreeKillResult =
     pid ? await killTreeVerified(pid) : { targeted: 0, forced: 0, survivors: [] };
   // Then cgroup.kill whatever is still in the scope (setsid escapes, re-parented
   // orphans); cgroup.procs empty is the real "verified gone" (Kelly's blocker, d342399).
   const scope = scopeDir ? await killScopeVerified(scopeDir) : null;
-  const res = { targeted: tree.targeted, forced: tree.forced, survivors: scope ? scope.survivors.map((p) => ({ pid: p })) : tree.survivors };
+  // t-524 (b): with a scope, ALSO the tree members outside it that resisted SIGKILL
+  // (a child forked before the t-531 attach stays in the app's scope).
+  const res = { targeted: tree.targeted, forced: tree.forced, survivors: mergeSurvivors(tree.survivors, scope ? scope.survivors : null) };
   if (res.survivors.length) {
+    // t-524 (Stanley's residual on 85fa5f1): the stop FAILED and the agent lives on,
+    // so drop the mark: a real OOM kill afterwards is labelled again.
+    ptyManager.clearStopping(id);
     return { ok: false, error: `${res.survivors.length} process(es) of this agent survived SIGKILL`, survivors: res.survivors.map((e) => e.pid) };
   }
   ptyManager.release(id);

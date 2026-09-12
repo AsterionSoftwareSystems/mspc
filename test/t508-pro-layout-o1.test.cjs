@@ -84,6 +84,7 @@ const STUBS = {
   './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'grid', labelKey: 'cc.floor' }] },
   './EditAgentModal': { EditAgentModal: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing },
+  './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
@@ -125,7 +126,8 @@ const MICRO = 'font-family:var(--cth-font-ui);font-size:11px;font-weight:600;lin
 // ── Office: byte-identical ───────────────────────────────────────────────────
 
 test('t-508 OFFICE IS BYTE-IDENTICAL: the focus view renders exactly what it did at aa2230c', () => {
-  assert.equal(sha(OFFICE.ft), '621c8816be72e27096af40c622ebd87adec282ce666898bbb167d01f31bac2fc',
+  // t-524 stage 2: + the "recover…" button, which shows in both skins; nothing else moved.
+  assert.equal(sha(OFFICE.ft), 'd9ddebdf6b8cc435ddbbff9c628dbd7ac260d9a93aeeaf4ac3307ead83ee1076',
     'Office\'s FullscreenTerminal markup changed; t-508 is Pro only');
 });
 

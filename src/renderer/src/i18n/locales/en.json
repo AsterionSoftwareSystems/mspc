@@ -1716,5 +1716,28 @@
       "engineerOperative": "Engineer / operative",
       "federalAgent": "Federal agent"
     }
+  },
+  "recoverAgent": {
+    "title": "RECOVER {{name}}",
+    "intro": "For an agent that is stuck: a stop that never finishes, a folder that no longer exists, or an old order it keeps obeying. Nothing here deletes its memory, tasks or history.",
+    "godNote": "{{name}} runs the floor: while it restarts, the other agents wait for it.",
+    "restartLabel": "Forced restart",
+    "restartEffect": "Stops {{name}}'s whole process tree and checks it is gone before anything else, then starts it again with the same settings, resuming its session if it can.",
+    "folderLabel": "Change folder and restart",
+    "folderEffect": "Starts {{name}} in the folder you pick, and saves it. Its session is resumed if its engine finds it there; if not, it starts a fresh one.",
+    "folderMissing": "Its folder is gone: {{path}}",
+    "folderPick": "choose folder",
+    "folderChosen": "new folder: {{path}}",
+    "cleanLabel": "Clean start",
+    "cleanEffect": "Stops the tree and starts a FRESH session: no resumed conversation, no pending stop or pause, no queued steer (an old closing-time order included). Memory, settings, folder, tasks and history stay.",
+    "clearQueueLabel": "also drop its {{count}} queued messages",
+    "confirm": "recover {{name}}",
+    "working": "recovering…",
+    "cancel": "cancel",
+    "folderFailed": "Nothing was stopped: {{error}}",
+    "killFailed": "Not restarted: {{count}} of {{name}}'s processes survived ({{pids}}). Nothing else was touched.",
+    "spawnFailed": "Stopped, but it did not start again: {{error}}",
+    "button": "recover…",
+    "buttonTip": "Recover {{name}} when it is stuck: forced restart, change folder, or a clean start"
   }
 }

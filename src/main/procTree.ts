@@ -142,6 +142,23 @@ export async function killTreeVerified(rootPid: number, graceMs = 3000, deps: Tr
   return { targeted: tree.length, forced, survivors: left };
 }
 
+/** t-524 stage 2 (b), after Kelly's review of 9773fe6: with a scope, the scope's
+ *  leftovers alone miss a tree member OUTSIDE it that resisted SIGKILL (a child forked
+ *  before the t-531 attach stays in the app's scope). Survivors = the scope's leftovers
+ *  UNION the tree's survivors that are still the same live process (pid + start time;
+ *  one the scope kill took is not reported), by pid. No scope: the tree's, as they are. */
+export function mergeSurvivors(
+  tree: ProcEntry[],
+  scopeLeft: number[] | null,
+  list: () => ProcEntry[] = listProcesses
+): Array<{ pid: number }> {
+  if (!scopeLeft) return tree.map((e) => ({ pid: e.pid }));
+  const current = tree.length ? new Set(list().filter(isLive).map((e) => `${e.pid}:${e.start}`)) : new Set<string>();
+  const pids = new Set(scopeLeft);
+  for (const e of tree) if (current.has(`${e.pid}:${e.start}`)) pids.add(e.pid);
+  return [...pids].map((pid) => ({ pid }));
+}
+
 /** t-524 (god's decision after Kelly's review): on Linux an agent pty lives in its
  *  OWN systemd scope (t-531, mspc-agent-*.scope), whose cgroup holds every process
  *  the agent started, setsid escapes and re-parented orphans included. Returns that

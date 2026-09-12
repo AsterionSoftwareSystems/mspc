@@ -1,0 +1,64 @@
+/**
+ * t-524 stage 2: recover a stuck agent without restarting the app (Nicolás).
+ * One pure flow for the three actions of the Recover modal, tested like
+ * deleteAgentFlow:
+ *
+ *   restart  forced restart: stop the agent's WHOLE process tree (main's
+ *            agent:forceStop, verified gone), then respawn with the same
+ *            config, resuming its session if possible, else fresh.
+ *   folder   change folder and restart: the same, in a new folder, which is
+ *            saved first. Resume is tried; Claude keeps a session under its
+ *            ORIGINAL folder, so it may start fresh instead, and the result
+ *            says which.
+ *   clean    clean start: stop the tree, then a FRESH session (no resume).
+ *            Runtime state goes (the pty, a stuck status, a halt or pause, which
+ *            forceStop clears); memory, config, folder, tasks and history stay.
+ *            Queued messages go only when asked (off by default).
+ *
+ * Two rules: the folder is checked BEFORE anything is stopped, so a missing
+ * folder never turns a stuck-but-alive agent into a dead one; and nothing is
+ * respawned unless the stop is verified. Survivors stop the flow and are named.
+ */
+
+export type RecoverAction = 'restart' | 'folder' | 'clean';
+
+export interface RecoverableAgent { id: string; name: string; ptyId?: string; cwd?: string }
+
+export interface RecoverDeps {
+  forceStop: (ptyId: string) => Promise<{ ok: boolean; error?: string; survivors?: number[] }>;
+  disposeTerminal: (ptyId: string) => void;
+  folderExists: (cwd: string) => Promise<boolean>;
+  /** Saves the agent's folder (the store persists cwd to the roster; the
+   *  respawn's hive metadata rewrites the registry entry). */
+  setCwd: (agentId: string, cwd: string) => void;
+  clearQueue: (agentId: string) => void;
+  respawn: (opts: { cwd: string; resume: boolean }) => Promise<{ ok: boolean; error?: string; resumed?: boolean }>;
+}
+
+export type RecoverResult =
+  | { ok: true; resumed: boolean; cwd: string }
+  | { ok: false; stage: 'folder' | 'kill' | 'spawn'; error: string; survivors?: number[] };
+
+export async function recoverAgentFlow(
+  agent: RecoverableAgent,
+  action: RecoverAction,
+  opts: { newCwd?: string; clearQueue?: boolean },
+  deps: RecoverDeps
+): Promise<RecoverResult> {
+  const cwd = action === 'folder' ? (opts.newCwd ?? '').trim() : (agent.cwd ?? '');
+  if (!cwd) return { ok: false, stage: 'folder', error: 'no folder' };
+  // BEFORE any stop: a respawn into a missing folder would leave the agent dead.
+  if (!(await deps.folderExists(cwd))) return { ok: false, stage: 'folder', error: `folder not found: ${cwd}` };
+  if (agent.ptyId) {
+    const stopped = await deps.forceStop(agent.ptyId);
+    if (!stopped?.ok) {
+      return { ok: false, stage: 'kill', error: stopped?.error || 'the agent could not be stopped', survivors: stopped?.survivors };
+    }
+    deps.disposeTerminal(agent.ptyId);
+  }
+  if (action === 'folder' && cwd !== agent.cwd) deps.setCwd(agent.id, cwd);
+  if (action === 'clean' && opts.clearQueue === true) deps.clearQueue(agent.id);
+  const r = await deps.respawn({ cwd, resume: action !== 'clean' });
+  if (!r?.ok) return { ok: false, stage: 'spawn', error: r?.error || 'spawn failed' };
+  return { ok: true, resumed: r.resumed === true, cwd };
+}

@@ -140,7 +140,8 @@ test('agent:forceStop verifies BEFORE any teardown, tears nothing down with surv
   const body = idx.slice(i, idx.indexOf("ipcMain.handle('pty:list'", i));
   const at = (s) => { const k = body.indexOf(s); assert.ok(k >= 0, `missing: ${s}`); return k; };
   assert.ok(at('await killTreeVerified(pid)') < at('if (res.survivors.length) {'));
-  assert.match(body, /if \(res\.survivors\.length\) \{\s*return \{ ok: false/);
+  // t-524 stage 2: a failed stop clears the app-stopping mark first (Stanley's residual on 85fa5f1).
+  assert.match(body, /if \(res\.survivors\.length\) \{\s*ptyManager\.clearStopping\(id\);\s*return \{ ok: false/);
   assert.ok(at('if (res.survivors.length) {') < at('ptyManager.release(id);'));
   assert.ok(at('ptyManager.release(id);') < at('control.resume(agentId);'));
   assert.ok(at('control.resume(agentId);') < at('teardownPty(id);'));

@@ -97,6 +97,7 @@ test('agent:forceStop reads the scope BEFORE any signal, kills the tree, then th
   const at = (s) => { const k = body.indexOf(s); assert.ok(k >= 0, `missing: ${s}`); return k; };
   assert.ok(at('const scopeDir = pid ? scopeCgroupDir(pid, ptyManager.scopeOf(id)) : null;') < at('await killTreeVerified(pid)'));
   assert.ok(at('await killTreeVerified(pid)') < at('const scope = scopeDir ? await killScopeVerified(scopeDir) : null;'));
-  assert.match(body, /survivors: scope \? scope\.survivors\.map\(\(p\) => \(\{ pid: p \}\)\) : tree\.survivors/);
+  // t-524 stage 2 (b): the survivors are the union of the scope's and the tree's.
+  assert.match(body, /survivors: mergeSurvivors\(tree\.survivors, scope \? scope\.survivors : null\)/);
   assert.match(code('src/main/pty.ts'), /scopeOf\(id: string\): string \| null \{\s*return this\.sessions\.get\(id\)\?\.scopeUnit \?\? null;/);
 });

@@ -376,6 +376,13 @@ export class PtyManager {
     if (s) s.appStopping = true;
   }
 
+  /** t-524: a forced stop that FAILED (survivors, no teardown) leaves the agent alive,
+   *  so the mark goes again: a real OOM kill afterwards is labelled as one. */
+  clearStopping(id: string): void {
+    const s = this.sessions.get(id);
+    if (s) s.appStopping = false;
+  }
+
   /** Send to the renderer only if it's still alive. During app quit, killing a
    *  PTY fires onExit asynchronously — by then app.quit() may have destroyed the
    *  window, and `.send()` on a destroyed webContents throws "Object has been

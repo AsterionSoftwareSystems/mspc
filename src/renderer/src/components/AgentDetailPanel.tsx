@@ -15,6 +15,7 @@ import { ToolWaterfall } from './ToolWaterfall';
 import { AgentControlStrip } from './AgentControlStrip';
 import { EditAgentModal } from './EditAgentModal';
 import { DeleteAgentModal } from './DeleteAgentModal';
+import { RecoverAgentModal } from './RecoverAgentModal';
 import { GitTab } from './GitTab';
 import { Icon } from './Icon';
 import { AgentNameEditor } from './AgentNameEditor';
@@ -82,6 +83,7 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
   }, []);
   const archiveAgent = useStore(s => s.archiveAgent);
   const [deleting, setDeleting] = useState(false);
+  const [recovering, setRecovering] = useState(false); // t-524
   const updateAgent = useStore(s => s.updateAgent);
   const renameAgent = useStore(s => s.renameAgent);
   const setFullscreen = useStore(s => s.setFullscreen);
@@ -232,7 +234,13 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
             {t('deleteAgent.button')}
           </PixelButton>
         )}
+        {/* t-524: recover a stuck agent (forced restart, change folder, clean
+            start) without restarting the app. Every agent, god included. */}
+        <PixelButton variant="ghost" size="sm" onClick={() => setRecovering(true)} title={t('recoverAgent.buttonTip', { name: agent.name })}>
+          {t('recoverAgent.button')}
+        </PixelButton>
         {deleting && <DeleteAgentModal agent={agent} onClose={() => setDeleting(false)} />}
+        {recovering && <RecoverAgentModal agent={agent} onClose={() => setRecovering(false)} />}
       </div>
 
       {/* Pro (t-493 stage 2): fused onto the header immediately, before the
