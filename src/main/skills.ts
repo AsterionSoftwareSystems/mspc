@@ -20,10 +20,11 @@
  * third-party skill means running someone else's instructions inside an agent
  * that has the user's tools, and that decision stays with the user.
  */
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, basename, dirname, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { getText } from './fetchText';
+import { isInside, realpathLoose } from './fs';
 
 export interface LocalSkill {
   id: string;
@@ -453,6 +454,15 @@ export function uninstallSkill(
   const root = roots.find((r) => target.startsWith(r + sep));
   if (!root) return { ok: false, error: 'That folder is not inside a skills directory this app manages.' };
   if (target === root) return { ok: false, error: 'refusing to delete the skills directory itself' };
+  // t-537: the check above is LEXICAL, so a path running THROUGH a symlink inside the root (root/link/sub, the
+  // link pointing elsewhere) passed it, statSync followed the link and rmSync deleted outside the root. So the
+  // containment is also checked after resolving every ancestor through its symlinks (t-525 F4's helpers). The
+  // last component is not resolved: when it is a link, only the link goes (below), never what it points at.
+  const realRoot = realpathLoose(root);
+  const realEntry = join(realpathLoose(dirname(target)), basename(target));
+  if (realEntry === realRoot || !isInside(realRoot, realEntry)) {
+    return { ok: false, error: 'That folder is not inside a skills directory this app manages.' };
+  }
   if (!existsSync(target)) return { ok: false, error: 'Already gone.' };
 
   // A directory must look like a skill; a plugin entry must be a plain file.
@@ -468,7 +478,9 @@ export function uninstallSkill(
   } catch { return { ok: false, error: 'could not inspect that path' }; }
 
   try {
-    rmSync(target, { recursive: true, force: true });
+    // t-537: a symlink is unlinked, never recursed into, so whatever it points at survives.
+    if (lstatSync(target).isSymbolicLink()) unlinkSync(target);
+    else rmSync(target, { recursive: true, force: true });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
