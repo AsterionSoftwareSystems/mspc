@@ -92,10 +92,11 @@ test('App.tsx has exactly 3 header buttons on the new token (the audit\'s count)
   assert.equal(matches.length, 3);
 });
 
-test('FullscreenTerminal.tsx has exactly 5 header buttons on the new token', () => {
+test('FullscreenTerminal.tsx has exactly 6 header buttons on the new token', () => {
   // +1: t-493 stage A's Pro-only roster collapse chevron.
+  // +1: t-528's roster-toggle copy in the non-god Header() (point D).
   const matches = read('src/renderer/src/components/FullscreenTerminal.tsx').match(/var\(--cth-radius-header-btn, 2px\)/g) ?? [];
-  assert.equal(matches.length, 5);
+  assert.equal(matches.length, 6);
 });
 
 // ── inputs: .cth-input and slackInputStyle now read --cth-radius-control ───

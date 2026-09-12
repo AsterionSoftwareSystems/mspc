@@ -64,13 +64,18 @@ const PRO_MODE_INDEPENDENT = block(":root[data-cth-skin='professional']");
 
 const CCP = read('src/renderer/src/components/CommandCenterPanel.tsx');
 
-test('the Pro sub-nav underline uses --cth-accent-primary, not the per-agent accent', () => {
-  assert.match(CCP, /borderBottom: tab === tabDef\.key \? '2px solid var\(--cth-accent-primary\)' : '2px solid transparent'/);
-  assert.doesNotMatch(
-    CCP.slice(CCP.indexOf("style={skin === 'professional'"), CCP.indexOf(': {', CCP.indexOf("style={skin === 'professional'"))),
-    /agent\.accent/,
-    'the Professional branch of the tab button must not reference the per-agent accent at all'
-  );
+// t-528 (Nicolás's markup) removed the whole Pro sub-nav row this underline
+// belonged to — it duplicated the rail (t-493/t-509), and Pro's tab
+// navigation now runs entirely through the rail (plus 'terminal' as its own
+// first item). The tab row's per-tab style branch on `skin` is gone with it
+// (Office's copy is unconditional now — see test/t528-pro-layout.test.cjs),
+// so there is no more Pro-only underline to guard here. This decision is
+// superseded, not silently dropped: the token itself (--cth-accent-primary)
+// and its dark-cascade behavior are unrelated to the tab row and still real,
+// so the DARK CASCADE test below stays.
+test('the Pro sub-nav underline that used to read --cth-accent-primary is GONE (t-528 removed the whole row)', () => {
+  assert.doesNotMatch(CCP, /borderBottom: tab === tabDef\.key \? '2px solid var\(--cth-accent-primary\)'/,
+    'if this reappears, t-528 removal was reverted somewhere — the rail is Pro\'s only tab nav now');
 });
 
 test('Office\'s own tab fill still uses the per-agent accent — untouched, byte-identical', () => {
@@ -80,15 +85,6 @@ test('Office\'s own tab fill still uses the per-agent accent — untouched, byte
 test('per-agent colour is untouched everywhere else in this file — the god tint and any other agent.accent site survive', () => {
   const matches = [...CCP.matchAll(/agent\.accent/g)];
   assert.ok(matches.length >= 1, 'at least the Office tab fill must still reference agent.accent');
-});
-
-test('NEGATIVE CONTROL: putting agent.accent back in the underline would fail the guard above', () => {
-  const reverted = CCP.replace(
-    "borderBottom: tab === tabDef.key ? '2px solid var(--cth-accent-primary)' : '2px solid transparent',",
-    "borderBottom: tab === tabDef.key ? `2px solid var(--cth-${agent.accent})` : '2px solid transparent',"
-  );
-  assert.notEqual(reverted, CCP, 'sanity: the substitution must actually find something to replace');
-  assert.doesNotMatch(reverted, /borderBottom: tab === tabDef\.key \? '2px solid var\(--cth-accent-primary\)'/);
 });
 
 test('DARK CASCADE: --cth-accent-primary has no Pro-dark override, so it falls back through a coherent, already theme-aware chain (var(--cth-lemon)) — not a leak, not undefined', () => {

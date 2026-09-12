@@ -352,7 +352,11 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           background: skin === 'professional' ? 'var(--cth-paper)' : 'linear-gradient(180deg, var(--cth-cream-100) 0%, var(--cth-cream-200) 100%)',
           borderBottom: '1px solid var(--cth-ink-300)',
           display: 'flex', alignItems: 'center',
-          paddingLeft: 96, paddingRight: 12, gap: 12,
+          // t-528 (Nicolás's markup): Pro's own strip carries no OS traffic
+          // lights on this build, so the 96px reserved for them was a dead
+          // ~120px indent — flush left instead. Office's title bar (App.tsx)
+          // is untouched; this is a SEPARATE occurrence of the same number.
+          paddingLeft: skin === 'professional' ? 12 : 96, paddingRight: 12, gap: 12,
           userSelect: 'none'
         }}
       >
@@ -370,6 +374,12 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
         {/* Same top-right controls as the main title bar — fullscreen covers
             it, so theme / exit-fullscreen / IDE must live here too. */}
         <div className="cth-titlebar-nodrag" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+          {/* t-528 (Nicolás's markup, point D): this control moves into each
+              agent's OWN header for Pro (CC's, after auto/IDE; the non-god
+              Header's own right cluster) — see below. Office has neither of
+              those headers built for this, so it keeps this exact copy,
+              unconditionally, with no empty box left behind for Pro. */}
+          {skin !== 'professional' && (
           <button
             onClick={toggleRoster}
             title={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
@@ -389,6 +399,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           >
             <Icon name="sidebar" size={1} style={{ width: 16, height: 16 }} />
           </button>
+          )}
           <button
             onClick={() => {
               const next = toggleAppTheme();
@@ -469,23 +480,17 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           background: 'var(--cth-cream-200)',
           borderRight: '1px solid var(--cth-ink-300)'
         }}>
-          {/* Pro only (t-493 stage A): brand + a collapse chevron beside it,
-              reading as zone A's own header (0.5.2 key-003) instead of relying
-              solely on the title bar's toggle. ADDITIVE — the title bar's own
-              toggle (above) is untouched and stays the way back in when
-              collapsed, so nothing here removes a function, it only adds a
-              second, in-place way to collapse while expanded. */}
+          {/* Pro only (t-493 stage A, brand text dropped in t-528 per
+              Nicolás's markup — it duplicated the title strip's own name,
+              which t-528 moved flush left). The chevron stays: it's still
+              the roster's own in-place collapse control, additive to the
+              title bar's toggle (untouched for chill; see t-528's other
+              change for Pro's own copy of that toggle). */}
           {skin === 'professional' && (
             <div style={{
-              display: 'flex', alignItems: 'center', gap: 6,
+              display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
               padding: '8px 10px', borderBottom: '1px solid var(--cth-ink-300)'
             }}>
-              <span style={{
-                flex: 1, minWidth: 0,
-                fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
-                color: 'var(--cth-ink-900)',
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-              }}>{FORK_NAME}</span>
               <button
                 onClick={toggleRoster}
                 title={t('fullscreenTerminal.hideAgentList')}
@@ -516,6 +521,31 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
               know which one is currently open without pretending. */}
           {skin === 'professional' && (
             <div style={{ display: 'flex', flexDirection: 'column', padding: '4px 6px', borderBottom: '1px solid var(--cth-ink-300)' }}>
+              {/* t-528 (Nicolás's markup): 'terminal' as the rail's own first
+                  item, above every group — it was excluded from
+                  GLOBAL_NAV_TABS on purpose (CommandCenterPanel.tsx: "that
+                  one stays each agent's own default view, never a 'tool' to
+                  jump to"), so this button is NOT a GLOBAL_NAV_TABS entry and
+                  does not go through openGodTab's always-redirect-to-god
+                  semantics. It shows whichever agent is ALREADY focused
+                  here — for god, that means CC's own tab='terminal'
+                  (openGodTab('terminal') on an already-focused god just asks
+                  his mounted panel to switch tab, same as every other rail
+                  click); for anyone else, that agent's terminal is what
+                  Header()+PtyTerminalView already renders, so the click is a
+                  no-op rather than a redirect away from them. */}
+              <button
+                onClick={() => { if (agent.isGod) openGodTab('terminal'); }}
+                className="cth-hoverable"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 6,
+                  width: '100%', padding: '5px 6px', border: 'none', background: 'transparent',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 12, textAlign: 'left',
+                  color: 'var(--cth-ink-900)', cursor: 'pointer'
+                }}
+              >
+                <Icon name="terminal" /> {t('commandCenter.tabs.terminal')}
+              </button>
               {RAIL_GROUPS.map(({ labelKey, keys }) => {
                 const items = GLOBAL_NAV_TABS
                   .filter((tb) => keys.includes(tb.key))
@@ -749,12 +779,12 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             // Column so the panel's `height: 100%` resolves against a definite
             // height and `align-items: stretch` gives it the full width.
             <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-              <CommandCenterPanel agent={agent} fullscreen />
+              <CommandCenterPanel agent={agent} fullscreen rosterCollapsed={rosterCollapsed} onToggleRoster={toggleRoster} />
             </div>
           ) : (
             <>
               {/* The dialog itself renders once, at the root (t-479). */}
-              <Header agent={agent} onEdit={() => setEditAgentId(agent.id)} />
+              <Header agent={agent} onEdit={() => setEditAgentId(agent.id)} rosterCollapsed={rosterCollapsed} onToggleRoster={toggleRoster} />
 
               {/* #7C — pause / halt / steer. These only existed in the docked
                   sidebar, so going fullscreen took the operator controls away.
@@ -1127,8 +1157,15 @@ function SidebarRow({
   );
 }
 
-function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
+function Header({ agent, onEdit, rosterCollapsed, onToggleRoster }: {
+  agent: Agent; onEdit: () => void;
+  /** t-528 (Pro only): the roster-toggle's own copy for a non-god focus —
+   *  without this, collapsing the roster while a WORKER (not god) is
+   *  focused would leave no way back once ⧉ left the title bar for Pro. */
+  rosterCollapsed: boolean; onToggleRoster: () => void;
+}) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const typing = useHasTerminalDraft(agent.ptyId);
   const archiveAgent = useStore((st) => st.archiveAgent);
   const [deleting, setDeleting] = useState(false);
@@ -1265,6 +1302,32 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
           </PixelButton>
         )}
         {deleting && <DeleteAgentModal agent={agent} onClose={() => setDeleting(false)} />}
+        {/* t-528 (Nicolás's markup, point D): ⧉ moved out of the title bar
+            for Pro — this is its copy for whichever agent is ALREADY
+            focused when that agent isn't god (the CC header carries the
+            god's own copy, right after auto/IDE). Same handler, same
+            aria-pressed, so collapsing here and re-expanding from a
+            different agent's header both hit the one `rosterCollapsed`
+            state — there is no second, parallel toggle. */}
+        {skin === 'professional' && (
+          <button
+            onClick={onToggleRoster}
+            title={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
+            aria-label={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
+            aria-pressed={rosterCollapsed}
+            className="cth-hoverable"
+            style={{
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              width: 24, height: 24, padding: 0,
+              background: rosterCollapsed ? 'var(--cth-lemon)' : 'var(--cth-paper-100)',
+              boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+              border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
+              color: 'var(--cth-ink-900)'
+            }}
+          >
+            <Icon name="sidebar" size={1} style={{ width: 14, height: 14 }} />
+          </button>
+        )}
       </div>
     </div>
   );

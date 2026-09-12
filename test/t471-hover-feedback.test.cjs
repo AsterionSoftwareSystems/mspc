@@ -66,10 +66,10 @@ const SITES = [
   ['ReleaseDrop', 'src/renderer/src/components/ReleaseDrop.tsx', 1],
   ['SidebarTabs', 'src/renderer/src/components/SidebarTabs.tsx', 1],
   ['MessageQueueComposer', 'src/renderer/src/components/MessageQueueComposer.tsx', 8],
-  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 9], // +1 stage A's chevron, +1 stage B's nav rail (one literal className, mapped over 10 tabs at runtime), +1 t-508's Pro roster "+"
+  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 11], // +1 stage A's chevron, +1 stage B's nav rail (one literal className, mapped over 10 tabs at runtime), +1 t-508's Pro roster "+", +1 t-528's 'terminal' rail item, +1 t-528's roster-toggle copy in the non-god Header
   ['SetupPanel', 'src/renderer/src/components/SetupPanel.tsx', 1],
   ['CreditsSection', 'src/renderer/src/components/CreditsSection.tsx', 2],
-  ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 4],
+  ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 5], // +1 t-528's roster-toggle copy after auto/IDE (Pro fullscreen, god only)
   ['UpdateToast', 'src/renderer/src/components/UpdateToast.tsx', 5],
   ['PtyTerminalView', 'src/renderer/src/components/PtyTerminalView.tsx', 4],
   ['AgentStrip', 'src/renderer/src/components/AgentStrip.tsx', 2]
@@ -83,9 +83,9 @@ for (const [name, rel, expected] of SITES) {
   });
 }
 
-test('total: 71 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+")', () => {
+test('total: 74 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies)', () => {
   const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
-  assert.equal(total, 71);
+  assert.equal(total, 74);
   let actual = 0;
   for (const [, rel] of SITES) {
     actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;

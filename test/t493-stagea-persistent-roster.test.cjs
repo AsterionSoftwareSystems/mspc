@@ -2,13 +2,19 @@
 
 /**
  * t-493 stage A (focus-mode retarget): the roster gets zone A's own header —
- * a brand line with a collapse chevron beside it (0.5.2 key-003) — instead of
- * relying solely on the title bar's toggle. Professional skin only, and
- * ADDITIVE: nothing is removed. God was explicit after Nicolás's correction
- * ("no quitar nada", 0.5.2 itself keeps a collapse control) — do NOT force
- * rosterCollapsed=false or hide the existing toggle. This only adds a SECOND,
- * in-place way to collapse while the roster is expanded; the title bar's own
- * toggle stays exactly as it is, in both skins.
+ * originally a brand line with a collapse chevron beside it (0.5.2 key-003)
+ * — instead of relying solely on the title bar's toggle. Professional skin
+ * only, and ADDITIVE: nothing is removed. God was explicit after Nicolás's
+ * correction ("no quitar nada", 0.5.2 itself keeps a collapse control) — do
+ * NOT force rosterCollapsed=false or hide the existing toggle. This only
+ * adds a SECOND, in-place way to collapse while the roster is expanded.
+ *
+ * t-528 (Nicolás's markup) dropped the brand TEXT specifically — it
+ * duplicated the title strip's own name, which t-528 moved flush left — but
+ * kept the chevron exactly as this stage built it (his own arrow pointed AT
+ * it, not through it). The title bar's own toggle is untouched by THIS
+ * change (a separate part of t-528 may still move it — tracked elsewhere,
+ * not assumed done here); this file only re-verifies the CHEVRON.
  *
  * Source-regex: FullscreenTerminal pulls in the pixi/office sprite graph and
  * ERR_REQUIRE_ESMs under plain `node --test` (t493-stage1/2 precedent).
@@ -33,20 +39,24 @@ test('the title-bar collapse toggle is UNTOUCHED — same handler, same aria, no
   assert.match(src, /aria-pressed=\{rosterCollapsed\}/);
 });
 
-test('the new brand+chevron header is Professional-only and sits INSIDE the expanded aside', () => {
+test('the chevron header is Professional-only and sits INSIDE the expanded aside (t-528: no brand text anymore)', () => {
   const src = read(FS_TERM);
   const asideIdx = src.indexOf('{!rosterCollapsed && (\n        <aside');
   assert.ok(asideIdx >= 0, 'the aside must still be gated on !rosterCollapsed — unchanged collapse behavior');
-  const brandIdx = src.indexOf("skin === 'professional' && (\n            <div style={{\n              display: 'flex', alignItems: 'center', gap: 6,\n              padding: '8px 10px'", asideIdx);
-  assert.ok(brandIdx > asideIdx, 'the brand+chevron block must be gated on Pro AND live inside the aside');
-  assert.match(src.slice(brandIdx, brandIdx + 1200), /\{FORK_NAME\}/, 'the brand must be OUR name, never the upstream literal');
-  assert.doesNotMatch(src.slice(brandIdx, brandIdx + 1200), /Munder Difflin/, 'no literal upstream brand text');
+  const brandIdx = src.indexOf("skin === 'professional' && (\n            <div style={{\n              display: 'flex', alignItems: 'center', justifyContent: 'flex-end',\n              padding: '8px 10px'", asideIdx);
+  assert.ok(brandIdx > asideIdx, 'the chevron block must be gated on Pro AND live inside the aside');
+  // t-528: the FORK_NAME brand span was dropped here on purpose — it
+  // duplicated the title strip's own name. Assert it's REALLY gone, not
+  // just moved past this test's old search window.
+  const blockEnd = src.indexOf('\n          )}', brandIdx);
+  assert.doesNotMatch(src.slice(brandIdx, blockEnd), /\{FORK_NAME\}/,
+    't-528 dropped the roster header brand text — it must not reappear here');
 });
 
-test('the new chevron calls the SAME toggleRoster — no parallel collapse mechanism invented', () => {
+test('the chevron calls the SAME toggleRoster — no parallel collapse mechanism invented', () => {
   const src = read(FS_TERM);
-  const brandIdx = src.indexOf("Pro only (t-493 stage A)");
-  assert.ok(brandIdx >= 0);
+  const brandIdx = src.indexOf("Pro only (t-493 stage A, brand text dropped in t-528");
+  assert.ok(brandIdx >= 0, 'the t-528 marker comment must be present');
   const endIdx = src.indexOf('\n          )}', brandIdx);
   assert.ok(endIdx > brandIdx, 'the Pro-only block must close');
   const block = src.slice(brandIdx, endIdx);

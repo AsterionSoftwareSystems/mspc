@@ -98,7 +98,14 @@ export const GLOBAL_NAV_TABS = TABS.filter((tb) => tb.key !== 'terminal');
  *  and renders the real terminal. The docked instance renders the "open in
  *  fullscreen" placeholder instead — two live xterms on one pty fight over its
  *  cols/rows and corrupt the display. */
-export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent; fullscreen?: boolean }) {
+export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed, onToggleRoster }: {
+  agent: Agent; fullscreen?: boolean;
+  /** t-528 (Pro fullscreen only, point D): the roster-toggle's copy for
+   *  whenever GOD is the one focused — after auto/IDE, right where Nicolás's
+   *  arrow pointed. Docked (fullscreen=false) never has a roster to toggle,
+   *  so these stay undefined there and the button doesn't render. */
+  rosterCollapsed?: boolean; onToggleRoster?: () => void;
+}) {
   const { t } = useTranslation();
   const skin = useAppSkin();
   const [tab, setTab] = useState<CCTab>('terminal');
@@ -310,6 +317,31 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
               <Icon name="code" /> {t('commandCenter.ide')}
             </span>
           </PixelButton>
+          {/* t-528 (Nicolás's markup, point D): ⧉'s copy for whenever GOD is
+              the one focused — after auto/IDE, exactly where his arrow
+              pointed. Only in the Pro fullscreen overlay: docked never gets
+              these two props, so nothing renders there, and Office never
+              passes them either. Same toggleRoster the title bar and the
+              non-god Header both call — one state, three places to reach it. */}
+          {fullscreen && rosterCollapsed !== undefined && onToggleRoster && (
+            <button
+              onClick={onToggleRoster}
+              title={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
+              aria-label={rosterCollapsed ? t('fullscreenTerminal.showAgentList') : t('fullscreenTerminal.hideAgentList')}
+              aria-pressed={rosterCollapsed}
+              className="cth-hoverable"
+              style={{
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                width: 24, height: 24, padding: 0,
+                background: rosterCollapsed ? 'var(--cth-lemon)' : 'var(--cth-paper-100)',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
+                color: 'var(--cth-ink-900)'
+              }}
+            >
+              <Icon name="sidebar" size={1} style={{ width: 14, height: 14 }} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -393,6 +425,14 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
           that sometimes needs a scroll beats two rows where one is nearly empty —
           and the grid's own reason for existing (keeping wrapped rows aligned)
           stops applying the moment there is only ever one row. */}
+      {/* t-528 (Nicolás's markup, Pro only): this row duplicated the rail
+          (t-493/t-509) — every one of these tabs is already reachable there,
+          grouped, plus 'terminal' now sits above the groups
+          (FullscreenTerminal.tsx). Office has no rail at all, so this stays
+          its ONLY way in, rendered exactly as it always was — the per-tab
+          style below dropped its now-dead Pro branch (t-505/t-506's
+          underline treatment), since skin can only be 'office' here now. */}
+      {skin !== 'professional' && (
       <div className="cth-tabbar" style={{
         display: 'flex', gap: 4,
         // Docked in the sidebar the panel is narrow, so tabs WRAP: a second row
@@ -410,27 +450,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
           <button
             key={tabDef.key}
             onClick={() => setTab(tabDef.key)}
-            style={skin === 'professional'
-              ? {
-                  // t-505 stage 3, Option 1 (t-504 jim §C/§D row 3, sec-19): with
-                  // the nav rail (t-493 fae1ec2) as the primary way in, this row
-                  // is re-dressed as a SUBORDINATE sub-nav — no box, a small
-                  // underline on the active item, secondary ink at rest. Every
-                  // tab stays, both entry points stay; only the paint changes.
-                  whiteSpace: 'nowrap', flex: '1 0 auto',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-                  padding: '4px 2px 6px', border: 'none', cursor: 'pointer',
-                  background: 'transparent',
-                  // t-506: Nicolás said yes to the single global accent here
-                  // (t-504 jim §B — 0.5.2 reserves its one accent for primary/
-                  // active state). Scoped to THIS underline only — every other
-                  // per-agent colour (avatars, cards, the god tint) is untouched.
-                  borderBottom: tab === tabDef.key ? '2px solid var(--cth-accent-primary)' : '2px solid transparent',
-                  color: tab === tabDef.key ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)',
-                  boxShadow: 'none',
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 12
-                }
-              : {
+            style={{
                   whiteSpace: 'nowrap',
                   // grow to share any spare width (so the strip still spans the panel
                   // exactly as the old grid did), never shrink below the label (a
@@ -454,6 +474,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
           </button>
         ))}
       </div>
+      )}
 
       {/* Body */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

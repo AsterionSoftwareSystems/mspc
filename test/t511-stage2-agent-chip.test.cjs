@@ -76,14 +76,22 @@ test('t511 stage2: the FALSE branch is exactly the pre-stage-2 header, modulo in
 // sha256 of fa15c1d's own right-controls block (auto + IDE), raw bytes —
 // this text sits OUTSIDE the new ternary entirely, so it must be untouched
 // byte-for-byte, not just whitespace-equivalent.
-const PRE_STAGE2_RIGHT_CONTROLS_SHA256 = '76e80fdb5dc40c23785ce1d098edae247129b67988ffc8f53f086aff3fb4417f';
+//
+// Superseded once, deliberately, by t-528 (point D): Nicolás's own markup
+// asked for the roster-toggle button to land "after auto/IDE" in this exact
+// cluster (the CC header's copy of ⧉, gated on fullscreen+rosterCollapsed so
+// it only ever renders in the Pro fullscreen overlay) — so this slice is no
+// longer byte-identical to fa15c1d, and the pin below is the new baseline,
+// not a relaxation of the rule. What this test still protects is that
+// nothing UNPLANNED lands in that cluster next.
+const PRE_STAGE2_RIGHT_CONTROLS_SHA256 = 'bda9f8d53455b49b3ee5dc27be5901d92619057d597aa035d4cdd960e1008e65';
 
-test('t511 stage2: the right-side controls (auto + IDE) are untouched — byte-identical to before this stage', () => {
+test('t511 stage2: the right-side controls (auto + IDE + t-528\'s roster toggle) match the current baseline', () => {
   const marker = "{/* v0.3.4: floor-wide auto-delivery lives HERE";
   const closeMarker = '\n      </div>\n\n      {/* t-511 stage 1';
   const newSlice = src.slice(src.indexOf(marker), src.indexOf(closeMarker));
   assert.equal(sha256(newSlice), PRE_STAGE2_RIGHT_CONTROLS_SHA256,
-    'auto/IDE buttons must be byte-identical — always reachable, never touched by this stage');
+    'auto/IDE/roster-toggle cluster must be byte-identical to the t-528 baseline — never touched by this stage');
 });
 
 // ── AgentChip itself ────────────────────────────────────────────────────────

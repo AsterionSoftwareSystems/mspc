@@ -154,8 +154,12 @@ test('no fake "active" item — the rail never derives a highlight from ccTabReq
 test('CommandCenterPanel and the god-selected branch are untouched — only an additive export', () => {
   const src = read('src/renderer/src/components/CommandCenterPanel.tsx');
   assert.match(src, /export const GLOBAL_NAV_TABS = TABS\.filter\(\(tb\) => tb\.key !== 'terminal'\);/);
-  // the god-gate itself, byte-identical to before this stage:
-  assert.match(src, /export function CommandCenterPanel\(\{ agent, fullscreen = false \}: \{ agent: Agent; fullscreen\?: boolean \}\)/);
+  // t-528 (point D) added two OPTIONAL props (rosterCollapsed/onToggleRoster,
+  // undefined when docked) — a real, later, intentional signature change,
+  // not a regression of this stage. What this stage actually cares about
+  // (agent/fullscreen still the first two params, `agent` still required)
+  // is what stays pinned.
+  assert.match(src, /export function CommandCenterPanel\(\{ agent, fullscreen = false, rosterCollapsed, onToggleRoster \}: \{\s*\n\s*agent: Agent; fullscreen\?: boolean;/);
 });
 
 test('AgentDetailPanel.tsx (chill) carries no trace of the Pro nav rail — chill is byte-unaffected', () => {
