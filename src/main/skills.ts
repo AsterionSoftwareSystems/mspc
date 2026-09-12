@@ -408,6 +408,15 @@ export async function installSkill(
 
   // Write only after the whole tree resolved, so a mid-download failure cannot
   // leave a half-installed skill that an agent would then load.
+  // t-538: dest is created HERE and exclusively, so the loop writes into a folder this call made. existsSync above
+  // answers false for a dangling link, and the listing walk leaves seconds for something to appear at dest.
+  try {
+    mkdirSync(root, { recursive: true });
+    mkdirSync(dest);
+  } catch {
+    return { ok: false, error: `refusing to install over an existing entry at ${dest}` };
+  }
+  const realDest = realpathLoose(dest);
   const written: string[] = [];
   try {
     for (const f of files) {
@@ -417,12 +426,23 @@ export async function installSkill(
         throw new Error(`refusing to write outside the skill folder: ${f.path}`);
       }
       const body = await getText(f.url);
+      // t-538: re-checked after the download, right before touching the disk: every ancestor, resolved through its
+      // symlinks (t-525 F4's helpers), must still be inside the folder this call created, so a link planted in dest
+      // meanwhile is not followed. The file is created exclusively ('wx'), so a planted last component is not either.
+      const realEntry = join(realpathLoose(dirname(target)), basename(target));
+      if (realEntry === realDest || !isInside(realDest, realEntry)) {
+        throw new Error(`refusing to write outside the skill folder: ${f.path}`);
+      }
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, body);
+      writeFileSync(target, body, { flag: 'wx' });
       written.push(target);
     }
   } catch (e) {
-    try { rmSync(dest, { recursive: true, force: true }); } catch { /* best effort */ }
+    // t-538: only while dest is still the real folder this call created, never a link put in its place; rm unlinks
+    // any link found inside it without following it, so nothing outside dest is touched.
+    try {
+      if (lstatSync(dest).isDirectory() && realpathLoose(dest) === realDest) rmSync(dest, { recursive: true, force: true });
+    } catch { /* best effort */ }
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
   return { ok: true, path: dest };
