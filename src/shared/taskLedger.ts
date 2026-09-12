@@ -79,7 +79,15 @@ export function mergeTaskLedger(existing: unknown, incoming: unknown): unknown[]
  *   - on a card both hold, a field this writer left as it was in `base` yields to
  *     the other writer's value, and a field this writer changed still wins.
  * A card `base` never had is this writer's own addition and is kept as sent.
- * Entries without an id pass through, as in mergeTaskLedger.
+ *
+ * t-530d: entries WITHOUT an id have no key, so they are matched by content. One
+ * the other writer added (a copy in `latest` beyond those already in `base`) is
+ * carried over, the way mergeTaskLedger lets them pass through; one this writer
+ * dropped stays dropped.
+ *
+ * Declared limits: a card this writer changed and the other writer deleted stays
+ * deleted (the deletion wins). A field whose value only differs from `base` in key
+ * order counts as changed, so this writer's copy wins, as before t-530.
  */
 export function rebaseTaskWrite(base: unknown, latest: unknown, incoming: unknown): unknown[] {
   const baseList = Array.isArray(base) ? base : [];
@@ -104,9 +112,24 @@ export function rebaseTaskWrite(base: unknown, latest: unknown, incoming: unknow
     }
     out.push(changed);
   }
+  // Id-less entries: count the copies base already held, by content; any copy in
+  // latest beyond that count is the other writer's addition. (Counting incoming
+  // too would count a copy this writer kept twice.)
+  const held = new Map<string, number>();
+  for (const entry of baseList) {
+    if (idOf(entry)) continue;
+    const key = JSON.stringify(entry);
+    held.set(key, (held.get(key) ?? 0) + 1);
+  }
   for (const entry of latestList) {
     const id = idOf(entry);
-    if (id && !baseById.has(id) && !incomingIds.has(id)) out.push(entry);
+    if (id) {
+      if (!baseById.has(id) && !incomingIds.has(id)) out.push(entry);
+      continue;
+    }
+    const key = JSON.stringify(entry);
+    const n = held.get(key) ?? 0;
+    if (n > 0) held.set(key, n - 1); else out.push(entry);
   }
   return out;
 }

@@ -1963,7 +1963,10 @@ export class HiveManager {
     // write; if the file moved, re-read it and rebase this write onto it
     // (rebaseTaskWrite), at most 3 times. What is left is the microseconds
     // between this check and the rename; closing that needs a cross-process
-    // lock, which this deliberately avoids.
+    // lock, which this deliberately avoids. t-530d: a writer that lands on every
+    // attempt still loses its latest change once the 3 attempts are spent; that is
+    // logged (tasks-write-rebase-exhausted), not silent. See rebaseTaskWrite for
+    // the other declared limits (a deletion beats a concurrent edit; key order).
     for (let attempt = 1; attempt <= 3 && fileStamp(path) !== base.stamp; attempt++) {
       const latest = read();
       if (latest.corrupt) {
@@ -1975,6 +1978,7 @@ export class HiveManager {
       base = latest;
       this.appendLog({ kind: 'tasks-write-rebased', attempt });
     }
+    if (fileStamp(path) !== base.stamp) this.appendLog({ kind: 'tasks-write-rebase-exhausted', attempts: 3 });
     this.atomicWriteJson(path, { tasks: merged }); // t-529: was writeJson — a crash mid-write truncated the ledger
     invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });

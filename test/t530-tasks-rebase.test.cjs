@@ -142,3 +142,64 @@ test('a ledger corrupted mid-write that cannot be restored is refused inside the
   assert.equal(asides.length, 1);
   assert.equal(fs.readFileSync(path.join(root, asides[0]), 'utf8'), '{ "tasks": [ {"id": "a"', 'the corrupt bytes are kept aside');
 });
+
+// ── t-530d (Stanley's review of 94aeb2f, god's decisions) ───────────────────
+
+test('an entry without an id that the other writer added is carried over; one this writer dropped stays dropped', () => {
+  const base = [{ id: 'a' }, { note: 'old' }];
+  const latest = [{ id: 'a' }, { note: 'old' }, { note: 'added by the god' }];
+  const incoming = [{ id: 'a', s: 1 }]; // this writer dropped { note: 'old' }
+  const out = L.mergeTaskLedger(latest, L.rebaseTaskWrite(base, latest, incoming));
+  assert.deepEqual(out, [{ id: 'a', s: 1 }, { note: 'added by the god' }]);
+  // Two identical id-less entries where base had one: exactly one is new.
+  const twice = L.rebaseTaskWrite([{ n: 1 }], [{ n: 1 }, { n: 1 }], [{ n: 1 }]);
+  assert.deepEqual(twice, [{ n: 1 }, { n: 1 }]);
+});
+
+test('a card this writer changed and the other writer deleted stays deleted (declared: the deletion wins)', () => {
+  const out = L.rebaseTaskWrite([{ id: 'a', s: 'todo' }], [], [{ id: 'a', s: 'answered' }]);
+  assert.deepEqual(out, []);
+});
+
+test('a writer that lands on every attempt: after 3 rebases the write goes through and says so in the log', (t) => {
+  const { hive, p, root } = hiveWith(t, [{ id: 'a', status: 'todo' }]);
+  const real = L.mergeTaskLedger;
+  let n = 0;
+  L.mergeTaskLedger = function (...args) {
+    n++;
+    const current = JSON.parse(fs.readFileSync(p, 'utf8')).tasks;
+    fs.writeFileSync(`${p}.other`, JSON.stringify({ tasks: [...current, { id: `x${n}` }] }, null, 2));
+    fs.renameSync(`${p}.other`, p);
+    return real.apply(this, args);
+  };
+  t.after(() => { L.mergeTaskLedger = real; });
+  hive.writeTasks([{ id: 'a', status: 'doing' }]);
+  const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
+  assert.equal((log.match(/"tasks-write-rebased"/g) ?? []).length, 3);
+  assert.match(log, /"tasks-write-rebase-exhausted"/, 'the lost change is on the record');
+  assert.equal(ledger(p)[0].status, 'doing');
+});
+
+// Stanley's P1 on 94aeb2f: a SECOND writer landing during the rebase itself. Both
+// concurrent cards survive, and it takes exactly two rebases; one attempt instead
+// of 3 (his X6) would lose the second writer's card.
+test('a second writer landing during the rebase is folded in too, within the 3 attempts', (t) => {
+  const { hive, p, root } = hiveWith(t, [{ id: 'a', status: 'todo' }]);
+  const real = L.mergeTaskLedger;
+  let n = 0;
+  L.mergeTaskLedger = function (...args) {
+    n++;
+    if (n <= 2) {
+      const current = JSON.parse(fs.readFileSync(p, 'utf8')).tasks;
+      fs.writeFileSync(`${p}.other`, JSON.stringify({ tasks: [...current, { id: n === 1 ? 'c' : 'd' }] }, null, 2));
+      fs.renameSync(`${p}.other`, p);
+    }
+    return real.apply(this, args);
+  };
+  t.after(() => { L.mergeTaskLedger = real; });
+  hive.writeTasks([{ id: 'a', status: 'doing' }]);
+  assert.deepEqual(ledger(p), [{ id: 'a', status: 'doing' }, { id: 'c' }, { id: 'd' }], 'both concurrent cards and this write survive');
+  const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
+  assert.equal((log.match(/"tasks-write-rebased"/g) ?? []).length, 2);
+  assert.doesNotMatch(log, /"tasks-write-rebase-exhausted"/);
+});
