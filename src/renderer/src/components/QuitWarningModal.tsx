@@ -3,6 +3,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
+import { useAppSkin } from '@/design/skin';
 
 /** Renderer-side closing-time view state. Mirrors the main process's
  *  ClosingTimeEvent phases, plus a local 'error' for a failed start. */
@@ -26,6 +27,7 @@ export interface QuitWarningModalProps {
 
 export function QuitWarningModal({ ptyCount, closing, onCancel, onConfirm, onClosingTime }: QuitWarningModalProps) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const [busy, setBusy] = useState(false);
 
   const confirm = async () => {
@@ -44,7 +46,7 @@ export function QuitWarningModal({ ptyCount, closing, onCancel, onConfirm, onClo
       onClick={inClosingTime ? undefined : onCancel}
       style={{
         position: 'fixed', inset: 0,
-        background: 'rgba(26, 19, 32, 0.7)',
+        background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.7)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         // Above EVERY modal, not just most of them. Modals in this app sit at
         // 500 (add agent, edit agent, the release drop) and overlays below that.

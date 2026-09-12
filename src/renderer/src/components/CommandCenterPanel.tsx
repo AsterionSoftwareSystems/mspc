@@ -334,7 +334,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
                   display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
                   padding: '4px 2px 6px', border: 'none', cursor: 'pointer',
                   background: 'transparent',
-                  borderBottom: tab === tabDef.key ? `2px solid var(--cth-${agent.accent})` : '2px solid transparent',
+                  // t-506: Nicolás said yes to the single global accent here
+                  // (t-504 jim §B — 0.5.2 reserves its one accent for primary/
+                  // active state). Scoped to THIS underline only — every other
+                  // per-agent colour (avatars, cards, the god tint) is untouched.
+                  borderBottom: tab === tabDef.key ? '2px solid var(--cth-accent-primary)' : '2px solid transparent',
                   color: tab === tabDef.key ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)',
                   boxShadow: 'none',
                   fontFamily: 'var(--cth-font-ui)', fontSize: 12

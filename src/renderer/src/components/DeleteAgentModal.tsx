@@ -5,6 +5,7 @@ import { PixelButton } from './PixelButton';
 import { disposeTerminal } from './terminalPool';
 import { useStore, type Agent } from '@/store/store';
 import { deleteAgentFlow } from './deleteAgentFlow';
+import { useAppSkin } from '@/design/skin';
 
 /**
  * t-496: the one confirm for a direct delete. It says exactly what goes: the
@@ -15,6 +16,7 @@ import { deleteAgentFlow } from './deleteAgentFlow';
  */
 export function DeleteAgentModal({ agent, onClose }: { agent: Agent; onClose: () => void }) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const deleteAgent = useStore((s) => s.deleteAgent);
   const [folder, setFolder] = useState<string | null>(null);
   const [kept, setKept] = useState<string[]>([]);
@@ -54,7 +56,7 @@ export function DeleteAgentModal({ agent, onClose }: { agent: Agent; onClose: ()
     <div
       onClick={busy ? undefined : onClose}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(26, 19, 32, 0.7)',
+        position: 'fixed', inset: 0, background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.7)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 600
       }}
     >

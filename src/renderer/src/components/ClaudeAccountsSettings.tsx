@@ -5,6 +5,7 @@ import { PtyTerminalView } from './PtyTerminalView';
 import { disposeTerminal } from './terminalPool';
 import type { HarnessConfig } from '@/store/config';
 import type { ClaudeProfilesListing, LoginState } from '../../../preload';
+import { useAppSkin } from '@/design/skin';
 
 /**
  * Claude accounts (t-480, design t-478 by Jim, decisions approved by Nicolás).
@@ -60,6 +61,7 @@ export function loginBadgeStyle(state: LoginState): CSSProperties {
 
 export function ClaudeAccountsSettings({ config: _config }: { config: HarnessConfig }) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const [listing, setListing] = useState<ClaudeProfilesListing | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -254,7 +256,7 @@ export function ClaudeAccountsSettings({ config: _config }: { config: HarnessCon
           onClick={() => void closeLogin()}
           style={{
             position: 'fixed', inset: 0, zIndex: 600,
-            background: 'rgba(26, 19, 32, 0.7)',
+            background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.7)',
             display: 'flex', alignItems: 'center', justifyContent: 'center'
           }}
         >

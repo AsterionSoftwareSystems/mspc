@@ -328,6 +328,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
 }) {
   const { t } = useTranslation();
   const rtl = useRtl();
+  const skin = useAppSkin();
   const col = COLUMNS.find((c) => c.key === task.status) ?? COLUMNS[0];
   // Belt + suspenders: parseTasks normalizes these, but the ledger is a
   // hand-written file — never trust a card's shape at the point of use.
@@ -340,7 +341,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
       onClick={onClose}
       style={{
         position: 'fixed', inset: 0, zIndex: 280,
-        background: 'rgba(26, 19, 32, 0.6)',
+        background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.6)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24
       }}
     >

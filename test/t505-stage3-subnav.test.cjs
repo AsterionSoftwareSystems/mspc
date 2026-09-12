@@ -42,7 +42,10 @@ const officeBranch = CCP.slice(CCP.indexOf(': {', tabButtonStart), CCP.indexOf('
 test('Professional sub-nav: no box (transparent + no boxShadow), underline only on the active tab, secondary ink at rest', () => {
   assert.match(proBranch, /background: 'transparent'/);
   assert.match(proBranch, /boxShadow: 'none'/);
-  assert.match(proBranch, /borderBottom: tab === tabDef\.key \? `2px solid var\(--cth-\$\{agent\.accent\}\)` : '2px solid transparent'/);
+  // t-506: Nicolás said yes to the single global accent here — was
+  // per-agent (var(--cth-${agent.accent})) at stage 3, now --cth-accent-primary.
+  // See test/t506-single-accent-and-veil.test.cjs for the full guard.
+  assert.match(proBranch, /borderBottom: tab === tabDef\.key \? '2px solid var\(--cth-accent-primary\)' : '2px solid transparent'/);
   assert.match(proBranch, /color: tab === tabDef\.key \? 'var\(--cth-ink-900\)' : 'var\(--cth-ink-500\)'/);
   assert.match(proBranch, /fontSize: 12/, 'smaller than Office\'s 13 — a subordinate sub-nav, not a peer nav');
 });

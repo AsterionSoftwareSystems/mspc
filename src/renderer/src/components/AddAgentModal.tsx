@@ -33,6 +33,7 @@ import {
   providerCanResume
 } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
+import { useAppSkin } from '@/design/skin';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
 
@@ -173,6 +174,7 @@ export interface AddAgentModalProps {
 export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModalProps) {
   const { t: tr } = useTranslation();
   const rtl = useRtl();
+  const skin = useAppSkin();
   const addAgent = useStore(s => s.addAgent);
   // Deep links and file batches share one FIFO. The head alone seeds the form;
   // every item still requires an explicit spawn or skip.
@@ -572,7 +574,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       onClick={onClose}
       style={{
         position: 'fixed', inset: 0,
-        background: 'rgba(26, 19, 32, 0.6)',
+        background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.6)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         // Must sit above fullscreen terminal/file overlays (250/280) and their
         // hover popovers. The fullscreen Add Agent button uses this same modal.

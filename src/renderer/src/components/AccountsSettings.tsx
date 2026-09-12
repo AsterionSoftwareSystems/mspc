@@ -9,6 +9,7 @@ import { classifyEngineAvailability } from '@shared/engineAvailability';
 import type { AgentProvider } from '@shared/agentProvider';
 import type { AccountLoginState } from '@shared/providerAccounts';
 import type { ProviderAccountStatus } from '../../../preload';
+import { useAppSkin } from '@/design/skin';
 
 /**
  * Settings → "Cuentas" (t-484). Nicolás's feedback after testing t-481 live
@@ -50,6 +51,7 @@ function stateBadgeStyle(login: AccountLoginState): CSSProperties {
 
 export function AccountsSettings({ config }: { config: HarnessConfig }) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const [statuses, setStatuses] = useState<ProviderAccountStatus[] | null>(null);
   const [tools, setTools] = useState<Awaited<ReturnType<typeof window.cth.toolsStatus>> | null>(null);
   const [error, setError] = useState('');
@@ -167,7 +169,7 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
           onClick={() => void closeLogin()}
           style={{
             position: 'fixed', inset: 0, zIndex: 600,
-            background: 'rgba(26, 19, 32, 0.7)',
+            background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.7)',
             display: 'flex', alignItems: 'center', justifyContent: 'center'
           }}
         >

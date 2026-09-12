@@ -52,6 +52,8 @@ const STUBS = {
   // t-499: the pickers list the ACTIVE theme's cast (themeRegistry pulls in pixi + maps).
   '@/scene/office/pickableCast': { pickableCast: () => [], defaultCharacterFor: () => 'jim' },
   '@/design/tokens': {},
+  // t-506: the veil backdrop reads this hook.
+  '@/design/skin': { useAppSkin: () => 'office' },
   '@shared/hireQueue': { hireQueueProgress: () => ({}) },
   // t-480: pure, no side effects — the REAL module, not a stand-in.
   '@shared/claudeProfiles': require('./load-ts.cjs')('src/shared/claudeProfiles.ts'),

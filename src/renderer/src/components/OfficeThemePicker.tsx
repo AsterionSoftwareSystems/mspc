@@ -8,6 +8,7 @@ import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import type { ThemeId } from '@/scene/office/themeRegistry';
+import { useAppSkin } from '@/design/skin';
 
 // TV-show office themes (Phase 1 = the switch flow infra). Only `office` has a
 // real map+cast today; the five shows render via the loader's office fallback
@@ -201,6 +202,7 @@ function ThemeSwitchConfirmModal({
   onConfirm: () => void;
 }) {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const n = agents.length;
   const working = agents.filter((a) => a.status && !['idle', 'success', 'error'].includes(a.status)).length;
   const godName = useStore.getState().agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
@@ -209,7 +211,7 @@ function ThemeSwitchConfirmModal({
     <div
       onClick={busy ? undefined : onCancel}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(26, 19, 32, 0.7)',
+        position: 'fixed', inset: 0, background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.7)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 400,
       }}
     >
