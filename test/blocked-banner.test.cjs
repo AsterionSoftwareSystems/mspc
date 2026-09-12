@@ -52,7 +52,13 @@ const STUBS = {
   'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
   '@/i18n/useDirection': { useRtl: () => false },
   '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
-  '@/hooks/useTelemetry': { useFleetTelemetry: () => ({}) },
+  // t-511 stage 3: the header now ALSO calls useFleetTelemetry (for the
+  // floor screen's live subtitle) plus isBreakerArmed/totalTokens directly.
+  '@/hooks/useTelemetry': {
+    useFleetTelemetry: () => ({ breakers: {}, samples: {} }),
+    isBreakerArmed: () => false,
+    totalTokens: () => 0
+  },
   './terminalPool': { acquireTerminal: () => {}, disposeTerminal: () => {}, resetTerminal: () => {} },
   './terminalRecovery': { terminalInstanceKey: (id) => String(id) },
   './PixelPanel': { PixelPanel: passthrough('div') },
@@ -67,7 +73,16 @@ const STUBS = {
   '@/scene/office/pickableCast': { drawnCharacterFor: (_theme, a) => a.character },
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },
-  './TasksKanban': { TasksKanban: nothing },
+  // t-511 stage 3: the header derives its live tasks/human subtitles through
+  // these same exported functions, called unconditionally in the component
+  // body (not just inside the tasks tab).
+  './TasksKanban': {
+    TasksKanban: nothing,
+    parseTasks: () => [],
+    taskCounts: () => ({ todo: 0, doing: 0, blocked: 0, done: 0 }),
+    waitsOnHuman: () => false,
+    POLL_MS: 5000
+  },
   './AskMeTab': { AskMeTab: nothing },
   './triggers/TriggersTab': { TriggersTab: nothing },
   './triggers/TriggerHistoryTab': { TriggerHistoryTab: nothing },
@@ -84,7 +99,8 @@ const STATE = {
   agents: [], restorableAgents: [], archivedAgents: [], selectedId: 'god',
   triggerHistoryVisibleIds: [],
   setIdeOpen: () => {}, updateAgent: () => {}, pushFeed: () => {},
-  ccTabRequest: null, requestCommandCenterTab: () => {}
+  ccTabRequest: null, requestCommandCenterTab: () => {},
+  webhookTriggers: [] // t-511 stage 3: the header's live "N endpoints" subtitle
 };
 const useStore = (selector) => (typeof selector === 'function' ? selector(STATE) : STATE);
 useStore.getState = () => STATE;

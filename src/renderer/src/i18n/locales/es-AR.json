@@ -450,10 +450,11 @@
       "workers": "trabajadores"
     },
     "screenSubtitle": {
-      "floor": "Estado de la flota y controles del orquestador",
-      "tasks": "Todas las tareas del tablero",
-      "human": "Preguntas que esperan tu respuesta",
-      "triggers": "Disparadores programados y entrantes",
+      "floor": "{{agents}} agentes · {{tokens}} tok",
+      "floorBreakerArmedSuffix": " · breaker activado",
+      "tasks": "{{doing}} en curso · {{blocked}} bloqueadas",
+      "human": "{{count}} esperando tu respuesta",
+      "triggers": "{{count}} endpoints activos",
       "trigger-history": "Todo lo que se disparó",
       "memory": "Lo que recuerda cada agente",
       "graph": "Cómo se conecta la memoria en todo el piso",
@@ -537,7 +538,7 @@
     "deliveryResumeAria": "Reanudar la entrega automática para todo el piso",
     "deliveryHoldAria": "Retener la entrega automática para todo el piso",
     "openIdeAria": "Abrir el IDE",
-    "agentChipAria": "{{name}} — abrir rol, descripción y controles",
+    "agentChipAria": "{{name}} · {{status}} — abrir rol, descripción y controles",
     "agentChipPopoverAria": "Rol, descripción y controles de {{name}}"
   },
   "addAgent": {

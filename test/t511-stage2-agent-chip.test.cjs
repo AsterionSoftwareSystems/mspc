@@ -100,6 +100,57 @@ test('t511 stage2: the full KnightRiderInfoCard (never a sprite) sits in the pop
     'the popover must show the REAL KnightRiderInfoCard component, not a hand-rolled substitute');
 });
 
+// ── Stanley's stage-2 review (stanley-t511s2-god-001): 2 real access gaps ──
+//
+// B1: "Michael maneja el piso" (commandCenter.runsTheFloor) disappeared
+// entirely with tab≠terminal — neither the chip nor the popover said it,
+// though spec §C puts it in the popover.
+// B2: the dot's own role="img"/aria-label sits inside a <button> that ALSO
+// has an aria-label, so the button's label wins (accessible-name computation)
+// and the dot's own label is never reachable by a screen reader; `title` is
+// mouse-only. A test that rendered the dot BY ITSELF (outside a button)
+// stayed green despite this — the popover must carry the FULL PixelBadge
+// pill (visible text, not just the dot), and the button's own aria-label
+// must include the status text directly.
+
+const popoverIdx0 = chipSrc.indexOf('role="dialog"');
+const popoverBlock0 = chipSrc.slice(popoverIdx0);
+
+test('t511 stage2 B1 fix: runsTheFloor is rendered in the popover, unconditionally', () => {
+  assert.match(popoverBlock0, /t\('commandCenter\.runsTheFloor', \{ name: agent\.name \}\)/,
+    '"Michael maneja el piso" must reappear in the popover — spec §C, not silently dropped');
+});
+
+test('t511 stage2 B2 fix: the FULL PixelBadge pill (with text, not just the dot) is rendered in the popover', () => {
+  assert.match(popoverBlock0, /<PixelBadge status=\{agent\.status\}\s*\/>/,
+    'a dot-only badge inside a differently-labeled button is not reachable by a screen reader — the popover needs the real pill');
+});
+
+test('t511 stage2 B2 fix: the trigger button aria-label includes the status text, read from the SAME map PixelBadge uses', () => {
+  assert.match(chipSrc, /labelKeyByStatus\[agent\.status\]/,
+    'must reuse labelKeyByStatus rather than re-deriving `badge.${status}` by hand');
+  assert.match(chipSrc, /agentChipAria', \{ name: agent\.name, status: statusLabel \}/,
+    'the button\'s own accessible name (which wins over the inner dot\'s) must carry the status');
+});
+
+test('t511 stage2 B2 fix NEGATIVE CONTROL: without the status param, the aria-label pin above would not match', () => {
+  const withoutStatus = chipSrc.replace(", status: statusLabel", '');
+  assert.ok(!/agentChipAria', \{ name: agent\.name, status: statusLabel \}/.test(withoutStatus),
+    'sanity: the replace must actually remove the status param');
+});
+
+test('t511 stage2 B1 fix NEGATIVE CONTROL: without runsTheFloor in the popover, the B1 pin above would not match', () => {
+  const withoutRunsTheFloor = popoverBlock0.replace(/t\('commandCenter\.runsTheFloor'.*?\)\}/s, '');
+  assert.ok(!/t\('commandCenter\.runsTheFloor', \{ name: agent\.name \}\)/.test(withoutRunsTheFloor),
+    'sanity: the replace must actually remove the runsTheFloor call');
+});
+
+test('t511 stage2 B2 fix NEGATIVE CONTROL: a dot-only popover (no pill) would not match the pin above', () => {
+  const dotOnlyPopover = popoverBlock0.replace('<PixelBadge status={agent.status} />', '<PixelBadge status={agent.status} dot />');
+  assert.ok(!/<PixelBadge status=\{agent\.status\}\s*\/>/.test(dotOnlyPopover),
+    'a dot-only badge must NOT satisfy the real "full pill in the popover" pin above');
+});
+
 test('t511 stage2: AgentControlStrip is rendered unconditionally inside the popover, unaltered as a component', () => {
   const popoverIdx = chipSrc.indexOf('role="dialog"');
   const popoverBlock = chipSrc.slice(popoverIdx);

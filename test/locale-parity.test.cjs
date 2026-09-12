@@ -104,7 +104,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // same section).
   // 1404 → 1406 (t-511 stage 2, O3): the agent chip's aria labels,
   // `commandCenter.agentChipAria` / `agentChipPopoverAria` (+2, same section).
-  assert.equal(EN_KEYS.length, 1406, 'the key count is pinned so a silent gain or loss is visible');
+  // 1406 → 1407 (t-511 stage 3, O3): the floor screen's conditional breaker
+  // suffix, `commandCenter.screenSubtitle.floorBreakerArmedSuffix` (+1, same
+  // section — tasks/human/floor/triggers went from static to live text but
+  // kept their existing keys, so no other count change).
+  assert.equal(EN_KEYS.length, 1407, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 55, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

@@ -15,11 +15,25 @@
  * when a tool tab is open, it does not change WHEN it shows. The full KR
  * card (portrait + name + role) lives in the popover, one click away, never
  * substituted by a sprite.
+ *
+ * Stanley's t-511 stage 2 review (stanley-t511s2-god-001) found two real
+ * access gaps in the FIRST version of this file, both fixed here:
+ *  B1) "Michael maneja el piso" (commandCenter.runsTheFloor) disappeared
+ *      entirely — neither the chip nor the popover said it, though spec §C
+ *      puts it in the popover. Now always rendered there, next to the status.
+ *  B2) the status dot's own role="img"/aria-label sits inside a <button> that
+ *      ALSO has an aria-label — the button's label wins per the accessible-
+ *      name computation, so the dot's own label was never actually reachable
+ *      by a screen reader, and the `title` attribute is mouse-only. A test
+ *      that rendered the dot BY ITSELF (outside a button) stayed green
+ *      despite this. Fixed by (a) putting the status into the button's own
+ *      aria-label text, and (b) rendering the FULL PixelBadge pill (with
+ *      visible text, not just the dot) in the popover, one click away.
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { PixelBadge } from './PixelBadge';
+import { PixelBadge, labelKeyByStatus } from './PixelBadge';
 import { SpritePortrait } from './SpritePortrait';
 import { AgentControlStrip } from './AgentControlStrip';
 import { KnightRiderInfoCard, hasKnightRiderCard, krCardPortrait } from './KnightRiderInfoCard';
@@ -35,6 +49,10 @@ export function AgentChip({ agent, drawn, fullscreen }: { agent: Agent; drawn: s
   // — the KR card only ever drew in the fullscreen overlay, never docked.
   const showKrArt = fullscreen && hasKnightRiderCard(drawn);
   const krPortrait = showKrArt ? krCardPortrait(drawn) : undefined;
+  // B2 fix: the dot's OWN accessible name is unreachable inside a labeled
+  // button, so the status goes into the trigger's aria-label text directly —
+  // read from the SAME map PixelBadge itself uses, never a re-derived string.
+  const statusLabel = t(labelKeyByStatus[agent.status]);
 
   const toggle = () => {
     if (open) { setOpen(false); return; }
@@ -61,7 +79,7 @@ export function AgentChip({ agent, drawn, fullscreen }: { agent: Agent; drawn: s
         onClick={toggle}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={t('commandCenter.agentChipAria', { name: agent.name })}
+        aria-label={t('commandCenter.agentChipAria', { name: agent.name, status: statusLabel })}
         className="cth-hoverable"
         style={{
           display: 'flex', alignItems: 'center', gap: 6, minWidth: 0,
@@ -112,6 +130,14 @@ export function AgentChip({ agent, drawn, fullscreen }: { agent: Agent; drawn: s
                 “{agent.description}”
               </p>
             ) : null}
+            {/* B1 fix: this line disappeared entirely in the first version of
+                the chip — spec §C puts it in the popover, next to the status. */}
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <PixelBadge status={agent.status} />
+              <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+                {t('commandCenter.runsTheFloor', { name: agent.name })}
+              </span>
+            </div>
             <AgentControlStrip agentId={agent.id} />
           </div>
         </>,

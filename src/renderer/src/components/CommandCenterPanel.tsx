@@ -9,7 +9,7 @@ import { AgentChip } from './AgentChip';
 import { drawnCharacterFor } from '@/scene/office/pickableCast';
 import { PtyTerminalView } from './PtyTerminalView';
 import { MessageQueueComposer } from './MessageQueueComposer';
-import { TasksKanban } from './TasksKanban';
+import { TasksKanban, parseTasks, taskCounts, waitsOnHuman, POLL_MS as TASKS_POLL_MS, type HiveTask } from './TasksKanban';
 import { AskMeTab } from './AskMeTab';
 import { TriggersTab } from './triggers/TriggersTab';
 import { TriggerHistoryTab } from './triggers/TriggerHistoryTab';
@@ -21,7 +21,7 @@ import { Icon } from './Icon';
 import { MemoryGraphPanel } from './MemoryGraphPanel';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
-import { useFleetTelemetry } from '@/hooks/useTelemetry';
+import { useFleetTelemetry, isBreakerArmed, totalTokens } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
@@ -167,6 +167,55 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
     await Promise.all(all.map((a) => window.cth.controlAutoDelivery(a.id, next).catch(() => null)));
   };
 
+  // t-511 stage 3 (O3): live subtitles, using ONLY items Jim marked EXISTS.
+  // The header is ALWAYS mounted (unlike the tab bodies, which unmount when
+  // another tab is picked), so it needs its OWN poll of the same ledger
+  // rather than piggy-backing on TasksKanban's/AskMeTab's component-local
+  // state — but it derives every number through the SAME exported functions
+  // those tabs use (taskCounts, waitsOnHuman, isBreakerArmed), never a second
+  // hand-written filter, so the header and the tab can never silently
+  // disagree (see test/t511-stage3-live-subtitles.test.cjs's coherence check).
+  const [headerTasks, setHeaderTasks] = useState<HiveTask[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const refresh = async () => {
+      try { const list = parseTasks(await window.cth.hiveTasks()); if (alive) setHeaderTasks(list); } catch { /* keep last good */ }
+    };
+    refresh();
+    const timer = setInterval(refresh, TASKS_POLL_MS);
+    return () => { alive = false; clearInterval(timer); };
+  }, []);
+  const headerTaskCounts = taskCounts(headerTasks);
+  const headerWaitingCount = headerTasks.filter(waitsOnHuman).length;
+  const { breakers: headerBreakers, samples: headerSamples } = useFleetTelemetry();
+  const headerAgents = useStore((s) => s.agents);
+  const headerAnyBreakerArmed = headerAgents.some((a) => isBreakerArmed(headerBreakers[a.id]));
+  const headerTotalTokens = Object.values(headerSamples).reduce((sum, s) => sum + totalTokens(s), 0);
+  const headerWebhookCount = useStore((s) => s.webhookTriggers.length);
+
+  /** The active tab's subtitle. Static text (stage 1) for every screen with
+   *  nothing live to show yet; these four read the exact same functions their
+   *  own tab body does. 'triggers' shows only the endpoint count — 'slack on/
+   *  off' (Jim §B) needs `config`, which this panel does not receive as a
+   *  prop today; threading it through is a bigger change than a subtitle,
+   *  flagged rather than silently done (see the commit message). */
+  const screenSubtitle = (): string => {
+    if (tab === 'tasks') {
+      return t('commandCenter.screenSubtitle.tasks', { doing: headerTaskCounts.doing, blocked: headerTaskCounts.blocked });
+    }
+    if (tab === 'human') {
+      return t('commandCenter.screenSubtitle.human', { count: headerWaitingCount });
+    }
+    if (tab === 'floor') {
+      const base = t('commandCenter.screenSubtitle.floor', { agents: headerAgents.length, tokens: fmtTokens(headerTotalTokens) });
+      return headerAnyBreakerArmed ? base + t('commandCenter.screenSubtitle.floorBreakerArmedSuffix') : base;
+    }
+    if (tab === 'triggers') {
+      return t('commandCenter.screenSubtitle.triggers', { count: headerWebhookCount });
+    }
+    return t(`commandCenter.screenSubtitle.${tab}`);
+  };
+
   return (
     <PixelPanel
       variant="default"
@@ -287,7 +336,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
             fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
             color: 'var(--cth-ink-500)', marginTop: 2
           }}>
-            {t(`commandCenter.screenSubtitle.${tab}`)}
+            {screenSubtitle()}
           </div>
         </div>
       )}
@@ -794,7 +843,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
           const agentPreset = providerPreset(agentProvider);
           const sample = samples[a.id];
           const breaker = breakers[a.id];
-          const armed = !!breaker && (breaker.level === 'constrained' || breaker.level === 'stopped');
+          const armed = isBreakerArmed(breaker);
           const tokens = sample ? sample.input + sample.output + sample.cacheRead + sample.cacheCreation : 0;
           const agentCap = agentTokenCaps[a.id]; // per-agent limit, if set
           const denom = agentCap && agentCap > 0 ? agentCap : floorCap;

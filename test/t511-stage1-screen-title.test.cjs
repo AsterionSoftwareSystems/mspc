@@ -63,9 +63,13 @@ test('t511 stage1: title reuses TABS (the SAME source the sub-nav tab bar reads)
     'must derive the title from TABS by the live `tab` state, not a separate/duplicated label map');
 });
 
-test('t511 stage1: subtitle key is namespaced under commandCenter.screenSubtitle, keyed by the live tab', () => {
-  assert.ok(block.includes('commandCenter.screenSubtitle.${tab}') || block.includes('commandCenter.screenSubtitle.$'),
-    'subtitle must be looked up per the ACTIVE tab, not a fixed string');
+// Superseded by stage 3 (t511-stage3-live-subtitles.test.cjs owns the detail
+// now): the raw `commandCenter.screenSubtitle.${tab}` template moved into a
+// `screenSubtitle()` helper that ALSO covers the 4 live screens — this test
+// only checks the render still calls that helper, not its own internals.
+test('t511 stage1: the subtitle renders through a helper, keyed by the live tab (see stage 3 for its internals)', () => {
+  assert.ok(block.includes('{screenSubtitle()}'),
+    'the header must call the tab-aware subtitle helper, not inline a fixed string');
 });
 
 // ── i18n: every non-terminal screen has a subtitle, in en.json's real data ──
@@ -76,13 +80,20 @@ function loadLocale(name) {
   return JSON.parse(read(`src/renderer/src/i18n/locales/${name}.json`));
 }
 
-test('t511 stage1: en.json has a screenSubtitle entry for every GLOBAL_NAV_TABS key, and none extra', () => {
+// t-511 stage 3 added one extra key alongside the 10 (`floorBreakerArmedSuffix`,
+// a conditional suffix for the 'floor' screen's live subtitle, appended in
+// code rather than being a screen of its own) — allow-listed here rather than
+// silently widening GLOBAL_NAV_KEYS, which stays the canonical 10 screens.
+const STAGE3_EXTRA_SUBTITLE_KEYS = ['floorBreakerArmedSuffix'];
+
+test('t511 stage1: en.json has a screenSubtitle entry for every GLOBAL_NAV_TABS key, and no UNEXPECTED extras', () => {
   const en = loadLocale('en');
   const subtitles = en.commandCenter && en.commandCenter.screenSubtitle;
   assert.ok(subtitles, 'commandCenter.screenSubtitle must exist in en.json');
   const got = Object.keys(subtitles).sort();
-  assert.deepEqual(got, [...GLOBAL_NAV_KEYS].sort(),
-    'screenSubtitle must cover exactly the 10 GLOBAL_NAV_TABS keys — no more, no less');
+  const expected = [...GLOBAL_NAV_KEYS, ...STAGE3_EXTRA_SUBTITLE_KEYS].sort();
+  assert.deepEqual(got, expected,
+    'screenSubtitle must cover exactly the 10 GLOBAL_NAV_TABS keys plus the allow-listed stage-3 extras — no more, no less');
   for (const k of GLOBAL_NAV_KEYS) {
     assert.ok(subtitles[k] && subtitles[k].trim().length > 0, `screenSubtitle.${k} must be non-empty`);
   }
@@ -97,15 +108,19 @@ test('t511 stage1: es-AR has REAL (non-English) translations for every subtitle'
 });
 
 // ── NEGATIVE CONTROL: prove the "tab==='terminal' unaffected" guard is load-bearing ──
+//
+// Stanley's non-blocking note on the ORIGINAL version of this test
+// (stanley-t511s1-kevin-001): it built a `new Function` from `skin==='professional'`
+// alone, never referencing `block`, so it always returned true and could never
+// fail — a tautology. Replaced with a real one-sided check: removing the
+// clause from the REAL block text must leave no trace of it (this is honest
+// about what it proves — the two "gated on..." presence tests above are what
+// actually pins the guard being present today).
 
-test('t511 stage1 NEGATIVE CONTROL: removing the tab!==terminal guard would show the title on the terminal screen too', () => {
+test('t511 stage1 NEGATIVE CONTROL: removing the tab!==terminal guard leaves no trace of it in the block', () => {
   const buggy = block.replace(" && tab !== 'terminal'", '');
-  assert.ok(!buggy.includes("tab !== 'terminal'"),
-    'sanity: the replace must actually have removed the clause');
-  // With the guard gone the block would render whenever skin is professional,
-  // including tab==='terminal' — exactly the regression stage 1 is pinned
-  // against.
-  assert.ok(!block.replace(" && tab !== 'terminal'", '').includes("tab !== 'terminal'"));
+  assert.ok(block.includes("tab !== 'terminal'"), 'sanity: the real block has the clause before the replace');
+  assert.ok(!buggy.includes("tab !== 'terminal'"), 'and none after it — the replace is a real edit, not a no-op');
 });
 
 test('t511 stage1: the new block sits as a sibling AFTER the header div closes, never nested inside it', () => {
@@ -128,7 +143,9 @@ test('t511 stage1: the new block sits as a sibling AFTER the header div closes, 
 // (B1 fix, stanley-t511s1-god-001: tests must not shell out to git — that
 // breaks inside a git-archive export with no `.git`).
 
-const STAGE1_BLOCK_SHA256 = 'da3ddabd056877f44477a3bb231a1da7e448894adc7bc62ec98cfa5924bc430a';
+// Updated for stage 3: the subtitle line is now `{screenSubtitle()}` instead
+// of the raw template literal (see the superseded test above).
+const STAGE1_BLOCK_SHA256 = 'fc52aa8678fad9a9a5c7a656f81afff70ed802913f6bce7e13ad9f886b34d920';
 
 test('t511 stage1: the block itself has not silently drifted from what was committed', () => {
   assert.equal(sha256(block), STAGE1_BLOCK_SHA256,

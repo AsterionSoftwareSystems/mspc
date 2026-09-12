@@ -450,10 +450,11 @@
       "workers": "工人"
     },
     "screenSubtitle": {
-      "floor": "Fleet status and orchestrator controls",
-      "tasks": "Every task on the board",
-      "human": "Questions waiting on you",
-      "triggers": "Scheduled and inbound triggers",
+      "floor": "{{agents}} agents · {{tokens}} tok",
+      "floorBreakerArmedSuffix": " · breaker armed",
+      "tasks": "{{doing}} doing · {{blocked}} blocked",
+      "human": "{{count}} waiting on you",
+      "triggers": "{{count}} endpoints",
       "trigger-history": "Everything that has fired",
       "memory": "What every agent remembers",
       "graph": "How memory connects across the floor",
@@ -537,7 +538,7 @@
     "deliveryResumeAria": "恢复整个楼层的自动投递",
     "deliveryHoldAria": "暂停整个楼层的自动投递",
     "openIdeAria": "打开 IDE",
-    "agentChipAria": "{{name}} — open role, description and controls",
+    "agentChipAria": "{{name}} · {{status}} — open role, description and controls",
     "agentChipPopoverAria": "{{name}}'s role, description and controls"
   },
   "addAgent": {

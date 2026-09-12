@@ -450,10 +450,11 @@
       "workers": "workers"
     },
     "screenSubtitle": {
-      "floor": "Fleet status and orchestrator controls",
-      "tasks": "Every task on the board",
-      "human": "Questions waiting on you",
-      "triggers": "Scheduled and inbound triggers",
+      "floor": "{{agents}} agents · {{tokens}} tok",
+      "floorBreakerArmedSuffix": " · breaker armed",
+      "tasks": "{{doing}} doing · {{blocked}} blocked",
+      "human": "{{count}} waiting on you",
+      "triggers": "{{count}} endpoints",
       "trigger-history": "Everything that has fired",
       "memory": "What every agent remembers",
       "graph": "How memory connects across the floor",
@@ -537,7 +538,7 @@
     "deliveryResumeAria": "Resume automatic delivery for the whole floor",
     "deliveryHoldAria": "Hold automatic delivery for the whole floor",
     "openIdeAria": "Open the IDE",
-    "agentChipAria": "{{name}} — open role, description and controls",
+    "agentChipAria": "{{name}} · {{status}} — open role, description and controls",
     "agentChipPopoverAria": "{{name}}'s role, description and controls"
   },
   "addAgent": {

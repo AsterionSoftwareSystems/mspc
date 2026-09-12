@@ -59,6 +59,16 @@ export function cacheFraction(s: AgentUsageSample): number {
   return total > 0 ? s.cacheRead / total : 0;
 }
 
+/** t-511 stage 3 (O3): "armed" = the floor's own warning threshold, not merely
+ *  present — a 'healthy' or 'steering' breaker is informational, not a floor-
+ *  wide alarm. Extracted from CommandCenterPanel's own per-agent breaker badge
+ *  so Command Center's header can show the SAME "any breaker armed" flag the
+ *  floor tab already computes per row, rather than a second hand-written
+ *  threshold that could silently drift from it. */
+export function isBreakerArmed(breaker?: BreakerState): boolean {
+  return !!breaker && (breaker.level === 'constrained' || breaker.level === 'stopped');
+}
+
 /** Per-agent rolling token deltas (for the sparkline) plus a simple tokens/min. */
 interface Rate {
   deltas: number[]; // most recent first-N token deltas between pushes

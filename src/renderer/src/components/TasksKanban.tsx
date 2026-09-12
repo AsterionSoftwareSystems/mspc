@@ -55,6 +55,17 @@ export function waitsOnHuman(t: HiveTask): boolean {
 
 type Status = HiveTask['status'];
 
+/** t-511 stage 3 (O3): how many tasks sit in each column — the SAME derive the
+ *  kanban's own column headers use (below), exported so Command Center's
+ *  header can show "N doing · M blocked" from this exact function rather than
+ *  a second, independently-written filter that could silently drift from it
+ *  (see test/t511-stage3-live-subtitles.test.cjs's coherence check). */
+export function taskCounts(tasks: HiveTask[]): Record<Status, number> {
+  const counts: Record<Status, number> = { todo: 0, doing: 0, blocked: 0, done: 0 };
+  for (const t of tasks) counts[t.status]++;
+  return counts;
+}
+
 // t-505 stage 2: routed through the new --cth-kanban-* tokens (t-504 jim §A.1)
 // instead of the raw agent-hue tokens. Office aliases each one 1:1 to the SAME
 // hue it always used (sky/lemon/coral/mint — see tokens.css, t-505 stage 1), so
@@ -67,7 +78,9 @@ const COLUMNS: { key: Status; labelKey: string; accent: string }[] = [
   { key: 'done',    labelKey: 'kanban.colDone',    accent: 'var(--cth-kanban-done)' }
 ];
 
-const POLL_MS = 5000;
+// t-511 stage 3: exported so Command Center's header polls the SAME ledger on
+// the same cadence, rather than an independently-picked interval.
+export const POLL_MS = 5000;
 
 /** Deterministic fallback id derived from a task's content (djb2 → base36).
  *  Used for tasks lacking a valid string id so re-parsing tasks.json on every
@@ -167,6 +180,11 @@ export function TasksKanban() {
         ?? id)
       : undefined;
 
+  // t-511 stage 3: the SAME function Command Center's header uses for its
+  // live "N doing · M blocked" subtitle — one source, not two hand-written
+  // filters that happen to agree today.
+  const counts = taskCounts(tasks);
+
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--cth-paper-200)', position: 'relative' }}>
       {/* Toolbar — read-only: the god is the ledger's writer. New work enters
@@ -201,7 +219,7 @@ export function TasksKanban() {
                 fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)'
               }}>
                 {t(col.labelKey)}
-                <span style={{ marginLeft: 'auto', fontSize: 11, fontFamily: 'var(--cth-font-ui)' }}>{cards.length}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 11, fontFamily: 'var(--cth-font-ui)' }}>{counts[col.key]}</span>
               </div>
               <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {cards.length === 0 && (
