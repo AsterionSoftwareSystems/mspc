@@ -139,7 +139,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // (8 keys in a new section).
   // 1472 → 1474 (t-524 stage 4): the restart's missing-folder line,
   // `commandCenter.restartFolderMissing`/`restartChangeFolder` (+2, same section).
-  assert.equal(EN_KEYS.length, 1474, 'the key count is pinned so a silent gain or loss is visible');
+  // 1474 → 1480 (t-546 stage 1): the Pro Automations screen's title and its five
+  // filters, `triggersTab.automations` / `filterAll…filterOrganisation` (+6, same section).
+  assert.equal(EN_KEYS.length, 1480, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 57, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

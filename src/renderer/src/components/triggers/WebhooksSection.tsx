@@ -38,8 +38,11 @@ const JSON_EDITOR_FALLBACK = (
 
 const STATUS_POLL_MS = 5000;
 
-export function WebhooksSection({ onSummary }: { onSummary?: (s: string) => void }) {
-  const { t } = useTranslation();
+/** The webhook endpoints (the store mirror Settings → Connections shares), the
+ *  server's reachability, and the write-through helpers. Moved out of
+ *  WebhooksSection as they were (t-546) for the Pro Automations screen; the two
+ *  never mount together (TriggersTab picks by skin), so the poll runs once. */
+export function useWebhooks() {
   const hooks = useStore((s) => s.webhookTriggers);
   const setHooks = useStore((s) => s.setWebhookTriggers);
   const [status, setStatus] = useState<WebhooksStatus>({ running: false, endpoints: [] });
@@ -61,10 +64,6 @@ export function WebhooksSection({ onSummary }: { onSummary?: (s: string) => void
     const timer = setInterval(poll, STATUS_POLL_MS);
     return () => { alive = false; clearInterval(timer); };
   }, [setHooks]);
-
-  useEffect(() => {
-    onSummary?.(hooks.length === 0 ? t('webhooksSection.summaryNone') : t('webhooksSection.summary', { count: hooks.length, state: status.running ? t('webhooksSection.live') : t('webhooksSection.offline') }));
-  }, [hooks, status.running, onSummary, t]);
 
   /** Update the shared mirror; optionally write it through. Main sanitises what
    *  it stores (it will not enable a secretless endpoint), so we adopt its
@@ -94,6 +93,30 @@ export function WebhooksSection({ onSummary }: { onSummary?: (s: string) => void
 
   const urlFor = (id: string) => status.endpoints.find((e) => e.id === id)?.url ?? '';
 
+  return { hooks, status, minting, patch, remove, add, urlFor };
+}
+
+/** "add webhook" and its hint (t-546: shared with the Pro Automations screen). */
+export function AddWebhookButton({ minting, onAdd }: { minting: boolean; onAdd: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div style={{ marginTop: 8 }}>
+      <PixelButton variant="secondary" size="sm" onClick={onAdd} disabled={minting}>
+        {minting ? t('webhooksSection.minting') : t('webhooksSection.addWebhook')}
+      </PixelButton>
+      <Hint>{t('webhooksSection.newEndpointHint')}</Hint>
+    </div>
+  );
+}
+
+export function WebhooksSection({ onSummary }: { onSummary?: (s: string) => void }) {
+  const { t } = useTranslation();
+  const { hooks, status, minting, patch, remove, add, urlFor } = useWebhooks();
+
+  useEffect(() => {
+    onSummary?.(hooks.length === 0 ? t('webhooksSection.summaryNone') : t('webhooksSection.summary', { count: hooks.length, state: status.running ? t('webhooksSection.live') : t('webhooksSection.offline') }));
+  }, [hooks, status.running, onSummary, t]);
+
   return (
     <>
       <Muted>
@@ -113,19 +136,14 @@ export function WebhooksSection({ onSummary }: { onSummary?: (s: string) => void
         />
       ))}
 
-      <div style={{ marginTop: 8 }}>
-        <PixelButton variant="secondary" size="sm" onClick={() => { void add(); }} disabled={minting}>
-          {minting ? t('webhooksSection.minting') : t('webhooksSection.addWebhook')}
-        </PixelButton>
-        <Hint>{t('webhooksSection.newEndpointHint')}</Hint>
-      </div>
+      <AddWebhookButton minting={minting} onAdd={() => { void add(); }} />
     </>
   );
 }
 
 /* ─────────────────────────────── one endpoint ────────────────────────────── */
 
-function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
+export function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
   hook: WebhookTrigger;
   url: string;
   serverRunning: boolean;

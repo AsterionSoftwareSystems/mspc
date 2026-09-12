@@ -17,11 +17,12 @@ import { Callout, Field, Hint, ModePicker, SecretField, Toggle } from './ui';
  * (so Settings stays live) and commits on blur; the toggle and the trust mode
  * persist on the spot.
  */
-export function OrgSection({ onSummary }: { onSummary?: (s: string) => void }) {
-  const { t } = useTranslation();
+/** The organisation setting (the store mirror Settings shares) and its
+ *  mirror-then-persist writer. Moved out of OrgSection as it was (t-546) for the
+ *  Pro Automations screen's row toggle. */
+export function useOrgTrigger() {
   const cfg = useStore((s) => s.orgTrigger);
   const mirror = useStore((s) => s.setOrgTrigger);
-  const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
     // Only when the mirror looks unseeded — adopting unconditionally could
@@ -32,14 +33,22 @@ export function OrgSection({ onSummary }: { onSummary?: (s: string) => void }) {
     });
   }, [mirror]);
 
-  useEffect(() => {
-    onSummary?.(!cfg.apiKey.trim() ? t('orgSection.noKey') : cfg.enabled ? t('common.on') : t('common.off'));
-  }, [cfg, onSummary, t]);
-
   const apply = (next: OrgTriggerConfig, persist = true) => {
     mirror(next);
     if (persist) persistOrgTrigger(next);
   };
+
+  return { cfg, apply };
+}
+
+export function OrgSection({ onSummary }: { onSummary?: (s: string) => void }) {
+  const { t } = useTranslation();
+  const { cfg, apply } = useOrgTrigger();
+  const [revealed, setRevealed] = useState(false);
+
+  useEffect(() => {
+    onSummary?.(!cfg.apiKey.trim() ? t('orgSection.noKey') : cfg.enabled ? t('common.on') : t('common.off'));
+  }, [cfg, onSummary, t]);
 
   const hasKey = cfg.apiKey.trim().length > 0;
 

@@ -1005,7 +1005,13 @@
     "organisation": "ORGANISATION",
     "organisationBlurb": "Let a teammate's Munder Difflin message yours.",
     "channelWebhooks": "WEBHOOKS",
-    "channelSlack": "Slack"
+    "channelSlack": "Slack",
+    "automations": "Automations",
+    "filterAll": "All",
+    "filterScheduled": "Scheduled",
+    "filterContext": "Context",
+    "filterWebhooks": "Webhooks",
+    "filterOrganisation": "Organisation"
   },
   "orgSection": {
     "acceptMessages": "Accept messages from your organisation",

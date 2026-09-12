@@ -16,8 +16,10 @@ import { useRtl } from '@/i18n/useDirection';
 
 const WRITE_DEBOUNCE_MS = 400;
 
-export function ContextSection({ onSummary }: { onSummary?: (s: string) => void }) {
-  const { t } = useTranslation();
+/** The context rules' data: loaded once, patched optimistically, written through
+ *  debounced. Moved out of ContextSection as it was (t-546) so the Pro Automations
+ *  screen reuses it; the two never mount together (TriggersTab picks by skin). */
+export function useContextTriggerConfig() {
   const [cfg, setCfg] = useState<ContextTriggerConfig | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -29,15 +31,6 @@ export function ContextSection({ onSummary }: { onSummary?: (s: string) => void 
       if (timer.current) clearTimeout(timer.current);
     };
   }, []);
-
-  useEffect(() => {
-    if (!cfg) return;
-    const on = [
-      cfg.compact.enabled ? t('contextSection.compact') : null,
-      cfg.clear.enabled ? t('contextSection.clear') : null
-    ].filter(Boolean);
-    onSummary?.(on.length ? on.join(' + ') : t('contextSection.bothOff'));
-  }, [cfg, onSummary, t]);
 
   // Optimistic + debounced: the controls answer instantly, and a burst of typing
   // in the message box collapses into one write instead of one per keystroke.
@@ -51,6 +44,54 @@ export function ContextSection({ onSummary }: { onSummary?: (s: string) => void 
     commit({ ...cfg, [key]: { ...cfg[key], ...fields } });
   };
 
+  return { cfg, patch };
+}
+
+/** One of the fixed pair, with the copy it has always had (t-546: shared with the
+ *  Pro Automations screen). */
+export function ContextRuleCard({ which, rule, onPatch }: {
+  which: 'compact' | 'clear';
+  rule: ContextRule;
+  onPatch: (fields: Partial<ContextRule>) => void;
+}) {
+  const { t } = useTranslation();
+  return which === 'compact' ? (
+    <RuleCard
+      title={t('contextSection.compact')}
+      blurb={t('contextSection.compactBlurb')}
+      rule={rule}
+      messageLabel={t('contextSection.extraFocus')}
+      messageHint={t('contextSection.extraFocusHint')}
+      messagePlaceholder={t('contextSection.extraFocusPlaceholder')}
+      onPatch={onPatch}
+    />
+  ) : (
+    <RuleCard
+      title={t('contextSection.clear')}
+      blurb={t('contextSection.clearBlurb')}
+      rule={rule}
+      messageLabel={t('contextSection.command')}
+      messageHint={t('contextSection.commandHint')}
+      messagePlaceholder="/clear"
+      caution={t('contextSection.clearCaution')}
+      onPatch={onPatch}
+    />
+  );
+}
+
+export function ContextSection({ onSummary }: { onSummary?: (s: string) => void }) {
+  const { t } = useTranslation();
+  const { cfg, patch } = useContextTriggerConfig();
+
+  useEffect(() => {
+    if (!cfg) return;
+    const on = [
+      cfg.compact.enabled ? t('contextSection.compact') : null,
+      cfg.clear.enabled ? t('contextSection.clear') : null
+    ].filter(Boolean);
+    onSummary?.(on.length ? on.join(' + ') : t('contextSection.bothOff'));
+  }, [cfg, onSummary, t]);
+
   if (!cfg) return <Muted>{t('contextSection.loading')}</Muted>;
 
   return (
@@ -60,26 +101,9 @@ export function ContextSection({ onSummary }: { onSummary?: (s: string) => void 
       </Muted>
       <div style={{ height: 8 }} />
 
-      <RuleCard
-        title={t('contextSection.compact')}
-        blurb={t('contextSection.compactBlurb')}
-        rule={cfg.compact}
-        messageLabel={t('contextSection.extraFocus')}
-        messageHint={t('contextSection.extraFocusHint')}
-        messagePlaceholder={t('contextSection.extraFocusPlaceholder')}
-        onPatch={(fields) => patch('compact', fields)}
-      />
+      <ContextRuleCard which="compact" rule={cfg.compact} onPatch={(fields) => patch('compact', fields)} />
 
-      <RuleCard
-        title={t('contextSection.clear')}
-        blurb={t('contextSection.clearBlurb')}
-        rule={cfg.clear}
-        messageLabel={t('contextSection.command')}
-        messageHint={t('contextSection.commandHint')}
-        messagePlaceholder="/clear"
-        caution={t('contextSection.clearCaution')}
-        onPatch={(fields) => patch('clear', fields)}
-      />
+      <ContextRuleCard which="clear" rule={cfg.clear} onPatch={(fields) => patch('clear', fields)} />
     </>
   );
 }

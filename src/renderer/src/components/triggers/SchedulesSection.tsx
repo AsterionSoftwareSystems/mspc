@@ -23,7 +23,7 @@ import { useRtl } from '@/i18n/useDirection';
 
 /** Mirrors `ScheduledMission` in src/main/config.ts (and preload). Declared here
  *  so this component owns no cross-package import. */
-interface ScheduledMission {
+export interface ScheduledMission {
   id: string;
   label: string;
   intervalMs: number;
@@ -51,18 +51,12 @@ function relTime(ms: number, t: TFunction): string {
   return past ? t('schedulesSection.ago', { unit }) : t('schedulesSection.in', { unit });
 }
 
-export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => void }) {
-  const { t } = useTranslation();
-  const rtl = useRtl();
-  const agents = useStore((s) => s.agents);
+/** The schedule list's data: loaded once, refreshed when the scheduler stamps a
+ *  fire, written through optimistically. Moved out of SchedulesSection as it was
+ *  (t-546) so the Pro Automations screen reuses it; the two never mount together
+ *  (TriggersTab renders one or the other by skin), so there is one owner at a time. */
+export function useMissions() {
   const [missions, setMissions] = useState<ScheduledMission[]>([]);
-  const [adding, setAdding] = useState(false);
-  const [mLabel, setMLabel] = useState('');
-  const [mInterval, setMInterval] = useState<number>(DEFAULT_INTERVAL_MS);
-  // null ⇒ the interval above is what runs. Non-null ⇒ days and a time do.
-  const [mWeekly, setMWeekly] = useState<WeeklyDraft | null>(null);
-  const [mTo, setMTo] = useState<string>('god');
-  const [mBody, setMBody] = useState('');
 
   useEffect(() => {
     const load = () => { window.cth.listMissions().then(setMissions).catch(() => { /* noop */ }); };
@@ -70,11 +64,6 @@ export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => voi
     // Refresh "last fired" when the scheduler stamps a beat/dispatch.
     return window.cth.onMissionsUpdated(load);
   }, []);
-
-  useEffect(() => {
-    const on = missions.filter((m) => m.enabled).length;
-    onSummary?.(missions.length === 0 ? t('schedulesSection.summaryNone') : t('schedulesSection.summary', { on, total: missions.length }));
-  }, [missions, onSummary, t]);
 
   // Optimistic: the list is the truth on screen the moment you click, and the
   // write is fire-and-forget (the house pattern across the Command Center).
@@ -87,6 +76,66 @@ export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => voi
   // The backend merge in missions:save keeps only what the renderer sends back,
   // so deleting is "save the list without it".
   const remove = (id: string) => persist(missions.filter((m) => m.id !== id));
+
+  return { missions, persist, patch, remove };
+}
+
+/** A mission's target as a name ("→ who"). */
+export function useTargetName() {
+  const { t } = useTranslation();
+  const agents = useStore((s) => s.agents);
+  return (to: string) =>
+    to === 'broadcast' ? t('schedulesSection.everyone')
+      : to === 'god' ? (agents.find((a) => a.isGod)?.name ?? 'the orchestrator')
+        : agents.find((a) => a.id === to)?.name ?? to;
+}
+
+export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => void }) {
+  const { t } = useTranslation();
+  const agents = useStore((s) => s.agents);
+  const { missions, persist, patch, remove } = useMissions();
+  const targetName = useTargetName();
+
+  useEffect(() => {
+    const on = missions.filter((m) => m.enabled).length;
+    onSummary?.(missions.length === 0 ? t('schedulesSection.summaryNone') : t('schedulesSection.summary', { on, total: missions.length }));
+  }, [missions, onSummary, t]);
+
+  return (
+    <>
+      {missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}
+      {missions.map((m) => (
+        <MissionRow
+          key={m.id}
+          mission={m}
+          targetName={targetName}
+          agents={agents}
+          onPatch={(fields) => patch(m.id, fields)}
+          onDelete={() => remove(m.id)}
+        />
+      ))}
+
+      <AddScheduleForm missions={missions} persist={persist} />
+    </>
+  );
+}
+
+/** "add a schedule" and its form, moved out of SchedulesSection as they were
+ *  (t-546) for the Pro Automations screen to reuse. */
+export function AddScheduleForm({ missions, persist }: {
+  missions: ScheduledMission[];
+  persist: (next: ScheduledMission[]) => void;
+}) {
+  const { t } = useTranslation();
+  const rtl = useRtl();
+  const agents = useStore((s) => s.agents);
+  const [adding, setAdding] = useState(false);
+  const [mLabel, setMLabel] = useState('');
+  const [mInterval, setMInterval] = useState<number>(DEFAULT_INTERVAL_MS);
+  // null ⇒ the interval above is what runs. Non-null ⇒ days and a time do.
+  const [mWeekly, setMWeekly] = useState<WeeklyDraft | null>(null);
+  const [mTo, setMTo] = useState<string>('god');
+  const [mBody, setMBody] = useState('');
 
   const add = () => {
     if (!mLabel.trim() || !mBody.trim() || !whenIsUsable) return;
@@ -106,25 +155,8 @@ export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => voi
   /** A weekly draft with no days picked would never fire, so it cannot be saved. */
   const whenIsUsable = !mWeekly || weeklyIsUsable(mWeekly);
 
-  const targetName = (to: string) =>
-    to === 'broadcast' ? t('schedulesSection.everyone')
-      : to === 'god' ? (agents.find((a) => a.isGod)?.name ?? 'the orchestrator')
-        : agents.find((a) => a.id === to)?.name ?? to;
-
   return (
     <>
-      {missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}
-      {missions.map((m) => (
-        <MissionRow
-          key={m.id}
-          mission={m}
-          targetName={targetName}
-          agents={agents}
-          onPatch={(fields) => patch(m.id, fields)}
-          onDelete={() => remove(m.id)}
-        />
-      ))}
-
       {!adding && (
         <div style={{ marginTop: 8 }}>
           <PixelButton variant="secondary" size="sm" onClick={() => setAdding(true)}>{t('schedulesSection.addSchedule')}</PixelButton>
@@ -184,7 +216,7 @@ export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => voi
 
 interface RosterAgent { id: string; name: string; isGod?: boolean }
 
-function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
+export function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
   mission: ScheduledMission;
   targetName: (to: string) => string;
   agents: RosterAgent[];

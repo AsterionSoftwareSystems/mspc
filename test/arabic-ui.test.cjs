@@ -443,7 +443,10 @@ test('no Arabic string is left as its English source', () => {
     // t-520 stage 3: the Results view and its search box. es-AR is done; Arabic waits for a human.
     'commandCenter.memoryViews.results', 'commandCenter.memoryViews.searchPlaceholder',
     // t-520 stage 4: the WHOSE MEMORY chips. es-AR is done; Arabic waits for a human.
-    'commandCenter.memoryViews.whose', 'commandCenter.memoryViews.everyone'
+    'commandCenter.memoryViews.whose', 'commandCenter.memoryViews.everyone',
+    // t-546 stage 1: the Automations screen's title and filters. es-AR is done; Arabic waits for a human.
+    'triggersTab.automations', 'triggersTab.filterAll', 'triggersTab.filterScheduled', 'triggersTab.filterContext',
+    'triggersTab.filterWebhooks', 'triggersTab.filterOrganisation'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

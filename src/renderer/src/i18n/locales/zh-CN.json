@@ -1005,7 +1005,13 @@
     "organisation": "组织",
     "organisationBlurb": "让队友的 Munder Difflin 给你的发消息。",
     "channelWebhooks": "Webhook",
-    "channelSlack": "Slack"
+    "channelSlack": "Slack",
+    "automations": "Automations",
+    "filterAll": "All",
+    "filterScheduled": "Scheduled",
+    "filterContext": "Context",
+    "filterWebhooks": "Webhooks",
+    "filterOrganisation": "Organisation"
   },
   "orgSection": {
     "acceptMessages": "接受来自你组织的消息",

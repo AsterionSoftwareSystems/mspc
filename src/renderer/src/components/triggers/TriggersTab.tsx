@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SchedulesSection } from './SchedulesSection';
 import { ContextSection } from './ContextSection';
 import { WebhooksSection } from './WebhooksSection';
 import { OrgSection } from './OrgSection';
-import { Chip, Muted, Scroll, TriggerCard } from './ui';
+import { Muted, Scroll, TriggerCard } from './ui';
+import { AutomationsScreen } from './AutomationsScreen';
 import { useAppSkin } from '@/design/skin';
 
 /**
@@ -17,6 +18,11 @@ import { useAppSkin } from '@/design/skin';
  * summary chip; schedules opens expanded because it is the incumbent and the
  * office calendar deep-links here. Inside a card, each row collapses the same
  * way, so nothing is more than two disclosures from legible.
+ *
+ * t-546: under Pro the tab is the Automations screen (AutomationsScreen.tsx), one
+ * filterable list of every kind built from these same sections' pieces. Office
+ * keeps this exact stack. Nicolás's markup replaced the Pro-only status lines
+ * (t-533's Webhooks / Slack) with that screen's filter bar.
  */
 export function TriggersTab() {
   const { t } = useTranslation();
@@ -25,37 +31,11 @@ export function TriggersTab() {
   const [contextSummary, setContextSummary] = useState('');
   const [webhooksSummary, setWebhooksSummary] = useState('');
   const [orgSummary, setOrgSummary] = useState('');
-  // t-533 (B3, t512-backlog-jim.md item 6): Pro-only, one status line per
-  // channel, above the list (sec-04). Slack's own on/off state is config,
-  // read the same way FloorTab already reads costCapTokens etc.
-  const [slackEnabled, setSlackEnabled] = useState(false);
-  useEffect(() => {
-    window.cth.getConfig().then((c) => setSlackEnabled(c.slackEnabled ?? false)).catch(() => { /* noop */ });
-  }, []);
+
+  if (skin === 'professional') return <AutomationsScreen />;
 
   return (
     <Scroll>
-      {skin === 'professional' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
-          {/* Webhooks' own summary — the SAME "{{count}} · {{state}}" text its
-              own TriggerCard chip already shows (WebhooksSection.tsx), not a
-              second, independently-derived line. TriggerCard mounts its
-              children regardless of collapsed state, so this is populated
-              whether or not the Webhooks card has ever been opened. */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
-              {t('triggersTab.channelWebhooks')}
-            </span>
-            <Chip>{webhooksSummary}</Chip>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
-              {t('triggersTab.channelSlack')}
-            </span>
-            <Chip tone={slackEnabled ? 'on' : 'off'}>{slackEnabled ? t('common.on') : t('common.off')}</Chip>
-          </div>
-        </div>
-      )}
       <Muted>{t('triggersTab.intro')}</Muted>
       <div style={{ height: 8 }} />
 

@@ -78,33 +78,25 @@ test('t533 NEGATIVE CONTROL: without the railWaitingCount > 0 guard, an empty in
 
 const trSrc = read(TRIGGERS);
 
-test('t533: the status block is gated on skin===professional — Office/chill get neither line', () => {
-  const gateIdx = trSrc.indexOf("{skin === 'professional' && (");
-  assert.ok(gateIdx >= 0, 'the Pro-only gate must exist');
-  const closeIdx = trSrc.indexOf('\n      )}', gateIdx);
-  const block = trSrc.slice(gateIdx, closeIdx);
-  assert.match(block, /t\('triggersTab\.channelWebhooks'\)/);
-  assert.match(block, /t\('triggersTab\.channelSlack'\)/);
+// t-546 (Nicolás's markup, "like 0.5.2"): the Pro tab is now the Automations screen, and
+// his red mark REPLACED this Pro-only status block with that screen's filter bar. The
+// pins below say so; the two locale keys stay (see the i18n tests further down).
+test('t533 → t-546: under Pro the tab is the Automations screen; the Pro-only status lines are gone by design', () => {
+  assert.match(trSrc, /if \(skin === 'professional'\) return <AutomationsScreen \/>;/);
+  assert.doesNotMatch(trSrc, /t\('triggersTab\.channelWebhooks'\)|t\('triggersTab\.channelSlack'\)/, 'no status lines left in TriggersTab');
+  assert.doesNotMatch(trSrc, /slackEnabled/, 'the Slack line and its config read went with it');
 });
 
-test('t533: the webhooks line reuses WebhooksSection\'s OWN already-computed summary — not a second derivation', () => {
-  assert.match(trSrc, /<Chip>\{webhooksSummary\}<\/Chip>/);
-  // sanity: webhooksSummary really is populated from WebhooksSection's callback,
-  // not a local re-filter of webhookTriggers.
-  assert.doesNotMatch(trSrc, /webhookTriggers/, 'must not read the store directly for this line — reuse the section\'s own summary');
+test('t533: TriggersTab still never reads the webhook store itself; Office\'s Webhooks card keeps its own summary chip', () => {
+  assert.doesNotMatch(trSrc, /webhookTriggers/);
+  assert.match(trSrc, /summary=\{webhooksSummary\}/);
 });
 
-test('t533: the Slack line reads config.slackEnabled the same way FloorTab reads other config fields', () => {
-  assert.match(trSrc, /window\.cth\.getConfig\(\)\.then\(\(c\) => setSlackEnabled\(c\.slackEnabled \?\? false\)\)/);
-  assert.match(trSrc, /<Chip tone=\{slackEnabled \? 'on' : 'off'\}>\{slackEnabled \? t\('common\.on'\) : t\('common\.off'\)\}<\/Chip>/);
-});
-
-test('t533 NEGATIVE CONTROL: without the skin gate, the status lines would also render under Office', () => {
-  const gateIdx = trSrc.indexOf("{skin === 'professional' && (");
-  const tampered = trSrc.slice(0, gateIdx) + '{true && (' + trSrc.slice(gateIdx + "{skin === 'professional' && (".length);
-  assert.notEqual(tampered, trSrc, 'sanity: the substitution must find something to change');
-  assert.doesNotMatch(tampered, /\{skin === 'professional' && \(/,
-    'the tampered copy must no longer satisfy the real gate — proving Office exclusion is load-bearing');
+test('t-546 NEGATIVE CONTROL: without the Pro early return, Pro would render the Office stack again', () => {
+  const gate = "  if (skin === 'professional') return <AutomationsScreen />;\n";
+  const tampered = trSrc.replace(gate, '');
+  assert.notEqual(tampered, trSrc, 'sanity: the gate was found');
+  assert.doesNotMatch(tampered, /return <AutomationsScreen \/>/, 'the tampered copy fails the first pin above');
 });
 
 // ── i18n plumbing ────────────────────────────────────────────────────────────

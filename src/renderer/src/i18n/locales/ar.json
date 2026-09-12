@@ -1005,7 +1005,13 @@
     "organisation": "المؤسسة",
     "organisationBlurb": "دع نسخة Munder Difflin لدى زميلك تراسل نسختك.",
     "channelWebhooks": "خطّافات الويب",
-    "channelSlack": "Slack"
+    "channelSlack": "Slack",
+    "automations": "Automations",
+    "filterAll": "All",
+    "filterScheduled": "Scheduled",
+    "filterContext": "Context",
+    "filterWebhooks": "Webhooks",
+    "filterOrganisation": "Organisation"
   },
   "orgSection": {
     "acceptMessages": "قبول الرسائل من مؤسستك",

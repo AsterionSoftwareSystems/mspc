@@ -1005,7 +1005,13 @@
     "organisation": "ORGANIZACIÓN",
     "organisationBlurb": "Dejá que el Munder Difflin de un compañero le mande mensajes al tuyo.",
     "channelWebhooks": "WEBHOOKS",
-    "channelSlack": "Slack"
+    "channelSlack": "Slack",
+    "automations": "Automatizaciones",
+    "filterAll": "Todas",
+    "filterScheduled": "Programadas",
+    "filterContext": "Contexto",
+    "filterWebhooks": "Webhooks",
+    "filterOrganisation": "Organización"
   },
   "orgSection": {
     "acceptMessages": "Aceptar mensajes de tu organización",
