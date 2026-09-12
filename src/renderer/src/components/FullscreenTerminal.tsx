@@ -8,6 +8,7 @@ import { terminalInstanceKey } from './terminalRecovery';
 import { MessageQueueComposer } from './MessageQueueComposer';
 import { AgentControlStrip } from './AgentControlStrip';
 import { CommandCenterPanel, GLOBAL_NAV_TABS } from './CommandCenterPanel';
+import { useHiveTasks, waitsOnHuman } from './TasksKanban';
 import { EditAgentModal } from './EditAgentModal';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { RecoverAgentModal } from './RecoverAgentModal';
@@ -199,6 +200,12 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
   // history item appears/disappears in lockstep with CC's own tab.
   const openGodTab = useStore(s => s.openGodTab);
   const showTriggerHistory = useStore(triggerHistoryVisible);
+  // t-533 (B3, t512-backlog-jim.md item 6): the rail's own "ask me" badge —
+  // the SAME shared ledger subscription CommandCenterPanel's header already
+  // holds (t-516's refcounted interval: one more subscriber, not a new
+  // poller) and the SAME waitsOnHuman predicate t-511 stage 3 exports.
+  const railTasks = useHiveTasks();
+  const railWaitingCount = railTasks.filter(waitsOnHuman).length;
   // Owned HERE, not in Header, purely so the Esc handler below can see it:
   // Esc closing the dialog must not also throw you out of focus mode.
   // t-479: an id, not a boolean — the roster's quick edit opens ANY row's
@@ -579,6 +586,25 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                         }}
                       >
                         <Icon name={tb.icon} /> {t(tb.labelKey)}
+                        {/* t-533: the ask-me rail item's own count badge —
+                            sec-04's "Ask me · N" pattern, minimal (no unified
+                            Inbox screen — that's a separate product decision). */}
+                        {tb.key === 'human' && railWaitingCount > 0 && (
+                          <span
+                            aria-label={railWaitingCount === 1
+                              ? t('fullscreenTerminal.askMeWaitingAria', { count: railWaitingCount })
+                              : t('fullscreenTerminal.askMeWaitingAriaPlural', { count: railWaitingCount })}
+                            style={{
+                              marginLeft: 'auto', minWidth: 16, height: 16, padding: '0 4px',
+                              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                              borderRadius: 'var(--cth-radius-pill, 999px)',
+                              background: 'var(--cth-coral)', color: 'var(--cth-on-accent)',
+                              fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 700, lineHeight: 1
+                            }}
+                          >
+                            {railWaitingCount}
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SchedulesSection } from './SchedulesSection';
 import { ContextSection } from './ContextSection';
 import { WebhooksSection } from './WebhooksSection';
 import { OrgSection } from './OrgSection';
-import { Muted, Scroll, TriggerCard } from './ui';
+import { Chip, Muted, Scroll, TriggerCard } from './ui';
+import { useAppSkin } from '@/design/skin';
 
 /**
  * TRIGGERS — every way the floor gets woken up without a human typing, in one
@@ -19,13 +20,42 @@ import { Muted, Scroll, TriggerCard } from './ui';
  */
 export function TriggersTab() {
   const { t } = useTranslation();
+  const skin = useAppSkin();
   const [schedulesSummary, setSchedulesSummary] = useState('');
   const [contextSummary, setContextSummary] = useState('');
   const [webhooksSummary, setWebhooksSummary] = useState('');
   const [orgSummary, setOrgSummary] = useState('');
+  // t-533 (B3, t512-backlog-jim.md item 6): Pro-only, one status line per
+  // channel, above the list (sec-04). Slack's own on/off state is config,
+  // read the same way FloorTab already reads costCapTokens etc.
+  const [slackEnabled, setSlackEnabled] = useState(false);
+  useEffect(() => {
+    window.cth.getConfig().then((c) => setSlackEnabled(c.slackEnabled ?? false)).catch(() => { /* noop */ });
+  }, []);
 
   return (
     <Scroll>
+      {skin === 'professional' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
+          {/* Webhooks' own summary — the SAME "{{count}} · {{state}}" text its
+              own TriggerCard chip already shows (WebhooksSection.tsx), not a
+              second, independently-derived line. TriggerCard mounts its
+              children regardless of collapsed state, so this is populated
+              whether or not the Webhooks card has ever been opened. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
+              {t('triggersTab.channelWebhooks')}
+            </span>
+            <Chip>{webhooksSummary}</Chip>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
+              {t('triggersTab.channelSlack')}
+            </span>
+            <Chip tone={slackEnabled ? 'on' : 'off'}>{slackEnabled ? t('common.on') : t('common.off')}</Chip>
+          </div>
+        </div>
+      )}
       <Muted>{t('triggersTab.intro')}</Muted>
       <div style={{ height: 8 }} />
 

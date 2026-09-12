@@ -997,7 +997,9 @@
     "webhooks": "خطّافات الويب",
     "webhooksBlurb": "دع نظامًا خارجيًا يرسل العمل إليك.",
     "organisation": "المؤسسة",
-    "organisationBlurb": "دع نسخة Munder Difflin لدى زميلك تراسل نسختك."
+    "organisationBlurb": "دع نسخة Munder Difflin لدى زميلك تراسل نسختك.",
+    "channelWebhooks": "خطّافات الويب",
+    "channelSlack": "Slack"
   },
   "orgSection": {
     "acceptMessages": "قبول الرسائل من مؤسستك",
@@ -1202,7 +1204,9 @@
     "openTerminalTip": "افتح تطبيق الطرفية في نظامك عند {{cwd}} — صدفة عادية داخل مجلد هذا الوكيل، منفصلة عن طرفيته الخاصة.",
     "openTerminalAria": "افتح طرفية نظام في مجلد هذا الوكيل",
     "editTip": "Edit {{name}}: their name and face, which engine they run on, and the briefing that tells them what they are for.",
-    "editAria": "Edit {{name}}"
+    "editAria": "Edit {{name}}",
+    "askMeWaitingAria": "{{count}} question waiting for your answer",
+    "askMeWaitingAriaPlural": "{{count}} questions waiting for your answer"
   },
   "memoryPanel": {
     "pill": "🧠 الذاكرة",

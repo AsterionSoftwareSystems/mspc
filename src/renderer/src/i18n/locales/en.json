@@ -997,7 +997,9 @@
     "webhooks": "WEBHOOKS",
     "webhooksBlurb": "Let an outside system post work in.",
     "organisation": "ORGANISATION",
-    "organisationBlurb": "Let a teammate's Munder Difflin message yours."
+    "organisationBlurb": "Let a teammate's Munder Difflin message yours.",
+    "channelWebhooks": "WEBHOOKS",
+    "channelSlack": "Slack"
   },
   "orgSection": {
     "acceptMessages": "Accept messages from your organisation",
@@ -1202,7 +1204,9 @@
     "openTerminalTip": "Open your system terminal app in {{cwd}} — a normal shell in this agent's folder, separate from the agent's own terminal.",
     "openTerminalAria": "Open a system terminal in this agent's folder",
     "editTip": "Edit {{name}}: their name and face, which engine they run on, and the briefing that tells them what they are for.",
-    "editAria": "Edit {{name}}"
+    "editAria": "Edit {{name}}",
+    "askMeWaitingAria": "{{count}} question waiting for your answer",
+    "askMeWaitingAriaPlural": "{{count}} questions waiting for your answer"
   },
   "memoryPanel": {
     "pill": "🧠 memory",

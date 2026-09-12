@@ -336,7 +336,8 @@ test('no Arabic string is left as its English source', () => {
     'addAgent.projectPlaceholder',           // /path/to/your/project — a filesystem path
     'onboarding.home.placeholder',           // /path/to/HarnessAgents — same
     'mcpDefaults.toggleNote',                // "{{id}}: {{state}}" — pure interpolation
-    'webhooksSection.summary'                // "{{count}} · {{state}}" — same
+    'webhooksSection.summary',               // "{{count}} · {{state}}" — same
+    'triggersTab.channelSlack'               // product name, same convention as settings.connections.slack
   ]);
   // PENDING HUMAN TRANSLATION, declared (t-437). The English was fixed at the
   // source for all four locales at once — per-platform splits and rewrites of
@@ -430,7 +431,9 @@ test('no Arabic string is left as its English source', () => {
     // t-517b (S3, t512-backlog-jim.md item 7): the kanban agent-filter chips.
     'kanban.filterGroupAria', 'kanban.filterAll', 'kanban.filterArchived',
     // t-520 stage 1: the Pro Memory screen's Graph | List switcher. es-AR is done; Arabic waits for a human.
-    'commandCenter.memoryViews.label', 'commandCenter.memoryViews.graph', 'commandCenter.memoryViews.list', 'commandCenter.memoryHeader'
+    'commandCenter.memoryViews.label', 'commandCenter.memoryViews.graph', 'commandCenter.memoryViews.list', 'commandCenter.memoryHeader',
+    // t-533 (B3, t512-backlog-jim.md item 6): the ask-me rail badge's aria label. es-AR is done; Arabic waits for a human.
+    'fullscreenTerminal.askMeWaitingAria', 'fullscreenTerminal.askMeWaitingAriaPlural'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

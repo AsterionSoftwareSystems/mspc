@@ -997,7 +997,9 @@
     "webhooks": "WEBHOOKS",
     "webhooksBlurb": "Dejá que un sistema de afuera mande trabajo.",
     "organisation": "ORGANIZACIÓN",
-    "organisationBlurb": "Dejá que el Munder Difflin de un compañero le mande mensajes al tuyo."
+    "organisationBlurb": "Dejá que el Munder Difflin de un compañero le mande mensajes al tuyo.",
+    "channelWebhooks": "WEBHOOKS",
+    "channelSlack": "Slack"
   },
   "orgSection": {
     "acceptMessages": "Aceptar mensajes de tu organización",
@@ -1202,7 +1204,9 @@
     "openTerminalTip": "Abrí la app de terminal de tu sistema en {{cwd}} — una shell común en la carpeta de este agente, aparte de la terminal propia del agente.",
     "openTerminalAria": "Abrir una terminal del sistema en la carpeta de este agente",
     "editTip": "Editá a {{name}}: su nombre y su cara, en qué motor corre y la consigna que le dice para qué está.",
-    "editAria": "Editar a {{name}}"
+    "editAria": "Editar a {{name}}",
+    "askMeWaitingAria": "{{count}} pregunta esperando tu respuesta",
+    "askMeWaitingAriaPlural": "{{count}} preguntas esperando tu respuesta"
   },
   "memoryPanel": {
     "pill": "🧠 memoria",

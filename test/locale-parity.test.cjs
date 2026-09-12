@@ -123,7 +123,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // (21 keys in a new section).
   // 1448 → 1449 (t-520 stage 2): the Pro Memory screen's header count,
   // `commandCenter.memoryHeader` (+1, same section).
-  assert.equal(EN_KEYS.length, 1449, 'the key count is pinned so a silent gain or loss is visible');
+  // 1449 → 1453 (t-533, B3, t512-backlog-jim.md item 6): the triggers
+  // channel status lines (`triggersTab.channelWebhooks`/`channelSlack`) and
+  // the ask-me rail badge's aria label
+  // (`fullscreenTerminal.askMeWaitingAria`/`askMeWaitingAriaPlural`) (+4,
+  // both existing sections).
+  assert.equal(EN_KEYS.length, 1453, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 56, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
