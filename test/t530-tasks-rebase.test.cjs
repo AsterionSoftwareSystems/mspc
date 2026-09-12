@@ -112,3 +112,33 @@ test('without another writer, writeTasks writes exactly the plain merge and logs
   const log = fs.existsSync(path.join(root, 'log.jsonl')) ? fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8') : '';
   assert.doesNotMatch(log, /"tasks-write-rebased"/);
 });
+
+// Stanley's review of 94aeb2f (B1): the corrupt-ledger refusal INSIDE the rebase
+// loop had no test that failed without it. Without it, an unrestorable ledger
+// reads as empty, the rebase takes every card as deleted by the other writer, and
+// a shrunken ledger is written over the corruption: t-529's W2 loss, back through
+// the new path.
+test('a ledger corrupted mid-write that cannot be restored is refused inside the rebase, never overwritten with a shrunken one', (t) => {
+  const { hive, p, root } = hiveWith(t, [{ id: 'a', status: 'todo' }, { id: 'b', status: 'todo', result: 'keep me' }]);
+  hive.writeTasks([{ id: 'a', status: 'todo' }, { id: 'b', status: 'todo', result: 'keep me' }]); // the hive repo now exists, with this ledger in HEAD
+  const real = L.mergeTaskLedger;
+  let fired = false;
+  L.mergeTaskLedger = function (...args) {
+    if (!fired) {
+      fired = true;
+      fs.writeFileSync(p, '{ "tasks": [ {"id": "a"'); // torn by another writer
+      fs.rmSync(path.join(root, '.git'), { recursive: true, force: true }); // and nothing to restore it from
+    }
+    return real.apply(this, args);
+  };
+  t.after(() => { L.mergeTaskLedger = real; });
+
+  hive.writeTasks([{ id: 'a', status: 'doing' }, { id: 'b', status: 'todo' }]);
+
+  const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
+  assert.match(log, /"tasks-write-refused"/);
+  assert.ok(!fs.existsSync(p), 'nothing was written in place of the corrupt ledger');
+  const asides = fs.readdirSync(root).filter((f) => f.startsWith('tasks.json.corrupt-'));
+  assert.equal(asides.length, 1);
+  assert.equal(fs.readFileSync(path.join(root, asides[0]), 'utf8'), '{ "tasks": [ {"id": "a"', 'the corrupt bytes are kept aside');
+});
