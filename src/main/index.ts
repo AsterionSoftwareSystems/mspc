@@ -5337,6 +5337,8 @@ function bootstrapHiveServices(): void {
   });
   control.replaceAutoDeliveryPauses(readConfig().autoDeliveryPausedAgents ?? []);
   archiveOrphanedAgents(); // #57/#58: archive stale archived:false entries with no live PTY
+  // t-524: a closing time from the previous run is over; tell its recipients once (closingTime.ts).
+  try { const told = closingTime.settleAfterRestart(); if (told.length) console.log('[closing-time] new-shift note to', told.join(', ')); } catch (e) { console.error('[closing-time] settle:', e); }
   hive.startRouter();
   startEphemeralWorkerWatcher(); // poll HIVE_ROOT/spawn-requests → ephemeral workers
   // Phase 2: the loopback secret broker. Bind it BEFORE workers spawn so each spawn can

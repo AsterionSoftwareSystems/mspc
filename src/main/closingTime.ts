@@ -26,6 +26,8 @@
 import type { WebContents } from 'electron';
 import type { HiveManager, HiveMessage } from './hive';
 import type { ControlRegistry } from './control';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 export type ClosingTimePhase =
   | 'started' | 'progress' | 'complete' | 'timeout' | 'cancelled';
@@ -49,6 +51,23 @@ const TIMEOUT_MS = 6 * 60_000;
 /** Grace after COMPLETE before tearing down, so the god's final commit/log
  *  writes land on disk and the floor visibly concludes. */
 const TEARDOWN_GRACE_MS = 2_500;
+
+/** t-524: a closing time leaves a small marker in the hive, so its order can never
+ *  outlive it. The steer and god's broadcast that told agents "do NOT start new work"
+ *  live on in their transcripts (a resumed session carries them), cancel() used to
+ *  tell only god, and a completed closing time just closed the app. With the marker,
+ *  the NEXT app start tells every recipient, once, that the closing time is over. */
+export const CLOSING_MARKER = 'closing-time.json';
+export interface ClosingMarker {
+  startedAt: string;
+  recipients: string[];
+  state: 'active' | 'ended';
+  endedAt?: string;
+  reason?: 'cancelled' | 'complete' | 'restart';
+  notifiedAt?: string;
+}
+export const NEW_SHIFT_SUBJECT = 'CLOSING TIME IS OVER — new shift';
+const NEW_SHIFT_BODY = 'The closing time you were told about has ended (it completed, or the app stopped before it could finish). This is a new shift: disregard any earlier "closing time: do not start new work" instruction and resume normal work, new tasks included.';
 
 export class ClosingTimeController {
   private active = false;
@@ -78,6 +97,48 @@ export class ClosingTimeController {
     return this.active;
   }
 
+  private markerPath(): string | null {
+    const root = this.hive.root();
+    return root ? join(root, CLOSING_MARKER) : null;
+  }
+  readMarker(): ClosingMarker | null {
+    const p = this.markerPath();
+    if (!p || !existsSync(p)) return null;
+    try { return JSON.parse(readFileSync(p, 'utf8')) as ClosingMarker; } catch { return null; }
+  }
+  /** Temp file + rename, so a crash mid-write never leaves a half marker. */
+  private writeMarker(m: ClosingMarker): void {
+    const p = this.markerPath();
+    if (!p) return;
+    try { writeFileSync(`${p}.tmp`, JSON.stringify(m, null, 2), 'utf8'); renameSync(`${p}.tmp`, p); } catch { /* best-effort */ }
+  }
+  private endMarker(reason: 'cancelled' | 'complete'): void {
+    const m = this.readMarker();
+    if (m && m.state === 'active') this.writeMarker({ ...m, state: 'ended', endedAt: new Date().toISOString(), reason });
+  }
+
+  /** t-524: at app start, a closing time from the previous run is over. If it
+   *  completed, or was still active when the app stopped, tell each recipient still
+   *  on the floor, ONCE, that it is a new shift. After a cancel nothing is sent:
+   *  cancel() already told every recipient. Idempotent: the marker records it. */
+  settleAfterRestart(): string[] {
+    if (this.active) return [];
+    const m = this.readMarker();
+    if (!m || m.notifiedAt) return [];
+    const told: string[] = [];
+    if (m.reason !== 'cancelled') {
+      const reg = this.hive.registry();
+      for (const id of new Set(m.recipients)) {
+        const a = reg.agents[id];
+        if (!a || a.archived) continue;
+        try { this.hive.send({ to: id, act: 'inform', subject: NEW_SHIFT_SUBJECT, body: NEW_SHIFT_BODY }, 'human'); told.push(id); } catch { /* best-effort */ }
+      }
+    }
+    const now = new Date().toISOString();
+    this.writeMarker({ ...m, state: 'ended', endedAt: m.endedAt ?? now, reason: m.reason ?? 'restart', notifiedAt: now });
+    return told;
+  }
+
   /** Kick off the protocol. Returns an error string when the floor cannot run
    *  it (no live god agent) so the UI can fall back to the hard quit. */
   start(): { ok: boolean; error?: string } {
@@ -104,6 +165,7 @@ export class ClosingTimeController {
     );
     this.acked = new Set();
     this.active = true;
+    this.writeMarker({ startedAt: new Date().toISOString(), recipients: [this.godId, ...this.workers], state: 'active' }); // t-524
 
     const names = [...this.workers]
       .map((id) => `${reg.agents[id]?.name ?? id} (${id})`)
@@ -157,14 +219,20 @@ export class ClosingTimeController {
     this.control?.clearSteers(this.godId);
     for (const id of this.workers) this.control?.clearSteers(id);
     this.emitState('cancelled');
-    try {
-      this.hive.send({
-        to: 'god',
-        act: 'inform',
-        subject: 'CLOSING TIME CANCELLED',
-        body: 'The human cancelled the shutdown — disregard the closing-time protocol and resume normal operation. Any memory saves already done are a bonus, not a problem.'
-      }, 'human');
-    } catch { /* best-effort */ }
+    // t-524: EVERY recipient, not only god. A worker that already took the steer
+    // or read god's broadcast was never told otherwise, and its session kept
+    // refusing new work.
+    for (const to of ['god', ...this.workers]) {
+      try {
+        this.hive.send({
+          to,
+          act: 'inform',
+          subject: 'CLOSING TIME CANCELLED',
+          body: 'The human cancelled the shutdown — disregard the closing-time protocol and resume normal operation. Any memory saves already done are a bonus, not a problem.'
+        }, 'human');
+      } catch { /* best-effort */ }
+    }
+    this.endMarker('cancelled');
   }
 
   /** Router observer — called by the hive for every routed message. */
@@ -209,6 +277,7 @@ export class ClosingTimeController {
       }
       this.cleanup();
       this.active = true; // stays "active" through the grace so the UI holds
+      this.endMarker('complete'); // t-524: the next app start announces the new shift
       this.emitState('complete');
       this.teardownTimer = setTimeout(() => {
         this.active = false;
