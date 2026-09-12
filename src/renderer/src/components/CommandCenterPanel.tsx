@@ -1392,7 +1392,7 @@ function ArchivedSection() {
  *  Defined here beside MemoryTab rather than in a new file: several test
  *  harnesses render this panel with every child import stubbed, and a new
  *  import would break each of them. */
-export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
+export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who, onWho }: {
   godId: string;
   view: 'graph' | 'list';
   onView: (view: 'graph' | 'list') => void;
@@ -1415,6 +1415,27 @@ export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
       .then((pairs) => { if (alive) { setMemories(Object.fromEntries(pairs)); setMemoriesLoaded(true); } });
     return () => { alive = false; };
   }, [agentIds]);
+  // t-520 stage 3 (§D.3): Results is the third view. It is not a tab: the
+  // header's one search box opens it, and Graph or List (the rail's two tabs)
+  // close it, so the tabs and those two views stay 1:1.
+  const [resultsOpen, setResultsOpen] = useState(false);
+  useEffect(() => { setResultsOpen(false); }, [tabView]);
+  const view: 'graph' | 'list' | 'results' = resultsOpen ? 'results' : tabView;
+  const onView = (v: 'graph' | 'list' | 'results') => {
+    if (v === 'results') { setResultsOpen(true); return; }
+    setResultsOpen(false);
+    onTabView(v);
+  };
+  // The one box fires BOTH existing engines, the same two MemoryTab runs.
+  const [query, setQuery] = useState('');
+  const text = useTextSearch();
+  const semantic = useSemanticSearch();
+  const searchAll = () => {
+    if (!query.trim()) return;
+    setResultsOpen(true);
+    text.run(query);
+    semantic.run(query);
+  };
   const [log, setLog] = useState<MessageLogEntry[]>([]);
   const refreshLog = useCallback(async () => {
     try { setLog((await window.cth.hiveLog(200)) as MessageLogEntry[]); } catch { /* keep the last log */ }
@@ -1425,9 +1446,10 @@ export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
     const timer = setInterval(whenVisible(refreshLog), 5000);
     return () => clearInterval(timer);
   }, [view, refreshLog]);
-  const views: Array<{ key: 'graph' | 'list'; label: string }> = [
+  const views: Array<{ key: 'graph' | 'list' | 'results'; label: string }> = [
     { key: 'graph', label: t('commandCenter.memoryViews.graph') },
-    { key: 'list', label: t('commandCenter.memoryViews.list') }
+    { key: 'list', label: t('commandCenter.memoryViews.list') },
+    { key: 'results', label: t('commandCenter.memoryViews.results') }
   ];
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -1435,6 +1457,20 @@ export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
         <span data-memory-counts style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
           {memoriesLoaded ? t('commandCenter.memoryHeader', { topics: topicTotalOf(memories), agents: agents.length }) : ''}
         </span>
+        <div style={{ display: 'flex', gap: 6, flex: 1, maxWidth: 420 }}>
+          <input
+            data-memory-search
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (isComposingKey(e)) return; if (e.key === 'Enter') searchAll(); }}
+            placeholder={t('commandCenter.memoryViews.searchPlaceholder')}
+            aria-label={t('commandCenter.memoryViews.searchPlaceholder')}
+            style={{ ...textareaStyle, height: 30 }}
+          />
+          <PixelButton variant="primary" size="sm" onClick={searchAll} disabled={text.busy || semantic.busy || !query.trim()}>
+            {text.busy || semantic.busy ? '…' : t('common.search')}
+          </PixelButton>
+        </div>
         <div role="tablist" aria-label={t('commandCenter.memoryViews.label')} style={memoryViewSwitcher}>
           {views.map((v) => (
             <button
@@ -1459,8 +1495,24 @@ export function FusedMemoryScreen({ godId, view, onView, who, onWho }: {
           memories={memoriesLoaded ? memories : undefined}
           onJumpToMemory={(id) => { onWho(id); onView('list'); }}
         />
-      ) : (
+      ) : view === 'list' ? (
         <MemoryTab godId={godId} who={who} onWho={onWho} />
+      ) : (
+        <Scroll>
+          {/* Each engine's results under its own label, the labels MemoryTab uses. */}
+          <div data-results-engine="text">
+            <Section title={t('commandCenter.textSearch')}>
+              {text.busy ? <Muted>…</Muted> : !text.searched && <Muted>{t('commandCenter.textSearchPlaceholder')}</Muted>}
+              <TextSearchResults results={text.results} searched={text.searched} />
+            </Section>
+          </div>
+          <div data-results-engine="semantic">
+            <Section title={t('commandCenter.semanticSearch')}>
+              {semantic.busy ? <Muted>…</Muted> : !semantic.out && <Muted>{t('commandCenter.semanticPlaceholder')}</Muted>}
+              {semantic.out && <Pre>{semantic.out}</Pre>}
+            </Section>
+          </div>
+        </Scroll>
       )}
     </div>
   );
@@ -1488,36 +1540,17 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
   const setWho = onWho ?? setInternalWho;
   const [mem, setMem] = useState('');
   const [query, setQuery] = useState('');
-  const [searchOut, setSearchOut] = useState('');
-  const [busy, setBusy] = useState(false);
+  const semantic = useSemanticSearch();
   // Full-text search across hive files (board, tasks, memory) — additive.
   const [textQuery, setTextQuery] = useState('');
-  const [textResults, setTextResults] = useState<Array<{ source: string; excerpt: string }>>([]);
-  const [textSearched, setTextSearched] = useState(false);
-  const [textBusy, setTextBusy] = useState(false);
+  const text = useTextSearch();
 
   useEffect(() => {
     window.cth.hiveMemory(who).then(setMem).catch(() => setMem(''));
   }, [who]);
 
-  const search = async () => {
-    if (!query.trim()) return;
-    setBusy(true);
-    try {
-      const res = await window.cth.searchMemory(query.trim());
-      setSearchOut(res.ok ? (res.output || t('commandCenter.searchNoMatch')) : `${t('commandCenter.dispatchFailed', { error: res.error })}`);
-    } finally { setBusy(false); }
-  };
-
-  const textSearch = async () => {
-    if (!textQuery.trim()) return;
-    setTextBusy(true);
-    try {
-      const res = await window.cth.textSearch(textQuery.trim());
-      setTextResults(res.ok ? res.results.slice(0, 10) : []);
-    } catch { setTextResults([]); }
-    finally { setTextBusy(false); setTextSearched(true); }
-  };
+  const search = () => semantic.run(query);
+  const textSearch = () => text.run(textQuery);
 
   return (
     <Scroll>
@@ -1530,21 +1563,11 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
             placeholder={t('commandCenter.textSearchPlaceholder')}
             style={{ ...textareaStyle, height: 30 }}
           />
-          <PixelButton variant="primary" size="sm" onClick={textSearch} disabled={textBusy || !textQuery.trim()}>
-            {textBusy ? '…' : t('common.search')}
+          <PixelButton variant="primary" size="sm" onClick={textSearch} disabled={text.busy || !textQuery.trim()}>
+            {text.busy ? '…' : t('common.search')}
           </PixelButton>
         </div>
-        {textResults.length > 0 && (
-          <div style={{ marginTop: 6 }}>
-            {textResults.map((r, i) => (
-              <div key={i} style={{ marginBottom: 4 }}>
-                <div style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{r.source}</div>
-                <Pre>{r.excerpt}</Pre>
-              </div>
-            ))}
-          </div>
-        )}
-        {textSearched && textResults.length === 0 && <Muted>{t('commandCenter.nothingMatched')}</Muted>}
+        <TextSearchResults results={text.results} searched={text.searched} />
       </Section>
 
       <Section title={t('commandCenter.semanticSearch')}>
@@ -1556,11 +1579,11 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
             placeholder={t('commandCenter.semanticPlaceholder')}
             style={{ ...textareaStyle, height: 30 }}
           />
-          <PixelButton variant="primary" size="sm" onClick={search} disabled={busy || !query.trim()}>
-            {busy ? '…' : t('common.search')}
+          <PixelButton variant="primary" size="sm" onClick={search} disabled={semantic.busy || !query.trim()}>
+            {semantic.busy ? '…' : t('common.search')}
           </PixelButton>
         </div>
-        {searchOut && <Pre>{searchOut}</Pre>}
+        {semantic.out && <Pre>{semantic.out}</Pre>}
       </Section>
 
       <Section title={t('commandCenter.memoryFile')}>
@@ -1570,6 +1593,59 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
         <Pre>{mem || t('commandCenter.noMemory')}</Pre>
       </Section>
     </Scroll>
+  );
+}
+
+// t-520 stage 3 (§D.3): MemoryTab's two searches, moved out as they were so the
+// Pro Results view can drive both from its one box. MemoryTab still renders both
+// of its sections, in both skins.
+function useTextSearch() {
+  const [results, setResults] = useState<Array<{ source: string; excerpt: string }>>([]);
+  const [searched, setSearched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async (q: string) => {
+    if (!q.trim()) return;
+    setBusy(true);
+    try {
+      const res = await window.cth.textSearch(q.trim());
+      setResults(res.ok ? res.results.slice(0, 10) : []);
+    } catch { setResults([]); }
+    finally { setBusy(false); setSearched(true); }
+  };
+  return { results, searched, busy, run };
+}
+
+function useSemanticSearch() {
+  const { t } = useTranslation();
+  const [out, setOut] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async (q: string) => {
+    if (!q.trim()) return;
+    setBusy(true);
+    try {
+      const res = await window.cth.searchMemory(q.trim());
+      setOut(res.ok ? (res.output || t('commandCenter.searchNoMatch')) : `${t('commandCenter.dispatchFailed', { error: res.error })}`);
+    } finally { setBusy(false); }
+  };
+  return { out, busy, run };
+}
+
+function TextSearchResults({ results, searched }: { results: Array<{ source: string; excerpt: string }>; searched: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {results.length > 0 && (
+        <div style={{ marginTop: 6 }}>
+          {results.map((r, i) => (
+            <div key={i} style={{ marginBottom: 4 }}>
+              <div style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{r.source}</div>
+              <Pre>{r.excerpt}</Pre>
+            </div>
+          ))}
+        </div>
+      )}
+      {searched && results.length === 0 && <Muted>{t('commandCenter.nothingMatched')}</Muted>}
+    </>
   );
 }
 

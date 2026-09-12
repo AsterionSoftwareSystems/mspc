@@ -103,7 +103,10 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // topicTotalOf import, the one-time memory load, the header count span, memories={...}).
 // t-524 stage 2 fix: re-pinned for god's "recover…" in CommandCenterPanel (9 lines;
 // the reconstruction differs from fac2fc7's only by them, checked with a line diff).
-const PRE_T517A_SHA256 = '6c8ec7053928946dc19ed2b19231619da05aeea9a2871c3267766db6e8174954'; // sha256 of 242834d's whole CommandCenterPanel.tsx
+// t-520 stage 3 (the Pro Memory screen's Results view): re-pinned. The reconstruction of
+// 12eb11b's file and of this one differ ONLY by stage 3's hunks (MemoryTab's two searches
+// moved into useTextSearch/useSemanticSearch/TextSearchResults; FusedMemoryScreen's box and view).
+const PRE_T517A_SHA256 = '1ed72527c9069d82ef3f0f8dfad2c07ce880102cdbe7755666fa47fb61a47cfd'; // sha256 of 242834d's whole CommandCenterPanel.tsx
 
 function reconstructPreT517a(source) {
   let s = source;

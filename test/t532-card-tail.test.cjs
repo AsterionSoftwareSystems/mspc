@@ -17,7 +17,10 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/compone
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // t-524 stage 2 fix: god's "recover…" in CommandCenterPanel: re-pinned (the value differs from HEAD's only by 9
 // lines this unit inserts; checked at build time by repinCC).
-const PRE_T532_SHA256 = 'cd183b93ff0f5c31abd7f2dd5e581f48844e686d1ddc057ee5792f335cf027ea';
+// t-520 stage 3 (the Pro Memory screen's Results view): re-pinned. The reconstruction of
+// 12eb11b's file and of this one differ ONLY by stage 3's hunks (MemoryTab's two searches
+// moved into useTextSearch/useSemanticSearch/TextSearchResults; FusedMemoryScreen's box and view).
+const PRE_T532_SHA256 = 'f5b0bd5e146473852f440375bb8551d9ee377e5357d00b0314eaa090ce518a97';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';

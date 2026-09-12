@@ -453,7 +453,9 @@
     "memoryViews": {
       "label": "Memory views",
       "graph": "Graph",
-      "list": "List"
+      "list": "List",
+      "results": "Results",
+      "searchPlaceholder": "Search every agent's memory…"
     },
     "screenSubtitle": {
       "floor": "{{agents}} agents · {{tokens}} tok",

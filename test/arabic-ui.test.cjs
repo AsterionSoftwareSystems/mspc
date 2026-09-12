@@ -435,7 +435,9 @@ test('no Arabic string is left as its English source', () => {
     // t-520 stage 1: the Pro Memory screen's Graph | List switcher. es-AR is done; Arabic waits for a human.
     'commandCenter.memoryViews.label', 'commandCenter.memoryViews.graph', 'commandCenter.memoryViews.list', 'commandCenter.memoryHeader',
     // t-533 (B3, t512-backlog-jim.md item 6): the ask-me rail badge's aria label. es-AR is done; Arabic waits for a human.
-    'fullscreenTerminal.askMeWaitingAria', 'fullscreenTerminal.askMeWaitingAriaPlural'
+    'fullscreenTerminal.askMeWaitingAria', 'fullscreenTerminal.askMeWaitingAriaPlural',
+    // t-520 stage 3: the Results view and its search box. es-AR is done; Arabic waits for a human.
+    'commandCenter.memoryViews.results', 'commandCenter.memoryViews.searchPlaceholder'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];
