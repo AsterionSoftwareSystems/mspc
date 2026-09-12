@@ -106,6 +106,9 @@ test('without a crash every write lands, and nothing is left beside the files', 
 test('no site writes registry.json or fleet.json in place', () => {
   assert.doesNotMatch(SRC, /this\.writeJson\((join\(root, 'registry\.json'\)|fleetPath|registry,)/);
   assert.doesNotMatch(SRC, /writeFileSync\(join\(root, 'fleet\.json'\)/);
-  const helper = SRC.slice(SRC.indexOf('private atomicWriteJson('));
-  assert.match(helper.slice(0, 400), /rmSync\(tmp/, 'the helper removes its temp file when a write fails');
+  // The whole method, signature to closing brace: a fixed character window broke
+  // as soon as the helper grew a parameter (t-529b's mode option).
+  const start = SRC.indexOf('private atomicWriteJson(');
+  const helper = SRC.slice(start, SRC.indexOf('\n  }\n', start) + 4);
+  assert.match(helper, /rmSync\(tmp/, 'the helper removes its temp file when a write fails');
 });
