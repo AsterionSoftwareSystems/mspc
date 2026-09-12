@@ -27,8 +27,21 @@ const ROOT = path.join(__dirname, '..');
 
 /** Boot i18n in a fresh process with a stubbed OS locale + saved choice. */
 function startupLanguage({ osLanguage, saved }) {
+  // t-527 (Electron 43 / Node 22 probe): Node >=21 ships its own built-in
+  // global `navigator` (the experimental Navigator API). A plain
+  // `globalThis.navigator = {...}` silently no-ops against it (assignment to
+  // a non-writable global fails quietly in non-strict eval), so every
+  // scenario here started reading Node's OWN navigator.language (which
+  // resolves from the real OS locale) instead of the stub, once run under
+  // Node 22 — not an Electron 43 issue, and not a real regression: the
+  // renderer's actual `navigator` is always Chromium's native one, never
+  // Node's. `Object.defineProperty` with `configurable: true` overrides it
+  // (or removes it, via `delete`, for the "no navigator" case) under BOTH
+  // Node 20 (which has no built-in navigator to begin with) and Node 22.
   const script = `
-    globalThis.navigator = ${osLanguage === undefined ? 'undefined' : `{ language: ${JSON.stringify(osLanguage)} }`};
+    ${osLanguage === undefined
+      ? 'delete globalThis.navigator;'
+      : `Object.defineProperty(globalThis, 'navigator', { value: { language: ${JSON.stringify(osLanguage)} }, configurable: true });`}
     globalThis.window = { localStorage: {
       getItem: () => ${saved === undefined ? 'null' : JSON.stringify(saved)},
       setItem: () => {}
