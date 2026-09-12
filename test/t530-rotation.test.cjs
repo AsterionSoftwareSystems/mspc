@@ -166,3 +166,42 @@ test('an active file replaced by another is refolded from the oldest archive, ne
   assert.equal(totals.usdFor('a'), 4);
   assert.equal(totals.usdFor('b'), 2);
 });
+
+// Stanley's review of d97532b (B1): the fold's inode check had no test that
+// would fail without it. The "replaced by another" test above passed by luck,
+// because what a blind continuation skipped was lower than what it read next.
+test('an active file replaced by another inode is refolded from scratch, even when it is not smaller and its highest rows sit before the old offset', async (t) => {
+  const d = tmp(t);
+  const p = path.join(d, 'cost-ledger.jsonl');
+  fs.writeFileSync(`${p}.1`, `${row('a', 's1', 4)}\n`);
+  fs.writeFileSync(p, `${row('b', 's2', 1)}\n${row('b', 's2', 1)}\n`);
+  const totals = new CostLedgerTotals();
+  await totals.refreshFully(p);
+  assert.equal(totals.floorTotal(), 5);
+
+  // Another file takes the ledger's name. Its HIGH rows fill exactly the bytes
+  // the fold had already read, so continuing at the old offset would skip them.
+  const replacement = `${row('b', 's9', 9)}\n${row('b', 's9', 9)}\n${row('b', 's10', 2)}\n`;
+  const other = path.join(d, 'other');
+  fs.writeFileSync(other, replacement);
+  fs.renameSync(other, p);
+  await totals.refreshFully(p);
+  assert.deepEqual(totals.all(), lifetimeUsdFromLedger(`${row('a', 's1', 4)}\n${replacement}`));
+  assert.equal(totals.usdFor('b'), 11, 's9 peaks at 9, s10 at 2');
+});
+
+test('an archive deleted by hand leaves the total at once, and nothing is counted twice', async (t) => {
+  const d = tmp(t);
+  const p = path.join(d, 'cost-ledger.jsonl');
+  fs.writeFileSync(`${p}.1`, `${row('a', 's1', 1)}\n`);
+  fs.writeFileSync(`${p}.2`, `${row('b', 's2', 2)}\n`);
+  fs.writeFileSync(p, `${row('c', 's3', 4)}\n`);
+  const totals = new CostLedgerTotals();
+  await totals.refreshFully(p);
+  assert.equal(totals.floorTotal(), 7);
+
+  fs.rmSync(`${p}.2`);
+  await totals.refreshFully(p);
+  assert.equal(totals.usdFor('b'), 0, "the deleted archive's rows are gone with it");
+  assert.equal(totals.floorTotal(), 5, 'the total is the fold of what is on disk, not what was');
+});
