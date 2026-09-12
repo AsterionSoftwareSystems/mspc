@@ -659,7 +659,8 @@ export class HiveManager {
     // same reason as the ledger itself (see untrackCostLedger). log.jsonl.* too
     // (t-530c): log.jsonl stays tracked, but each 50 MB archive would otherwise be
     // committed once more into the hive repo on every rotation.
-    const want = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*', 'log.jsonl.*', '.DS_Store'];
+    // t-524 (Kelly): the closing-time marker and its temp file are live state, not history.
+    const want = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*', 'log.jsonl.*', 'closing-time.json', 'closing-time.json.tmp', '.DS_Store'];
     let lines: string[] = [];
     if (existsSync(gitignore)) { try { lines = readFileSync(gitignore, 'utf8').split('\n'); } catch { lines = []; } }
     const missing = want.filter((w) => !lines.includes(w));

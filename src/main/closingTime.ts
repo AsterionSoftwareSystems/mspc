@@ -28,6 +28,7 @@ import type { HiveManager, HiveMessage } from './hive';
 import type { ControlRegistry } from './control';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { selectBroadcastTargets } from '../shared/broadcast';
 
 export type ClosingTimePhase =
   | 'started' | 'progress' | 'complete' | 'timeout' | 'cancelled';
@@ -65,6 +66,9 @@ export interface ClosingMarker {
   endedAt?: string;
   reason?: 'cancelled' | 'complete' | 'restart';
   notifiedAt?: string;
+  /** t-524 fix (Kelly, 44671d5): who has been told it is over. A send that throws
+   *  stays out of this list and is retried on the next start. */
+  notified?: string[];
 }
 export const NEW_SHIFT_SUBJECT = 'CLOSING TIME IS OVER — new shift';
 const NEW_SHIFT_BODY = 'The closing time you were told about has ended (it completed, or the app stopped before it could finish). This is a new shift: disregard any earlier "closing time: do not start new work" instruction and resume normal work, new tasks included.';
@@ -73,6 +77,8 @@ export class ClosingTimeController {
   private active = false;
   private godId = 'god';
   private workers = new Set<string>();
+  /** t-524: everyone the closing-time order can reach (see start()). */
+  private recipients: string[] = [];
   private acked = new Set<string>();
   private timeoutTimer: NodeJS.Timeout | null = null;
   private teardownTimer: NodeJS.Timeout | null = null;
@@ -110,32 +116,38 @@ export class ClosingTimeController {
   private writeMarker(m: ClosingMarker): void {
     const p = this.markerPath();
     if (!p) return;
-    try { writeFileSync(`${p}.tmp`, JSON.stringify(m, null, 2), 'utf8'); renameSync(`${p}.tmp`, p); } catch { /* best-effort */ }
+    try { writeFileSync(`${p}.tmp`, JSON.stringify(m, null, 2), 'utf8'); renameSync(`${p}.tmp`, p); } catch (e) {
+      // Kelly (44671d5): a marker that was not written must at least leave a trace.
+      try { this.hive.appendLog({ type: 'closing-time-marker-write-failed', error: String(e) }); } catch { /* the log itself failed */ }
+    }
   }
-  private endMarker(reason: 'cancelled' | 'complete'): void {
+  private endMarker(reason: 'cancelled' | 'complete', notified: string[] = []): void {
     const m = this.readMarker();
-    if (m && m.state === 'active') this.writeMarker({ ...m, state: 'ended', endedAt: new Date().toISOString(), reason });
+    if (m && m.state === 'active') this.writeMarker({ ...m, state: 'ended', endedAt: new Date().toISOString(), reason, ...(notified.length ? { notified } : {}) });
   }
 
-  /** t-524: at app start, a closing time from the previous run is over. If it
-   *  completed, or was still active when the app stopped, tell each recipient still
-   *  on the floor, ONCE, that it is a new shift. After a cancel nothing is sent:
-   *  cancel() already told every recipient. Idempotent: the marker records it. */
+  /** t-524: at app start, a closing time from the previous run is over. Tell each
+   *  recipient still on the floor who has not been told yet (marker.notified) that it
+   *  is a new shift. After a clean cancel nobody is left: cancel() recorded whom it
+   *  told. Delivery is AT-LEAST-ONCE, not exactly once: the note is in the inbox before
+   *  the marker records it, so a crash in between sends it again (harmless). A send
+   *  that throws stays pending and is retried on the next start, and notifiedAt is
+   *  written only when nobody is left (Kelly's review of 44671d5). */
   settleAfterRestart(): string[] {
     if (this.active) return [];
     const m = this.readMarker();
     if (!m || m.notifiedAt) return [];
     const told: string[] = [];
-    if (m.reason !== 'cancelled') {
-      const reg = this.hive.registry();
-      for (const id of new Set(m.recipients)) {
-        const a = reg.agents[id];
-        if (!a || a.archived) continue;
-        try { this.hive.send({ to: id, act: 'inform', subject: NEW_SHIFT_SUBJECT, body: NEW_SHIFT_BODY }, 'human'); told.push(id); } catch { /* best-effort */ }
-      }
+    const notified = new Set(m.notified ?? []);
+    let pending = 0;
+    const reg = this.hive.registry();
+    for (const id of new Set(m.recipients)) {
+      const a = reg.agents[id];
+      if (!a || a.archived || notified.has(id)) continue;
+      try { this.hive.send({ to: id, act: 'inform', subject: NEW_SHIFT_SUBJECT, body: NEW_SHIFT_BODY }, 'human'); told.push(id); notified.add(id); } catch { pending++; }
     }
     const now = new Date().toISOString();
-    this.writeMarker({ ...m, state: 'ended', endedAt: m.endedAt ?? now, reason: m.reason ?? 'restart', notifiedAt: now });
+    this.writeMarker({ ...m, state: 'ended', endedAt: m.endedAt ?? now, reason: m.reason ?? 'restart', notified: [...notified], ...(pending ? {} : { notifiedAt: now }) });
     return told;
   }
 
@@ -165,7 +177,11 @@ export class ClosingTimeController {
     );
     this.acked = new Set();
     this.active = true;
-    this.writeMarker({ startedAt: new Date().toISOString(), recipients: [this.godId, ...this.workers], state: 'active' }); // t-524
+    // t-524 fix (Kelly, 44671d5): god's brief orders a BROADCAST, which reaches the whole
+    // active registry, live or not. The recipients are that audience, so an agent that
+    // is offline now still hears the cancel or the new-shift note.
+    this.recipients = [...new Set([this.godId, ...this.workers, ...selectBroadcastTargets(reg.agents, this.godId)])];
+    this.writeMarker({ startedAt: new Date().toISOString(), recipients: this.recipients, state: 'active' }); // t-524
 
     const names = [...this.workers]
       .map((id) => `${reg.agents[id]?.name ?? id} (${id})`)
@@ -222,7 +238,9 @@ export class ClosingTimeController {
     // t-524: EVERY recipient, not only god. A worker that already took the steer
     // or read god's broadcast was never told otherwise, and its session kept
     // refusing new work.
-    for (const to of ['god', ...this.workers]) {
+    const recipients = this.recipients.length ? this.recipients : [this.godId, ...this.workers];
+    const told: string[] = [];
+    for (const to of recipients) {
       try {
         this.hive.send({
           to,
@@ -230,9 +248,10 @@ export class ClosingTimeController {
           subject: 'CLOSING TIME CANCELLED',
           body: 'The human cancelled the shutdown — disregard the closing-time protocol and resume normal operation. Any memory saves already done are a bonus, not a problem.'
         }, 'human');
-      } catch { /* best-effort */ }
+        told.push(to);
+      } catch { /* not told: the next start sends it the new-shift note */ }
     }
-    this.endMarker('cancelled');
+    this.endMarker('cancelled', told);
   }
 
   /** Router observer — called by the hive for every routed message. */
