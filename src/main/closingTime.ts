@@ -148,7 +148,7 @@ export class ClosingTimeController {
     const reg = this.hive.registry();
     for (const id of new Set(m.recipients)) {
       const a = reg.agents[id];
-      if (!a || a.archived || notified.has(id)) continue;
+      if (!a || a.archived || a.disconnected || notified.has(id)) continue; // t-545: like archived
       try { this.hive.send({ to: id, act: 'inform', subject: NEW_SHIFT_SUBJECT, body: NEW_SHIFT_BODY }, 'human'); told.push(id); notified.add(id); } catch { pending++; }
     }
     const now = new Date().toISOString();

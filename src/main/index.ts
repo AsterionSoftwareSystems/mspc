@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
 import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
+import { sweepDisconnectedAtBoot } from './disconnectSweep';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
@@ -909,31 +910,28 @@ function syncContextTriggers(): void {
   }
 }
 
-/** Startup migration (#57/#58): archive every agent entry that is `archived:false`
- *  but has NO live PTY. This runs in bootstrapHiveServices, BEFORE the renderer can
- *  respawn anything, so at this point NO agent owns a PTY — every `archived:false`
- *  entry is therefore a stale carry-over from a prior session that quit/crashed
- *  WITHOUT archiving (e.g. the pre-acc13a3 'assistant' Dwight entry). Left as-is
- *  they have no live PTY, so the breaker beat steers them and the steer bounces to
- *  GOD as a requires_reply GOD can't clear → inbox flood.
- *
- *  "No live PTY" = ptyForAgent(id) === undefined (ptyToAgent is populated only at
- *  spawn and pruned on teardown). God is never archived. A user's real agents are
- *  unaffected: the "restore team" flow respawns them through ensureAgent, which
- *  re-clears `archived` — restorability does not depend on the archived flag. */
-function archiveOrphanedAgents(): void {
+/** Startup sweep (#57/#58, t-545): every non-god entry that is not archived but has NO
+ *  live PTY is marked DISCONNECTED, never archived. This runs in bootstrapHiveServices,
+ *  BEFORE the renderer can respawn anything, so at this point NO agent owns a PTY. Left
+ *  unmarked, such an entry would be steered by the breaker beat, and the steer bounces
+ *  to GOD as a requires_reply GOD can't clear → inbox flood (a broadcast bounces the
+ *  same way for a hookless provider). The mark keeps those guards (the breaker, the
+ *  broadcast fan-out, closing-time notes) but leaves the agent on the floor: the team
+ *  restore reconnects it through ensureAgent, which clears the mark. Archiving here
+ *  made every restart look like the agents were gone (t-542). An agent the user
+ *  archived stays archived; god is never touched; nothing is deleted. The rule lives
+ *  in disconnectSweep.ts; one summary line, not one per agent. */
+function disconnectOrphanedAgents(): void {
   if (!hive.enabled()) return;
   try {
-    const reg = hive.registry();
-    for (const [id, a] of Object.entries(reg.agents)) {
-      if (a.archived) continue;
-      if (id === reg.godId) continue;        // god is never archived
-      if (ptyForAgent(id)) continue;         // has a live PTY → genuinely active
-      hive.setArchived(id, true);            // stale archived:false orphan → archive
-      console.log('[migration] archived orphaned agent (no live PTY):', id);
-    }
+    sweepDisconnectedAtBoot({
+      registry: () => hive.registry(),
+      hasLivePty: (id) => !!ptyForAgent(id),
+      markDisconnected: (ids) => hive.markDisconnected(ids),
+      log: (line) => console.log('[startup]', line)
+    });
   } catch (e) {
-    console.error('[migration] archiveOrphanedAgents failed:', e);
+    console.error('[startup] disconnectOrphanedAgents failed:', e);
   }
 }
 
@@ -1106,7 +1104,7 @@ function looksStuck(windowMs: number): boolean {
  *  #6.2). A few hundred tokens at most. */
 function buildHeartbeatDigest(quietMs: number, actionable = 0): string {
   const reg = hive.registry();
-  const active = Object.entries(reg.agents).filter(([id, a]) => !a.archived && id !== reg.godId);
+  const active = Object.entries(reg.agents).filter(([id, a]) => !a.archived && !a.disconnected && id !== reg.godId);
   const names = active.map(([, a]) => a.name).join(', ') || '—';
   const boardHead = hive.board().split('\n').slice(0, 10).join('\n').trim();
   const log = hive.logTail(8).map((e) => { try { return JSON.stringify(e); } catch { return ''; } }).filter(Boolean).join('\n');
@@ -1179,7 +1177,7 @@ function runBreakerBeat(progressWindowMs: number): void {
   const now = Date.now();
   const inputs: BreakerInput[] = [];
   for (const [id, a] of Object.entries(reg.agents)) {
-    if (a.archived) continue;
+    if (a.archived || a.disconnected) continue; // t-545: a disconnected agent is never steered
     // #57/#58: skip assistant + orphaned shells. The breaker must only evaluate
     // live, real agents. An assistant entry (e.g. the pre-acc13a3 headless
     // 'Dwight') or any orphaned entry left archived:false with NO live PTY would
@@ -1262,7 +1260,7 @@ function writeFleetSnapshot(): void {
     const hiveRoot = hive.root();
     if (hiveRoot) void costTotals.refresh(join(hiveRoot, 'cost-ledger.jsonl'));
     const agents = Object.entries(reg.agents)
-      .filter(([, a]) => !a.archived)
+      .filter(([, a]) => !a.archived && !a.disconnected) // t-545: fleet.json is live-only
       .map(([id, a]) => {
         const u = usageById.get(id);
         const spans = snap.spans[id] ?? [];
@@ -4205,6 +4203,7 @@ ipcMain.handle('hive:agentDirectory', () => {
       cwd: a.cwd ?? null,
       cwdValid: a.cwdValid ?? null,
       archived: !!a.archived,
+      disconnected: !!a.disconnected, // t-545
       isGod: !!a.isGod,
       isAssistant: !!a.isAssistant,
       sessionId: a.sessionId ?? null,
@@ -5371,7 +5370,7 @@ function bootstrapHiveServices(): void {
     platform: process.platform
   });
   control.replaceAutoDeliveryPauses(readConfig().autoDeliveryPausedAgents ?? []);
-  archiveOrphanedAgents(); // #57/#58: archive stale archived:false entries with no live PTY
+  disconnectOrphanedAgents(); // #57/#58, t-545: PTY-less entries are marked disconnected, never archived
   // t-524: a closing time from the previous run is over; tell its recipients once (closingTime.ts).
   try { const told = closingTime.settleAfterRestart(); if (told.length) console.log('[closing-time] new-shift note to', told.join(', ')); } catch (e) { console.error('[closing-time] settle:', e); }
   hive.startRouter();

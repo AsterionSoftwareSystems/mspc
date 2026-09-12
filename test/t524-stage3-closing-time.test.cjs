@@ -105,6 +105,6 @@ test('no marker: nothing happens; a closing time ACTIVE in this very run is neve
 
 test('main calls settleAfterRestart once at startup, right after the orphan sweep', () => {
   const idx = code('src/main/index.ts');
-  assert.match(idx, /archiveOrphanedAgents\(\);[^\n]*\n\s*try \{ const told = closingTime\.settleAfterRestart\(\);/);
+  assert.match(idx, /disconnectOrphanedAgents\(\);[^\n]*\n\s*try \{ const told = closingTime\.settleAfterRestart\(\);/);
   assert.equal(idx.split('closingTime.settleAfterRestart()').length - 1, 1);
 });

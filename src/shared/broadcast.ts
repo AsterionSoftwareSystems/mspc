@@ -11,6 +11,8 @@ export interface BroadcastCandidate {
   isAssistant?: boolean;
   /** PTY tab closed; the record is retained but the agent is not live. */
   archived?: boolean;
+  /** t-545: no live PTY since the last restart; the team restore reconnects it. */
+  disconnected?: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ export function selectBroadcastTargets(
     if (id === fromId) return false;
     if (agent.isAssistant) return false;
     if (agent.archived) return false;
+    if (agent.disconnected) return false; // t-545
     return true;
   });
 }

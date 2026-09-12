@@ -127,6 +127,8 @@ export interface AgentDirectoryEntry {
   /** Whether `cwd` is an absolute, existing directory (spawn-usable). */
   cwdValid: boolean | null;
   archived: boolean;
+  /** t-545: no live terminal since the last restart (never archived); the team restore reconnects it. */
+  disconnected?: boolean;
   isGod: boolean;
   isAssistant: boolean;
   sessionId: string | null;

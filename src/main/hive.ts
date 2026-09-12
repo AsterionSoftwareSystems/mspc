@@ -159,6 +159,10 @@ export interface RegistryAgent extends AgentMeta {
    *  (not deleted) so its history/memory survive; only agents with a live PTY
    *  are 'active'. Broadcast fan-out + roster reads skip archived agents. */
   archived?: boolean;
+  /** t-545: no live PTY since the last restart. The boot sweep sets it instead of
+   *  archiving; the agent stays on the floor, is not steered and gets no broadcast,
+   *  and a (re)spawn (ensureAgent) clears it. */
+  disconnected?: boolean;
   /** The human has this agent 1:1 and Michael must leave it alone until they
    *  flip it back. Held agents stay ACTIVE and keep their terminal — this is
    *  "do not dispatch to them", not "they are gone", which is why it is its own
@@ -798,6 +802,7 @@ export class HiveManager {
       cwdValid: cwd.valid,
       // A (re)spawn always means a live terminal — clear any prior archived flag.
       archived: false,
+      disconnected: false, // t-545: a reconnect clears the boot sweep's mark
       lastSeen: Date.now()
     };
     if (meta.isGod) reg.godId = meta.id;
@@ -1107,6 +1112,22 @@ export class HiveManager {
       this.appendLog({ kind: 'archive', agentId: id, archived });
       this.commit(`hive: ${archived ? 'archive' : 'unarchive'} ${id}`);
     } catch { /* best-effort — never crash a lifecycle handler */ }
+  }
+
+  /** t-545: the boot sweep's mark (disconnectSweep.ts) for agents with no live PTY at
+   *  startup, instead of archiving them. ONE registry write and ONE log event for the
+   *  whole set; ensureAgent clears it. Never touches `archived`. Best-effort. */
+  markDisconnected(ids: string[]): void {
+    const root = this.root();
+    if (!root) return;
+    try {
+      const reg = this.registry();
+      const marked = ids.filter((id) => reg.agents[id] && !reg.agents[id].disconnected);
+      if (marked.length === 0) return;
+      for (const id of marked) reg.agents[id].disconnected = true;
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
+      this.appendLog({ kind: 'disconnect', agentIds: marked, count: marked.length });
+    } catch { /* best-effort — never crash the boot */ }
   }
 
   /** t-496: forget an agent in the registry, the direct delete. Its folder is

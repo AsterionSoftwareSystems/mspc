@@ -489,7 +489,9 @@ export function realtimeReadTools(): ReturnType<typeof tool>[] {
           const role = e.role ? `, the ${e.role},` : '';
           const where = e.archived
             ? 'archived — its terminal is closed, but its working directory and memory are still here'
-            : `active and ${e.status}`;
+            : e.disconnected
+              ? 'disconnected since the restart — the team restore reconnects it, and nothing was lost'
+              : `active and ${e.status}`;
           parts.push(`${e.name}${role} runs on ${e.provider}${e.model ? ` with model ${e.model}` : ''}, ${where}.`);
           if (e.cwd)
             parts.push(
