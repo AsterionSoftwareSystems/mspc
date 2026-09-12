@@ -9,8 +9,14 @@
  * kernel killing one agent's 2.1 GB build made systemd stop everything. Agents also
  * ran at the app's own oom_score_adj.
  *
- * Hermetic: systemd is never called. The runner is a fake, and the one real
- * process is a synthetic `sleep` child whose OOM score is raised.
+ * t-531b: the agent scope runs with OOMPolicy=continue, so an OOM kill of a
+ * process the agent launched no longer ends the agent. Detection moved from the
+ * scope's Result, which never fails under `continue`, to its memory.events
+ * `oom_kill` counter.
+ *
+ * Hermetic: systemd is never called. The runner and the memory.events io are
+ * fakes, and the one real process is a synthetic `sleep` child whose OOM score is
+ * raised.
  */
 
 const test = require('node:test');
@@ -23,21 +29,19 @@ const loadTs = require('./load-ts.cjs');
 const O = loadTs('src/main/oomScope.ts');
 const src = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
-const APP_CGROUP = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-munder\\x2ddifflin\\x2dkimi-ca42.scope\n';
+const APP_CG = '/user.slice/user-1000.slice/user@1000.service/app.slice/app-munder\\x2ddifflin\\x2dkimi-ca42.scope';
+const APP_CGROUP = `0::${APP_CG}\n`;
 const APP_UNIT = 'app-munder\\x2ddifflin\\x2dkimi-ca42.scope';
 
-function scopes({ platform = 'linux', cgroup = APP_CGROUP, busctl = '/usr/bin/busctl', status = 0, results = {} } = {}) {
+function scopes({ platform = 'linux', cgroup = APP_CGROUP, busctl = '/usr/bin/busctl', status = 0, clock } = {}) {
   const calls = [];
-  const runner = (cmd, args) => {
-    calls.push([cmd, args]);
-    if (args[1] === 'show') return { status: 0, stdout: `${results[args[2]] ?? 'success'}\n` };
-    return { status, stdout: '' };
-  };
-  return { s: new O.AgentScopes(runner, platform, () => cgroup, () => busctl), calls };
+  const runner = (cmd, args) => { calls.push([cmd, args]); return { status: typeof status === 'function' ? status() : status, stdout: '' }; };
+  return { s: new O.AgentScopes(runner, platform, () => cgroup, () => busctl, clock ?? (() => 0)), calls };
 }
 
-test('the app unit comes from the cgroup v2 line, and only a scope or a service counts', () => {
+test('the app unit and cgroup come from the cgroup v2 line, and only a scope or a service counts', () => {
   assert.equal(O.unitFromCgroup(APP_CGROUP), APP_UNIT);
+  assert.equal(O.cgroupPath(APP_CGROUP), APP_CG);
   assert.equal(O.unitFromCgroup('0::/user.slice/user-1000.slice/session-2.scope'), 'session-2.scope');
   assert.equal(O.unitFromCgroup('0::/\n'), null);
   assert.equal(O.unitFromCgroup('12:memory:/foo\n'), null, 'cgroup v1 lines are not read');
@@ -49,16 +53,21 @@ test('an agent unit name is unit-safe and unique per spawn', () => {
   assert.notEqual(a, O.agentScopeName('god-1/π x', 2000), 'a failed unit from an earlier run must not block a respawn');
 });
 
-test('attach moves the agent pid into its own scope, bound to the app unit by its literal name', () => {
+test('attach moves the pid into its own scope in the app slice, bound to the app unit, with OOMPolicy=continue', () => {
   const { s, calls } = scopes();
-  const unit = s.attach('jim-1', 4242);
-  assert.match(unit, /^mspc-agent-jim-1-/);
+  const scope = s.attach('jim-1', 4242);
+  assert.match(scope.unit, /^mspc-agent-jim-1-/);
+  assert.equal(scope.eventsPath, `/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/${scope.unit}/memory.events`);
   assert.equal(calls.length, 1);
   const [cmd, args] = calls[0];
   assert.equal(cmd, '/usr/bin/busctl');
-  assert.deepEqual(args.slice(5, 8), ['StartTransientUnit', 'ssa(sv)a(sa(sv))', unit]);
-  assert.deepEqual(args.slice(9), ['3', 'PIDs', 'au', '1', '4242', 'BindsTo', 'as', '1', APP_UNIT, 'After', 'as', '1', APP_UNIT, '0'],
-    'BindsTo keeps today\'s rule that agents stop with the app');
+  assert.deepEqual(args.slice(5, 8), ['StartTransientUnit', 'ssa(sv)a(sa(sv))', scope.unit]);
+  assert.deepEqual(args.slice(9), [
+    '5', 'PIDs', 'au', '1', '4242',
+    'BindsTo', 'as', '1', APP_UNIT, 'After', 'as', '1', APP_UNIT,
+    'OOMPolicy', 's', 'continue',
+    'Slice', 's', 'app.slice', '0'
+  ], "OOMPolicy=continue keeps the agent alive when a process it launched is OOM-killed; BindsTo keeps today's rule that agents stop with the app");
 });
 
 test('no scope and no call at all off Linux, without busctl or a systemd unit; a failed call leaves the agent where it was', () => {
@@ -74,13 +83,61 @@ test('no scope and no call at all off Linux, without busctl or a systemd unit; a
   assert.equal(scopes({ status: 1 }).s.attach('a', 42), null);
 });
 
-test('only the OOM killer reads as out of memory, and a unit that failed is cleared once read', () => {
-  const { s, calls } = scopes({ results: { 'u-oom': 'oom-kill', 'u-ok': 'success', 'u-sig': 'signal' } });
-  assert.equal(s.wasOomKilled('u-oom'), true);
-  assert.equal(s.wasOomKilled('u-ok'), false);
-  assert.equal(s.wasOomKilled('u-sig'), false, 'a kill that was not the OOM killer must not say out of memory');
-  const resets = calls.filter(([, a]) => a[1] === 'reset-failed').map(([, a]) => a[2]);
-  assert.deepEqual(resets, ['u-oom', 'u-sig']);
+test('a hung user bus costs one spawn its timeout, not every spawn, and attach resumes after the cool-down', () => {
+  let t = 0;
+  let status = null; // spawnSync's status on a timeout
+  const { s, calls } = scopes({ status: () => status, clock: () => t });
+  assert.equal(s.attach('a', 42), null);
+  assert.equal(s.attach('b', 43), null);
+  assert.equal(calls.length, 1, 'the second spawn skips busctl while the bus is marked down');
+  t = O.BUS_DOWN_MS + 1;
+  status = 0;
+  assert.ok(s.attach('c', 44), 'tried again after the cool-down');
+  assert.equal(calls.length, 2);
+});
+
+// ── memory.events ─────────────────────────────────────────────────────────────
+
+function fakeEvents(initial) {
+  let text = initial;
+  let fire = null;
+  let closed = false;
+  const io = {
+    read: () => { if (text === null) { const e = new Error('gone'); e.code = 'ENOENT'; throw e; } return text; },
+    watch: (_p, cb) => { fire = cb; return { close: () => { closed = true; } }; }
+  };
+  return { io, set: (next) => { text = next; }, fire: () => fire && fire(), closed: () => closed };
+}
+const EVENTS = (n) => `low 0\nhigh 0\nmax 3\noom 1\noom_kill ${n}\noom_group_kill 0\n`;
+
+test('every OOM kill inside the scope is reported once, by the counter value, not by the number of change events', () => {
+  const f = fakeEvents(EVENTS(0));
+  let kills = 0;
+  let t = 1000;
+  const w = new O.OomEventsWatch('/x/memory.events', () => kills++, f.io, () => t);
+  assert.equal(w.watching, true);
+  f.fire(); // the first event of a kill can still read the old count
+  assert.equal(kills, 0);
+  f.set(EVENTS(1)); f.fire(); f.fire();
+  assert.equal(kills, 1, 'two events, one kill');
+  assert.equal(w.lastKillAt, 1000);
+  f.set(EVENTS(3)); f.fire();
+  assert.equal(kills, 2);
+});
+
+test('an exit counts as out of memory only right after a kill, and the watch closes when the scope is gone', () => {
+  const f = fakeEvents(EVENTS(0));
+  let t = 0;
+  const w = new O.OomEventsWatch('/x/memory.events', () => {}, f.io, () => t);
+  assert.equal(w.killedRecently(), false);
+  t = 5000; f.set(EVENTS(1)); w.check();
+  assert.equal(w.killedRecently(), true);
+  t = 5000 + O.OOM_EXIT_WINDOW_MS + 1;
+  assert.equal(w.killedRecently(), false, 'a build OOM-killed long ago does not make a later stop read as out of memory');
+  f.set(null); f.fire();
+  assert.equal(f.closed(), true);
+  assert.equal(w.watching, false);
+  assert.equal(new O.OomEventsWatch('/gone/memory.events', () => {}, fakeEvents(null).io).watching, false, 'no cgroup, nothing to follow');
 });
 
 test('a score already at or above the target is never lowered (the guard, not the kernel, decides)', () => {
@@ -106,13 +163,17 @@ test('a synthetic agent process gets a higher OOM score, and it is never lowered
   assert.equal(O.raiseOomScoreAdj(child.pid, 1000, 'darwin'), false, 'Linux only');
 });
 
-test('the spawn path wires it: raise + attach on Linux, the Result on a SIGKILL/SIGTERM exit, and a visible oom', () => {
+test('the spawn and exit paths are wired: watch after attach, the counter decides an OOM exit, a toast for a child kill', () => {
   const pty = src('src/main/pty.ts');
-  assert.match(pty, /if \(process\.platform === 'linux'\) \{\s*raiseOomScoreAdj\(proc\.pid\);\s*session\.scopeUnit = this\.scopes\.attach\(opts\.id, proc\.pid\);/);
-  assert.match(pty, /!!session\.scopeUnit && \(signal === 9 \|\| signal === 15\) && this\.scopes\.wasOomKilled\(session\.scopeUnit\)/);
+  assert.match(pty, /raiseOomScoreAdj\(proc\.pid\);\s*const scope = this\.scopes\.attach\(opts\.id, proc\.pid\);/);
+  assert.match(pty, /session\.oomWatch = scope \? new OomEventsWatch\(scope\.eventsPath,/);
+  assert.match(pty, /const oom = \(signal === 9 \|\| signal === 15\) && !!session\.oomWatch\?\.killedRecently\(\);/);
+  assert.doesNotMatch(pty, /systemctl|wasOomKilled/, 'no systemd call on the exit path');
   assert.match(pty, /oom \? \{ exitCode, signal, oom \} : \{ exitCode, signal \}/);
   assert.match(pty, /this\.exitHandler\?\.\(opts\.id, exitCode, oom\)/);
   assert.match(src('src/preload/index.ts'), /oom\?: boolean;/);
   assert.match(src('src/renderer/src/components/terminalPool.ts'), /─ killed: out of memory \(/);
-  assert.match(src('src/main/index.ts'), /hive\.appendLog\(\{ kind: 'agent-oom', ptyId: id \}\)/);
+  const index = src('src/main/index.ts');
+  assert.match(index, /hive\.appendLog\(\{ kind: 'agent-oom', ptyId: id \}\)/);
+  assert.match(index, /ptyManager\.setOomChildHandler\(\(id\) => \{[\s\S]*?kind: 'agent-oom-child'[\s\S]*?breakerToast\(/);
 });

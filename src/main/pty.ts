@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ensureKilled, hardKillTree } from './procKill';
-import { AgentScopes, raiseOomScoreAdj } from './oomScope';
+import { AgentScopes, OomEventsWatch, raiseOomScoreAdj } from './oomScope';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
 import { captureFromLoginShell, isSafeCommandName, userShellPath } from './shellEnv';
@@ -43,6 +43,8 @@ interface PtySession {
   owner: WebContents | null;
   /** t-531 (Linux): the systemd scope this agent's tree was moved into, if any. */
   scopeUnit?: string | null;
+  /** t-531b: follows that scope's memory.events for OOM kills. */
+  oomWatch?: OomEventsWatch | null;
   /** Epoch ms of the most recent byte this PTY emitted (bumped in onData). The
    *  heartbeat (Lane A #1) reads this for two things: floor-quiet detection (an
    *  agent printing/thinking counts as activity even before it writes a hive
@@ -315,6 +317,8 @@ export class PtyManager {
   private exitHandler: ((id: string, exitCode?: number, oom?: boolean) => void) | null = null;
   /** t-531: per-agent OOM boundary on Linux (oomScope.ts). */
   private readonly scopes = new AgentScopes();
+  /** t-531b: the OOM killer killed a process under a live agent, which kept running. */
+  private oomChildHandler: ((id: string) => void) | null = null;
 
   /** The default/fallback output sink — set to the PRIMARY window. Used only for
    *  sessions with no recorded owner; owned sessions route to their owner. */
@@ -352,6 +356,12 @@ export class PtyManager {
    *  install → auto restart-and-continue) from a crash. */
   setExitHandler(handler: (id: string, exitCode?: number, oom?: boolean) => void): void {
     this.exitHandler = handler;
+  }
+
+  /** t-531b: called when the kernel's OOM killer kills a process inside an agent's
+   *  scope (a build, a test suite) while the agent itself keeps running. */
+  setOomChildHandler(handler: (id: string) => void): void {
+    this.oomChildHandler = handler;
   }
 
   /** Send to the renderer only if it's still alive. During app quit, killing a
@@ -680,7 +690,13 @@ export class PtyManager {
       // score, so the kernel's OOM killer takes this agent, never the app.
       if (process.platform === 'linux') {
         raiseOomScoreAdj(proc.pid);
-        session.scopeUnit = this.scopes.attach(opts.id, proc.pid);
+        const scope = this.scopes.attach(opts.id, proc.pid);
+        session.scopeUnit = scope?.unit ?? null;
+        // t-531b: the scope runs with OOMPolicy=continue, so an OOM kill inside it
+        // no longer ends the agent. Follow its memory.events to say so.
+        session.oomWatch = scope ? new OomEventsWatch(scope.eventsPath, () => {
+          if (this.sessions.get(opts.id) === session) this.oomChildHandler?.(opts.id);
+        }) : null;
       }
 
       proc.onData((data) => {
@@ -696,11 +712,13 @@ export class PtyManager {
         // Stale exit from a process whose id was reclaimed (kill()+respawn) — do
         // NOT touch the live session or tell the renderer the new pty died.
         if (this.sessions.get(opts.id) !== session) return;
-        // t-531: killed inside its own scope? Only the scope's Result decides, so
-        // an app-initiated kill can never read as out of memory. An OOM kill of a
-        // descendant makes systemd stop the scope, so the leader may die by
-        // SIGTERM rather than SIGKILL.
-        const oom = !!session.scopeUnit && (signal === 9 || signal === 15) && this.scopes.wasOomKilled(session.scopeUnit);
+        // t-531/t-531b: killed by the OOM killer? Only an oom_kill increase in the
+        // agent's own scope in the last 2 s says so (OomEventsWatch), so an
+        // app-initiated kill can never read as out of memory, and no systemd call
+        // runs on the exit path. check() first: the exit can beat the watch event.
+        if (signal === 9 || signal === 15) session.oomWatch?.check();
+        const oom = (signal === 9 || signal === 15) && !!session.oomWatch?.killedRecently();
+        session.oomWatch?.close();
         this.safeSend(`pty:exit:${opts.id}`, oom ? { exitCode, signal, oom } : { exitCode, signal }, session.owner);
         this.sessions.delete(opts.id);
         // Natural exit must run the same lifecycle teardown as an explicit kill.
@@ -758,6 +776,7 @@ export class PtyManager {
       s.proc.kill();
       ensureKilled(pid); // verify + sweep the process group so no PID leaks
       this.sessions.delete(id);
+      s.oomWatch?.close(); // t-531b
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -771,6 +790,7 @@ export class PtyManager {
    *  session gone and stays quiet, exactly as after kill(). */
   release(id: string): void {
     if (!this.sessions.has(id)) return;
+    this.sessions.get(id)?.oomWatch?.close(); // t-531b: stop following its scope
     this.sessions.delete(id); // t-524
   }
 

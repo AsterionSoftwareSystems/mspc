@@ -637,6 +637,14 @@ ptyManager.setExitHandler((id, exitCode, oom) => {
   }
   teardownPty(id);
 });
+// t-531b: the kernel's OOM killer killed a process under an agent (a build, a
+// test suite) and the agent kept running (OOMPolicy=continue). A toast, not a
+// terminal line: writing into a live TUI would garble its screen.
+ptyManager.setOomChildHandler((id) => {
+  console.warn(`[pty] the OOM killer killed a process under ${id}; the agent is still running`);
+  try { hive.appendLog({ kind: 'agent-oom-child', ptyId: id }); } catch { /* best-effort */ }
+  breakerToast('Out of memory', `A process under ${id} was killed: out of memory. The agent is still running.`);
+});
 
 /** Keep the system from suspending the harness while agents are running.
  *  Windows Modern Standby suspends desktop apps (and their child `claude`
