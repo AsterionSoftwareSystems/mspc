@@ -82,6 +82,7 @@ const STUBS = {
   './MessageQueueComposer': { MessageQueueComposer: nothing },
   './AgentControlStrip': { AgentControlStrip: nothing },
   './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'grid', labelKey: 'cc.floor' }] },
+  './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false }, // t-533
   './EditAgentModal': { EditAgentModal: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing },
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524
