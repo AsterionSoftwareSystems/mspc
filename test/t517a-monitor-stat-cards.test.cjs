@@ -1,0 +1,185 @@
+'use strict';
+
+/**
+ * t-517a (B1, hive/research/munder-difflin/t512-backlog-jim.md item 4) — the
+ * sec-15 orchestrator stat-cards (BUDGET, CIRCUIT BREAKER, TASKS, WAITING ON
+ * YOU), as CONTENT cards at the TOP of the monitor/floor tab body, not the
+ * header (that's t-511's own subtitle — a different surface). Pro only;
+ * chill/Office renders nothing new. Every number is the SAME variable or the
+ * SAME exported function this tab already uses elsewhere in its own render:
+ * sumTokens/floorCap (the fleet-summary band, B3-fixed separately — t-511
+ * stage 3 — and untouched by this stage), isBreakerArmed (each agent row's
+ * own breaker badge), taskCounts/waitsOnHuman (t-511 stage 3's exports, fed
+ * the SAME `headerTasks` array the header's own live subtitle reads — one
+ * poll, not a second one, per t-516's C1 caution about not re-quadrupling
+ * the hiveTasks poller).
+ *
+ * TESTS MUST NEVER SHELL OUT TO GIT (stanley-t511s1-god-001) — the baseline
+ * below is a sha256 computed once from the real 242834d commit, hardcoded.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const root = path.join(__dirname, '..');
+function read(rel) { return fs.readFileSync(path.join(root, rel), 'utf8'); }
+function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
+
+const CC_PANEL = 'src/renderer/src/components/CommandCenterPanel.tsx';
+const src = read(CC_PANEL);
+
+// ── the stat-cards JSX is Pro-gated, sits above the existing dispatch section ──
+
+const jsxStart = src.indexOf('{/* t-517a (Pro only):');
+const dispatchMarker = "<Section title={t('commandCenter.dispatchViaMichael'";
+const jsxEnd = src.indexOf(dispatchMarker, jsxStart);
+
+test('t517a: the stat-cards block exists, sits directly above the pre-existing dispatch section', () => {
+  assert.ok(jsxStart !== -1 && jsxEnd !== -1 && jsxStart < jsxEnd);
+});
+
+const jsxBlock = src.slice(jsxStart, jsxEnd);
+
+test('t517a: gated on skin===professional only (Pro only, no fullscreen dependency)', () => {
+  assert.match(jsxBlock, /\{skin === 'professional' && \(/);
+  assert.doesNotMatch(jsxBlock, /fullscreen/, 'must not condition on fullscreen — docked Pro shows these too');
+});
+
+test('t517a: all 4 cards are present, each reading the number named in its own comment', () => {
+  assert.match(jsxBlock, /statCards\.budget/);
+  assert.match(jsxBlock, /statCards\.budgetValue', \{ used: fmtTokens\(sumTokens\), cap: fmtTokens\(floorCap\) \}/);
+  assert.match(jsxBlock, /statCards\.breaker/);
+  assert.match(jsxBlock, /statCards\.breakerArmed', \{ count: armedCount \}/);
+  assert.match(jsxBlock, /statCards\.breakerOk/);
+  assert.match(jsxBlock, /statCards\.tasks/);
+  assert.match(jsxBlock, /statCards\.tasksValue', \{ doing: floorTaskCounts\.doing, blocked: floorTaskCounts\.blocked \}/);
+  assert.match(jsxBlock, /statCards\.waiting/);
+  assert.match(jsxBlock, /statCards\.waitingValue', \{ count: floorWaitingCount \}/);
+  assert.match(jsxBlock, /statCards\.waitingValuePlural', \{ count: floorWaitingCount \}/);
+});
+
+// ── every derived number traces to the SAME source the rest of the tab uses ──
+
+test('t517a: BUDGET reuses sumTokens/floorCap — the SAME variables the fleet-summary band below already renders, untouched by t-511 stage 3 B3', () => {
+  assert.match(src, /const sumTokens = fleetTokenTotal\(agents, samples\);/, 'sanity: sumTokens is the B3-fixed roster-scoped total, not a re-derived number');
+  assert.match(jsxBlock, /budgetValue', \{ used: fmtTokens\(sumTokens\), cap: fmtTokens\(floorCap\) \}/);
+});
+
+test('t517a: CIRCUIT BREAKER reuses isBreakerArmed — the SAME function each agent row already calls for its own badge', () => {
+  assert.match(src, /const armed = isBreakerArmed\(breaker\);/, 'sanity: the per-row badge really does call isBreakerArmed');
+  assert.match(src, /const anyBreakerArmed = agents\.some\(\(a\) => isBreakerArmed\(breakers\[a\.id\]\)\);/);
+  assert.match(src, /const armedCount = agents\.filter\(\(a\) => isBreakerArmed\(breakers\[a\.id\]\)\)\.length;/);
+});
+
+test('t517a: TASKS/WAITING reuse taskCounts/waitsOnHuman — the SAME exports t-511 stage 3 uses', () => {
+  assert.match(src, /const floorTaskCounts = taskCounts\(tasks\);/);
+  assert.match(src, /const floorWaitingCount = tasks\.filter\(waitsOnHuman\)\.length;/);
+});
+
+test('t517a: FloorTab receives the SAME tasks array the header polls — no second poller added', () => {
+  assert.match(src, /function FloorTab\(\{ seed, tasks \}: \{ seed: \{ text: string; seq: number \}; tasks: HiveTask\[\] \}\) \{/);
+  assert.match(src, /\{tab === 'floor' && <FloorTab seed=\{dispatchSeed\} tasks=\{headerTasks\} \/>\}/);
+  // FloorTab itself must not start its OWN hiveTasks poll (that's exactly the
+  // "5th poller" t-516's C1 note warns against re-adding).
+  const floorTabStart = src.indexOf('function FloorTab(');
+  const floorTabReturnIdx = src.indexOf('\n  return (\n    <Scroll>', floorTabStart);
+  const floorTabBody = src.slice(floorTabStart, floorTabReturnIdx);
+  assert.doesNotMatch(floorTabBody, /window\.cth\.hiveTasks\(\)/,
+    'FloorTab must not poll hiveTasks itself — it reads the `tasks` prop from the single header poll');
+});
+
+// ── Office / chill untouched: reconstruct the pre-t517a file and hash it ──
+
+const PRE_T517A_SHA256 = '8064e26a31d3f4e8b86dd26219015d80cd812fc058640d85f66f11ccb7a83bb5'; // sha256 of 242834d's whole CommandCenterPanel.tsx
+
+function reconstructPreT517a(source) {
+  let s = source;
+
+  // R1: FloorTab's signature gained a `tasks` param.
+  s = s.replace(
+    'function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks: HiveTask[] }) {',
+    'function FloorTab({ seed }: { seed: { text: string; seq: number } }) {'
+  );
+
+  // R2: FloorTab gained its own `const skin = useAppSkin();`.
+  s = s.replace(
+    "const rtl = useRtl();\n  const skin = useAppSkin();\n  const agents = useStore((s) => s.agents);\n  const godName",
+    "const rtl = useRtl();\n  const agents = useStore((s) => s.agents);\n  const godName"
+  );
+
+  // R3: the derived stat-card numbers, a pure contiguous addition right
+  // before FloorTab's `return (`.
+  {
+    const start = s.indexOf('  // t-517a (B1, t512-backlog-jim.md item 4):');
+    const end = s.indexOf('  return (\n', start);
+    assert.ok(start !== -1 && end !== -1 && start < end, 'R3 markers must be found');
+    s = s.slice(0, start) + s.slice(end);
+  }
+
+  // R4: the stat-cards JSX itself, a pure contiguous addition right before
+  // the pre-existing dispatch Section. The end marker keeps its own leading
+  // indentation (6 spaces) so the slice doesn't eat the ORIGINAL indent of
+  // the Section line along with the inserted block.
+  {
+    const start = s.indexOf('      {/* t-517a (Pro only):');
+    const end = s.indexOf('      ' + dispatchMarker, start);
+    assert.ok(start !== -1 && end !== -1 && start < end, 'R4 markers must be found');
+    s = s.slice(0, start) + s.slice(end);
+  }
+
+  // R5: the FloorTab call site gained the `tasks` prop, plus an explanatory
+  // comment above it.
+  s = s.replace(
+    "        {/* t-517a: the same tasks array the header's own live subtitles read\n" +
+    "            from (one poll, not a second one inside FloorTab — see t-516's\n" +
+    "            C1 note about not re-quadrupling the hiveTasks poller). FloorTab\n" +
+    "            derives its own stat-card numbers from it via the SAME exported\n" +
+    "            taskCounts/waitsOnHuman, never a re-typed filter. */}\n" +
+    "        {tab === 'floor' && <FloorTab seed={dispatchSeed} tasks={headerTasks} />}",
+    "        {tab === 'floor' && <FloorTab seed={dispatchSeed} />}"
+  );
+
+  // R6: the new StatCard component, a pure contiguous addition right before
+  // the pre-existing `Section` helper.
+  {
+    const start = s.indexOf('/** t-517a: one of the 4 sec-15 orchestrator stat-cards');
+    const end = s.indexOf('function Section({ title, children }');
+    assert.ok(start !== -1 && end !== -1 && start < end, 'R6 markers must be found');
+    s = s.slice(0, start) + s.slice(end);
+  }
+
+  return s;
+}
+
+test('t517a: stripping every t-517a edit reconstructs 242834d byte-for-byte (Office/chill untouched)', () => {
+  const reconstructed = reconstructPreT517a(src);
+  assert.equal(sha256(reconstructed), PRE_T517A_SHA256,
+    'if this fails because of a LATER, legitimate change to the same region, update the pin deliberately (see t-511 stage1->stage3 precedent) rather than treat it as a false alarm');
+});
+
+// ── NEGATIVE CONTROLS ────────────────────────────────────────────────────────
+
+test('t517a NEGATIVE CONTROL: without the skin gate, the cards would also show under Office', () => {
+  const guardIdx = jsxBlock.indexOf("{skin === 'professional' && (");
+  assert.ok(guardIdx !== -1, 'the real guard must be present');
+  const tampered = jsxBlock.slice(0, guardIdx) + jsxBlock.slice(guardIdx + "{skin === 'professional' && (".length);
+  assert.doesNotMatch(tampered, /skin === 'professional'/,
+    'sanity: the tampered copy really has no skin gate left');
+});
+
+test('t517a NEGATIVE CONTROL: reconstruction is sensitive to a real edit OUTSIDE the stripped regions (proves it is not vacuously true)', () => {
+  // Tamper something that survives every strip/replace above untouched (the
+  // pre-existing AGENTS section title, far from every t-517a marker used in
+  // reconstructPreT517a) — a change here can ONLY be caught if the
+  // reconstruction is a real byte comparison, not a no-op.
+  const tamperedSrc = src.replace(
+    "<Section title={t('commandCenter.agents')}>",
+    "<Section title={t('commandCenter.agentsTAMPERED')}>"
+  );
+  const reconstructed = reconstructPreT517a(tamperedSrc);
+  assert.notEqual(sha256(reconstructed), PRE_T517A_SHA256,
+    'a real change outside the intended edits must NOT reconstruct to the pinned baseline');
+});

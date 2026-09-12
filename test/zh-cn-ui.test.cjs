@@ -247,7 +247,9 @@ test('no Chinese string is left as its English source', () => {
     'commandCenter.statCards.tasksValue', 'commandCenter.statCards.waiting',
     'commandCenter.statCards.waitingValue', 'commandCenter.statCards.waitingValuePlural',
     // t-521: the effect lines + the Pro composer's delivery hint.
-    'commandCenter.dispatchEffect', 'quitWarning.warn.effect', 'floorBackup.replaceEffect', 'queueComposer.deliveryHint'
+    'commandCenter.dispatchEffect', 'quitWarning.warn.effect', 'floorBackup.replaceEffect', 'queueComposer.deliveryHint',
+    // t-517b (S3, t512-backlog-jim.md item 7): the kanban agent-filter chips.
+    'kanban.filterGroupAria', 'kanban.filterAll', 'kanban.filterArchived'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

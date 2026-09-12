@@ -506,7 +506,12 @@ export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed,
             <Centered>{t('commandCenter.noTerminal', { name: agent.name })}</Centered>
           )
         )}
-        {tab === 'floor' && <FloorTab seed={dispatchSeed} />}
+        {/* t-517a: the same tasks array the header's own live subtitles read
+            from (one poll, not a second one inside FloorTab — see t-516's
+            C1 note about not re-quadrupling the hiveTasks poller). FloorTab
+            derives its own stat-card numbers from it via the SAME exported
+            taskCounts/waitsOnHuman, never a re-typed filter. */}
+        {tab === 'floor' && <FloorTab seed={dispatchSeed} tasks={headerTasks} />}
         {tab === 'tasks' && <TasksKanban />}
         {tab === 'human' && <AskMeTab />}
         {tab === 'triggers' && <TriggersTab />}
@@ -530,9 +535,10 @@ export function CommandCenterPanel({ agent, fullscreen = false, rosterCollapsed,
 
 // ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
 
-function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
+function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks: HiveTask[] }) {
   const { t } = useTranslation();
   const rtl = useRtl();
+  const skin = useAppSkin();
   const agents = useStore((s) => s.agents);
   const godName = agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
   const select = useStore((s) => s.select);
@@ -830,8 +836,51 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   }
   const fleetCachePct = sumInput > 0 ? Math.round((sumCacheRead / sumInput) * 100) : 0;
 
+  // t-517a (B1, t512-backlog-jim.md item 4): the sec-15 orchestrator stat-
+  // cards, as CONTENT cards at the top of this tab — not the header (that's
+  // t-511's own subtitle). Every number below is the SAME variable or the
+  // SAME exported function this tab already uses elsewhere in its own render
+  // (sumTokens/floorCap feed the fleet-summary band further down; `armed`
+  // is the identical isBreakerArmed(breaker) each agent row already computes;
+  // taskCounts/waitsOnHuman are t-511 stage 3's own exports) — never a
+  // second, independently-typed number that could silently drift.
+  const anyBreakerArmed = agents.some((a) => isBreakerArmed(breakers[a.id]));
+  const armedCount = agents.filter((a) => isBreakerArmed(breakers[a.id])).length;
+  const floorTaskCounts = taskCounts(tasks);
+  const floorWaitingCount = tasks.filter(waitsOnHuman).length;
+
   return (
     <Scroll>
+      {/* t-517a (Pro only): 4 orchestrator stat-cards, content of this tab —
+          not the header. Chill/Office render nothing here (skin gate); every
+          number is read from the exact variable/export named in the comment
+          above, so this can never disagree with the rest of the tab. */}
+      {skin === 'professional' && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          <StatCard
+            label={t('commandCenter.statCards.budget')}
+            value={t('commandCenter.statCards.budgetValue', { used: fmtTokens(sumTokens), cap: fmtTokens(floorCap) })}
+            warn={sumTokens >= floorCap}
+          />
+          <StatCard
+            label={t('commandCenter.statCards.breaker')}
+            value={anyBreakerArmed ? t('commandCenter.statCards.breakerArmed', { count: armedCount }) : t('commandCenter.statCards.breakerOk')}
+            warn={anyBreakerArmed}
+          />
+          <StatCard
+            label={t('commandCenter.statCards.tasks')}
+            value={t('commandCenter.statCards.tasksValue', { doing: floorTaskCounts.doing, blocked: floorTaskCounts.blocked })}
+          />
+          <StatCard
+            label={t('commandCenter.statCards.waiting')}
+            value={floorWaitingCount === 1
+              ? t('commandCenter.statCards.waitingValue', { count: floorWaitingCount })
+              : t('commandCenter.statCards.waitingValuePlural', { count: floorWaitingCount })}
+            warn={floorWaitingCount > 0}
+          />
+        </div>
+      )}
+
       <Section title={t('commandCenter.dispatchViaMichael', { godName: godName.toUpperCase() })}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
           <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
@@ -1503,6 +1552,34 @@ function Scroll({ children }: { children: React.ReactNode }) {
   // budget rows) from forcing a horizontal scrollbar in the narrow sidebar — they
   // wrap/shrink instead. Vertical scroll stays.
   return <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: 10, background: 'var(--cth-paper-200)' }}>{children}</div>;
+}
+
+/** t-517a: one of the 4 sec-15 orchestrator stat-cards atop the monitor tab,
+ *  Pro only. `--cth-surface-card`/`--cth-border-hairline` — the same soft-
+ *  card tokens t-505 gave TaskCard/AgentCard — carry full Pro-dark coverage
+ *  already (no new token, so the B1/B2 dark-cascade class of bug cannot
+ *  apply here). `warn` tints the value coral when the card is flagging
+ *  something (a full budget, an armed breaker, a real wait) — never for a
+ *  merely-nonzero-but-fine number like a task count. */
+function StatCard({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <div style={{
+      flex: '1 1 140px', minWidth: 140, padding: '8px 10px',
+      background: 'var(--cth-surface-card)',
+      boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)',
+      borderRadius: 'var(--cth-radius-md)',
+      display: 'flex', flexDirection: 'column', gap: 4
+    }}>
+      <span style={{
+        fontFamily: 'var(--cth-font-display)', fontSize: 9, lineHeight: '12px',
+        letterSpacing: '0.04em', color: 'var(--cth-ink-500)'
+      }}>{label}</span>
+      <span style={{
+        fontFamily: 'var(--cth-font-ui)', fontSize: 14, lineHeight: '18px',
+        color: warn ? 'var(--cth-coral)' : 'var(--cth-ink-900)'
+      }}>{value}</span>
+    </div>
+  );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

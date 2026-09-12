@@ -209,6 +209,13 @@ export function TasksKanban() {
   // gets the big stage instead of the narrow side panel.
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const refresh = refreshHiveTasks; // t-516 C1: one shared re-read for every subscriber
+  // t-517b (S3, t512-backlog-jim.md item 7): the agent-filter chips —
+  // 'all' (today's unfiltered board), a live agent's id, or 'archived' (any
+  // assignee no longer in the live roster). Both skins: this board itself
+  // has never branched on skin (only TaskCard/TaskDetail do), and the chip
+  // tokens already carry full Pro-dark coverage (aliased through
+  // --cth-lemon-light/--cth-cream-200, same pattern as --cth-surface-card).
+  const [filterAgent, setFilterAgent] = useState<'all' | 'archived' | string>('all');
 
   // Dismiss a card off the board (human-initiated). The kanban is otherwise the
   // god's to write, but a person can clear a card they no longer want tracked.
@@ -235,10 +242,19 @@ export function TasksKanban() {
         ?? id)
       : undefined;
 
+  // t-517b: the filtered view the chips control. 'all' is EXACTLY `tasks` —
+  // no chip active means the board is byte-identical to before this stage.
+  const visibleTasks = filterAgent === 'all'
+    ? tasks
+    : filterAgent === 'archived'
+      ? tasks.filter((t) => t.assignee && !agents.some((a) => a.id === t.assignee))
+      : tasks.filter((t) => t.assignee === filterAgent);
+
   // t-511 stage 3: the SAME function Command Center's header uses for its
   // live "N doing · M blocked" subtitle — one source, not two hand-written
-  // filters that happen to agree today.
-  const counts = taskCounts(tasks);
+  // filters that happen to agree today. Fed the FILTERED set, so a chip's
+  // per-column counters and empty-states move together with its cards.
+  const counts = taskCounts(visibleTasks);
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--cth-paper-200)', position: 'relative' }}>
@@ -257,12 +273,34 @@ export function TasksKanban() {
         </span>
       </div>
 
+      {/* t-517b: agent-filter chips — todos + per-agent + Archived (sec-01).
+          Filters by `assignee`, already present on every normalized task;
+          search and a Board/List/Cards switcher are NOT built (honest gaps,
+          same call as t-510's own). */}
+      <div
+        role="group"
+        aria-label={t('kanban.filterGroupAria')}
+        style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '6px 10px', flexShrink: 0, borderBottom: '1px solid var(--cth-ink-300)' }}
+      >
+        <FilterChip active={filterAgent === 'all'} onClick={() => setFilterAgent('all')}>
+          {t('kanban.filterAll')}
+        </FilterChip>
+        {agents.map((a) => (
+          <FilterChip key={a.id} active={filterAgent === a.id} onClick={() => setFilterAgent(a.id)}>
+            {a.name}
+          </FilterChip>
+        ))}
+        <FilterChip active={filterAgent === 'archived'} onClick={() => setFilterAgent('archived')}>
+          {t('kanban.filterArchived')}
+        </FilterChip>
+      </div>
+
       {/* Columns */}
       <div style={{
         flex: 1, minHeight: 0, display: 'flex', gap: 8, padding: 10, overflowX: 'auto'
       }}>
         {COLUMNS.map((col) => {
-          const cards = tasks.filter((t) => t.status === col.key);
+          const cards = visibleTasks.filter((t) => t.status === col.key);
           return (
             <div key={col.key} style={{
               flex: '1 1 0', minWidth: 170, display: 'flex', flexDirection: 'column',
@@ -296,6 +334,29 @@ export function TasksKanban() {
         })}
       </div>
     </div>
+  );
+}
+
+/** t-517b: one agent-filter chip. `--cth-chip-active`/`--cth-chip-inactive`
+ *  (t-505 stage 1) were defined ahead of exactly this use and already carry
+ *  full Pro-dark coverage via alias (`--cth-lemon-light`/`--cth-cream-200`,
+ *  both redefined in the dark block) — no new token, so the dark-cascade
+ *  class of bug does not apply here. */
+function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className="cth-hoverable"
+      style={{
+        padding: '3px 10px', border: 'none', borderRadius: 'var(--cth-radius-pill, 999px)', cursor: 'pointer',
+        background: active ? 'var(--cth-chip-active)' : 'var(--cth-chip-inactive)',
+        color: 'var(--cth-ink-900)',
+        fontFamily: 'var(--cth-font-ui)', fontSize: 11, whiteSpace: 'nowrap'
+      }}
+    >
+      {children}
+    </button>
   );
 }
 

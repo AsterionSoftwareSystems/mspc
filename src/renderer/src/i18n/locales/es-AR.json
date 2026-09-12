@@ -1383,7 +1383,10 @@
     "awaitingAnswer": "ESPERANDO TU RESPUESTA — PESTAÑA PREGUNTAME",
     "dependsOn": "DEPENDE DE",
     "assign": "asignar",
-    "priority": "Prioridad {{level}}/5"
+    "priority": "Prioridad {{level}}/5",
+    "filterGroupAria": "filtrar tareas por agente",
+    "filterAll": "Todas",
+    "filterArchived": "Archivados"
   },
   "queueComposer": {
     "recording": "● grabando — tocá frenar para transcribir",

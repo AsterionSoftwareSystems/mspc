@@ -86,7 +86,11 @@ test('t511 stage3: taskCounts on an empty ledger is all zeros', () => {
 // ── the tab itself uses the SAME exported function for its own counts ──────
 
 test('t511 stage3: TasksKanban\'s own column-count display calls taskCounts (not a second hand-written filter)', () => {
-  assert.match(kanbanSrc, /const counts = taskCounts\(tasks\)/);
+  // t-517b added the agent-filter chips: counts are now over `visibleTasks`
+  // (tasks, filtered by the active chip — 'all' means visibleTasks === tasks,
+  // so this is additive, not a different rule), still through taskCounts,
+  // never a second hand-written filter.
+  assert.match(kanbanSrc, /const counts = taskCounts\(visibleTasks\)/);
   assert.match(kanbanSrc, /\{counts\[col\.key\]\}/);
 });
 

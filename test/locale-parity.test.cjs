@@ -114,7 +114,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `commandCenter.dispatchEffect`, `quitWarning.warn.effect`,
   // `floorBackup.replaceEffect` — and the Pro composer's fixed
   // `queueComposer.deliveryHint` (+4, all in existing sections).
-  assert.equal(EN_KEYS.length, 1421, 'the key count is pinned so a silent gain or loss is visible');
+  // 1421 → 1424 (t-517b, S3, t512-backlog-jim.md item 7): the kanban
+  // agent-filter chips, `kanban.filterGroupAria`/`filterAll`/`filterArchived`
+  // (+3, same section).
+  assert.equal(EN_KEYS.length, 1424, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 55, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

@@ -1383,7 +1383,10 @@
     "awaitingAnswer": "AWAITING YOUR ANSWER — ASK ME TAB",
     "dependsOn": "DEPENDS ON",
     "assign": "assign",
-    "priority": "Priority {{level}}/5"
+    "priority": "Priority {{level}}/5",
+    "filterGroupAria": "filter tasks by agent",
+    "filterAll": "All",
+    "filterArchived": "Archived"
   },
   "queueComposer": {
     "recording": "● recording — click stop to transcribe",
