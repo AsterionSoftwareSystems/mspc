@@ -73,7 +73,7 @@ import { RosterStore, rosterBackupDir } from './roster';
 import { deleteAgentRecord, previewAgentDelete, type AgentDeleteDeps } from './agentDelete';
 import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
-import { killTreeVerified } from './procTree';
+import { killTreeVerified, killScopeVerified, scopeCgroupDir } from './procTree';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
@@ -3096,8 +3096,14 @@ ipcMain.handle('pty:kill', (_evt, id: string) => {
 ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id', survivors: [] };
   const pid = ptyManager.list().find((p) => p.id === id)?.pid;
-  const res: { targeted: number; forced: number; survivors: Array<{ pid: number }> } =
+  // The agent's OWN scope (Linux, t-531), read BEFORE any signal while the leader lives.
+  const scopeDir = pid ? scopeCgroupDir(pid, ptyManager.scopeOf(id)) : null;
+  const tree: { targeted: number; forced: number; survivors: Array<{ pid: number }> } =
     pid ? await killTreeVerified(pid) : { targeted: 0, forced: 0, survivors: [] };
+  // Then cgroup.kill whatever is still in the scope (setsid escapes, re-parented
+  // orphans); cgroup.procs empty is the real "verified gone" (Kelly's blocker, d342399).
+  const scope = scopeDir ? await killScopeVerified(scopeDir) : null;
+  const res = { targeted: tree.targeted, forced: tree.forced, survivors: scope ? scope.survivors.map((p) => ({ pid: p })) : tree.survivors };
   if (res.survivors.length) {
     return { ok: false, error: `${res.survivors.length} process(es) of this agent survived SIGKILL`, survivors: res.survivors.map((e) => e.pid) };
   }

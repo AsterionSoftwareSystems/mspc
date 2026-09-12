@@ -16,7 +16,8 @@
  * It never signals a process outside the snapshot. Linux reads /proc; macOS
  * reads `ps`; Windows falls back to taskkill /T /F on the leader.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { hardKillTree, isAlive } from './procKill';
 
@@ -109,10 +110,29 @@ export async function killTreeVerified(rootPid: number, graceMs = 3000, deps: Tr
   const signal = (members: ProcEntry[], sig: NodeJS.Signals): void => {
     for (const e of members) { try { kill(e.pid, sig); } catch { /* already gone */ } }
   };
+  const known = new Set(tree.map(key));
+  /** Kelly's blocker (d342399): a member can start a NEW child after the snapshot
+   *  (a SIGTERM trap, a supervisor). Re-walk the descendants of every member still
+   *  alive and adopt the newcomers (pid + start time), so they are signalled and
+   *  verified too. */
+  const adopt = (sig: NodeJS.Signals | null): void => {
+    const table = list();
+    for (const m of alive()) {
+      for (const d of descendantTree(m.pid, table)) {
+        if (!isLive(d) || known.has(key(d))) continue;
+        known.add(key(d));
+        tree.push(d);
+        if (sig) signal([d], sig);
+      }
+    }
+  };
   signal(tree, 'SIGTERM');
   const deadline = now() + graceMs;
+  adopt('SIGTERM');
   let left = alive();
-  while (left.length && now() < deadline) { await sleep(100); left = alive(); }
+  while (left.length && now() < deadline) { await sleep(100); adopt('SIGTERM'); left = alive(); }
+  adopt(null); // once more right before SIGKILL
+  left = alive();
   let forced = 0;
   if (left.length) {
     forced = left.length;
@@ -120,4 +140,47 @@ export async function killTreeVerified(rootPid: number, graceMs = 3000, deps: Tr
     for (let i = 0; i < 40 && left.length; i++) { await sleep(50); left = alive(); }
   }
   return { targeted: tree.length, forced, survivors: left };
+}
+
+/** t-524 (god's decision after Kelly's review): on Linux an agent pty lives in its
+ *  OWN systemd scope (t-531, mspc-agent-*.scope), whose cgroup holds every process
+ *  the agent started, setsid escapes and re-parented orphans included. Returns that
+ *  scope's cgroup directory, read from the leader's /proc/<pid>/cgroup BEFORE any
+ *  signal, and ONLY if it is exactly this agent's own scope. null = no scope (macOS,
+ *  Windows, a tty/ssh launch): the tree walk is then the whole answer. */
+export function scopeCgroupDir(
+  pid: number,
+  expectedUnit: string | null | undefined,
+  read: (p: string) => string = (p) => readFileSync(p, 'utf8'),
+  exists: (p: string) => boolean = existsSync
+): string | null {
+  if (!expectedUnit || !/^mspc-agent-[A-Za-z0-9_.-]+\.scope$/.test(expectedUnit)) return null;
+  let text: string;
+  try { text = read(`/proc/${pid}/cgroup`); } catch { return null; }
+  const line = text.split('\n').find((l) => l.startsWith('0::'));
+  if (!line) return null;
+  const rel = line.slice(3).trim();
+  if (rel.split('/').pop() !== expectedUnit) return null; // never another scope
+  const dir = join('/sys/fs/cgroup', rel);
+  return exists(join(dir, 'cgroup.kill')) ? dir : null;
+}
+
+/** Kill EVERY process in that scope at once (cgroup.kill, kernel >= 5.14) and verify
+ *  cgroup.procs is empty; the pids still listed are the survivors. A scope whose
+ *  directory is gone has nothing left in it. */
+export async function killScopeVerified(
+  dir: string,
+  deps: { read?: (p: string) => string; write?: (p: string, v: string) => void; sleep?: (ms: number) => Promise<void> } = {}
+): Promise<{ survivors: number[] }> {
+  const read = deps.read ?? ((p: string) => readFileSync(p, 'utf8'));
+  const write = deps.write ?? ((p: string, v: string) => writeFileSync(p, v));
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const procs = (): number[] => {
+    try { return read(join(dir, 'cgroup.procs')).split('\n').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0); } catch { return []; }
+  };
+  if (!procs().length) return { survivors: [] };
+  try { write(join(dir, 'cgroup.kill'), '1'); } catch { /* the survivors below say so */ }
+  let left = procs();
+  for (let i = 0; i < 40 && left.length; i++) { await sleep(50); left = procs(); }
+  return { survivors: left };
 }

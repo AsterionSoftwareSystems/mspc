@@ -794,6 +794,11 @@ export class PtyManager {
     this.sessions.delete(id); // t-524
   }
 
+  /** t-524: the agent's own systemd scope (t-531), or null when it has none. */
+  scopeOf(id: string): string | null {
+    return this.sessions.get(id)?.scopeUnit ?? null;
+  }
+
   list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean }> {
     return Array.from(this.sessions.values()).map(s => ({
       id: s.id,
