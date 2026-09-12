@@ -108,11 +108,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // suffix, `commandCenter.screenSubtitle.floorBreakerArmedSuffix` (+1, same
   // section — tasks/human/floor/triggers went from static to live text but
   // kept their existing keys, so no other count change).
-  // 1407 → 1411 (t-521): one effect line per consequence surface —
+  // 1407 → 1417 (t-517a, B1, t512-backlog-jim.md item 4): the sec-15 monitor
+  // stat-cards, `commandCenter.statCards.*` — 10 keys (+10, same section).
+  // 1417 → 1421 (t-521): one effect line per consequence surface —
   // `commandCenter.dispatchEffect`, `quitWarning.warn.effect`,
   // `floorBackup.replaceEffect` — and the Pro composer's fixed
   // `queueComposer.deliveryHint` (+4, all in existing sections).
-  assert.equal(EN_KEYS.length, 1411, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(EN_KEYS.length, 1421, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 55, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

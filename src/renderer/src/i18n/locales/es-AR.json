@@ -475,6 +475,18 @@
     "dispatchEffect": "Esto va al inbox de {{godName}} como pedido. {{godName}} escribe la tarjeta y elige quién la hace: desde acá no le llega nada a ningún worker ni al tablero.",
     "dispatchSuggestion": "(El humano sugiere a {{name}} ({{id}}) para esto — la decisión es tuya como orquestador.)",
     "taskFromHuman": "Tarea del humano",
+    "statCards": {
+      "budget": "PRESUPUESTO",
+      "budgetValue": "{{used}} / {{cap}} tok",
+      "breaker": "CIRCUIT BREAKER",
+      "breakerOk": "—",
+      "breakerArmed": "{{count}} activado(s)",
+      "tasks": "TAREAS",
+      "tasksValue": "{{doing}} en curso · {{blocked}} bloqueadas",
+      "waiting": "ESPERÁNDOTE A VOS",
+      "waitingValue": "{{count}} pregunta",
+      "waitingValuePlural": "{{count}} preguntas"
+    },
     "agents": "AGENTES",
     "godTag": " (jefe)",
     "toolCalls": "{{count}} llamadas a herramientas",

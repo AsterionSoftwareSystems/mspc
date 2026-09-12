@@ -475,6 +475,18 @@
     "dispatchEffect": "This goes to {{godName}}'s inbox as a request. {{godName}} writes the card and picks who does it: nothing reaches a worker or the task board from here.",
     "dispatchSuggestion": "（人类建议由 {{name}}（{{id}}）处理——你是调度者，你来定。）",
     "taskFromHuman": "来自人类的任务",
+    "statCards": {
+      "budget": "BUDGET",
+      "budgetValue": "{{used}} / {{cap}} tok",
+      "breaker": "CIRCUIT BREAKER",
+      "breakerOk": "—",
+      "breakerArmed": "{{count}} armed",
+      "tasks": "TASKS",
+      "tasksValue": "{{doing}} doing · {{blocked}} blocked",
+      "waiting": "WAITING ON YOU",
+      "waitingValue": "{{count}} question",
+      "waitingValuePlural": "{{count}} questions"
+    },
     "agents": "智能体",
     "godTag": "（上帝）",
     "toolCalls": "{{count}} 次工具调用",

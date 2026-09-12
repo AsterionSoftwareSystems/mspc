@@ -475,6 +475,18 @@
     "dispatchEffect": "This goes to {{godName}}'s inbox as a request. {{godName}} writes the card and picks who does it: nothing reaches a worker or the task board from here.",
     "dispatchSuggestion": "(يقترح المستخدم {{name}} ({{id}}) لهذه المهمة — والقرار لك كمنسّق.)",
     "taskFromHuman": "مهمة من المستخدم",
+    "statCards": {
+      "budget": "BUDGET",
+      "budgetValue": "{{used}} / {{cap}} tok",
+      "breaker": "CIRCUIT BREAKER",
+      "breakerOk": "—",
+      "breakerArmed": "{{count}} armed",
+      "tasks": "TASKS",
+      "tasksValue": "{{doing}} doing · {{blocked}} blocked",
+      "waiting": "WAITING ON YOU",
+      "waitingValue": "{{count}} question",
+      "waitingValuePlural": "{{count}} questions"
+    },
     "agents": "الوكلاء",
     "godTag": " (الإله)",
     "toolCalls": "{{count}} استدعاء أداة",

@@ -61,7 +61,8 @@ function loadTasksKanban() {
     './PixelPanel': {}, './PixelButton': {}, './PixelBadge': {}, './Icon': {},
     '@/store/store': { useStore: () => [] },
     '@/markdown/MarkdownPreview': {}, '@/i18n/useDirection': { useRtl: () => false },
-    '@/design/skin': { useAppSkin: () => 'office' }
+    '@/design/skin': { useAppSkin: () => 'office' },
+    '@/hooks/whenVisible': { whenVisible: (f) => f } // t-516 C2
   };
   const mod = { exports: {} };
   new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => STUBS[r] ?? require(r));
@@ -102,17 +103,77 @@ test('t511 stage3: header human-subtitle uses tasks.filter(waitsOnHuman) — sam
 });
 
 test('t511 stage3: AskMeTab now parses through the SAME exported parseTasks, no local re-implementation', () => {
-  assert.match(askMeSrc, /import \{ type HiveTask, type HumanQA, openQuestion, waitsOnHuman, parseTasks \} from '\.\/TasksKanban'/);
+  // t-516 C1: AskMeTab now reads the SHARED ledger, whose one read parses with parseTasks.
+  assert.match(askMeSrc, /import \{ type HiveTask, type HumanQA, openQuestion, waitsOnHuman, useLedgerTasks \} from '\.\/TasksKanban'/);
   assert.doesNotMatch(askMeSrc, /^function parse\(raw: unknown\)/m,
     'the old local shape-only parse() must be gone, not just unused');
-  assert.match(askMeSrc, /setTasks\(parseTasks\(await window\.cth\.hiveTasks\(\)\)\)/);
+  assert.match(askMeSrc, /const \[tasks, setTasks\] = useLedgerTasks\(\)/);
+  assert.match(kanbanSrc, /const next = parseTasks\(await window\.cth\.hiveTasks\(\)\);/, 'the ONE shared read parses with parseTasks');
 });
 
-test('t511 stage3: header floor-subtitle uses agents.length, fmtTokens(Σtokens via totalTokens), and isBreakerArmed', () => {
+test('t511 stage3: header floor-subtitle uses agents.length, fleetTokenTotal(Σtokens), and isBreakerArmed', () => {
   assert.match(ccSrc, /headerAgents\.length/);
   assert.match(ccSrc, /fmtTokens\(headerTotalTokens\)/);
-  assert.match(ccSrc, /Object\.values\(headerSamples\)\.reduce\(\(sum, s\) => sum \+ totalTokens\(s\), 0\)/);
+  // B3 fix (Stanley, stanley-t511s3-god-001): a raw Object.values(samples)
+  // reduce would count a sample for an agent no longer in the roster
+  // (useFleetTelemetry never prunes `samples`) — "same floor, two numbers"
+  // against FloorTab's own roster-scoped loop. fleetTokenTotal iterates the
+  // roster instead, so it structurally cannot pick up a phantom id.
+  assert.match(ccSrc, /const headerTotalTokens = fleetTokenTotal\(headerAgents, headerSamples\);/);
+  assert.doesNotMatch(ccSrc, /Object\.values\(headerSamples\)\.reduce/,
+    'the old ungated reduce over ALL samples must be gone — it is exactly the B3 bug');
   assert.match(ccSrc, /headerAgents\.some\(\(a\) => isBreakerArmed\(headerBreakers\[a\.id\]\)\)/);
+});
+
+test('t511 stage3 B3 fix: fleetTokenTotal is exported from useTelemetry.ts and sums by iterating the ROSTER, not the samples map', () => {
+  assert.match(telemetrySrc, /export function fleetTokenTotal\(agents: \{ id: string \}\[\], samples: Record<string, AgentUsageSample>\): number \{\s*\n\s*return agents\.reduce\(\(sum, a\) => sum \+ \(samples\[a\.id\] \? totalTokens\(samples\[a\.id\]\) : 0\), 0\);/);
+});
+
+test('t511 stage3 B3 fix: FloorTab\'s own sumTokens calls the SAME fleetTokenTotal the header calls', () => {
+  assert.match(ccSrc, /const sumTokens = fleetTokenTotal\(agents, samples\);/);
+  assert.doesNotMatch(ccSrc, /sumTokens \+= s\.input \+ s\.output \+ s\.cacheRead \+ s\.cacheCreation/,
+    'the old inline per-agent accumulation must be gone — that duplicate is exactly what let the two numbers diverge');
+});
+
+// ── B3 COHERENCE: a sample for an id OUTSIDE the roster must not be double-counted ──
+
+function loadTelemetry() {
+  const ts = require('typescript');
+  const out = ts.transpileModule(telemetrySrc, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => require(r));
+  return mod.exports;
+}
+const { fleetTokenTotal, totalTokens: telemetryTotalTokens } = loadTelemetry();
+
+test('t511 stage3 B3 COHERENCE: the header, FloorTab and a stat-card all get the SAME number, even with a sample for a ghost agent', () => {
+  const roster = [{ id: 'a' }, { id: 'b' }];
+  const sample = (n) => ({ agentId: 'x', sessionId: 's', ts: 0, input: n, output: 0, cacheRead: 0, cacheCreation: 0, model: 'm', usd: 0 });
+  // 'ghost' is NOT in the roster — an archived/deleted agent useFleetTelemetry
+  // never pruned from `samples` (its own documented behavior).
+  const samples = { a: sample(100), b: sample(50), ghost: sample(9999) };
+
+  // This is literally the same call the header, FloorTab, and (later) the
+  // t-517a stat-card all make — one function, one number, by construction.
+  const headerNumber = fleetTokenTotal(roster, samples);
+  const floorTabNumber = fleetTokenTotal(roster, samples);
+  assert.equal(headerNumber, 150, 'the ghost agent must NOT be counted');
+  assert.equal(headerNumber, floorTabNumber, 'header and tab must agree exactly');
+});
+
+test('t511 stage3 B3 NEGATIVE CONTROL: the OLD header expression (Object.values(samples) alone) DOES count the ghost — proving the bug was real', () => {
+  const roster = [{ id: 'a' }, { id: 'b' }];
+  const sample = (n) => ({ agentId: 'x', sessionId: 's', ts: 0, input: n, output: 0, cacheRead: 0, cacheCreation: 0, model: 'm', usd: 0 });
+  const samples = { a: sample(100), b: sample(50), ghost: sample(9999) };
+
+  const oldBuggyExpression = Object.values(samples).reduce((sum, s) => sum + telemetryTotalTokens(s), 0);
+  const fixedExpression = fleetTokenTotal(roster, samples);
+  assert.notEqual(oldBuggyExpression, fixedExpression,
+    'the old expression must disagree with the fix in exactly this ghost-agent scenario — that disagreement IS the B3 bug');
+  assert.equal(oldBuggyExpression, 10149);
+  assert.equal(fixedExpression, 150);
 });
 
 test('t511 stage3: FloorTab\'s own per-agent breaker badge uses the SAME isBreakerArmed, not a re-derived threshold', () => {

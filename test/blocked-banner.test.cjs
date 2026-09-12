@@ -54,10 +54,13 @@ const STUBS = {
   '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
   // t-511 stage 3: the header now ALSO calls useFleetTelemetry (for the
   // floor screen's live subtitle) plus isBreakerArmed/totalTokens directly.
+  // t-511 stage 3 B3 fix: fleetTokenTotal (the header's Σtokens), called
+  // unconditionally in the component body, same as taskCounts/waitsOnHuman.
   '@/hooks/useTelemetry': {
     useFleetTelemetry: () => ({ breakers: {}, samples: {} }),
     isBreakerArmed: () => false,
-    totalTokens: () => 0
+    totalTokens: () => 0,
+    fleetTokenTotal: () => 0
   },
   './terminalPool': { acquireTerminal: () => {}, disposeTerminal: () => {}, resetTerminal: () => {} },
   './terminalRecovery': { terminalInstanceKey: (id) => String(id) },

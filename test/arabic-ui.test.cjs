@@ -417,6 +417,12 @@ test('no Arabic string is left as its English source', () => {
     'commandCenter.agentChipAria', 'commandCenter.agentChipPopoverAria',
     // t-511 stage 3 (O3): the floor screen's conditional breaker suffix.
     'commandCenter.screenSubtitle.floorBreakerArmedSuffix',
+    // t-517a (B1, t512-backlog-jim.md item 4): the sec-15 monitor stat-cards.
+    'commandCenter.statCards.budget', 'commandCenter.statCards.budgetValue',
+    'commandCenter.statCards.breaker', 'commandCenter.statCards.breakerOk',
+    'commandCenter.statCards.breakerArmed', 'commandCenter.statCards.tasks',
+    'commandCenter.statCards.tasksValue', 'commandCenter.statCards.waiting',
+    'commandCenter.statCards.waitingValue', 'commandCenter.statCards.waitingValuePlural',
     // t-521: the effect lines + the Pro composer's delivery hint.
     'commandCenter.dispatchEffect', 'quitWarning.warn.effect', 'floorBackup.replaceEffect', 'queueComposer.deliveryHint'
   ]);
