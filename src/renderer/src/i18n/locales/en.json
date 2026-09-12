@@ -449,6 +449,18 @@
       "skills": "skills",
       "workers": "workers"
     },
+    "screenSubtitle": {
+      "floor": "Fleet status and orchestrator controls",
+      "tasks": "Every task on the board",
+      "human": "Questions waiting on you",
+      "triggers": "Scheduled and inbound triggers",
+      "trigger-history": "Everything that has fired",
+      "memory": "What every agent remembers",
+      "graph": "How memory connects across the floor",
+      "activity": "Live floor activity",
+      "skills": "What each agent can reach",
+      "workers": "Every worker on the floor"
+    },
     "terminalFullscreen": "The terminal is open in Pro mode. Press Esc to bring it back.",
     "noTerminal": "{{name}} has no live terminal.",
     "dispatchViaMichael": "DISPATCH — VIA {{godName}}",

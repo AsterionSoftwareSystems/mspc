@@ -229,7 +229,13 @@ test('no Chinese string is left as its English source', () => {
     // t-493 stage B: the Pro nav rail's disabled-tooltip when no god is running.
     'fullscreenTerminal.noGodForNav',
     // t-509: the rail's 3 micro-labeled groups (O2).
-    'fullscreenTerminal.navGroupWork', 'fullscreenTerminal.navGroupMemory', 'fullscreenTerminal.navGroupFloor'
+    'fullscreenTerminal.navGroupWork', 'fullscreenTerminal.navGroupMemory', 'fullscreenTerminal.navGroupFloor',
+    // t-511 stage 1 (O3): the per-screen static subtitle, one per GLOBAL_NAV_TABS key.
+    'commandCenter.screenSubtitle.floor', 'commandCenter.screenSubtitle.tasks',
+    'commandCenter.screenSubtitle.human', 'commandCenter.screenSubtitle.triggers',
+    'commandCenter.screenSubtitle.trigger-history', 'commandCenter.screenSubtitle.memory',
+    'commandCenter.screenSubtitle.graph', 'commandCenter.screenSubtitle.activity',
+    'commandCenter.screenSubtitle.skills', 'commandCenter.screenSubtitle.workers'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

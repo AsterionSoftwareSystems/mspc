@@ -251,6 +251,31 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
         </div>
       </div>
 
+      {/* t-511 stage 1 (O3, Pro only): a per-screen title, coexisting with the
+          header above rather than replacing anything in it yet (later stages
+          may relocate pieces of that header — this stage only adds). Title
+          reuses the SAME i18n key the sub-nav tab already shows (t-505 stage
+          3); the subtitle is new but static — zero live data, per Jim's own
+          stage-1 boundary. Office is untouched (skin gate); with tab='terminal'
+          this renders nothing, so that screen (in either skin) stays exactly
+          as it was before this stage — see test/t511-stage1-screen-title.test.cjs. */}
+      {skin === 'professional' && tab !== 'terminal' && (
+        <div style={{ padding: '10px 8px 2px', flexShrink: 0 }}>
+          <div style={{
+            fontFamily: 'var(--cth-font-display)', fontSize: 14, lineHeight: '20px',
+            color: 'var(--cth-ink-900)', textTransform: 'capitalize'
+          }}>
+            {t(TABS.find((tb) => tb.key === tab)?.labelKey ?? '')}
+          </div>
+          <div style={{
+            fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
+            color: 'var(--cth-ink-500)', marginTop: 2
+          }}>
+            {t(`commandCenter.screenSubtitle.${tab}`)}
+          </div>
+        </div>
+      )}
+
       {/* THE LAST CENTIMETRE OF A FINISHED FEATURE. usePtyParser has been
           producing `blockReason` all along — summary, detail, the approve/deny
           actions — and nothing rendered it, so an agent stuck waiting on the

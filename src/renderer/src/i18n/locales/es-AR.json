@@ -449,6 +449,18 @@
       "skills": "skills",
       "workers": "trabajadores"
     },
+    "screenSubtitle": {
+      "floor": "Estado de la flota y controles del orquestador",
+      "tasks": "Todas las tareas del tablero",
+      "human": "Preguntas que esperan tu respuesta",
+      "triggers": "Disparadores programados y entrantes",
+      "trigger-history": "Todo lo que se disparó",
+      "memory": "Lo que recuerda cada agente",
+      "graph": "Cómo se conecta la memoria en todo el piso",
+      "activity": "Actividad del piso en vivo",
+      "skills": "A qué puede llegar cada agente",
+      "workers": "Cada trabajador del piso"
+    },
     "terminalFullscreen": "La terminal está abierta en modo Pro. Apretá Esc para traerla de vuelta.",
     "noTerminal": "{{name}} no tiene una terminal activa.",
     "dispatchViaMichael": "ENCARGO — VÍA {{godName}}",
