@@ -151,6 +151,15 @@ export function listLocalSkills(opts: { cwds: string[]; bundledDir: string | nul
   return [...best.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** t-535: each cwd's OWN effective skill set: the bundled copy, the user's, and
+ *  that cwd's project skills, deduped exactly like listLocalSkills, but WITHOUT
+ *  the registered repos skills:local folds into every call (which would credit
+ *  every agent with every registered repo's project skills). Names, descriptions
+ *  and paths only, the same fields skills:local returns; never file contents. */
+export function skillsPerCwd(cwds: string[], bundledDir: string | null): Array<{ cwd: string; skills: LocalSkill[] }> {
+  return [...new Set(cwds)].map((cwd) => ({ cwd, skills: listLocalSkills({ cwds: [cwd], bundledDir }) }));
+}
+
 const CATALOG_URL =
   'https://raw.githubusercontent.com/abubakarsiddik31/claude-skills-collection/main/README.md';
 /** A curated list changes on a human timescale; a day-old copy is fine and keeps

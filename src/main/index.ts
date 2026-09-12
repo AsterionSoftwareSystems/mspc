@@ -98,7 +98,7 @@ import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
-import { listLocalSkills, loadCatalog, installSkill, uninstallSkill, type LocalSkill } from './skills';
+import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, uninstallSkill, type LocalSkill } from './skills';
 import { loadHero } from './hero';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
@@ -3829,6 +3829,28 @@ ipcMain.handle('skills:reveal', (_evt, path: unknown) => {
   if (!target) return { ok: false, error: 'outside a managed skills directory' };
   shell.showItemInFolder(target);
   return { ok: true };
+});
+/** t-535: "who has what" for the Pro skills grid: each agent cwd's own skills.
+ *  Read-only, and only for cwds main itself counts as agent roots (t-525
+ *  allowedRoots: the hive root and every agent's cwd). Anything else is dropped
+ *  and logged, so the renderer cannot point this at an arbitrary folder. */
+ipcMain.handle('skills:perCwd', (_evt, cwds: unknown) => {
+  if (!Array.isArray(cwds)) return [];
+  const roots = allowedRoots(fsRootSources);
+  const ok: string[] = [];
+  for (const c of cwds.slice(0, 64)) {
+    if (typeof c !== 'string' || !c || c.length > 4096) continue;
+    if (rootAllowed(c, roots)) ok.push(c);
+    else {
+      try { hive.appendLog({ kind: 'fs-root-refused', channel: 'skills:perCwd', root: c.slice(0, 300) }); } catch { /* hive off */ }
+    }
+  }
+  try {
+    return skillsPerCwd(ok, skillsResourceDir());
+  } catch (e) {
+    console.error('[skills] per-cwd scan failed:', e);
+    return [];
+  }
 });
 
 // ─── IPC: setup catalog (which external tools are actually here) ────────────

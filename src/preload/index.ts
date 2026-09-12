@@ -887,6 +887,10 @@ const api = {
   /** Show a skill's folder in the OS file manager. */
   skillsReveal: (path: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('skills:reveal', path),
+  /** t-535: each agent cwd's own skills, for the Pro grid's "who has what". Main
+   *  scans only cwds it counts as agent roots (t-525); names/paths, no contents. */
+  skillsPerCwd: (cwds: string[]): Promise<Array<{ cwd: string; skills: LocalSkill[] }>> =>
+    ipcRenderer.invoke('skills:perCwd', cwds),
   searchMemory: (query: string, wing?: string): Promise<{ ok: boolean; output: string; error?: string }> =>
     ipcRenderer.invoke('hive:searchMemory', query, wing),
   memoryWakeUp: (wing?: string): Promise<{ ok: boolean; output: string; error?: string }> =>
