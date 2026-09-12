@@ -61,6 +61,9 @@ const STUBS = {
   './SpritePortrait': { SpritePortrait: nothing },
   // t-502: the Pro header's Knight Rider card + the theme rule (themeRegistry pulls in pixi).
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
+  // t-511 stage 2: the Pro tool-tab header chip — office-skin stub above means
+  // it's never actually rendered here, but the import is still eager at load time.
+  './AgentChip': { AgentChip: nothing },
   '@/scene/office/pickableCast': { drawnCharacterFor: (_theme, a) => a.character },
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },

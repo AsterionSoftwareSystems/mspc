@@ -186,7 +186,10 @@ test('wired only into Pro mode (the focus view): the header card and the roster 
   } };
   walk(dir);
   // t-502: CommandCenterPanel draws the card too — only as the Pro overlay (`fullscreen`), pinned in t502.
-  assert.deepEqual({ art: users.art.sort(), card: users.card.sort() }, { art: ['FullscreenTerminal.tsx'], card: ['CommandCenterPanel.tsx', 'FullscreenTerminal.tsx'] },
+  // t-511 stage 2: AgentChip's popover draws the full card too — Pro only
+  // (AgentChip itself only ever mounts under skin==='professional'), never a
+  // sprite substitute (see t511-stage2-agent-chip.test.cjs).
+  assert.deepEqual({ art: users.art.sort(), card: users.card.sort() }, { art: ['FullscreenTerminal.tsx'], card: ['AgentChip.tsx', 'CommandCenterPanel.tsx', 'FullscreenTerminal.tsx'] },
     'the floor (OfficeFloor), the Office cards and the pickers never draw the art');
 });
 

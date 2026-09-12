@@ -235,7 +235,9 @@ test('no Chinese string is left as its English source', () => {
     'commandCenter.screenSubtitle.human', 'commandCenter.screenSubtitle.triggers',
     'commandCenter.screenSubtitle.trigger-history', 'commandCenter.screenSubtitle.memory',
     'commandCenter.screenSubtitle.graph', 'commandCenter.screenSubtitle.activity',
-    'commandCenter.screenSubtitle.skills', 'commandCenter.screenSubtitle.workers'
+    'commandCenter.screenSubtitle.skills', 'commandCenter.screenSubtitle.workers',
+    // t-511 stage 2 (O3): the agent chip's aria labels.
+    'commandCenter.agentChipAria', 'commandCenter.agentChipPopoverAria'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

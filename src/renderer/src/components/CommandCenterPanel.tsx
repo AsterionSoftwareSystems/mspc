@@ -5,6 +5,7 @@ import { PixelBadge } from './PixelBadge';
 import { PixelButton } from './PixelButton';
 import { SpritePortrait } from './SpritePortrait';
 import { KnightRiderInfoCard, hasKnightRiderCard } from './KnightRiderInfoCard';
+import { AgentChip } from './AgentChip';
 import { drawnCharacterFor } from '@/scene/office/pickableCast';
 import { PtyTerminalView } from './PtyTerminalView';
 import { MessageQueueComposer } from './MessageQueueComposer';
@@ -178,37 +179,52 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
         padding: '6px 8px', background: 'var(--cth-cream-100)',
         borderBottom: '1px solid var(--cth-ink-700)', flexShrink: 0
       }}>
-        {/* t-502: Pro + a Knight Rider card for the drawn character → the card
-            (Nicolás's portrait, name, role) takes the sprite box's place. Any
-            other case keeps the box exactly as it was. */}
-        {fullscreen && hasKnightRiderCard(drawn) ? (
-          <KnightRiderInfoCard character={drawn} height={32} />
+        {/* t-511 stage 2 (O3, Pro only): with a tool tab open, the whole
+            avatar+title+status+runsTheFloor block below is replaced by a
+            compact AgentChip — role/description/AgentControlStrip move into
+            its popover, one click away. tab='terminal' (either skin) and
+            skin='office' (any tab) keep the ORIGINAL block below, byte-
+            identical — see test/t511-stage2-agent-chip.test.cjs. */}
+        {skin === 'professional' && tab !== 'terminal' ? (
+          <>
+            <AgentChip agent={agent} drawn={drawn} fullscreen={fullscreen} />
+            <div style={{ flex: 1, minWidth: 0 }} />
+          </>
         ) : (
-        <div style={{
-          width: 32, height: 32, background: `var(--cth-${agent.accent}-light)`,
-          boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-          display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden', flexShrink: 0
-        }}>
-          <SpritePortrait character={agent.character} scale={1} />
-        </div>
+          <>
+            {/* t-502: Pro + a Knight Rider card for the drawn character → the card
+                (Nicolás's portrait, name, role) takes the sprite box's place. Any
+                other case keeps the box exactly as it was. */}
+            {fullscreen && hasKnightRiderCard(drawn) ? (
+              <KnightRiderInfoCard character={drawn} height={32} />
+            ) : (
+            <div style={{
+              width: 32, height: 32, background: `var(--cth-${agent.accent}-light)`,
+              boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+              display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden', flexShrink: 0
+            }}>
+              <SpritePortrait character={agent.character} scale={1} />
+            </div>
+            )}
+            {/* Title + subtitle truncate; the control cluster never shrinks. At
+                sidebar width the old header wrapped its 24-char display-font title
+                onto three lines and "runs the floor" word-per-line under the two
+                wide buttons — everything here is single-line by construction. */}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{
+                fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+              }}>{t('commandCenter.title')}</div>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 1, minWidth: 0 }}>
+                <PixelBadge status={agent.status} />
+                <span style={{
+                  fontSize: 12, color: 'var(--cth-ink-500)',
+                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+                }}>{t('commandCenter.runsTheFloor', { name: agent.name })}</span>
+              </div>
+            </div>
+          </>
         )}
-        {/* Title + subtitle truncate; the control cluster never shrinks. At
-            sidebar width the old header wrapped its 24-char display-font title
-            onto three lines and "runs the floor" word-per-line under the two
-            wide buttons — everything here is single-line by construction. */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{
-            fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)',
-            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-          }}>{t('commandCenter.title')}</div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 1, minWidth: 0 }}>
-            <PixelBadge status={agent.status} />
-            <span style={{
-              fontSize: 12, color: 'var(--cth-ink-500)',
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-            }}>{t('commandCenter.runsTheFloor', { name: agent.name })}</span>
-          </div>
-        </div>
         {/* v0.3.4: floor-wide auto-delivery lives HERE (one switch for every
             agent's queue), and the IDE opens from agent level, not the toolbar.
             Short labels — the tooltips carry the full explanation. */}

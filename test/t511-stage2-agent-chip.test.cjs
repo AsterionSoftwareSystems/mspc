@@ -1,0 +1,190 @@
+'use strict';
+
+/**
+ * t-511 stage 2 (O3, t510-o3-screen-headers-jim.md §C/§D row 2) — with a tool
+ * tab open (skin='professional', tab!=='terminal'), Command Center's agent
+ * block compacts to an AgentChip (avatar + name + status dot). Role,
+ * description and AgentControlStrip (kept intact) move into the chip's
+ * popover. tab='terminal' or skin='office' keep the ORIGINAL header,
+ * byte-identical.
+ *
+ * Per Stanley's plan (stanley-t511-plan-god-001):
+ *  B) KnightRiderInfoCard stays byte-identical; the SAME
+ *     `fullscreen && hasKnightRiderCard(...)` rule the OLD header used decides
+ *     the chip's avatar (KR portrait art vs sprite) — relocated, not re-ruled.
+ *     Full card only in the popover, never substituted by a sprite.
+ *  C) every new branch gates on skin, never on `fullscreen`.
+ *
+ * TESTS MUST NEVER SHELL OUT TO GIT (Stanley's B1 on stage 1,
+ * stanley-t511s1-god-001 — a git-archive export / built copy has no `.git`).
+ * Every "unchanged from before this stage" claim below is pinned as a sha256
+ * hash (or, for the PixelBadge markup check, a literal expected string)
+ * computed once from the real fa15c1d commit, never read through git here.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+
+const root = path.join(__dirname, '..');
+function read(rel) { return fs.readFileSync(path.join(root, rel), 'utf8'); }
+function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
+
+const CC_PANEL = 'src/renderer/src/components/CommandCenterPanel.tsx';
+const AGENT_CHIP = 'src/renderer/src/components/AgentChip.tsx';
+const src = read(CC_PANEL);
+const chipSrc = read(AGENT_CHIP);
+
+// ── the header's new branch: correctly gated, nothing removed ──────────────
+
+const guardIdx = src.indexOf("{skin === 'professional' && tab !== 'terminal' ? (");
+
+test('t511 stage2: header branches on skin+tab, AgentChip on the true side', () => {
+  assert.ok(guardIdx !== -1, 'expected the exact stage-2 guard');
+  const chipCallIdx = src.indexOf('<AgentChip', guardIdx);
+  const elseIdx = src.indexOf(') : (', guardIdx);
+  assert.ok(chipCallIdx !== -1 && chipCallIdx < elseIdx, 'AgentChip must be on the TRUE branch');
+});
+
+// sha256 of fa15c1d's own avatar+title block (the "false-branch" content, as
+// it existed right after stage 1, dedented so re-indentation inside the new
+// ternary doesn't count as a change) — computed once, hardcoded here.
+const PRE_STAGE2_FALSE_BRANCH_DEDENT_SHA256 = '083b78fdb2613186fb93272a182cbcc1981146c1c8cf3f89f6aeb9eb620ef369';
+
+function dedent(s) {
+  return s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+}
+
+test('t511 stage2: the FALSE branch is exactly the pre-stage-2 header, modulo indentation', () => {
+  // The false branch is now wrapped in a `<>...</>` fragment (needed for two
+  // sibling elements inside a ternary) — bounded here by the SAME t-502
+  // comment that always opened this content, through the fragment's own
+  // closing tag, so the comparison excludes the wrapper noise (`<>`/`</>`/`)}`).
+  const t502Idx = src.indexOf('{/* t-502: Pro + a Knight Rider card', guardIdx);
+  const fragCloseIdx = src.indexOf('\n          </>', t502Idx);
+  assert.ok(t502Idx !== -1 && fragCloseIdx !== -1 && t502Idx < fragCloseIdx);
+  const newFalseBranch = src.slice(t502Idx, fragCloseIdx);
+  assert.equal(sha256(dedent(newFalseBranch)), PRE_STAGE2_FALSE_BRANCH_DEDENT_SHA256,
+    'the tab=terminal / skin=office path must render the SAME markup as before this stage, whitespace aside');
+});
+
+// sha256 of fa15c1d's own right-controls block (auto + IDE), raw bytes —
+// this text sits OUTSIDE the new ternary entirely, so it must be untouched
+// byte-for-byte, not just whitespace-equivalent.
+const PRE_STAGE2_RIGHT_CONTROLS_SHA256 = '76e80fdb5dc40c23785ce1d098edae247129b67988ffc8f53f086aff3fb4417f';
+
+test('t511 stage2: the right-side controls (auto + IDE) are untouched — byte-identical to before this stage', () => {
+  const marker = "{/* v0.3.4: floor-wide auto-delivery lives HERE";
+  const closeMarker = '\n      </div>\n\n      {/* t-511 stage 1';
+  const newSlice = src.slice(src.indexOf(marker), src.indexOf(closeMarker));
+  assert.equal(sha256(newSlice), PRE_STAGE2_RIGHT_CONTROLS_SHA256,
+    'auto/IDE buttons must be byte-identical — always reachable, never touched by this stage');
+});
+
+// ── AgentChip itself ────────────────────────────────────────────────────────
+
+test('t511 stage2: AgentChip reuses the SAME fullscreen&&hasKnightRiderCard gate the old header used (relocated, not re-decided)', () => {
+  assert.ok(chipSrc.includes('fullscreen && hasKnightRiderCard(drawn)'),
+    'must not invent a new rule for when KR art shows (e.g. skin-only) — that would show it somewhere it never did before');
+});
+
+test('t511 stage2: the full KnightRiderInfoCard (never a sprite) sits in the popover, gated on the same showKrArt flag', () => {
+  const popoverIdx = chipSrc.indexOf('role="dialog"');
+  const popoverBlock = chipSrc.slice(popoverIdx);
+  assert.ok(popoverBlock.includes('showKrArt ?') && popoverBlock.includes('<KnightRiderInfoCard'),
+    'the popover must show the REAL KnightRiderInfoCard component, not a hand-rolled substitute');
+});
+
+test('t511 stage2: AgentControlStrip is rendered unconditionally inside the popover, unaltered as a component', () => {
+  const popoverIdx = chipSrc.indexOf('role="dialog"');
+  const popoverBlock = chipSrc.slice(popoverIdx);
+  assert.match(popoverBlock, /<AgentControlStrip agentId=\{agent\.id\}\s*\/>/);
+});
+
+// sha256 of fa15c1d's own AgentControlStrip.tsx — "kept intact as a
+// component" per the dispatch, proven rather than just claimed.
+const AGENT_CONTROL_STRIP_SHA256 = '8dcae202245021249cb6408a014edbdc596f7da7699caef459dd5cd29c3047c0';
+
+test('t511 stage2: AgentControlStrip.tsx itself is untouched by this stage', () => {
+  const now = read('src/renderer/src/components/AgentControlStrip.tsx');
+  assert.equal(sha256(now), AGENT_CONTROL_STRIP_SHA256,
+    'the dispatch says "kept intact as a component" — this proves it, not just claims it');
+});
+
+test('t511 stage2: keyboard-reachable — trigger has aria-haspopup/expanded/label, popover has role=dialog + aria-label, Escape closes', () => {
+  assert.match(chipSrc, /aria-haspopup="dialog"/);
+  assert.match(chipSrc, /aria-expanded=\{open\}/);
+  assert.match(chipSrc, /aria-label=\{t\('commandCenter\.agentChipAria'/);
+  assert.match(chipSrc, /role="dialog"/);
+  assert.match(chipSrc, /aria-label=\{t\('commandCenter\.agentChipPopoverAria'/);
+  assert.match(chipSrc, /e\.key === 'Escape'/);
+});
+
+// ── PixelBadge's new `dot` mode, rendered for real ──────────────────────────
+
+const STUBS = { 'react-i18next': { useTranslation: () => ({ t: (k) => k }) } };
+function loadTsx(rel) {
+  const file = path.resolve(root, rel);
+  const out = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    fileName: file
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => STUBS[r] ?? require(r));
+  return mod.exports;
+}
+const { PixelBadge } = loadTsx('src/renderer/src/components/PixelBadge.tsx');
+const html = (el) => renderToStaticMarkup(el);
+
+// The exact markup fa15c1d's own PixelBadge produced for status='idle' with no
+// `dot` prop — captured once, hardcoded — so "existing callers unchanged" is
+// checked without loading historical source at test time.
+const PRE_STAGE2_PIXELBADGE_IDLE_PILL =
+  '<span style="display:inline-flex;align-items:center;flex-shrink:0;gap:6px;padding:2px 8px 0;' +
+  'background:var(--cth-cream-100);box-shadow:inset 0 0 0 1px var(--cth-status-idle);' +
+  'border-radius:var(--cth-radius-badge);font-family:var(--cth-font-ui);' +
+  'font-size:var(--cth-text-body-sm);line-height:18px;color:var(--cth-ink-900);user-select:none">' +
+  '<span style="width:8px;height:8px;background:var(--cth-status-idle);' +
+  'box-shadow:inset 0 0 0 1px var(--cth-ink-300)"></span>badge.idle</span>';
+
+test('t511 stage2: existing PixelBadge callers (dot unset) are pixel-for-pixel unchanged', () => {
+  const now = html(React.createElement(PixelBadge, { status: 'idle' }));
+  assert.equal(now, PRE_STAGE2_PIXELBADGE_IDLE_PILL,
+    'adding the optional dot prop must not change any existing (dot-less) call site');
+});
+
+test('t511 stage2: PixelBadge dot mode renders a plain colour dot, no pill/no visible text', () => {
+  const pill = html(React.createElement(PixelBadge, { status: 'working' }));
+  const dot = html(React.createElement(PixelBadge, { status: 'working', dot: true }));
+  assert.notEqual(dot, pill, 'dot mode must render differently from the pill');
+  assert.ok(!dot.includes('--cth-radius-badge'), 'dot mode must not draw the pill shape');
+  assert.match(dot, /border-radius:50%/);
+});
+
+test('t511 stage2: PixelBadge dot mode keeps the status text accessible (aria-label/title), not silently dropped', () => {
+  const dot = html(React.createElement(PixelBadge, { status: 'blocked', dot: true }));
+  assert.match(dot, /aria-label="badge\.blocked"/);
+  assert.match(dot, /title="badge\.blocked"/);
+});
+
+// ── NEGATIVE CONTROLS ────────────────────────────────────────────────────────
+
+test('t511 stage2 NEGATIVE CONTROL: both clauses of the guard are present (removing either is the exact regression this stage guards against)', () => {
+  const guardSlice = src.slice(guardIdx, guardIdx + 60);
+  assert.ok(guardSlice.includes("skin === 'professional'"), 'skin clause must be present');
+  assert.ok(guardSlice.includes("tab !== 'terminal'"), 'tab clause must be present');
+});
+
+test('t511 stage2 NEGATIVE CONTROL: a tampered false-branch would be caught by the hash pin', () => {
+  const t502Idx = src.indexOf('{/* t-502: Pro + a Knight Rider card', guardIdx);
+  const fragCloseIdx = src.indexOf('\n          </>', t502Idx);
+  const tampered = dedent(src.slice(t502Idx, fragCloseIdx)).replace('commandCenter.title', 'commandCenter.titleX');
+  // Prove the hash actually depends on this content (sanity — not the same
+  // as the real check above, which uses the untampered text).
+  assert.notEqual(sha256(tampered), PRE_STAGE2_FALSE_BRANCH_DEDENT_SHA256);
+});

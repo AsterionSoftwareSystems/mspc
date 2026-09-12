@@ -536,7 +536,9 @@
     "openIssue": "مشكلة GitHub رقم {{num}}: {{title}}",
     "deliveryResumeAria": "استأنف التسليم التلقائي للأرضية كلها",
     "deliveryHoldAria": "احتجز التسليم التلقائي للأرضية كلها",
-    "openIdeAria": "افتح بيئة التطوير"
+    "openIdeAria": "افتح بيئة التطوير",
+    "agentChipAria": "{{name}} — open role, description and controls",
+    "agentChipPopoverAria": "{{name}}'s role, description and controls"
   },
   "addAgent": {
     "title": "إضافة وكيل",

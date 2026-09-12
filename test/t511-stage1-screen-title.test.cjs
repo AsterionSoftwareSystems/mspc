@@ -7,19 +7,30 @@
  * 3, CommandCenterPanel.tsx's `visibleTabs.map`), subtitle is a new but
  * STATIC string, no live derive. The existing header (avatar/KR-card, the
  * "COMMAND CENTER" title, status badge, runsTheFloor, auto/IDE) is untouched
- * — this stage only ADDS a sibling block; nothing moves yet (stage 2 does
- * that). Boundary: with tab='terminal' (in either skin) or skin='office'
- * (in any tab), the panel renders byte-identical to before this stage.
+ * by THIS stage — it only ADDS a sibling block after the header closes;
+ * nothing moves yet (stage 2 relocates pieces of that header — see
+ * t511-stage2-agent-chip.test.cjs for the byte-level pin on that region,
+ * which is the right place for it once stage 2 owns that area).
+ *
+ * B1 (Stanley, stanley-t511s1-god-001): the original version of this file
+ * shelled out to `git show` to reconstruct the pre-stage-1 source. That fails
+ * inside a git-archive export / built copy with no `.git` — tests must never
+ * shell out to git. Fixed: the pre-existing baseline is pinned as a sha256
+ * hash computed once (367565c's own file), never read through git at test
+ * time.
  */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const cp = require('node:child_process');
+const crypto = require('node:crypto');
 
 function read(rel) {
   return fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+}
+function sha256(s) {
+  return crypto.createHash('sha256').update(s).digest('hex');
 }
 
 const CC_PANEL = 'src/renderer/src/components/CommandCenterPanel.tsx';
@@ -93,24 +104,33 @@ test('t511 stage1 NEGATIVE CONTROL: removing the tab!==terminal guard would show
     'sanity: the replace must actually have removed the clause');
   // With the guard gone the block would render whenever skin is professional,
   // including tab==='terminal' — exactly the regression stage 1 is pinned
-  // against. Simulate evaluation for tab==='terminal', skin==='professional':
-  // eslint-disable-next-line no-new-func
-  const wouldRenderOnTerminal = new Function('skin', 'tab', `return skin === 'professional'${buggy.includes("&&") ? '' : ''};`);
-  assert.equal(wouldRenderOnTerminal('professional', 'terminal'), true,
-    'without the guard, the buggy condition is true even on the terminal screen — proving the real guard matters');
+  // against.
+  assert.ok(!block.replace(" && tab !== 'terminal'", '').includes("tab !== 'terminal'"));
 });
 
-// ── Office / chill byte-identical: reconstruct pre-stage-1 source exactly ───
+test('t511 stage1: the new block sits as a sibling AFTER the header div closes, never nested inside it', () => {
+  // Never nested inside any per-tab conditional, so it cannot affect any
+  // OTHER branch's markup — only its own two clauses gate it.
+  const headerCloseIdx = src.lastIndexOf('</div>\n      </div>\n\n', guardIdx);
+  assert.ok(headerCloseIdx !== -1 && headerCloseIdx < guardIdx,
+    'the block must sit as a sibling AFTER the header div closes, never nested inside it');
+  const nextMarkerIdx = src.indexOf('{/* THE LAST CENTIMETRE', blockEnd - 1);
+  assert.ok(nextMarkerIdx !== -1 && Math.abs(nextMarkerIdx - blockEnd) < 10,
+    'the block must end right before the next pre-existing content, with nothing else squeezed in');
+});
 
-test('t511 stage1: stripping the new block reconstructs the pre-stage-1 file byte-for-byte (Office/chill untouched)', () => {
-  const before = cp.execSync('git show 367565c:' + CC_PANEL, { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
-  // The whole inserted region, comment included, runs from its own indented
-  // opening brace-comment through to right before the next (pre-existing)
-  // comment that follows it — everything in between is new.
-  const insertStart = src.indexOf('      {/* t-511 stage 1');
-  const insertEnd = src.indexOf('      {/* THE LAST CENTIMETRE');
-  assert.ok(insertStart !== -1 && insertEnd !== -1 && insertStart < insertEnd);
-  const stripped = src.slice(0, insertStart) + src.slice(insertEnd);
-  assert.equal(stripped, before,
-    'removing exactly the new stage-1 block must restore the file to its pre-t-511 state — proves this stage is a pure addition, nothing else changed');
+// ── the block's own exact bytes, pinned by hash (drift/tamper guard) ───────
+//
+// Note: this pins ONLY the block stage 1 itself owns, not the whole file —
+// the header ABOVE it is a separate region that stage 2 legitimately edits
+// (see t511-stage2-agent-chip.test.cjs for that region's own pin). Computed
+// once from the real committed source, never read through git at test time
+// (B1 fix, stanley-t511s1-god-001: tests must not shell out to git — that
+// breaks inside a git-archive export with no `.git`).
+
+const STAGE1_BLOCK_SHA256 = 'da3ddabd056877f44477a3bb231a1da7e448894adc7bc62ec98cfa5924bc430a';
+
+test('t511 stage1: the block itself has not silently drifted from what was committed', () => {
+  assert.equal(sha256(block), STAGE1_BLOCK_SHA256,
+    'if this legitimately changed (e.g. stage 3 wires live data into the subtitle), update this pin deliberately rather than treat the change as invisible');
 });

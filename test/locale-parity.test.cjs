@@ -102,7 +102,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1394 → 1404 (t-511 stage 1, O3): a static subtitle per non-terminal screen,
   // `commandCenter.screenSubtitle` — one entry per GLOBAL_NAV_TABS key (+10,
   // same section).
-  assert.equal(EN_KEYS.length, 1404, 'the key count is pinned so a silent gain or loss is visible');
+  // 1404 → 1406 (t-511 stage 2, O3): the agent chip's aria labels,
+  // `commandCenter.agentChipAria` / `agentChipPopoverAria` (+2, same section).
+  assert.equal(EN_KEYS.length, 1406, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 55, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

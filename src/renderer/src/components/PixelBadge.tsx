@@ -16,6 +16,12 @@ export interface PixelBadgeProps {
   status: StatusKind;
   label?: string;
   style?: CSSProperties;
+  /** t-511 (O3 agent chip): a plain colour dot, no pill/no text — for a
+   *  context where the name sitting right beside it already reads the
+   *  identity and only the STATE needs a glance. The usual pill's accessible
+   *  text is preserved as this dot's own aria-label/title rather than
+   *  dropped. */
+  dot?: boolean;
 }
 
 const colorByStatus: Record<StatusKind, string> = {
@@ -49,10 +55,29 @@ const labelKeyByStatus: Record<StatusKind, string> = {
   typing:     'badge.typing'
 };
 
-export function PixelBadge({ status, label, style }: PixelBadgeProps) {
+export function PixelBadge({ status, label, style, dot }: PixelBadgeProps) {
   const { t } = useTranslation();
   const key = labelKeyByStatus[status];
   const text = label ?? (key ? t(key) : status);
+  if (dot) {
+    return (
+      <span
+        role="img"
+        aria-label={text}
+        title={text}
+        style={{
+          display: 'inline-block',
+          flexShrink: 0,
+          width: 8,
+          height: 8,
+          borderRadius: '50%',
+          background: colorByStatus[status],
+          boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+          ...style
+        }}
+      />
+    );
+  }
   return (
     <span
       style={{

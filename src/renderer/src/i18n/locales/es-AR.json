@@ -536,7 +536,9 @@
     "openIssue": "Issue de GitHub #{{num}}: {{title}}",
     "deliveryResumeAria": "Reanudar la entrega automática para todo el piso",
     "deliveryHoldAria": "Retener la entrega automática para todo el piso",
-    "openIdeAria": "Abrir el IDE"
+    "openIdeAria": "Abrir el IDE",
+    "agentChipAria": "{{name}} — abrir rol, descripción y controles",
+    "agentChipPopoverAria": "Rol, descripción y controles de {{name}}"
   },
   "addAgent": {
     "title": "AGREGAR AGENTE",
