@@ -23,6 +23,8 @@ import {
   modelForRole, OPS_STANDUP_MISSION, HEARTBEAT_MISSION, COMPACT_MAINTENANCE_MISSION, type HarnessConfig, type ScheduledMission
 } from './config';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
+import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
+import { setCredentialRefusalLog } from './fs';
 import { normalizeWeekly, weeklyDelayMs } from '../shared/weeklySchedule';
 import {
   getBranch, getStatus, getLog, getBranches, getAheadBehind, isRepo, getDiff, mainRepoRoot,
@@ -3458,12 +3460,31 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
 });
 
 // ─── IPC: filesystem (sandboxed to a root) ──────────────────────────────────
+// t-525 F2: the ROOT is main's to decide, not the renderer's. It must be one of the
+// agents' cwds (or the hive root) — see fsRoots.ts for why harnessHome as a whole is
+// not. Every refusal is logged, so a renderer probing for files leaves a trace.
+const fsRootSources = {
+  hiveRoot: () => hive.root(),
+  registryCwds: () => Object.values(hive.registry().agents ?? {}).map((a) => a.cwd),
+  ptyCwds: () => ptyManager.list().map((p) => p.cwd),
+  rosterCwds: () => cwdsFromRoster(roster.read())
+};
+setCredentialRefusalLog((path, segment) => {
+  try { hive.appendLog({ kind: 'fs-credential-refused', path: path.slice(0, 300), segment }); } catch { /* hive off */ }
+});
+function fsRootRefused(channel: string, root: unknown): { ok: false; error: string } | null {
+  if (rootAllowed(root, allowedRoots(fsRootSources))) return null;
+  try { hive.appendLog({ kind: 'fs-root-refused', channel, root: String(root).slice(0, 300) }); } catch { /* hive off */ }
+  return { ok: false, error: 'root not allowed' };
+}
 ipcMain.handle('fs:listDir', (_evt, root: unknown, rel: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
+  const refused = fsRootRefused('fs:listDir', root); if (refused) return refused;
   return listDir(root, rel);
 });
 ipcMain.handle('fs:readFile', (_evt, root: unknown, rel: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
+  const refused = fsRootRefused('fs:readFile', root); if (refused) return refused;
   return readFileText(root, rel);
 });
 // Raw bytes for files the text reader refuses (images). The renderer cannot
@@ -3472,12 +3493,14 @@ ipcMain.handle('fs:readFile', (_evt, root: unknown, rel: unknown) => {
 // URL on the other side. Same root confinement as every other fs handler.
 ipcMain.handle('fs:readBinary', (_evt, root: unknown, rel: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
+  const refused = fsRootRefused('fs:readBinary', root); if (refused) return refused;
   return readFileBinary(root, rel);
 });
 ipcMain.handle('fs:writeFile', (_evt, root: unknown, rel: unknown, content: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string' || typeof content !== 'string') {
     return { ok: false, error: 'invalid args' };
   }
+  const refused = fsRootRefused('fs:writeFile', root); if (refused) return refused;
   return writeFileText(root, rel, content);
 });
 // v0.3.4: existence check for the terminal ⌘-click markdown flow (metadata only).
@@ -3827,7 +3850,14 @@ ipcMain.handle('kg:ingestFiles', (_evt, payload: unknown) => {
   const p = (payload ?? {}) as { paths?: unknown; tags?: unknown };
   const paths = Array.isArray(p.paths) ? p.paths.filter((x): x is string => typeof x === 'string') : [];
   const tags = Array.isArray(p.tags) ? p.tags.filter((x): x is string => typeof x === 'string') : undefined;
+  // t-525 F5: the same root policy as fs:* — each path must lie under an allowed root.
+  // (kg:addFiles, whose paths come from main's own picker, is unaffected.)
+  const roots = allowedRoots(fsRootSources);
   const results = paths.map((srcPath) => {
+    if (!pathAllowed(srcPath, roots)) {
+      try { hive.appendLog({ kind: 'fs-root-refused', channel: 'kg:ingestFiles', root: srcPath.slice(0, 300) }); } catch { /* hive off */ }
+      return { ok: false as const, srcPath, error: 'path not allowed' };
+    }
     try {
       const r = knowledge.ingestFile(srcPath, { tags });
       return { ok: true as const, srcPath, docId: r.docId, chunkCount: r.chunkCount };

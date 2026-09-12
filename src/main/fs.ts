@@ -1,5 +1,6 @@
 import { readdir, readFile, writeFile, stat } from 'node:fs/promises';
-import { isAbsolute, join, normalize, relative, resolve } from 'node:path';
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { imageMimeForPath } from '../shared/imageTypes';
 
@@ -16,7 +17,76 @@ export function safeJoin(root: string, rel: string): string | null {
   const absPath = isAbsolute(rel) ? normalize(rel) : resolve(absRoot, rel);
   const rel2 = relative(absRoot, absPath);
   if (rel2.startsWith('..') || isAbsolute(rel2)) return null;
+  // t-525 F4: the check above is LEXICAL, so a symlink inside the root that
+  // points outside (agents write their own cwds, so they can plant one) used to
+  // pass it. Containment is now also checked after resolving symlinks, on both
+  // sides. The returned path is unchanged, so no caller sees a different value.
+  const realPath = realpathLoose(absPath);
+  if (!isInside(realpathLoose(absRoot), realpathLoose(absPath))) return null;
+  // t-525: credentials are off-limits INSIDE any root too, since one agent's cwd can be
+  // all of $HOME. Checked on the resolved path, so a symlink cannot get around it.
+  const cred = credentialSegment(realPath);
+  if (cred) { try { onCredentialRefusal?.(realPath, cred); } catch { /* logging never decides */ } return null; }
   return absPath;
+}
+
+/** t-525: where credentials live. Directory or file names, matched as whole path
+ *  segments (case-insensitive): god's list, plus the places this code base itself
+ *  keeps provider logins (.kimi-code, .opencode, .gemini, .gemini-hive, .claude.json)
+ *  and .git-credentials. `.credentials*` and `*.pem` match by prefix/suffix, and
+ *  `.config/<app>/credentials*` by position. */
+const CREDENTIAL_SEGMENTS = new Set([
+  '.ssh', '.gnupg', '.claude', '.claude-alt', '.codex', '.kimi', '.kimi-code', '.aws',
+  '.opencode', '.gemini', '.gemini-hive', '.netrc', '.git-credentials', '.claude.json', 'auth.json'
+]);
+export function credentialSegment(real: string): string | null {
+  const segs = real.split(/[\\/]+/).filter(Boolean).map((x) => x.toLowerCase());
+  for (let i = 0; i < segs.length; i++) {
+    const x = segs[i];
+    if (CREDENTIAL_SEGMENTS.has(x) || x.startsWith('.credentials') || x.endsWith('.pem')) return x;
+    if (x === '.config' && segs.slice(i + 2).some((y) => y.startsWith('credentials'))) return '.config/*/credentials*';
+  }
+  return null;
+}
+/** Main wires this to the hive log, so a refused credential read leaves a trace. */
+let onCredentialRefusal: ((path: string, segment: string) => void) | null = null;
+export function setCredentialRefusalLog(fn: ((path: string, segment: string) => void) | null): void { onCredentialRefusal = fn; }
+
+/** t-525: `child` is `root` or lies under it (both absolute, already resolved).
+ *  Segment-wise, so a sibling named '..foo' is not mistaken for an escape. */
+export function isInside(root: string, child: string): boolean {
+  const r = relative(root, child);
+  return r === '' || (r !== '..' && !r.startsWith('..' + sep) && !isAbsolute(r));
+}
+
+/** t-525 F4: realpath for a path that may not exist yet (a file about to be written,
+ *  a deleted file git still diffs). The existing prefix is resolved through every
+ *  symlink and the missing tail is appended as-is. A DANGLING symlink is followed
+ *  too, by hand: realpath fails on it, yet writeFile would follow it and create its
+ *  target, so treating it as a plain missing name would let a write escape. Link
+ *  chains are capped so a loop ends (the op itself then fails with ELOOP). */
+export function realpathLoose(p: string, depth = 0): string {
+  let cur = resolve(p);
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const real = realpathSync.native(cur);
+      return tail.length ? join(real, ...tail.slice().reverse()) : real;
+    } catch {
+      if (depth < 40) {
+        try {
+          if (lstatSync(cur).isSymbolicLink()) {
+            const target = resolve(dirname(cur), readlinkSync(cur));
+            return realpathLoose(tail.length ? join(target, ...tail.slice().reverse()) : target, depth + 1);
+          }
+        } catch { /* not there at all: a plain missing name */ }
+      }
+      const parent = dirname(cur);
+      if (parent === cur) return resolve(p);
+      tail.push(basename(cur));
+      cur = parent;
+    }
+  }
 }
 
 export interface DirEntry {
