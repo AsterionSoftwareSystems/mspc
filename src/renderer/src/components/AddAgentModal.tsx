@@ -1315,8 +1315,7 @@ const inputStyle: React.CSSProperties = {
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
   fontFamily: 'var(--cth-font-ui)',
   fontSize: 16,
-  color: 'var(--cth-ink-900)',
-  outline: 'none'
+  color: 'var(--cth-ink-900)'
 };
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {

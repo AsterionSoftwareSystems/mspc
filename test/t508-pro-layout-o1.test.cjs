@@ -85,7 +85,8 @@ const STUBS = {
   './DeleteAgentModal': { DeleteAgentModal: nothing },
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
-  './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing }
+  './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
+  './UpdateBadge': { UpdateBadge: nothing }
 };
 
 function loadTsx(rel) {

@@ -13,6 +13,7 @@ import { DeleteAgentModal } from './DeleteAgentModal';
 import { Icon } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
 import { KnightRiderInfoCard } from './KnightRiderInfoCard';
+import { UpdateBadge } from './UpdateBadge';
 import { drawnCharacterFor } from '@/scene/office/pickableCast';
 import { PORTRAIT_W } from '@/scene/office/portraitArt';
 import { RealtimeMichaelToggle } from './RealtimeMichaelToggle';
@@ -357,6 +358,13 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           fontFamily: 'var(--cth-font-display)', fontSize: 12, lineHeight: '20px',
           color: 'var(--cth-ink-900)'
         }}>{FORK_NAME.toUpperCase()} · PRO MODE</span>
+        {/* t-518 (0.5.2 sec-01's version pill): this strip covers the app title bar, and with it the version.
+            The SAME UpdateBadge, not a copy — the running version (__APP_VERSION__) and the update control come
+            with it. No 'connected' dot: we have no such global state to show.
+            Pro only: Office's own render of this component stays byte-identical (t-508's SSR hash pins it). */}
+        {skin === 'professional' && (
+          <span className="cth-titlebar-nodrag" style={{ display: 'inline-flex' }}><UpdateBadge /></span>
+        )}
         {/* Same top-right controls as the main title bar — fullscreen covers
             it, so theme / exit-fullscreen / IDE must live here too. */}
         <div className="cth-titlebar-nodrag" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>

@@ -241,7 +241,7 @@ export function AskMeTab() {
                   background: 'var(--cth-paper-100)', border: 'none',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
                   fontFamily: 'var(--cth-font-mono)', fontSize: 15, lineHeight: '18px',
-                  color: 'var(--cth-ink-900)', outline: 'none'
+                  color: 'var(--cth-ink-900)'
                 }}
               />
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

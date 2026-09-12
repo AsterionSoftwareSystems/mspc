@@ -63,9 +63,11 @@ input, textarea, [contenteditable='true'] {
 /* Pixel-snapping for any rasterised content */
 canvas, img, svg { image-rendering: pixelated; image-rendering: crisp-edges; }
 
-/* Focus ring — 2px outer offset, ink */
+/* Focus ring — 2px outer offset. t-518: its own token, 2px (the old 1px ink-300 measured ~1.2:1 on Pro dark,
+   i.e. invisible). :focus-visible only, so a mouse click on a button or link shows nothing new; text fields
+   match :focus-visible on click too (Selectors-4 heuristic), same as .cth-input below already does on purpose. */
 :focus-visible {
-  outline: 1px solid var(--cth-ink-300);
+  outline: 2px solid var(--cth-focus-ring);
   outline-offset: 2px;
 }
 

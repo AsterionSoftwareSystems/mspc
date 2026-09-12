@@ -232,7 +232,7 @@ export function AgentStrip({ config, orientation = 'horizontal' }: AgentStripPro
                     aria-label={t('agentCard.noteAria', { name: a.name })}
                     style={{
                       width: '100%', padding: '6px 8px',
-                      border: 'none', outline: 'none', resize: 'none', boxSizing: 'border-box',
+                      border: 'none', resize: 'none', boxSizing: 'border-box',
                       background: 'var(--cth-cream-100)',
                       boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
                       fontFamily: 'var(--cth-font-mono)', fontSize: 12,

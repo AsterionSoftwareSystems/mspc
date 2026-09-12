@@ -146,7 +146,10 @@
   --cth-sidebar-row-active: var(--cth-cream-200);
   --cth-chip-active: var(--cth-lemon-light);
   --cth-chip-inactive: var(--cth-cream-200);
-  --cth-accent-primary: var(--cth-lemon);     /* closest existing hue to the measured #FFC249 */
+  --cth-accent-primary: var(--cth-lemon);
+  /* t-518: the keyboard focus ring. Light blocks use a dark ink, dark blocks the accent — the accent alone
+     measures under WCAG 1.4.11's 3:1 on every light background (see test/t518-focus-ring-version.test.cjs). */
+  --cth-focus-ring: var(--cth-ink-700);     /* closest existing hue to the measured #FFC249 */
   --cth-veil: rgba(26, 19, 32, 0.7);          /* Office's own existing modal veil literal (6+ modals) */
   --cth-shadow-overlay: var(--cth-shadow-hard); /* Office's own overlay shadow language */
   /* Office's kanban columns already use these exact hues (TasksKanban.tsx
@@ -185,6 +188,7 @@
    to a narrow luminance band (0.36-0.44) so no single hue fluoresces against
    the black and colour never becomes the thing carrying the layout. */
 :root[data-cth-theme='dark'] {
+  --cth-focus-ring: var(--cth-accent-primary); /* t-518 */
   /* Base surfaces — a graded elevation ramp, darkest where light mode was
      lightest. Neutral with a whisper of the brand's violet warmth. */
   --cth-cream-50:  #17171B;   /* app ground — dark, deliberately NOT black */
@@ -314,6 +318,7 @@
    primary look. Measured against these surfaces: ink-900 13.2-17.6:1,
    ink-700 7.5-10.1:1, ink-500 4.2-5.6:1. */
 :root[data-cth-skin='professional']:not([data-cth-theme='dark']) {
+  --cth-focus-ring: var(--cth-ink-700); /* t-518 */
   --cth-cream-50:  #F5F4EF;   /* app ground */
   --cth-cream-100: #FFFFFF;
   --cth-cream-200: #ECEAE3;
@@ -370,6 +375,7 @@
    loud hairline and throws the Pro look away — would be substituting a guess
    for a fact. If it reads flat on a screen, lift THIS line and say so. */
 :root[data-cth-skin='professional'][data-cth-theme='dark'] {
+  --cth-focus-ring: var(--cth-accent-primary); /* t-518 */
   --cth-cream-50:  #131016;   /* app ground + titlebar/header — t-515, cold, key-004 (t-504 §A.6) */
   --cth-cream-100: #1A171D;   /* content — t-515, key-004 */
   --cth-cream-200: #232326;

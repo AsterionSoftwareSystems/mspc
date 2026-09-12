@@ -88,8 +88,7 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
               fontFamily: 'var(--cth-font-mono)',
               fontSize: 18,
               lineHeight: '20px',
-              color: 'var(--cth-ink-900)',
-              outline: 'none'
+              color: 'var(--cth-ink-900)'
             }}
           />
           <PixelButton variant="primary" size="md" onClick={send}>

@@ -86,7 +86,7 @@ export function AgentNameEditor({
         }}
         style={{
           width: '100%', minWidth: 0, height: 20, padding: '1px 4px', boxSizing: 'border-box',
-          border: 'none', outline: 'none',
+          border: 'none',
           background: 'var(--cth-paper-100)',
           boxShadow: `inset 0 0 0 1px var(--cth-${error ? 'coral' : 'ink-300'})`,
           fontFamily: 'var(--cth-font-display)', fontSize,
