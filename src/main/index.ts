@@ -27,6 +27,7 @@ import {
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
 import { setCredentialRefusalLog } from './fs';
+import { skillRevealTarget } from './skillReveal';
 import { normalizeWeekly, weeklyDelayMs } from '../shared/weeklySchedule';
 import {
   getBranch, getStatus, getLog, getBranches, getAheadBehind, isRepo, getDiff, mainRepoRoot,
@@ -3821,11 +3822,11 @@ ipcMain.handle('skills:uninstall', (_evt, path: unknown) => {
  *  file:// URL cannot (and should not) be smuggled through it. */
 ipcMain.handle('skills:reveal', (_evt, path: unknown) => {
   if (typeof path !== 'string' || !path.trim()) return { ok: false, error: 'bad request' };
-  const skillRoots = [join(homedir(), '.claude', 'skills'), join(homedir(), '.config', 'opencode')];
-  const target = resolve(path);
-  const inRoot = skillRoots.some((r) => target.startsWith(resolve(r) + sep))
-    || (readConfig().registeredRepos ?? []).some((c) => target.startsWith(resolve(c) + sep));
-  if (!inRoot) return { ok: false, error: 'outside a managed skills directory' };
+  const skillRoots = [join(homedir(), '.claude', 'skills'), join(homedir(), '.config', 'opencode'), ...(readConfig().registeredRepos ?? [])];
+  // t-536: containment is checked after realpath on the path AND the roots (t-525 F4's helpers), not only
+  // lexically, so a symlink inside a root that points out is refused. Same roots as before, none added.
+  const target = skillRevealTarget(path, skillRoots);
+  if (!target) return { ok: false, error: 'outside a managed skills directory' };
   shell.showItemInFolder(target);
   return { ok: true };
 });
