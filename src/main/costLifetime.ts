@@ -36,10 +36,20 @@
  * the bytes appended since the last one and keeps the running segment state.
  * Steady-state cost per pass is a few hundred bytes regardless of ledger size.
  *
+ * ROTATION (t-530)
+ * ───────────────
+ * The ledger rolls into numbered archives that are never pruned
+ * (jsonlRotate.ts). The fold reads `.1` … `.n` oldest first, then the active
+ * file, with ONE running segment state, so a reset that spans a rotation is
+ * still seen and lifetime spend is the fold of every row ever written. A
+ * rotation keeps the inode of the file being read, which is how the fold tells
+ * it apart from a truncation or a replaced file (those start clean).
+ *
  * Read-only: this module never writes to the ledger.
  */
 
 import { createReadStream, statSync } from 'fs';
+import { jsonlArchiveCount, jsonlArchivePath } from './jsonlRotate';
 
 /** Per (agent, session) fold state: closed segments plus the open one. */
 interface Segment {
@@ -58,8 +68,12 @@ const EPS = 1e-9;
 const MAX_BYTES_PER_PASS = 8 * 1024 * 1024;
 
 export class CostLedgerTotals {
-  /** Bytes of the ledger already folded. */
+  /** Bytes already folded of the file being read (an archive or the active file). */
   private offset = 0;
+  /** t-530: archives (`<ledger>.1` … `.archives`) already folded to their end. */
+  private archives = 0;
+  /** Inode of the file `offset` points into; null before its first byte. */
+  private ino: number | null = null;
   /** Trailing partial line, kept as BYTES so a multi-byte character split
    *  across a read boundary is never decoded in half. */
   private tail: Buffer = Buffer.alloc(0);
@@ -72,6 +86,10 @@ export class CostLedgerTotals {
   /** True once a full pass has completed, so callers can tell "no spend" from
    *  "not read yet" instead of reporting a confident $0. */
   private warm = false;
+  /** True when the last pass ended at the end of the ACTIVE file. `warm` stays
+   *  true through a later catch-up (the totals only grow), so refreshFully
+   *  cannot use it to know it is done. */
+  private caughtUp = false;
 
   /** Lifetime usd for one agent, or null when the ledger has not been folded
    *  yet. Null rather than 0 so a caller never publishes a cold zero as fact. */
@@ -116,24 +134,41 @@ export class CostLedgerTotals {
   async refreshFully(ledgerPath: string): Promise<void> {
     for (let i = 0; i < 4096; i++) {
       await this.refresh(ledgerPath);
-      if (this.warm) return;
+      if (this.caughtUp) return;
     }
   }
 
   private async fold(ledgerPath: string): Promise<void> {
-    let size: number;
-    try { size = statSync(ledgerPath).size; } catch { return; }
+    const count = jsonlArchiveCount(ledgerPath);
+    if (this.archives > count) this.reset(); // an archive we folded is gone: start clean
+    const file = this.archives < count ? jsonlArchivePath(ledgerPath, this.archives + 1) : ledgerPath;
 
-    // Truncated or rotated underneath us: the offset now points past the end,
-    // so every segment we hold is suspect. Start clean.
-    if (size < this.offset) this.reset();
-    if (size === this.offset) { this.warm = true; return; }
+    let size: number;
+    let ino: number;
+    try { ({ size, ino } = statSync(file)); } catch { return; }
+
+    // Truncated, or replaced by another file, underneath us: the offset no
+    // longer points into what we were reading, so every segment we hold is
+    // suspect. Start clean, from the oldest archive. A rotation is NOT this
+    // case: the file we were reading became the next archive with the same
+    // inode, and the fold continues it at the same offset.
+    if (size < this.offset || (this.ino !== null && ino !== this.ino)) {
+      this.reset();
+      return this.fold(ledgerPath);
+    }
+    if (size === this.offset) {
+      if (file !== ledgerPath) { this.nextFile(); return this.fold(ledgerPath); }
+      this.caughtUp = true;
+      this.warm = true;
+      return;
+    }
 
     const end = Math.min(size, this.offset + MAX_BYTES_PER_PASS) - 1;
     const from = this.offset;
+    this.ino = ino;
 
     await new Promise<void>((resolve, reject) => {
-      const stream = createReadStream(ledgerPath, { start: from, end });
+      const stream = createReadStream(file, { start: from, end });
       stream.on('data', (chunk: string | Buffer) => {
         const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
         this.consume(buf);
@@ -144,8 +179,23 @@ export class CostLedgerTotals {
 
     this.offset = end + 1;
     this.recompute();
-    // Only "warm" once we have caught up to EOF; a capped pass is still behind.
-    if (this.offset >= size) this.warm = true;
+    // A capped pass is still behind; the next one resumes here.
+    if (this.offset < size) { this.caughtUp = false; return; }
+    // An archive read to its end: go on to the next file in the chain.
+    if (file !== ledgerPath) { this.nextFile(); return this.fold(ledgerPath); }
+    // Only "warm" once we have caught up to the end of the ACTIVE file.
+    this.caughtUp = true;
+    this.warm = true;
+  }
+
+  /** The archive being read is finished. A partial line left at its end was
+   *  torn by a crash and nothing will ever complete it, so it is dropped rather
+   *  than glued onto the first row of the next file. */
+  private nextFile(): void {
+    this.tail = Buffer.alloc(0);
+    this.archives += 1;
+    this.offset = 0;
+    this.ino = null;
   }
 
   /** Fold one buffer, holding back any incomplete trailing line. */
@@ -189,6 +239,9 @@ export class CostLedgerTotals {
 
   private reset(): void {
     this.offset = 0;
+    this.archives = 0;
+    this.ino = null;
+    this.caughtUp = false;
     this.tail = Buffer.alloc(0);
     this.seg.clear();
     this.totals = new Map();
