@@ -3162,6 +3162,7 @@ registerFloorBackupIpc({
   ipcMain,
   registeredCwds: () => Object.values(hive.registry().agents).map((a) => a?.cwd).filter((c): c is string => typeof c === 'string' && c.length > 0),
   expand: expandTilde, // t-540: floor:cwdCheck answers only for folders main knows (floorBackup.ts)
+  log: (event) => { try { hive.appendLog(event); } catch { /* hive off */ } }, // t-544: a package over the cwd-hint cap
   saveDialog: async (evt, defaultName) => {
     const win = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender);
     const opts = { defaultPath: join(app.getPath('documents'), defaultName), filters: [{ name: 'Floor package', extensions: ['json'] }] };

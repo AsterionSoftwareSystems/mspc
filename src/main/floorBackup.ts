@@ -25,6 +25,8 @@ export interface FloorBackupDeps {
   registeredCwds?: () => Iterable<string>;
   /** t-540: a folder's canonical spelling (expandTilde), so '~/x' and '/home/u/x' match. */
   expand?: (p: string) => string;
+  /** t-544: the hive log (hive.appendLog), told once when a package has more cwd hints than the cap. */
+  log?: (event: Record<string, unknown>) => void;
   /** Stage 2 (Replace): the append-only backup folder of the open home
    *  (roster-backups/), or null when no home is set. */
   backupDir?: () => string | null;
@@ -43,18 +45,28 @@ let packageHints = new Set<string>();
 export function noteKnownFolder(p: string): void {
   if (typeof p === 'string' && p.length > 0 && p.length <= 1024) pickedFolders.add(p);
 }
-/** The cwd hints of a floor package's text. Tolerant: text that is not a package has none. */
-export function cwdHintsOf(text: string): Set<string> {
+/** t-544: at most this many distinct cwd hints per package (every agent carries at most
+ *  one, so never more than its agents either). Without it a package could make
+ *  floor:cwdCheck probe a long list of folders (fingerprinting). Agents often share a
+ *  folder, so a real floor stays well under it; a hint over it just goes unconfirmed. */
+export const MAX_PACKAGE_HINTS = 256;
+/** The cwd hints of a floor package's text: the first MAX_PACKAGE_HINTS distinct ones;
+ *  onCapped hears how many more it ignored. Tolerant: text that is not a package has none. */
+export function cwdHintsOf(text: string, onCapped?: (dropped: number) => void): Set<string> {
   const out = new Set<string>();
+  let dropped = 0;
   try {
     const agents = (JSON.parse(text) as { floor?: { agents?: unknown } } | null)?.floor?.agents;
     if (Array.isArray(agents)) {
       for (const a of agents) {
         const h = (a as { cwdHint?: unknown } | null)?.cwdHint;
-        if (typeof h === 'string' && h.length > 0 && h.length <= 1024) out.add(h);
+        if (typeof h !== 'string' || h.length === 0 || h.length > 1024 || out.has(h)) continue;
+        if (out.size >= MAX_PACKAGE_HINTS) dropped += 1; // t-544: over the cap, ignored
+        else out.add(h);
       }
     }
   } catch { /* not a package: no hints */ }
+  if (dropped > 0) onCapped?.(dropped);
   return out;
 }
 
@@ -84,7 +96,8 @@ export function registerFloorBackupIpc(d: FloorBackupDeps): void {
     try { size = statSync(path).size; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
     if (size > MAX_FLOOR_BYTES) return { ok: false, error: `the file is ${size} bytes; a floor package is at most ${MAX_FLOOR_BYTES}` };
     const text = readFileSync(path, 'utf8');
-    packageHints = cwdHintsOf(text); // t-540: the only package whose folders floor:cwdCheck answers for
+    // t-540: the only package whose folders floor:cwdCheck answers for; t-544: logged once when over the cap
+    packageHints = cwdHintsOf(text, (dropped) => d.log?.({ kind: 'floor-cwd-hints-capped', kept: MAX_PACKAGE_HINTS, dropped }));
     return { ok: true, text, path };
   });
   // Stage 2: a Replace writes the CURRENT floor here, and only goes on if this
