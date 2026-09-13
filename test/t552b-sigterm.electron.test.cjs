@@ -42,9 +42,25 @@ if (process.platform === 'win32') {
 
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-  // Launch the fixture, wait for READY, send `signal`, and observe up to budgetMs.
-  // Always reaps the Electron tree and the PTY so a run never strands processes.
-  function runFixture({ mode, signal, budgetMs }) {
+  // t-567 (Stanley's diagnosis, kelly-mtyi68ku / kevin-mtwyqtsq): a SECOND flake mode,
+  // independent of the ptyAliveAtHang race 6cb0a54 removed. The old code used ONE
+  // `budgetMs` timer covering BOTH "wait for the Electron process to reach READY" and
+  // "wait for it to react to the signal" — started the instant the child was spawned.
+  // Under machine load (a full-suite run, or just another agent's concurrent heavy job —
+  // measured: this reproduces even running this file ALONE, not only under this file's
+  // own suite-mates), real Electron can take longer than that shared budget just to boot;
+  // READY never arrives, the signal is never sent, and the run still fell through to the
+  // hang branch — asserting the HANG CLAIM (`before-quit: preventDefault + prompt`)
+  // against a fixture that was never actually signalled. That is a false failure of the
+  // wrong claim, not a real hang.
+  //
+  // Fix: two independent phases with two independent timers. Phase 1 waits for READY on
+  // its own generous `readyTimeoutMs` (launch is a one-time OS/Electron cost, not part of
+  // the signal-handling claim, so it gets real headroom); only once READY is seen does the
+  // signal get sent and does phase 2's `budgetMs` hang-detection window start. If READY
+  // never arrives, that is reported as `neverReady: true` — a distinct, honestly-labelled
+  // environment/launch problem — instead of being silently folded into `hung: true`.
+  function runFixture({ mode, signal, budgetMs, readyTimeoutMs = 25_000 }) {
     return new Promise((resolve) => {
       const ptyFile = path.join(os.tmpdir(), `t552b-${mode}-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
       const env = { ...process.env };
@@ -56,41 +72,56 @@ if (process.platform === 'win32') {
       let out = '';
       let signalled = false;
       let settled = false;
+      let hangTimer = null;
 
       const readPty = () => { try { return parseInt(fs.readFileSync(ptyFile, 'utf8'), 10); } catch { return null; } };
       const cleanup = (pid) => { if (pid && alive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } try { fs.unlinkSync(ptyFile); } catch { /* gone */ } };
+      const settle = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(readyTimer);
+        clearTimeout(hangTimer);
+        resolve(result);
+      };
+
+      // Phase 1: the fixture must reach READY within readyTimeoutMs, or this is a
+      // launch/environment problem — reported as such, not as the hang under test.
+      const readyTimer = setTimeout(() => {
+        const ptyPid = readPty();
+        try { child.kill('SIGKILL'); } catch { /* gone */ }
+        setTimeout(() => { cleanup(ptyPid); settle({ neverReady: true, hung: false, code: null, out }); }, 400);
+      }, readyTimeoutMs);
 
       const onData = (d) => {
         out += d;
         if (!signalled && /READY pty=/.test(out)) {
           signalled = true;
-          setTimeout(() => { try { child.kill(signal); } catch { /* already gone */ } }, 300);
+          clearTimeout(readyTimer);
+          setTimeout(() => {
+            try { child.kill(signal); } catch { /* already gone */ }
+            // Phase 2: the signal is sent — NOW the hang-detection budget starts.
+            hangTimer = setTimeout(() => {
+              // Still running after the budget → it HUNG. Record the PTY's liveness at
+              // the hang (a broken teardown leaves it alive), then reap everything.
+              const ptyPid = readPty();
+              const ptyAliveAtHang = ptyPid ? alive(ptyPid) : false;
+              try { child.kill('SIGKILL'); } catch { /* gone */ }
+              setTimeout(() => { cleanup(ptyPid); settle({ hung: true, code: null, out, ptyPid, ptyAliveAtHang }); }, 400);
+            }, budgetMs);
+          }, 300);
         }
       };
       child.stdout.on('data', onData);
       child.stderr.on('data', onData);
 
-      const budget = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        // Still running after the budget → it HUNG. Record the PTY's liveness at
-        // the hang (a broken teardown leaves it alive), then reap everything.
-        const ptyPid = readPty();
-        const ptyAliveAtHang = ptyPid ? alive(ptyPid) : false;
-        try { child.kill('SIGKILL'); } catch { /* gone */ }
-        setTimeout(() => { cleanup(ptyPid); resolve({ hung: true, code: null, out, ptyPid, ptyAliveAtHang }); }, 400);
-      }, budgetMs);
-
       child.on('exit', (code) => {
         if (settled) return;
-        settled = true;
-        clearTimeout(budget);
         // Let the OS finish reaping the PTY the fixture's teardown just killed.
         setTimeout(() => {
           const ptyPid = readPty();
           const ptyAliveAfter = ptyPid ? alive(ptyPid) : false;
           cleanup(ptyPid);
-          resolve({ hung: false, code, out, ptyPid, ptyAliveAfter });
+          settle({ hung: false, code, out, ptyPid, ptyAliveAfter });
         }, 400);
       });
     });
@@ -98,6 +129,7 @@ if (process.platform === 'win32') {
 
   test('t552b: SIGTERM with a live PTY runs the orderly teardown — clean exit 0, no prompt, PTY reaped', async () => {
     const r = await runFixture({ mode: 'fixed', signal: 'SIGTERM', budgetMs: 15_000 });
+    assert.ok(!r.neverReady, `fixture never reached READY (environment/launch problem, not the claim under test); output:\n${r.out}`);
     assert.ok(!r.hung, `fixed mode hung on SIGTERM (should tear down); output:\n${r.out}`);
     assert.strictEqual(r.code, 0, `expected clean exit 0; got ${r.code}; output:\n${r.out}`);
     assert.ok(/onQuit\(SIGTERM\)/.test(r.out), `installQuitSignals onQuit never fired; output:\n${r.out}`);
@@ -107,16 +139,27 @@ if (process.platform === 'win32') {
 
   test('t552b NEGATIVE CONTROL: registering at module top level (t-552 first cut) hangs on SIGTERM — the late registration is load-bearing', async () => {
     const r = await runFixture({ mode: 'broken', signal: 'SIGTERM', budgetMs: 6_000 });
+    assert.ok(!r.neverReady, `fixture never reached READY (environment/launch problem, not the hang claim under test); output:\n${r.out}`);
+    // t-567 (god's decision, on kevin-mtwyqtsq's 10x data): the MANDATORY invariant is
+    // narrower than it used to be. What the negative control must prove is that without
+    // the fix, the signal never reaches Node's orderly teardown and the app doesn't exit —
+    // that's exactly `r.hung` + "onQuit never ran". Both are deterministic: `r.hung` is
+    // "still running after the budget" (a fact, not a log-text guess) and `onQuit` only
+    // ever gets logged by installQuitSignals' own handler, which broken mode's top-level
+    // registration cannot reach (Chromium's own SIGTERM handler overwrote it, so Node
+    // never saw the signal at all).
     assert.ok(r.hung, `broken mode should hang (Chromium eats the signal, before-quit prompts) but it exited code ${r.code}; output:\n${r.out}`);
-    // NOT asserted (would flake): whether the PTY is still alive at the hang. In
-    // broken mode SIGTERM still reaches Chromium's quit path (app.quit → before-quit),
-    // and Chromium can begin tearing subsystems down — HUP-ing the PTY — before the
-    // before-quit preventDefault re-parks the app "hung". So the PTY's survival at the
-    // 6s mark is a timing race (worse under load), independent of the claim. `r.hung`
-    // + no onQuit + the before-quit prompt below prove the negative control fully:
-    // the top-level registration never ran the teardown, so the quit hangs on the
-    // live-PTY prompt. (r.ptyAliveAtHang is still returned, for diagnostics only.)
-    assert.ok(/before-quit: preventDefault \+ prompt/.test(r.out), `expected the fallthrough to before-quit's prompt; output:\n${r.out}`);
     assert.ok(!/onQuit\(SIGTERM\)/.test(r.out), `broken mode should NOT have run onQuit (Node never saw the signal); output:\n${r.out}`);
+    // NOT asserted (dropped by t-567 — this line used to be the mandatory assertion at
+    // :119, the flake mode 6cb0a54 didn't reach): whether the fixture ever got as far as
+    // before-quit's live-PTY prompt. A 10x-alone measurement (2026-09-13) showed the app
+    // can genuinely stall BEFORE before-quit fires at all — SIGTERM handed to Chromium's
+    // own internal quit path can itself never progress that far within the budget, with
+    // no other load on the machine.
+    // So this line is not a reliable invariant of "the fix is missing" — only of interest
+    // when it happens to show up. Also NOT asserted (6cb0a54): whether the PTY is still
+    // alive at the hang, for the same reason (Chromium can HUP it while tearing down before
+    // the prompt re-parks the app "hung"). Both stay in the log as color, never a gate.
+    console.log(`  (info, not asserted) reached before-quit's live-PTY prompt: ${/before-quit: preventDefault \+ prompt/.test(r.out)}`);
   });
 }

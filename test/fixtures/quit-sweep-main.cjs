@@ -31,6 +31,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+// t-567: isolate BEFORE anything else touches userData (whenReady, the first
+// BrowserWindow) — see test/fixtures/isolatedElectronUserData.cjs for why.
+require('./isolatedElectronUserData.cjs').isolateFixtureUserData('quit-sweep');
+
 const pidFile = process.argv.find((a) => a.startsWith('--pid-file='))?.slice('--pid-file='.length);
 
 function bail(code, message) {

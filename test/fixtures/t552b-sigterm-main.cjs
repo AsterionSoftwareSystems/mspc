@@ -24,6 +24,10 @@ const { app, BrowserWindow } = require('electron');
 const os = require('node:os');
 const fs = require('node:fs');
 
+// t-567: isolate BEFORE anything else touches userData (whenReady, the first
+// BrowserWindow) — see test/fixtures/isolatedElectronUserData.cjs for why.
+require('./isolatedElectronUserData.cjs').isolateFixtureUserData('t552b');
+
 const mode = process.argv.find((a) => a.startsWith('--mode='))?.slice('--mode='.length) || 'fixed';
 const ptyFile = process.argv.find((a) => a.startsWith('--pty-file='))?.slice('--pty-file='.length);
 const log = (m) => { process.stdout.write(`[fixture:${mode}] ${m}\n`); };
