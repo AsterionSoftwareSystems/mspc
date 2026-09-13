@@ -233,22 +233,49 @@ export class MemoryReflector {
       return { id, condensed: false, reason: verdict.reason, oldBytes, newBytes };
     }
 
-    // 5) ATOMIC SWAP — write a temp sibling, fsync, rename over the original.
+    // 5) RE-CHECK right before the swap (t-584, Kelly's t-583 S2 note): the read-then-
+    //    summarize snapshot (`text`) can't see an append an agent makes DURING the Haiku
+    //    call (seconds) — so neither the step-1 backup nor `rebuilt` has it, and writing
+    //    `rebuilt` here unconditionally would silently drop it. If the file on disk still
+    //    starts with that exact snapshot, whatever comes after is a plain append (the
+    //    hive's own "append what you learned" convention) — carry it over verbatim. Any
+    //    other change (edited or shrunk mid-file — a real conflict, not a pure append)
+    //    aborts with the ORIGINAL FILE UNTOUCHED, same as every other abort path here.
+    let finalText = rebuilt;
+    let finalBytes = newBytes;
     try {
-      atomicWrite(mem, rebuilt);
+      const onDisk = readFileSync(mem, 'utf8');
+      const reconciled = reconcileAppend(onDisk, text);
+      if (!reconciled.ok) {
+        this.logAbort(id, 'concurrent-edit', undefined, { oldBytes, newBytes });
+        return { id, condensed: false, reason: 'concurrent-edit', oldBytes, newBytes };
+      }
+      if (reconciled.tail) {
+        finalText = rebuilt + reconciled.tail;
+        finalBytes = Buffer.byteLength(finalText, 'utf8');
+      }
     } catch (e) {
-      this.logAbort(id, 'swap-failed', String(e), { oldBytes, newBytes });
-      return { id, condensed: false, reason: 'swap-failed', oldBytes, newBytes };
+      this.logAbort(id, 'reconcile-failed', String(e), { oldBytes, newBytes });
+      return { id, condensed: false, reason: 'reconcile-failed', oldBytes, newBytes };
+    }
+
+    // 6) ATOMIC SWAP — write a temp sibling, fsync, rename over the original.
+    try {
+      atomicWrite(mem, finalText);
+    } catch (e) {
+      this.logAbort(id, 'swap-failed', String(e), { oldBytes, newBytes: finalBytes });
+      return { id, condensed: false, reason: 'swap-failed', oldBytes, newBytes: finalBytes };
     }
 
     try {
       this.appendLog({
-        kind: 'condense', agentId: id, oldBytes, newBytes,
-        evicted: evict.length, kept: keep.length, hoisted: summary.hoist.length, backup
+        kind: 'condense', agentId: id, oldBytes, newBytes: finalBytes,
+        evicted: evict.length, kept: keep.length, hoisted: summary.hoist.length, backup,
+        ...(finalText !== rebuilt ? { appendCarriedBytes: finalBytes - newBytes } : {})
       });
     } catch { /* logging is best-effort */ }
     // The miner re-indexes within its next cycle — mtime changed, no extra wiring.
-    return { id, condensed: true, reason: 'condensed', oldBytes, newBytes };
+    return { id, condensed: true, reason: 'condensed', oldBytes, newBytes: finalBytes };
   }
 
   private logAbort(id: string, reason: string, detail?: string, extra?: Record<string, unknown>): void {
@@ -399,6 +426,20 @@ export function verify(args: {
   return { ok: true };
 }
 
+/** t-584: does the CURRENT on-disk text still contain `snapshot` as an exact prefix?
+ *  Unchanged, or grown by a pure append (the ordinary case — an agent's own memory.md
+ *  write always adds to the end), returns the appended tail (empty string when
+ *  unchanged) so the caller can carry it over. Anything else — the existing content
+ *  was itself edited or the file shrank — is a genuine conflict, not a pure append,
+ *  and the caller must abort rather than guess how to merge it. */
+export function reconcileAppend(currentDiskText: string, snapshot: string): { ok: true; tail: string } | { ok: false } {
+  if (currentDiskText === snapshot) return { ok: true, tail: '' };
+  if (currentDiskText.length > snapshot.length && currentDiskText.startsWith(snapshot)) {
+    return { ok: true, tail: currentDiskText.slice(snapshot.length) };
+  }
+  return { ok: false };
+}
+
 /** Pull `{condensed, hoist}` out of `claude -p --output-format json` output.
  *  Two layers: the CLI envelope `{result: "<text>"}`, then the model's strict
  *  JSON (tolerating an accidental ```json fence). Returns null on any failure. */
@@ -425,8 +466,10 @@ function utcStamp(): string {
   return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
 
-/** Write `text` to `path` atomically: temp sibling → fsync → rename over target. */
-function atomicWrite(path: string, text: string): void {
+/** Write `text` to `path` atomically: temp sibling → fsync → rename over target.
+ *  Exported (t-583 S2b, Stanley): hive.ts's writeUsageLine reuses this exact
+ *  temp→fsync→rename sequence so an app kill can't leave memory.md empty. */
+export function atomicWrite(path: string, text: string): void {
   const tmp = `${path}.tmp-${Math.random().toString(36).slice(2, 10)}`;
   writeFileSync(tmp, text, 'utf8');
   try {
