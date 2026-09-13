@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
 import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
+import { installQuitSignals } from './quitSignals';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
@@ -5675,6 +5676,22 @@ app.on('before-quit', (e) => {
   if (mainWindow) {
     mainWindow.focus();
     mainWindow.webContents.send('app:closeRequested', { ptyCount: count });
+  }
+});
+
+// t-552: an OS signal (SIGTERM on shutdown/logout/`systemctl stop`/`kill`, SIGHUP
+// on a lost controlling terminal, SIGINT on a terminal Ctrl-C) runs the SAME
+// orderly teardown as "kill all & quit" instead of hanging on the live-PTY
+// confirmation until the OS SIGKILLs us (agents dropped without a clean close —
+// restart #30). teardownAndQuit sets `allowQuit`, so the before-quit handler
+// above short-circuits and app:closeRequested is never sent; the user-initiated
+// quits (Cmd-Q, the red button, the menu) still ask. Windows has no these
+// signals, so this registers nothing there (see quitSignals.ts). Idempotent.
+installQuitSignals({
+  platform: process.platform,
+  onQuit: (sig) => {
+    console.log(`[quit] ${sig} → orderly teardown`);
+    teardownAndQuit();
   }
 });
 
