@@ -976,6 +976,19 @@ export function autoModeExcludedByArgs(provider: AgentProvider, args: string[]):
   return args.some((a) => excluded.some((x) => a === x || a.startsWith(`${x}=`)));
 }
 
+/** t-565 (ported from the Kimi test build, KIMI_PROMPT_AUTO_EXCLUSION): argsWithAutoModeFlag only
+ *  stops the APP from adding the auto flag next to a token the provider cannot combine it with. A
+ *  hand-written command can still carry both, and then the CLI exits at spawn (Kimi: "Cannot combine
+ *  --prompt with --auto"). This drops the auto flag in that case and says what it dropped. Only
+ *  providers whose preset has autoModeExcludedBy (today only Kimi) and a single-token flag are
+ *  touched; everything else comes back unchanged. */
+export function stripExcludedAutoMode(provider: AgentProvider, args: string[]): { args: string[]; dropped: string[] } {
+  const flag = autoModeFlagForProvider(provider).trim();
+  if (!flag || /\s/.test(flag) || !autoModeExcludedByArgs(provider, args)) return { args, dropped: [] };
+  const dropped = args.filter((a) => a === flag);
+  return dropped.length ? { args: args.filter((a) => a !== flag), dropped } : { args, dropped: [] };
+}
+
 /** True when argv already states a permission posture for this provider: the
  *  auto flag's leading token, or any of the preset's `autoStanceTokens`. Token
  *  match, not substring — copilot's flag starts with `-s`. */

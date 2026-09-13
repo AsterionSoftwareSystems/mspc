@@ -93,6 +93,7 @@ import { ClosingTimeController } from './closingTime';
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
 import {
   argsWithAutoModeFlag,
+  stripExcludedAutoMode,
   inferAgentProvider,
   isAgentProvider,
   isClaudeProvider,
@@ -2899,7 +2900,14 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // Confirmed live: a worker spawned without this flag deadlocked — a
     // cross-session message to it came back "held for the recipient user's
     // approval" with no surface for anyone to ever grant that approval.
-    const args = argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode, provider);
+    // t-565: a hand-typed auto flag next to one the CLI cannot combine it with (Kimi: -p/--prompt +
+    // --auto) is dropped too, or the CLI exits at spawn; say so in the log.
+    const stripped = stripExcludedAutoMode(provider, argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode, provider));
+    if (stripped.dropped.length) {
+      console.warn(`[spawn] ${provider} ${opts.id}: dropped ${stripped.dropped.join(' ')} (it cannot be combined with -p/--prompt; the CLI would exit at start)`);
+      try { hive.appendLog({ kind: 'auto-flag-dropped', ptyId: opts.id, provider, dropped: stripped.dropped }); } catch { /* best-effort */ }
+    }
+    const args = stripped.args;
     // Model precedence: an explicit per-agent --model (from the renderer) wins;
     // else the user's global defaultModel; else the role-based default tier. The
     // GOD is special-cased: it has its own engine config (godProvider/godModel), so
