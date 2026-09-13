@@ -1235,6 +1235,9 @@ const api = {
   // ─── Agent lifecycle (archival) ─────────────────────────────────────────────
   /** Archive/unarchive a hive agent in the registry. Closing a terminal tab
    *  archives it automatically via pty:kill; this is the explicit primitive. */
+  /** t-556a: one of the two boot events (main keeps the allowlist). */
+  hiveBootEvent: (kind: 'renderer-ready' | 'hive-picker-open'): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('hive:bootEvent', kind),
   hiveSetArchived: (id: string, archived: boolean): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:setArchived', id, archived),
   /** t-496: what a direct delete would take: the agent's hive folder (null when

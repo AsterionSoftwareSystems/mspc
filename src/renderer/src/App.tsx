@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore, selectedAgent } from '@/store/store';
 import { startMockLoop, stopMockLoop } from '@/store/mockEvents';
@@ -275,6 +275,20 @@ export function App() {
     }).catch(() => { /* ignore — keep restored agents as-is */ });
     return () => { cancelled = true; };
   }, [config?.onboardingComplete]);
+
+  // t-556a: say in the hive log when the renderer is ready (config loaded) and when the
+  // hive picker is waiting, so a boot that restores nobody says where it stopped.
+  const bootLogged = useRef({ ready: false, picker: false });
+  useEffect(() => {
+    if (!config || bootLogged.current.ready) return;
+    bootLogged.current.ready = true;
+    void window.cth.hiveBootEvent?.('renderer-ready').catch(() => {});
+  }, [config]);
+  useEffect(() => {
+    if (!config?.onboardingComplete || hiveOpened || bootLogged.current.picker) return;
+    bootLogged.current.picker = true;
+    void window.cth.hiveBootEvent?.('hive-picker-open').catch(() => {});
+  }, [config?.onboardingComplete, hiveOpened]);
 
   // Re-apply the persisted focus-mode preference as the roster fills in.
   //

@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, pow
 import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
 import { createQuitGuard } from './quitGuard';
+import { createConsoleForwarder, isBootEventKind } from './rendererConsole';
 import { installQuitSignals } from './quitSignals';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
@@ -2391,6 +2392,10 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
     return { action: 'deny' };
   });
 
+  // t-556a: the renderer's warnings and errors reach this process's stdout (the run
+  // log), capped and redacted, so a boot that stalls in the renderer leaves a trace.
+  const forwardConsole = createConsoleForwarder((line) => console.log(line));
+  win.webContents.on('console-message', (details) => { forwardConsole(details.level, details.message, details.sourceId); });
   // t-526 F3: nothing navigates this window away from the app's own page (a plain
   // <a href> left to its default, a `location =`). External links keep going
   // through the scheme-checked handler above / openExternal; see navigationGuard.ts.
@@ -3796,6 +3801,13 @@ ipcMain.handle('hive:deleteTask', (_evt, id: unknown) => {
   if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid task id' };
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   return { ok: hive.deleteTask(id) };
+});
+// t-556a: the renderer's two boot events (App has its config; the hive picker waits),
+// so the next slow boot says where it waited. Only those two kinds, no free text.
+ipcMain.handle('hive:bootEvent', (_evt, kind: unknown) => {
+  if (!isBootEventKind(kind)) return { ok: false };
+  try { hive.appendLog({ kind }); } catch { /* hive off */ }
+  return { ok: true };
 });
 ipcMain.handle('hive:setArchived', (_evt, id: unknown, archived: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id' };
