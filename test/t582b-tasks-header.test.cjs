@@ -46,6 +46,23 @@ test('t-582b: the Tareas header IS the shared ProPageHeader — one div carries 
   assert.match(h, /<div data-pro-page-header="true" data-tasks-header="true"/, 'the shared header, tagged as the tasks header');
 });
 
+// The header must carry the SAME page padding the eight pages get (`pad`), not fall back to the
+// bare marginBottom — otherwise Tareas' header would sit flush to the panel edge, unlike the rest.
+// (Kelly's t-582b review: without this a `pad`-dropped mutant survived; t-582c only pads the eight.)
+const taskHeaderStyle = (h) => (h.match(/<div data-pro-page-header="true" data-tasks-header="true"[^>]*style="([^"]*)"/) || [])[1] || '';
+
+test('t-582b: the Tareas header carries the page padding (pad), like the other pages', () => {
+  assert.match(taskHeaderStyle(renderRow()), /padding:10px 10px 8px/, 'the padded shared header');
+});
+
+test('CONTROL: drop `pad` from the Tareas ProPageHeader → the header loses the page padding', () => {
+  const mutated = read('src/renderer/src/components/TasksHeaderRow.tsx').replace('\n      pad\n', '\n');
+  assert.ok(!mutated.includes('\n      pad\n'), 'the mutation actually removed the pad prop');
+  const { TasksHeaderRow: Row } = loadModule(mutated, ROW_STUBS);
+  const h = renderToStaticMarkup(React.createElement(Row, { doing: 2, blocked: 1, total: 7, hint: 'HINT', chips: CHIP }));
+  assert.doesNotMatch(taskHeaderStyle(h), /padding:10px 10px 8px/, 'without pad the header would fall back to marginBottom — the assert above would fail');
+});
+
 test('t-582b: the bold shared title (15/600) shows commandCenter.tabs.tasks, with the "N tasks" count still on it as a tooltip', () => {
   const h = renderRow();
   // ProPageHeader's bold title (t-582): the UI font, 15px, weight 600 — no longer the old display 14px.
