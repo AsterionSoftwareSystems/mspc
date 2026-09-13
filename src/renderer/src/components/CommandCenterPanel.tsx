@@ -530,7 +530,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
             the same gate: nothing visible is lost (the docked body is genuinely covered by the
             overlay's z-index), and the covered instance stops polling entirely. */}
         {tab === 'human' && skin === 'professional' && !isFullscreenedHere && (
-          <InboxScreen subtitle={screenSubtitle()} godName={headerAgents.find((a) => a.isGod)?.name ?? t('common.orchestrator')} />
+          <InboxScreen
+            subtitle={screenSubtitle()}
+            godName={headerAgents.find((a) => a.isGod)?.name ?? t('common.orchestrator')}
+            askMeWaitingCount={headerWaitingCount}
+          />
         )}
         {tab === 'triggers' && <TriggersTab />}
         {tab === 'trigger-history' && <TriggerHistoryTab />}
@@ -1888,54 +1892,103 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
  *  A3 (Kelly's QA-r1 review): the inner tab does NOT reuse commandCenter.tabs.human
  *  ("preguntame", lowercase, Office's own casing convention) — it reads its OWN
  *  inboxScreen.tabs.askMe ("Ask me", capitalized) so it matches EVERYONE's casing
- *  instead of reading as a stray lowercase label beside it. */
+ *  instead of reading as a stray lowercase label beside it.
+ *  Layout (Nicolás's t588-inbox-layout-nicolas-2.png, base of stage 2b): the
+ *  horizontal tab bar became a LEFT queue-list column (0.5.2's own shape: a
+ *  narrow rail, section-grouped, each row its label + a live one-line status +
+ *  a count badge where one applies) with the selected queue's own title +
+ *  status on the RIGHT, above its body. The outer ProPageHeader's subtitle
+ *  stays ASK ME's "N waiting on you" always (a page-level status, not tied to
+ *  whichever queue happens to be selected) — `inboxScreen.everyoneSubtitle`
+ *  lives in the RIGHT column's own per-queue header instead, so it is no
+ *  longer a dead key without the outer header needing to change meaning.
+ *  `section` on each INBOX_TABS entry groups the left column exactly like
+ *  0.5.2's FOR YOU/YOUR TEAM/EVERYONE/OUTSIDE — YOUR TEAM and OUTSIDE gain
+ *  their own rows once stage 2b/2c give them real data; the section renders
+ *  only once it has at least one row, so an empty section never shows as a
+ *  bare label over nothing. Search ("Buscar mensajes" in Nicolás's screenshot)
+ *  is deliberately NOT built yet: with 2 rows there is nothing worth
+ *  searching, and a box that visibly does nothing is worse than no box —
+ *  lands with 2b once YOUR TEAM gives the list enough rows to search over. */
+type InboxSection = 'forYou' | 'everyone';
+const INBOX_SECTIONS: ReadonlyArray<{ key: InboxSection; labelKey: string }> = [
+  { key: 'forYou', labelKey: 'inboxScreen.sectionForYou' },
+  { key: 'everyone', labelKey: 'inboxScreen.sectionEveryone' }
+];
 type InboxSubTab = 'ask-me' | 'everyone';
-const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string }> = [
-  { key: 'ask-me', labelKey: 'inboxScreen.tabs.askMe' },
-  { key: 'everyone', labelKey: 'inboxScreen.everyone' }
+const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string; section: InboxSection; icon: Parameters<typeof Icon>[0]['name'] }> = [
+  { key: 'ask-me', labelKey: 'inboxScreen.tabs.askMe', section: 'forYou', icon: 'ask' },
+  { key: 'everyone', labelKey: 'inboxScreen.everyone', section: 'everyone', icon: 'ledger' }
 ];
 
-function InboxScreen({ subtitle, godName }: { subtitle: string; godName: string }) {
+function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: string; godName: string; askMeWaitingCount: number }) {
   const { t } = useTranslation();
   const [sub, setSub] = useState<InboxSubTab>('ask-me');
-  // t-588 (Kelly's QA note): inboxScreen.everyoneSubtitle was added but never
-  // called — the header kept ASK ME's "N waiting on you" text even once EVERYONE
-  // was selected. The subtitle now follows the selected inner tab; `subtitle`
-  // (from screenSubtitle()) stays ASK ME's own text, unaffected.
-  const activeSubtitle = sub === 'everyone' ? t('inboxScreen.everyoneSubtitle', { god: godName }) : subtitle;
+  const everyoneSubtitle = t('inboxScreen.everyoneSubtitle', { god: godName });
+  const rowSubtitle = (key: InboxSubTab): string => (key === 'everyone' ? everyoneSubtitle : subtitle);
+  const activeTab = INBOX_TABS.find((tb) => tb.key === sub)!;
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      {/* t-582 markup reused (Automatizaciones' bold title), the segmented control
-          inline like Automatizaciones' own filter bar (AutomationsScreen.tsx). */}
-      <ProPageHeader pad data-inbox-header title={t('inboxScreen.title')} subtitle={activeSubtitle}>
-        <div role="tablist" aria-label={t('inboxScreen.title')} style={{
-          display: 'inline-flex', flexWrap: 'wrap', gap: 2, padding: 2, borderRadius: 8,
-          background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+      {/* t-582 markup reused (Automatizaciones' bold title). Page-level status only —
+          the segmented tab bar that used to live here is now the left queue list below. */}
+      <ProPageHeader pad data-inbox-header title={t('inboxScreen.title')} subtitle={subtitle} />
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <div data-inbox-queue-list style={{
+          width: 220, flexShrink: 0, minHeight: 0, overflowY: 'auto', padding: '8px 0',
+          boxShadow: 'inset -1px 0 0 var(--cth-ink-100)', display: 'flex', flexDirection: 'column', gap: 2
         }}>
-          {INBOX_TABS.map((tb) => (
-            <button
-              key={tb.key}
-              type="button"
-              role="tab"
-              aria-selected={sub === tb.key}
-              data-inbox-tab={tb.key}
-              onClick={() => setSub(tb.key)}
-              style={sub === tb.key ? {
-                padding: '3px 12px', border: 'none', borderRadius: 6, background: 'var(--cth-cream-100)',
-                color: 'var(--cth-ink-900)', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
-              } : {
-                padding: '3px 12px', border: 'none', borderRadius: 6, background: 'transparent',
-                color: 'var(--cth-ink-500)', fontSize: 12, cursor: 'pointer'
-              }}
-            >
-              {t(tb.labelKey)}
-            </button>
-          ))}
+          {INBOX_SECTIONS.map((section) => {
+            const rows = INBOX_TABS.filter((tb) => tb.section === section.key);
+            if (rows.length === 0) return null; // t-588: a section with nothing in it draws nothing, not a bare label
+            return (
+              <div key={section.key} data-inbox-section={section.key}>
+                <div style={{
+                  padding: '6px 10px 2px', fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 600,
+                  letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--cth-ink-500)'
+                }}>{t(section.labelKey)}</div>
+                {rows.map((tb) => (
+                  <button
+                    key={tb.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={sub === tb.key}
+                    data-inbox-tab={tb.key}
+                    onClick={() => setSub(tb.key)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
+                      padding: '6px 10px', border: 'none', cursor: 'pointer',
+                      background: sub === tb.key ? 'var(--cth-cream-100)' : 'transparent',
+                      boxShadow: sub === tb.key ? 'inset 3px 0 0 var(--cth-ink-900)' : 'none'
+                    }}
+                  >
+                    <Icon name={tb.icon} />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t(tb.labelKey)}</span>
+                      <span style={{ display: 'block', fontSize: 11, color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rowSubtitle(tb.key)}</span>
+                    </span>
+                    {tb.key === 'ask-me' && askMeWaitingCount > 0 && (
+                      <span data-inbox-badge style={{
+                        flexShrink: 0, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 'var(--cth-radius-pill, 999px)',
+                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        background: 'var(--cth-coral)', color: 'var(--cth-on-accent)',
+                        fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 700
+                      }}>{askMeWaitingCount}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </div>
-      </ProPageHeader>
-      {sub === 'ask-me' && <AskMeTab />}
-      {sub === 'everyone' && <RoutedMessagesFeed />}
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div data-inbox-active-header style={{ padding: '8px 10px', boxShadow: 'inset 0 -1px 0 var(--cth-ink-100)', flexShrink: 0 }}>
+            <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t(activeTab.labelKey)}</div>
+            <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{rowSubtitle(sub)}</div>
+          </div>
+          {sub === 'ask-me' && <AskMeTab />}
+          {sub === 'everyone' && <RoutedMessagesFeed />}
+        </div>
+      </div>
     </div>
   );
 }

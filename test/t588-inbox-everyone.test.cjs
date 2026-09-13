@@ -147,10 +147,29 @@ test('RoutedMessageCard: file chips only for backtick-quoted, extension-bearing 
 
 // ── the wiring's exact shape, verified against the real source ──────────────
 
-test('the Inbox tab bar gained EVERYONE as its second entry, labelled inboxScreen.everyone (ASK ME reading its own inboxScreen.tabs.askMe key, per Kelly\'s A3)', () => {
-  assert.match(src, /const INBOX_TABS: ReadonlyArray<\{ key: InboxSubTab; labelKey: string \}> = \[\s*\{ key: 'ask-me', labelKey: 'inboxScreen\.tabs\.askMe' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.everyone' \}\s*\];/);
+test('the Inbox queue list gained EVERYONE as its second entry, labelled inboxScreen.everyone (ASK ME reading its own inboxScreen.tabs.askMe key, per Kelly\'s A3)', () => {
+  assert.match(src, /\{ key: 'ask-me', labelKey: 'inboxScreen\.tabs\.askMe', section: 'forYou', icon: 'ask' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.everyone', section: 'everyone', icon: 'ledger' \}/);
   assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone';/);
   assert.match(src, /\{sub === 'everyone' && <RoutedMessagesFeed \/>\}/);
+});
+
+test('the left column groups rows by section, and a section with nothing in it draws nothing', () => {
+  assert.match(src, /const rows = INBOX_TABS\.filter\(\(tb\) => tb\.section === section\.key\);\s*if \(rows\.length === 0\) return null;/);
+  assert.match(src, /\{ key: 'forYou', labelKey: 'inboxScreen\.sectionForYou' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.sectionEveryone' \}/);
+});
+
+test("the ask-me row's own count badge is gated on askMeWaitingCount > 0 (never a confident 0)", () => {
+  assert.match(src, /\{tb\.key === 'ask-me' && askMeWaitingCount > 0 && \(/);
+});
+
+test("the right column's own header follows the SELECTED row (activeTab), not a fixed one", () => {
+  assert.match(src, /const activeTab = INBOX_TABS\.find\(\(tb\) => tb\.key === sub\)!;/);
+  assert.match(src, /data-inbox-active-header[\s\S]{0,300}\{t\(activeTab\.labelKey\)\}[\s\S]{0,300}\{rowSubtitle\(sub\)\}/);
+});
+
+test('the OUTER page header keeps ASK ME\'s own subtitle always (a page-level status, not tied to the selected queue) — everyoneSubtitle lives in the right column\'s own header instead', () => {
+  const header = sliceBetween('<ProPageHeader pad data-inbox-header', '/>');
+  assert.match(header, /subtitle=\{subtitle\}/, 'the outer header reads the plain subtitle prop, never activeSubtitle/rowSubtitle');
 });
 
 test('RoutedMessagesFeed fetches through hive.ts\'s OWN routedMessagesFeed reader (t-588\'s perf fix — see test/t588-routed-messages-perf.test.cjs), capped at its own hard limit', () => {

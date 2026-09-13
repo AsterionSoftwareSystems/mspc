@@ -1056,6 +1056,8 @@
     "tabs": {
       "askMe": "Preguntame"
     },
+    "sectionForYou": "Para vos",
+    "sectionEveryone": "Todos",
     "everyone": "Todos los mensajes enrutados",
     "everyoneSubtitle": "Todos los mensajes entre agentes, enrutados por {{god}}",
     "needsReply": "necesita respuesta",

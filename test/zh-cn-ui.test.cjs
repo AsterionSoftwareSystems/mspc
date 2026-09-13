@@ -290,7 +290,10 @@ test('no Chinese string is left as its English source', () => {
     'inboxScreen.actQuery', 'inboxScreen.actAgree', 'inboxScreen.actRefuse', 'inboxScreen.actDone',
     // t-588 stage 2a, Kelly's QA notes: the inner tab's own label + the file chip's
     // hover hint. es-AR is done; Chinese waits for a human.
-    'inboxScreen.tabs.askMe', 'inboxScreen.fileMentionHint'
+    'inboxScreen.tabs.askMe', 'inboxScreen.fileMentionHint',
+    // t-588, Nicolás's left-queue-list layout: the two section micro-labels.
+    // es-AR is done; Chinese waits for a human.
+    'inboxScreen.sectionForYou', 'inboxScreen.sectionEveryone'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

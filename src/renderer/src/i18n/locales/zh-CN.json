@@ -1056,6 +1056,8 @@
     "tabs": {
       "askMe": "Ask me"
     },
+    "sectionForYou": "For you",
+    "sectionEveryone": "Everyone",
     "everyone": "All routed messages",
     "everyoneSubtitle": "Every message between every agent, routed by {{god}}",
     "needsReply": "needs a reply",

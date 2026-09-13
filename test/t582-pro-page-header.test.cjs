@@ -251,12 +251,12 @@ test("Pro Inbox: the ASK ME inner tab's label goes through i18n (t(labelKey)), n
   const h = renderTab('professional', 'human');
   const tabAt = h.indexOf('data-inbox-tab="ask-me"');
   const closeAt = h.indexOf('</button>', tabAt);
-  assert.match(h.slice(tabAt, closeAt), />inboxScreen\.tabs\.askMe$/, "the stub's t(key) => key contract means the RAW i18n key must be the button's text");
+  assert.match(h.slice(tabAt, closeAt), />inboxScreen\.tabs\.askMe</, "the stub's t(key) => key contract means the RAW i18n key must be the row's own label text");
 });
 
 test('CONTROL (Kelly\'s item 3): a hardcoded English literal in place of t(labelKey) would slip past every other check', () => {
-  const LITERAL = "{ key: 'ask-me', labelKey: 'inboxScreen.tabs.askMe' }";
-  const h = renderTab('professional', 'human', mutant(LITERAL, "{ key: 'ask-me', labelKey: '' }"));
+  const LITERAL = "{ key: 'ask-me', labelKey: 'inboxScreen.tabs.askMe', section: 'forYou', icon: 'ask' }";
+  const h = renderTab('professional', 'human', mutant(LITERAL, "{ key: 'ask-me', labelKey: '', section: 'forYou', icon: 'ask' }"));
   const tabAt = h.indexOf('data-inbox-tab="ask-me"');
   const closeAt = h.indexOf('</button>', tabAt);
   assert.doesNotMatch(h.slice(tabAt, closeAt), />inboxScreen\.tabs\.askMe</, 'an empty/hardcoded label reads as anything but the real key — this is the check that would catch t-590\'s exact concern');

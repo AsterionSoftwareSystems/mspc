@@ -177,7 +177,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1596 → 1598 (t-588 stage 2a, Kelly's QA notes): the ASK ME inner tab's own label
   // (`inboxScreen.tabs.askMe`, no longer reusing Office's lowercase commandCenter.tabs.human)
   // and the file chip's honest-heuristic hover hint, `inboxScreen.fileMentionHint` (+2, same section).
-  assert.equal(EN_KEYS.length, 1598, 'the key count is pinned so a silent gain or loss is visible');
+  // 1598 → 1600 (t-588, Nicolás's left-queue-list layout): the two section micro-labels
+  // over the left column, `inboxScreen.sectionForYou/sectionEveryone` (+2, same section).
+  assert.equal(EN_KEYS.length, 1600, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 59, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

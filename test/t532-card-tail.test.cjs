@@ -91,7 +91,11 @@ function strip(s) {
     "            the same gate: nothing visible is lost (the docked body is genuinely covered by the\n" +
     "            overlay's z-index), and the covered instance stops polling entirely. */}\n" +
     "        {tab === 'human' && skin === 'professional' && !isFullscreenedHere && (\n" +
-    "          <InboxScreen subtitle={screenSubtitle()} godName={headerAgents.find((a) => a.isGod)?.name ?? t('common.orchestrator')} />\n" +
+    "          <InboxScreen\n" +
+    "            subtitle={screenSubtitle()}\n" +
+    "            godName={headerAgents.find((a) => a.isGod)?.name ?? t('common.orchestrator')}\n" +
+    "            askMeWaitingCount={headerWaitingCount}\n" +
+    "          />\n" +
     "        )}\n",
     "        {tab === 'human' && <AskMeTab />}\n"
   );
