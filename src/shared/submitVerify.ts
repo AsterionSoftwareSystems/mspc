@@ -18,6 +18,7 @@
  * proves the TUI redrew, which a newline inside the input box also does.
  */
 import type { AgentProvider } from './agentProvider';
+import { configErrorBlocker } from './claudeConfigGuard';
 
 export interface PtyWriteResult { ok: boolean; error?: string }
 
@@ -70,10 +71,14 @@ export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
   return inputBoxAfter ? null : 'an interactive menu is open (an Enter would choose an option)';
 };
 
-/** The one shared list every automated submit consults (t-591b). It ships with the menu
- *  blocker (t-591c). A blocker added here (t-593: the config-error dialog) applies to all
- *  the writers at once; the submit logic does not change. */
-export const SUBMIT_BLOCKERS: SubmitBlocker[] = [INTERACTIVE_MENU_BLOCKER];
+/** The one shared list every automated submit consults (t-591b); a blocker added here
+ *  applies to all the writers at once and the submit logic does not change. First match
+ *  wins, so order is by specificity:
+ *  - t-593: Claude Code's "Configuration error" dialog (claudeConfigGuard.ts) — FIRST, so a
+ *    screen that shows it fails as "config error" rather than as a generic menu; an Enter
+ *    there picks "Exit", so nothing is typed onto it and no Enter is ever sent.
+ *  - t-591c: any other interactive menu/dialog with an "Enter to … · Esc to …" footer. */
+export const SUBMIT_BLOCKERS: SubmitBlocker[] = [configErrorBlocker, INTERACTIVE_MENU_BLOCKER];
 
 /** How much recent pty output the writers without a terminal buffer keep as "the screen". */
 export const SCREEN_TAIL_CHARS = 8192;

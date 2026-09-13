@@ -9,6 +9,7 @@ import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
 import { captureFromLoginShell, isSafeCommandName, userShellPath } from './shellEnv';
 import { SCREEN_TAIL_CHARS } from '../shared/submitVerify';
+import { ConfigErrorRestarter, type RestartEvent } from './configErrorRestart';
 
 /** APPEND the hive's bundled-node dir (`<HIVE_ROOT>/bin/runtime`, which holds a
  *  shim literally named `node`) to a child's PATH.
@@ -61,6 +62,9 @@ interface PtySession {
   /** t-591b: the most recent output (SCREEN_TAIL_CHARS), the "screen" the main-process
    *  submit checks read: this process keeps no rendered terminal. */
   tail: string;
+  /** t-593: starts claude again if it stops at its "Configuration error" screen
+   *  (configErrorRestart.ts). Absent for non-claude PTYs. */
+  restarter?: ConfigErrorRestarter | null;
 }
 
 export interface SpawnOptions {
@@ -79,6 +83,10 @@ export interface SpawnOptions {
    *  MUST contain no embedded double-quotes (it is wrapped verbatim on Windows).
    *  `command` is still recorded for display but is not executed. */
   shellScript?: string;
+  /** t-593: a claude spawn — watch its start for the "Configuration error" screen. */
+  watchConfigError?: boolean;
+  /** t-593: the config file that screen is about (read only). */
+  configPath?: string;
 }
 
 /**
@@ -388,6 +396,10 @@ export class PtyManager {
    *  onExit after the session is cleaned up. The exit code is forwarded so the
    *  handler can distinguish a clean exit (e.g. a successful first-time CLI
    *  install → auto restart-and-continue) from a crash. */
+  private spawnEventLog: ((e: RestartEvent) => void) | null = null;
+  /** t-593: where the config-error restarter's events go (the hive's log.jsonl). */
+  setSpawnEventLog(fn: (e: RestartEvent) => void): void { this.spawnEventLog = fn; }
+
   setExitHandler(handler: (id: string, exitCode?: number, oom?: boolean, signal?: number) => void): void {
     this.exitHandler = handler;
   }
@@ -705,7 +717,7 @@ export class PtyManager {
           );
         }
       }
-      const proc = pty.spawn(file, spawnArgs, {
+      const ptyOpts: Parameters<typeof pty.spawn>[2] = {
         name: 'xterm-256color',
         cols: opts.cols ?? 100,
         rows: opts.rows ?? 30,
@@ -714,7 +726,8 @@ export class PtyManager {
         // then the app's defaults and locale, then per-agent values — see
         // ptyEnv.ts for why the strip exists and why it is prefix-based.
         env: buildPtyEnv(process.env, userPath, opts.env)
-      });
+      };
+      const proc = pty.spawn(file, spawnArgs, ptyOpts);
 
       // Capture THIS session object so the proc's callbacks can tell whether the
       // id still belongs to them. A model change / restart does kill()+spawn()
@@ -735,6 +748,8 @@ export class PtyManager {
         owner
       };
       this.sessions.set(opts.id, session);
+      // t-593: a claude's start is watched for its "Configuration error" screen.
+      if (opts.watchConfigError && opts.configPath) session.restarter = this.makeRestarter(session, opts, file, spawnArgs, ptyOpts);
 
       // t-531 (Linux, best-effort): an OOM boundary of its own and a higher OOM
       // score, so the kernel's OOM killer takes this agent, never the app.
@@ -749,34 +764,7 @@ export class PtyManager {
         }) : null;
       }
 
-      proc.onData((data) => {
-        // Drop trailing output from a process whose id was already reclaimed by
-        // a respawn (or killed) — it would corrupt the new session's screen.
-        if (this.sessions.get(opts.id) !== session) return;
-        session.hasOutput = true;
-        session.lastOutputAt = Date.now();
-        session.tail = (session.tail + data).slice(-SCREEN_TAIL_CHARS);
-        // Route to the session's owner window (multi-window owner routing).
-        this.safeSend(`pty:data:${opts.id}`, data, session.owner);
-      });
-      proc.onExit(({ exitCode, signal }) => {
-        // Stale exit from a process whose id was reclaimed (kill()+respawn) — do
-        // NOT touch the live session or tell the renderer the new pty died.
-        if (this.sessions.get(opts.id) !== session) return;
-        // t-531/t-531b: killed by the OOM killer? Only an oom_kill increase in the
-        // agent's own scope in the last 2 s says so (OomEventsWatch), so an
-        // app-initiated kill can never read as out of memory, and no systemd call
-        // runs on the exit path. check() first: the exit can beat the watch event.
-        if (!session.appStopping && (signal === 9 || signal === 15)) session.oomWatch?.check();
-        const oom = isOomExit(signal, !!session.appStopping, session.oomWatch);
-        session.oomWatch?.close();
-        this.safeSend(`pty:exit:${opts.id}`, oom ? { exitCode, signal, oom } : { exitCode, signal }, session.owner);
-        this.sessions.delete(opts.id);
-        // Natural exit must run the same lifecycle teardown as an explicit kill.
-        // Guarded so a teardown error can never crash node-pty's exit callback.
-        // t-570: the signal too, so the exit log can say HOW each PTY ended.
-        try { this.exitHandler?.(opts.id, exitCode, oom, signal); } catch { /* never throw out of onExit */ }
-      });
+      this.attachProc(session, proc, opts);
 
       return { ok: true };
     } catch (e) {
@@ -784,9 +772,82 @@ export class PtyManager {
     }
   }
 
+  /** The PTY's output and exit wiring for one process of a session (t-593: a claude
+   *  started again gets the same wiring; callbacks of a replaced process stay silent). */
+  private attachProc(session: PtySession, proc: pty.IPty, opts: SpawnOptions): void {
+    proc.onData((data) => {
+      // Drop trailing output from a process whose id was already reclaimed by
+      // a respawn (or killed) — it would corrupt the new session's screen.
+      if (this.sessions.get(opts.id) !== session || session.proc !== proc) return;
+      session.hasOutput = true;
+      session.lastOutputAt = Date.now();
+      session.tail = (session.tail + data).slice(-SCREEN_TAIL_CHARS);
+      // Route to the session's owner window (multi-window owner routing).
+      this.safeSend(`pty:data:${opts.id}`, data, session.owner);
+      session.restarter?.onData(data); // t-593
+    });
+    proc.onExit(({ exitCode, signal }) => {
+      // Stale exit from a process whose id was reclaimed (kill()+respawn) — do
+      // NOT touch the live session or tell the renderer the new pty died.
+      if (this.sessions.get(opts.id) !== session || session.proc !== proc) return;
+      // t-593: the claude this session's restarter killed at the config-error screen — the session stays.
+      if (session.restarter?.ownsExit()) return;
+      // t-531/t-531b: killed by the OOM killer? Only an oom_kill increase in the
+      // agent's own scope in the last 2 s says so (OomEventsWatch), so an
+      // app-initiated kill can never read as out of memory, and no systemd call
+      // runs on the exit path. check() first: the exit can beat the watch event.
+      if (!session.appStopping && (signal === 9 || signal === 15)) session.oomWatch?.check();
+      const oom = isOomExit(signal, !!session.appStopping, session.oomWatch);
+      session.oomWatch?.close();
+      this.safeSend(`pty:exit:${opts.id}`, oom ? { exitCode, signal, oom } : { exitCode, signal }, session.owner);
+      this.sessions.delete(opts.id);
+      // Natural exit must run the same lifecycle teardown as an explicit kill.
+      // Guarded so a teardown error can never crash node-pty's exit callback.
+      // t-570: the signal too, so the exit log can say HOW each PTY ended.
+      try { this.exitHandler?.(opts.id, exitCode, oom, signal); } catch { /* never throw out of onExit */ }
+    });
+  }
+
+  /** t-593: kills and restarts a claude that stops at its "Configuration error" screen.
+   *  It never writes to claude: the submit blocker (claudeConfigGuard.ts) keeps every
+   *  automated Enter off that screen; this only brings the agent back. */
+  private makeRestarter(session: PtySession, opts: SpawnOptions, file: string, spawnArgs: string[] | string, ptyOpts: Parameters<typeof pty.spawn>[2]): ConfigErrorRestarter {
+    const configPath = opts.configPath!;
+    return new ConfigErrorRestarter({
+      id: opts.id,
+      configPath,
+      readConfig: () => {
+        try { return readFileSync(configPath); }
+        catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
+      },
+      killProc: () => { const pid = session.proc.pid; try { session.proc.kill(); } catch { /* gone */ } ensureKilled(pid); },
+      restart: () => {
+        const proc = pty.spawn(file, spawnArgs, ptyOpts);
+        session.proc = proc;
+        // The renderer waits for the NEW claude's first frame before typing (readyPids is per pid).
+        session.hasOutput = false;
+        session.lastOutputAt = Date.now();
+        if (process.platform === 'linux') raiseOomScoreAdj(proc.pid);
+        this.attachProc(session, proc, opts);
+      },
+      // The old dialog must leave both screens the blockers read, or every submit stays blocked.
+      clearScreen: () => { session.tail = ''; this.safeSend(`pty:data:${opts.id}`, '\x1b[2J\x1b[3J\x1b[H', session.owner); },
+      notice: (text) => this.safeSend(`pty:data:${opts.id}`, text, session.owner),
+      log: (e) => { try { this.spawnEventLog?.(e); } catch { /* best-effort */ } },
+      end: () => {
+        if (this.sessions.get(opts.id) !== session) return;
+        session.oomWatch?.close();
+        this.safeSend(`pty:exit:${opts.id}`, { exitCode: 1 }, session.owner);
+        this.sessions.delete(opts.id);
+        try { this.exitHandler?.(opts.id, 1, false, undefined); } catch { /* never throw out of the restarter */ }
+      }
+    });
+  }
+
   write(id: string, data: string): { ok: boolean; error?: string } {
     const s = this.sessions.get(id);
     if (!s) return { ok: false, error: `no pty: ${id}` };
+    s.restarter?.noteWrite(); // t-593: claude is past its start
     try {
       s.proc.write(data);
       return { ok: true };
@@ -825,6 +886,7 @@ export class PtyManager {
     if (!s) return { ok: false, error: `no pty: ${id}` };
     try {
       s.appStopping = true; // t-531c
+      s.restarter?.dispose(); // t-593
       const pid = s.proc.pid;
       s.proc.kill();
       ensureKilled(pid); // verify + sweep the process group so no PID leaks
@@ -844,6 +906,7 @@ export class PtyManager {
   release(id: string): void {
     if (!this.sessions.has(id)) return;
     this.sessions.get(id)?.oomWatch?.close(); // t-531b: stop following its scope
+    this.sessions.get(id)?.restarter?.dispose(); // t-593
     this.sessions.delete(id); // t-524
   }
 

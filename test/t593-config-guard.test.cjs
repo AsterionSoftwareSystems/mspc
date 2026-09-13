@@ -22,6 +22,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
@@ -118,5 +119,143 @@ test('t593: nothing in the gate or the detection can change the config file — 
     for (const w of ['writeFileSync', 'unlinkSync', 'rmSync', 'renameSync', 'chmodSync', 'appendFileSync', 'openSync', 'writeFile(', 'unlink(']) {
       assert.ok(!src.includes(w), `${f} uses ${w}`);
     }
+  }
+});
+
+// ─── stage 2: the blocker in t-591b's one submit helper, and the restart ───────
+// hiddenClaude.ts imports node-pty, whose native binary is built for Electron, not this
+// node: a stub whose spawn hands out a fake claude (nothing real is ever started).
+let fakeClaude = null;
+require.cache[require.resolve('node-pty')] = { id: 'node-pty', filename: require.resolve('node-pty'), loaded: true,
+  exports: { spawn() {
+    const f = { writes: [], killed: 0, dataCb: null, exitCb: null, pid: undefined };
+    f.onData = (cb) => { f.dataCb = cb; }; f.onExit = (cb) => { f.exitCb = cb; };
+    f.write = (d) => { f.writes.push(d); }; f.kill = () => { f.killed++; };
+    fakeClaude = f; return f;
+  } } };
+const SV = loadTs('src/shared/submitVerify.ts');
+const RS = loadTs('src/main/configErrorRestart.ts');
+
+test('t593 s2: the blocker stops every automated submit on the dialog — nothing typed, no Enter — and its reason says "config error"', async () => {
+  assert.equal(G.configErrorBlocker(SCREEN), G.CONFIG_ERROR_REASON);
+  assert.match(G.CONFIG_ERROR_REASON, /^config error: /);
+  assert.equal(G.configErrorBlocker('> '), null);
+  assert.ok(SV.SUBMIT_BLOCKERS.includes(G.configErrorBlocker), 'registered in the one shared list');
+  const writes = [];
+  const r = await SV.typeAndSubmit({ write: (d) => { writes.push(d); return { ok: true }; }, sleep: async () => {}, screen: () => SV.screenText(SCREEN) }, 'hello');
+  assert.equal(r.outcome, 'blocked');
+  assert.equal(r.typed, false);
+  assert.deepEqual(writes, [], 'nothing typed onto the dialog, no Enter');
+});
+
+test('t593 s2: the dialog quoted higher up — then 2000+ characters of other output — does not block (an agent quoting it while working)', () => {
+  assert.equal(G.configErrorBlocker(SCREEN + '\n' + 'the agent kept working. '.repeat(100)), null);
+});
+
+test('t593 s2: a hidden claude (reflect/condense) that shows the dialog fails as "config error" — never "timed out" — and gets no input', async () => {
+  const { runHiddenClaude } = loadTs('src/main/hiddenClaude.ts');
+  const p = runHiddenClaude('summarise', { model: 'm', cwd: os.tmpdir(), bootCapMs: 50, timeoutMs: 120_000 });
+  fakeClaude.dataCb(SCREEN);
+  const r = await p;
+  assert.equal(r.ok, false);
+  assert.match(r.error, /config error/);
+  assert.doesNotMatch(r.error, /timed out/);
+  assert.deepEqual(fakeClaude.writes, [], 'the prompt and its Enter were never typed');
+});
+
+function fakeClock() {
+  let time = 1_000; let timers = [];
+  return {
+    now: () => time,
+    set: (fn, ms) => { const h = { at: time + ms, fn }; timers.push(h); return h; },
+    clear: (h) => { timers = timers.filter((x) => x !== h); },
+    advance(ms) {
+      const end = time + ms;
+      for (;;) {
+        const due = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        timers = timers.filter((x) => x !== due); time = due.at; due.fn();
+      }
+      time = end;
+    }
+  };
+}
+function restarterWorld(config = new Uint8Array(0)) {
+  const clock = fakeClock();
+  const calls = { order: [], logs: [], notices: [], ended: 0 };
+  const cfg = { value: config };
+  const rs = new RS.ConfigErrorRestarter({
+    id: 'agent-1', configPath: '/fake/.claude/.config.json',
+    readConfig: () => cfg.value,
+    killProc: () => calls.order.push('kill'),
+    restart: () => calls.order.push('restart'),
+    clearScreen: () => calls.order.push('clear'),
+    notice: (t) => calls.notices.push(t),
+    log: (e) => calls.logs.push(e),
+    end: () => { calls.ended++; },
+    now: clock.now, setTimer: clock.set, clearTimer: clock.clear
+  });
+  return { rs, calls, clock, cfg };
+}
+
+test('t593 s2: the dialog at start → that claude is killed and logged, the file re-read at 3s/10s/30s, the screen cleared, and the same command started again once it is gone', () => {
+  const { rs, calls, clock, cfg } = restarterWorld();
+  rs.onData(SCREEN);
+  assert.deepEqual(calls.order, ['kill']);
+  assert.deepEqual(kinds(calls.logs), ['agent-spawn-config-error']);
+  assert.match(calls.notices[0], /Not answering it: Enter would pick "Exit"/);
+  assert.equal(rs.ownsExit(), true, 'its exit is the restarter\'s: the session stays');
+  assert.equal(rs.ownsExit(), false);
+  clock.advance(3_000); clock.advance(10_000);
+  assert.deepEqual(calls.order, ['kill'], 'still a placeholder at 3 s and 13 s');
+  cfg.value = null;
+  clock.advance(29_999);
+  assert.deepEqual(calls.order, ['kill']);
+  clock.advance(1);
+  assert.deepEqual(calls.order, ['kill', 'clear', 'restart'], 'the old dialog is cleared BEFORE claude starts again');
+  assert.deepEqual(kinds(calls.logs), ['agent-spawn-config-error', 'agent-spawn-config-retry']);
+  assert.equal(rs.currentState, 'watching', 'the new claude\'s start is watched too');
+});
+
+test('t593 s2: a healthy start, or a claude already written to, is left alone — and the watch lasts 30 s', () => {
+  let w = restarterWorld(null);
+  w.rs.onData('Welcome to Claude Code');
+  w.rs.noteWrite();
+  w.rs.onData(SCREEN); // e.g. an agent reading this very test prints it while working
+  assert.deepEqual(w.calls.order, []);
+  w = restarterWorld(null);
+  w.clock.advance(RS.WATCH_MS + 1);
+  w.rs.onData(SCREEN);
+  assert.deepEqual(w.calls.order, []);
+});
+
+test('t593 s2: it gives up after MAX_ATTEMPTS checks — logged, the session ended, never started again', () => {
+  const { rs, calls, clock } = restarterWorld();
+  rs.onData(SCREEN);
+  clock.advance(60 * 60_000);
+  assert.deepEqual(calls.order, ['kill']);
+  assert.equal(calls.ended, 1);
+  assert.equal(calls.logs.find((e) => e.kind === 'agent-spawn-config-gave-up').attempts, RS.MAX_ATTEMPTS);
+});
+
+test('t593 s2: the wiring — the blocker ships in SUBMIT_BLOCKERS; pty.ts watches the start, owns the killed exit and clears the tail; index.ts arms every claude spawn', () => {
+  // configErrorBlocker ships FIRST (first match wins), ahead of t-591c's menu blocker.
+  assert.match(read('src/shared/submitVerify.ts'), /export const SUBMIT_BLOCKERS: SubmitBlocker\[\] = \[configErrorBlocker, INTERACTIVE_MENU_BLOCKER\];/);
+  const pty = read('src/main/pty.ts');
+  assert.match(pty, /session\.restarter\?\.onData\(data\); \/\/ t-593/);
+  assert.match(pty, /if \(session\.restarter\?\.ownsExit\(\)\) return;/);
+  assert.match(pty, /clearScreen: \(\) => \{ session\.tail = '';/);
+  assert.match(pty, /s\.restarter\?\.noteWrite\(\);/);
+  assert.equal((pty.match(/this\.sessions\.get\(opts\.id\) !== session \|\| session\.proc !== proc/g) || []).length, 2, 'a replaced process stays silent');
+  assert.equal((pty.match(/this\.attachProc\(session, proc, opts\)/g) || []).length, 2, 'the first claude and a restarted one get the same wiring');
+  const index = read('src/main/index.ts');
+  assert.match(index, /await gateClaudeConfig\(configPath, \{ readConfig, log:[^\n]*\n\s*opts\.watchConfigError = true;\n\s*opts\.configPath = configPath;/);
+  assert.match(index, /ptyManager\.setSpawnEventLog\(\(e\) => \{ try \{ hive\.appendLog\(e\); \}/);
+});
+
+test('t593 s2: the restarter only ever reads the config file', () => {
+  const src = read('src/main/configErrorRestart.ts');
+  for (const w of ['writeFileSync', 'unlinkSync', 'rmSync', 'renameSync', 'chmodSync', 'appendFileSync', 'openSync', 'writeFile(', 'unlink(']) {
+    assert.ok(!src.includes(w), `configErrorRestart.ts uses ${w}`);
   }
 });

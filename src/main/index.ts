@@ -742,6 +742,8 @@ function removeWorkerScratch(workerId: string): void {
 // SAME pty/window (no user click). Provider-agnostic. Idempotent by construction: the
 // relaunch carries `noAutoInstall`, so the installer can never fire (let alone loop) a
 // second time — a binary that's somehow still missing just spawns and exits normally.
+// t-593: the config-error restarter's events (agent-spawn-config-error / -retry / -gave-up).
+ptyManager.setSpawnEventLog((e) => { try { hive.appendLog(e); } catch { /* best-effort */ } });
 ptyManager.setExitHandler((id, exitCode, oom, signal) => {
   exitLog.ptyExit(id, exitCode, signal, ptyManager.list().length); // t-570: logs when the LAST one dies
   if (oom) {
@@ -3233,13 +3235,16 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   if (claudeAccount?.profile) opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeAccount.profile.configDir };
   // t-593: never start claude while its config file is a sandbox placeholder (it would stop at
   // "Configuration error" and our Enter picks Exit). READ ONLY. A claude that still meets the screen
-  // is t-593 stage 2: a blocker in the one submit helper (t-591b), never a separate Enter path.
+  // never gets an automated Enter (the submit blocker, t-593 stage 2) and is started again by
+  // pty.ts's restarter once the file is gone or valid.
   if (provider === 'claude' && typeof opts.shellScript !== 'string') {
     const configPath = claudeConfigFilePath(opts.env, process.env, homedir());
     const readConfig = (): Uint8Array | null => {
       try { return readFileSync(configPath); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
     };
     await gateClaudeConfig(configPath, { readConfig, log: (e) => { try { hive.appendLog({ ...e, ptyId: opts.id }); } catch { /* best-effort */ } } });
+    opts.watchConfigError = true;
+    opts.configPath = configPath;
   }
   const res = ptyManager.spawn(opts, owner);
   if (res.ok) analytics.track('agent_spawned', { provider });

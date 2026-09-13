@@ -196,7 +196,7 @@ test('every app-initiated stop marks the session first: markStopping, kill and k
   const pty = src('src/main/pty.ts');
   assert.match(pty, /markStopping\(id: string\): void \{\s*const s = this\.sessions\.get\(id\);\s*if \(s\) s\.appStopping = true;/);
   assert.match(pty, /if \(s\.owner === wc\) \{\s*s\.appStopping = true;/, 'killByOwner');
-  assert.match(pty, /try \{\s*s\.appStopping = true; \/\/ t-531c\s*const pid = s\.proc\.pid;\s*s\.proc\.kill\(\);/, 'kill');
+  assert.match(pty, /try \{\s*s\.appStopping = true; \/\/ t-531c\s*(?:s\.restarter\?\.dispose\(\); \/\/ t-593\s*)?const pid = s\.proc\.pid;\s*s\.proc\.kill\(\);/, 'kill');
 });
 
 test("the child-kill notice only ever speaks for the live session, and every end of a session closes its watch (Stanley's Y7, Y8)", () => {

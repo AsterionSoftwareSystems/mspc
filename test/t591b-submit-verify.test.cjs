@@ -324,8 +324,11 @@ test('blocked before a RETRY: after an absorbed Enter a dialog appears, and no f
   assert.deepEqual(t.writes, [NUDGE, '\r']);
 });
 
-test('the shared SUBMIT_BLOCKERS slot ships with the menu blocker, and a blocker added there applies without touching the logic', async () => {
-  assert.deepEqual(SV.SUBMIT_BLOCKERS, [SV.INTERACTIVE_MENU_BLOCKER]);
+test('the shared SUBMIT_BLOCKERS slot ships t-593\'s config-error blocker FIRST, then the menu blocker, and a blocker added there applies without touching the logic', async () => {
+  // t-593 stage 2 put the config-error blocker ahead of t-591c's menu blocker (first
+  // match wins, so a config-error screen fails as "config error", god's requirement).
+  assert.deepEqual(SV.SUBMIT_BLOCKERS.map((b) => b.name), ['configErrorBlocker', 'INTERACTIVE_MENU_BLOCKER']);
+  const shipped = [...SV.SUBMIT_BLOCKERS];
   SV.SUBMIT_BLOCKERS.push(cfgBlocker);
   try {
     const t = fakeTui();
@@ -336,7 +339,8 @@ test('the shared SUBMIT_BLOCKERS slot ships with the menu blocker, and a blocker
     const ok = await SV.typeAndSubmit({ ...t2.io, screen: () => '> ' }, NUDGE);
     assert.equal(ok.outcome, 'submitted', 'a real prompt still submits');
   } finally {
-    SV.SUBMIT_BLOCKERS.splice(1);
+    SV.SUBMIT_BLOCKERS.length = 0;
+    SV.SUBMIT_BLOCKERS.push(...shipped); // restore what ships, never an empty list
   }
 });
 

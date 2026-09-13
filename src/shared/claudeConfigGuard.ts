@@ -89,3 +89,20 @@ export class ConfigScreenWatch {
   rearm(): void { this.armed = true; this.tail = ''; }
   get isArmed(): boolean { return this.armed; }
 }
+
+/** How much of the END of a screen the submit blocker reads: the dialog is the last
+ *  thing a claude draws, so text that merely mentions it higher up — an agent quoting
+ *  it while working — never blocks a delivery. */
+export const BLOCKER_TAIL_CHARS = 2000;
+
+export const CONFIG_ERROR_REASON = 'config error: claude is at its "Configuration error" screen (an Enter would pick "Exit")';
+
+/**
+ * t-593 stage 2: a SUBMIT_BLOCKERS entry (src/shared/submitVerify.ts). With it, no
+ * automated writer (the renderer queue, main's nudge, a hidden session) ever types onto
+ * that screen or sends it an Enter; the hidden session fails with this reason, which
+ * starts with "config error".
+ */
+export function configErrorBlocker(screen: string): string | null {
+  return showsConfigErrorScreen(stripTerminal(screen).slice(-BLOCKER_TAIL_CHARS)) ? CONFIG_ERROR_REASON : null;
+}
