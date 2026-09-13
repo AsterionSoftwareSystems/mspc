@@ -266,7 +266,8 @@ test('t583 S1: pins — config boundary, index wiring, shim scope, the plan sele
   assert.match(read('src/main/config.ts'), /if \(patch\.providerPlans !== undefined\) next\.providerPlans = sanitizeProviderPlans\(patch\.providerPlans\);/);
   const index = read('src/main/index.ts');
   assert.match(index, /const usageWindows = new UsageWindowStore\(\(\) => hive\.root\(\)\);\s*\n\s*const hookServer = new HookServer\(/);
-  assert.match(index, /workerWake\.noteHook\(agentId, event, message\),\s*\n\s*usageWindows\s*\n\);/);
+  // t-583 S2 adds the material-change callback after the store; the store must still be passed.
+  assert.match(index, /workerWake\.noteHook\(agentId, event, message\),\s*\n\s*usageWindows(,|\s*\n\);)/);
   const hiveSrc = read('src/main/hive.ts');
   const shim = hiveSrc.slice(hiveSrc.indexOf('const HOOK_SHIM = `'), hiveSrc.indexOf('`;', hiveSrc.indexOf('const HOOK_SHIM = `')));
   const statusBranch = shim.slice(shim.indexOf('if (isStatus) {'), shim.indexOf('return;\n  }', shim.indexOf('if (isStatus) {')));

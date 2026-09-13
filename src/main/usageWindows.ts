@@ -65,6 +65,44 @@ export function parseRateLimits(raw: unknown): AccountWindows | null {
   return { ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}) };
 }
 
+/** t-583 S2: the prefix of the ONE line main keeps at the top of each agent's memory.md. */
+export const USAGE_LINE_PREFIX = '> **Plan & usage window**';
+
+/** Used-% thresholds whose crossing is a MATERIAL change — worth rewriting every
+ *  agent's memory.md line. Between them a tick only updates usage.json. */
+export const USAGE_BANDS = [50, 75, 85, 95];
+const band = (w?: UsageWindow): number => (w ? USAGE_BANDS.filter((b) => w.usedPercentage >= b).length : -1);
+
+/** t-583 S2: did an account's window change enough to tell its agents? First sight,
+ *  a plan change, a window appearing or disappearing, a reset, or a band crossed. */
+export function isMaterialChange(prev: UsageEntry | undefined, next: UsageEntry | undefined): boolean {
+  if (!next) return false;
+  if (!prev) return true;
+  if (prev.plan?.id !== next.plan?.id) return true;
+  for (const k of ['fiveHour', 'sevenDay'] as const) {
+    const a = prev[k];
+    const b = next[k];
+    if (!a !== !b) return true;
+    if (a && b && (a.resetsAt !== b.resetsAt || band(a) !== band(b))) return true;
+  }
+  return false;
+}
+
+const utc = (seconds: number): string => `${new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+/** t-583 S2: the memory.md line — the plan, then the account's live window (or why
+ *  there is none). Volatile on purpose: it lives in memory.md, never in the prompt. */
+export function usageLineText(plan: ResolvedPlan | undefined, windows: AccountWindows | undefined, hasWindow: boolean): string {
+  const head = `${USAGE_LINE_PREFIX} — kept current by the harness, do not edit: ${plan ? plan.label : 'plan unknown'}`;
+  if (!hasWindow) return `${head} · this engine reports no live usage window.`;
+  const parts: string[] = [];
+  if (windows?.fiveHour) parts.push(`5-hour window ${windows.fiveHour.usedPercentage}% used, resets ${utc(windows.fiveHour.resetsAt)}`);
+  if (windows?.sevenDay) parts.push(`weekly ${windows.sevenDay.usedPercentage}% used, resets ${utc(windows.sevenDay.resetsAt)}`);
+  return parts.length
+    ? `${head} · ${parts.join(' · ')}.`
+    : `${head} · live usage window not known yet (it appears after this account's first reply).`;
+}
+
 const sameWindow = (a?: UsageWindow, b?: UsageWindow): boolean =>
   (!a && !b) || (!!a && !!b && a.usedPercentage === b.usedPercentage && a.resetsAt === b.resetsAt);
 const samePlan = (a?: ResolvedPlan, b?: ResolvedPlan): boolean =>
@@ -102,6 +140,19 @@ export class UsageWindowStore {
       return true;
     } catch {
       return false; // telemetry: a failed write never reaches the hook path
+    }
+  }
+
+  /** The last-known entry for an account (t-583 S2), or undefined. A copy. */
+  entry(key: string): UsageEntry | undefined {
+    try {
+      const root = this.getHiveRoot();
+      if (!root) return undefined;
+      this.load(root);
+      const e = this.accounts[key];
+      return e ? { ...e } : undefined;
+    } catch {
+      return undefined;
     }
   }
 

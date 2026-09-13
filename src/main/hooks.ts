@@ -20,7 +20,7 @@ import type { CircuitBreaker } from './breaker';
 import { estimateCostUsd } from './pricing';
 import { validateHookEvent } from '../shared/hookEvents';
 import { claudeAccountIdForDir, planAccountKey, resolvePlan } from '../shared/providerPlans';
-import { parseRateLimits, type UsageWindowStore } from './usageWindows';
+import { isMaterialChange, parseRateLimits, type UsageWindowStore } from './usageWindows';
 
 interface HookPayload {
   hook_event_name?: string;
@@ -84,8 +84,21 @@ export class HookServer {
     private onEvent?: (agentId: string | undefined, event: string, message: string | undefined) => void,
     /** t-583 S1: each Claude account's real usage window → <hive>/usage.json.
      *  Optional so tests (and a hive-less run) can omit it. */
-    private usageWindows?: UsageWindowStore
+    private usageWindows?: UsageWindowStore,
+    /** t-583 S2: called with an account's usage key when its window changed
+     *  MATERIALLY (a band crossed, a reset, a plan change) — main rewrites the
+     *  memory.md line of every agent on that account. Optional. */
+    private onUsageChange?: (key: string) => void
   ) {}
+
+  /** t-583 S2: agentId → the usage key its own statusLine ticks report (the account
+   *  the CLI actually runs on — exact even for an unregistered CLAUDE_CONFIG_DIR). */
+  private usageKeyByAgent = new Map<string, string>();
+
+  /** The usage key an agent's ticks last reported, or undefined before its first. */
+  usageKeyFor(agentId: string): string | undefined {
+    return this.usageKeyByAgent.get(agentId);
+  }
 
   start(): void {
     const sock = this.hive.sockPath();
@@ -139,9 +152,14 @@ export class HookServer {
       if ((this.hive.registry().agents[agentId]?.provider ?? 'claude') !== 'claude') return;
       const cfg = this.getConfig();
       const account = claudeAccountIdForDir(cfg, p.claude_config_dir);
-      this.usageWindows?.note(planAccountKey('claude', account), windows, {
+      const key = planAccountKey('claude', account);
+      const before = this.usageWindows?.entry(key);
+      this.usageWindows?.note(key, windows, {
         account, agentId, plan: resolvePlan(cfg.providerPlans, 'claude', account)
       });
+      this.usageKeyByAgent.set(agentId, key);
+      // t-583 S2: only a MATERIAL change reaches the agents' memory.md.
+      if (isMaterialChange(before, this.usageWindows?.entry(key))) this.onUsageChange?.(key);
     } catch { /* telemetry never breaks the hook path */ }
   }
 

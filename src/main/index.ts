@@ -46,7 +46,9 @@ import {
 } from './git';
 import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask } from './hive';
 import { HookServer } from './hooks';
-import { UsageWindowStore } from './usageWindows';
+import { UsageWindowStore, usageLineText } from './usageWindows';
+import type { AgentPlanFacts } from './hive';
+import { planAccountKey, resolvePlan } from '../shared/providerPlans';
 import { CircuitBreaker, type BreakerInput } from './breaker';
 import type { UsageProvider } from './usage';
 import { MemoryManager } from './memory';
@@ -391,8 +393,44 @@ const hookServer = new HookServer(
   breaker,
   standingGoalFromRoster,
   (agentId, event, message) => workerWake.noteHook(agentId, event, message),
-  usageWindows
+  usageWindows,
+  (key) => refreshUsageLines(key)
 );
+/** t-583 S2: an account's window changed materially — rewrite the "Plan & usage
+ *  window" line of every agent whose ticks report that account. */
+function refreshUsageLines(key: string): void {
+  try {
+    const entry = usageWindows.entry(key);
+    if (!entry || !hive.enabled()) return;
+    const line = usageLineText(entry.plan, entry, true);
+    for (const id of Object.keys(hive.registry().agents)) {
+      if (hookServer.usageKeyFor(id) === key) hive.writeUsageLine(id, line);
+    }
+  } catch { /* telemetry never breaks the hook path */ }
+}
+
+/** t-583 S2: an agent's plan (stable facts, for its prompt) and its account's current
+ *  window (for the top of its memory.md), at spawn. Claude: the account it spawns on
+ *  (resolveClaudeAccount's result); other engines: their provider's plan, no window. */
+function spawnPlan(
+  provider: AgentProvider,
+  claudeProvider: boolean,
+  claudeAccount: { profile?: { id: string; label: string } } | null
+): { plan?: AgentPlanFacts; usageLine?: string } {
+  const planAccount = claudeProvider ? (claudeAccount?.profile?.id ?? 'default') : undefined;
+  const resolvedPlan = resolvePlan(readConfig().providerPlans, provider, planAccount);
+  if (!resolvedPlan) return {};
+  const usageKey = claudeProvider ? planAccountKey('claude', planAccount) : undefined;
+  return {
+    plan: {
+      engine: providerPreset(provider).label,
+      ...(claudeAccount?.profile ? { account: claudeAccount.profile.label } : {}),
+      plan: resolvedPlan.label,
+      ...(usageKey ? { usageKey } : {})
+    },
+    usageLine: usageLineText(resolvedPlan, usageKey ? usageWindows.entry(usageKey) : undefined, claudeProvider)
+  };
+}
 const memory = new MemoryManager(
   () => readConfig().harnessHome,
   () => { const c = readConfig(); return { enabled: c.semanticMemory !== false, model: c.embeddingModel ?? 'minilm' }; }
@@ -2937,6 +2975,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           // The shared palace is mutated by the agent's own `mempalace` calls, so
           // the OS sandbox must let it through (empty when memory is off).
           extraWritableDirs: [memory.env().MEMPALACE_PALACE_PATH].filter((p): p is string => !!p),
+          ...spawnPlan(provider, claudeProvider, claudeAccount), // t-583 S2
           proxyUpstream
         }
       );

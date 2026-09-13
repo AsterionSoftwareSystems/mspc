@@ -45,6 +45,7 @@ import { preferredAgentRole } from '../shared/agentRole';
 import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
 import { expandTilde } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
+import { USAGE_LINE_PREFIX } from './usageWindows';
 
 /** t-529c (a): marker left by an unrestored tasks.json corruption (see readTasksLedger). */
 const UNRESOLVED_TASKS_MARKER = 'tasks.json.unresolved';
@@ -150,6 +151,18 @@ export interface AgentMeta {
   /** Claude account (profile id in config.claudeProfiles, t-480). Persisted in
    *  registry.json like the other identity fields; unset = the default account. */
   account?: string;
+}
+
+/** t-583 S2: what an agent is told about its plan at spawn — stable for its lifetime. */
+export interface AgentPlanFacts {
+  /** The engine's name, e.g. 'Claude Code'. */
+  engine: string;
+  /** The Claude account's label (a registered profile), when not the CLI's own login. */
+  account?: string;
+  /** The plan's product name, e.g. 'Claude Max 20x'. */
+  plan: string;
+  /** usage.json key of its account's live window (Claude only). */
+  usageKey?: string;
 }
 
 export interface RegistryAgent extends AgentMeta {
@@ -747,6 +760,12 @@ export class HiveManager {
        *  endpoint until an app restart (t-461). Empty/undefined falls back to the
        *  inherited env var, then to the cloud default, exactly as before. */
       proxyUpstream?: string;
+      /** t-583 S2: the agent's plan — STABLE facts for its prompt (engine, account,
+       *  plan, where its live window is kept). Undefined = no plan line. */
+      plan?: AgentPlanFacts;
+      /** t-583 S2: the "Plan & usage window" line for the top of its memory.md
+       *  (volatile — never in the prompt). Undefined = memory.md untouched. */
+      usageLine?: string;
     } = {}
   ): Promise<SpawnInjection> {
     const root = this.root();
@@ -779,6 +798,7 @@ export class HiveManager {
     if (!existsSync(memory)) {
       writeFileSync(memory, `# Memory — ${meta.name} (${meta.id})\n\n_Append durable facts, decisions, and context below._\n`, 'utf8');
     }
+    if (opts.usageLine) this.writeUsageLine(meta.id, opts.usageLine); // t-583 S2
     ensureMineIgnore(dir); // keep settings.json / cursor / messages out of mempalace's index
     const cursor = join(dir, 'cursor.json');
     if (!existsSync(cursor)) this.writeJson(cursor, { lastProcessed: null });
@@ -867,7 +887,7 @@ export class HiveManager {
     if (!isHiveAwareProvider(meta.provider)) {
       const preset = providerPreset(meta.provider ?? 'claude');
       const flag = preset.initialPromptFlag;
-      const prompt = this.injectedPrompt(meta, dir, root, opts.semanticMemory ?? false, opts.knowledgeGraph ?? false, opts.kgCliPath);
+      const prompt = this.injectedPrompt(meta, dir, root, opts.semanticMemory ?? false, opts.knowledgeGraph ?? false, opts.kgCliPath, opts.plan);
       // agy, codex, and grok expose a Claude-style lifecycle-hook surface, so each
       // gets the SAME live status + Stop→inbox-drain Claude does — selected by the
       // preset's `hookBridge`. agy needs a translating shim (its hook stdin/stdout
@@ -1054,7 +1074,7 @@ export class HiveManager {
     const args: string[] = [];
     if (!claudeProvider) return { args, env };
 
-    args.push('--append-system-prompt', this.injectedPrompt(meta, dir, root, opts.semanticMemory ?? false, opts.knowledgeGraph ?? false, opts.kgCliPath));
+    args.push('--append-system-prompt', this.injectedPrompt(meta, dir, root, opts.semanticMemory ?? false, opts.knowledgeGraph ?? false, opts.kgCliPath, opts.plan));
 
     // Phase 1 — autonomy: attach lifecycle hooks via --settings (no edits to the
     // user's repo) so the agent reports activity and drains its inbox on Stop.
@@ -1071,6 +1091,26 @@ export class HiveManager {
 
   /** Update the durable job string (hire role) without respawning. Refreshes
    *  registry.json + identity.md so the floor editor and the hive stay aligned. */
+  /** t-583 S2: keep ONE "Plan & usage window" line in an agent's memory.md, right
+   *  under its `# Memory …` title — the header, which reflect.ts (condense) keeps
+   *  verbatim, so a condense never drops it. Replaced in place, never duplicated (a
+   *  copy found anywhere else in the file is removed). Returns true when written. */
+  writeUsageLine(id: string, line: string): boolean {
+    try {
+      const p = join(this.agentDir(id), 'memory.md');
+      if (!existsSync(p)) return false;
+      const text = readFileSync(p, 'utf8');
+      const lines = text.split('\n').filter((l) => !l.startsWith(USAGE_LINE_PREFIX));
+      lines.splice(lines[0]?.startsWith('# ') ? 1 : 0, 0, line);
+      const next = lines.join('\n');
+      if (next === text) return false;
+      writeFileSync(p, next, 'utf8');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   patchAgentRole(id: string, role: string): { ok: boolean; error?: string } {
     const root = this.root();
     if (!root) return { ok: false, error: 'hive disabled' };
@@ -1569,7 +1609,8 @@ export class HiveManager {
     root: string,
     semanticMemory: boolean,
     knowledgeGraph: boolean,
-    kgCliPath?: string
+    kgCliPath?: string,
+    plan?: AgentPlanFacts
   ): string {
     // Native-separator path helpers — see the 🪟 note above.
     const inDir = (...parts: string[]): string => join(dir, ...parts);
@@ -1624,6 +1665,16 @@ export class HiveManager {
       : meta.isAssistant
       ? `You are ${godNameForPrompt}'s PREP ASSISTANT. You will be handed short, possibly vague instructions (each begins with "ENRICH TASK:"). For each one: (1) figure out which project it concerns and cd into the most relevant repo — you start in ${godNameForPrompt}'s home directory; (2) gather concrete context READ-ONLY (exact file paths, current state, relevant code, conventions, active branch, gotchas) — NEVER modify, create, or delete files; (3) rewrite the instruction into ONE clear, self-contained prompt that ${godNameForPrompt} can execute autonomously, preserving the user's original intent without inventing scope. Then deliver it: write ONE message JSON into your outbox with "to":"god", "act":"request", a short subject, and the finished prompt as the body. Do NOT perform the task yourself — your only output is the improved prompt sent to ${godNameForPrompt}.`
       : 'For anything ambiguous, cross-cutting, or needing sign-off, address a message to "god".';
+    // t-583 S2: the agent's plan — STABLE facts only (engine, account, plan, where the
+    // live window is kept), so the 🔒 prompt-cache invariant above holds. The window's
+    // numbers change every few minutes: they are the first lines of memory.md instead,
+    // rewritten by main on a material change (usageWindows.ts isMaterialChange).
+    const planLine = plan
+      ? `YOUR PLAN: you run on ${plan.engine}${plan.account ? ` (account "${plan.account}")` : ''}, ${plan.plan} plan.`
+        + (plan.usageKey
+          ? ` Your account's live usage window (5-hour and weekly: % used and when it resets) is the "Plan & usage window" line at the top of ${inDir('memory.md')}, kept current by the harness (every account: ${inRoot('usage.json')}, key "${plan.usageKey}"). Read it before a large task, and work frugally when the 5-hour window is high.`
+          : ' This engine reports no live usage window; stay token-frugal.')
+      : '';
     const guardrailsLine = 'Guardrails: a circuit breaker watches the floor — a "Circuit breaker: steer/constrain" message means you are looping or overspending, so STOP repeating, summarize what you tried, and follow it. Be token-frugal (a floor-wide or per-agent token budget can pause you). The shared plan has two parts: board.md (freeform; god is the sole scribe) and tasks.json (structured kanban — todo/doing/blocked/done).';
     const slackLine = meta.isGod
       ? 'SLACK REPLIES: When composing a Slack reply (or writing the `result` field of a Slack-origin kanban card), you MUST: (1) directly address what the user asked — never a bare "done"; (2) include the relevant specifics, outcome, and details; (3) format for Slack mrkdwn — open with a short *bold* headline, use bullet points for multiple items, wrap code/paths in `backtick` blocks, keep it concise (no walls of text). When finishing a Slack-origin task, always write a complete, user-facing, well-formatted `result` on the kanban card — the system posts it verbatim to Slack as the done reply.'
@@ -1638,6 +1689,7 @@ export class HiveManager {
       `3. To ask another agent for something or share information, write ONE message JSON into ${inDir('outbox')} (schema in PROTOCOL.md). NEVER write into another agent's folder — the orchestrator delivers your outbox.`,
       '4. At the END of a task, append what you learned to memory.md so future-you remembers.',
       guardrailsLine,
+      planLine,
       memoryLine,
       knowledgeLine,
       godLine,
