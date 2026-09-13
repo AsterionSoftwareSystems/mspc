@@ -1,5 +1,5 @@
 appId: in.munderdiffl.app
-productName: Munder Difflin
+productName: Michael Scott Paper Company
 copyright: Copyright © 2026 Chaitanya Giri
 
 # `publish: null`, EXPLICITLY — this is layer 3 of the no-auto-update invariant
@@ -187,7 +187,8 @@ portable:
 linux:
   category: Development
   icon: build/icon.png
+  executableName: mspc
   target:
     - target: AppImage
       arch: [x64]
-  artifactName: Munder-Difflin-${version}-linux-x86_64.AppImage
+  artifactName: MSPC-${version}-linux-x86_64.AppImage

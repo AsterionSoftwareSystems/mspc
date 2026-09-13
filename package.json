@@ -60,7 +60,7 @@
     "@xterm/xterm": "^5.5.0",
     "commit-graph": "^2.4.0",
     "electron": "^43.7.0",
-    "electron-builder": "^25.1.8",
+    "electron-builder": "^26.16.1",
     "electron-updater": "^6.8.9",
     "electron-vite": "^2.3.0",
     "i18next": "^26.3.6",
