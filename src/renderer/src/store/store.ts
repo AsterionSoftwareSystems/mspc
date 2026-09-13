@@ -241,6 +241,10 @@ interface State {
   /** Permanently forget an archived agent (drops the renderer entry only; the
    *  hive registry keeps its record). */
   removeArchivedAgent: (id: string) => void;
+  /** t-549: the agent Recover should open for (a restore whose folder is gone, from the
+   *  ARCHIVED list or voice); null = none. RecoverHost (App root) renders it. */
+  recoverRequest: Agent | null;
+  requestRecover: (agent: Agent | null) => void;
   /** t-496: delete an agent outright, from the floor, the archive and the
    *  restorable list. Called only after main has deleted its record. */
   deleteAgent: (id: string) => void;
@@ -710,6 +714,7 @@ export const useStore = create<State>((set, get) => ({
   agents: initialAgents,
   archivedAgents: initialArchivedAgents,
   restorableAgents: initialRestorableAgents,
+  recoverRequest: null, // t-549
   selectedId: initialSelectedId,
   feeds: {},
   addAgentOpen: false,
@@ -886,6 +891,7 @@ export const useStore = create<State>((set, get) => ({
       if (_queueGone) persistQueues(messageQueues);
       return { agents, archivedAgents, feeds, selectedId, messageQueues, fullscreenAgentId };
     }),
+  requestRecover: (agent) => set({ recoverRequest: agent }), // t-549
   removeArchivedAgent: (id) =>
     set((s) => {
       if (!s.archivedAgents.some((a) => a.id === id)) return s;

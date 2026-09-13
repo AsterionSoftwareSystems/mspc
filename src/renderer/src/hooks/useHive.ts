@@ -24,6 +24,7 @@ import { resolveGodName } from '../../../shared/godIdentity';
 import { acquireTerminal, resetTerminal, isTerminalAutomationSafe } from '@/components/terminalPool';
 import { canDeliverToAgent, deliverWithAcknowledgement, checkPrecondition } from './queueDelivery';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
+import { restoreArchivedLive } from '@/components/restoreArchivedAgent';
 
 const GOD_ID = 'god';
 /** Accent palette for MAIN-spawned (voice-hired) agents — picked deterministically
@@ -1069,7 +1070,23 @@ export function useHive(config: HarnessConfig | null): void {
     const offArchive = window.cth.onHiveAgentArchived?.((e) => {
       if (e?.id) useStore.getState().archiveAgent(e.id);
     });
-    return () => { offSpawn?.(); offArchive?.(); };
+    // t-549: voice "unarchive X" restores through the ARCHIVED list's own path
+    // (restoreArchivedLive: spawnPty → ensureAgent with its folder, model and command).
+    const offRestore = window.cth.onHiveRestoreArchived?.((rec) => {
+      if (!rec?.id) return;
+      const s = useStore.getState();
+      if (s.agents.some((a) => a.id === rec.id)) return; // already on the floor
+      const known = s.archivedAgents.find((a) => a.id === rec.id) ?? s.restorableAgents.find((a) => a.id === rec.id);
+      const a: Agent = known ?? {
+        id: rec.id, name: rec.name || rec.id, character: DEFAULT_CHARACTER, accent: SPAWN_ACCENTS[0],
+        description: rec.role || 'a fresh harness',
+        project: (rec.cwd || '').split(/[\\/]/).filter(Boolean).pop() || 'hive',
+        tmuxTarget: '', cwd: rec.cwd ?? '', status: 'idle', action: 'restoring', progress: 0,
+        currentStation: 'desk', provider: rec.provider as Agent['provider'], isGod: false, recentTextTs: Date.now()
+      };
+      void restoreArchivedLive(a, { addAgent: s.addAgent, requestRecover: s.requestRecover });
+    });
+    return () => { offSpawn?.(); offArchive?.(); offRestore?.(); };
   }, [config?.onboardingComplete]);
 
   // 5c) v0.3.4 voice bridge: main stages queue insertions (clear_context) and

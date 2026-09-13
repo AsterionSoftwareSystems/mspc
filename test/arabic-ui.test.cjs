@@ -346,6 +346,8 @@ test('no Arabic string is left as its English source', () => {
   // must still BE the English, so the day a human translates one, the stale
   // check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // t-549: the ARCHIVED list's restore and hide labels carry English until a native speaker translates them.
+    'commandCenter.restoreArchived', 'commandCenter.restoreArchivedTip', 'commandCenter.restoreArchivedFailed', 'commandCenter.archivedHideTip',
     // t-524 stage 4: the restart's missing-folder line carries English until a native speaker translates it.
     'commandCenter.restartFolderMissing', 'commandCenter.restartChangeFolder',
     // t-524 banner: the stuck-agent banner carries English until a native speaker translates it.

@@ -4804,6 +4804,17 @@ registerRealtimeActionIpc({
     try { liveWebContents()?.send(archived ? 'hive:agentArchived' : 'hive:agentSpawned', { id }); } catch { /* window gone */ }
     return { ok: true };
   },
+  // t-549: voice unarchive restores through the renderer's ARCHIVED-list path (spawnPty →
+  // ensureAgent with the agent's folder, model and command), not a bare flag flip.
+  restoreArchived: (id) => {
+    if (!hive.enabled()) return { ok: false, error: 'hive disabled' };
+    const rec = hive.registry().agents[id];
+    if (!rec) return { ok: false, error: 'no such agent' };
+    const wc = liveWebContents();
+    if (!wc) return { ok: false, error: 'the app window is not open' };
+    try { wc.send('hive:restoreArchived', { id, name: rec.name, provider: rec.provider, cwd: rec.cwd, role: rec.role }); } catch (e) { return { ok: false, error: String(e) }; }
+    return { ok: true };
+  },
   // clear_context: hand the text to the renderer's queue so delivery rides every
   // existing gate (idle-only, boot grace, draft/picker safety).
   enqueueToAgent: (id, text) => {

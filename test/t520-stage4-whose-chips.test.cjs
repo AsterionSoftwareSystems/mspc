@@ -72,6 +72,7 @@ const STUBS = {
   './SkillsTab': { SkillsTab: nothing },
   './MemoryGraphPanel': { MemoryGraphPanel: (props) => { graphProps = props; return React.createElement('div', { 'data-stub': 'graph' }); }, topicTotalOf: () => 0, topicsOf: () => ({ topics: [], total: 0 }) }, // t-520 s2: the header count
   './DeleteAgentModal': { DeleteAgentModal: nothing },
+  './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) }, // t-549: the ARCHIVED list's restore
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524: god's recover…
   './StuckBanner': { StuckBanner: nothing }, // t-524 banner
   './ProEffectNote': { ProEffectNote: nothing },

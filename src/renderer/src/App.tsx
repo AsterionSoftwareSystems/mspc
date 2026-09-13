@@ -17,6 +17,7 @@ import { MichaelBooting } from '@/components/MichaelBooting';
 import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { HivePicker } from '@/components/HivePicker';
 import { QuitWarningModal, type ClosingTimeState } from '@/components/QuitWarningModal';
+import { RecoverHost } from '@/components/RecoverAgentModal';
 import { CompletionToast } from '@/realtime/CompletionToast';
 import { UpdateToast } from '@/components/UpdateToast';
 import { UpdateBadge } from '@/components/UpdateBadge';
@@ -592,6 +593,7 @@ export function App() {
       )}
 
       {fullscreenAgentId && <FullscreenTerminal config={config} />}
+      <RecoverHost />
       {ideOpen && (
         // The fallback mirrors IdePanel's own shell (fixed, inset 0, z 290,
         // cream ground) so the first open paints the panel's canvas at once

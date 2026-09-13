@@ -77,6 +77,8 @@ export interface RealtimeActionDeps {
   controlAutoDelivery(agentId: string, paused: boolean): void;
   controlGateTool(agentId: string, tool: string, on: boolean): void;
   setArchived(agentId: string, archived: boolean): { ok: boolean; error?: string };
+  /** t-549: voice unarchive restores through the renderer's ARCHIVED-list path (spawnPty → ensureAgent). */
+  restoreArchived(agentId: string): { ok: boolean; error?: string };
   /** clear_context: push text into the agent's renderer message queue, so
    *  delivery rides EVERY existing gate (idle-only, boot grace, draft/picker
    *  safety, auto-delivery pause). */
@@ -515,11 +517,14 @@ function execDeleteTask(deps: RealtimeActionDeps, a: Record<string, unknown>): A
 function execUnarchive(deps: RealtimeActionDeps, a: Record<string, unknown>): ActionResult {
   const r = resolveAgent(str(a.agentId) || str(a.target) || str(a.name), deps.hiveRegistry());
   if ('error' in r) return { ok: false, spoken: r.error };
-  const res = deps.setArchived(r.id, false);
+  // t-549: the same path as the ARCHIVED list's restore. The renderer respawns it through
+  // spawnPty → ensureAgent with its own folder, model and command (archived and
+  // disconnected cleared). Flipping the flag alone left a card with no folder and no terminal.
+  const res = deps.restoreArchived(r.id);
   attribute(deps, 'unarchive', r.id);
   return res.ok
-    ? { ok: true, spoken: `Brought ${r.name} back from the archive.` }
-    : { ok: false, spoken: `Couldn't unarchive ${r.name}: ${res.error || 'unknown error'}.` };
+    ? { ok: true, spoken: `Restoring ${r.name} with its own folder; its terminal opens in a moment. If that folder is gone, Recover opens to pick one.` }
+    : { ok: false, spoken: `Couldn't restore ${r.name}: ${res.error || 'unknown error'}.` };
 }
 
 // ─── destructive commit builders (run AFTER confirm) ────────────────────────

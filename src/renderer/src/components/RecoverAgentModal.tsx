@@ -30,6 +30,15 @@ import { recoverAgentFlow, type RecoverAction } from './recoverAgentFlow';
  * missing folder never turns a stuck-but-alive agent into a dead one. The god can
  * be recovered too; the modal says the floor waits while it restarts.
  */
+/** t-549: Recover opened from anywhere (the ARCHIVED list's restore or voice, when the
+ *  agent's folder is gone): renders the modal for the store's recoverRequest. Mounted
+ *  once at the App root, so it works in Pro and Office alike. */
+export function RecoverHost() {
+  const agent = useStore((s) => s.recoverRequest);
+  const requestRecover = useStore((s) => s.requestRecover);
+  return agent ? <RecoverAgentModal agent={agent} onClose={() => requestRecover(null)} /> : null;
+}
+
 export function RecoverAgentModal({ agent, onClose }: { agent: Agent; onClose: () => void }) {
   const { t } = useTranslation();
   const skin = useAppSkin();
@@ -80,7 +89,14 @@ export function RecoverAgentModal({ agent, onClose }: { agent: Agent; onClose: (
           hive: { id: agent.id, name: agent.name, provider, cwd, role: roleForHiveSpawn(agent) }
         });
         if (res.ok) {
-          updateAgent(agent.id, {
+          // t-549: an ARCHIVED agent (a restore whose folder was gone) is not on the floor
+          // yet, so updateAgent would change nothing: put its card on the floor instead.
+          if (!useStore.getState().agents.some((x) => x.id === agent.id)) {
+            useStore.getState().addAgent({
+              ...agent, ptyId, cwd, provider, archived: false, status: 'idle', action: 'starting up',
+              carrying: undefined, seedPrompt: res.seedPrompt, currentStation: 'desk', worktreePath: undefined, recentTextTs: Date.now()
+            });
+          } else updateAgent(agent.id, {
             ptyId, cwd, provider, archived: false, status: 'idle', action: 'starting up',
             blockReason: undefined, carrying: undefined, seedPrompt: res.seedPrompt,
             terminalGeneration: (agent.terminalGeneration ?? 0) + 1

@@ -26,6 +26,7 @@ import type { MessageLogEntry } from './memoryGraph/buildGraph';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { RecoverAgentModal } from './RecoverAgentModal';
+import { restoreArchivedLive } from './restoreArchivedAgent';
 import { StuckBanner } from './StuckBanner';
 import { useFleetTelemetry, isBreakerArmed, fleetTokenTotal } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
@@ -1327,6 +1328,19 @@ function ArchivedSection() {
   const removeArchivedAgent = useStore((s) => s.removeArchivedAgent);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState<Agent | null>(null);
+  // t-549: restore brings an archived agent back with its own folder, model and command
+  // (restoreArchivedAgent.ts: spawnPty → ensureAgent); a folder that is gone opens Recover.
+  const addAgent = useStore((s) => s.addAgent);
+  const requestRecover = useStore((s) => s.requestRecover);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [restoreErrors, setRestoreErrors] = useState<Record<string, string>>({});
+  const restore = async (a: Agent) => {
+    setRestoring(a.id);
+    setRestoreErrors((e) => ({ ...e, [a.id]: '' }));
+    const r = await restoreArchivedLive(a, { addAgent, requestRecover });
+    setRestoring(null);
+    if (!r.ok && 'error' in r) setRestoreErrors((e) => ({ ...e, [a.id]: t('commandCenter.restoreArchivedFailed', { name: a.name, error: r.error }) }));
+  };
   if (archivedAgents.length === 0) return null;
   return (
     <Section title={t('commandCenter.archived', { count: archivedAgents.length })}>
@@ -1358,6 +1372,12 @@ function ArchivedSection() {
             <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)' }}>{a.name}</div>
             <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
           </div>
+          {restoreErrors[a.id] && <span style={{ fontSize: 11, color: 'var(--cth-ink-900)', maxWidth: 220, wordBreak: 'break-word' }}>{restoreErrors[a.id]}</span>}
+          {!a.isAssistant && (
+            <PixelButton variant="ghost" size="sm" disabled={restoring === a.id} onClick={() => void restore(a)} title={t('commandCenter.restoreArchivedTip', { name: a.name })}>
+              {t('commandCenter.restoreArchived')}
+            </PixelButton>
+          )}
           {!a.isGod && !a.isAssistant && (
             <PixelButton variant="ghost" size="sm" onClick={() => setDeleting(a)} title={t('deleteAgent.buttonTip', { name: a.name })}>
               {t('deleteAgent.button')}
@@ -1365,6 +1385,8 @@ function ArchivedSection() {
           )}
           <button
             onClick={() => removeArchivedAgent(a.id)}
+            title={t('commandCenter.archivedHideTip', { name: a.name })}
+            aria-label={t('commandCenter.archivedHideTip', { name: a.name })}
             className="cth-hoverable"
             style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--cth-ink-500)', flexShrink: 0 }}
           ><Icon name="x" /></button>

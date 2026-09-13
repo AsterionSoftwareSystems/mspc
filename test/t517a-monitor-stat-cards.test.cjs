@@ -119,7 +119,9 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-541 (Nicolás's markup #2): re-pinned. The reconstructions of 0650744's file and of this
 // one differ ONLY by t-541's hunks: t-528's two roster props and the ⧉ copy removed, and
 // toolbarAtFoot handed to the terminal (the two reconstruction diffs are identical).
-const PRE_T517A_SHA256 = 'def7045a1e6b169ea86a48f2c0226ea3a21f5f927197d5eca92a443e1bd4ea40'; // sha256 of 242834d's whole CommandCenterPanel.tsx
+// t-549: the ARCHIVED list restores through ensureAgent: re-pinned (the value differs from HEAD's only by 22
+// lines this unit inserts; checked at build time by repinCC).
+const PRE_T517A_SHA256 = '9c9b90391ad582ea7a75c88e4e7ea2c1d5538880addac1b2350ac0a18b57455b'; // sha256 of 242834d's whole CommandCenterPanel.tsx
 
 function reconstructPreT517a(source) {
   let s = source;

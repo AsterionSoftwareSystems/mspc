@@ -95,6 +95,7 @@ const STUBS = {
   './SkillsTab': { SkillsTab: nothing },
   './MemoryGraphPanel': { MemoryGraphPanel: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing }, // t-496: the Archived list's delete confirm
+  './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) }, // t-549: the ARCHIVED list's restore
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524: god's recover…
   './StuckBanner': { StuckBanner: nothing }, // t-524 banner
   './ProEffectNote': { ProEffectNote: nothing }, // t-521: renders nothing in the office skin this suite stubs

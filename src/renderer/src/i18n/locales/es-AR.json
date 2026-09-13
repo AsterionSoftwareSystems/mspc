@@ -564,7 +564,11 @@
     "agentChipAria": "{{name}} · {{status}} — abrir rol, descripción y controles",
     "agentChipPopoverAria": "Rol, descripción y controles de {{name}}",
     "restartFolderMissing": "No se reinició: su carpeta ya no existe ({{path}}). No se frenó nada.",
-    "restartChangeFolder": "cambiar carpeta…"
+    "restartChangeFolder": "cambiar carpeta…",
+    "restoreArchived": "restaurar",
+    "restoreArchivedTip": "Traer de vuelta a {{name}} con su carpeta, modelo y comando, y abrir su terminal",
+    "restoreArchivedFailed": "No se pudo restaurar a {{name}}: {{error}}",
+    "archivedHideTip": "Ocultar a {{name}} de esta lista (no lo restaura ni lo borra)"
   },
   "addAgent": {
     "title": "AGREGAR AGENTE",

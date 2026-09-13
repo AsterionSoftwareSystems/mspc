@@ -61,6 +61,7 @@ const STUBS = {
   './SkillsTab': { SkillsTab: nothing },
   './MemoryGraphPanel': { MemoryGraphPanel: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing },
+  './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) }, // t-549: the ARCHIVED list's restore
   './RecoverAgentModal': { RecoverAgentModal: nothing },
   './StuckBanner': { StuckBanner: nothing }, // t-524 banner
   './ProEffectNote': { ProEffectNote: nothing },

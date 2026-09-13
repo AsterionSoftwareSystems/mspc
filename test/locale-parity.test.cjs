@@ -147,7 +147,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // organisation row's name, `triggersTab.descEvery/descChecksEvery/descFromPct/orgRowName` (+4).
   // 1485 → 1486 (t-546 stage 4): the Automations screen's "New automation" button,
   // `triggersTab.newAutomation` (+1, same section).
-  assert.equal(EN_KEYS.length, 1486, 'the key count is pinned so a silent gain or loss is visible');
+  // 1486 → 1490 (t-549): the ARCHIVED list's restore and hide labels,
+  // `commandCenter.restoreArchived`/`restoreArchivedTip`/`restoreArchivedFailed`/`archivedHideTip` (+4, same section).
+  assert.equal(EN_KEYS.length, 1490, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 57, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

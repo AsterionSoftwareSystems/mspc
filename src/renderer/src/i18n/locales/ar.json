@@ -564,7 +564,11 @@
     "agentChipAria": "{{name}} · {{status}} — open role, description and controls",
     "agentChipPopoverAria": "{{name}}'s role, description and controls",
     "restartFolderMissing": "Not restarted: its folder is gone ({{path}}). Nothing was stopped.",
-    "restartChangeFolder": "change folder…"
+    "restartChangeFolder": "change folder…",
+    "restoreArchived": "restore",
+    "restoreArchivedTip": "Bring {{name}} back with its own folder, model and command, and open its terminal",
+    "restoreArchivedFailed": "Could not restore {{name}}: {{error}}",
+    "archivedHideTip": "Hide {{name}} from this list (it does not restore or delete it)"
   },
   "addAgent": {
     "title": "إضافة وكيل",

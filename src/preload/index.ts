@@ -996,6 +996,15 @@ const api = {
   },
   /** A MAIN-initiated agent kill/archive (e.g. a voice kill via rt-5) — the renderer
    *  archives the floor card since it didn't initiate the kill itself. */
+  /** t-549: voice "unarchive X": the renderer restores X through the ARCHIVED list's own
+   *  path (spawnPty → ensureAgent with its folder, model and command). */
+  onHiveRestoreArchived: (
+    cb: (rec: { id: string; name?: string; provider?: string; cwd?: string; role?: string }) => void
+  ): (() => void) => {
+    const listener = (_e: IpcRendererEvent, payload: Parameters<typeof cb>[0]) => cb(payload);
+    ipcRenderer.on('hive:restoreArchived', listener);
+    return () => ipcRenderer.removeListener('hive:restoreArchived', listener);
+  },
   onHiveAgentArchived: (cb: (e: { id: string }) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, payload: { id: string }) => cb(payload);
     ipcRenderer.on('hive:agentArchived', listener);
