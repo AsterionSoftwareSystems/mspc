@@ -65,6 +65,7 @@ test('t583 S2: only a MATERIAL change is worth telling the agents', () => {
   assert.equal(isMaterialChange(entry(84), entry(85)), true, 'crossed 85');
   assert.equal(isMaterialChange(entry(96), entry(99)), false, 'past the last band');
   assert.equal(isMaterialChange(entry(90), entry(3, 1789338600)), true, 'the window reset');
+  assert.equal(isMaterialChange(entry(12), entry(3, 1789338600)), true, 'a reset inside one band (t-583 S2b, Kelly): agents must not keep reading a passed reset time');
   assert.equal(isMaterialChange(entry(12, 1789320600, 5), entry(12, 1789320600, 76)), true, 'weekly crossed 75');
   assert.equal(isMaterialChange(entry(12), entry(12, 1789320600, 5, resolvePlan({ 'claude:default': 'pro' }, 'claude'))), true, 'plan changed');
   const noWeekly = { ...entry(12) }; delete noWeekly.sevenDay;
@@ -90,13 +91,14 @@ test('t583 S2: spawn writes ONE line right under the title; a respawn replaces i
   assert.equal(lines[0], '# Memory — Jim (jim-1)');
   assert.equal(lines[1], LINE_A, 'right under the title');
 
-  fs.appendFileSync(mem('jim-1'), `\n## Notes\n- something\n${LINE_A}\n`); // a stray copy inside a section
+  fs.appendFileSync(mem('jim-1'), `\n## Notes\n- something\n> a quoted note of the agent's own\n${LINE_A}\n`); // a stray copy inside a section
   await hive.ensureAgent({ id: 'jim-1', name: 'Jim', provider: 'claude', cwd: os.tmpdir() }, { plan: PLAN, usageLine: LINE_B });
   const text = fs.readFileSync(mem('jim-1'), 'utf8');
   lines = text.split('\n');
   assert.equal(lines[1], LINE_B, 'replaced in place');
   assert.equal(lines.filter((l) => l.startsWith(USAGE_LINE_PREFIX)).length, 1, 'never duplicated');
   assert.match(text, /## Notes\n- something/, 'the agent\'s own notes are untouched');
+  assert.match(text, /\n> a quoted note of the agent's own\n/, 'only the exact prefix is ours — the agent\'s own blockquote survives (t-583 S2b)');
 
   assert.equal(hive.writeUsageLine('jim-1', LINE_B), false, 'the same line is not rewritten');
   assert.equal(hive.writeUsageLine('nobody', LINE_B), false, 'no memory.md, nothing written');
@@ -174,12 +176,14 @@ test('t583 S2: the HookServer calls back only on a material change, with the acc
   assert.deepEqual(calls, ['claude:default', 'claude:default'], 'crossing 50 tells the agents');
   await tick(3, 1789338600);
   assert.equal(calls.length, 3, 'a reset tells the agents');
+  await tick(2, 1789356600); // t-583 S2b: 3% → 2% with a new reset — same band, still material
+  assert.equal(calls.length, 4, 'a reset inside one band tells the agents too');
   assert.equal(parseRateLimits(LIVE(3)).fiveHour.usedPercentage, 3);
 
   // CONTROL: without the callback nothing is told (and nothing throws)
   const quiet = new HookServer(hive, () => null, () => ({ notifications: false }), undefined, undefined, undefined, undefined, new UsageWindowStore(() => hive.root()));
   await quiet.handle({ agent_id: 'jim-1', hook_event_name: 'Status', rate_limits: LIVE(90) });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 // ── pins ────────────────────────────────────────────────────────────────────
@@ -194,6 +198,11 @@ test('t583 S2: pins — spawn passes the plan + line, both prompt paths get the 
   const hive = read('src/main/hive.ts');
   assert.equal(hive.split('opts.kgCliPath, opts.plan)').length - 1, 2, 'the Claude and the non-Claude prompt both carry the plan');
   assert.match(hive, /if \(opts\.usageLine\) this\.writeUsageLine\(meta\.id, opts\.usageLine\);/);
+  // t-583 S2b (Kelly): memory.md is written atomically (reflect.ts's writer) after a re-read
+  assert.match(hive, /import \{ atomicWrite \} from '\.\/reflect';/);
+  assert.match(hive, /const latest = readFileSync\(p, 'utf8'\);\s*\n\s*if \(latest !== text\) \{ text = latest; next = place\(text\);/);
+  assert.match(hive, /atomicWrite\(p, next\); \/\/ temp → fsync → rename/);
+  assert.doesNotMatch(hive.slice(hive.indexOf('writeUsageLine(id: string'), hive.indexOf('patchAgentRole(')), /writeFileSync\(/, 'no plain truncating write left in writeUsageLine');
   const hooks = read('src/main/hooks.ts');
   assert.match(hooks, /if \(isMaterialChange\(before, this\.usageWindows\?\.entry\(key\)\)\) this\.onUsageChange\?\.\(key\);/);
 });

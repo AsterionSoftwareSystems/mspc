@@ -80,8 +80,9 @@ test('t583 S3: pins — the beat passes each agent\'s live window; stale or non-
   const at = index.indexOf('function liveWindow(');
   assert.ok(at >= 0, 'liveWindow found');
   const fn = index.slice(at, index.indexOf('\n}\n', at));
-  assert.match(fn, /const key = hookServer\.usageKeyFor\(agentId\);/, 'only the account the agent\'s OWN ticks report — Claude only');
-  assert.match(fn, /return w && w\.resetsAt \* 1000 > nowMs \?/, 'a window past its reset is ignored');
+  // t-583 S2b (Kelly's S3 note 4): the rule itself is behaviour-tested below (liveFiveHour); this pins
+  // only the wiring — the agent's OWN tick key (Claude only), the store's entries, the beat's clock.
+  assert.match(fn, /return liveFiveHour\(hookServer\.usageKeyFor\(agentId\), \(key\) => usageWindows\.entry\(key\), nowMs\);/);
   const breaker = read('src/main/breaker.ts');
   assert.match(breaker, /windowTripPercent: 85 \/\/ t-583 S3/);
   assert.match(breaker, /if \(w && cfg\.windowTripPercent > 0 && w\.usedPercentage >= cfg\.windowTripPercent\) \{/);
@@ -97,4 +98,35 @@ test('t583 S3: pins — the Settings field saves a clamped 0-100 percent and rel
   assert.match(s, /\{t\('settings\.autonomy\.windowTrip'\)\}\s*\n\s*<input\s*\n\s*type="number" min="0" max="100" step="5" value=\{windowTrip\}/);
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
   assert.equal(en.settings.autonomy.windowTripPlaceholder, '85 (0 = off)', 'the placeholder states the default and how to turn it off');
+});
+
+// ── t-583 S2b (god 54ae41, Kelly's S3 notes 3 + 4) ─────────────────────────────
+
+const { liveFiveHour, clampWindowTripPercent } = require('./load-ts.cjs')('src/main/usageWindows.ts');
+
+test('t583 S2b: liveFiveHour — only the agent\'s own account, only while its reset is ahead', () => {
+  const NOW = RESET * 1000 - 60_000; // one minute before the 17:30Z reset
+  const entries = {
+    'claude:default': { fiveHour: { usedPercentage: 90, resetsAt: RESET } },
+    'claude:cuenta-2': { fiveHour: { usedPercentage: 10, resetsAt: RESET } }
+  };
+  const entryFor = (k) => entries[k];
+  assert.deepEqual(liveFiveHour('claude:default', entryFor, NOW), { usedPercentage: 90, resetsAt: RESET });
+  assert.deepEqual(liveFiveHour('claude:cuenta-2', entryFor, NOW), { usedPercentage: 10, resetsAt: RESET }, 'its own key, never another account');
+  assert.equal(liveFiveHour('claude:default', entryFor, RESET * 1000), undefined, 'at the reset: stale');
+  assert.equal(liveFiveHour('claude:default', entryFor, RESET * 1000 + 1), undefined, 'past the reset: a stale 90% never keeps braking');
+  assert.equal(liveFiveHour(undefined, entryFor, NOW), undefined, 'no tick yet (or a non-Claude engine): no window');
+  assert.equal(liveFiveHour('claude:nobody', entryFor, NOW), undefined, 'an account with no entry');
+  assert.equal(liveFiveHour('claude:x', () => ({ sevenDay: { usedPercentage: 99, resetsAt: RESET } }), NOW), undefined, 'the weekly window never brakes');
+});
+
+test('t583 S2b: windowTripPercent is clamped in main too, rounded into 0-100', () => {
+  assert.equal(clampWindowTripPercent(85), 85);
+  assert.equal(clampWindowTripPercent(84.6), 85);
+  assert.equal(clampWindowTripPercent(-5), 0, 'below 0 → 0 (off)');
+  assert.equal(clampWindowTripPercent(150), 100);
+  assert.equal(clampWindowTripPercent(Number.NaN), undefined, 'not a number → unset → the default 85');
+  assert.equal(clampWindowTripPercent('90'), undefined);
+  const cfg = read('src/main/config.ts');
+  assert.match(cfg, /next\.circuitBreaker = \{ \.\.\.patch\.circuitBreaker, windowTripPercent: clampWindowTripPercent\(patch\.circuitBreaker\.windowTripPercent\) \};/, 'writeConfig applies it');
 });

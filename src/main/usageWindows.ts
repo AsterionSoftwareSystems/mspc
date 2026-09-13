@@ -103,6 +103,24 @@ export function usageLineText(plan: ResolvedPlan | undefined, windows: AccountWi
     : `${head} · live usage window not known yet (it appears after this account's first reply).`;
 }
 
+/** t-583 S2b (Kelly's S3 note 3): the window brake's threshold as main stores it —
+ *  a number rounded into 0-100; anything else is unset (the breaker's default 85). */
+export function clampWindowTripPercent(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : undefined;
+}
+
+/** t-583 S2b (Kelly's S3 note 4): the live 5-hour window the brake may act on — the entry
+ *  of the account an agent's OWN ticks report (`key`), and only while its reset is ahead
+ *  (a stale high reading must not keep braking). Undefined otherwise. */
+export function liveFiveHour(
+  key: string | undefined,
+  entryFor: (key: string) => UsageEntry | undefined,
+  nowMs: number
+): UsageWindow | undefined {
+  const w = key ? entryFor(key)?.fiveHour : undefined;
+  return w && w.resetsAt * 1000 > nowMs ? { usedPercentage: w.usedPercentage, resetsAt: w.resetsAt } : undefined;
+}
+
 const sameWindow = (a?: UsageWindow, b?: UsageWindow): boolean =>
   (!a && !b) || (!!a && !!b && a.usedPercentage === b.usedPercentage && a.resetsAt === b.resetsAt);
 const samePlan = (a?: ResolvedPlan, b?: ResolvedPlan): boolean =>

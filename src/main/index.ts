@@ -46,7 +46,7 @@ import {
 } from './git';
 import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
 import { HookServer } from './hooks';
-import { UsageWindowStore, usageLineText } from './usageWindows';
+import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
 import type { AgentPlanFacts } from './hive';
 import { planAccountKey, resolvePlan } from '../shared/providerPlans';
 import { CircuitBreaker, type BreakerInput } from './breaker';
@@ -400,9 +400,7 @@ const hookServer = new HookServer(
  *  report (Claude only — other engines never tick one), or undefined when there is
  *  none yet or it has already reset (a stale high reading must not keep braking). */
 function liveWindow(agentId: string, nowMs: number): { usedPercentage: number; resetsAt: number } | undefined {
-  const key = hookServer.usageKeyFor(agentId);
-  const w = key ? usageWindows.entry(key)?.fiveHour : undefined;
-  return w && w.resetsAt * 1000 > nowMs ? { usedPercentage: w.usedPercentage, resetsAt: w.resetsAt } : undefined;
+  return liveFiveHour(hookServer.usageKeyFor(agentId), (key) => usageWindows.entry(key), nowMs); // t-583 S2b: the rule is tested in usageWindows.ts
 }
 
 /** t-583 S2: an account's window changed materially — rewrite the "Plan & usage

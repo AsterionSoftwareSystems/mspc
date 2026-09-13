@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
 import { sanitizeProviderPlans } from '../shared/providerPlans';
+import { clampWindowTripPercent } from './usageWindows';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
@@ -802,6 +803,10 @@ export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
   const next: HarnessConfig = { ...current, ...patch };
   // t-583: plans are ids from a fixed catalog; anything else is dropped at the boundary.
   if (patch.providerPlans !== undefined) next.providerPlans = sanitizeProviderPlans(patch.providerPlans);
+  // t-583 S2b (Kelly's S3 note 3): the window brake's percent is clamped here too, not only in Settings.
+  if (patch.circuitBreaker && 'windowTripPercent' in patch.circuitBreaker) {
+    next.circuitBreaker = { ...patch.circuitBreaker, windowTripPercent: clampWindowTripPercent(patch.circuitBreaker.windowTripPercent) };
+  }
   // GOD ELIGIBILITY, at the boundary — not in the pickers, which is where it was.
   // `isGodEligible` used to have exactly one consumer (modelProvidersForAgent, the
   // per-agent MODEL dropdown) while all three places that actually CHOOSE a god

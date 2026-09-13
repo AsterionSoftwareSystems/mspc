@@ -50,6 +50,7 @@ import {
 } from './hiveLock';
 import type { HiveOpenGate } from '../shared/hiveLock';
 import { USAGE_LINE_PREFIX } from './usageWindows';
+import { atomicWrite } from './reflect';
 
 export type { HiveOpenGate };
 
@@ -1187,12 +1188,19 @@ export class HiveManager {
     try {
       const p = join(this.agentDir(id), 'memory.md');
       if (!existsSync(p)) return false;
-      const text = readFileSync(p, 'utf8');
-      const lines = text.split('\n').filter((l) => !l.startsWith(USAGE_LINE_PREFIX));
-      lines.splice(lines[0]?.startsWith('# ') ? 1 : 0, 0, line);
-      const next = lines.join('\n');
+      const place = (text: string): string => {
+        const lines = text.split('\n').filter((l) => !l.startsWith(USAGE_LINE_PREFIX));
+        lines.splice(lines[0]?.startsWith('# ') ? 1 : 0, 0, line);
+        return lines.join('\n');
+      };
+      let text = readFileSync(p, 'utf8');
+      let next = place(text);
       if (next === text) return false;
-      writeFileSync(p, next, 'utf8');
+      // t-583 S2b (Kelly's review): the agent appends to this file itself — re-read just
+      // before writing and, if it changed meanwhile, place the line on the newer text.
+      const latest = readFileSync(p, 'utf8');
+      if (latest !== text) { text = latest; next = place(text); if (next === text) return false; }
+      atomicWrite(p, next); // temp → fsync → rename: a crash can never leave memory.md empty
       return true;
     } catch {
       return false;
