@@ -85,8 +85,17 @@ test('t552 NEGATIVE CONTROL: without the win32 guard, Windows would wire the han
 
 // ── the interlock with index.ts: signal -> teardown (no prompt), user quit -> still asks ──
 
-test('t552: index.ts wires the OS signals to teardownAndQuit', () => {
+test('t552 / t552b: index.ts registers the OS signals LATE (inside whenReady), wired to teardownAndQuit', () => {
   assert.match(indexSrc, /import \{ installQuitSignals \} from '\.\/quitSignals';/);
+  // t-552b: the registration MUST be inside app.whenReady() — after Electron/
+  // Chromium's own signal setup — or a top-level process.on(...) is overwritten and
+  // never fires (real-Electron proof lives in t552b-sigterm.electron.test.cjs).
+  const readyAt = indexSrc.indexOf('app.whenReady().then(');
+  const installAt = indexSrc.indexOf('installQuitSignals({');
+  assert.ok(readyAt !== -1, 'app.whenReady().then( should exist');
+  assert.ok(installAt !== -1, 'installQuitSignals({ should exist');
+  assert.ok(installAt > readyAt, 'installQuitSignals must be called INSIDE app.whenReady() so libuv owns the sigaction after Chromium (t-552b)');
+  assert.strictEqual((indexSrc.match(/installQuitSignals\(\{/g) || []).length, 1, 'exactly one installQuitSignals registration (no lingering top-level call)');
   assert.match(indexSrc, /installQuitSignals\(\{\s*\n\s*platform: process\.platform,\s*\n\s*onQuit: \(sig\) => \{[\s\S]*?teardownAndQuit\(\);/);
 });
 

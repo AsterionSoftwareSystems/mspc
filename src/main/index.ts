@@ -5631,6 +5631,27 @@ function onSystemResume(reason: string): void {
 }
 
 app.whenReady().then(() => {
+  // t-552 / t-552b: register the OS quit signals HERE, inside whenReady — NOT at
+  // module top level. Electron/Chromium installs its own SIGTERM/SIGHUP handler
+  // during startup that turns the signal into an internal app.quit() and never
+  // delivers it to Node, so a top-level process.on(...) (t-552's first cut) is
+  // overwritten and never fires: a `kill -TERM` fell through to before-quit's
+  // live-PTY prompt and hung until the OS SIGKILLed us, dropping agents without a
+  // clean close (restart #33 — proven with a real-Electron fixture). libuv only
+  // (re)installs its signal handler on a 0→1 listener transition, so making this
+  // the SOLE registration AFTER Chromium is ready lets libuv own the sigaction and
+  // Node actually see the signal. onQuit runs the same teardownAndQuit as "kill
+  // all & quit" (sets allowQuit → before-quit short-circuits, no prompt); the
+  // user-initiated quits (menu, window, Cmd-Q) never reach onQuit and still ask.
+  // Windows has no these signals, so this registers nothing there.
+  installQuitSignals({
+    platform: process.platform,
+    onQuit: (sig) => {
+      console.log(`[quit] ${sig} → orderly teardown`);
+      teardownAndQuit();
+    }
+  });
+
   // Realtime Michael mic-gate hygiene (rt-8 / Pam rt-10 nit): the voice session
   // opens the mic permission gate by persisting realtimeVoiceEnabled=true and
   // closes it on disconnect — but a hard crash/reload mid-session skips that
@@ -5718,22 +5739,6 @@ app.on('before-quit', (e) => {
   if (mainWindow) {
     mainWindow.focus();
     mainWindow.webContents.send('app:closeRequested', { ptyCount: count });
-  }
-});
-
-// t-552: an OS signal (SIGTERM on shutdown/logout/`systemctl stop`/`kill`, SIGHUP
-// on a lost controlling terminal, SIGINT on a terminal Ctrl-C) runs the SAME
-// orderly teardown as "kill all & quit" instead of hanging on the live-PTY
-// confirmation until the OS SIGKILLs us (agents dropped without a clean close —
-// restart #30). teardownAndQuit sets `allowQuit`, so the before-quit handler
-// above short-circuits and app:closeRequested is never sent; the user-initiated
-// quits (Cmd-Q, the red button, the menu) still ask. Windows has no these
-// signals, so this registers nothing there (see quitSignals.ts). Idempotent.
-installQuitSignals({
-  platform: process.platform,
-  onQuit: (sig) => {
-    console.log(`[quit] ${sig} → orderly teardown`);
-    teardownAndQuit();
   }
 });
 
