@@ -1865,17 +1865,21 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
  *  FIRST inner tab instead of its own nav entry — same 'human' CCTab id, same click
  *  (the rail keeps naming Office's plain tab commandCenter.tabs.human; its OWN item
  *  reads inboxScreen.title instead — the same "same tab id, same click" rename t-576
- *  already used for triggers → Automations). Only ASK ME has a real body today; the
- *  rest of Jim's t-587 spec (research/munder-difflin/t587-inbox-052-jim.md) adds more
- *  entries to INBOX_TABS once it lands, reusing this same segmented switcher (the
- *  markup AutomationsScreen's own filter bar uses, t-546). Office is untouched: it
- *  keeps the plain 'ask me' tab and the bare AskMeTab body exactly as before.
+ *  already used for triggers → Automations). Office is untouched: it keeps the plain
+ *  'ask me' tab and the bare AskMeTab body exactly as before.
+ *  Stage 2a (research/munder-difflin/t587-inbox-052-jim.md + its addendum): the
+ *  EVERYONE / "All routed messages" queue joins ASK ME as the second tab — a real,
+ *  merged, read-only feed of every hive message, newest first. Stage 2b (FOR YOU's
+ *  direct threads, YOUR TEAM per-agent, search, day grouping, empty states) and
+ *  stage 2c (OUTSIDE, the composer) land in later commits, reusing this same
+ *  INBOX_TABS switcher (the markup AutomationsScreen's own filter bar uses, t-546).
  *  Defined here beside FusedMemoryScreen rather than in a new file, same reason as
  *  that screen: several test harnesses render this panel with every child import
  *  stubbed, and a new import would break each of them. */
-type InboxSubTab = 'ask-me';
+type InboxSubTab = 'ask-me' | 'everyone';
 const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string }> = [
-  { key: 'ask-me', labelKey: 'commandCenter.tabs.human' }
+  { key: 'ask-me', labelKey: 'commandCenter.tabs.human' },
+  { key: 'everyone', labelKey: 'inboxScreen.everyone' }
 ];
 
 function InboxScreen({ subtitle }: { subtitle: string }) {
@@ -1913,6 +1917,122 @@ function InboxScreen({ subtitle }: { subtitle: string }) {
         </div>
       </ProPageHeader>
       {sub === 'ask-me' && <AskMeTab />}
+      {sub === 'everyone' && <RoutedMessagesFeed />}
+    </div>
+  );
+}
+
+/** Every hive message this floor has ever routed, from `window.cth.hiveMessages` —
+ *  main's EXISTING merged/deduped/redacted reader (hive.ts's `voiceMessages`, built
+ *  for the voice briefing feature: it already reads every agent's inbox/.done +
+ *  outbox/.sent, dedups by message id, redacts secret-shaped values, and sorts
+ *  newest-first). Reused as-is rather than duplicating a second reader: Jim's own
+ *  t-587 spec says the Agents queue needs "No new backend", and this one is already
+ *  tested (test/voice-messages.test.cjs) and already safe to show on screen (the
+ *  same redaction a UI this visible needs, not just a spoken briefing). Known,
+ *  disclosed gaps versus the full stage-2a ask: it does not read log.jsonl's
+ *  'message' events (every message still on disk as a file already carries this
+ *  same information; log.jsonl adds only same-day audit trail, no missing content
+ *  for a message that survives archival) and it caps at 40 messages (its own
+ *  existing hard limit) — both flagged to Kelly/god rather than silently
+ *  building a second, divergent reader to lift them. */
+type RoutedMsg = Awaited<ReturnType<Window['cth']['hiveMessages']>>[number];
+
+const ACT_COLOR: Record<RoutedMsg['act'], string> = {
+  request: 'var(--cth-sky)', query: 'var(--cth-lilac)', propose: 'var(--cth-lemon)',
+  agree: 'var(--cth-mint)', done: 'var(--cth-mint)', refuse: 'var(--cth-coral)', inform: 'var(--cth-ink-300)'
+};
+const ACT_LABEL_KEY: Record<RoutedMsg['act'], string> = {
+  request: 'inboxScreen.actRequest', inform: 'inboxScreen.actInform', propose: 'inboxScreen.actPropose',
+  query: 'inboxScreen.actQuery', agree: 'inboxScreen.actAgree', refuse: 'inboxScreen.actRefuse', done: 'inboxScreen.actDone'
+};
+/** A message card's body is clamped to this many lines before "Show N more lines". */
+const FEED_CLAMP_LINES = 4;
+/** t-588 stage 2a: files a message MENTIONS, not attaches — this hive has no
+ *  attachment field, so a backtick-quoted, extension-bearing token in the body
+ *  (the way every agent already writes a path in a message, per hive/PROTOCOL.md
+ *  convention) is read as a file chip. Honest about being a heuristic: it can
+ *  miss an unquoted path or catch a non-path `like.this`, never claimed to be a
+ *  real attachment list. */
+function filesMentionedIn(body: string): string[] {
+  const out: string[] = [];
+  const re = /`([\w./-]+\.[A-Za-z0-9]{1,8})`/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(body))) if (!out.includes(m[1])) out.push(m[1]);
+  return out;
+}
+
+function RoutedMessagesFeed() {
+  const { t } = useTranslation();
+  const [messages, setMessages] = useState<RoutedMsg[] | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const refresh = useCallback(async () => {
+    try { setMessages(await window.cth.hiveMessages({ limit: 40 })); } catch { /* keep the last feed */ }
+  }, []);
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(whenVisible(refresh), 5000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+  return (
+    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
+      {messages && messages.length === 0 && (
+        <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
+          {t('inboxScreen.empty')}
+        </div>
+      )}
+      {messages && messages.map((m) => {
+        const lines = m.body.split('\n');
+        const isOpen = expanded.has(m.id);
+        const clamped = !isOpen && lines.length > FEED_CLAMP_LINES;
+        const shown = clamped ? lines.slice(0, FEED_CLAMP_LINES) : lines;
+        const hidden = lines.length - FEED_CLAMP_LINES;
+        const files = filesMentionedIn(m.body);
+        return (
+          <div key={m.id} data-routed-message={m.id} style={{
+            background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
+            display: 'flex', flexDirection: 'column'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, padding: '6px 9px', boxShadow: 'inset 0 -1px 0 var(--cth-ink-700)' }}>
+              <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{m.from}</span>
+              <span data-routed-act={m.act} style={{
+                padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 600,
+                color: 'var(--cth-ink-900)', background: ACT_COLOR[m.act]
+              }}>{t(ACT_LABEL_KEY[m.act])}</span>
+              <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-500)' }}>→ {m.to}</span>
+              {m.requires_reply && (
+                <span data-routed-needs-reply style={{
+                  marginLeft: 'auto', padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)',
+                  fontSize: 10, fontWeight: 600, color: 'var(--cth-on-accent)', background: 'var(--cth-coral)'
+                }}>{t('inboxScreen.needsReply')}</span>
+              )}
+            </div>
+            <div style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {m.subject && <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{m.subject}</div>}
+              <div style={{ fontSize: 13, lineHeight: '17px', color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap' }}>{shown.join('\n')}</div>
+              {clamped && (
+                <button
+                  onClick={() => setExpanded((s) => new Set(s).add(m.id))}
+                  style={{ alignSelf: 'flex-start', border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, fontSize: 10, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-display)', textDecoration: 'underline' }}
+                >
+                  {hidden === 1 ? t('inboxScreen.showMoreLine') : t('inboxScreen.showMoreLines', { count: hidden })}
+                </button>
+              )}
+              {files.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {files.map((f) => (
+                    <span key={f} data-routed-file={f} style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 3, padding: '1px 6px',
+                      fontFamily: 'var(--cth-font-ui)', fontSize: 10, color: 'var(--cth-ink-700)',
+                      background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', borderRadius: 4
+                    }}>{f}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

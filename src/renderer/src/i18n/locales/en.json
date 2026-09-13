@@ -1048,7 +1048,20 @@
     "newAutomation": "New automation"
   },
   "inboxScreen": {
-    "title": "Inbox"
+    "title": "Inbox",
+    "everyone": "All routed messages",
+    "everyoneSubtitle": "Every message between every agent, routed by {{god}}",
+    "needsReply": "needs a reply",
+    "showMoreLine": "Show 1 more line",
+    "showMoreLines": "Show {{count}} more lines",
+    "empty": "No messages between agents yet.",
+    "actRequest": "request",
+    "actInform": "inform",
+    "actPropose": "propose",
+    "actQuery": "query",
+    "actAgree": "agree",
+    "actRefuse": "refuse",
+    "actDone": "done"
   },
   "orgSection": {
     "acceptMessages": "Accept messages from your organisation",

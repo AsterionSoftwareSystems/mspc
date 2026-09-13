@@ -1048,7 +1048,20 @@
     "newAutomation": "Nueva automatización"
   },
   "inboxScreen": {
-    "title": "Bandeja de entrada"
+    "title": "Bandeja de entrada",
+    "everyone": "Todos los mensajes enrutados",
+    "everyoneSubtitle": "Todos los mensajes entre agentes, enrutados por {{god}}",
+    "needsReply": "necesita respuesta",
+    "showMoreLine": "Mostrar 1 línea más",
+    "showMoreLines": "Mostrar {{count}} líneas más",
+    "empty": "Todavía no hay mensajes entre agentes.",
+    "actRequest": "pedido",
+    "actInform": "aviso",
+    "actPropose": "propuesta",
+    "actQuery": "consulta",
+    "actAgree": "acuerdo",
+    "actRefuse": "rechazo",
+    "actDone": "hecho"
   },
   "orgSection": {
     "acceptMessages": "Aceptar mensajes de tu organización",

@@ -457,8 +457,14 @@ test('no Arabic string is left as its English source', () => {
     'triggersTab.descEvery', 'triggersTab.descChecksEvery', 'triggersTab.descFromPct', 'triggersTab.orgRowName',
     // t-546 stage 4: "New automation". es-AR is done; Arabic waits for a human.
     'triggersTab.newAutomation',
-    // t-588: the Pro Inbox screen's title. es-AR is done; Arabic waits for a human.
-    'inboxScreen.title'
+    // t-588 stage 1: the Pro Inbox screen's title. es-AR is done; Arabic waits for a human.
+    'inboxScreen.title',
+    // t-588 stage 2a: the Everyone/routed-messages feed's copy and the 7 act-chip labels.
+    // es-AR is done; Arabic waits for a human.
+    'inboxScreen.everyone', 'inboxScreen.everyoneSubtitle', 'inboxScreen.needsReply',
+    'inboxScreen.showMoreLine', 'inboxScreen.showMoreLines', 'inboxScreen.empty',
+    'inboxScreen.actRequest', 'inboxScreen.actInform', 'inboxScreen.actPropose',
+    'inboxScreen.actQuery', 'inboxScreen.actAgree', 'inboxScreen.actRefuse', 'inboxScreen.actDone'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];
