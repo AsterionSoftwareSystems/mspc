@@ -221,3 +221,26 @@ test('CONTROL: pageFlows off → the frame line is back on memoria', () => {
 test('CONTROL: pageFlows without the skin gate → Office loses its frame on memoria', () => {
   assert.equal(treeOf('office', 'memory', mutant(FLOWS, "const pageFlows = (tab === 'triggers' || NON_AGENT_TABS.includes(tab));")).props.style.boxShadow, 'none');
 });
+
+// ── t-582c (Kelly's BLOCK on 8f15103): the page padding and the generic title's capitalization, seen in behaviour ──
+const GENERIC_ROW = '<ProPageHeader pad capitalize title=';
+const headerStyle = (h) => (h.match(/<div data-pro-page-header="true"[^>]*style="([^"]*)"/) || [])[1] || '';
+const titleStyle = (h) => (h.match(/<span data-pro-page-title="true" style="([^"]*)"/) || [])[1] || '';
+
+test("Pro: every page's header carries the page padding, and the generic pages keep their capitalized title (controls: no pad / no capitalize → red)", () => {
+  for (const tab of PAGES) {
+    const h = renderTab('professional', tab);
+    assert.match(headerStyle(h), /padding:10px 10px 8px/, `${tab}: the padded header`);
+    if (tab !== 'floor') assert.match(titleStyle(h), /text-transform:capitalize/, `${tab}: "memoria" still reads "Memoria"`);
+  }
+});
+
+test('CONTROL (t-582c): the generic row without capitalize → its title is no longer capitalized', () => {
+  const h = renderTab('professional', 'memory', mutant(GENERIC_ROW, '<ProPageHeader pad title='));
+  assert.doesNotMatch(titleStyle(h), /text-transform:capitalize/);
+});
+
+test('CONTROL (t-582c): the generic row without pad → its header loses the page padding', () => {
+  const h = renderTab('professional', 'memory', mutant(GENERIC_ROW, '<ProPageHeader capitalize title='));
+  assert.doesNotMatch(headerStyle(h), /padding:10px 10px 8px/);
+});
