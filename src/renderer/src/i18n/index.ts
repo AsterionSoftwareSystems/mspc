@@ -134,11 +134,27 @@ function detectLanguage(): string {
   return 'en';
 }
 
+/**
+ * Report the UI language to the MAIN process.
+ *
+ * Main has no i18n of its own and the choice lives here in localStorage, not in
+ * config, so the only way main can localise a dialog/menu/notification is if we
+ * tell it. Fire-and-forget and fully guarded: a window without the bridge (tests,
+ * SSR) or an old preload just leaves main on English, which is the fallback
+ * anyway — reporting the language must never be able to break switching it.
+ */
+function reportLanguageToMain(lng: string): void {
+  try { window.cth?.setUiLanguage?.(lng); } catch { /* no bridge (tests/SSR) — main stays on 'en' */ }
+}
+
 /** Switch language now and persist the choice for next launch. */
 export function setLanguage(lng: string): void {
   void i18n.changeLanguage(lng);
   try { window.localStorage.setItem(STORAGE_KEY, lng); } catch { /* best-effort */ }
+  reportLanguageToMain(lng);
 }
+
+const detected = detectLanguage();
 
 void i18n
   .use(initReactI18next)
@@ -149,7 +165,7 @@ void i18n
       ar: { translation: ar },
       'es-AR': { translation: esAR }
     },
-    lng: detectLanguage(),
+    lng: detected,
     fallbackLng: 'en',
     supportedLngs: ['en', 'zh-CN', 'ar', 'es-AR'],
     // Resources are bundled inline, so nothing ever suspends — the string is
@@ -161,5 +177,10 @@ void i18n
     interpolation: { escapeValue: false, defaultVariables: { godName: DEFAULT_GOD_NAME } },
     returnNull: false
   });
+
+// Tell main what we booted in — once, right after init — so a native dialog or
+// notification fired before the user ever opens the language picker is already
+// in the right language.
+reportLanguageToMain(detected);
 
 export default i18n;

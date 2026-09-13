@@ -718,6 +718,11 @@ const api = {
   /** t-564: is the current home's hive lock ours? Re-checks (and re-attempts if not)
    *  every call — see the handler's own doc. */
   hiveLockStatus: (): Promise<HiveOpenGate> => ipcRenderer.invoke('hive:lockStatus'),
+  /** Tell main which UI language to answer in. The choice lives in the renderer's
+   *  localStorage, not config, so main only learns it when the renderer reports it —
+   *  the i18n bootstrap calls this on init and on every language change. Fire-and-
+   *  forget: a missed message just leaves main on its last (or 'en') language. */
+  setUiLanguage: (lng: string): void => ipcRenderer.send('app:setLanguage', lng),
 
   // ─── Filesystem (sandboxed to cwd) ───────────────────────────────────────
   listDir: (root: string, rel: string): Promise<

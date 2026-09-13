@@ -3,6 +3,7 @@ import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
 import { createQuitGuard } from './quitGuard';
 import { resolveAppIdentity, UPSTREAM_APP_NAME } from './appIdentity';
+import { setMainLanguage } from './i18n';
 import { createConsoleForwarder, isBootEventKind } from './rendererConsole';
 import { probeHive } from './startupHive';
 import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup';
@@ -3894,6 +3895,9 @@ ipcMain.handle('git:checkout', async (_evt, cwd: unknown, ref: unknown, detach: 
 // (`roster` itself is constructed earlier so HookServer can read standing goals.)
 ipcMain.on('roster:readSync', (evt) => { evt.returnValue = roster.read(); });
 ipcMain.on('config:homeSync', (evt) => { evt.returnValue = readConfig().harnessHome ?? null; });
+// The UI language lives in the renderer's localStorage, not config — so main is
+// TOLD it (i18n bootstrap on init + on every change) rather than reading it.
+ipcMain.on('app:setLanguage', (_evt, lng) => setMainLanguage(typeof lng === 'string' ? lng : 'en'));
 ipcMain.handle('roster:read', () => roster.read());
 ipcMain.handle('roster:write', (_evt, snap: unknown) => roster.write(snap));
 
