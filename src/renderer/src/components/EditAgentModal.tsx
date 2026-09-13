@@ -111,41 +111,9 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     onClose();
   };
 
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed', inset: 0,
-        background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.6)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        zIndex: 500
-      }}
-    >
-      {/* Same box as Add Agent (940 / 95vw / min(720px, 80vh), gap 12). They are
-          the two halves of one job — describe an agent — and a tall narrow
-          dialog next to a wide one reads as two unrelated screens. Kept in step
-          with AddAgentModal's column by test/edit-agent-twin.test.cjs (t-468 #9). */}
-      <div onClick={(e) => e.stopPropagation()} style={{ width: 940, maxWidth: '95vw' }}>
-        <PixelPanel variant="dialog" title={t('editAgent.title')} style={{ padding: 16 }} noPadding>
-          <div style={{
-            display: 'flex', flexDirection: 'column', gap: 12,
-            padding: 16, height: 'min(720px, 80vh)', overflowY: 'auto'
-          }}>
-            {/* Two columns so the extra width is used rather than padded.
-                Identity and Engine are short field lists; Briefing is free
-                text and takes the taller side. minHeight keeps the dialog from
-                collapsing into a wide thin strip on a small form. */}
-            {/* flexShrink 0 (t-479): the column above has a fixed height, and an
-                explicit minHeight replaces a flex item's "never smaller than its
-                content" minimum — so when the fields outgrew the frame this grid
-                shrank to 260px, its content spilled out, and the footer's cancel
-                was drawn over the engine restart note (Nicolás's 0.4.6
-                screenshot). Now the grid keeps its height and the column scrolls. */}
-            <div style={{
-              display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-              gap: 16, alignItems: 'start', minHeight: 260, flexShrink: 0
-            }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+  // t-558: each block of the form is built once; Office lays them out exactly as before, and Pro
+  // places the same blocks, in the same DOM (and keyboard) order, on its own grid below.
+  const identitySection = (
             <Section label={t('addAgent.sections.identity.label')} hint={t('addAgent.sections.identity.hint')}>
               <Row label={t('addAgent.name')}>
                 <input
@@ -212,8 +180,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                 </div>
               </Row>
             </Section>
-
-            <Section label={t('addAgent.sections.engine.label')} hint={t('editAgent.engineHint')}>
+  );
+  const providerRow = (
               <Row label={t('addAgent.provider')}>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {AGENT_PROVIDER_PRESETS.map((p) => {
@@ -242,8 +210,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                   })}
                 </div>
               </Row>
-
-              {preset.supportsModel && (
+  );
+  const modelRow = preset.supportsModel && (
                 <Row label={t('addAgent.model')}>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {(() => {
@@ -275,9 +243,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                     })}
                   </div>
                 </Row>
-              )}
-
-              {isClaudeProvider(provider) && (
+  );
+  const accountRow = isClaudeProvider(provider) && (
                 <Row label={t('addAgent.account')}>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {[{ id: undefined, label: t('addAgent.accountDefault') }, ...(config?.claudeProfiles ?? [])].map((p) => {
@@ -309,15 +276,13 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                     })}
                   </div>
                 </Row>
-              )}
-
+  );
+  const engineNote = (
               <span style={{ fontSize: 12, color: 'var(--cth-ink-500)', lineHeight: '16px' }}>
                 {t('editAgent.engineNote')}
               </span>
-            </Section>
-
-              </div>
-              <div style={{ minWidth: 0 }}>
+  );
+  const briefingSection = (
             <Section label={t('addAgent.sections.briefing.label')} hint={t('addAgent.sections.briefing.hint')}>
               <Row label={t('addAgent.description')}>
                 <input
@@ -338,8 +303,88 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                 />
               </Row>
             </Section>
+  );
+
+  // t-558 (Nicolás's markup): under Pro, MODEL, ACCOUNT and the engine note sit in the right
+  // column, level with PROVIDER, so the dialog scrolls less. In a narrow window the grid is
+  // one column, in the same order, so nothing is cut off. Office keeps its layout exactly.
+  const viewportWidth = useViewportWidth();
+  const proLayout = skin === 'professional' ? (viewportWidth >= PRO_TWO_COLUMN_MIN_VW ? 'two' : 'one') : null;
+  const proColumns = proLayout === 'two' ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)';
+  const at = (column: string, row: string): CSSProperties =>
+    proLayout === 'two' ? { gridColumn: column, gridRow: row, minWidth: 0 } : { gridColumn: '1', minWidth: 0 };
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0,
+        background: skin === 'professional' ? 'var(--cth-veil)' : 'rgba(26, 19, 32, 0.6)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        zIndex: 500
+      }}
+    >
+      {/* Same box as Add Agent (940 / 95vw / min(720px, 80vh), gap 12). They are
+          the two halves of one job — describe an agent — and a tall narrow
+          dialog next to a wide one reads as two unrelated screens. Kept in step
+          with AddAgentModal's column by test/edit-agent-twin.test.cjs (t-468 #9). */}
+      <div onClick={(e) => e.stopPropagation()} style={{ width: 940, maxWidth: '95vw' }}>
+        <PixelPanel variant="dialog" title={t('editAgent.title')} style={{ padding: 16 }} noPadding>
+          <div style={{
+            display: 'flex', flexDirection: 'column', gap: 12,
+            padding: 16, height: 'min(720px, 80vh)', overflowY: 'auto'
+          }}>
+            {/* Two columns so the extra width is used rather than padded.
+                Identity and Engine are short field lists; Briefing is free
+                text and takes the taller side. minHeight keeps the dialog from
+                collapsing into a wide thin strip on a small form. */}
+            {/* flexShrink 0 (t-479): the column above has a fixed height, and an
+                explicit minHeight replaces a flex item's "never smaller than its
+                content" minimum — so when the fields outgrew the frame this grid
+                shrank to 260px, its content spilled out, and the footer's cancel
+                was drawn over the engine restart note (Nicolás's 0.4.6
+                screenshot). Now the grid keeps its height and the column scrolls. */}
+            {proLayout ? (
+              <div data-edit-layout={proLayout} style={{
+                display: 'grid', gridTemplateColumns: proColumns,
+                columnGap: 16, rowGap: 10, alignItems: 'start', minHeight: 260, flexShrink: 0
+              }}>
+                <div style={at('1', '1')}>{identitySection}</div>
+                <div style={{ ...at('1 / -1', '2'), marginTop: 4 }}>
+                  <SectionHeader label={t('addAgent.sections.engine.label')} hint={t('editAgent.engineHint')} />
+                </div>
+                <div style={at('1', '3')}>{providerRow}</div>
+                <div data-edit-engine-right style={{ ...at('2', '3'), display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {modelRow}
+                  {accountRow}
+                  {engineNote}
+                </div>
+                <div style={at('2', '1')}>{briefingSection}</div>
+              </div>
+            ) : (
+            <div style={{
+              display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 16, alignItems: 'start', minHeight: 260, flexShrink: 0
+            }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+            {identitySection}
+
+            <Section label={t('addAgent.sections.engine.label')} hint={t('editAgent.engineHint')}>
+              {providerRow}
+
+              {modelRow}
+
+              {accountRow}
+
+              {engineNote}
+            </Section>
+
+              </div>
+              <div style={{ minWidth: 0 }}>
+            {briefingSection}
               </div>
             </div>
+            )}
 
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 'auto' }}>
               <PixelButton variant="ghost" size="md" onClick={onClose}>{t('common.cancel')}</PixelButton>
@@ -377,18 +422,38 @@ function Section({
 }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <span style={{
-          fontFamily: 'var(--cth-font-display)',
-          fontSize: 9, lineHeight: '12px',
-          color: 'var(--cth-ink-900)',
-          textTransform: 'uppercase'
-        }}>{label}</span>
-        <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{hint}</span>
-      </div>
+      <SectionHeader label={label} hint={hint} />
       {children}
     </div>
   );
+}
+
+/** t-558: a section's label + hint on their own (the Pro engine header spans both columns). */
+function SectionHeader({ label, hint }: { label: string; hint: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+      <span style={{
+        fontFamily: 'var(--cth-font-display)',
+        fontSize: 9, lineHeight: '12px',
+        color: 'var(--cth-ink-900)',
+        textTransform: 'uppercase'
+      }}>{label}</span>
+      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{hint}</span>
+    </div>
+  );
+}
+
+/** t-558: below this viewport width the Pro layout is one column (a 400-600px window). */
+export const PRO_TWO_COLUMN_MIN_VW = 720;
+
+function useViewportWidth(): number {
+  const [width, setWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return width;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
