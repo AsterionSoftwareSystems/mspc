@@ -34,7 +34,8 @@ const { filterTasksBySearch } = load('src/renderer/src/components/TasksKanban.ts
   '@/store/store': { useStore: () => [] }, '@/markdown/MarkdownPreview': {},
   '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => 'office' },
   '@/hooks/whenVisible': { whenVisible: (fn) => fn },
-  './TasksHeaderRow': { TasksHeaderRow: () => null }, './TasksBoardPro': { TasksBoardPro: () => null }
+  './TasksHeaderRow': { TasksHeaderRow: () => null }, './TasksBoardPro': { TasksBoardPro: () => null },
+  './tasksView': { readTasksView: () => 'board', writeTasksView: () => {}, browserStorage: () => null }
 });
 const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', { 'react-i18next': T });
 const { TasksBoardPro } = load('src/renderer/src/components/TasksBoardPro.tsx', {

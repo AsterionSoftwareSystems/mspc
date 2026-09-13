@@ -54,6 +54,7 @@ function loadKanbanModule() {
     '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => 'office' },
     './TasksHeaderRow': { TasksHeaderRow: () => null }, // t-566 S1: TasksKanban's new local import
     './TasksBoardPro': { TasksBoardPro: () => null }, // t-566 S2: TasksKanban's new local import
+    './tasksView': { readTasksView: () => 'board', writeTasksView: () => {}, browserStorage: () => null }, // t-566 S4: TasksKanban's new local import
     '@/hooks/whenVisible': { whenVisible: (fn) => fn }
   };
   const out = ts.transpileModule(src, {

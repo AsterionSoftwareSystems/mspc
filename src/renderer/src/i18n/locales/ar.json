@@ -1451,7 +1451,16 @@
     "filterUnassigned": "غير مُسندة",
     "nothingHere": "لا شيء هنا",
     "search": "ابحث في المهام",
-    "nothingMatches": "لا شيء يطابق"
+    "nothingMatches": "لا شيء يطابق",
+    "viewGroupAria": "عرض المهام",
+    "viewBoard": "لوحة",
+    "viewList": "قائمة",
+    "viewCards": "بطاقات",
+    "listId": "المعرّف",
+    "listTitle": "العنوان",
+    "listStatus": "الحالة",
+    "listAssignee": "المُسنَد إليه",
+    "listPriority": "الأولوية"
   },
   "queueComposer": {
     "recording": "● يسجّل — انقر إيقاف للتفريغ النصي",

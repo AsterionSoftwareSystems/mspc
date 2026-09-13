@@ -10,7 +10,8 @@ import { useRtl } from '@/i18n/useDirection';
 import { useAppSkin } from '@/design/skin';
 import { whenVisible } from '@/hooks/whenVisible';
 import { TasksHeaderRow } from './TasksHeaderRow';
-import { TasksBoardPro } from './TasksBoardPro';
+import { TasksBoardPro, TasksListPro, TasksCardsPro } from './TasksBoardPro';
+import { readTasksView, writeTasksView, browserStorage, type TasksView } from './tasksView';
 
 /** A card on the task kanban. Mirrors HiveTask in the main/preload process —
  *  re-declared locally so the renderer doesn't reach into the preload package
@@ -244,6 +245,9 @@ export function TasksKanban() {
   // --cth-lemon-light/--cth-cream-200, same pattern as --cth-surface-card).
   const [filterAgent, setFilterAgent] = useState<'all' | 'archived' | string>('all');
   const [query, setQuery] = useState(''); // t-566 S3: the Pro search box (Office has none: stays '')
+  // t-566 S4: Board / List / Cards, remembered per viewer (localStorage; Board if unavailable).
+  const [view, setViewState] = useState<TasksView>(() => readTasksView(browserStorage()));
+  const setView = (v: TasksView) => { setViewState(v); writeTasksView(browserStorage(), v); };
   // t-517c (Stanley's review): if the filtered agent leaves the roster
   // (archived/deleted) while its chip is selected, fall back to 'all' rather
   // than silently filtering to a chip that no longer exists on screen.
@@ -342,6 +346,8 @@ export function TasksKanban() {
           hint={t('kanban.newWorkHint')}
           query={query}
           onQuery={setQuery}
+          view={view}
+          onView={setView}
           chips={<>
             <FilterChip active={filterAgent === 'all'} onClick={() => setFilterAgent('all')}>{t('kanban.filterAll')}</FilterChip>
             {agents.map((a) => (
@@ -356,6 +362,23 @@ export function TasksKanban() {
       {/* t-566 S2: under Pro the board itself is 0.5.2's (key-001): light column headers, "Nothing
           here", compact cards with the assignee's portrait (TasksBoardPro). Office keeps its columns. */}
       {skin === 'professional' ? (
+        view === 'list' ? (
+          <TasksListPro
+            tasks={shownTasks}
+            columns={COLUMNS}
+            needsYou={waitsOnHuman}
+            nothingMatches={query.trim() !== '' && shownTasks.length === 0}
+            onOpen={(id) => openTaskDetail(id)}
+          />
+        ) : view === 'cards' ? (
+          <TasksCardsPro
+            tasks={shownTasks}
+            needsYou={waitsOnHuman}
+            nothingMatches={query.trim() !== '' && shownTasks.length === 0}
+            onOpen={(id) => openTaskDetail(id)}
+            onDismiss={(id) => { void dismissTask(id); }}
+          />
+        ) : (
         <TasksBoardPro
           tasks={shownTasks}
           counts={taskCounts(shownTasks)}
@@ -365,6 +388,7 @@ export function TasksKanban() {
           onOpen={(id) => openTaskDetail(id)}
           onDismiss={(id) => { void dismissTask(id); }}
         />
+        )
       ) : (<>
       {/* Columns */}
       <div style={{

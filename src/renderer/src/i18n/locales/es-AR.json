@@ -1451,7 +1451,16 @@
     "filterUnassigned": "Sin asignar",
     "nothingHere": "Nada por acá",
     "search": "Buscar tareas",
-    "nothingMatches": "Nada coincide"
+    "nothingMatches": "Nada coincide",
+    "viewGroupAria": "Vista de tareas",
+    "viewBoard": "Tablero",
+    "viewList": "Lista",
+    "viewCards": "Tarjetas",
+    "listId": "ID",
+    "listTitle": "Título",
+    "listStatus": "Estado",
+    "listAssignee": "Asignada a",
+    "listPriority": "Prioridad"
   },
   "queueComposer": {
     "recording": "● grabando — tocá frenar para transcribir",

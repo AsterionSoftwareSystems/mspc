@@ -1451,7 +1451,16 @@
     "filterUnassigned": "未分配",
     "nothingHere": "这里没有内容",
     "search": "搜索任务",
-    "nothingMatches": "没有匹配项"
+    "nothingMatches": "没有匹配项",
+    "viewGroupAria": "任务视图",
+    "viewBoard": "看板",
+    "viewList": "列表",
+    "viewCards": "卡片",
+    "listId": "编号",
+    "listTitle": "标题",
+    "listStatus": "状态",
+    "listAssignee": "负责人",
+    "listPriority": "优先级"
   },
   "queueComposer": {
     "recording": "● 录音中——点击停止转写",

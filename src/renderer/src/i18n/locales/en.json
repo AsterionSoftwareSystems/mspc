@@ -1451,7 +1451,16 @@
     "filterUnassigned": "Unassigned",
     "nothingHere": "Nothing here",
     "search": "Search tasks",
-    "nothingMatches": "Nothing matches"
+    "nothingMatches": "Nothing matches",
+    "viewGroupAria": "Tasks view",
+    "viewBoard": "Board",
+    "viewList": "List",
+    "viewCards": "Cards",
+    "listId": "ID",
+    "listTitle": "Title",
+    "listStatus": "Status",
+    "listAssignee": "Assignee",
+    "listPriority": "Priority"
   },
   "queueComposer": {
     "recording": "● recording — click stop to transcribe",

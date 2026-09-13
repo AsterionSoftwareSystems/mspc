@@ -107,7 +107,8 @@ test('the ✕ is hidden until hover or keyboard focus, and stays a real labelled
 });
 
 test('TasksKanban: Pro renders TasksBoardPro with the filtered tasks; Office keeps its columns', () => {
-  assert.match(KANBAN, /\{skin === 'professional' \? \(\n\s+<TasksBoardPro\n\s+tasks=\{shownTasks\}\n\s+counts=\{taskCounts\(shownTasks\)\}\n\s+columns=\{COLUMNS\}\n\s+needsYou=\{waitsOnHuman\}/); // t-566 S3: the searched set
+  assert.match(KANBAN, /\{skin === 'professional' \? \(\n\s+view === 'list'/); // t-566 S4: Pro picks the view; Board is the fallback
+  assert.match(KANBAN, /\) : \(\n\s+<TasksBoardPro\n\s+tasks=\{shownTasks\}\n\s+counts=\{taskCounts\(shownTasks\)\}\n\s+columns=\{COLUMNS\}\n\s+needsYou=\{waitsOnHuman\}/);
   assert.match(KANBAN, /\) : \(<>\n {6}\{\/\* Columns \*\/\}/);
   assert.match(KANBAN, / {8}\}\)\}\n {6}<\/div>\n {6}<\/>\)\}\n {4}<\/div>\n {2}\);\n\}\n/);
 });

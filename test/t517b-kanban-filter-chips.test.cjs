@@ -214,7 +214,8 @@ function reconstructPreT517b(source) {
   }
 
   // R7 (t-566 S2): the Pro board's import and the Office columns' wrapper closing.
-  s = s.replace("import { TasksBoardPro } from './TasksBoardPro';\n", '');
+  s = s.replace("import { TasksBoardPro, TasksListPro, TasksCardsPro } from './TasksBoardPro';\n", ''); // t-566 S4: + List/Cards
+  s = s.replace("import { readTasksView, writeTasksView, browserStorage, type TasksView } from './tasksView';\n", ''); // t-566 S4
   s = s.replace("        })}\n      </div>\n      </>)}\n    </div>\n  );\n}\n", "        })}\n      </div>\n    </div>\n  );\n}\n");
 
   return s;

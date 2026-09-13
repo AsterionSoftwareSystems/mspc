@@ -142,6 +142,95 @@ function ProTaskCard({ task, needsYou, onOpen, onDismiss }: {
   );
 }
 
+function NothingMatches() {
+  const { t } = useTranslation();
+  return <div data-nothing-matches style={{ padding: '10px 14px 0', fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('kanban.nothingMatches')}</div>;
+}
+
+/** t-566 S4 (Q2): one row per task, id · title · status · assignee · priority, in board order
+ *  (to do → doing → blocked → done). A row opens the task, like a card. */
+export function TasksListPro({ tasks, columns, needsYou, onOpen, nothingMatches }: {
+  tasks: HiveTask[];
+  columns: ProColumn[];
+  needsYou: (task: HiveTask) => boolean;
+  onOpen: (id: string) => void;
+  nothingMatches?: boolean;
+}) {
+  const { t } = useTranslation();
+  const agents = useStore((s) => s.agents);
+  const restorable = useStore((s) => s.restorableAgents);
+  const rank = (s: HiveTask['status']) => columns.findIndex((c) => c.key === s);
+  const rows = [...tasks].sort((a, b) => rank(a.status) - rank(b.status));
+  const nameOf = (id?: string) => (id ? (agents.find((a) => a.id === id) ?? restorable.find((a) => a.id === id))?.name ?? id : '');
+  const head = { textAlign: 'left' as const, padding: '6px 10px', fontSize: 11, fontWeight: 700, color: 'var(--cth-ink-500)', textTransform: 'uppercase' as const };
+  const cell = { padding: '8px 10px', fontSize: 12, color: 'var(--cth-ink-900)', borderTop: '1px solid var(--cth-border-hairline, var(--cth-ink-300))' };
+  return (
+    <div data-tasks-list-pro style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '0 14px 12px' }}>
+      {nothingMatches && <NothingMatches />}
+      {rows.length === 0 ? (
+        <div style={{ fontSize: 12, color: 'var(--cth-ink-300)', textAlign: 'center', padding: '14px 0' }}>{t('kanban.nothingHere')}</div>
+      ) : (
+        <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 8 }}>
+          <thead><tr>
+            <th style={head}>{t('kanban.listId')}</th><th style={head}>{t('kanban.listTitle')}</th>
+            <th style={head}>{t('kanban.listStatus')}</th><th style={head}>{t('kanban.listAssignee')}</th>
+            <th style={head}>{t('kanban.listPriority')}</th>
+          </tr></thead>
+          <tbody>
+            {rows.map((task) => {
+              const col = columns.find((c) => c.key === task.status);
+              return (
+                <tr key={task.id} data-list-row={task.id} onClick={() => onOpen(task.id)} style={{ cursor: 'pointer' }}>
+                  <td style={{ ...cell, fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{task.id}</td>
+                  <td style={cell}>
+                    <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(task.id); }} title={t('kanban.openTaskDetails')} style={{
+                      border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit', font: 'inherit'
+                    }}>{task.title}</button>
+                    {needsYou(task) && <span data-needs-you title={t('kanban.needsYouTitle')} style={{ marginLeft: 6, fontSize: 10, padding: '0 4px', background: 'var(--cth-lilac)' }}>?</span>}
+                  </td>
+                  <td style={cell}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: 2, background: col?.accent ?? 'transparent' }} />
+                      {col ? t(col.labelKey) : task.status}
+                    </span>
+                  </td>
+                  <td style={cell}>{nameOf(task.assignee)}</td>
+                  <td style={cell}><PriorityBars level={Math.max(1, Math.min(5, task.priority))} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/** t-566 S4 (Q2): the same compact cards as the board, in a grid without columns. */
+export function TasksCardsPro({ tasks, needsYou, onOpen, onDismiss, nothingMatches }: {
+  tasks: HiveTask[];
+  needsYou: (task: HiveTask) => boolean;
+  onOpen: (id: string) => void;
+  onDismiss: (id: string) => void;
+  nothingMatches?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+      {nothingMatches && <NothingMatches />}
+      {tasks.length === 0 ? (
+        <div style={{ fontSize: 12, color: 'var(--cth-ink-300)', textAlign: 'center', padding: '14px 0' }}>{t('kanban.nothingHere')}</div>
+      ) : (
+        <div data-tasks-cards-pro style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10, padding: '12px 14px' }}>
+          {tasks.map((task) => (
+            <ProTaskCard key={task.id} task={task} needsYou={needsYou(task)} onOpen={() => onOpen(task.id)} onDismiss={() => onDismiss(task.id)} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 0.5.2's priority glyph: five rising bars, filled up to the level (1-5). */
 function PriorityBars({ level }: { level: number }) {
   const { t } = useTranslation();
