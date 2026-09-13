@@ -154,7 +154,10 @@ test('t511 stage1: the new block sits as a sibling AFTER the header div closes, 
 // `tab === 'floor' ? ( … <AgentsPageHeader …/> ) : (` before the original title div and the
 // `)` after it (removing those 6 lines gives back the old bytes exactly). Every other tab's
 // title is the original branch, untouched.
-const STAGE1_BLOCK_SHA256 = '18498776adf60e42bea13fe29119d5cc5a18fced19a805f859e2d30fd63bbb85';
+// t-582: re-pinned deliberately. The generic title branch (the original two divs: a display-font title and
+// the subtitle under it) is now ONE line, <ProPageHeader pad capitalize title={…TABS…} subtitle={screenSubtitle()} />,
+// Automatizaciones' shared header, plus its comment. Same guard, same TABS title, same screenSubtitle().
+const STAGE1_BLOCK_SHA256 = 'd4f2cc83ea81d165afae461ef5f665cddfb4129d1d5684d67ed51c73527ae062';
 
 test('t511 stage1: the block itself has not silently drifted from what was committed', () => {
   assert.equal(sha256(block), STAGE1_BLOCK_SHA256,

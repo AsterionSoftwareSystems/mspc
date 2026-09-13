@@ -43,6 +43,7 @@ global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: 
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
 const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
+  '../ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: AutomationsScreen's new local import
   '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => 'professional' },
   './api': { getContextTrigger: async () => CTX, setContextTrigger() {}, listWebhooks: async () => [], saveWebhooks: async (l) => l, deleteWebhook: async () => [],
     webhooksStatus: async () => ({ running: true, endpoints: [] }), generateWebhookSecret: async () => 's',

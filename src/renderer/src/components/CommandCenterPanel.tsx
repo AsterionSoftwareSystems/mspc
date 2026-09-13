@@ -7,6 +7,7 @@ import { ProEffectNote } from './ProEffectNote';
 import { SpritePortrait } from './SpritePortrait';
 import { KnightRiderInfoCard, hasKnightRiderCard } from './KnightRiderInfoCard';
 import { AgentChip } from './AgentChip';
+import { ProPageHeader } from './ProPageHeader';
 import { drawnCharacterFor } from '@/scene/office/pickableCast';
 import { PtyTerminalView } from './PtyTerminalView';
 import { MessageQueueComposer } from './MessageQueueComposer';
@@ -237,12 +238,15 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // agent's own view. Under Pro, the pages that are not an agent (NON_AGENT_TABS) don't draw it; their title row
   // stays. terminal (Michael's own view: auto / IDE / recover… stay reachable there) keeps it.
   const noAgentStrip = automationsView || (skin === 'professional' && NON_AGENT_TABS.includes(tab));
+  // t-582 (Nicolás's 2026-09-13 screen): under Pro these pages flow without the panel's frame line, as
+  // Automatizaciones already looked (its paper background covered the inset border). terminal and tasks keep it.
+  const pageFlows = skin === 'professional' && (tab === 'triggers' || NON_AGENT_TABS.includes(tab));
 
   return (
     <PixelPanel
       variant="default"
       noPadding
-      style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: 0, overflow: 'hidden' }}
+      style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: 0, overflow: 'hidden', ...(pageFlows ? { boxShadow: 'none' } : {}) }}
     >
       {/* Header */}
       {!noAgentStrip && (
@@ -363,20 +367,8 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
           // page. Its header row is the title, the same live subtitle, search and add agent.
           <AgentsPageHeader subtitle={screenSubtitle()} query={agentQuery} onQuery={setAgentQuery} onAdd={() => setAddAgentOpen(true)} />
         ) : (
-        <div style={{ padding: '10px 8px 2px', flexShrink: 0 }}>
-          <div style={{
-            fontFamily: 'var(--cth-font-display)', fontSize: 14, lineHeight: '20px',
-            color: 'var(--cth-ink-900)', textTransform: 'capitalize'
-          }}>
-            {t(TABS.find((tb) => tb.key === tab)?.labelKey ?? '')}
-          </div>
-          <div style={{
-            fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
-            color: 'var(--cth-ink-500)', marginTop: 2
-          }}>
-            {screenSubtitle()}
-          </div>
-        </div>
+        // t-582 (Nicolás): Automatizaciones' page header, shared (ProPageHeader): the bold title, the subtitle beside it.
+        <ProPageHeader pad capitalize title={t(TABS.find((tb) => tb.key === tab)?.labelKey ?? '')} subtitle={screenSubtitle()} />
         )
       )}
 
@@ -1388,18 +1380,9 @@ function AgentsPageHeader({ subtitle, query, onQuery, onAdd }: {
 }) {
   const { t } = useTranslation();
   return (
-    <div data-agents-header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '10px 8px 2px', flexShrink: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flex: '1 1 auto', minWidth: 0 }}>
-        <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-900)', flexShrink: 0 }}>
-          {t('commandCenter.agentsPage.title')}
-        </div>
-        <div style={{
-          fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)',
-          minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-        }}>
-          {subtitle}
-        </div>
-      </div>
+    // t-582: the shared Pro page header (Automatizaciones' bold title), with the search and add agent inline.
+    <ProPageHeader pad data-agents-header title={t('commandCenter.agentsPage.title')} subtitle={subtitle}>
+      <span style={{ flex: 1 }} />
       <input
         data-agents-search
         type="search"
@@ -1412,7 +1395,7 @@ function AgentsPageHeader({ subtitle, query, onQuery, onAdd }: {
       <PixelButton variant="primary" size="sm" onClick={onAdd}>
         {t('fullscreenTerminal.addAgent')}
       </PixelButton>
-    </div>
+    </ProPageHeader>
   );
 }
 

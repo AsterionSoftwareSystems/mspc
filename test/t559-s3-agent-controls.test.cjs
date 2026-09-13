@@ -121,6 +121,7 @@ const STUBS = {
   './Icon': { Icon: nothing },
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
+  './ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: CommandCenterPanel's new local import
   './AgentChip': { AgentChip: nothing },
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },

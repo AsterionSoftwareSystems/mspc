@@ -58,6 +58,7 @@ const STUBS = {
   './PixelButton': { PixelButton: passthrough('button') },
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
+  './ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: CommandCenterPanel's new local import
   './AgentChip': { AgentChip: nothing },
   '@/scene/office/pickableCast': { drawnCharacterFor: (_theme, a) => a.character },
   './PtyTerminalView': { PtyTerminalView: nothing },

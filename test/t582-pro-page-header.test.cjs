@@ -1,0 +1,223 @@
+'use strict';
+
+/**
+ * t-582 (Nicolás, 2026-09-13-nicolas-headers-like-automatizaciones.png, -page-frame-border.png): under Pro, the pages
+ * that are not an agent get Automatizaciones' page header, one shared component (ProPageHeader): a bold title, the
+ * subtitle beside it, the page's controls inline (Agentes' search + Agregar agente). The frame line around the page
+ * goes: the panel's inset border is dropped on those pages, as Automatizaciones already looked. terminal (the agent
+ * view) and Tareas (its own t-566 header) keep their frame. Office is byte-identical.
+ *
+ * CommandCenterPanel is RENDERED with t574's harness (t551's, copied verbatim), with the REAL ProPageHeader loaded.
+ *
+ * NOT PROVEN here: how it looks in the app.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+
+const root = path.join(__dirname, '..');
+const CC = path.join(root, 'src/renderer/src/components/CommandCenterPanel.tsx');
+/** t-582: the REAL shared header, transpiled like the panel. */
+const PPH_REAL = (() => {
+  const file = path.join(root, 'src/renderer/src/components/ProPageHeader.tsx');
+  const out = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true }, fileName: file });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, require);
+  return mod.exports;
+})();
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+let H = null;
+const hook = (n) => (...a) => (H ? H[n] : React[n])(...a);
+const REACT = Object.assign({}, React, { useState: hook('useState'), useEffect: hook('useEffect'), useLayoutEffect: hook('useEffect'), useCallback: hook('useCallback'), useMemo: hook('useMemo'), useRef: hook('useRef') });
+REACT.default = REACT;
+const realSetInterval = global.setInterval;
+global.setInterval = (...a) => { const h = realSetInterval(...a); if (h && h.unref) h.unref(); return h; };
+const anyAsync = new Proxy({}, { get: () => async () => [] });
+global.window = { cth: anyAsync, addEventListener() {}, removeEventListener() {} };
+global.document = { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible', hidden: false };
+
+let SKIN = 'office';
+let HISTORY = false; // t-574b: the store's triggerHistoryVisible, true for historial's render only
+const STATE = {
+  agents: [], restorableAgents: [], archivedAgents: [], selectedId: 'god',
+  triggerHistoryVisibleIds: [], setIdeOpen: () => {}, updateAgent: () => {}, pushFeed: () => {},
+  ccTabRequest: null, requestCommandCenterTab: () => {}, webhookTriggers: []
+};
+const useStore = (selector) => (typeof selector === 'function' ? selector(STATE) : STATE);
+useStore.getState = () => STATE;
+
+const marker = (name) => () => React.createElement('i', { 'data-stub': name });
+const passthrough = (tag) => (props) => React.createElement(tag, null, props.children ?? props.label ?? null);
+const nothing = () => null;
+const STUBS = {
+  react: REACT,
+  'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+  '@/i18n/useDirection': { useRtl: () => false },
+  '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
+  '@/hooks/useTelemetry': { useFleetTelemetry: () => ({ breakers: {}, samples: {} }), isBreakerArmed: () => false, totalTokens: () => 0, fleetTokenTotal: () => 0 },
+  './terminalPool': { acquireTerminal: () => {}, disposeTerminal: () => {}, resetTerminal: () => {} },
+  './terminalRecovery': { terminalInstanceKey: (id) => String(id) },
+  './PixelPanel': { PixelPanel: passthrough('div') },
+  './PixelBadge': { PixelBadge: passthrough('span') },
+  './PixelButton': { PixelButton: passthrough('button') },
+  './SpritePortrait': { SpritePortrait: nothing },
+  './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
+  './ProPageHeader': PPH_REAL, './AgentChip': { AgentChip: marker('AgentChip') },
+  '@/scene/office/pickableCast': { drawnCharacterFor: (_theme, a) => a.character },
+  './PtyTerminalView': { PtyTerminalView: nothing },
+  './MessageQueueComposer': { MessageQueueComposer: nothing },
+  './TasksKanban': { TasksKanban: marker('TasksKanban'), parseTasks: () => [], taskCounts: () => ({ todo: 0, doing: 0, blocked: 0, done: 0 }), waitsOnHuman: () => false, POLL_MS: 5000, useHiveTasks: () => [] },
+  './AskMeTab': { AskMeTab: nothing },
+  '@/hooks/whenVisible': { whenVisible: (f) => f },
+  '@/hooks/useTerminalTails': { useTerminalTails: () => ({}) },
+  './triggers/TriggersTab': { TriggersTab: marker('TriggersTab') },
+  './triggers/TriggerHistoryTab': { TriggerHistoryTab: nothing },
+  './WorkersTab': { WorkersTab: marker('WorkersTab') },
+  './SkillsTab': { SkillsTab: nothing },
+  './MemoryGraphPanel': { MemoryGraphPanel: nothing },
+  './DeleteAgentModal': { DeleteAgentModal: nothing },
+  './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) },
+  './RecoverAgentModal': { RecoverAgentModal: nothing },
+  './StuckBanner': { StuckBanner: marker('StuckBanner') },
+  './ProEffectNote': { ProEffectNote: nothing },
+  './Icon': { Icon: nothing },
+  './BlockedBanner': { BlockedBanner: nothing },
+  '@/store/store': { useStore, triggerHistoryVisible: () => HISTORY },
+  '@shared/agentRole': { roleForHiveSpawn: () => '' },
+  '@shared/agentProvider': { isGodEligible: () => true },
+  '@shared/imeGuard': { isComposingKey: () => false },
+  '@/i18n/platformCopy': { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' },
+  '@/design/skin': { useAppSkin: () => SKIN },
+  '@/store/config': {
+    buildSpawnCommand: () => '', decodeProviderModel: () => null, encodeProviderModel: () => '',
+    inferAgentProvider: () => 'claude', isClaudeProvider: () => true, modelProvidersForAgent: () => [],
+    modelsForProvider: () => [], providerPreset: () => ({ id: 'claude', label: 'Claude' }),
+    tokenizeCommand: () => [], AGENT_PROVIDER_PRESETS: []
+  }
+};
+
+/** Load CommandCenterPanel from `source` (the real file unless a control hands in a mutant). */
+function loadPanel(source = fs.readFileSync(CC, 'utf8')) {
+  const out = ts.transpileModule(source, {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    fileName: CC
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => (STUBS[r] ? STUBS[r] : require(r)));
+  return mod.exports.CommandCenterPanel;
+}
+
+function mount(Comp, props) {
+  const slots = [], effects = []; let i = 0, e = 0, dirty = false, tree = null;
+  const fake = { useState(init) { const k = i++; if (!(k in slots)) slots[k] = typeof init === 'function' ? init() : init; return [slots[k], (v) => { const n = typeof v === 'function' ? v(slots[k]) : v; if (!Object.is(n, slots[k])) { slots[k] = n; dirty = true; } }]; },
+    useCallback: (f) => f, useMemo: (f) => f(), useRef(v) { const k = i++; if (!(k in slots)) slots[k] = { current: v }; return slots[k]; },
+    useEffect(fn, deps) { const k = e++, prev = effects[k]; if (!prev || !deps || deps.some((d, j) => !Object.is(d, prev.deps[j]))) effects[k] = { fn, deps, run: true, cleanup: prev && prev.cleanup }; } };
+  for (let n = 0; n < 10; n++) {
+    dirty = false; i = 0; e = 0; H = fake;
+    try { tree = Comp(props); } finally { H = null; }
+    for (const ef of effects) if (ef && ef.run) { ef.run = false; if (ef.cleanup) ef.cleanup(); ef.cleanup = ef.fn() || undefined; }
+    if (!dirty) return tree;
+  }
+  throw new Error('render loop');
+}
+
+const GOD = {
+  id: 'god', name: 'Michael', isGod: true, character: 'michael', accent: 'coral',
+  description: 'runs the floor', project: 'munder-difflin', cwd: '/tmp/x',
+  status: 'idle', action: 'awaiting', ptyId: 'pty-1'
+};
+let seq = 0;
+/** The panel's HTML on `tab` (null = the default terminal tab), asked for through the store as the app does. */
+function renderTab(skin, tab, Panel = loadPanel()) {
+  SKIN = skin; HISTORY = tab === 'trigger-history';
+  STATE.ccTabRequest = tab ? { tab, seq: ++seq } : null;
+  const html = renderToStaticMarkup(React.createElement(React.Fragment, null, mount(Panel, { agent: GOD })));
+  STATE.ccTabRequest = null;
+  return html;
+}
+
+const has = {
+  strip: (h) => h.includes('data-stub="AgentChip"'),
+  auto: (h) => h.includes('commandCenter.deliveryAuto'),
+  ide: (h) => h.includes('commandCenter.ide<'),
+  recover: (h) => h.includes('recoverAgent.button'),
+  legacyTitle: (h) => h.includes('commandCenter.screenSubtitle.triggers'),
+  officeTitle: (h) => h.includes('commandCenter.title<'),
+  triggersBody: (h) => h.includes('data-stub="TriggersTab"')
+};
+
+
+// ── t-582 ────────────────────────────────────────────────────────────────────
+const T582 = require('./t582-source-edits.cjs');
+const REAL = fs.readFileSync(CC, 'utf8');
+const AUTOMATIONS = fs.readFileSync(path.join(root, 'src/renderer/src/components/triggers/AutomationsScreen.tsx'), 'utf8');
+const PAGES = ['human', 'memory', 'graph', 'floor', 'activity', 'skills', 'workers', 'trigger-history'];
+const titleKey = (tab) => (tab === 'floor' ? 'commandCenter.agentsPage.title' : tab === 'trigger-history' ? 'commandCenter.tabs.history' : `commandCenter.tabs.${tab}`);
+/** The panel's root element (the PixelPanel) on `tab`, for its style. */
+function treeOf(skin, tab, Panel = loadPanel()) {
+  SKIN = skin; HISTORY = tab === 'trigger-history';
+  STATE.ccTabRequest = tab ? { tab, seq: ++seq } : null;
+  const tree = mount(Panel, { agent: GOD });
+  STATE.ccTabRequest = null;
+  return tree;
+}
+const BOLD = /<span data-pro-page-title="true" style="font-family:var\(--cth-font-ui\);font-size:15px;font-weight:600;line-height:20px/;
+
+test('Pro: each of the eight pages draws the shared header, Automatizaciones\' bold title with the subtitle beside it (control: a light title → red)', () => {
+  for (const tab of PAGES) {
+    const h = renderTab('professional', tab);
+    assert.ok(h.includes('data-pro-page-header'), `${tab}: the shared header`);
+    assert.match(h, BOLD, `${tab}: Automatizaciones' bold title`);
+    const at = h.indexOf('data-pro-page-title');
+    assert.ok(h.indexOf(titleKey(tab), at) > at, `${tab}: its own title`);
+    assert.ok(h.indexOf(`commandCenter.screenSubtitle.${tab}`, at) > at, `${tab}: its subtitle, beside the title`);
+  }
+});
+
+test('Pro Agentes: the same header carries its search and Agregar agente inline, after the title and subtitle', () => {
+  const h = renderTab('professional', 'floor');
+  assert.match(h, /data-pro-page-header="true" data-agents-header="true"/);
+  const order = ['data-pro-page-title', 'commandCenter.screenSubtitle.floor', 'data-agents-search', 'fullscreenTerminal.addAgent'].map((s) => h.indexOf(s));
+  assert.ok(order.every((i) => i > 0) && order.every((i, k) => k === 0 || i > order[k - 1]), 'title, subtitle, search, add, on one row');
+});
+
+test('Pro: the page flows, no frame line, on the eight and on Automatizaciones; terminal and Tareas keep it (control: frame back → red)', () => {
+  for (const tab of [...PAGES, 'triggers']) assert.equal(treeOf('professional', tab).props.style.boxShadow, 'none', `${tab}: no frame line`);
+  for (const tab of [null, 'tasks']) assert.equal(treeOf('professional', tab).props.style.boxShadow, undefined, `${tab ?? 'terminal'}: its frame stays`);
+});
+
+test('Automatizaciones uses the same component (its header is ProPageHeader, the old inline title is gone)', () => {
+  assert.match(AUTOMATIONS, /import \{ ProPageHeader \} from '\.\.\/ProPageHeader';/);
+  assert.match(AUTOMATIONS, /<ProPageHeader data-automations-header title=\{t\('triggersTab\.automations'\)\}>/);
+  assert.doesNotMatch(AUTOMATIONS, /fontSize: 15, fontWeight: 600/, 'the title style lives in the shared component now');
+});
+
+test('Office is byte-identical and keeps its frame (renders equal the source without t-582) (control: no skin gate → red)', () => {
+  const Before = loadPanel(T582.undo(REAL));
+  for (const tab of [...PAGES, null, 'tasks', 'triggers']) {
+    assert.equal(sha(renderTab('office', tab)), sha(renderTab('office', tab, Before)), `Office ${tab ?? 'terminal'}: byte-identical`);
+    assert.equal(treeOf('office', tab).props.style.boxShadow, undefined, `Office ${tab ?? 'terminal'}: its frame stays`);
+  }
+});
+
+// ── NEGATIVE CONTROLS: each mutant of the real source must turn a check above red ──
+function mutant(from, to) {
+  assert.equal(REAL.split(from).length, 2, `control anchor must occur exactly once: ${from}`);
+  return loadPanel(REAL.replace(from, to));
+}
+const FLOWS = "const pageFlows = skin === 'professional' && (tab === 'triggers' || NON_AGENT_TABS.includes(tab));";
+
+test('CONTROL: pageFlows off → the frame line is back on memoria', () => {
+  assert.notEqual(treeOf('professional', 'memory', mutant(FLOWS, 'const pageFlows = false;')).props.style.boxShadow, 'none');
+});
+
+test('CONTROL: pageFlows without the skin gate → Office loses its frame on memoria', () => {
+  assert.equal(treeOf('office', 'memory', mutant(FLOWS, "const pageFlows = (tab === 'triggers' || NON_AGENT_TABS.includes(tab));")).props.style.boxShadow, 'none');
+});

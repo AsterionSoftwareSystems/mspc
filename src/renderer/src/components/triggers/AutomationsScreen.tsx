@@ -8,6 +8,7 @@ import { RuleEditor, useContextRuleCopy, useContextTriggerConfig } from './Conte
 import { WebhookEditor, useWebhooks } from './WebhooksSection';
 import { OrgSection, useOrgTrigger } from './OrgSection';
 import { Callout, Muted, Scroll, Toggle, fmtInterval, weeklyDraft } from './ui';
+import { ProPageHeader } from '../ProPageHeader';
 import { Icon } from '../Icon';
 import { formatWeekly } from '@shared/weeklySchedule';
 import { TRIGGER_MODES } from '@shared/triggers';
@@ -157,10 +158,8 @@ export function AutomationsScreen() {
   return (
     <Scroll>
       {/* Title and filter bar; wraps onto a second line in a narrow panel. */}
-      <div data-automations-header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
-        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 15, fontWeight: 600, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
-          {t('triggersTab.automations')}
-        </span>
+      {/* t-582: the shared Pro page header (this screen's own since t-551, now one component for every page). */}
+      <ProPageHeader data-automations-header title={t('triggersTab.automations')}>
         <div role="tablist" aria-label={t('triggersTab.automations')} style={filterBar}>
           {AUTOMATION_FILTERS.map((f) => (
             <button
@@ -201,7 +200,7 @@ export function AutomationsScreen() {
             </div>
           )}
         </span>
-      </div>
+      </ProPageHeader>
 
       {/* Master-detail: the list, and the selected automation's editor beside it.
           Two columns that wrap to one (the editor under the list) in a narrow panel. */}

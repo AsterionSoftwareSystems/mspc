@@ -72,6 +72,7 @@ const STUBS = {
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
   // t-511 stage 2: the Pro tool-tab header chip — office-skin stub above means
   // it's never actually rendered here, but the import is still eager at load time.
+  './ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: CommandCenterPanel's new local import
   './AgentChip': { AgentChip: nothing },
   '@/scene/office/pickableCast': { drawnCharacterFor: (_theme, a) => a.character },
   './PtyTerminalView': { PtyTerminalView: nothing },

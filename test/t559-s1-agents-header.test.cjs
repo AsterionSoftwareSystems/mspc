@@ -150,6 +150,7 @@ const CC_STUBS = Object.assign({}, COMMON, {
   '@/hooks/useTerminalTails': { useTerminalTails: () => ({}) },
   './terminalPool': { acquireTerminal: () => {}, disposeTerminal: () => {}, resetTerminal: () => {} },
   './PixelPanel': { PixelPanel: passthrough('div') },
+  './ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: CommandCenterPanel's new local import
   './AgentChip': { AgentChip: marker('AgentChip') },
   './TasksKanban': { TasksKanban: marker('TasksKanban'), parseTasks: () => [], taskCounts: () => ({ todo: 0, doing: 0, blocked: 0, done: 0 }), waitsOnHuman: () => false, POLL_MS: 5000, useHiveTasks: () => [] },
   './AskMeTab': { AskMeTab: nothing },
