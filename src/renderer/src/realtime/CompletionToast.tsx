@@ -42,7 +42,7 @@ const AUTO_DISMISS_MS = 9000;
 /** Cap on simultaneously-visible toasts (oldest drop off). */
 const MAX_VISIBLE = 4;
 
-export function CompletionToast(): JSX.Element | null {
+export function CompletionToast({ slotted = false }: { slotted?: boolean } = {}): JSX.Element | null {
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
   const [toasts, setToasts] = useState<ActiveToast[]>([]);
   // Stable across renders so the subscription's closures always see live timers.
@@ -87,10 +87,10 @@ export function CompletionToast(): JSX.Element | null {
   return (
     <div
       style={{
-        position: 'fixed',
-        right: 16,
-        bottom: 16,
-        zIndex: 9999,
+        // t-579: slotted (Pro) hands position/z-index to AppOverlaySlot's
+        // `.cth-app-overlay-transients` column; Office keeps this self-positioned
+        // exactly as before.
+        ...(slotted ? {} : { position: 'fixed', right: 16, bottom: 16, zIndex: 9999 }),
         display: 'flex',
         flexDirection: 'column',
         gap: 8,

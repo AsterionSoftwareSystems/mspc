@@ -385,3 +385,27 @@ canvas, img, svg { image-rendering: pixelated; image-rendering: crisp-edges; }
 .cth-md-card hr { margin: 0.8em 0; }
 .cth-md-card table { margin: 0.5em 0; }
 .cth-md-card th, .cth-md-card td { padding: 3px 7px; font-size: 0.9em; }
+
+/* ─── App-level overlay slot (t-579, Pro only — see components/AppOverlaySlot.tsx) ──
+   Ported 1:1 from 0.5.2's own numbers (right/bottom 16, gap 10, z-index 900):
+   the layer spans the window so its contents can anchor to the viewport, and it
+   passes clicks straight through; only what is actually rendered in it takes
+   input. A modal covers the window on its own and gets the whole surface; a
+   toast gets only its own box, which is the difference between a toast and a
+   freeze. */
+.cth-app-overlay { position: fixed; inset: 0; z-index: 900; pointer-events: none; }
+.cth-app-overlay > * { pointer-events: auto; }
+
+/* THE TRANSIENT CORNER, owned in exactly one place. UpdateToast and
+   CompletionToast used to anchor themselves here independently (both at
+   right:16/bottom:16) and could cover each other by z-index. They are a
+   column now, so they cannot overlap however many are up at once.
+   `column-reverse` puts the FIRST child nearest the corner, which is the most
+   reachable spot, so the array passed to AppOverlaySlot is ordered by urgency. */
+.cth-app-overlay-transients {
+  position: absolute; right: 16px; bottom: 16px;
+  display: flex; flex-direction: column-reverse; align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+.cth-app-overlay-transients > * { pointer-events: auto; }

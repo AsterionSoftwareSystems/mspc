@@ -21,6 +21,7 @@ import { QuitWarningModal, type ClosingTimeState } from '@/components/QuitWarnin
 import { RecoverHost } from '@/components/RecoverAgentModal';
 import { CompletionToast } from '@/realtime/CompletionToast';
 import { UpdateToast } from '@/components/UpdateToast';
+import { AppOverlaySlot, computeOverlaySlot, type OverlayCandidate } from '@/components/AppOverlaySlot';
 import { UpdateBadge } from '@/components/UpdateBadge';
 import { useAppTheme, toggleAppTheme, syncThemeWithConfig } from '@/design/theme';
 import { syncSkinWithConfig, useAppSkin } from '@/design/skin';
@@ -371,12 +372,21 @@ export function App() {
       width: '100vw', height: '100vh',
       overflow: 'hidden'
     }}>
-      {/* rt-12: global fixed-overlay toast for voice-Michael completions ("Oscar
-          finished X"). Self-positions bottom-right; renders null until one arrives. */}
-      <CompletionToast />
-      {/* v0.3.4: background-update toast ("restart to update"); renders null until
-          main's updater pushes a status. */}
-      <UpdateToast />
+      {/* t-579: under Pro, these route through the single overlay slot further
+          below (with the modals) instead of self-positioning here — a modal
+          takes the whole slot and hides the transient column, the same rule
+          0.5.2 documents for its own AppOverlaySlot. Office is unchanged:
+          both toasts keep self-positioning exactly as before, right here. */}
+      {skin !== 'professional' && (
+        <>
+          {/* rt-12: global fixed-overlay toast for voice-Michael completions ("Oscar
+              finished X"). Self-positions bottom-right; renders null until one arrives. */}
+          <CompletionToast />
+          {/* v0.3.4: background-update toast ("restart to update"); renders null until
+              main's updater pushes a status. */}
+          <UpdateToast />
+        </>
+      )}
       {/* Title bar */}
       <div
         className="cth-titlebar-drag"
@@ -600,34 +610,99 @@ export function App() {
           with the view in an effect, one painted frame late. */}
       {(skin !== 'professional' || !prefersFocusMode) && <AgentStrip config={config} />}
 
-      {addAgentOpen && (
-        <AddAgentModal
-          onClose={closeAddAgentReview}
-          config={config}
-          onConfigChange={setConfig}
-        />
-      )}
+      {/* t-579 (G6): `onCloseRequested` (main asking to quit) can fire at ANY
+          time, including while Settings or Add-agent is already open — nothing
+          here ever closed one when the other opened, so under Office all
+          three can genuinely be mounted, and visible, together (each keeps its
+          own independent boolean). Under Pro they go through the single
+          overlay slot: highest priority requested one shows, the rest stay
+          requested (their state is untouched) and appear on their own the
+          moment they are the only — or highest — one left. Priority mirrors
+          today's z-index intent (QuitWarningModal's own comment: must outrank
+          every other modal; AddAgentModal's existing 500 already outranks
+          SettingsModal's 300). Office is unchanged: all three still render
+          independently, exactly as before. */}
+      {skin === 'professional' ? (() => {
+        const candidates: OverlayCandidate[] = [];
+        if (quitWarn) {
+          candidates.push({
+            id: 'quit', priority: 3,
+            node: (
+              <QuitWarningModal
+                ptyCount={quitWarn.ptyCount}
+                closing={closing}
+                onCancel={() => {
+                  if (closing) cancelClosingTime();
+                  window.cth.cancelClose();
+                  setQuitWarn(null);
+                }}
+                onConfirm={async () => { await window.cth.confirmClose(); }}
+                onClosingTime={startClosingTime}
+              />
+            )
+          });
+        }
+        if (addAgentOpen) {
+          candidates.push({
+            id: 'addAgent', priority: 2,
+            node: <AddAgentModal onClose={closeAddAgentReview} config={config} onConfigChange={setConfig} />
+          });
+        }
+        if (settingsOpen) {
+          candidates.push({
+            id: 'settings', priority: 1,
+            node: (
+              <SettingsModal
+                config={config}
+                initialSection={settingsSection}
+                onClose={() => { setSettingsOpen(false); setSettingsSection(undefined); }}
+              />
+            )
+          });
+        }
+        const { shownId } = computeOverlaySlot(candidates);
+        const shownModal = candidates.find((c) => c.id === shownId)?.node ?? null;
+        return (
+          <AppOverlaySlot
+            modal={shownModal}
+            transients={[
+              <CompletionToast key="completion" slotted />,
+              <UpdateToast key="update" slotted />
+            ]}
+          />
+        );
+      })() : (
+        <>
+          {addAgentOpen && (
+            <AddAgentModal
+              onClose={closeAddAgentReview}
+              config={config}
+              onConfigChange={setConfig}
+            />
+          )}
 
-      {settingsOpen && (
-        <SettingsModal
-          config={config}
-          initialSection={settingsSection}
-          onClose={() => { setSettingsOpen(false); setSettingsSection(undefined); }}
-        />
-      )}
+          {settingsOpen && (
+            <SettingsModal
+              config={config}
+              initialSection={settingsSection}
+              onClose={() => { setSettingsOpen(false); setSettingsSection(undefined); }}
+            />
+          )}
 
-      {quitWarn && (
-        <QuitWarningModal
-          ptyCount={quitWarn.ptyCount}
-          closing={closing}
-          onCancel={() => {
-            if (closing) cancelClosingTime();
-            window.cth.cancelClose();
-            setQuitWarn(null);
-          }}
-          onConfirm={async () => { await window.cth.confirmClose(); }}
-          onClosingTime={startClosingTime}
-        />
+          {quitWarn && (
+            <QuitWarningModal
+              ptyCount={quitWarn.ptyCount}
+              closing={closing}
+              onCancel={() => {
+                if (closing) cancelClosingTime();
+                window.cth.cancelClose();
+                setQuitWarn(null);
+              }}
+              onConfirm={async () => { await window.cth.confirmClose(); }}
+              onClosingTime={startClosingTime}
+            />
+          )}
+        </>
       )}
 
       {fullscreenAgentId && <FullscreenTerminal config={config} />}

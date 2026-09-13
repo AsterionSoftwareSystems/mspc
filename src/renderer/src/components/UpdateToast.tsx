@@ -80,7 +80,7 @@ function markStarAsked(): void {
   try { window.localStorage.setItem(STAR_ASK_KEY, '1'); } catch { /* nothing to do */ }
 }
 
-export function UpdateToast() {
+export function UpdateToast({ slotted = false }: { slotted?: boolean } = {}) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<ToastStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -222,7 +222,10 @@ export function UpdateToast() {
 
   return (
     <div style={{
-      position: 'fixed', right: 16, bottom: 16, zIndex: 400,
+      // t-579: slotted (Pro) hands position/z-index to AppOverlaySlot's
+      // `.cth-app-overlay-transients` column; Office keeps this self-positioned
+      // exactly as before.
+      ...(slotted ? {} : { position: 'fixed', right: 16, bottom: 16, zIndex: 400 }),
       maxWidth: 340,
       background: 'var(--cth-cream-50)',
       boxShadow: '0 0 0 2px var(--cth-ink-900), 4px 5px 0 0 rgba(26,19,32,0.25)',
