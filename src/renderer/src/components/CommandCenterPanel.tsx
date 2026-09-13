@@ -28,7 +28,7 @@ import { DeleteAgentModal } from './DeleteAgentModal';
 import { RecoverAgentModal } from './RecoverAgentModal';
 import { restoreArchivedLive } from './restoreArchivedAgent';
 import { StuckBanner } from './StuckBanner';
-import { useFleetTelemetry, isBreakerArmed, fleetTokenTotal } from '@/hooks/useTelemetry';
+import { useFleetTelemetry, isBreakerArmed, fleetTokenTotal, totalTokens } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
@@ -966,7 +966,8 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
     const sample = samples[a.id];
     const breaker = breakers[a.id];
     const armed = isBreakerArmed(breaker);
-    const tokens = sample ? sample.input + sample.output + sample.cacheRead + sample.cacheCreation : 0;
+    // t-580: the same helper the breaker's caps count with (via totalTokens).
+    const tokens = sample ? totalTokens(sample) : 0;
     const agentCap = agentTokenCaps[a.id]; // per-agent limit, if set
     const denom = agentCap && agentCap > 0 ? agentCap : floorCap;
     const pct = Math.min(100, Math.round((tokens / denom) * 100));

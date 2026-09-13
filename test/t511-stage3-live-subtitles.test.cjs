@@ -150,7 +150,9 @@ function loadTelemetry() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   });
   const mod = { exports: {} };
-  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => require(r));
+  // t-580: totalTokens now delegates to @shared/usageTokens, which plain require can't resolve.
+  const req = (r) => (r.startsWith('@shared/') ? require('./load-ts.cjs')(`src/shared/${r.slice('@shared/'.length)}.ts`) : require(r));
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, req);
   return mod.exports;
 }
 const { fleetTokenTotal, totalTokens: telemetryTotalTokens } = loadTelemetry();
@@ -253,13 +255,8 @@ test('t511 stage3 NEGATIVE CONTROL: taskCounts would misreport if a status were 
 });
 
 test('t511 stage3 NEGATIVE CONTROL: isBreakerArmed must exclude healthy/steering, only constrained/stopped are armed', () => {
-  const ts = require('typescript');
-  const out = ts.transpileModule(telemetrySrc, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-  });
-  const mod = { exports: {} };
-  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => require(r));
-  const { isBreakerArmed } = mod.exports;
+  // t-580: the same compile of telemetrySrc, through loadTelemetry (resolves @shared/).
+  const { isBreakerArmed } = loadTelemetry();
   assert.equal(isBreakerArmed(undefined), false);
   assert.equal(isBreakerArmed({ level: 'healthy' }), false);
   assert.equal(isBreakerArmed({ level: 'steering' }), false);

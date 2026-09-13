@@ -57,6 +57,7 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const PRE_T532_SHA256 = '69fe44996da40cec1f27782a9826e0074a2b39f721fcdda735ed5d3f120b5c24';
 
 const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPanel text it added
+const T580 = require('./t580-source-edits.cjs'); // t-580: the bar's two lines it changed
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';
 const BLOCK_START = '            {/* t-532 (Pro only): the agent\'s ticket in mono';
@@ -70,6 +71,7 @@ function region(s, startMark, endMark) {
   return [a, b + endMark.length];
 }
 function strip(s) {
+  s = T580.revert(s); // t-580 first (newest): the bar's token count back to its inline sum
   s = s.replace('\n' + T574.NEW_TABS, '').replace(T574.NEW_CONST, '').replace('{!noAgentStrip && (', '{!automationsView && ('); // t-574 first
   let out = s.replace(IMPORT, '').replace("  // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.\n  const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');\n", "  const automationsView = skin === 'professional' && tab === 'triggers';\n"); // t-566 S1: the own-header line back to t-551's
   const [h0, h1] = region(out, HOOK_START, "skin === 'professional');\n");

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { usageTokens } from '@shared/usageTokens';
 
 /**
  * Renderer-side consumers of the live telemetry stream (#7B).
@@ -48,9 +49,11 @@ type TelemetryEvent =
   | { kind: 'tool_result'; span: ToolSpan }
   | { kind: 'api_error'; agentId: string; sessionId: string; ts: number; error: string };
 
-/** Total tokens across all kinds — the sparkline/velocity basis. */
+/** Total tokens across all kinds — the sparkline/velocity basis, the fleet header
+ *  (fleetTokenTotal) and the per-agent bar. t-580: the shared usageTokens, the
+ *  same helper the breaker's caps count with. */
 export function totalTokens(s: AgentUsageSample): number {
-  return s.input + s.output + s.cacheRead + s.cacheCreation;
+  return usageTokens(s);
 }
 
 /** How many tokens were fresh vs served from cache, as a 0–1 cache fraction. */

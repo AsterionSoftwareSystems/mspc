@@ -29,6 +29,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readAgentUsage } from './transcript';
 import { normalizeModel } from './pricing';
+import type { AgentUsageSample as ProviderUsageSample } from './usage';
 
 // ─── The locked cross-lane contract (do not change without re-agreeing) ───────
 
@@ -230,12 +231,21 @@ export class TelemetryCollector {
     return this.spans.get(agentId)?.slice() ?? [];
   }
 
-  /** Everything the renderer needs on cold start (it missed the live pushes). */
-  snapshot(): TelemetrySnapshot {
+  /** Everything the renderer needs on cold start (it missed the live pushes).
+   *  t-580: `agentIds` (the roster) adds the transcript fallback for an agent with
+   *  no live OTel — the same getAgentUsage the breaker's caps read — so its bar
+   *  no longer shows 0 while its cap can trip. Without ids: live-only, as before. */
+  snapshot(agentIds: Iterable<string> = []): TelemetrySnapshot {
     const usage: AgentUsageSample[] = [];
+    const seen = new Set<string>();
     for (const agentId of this.agentSessions.keys()) {
       const s = this.aggregateLive(agentId);
-      if (s) usage.push(s);
+      if (s) { usage.push(s); seen.add(agentId); }
+    }
+    for (const agentId of agentIds) {
+      if (seen.has(agentId)) continue;
+      const s = this.getAgentUsage(agentId);
+      if (s) { usage.push(s); seen.add(agentId); }
     }
     const spans: Record<string, ToolSpan[]> = {};
     for (const [agentId, ring] of this.spans) spans[agentId] = ring.slice();
@@ -454,6 +464,18 @@ export class TelemetryCollector {
     if (!sample) return;
     for (const cb of this.usageSubs) { try { cb(sample); } catch { /* subscriber threw */ } }
     this.emit?.('telemetry:event', { kind: 'usage', sample } satisfies TelemetryEvent);
+  }
+
+  /** t-580: the renderer only ever received live aggregates (publishUsage), while
+   *  the breaker's getAgentUsage falls back to the transcript — so an agent
+   *  without live OTel showed a 0 bar while its cap could trip. The beat hands
+   *  every sample it feeds the breaker here; a fallback one (sessionId '' — the
+   *  marker the #56 ledger gate reads) goes to the renderer as-is. A live sample
+   *  was already pushed, and usage subscribers never see a fallback one. */
+  publishFallbackUsage(sample: ProviderUsageSample | null): void {
+    if (!sample || sample.sessionId) return;
+    const out: AgentUsageSample = { ...sample, sessionId: '', model: sample.model ?? '' };
+    this.emit?.('telemetry:event', { kind: 'usage', sample: out } satisfies TelemetryEvent);
   }
 }
 

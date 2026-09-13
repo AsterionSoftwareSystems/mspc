@@ -98,7 +98,7 @@ const STUBS = {
   '@/i18n/platformCopy': { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' },
   '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
   '@/hooks/whenVisible': { whenVisible: (f) => f },
-  '@/hooks/useTelemetry': { useFleetTelemetry: () => TELEMETRY, isBreakerArmed: (b) => !!(b && b.armed), totalTokens: () => 0, fleetTokenTotal: () => 0 },
+  '@/hooks/useTelemetry': { useFleetTelemetry: () => TELEMETRY, isBreakerArmed: (b) => !!(b && b.armed), totalTokens: require('./load-ts.cjs')('src/renderer/src/hooks/useTelemetry.ts').totalTokens, fleetTokenTotal: () => 0 },
   '@/hooks/useTerminalTails': { useTerminalTails: () => ({ p1: ['> hello', 'ctx 10k/200k'] }) },
   '@shared/imeGuard': { isComposingKey: () => false },
   '@shared/agentRole': { roleForHiveSpawn: () => '' },

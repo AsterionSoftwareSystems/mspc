@@ -1263,6 +1263,9 @@ function runBreakerBeat(progressWindowMs: number): void {
     if (a.isAssistant) continue;
     if (id !== reg.godId && !ptyForAgent(id)) continue;
     const sample = usageProvider.getAgentUsage(id);
+    // t-580: a transcript-fallback sample never reaches the renderer through the
+    // live push, so the bar read 0 while this very number fed the caps below.
+    telemetry.publishFallbackUsage(sample);
     // #56: only append a ledger row for a LIVE session sample. A dead/orphaned
     // agent with a frozen transcript still yields a sample via the transcript
     // fallback, but with an EMPTY sessionId (aggregateLive returns null → no live
@@ -4365,7 +4368,10 @@ ipcMain.handle('telemetry:usage', (_evt, agentId: unknown) =>
   typeof agentId === 'string' ? telemetry.getAgentUsage(agentId) : null);
 ipcMain.handle('telemetry:spans', (_evt, agentId: unknown) =>
   typeof agentId === 'string' ? telemetry.getSpans(agentId) : []);
-ipcMain.handle('telemetry:snapshot', () => telemetry.snapshot());
+// t-580: the roster lets the backfill carry the transcript fallback too — the
+// number the breaker's caps read — for an agent with no live OTel.
+ipcMain.handle('telemetry:snapshot', () =>
+  telemetry.snapshot(hive.enabled() ? Object.entries(hive.registry().agents).filter(([, a]) => !a.archived).map(([id]) => id) : []));
 
 // ─── IPC: circuit-breaker state (Lane A #6 policy → this lane's avatars/meter) ─
 // Lane A's breaker calls this with a BreakerState; we fan it out to the renderer

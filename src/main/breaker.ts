@@ -24,6 +24,7 @@
  */
 import type { CircuitBreakerConfig } from './config';
 import type { AgentUsageSample } from './usage';
+import { usageTokens } from '../shared/usageTokens';
 
 export type BreakerLevel = 'healthy' | 'steering' | 'constrained' | 'stopped';
 
@@ -61,9 +62,10 @@ const rank = (l: BreakerLevel): number => LEVELS.indexOf(l);
 const actionFor = (l: BreakerLevel): BreakerAction =>
   l === 'steering' ? 'steer' : l === 'constrained' ? 'constrain' : l === 'stopped' ? 'stop' : 'none';
 
-/** Total tokens in a cumulative sample (all kinds), 0 when unknown. */
-const tokensOf = (s: AgentUsageSample | null): number =>
-  s ? s.input + s.output + s.cacheRead + s.cacheCreation : 0;
+/** Total tokens in a cumulative sample (all kinds), 0 when unknown. t-580: the
+ *  shared usageTokens, the same helper the per-agent bar and the header read, so
+ *  the bar can never show a number the caps don't trip on. */
+const tokensOf = (s: AgentUsageSample | null): number => usageTokens(s);
 
 const DEFAULTS = {
   enabled: true,
