@@ -271,9 +271,13 @@ test('CONTROL: without the Office gate on the old section, Pro would draw both',
   assert.ok(html.includes('commandCenter.dispatchViaMichael'));
 });
 
-test('CONTROL: without the Pro gate on god\'s roster row, the engine would show before Edit', () => {
-  const html = floor('professional', { source: mutant("{a.isGod && skin !== 'professional' && renderGodEngine(a)}", '{a.isGod && renderGodEngine(a)}') }).html();
-  assert.ok(html.includes('commandCenter.engine'));
+test('CONTROL: without the Pro gate inside AgentFloorControls, god\'s engine would be drawn twice in the card\'s Edit', () => {
+  // t-559 S4: god has no roster card under Pro; his AgentFloorControls sit in the orchestrator
+  // card's Edit next to renderGodEngine, and this gate is what keeps the engine there once.
+  const f = floor('professional', { source: mutant("{a.isGod && skin !== 'professional' && renderGodEngine(a)}", '{a.isGod && renderGodEngine(a)}') });
+  edit(f).props.onClick();
+  f.rerender();
+  assert.equal(f.html().split('commandCenter.engine').length - 1, 2);
 });
 
 test('CONTROL: without the six-row cap, a long task would keep growing', () => {

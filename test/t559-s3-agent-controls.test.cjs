@@ -176,7 +176,9 @@ async function withRestartError(f) {
 /** The six renders this stage must not change (Office and Pro, three states). */
 async function renderHashes(source) {
   const out = {};
-  for (const skin of ['office', 'professional']) {
+  // t-559 S4 turned the Pro roster into cards (pinned by t559-s4-agent-cards), so from S4 on
+  // this test guards Office's three renders, which must stay byte-identical.
+  for (const skin of ['office']) {
     out[`plain-${skin}`] = sha(floor(skin, PLAIN_TELEMETRY, source).html());
     out[`rich-${skin}`] = sha(floor(skin, RICH_TELEMETRY, source).html());
     out[`error-${skin}`] = sha((await withRestartError(floor(skin, PLAIN_TELEMETRY, source))).html());
@@ -186,13 +188,10 @@ async function renderHashes(source) {
 const PINS = {
   'plain-office': '5a2b2967bc37d43da83039baf13b0b1cd712d7e16e8c803627f0071182d434f5',
   'rich-office': 'b351b5085fbc8b9edb0f6da28af796d02ee01407923d379d5f25686a8e75b404',
-  'error-office': '6baa81b27ab998a67235b5c07cfe63f8b550e98e6e00804670ce506f18cbac51',
-  'plain-professional': '3dc668e43d9381fabaf5fad2f4de15bfb56aa97c54c6bf39ee0432aa7884a06b',
-  'rich-professional': '83a6589d217e33859f10fad1c668634dcdfae5105e4ad092d60765d3649e401d',
-  'error-professional': 'd0ea2039f49c213ba9c8a24bd7cd7d4368984a45d3589bb204a06b6d6beb229c'
+  'error-office': '6baa81b27ab998a67235b5c07cfe63f8b550e98e6e00804670ce506f18cbac51'
 };
 
-test('both skins render BYTE-IDENTICALLY to 6cb0a54: plain, telemetry-rich and restart-error states', async () => {
+test('Office renders BYTE-IDENTICALLY to 6cb0a54: plain, telemetry-rich and restart-error states', async () => {
   assert.deepEqual(await renderHashes(), PINS);
 });
 
@@ -206,7 +205,7 @@ test('the fixtures really exercise every moved control (so the pins cover them)'
 });
 
 test('each roster row renders its controls through ONE AgentFloorControls, with the row\'s own values', () => {
-  const f = floor('professional', RICH_TELEMETRY);
+  const f = floor('office', RICH_TELEMETRY);
   const els = [];
   (function walk(n) {
     if (Array.isArray(n)) return n.forEach(walk);
@@ -225,7 +224,6 @@ test('each roster row renders its controls through ONE AgentFloorControls, with 
 test('CONTROL: an edit inside the moved controls breaks the pins (they are not vacuous)', async () => {
   const hashes = await renderHashes(mutant("{t('commandCenter.budget')}</span>", "{t('commandCenter.budget')}!</span>"));
   assert.notEqual(hashes['rich-office'], PINS['rich-office']);
-  assert.notEqual(hashes['rich-professional'], PINS['rich-professional']);
 });
 
 module.exports = { renderHashes };

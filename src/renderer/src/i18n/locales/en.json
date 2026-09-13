@@ -513,6 +513,12 @@
       "edit": "Edit",
       "send": "Send"
     },
+    "agentCard": {
+      "context": "Context",
+      "prompt": "Prompt",
+      "promptTitle": "Open {{name}}",
+      "restartFailed": "Restart failed: open Edit"
+    },
     "godTag": " (god)",
     "toolCalls": "{{count}} tool calls",
     "rate": "rate",

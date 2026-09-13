@@ -48,7 +48,11 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // t-559 S3 (pure refactor): re-pinned. strip(6cb0a54's file) and strip(this file) differ by exactly
 // two hunks: the row's controls block replaced by one <AgentFloorControls …/> call, and the component
 // holding the same block (dedented, lastToolName passed in; checked verbatim).
-const PRE_T532_SHA256 = '4dafbfc8266dbc7a29915609dd26a1557682a5900017f3ca9c48a275124a393c';
+// t-559 S4 (the Pro agent card grid): re-pinned. strip(3e5c598's file) and strip(this file) differ ONLY by
+// t-559 S4's hunks (the row becomes a Pro card around the untouched t-532 block: helpers, god filter,
+// card style/subline/foot/Edit panel, Office-gated meta, AgentGrid, AgentContextBar, styles; checked with a
+// line diff: every removed line moved into viewOf/renderControls or an Office gate).
+const PRE_T532_SHA256 = 'df46e02737f9eb5edd15ae6a7f93632bc1c529a286a468c8d4f5a95b0daf66fe';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';

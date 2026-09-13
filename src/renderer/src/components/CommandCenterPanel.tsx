@@ -589,6 +589,9 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
   // t-559 S2 (Pro): the orchestrator card's own Edit, which holds god's engine row.
   const [godEditOpen, setGodEditOpen] = useState(false);
+  // t-559 S4 (Pro): which agent cards have their Edit open, and Prompt's "open this agent".
+  const [cardEditOpen, setCardEditOpen] = useState<Record<string, boolean>>({});
+  const setFullscreen = useStore((s) => s.setFullscreen);
   // ── ISSUES section state ──
   const [issueRepo, setIssueRepo] = useState<string>('');
   const [issues, setIssues] = useState<GHIssue[]>([]);
@@ -947,6 +950,55 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
       </PixelButton>
     </div>
   );
+  // t-559 S4: one agent's derived numbers (budget meter, spark, model), the same lines its roster
+  // row always had, shared by the row or card and, for god, by the orchestrator card's Edit.
+  const viewOf = (a: Agent) => {
+    const agentProvider = inferAgentProvider(a.command, a.provider);
+    const agentPreset = providerPreset(agentProvider);
+    const sample = samples[a.id];
+    const breaker = breakers[a.id];
+    const armed = isBreakerArmed(breaker);
+    const tokens = sample ? sample.input + sample.output + sample.cacheRead + sample.cacheCreation : 0;
+    const agentCap = agentTokenCaps[a.id]; // per-agent limit, if set
+    const denom = agentCap && agentCap > 0 ? agentCap : floorCap;
+    const pct = Math.min(100, Math.round((tokens / denom) * 100));
+    const meterColor = armed || pct >= 90 ? 'var(--cth-coral)' : pct >= 60 ? 'var(--cth-lemon)' : 'var(--cth-mint)';
+    // Sparkline only when the agent is actually burning tokens; otherwise the
+    // flat baseline is just a mystery line. Label it with the live rate.
+    const sparkSeries = spark[a.id] ?? [];
+    const hasSpark = sparkSeries.some((v) => v > 0);
+    const rateVal = Math.round(rate[a.id] ?? 0);
+    const rateLabel = rateVal > 0 ? `${fmtTokens(rateVal)}/m` : 'rate';
+    const currentModelKnown = modelsForProvider(agentProvider)
+      .some((model) => model.id === a.model);
+    return { agentProvider, agentPreset, breaker, armed, tokens, agentCap, denom, pct, meterColor, sparkSeries, hasSpark, rateLabel, currentModelKnown };
+  };
+  // t-559 S3/S4: one agent's controls (Office: in its row; Pro: behind its card's Edit).
+  const renderControls = (a: Agent, v: ReturnType<typeof viewOf>) => (
+    <AgentFloorControls
+      a={a} skin={skin}
+      hasSpark={v.hasSpark} rateLabel={v.rateLabel} sparkSeries={v.sparkSeries} lastToolName={lastTool[a.id]}
+      tokens={v.tokens} denom={v.denom} agentCap={v.agentCap} pct={v.pct} meterColor={v.meterColor}
+      agentProvider={v.agentProvider} agentPreset={v.agentPreset} currentModelKnown={v.currentModelKnown}
+      defaultModel={defaultModel} restarting={restarting} restartWithModel={restartWithModel}
+      restartErrors={restartErrors} folderGone={folderGone} recoverFor={recoverFor} setRecoverFor={setRecoverFor}
+      renderGodEngine={renderGodEngine}
+    />
+  );
+  // t-559 S4 (Pro): what the Office row shows in its first lines (tool calls, token limit,
+  // folder), placed in an Edit panel instead.
+  const renderAgentMeta = (a: Agent, agentCap: number | undefined) => (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+          {t('commandCenter.toolCalls', { count: toolCounts[a.id] ?? 0 })}
+        </span>
+        <span style={{ flex: 1 }} />
+        <TokenLimitEditor value={agentCap} onSet={(tokens) => setAgentCap(a.id, tokens)} />
+      </div>
+      <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
+    </>
+  );
 
   // t-517a (B1, t512-backlog-jim.md item 4): the sec-15 orchestrator stat-
   // cards, as CONTENT cards at the top of this tab — not the header (that's
@@ -1006,7 +1058,9 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
               background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)'
             }}>
               {renderGodEngine(god)}
-              {restartErrors[god.id] && <div style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{restartErrors[god.id]}</div>}
+              {/* t-559 S4: god has no roster card under Pro, so the rest of his controls live here too. */}
+              {renderAgentMeta(god, agentTokenCaps[god.id])}
+              {renderControls(god, viewOf(god))}
             </div>
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -1094,27 +1148,16 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
         {skin === 'professional' && shownAgents.length === 0 && agents.length > 0 && (
           <Muted>{t('commandCenter.agentsPage.noMatch', { query: agentQuery.trim() })}</Muted>
         )}
+        <AgentGrid pro={skin === 'professional'}>
         {shownAgents.map((a) => {
-          const agentProvider = inferAgentProvider(a.command, a.provider);
-          const agentPreset = providerPreset(agentProvider);
-          const sample = samples[a.id];
-          const breaker = breakers[a.id];
-          const armed = isBreakerArmed(breaker);
-          const tokens = sample ? sample.input + sample.output + sample.cacheRead + sample.cacheCreation : 0;
-          const agentCap = agentTokenCaps[a.id]; // per-agent limit, if set
-          const denom = agentCap && agentCap > 0 ? agentCap : floorCap;
-          const pct = Math.min(100, Math.round((tokens / denom) * 100));
-          const meterColor = armed || pct >= 90 ? 'var(--cth-coral)' : pct >= 60 ? 'var(--cth-lemon)' : 'var(--cth-mint)';
-          // Sparkline only when the agent is actually burning tokens; otherwise the
-          // flat baseline is just a mystery line. Label it with the live rate.
-          const sparkSeries = spark[a.id] ?? [];
-          const hasSpark = sparkSeries.some((v) => v > 0);
-          const rateVal = Math.round(rate[a.id] ?? 0);
-          const rateLabel = rateVal > 0 ? `${fmtTokens(rateVal)}/m` : 'rate';
-          const currentModelKnown = modelsForProvider(agentProvider)
-            .some((model) => model.id === a.model);
+          // t-559 S4: under Pro, god is the orchestrator card above, not a grid card.
+          if (skin === 'professional' && a.isGod) return null;
+          const view = viewOf(a);
+          const { breaker, armed, tokens, agentCap } = view;
+          const controls = renderControls(a, view);
+          const editOpen = !!cardEditOpen[a.id];
           return (
-          <div key={a.id} style={{
+          <div key={a.id} data-agent-card={skin === 'professional' ? a.id : undefined} style={skin === 'professional' ? agentCardStyle(armed) : {
             display: 'flex', flexDirection: 'column', gap: 4,
             padding: 6, marginBottom: 6,
             background: armed ? 'var(--cth-coral-light)' : 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
@@ -1135,14 +1178,23 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
                   fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
                 }}
               >{a.name}{a.isGod ? t('commandCenter.godTag') : ''}</button>
+              {skin === 'professional' && <span style={{ flex: 1 }} />}
               <PixelBadge status={armed ? 'looping' : a.status} />
               {armed && <span title={breaker?.reason} style={{ color: 'var(--cth-coral)', fontSize: 12 }}>⚠</span>}
+              {skin !== 'professional' && <>
               <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--cth-ink-500)' }}>
                 {t('commandCenter.toolCalls', { count: toolCounts[a.id] ?? 0 })}
               </span>
               <TokenLimitEditor value={agentCap} onSet={(t) => setAgentCap(a.id, t)} />
+              </>}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
+            {/* t-559 S4 (Pro, 0.5.2 key-003): the card's subline, engine model · context size · role. */}
+            {skin === 'professional' && (
+              <div data-agent-subline style={{ fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {[modelsForProvider(view.agentProvider).find((m) => m.id === a.model)?.label ?? a.model, a.contextLimit ? fmtTokens(a.contextLimit) : undefined, a.description].filter(Boolean).join(' · ')}
+              </div>
+            )}
+            {skin !== 'professional' && <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>}
             {/* t-532 (Pro only): the agent's ticket in mono, the frames' "N tok" chip,
                 and a live 3-line tail of its terminal, read as plain text from
                 its OWN pooled xterm (keyed by its own ptyId), never a new one. */}
@@ -1178,19 +1230,44 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
                 </>
               );
             })()}
-            {/* t-559 S3 (pure refactor): the row's controls as one component; stage 4's Edit hosts it. */}
-            <AgentFloorControls
-              a={a} skin={skin}
-              hasSpark={hasSpark} rateLabel={rateLabel} sparkSeries={sparkSeries} lastToolName={lastTool[a.id]}
-              tokens={tokens} denom={denom} agentCap={agentCap} pct={pct} meterColor={meterColor}
-              agentProvider={agentProvider} agentPreset={agentPreset} currentModelKnown={currentModelKnown}
-              defaultModel={defaultModel} restarting={restarting} restartWithModel={restartWithModel}
-              restartErrors={restartErrors} folderGone={folderGone} recoverFor={recoverFor} setRecoverFor={setRecoverFor}
-              renderGodEngine={renderGodEngine}
-            />
+            {skin === 'professional' ? (
+              <>
+                {/* t-559 S4: the card's compact Context bar: the same numbers and colours as the full row in Edit. */}
+                <AgentContextBar a={a} />
+                {restarting === a.id && <div style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('common.restarting')}</div>}
+                {/* A failed restart must not hide behind a closed Edit: the card says so, and opens it. */}
+                {restartErrors[a.id] && !editOpen && (
+                  <button type="button" data-agent-restart-failed onClick={() => setCardEditOpen((open) => ({ ...open, [a.id]: true }))} style={RESTART_FAILED_BTN}>
+                    {t('commandCenter.agentCard.restartFailed')}
+                  </button>
+                )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 'auto' }}>
+                  <span style={{ flex: 1 }} />
+                  <button
+                    type="button"
+                    data-agent-edit
+                    aria-expanded={editOpen}
+                    aria-controls={`agent-edit-${a.id}`}
+                    onClick={() => setCardEditOpen((open) => ({ ...open, [a.id]: !open[a.id] }))}
+                    className="cth-hoverable"
+                    style={ORCH_EDIT_BTN}
+                  >{t('commandCenter.orchestratorCard.edit')}</button>
+                  <PixelButton variant="secondary" size="sm" onClick={() => { select(a.id); setFullscreen(a.id); }} title={t('commandCenter.agentCard.promptTitle', { name: a.name })}>
+                    {t('commandCenter.agentCard.prompt')}
+                  </PixelButton>
+                </div>
+                {editOpen && (
+                  <div id={`agent-edit-${a.id}`} data-agent-edit-panel style={AGENT_EDIT_PANEL}>
+                    {renderAgentMeta(a, agentCap)}
+                    {controls}
+                  </div>
+                )}
+              </>
+            ) : controls}
           </div>
           );
         })}
+        </AgentGrid>
         {/* Fleet summary band */}
         <div style={{
           display: 'flex', gap: 14, marginTop: 2, padding: '6px 8px',
@@ -1326,6 +1403,39 @@ function AgentsPageHeader({ subtitle, query, onQuery, onAdd }: {
       <PixelButton variant="primary" size="sm" onClick={onAdd}>
         {t('fullscreenTerminal.addAgent')}
       </PixelButton>
+    </div>
+  );
+}
+
+// ─── t-559 S4: the Pro agent card grid ───────────────────────────────────────
+
+/** t-559 S4: under Pro the roster is a grid of cards (one column when the window is narrow);
+ *  Office keeps its stacked rows, with no wrapper at all. */
+function AgentGrid({ pro, children }: { pro: boolean; children: React.ReactNode }) {
+  return pro ? <div data-agent-grid style={AGENT_GRID}>{children}</div> : <>{children}</>;
+}
+
+/** t-559 S4 (0.5.2 key-003): a card's compact Context bar. The same statusLine numbers and
+ *  thresholds as the full context row (which stays in the card's Edit). */
+function AgentContextBar({ a }: { a: Agent }) {
+  const { t } = useTranslation();
+  const known = a.contextTokens !== undefined && !!a.contextLimit;
+  const cpct = known ? Math.min(100, Math.round((a.contextTokens! / a.contextLimit!) * 100)) : 0;
+  const ccolor = cpct >= 88 ? 'var(--cth-coral)' : cpct >= 75 ? 'var(--cth-lemon)' : `var(--cth-${a.accent})`;
+  return (
+    <div data-agent-context style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{t('commandCenter.agentCard.context')}</span>
+      <div
+        title={known
+          ? t('commandCenter.contextTitle', { used: a.contextTokens!.toLocaleString(), limit: a.contextLimit!.toLocaleString(), pct: cpct })
+          : t('commandCenter.noStatusTick')}
+        style={{ flex: 1, height: 4, background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}
+      >
+        <div style={{ width: `${cpct}%`, height: '100%', background: ccolor }} />
+      </div>
+      <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', width: 34, textAlign: 'right' }}>
+        {known ? `${cpct}%` : '—'}
+      </span>
     </div>
   );
 }
@@ -2201,6 +2311,29 @@ const ORCH_EDIT_BTN: React.CSSProperties = {
   flexShrink: 0, padding: '2px 8px', border: 'none', cursor: 'pointer',
   background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
   borderRadius: 'var(--cth-radius-control)', fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
+};
+/** t-559 S4 (Pro): the agent card grid, a card (coral when its breaker is armed), its Edit
+ *  panel and its restart-failed notice. */
+const AGENT_GRID: React.CSSProperties = {
+  display: 'grid', gap: 10, marginBottom: 6,
+  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))'
+};
+function agentCardStyle(armed: boolean): React.CSSProperties {
+  return {
+    display: 'flex', flexDirection: 'column', gap: 6, padding: 10, minWidth: 0,
+    background: armed ? 'var(--cth-coral-light)' : 'var(--cth-surface-card)',
+    boxShadow: armed ? 'inset 0 0 0 1px var(--cth-coral)' : 'inset 0 0 0 1px var(--cth-border-hairline)',
+    borderRadius: 'var(--cth-radius-md)'
+  };
+}
+const AGENT_EDIT_PANEL: React.CSSProperties = {
+  display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 8px',
+  background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)'
+};
+const RESTART_FAILED_BTN: React.CSSProperties = {
+  alignSelf: 'flex-start', padding: '1px 6px', border: 'none', cursor: 'pointer',
+  background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)',
+  fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-900)'
 };
 
 function Select({ value, onChange, disabled, label, children }: {

@@ -141,7 +141,14 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // call, and that component inserted before ArchivedSection with the SAME block inside (dedented
 // 6 spaces, lastTool[a.id] passed in as lastToolName; checked verbatim). Both skins render
 // byte-identically (t559-s3-agent-controls.test.cjs pins six renders).
-const PRE_T517A_SHA256 = 'b08d859a444e9d80f905ac68fcf29e6357b3be7a92ea25c4406649a271d492bf'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
+// t-559 S4 (the Pro agent card grid): re-pinned. The reconstructions of 3e5c598's file and of this one
+// differ ONLY by t-559 S4's hunks: the card state + setFullscreen; the viewOf/renderControls/renderAgentMeta
+// helpers (viewOf holds the row's former number locals, unchanged); god filtered out of the Pro grid; the row
+// element's card attribute/style ternary, Pro spacer and subline, Office-gated tool calls/limit/cwd; the Pro
+// card foot (Context bar, restarting, restart-failed, Edit, Prompt, Edit panel) around the S3 controls; the
+// AgentGrid wrapper; AgentContextBar/AgentGrid and the card styles (checked with a line diff). The t-532
+// block is untouched, in place.
+const PRE_T517A_SHA256 = '3d67f2c83b3585ccb744689836ceb3dedd00f5467c957b6c410a1f8a07ae771d'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
 
 function reconstructPreT517a(source) {
   let s = source;

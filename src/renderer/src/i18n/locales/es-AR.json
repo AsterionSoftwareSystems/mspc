@@ -513,6 +513,12 @@
       "edit": "Editar",
       "send": "Enviar"
     },
+    "agentCard": {
+      "context": "Contexto",
+      "prompt": "Prompt",
+      "promptTitle": "Abrir a {{name}}",
+      "restartFailed": "Falló el reinicio: abrí Editar"
+    },
     "godTag": " (jefe)",
     "toolCalls": "{{count}} llamadas a herramientas",
     "rate": "ritmo",

@@ -513,6 +513,12 @@
       "edit": "تعديل",
       "send": "أرسِل"
     },
+    "agentCard": {
+      "context": "السياق",
+      "prompt": "توجيه",
+      "promptTitle": "افتح {{name}}",
+      "restartFailed": "فشلت إعادة التشغيل: افتح التعديل"
+    },
     "godTag": " (الإله)",
     "toolCalls": "{{count}} استدعاء أداة",
     "rate": "المعدّل",

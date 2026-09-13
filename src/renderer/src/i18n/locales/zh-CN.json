@@ -513,6 +513,12 @@
       "edit": "编辑",
       "send": "发送"
     },
+    "agentCard": {
+      "context": "上下文",
+      "prompt": "提示",
+      "promptTitle": "打开 {{name}}",
+      "restartFailed": "重启失败：打开编辑"
+    },
     "godTag": "（上帝）",
     "toolCalls": "{{count}} 次工具调用",
     "rate": "速率",

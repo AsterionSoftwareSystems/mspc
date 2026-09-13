@@ -240,7 +240,8 @@ const rowNames = (html) => [...html.matchAll(/cursor:pointer;padding:0;font-fami
 
 test('Pro: typing in the search filters the roster rows; totals still count everyone', () => {
   const p = panel('professional', 'floor');
-  assert.deepEqual(rowNames(p.html()), ['Michael', 'Jim', 'Pam'], 'all rows shown at first');
+  // t-559 S4: under Pro god is the orchestrator card, so the grid shows the workers only.
+  assert.deepEqual(rowNames(p.html()), ['Jim', 'Pam'], 'all worker cards shown at first');
   typeQuery(p, 'JIM');
   assert.deepEqual(rowNames(p.html()), ['Jim'], 'only the match stays');
   assert.match(p.html(), /<option value="w2">Pam<\/option>/, 'the suggested-owner picker still lists everyone');
