@@ -496,7 +496,7 @@
     "statCards": {
       "budget": "PRESUPUESTO",
       "budgetValue": "{{used}} / {{cap}} tok",
-      "breaker": "CIRCUIT BREAKER",
+      "breaker": "DISYUNTOR",
       "breakerOk": "—",
       "breakerArmed": "{{count}} activado(s)",
       "tasks": "TAREAS",
