@@ -24,6 +24,29 @@ export const STAPLER_PUCK_CHANNELS = {
  *  queue a message for him (the composer's own queue), the window answers. */
 export const STAPLER_DELIVER_CHANNEL = 'stapler:deliver';
 export const STAPLER_DELIVERED_CHANNEL = 'stapler:delivered';
+/** t-589 B: an app window hands main the puck's words, resolved by its own i18n
+ *  (the user's language, the orchestrator's live name); main passes them on in `hello`. */
+export const STAPLER_COPY_CHANNEL = 'stapler:copy';
+
+export type PuckCopy = Record<string, string>;
+
+/** Dotted leaf keys of a nested copy section (`errors.micDenied`). */
+export function flatCopyKeys(o: Record<string, unknown>, prefix = ''): string[] {
+  return Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? flatCopyKeys(v as Record<string, unknown>, `${prefix}${k}.`) : [`${prefix}${k}`]));
+}
+
+/** Words arriving over IPC are only trusted as a small flat map of short strings. */
+export function sanitizeCopy(v: unknown): PuckCopy | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out: PuckCopy = {};
+  const entries = Object.entries(v as Record<string, unknown>);
+  if (entries.length === 0 || entries.length > 100) return null;
+  for (const [k, s] of entries) {
+    if (!/^[A-Za-z]+(\.[A-Za-z]+)?$/.test(k) || typeof s !== 'string' || s.length > 300) return null;
+    out[k] = s;
+  }
+  return out;
+}
 
 /** The puck at rest, and with its ring open. The window grows around the puck's centre. */
 export const PUCK_COLLAPSED = 76;

@@ -173,8 +173,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1549 → 1562 (t-588 stage 2a): the Everyone/routed-messages feed's copy + 7 act labels,
   // `inboxScreen.everyone/everyoneSubtitle/needsReply/showMoreLine/showMoreLines/empty/act*` (+13, same section).
   // 1562 → 1563 (t-590 slice 1): the god-name fallback made translatable, `common.orchestrator` (+1).
-  assert.equal(EN_KEYS.length, 1563, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 58, 'top-level sections');
+  // 1563 → 1596, 58 → 59 sections (t-589): the Stapler — its Settings toggle, `settings.voice.stapler/staplerTitle/staplerDesc` (+3), and the puck's own words, the new `stapler` section (+30).
+  assert.equal(EN_KEYS.length, 1596, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 59, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

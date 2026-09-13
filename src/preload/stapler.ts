@@ -10,11 +10,12 @@
  */
 import { contextBridge, ipcRenderer } from 'electron';
 
-export interface PuckResult { ok: boolean; error?: string; text?: string; path?: string }
+export interface PuckResult { ok: boolean; code?: string; error?: string; text?: string; path?: string }
 
 const stapler = {
-  /** Who the messages go to (the orchestrator's display name). */
-  hello: (): Promise<{ godName: string }> => ipcRenderer.invoke('stapler:hello'),
+  /** Who the messages go to, and the puck's words in the user's language (null until
+   *  an app window has sent them; the puck then uses its English fallback). */
+  hello: (): Promise<{ godName: string; copy: Record<string, string> | null }> => ipcRenderer.invoke('stapler:hello'),
   /** Dictation bytes → main transcribes them and queues the text for Michael. */
   transcribe: (arg: { audio: ArrayBuffer; mimeType: string }): Promise<PuckResult> => ipcRenderer.invoke('stapler:transcribe', arg),
   /** Main captures the display under the puck and sends it to Michael. */

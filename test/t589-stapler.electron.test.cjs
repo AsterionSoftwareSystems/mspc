@@ -8,7 +8,8 @@
  *            opens the ring; screen and mic (a fake microphone) reach main and the puck
  *            says so; video is refused
  *   off      NEGATIVE CONTROL: the same page with the Stapler off → the mic is refused
- *            and nothing is transcribed — so the permission rule is what lets it in
+ *            and nothing is transcribed — so the permission rule is what lets it in; main
+ *            also hands it es-AR words, so its labels and that refusal are in Spanish (t-589 B)
  * Not covered here (named): main's real initStapler wiring and the app window's
  * enqueue — those are pinned in test/t589-stapler.test.cjs; a real Groq call; and the
  * real screen capture (desktopCapturer). That last one cannot run unattended on this
@@ -101,5 +102,6 @@ test('t589 real window, NEGATIVE CONTROL: with the Stapler off the mic is refuse
   assert.ok(r.res && !r.res.error, `no RESULT; output:\n${r.out}`);
   assert.strictEqual(r.res.recording, false);
   assert.strictEqual(r.res.transcribe.length, 0);
-  assert.strictEqual(r.res.micNote, 'microphone permission denied');
+  assert.strictEqual(r.res.micNote, 'Se denegó el permiso del micrófono', 'the refusal in the user\'s language');
+  assert.deepStrictEqual(r.res.ring.map((b) => b.label), ['Dictale a Michael', 'Mandale una captura a Michael', 'Cámara — próximamente', 'Ojo — próximamente']);
 });

@@ -1076,6 +1076,8 @@ const api = {
   },
   staplerDelivered: (reply: { nonce: number; ok: boolean; noMichael?: boolean; error?: string }): void =>
     ipcRenderer.send('stapler:delivered', reply),
+  /** t-589 B: the puck's words, resolved by this window's i18n, for main to hand the puck. */
+  staplerSetCopy: (copy: Record<string, string>): void => ipcRenderer.send('stapler:copy', copy),
   onCloseRequested: (cb: (info: { ptyCount: number }) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, info: { ptyCount: number }) => cb(info);
     ipcRenderer.on('app:closeRequested', listener);

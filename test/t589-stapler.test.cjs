@@ -99,7 +99,7 @@ test('t589 mic: off, or no Groq key, never reaches the transcriber', async () =>
     assert.equal(calls.deliver.length, 0);
   }
   const { d, calls } = micDeps();
-  assert.deepEqual(await core.dictateToMichael({ audio: 'nope' }, d), { ok: false, error: 'no audio' });
+  assert.deepEqual(await core.dictateToMichael({ audio: 'nope' }, d), { ok: false, code: 'noAudio', error: 'no audio' });
   assert.equal(calls.transcribe.length, 0);
 });
 
@@ -116,12 +116,12 @@ test('t589 mic: the transcript is queued for Michael once, with Free Flow\'s key
 
 test('t589 mic: every failure comes back to the puck as an error, never a silent success', async () => {
   let m = micDeps({ transcribe: async () => ({ ok: false, error: 'Groq 401: invalid_api_key' }) });
-  assert.deepEqual(await core.dictateToMichael({ audio: audio() }, m.d), { ok: false, error: 'Groq 401: invalid_api_key' });
+  assert.deepEqual(await core.dictateToMichael({ audio: audio() }, m.d), { ok: false, code: 'transcribe', error: 'Groq 401: invalid_api_key' });
   assert.equal(m.calls.deliver.length, 0);
   m = micDeps({ transcribe: async () => { throw new Error('boom'); } });
-  assert.deepEqual(await core.dictateToMichael({ audio: audio() }, m.d), { ok: false, error: 'boom' });
-  m = micDeps({ deliver: async () => ({ ok: false, error: 'Michael is not on this floor' }) });
-  assert.deepEqual(await core.dictateToMichael({ audio: audio() }, m.d), { ok: false, error: 'Michael is not on this floor', text: 'hola Michael' },
+  assert.deepEqual(await core.dictateToMichael({ audio: audio() }, m.d), { ok: false, code: 'transcribe', error: 'boom' });
+  m = micDeps({ deliver: async () => ({ ok: false, code: 'noMichael', error: 'Michael is not on this floor' }) });
+  assert.deepEqual(await core.dictateToMichael({ audio: audio() }, m.d), { ok: false, code: 'noMichael', error: 'Michael is not on this floor', text: 'hola Michael' },
     'a transcript that could not be delivered is still shown, so it is not lost');
 });
 
@@ -155,15 +155,15 @@ test('t589 screen: off / no hive capture nothing; an empty or failed capture or 
   assert.equal((await core.screenshotToMichael(s.d)).ok, false);
   assert.equal(s.calls.capture, 0, 'off → the screen is never read');
   s = shotDeps({ hiveRoot: null });
-  assert.deepEqual(await core.screenshotToMichael(s.d), { ok: false, error: 'no hive is open' });
+  assert.deepEqual(await core.screenshotToMichael(s.d), { ok: false, code: 'noHive', error: 'no hive is open' });
   assert.equal(s.calls.capture, 0);
   s = shotDeps({ capture: async () => new Uint8Array(0) });
-  assert.deepEqual(await core.screenshotToMichael(s.d), { ok: false, error: 'the screen capture came back empty' });
+  assert.deepEqual(await core.screenshotToMichael(s.d), { ok: false, code: 'captureEmpty', error: 'the screen capture came back empty' });
   assert.equal(s.calls.save.length + s.calls.deliver.length, 0);
   s = shotDeps({ capture: async () => { throw new Error('portal refused'); } });
-  assert.deepEqual(await core.screenshotToMichael(s.d), { ok: false, error: 'could not capture the screen: portal refused' });
+  assert.deepEqual(await core.screenshotToMichael(s.d), { ok: false, code: 'capture', error: 'could not capture the screen: portal refused' });
   s = shotDeps({ save: () => { throw new Error('EACCES'); } });
-  assert.deepEqual(await core.screenshotToMichael(s.d), { ok: false, error: 'could not save the screenshot: EACCES' });
+  assert.deepEqual(await core.screenshotToMichael(s.d), { ok: false, code: 'save', error: 'could not save the screenshot: EACCES' });
   assert.equal(s.calls.deliver.length, 0, 'nothing is attached that was not saved');
 });
 
@@ -260,4 +260,57 @@ test('t589: off by default, and main\'s change is one hook in index.ts', () => {
   const vite = read('electron.vite.config.ts');
   assert.match(vite, /stapler: resolve\(__dirname, 'src\/preload\/stapler\.ts'\)/);
   assert.match(vite, /puck: resolve\(__dirname, 'src\/renderer\/puck\.html'\)/);
+});
+
+// ─── t-589 B: the puck speaks the user's language ───────────────────────────
+const CODES = ['off', 'noKey', 'noAudio', 'transcribe', 'noHive', 'capture', 'captureEmpty', 'save', 'noMichael', 'noAnswer', 'noWindow', 'unknown'];
+const LOCALES = ['en', 'es-AR', 'ar', 'zh-CN'];
+const localeStapler = (code) => JSON.parse(read(`src/renderer/src/i18n/locales/${code}.json`)).stapler;
+const flatten = (o) => Object.fromEntries(S.flatCopyKeys(o).map((k) => [k, k.split('.').reduce((n, p) => n[p], o)]));
+
+test('t589 B: every failure names a code, and every code has words in every locale', () => {
+  const used = [...read('src/main/staplerCore.ts').matchAll(/code: '(\w+)'/g), ...read('src/main/stapler.ts').matchAll(/code: '(\w+)'/g)].map((m) => m[1]);
+  assert.ok(used.length >= 10, 'sanity: the codes are found');
+  for (const u of used) assert.ok(CODES.includes(u), `a code with no words: ${u}`);
+  for (const code of LOCALES) {
+    const errors = localeStapler(code).errors;
+    for (const c of CODES) assert.ok(typeof errors[c] === 'string' && errors[c], `${code}: stapler.errors.${c}`);
+  }
+});
+
+test('t589 B: the puck\'s English fallback IS en.json\'s stapler section — it cannot drift', () => {
+  const { PUCK_FALLBACK } = loadTs('src/renderer/src/puck/copy.ts');
+  assert.deepEqual(PUCK_FALLBACK, flatten(localeStapler('en')));
+  for (const code of LOCALES) assert.deepEqual(Object.keys(flatten(localeStapler(code))).sort(), Object.keys(PUCK_FALLBACK).sort(), `${code} has every puck word`);
+});
+
+test('t589 B: every word the puck shows goes through tr() — no English literal left in its code', () => {
+  const code = read('src/renderer/src/puck/main.ts').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  for (const phrase of ['Dictate', 'Send a screenshot', 'Listening', 'Transcribing', 'Sent to', 'Cancelled', 'permission denied', 'Drag to move', 'Camera', 'Eye —', 'Taking the screenshot', 'Nothing was recorded', 'could not']) {
+    assert.ok(!code.includes(phrase), `puck/main.ts still hard-codes "${phrase}"`);
+  }
+  assert.match(code, /tr\('errors\.micDenied'|errors\.micDenied/);
+});
+
+test('t589 B: failureText — the code in the user\'s language; only a transcription failure keeps Groq\'s own detail', () => {
+  const { makeTr, failureText } = loadTs('src/renderer/src/puck/copy.ts');
+  const es = flatten(localeStapler('es-AR'));
+  const tr = makeTr(es, 'Michael');
+  assert.equal(failureText(tr, { code: 'noKey', error: 'no Groq API key set' }), 'Todavía no hay clave de API de Groq (Ajustes → Voz)');
+  assert.equal(failureText(tr, { code: 'transcribe', error: 'Groq 401: invalid_api_key' }), 'Falló la transcripción: Groq 401: invalid_api_key');
+  assert.equal(failureText(tr, { code: 'noMichael' }), 'Michael no está en este piso', 'the live name is filled in');
+  assert.equal(failureText(tr, {}), 'Algo salió mal', 'no code → never the English detail');
+  assert.equal(makeTr(null, 'Pam')('mic'), 'Dictate to Pam', 'before the words arrive: English, with the live name');
+});
+
+test('t589 B: the words reach the puck only from an app window, and only as a small flat map of strings', () => {
+  assert.deepEqual(S.sanitizeCopy({ mic: 'Dictale', 'errors.off': 'Apagada' }), { mic: 'Dictale', 'errors.off': 'Apagada' });
+  for (const bad of [null, [], 'x', {}, { mic: 3 }, { 'a.b.c': 'x' }, { '__proto__x': 'x' }, { mic: 'x'.repeat(301) }]) {
+    assert.equal(S.sanitizeCopy(bad), null, JSON.stringify(bad));
+  }
+  const main = read('src/main/stapler.ts');
+  assert.match(main, /host\.appWindows\(\)\.some\(\(w\) => !w\.isDestroyed\(\) && w\.webContents === evt\.sender\)/, 'only an app window may set them');
+  assert.match(main, /fromPuck\(evt\) \? \{ godName: host\.godName\(\), copy \} : \{ godName: '', copy: null \}/, 'and only the puck is given them');
+  assert.match(read('src/preload/index.ts'), new RegExp(`ipcRenderer\\.send\\('${S.STAPLER_COPY_CHANNEL}'`));
+  assert.match(read('src/renderer/src/stapler/useStaplerInbox.ts'), /i18n\.on\('languageChanged', sendCopy\)/, 'a language change re-sends them');
 });

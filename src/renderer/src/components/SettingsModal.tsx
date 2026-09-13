@@ -571,6 +571,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   const [showGroqKey, setShowGroqKey] = useState(false);
   const [freeflowBusy, setFreeflowBusy] = useState(false);
   const [freeflowNote, setFreeflowNote] = useState('');
+  // t-589: the Stapler puck. Off by default; main opens/closes the window when this is written.
+  const [staplerEnabled, setStaplerEnabled] = useState(config.staplerEnabled === true);
   // rt-9 idle-tunable: realtime voice idle auto-disconnect window (ms); 0 = never.
   const [idleDisconnectMs, setIdleDisconnectMs] = useState<number>(
     (config as HarnessConfig).realtimeIdleDisconnectMs ?? 180_000
@@ -599,6 +601,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       setFreeflowEnabled(cc.freeflowEnabled !== false);
       setGroqKey(cc.groqApiKey ?? '');
       setFreeflowModel(cc.freeflowModel ?? 'whisper-large-v3-turbo');
+      setStaplerEnabled(cc.staplerEnabled === true);
       setIdleDisconnectMs((c as HarnessConfig).realtimeIdleDisconnectMs ?? 180_000);
     }).catch(() => { /* keep prop-seeded values */ });
     window.cth.kgStatus().then((s) => { if (alive) setKgDocCount(s.docCount); })
@@ -810,6 +813,13 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     const next = !freeflowEnabled;
     setFreeflowEnabled(next);
     void saveFreeflow(next);
+  };
+
+  /** t-589: staged like every other setting — saveAll writes it, and main shows or removes the puck on that write. */
+  const toggleStapler = () => {
+    const next = !staplerEnabled;
+    setStaplerEnabled(next);
+    stage({ staplerEnabled: next });
   };
 
   const reset = async () => {
@@ -2172,6 +2182,32 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             </span>
                           </div>
                         )}
+                      </div>
+
+                      <div style={sectionRule} />
+
+                      {/* t-589 Stapler — the floating puck (off by default) */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={sectionHeadTight}>
+                          {t('settings.voice.stapler')}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                              {t('settings.voice.staplerTitle')}
+                            </span>
+                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              {t('settings.voice.staplerDesc')}
+                            </span>
+                          </div>
+                          <PixelButton
+                            variant={staplerEnabled ? 'primary' : 'secondary'}
+                            size="sm"
+                            onClick={toggleStapler}
+                          >
+                            {staplerEnabled ? t('common.on') : t('common.off')}
+                          </PixelButton>
+                        </div>
                       </div>
 
                       <div style={sectionRule} />

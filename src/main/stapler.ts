@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { readConfig, onConfigWritten } from './config';
 import { transcribeWithGroq } from './freeflow';
 import {
-  STAPLER_PUCK_CHANNELS as CH, STAPLER_DELIVER_CHANNEL, STAPLER_DELIVERED_CHANNEL,
+  STAPLER_PUCK_CHANNELS as CH, STAPLER_DELIVER_CHANNEL, STAPLER_DELIVERED_CHANNEL, STAPLER_COPY_CHANNEL, sanitizeCopy, type PuckCopy,
   PUCK_COLLAPSED, PUCK_EXPANDED, allowPuckPermission, clampToArea, defaultPuckBounds,
   puckWindowOptions, readSavedBounds, resizeAroundCenter
 } from '../shared/stapler';
@@ -68,24 +68,36 @@ export function initStapler(host: StaplerHost): void {
   });
   const ask = (wc: WebContents, body: string): Promise<DeliverReply> => new Promise((resolve) => {
     const nonce = ++seq;
-    const timer = setTimeout(() => { pending.delete(nonce); resolve({ ok: false, error: 'the app window did not answer' }); }, DELIVER_TIMEOUT_MS);
+    const timer = setTimeout(() => { pending.delete(nonce); resolve({ ok: false, code: 'noAnswer', error: 'the app window did not answer' }); }, DELIVER_TIMEOUT_MS);
     pending.set(nonce, { wc, done: (r) => { clearTimeout(timer); pending.delete(nonce); resolve(r); } });
     wc.send(STAPLER_DELIVER_CHANNEL, { nonce, body });
   });
-  const deliver = async (body: string): Promise<{ ok: boolean; error?: string }> => {
-    let lastError = 'no app window is open';
+  const deliver = async (body: string): Promise<{ ok: boolean; code?: string; error?: string }> => {
+    let last: { code: string; error: string } = { code: 'noWindow', error: 'no app window is open' };
     for (const w of host.appWindows()) {
       if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
       const r = await ask(w.webContents, body);
       if (r.ok) return { ok: true };
-      lastError = r.error || lastError;
+      last = { code: r.code ?? (r.noMichael ? 'noMichael' : 'unknown'), error: r.error || last.error };
       // Only a window that says "Michael isn't here" hands over to the next one. A
       // timeout does not: that window may still have queued it, and a second window
       // queueing the same message would send it twice.
       if (!r.noMichael) break;
     }
-    return { ok: false, error: lastError };
+    return { ok: false, ...last };
   };
+
+  // ─── The puck's words (t-589 B) ──────────────────────────────────────────
+  // Resolved by an app window's i18n and sent here; a change reloads the puck so it
+  // re-asks `hello`. Only an app window may set them, and only as a small flat map.
+  let copy: PuckCopy | null = null;
+  ipcMain.on(STAPLER_COPY_CHANNEL, (evt, value: unknown) => {
+    if (!host.appWindows().some((w) => !w.isDestroyed() && w.webContents === evt.sender)) return;
+    const next = sanitizeCopy(value);
+    if (!next || JSON.stringify(next) === JSON.stringify(copy)) return;
+    copy = next;
+    if (puck && !puck.isDestroyed()) puck.webContents.reload();
+  });
 
   // ─── The puck window ───────────────────────────────────────────────────────
   const initialBounds = () => {
@@ -114,6 +126,8 @@ export function initStapler(host: StaplerHost): void {
       const mediaTypes = details && 'mediaTypes' in details ? details.mediaTypes : undefined;
       callback(allowPuckPermission(permission, staplerOn(), mediaTypes));
     });
+    // A permission CHECK carries no media types, so while on it answers "media allowed";
+    // the REQUEST handler above is the real gate and refuses video (t589 electron test).
     ses.setPermissionCheckHandler((_wc, permission) => allowPuckPermission(permission, staplerOn()));
     // Nothing opens or navigates from the puck.
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -151,7 +165,7 @@ export function initStapler(host: StaplerHost): void {
   });
 
   // ─── The puck's four calls ─────────────────────────────────────────────────
-  ipcMain.handle(CH.hello, (evt) => ({ godName: fromPuck(evt) ? host.godName() : '' }));
+  ipcMain.handle(CH.hello, (evt) => (fromPuck(evt) ? { godName: host.godName(), copy } : { godName: '', copy: null }));
 
   ipcMain.handle(CH.transcribe, async (evt, arg: unknown) => {
     if (!fromPuck(evt)) return { ok: false, error: 'not the Stapler' };
@@ -200,7 +214,7 @@ export function initStapler(host: StaplerHost): void {
   sync();
 }
 
-interface DeliverReply { ok: boolean; noMichael?: boolean; error?: string }
+interface DeliverReply { ok: boolean; noMichael?: boolean; code?: string; error?: string }
 
 /** Save one screenshot. The Stapler's folder ignores itself in the hive's git, so
  *  captures stay on this machine and never bloat the hive's history. */

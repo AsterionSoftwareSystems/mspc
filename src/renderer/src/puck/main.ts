@@ -9,10 +9,12 @@
  *   eye     shown, disabled ("soon")
  *
  * No network from here: the page's CSP has connect-src 'none', and the only calls
- * out are the four on `window.stapler`.
+ * out are the four on `window.stapler`. Every word it shows comes from `tr()` — the
+ * user's language, delivered by main in `hello` (t-589 B, ./copy.ts).
  */
 import './puck.css';
 import { PUCK_ACTIONS, type PuckActionId } from '../../../shared/stapler';
+import { makeTr, failureText, type PuckCopy } from './copy';
 
 type Mode = 'idle' | 'recording' | 'busy';
 
@@ -26,7 +28,7 @@ const ICONS: Record<PuckActionId, string> = {
   eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
 };
 
-let godName = 'Michael';
+let tr = makeTr(null, 'Michael');
 let open = false;
 let mode: Mode = 'idle';
 let recorder: MediaRecorder | null = null;
@@ -43,18 +45,18 @@ const face = el('button', 'face') as HTMLButtonElement;
 const note = el('div', 'note');
 face.type = 'button';
 face.innerHTML = '<span class="eye l"></span><span class="eye r"></span><span class="mouth"></span>';
-body.title = 'Drag to move';
 body.append(face);
 stage.append(ring, body, note);
 root.append(stage);
 
 const buttons = new Map<PuckActionId, HTMLButtonElement>();
+const soonBadges: HTMLElement[] = [];
 for (const a of PUCK_ACTIONS) {
   const b = el('button', `act act-${a.id}`) as HTMLButtonElement;
   b.type = 'button';
   b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[a.id]}</svg>`;
   b.disabled = !a.enabled;
-  if (!a.enabled) b.append(el('span', 'soon', 'soon'));
+  if (!a.enabled) { const s = el('span', 'soon'); soonBadges.push(s); b.append(s); }
   b.addEventListener('click', () => { void act(a.id); });
   buttons.set(a.id, b);
   ring.append(b);
@@ -72,7 +74,10 @@ window.addEventListener('keydown', (e) => {
   else if (mode === 'idle') void setOpen(false);
 });
 
-void window.stapler.hello().then((h) => { if (h.godName) { godName = h.godName; label(); } }).catch(() => { /* keep the default name */ });
+void window.stapler.hello().then((h: { godName: string; copy: PuckCopy | null }) => {
+  tr = makeTr(h.copy, h.godName || 'Michael');
+  label();
+}).catch(() => { /* keep the English fallback */ });
 
 async function act(id: PuckActionId): Promise<void> {
   if (id === 'mic') {
@@ -82,22 +87,22 @@ async function act(id: PuckActionId): Promise<void> {
   }
   if (id === 'screen' && mode === 'idle') {
     setMode('busy');
-    show('Taking the screenshot…');
-    const r = await window.stapler.screenshot().catch((e: unknown) => ({ ok: false, error: String(e) }));
+    show(tr('shotTaking'));
+    const r = await window.stapler.screenshot().catch(() => ({ ok: false, code: 'unknown' }));
     setMode('idle');
-    result(r.ok, r.ok ? `Screenshot sent to ${godName}` : r.error || 'screenshot failed');
+    result(r.ok, r.ok ? tr('shotSent') : failureText(tr, r));
   }
 }
 
 async function startRecording(): Promise<void> {
   setMode('busy');
-  show('Opening the microphone…');
+  show(tr('opening'));
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch (e) {
     setMode('idle');
     const denied = e instanceof DOMException && e.name === 'NotAllowedError';
-    result(false, denied ? 'microphone permission denied' : 'could not open the microphone');
+    result(false, tr(denied ? 'errors.micDenied' : 'errors.micFailed'));
     return;
   }
   chunks = [];
@@ -107,14 +112,14 @@ async function startRecording(): Promise<void> {
   } catch {
     releaseMic();
     setMode('idle');
-    result(false, 'recording is not supported here');
+    result(false, tr('errors.recordUnsupported'));
     return;
   }
   recorder.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
   recorder.onstop = () => { void send(); };
   recorder.start();
   setMode('recording');
-  show(`Listening — click to send to ${godName}`, 0);
+  show(tr('listening'), 0);
   stopTimer = setTimeout(stopRecording, MAX_RECORDING_MS);
 }
 
@@ -131,7 +136,7 @@ function cancelRecording(): void {
   chunks = [];
   releaseMic();
   setMode('idle');
-  show('Cancelled');
+  show(tr('cancelled'));
 }
 
 async function send(): Promise<void> {
@@ -140,13 +145,13 @@ async function send(): Promise<void> {
   releaseMic();
   const blob = new Blob(chunks, { type });
   chunks = [];
-  if (blob.size === 0) { setMode('idle'); result(false, 'nothing was recorded'); return; }
+  if (blob.size === 0) { setMode('idle'); result(false, tr('errors.nothingRecorded')); return; }
   setMode('busy');
-  show('Transcribing…', 0);
+  show(tr('transcribing'), 0);
   const r = await window.stapler.transcribe({ audio: await blob.arrayBuffer(), mimeType: type.split(';')[0] })
-    .catch((e: unknown) => ({ ok: false, error: String(e), text: undefined as string | undefined }));
+    .catch(() => ({ ok: false, code: 'unknown' }));
   setMode('idle');
-  result(r.ok, r.ok ? `Sent to ${godName}` : r.error || 'transcription failed');
+  result(r.ok, r.ok ? tr('sent') : failureText(tr, r));
 }
 
 function releaseMic(): void {
@@ -188,20 +193,16 @@ function result(ok: boolean, text: string): void {
   setTimeout(() => { delete stage.dataset.result; if (ok && mode === 'idle') void setOpen(false); }, ok ? 2500 : 6000);
 }
 
+/** Every label and tooltip, in the user's language. */
 function label(): void {
-  const text: Record<PuckActionId, string> = {
-    mic: `Dictate to ${godName}`,
-    screen: `Send a screenshot to ${godName}`,
-    camera: 'Camera — soon',
-    eye: 'Eye — soon'
-  };
-  for (const [id, b] of buttons) { b.title = text[id]; b.setAttribute('aria-label', text[id]); }
-  face.setAttribute('aria-label', 'Stapler');
+  for (const [id, b] of buttons) { const text = tr(id); b.title = text; b.setAttribute('aria-label', text); }
+  for (const s of soonBadges) s.textContent = tr('soon');
+  body.title = tr('drag');
+  face.setAttribute('aria-label', tr('face'));
 }
 
-function el(tag: string, cls: string, text?: string): HTMLElement {
+function el(tag: string, cls: string): HTMLElement {
   const n = document.createElement(tag);
   n.className = cls;
-  if (text) n.textContent = text;
   return n;
 }

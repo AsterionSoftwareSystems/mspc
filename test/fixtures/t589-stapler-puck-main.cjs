@@ -9,7 +9,8 @@
  * puck sent; the rules behind them are covered by test/t589-stapler.test.cjs.
  *
  *   --mode=on       Stapler on: surface, CSP, ring, face→open, screen, mic (fake device)
- *   --mode=off      NEGATIVE CONTROL: Stapler off → the mic is refused, nothing transcribed
+ *   --mode=off      NEGATIVE CONTROL: Stapler off → the mic is refused, nothing transcribed —
+ *                   and main hands the puck es-AR words, so its labels and messages are Spanish
  */
 const { app, BrowserWindow, ipcMain } = require('electron');
 require('./isolatedElectronUserData.cjs').isolateFixtureUserData('t589');
@@ -29,6 +30,9 @@ app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 
 const root = path.resolve(__dirname, '..', '..');
 const S = require('../load-ts.cjs')('src/shared/stapler.ts');
+// What the app window would resolve for an es-AR user named Michael (t-589 B).
+const esStapler = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/src/i18n/locales/es-AR.json'), 'utf8')).stapler;
+const ES_COPY = Object.fromEntries(S.flatCopyKeys(esStapler).map((k) => [k, k.split('.').reduce((o, p) => o[p], esStapler).replace(/\{\{godName\}\}/g, 'Michael')]));
 
 function buildPuck() {
   const esbuild = require('esbuild');
@@ -48,7 +52,7 @@ async function puckRun() {
   const calls = { hello: 0, transcribe: [], screenshot: 0, setExpanded: [], perms: [] };
   let win = null;
   const fromPuck = (evt) => !!win && evt.sender === win.webContents;
-  ipcMain.handle('stapler:hello', (evt) => { calls.hello++; return { godName: fromPuck(evt) ? 'Michael' : '' }; });
+  ipcMain.handle('stapler:hello', (evt) => { calls.hello++; return { godName: fromPuck(evt) ? 'Michael' : '', copy: mode === 'off' ? ES_COPY : null }; });
   ipcMain.handle('stapler:transcribe', (evt, arg) => {
     const a = arg || {};
     calls.transcribe.push({ fromPuck: fromPuck(evt), kind: Object.prototype.toString.call(a.audio), bytes: a.audio ? a.audio.byteLength : 0, mimeType: a.mimeType });
@@ -71,6 +75,8 @@ async function puckRun() {
   const note = () => ev("document.querySelector('.note').textContent");
   const waitFor = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(100); } return false; };
 
+  await waitFor(async () => calls.hello > 0, 3000);
+  await sleep(200); // let the labels take the delivered words
   const surface = await ev("({ stapler: Object.keys(window.stapler || {}).sort(), cth: typeof window.cth, req: typeof require, proc: typeof process })");
   const net = await ev(`new Promise((resolve) => {
     const v = [];
@@ -94,13 +100,15 @@ async function puckRun() {
   }
 
   await ev("document.querySelector('.act-mic').click()");
-  let recording = await waitFor(async () => (await ev("document.querySelector('.stage').dataset.mode")) === 'recording', 3000);
+  // Wait on the puck's own state, never on its words (they are in the user's language):
+  // recording, or an error result (whose note stays up 6 s — read it at once).
+  const stage = () => ev("({ m: document.querySelector('.stage').dataset.mode, r: document.querySelector('.stage').dataset.result || '' })");
+  await waitFor(async () => { const s = await stage(); return s.m === 'recording' || s.r === 'error'; }, 3000);
+  const recording = (await stage()).m === 'recording';
   if (recording) {
     await sleep(1200);
     await ev("document.querySelector('.act-mic').click()");
-    await waitFor(async () => calls.transcribe.length > 0 && /Sent/.test(await note()), 5000);
-  } else {
-    await waitFor(async () => /permission|could not/.test(await note()), 3000);
+    await waitFor(async () => calls.transcribe.length > 0 && (await stage()).r === 'ok', 5000);
   }
   const micNote = await note();
   result({ surface, net, ring, hello: calls.hello, setExpanded: calls.setExpanded, video, screenshot: calls.screenshot, screenNote, recording, transcribe: calls.transcribe, micNote, perms: calls.perms });
