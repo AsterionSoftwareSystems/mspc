@@ -136,7 +136,12 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // renderGodEngine (god's engine row, moved out of his roster row and gated), Office's dispatch section
 // wrapped `skin !== 'professional'` without the note that rendered nothing there, Select's optional
 // label, and the card's style consts (checked with a line diff).
-const PRE_T517A_SHA256 = '767c990527a4c7264621d0df439533734943e183e419b37c29de82c5b7a712b4'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
+// t-559 S3 (pure refactor): re-pinned. The reconstructions of 6cb0a54's file and of this one differ
+// by exactly two hunks: the row's controls block (153 lines) replaced by one <AgentFloorControls …/>
+// call, and that component inserted before ArchivedSection with the SAME block inside (dedented
+// 6 spaces, lastTool[a.id] passed in as lastToolName; checked verbatim). Both skins render
+// byte-identically (t559-s3-agent-controls.test.cjs pins six renders).
+const PRE_T517A_SHA256 = 'b08d859a444e9d80f905ac68fcf29e6357b3be7a92ea25c4406649a271d492bf'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
 
 function reconstructPreT517a(source) {
   let s = source;

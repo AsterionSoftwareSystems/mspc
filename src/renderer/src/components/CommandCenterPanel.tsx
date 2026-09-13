@@ -1177,159 +1177,16 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
                 </>
               );
             })()}
-            {/* Live telemetry (folded in from the old Fleet tab) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {hasSpark ? (
-                <span style={{ flex: 1, minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{rateLabel}</span>
-                  <Sparkline series={sparkSeries} />
-                </span>
-              ) : (
-                <span style={{ flex: 1 }} />
-              )}
-              {lastTool[a.id] && (
-                <span style={{
-                  fontSize: 10, lineHeight: '14px', padding: '0 5px', flexShrink: 0,
-                  background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-700)'
-                }}>{lastTool[a.id]}</span>
-              )}
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('commandCenter.budget')}</span>
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', width: 56, textAlign: 'right' }}>{fmtTokens(tokens)}</span>
-              <div
-                title={t('commandCenter.meterTitle', {
-                  used: tokens.toLocaleString(),
-                  limit: denom.toLocaleString(),
-                  note: agentCap ? t('commandCenter.agentLimit') : t('commandCenter.floorBudget')
-                })}
-                style={{ width: 96, height: 8, background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', flexShrink: 0 }}
-              >
-                <div style={{ width: `${pct}%`, height: '100%', background: meterColor }} />
-              </div>
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{pct}%</span>
-            </div>
-            {/* Context window — the SAME exact statusLine-fed numbers as the
-                avatar-card gauge (tokens currently in the window vs the real
-                200k/1M size). Distinct from the cumulative budget meter above,
-                which keeps growing forever and pins at 100% — that one is
-                spend, this one is headroom before compaction. */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ flex: 1 }} />
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('commandCenter.ctx')}</span>
-              {a.contextTokens !== undefined && a.contextLimit ? (() => {
-                const cpct = Math.min(100, Math.round((a.contextTokens! / a.contextLimit!) * 100));
-                const ccolor = cpct >= 88 ? 'var(--cth-coral)' : cpct >= 75 ? 'var(--cth-lemon)' : `var(--cth-${a.accent})`;
-                return (
-                  <>
-                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', width: 56, textAlign: 'right' }}>
-                      {fmtTokens(a.contextTokens!)}
-                    </span>
-                    <div
-                      title={t('commandCenter.contextTitle', {
-                        used: a.contextTokens!.toLocaleString(),
-                        limit: a.contextLimit!.toLocaleString(),
-                        pct: cpct
-                      })}
-                      style={{ width: 96, height: 8, background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', flexShrink: 0 }}
-                    >
-                      <div style={{ width: `${cpct}%`, height: '100%', background: ccolor }} />
-                    </div>
-                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{cpct}%</span>
-                  </>
-                );
-              })() : (
-                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-300)' }}>
-                  {t('commandCenter.noStatusTick')}
-                </span>
-              )}
-            </div>
-            {/* Non-god agents get the cross-provider model picker + restart controls
-                here. The GOD agent's model lives in the engine row below
-                (provider+model+apply), so we DON'T render this second selector for
-                it — one model picker, not two. */}
-            {!a.isGod && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Select
-                value={encodeProviderModel(agentProvider, a.model)}
-                disabled={restarting === a.id}
-                onChange={(value) => {
-                  const choice = decodeProviderModel(value);
-                  if (!choice) return;
-                  // Switching model within the SAME provider continues the
-                  // conversation — that's the whole point of switching mid-task
-                  // ("this got hard, go up a tier"), and starting fresh threw
-                  // away the context that made the switch necessary.
-                  // `resume` is best-effort: restartWithModel already refuses it
-                  // across providers, and falls back to a fresh session when no
-                  // session id or transcript is recorded.
-                  void restartWithModel(a, choice.model, {
-                    provider: choice.provider,
-                    resume: choice.provider === agentProvider,
-                    resumeOptional: true
-                  });
-                }}
-              >
-                {(!agentPreset.supportsModel || !currentModelKnown) && (
-                  <option value={encodeProviderModel(agentProvider, a.model)}>
-                    {agentPreset.label} · {a.model ?? 'current'}
-                  </option>
-                )}
-                {modelProvidersForAgent(a.isGod).map((preset) => (
-                  <optgroup key={preset.id} label={preset.label}>
-                    {modelsForProvider(preset.id).map((model) => {
-                      // `defaultModel` is a Claude model id, so it can only mark
-                      // an entry in the Claude group.
-                      const isHarnessDefault = preset.id === 'claude'
-                        && !!defaultModel && model.id === defaultModel;
-                      return (
-                        <option
-                          key={`${preset.id}:${model.id ?? 'cli-default'}`}
-                          value={encodeProviderModel(preset.id, model.id)}
-                        >
-                          {model.label}{isHarnessDefault ? ' · default' : ''}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                ))}
-              </Select>
-              <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
-                {restarting === a.id
-                  ? t('common.restarting')
-                  : t('commandCenter.modelRestarts', { provider: agentPreset.label })}
-              </span>
-              {/* Restart & Continue — kill + respawn keeping the SAME model and
-                  resuming the prior conversation (--resume). Use this to redraw a
-                  garbled TUI (e.g. after dragging the window across displays)
-                  without losing the thread. */}
-              {providerCanResume(agentProvider) && <>
-                <span style={{ flex: 1 }} />
-                <PixelButton
-                  variant="secondary"
-                  size="sm"
-                  disabled={restarting === a.id}
-                  onClick={() => restartWithModel(a, a.model, { resume: true })}
-                >
-                  <span title={t('commandCenter.restartContinueTitle')}>
-                    {t('commandCenter.restartContinue')}
-                  </span>
-                </PixelButton>
-              </>}
-            </div>
-            )}
-            {restartErrors[a.id] && (
-              <div style={{ fontSize: 11, color: 'var(--cth-coral)' }}>
-                {restartErrors[a.id]}
-                {/* t-524 stage 4: its folder is gone and nothing was stopped: change it here. */}
-                {folderGone[a.id] && (
-                  <PixelButton variant="ghost" size="sm" onClick={() => setRecoverFor(a)}>
-                    {t('commandCenter.restartChangeFolder')}
-                  </PixelButton>
-                )}
-                {recoverFor?.id === a.id && <RecoverAgentModal agent={a} onClose={() => setRecoverFor(null)} />}
-              </div>
-            )}
-            {/* t-559 S2: under Pro god's engine lives behind the orchestrator card's Edit. */}
-            {a.isGod && skin !== 'professional' && renderGodEngine(a)}
+            {/* t-559 S3 (pure refactor): the row's controls as one component; stage 4's Edit hosts it. */}
+            <AgentFloorControls
+              a={a} skin={skin}
+              hasSpark={hasSpark} rateLabel={rateLabel} sparkSeries={sparkSeries} lastToolName={lastTool[a.id]}
+              tokens={tokens} denom={denom} agentCap={agentCap} pct={pct} meterColor={meterColor}
+              agentProvider={agentProvider} agentPreset={agentPreset} currentModelKnown={currentModelKnown}
+              defaultModel={defaultModel} restarting={restarting} restartWithModel={restartWithModel}
+              restartErrors={restartErrors} folderGone={folderGone} recoverFor={recoverFor} setRecoverFor={setRecoverFor}
+              renderGodEngine={renderGodEngine}
+            />
           </div>
           );
         })}
@@ -1469,6 +1326,194 @@ function AgentsPageHeader({ subtitle, query, onQuery, onAdd }: {
         {t('fullscreenTerminal.addAgent')}
       </PixelButton>
     </div>
+  );
+}
+
+// ─── t-559 S3: one agent's floor controls ────────────────────────────────────
+
+/** FloorTab's restartWithModel, as AgentFloorControls receives it. */
+type RestartWithModel = (
+  a: Agent,
+  model: string | undefined,
+  opts?: { resume?: boolean; provider?: AgentProvider; resumeOptional?: boolean }
+) => Promise<void>;
+
+/** t-559 S3 (pure refactor): one agent's floor controls, lifted out of FloorTab's roster
+ *  row so stage 4 can host them behind a card's Edit. They are the live telemetry (rate,
+ *  last tool, budget meter), the context row, the model picker with restart and
+ *  continue, the restart error with its folder recovery, and god's engine row. The
+ *  markup is unchanged in both skins. All state and handlers stay in FloorTab and
+ *  arrive as props; the numbers are the row's own. */
+function AgentFloorControls({
+  a, skin, hasSpark, rateLabel, sparkSeries, lastToolName, tokens, denom, agentCap, pct, meterColor,
+  agentProvider, agentPreset, currentModelKnown, defaultModel, restarting, restartWithModel,
+  restartErrors, folderGone, recoverFor, setRecoverFor, renderGodEngine
+}: {
+  a: Agent; skin: string; hasSpark: boolean; rateLabel: string; sparkSeries: number[]; lastToolName: string | undefined;
+  tokens: number; denom: number; agentCap: number | undefined; pct: number; meterColor: string;
+  agentProvider: AgentProvider; agentPreset: ReturnType<typeof providerPreset>; currentModelKnown: boolean;
+  defaultModel: string | undefined; restarting: string | null; restartWithModel: RestartWithModel;
+  restartErrors: Record<string, string>; folderGone: Record<string, string>;
+  recoverFor: Agent | null; setRecoverFor: (a: Agent | null) => void;
+  renderGodEngine: (a: Agent) => React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {/* Live telemetry (folded in from the old Fleet tab) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {hasSpark ? (
+          <span style={{ flex: 1, minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{rateLabel}</span>
+            <Sparkline series={sparkSeries} />
+          </span>
+        ) : (
+          <span style={{ flex: 1 }} />
+        )}
+        {lastToolName && (
+          <span style={{
+            fontSize: 10, lineHeight: '14px', padding: '0 5px', flexShrink: 0,
+            background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-700)'
+          }}>{lastToolName}</span>
+        )}
+        <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('commandCenter.budget')}</span>
+        <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', width: 56, textAlign: 'right' }}>{fmtTokens(tokens)}</span>
+        <div
+          title={t('commandCenter.meterTitle', {
+            used: tokens.toLocaleString(),
+            limit: denom.toLocaleString(),
+            note: agentCap ? t('commandCenter.agentLimit') : t('commandCenter.floorBudget')
+          })}
+          style={{ width: 96, height: 8, background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', flexShrink: 0 }}
+        >
+          <div style={{ width: `${pct}%`, height: '100%', background: meterColor }} />
+        </div>
+        <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{pct}%</span>
+      </div>
+      {/* Context window — the SAME exact statusLine-fed numbers as the
+          avatar-card gauge (tokens currently in the window vs the real
+          200k/1M size). Distinct from the cumulative budget meter above,
+          which keeps growing forever and pins at 100% — that one is
+          spend, this one is headroom before compaction. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <span style={{ flex: 1 }} />
+        <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('commandCenter.ctx')}</span>
+        {a.contextTokens !== undefined && a.contextLimit ? (() => {
+          const cpct = Math.min(100, Math.round((a.contextTokens! / a.contextLimit!) * 100));
+          const ccolor = cpct >= 88 ? 'var(--cth-coral)' : cpct >= 75 ? 'var(--cth-lemon)' : `var(--cth-${a.accent})`;
+          return (
+            <>
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', width: 56, textAlign: 'right' }}>
+                {fmtTokens(a.contextTokens!)}
+              </span>
+              <div
+                title={t('commandCenter.contextTitle', {
+                  used: a.contextTokens!.toLocaleString(),
+                  limit: a.contextLimit!.toLocaleString(),
+                  pct: cpct
+                })}
+                style={{ width: 96, height: 8, background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', flexShrink: 0 }}
+              >
+                <div style={{ width: `${cpct}%`, height: '100%', background: ccolor }} />
+              </div>
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{cpct}%</span>
+            </>
+          );
+        })() : (
+          <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-300)' }}>
+            {t('commandCenter.noStatusTick')}
+          </span>
+        )}
+      </div>
+      {/* Non-god agents get the cross-provider model picker + restart controls
+          here. The GOD agent's model lives in the engine row below
+          (provider+model+apply), so we DON'T render this second selector for
+          it — one model picker, not two. */}
+      {!a.isGod && (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <Select
+          value={encodeProviderModel(agentProvider, a.model)}
+          disabled={restarting === a.id}
+          onChange={(value) => {
+            const choice = decodeProviderModel(value);
+            if (!choice) return;
+            // Switching model within the SAME provider continues the
+            // conversation — that's the whole point of switching mid-task
+            // ("this got hard, go up a tier"), and starting fresh threw
+            // away the context that made the switch necessary.
+            // `resume` is best-effort: restartWithModel already refuses it
+            // across providers, and falls back to a fresh session when no
+            // session id or transcript is recorded.
+            void restartWithModel(a, choice.model, {
+              provider: choice.provider,
+              resume: choice.provider === agentProvider,
+              resumeOptional: true
+            });
+          }}
+        >
+          {(!agentPreset.supportsModel || !currentModelKnown) && (
+            <option value={encodeProviderModel(agentProvider, a.model)}>
+              {agentPreset.label} · {a.model ?? 'current'}
+            </option>
+          )}
+          {modelProvidersForAgent(a.isGod).map((preset) => (
+            <optgroup key={preset.id} label={preset.label}>
+              {modelsForProvider(preset.id).map((model) => {
+                // `defaultModel` is a Claude model id, so it can only mark
+                // an entry in the Claude group.
+                const isHarnessDefault = preset.id === 'claude'
+                  && !!defaultModel && model.id === defaultModel;
+                return (
+                  <option
+                    key={`${preset.id}:${model.id ?? 'cli-default'}`}
+                    value={encodeProviderModel(preset.id, model.id)}
+                  >
+                    {model.label}{isHarnessDefault ? ' · default' : ''}
+                  </option>
+                );
+              })}
+            </optgroup>
+          ))}
+        </Select>
+        <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+          {restarting === a.id
+            ? t('common.restarting')
+            : t('commandCenter.modelRestarts', { provider: agentPreset.label })}
+        </span>
+        {/* Restart & Continue — kill + respawn keeping the SAME model and
+            resuming the prior conversation (--resume). Use this to redraw a
+            garbled TUI (e.g. after dragging the window across displays)
+            without losing the thread. */}
+        {providerCanResume(agentProvider) && <>
+          <span style={{ flex: 1 }} />
+          <PixelButton
+            variant="secondary"
+            size="sm"
+            disabled={restarting === a.id}
+            onClick={() => restartWithModel(a, a.model, { resume: true })}
+          >
+            <span title={t('commandCenter.restartContinueTitle')}>
+              {t('commandCenter.restartContinue')}
+            </span>
+          </PixelButton>
+        </>}
+      </div>
+      )}
+      {restartErrors[a.id] && (
+        <div style={{ fontSize: 11, color: 'var(--cth-coral)' }}>
+          {restartErrors[a.id]}
+          {/* t-524 stage 4: its folder is gone and nothing was stopped: change it here. */}
+          {folderGone[a.id] && (
+            <PixelButton variant="ghost" size="sm" onClick={() => setRecoverFor(a)}>
+              {t('commandCenter.restartChangeFolder')}
+            </PixelButton>
+          )}
+          {recoverFor?.id === a.id && <RecoverAgentModal agent={a} onClose={() => setRecoverFor(null)} />}
+        </div>
+      )}
+      {/* t-559 S2: under Pro god's engine lives behind the orchestrator card's Edit. */}
+      {a.isGod && skin !== 'professional' && renderGodEngine(a)}
+    </>
   );
 }
 

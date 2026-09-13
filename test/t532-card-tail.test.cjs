@@ -45,7 +45,10 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // ONLY by t-559 S2's hunks: the orchestrator card around the stat-cards, FloorTab exported, the Edit
 // state, the card's consts and renderGodEngine, god's engine row gated out of his Pro roster row, Office's
 // dispatch section wrapped without its null-rendering note, Select's optional label, the style consts.
-const PRE_T532_SHA256 = 'cd7821d5fd7db352f15a139549a02432c8e4c8407e0b3f756b599f044eeb1bb1';
+// t-559 S3 (pure refactor): re-pinned. strip(6cb0a54's file) and strip(this file) differ by exactly
+// two hunks: the row's controls block replaced by one <AgentFloorControls …/> call, and the component
+// holding the same block (dedented, lastToolName passed in; checked verbatim).
+const PRE_T532_SHA256 = '4dafbfc8266dbc7a29915609dd26a1557682a5900017f3ca9c48a275124a393c';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';
