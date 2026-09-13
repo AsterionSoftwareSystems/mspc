@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Stapler</title>
+    <!-- t-589: the puck talks to nothing but main, through its own preload
+         (src/preload/stapler.ts). No network at all: connect-src 'none'. The mic
+         stream is captured here and handed to main as bytes; main is the only side
+         that reaches the transcriber. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src mediastream: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'" />
+  </head>
+  <body>
+    <div id="stapler"></div>
+    <script type="module" src="./src/puck/main.ts"></script>
+  </body>
+</html>

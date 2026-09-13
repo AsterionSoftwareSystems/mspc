@@ -72,6 +72,7 @@ import {
   appendTriggerHistory, clearTriggerHistory, listTriggerHistory, updateTriggerHistory
 } from './triggerHistory';
 import { transcribeWithGroq, DEFAULT_GROQ_MODEL } from './freeflow';
+import { initStapler } from './stapler';
 import { registerRealtimeIpc } from './realtime';
 import { registerRealtimeActionIpc } from './realtimeActions';
 import { initCompletionWatcher } from './realtimeCompletionWatcher';
@@ -5899,6 +5900,15 @@ app.whenReady().then(() => {
   // off, the app keeps Electron's default menu — zero behavior change.
   if (readConfig().multiWindow) installAppMenu();
   createWindow();
+  // t-589: the Stapler puck (off by default); everything about it lives in ./stapler.
+  initStapler({
+    appWindows: () => [...allWindows].sort((a, b) => Number(b === mainWindow) - Number(a === mainWindow)),
+    hiveRoot: () => hive.root(),
+    godName: () => { const reg = hive.registry(); return resolveGodName(reg.agents[reg.godId ?? 'god']?.name); },
+    isDev,
+    getKv: (k) => persist.getKv(k),
+    setKv: (k, v) => persist.setKv(k, v)
+  });
   // Auto-start the Slack webhook server when configured. Best-effort: a tunnel
   // failure (offline) is logged, not fatal. The tunnel URL is ephemeral and
   // changes per restart, so the user re-pastes it via Settings → Start.

@@ -62,6 +62,7 @@ const OfficeFloor = lazy(() =>
   import('@/scene/office/OfficeFloor').then((m) => ({ default: m.OfficeFloor }))
 );
 import { useHoldOptionToTalk } from '@/freeflow/holdOption';
+import { useStaplerInbox } from '@/stapler/useStaplerInbox';
 import brandLogo from '@brand/logo.png?url';
 import { FORK_NAME } from '@shared/fork';
 
@@ -186,6 +187,9 @@ export function App() {
   // for whichever agent the user is viewing; gated on the flag, terminal-safe
   // (solo-hold threshold, aborts on any other key). See freeflow/holdOption.ts.
   useHoldOptionToTalk();
+
+  // t-589: a Stapler capture arrives from main → queue it for Michael (stapler/useStaplerInbox.ts).
+  useStaplerInbox();
 
   // Config subscription — the copy loaded above would otherwise go stale the
   // moment anything saves a setting.

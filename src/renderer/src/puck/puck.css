@@ -1,0 +1,123 @@
+/* t-589 — the Stapler puck. Our own art: a yellow face with a darker rim you drag it by. */
+:root {
+  --puck-yellow: #f5c542;
+  --puck-rim: #3a2a12;
+  --puck-ink: #1a1320;
+  --puck-paper: #fff8e7;
+  --puck-red: #c8323c;
+  --puck-green: #2f8f4e;
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font: 12px/1.3 "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+
+#stapler, .stage { position: absolute; inset: 0; }
+
+/* The rim moves the window; everything clickable opts out. */
+.body {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 60px; height: 60px;
+  margin: -30px 0 0 -30px;
+  border-radius: 50%;
+  background: var(--puck-rim);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+
+.face {
+  -webkit-app-region: no-drag;
+  position: absolute;
+  inset: 7px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--puck-yellow);
+  cursor: pointer;
+  padding: 0;
+  animation: breathe 4s ease-in-out infinite;
+}
+.face:focus-visible { outline: 2px solid var(--puck-paper); outline-offset: 2px; }
+
+.eye {
+  position: absolute; top: 15px;
+  width: 6px; height: 8px;
+  border-radius: 3px;
+  background: var(--puck-ink);
+  animation: blink 5s infinite;
+}
+.eye.l { left: 13px; }
+.eye.r { right: 13px; }
+.mouth {
+  position: absolute; left: 50%; bottom: 11px;
+  width: 12px; height: 5px; margin-left: -6px;
+  border-bottom: 2px solid var(--puck-ink);
+  border-radius: 0 0 8px 8px;
+}
+
+.stage[data-mode="recording"] .face { background: var(--puck-red); animation: pulse 1s ease-in-out infinite; }
+.stage[data-mode="recording"] .eye { background: var(--puck-paper); }
+.stage[data-mode="recording"] .mouth { border-color: var(--puck-paper); }
+.stage[data-mode="busy"] .face { animation: none; opacity: 0.75; cursor: progress; }
+.stage[data-result="ok"] .body { box-shadow: 0 0 0 3px var(--puck-green); }
+.stage[data-result="error"] .body { box-shadow: 0 0 0 3px var(--puck-red); }
+
+/* The ring: four buttons on a circle around the face, only while open. */
+.ring { position: absolute; inset: 0; pointer-events: none; }
+.act {
+  -webkit-app-region: no-drag;
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 40px; height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 2px solid var(--puck-rim);
+  border-radius: 50%;
+  background: var(--puck-paper);
+  color: var(--puck-ink);
+  cursor: pointer;
+  opacity: 0;
+  transform: translate(0, 0) scale(0.4);
+  transition: transform 160ms ease-out, opacity 160ms ease-out;
+}
+.act svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.act:hover:not(:disabled) { background: var(--puck-yellow); }
+.act:disabled { cursor: default; color: #9a8f86; border-color: #9a8f86; }
+.act.on { background: var(--puck-red); color: var(--puck-paper); border-color: var(--puck-red); }
+.soon {
+  position: absolute; left: 50%; bottom: -9px;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--puck-rim);
+  color: var(--puck-paper);
+  font-size: 9px; line-height: 13px;
+}
+
+.stage.open .ring { pointer-events: auto; }
+.stage.open .act { opacity: 1; }
+.stage.open .act-mic    { transform: translate(-50px, -50px); }
+.stage.open .act-camera { transform: translate(50px, -50px); }
+.stage.open .act-screen { transform: translate(-50px, 50px); }
+.stage.open .act-eye    { transform: translate(50px, 50px); }
+
+/* A short status line, shown only with the ring open (the closed puck is too small). */
+.note {
+  position: absolute; left: 6px; right: 6px; bottom: 2px;
+  text-align: center;
+  color: var(--puck-paper);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  display: none;
+}
+.stage.open .note { display: block; }
+
+@keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .face, .eye { animation: none; } .act { transition: none; } }

@@ -57,9 +57,13 @@ function keepsMenu(sources) {
   return sources.every(([, s]) => !/setApplicationMenu\(\s*null\s*\)|\.removeMenu\(\)|\.setMenu\(\s*null\s*\)/.test(code(s)));
 }
 
-test('t539: every app window is built by createWindow (one BrowserWindow constructor in src/main), and no child window opens', () => {
+test('t539: every app window is built by createWindow (the only other BrowserWindow in src/main is the frameless Stapler puck), and no child window opens', () => {
   const ctors = mainSources().flatMap(([f, s]) => (s.match(/new BrowserWindow\(/g) || []).map(() => f));
-  assert.deepEqual(ctors, ['src/main/index.ts'], 'a second constructor would need the same treatment');
+  // t-589: the one other constructor is the Stapler puck, an overlay built from puckWindowOptions with
+  // frame: false — it has no menu bar to hide, and it is not an app window (createWindow never builds it).
+  assert.deepEqual([...ctors].sort(), ['src/main/index.ts', 'src/main/stapler.ts'], 'a further constructor would need the same treatment');
+  assert.match(read('src/main/stapler.ts'), /new BrowserWindow\(puckWindowOptions\(/);
+  assert.match(read('src/shared/stapler.ts'), /\n    frame: false,\n/);
   assert.ok(createWindowBody(INDEX).includes('new BrowserWindow({'));
   const handler = INDEX.slice(INDEX.indexOf('setWindowOpenHandler('), INDEX.indexOf('});', INDEX.indexOf('setWindowOpenHandler(')));
   assert.match(handler, /return \{ action: 'deny' \};/);

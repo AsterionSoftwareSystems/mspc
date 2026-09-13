@@ -327,6 +327,8 @@ export interface HarnessConfig {
   freeflowEnabled?: boolean;
   groqApiKey?: string;
   freeflowModel?: string;
+  /** t-589: the Stapler puck (default off). */
+  staplerEnabled?: boolean;
   /** Realtime Michael voice loop — true ONLY while a session holds the mic
    *  (renderer session sets it at start()/stop()); the main mic permission gate
    *  reads it. Default off. */
@@ -1066,6 +1068,14 @@ const api = {
   },
 
   // ─── Quit confirmation ───────────────────────────────────────────────────
+  /** t-589: main asks this window to queue a Stapler capture for Michael (useStaplerInbox.ts). */
+  onStaplerDeliver: (cb: (req: { nonce: number; body: string }) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, req: { nonce: number; body: string }) => cb(req);
+    ipcRenderer.on('stapler:deliver', listener);
+    return () => ipcRenderer.removeListener('stapler:deliver', listener);
+  },
+  staplerDelivered: (reply: { nonce: number; ok: boolean; noMichael?: boolean; error?: string }): void =>
+    ipcRenderer.send('stapler:delivered', reply),
   onCloseRequested: (cb: (info: { ptyCount: number }) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, info: { ptyCount: number }) => cb(info);
     ipcRenderer.on('app:closeRequested', listener);
