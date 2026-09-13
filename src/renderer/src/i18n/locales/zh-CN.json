@@ -310,7 +310,9 @@
       },
       "loggingIn": "Logging in to {{label}}… complete it in the terminal below, then close this.",
       "loginFailed": "could not start login",
-      "machineWideNote": "These states reflect the machine-wide login. An agent with its own private config folder (Codex, Kimi, Pi, OpenCode) may be logged in there even when this shows logged out, or vice versa."
+      "machineWideNote": "These states reflect the machine-wide login. An agent with its own private config folder (Codex, Kimi, Pi, OpenCode) may be logged in there even when this shows logged out, or vice versa.",
+      "plan": "套餐",
+      "planTip": "熔断器和每个代理的说明都依据此套餐。"
     },
     "autonomy": {
       "autonomy": "自主权",

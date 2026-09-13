@@ -46,6 +46,7 @@ import {
 } from './git';
 import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask } from './hive';
 import { HookServer } from './hooks';
+import { UsageWindowStore } from './usageWindows';
 import { CircuitBreaker, type BreakerInput } from './breaker';
 import type { UsageProvider } from './usage';
 import { MemoryManager } from './memory';
@@ -379,6 +380,9 @@ function standingGoalFromRoster(agentId: string): string | null {
 const workerWake = new WorkerWakeWatchdog();
 // HookServer needs BOTH: Oscar's control registry (HITL pause/gate/steer/halt via
 // hook returns) AND Jim's breaker (feed recordToolUse on each PostToolUse).
+// t-583 S1: each Claude account's real usage window (statusLine rate_limits) →
+// <hive>/usage.json, rewritten only when an account's numbers change.
+const usageWindows = new UsageWindowStore(() => hive.root());
 const hookServer = new HookServer(
   hive,
   () => liveWebContents(),
@@ -386,7 +390,8 @@ const hookServer = new HookServer(
   control,
   breaker,
   standingGoalFromRoster,
-  (agentId, event, message) => workerWake.noteHook(agentId, event, message)
+  (agentId, event, message) => workerWake.noteHook(agentId, event, message),
+  usageWindows
 );
 const memory = new MemoryManager(
   () => readConfig().harnessHome,

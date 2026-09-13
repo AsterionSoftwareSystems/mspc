@@ -3369,6 +3369,10 @@ process.stdin.on('end', () => {
     // then forward the payload to the harness fire-and-forget so the agent
     // card's context gauge updates push-based, with the EXACT window size.
     payload.hook_event_name = 'Status';
+    // t-583: which Claude account this CLI runs on (its CLAUDE_CONFIG_DIR — a path,
+    // never a token), so the harness keys the account's usage window. Unset = the
+    // CLI's own default login.
+    if (process.env.CLAUDE_CONFIG_DIR) payload.claude_config_dir = process.env.CLAUDE_CONFIG_DIR;
     const cw = payload.context_window || {};
     const used = cw.total_input_tokens, size = cw.context_window_size;
     if (typeof used === 'number' && typeof size === 'number' && size > 0) {

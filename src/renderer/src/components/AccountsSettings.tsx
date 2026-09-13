@@ -4,6 +4,8 @@ import { PixelButton } from './PixelButton';
 import { PtyTerminalView } from './PtyTerminalView';
 import { disposeTerminal } from './terminalPool';
 import { ClaudeAccountsSettings, loginBadgeStyle } from './ClaudeAccountsSettings';
+import { PlanSelect, savePlan } from './PlanSelect';
+import { planAccountKey } from '@shared/providerPlans';
 import { AGENT_PROVIDER_PRESETS, type HarnessConfig } from '@/store/config';
 import { classifyEngineAvailability } from '@shared/engineAvailability';
 import type { AgentProvider } from '@shared/agentProvider';
@@ -55,6 +57,10 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
   const [statuses, setStatuses] = useState<ProviderAccountStatus[] | null>(null);
   const [tools, setTools] = useState<Awaited<ReturnType<typeof window.cth.toolsStatus>> | null>(null);
   const [error, setError] = useState('');
+  const [plans, setPlans] = useState<Record<string, string>>(config.providerPlans ?? {});
+  const choosePlan = async (key: string, id: string) => {
+    try { setPlans(await savePlan(key, id)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
   const [loginFor, setLoginFor] = useState<{ provider: AgentProvider; label: string; ptyId: string; hintKey?: string } | null>(null);
   const loginForRef = useRef(loginFor);
   loginForRef.current = loginFor;
@@ -136,6 +142,7 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
                   ) : (
                     <span style={loginBadgeStyle('missing-dir')}>{t('settings.accounts.notInstalled')}</span>
                   )}
+                  <PlanSelect provider={p.id} planKey={planAccountKey(p.id)} plans={plans} onChange={(k, id) => void choosePlan(k, id)} />
                 </div>
                 {!installed && availability.installCommand && (
                   <code style={{

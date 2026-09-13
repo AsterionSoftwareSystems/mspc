@@ -4,6 +4,8 @@ import { PixelButton } from './PixelButton';
 import { PtyTerminalView } from './PtyTerminalView';
 import { disposeTerminal } from './terminalPool';
 import type { HarnessConfig } from '@/store/config';
+import { planAccountKey } from '@shared/providerPlans';
+import { PlanSelect, savePlan } from './PlanSelect';
 import type { ClaudeProfilesListing, LoginState } from '../../../preload';
 import { useAppSkin } from '@/design/skin';
 
@@ -59,13 +61,17 @@ export function loginBadgeStyle(state: LoginState): CSSProperties {
   };
 }
 
-export function ClaudeAccountsSettings({ config: _config }: { config: HarnessConfig }) {
+export function ClaudeAccountsSettings({ config }: { config: HarnessConfig }) {
   const { t } = useTranslation();
   const skin = useAppSkin();
   const [listing, setListing] = useState<ClaudeProfilesListing | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
+  const [plans, setPlans] = useState<Record<string, string>>(config.providerPlans ?? {});
+  const choosePlan = async (key: string, id: string) => {
+    try { setPlans(await savePlan(key, id)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
   // The account currently mid-login: its ephemeral `claude /login` PTY is
   // shown inline (a real terminal — /login prints a URL/code to interact
   // with) until it exits, then this closes itself and the list re-probes.
@@ -173,6 +179,7 @@ export function ClaudeAccountsSettings({ config: _config }: { config: HarnessCon
         <span style={loginBadgeStyle(listing.builtin.login)}>
           {t(`settings.claudeAccounts.login.${listing.builtin.login}`)}
         </span>
+        <PlanSelect provider="claude" planKey={planAccountKey('claude')} plans={plans} onChange={(k, id) => void choosePlan(k, id)} />
       </div>
 
       {listing.profiles.length === 0 ? (
@@ -194,6 +201,7 @@ export function ClaudeAccountsSettings({ config: _config }: { config: HarnessCon
                   {p.label}{p.isDefault ? ` (${t('settings.claudeAccounts.isDefault')})` : ''}
                 </span>
                 <span style={loginBadgeStyle(p.login)}>{t(`settings.claudeAccounts.login.${p.login}`)}</span>
+                <PlanSelect provider="claude" planKey={planAccountKey('claude', p.id)} plans={plans} onChange={(k, id) => void choosePlan(k, id)} />
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(p.id, p.label)}>

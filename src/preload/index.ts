@@ -358,6 +358,8 @@ export interface HarnessConfig {
   claudeProfiles?: ClaudeProfile[];
   /** The account new agents get; unset = the CLI's own login. */
   defaultClaudeProfileId?: string;
+  /** Plan per provider account (t-583). Mirrors main. */
+  providerPlans?: Record<string, string>;
 }
 
 export interface MemoryStatus {

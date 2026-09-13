@@ -149,6 +149,8 @@ export interface HarnessConfig {
   /** The account new agents get. Unset = the CLI's own login (~/.claude).
    *  Mirrors src/main/config.ts. */
   defaultClaudeProfileId?: string;
+  /** Plan per provider account (t-583), keyed `claude:<profileId|default>` or the provider id. Mirrors main. */
+  providerPlans?: Record<string, string>;
   /** Legacy single-webhook fields (mirrors src/main/config.ts, where they are
    *  deprecated in favour of `webhookTriggers` but still read until the server is
    *  rewired). Declared here so the surfaces that show them can stop widening this

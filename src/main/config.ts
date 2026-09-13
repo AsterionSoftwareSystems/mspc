@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
+import { sanitizeProviderPlans } from '../shared/providerPlans';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
@@ -435,6 +436,13 @@ export interface HarnessConfig {
   claudeProfiles?: ClaudeProfile[];
   /** The account new agents get. Unset = the CLI's own login (~/.claude). */
   defaultClaudeProfileId?: string;
+
+  // ─── Plans (t-583) ─────────────────────────────────────────────────────────
+  /** The plan each provider account is on, keyed `claude:<profileId|default>` or
+   *  the provider id; values are plan ids from shared/providerPlans.ts. An unset
+   *  key falls back to DEFAULT_PROVIDER_PLANS (Nicolás's plans). Plan ids only —
+   *  writeConfig drops anything else. */
+  providerPlans?: Record<string, string>;
 }
 
 const DEFAULTS: HarnessConfig = {
@@ -787,6 +795,8 @@ function persistConfig(next: HarnessConfig): HarnessConfig {
 export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
   const current = readConfig();
   const next: HarnessConfig = { ...current, ...patch };
+  // t-583: plans are ids from a fixed catalog; anything else is dropped at the boundary.
+  if (patch.providerPlans !== undefined) next.providerPlans = sanitizeProviderPlans(patch.providerPlans);
   // GOD ELIGIBILITY, at the boundary — not in the pickers, which is where it was.
   // `isGodEligible` used to have exactly one consumer (modelProvidersForAgent, the
   // per-agent MODEL dropdown) while all three places that actually CHOOSE a god

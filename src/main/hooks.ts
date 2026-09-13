@@ -19,6 +19,8 @@ import type { ControlRegistry } from './control';
 import type { CircuitBreaker } from './breaker';
 import { estimateCostUsd } from './pricing';
 import { validateHookEvent } from '../shared/hookEvents';
+import { claudeAccountIdForDir, planAccountKey, resolvePlan } from '../shared/providerPlans';
+import { parseRateLimits, type UsageWindowStore } from './usageWindows';
 
 interface HookPayload {
   hook_event_name?: string;
@@ -27,6 +29,10 @@ interface HookPayload {
   transcript_path?: string;
   /** Status-line payloads only: the session's live context accounting. */
   context_window?: { total_input_tokens?: number; context_window_size?: number };
+  /** Status-line payloads only (t-583): the ACCOUNT's usage window, and the
+   *  CLAUDE_CONFIG_DIR the CLI runs with (a path — never a token; the shim adds it). */
+  rate_limits?: unknown;
+  claude_config_dir?: string;
   cwd?: string;
   tool_name?: string;
   tool_input?: unknown;
@@ -75,7 +81,10 @@ export class HookServer {
     /** Optional observer of every hook boundary (agentId, event, message). The
      *  worker inbox-wake watchdog (workerWake.ts) feeds on this to learn when an
      *  agent is parked on a permission/HITL prompt so it never types into it. */
-    private onEvent?: (agentId: string | undefined, event: string, message: string | undefined) => void
+    private onEvent?: (agentId: string | undefined, event: string, message: string | undefined) => void,
+    /** t-583 S1: each Claude account's real usage window → <hive>/usage.json.
+     *  Optional so tests (and a hive-less run) can omit it. */
+    private usageWindows?: UsageWindowStore
   ) {}
 
   start(): void {
@@ -120,6 +129,22 @@ export class HookServer {
     return this.contextById.get(agentId);
   }
 
+  /** t-583 S1: keep a Claude agent's statusLine rate_limits, keyed by the account
+   *  it runs on (its CLAUDE_CONFIG_DIR). Telemetry only — never throws, never
+   *  touches the registry, and a non-Claude agent is ignored. */
+  private harvestUsage(agentId: string, p: HookPayload): void {
+    try {
+      const windows = parseRateLimits(p.rate_limits);
+      if (!windows) return;
+      if ((this.hive.registry().agents[agentId]?.provider ?? 'claude') !== 'claude') return;
+      const cfg = this.getConfig();
+      const account = claudeAccountIdForDir(cfg, p.claude_config_dir);
+      this.usageWindows?.note(planAccountKey('claude', account), windows, {
+        account, agentId, plan: resolvePlan(cfg.providerPlans, 'claude', account)
+      });
+    } catch { /* telemetry never breaks the hook path */ }
+  }
+
   private handle(p: HookPayload): unknown {
     const agentId = p.agent_id ?? undefined;
     const event = p.hook_event_name ?? 'Unknown';
@@ -155,6 +180,8 @@ export class HookServer {
           limit: cw.context_window_size
         });
       }
+      // t-583 S1: the same tick carries the account's usage window (rate_limits).
+      if (agentId && this.usageWindows) this.harvestUsage(agentId, p);
       return {};
     }
 
