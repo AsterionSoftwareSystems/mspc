@@ -16,6 +16,8 @@ export const EXIT_ARCHIVE_GRACE_MS = 1500;
 export interface ExitActions {
   archive: (agentId: string) => void;
   disconnect: (agentId: string) => void;
+  /** t-554b: is this agent live again (respawned within the grace)? Then it is left alone. */
+  isLive?: (agentId: string) => boolean;
 }
 
 export interface QuitGuard {
@@ -33,7 +35,11 @@ export function createQuitGuard(
     isClosing: () => closing,
     onNaturalExit: (agentId, act) => {
       if (closing) { act.disconnect(agentId); return; }
-      setTimer(() => { if (closing) act.disconnect(agentId); else act.archive(agentId); }, EXIT_ARCHIVE_GRACE_MS);
+      setTimer(() => {
+        if (closing) act.disconnect(agentId);
+        else if (act.isLive?.(agentId)) return; // t-554b: respawned within the grace: live, not archived
+        else act.archive(agentId);
+      }, EXIT_ARCHIVE_GRACE_MS);
     }
   };
 }

@@ -502,6 +502,7 @@ function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
       // otherwise marks it disconnected (t-545). Deliberate kills archive at once.
       if (opts.naturalExit) {
         quitGuard.onNaturalExit(agentId, {
+          isLive: (a) => [...ptyToAgent.values()].includes(a), // t-554b: respawned within the grace
           archive: (a) => { try { hive.setArchived(a, true); } catch (e) { console.error('[hive] setArchived failed:', e); } },
           disconnect: (a) => { try { hive.markDisconnected([a]); } catch (e) { console.error('[hive] markDisconnected failed:', e); } }
         });
