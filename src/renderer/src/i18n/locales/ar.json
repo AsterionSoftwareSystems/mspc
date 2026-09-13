@@ -1686,7 +1686,11 @@
     "descriptionPlaceholder": "what is this agent for",
     "saveChanges": "save changes",
     "modelCurrent": "{{model}} (current)",
-    "confirmAccountChange": "This starts a new session for {{name}}; its current conversation can't be resumed on the new account."
+    "confirmAccountChange": "This starts a new session for {{name}}; its current conversation can't be resumed on the new account.",
+    "workspaceHint": "المشروع · المجلد · العزل (للقراءة فقط حاليًا)",
+    "runsIn": "يعمل في",
+    "isolationOn": "مفعّل: شجرة عمل خاصة به",
+    "isolationOff": "معطّل: يعمل في المجلد نفسه"
   },
   "updateState": {
     "chip": {

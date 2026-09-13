@@ -166,7 +166,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1514 → 1516 (t-566 S3): the Pro search, `kanban.search`/`nothingMatches` (+2, same section).
   // 1516 → 1525 (t-566 S4): Board / List / Cards and the list headers, `kanban.view*`/`list*` (+9, same section).
   // 1525 → 1540 (t-566 S5): "+ New task" and its form, `kanban.newTask*` (+15, same section).
-  assert.equal(EN_KEYS.length, 1540, 'the key count is pinned so a silent gain or loss is visible');
+  // 1540 → 1544 (t-482): Edit's read-only Workspace section, `editAgent.workspaceHint/runsIn/isolationOn/isolationOff` (+4).
+  assert.equal(EN_KEYS.length, 1544, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 57, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

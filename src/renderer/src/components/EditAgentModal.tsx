@@ -305,6 +305,26 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
             </Section>
   );
 
+  // t-482 (0.5.2 parity, Jim's G7): under Pro, Edit shows the agent's Workspace as it is today, READ-ONLY: text in
+  // Row labels, no control (nothing to focus, nothing that save sends). The project, the folder it runs in (its
+  // worktree when isolated) and git isolation. Changing them is a later, separate step: a folder only applies on
+  // the next respawn, like the engine. Office's dialog (shared) does not draw it.
+  const workspaceSection = (
+            <Section label={t('addAgent.sections.workspace.label')} hint={t('editAgent.workspaceHint')}>
+              <Row label={t('addAgent.project')}>
+                <span data-workspace-project style={readOnlyValue}>{agent.project}</span>
+              </Row>
+              <Row label={t('editAgent.runsIn')}>
+                <span data-workspace-cwd style={{ ...readOnlyValue, fontFamily: 'var(--cth-font-mono)', fontSize: 13, overflowWrap: 'anywhere' }}>{agent.cwd}</span>
+              </Row>
+              <Row label={t('addAgent.gitIsolation')}>
+                <span data-workspace-isolation={agent.worktreePath ? 'on' : 'off'} style={readOnlyValue}>
+                  {agent.worktreePath ? t('editAgent.isolationOn') : t('editAgent.isolationOff')}
+                </span>
+              </Row>
+            </Section>
+  );
+
   // t-558 (Nicolás's markup): under Pro, MODEL, ACCOUNT and the engine note sit in the right
   // column, level with PROVIDER, so the dialog scrolls less. In a narrow window the grid is
   // one column, in the same order, so nothing is cut off. Office keeps its layout exactly.
@@ -360,6 +380,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                   {engineNote}
                 </div>
                 <div style={at('2', '1')}>{briefingSection}</div>
+                <div data-edit-workspace-cell style={{ ...at('1 / -1', '4'), marginTop: 4 }}>{workspaceSection}</div>
               </div>
             ) : (
             <div style={{
@@ -397,6 +418,9 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     </div>
   );
 }
+
+/** t-482: a read-only value in Edit's Workspace section (text, not a control). */
+const readOnlyValue: CSSProperties = { fontFamily: 'var(--cth-font-ui)', fontSize: 14, color: 'var(--cth-ink-900)', padding: '2px 0' };
 
 const inputStyle: CSSProperties = {
   width: '100%',
