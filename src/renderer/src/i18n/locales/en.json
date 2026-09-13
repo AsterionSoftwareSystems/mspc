@@ -1772,7 +1772,12 @@
     "killFailed": "Not restarted: {{count}} of {{name}}'s processes survived ({{pids}}). Nothing else was touched.",
     "spawnFailed": "Stopped, but it did not start again: {{error}}",
     "button": "recover…",
-    "buttonTip": "Recover {{name}} when it is stuck: forced restart, change folder, or a clean start"
+    "buttonTip": "Recover {{name}} when it is stuck: forced restart, change folder, or a clean start",
+    "continueLabel": "Restart and continue",
+    "continueEffect": "Like the monitor's \"restart & continue\": stops {{name}}'s whole process tree, opens its terminal first so whatever it shows at startup stays on screen, and resumes its current conversation with the current settings. If that conversation cannot be resumed, nothing new is started.",
+    "continueNoSession": "Nothing was stopped: {{name}} has no recorded session to continue.",
+    "continueNoTranscript": "Nothing was stopped: {{name}}'s session transcript was not found.",
+    "continueRefused": "the conversation could not be resumed, so nothing new was started"
   },
   "stuckBanner": {
     "label": "⚠ stuck: {{reason}}",

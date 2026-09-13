@@ -20,7 +20,7 @@
  * respawned unless the stop is verified. Survivors stop the flow and are named.
  */
 
-export type RecoverAction = 'restart' | 'folder' | 'clean';
+export type RecoverAction = 'restart' | 'folder' | 'clean' | 'continue';
 
 export interface RecoverableAgent { id: string; name: string; ptyId?: string; cwd?: string }
 
@@ -32,12 +32,15 @@ export interface RecoverDeps {
    *  respawn's hive metadata rewrites the registry entry). */
   setCwd: (agentId: string, cwd: string) => void;
   clearQueue: (agentId: string) => void;
-  respawn: (opts: { cwd: string; resume: boolean }) => Promise<{ ok: boolean; error?: string; resumed?: boolean }>;
+  /** t-550 "restart and continue": why the session cannot be continued (null = it can).
+   *  Checked BEFORE anything is stopped; without it, continuing is refused. */
+  canContinue?: () => Promise<string | null>;
+  respawn: (opts: { cwd: string; resume: boolean; continue?: boolean }) => Promise<{ ok: boolean; error?: string; resumed?: boolean }>;
 }
 
 export type RecoverResult =
   | { ok: true; resumed: boolean; cwd: string }
-  | { ok: false; stage: 'folder' | 'kill' | 'spawn'; error: string; survivors?: number[] };
+  | { ok: false; stage: 'folder' | 'continue' | 'kill' | 'spawn'; error: string; survivors?: number[] };
 
 export async function recoverAgentFlow(
   agent: RecoverableAgent,
@@ -49,6 +52,11 @@ export async function recoverAgentFlow(
   if (!cwd) return { ok: false, stage: 'folder', error: 'no folder' };
   // BEFORE any stop: a respawn into a missing folder would leave the agent dead.
   if (!(await deps.folderExists(cwd))) return { ok: false, stage: 'folder', error: `folder not found: ${cwd}` };
+  // t-550: continuing is only worth a stop if there is a conversation to continue.
+  if (action === 'continue') {
+    const why = deps.canContinue ? await deps.canContinue() : 'cannot check the session';
+    if (why) return { ok: false, stage: 'continue', error: why };
+  }
   if (agent.ptyId) {
     const stopped = await deps.forceStop(agent.ptyId);
     if (!stopped?.ok) {
@@ -60,7 +68,7 @@ export async function recoverAgentFlow(
   // respawn keeps it and a retry starts there (Kelly, review of a26a945).
   if (action === 'folder' && cwd !== agent.cwd) deps.setCwd(agent.id, cwd);
   if (action === 'clean' && opts.clearQueue === true) deps.clearQueue(agent.id);
-  const r = await deps.respawn({ cwd, resume: action !== 'clean' });
+  const r = await deps.respawn({ cwd, resume: action !== 'clean', continue: action === 'continue' });
   if (!r?.ok) return { ok: false, stage: 'spawn', error: r?.error || 'spawn failed' };
   return { ok: true, resumed: r.resumed === true, cwd };
 }

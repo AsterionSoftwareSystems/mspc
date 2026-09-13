@@ -19,7 +19,9 @@ const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s
 const C = (n) => `src/renderer/src/components/${n}.tsx`;
 const KEYS = ['title', 'intro', 'godNote', 'restartLabel', 'restartEffect', 'folderLabel', 'folderEffect', 'folderMissing', 'folderPick',
   'folderChosen', 'cleanLabel', 'cleanEffect', 'clearQueueLabel', 'confirm', 'working', 'cancel', 'folderFailed', 'killFailed',
-  'spawnFailed', 'button', 'buttonTip'];
+  'spawnFailed', 'button', 'buttonTip',
+  // t-550: "restart and continue"
+  'continueLabel', 'continueEffect', 'continueNoSession', 'continueNoTranscript', 'continueRefused'];
 
 test('both agent headers (Chill panel, focus header) offer "recover…" for EVERY agent, god included, and open the modal', () => {
   for (const f of ['AgentDetailPanel', 'FullscreenTerminal']) {
@@ -41,8 +43,8 @@ test('the modal stops the tree with agentForceStop (never killPty), checks folde
   assert.doesNotMatch(s, /killPty\(/);
   assert.match(s, /folderExists: async \(p\) => \(await window\.cth\.floorCwdCheck\(\[p\]\)/);
   assert.match(s, /setCwd: \(id, cwd\) => updateAgent\(id, \{ cwd \}\),/, 'the new folder is saved to the roster');
-  assert.match(s, /const command = \(agent\.command \?\? ''\)\.trim\(\) \|\| \(cfg \? buildSpawnCommand\(cfg, agent\.model, provider\) : ''\);/);
-  assert.match(s, /hive: \{ id: agent\.id, name: agent\.name, provider, cwd, role: roleForHiveSpawn\(agent\) \}/, 'the registry entry follows the new folder');
+  assert.match(s, /: \(agent\.command \?\? ''\)\.trim\(\) \|\| \(cfg \? buildSpawnCommand\(cfg, agent\.model, provider\) : ''\);/, 't-550: the three options respawn with the SAVED command; restart and continue rebuilds it from the current settings');
+  assert.match(s, /hive: \{ id: agent\.id, name: agent\.name, provider, cwd, role: roleForHiveSpawn\(agent\)(, \.\.\.\(cont \? \{ isGod: agent\.isGod, isAssistant: agent\.isAssistant \} : \{\}\))? \}/, 'the registry entry follows the new folder (t-550: continue adds isGod/isAssistant, as the monitor does)');
   assert.match(s, /recoverAgentFlow\(agent, action, \{ newCwd, clearQueue: dropQueue \}/);
 });
 
@@ -54,7 +56,7 @@ test('a missing folder preselects "change folder"; the queue checkbox starts OFF
   assert.match(s, /\{agent\.isGod && <div[^>]*>\{t\('recoverAgent\.godNote'/);
 });
 
-test('the 21 recoverAgent strings exist in all four locales; es-AR is translated, ar and zh-CN carry English', () => {
+test('the 26 recoverAgent strings exist in all four locales; es-AR is translated, ar and zh-CN carry English', () => {
   const L = (c) => JSON.parse(fs.readFileSync(path.join(ROOT, `src/renderer/src/i18n/locales/${c}.json`), 'utf8')).recoverAgent;
   const en = L('en'), es = L('es-AR'), ar = L('ar'), zh = L('zh-CN');
   assert.deepEqual(Object.keys(en).sort(), [...KEYS].sort());

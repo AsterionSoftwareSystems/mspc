@@ -124,7 +124,7 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-551 (the Pro Automations view drops the agent strip and the legacy title): re-pinned. The
 // reconstructions of 5f1025c's file and of this one differ ONLY by t-551's 9 lines (the
 // automationsView const and its comment, the header wrap, the title guard's added clause).
-const PRE_T517A_SHA256 = '42ce6755109ef5daa37b6ceb4cea078ef93ac82f6d638a28520d924c7d75e4a9'; // sha256 of 242834d's whole CommandCenterPanel.tsx
+const PRE_T517A_SHA256 = '42ce6755109ef5daa37b6ceb4cea078ef93ac82f6d638a28520d924c7d75e4a9'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
 
 function reconstructPreT517a(source) {
   let s = source;

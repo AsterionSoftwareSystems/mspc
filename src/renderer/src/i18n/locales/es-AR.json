@@ -1772,7 +1772,12 @@
     "killFailed": "No se reinició: sobrevivieron {{count}} procesos de {{name}} ({{pids}}). No se tocó nada más.",
     "spawnFailed": "Se frenó, pero no volvió a arrancar: {{error}}",
     "button": "recuperar…",
-    "buttonTip": "Recuperar a {{name}} cuando está trabado: reinicio forzado, cambiar carpeta o arranque limpio"
+    "buttonTip": "Recuperar a {{name}} cuando está trabado: reinicio forzado, cambiar carpeta o arranque limpio",
+    "continueLabel": "Reiniciar y seguir",
+    "continueEffect": "Como el \"reiniciar y seguir\" del monitor: frena todo el árbol de procesos de {{name}}, abre primero su terminal para que se vea lo que muestre al arrancar, y retoma su conversación actual con la configuración actual. Si esa conversación no se puede retomar, no arranca nada nuevo.",
+    "continueNoSession": "No se frenó nada: {{name}} no tiene una sesión registrada para seguir.",
+    "continueNoTranscript": "No se frenó nada: no se encontró la transcripción de la sesión de {{name}}.",
+    "continueRefused": "la conversación no se pudo retomar, así que no se arrancó nada nuevo"
   },
   "stuckBanner": {
     "label": "⚠ trabado: {{reason}}",

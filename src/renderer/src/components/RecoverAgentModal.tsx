@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
-import { disposeTerminal } from './terminalPool';
+import { acquireTerminal, disposeTerminal } from './terminalPool';
 import { useStore, type Agent } from '@/store/store';
 import { buildSpawnCommand, inferAgentProvider, tokenizeCommand, type HarnessConfig } from '@/store/config';
 import { roleForHiveSpawn } from '@shared/agentRole';
@@ -71,23 +71,53 @@ export function RecoverAgentModal({ agent, onClose }: { agent: Agent; onClose: (
     setBusy(true);
     setError('');
     const cfg = (await window.cth.getConfig().catch(() => null)) as HarnessConfig | null;
+    // t-550 "restart and continue", the monitor button's contract: the live terminal size
+    // is read before anything is replaced, and the session is checked before any stop.
+    let size = { cols: 100, rows: 30 };
+    if (action === 'continue' && agent.ptyId) {
+      try {
+        const entry = acquireTerminal(agent.ptyId);
+        entry.fit.fit();
+        size = { cols: entry.term.cols || 100, rows: entry.term.rows || 30 };
+      } catch { /* host not sized yet: the default */ }
+    }
+    let sessionId: string | undefined;
     const r = await recoverAgentFlow(agent, action, { newCwd, clearQueue: dropQueue }, {
       forceStop: (ptyId) => window.cth.agentForceStop(ptyId),
       disposeTerminal,
       folderExists: async (p) => (await window.cth.floorCwdCheck([p]).catch(() => ({} as Record<string, boolean>)))[p] === true,
       setCwd: (id, cwd) => updateAgent(id, { cwd }),
       clearQueue,
-      respawn: async ({ cwd, resume }) => {
+      // t-550: continuing needs a recorded session (and, for Claude, its transcript).
+      canContinue: async () => {
         const provider = inferAgentProvider(agent.command, agent.provider);
-        const command = (agent.command ?? '').trim() || (cfg ? buildSpawnCommand(cfg, agent.model, provider) : '');
+        const registry = await window.cth.hiveRegistry();
+        sessionId = registry.agents[agent.id]?.sessionId;
+        if (!sessionId) return t('recoverAgent.continueNoSession', { name: agent.name });
+        if (provider === 'claude' && !(await window.cth.resolveSessionCwd(sessionId))) return t('recoverAgent.continueNoTranscript', { name: agent.name });
+        return null;
+      },
+      respawn: async ({ cwd, resume, continue: cont }) => {
+        const provider = inferAgentProvider(agent.command, agent.provider);
+        // t-550: continuing rebuilds the command from the CURRENT settings, as the monitor's
+        // "restart & continue" does; the other options keep the saved command.
+        const command = cont && cfg
+          ? buildSpawnCommand(cfg, agent.model, provider)
+          : (agent.command ?? '').trim() || (cfg ? buildSpawnCommand(cfg, agent.model, provider) : '');
         if (!command) return { ok: false, error: 'no saved command' };
         const [exe, ...args] = tokenizeCommand(command);
         const ptyId = agent.ptyId ?? `pty-${agent.id}`;
+        // t-550: the replacement terminal listens BEFORE the spawn, so whatever the engine
+        // shows at startup (a prompt waiting for an answer included) is on screen.
+        if (cont) acquireTerminal(ptyId);
         const res = await window.cth.spawnPty({
-          id: ptyId, cwd, command: exe, provider, args, cols: 100, rows: 30, isolate: false,
+          id: ptyId, cwd, command: exe, provider, args, cols: cont ? size.cols : 100, rows: cont ? size.rows : 30, isolate: false,
           resume, account: agent.account ?? null,
-          hive: { id: agent.id, name: agent.name, provider, cwd, role: roleForHiveSpawn(agent) }
+          hive: { id: agent.id, name: agent.name, provider, cwd, role: roleForHiveSpawn(agent), ...(cont ? { isGod: agent.isGod, isAssistant: agent.isAssistant } : {}) },
+          ...(cont ? { resumeSessionId: sessionId, requireResume: true } : {})
         });
+        // t-550: continuing that did not resume the conversation is a failure, never a fresh start.
+        if (cont && res.ok && res.resumed !== true) return { ok: false, error: t('recoverAgent.continueRefused') };
         if (res.ok) {
           // t-549: an ARCHIVED agent (a restore whose folder was gone) is not on the floor
           // yet, so updateAgent would change nothing: put its card on the floor instead.
@@ -107,7 +137,9 @@ export function RecoverAgentModal({ agent, onClose }: { agent: Agent; onClose: (
     });
     setBusy(false);
     if (r.ok) { onClose(); return; }
-    setError(r.stage === 'folder'
+    setError(r.stage === 'continue'
+      ? r.error // t-550: already worded ("Nothing was stopped: …")
+      : r.stage === 'folder'
       ? t('recoverAgent.folderFailed', { error: r.error })
       : r.stage === 'kill'
         ? t('recoverAgent.killFailed', { name: agent.name, count: r.survivors?.length ?? 0, pids: (r.survivors ?? []).join(', ') })
@@ -140,6 +172,7 @@ export function RecoverAgentModal({ agent, onClose }: { agent: Agent; onClose: (
             <div style={line}>{t('recoverAgent.intro')}</div>
             {agent.isGod && <div style={{ ...line, color: 'var(--cth-coral)' }}>{t('recoverAgent.godNote', { name: agent.name })}</div>}
             {option('restart', t('recoverAgent.restartLabel'), t('recoverAgent.restartEffect', { name: agent.name }))}
+            {option('continue', t('recoverAgent.continueLabel'), t('recoverAgent.continueEffect', { name: agent.name }))}
             {option('folder', t('recoverAgent.folderLabel'), t('recoverAgent.folderEffect', { name: agent.name }), (
               <span style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 }}>
                 {cwdMissing && <span style={{ ...quiet, color: 'var(--cth-coral)' }}>{t('recoverAgent.folderMissing', { path: agent.cwd ?? '' })}</span>}
