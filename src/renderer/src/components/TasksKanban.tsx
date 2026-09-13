@@ -370,10 +370,12 @@ export function TasksKanban() {
             needsYou={waitsOnHuman}
             nothingMatches={query.trim() !== '' && shownTasks.length === 0}
             onOpen={(id) => openTaskDetail(id)}
+            onDismiss={(id) => { void dismissTask(id); }}
           />
         ) : view === 'cards' ? (
           <TasksCardsPro
             tasks={shownTasks}
+            columns={COLUMNS}
             needsYou={waitsOnHuman}
             nothingMatches={query.trim() !== '' && shownTasks.length === 0}
             onOpen={(id) => openTaskDetail(id)}
