@@ -84,7 +84,8 @@ const PAM = { id: 'w2', name: 'Pam', character: 'pam', accent: 'mint', descripti
 const calls = [];
 const STATE = {
   agents: [GOD, JIM, PAM], archivedAgents: [], toolCounts: { w1: 7, god: 3 }, updateAgent() {},
-  select: (id) => calls.push(['select', id]), setFullscreen: (id) => calls.push(['setFullscreen', id])
+  select: (id) => calls.push(['select', id]), setFullscreen: (id) => calls.push(['setFullscreen', id]),
+  openAgentFromAgentsPage: (id) => calls.push(['openAgentFromAgentsPage', id])
 };
 const useStore = (selector) => (typeof selector === 'function' ? selector(STATE) : STATE);
 useStore.getState = () => STATE;
@@ -228,13 +229,13 @@ test('Pro: Edit opens THAT card\'s controls (and only that card\'s), and closes 
   assert.ok(!cardHtml(f.html(), 'w1').includes('commandCenter.budget'));
 });
 
-test('Pro: Prompt opens that agent (select + fullscreen)', () => {
+test('Pro: Prompt opens that agent through the store (t-559 S5: select + focus mode + composer focus + the way back)', () => {
   const f = floor('professional');
   calls.length = 0;
   const card = findDeep(f.tree, (n) => n.props['data-agent-card'] === 'w1')[0];
   const prompt = findDeep(card, (n) => n.props.children === 'commandCenter.agentCard.prompt')[0];
   prompt.props.onClick();
-  assert.deepEqual(calls, [['select', 'w1'], ['setFullscreen', 'w1']]);
+  assert.deepEqual(calls, [['openAgentFromAgentsPage', 'w1']]);
   assert.equal(prompt.props.title, 'commandCenter.agentCard.promptTitle');
 });
 

@@ -315,12 +315,18 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
         // this guard, Esc from the Add Agent form unexpectedly exits fullscreen.
         if (addAgentOpen || editAgentId) return;
         e.preventDefault();
+        // t-559 S5 (Pro): an agent opened from the Agents page's Prompt goes back to that page.
+        const st = useStore.getState();
+        if (skin === 'professional' && st.agentsPageReturn && st.agentsPageReturn === st.fullscreenAgentId) {
+          st.returnToAgentsPage();
+          return;
+        }
         setFullscreen(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [addAgentOpen, editAgentId, setFullscreen]);
+  }, [addAgentOpen, editAgentId, setFullscreen, skin]);
 
   // Focus mode is pointing at something we cannot render. Re-home to another live
   // agent rather than dropping the user out; leave only when nothing is left.
@@ -1243,6 +1249,9 @@ function Header({ agent, onEdit }: {
   const skin = useAppSkin();
   const typing = useHasTerminalDraft(agent.ptyId);
   const archiveAgent = useStore((st) => st.archiveAgent);
+  // t-559 S5: opened from the Agents page's Prompt → a way back (Esc does the same).
+  const agentsPageReturn = useStore((st) => st.agentsPageReturn);
+  const returnToAgentsPage = useStore((st) => st.returnToAgentsPage);
   const [deleting, setDeleting] = useState(false);
   const [recovering, setRecovering] = useState(false); // t-524
   const [openState, setOpenState] = useState<'idle' | 'opening' | 'ok' | 'error'>('idle');
@@ -1281,6 +1290,22 @@ function Header({ agent, onEdit }: {
       background: 'var(--cth-cream-50)',
       boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
     }}>
+      {/* t-559 S5 (Pro): back to the Agents page, only for the agent its Prompt opened. */}
+      {skin === 'professional' && agentsPageReturn === agent.id && (
+        <button
+          type="button"
+          data-agents-page-back
+          onClick={returnToAgentsPage}
+          title={t('commandCenter.agentsPage.open')}
+          aria-label={t('commandCenter.agentsPage.open')}
+          className="cth-hoverable"
+          style={{
+            flexShrink: 0, padding: '2px 8px', border: 'none', cursor: 'pointer',
+            background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+            borderRadius: 'var(--cth-radius-control)', fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
+          }}
+        >‹ {t('commandCenter.agentsPage.title')}</button>
+      )}
       {/* t-499: the Knight Rider info card — Nicolás's portrait, the character's
           name and role. Renders nothing for anyone else. */}
       <KnightRiderInfoCard character={agent.character} />

@@ -115,6 +115,20 @@ export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQue
   // component, and component-local state would silently eat the typed text.
   const text = useStore((s) => s.drafts[agent.id] ?? '');
   const setDraft = useStore((s) => s.setDraft);
+  // t-559 S5: an Agents-page Prompt asks THIS agent's composer to take focus, once. The
+  // focus waits a frame, so the terminal beside it has attached in the same commit.
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const focusRequest = useStore((s) => s.composerFocusRequest);
+  const consumeComposerFocus = useStore((s) => s.consumeComposerFocus);
+  useEffect(() => {
+    if (!focusRequest || focusRequest.agentId !== agent.id) return;
+    const { seq } = focusRequest;
+    const raf = requestAnimationFrame(() => {
+      composerRef.current?.focus();
+      consumeComposerFocus(seq);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [focusRequest, agent.id, consumeComposerFocus]);
   const setText = (t: string) => setDraft(agent.id, t);
 
   // Free Flow voice dictation (entry point A). The mic button shows only when the
@@ -438,6 +452,7 @@ export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQue
           with file/image attachment chips + paste-to-attach (rich-composer). */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <textarea
+          ref={composerRef}
           dir={rtl ? 'auto' : undefined}
           // t-508 (Pro): no ring of its own inside the card; the card shows focus.
           className={pro ? undefined : 'cth-input'}

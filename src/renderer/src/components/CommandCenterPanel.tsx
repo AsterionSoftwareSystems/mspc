@@ -591,7 +591,8 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
   const [godEditOpen, setGodEditOpen] = useState(false);
   // t-559 S4 (Pro): which agent cards have their Edit open, and Prompt's "open this agent".
   const [cardEditOpen, setCardEditOpen] = useState<Record<string, boolean>>({});
-  const setFullscreen = useStore((s) => s.setFullscreen);
+  // t-559 S5: Prompt opens the agent with its composer focused, and Esc comes back here.
+  const openAgentFromAgentsPage = useStore((s) => s.openAgentFromAgentsPage);
   // ── ISSUES section state ──
   const [issueRepo, setIssueRepo] = useState<string>('');
   const [issues, setIssues] = useState<GHIssue[]>([]);
@@ -1252,7 +1253,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
                     className="cth-hoverable"
                     style={ORCH_EDIT_BTN}
                   >{t('commandCenter.orchestratorCard.edit')}</button>
-                  <PixelButton variant="secondary" size="sm" onClick={() => { select(a.id); setFullscreen(a.id); }} title={t('commandCenter.agentCard.promptTitle', { name: a.name })}>
+                  <PixelButton variant="secondary" size="sm" onClick={() => openAgentFromAgentsPage(a.id)} title={t('commandCenter.agentCard.promptTitle', { name: a.name })}>
                     {t('commandCenter.agentCard.prompt')}
                   </PixelButton>
                 </div>

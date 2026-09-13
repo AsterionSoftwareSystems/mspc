@@ -52,7 +52,9 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // t-559 S4's hunks (the row becomes a Pro card around the untouched t-532 block: helpers, god filter,
 // card style/subline/foot/Edit panel, Office-gated meta, AgentGrid, AgentContextBar, styles; checked with a
 // line diff: every removed line moved into viewOf/renderControls or an Office gate).
-const PRE_T532_SHA256 = 'df46e02737f9eb5edd15ae6a7f93632bc1c529a286a468c8d4f5a95b0daf66fe';
+// t-559 S5: re-pinned. strip(cc284e0's file) and strip(this file) differ by exactly two hunks: the
+// setFullscreen selector replaced by openAgentFromAgentsPage, and the card's Prompt onClick calling it.
+const PRE_T532_SHA256 = '69fe44996da40cec1f27782a9826e0074a2b39f721fcdda735ed5d3f120b5c24';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';

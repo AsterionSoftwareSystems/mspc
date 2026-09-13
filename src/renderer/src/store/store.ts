@@ -284,6 +284,19 @@ interface State {
    *  "assign" from anywhere in the app). seq-keyed like ccTabRequest. */
   dispatchSeedRequest: { text: string; seq: number } | null;
   requestDispatchSeed: (text: string) => void;
+  /** t-559 S5 (Pro): the agent an Agents-page card's Prompt opened. Esc and that agent's
+   *  "‹ Agents" button go back to the page while it is the one in focus. Null otherwise. */
+  agentsPageReturn: string | null;
+  /** t-559 S5: one-shot "focus this agent's composer" (seq-keyed like ccTabRequest). The
+   *  composer clears it once it has taken focus, so it can never fire again later. */
+  composerFocusRequest: { agentId: string; seq: number } | null;
+  /** t-559 S5: an Agents-page card's Prompt. Opens the agent (select + focus mode), asks its
+   *  composer to take focus, and remembers to come back to the page. */
+  openAgentFromAgentsPage: (id: string) => void;
+  /** t-559 S5: back to the Agents page (god's monitor tab), forgetting the return. */
+  returnToAgentsPage: () => void;
+  /** t-559 S5: the composer took focus for request `seq`; clear it (only that request). */
+  consumeComposerFocus: (seq: number) => void;
   /** Unsent ASK ME answer drafts, keyed by task id — so switching tabs (which
    *  unmounts the ask-me view) doesn't eat a half-typed answer. */
   answerDrafts: Record<string, string>;
@@ -966,6 +979,21 @@ export const useStore = create<State>((set, get) => ({
   dispatchSeedRequest: null,
   requestDispatchSeed: (text) =>
     set((s) => ({ dispatchSeedRequest: { text, seq: (s.dispatchSeedRequest?.seq ?? 0) + 1 } })),
+  agentsPageReturn: null,
+  composerFocusRequest: null,
+  openAgentFromAgentsPage: (id) => {
+    const s = get();
+    if (!s.agents.some((a) => a.id === id)) return;
+    s.select(id);
+    s.setFullscreen(id);
+    set((st) => ({ agentsPageReturn: id, composerFocusRequest: { agentId: id, seq: (st.composerFocusRequest?.seq ?? 0) + 1 } }));
+  },
+  returnToAgentsPage: () => {
+    set({ agentsPageReturn: null });
+    get().openGodTab('floor');
+  },
+  consumeComposerFocus: (seq) =>
+    set((s) => (s.composerFocusRequest?.seq === seq ? { composerFocusRequest: null } : s)),
   answerDrafts: {},
   setAnswerDraft: (taskId, text) =>
     set((s) => ({ answerDrafts: { ...s.answerDrafts, [taskId]: text } })),
