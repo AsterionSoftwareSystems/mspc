@@ -228,7 +228,8 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // t-551 (Nicolás's markup): under Pro the Triggers tab IS the Automations screen, and its own
   // title + filter row is the page header. The agent strip and the legacy "Triggers / N endpoints"
   // title are not drawn there; every other tab, and Office on every tab, keeps both (recover… included).
-  const automationsView = skin === 'professional' && tab === 'triggers';
+  // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.
+  const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');
 
   return (
     <PixelPanel

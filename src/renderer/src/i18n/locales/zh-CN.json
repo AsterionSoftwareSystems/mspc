@@ -1440,7 +1440,9 @@
     "priority": "优先级 {{level}}/5",
     "filterGroupAria": "filter tasks by agent",
     "filterAll": "All",
-    "filterArchived": "Archived"
+    "filterArchived": "Archived",
+    "filterAsks": "问我的",
+    "filterUnassigned": "未分配"
   },
   "queueComposer": {
     "recording": "● 录音中——点击停止转写",

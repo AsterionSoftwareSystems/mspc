@@ -1440,7 +1440,9 @@
     "priority": "Priority {{level}}/5",
     "filterGroupAria": "filter tasks by agent",
     "filterAll": "All",
-    "filterArchived": "Archived"
+    "filterArchived": "Archived",
+    "filterAsks": "Asks me",
+    "filterUnassigned": "Unassigned"
   },
   "queueComposer": {
     "recording": "● recording — click stop to transcribe",

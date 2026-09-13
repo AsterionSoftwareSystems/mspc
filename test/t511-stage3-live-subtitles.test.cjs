@@ -62,6 +62,7 @@ function loadTasksKanban() {
     '@/store/store': { useStore: () => [] },
     '@/markdown/MarkdownPreview': {}, '@/i18n/useDirection': { useRtl: () => false },
     '@/design/skin': { useAppSkin: () => 'office' },
+    './TasksHeaderRow': { TasksHeaderRow: () => null }, // t-566 S1: TasksKanban's new local import
     '@/hooks/whenVisible': { whenVisible: (f) => f } // t-516 C2
   };
   const mod = { exports: {} };

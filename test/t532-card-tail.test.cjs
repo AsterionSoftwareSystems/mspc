@@ -63,7 +63,7 @@ function region(s, startMark, endMark) {
   return [a, b + endMark.length];
 }
 function strip(s) {
-  let out = s.replace(IMPORT, '');
+  let out = s.replace(IMPORT, '').replace("  // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.\n  const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');\n", "  const automationsView = skin === 'professional' && tab === 'triggers';\n"); // t-566 S1: the own-header line back to t-551's
   const [h0, h1] = region(out, HOOK_START, "skin === 'professional');\n");
   out = out.slice(0, h0) + out.slice(h1);
   const [b0, b1] = region(out, BLOCK_START, BLOCK_END);

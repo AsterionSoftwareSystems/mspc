@@ -125,11 +125,12 @@ test('t517b: es-AR carries real translations (not the English placeholder)', () 
 
 // ── Office / chill: this board has never branched on skin, and still doesn't ──
 
-test('t517b: TasksKanban() itself reads no `skin` — the chip row is not gated (both skins get it)', () => {
+test('t517b (contract changed by t-566 S1): TasksKanban() reads skin ONCE, only for the two t-566 gates (Pro header row / Office toolbar + chip row)', () => {
   const fnStart = src.indexOf('export function TasksKanban()');
   const fnEnd = src.indexOf('\n}\n', fnStart);
   const body = src.slice(fnStart, fnEnd);
-  assert.doesNotMatch(body, /useAppSkin\(\)/, 'only TaskCard/TaskDetail read skin — the board itself never has');
+  assert.equal(body.split('useAppSkin()').length - 1, 1, 'one read');
+  assert.equal((body.match(/skin [!=]== 'professional'/g) || []).length, 2, 'used only by the two t-566 gates');
 });
 
 // ── reconstruction: stripping every t-517b edit reconstructs HEAD byte-for-byte ──
@@ -198,6 +199,18 @@ function reconstructPreT517b(source) {
     const end = s.indexOf('// ─── Card', start);
     assert.ok(start !== -1 && end !== -1 && start < end, 'R5 markers must be found');
     s = s.slice(0, start) + s.slice(end);
+  }
+
+  // R6 (t-566 S1): the three lines outside the regions above that swap in the Pro header row
+  // (the import, the skin read, the Office-only wrapper's opening); its closing and the Pro row
+  // itself sit inside R3.
+  for (const line of [
+    "import { TasksHeaderRow } from './TasksHeaderRow';\n",
+    "  const skin = useAppSkin(); // t-566 S1: Pro swaps the toolbar + chip row for one header row\n",
+    "      {skin !== 'professional' && (<>\n"
+  ]) {
+    assert.ok(s.includes(line), `R6 line must be found: ${line.trim()}`);
+    s = s.replace(line, '');
   }
 
   return s;

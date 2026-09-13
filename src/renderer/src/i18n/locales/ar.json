@@ -1440,7 +1440,9 @@
     "priority": "الأولوية {{level}}/5",
     "filterGroupAria": "filter tasks by agent",
     "filterAll": "All",
-    "filterArchived": "Archived"
+    "filterArchived": "Archived",
+    "filterAsks": "يسألني",
+    "filterUnassigned": "غير مُسندة"
   },
   "queueComposer": {
     "recording": "● يسجّل — انقر إيقاف للتفريغ النصي",

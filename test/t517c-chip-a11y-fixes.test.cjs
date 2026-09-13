@@ -52,6 +52,7 @@ function loadKanbanModule() {
     './PixelPanel': {}, './PixelButton': {}, './PixelBadge': {}, './Icon': {},
     '@/store/store': { useStore: () => [] }, '@/markdown/MarkdownPreview': {},
     '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => 'office' },
+    './TasksHeaderRow': { TasksHeaderRow: () => null }, // t-566 S1: TasksKanban's new local import
     '@/hooks/whenVisible': { whenVisible: (fn) => fn }
   };
   const out = ts.transpileModule(src, {
@@ -151,9 +152,10 @@ test('t517c NEGATIVE CONTROL: without the leave-check condition, the effect woul
 
 // ── Office / chill untouched — this file never branched on skin before, and still doesn't ──
 
-test('t517c: TasksKanban() still reads no `skin` — none of these three fixes are skin-gated (both skins get all three)', () => {
+test('t517c (contract changed by t-566 S1): TasksKanban() reads skin only for the two t-566 gates; none of these three fixes is skin-gated', () => {
   const fnStart = src.indexOf('export function TasksKanban()');
   const fnEnd = src.indexOf('\n}\n', fnStart);
   const body = src.slice(fnStart, fnEnd);
-  assert.doesNotMatch(body, /useAppSkin\(\)/);
+  assert.equal(body.split('useAppSkin()').length - 1, 1, 'one read');
+  assert.equal((body.match(/skin [!=]== 'professional'/g) || []).length, 2, 'used only by the two t-566 gates');
 });

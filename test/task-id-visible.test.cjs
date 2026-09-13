@@ -47,6 +47,7 @@ const STUBS = {
   // reads this hook, but the transpiled module still `require`s it eagerly
   // at load time — 'office' matches this whole file's Office-rendered premise.
   '@/design/skin': { useAppSkin: () => 'office' },
+  './TasksHeaderRow': { TasksHeaderRow: () => null }, // t-566 S1: TasksKanban's new local import
   '@/hooks/whenVisible': { whenVisible: (f) => f } // t-516 C2
 };
 

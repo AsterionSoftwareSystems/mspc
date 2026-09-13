@@ -1440,7 +1440,9 @@
     "priority": "Prioridad {{level}}/5",
     "filterGroupAria": "filtrar tareas por agente",
     "filterAll": "Todas",
-    "filterArchived": "Archivados"
+    "filterArchived": "Archivados",
+    "filterAsks": "Me preguntan",
+    "filterUnassigned": "Sin asignar"
   },
   "queueComposer": {
     "recording": "● grabando — tocá frenar para transcribir",

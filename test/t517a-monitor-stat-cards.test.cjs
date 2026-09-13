@@ -222,6 +222,9 @@ function reconstructPreT517a(source) {
     s = s.slice(0, start) + s.slice(end + endMark.length);
   }
 
+  // R8 (t-566 S1): the panel's own-header set goes back to t-551's line (Automations only).
+  s = s.replace("  // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.\n  const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');\n", "  const automationsView = skin === 'professional' && tab === 'triggers';\n");
+
   return s;
 }
 

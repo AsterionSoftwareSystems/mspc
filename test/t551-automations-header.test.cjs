@@ -155,7 +155,7 @@ test('Pro, Triggers (the Automations view): no agent strip, no auto / IDE / reco
 });
 
 test('Pro, every other tab keeps the strip (recover… included) and its screen title, exactly as before', () => {
-  for (const tab of ['tasks', 'workers']) {
+  for (const tab of ['workers']) { // t-566 S1: tasks has its own header row now (next test)
     const h = renderTab('professional', tab);
     assert.ok(h.includes(`data-stub="${tab === 'tasks' ? 'TasksKanban' : 'WorkersTab'}"`), `reached ${tab}`);
     assert.ok(has.strip(h) && has.auto(h) && has.ide(h) && has.recover(h), `${tab}: the strip stays`);
@@ -163,6 +163,13 @@ test('Pro, every other tab keeps the strip (recover… included) and its screen 
   }
   const term = renderTab('professional', null);
   assert.ok(has.auto(term) && has.ide(term) && has.recover(term), 'terminal: the original header stays');
+});
+
+test('Pro, Tasks (t-566 S1): no agent strip, no auto / IDE / recover…, no panel title row; the board draws its own header', () => {
+  const h = renderTab('professional', 'tasks');
+  assert.ok(h.includes('data-stub="TasksKanban"'), 'reached tasks');
+  assert.ok(!has.strip(h) && !has.auto(h) && !has.ide(h) && !has.recover(h), 'the strip is crossed out');
+  assert.ok(!h.includes('commandCenter.screenSubtitle.tasks'), 'the panel title row is not drawn');
 });
 
 test('Office, Triggers: the header (title, auto, IDE, recover…) is untouched', () => {
@@ -208,11 +215,11 @@ test('CONTROL: the title guard without its new clause → the legacy "Triggers /
 });
 
 test('CONTROL: a gate on the skin alone → every Pro tab loses its strip (recover… unreachable)', () => {
-  const h = renderTab('professional', 'tasks', mutant("const automationsView = skin === 'professional' && tab === 'triggers';", "const automationsView = skin === 'professional';"));
+  const h = renderTab('professional', 'workers', mutant("const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');", "const automationsView = skin === 'professional';"));
   assert.ok(!has.strip(h) && !has.recover(h));
 });
 
 test('CONTROL: a gate on the tab alone → Office\'s Triggers header changes', () => {
-  const h = renderTab('office', 'triggers', mutant("const automationsView = skin === 'professional' && tab === 'triggers';", "const automationsView = tab === 'triggers';"));
+  const h = renderTab('office', 'triggers', mutant("const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');", "const automationsView = (tab === 'triggers' || tab === 'tasks');"));
   assert.notEqual(sha(h), OFFICE_SHA256.triggers);
 });

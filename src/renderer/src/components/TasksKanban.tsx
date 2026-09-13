@@ -9,6 +9,7 @@ import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { useRtl } from '@/i18n/useDirection';
 import { useAppSkin } from '@/design/skin';
 import { whenVisible } from '@/hooks/whenVisible';
+import { TasksHeaderRow } from './TasksHeaderRow';
 
 /** A card on the task kanban. Mirrors HiveTask in the main/preload process —
  *  re-declared locally so the renderer doesn't reach into the preload package
@@ -76,6 +77,9 @@ export function taskCounts(tasks: HiveTask[]): Record<Status, number> {
 export function filterTasksByAgent(tasks: HiveTask[], agents: { id: string }[], filterAgent: string): HiveTask[] {
   if (filterAgent === 'all') return tasks;
   if (filterAgent === 'archived') return tasks.filter((t) => t.assignee && !agents.some((a) => a.id === t.assignee));
+  // t-566 S1 (0.5.2's filters, Q1): the cards asking the human something, and the ones nobody has.
+  if (filterAgent === 'asks') return tasks.filter((t) => !!openQuestion(t));
+  if (filterAgent === 'unassigned') return tasks.filter((t) => !t.assignee);
   return tasks.filter((t) => t.assignee === filterAgent);
 }
 
@@ -214,6 +218,7 @@ export function useLedgerTasks(enabled = true): [HiveTask[], (u: HiveTask[] | ((
 export function TasksKanban() {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
+  const skin = useAppSkin(); // t-566 S1: Pro swaps the toolbar + chip row for one header row
   const [tasks, setTasks] = useLedgerTasks(); // t-516 C1: the shared ledger
   // Detail view: cards show just the title — clicking one opens the full
   // breakdown as an APP-WIDE overlay over the office floor (see
@@ -232,7 +237,7 @@ export function TasksKanban() {
   // (archived/deleted) while its chip is selected, fall back to 'all' rather
   // than silently filtering to a chip that no longer exists on screen.
   useEffect(() => {
-    if (filterAgent !== 'all' && filterAgent !== 'archived' && !agents.some((a) => a.id === filterAgent)) {
+    if (filterAgent !== 'all' && filterAgent !== 'archived' && filterAgent !== 'asks' && filterAgent !== 'unassigned' && !agents.some((a) => a.id === filterAgent)) {
       setFilterAgent('all');
     }
   }, [agents, filterAgent]);
@@ -274,6 +279,7 @@ export function TasksKanban() {
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--cth-paper-200)', position: 'relative' }}>
+      {skin !== 'professional' && (<>
       {/* Toolbar — read-only: the god is the ledger's writer. New work enters
           through the dispatch box (which mails the god), not by the human
           inserting cards the orchestrator never heard about. */}
@@ -311,6 +317,27 @@ export function TasksKanban() {
         </FilterChip>
       </div>
 
+      </>)}
+      {/* t-566 S1: under Pro the whole header is ONE row like 0.5.2 (key-001): the title, the
+          counts of the WHOLE board (Q5), every filter chip (t-517b's plus "Asks me" and
+          "Unassigned", Q1) and, until S5's "+ New task", the new-work hint. */}
+      {skin === 'professional' && (
+        <TasksHeaderRow
+          doing={taskCounts(tasks).doing}
+          blocked={taskCounts(tasks).blocked}
+          total={tasks.length}
+          hint={t('kanban.newWorkHint')}
+          chips={<>
+            <FilterChip active={filterAgent === 'all'} onClick={() => setFilterAgent('all')}>{t('kanban.filterAll')}</FilterChip>
+            {agents.map((a) => (
+              <FilterChip key={a.id} active={filterAgent === a.id} onClick={() => setFilterAgent(a.id)}>{a.name}</FilterChip>
+            ))}
+            <FilterChip active={filterAgent === 'asks'} onClick={() => setFilterAgent('asks')}>{t('kanban.filterAsks')}</FilterChip>
+            <FilterChip active={filterAgent === 'unassigned'} onClick={() => setFilterAgent('unassigned')}>{t('kanban.filterUnassigned')}</FilterChip>
+            <FilterChip active={filterAgent === 'archived'} onClick={() => setFilterAgent('archived')}>{t('kanban.filterArchived')}</FilterChip>
+          </>}
+        />
+      )}
       {/* Columns */}
       <div style={{
         flex: 1, minHeight: 0, display: 'flex', gap: 8, padding: 10, overflowX: 'auto'

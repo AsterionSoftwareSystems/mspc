@@ -207,7 +207,8 @@ function officeHashes(source) {
 }
 const OFFICE_PINS = {
   officeFloor: 'a03ab98971f9a04440d46980fe71725a5322b4bd610bce7d02a43ec176e068db',
-  proTasks: 'e3f26005cea8414f1ca6d686a448284b3b5768dcdfeafd085e2680b1262376ae'
+  // t-566 S1: Pro Tasks now draws its own header row (TasksHeaderRow), re-taken with officeHashes() on that tree.
+  proTasks: 'f4e3e0c4952c8ee7bea56b78e62a2188f3d5f9edf53ecc221a338b787a38db96'
 };
 
 // ── Pro: the header row ──────────────────────────────────────────────────────
@@ -277,7 +278,7 @@ test('Office (Chill) monitor tab is BYTE-IDENTICAL to 04f8a98, and has no Agents
   assert.equal(sha(html), OFFICE_PINS.officeFloor);
 });
 
-test('Every other Pro screen keeps its own title block BYTE-IDENTICAL (tasks shown)', () => {
+test('Pro Tasks is BYTE-IDENTICAL to its pin (its own header row since t-566 S1; no Agents header)', () => {
   assert.equal(sha(panel('professional', 'tasks').html()), OFFICE_PINS.proTasks);
 });
 
