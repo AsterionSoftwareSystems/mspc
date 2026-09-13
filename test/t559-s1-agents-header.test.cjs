@@ -297,7 +297,7 @@ const FT_STUBS = Object.assign({}, COMMON, {
   './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
     clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },
   './AgentControlStrip': { AgentControlStrip: nothing },
-  './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'floor', labelKey: 'commandCenter.tabs.floor' }, { key: 'tasks', icon: 'check', labelKey: 'commandCenter.tabs.tasks' }] },
+  './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'floor', labelKey: 'commandCenter.tabs.floor' }, { key: 'tasks', icon: 'check', labelKey: 'commandCenter.tabs.tasks' }, { key: 'triggers', icon: 'clock', labelKey: 'commandCenter.tabs.triggers' }] }, // t-576: + triggers
   './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false },
   './EditAgentModal': { EditAgentModal: nothing },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
@@ -357,9 +357,25 @@ test('Pro rail: the monitor item is named "Agents"; the other items keep their n
   assert.ok(html.includes('commandCenter.tabs.tasks'));
 });
 
+/** The rail button whose label is `key` (the i18n stub renders keys). */
+const railItem = (tree, key) => findAll(tree, (n) => n.type === 'button' && [].concat(n.props.children).flat(Infinity).includes(key))[0];
+
+test('Pro rail (t-576, Nicolás): the triggers item reads "Automations", its screen\'s own header key, and still opens the triggers tab', () => {
+  const s = sidebar('professional');
+  const html = s.html();
+  assert.ok(html.includes('triggersTab.automations'), 'the Automations screen header key (es "Automatizaciones")');
+  assert.ok(!html.includes('commandCenter.tabs.triggers'), 'the old "disparadores" label is replaced, not doubled');
+  const item = railItem(s.tree, 'triggersTab.automations');
+  assert.ok(item, 'the rail item carries the new label');
+  calls.length = 0;
+  item.props.onClick();
+  assert.deepEqual(calls, [['openGodTab', 'triggers']], 'the same tab as before: same id, same click');
+});
+
 test('Office sidebar: no entry button and no renamed rail (Office has no rail)', () => {
   const html = sidebar('office').html();
   assert.ok(!html.includes('data-agents-page-entry') && !html.includes('commandCenter.agentsPage'));
+  assert.ok(!html.includes('triggersTab.automations'), 't-576: Office never shows the Pro rail label');
 });
 
 // ── NEGATIVE CONTROLS: each check above goes red on the bug it guards ─────────
@@ -387,6 +403,11 @@ test('CONTROL: an entry that opened the wrong tab is caught', () => {
   calls.length = 0;
   entry.props.onClick();
   assert.notDeepEqual(calls, [['openGodTab', 'floor']]);
+});
+
+test('CONTROL (t-576): without the triggers branch the Pro rail says "disparadores" again', () => {
+  const html = sidebar('professional', mutant(FT, "tb.key === 'triggers' ? 'triggersTab.automations' : ", '')).html();
+  assert.ok(html.includes('commandCenter.tabs.triggers') && !html.includes('triggersTab.automations'));
 });
 
 module.exports = { officeHashes };

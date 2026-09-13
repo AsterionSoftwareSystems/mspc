@@ -595,8 +595,10 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                           opacity: godAgent ? 1 : 0.4
                         }}
                       >
-                        {/* t-559 S1: under Pro the monitor tab is the Agents page, so the rail says so. */}
-                        <Icon name={tb.icon} /> {t(tb.key === 'floor' ? 'commandCenter.agentsPage.title' : tb.labelKey)}
+                        {/* t-559 S1: under Pro the monitor tab is the Agents page, so the rail says so. t-576 (Nicolás): the
+                            triggers item says what its screen's own header says (t-551), "Automations" (triggersTab.automations);
+                            the shared commandCenter.tabs.triggers keeps naming Office's tab. Same tab id, same click. */}
+                        <Icon name={tb.icon} /> {t(tb.key === 'floor' ? 'commandCenter.agentsPage.title' : tb.key === 'triggers' ? 'triggersTab.automations' : tb.labelKey)}
                         {/* t-533: the ask-me rail item's own count badge —
                             sec-04's "Ask me · N" pattern, minimal (no unified
                             Inbox screen — that's a separate product decision). */}
