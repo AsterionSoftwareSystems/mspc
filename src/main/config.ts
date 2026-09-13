@@ -162,6 +162,11 @@ export interface CircuitBreakerConfig {
   errorStormLimit?: number;
   /** Output-token velocity (tokens/min, diffed across beats) before tripping. */
   tokenVelocityPerMin?: number;
+  /** t-583 S3: trip a CLAUDE agent when its account's real 5-hour usage window
+   *  (statusLine rate_limits) reaches this percent. Default 85; 0 = off. Other
+   *  engines report no window and are unaffected; the token caps still apply to
+   *  every agent as the floor of safety. */
+  windowTripPercent?: number;
 }
 
 /** Enterprise Knowledge Graph (multimodal context store + agent access tool).

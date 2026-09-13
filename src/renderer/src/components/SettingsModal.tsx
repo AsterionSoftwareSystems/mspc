@@ -335,11 +335,13 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   // replaced the old dollar cap as the user-facing budget.
   type BreakerCfgView = HarnessConfig & {
     costCapTokens?: number;
-    circuitBreaker?: { tokenVelocityPerMin?: number; enabled?: boolean; hardStop?: boolean; repeatedToolLimit?: number; errorStormLimit?: number };
+    circuitBreaker?: { tokenVelocityPerMin?: number; enabled?: boolean; hardStop?: boolean; repeatedToolLimit?: number; errorStormLimit?: number; windowTripPercent?: number };
   };
   const breakerCfg = config as BreakerCfgView;
   const [agentBudget, setAgentBudget] = useState(breakerCfg.costCapTokens != null ? String(breakerCfg.costCapTokens) : '');
   const [velocityCeiling, setVelocityCeiling] = useState(breakerCfg.circuitBreaker?.tokenVelocityPerMin != null ? String(breakerCfg.circuitBreaker.tokenVelocityPerMin) : '');
+  // t-583 S3: the Claude window brake (% of the account's 5-hour window; empty = default 85, 0 = off).
+  const [windowTrip, setWindowTrip] = useState(breakerCfg.circuitBreaker?.windowTripPercent != null ? String(breakerCfg.circuitBreaker.windowTripPercent) : '');
   // v0.3.4: the four previously UI-less breaker fields get controls.
   const [brkEnabled, setBrkEnabled] = useState<boolean>(breakerCfg.circuitBreaker?.enabled !== false);
   const [brkHardStop, setBrkHardStop] = useState<boolean>(breakerCfg.circuitBreaker?.hardStop === true);
@@ -350,6 +352,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     const vel = velocityCeiling.trim() === '' ? undefined : Number(velocityCeiling);
     const rep = brkRepeated.trim() === '' ? undefined : Number(brkRepeated);
     const storm = brkErrStorm.trim() === '' ? undefined : Number(brkErrStorm);
+    const win = windowTrip.trim() === '' ? undefined : Number(windowTrip);
     return {
       costCapTokens: Number.isFinite(tokens as number) ? (tokens as number) : undefined,
       circuitBreaker: {
@@ -358,7 +361,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
         hardStop: brkHardStop,
         tokenVelocityPerMin: Number.isFinite(vel as number) ? (vel as number) : undefined,
         repeatedToolLimit: Number.isFinite(rep as number) ? Math.round(rep as number) : undefined,
-        errorStormLimit: Number.isFinite(storm as number) ? Math.round(storm as number) : undefined
+        errorStormLimit: Number.isFinite(storm as number) ? Math.round(storm as number) : undefined,
+        windowTripPercent: Number.isFinite(win as number) ? Math.min(100, Math.max(0, Math.round(win as number))) : undefined
       }
     } as Partial<HarnessConfig>;
   };
@@ -583,6 +587,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       setNotifications(cc.notifications === true);
       setAgentBudget(cc.costCapTokens != null ? String(cc.costCapTokens) : '');
       setVelocityCeiling(cc.circuitBreaker?.tokenVelocityPerMin != null ? String(cc.circuitBreaker.tokenVelocityPerMin) : '');
+      setWindowTrip(cc.circuitBreaker?.windowTripPercent != null ? String(cc.circuitBreaker.windowTripPercent) : '');
       setSlackEnabled(cc.slackEnabled ?? false);
       setSlackSecret(cc.slackSigningSecret ?? '');
       setSlackBotToken(cc.slackBotToken ?? '');
@@ -1497,6 +1502,16 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 type="number" min="0" step="1000" value={velocityCeiling}
                                 onChange={(e) => setVelocityCeiling(e.target.value)}
                                 placeholder={t('settings.autonomy.velocityPlaceholder')}
+                                className="cth-input"
+                                style={{ ...slackInputStyle, width: 180 }}
+                              />
+                            </label>
+                            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, ...slackLabelStyle }}>
+                              {t('settings.autonomy.windowTrip')}
+                              <input
+                                type="number" min="0" max="100" step="5" value={windowTrip}
+                                onChange={(e) => setWindowTrip(e.target.value)}
+                                placeholder={t('settings.autonomy.windowTripPlaceholder')}
                                 className="cth-input"
                                 style={{ ...slackInputStyle, width: 180 }}
                               />

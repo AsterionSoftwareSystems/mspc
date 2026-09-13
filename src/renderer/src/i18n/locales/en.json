@@ -336,7 +336,9 @@
       "hardStopDesc": "When tripped, KILL the agent instead of just constraining it. Off = steer-first (recommended).",
       "killOnTrip": "kill on trip",
       "steerFirst": "steer first",
-      "saved": "saved"
+      "saved": "saved",
+      "windowTrip": "Claude usage window brake (% of the 5-hour window)",
+      "windowTripPlaceholder": "85 (0 = off)"
     },
     "memory": {
       "semanticMemory": "Semantic memory",

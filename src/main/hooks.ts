@@ -95,6 +95,11 @@ export class HookServer {
    *  the CLI actually runs on — exact even for an unregistered CLAUDE_CONFIG_DIR). */
   private usageKeyByAgent = new Map<string, string>();
 
+  /** t-583 S3 (Kelly's S1 note): per agent, the CLAUDE_CONFIG_DIR its ticks report and the
+   *  account it resolved to — so registry.json + config.json are read for an agent only
+   *  when it reports a dir it hasn't before, not on every tick. */
+  private accountByAgent = new Map<string, { dir: string | undefined; account: string; key: string }>();
+
   /** The usage key an agent's ticks last reported, or undefined before its first. */
   usageKeyFor(agentId: string): string | undefined {
     return this.usageKeyByAgent.get(agentId);
@@ -149,15 +154,24 @@ export class HookServer {
     try {
       const windows = parseRateLimits(p.rate_limits);
       if (!windows) return;
-      if ((this.hive.registry().agents[agentId]?.provider ?? 'claude') !== 'claude') return;
-      const cfg = this.getConfig();
-      const account = claudeAccountIdForDir(cfg, p.claude_config_dir);
-      const key = planAccountKey('claude', account);
+      // t-583 S3 (Kelly's S1 note): a Status tick comes every few seconds per working
+      // agent. Resolve its account (registry.json + config.json) only for a dir it hasn't
+      // reported before; read config for the plan only when the numbers changed.
+      const dir = p.claude_config_dir;
+      let resolved = this.accountByAgent.get(agentId);
+      if (!resolved || resolved.dir !== dir) {
+        if ((this.hive.registry().agents[agentId]?.provider ?? 'claude') !== 'claude') return;
+        const acct = claudeAccountIdForDir(this.getConfig(), dir);
+        resolved = { dir, account: acct, key: planAccountKey('claude', acct) };
+        this.accountByAgent.set(agentId, resolved);
+      }
+      const { account, key } = resolved;
+      this.usageKeyByAgent.set(agentId, key);
+      if (this.usageWindows?.isUnchanged(key, windows)) return; // same numbers: no read, no write
       const before = this.usageWindows?.entry(key);
       this.usageWindows?.note(key, windows, {
-        account, agentId, plan: resolvePlan(cfg.providerPlans, 'claude', account)
+        account, agentId, plan: resolvePlan(this.getConfig().providerPlans, 'claude', account)
       });
-      this.usageKeyByAgent.set(agentId, key);
       // t-583 S2: only a MATERIAL change reaches the agents' memory.md.
       if (isMaterialChange(before, this.usageWindows?.entry(key))) this.onUsageChange?.(key);
     } catch { /* telemetry never breaks the hook path */ }

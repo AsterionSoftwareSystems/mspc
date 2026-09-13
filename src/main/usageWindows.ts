@@ -143,6 +143,13 @@ export class UsageWindowStore {
     }
   }
 
+  /** t-583 S3: would these windows change nothing for this account? (numbers only —
+   *  lets a tick with the same numbers return before reading config for the plan). */
+  isUnchanged(key: string, windows: AccountWindows): boolean {
+    const e = this.entry(key);
+    return !!e && sameWindow(e.fiveHour, windows.fiveHour) && sameWindow(e.sevenDay, windows.sevenDay);
+  }
+
   /** The last-known entry for an account (t-583 S2), or undefined. A copy. */
   entry(key: string): UsageEntry | undefined {
     try {

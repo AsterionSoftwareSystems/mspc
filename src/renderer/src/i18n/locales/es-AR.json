@@ -336,7 +336,9 @@
       "hardStopDesc": "Cuando salta, MATA al agente en vez de sólo acotarlo. Desactivado = orientar primero (recomendado).",
       "killOnTrip": "matar al saltar",
       "steerFirst": "orientar primero",
-      "saved": "guardado"
+      "saved": "guardado",
+      "windowTrip": "Freno por ventana de uso de Claude (% de la ventana de 5 horas)",
+      "windowTripPlaceholder": "85 (0 = apagado)"
     },
     "memory": {
       "semanticMemory": "Memoria semántica",

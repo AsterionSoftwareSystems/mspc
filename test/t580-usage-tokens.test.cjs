@@ -48,11 +48,18 @@ function srcFiles(dir = 'src') {
 
 /** t-580b: a line that sums all four kinds from fields (`x.input + … + x.cacheCreation`, any order) —
  *  an inline copy of usageTokens. Returns `file:line` for every one outside the helper. */
+/** t-583 S3 (Kelly's t-580b note): a sum may be split across lines — join a line that
+ *  ends with '+' to the next, and a line that starts with '+' to the previous, so the
+ *  one-line check below sees the whole expression. Line numbers are of the joined text. */
+function joinContinuations(text) {
+  return text.replace(/\+[ \t]*\r?\n\s*/g, '+ ').replace(/[ \t]*\r?\n\s*\+/g, ' +');
+}
+
 function inlineFourKindSums(files) {
   const hits = [];
   for (const [file, text] of files) {
     if (file.replace(/\\/g, '/') === 'src/shared/usageTokens.ts') continue;
-    text.split('\n').forEach((line, i) => {
+    joinContinuations(text).split('\n').forEach((line, i) => {
       if (!line.includes('+')) return;
       if (['input', 'output', 'cacheRead', 'cacheCreation'].every((k) => new RegExp(`\\.${k}\\b`).test(line))) hits.push(`${file}:${i + 1}`);
     });
@@ -138,6 +145,9 @@ test('t580b B: no inline four-kind sum anywhere in src/ outside the helper (flee
   assert.match(index, /function workerTokensUsed\(workerId: string\): number \{\s*\n\s*return usageTokens\(usageProvider\.getAgentUsage\(workerId\)\);/,
     'the worker token cap counts with the breaker\'s helper');
   // CONTROL: a copy put back anywhere is caught, in any order.
+  // t-583 S3: …and split across lines, with the '+' ending or starting a line (Kelly's survivor).
+  assert.deepEqual(inlineFourKindSums([['src/main/y.ts', 'const t = u ? u.input + u.output +\n      u.cacheRead + u.cacheCreation : 0;\n']]), ['src/main/y.ts:1']);
+  assert.deepEqual(inlineFourKindSums([['src/main/z.ts', 'const t = u.input\n  + u.output\n  + u.cacheRead\n  + u.cacheCreation;\n']]), ['src/main/z.ts:1']);
   assert.deepEqual(inlineFourKindSums([['src/main/x.ts', 'a\n  const t = s.output + s.input + s.cacheCreation + s.cacheRead;\n']]), ['src/main/x.ts:2']);
   assert.deepEqual(inlineFourKindSums([['src/renderer/src/components/CommandCenterPanel.tsx', 'sumInput += s.input + s.cacheRead + s.cacheCreation;']]), [],
     'an input-side sum (three kinds) is a different quantity and is not flagged');
@@ -291,4 +301,8 @@ test('t580 C: pins — the beat mirrors the breaker\'s sample, the snapshot IPC 
   assert.match(fleet, /const snap = telemetry\.snapshot\(\);/, 'fleet.json stays live-only (no roster)');
   assert.doesNotMatch(fleet, /telemetry\.snapshot\([^)]/, 'fleet.json never passes a roster');
   assert.match(fleet, /const tokens = usageTokens\(u\);/, 'and counts with the one helper');
+  // t-583 S3 (Kelly's t-580b note): agentDirectory pinned by name, like fleet.json's.
+  const ad = index.indexOf("ipcMain.handle('hive:agentDirectory'");
+  assert.ok(ad >= 0, 'hive:agentDirectory found');
+  assert.match(index.slice(ad, index.indexOf('\n});\n', ad)), /const tokens = usageTokens\(u\);/, 'agentDirectory counts with the one helper');
 });

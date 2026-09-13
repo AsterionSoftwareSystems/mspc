@@ -55,6 +55,9 @@ export interface BreakerInput {
   sample: AgentUsageSample | null;
   /** Did the agent make coordination progress recently (file-mtime signal)? */
   progressing: boolean;
+  /** t-583 S3: the agent's Claude account's live 5-hour usage window, or
+   *  undefined (not Claude, no tick yet, or the window already reset). */
+  window?: { usedPercentage: number; resetsAt: number };
 }
 
 const LEVELS: BreakerLevel[] = ['healthy', 'steering', 'constrained', 'stopped'];
@@ -72,7 +75,8 @@ const DEFAULTS = {
   hardStop: false,
   repeatedToolLimit: 8,
   errorStormLimit: 5,
-  tokenVelocityPerMin: 60_000 // output tokens/min — coarse backstop, deliberately high
+  tokenVelocityPerMin: 60_000, // output tokens/min — coarse backstop, deliberately high
+  windowTripPercent: 85 // t-583 S3: % of a Claude account's 5-hour window
 };
 
 /** Safety cap on the PreCompact exemption: if PostCompact never arrives (crash,
@@ -123,6 +127,7 @@ export class CircuitBreaker {
       repeatedToolLimit: c.repeatedToolLimit ?? DEFAULTS.repeatedToolLimit,
       errorStormLimit: c.errorStormLimit ?? DEFAULTS.errorStormLimit,
       tokenVelocityPerMin: c.tokenVelocityPerMin ?? DEFAULTS.tokenVelocityPerMin,
+      windowTripPercent: c.windowTripPercent ?? DEFAULTS.windowTripPercent,
       costCapUsd: c.costCapUsd,
       costCapTokens: c.costCapTokens,
       agentTokenCaps: c.agentTokenCaps
@@ -300,6 +305,14 @@ export class CircuitBreaker {
     // (b) api_error storm
     if (s.errorCount >= cfg.errorStormLimit) {
       return { tripping: true, reason: `error storm: ${s.errorCount} consecutive api errors/retries` };
+    }
+    // (a) t-583 S3: the account's REAL 5-hour window (statusLine rate_limits) — the
+    // plan Nicolás pays for, not a token count. Claude only (others have no window);
+    // 0 turns it off. The token caps below still apply to every agent: the floor.
+    const w = input.window;
+    if (w && cfg.windowTripPercent > 0 && w.usedPercentage >= cfg.windowTripPercent) {
+      const resets = new Date(w.resetsAt * 1000).toISOString().slice(11, 16);
+      return { tripping: true, reason: `usage window: the account's 5-hour window is ${w.usedPercentage}% used (brake at ${cfg.windowTripPercent}%), resets ${resets} UTC` };
     }
     // (a) per-agent token limit — this agent's own total over its configured cap
     const perAgentCap = cfg.agentTokenCaps?.[input.agentId];

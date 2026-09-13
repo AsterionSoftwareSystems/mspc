@@ -51,6 +51,8 @@ export interface CircuitBreakerConfig {
   repeatedToolLimit?: number;
   errorStormLimit?: number;
   tokenVelocityPerMin?: number;
+  /** t-583 S3: % of a Claude account's 5-hour window that trips (default 85, 0 = off). */
+  windowTripPercent?: number;
 }
 
 /** Enterprise Knowledge Graph config (mirrors src/main/config.ts KnowledgeGraphConfig). */

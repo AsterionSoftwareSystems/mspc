@@ -396,6 +396,15 @@ const hookServer = new HookServer(
   usageWindows,
   (key) => refreshUsageLines(key)
 );
+/** t-583 S3: the live 5-hour window of the account an agent's OWN statusLine ticks
+ *  report (Claude only — other engines never tick one), or undefined when there is
+ *  none yet or it has already reset (a stale high reading must not keep braking). */
+function liveWindow(agentId: string, nowMs: number): { usedPercentage: number; resetsAt: number } | undefined {
+  const key = hookServer.usageKeyFor(agentId);
+  const w = key ? usageWindows.entry(key)?.fiveHour : undefined;
+  return w && w.resetsAt * 1000 > nowMs ? { usedPercentage: w.usedPercentage, resetsAt: w.resetsAt } : undefined;
+}
+
 /** t-583 S2: an account's window changed materially — rewrite the "Plan & usage
  *  window" line of every agent whose ticks report that account. */
 function refreshUsageLines(key: string): void {
@@ -1339,6 +1348,7 @@ function runBreakerBeat(progressWindowMs: number): void {
     inputs.push({
       agentId: id,
       sample,
+      window: liveWindow(id, now), // t-583 S3
       progressing: now - lastCoordinationAt(id) < progressWindowMs || now - lastSpanAt < progressWindowMs
     });
   }

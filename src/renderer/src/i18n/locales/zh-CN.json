@@ -336,7 +336,9 @@
       "hardStopDesc": "触发时直接终止智能体，而不仅是约束。关闭 = 先引导（推荐）。",
       "killOnTrip": "触发即终止",
       "steerFirst": "先引导",
-      "saved": "已保存"
+      "saved": "已保存",
+      "windowTrip": "Claude 使用窗口熔断（5 小时窗口的百分比）",
+      "windowTripPlaceholder": "85（0 = 关闭）"
     },
     "memory": {
       "semanticMemory": "语义记忆",
