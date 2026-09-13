@@ -28,8 +28,11 @@ const ROOT = path.join(__dirname, '..');
 const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const SV = loadTs('src/shared/submitVerify.ts');
-const { deliverVerified } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+const { deliverVerified, isLateSubmitted } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
 const TA = loadTs('src/renderer/src/components/terminalAutomation.ts');
+// t-591b: the automation-draft lifecycle, pure so it loads without xterm (which is
+// why terminalPool.ts delegates the field transitions to it — see below).
+const AD = loadTs('src/renderer/src/components/automationDraft.ts');
 const { WorkerWakeWatchdog } = loadTs('src/main/workerWake.ts');
 
 const NUDGE = 'You have new hive inbox message(s): read your inbox now.';
@@ -212,7 +215,9 @@ test('renderer drain: verified submit, no ack + automation draft on unsubmitted,
   assert.match(hive, /submitToPty\([\s\S]{0,200}?target\.id\s*\)/, 'the drain names the agent whose hook is the evidence');
   assert.match(hive, /verdict === 'unsubmitted'\) \{\s*markAutomationDraft\(target\.ptyId, next\.id\);/);
   assert.match(hive, /kind: 'deliver-unsubmitted'/);
-  assert.match(hive, /takeLateSubmitted\(target\.ptyId\) === next\.id/);
+  // The late-ack branch guards on isLateSubmitted (behaviourally tested below), so
+  // a `false &&` short-circuit can't sneak past a mere text match of the call.
+  assert.match(hive, /if \(isLateSubmitted\(takeLateSubmitted\(target\.ptyId\), next\.id\)\) \{/);
   assert.doesNotMatch(hive, /deliverWithAcknowledgement\(/, 'the unverified ack is gone from the drain');
   assert.match(hive, /const result = await typeAndSubmit\(/, 'submitToPty goes through the shared module');
   assert.match(hive, /e\.event === 'UserPromptSubmit'\) lastPromptSubmitAt\.set\(e\.agentId/);
@@ -456,9 +461,20 @@ test('wiring: the renderer passes the input box and marks every unverified Claud
   assert.match(hive, /promptBlock: \(\) => terminalPromptBlock\(ptyId\)/);
   assert.match(hive, /provider === 'claude' && result\.outcome !== 'submitted' && !\(result\.outcome === 'blocked' && !result\.typed\)\) \{\s*markAutomationPending\(ptyId, text\);/);
   const pool = code('src/renderer/src/components/terminalPool.ts');
-  assert.match(pool, /pending = pendingStillOnPrompt\(entry\.automationPending, promptBlock\(entry\), now\);/);
+  assert.match(pool, /const box = promptBlock\(entry\);\s*pending = pendingStillOnPrompt\(entry\.automationPending, box, now\);/);
   assert.match(pool, /automationDraft: entry\.automationDraft \|\| pending/);
-  assert.equal((pool.match(/entry\.automationPending = undefined;/g) || []).length >= 5, true, 'released by keystroke, settle, Ctrl-U, reset, and on release');
+  // t-591b: when the tail leaves a readable box, the gate settles a stuck draft via
+  // the pure helper (behaviourally tested below), so a missing hook can't strand it.
+  assert.match(pool, /settleDraftIfScreenTookIt\(entry, box, pending\);/);
+  // The draft lifecycle is delegated to automationDraft.ts, so the pool's field
+  // mutations run the tested pure code, not a private copy.
+  assert.match(pool, /import \{[^}]*\bsettleDraft\b[^}]*\btakeLate\b[^}]*\} from '\.\/automationDraft'/);
+  assert.match(pool, /export function settleAutomationDraft[\s\S]{0,120}?settleDraft\(entry\);/);
+  assert.match(pool, /export function takeLateSubmitted[\s\S]{0,160}?return takeLate\(entry\);/);
+  assert.match(pool, /export function markAutomationDraft[\s\S]{0,120}?markDraft\(entry, messageId\);/);
+  // automationPending is still released by the keystroke, the gate, Ctrl-U and
+  // reset (the submit-hook clearing moved into automationDraft.settleDraft).
+  assert.equal((pool.match(/entry\.automationPending = undefined;/g) || []).length >= 4, true, 'released by keystroke, gate, Ctrl-U and reset');
 });
 
 // ------- t-591c: Claude Code's interactive menus are not an input prompt (god 03fd8c)
@@ -503,4 +519,81 @@ test('the escalation (fork #54): a stacked "/" text is never submitted as a comm
   assert.equal(r.outcome, 'blocked');
   assert.match(r.reason, /interactive menu/);
   assert.deepEqual(t.writes, [], 'no text and no Enter into the menu');
+});
+
+// ------- t-591b: the automation-draft lifecycle (Kelly's BLOCK on 539a826) -------
+// terminalPool.ts owns the live pool + xterm reads and delegates every field
+// transition to automationDraft.ts (asserted above); these drive that pure code.
+
+test('t-591b late-ack: a submit hook settles an unsubmitted draft; the drain acks its item ONCE, never retyping', () => {
+  // Unsubmitted: the drain marked the message a draft (markAutomationDraft -> markDraft).
+  const s = { automationDraft: false };
+  AD.markDraft(s, 'q-1');
+  assert.equal(s.automationDraft, true, 'the draft holds further writes');
+  assert.equal(AD.takeLate(s), undefined, 'nothing to acknowledge while it is still stuck');
+
+  // The UserPromptSubmit hook arrives (settleAutomationDraft -> settleDraft).
+  AD.settleDraft(s);
+  assert.equal(s.automationDraft, false, 'the hold is released');
+
+  // The NEXT drain tick: takeLateSubmitted returns the id and the drain
+  // acknowledges THAT item (isLateSubmitted true) without typing it again.
+  const late = AD.takeLate(s);
+  assert.equal(late, 'q-1');
+  assert.equal(isLateSubmitted(late, 'q-1'), true, 'this is the settled item -> ack, no write');
+  assert.equal(AD.takeLate(s), undefined, 'the late id is consumed exactly once');
+});
+
+test('t-591b late-ack: the acknowledgement is for the SETTLED item only, not whatever sits at the queue head', () => {
+  assert.equal(isLateSubmitted(undefined, 'q-1'), false, 'no late id -> type it, do not ack');
+  assert.equal(isLateSubmitted('q-1', 'q-1'), true);
+  assert.equal(isLateSubmitted('q-1', 'q-2'), false, 'a different item must never be acked as this one');
+});
+
+test('t-591b stuck-queue fix: with NO hook, our tail leaving a READABLE box settles the draft', () => {
+  const now = 1_000_000;
+  const pending = { tail: TA.pendingTail('/remote-control Michael'), at: now };
+  // Unsubmitted: submitToPty marked the text pending AND the drain marked it a draft.
+  const s = { automationDraft: false, automationPending: pending };
+  AD.markDraft(s, 'q-7');
+
+  // Later, no hook ever came, but the box is READABLE and no longer shows our tail
+  // (an empty prompt shows the placeholder, which never matches) -> the text was taken.
+  const emptyBox = TA.promptBlockFromRows(EMPTY_ROWS, 2);
+  assert.notEqual(emptyBox, null, 'the placeholder box is readable');
+  const stillThere = TA.pendingStillOnPrompt(pending, emptyBox, now);
+  assert.equal(stillThere, false, 'the tail is gone from the readable box');
+
+  AD.settleDraftIfScreenTookIt(s, emptyBox, stillThere);
+  assert.equal(s.automationDraft, false, 'the screen settled the draft, like a hook would');
+  assert.equal(s.automationPending, undefined, 'the pending mark is cleared too');
+  assert.equal(AD.takeLate(s), 'q-7', 'the item goes to the late-ack path: acked once, never retyped');
+});
+
+test('t-591b stuck-queue fix: an UNREADABLE screen is NOT evidence — the draft keeps holding', () => {
+  const s = { automationDraft: false };
+  AD.markDraft(s, 'q-8');
+  AD.settleDraftIfScreenTookIt(s, null, false);      // box null (unreadable), tail "gone"
+  assert.equal(s.automationDraft, true, 'no positive evidence -> still held, never double-typed');
+  assert.equal(AD.takeLate(s), undefined, 'nothing acked off an unseen screen');
+});
+
+test('t-591b stuck-queue fix: a box that STILL shows our tail does not settle the draft', () => {
+  const now = 1_000_000;
+  const pending = { tail: TA.pendingTail('/remote-control Michael'), at: now };
+  const s = { automationDraft: false, automationPending: pending };
+  AD.markDraft(s, 'q-9');
+  const box = TA.promptBlockFromRows(FORK_ROWS, 4);   // our text is still on the prompt
+  const stillThere = TA.pendingStillOnPrompt(pending, box, now);
+  assert.equal(stillThere, true);
+  AD.settleDraftIfScreenTookIt(s, box, stillThere);
+  assert.equal(s.automationDraft, true, 'the text is still on screen -> keep holding');
+  assert.equal(AD.takeLate(s), undefined);
+});
+
+test('t-591b: settleDraft with no draft only clears the pending mark (idempotent)', () => {
+  const s = { automationDraft: false, automationPending: { tail: 'x', at: 1 }, lateSubmittedId: undefined };
+  AD.settleDraft(s);
+  assert.equal(s.automationPending, undefined, 'a turn was taken: the pending mark drops');
+  assert.equal(s.lateSubmittedId, undefined, 'but nothing is queued for a late ack when there was no draft');
 });

@@ -81,6 +81,15 @@ export function canDeliverToAgent(
   return ptyQuietMs !== null && ptyQuietMs >= quiesceMs;
 }
 
+/** t-591b: a queue item whose stuck text was submitted after the fact — a submit
+ *  hook, or the screen, settled its automation draft and `takeLateSubmitted` handed
+ *  back its id. The drain must ACKNOWLEDGE it, not type it again. True only when the
+ *  settled id is THIS item's, so a late ack can never be mis-applied to a different
+ *  item that happens to be at the queue head. */
+export function isLateSubmitted(lateSubmittedId: string | undefined, nextId: string): boolean {
+  return lateSubmittedId !== undefined && lateSubmittedId === nextId;
+}
+
 /** The subset of a QueuedMessage this module needs. Kept structural so the
  *  gate is testable without dragging the store (and zustand) into the test. */
 export interface DeliveryGateMessage {

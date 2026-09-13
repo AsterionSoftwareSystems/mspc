@@ -33,7 +33,7 @@ import {
   terminalPromptBlock,
   markAutomationPending
 } from '@/components/terminalPool';
-import { canDeliverToAgent, deliverVerified, checkPrecondition } from './queueDelivery';
+import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted } from './queueDelivery';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
 import { restoreArchivedLive } from '@/components/restoreArchivedAgent';
 
@@ -912,7 +912,7 @@ export function useHive(config: HarnessConfig | null): void {
         // t-591b: this item's text was left on the prompt unsubmitted and the agent
         // took it in later (a submit hook settled the automation draft): it IS
         // delivered. Acknowledge it; typing it again would duplicate it.
-        if (takeLateSubmitted(target.ptyId) === next.id) {
+        if (isLateSubmitted(takeLateSubmitted(target.ptyId), next.id)) {
           removeQueuedMessage(srcId, next.id);
           delete sendFailures[next.id];
           logDelivery({ kind: 'deliver', agentId: target.id, messageId: next.id, nudge: isInboxNudge(next.text), late: true });

@@ -42,6 +42,7 @@ import {
   type AutomationPending,
   type TerminalAutomationBlock
 } from './terminalAutomation';
+import { markDraft, settleDraft, settleDraftIfScreenTookIt, takeLate } from './automationDraft';
 import { sanitizeTerminalSelection } from './terminalSelection';
 import { tailFromBuffer } from './terminalTail';
 import '@xterm/xterm/css/xterm.css';
@@ -559,8 +560,17 @@ function automationStateOf(entry: TerminalEntry, now = Date.now()) {
   // once it is gone (submitted, or the TUI took it) the hold drops by itself.
   let pending = false;
   if (entry.automationPending) {
-    pending = pendingStillOnPrompt(entry.automationPending, promptBlock(entry), now);
-    if (!pending) entry.automationPending = undefined;
+    const box = promptBlock(entry);
+    pending = pendingStillOnPrompt(entry.automationPending, box, now);
+    if (!pending) {
+      // Our tracked tail has left the box. A READABLE box (box !== null) is
+      // positive evidence the text was taken, so settle a stuck automation draft
+      // the same way a submit hook does — otherwise a delivery whose
+      // UserPromptSubmit hook never arrives strands the agent's whole queue until
+      // a human types into its terminal. An unreadable box is not evidence.
+      settleDraftIfScreenTookIt(entry, box, pending);
+      entry.automationPending = undefined;
+    }
   }
   return {
     exited: entry.exited,
@@ -578,8 +588,7 @@ function automationStateOf(entry: TerminalEntry, now = Date.now()) {
 export function markAutomationDraft(ptyId: string, messageId?: string): void {
   const entry = pool.get(ptyId);
   if (!entry) return;
-  entry.automationDraft = true;
-  entry.automationDraftId = messageId;
+  markDraft(entry, messageId);
 }
 
 /** t-591b: a submit hook arrived for this pty's agent. A pending automation draft
@@ -588,20 +597,14 @@ export function markAutomationDraft(ptyId: string, messageId?: string): void {
 export function settleAutomationDraft(ptyId: string): void {
   const entry = pool.get(ptyId);
   if (!entry) return;
-  entry.automationPending = undefined; // the agent took a turn: whatever we typed went in
-  if (!entry.automationDraft) return;
-  entry.automationDraft = false;
-  if (entry.automationDraftId) entry.lateSubmittedId = entry.automationDraftId;
-  entry.automationDraftId = undefined;
+  settleDraft(entry);
 }
 
 /** t-591b: the queue item whose stuck text was later submitted, once. */
 export function takeLateSubmitted(ptyId: string): string | undefined {
   const entry = pool.get(ptyId);
   if (!entry) return undefined;
-  const id = entry.lateSubmittedId;
-  entry.lateSubmittedId = undefined;
-  return id;
+  return takeLate(entry);
 }
 
 /** Drop the picker latch and give the TUI a moment to repaint the freed line. */
