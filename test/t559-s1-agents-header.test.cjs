@@ -298,7 +298,7 @@ const FT_STUBS = Object.assign({}, COMMON, {
   './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
     clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },
   './AgentControlStrip': { AgentControlStrip: nothing },
-  './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'floor', labelKey: 'commandCenter.tabs.floor' }, { key: 'tasks', icon: 'check', labelKey: 'commandCenter.tabs.tasks' }, { key: 'triggers', icon: 'clock', labelKey: 'commandCenter.tabs.triggers' }] }, // t-576: + triggers
+  './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'floor', labelKey: 'commandCenter.tabs.floor' }, { key: 'tasks', icon: 'check', labelKey: 'commandCenter.tabs.tasks' }, { key: 'human', icon: 'ask', labelKey: 'commandCenter.tabs.human' }, { key: 'triggers', icon: 'clock', labelKey: 'commandCenter.tabs.triggers' }] }, // t-576: + triggers; t-588: + human
   './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false },
   './EditAgentModal': { EditAgentModal: nothing },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
@@ -373,10 +373,34 @@ test('Pro rail (t-576, Nicolás): the triggers item reads "Automations", its scr
   assert.deepEqual(calls, [['openGodTab', 'triggers']], 'the same tab as before: same id, same click');
 });
 
+test('Pro rail (t-588, Kelly\'s BLOCK item 1): the human item reads "Inbox", its screen\'s own header key, still opens the SAME human tab, and keeps its ask-me waiting badge', () => {
+  const s = sidebar('professional');
+  const html = s.html();
+  assert.ok(html.includes('inboxScreen.title'), "the Inbox screen's own header key (es \"Bandeja de entrada\")");
+  assert.ok(!html.includes('commandCenter.tabs.human'), 'the old "ask me" rail label is replaced, not doubled');
+  const item = railItem(s.tree, 'inboxScreen.title');
+  assert.ok(item, 'the rail item carries the new label');
+  calls.length = 0;
+  item.props.onClick();
+  assert.deepEqual(calls, [['openGodTab', 'human']], 'the same tab as before: same id, same click');
+  // t-533's own badge condition (`tb.key === 'human' && railWaitingCount > 0`) is untouched by
+  // the rename — verified structurally here (this harness's waitsOnHuman stub is hardcoded
+  // false, so it can never render a non-zero count to observe); the REAL non-zero-count
+  // render is t533-askme-badge-channel-lines.test.cjs's own job, unaffected by this rename
+  // (confirmed still green).
+  assert.match(fs.readFileSync(FT, 'utf8'), /tb\.key === 'human' && railWaitingCount > 0 && \(/, "the badge's own condition still names 'human', not a renamed key");
+});
+
+test('CONTROL (t-588): without the human branch the Pro rail says "ask me" again', () => {
+  const html = sidebar('professional', mutant(FT, "tb.key === 'human' ? 'inboxScreen.title' : ", '')).html();
+  assert.ok(html.includes('commandCenter.tabs.human') && !html.includes('inboxScreen.title'));
+});
+
 test('Office sidebar: no entry button and no renamed rail (Office has no rail)', () => {
   const html = sidebar('office').html();
   assert.ok(!html.includes('data-agents-page-entry') && !html.includes('commandCenter.agentsPage'));
   assert.ok(!html.includes('triggersTab.automations'), 't-576: Office never shows the Pro rail label');
+  assert.ok(!html.includes('inboxScreen.title'), 't-588: Office never shows the Pro rail label either');
 });
 
 // ── NEGATIVE CONTROLS: each check above goes red on the bug it guards ─────────

@@ -74,7 +74,7 @@ const STUBS = {
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },
   './TasksKanban': { TasksKanban: marker('TasksKanban'), parseTasks: () => [], taskCounts: () => ({ todo: 0, doing: 0, blocked: 0, done: 0 }), waitsOnHuman: () => false, POLL_MS: 5000, useHiveTasks: () => [] },
-  './AskMeTab': { AskMeTab: nothing },
+  './AskMeTab': { AskMeTab: marker('AskMeTab') },
   '@/hooks/whenVisible': { whenVisible: (f) => f },
   '@/hooks/useTerminalTails': { useTerminalTails: () => ({}) },
   './triggers/TriggersTab': { TriggersTab: marker('TriggersTab') },
@@ -223,6 +223,43 @@ test('CONTROL (t-588): without automationsView covering human, the generic capit
   const at = h.indexOf('data-pro-page-title'); // the FIRST title on the page now
   assert.ok(h.indexOf('commandCenter.tabs.human', at) > at, 'the generic tab label leads, not inboxScreen.title');
   assert.match(h.slice(at, h.indexOf('</span>', at) + 20), /text-transform:capitalize/, "and it is the generic header's capitalized style");
+});
+
+// ── Kelly's BLOCK on b436666 (test-only): items 2 and 3 ──────────────────────
+// item 1 (the Pro rail's label rename) has its own pins in
+// test/t559-s1-agents-header.test.cjs, mirroring t-576's triggers rail tests —
+// not here, since this file never renders FullscreenTerminal's rail.
+test("Pro Inbox: ASK ME's real body (the stubbed AskMeTab marker) renders exactly once, after the inner tab bar — never dropped, never duplicated (Kelly's item 2)", () => {
+  const h = renderTab('professional', 'human');
+  const marks = h.split('data-stub="AskMeTab"').length - 1;
+  assert.equal(marks, 1, 'AskMeTab renders exactly once — not dropped (a bare header with nothing under it would read as done to every OTHER check here) and not duplicated beside InboxScreen');
+  const tabBarAt = h.indexOf('data-inbox-tab="ask-me"');
+  const bodyAt = h.indexOf('data-stub="AskMeTab"');
+  assert.ok(tabBarAt !== -1 && bodyAt > tabBarAt, 'the body sits AFTER the tab bar, not beside/above it');
+});
+
+test('CONTROL (Kelly\'s item 2): dropping the ask-me body line leaves Inbox\'s header with nothing under it, undetected by every OTHER check here', () => {
+  const DROP = "      {sub === 'ask-me' && <AskMeTab />}\n";
+  const before = renderTab('professional', 'human');
+  assert.match(before, /data-inbox-header="true"/, 'sanity: the header still renders in the real source');
+  const after = renderTab('professional', 'human', mutant(DROP, ''));
+  assert.match(after, /data-inbox-header="true"/, 'the header alone survives the drop — a weaker check would report this page as fine');
+  assert.equal(after.split('data-stub="AskMeTab"').length - 1, 0, 'this is the check that actually catches it: the body is gone');
+});
+
+test("Pro Inbox: the ASK ME inner tab's label goes through i18n (t(labelKey)), never a hardcoded literal (Kelly's item 3)", () => {
+  const h = renderTab('professional', 'human');
+  const tabAt = h.indexOf('data-inbox-tab="ask-me"');
+  const closeAt = h.indexOf('</button>', tabAt);
+  assert.match(h.slice(tabAt, closeAt), />commandCenter\.tabs\.human$/, "the stub's t(key) => key contract means the RAW i18n key must be the button's text");
+});
+
+test('CONTROL (Kelly\'s item 3): a hardcoded English literal in place of t(labelKey) would slip past every other check', () => {
+  const LITERAL = "{ key: 'ask-me', labelKey: 'commandCenter.tabs.human' }";
+  const h = renderTab('professional', 'human', mutant(LITERAL, "{ key: 'ask-me', labelKey: '' }"));
+  const tabAt = h.indexOf('data-inbox-tab="ask-me"');
+  const closeAt = h.indexOf('</button>', tabAt);
+  assert.doesNotMatch(h.slice(tabAt, closeAt), />commandCenter\.tabs\.human</, 'an empty/hardcoded label reads as anything but the real key — this is the check that would catch t-590\'s exact concern');
 });
 
 test('Office is byte-identical and keeps its frame (renders equal the source without t-582) (control: no skin gate → red)', () => {
