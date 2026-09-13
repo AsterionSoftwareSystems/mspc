@@ -228,6 +228,10 @@
     },
     "general": {
       "homeFolder": "主文件夹",
+      "hiveAtStartup": "启动时打开的 hive",
+      "hiveAtStartupDesc": "选择下次启动应用时要使用的 hive。",
+      "hiveAtStartupLast": "上次使用的",
+      "hiveAtStartupAsk": "启动时询问",
       "environment": "环境",
       "keepAwakeMac": "智能体运行时保持 Mac 唤醒",
       "keepAwakeWindows": "Keep PC awake while agents run",

@@ -69,6 +69,8 @@ export interface HarnessConfig {
   /** Recently-opened hive home folders (most-recent first) for the launch picker.
    *  Mirrors src/main/config.ts. */
   recentHives?: string[];
+  /** t-560: which hive opens at startup. Mirrors src/main/config.ts. */
+  hiveAtStartup?: { mode: 'last' | 'ask' | 'hive'; home?: string };
   registeredRepos: string[];
   autoMode: boolean;
   /** May the orchestrator ("Michael") spin up agents on its own? Default FALSE,

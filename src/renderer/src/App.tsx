@@ -16,6 +16,7 @@ import { AddAgentModal } from '@/components/AddAgentModal';
 import { MichaelBooting } from '@/components/MichaelBooting';
 import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { HivePicker } from '@/components/HivePicker';
+import { runStartupHive } from '@shared/hiveAtStartup';
 import { QuitWarningModal, type ClosingTimeState } from '@/components/QuitWarningModal';
 import { RecoverHost } from '@/components/RecoverAgentModal';
 import { CompletionToast } from '@/realtime/CompletionToast';
@@ -99,14 +100,16 @@ export function App() {
   // true (skip the picker) right after a hive SWITCH — changeHome relaunches and
   // leaves a one-shot localStorage flag so we don't bounce back onto the picker for
   // the hive we just chose. Also set true on onboarding completion (below).
-  const [hiveOpened, setHiveOpened] = useState<boolean>(() => {
+  const [hiveOpened, setHiveOpened] = useState<boolean | null>(() => {
     try {
       if (window.localStorage.getItem('cth.skipHivePickerOnce')) {
         window.localStorage.removeItem('cth.skipHivePickerOnce');
         return true;
       }
-    } catch { /* localStorage unavailable — show the picker */ }
-    return false;
+    } catch { /* localStorage unavailable — decide below */ }
+    // t-560: otherwise undecided (null) until the config is in: runStartupHive (below)
+    // opens the last hive, the one saved in Settings → Hive at startup, or the picker.
+    return null;
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Which tab Settings opens on. Set by a `cth:open-settings` deep link, reset
@@ -285,9 +288,26 @@ export function App() {
     void window.cth.hiveBootEvent?.('renderer-ready').catch(() => {});
   }, [config]);
   useEffect(() => {
-    if (!config?.onboardingComplete || hiveOpened || bootLogged.current.picker) return;
+    if (!config?.onboardingComplete || hiveOpened !== false || bootLogged.current.picker) return;
     bootLogged.current.picker = true;
     void window.cth.hiveBootEvent?.('hive-picker-open').catch(() => {});
+  }, [config?.onboardingComplete, hiveOpened]);
+
+  // t-560 (Nicolás): at startup open the last hive, or the one saved in Settings → Hive at
+  // startup, without the picker, so the god bootstrap and the auto-restore (useHive) run
+  // without a click. 'ask', or a hive that is gone or is not a hive, shows the picker. Once
+  // per launch (a ref, so a dev StrictMode re-run cannot start a second switch).
+  const startupDecided = useRef(false);
+  useEffect(() => {
+    if (!config?.onboardingComplete || hiveOpened !== null || startupDecided.current) return;
+    startupDecided.current = true;
+    let storage: Storage | null = null;
+    try { storage = window.localStorage; } catch { /* no storage: a switch shows the picker once */ }
+    void runStartupHive(config.hiveAtStartup, config.harnessHome, {
+      probe: () => window.cth.hiveStartupProbe(),
+      changeHome: (home, mode) => window.cth.changeHome(home, mode),
+      storage
+    }).then((r) => { if (r !== 'switching') setHiveOpened(r === 'open'); });
   }, [config?.onboardingComplete, hiveOpened]);
 
   // Re-apply the persisted focus-mode preference as the roster fills in.
@@ -337,6 +357,10 @@ export function App() {
   // Launch-time hive picker: on reopen, let the user open their current hive,
   // switch to a recent one, or open/create another. Skipped right after onboarding
   // and right after a switch-relaunch (see hiveOpened init).
+  // t-560: deciding which hive opens (one IPC round-trip; a switch relaunches from here).
+  if (hiveOpened === null) {
+    return <div style={{ width: '100vw', height: '100vh', background: 'var(--cth-cream-100)' }} />;
+  }
   if (!hiveOpened) {
     return <HivePicker config={config} onOpenCurrent={() => setHiveOpened(true)} />;
   }

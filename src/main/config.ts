@@ -189,6 +189,9 @@ export interface HarnessConfig {
    *  launch-time hive picker. Maintained by writeConfig whenever harnessHome is
    *  set (onboarding finish, changeHome). Capped to a handful. */
   recentHives?: string[];
+  /** t-560: which hive opens at startup (Settings → Hive at startup). Unset = the last
+   *  one used; 'ask' = the launch picker; 'hive' = that home (src/shared/hiveAtStartup.ts). */
+  hiveAtStartup?: { mode: 'last' | 'ask' | 'hive'; home?: string };
   /** Folders the user registered during onboarding (used as quick-picks). */
   registeredRepos: string[];
   /** When true, new agents are spawned with --permission-mode bypassPermissions. */
@@ -704,6 +707,11 @@ function normalizeStoredHomes(cfg: HarnessConfig): HarnessConfig {
       .filter((h): h is string => typeof h === 'string' && !!h.trim())
       .map((h) => expandTilde(h))
       .filter((h) => (seen.has(h) ? false : (seen.add(h), true)));
+  }
+  // t-560: the saved startup hive is a home path too.
+  const startup = cfg.hiveAtStartup;
+  if (startup && typeof startup.home === 'string' && startup.home.trim()) {
+    cfg.hiveAtStartup = { ...startup, home: expandTilde(startup.home) };
   }
   return cfg;
 }

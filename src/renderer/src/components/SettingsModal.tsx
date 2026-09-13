@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AGENT_MODELS, type HarnessConfig } from '@/store/config';
 import { useStore } from '@/store/store';
 import { useAppSkin } from '@/design/skin';
+import { hiveAtStartupFromValue, hiveAtStartupValue, hiveStartupChoices } from '@shared/hiveAtStartup';
 import {
   CLONE_NODE_BLURB,
   DEFAULT_TRIGGER_MODE,
@@ -1056,6 +1057,35 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             fontFamily: 'var(--cth-font-mono, monospace)'
                           }}>{config.harnessHome ?? '—'}</span>
                           <PixelButton variant="secondary" size="sm" onClick={pickNewHome}>{t('settings.change')}</PixelButton>
+                        </div>
+                      </div>
+
+                      <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
+
+                      {/* t-560: which hive opens at the next start (Nicolás: "choose the hive
+                          you'll work with the next time it starts"). The last one used is the
+                          default; "ask" keeps the launch picker. Same shape as Language. */}
+                      <div>
+                        <div style={sectionHead}>
+                          {t('settings.general.hiveAtStartup')}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                          <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            {t('settings.general.hiveAtStartupDesc')}
+                          </span>
+                          <select
+                            value={hiveAtStartupValue(pending.hiveAtStartup ?? config.hiveAtStartup)}
+                            onChange={(e) => stage({ hiveAtStartup: hiveAtStartupFromValue(e.target.value) })}
+                            className="cth-input"
+                            style={{ ...slackInputStyle, maxWidth: 280 }}
+                            aria-label={t('settings.general.hiveAtStartup')}
+                          >
+                            <option value="last">{t('settings.general.hiveAtStartupLast')}</option>
+                            {hiveStartupChoices(config.harnessHome, config.recentHives, pending.hiveAtStartup ?? config.hiveAtStartup).map((h) => (
+                              <option key={h} value={`hive:${h}`}>{h}</option>
+                            ))}
+                            <option value="ask">{t('settings.general.hiveAtStartupAsk')}</option>
+                          </select>
                         </div>
                       </div>
 

@@ -228,6 +228,10 @@
     },
     "general": {
       "homeFolder": "Carpeta casa",
+      "hiveAtStartup": "Colmena al iniciar",
+      "hiveAtStartupDesc": "Elegí la colmena con la que vas a trabajar la próxima vez que arranque la app.",
+      "hiveAtStartupLast": "La última que usaste",
+      "hiveAtStartupAsk": "Preguntar al iniciar",
       "environment": "Entorno",
       "keepAwakeMac": "Mantener la Mac despierta mientras corren los agentes",
       "keepAwakeWindows": "Mantener la PC despierta mientras corren los agentes",

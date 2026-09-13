@@ -283,6 +283,8 @@ export interface HarnessConfig {
   harnessHome: string | null;
   /** Recently-opened hive home folders (most-recent first). Mirrors src/main/config.ts. */
   recentHives?: string[];
+  /** t-560: which hive opens at startup. Mirrors src/main/config.ts. */
+  hiveAtStartup?: { mode: 'last' | 'ask' | 'hive'; home?: string };
   registeredRepos: string[];
   autoMode: boolean;
   defaultCommand: string;
@@ -1238,6 +1240,9 @@ const api = {
   /** t-556a: one of the two boot events (main keeps the allowlist). */
   hiveBootEvent: (kind: 'renderer-ready' | 'hive-picker-open'): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('hive:bootEvent', kind),
+  /** t-560: main's view of the home at boot (before the bootstrap) and of the saved hive. */
+  hiveStartupProbe: (): Promise<{ current: { home: string; ok: boolean; reason?: string } | null; pinned: { home: string; ok: boolean; reason?: string } | null }> =>
+    ipcRenderer.invoke('hive:startupProbe'),
   hiveSetArchived: (id: string, archived: boolean): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:setArchived', id, archived),
   /** t-496: what a direct delete would take: the agent's hive folder (null when

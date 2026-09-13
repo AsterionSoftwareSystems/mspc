@@ -68,5 +68,5 @@ test('main wires the console and the allowlisted boot events; the renderer sends
   assert.match(code('src/preload/index.ts'), /hiveBootEvent: \(kind: 'renderer-ready' \| 'hive-picker-open'\)[^\n]*\n\s*ipcRenderer\.invoke\('hive:bootEvent', kind\)/);
   const app = code('src/renderer/src/App.tsx');
   assert.match(app, /if \(!config \|\| bootLogged\.current\.ready\) return;\s*bootLogged\.current\.ready = true;\s*void window\.cth\.hiveBootEvent\?\.\('renderer-ready'\)/);
-  assert.match(app, /if \(!config\?\.onboardingComplete \|\| hiveOpened \|\| bootLogged\.current\.picker\) return;\s*bootLogged\.current\.picker = true;\s*void window\.cth\.hiveBootEvent\?\.\('hive-picker-open'\)/);
+  assert.match(app, /if \(!config\?\.onboardingComplete \|\| hiveOpened !== false \|\| bootLogged\.current\.picker\) return;\s*bootLogged\.current\.picker = true;\s*void window\.cth\.hiveBootEvent\?\.\('hive-picker-open'\)/);
 });

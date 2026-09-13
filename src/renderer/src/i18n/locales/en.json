@@ -228,6 +228,10 @@
     },
     "general": {
       "homeFolder": "Home folder",
+      "hiveAtStartup": "Hive at startup",
+      "hiveAtStartupDesc": "Choose the hive you'll work with the next time the app starts.",
+      "hiveAtStartupLast": "The last one used",
+      "hiveAtStartupAsk": "Ask at startup",
       "environment": "Environment",
       "keepAwakeMac": "Keep Mac awake while agents run",
       "keepAwakeWindows": "Keep PC awake while agents run",

@@ -228,6 +228,10 @@
     },
     "general": {
       "homeFolder": "مجلد المنزل",
+      "hiveAtStartup": "الخلية عند البدء",
+      "hiveAtStartupDesc": "اختر الخلية التي ستعمل عليها في المرة القادمة التي يبدأ فيها التطبيق.",
+      "hiveAtStartupLast": "آخر خلية مستخدمة",
+      "hiveAtStartupAsk": "اسأل عند البدء",
       "environment": "البيئة",
       "keepAwakeMac": "أبقِ جهاز Mac مستيقظًا أثناء عمل الوكلاء",
       "keepAwakeWindows": "Keep PC awake while agents run",

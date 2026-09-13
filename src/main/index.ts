@@ -3,6 +3,8 @@ import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
 import { createQuitGuard } from './quitGuard';
 import { createConsoleForwarder, isBootEventKind } from './rendererConsole';
+import { probeHive } from './startupHive';
+import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup';
 import { installQuitSignals } from './quitSignals';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
@@ -3804,6 +3806,13 @@ ipcMain.handle('hive:deleteTask', (_evt, id: unknown) => {
 });
 // t-556a: the renderer's two boot events (App has its config; the hive picker waits),
 // so the next slow boot says where it waited. Only those two kinds, no free text.
+/** t-560: the home as main found it at boot (before bootstrapHiveServices), and the hive
+ *  saved in Settings, for the renderer's startup decision (src/shared/hiveAtStartup.ts). */
+let startupHomeProbe: HiveProbe | null = null;
+ipcMain.handle('hive:startupProbe', () => {
+  const pref = normalizeHiveAtStartup(readConfig().hiveAtStartup);
+  return { current: startupHomeProbe, pinned: pref.mode === 'hive' ? probeHive(pref.home) : null };
+});
 ipcMain.handle('hive:bootEvent', (_evt, kind: unknown) => {
   if (!isBootEventKind(kind)) return { ok: false };
   try { hive.appendLog({ kind }); } catch { /* hive off */ }
@@ -5657,7 +5666,10 @@ app.whenReady().then(() => {
   // never restarts on its own. Falls back to a notify-only releases/latest
   // check where native updating isn't possible (win-portable, dev-ish builds).
   initAutoUpdater(() => liveWebContents());
+  // t-560: look at the home BEFORE the bootstrap, which recreates a deleted hive; the
+  // renderer's startup decision (open it or the picker) reads this, never the rebuilt one.
   // Bootstrap the hive (if harnessHome is configured) and start the message router.
+  startupHomeProbe = probeHive(readConfig().harnessHome);
   bootstrapHiveServices();
   // Survive sleep/lock. macOS freezes libuv timers during true system sleep, so a
   // locked/idle/slept Mac stops firing schedules and can wedge PTYs. On wake we
