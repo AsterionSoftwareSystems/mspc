@@ -239,8 +239,9 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // stays. terminal (Michael's own view: auto / IDE / recover… stay reachable there) keeps it.
   const noAgentStrip = automationsView || (skin === 'professional' && NON_AGENT_TABS.includes(tab));
   // t-582 (Nicolás's 2026-09-13 screen): under Pro these pages flow without the panel's frame line, as
-  // Automatizaciones already looked (its paper background covered the inset border). terminal and tasks keep it.
-  const pageFlows = skin === 'professional' && (tab === 'triggers' || NON_AGENT_TABS.includes(tab));
+  // Automatizaciones already looked (its paper background covered the inset border). terminal keeps it; tasks
+  // joined the flowing set in t-582b (its own t-566 header is a ProPageHeader now, cohesive with the rest).
+  const pageFlows = skin === 'professional' && (tab === 'triggers' || tab === 'tasks' || NON_AGENT_TABS.includes(tab));
 
   return (
     <PixelPanel

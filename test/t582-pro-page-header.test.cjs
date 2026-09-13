@@ -156,6 +156,7 @@ const has = {
 
 // ── t-582 ────────────────────────────────────────────────────────────────────
 const T582 = require('./t582-source-edits.cjs');
+const T582B = require('./t582b-source-edits.cjs'); // t-582b: tasks joined the pageFlows set
 const REAL = fs.readFileSync(CC, 'utf8');
 const AUTOMATIONS = fs.readFileSync(path.join(root, 'src/renderer/src/components/triggers/AutomationsScreen.tsx'), 'utf8');
 const PAGES = ['human', 'memory', 'graph', 'floor', 'activity', 'skills', 'workers', 'trigger-history'];
@@ -188,9 +189,9 @@ test('Pro Agentes: the same header carries its search and Agregar agente inline,
   assert.ok(order.every((i) => i > 0) && order.every((i, k) => k === 0 || i > order[k - 1]), 'title, subtitle, search, add, on one row');
 });
 
-test('Pro: the page flows, no frame line, on the eight and on Automatizaciones; terminal and Tareas keep it (control: frame back → red)', () => {
-  for (const tab of [...PAGES, 'triggers']) assert.equal(treeOf('professional', tab).props.style.boxShadow, 'none', `${tab}: no frame line`);
-  for (const tab of [null, 'tasks']) assert.equal(treeOf('professional', tab).props.style.boxShadow, undefined, `${tab ?? 'terminal'}: its frame stays`);
+test('Pro: the page flows, no frame line, on the eight, Automatizaciones and Tareas (t-582b); only terminal keeps it (control: frame back → red)', () => {
+  for (const tab of [...PAGES, 'triggers', 'tasks']) assert.equal(treeOf('professional', tab).props.style.boxShadow, 'none', `${tab}: no frame line`);
+  for (const tab of [null]) assert.equal(treeOf('professional', tab).props.style.boxShadow, undefined, `${tab ?? 'terminal'}: its frame stays`);
 });
 
 test('Automatizaciones uses the same component (its header is ProPageHeader, the old inline title is gone)', () => {
@@ -200,7 +201,7 @@ test('Automatizaciones uses the same component (its header is ProPageHeader, the
 });
 
 test('Office is byte-identical and keeps its frame (renders equal the source without t-582) (control: no skin gate → red)', () => {
-  const Before = loadPanel(T582.undo(REAL));
+  const Before = loadPanel(T582.undo(T582B.undo(REAL)));
   for (const tab of [...PAGES, null, 'tasks', 'triggers']) {
     assert.equal(sha(renderTab('office', tab)), sha(renderTab('office', tab, Before)), `Office ${tab ?? 'terminal'}: byte-identical`);
     assert.equal(treeOf('office', tab).props.style.boxShadow, undefined, `Office ${tab ?? 'terminal'}: its frame stays`);
@@ -212,14 +213,14 @@ function mutant(from, to) {
   assert.equal(REAL.split(from).length, 2, `control anchor must occur exactly once: ${from}`);
   return loadPanel(REAL.replace(from, to));
 }
-const FLOWS = "const pageFlows = skin === 'professional' && (tab === 'triggers' || NON_AGENT_TABS.includes(tab));";
+const FLOWS = "const pageFlows = skin === 'professional' && (tab === 'triggers' || tab === 'tasks' || NON_AGENT_TABS.includes(tab));";
 
 test('CONTROL: pageFlows off → the frame line is back on memoria', () => {
   assert.notEqual(treeOf('professional', 'memory', mutant(FLOWS, 'const pageFlows = false;')).props.style.boxShadow, 'none');
 });
 
 test('CONTROL: pageFlows without the skin gate → Office loses its frame on memoria', () => {
-  assert.equal(treeOf('office', 'memory', mutant(FLOWS, "const pageFlows = (tab === 'triggers' || NON_AGENT_TABS.includes(tab));")).props.style.boxShadow, 'none');
+  assert.equal(treeOf('office', 'memory', mutant(FLOWS, "const pageFlows = (tab === 'triggers' || tab === 'tasks' || NON_AGENT_TABS.includes(tab));")).props.style.boxShadow, 'none');
 });
 
 // ── t-582c (Kelly's BLOCK on 8f15103): the page padding and the generic title's capitalization, seen in behaviour ──

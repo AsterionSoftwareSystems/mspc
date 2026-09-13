@@ -58,6 +58,7 @@ function formWith(submitNewTask) {
   const stubs = {
     react: { ...React, useState: (v) => [typeof v === 'function' ? v() : v, (x) => calls.push(x)] },
     'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? `${k}${JSON.stringify(o)}` : k) }) },
+    './ProPageHeader': require('./proPageHeaderReal.cjs'),
     './newTask': { submitNewTask, newTaskId: () => 't-x' }
   };
   const out = ts.transpileModule(fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TasksHeaderRow.tsx'), 'utf8'), {

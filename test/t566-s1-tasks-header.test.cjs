@@ -41,7 +41,7 @@ const { filterTasksByAgent } = load('src/renderer/src/components/TasksKanban.tsx
   './tasksView': { readTasksView: () => 'board', writeTasksView: () => {}, browserStorage: () => null }
 });
 const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', {
-  'react-i18next': T, './newTask': { submitNewTask: async () => ({ ok: true, to: 'god' }), newTaskId: () => 't-x' } // t-566 S5
+  'react-i18next': T, './ProPageHeader': require('./proPageHeaderReal.cjs'), './newTask': { submitNewTask: async () => ({ ok: true, to: 'god' }), newTaskId: () => 't-x' } // t-566 S5, t-582b ProPageHeader
 });
 
 const TASKS = [

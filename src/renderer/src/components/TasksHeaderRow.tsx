@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { submitNewTask, newTaskId } from './newTask';
+import { ProPageHeader } from './ProPageHeader';
 import { useTranslation } from 'react-i18next';
 
 /**
@@ -26,19 +27,19 @@ export function TasksHeaderRow({ doing, blocked, total, chips, hint, query, onQu
   agents?: { id: string; name: string }[];
 }) {
   const { t } = useTranslation();
+  // t-582b (Nicolás "quiero que sean cohesivas"): the Tasks header is now the shared ProPageHeader like the
+  // eight pages + Automatizaciones — the bold title with the subtitle beside it, and every t-566 control
+  // (chips, search, view switcher, "+ New task") inline as children, in the same order. Only the wrapper and
+  // the title style change; the "N tasks" count stays on the title as its `titleTooltip`. Office never renders
+  // this (Pro only). The panel's frame line goes with the shared pageFlows set (CommandCenterPanel, t-582b).
   return (
-    <div data-tasks-header style={{
-      display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', flexShrink: 0, minWidth: 0,
-      borderBottom: '1px solid var(--cth-border-hairline, var(--cth-ink-300))'
-    }}>
-      <span title={t('kanban.count', { count: total })} style={{
-        fontFamily: 'var(--cth-font-display)', fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-900)', flexShrink: 0
-      }}>
-        {t('commandCenter.tabs.tasks')}
-      </span>
-      <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-        {t('commandCenter.screenSubtitle.tasks', { doing, blocked })}
-      </span>
+    <ProPageHeader
+      data-tasks-header
+      pad
+      title={t('commandCenter.tabs.tasks')}
+      titleTooltip={t('kanban.count', { count: total })}
+      subtitle={t('commandCenter.screenSubtitle.tasks', { doing, blocked })}
+    >
       <div role="group" aria-label={t('kanban.filterGroupAria')} style={{
         display: 'flex', gap: 6, flex: '1 1 auto', minWidth: 0, overflowX: 'auto'
       }}>
@@ -76,7 +77,7 @@ export function TasksHeaderRow({ doing, blocked, total, chips, hint, query, onQu
         {hint}
       </span>
       )}
-    </div>
+    </ProPageHeader>
   );
 }
 

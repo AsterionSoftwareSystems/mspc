@@ -41,7 +41,7 @@ const B = load('src/renderer/src/components/TasksBoardPro.tsx', {
   '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character }
 });
 const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', {
-  'react-i18next': T, './newTask': { submitNewTask: async () => ({ ok: true, to: 'god' }), newTaskId: () => 't-x' } // t-566 S5
+  'react-i18next': T, './ProPageHeader': require('./proPageHeaderReal.cjs'), './newTask': { submitNewTask: async () => ({ ok: true, to: 'god' }), newTaskId: () => 't-x' } // t-566 S5, t-582b ProPageHeader
 });
 
 const COLUMNS = [

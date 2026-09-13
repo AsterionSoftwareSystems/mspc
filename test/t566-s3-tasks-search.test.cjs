@@ -38,7 +38,7 @@ const { filterTasksBySearch } = load('src/renderer/src/components/TasksKanban.ts
   './tasksView': { readTasksView: () => 'board', writeTasksView: () => {}, browserStorage: () => null }
 });
 const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', {
-  'react-i18next': T, './newTask': { submitNewTask: async () => ({ ok: true, to: 'god' }), newTaskId: () => 't-x' } // t-566 S5
+  'react-i18next': T, './ProPageHeader': require('./proPageHeaderReal.cjs'), './newTask': { submitNewTask: async () => ({ ok: true, to: 'god' }), newTaskId: () => 't-x' } // t-566 S5, t-582b ProPageHeader
 });
 const { TasksBoardPro } = load('src/renderer/src/components/TasksBoardPro.tsx', {
   'react-i18next': T, '@/store/store': { useStore: (sel) => sel({ agents: [], restorableAgents: [], officeTheme: 'office' }) },
