@@ -73,7 +73,13 @@ export default defineConfig({
     root: resolve(__dirname, 'src/renderer'),
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/renderer/index.html') }
+        input: { index: resolve(__dirname, 'src/renderer/index.html') },
+        // t-556d: the voice SDK (@openai/agents-*) always lands in its own lazy chunk,
+        // voice-sdk-*, so main tells its console lines apart by ORIGIN (rendererConsole.ts)
+        // and keeps dictated text out of the run log without matching the SDK's text.
+        output: {
+          manualChunks: (id: string) => (/[\\/]node_modules[\\/]@openai[\\/]agents-/.test(id) ? 'voice-sdk' : undefined)
+        }
       }
     },
     plugins: [react()],

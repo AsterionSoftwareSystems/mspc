@@ -20,6 +20,12 @@ export const DROP_TAGS = [
   'Error parsing tool call item'
 ];
 
+/** t-556d: lines whose ORIGIN is the voice SDK never pass on, whatever they say. Its logger
+ *  (agents-core getLogger: error/warn = console.error/warn) cannot be injected, and several
+ *  paths interpolate tool arguments (dictated text). The build names that chunk voice-sdk-*
+ *  (electron.vite.config.ts manualChunks); in dev, vite's pre-bundle is @openai_agents-*. */
+export const SDK_SOURCE = /voice-sdk-|@openai[/_]agents/;
+
 export function createConsoleForwarder(
   write: (line: string) => void,
   now: () => number = Date.now,
@@ -37,6 +43,7 @@ export function createConsoleForwarder(
   return (level, message, source) => {
     if (level !== 'warning' && level !== 'error') return;
     if (DROP_TAGS.some((tag) => String(message).includes(tag))) return;
+    if (source && SDK_SOURCE.test(String(source))) return;
     const t = now();
     if (t - windowStart >= WINDOW_MS) {
       flush();

@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * t-556c (Kelly's residual on 7bba311): the voice SDK's own logger (@openai/agents-core,
- * console.warn/error) is untagged, and its error path 'Error parsing tool call item' logs
+ * t-556c (Kelly's residual on 7bba311): the voice SDK's own logger (the line is in @openai/agents-realtime,
+ * through agents-core's getLogger: console.warn/error) is untagged, and its error path 'Error parsing tool call item' logs
  * the toolCall, which can carry text dictated to an agent. It joins DROP_TAGS: the line
  * stays in devtools and never reaches the run log.
  *
