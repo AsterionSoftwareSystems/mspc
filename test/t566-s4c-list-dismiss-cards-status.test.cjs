@@ -82,17 +82,21 @@ test('List: every row has the dismiss ✕, hidden until hover or keyboard focus 
   }
 });
 
-test('List ✕: it dismisses THAT task, never opens it, and is reachable by keyboard focus', () => {
+test('List ✕: it dismisses THAT task, never opens it, and is reachable by keyboard focus (control M2: always the first row → red)', () => {
   const opened = []; const dismissed = []; let stopped = 0;
   const tree = expand(B.TasksListPro({
     tasks: TASKS, columns: COLUMNS, needsYou: () => false, onOpen: (id) => opened.push(id), onDismiss: (id) => dismissed.push(id)
   }));
   const xs = find(tree, (n) => n.type === 'button' && n.props['aria-label'] === 'kanban.dismissAria');
   assert.equal(xs.length, 3);
-  xs[0].props.onClick({ stopPropagation: () => { stopped += 1; } }); // rows are in board order: t-todo first
-  assert.deepEqual(dismissed, ['t-todo']);
+  // Rows are in board order: t-todo, t-doing, t-done. Click the LAST row's ✕, then the middle one's: a first-row
+  // click cannot tell "this row" from "always the first row" (Kelly's M2 on S4c).
+  xs[2].props.onClick({ stopPropagation: () => { stopped += 1; } });
+  assert.deepEqual(dismissed, ['t-done']);
+  xs[1].props.onClick({ stopPropagation: () => { stopped += 1; } });
+  assert.deepEqual(dismissed, ['t-done', 't-doing']);
   assert.deepEqual(opened, [], 'the ✕ never opens the task');
-  assert.equal(stopped, 1, 'the click stops before the row');
+  assert.equal(stopped, 2, 'each click stops before the row');
   assert.equal(typeof xs[0].props.onFocus, 'function');
   assert.equal(typeof xs[0].props.onBlur, 'function');
 });

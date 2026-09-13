@@ -44,6 +44,12 @@ export type NewTaskResult =
   | { ok: true; to: 'agent'; taskId: string }
   | { ok: false; to: 'god' | 'agent'; error: string; taskId?: string };
 
+/** t-566 S5b (Kelly's S5 review): main's hive.send / hive.addTask write to disk and can THROW, which
+ *  rejects the IPC. A throw is a failure like {ok:false}, so a card write that throws sends nothing. */
+async function settle(call: () => Promise<{ ok: boolean; error?: string }>): Promise<{ ok: boolean; error?: string }> {
+  try { return await call(); } catch (e) { return { ok: false, error: String(e) }; }
+}
+
 export async function submitNewTask(input: NewTaskInput, deps: NewTaskDeps): Promise<NewTaskResult> {
   const title = input.title.trim();
   const detail = input.detail.trim();
@@ -51,7 +57,7 @@ export async function submitNewTask(input: NewTaskInput, deps: NewTaskDeps): Pro
   const body = detail ? `${title}\n\n${detail}` : title;
 
   if (!input.forAgent) {
-    const r = await deps.send({ to: 'god', act: 'request', subject: deps.subject, body });
+    const r = await settle(() => deps.send({ to: 'god', act: 'request', subject: deps.subject, body }));
     return r.ok ? { ok: true, to: 'god' } : { ok: false, to: 'god', error: r.error ?? 'not sent' };
   }
 
@@ -60,12 +66,13 @@ export async function submitNewTask(input: NewTaskInput, deps: NewTaskDeps): Pro
     id, title, assignee: input.forAgent, status: 'todo', dependsOn: [], priority: 3,
     createdAt: deps.now().toISOString(), ...(detail ? { description: detail } : {})
   };
-  const written = await deps.addTask(card);
+  const written = await settle(() => deps.addTask(card));
   if (!written.ok) return { ok: false, to: 'agent', error: written.error ?? 'card not written' }; // nothing sent
-  const sent = await deps.send({
-    to: input.forAgent, act: 'request', subject: deps.subject,
+  const to = input.forAgent;
+  const sent = await settle(() => deps.send({
+    to, act: 'request', subject: deps.subject,
     body: detail ? `${deps.agentBody(id, title)}\n\n${detail}` : deps.agentBody(id, title)
-  });
+  }));
   return sent.ok ? { ok: true, to: 'agent', taskId: id } : { ok: false, to: 'agent', error: sent.error ?? 'not sent', taskId: id };
 }
 

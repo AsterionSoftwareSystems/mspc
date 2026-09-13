@@ -94,19 +94,25 @@ export function NewTaskButton({ agents, defaultOpen = false }: { agents: { id: s
   const who = agents.find((a) => a.id === forAgent);
   const send = async () => {
     setBusy(true);
-    const r = await submitNewTask({ title, detail, forAgent: forAgent || null }, {
-      send: (m) => window.cth.hiveSend(m, 'human'),
-      addTask: (c) => window.cth.hiveAddTask(c),
-      now: () => new Date(),
-      newId: () => newTaskId(new Date()),
-      subject: t('commandCenter.taskFromHuman'),
-      agentBody: (id, tt) => t('kanban.newTaskAgentBody', { id, title: tt })
-    });
-    setBusy(false);
-    if (r.ok) {
-      setNote(r.to === 'god' ? t('kanban.newTaskSentGod') : t('kanban.newTaskSentAgent', { id: r.taskId, name: who?.name ?? forAgent }));
-      setTitle(''); setDetail('');
-    } else setNote(t('kanban.newTaskFailed', { error: r.error }));
+    // t-566 S5b (Kelly's S5 review): a rejected IPC must not leave Send disabled forever with no note.
+    try {
+      const r = await submitNewTask({ title, detail, forAgent: forAgent || null }, {
+        send: (m) => window.cth.hiveSend(m, 'human'),
+        addTask: (c) => window.cth.hiveAddTask(c),
+        now: () => new Date(),
+        newId: () => newTaskId(new Date()),
+        subject: t('commandCenter.taskFromHuman'),
+        agentBody: (id, tt) => t('kanban.newTaskAgentBody', { id, title: tt })
+      });
+      if (r.ok) {
+        setNote(r.to === 'god' ? t('kanban.newTaskSentGod') : t('kanban.newTaskSentAgent', { id: r.taskId, name: who?.name ?? forAgent }));
+        setTitle(''); setDetail('');
+      } else setNote(t('kanban.newTaskFailed', { error: r.error }));
+    } catch (e) {
+      setNote(t('kanban.newTaskFailed', { error: String(e) }));
+    } finally {
+      setBusy(false);
+    }
   };
   const field = { fontSize: 12, padding: '5px 8px', width: '100%', boxSizing: 'border-box' as const };
   return (
