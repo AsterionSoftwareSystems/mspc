@@ -25,6 +25,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
 
 const root = path.join(__dirname, '..');
 const CC = path.join(root, 'src/renderer/src/components/CommandCenterPanel.tsx');
@@ -62,7 +64,7 @@ const ACT_MAPS = loadModule(
     .replace('const ACT_LABEL_KEY', 'export const ACT_LABEL_KEY')
 );
 
-const filesFnSrc = sliceBetween('function filesMentionedIn(body: string): string[] {', 'function RoutedMessagesFeed()');
+const filesFnSrc = sliceBetween('function filesMentionedIn(body: string): string[] {', "function RoutedMessageCard(");
 const FILES = loadModule('export ' + filesFnSrc.slice(0, filesFnSrc.lastIndexOf('}\n') + 1));
 
 test('ACT_COLOR and ACT_LABEL_KEY cover exactly the 7 MessageAct values (control: a missing/extra act → red)', () => {
@@ -83,21 +85,76 @@ test('filesMentionedIn: catches a backtick-quoted, extension-bearing token, igno
   assert.deepEqual(FILES.filesMentionedIn('mentioned twice: `a.ts` ... again `a.ts`'), ['a.ts'], 'deduped, order preserved');
 });
 
+// ── RoutedMessageCard: extracted as a pure component (Kelly's testing note) —
+// loaded and RENDERED for real via react-dom/server, not source-text regex. ──
+
+const cardSrc = sliceBetween('function RoutedMessageCard(', 'function RoutedMessagesFeed()');
+const CARD = (() => {
+  const out = ts.transpileModule(
+    `import { useTranslation } from 'react-i18next';\n` +
+    `const ACT_COLOR = ${JSON.stringify(ACT_MAPS.ACT_COLOR)};\n` +
+    `const ACT_LABEL_KEY = ${JSON.stringify(ACT_MAPS.ACT_LABEL_KEY)};\n` +
+    `const FEED_CLAMP_LINES = 4;\n` +
+    `${FILES.filesMentionedIn.toString()}\n` +
+    `export ${cardSrc.slice(0, cardSrc.lastIndexOf('}\n') + 1)}`,
+    { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }
+  );
+  const STUBS = { react: React, 'react-i18next': { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key) }) } };
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => (STUBS[r] ? STUBS[r] : require(r)));
+  return mod.exports.RoutedMessageCard;
+})();
+
+const CARD_MSG = { id: 'm1', from: 'Kevin', to: 'god', act: 'request', subject: 'a subject', body: 'one line body', requires_reply: false };
+
+test('RoutedMessageCard: renders from, the act label, and "→ to" for real', () => {
+  const html = renderToStaticMarkup(React.createElement(CARD, { m: CARD_MSG, open: false, onExpand: () => {} }));
+  assert.match(html, />Kevin</, 'the sender');
+  assert.match(html, />inboxScreen\.actRequest</, "the real act label key, via t()");
+  assert.match(html, />→ god</, 'the recipient, arrow-prefixed');
+});
+
+test('RoutedMessageCard: the needs-reply chip renders ONLY when requires_reply is true (control: the false case has no chip at all)', () => {
+  const withReply = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, requires_reply: true }, open: false, onExpand: () => {} }));
+  const withoutReply = renderToStaticMarkup(React.createElement(CARD, { m: CARD_MSG, open: false, onExpand: () => {} }));
+  assert.match(withReply, /data-routed-needs-reply/);
+  assert.doesNotMatch(withoutReply, /data-routed-needs-reply/, 'CONTROL: false must render no chip, not an empty one');
+});
+
+test('RoutedMessageCard: a body over FEED_CLAMP_LINES is clamped with "Show N more lines"; open=true shows it all', () => {
+  const longBody = Array.from({ length: 7 }, (_, i) => `line ${i}`).join('\n');
+  const closed = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, body: longBody }, open: false, onExpand: () => {} }));
+  assert.doesNotMatch(closed, /line 4/, 'line 5 onward is clamped away (0-indexed: lines 0-3 shown)');
+  assert.match(closed, /inboxScreen\.showMoreLines:\{&quot;count&quot;:3\}/, 'the exact hidden count, via t()');
+  const open = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, body: longBody }, open: true, onExpand: () => {} }));
+  assert.match(open, /line 6/, 'open=true shows the whole body');
+  assert.doesNotMatch(open, /showMoreLines/, 'and no "show more" button once open');
+});
+
+test('RoutedMessageCard: a body at or under FEED_CLAMP_LINES is never clamped', () => {
+  const shortBody = 'line 0\nline 1\nline 2\nline 3'; // exactly FEED_CLAMP_LINES
+  const html = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, body: shortBody }, open: false, onExpand: () => {} }));
+  assert.doesNotMatch(html, /showMoreLine/, 'exactly at the limit: no clamp button');
+});
+
+test('RoutedMessageCard: file chips only for backtick-quoted, extension-bearing mentions; each carries the honest hover hint', () => {
+  const html = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, body: 'see `research/x.md` please' }, open: false, onExpand: () => {} }));
+  assert.match(html, /data-routed-file="research\/x\.md"/);
+  assert.match(html, /title="inboxScreen\.fileMentionHint"/, "the hint disclosing it's a mention, not an attachment");
+  const noFiles = renderToStaticMarkup(React.createElement(CARD, { m: CARD_MSG, open: false, onExpand: () => {} }));
+  assert.doesNotMatch(noFiles, /data-routed-file/);
+});
+
 // ── the wiring's exact shape, verified against the real source ──────────────
 
-test('the Inbox tab bar gained EVERYONE as its second entry, labelled inboxScreen.everyone', () => {
-  assert.match(src, /const INBOX_TABS: ReadonlyArray<\{ key: InboxSubTab; labelKey: string \}> = \[\s*\{ key: 'ask-me', labelKey: 'commandCenter\.tabs\.human' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.everyone' \}\s*\];/);
+test('the Inbox tab bar gained EVERYONE as its second entry, labelled inboxScreen.everyone (ASK ME reading its own inboxScreen.tabs.askMe key, per Kelly\'s A3)', () => {
+  assert.match(src, /const INBOX_TABS: ReadonlyArray<\{ key: InboxSubTab; labelKey: string \}> = \[\s*\{ key: 'ask-me', labelKey: 'inboxScreen\.tabs\.askMe' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.everyone' \}\s*\];/);
   assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone';/);
   assert.match(src, /\{sub === 'everyone' && <RoutedMessagesFeed \/>\}/);
 });
 
-test('RoutedMessagesFeed fetches through the EXISTING window.cth.hiveMessages reader, capped at its own hard limit', () => {
-  assert.match(src, /setMessages\(await window\.cth\.hiveMessages\(\{ limit: 40 \}\)\)/);
-});
-
-test('the needs-reply chip is gated on the real requires_reply flag, never shown unconditionally', () => {
-  const feed = sliceBetween('function RoutedMessagesFeed()', '\n}\n\n/** t-520 stage 4');
-  assert.match(feed, /\{m\.requires_reply && \(/);
+test('RoutedMessagesFeed fetches through hive.ts\'s OWN routedMessagesFeed reader (t-588\'s perf fix — see test/t588-routed-messages-perf.test.cjs), capped at its own hard limit', () => {
+  assert.match(src, /setMessages\(await window\.cth\.hiveRoutedMessagesFeed\(40\)\)/);
 });
 
 test('the body clamp reads FEED_CLAMP_LINES, not a magic number re-typed at the call site', () => {

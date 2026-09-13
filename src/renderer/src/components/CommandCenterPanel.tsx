@@ -522,7 +522,16 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
         {/* t-588: under Pro, ASK ME lives inside the Inbox screen (its own header + inner-tab
             switcher); Office keeps the plain tab, unchanged. */}
         {tab === 'human' && skin !== 'professional' && <AskMeTab />}
-        {tab === 'human' && skin === 'professional' && <InboxScreen subtitle={screenSubtitle()} />}
+        {/* t-588 (Dwight's QA B11): two CommandCenterPanel instances are mounted at once under
+            Pro whenever a god's fullscreen overlay is open (this docked one, covered behind it,
+            per AgentDetailPanel.tsx + FullscreenTerminal.tsx's own pre-existing design) — the
+            SAME isFullscreenedHere flag the terminal tab already uses to skip its own live
+            resource (PtyTerminalView) on the covered instance. InboxScreen's own poll needed
+            the same gate: nothing visible is lost (the docked body is genuinely covered by the
+            overlay's z-index), and the covered instance stops polling entirely. */}
+        {tab === 'human' && skin === 'professional' && !isFullscreenedHere && (
+          <InboxScreen subtitle={screenSubtitle()} godName={headerAgents.find((a) => a.isGod)?.name ?? t('common.orchestrator')} />
+        )}
         {tab === 'triggers' && <TriggersTab />}
         {tab === 'trigger-history' && <TriggerHistoryTab />}
         {tab === 'memory' && skin !== 'professional' && (
@@ -562,7 +571,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
   const rtl = useRtl();
   const skin = useAppSkin();
   const agents = useStore((s) => s.agents);
-  const godName = agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
+  const godName = agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');
   const select = useStore((s) => s.select);
   // t-532: the live terminal tail of every agent card, Pro only (see
   // useTerminalTails). Off in the other skins: no interval, no reads.
@@ -1875,21 +1884,30 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
  *  INBOX_TABS switcher (the markup AutomationsScreen's own filter bar uses, t-546).
  *  Defined here beside FusedMemoryScreen rather than in a new file, same reason as
  *  that screen: several test harnesses render this panel with every child import
- *  stubbed, and a new import would break each of them. */
+ *  stubbed, and a new import would break each of them.
+ *  A3 (Kelly's QA-r1 review): the inner tab does NOT reuse commandCenter.tabs.human
+ *  ("preguntame", lowercase, Office's own casing convention) — it reads its OWN
+ *  inboxScreen.tabs.askMe ("Ask me", capitalized) so it matches EVERYONE's casing
+ *  instead of reading as a stray lowercase label beside it. */
 type InboxSubTab = 'ask-me' | 'everyone';
 const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string }> = [
-  { key: 'ask-me', labelKey: 'commandCenter.tabs.human' },
+  { key: 'ask-me', labelKey: 'inboxScreen.tabs.askMe' },
   { key: 'everyone', labelKey: 'inboxScreen.everyone' }
 ];
 
-function InboxScreen({ subtitle }: { subtitle: string }) {
+function InboxScreen({ subtitle, godName }: { subtitle: string; godName: string }) {
   const { t } = useTranslation();
   const [sub, setSub] = useState<InboxSubTab>('ask-me');
+  // t-588 (Kelly's QA note): inboxScreen.everyoneSubtitle was added but never
+  // called — the header kept ASK ME's "N waiting on you" text even once EVERYONE
+  // was selected. The subtitle now follows the selected inner tab; `subtitle`
+  // (from screenSubtitle()) stays ASK ME's own text, unaffected.
+  const activeSubtitle = sub === 'everyone' ? t('inboxScreen.everyoneSubtitle', { god: godName }) : subtitle;
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* t-582 markup reused (Automatizaciones' bold title), the segmented control
           inline like Automatizaciones' own filter bar (AutomationsScreen.tsx). */}
-      <ProPageHeader pad data-inbox-header title={t('inboxScreen.title')} subtitle={subtitle}>
+      <ProPageHeader pad data-inbox-header title={t('inboxScreen.title')} subtitle={activeSubtitle}>
         <div role="tablist" aria-label={t('inboxScreen.title')} style={{
           display: 'inline-flex', flexWrap: 'wrap', gap: 2, padding: 2, borderRadius: 8,
           background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
@@ -1922,21 +1940,17 @@ function InboxScreen({ subtitle }: { subtitle: string }) {
   );
 }
 
-/** Every hive message this floor has ever routed, from `window.cth.hiveMessages` —
- *  main's EXISTING merged/deduped/redacted reader (hive.ts's `voiceMessages`, built
- *  for the voice briefing feature: it already reads every agent's inbox/.done +
- *  outbox/.sent, dedups by message id, redacts secret-shaped values, and sorts
- *  newest-first). Reused as-is rather than duplicating a second reader: Jim's own
- *  t-587 spec says the Agents queue needs "No new backend", and this one is already
- *  tested (test/voice-messages.test.cjs) and already safe to show on screen (the
- *  same redaction a UI this visible needs, not just a spoken briefing). Known,
- *  disclosed gaps versus the full stage-2a ask: it does not read log.jsonl's
- *  'message' events (every message still on disk as a file already carries this
- *  same information; log.jsonl adds only same-day audit trail, no missing content
- *  for a message that survives archival) and it caps at 40 messages (its own
- *  existing hard limit) — both flagged to Kelly/god rather than silently
- *  building a second, divergent reader to lift them. */
-type RoutedMsg = Awaited<ReturnType<Window['cth']['hiveMessages']>>[number];
+/** Every hive message this floor has ever routed, from
+ *  `window.cth.hiveRoutedMessagesFeed` — main's OWN reader for this feed
+ *  specifically (hive.ts's `routedMessagesFeed`), content-cached by message id so
+ *  a recurring 5s poll costs nothing once the floor's current history has been
+ *  read once. Stage 2a first shipped this reusing `hiveMessages`/`voiceMessages`
+ *  (the voice-briefing feature's reader) directly — Kelly's BLOCK on 8e551fc
+ *  measured that as up to ~1s of the Electron MAIN process blocked per poll on
+ *  this floor's 5,501 message files, since voiceMessages() does a full
+ *  synchronous re-scan on every call. voiceMessages() itself is untouched; see
+ *  routedMessagesFeed's own doc comment in hive.ts for the fix. */
+type RoutedMsg = Awaited<ReturnType<Window['cth']['hiveRoutedMessagesFeed']>>[number];
 
 const ACT_COLOR: Record<RoutedMsg['act'], string> = {
   request: 'var(--cth-sky)', query: 'var(--cth-lilac)', propose: 'var(--cth-lemon)',
@@ -1962,12 +1976,72 @@ function filesMentionedIn(body: string): string[] {
   return out;
 }
 
+/** t-588 (Kelly's testing note on 8e551fc): one message's card, pulled out of
+ *  RoutedMessagesFeed as its OWN pure function — no hooks, no effects, just
+ *  props → JSX — specifically so a test can renderToStaticMarkup it directly
+ *  (the same synchronous way every other panel here is tested) and assert real
+ *  behaviour (from, the act chip, "→ to", the needs-reply gate, the clamp, the
+ *  file chips) instead of pinning it by source-text regex. `open`/`onExpand`
+ *  are lifted to the feed (the `expanded` Set is shared across every card). */
+function RoutedMessageCard({ m, open, onExpand }: { m: RoutedMsg; open: boolean; onExpand: () => void }) {
+  const { t } = useTranslation();
+  const lines = m.body.split('\n');
+  const clamped = !open && lines.length > FEED_CLAMP_LINES;
+  const shown = clamped ? lines.slice(0, FEED_CLAMP_LINES) : lines;
+  const hidden = lines.length - FEED_CLAMP_LINES;
+  const files = filesMentionedIn(m.body);
+  return (
+    <div data-routed-message={m.id} style={{
+      background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
+      display: 'flex', flexDirection: 'column'
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, padding: '6px 9px', boxShadow: 'inset 0 -1px 0 var(--cth-ink-700)' }}>
+        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{m.from}</span>
+        <span data-routed-act={m.act} style={{
+          padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 600,
+          color: 'var(--cth-ink-900)', background: ACT_COLOR[m.act]
+        }}>{t(ACT_LABEL_KEY[m.act])}</span>
+        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-500)' }}>→ {m.to}</span>
+        {m.requires_reply && (
+          <span data-routed-needs-reply style={{
+            marginLeft: 'auto', padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)',
+            fontSize: 10, fontWeight: 600, color: 'var(--cth-on-accent)', background: 'var(--cth-coral)'
+          }}>{t('inboxScreen.needsReply')}</span>
+        )}
+      </div>
+      <div style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {m.subject && <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{m.subject}</div>}
+        <div style={{ fontSize: 13, lineHeight: '17px', color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap' }}>{shown.join('\n')}</div>
+        {clamped && (
+          <button
+            onClick={onExpand}
+            style={{ alignSelf: 'flex-start', border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, fontSize: 10, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-display)', textDecoration: 'underline' }}
+          >
+            {hidden === 1 ? t('inboxScreen.showMoreLine') : t('inboxScreen.showMoreLines', { count: hidden })}
+          </button>
+        )}
+        {files.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {files.map((f) => (
+              <span key={f} data-routed-file={f} title={t('inboxScreen.fileMentionHint')} style={{
+                display: 'inline-flex', alignItems: 'center', gap: 3, padding: '1px 6px',
+                fontFamily: 'var(--cth-font-ui)', fontSize: 10, color: 'var(--cth-ink-700)',
+                background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', borderRadius: 4
+              }}>{f}</span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function RoutedMessagesFeed() {
   const { t } = useTranslation();
   const [messages, setMessages] = useState<RoutedMsg[] | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const refresh = useCallback(async () => {
-    try { setMessages(await window.cth.hiveMessages({ limit: 40 })); } catch { /* keep the last feed */ }
+    try { setMessages(await window.cth.hiveRoutedMessagesFeed(40)); } catch { /* keep the last feed */ }
   }, []);
   useEffect(() => {
     refresh();
@@ -1981,58 +2055,14 @@ function RoutedMessagesFeed() {
           {t('inboxScreen.empty')}
         </div>
       )}
-      {messages && messages.map((m) => {
-        const lines = m.body.split('\n');
-        const isOpen = expanded.has(m.id);
-        const clamped = !isOpen && lines.length > FEED_CLAMP_LINES;
-        const shown = clamped ? lines.slice(0, FEED_CLAMP_LINES) : lines;
-        const hidden = lines.length - FEED_CLAMP_LINES;
-        const files = filesMentionedIn(m.body);
-        return (
-          <div key={m.id} data-routed-message={m.id} style={{
-            background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-            display: 'flex', flexDirection: 'column'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, padding: '6px 9px', boxShadow: 'inset 0 -1px 0 var(--cth-ink-700)' }}>
-              <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{m.from}</span>
-              <span data-routed-act={m.act} style={{
-                padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 600,
-                color: 'var(--cth-ink-900)', background: ACT_COLOR[m.act]
-              }}>{t(ACT_LABEL_KEY[m.act])}</span>
-              <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-500)' }}>→ {m.to}</span>
-              {m.requires_reply && (
-                <span data-routed-needs-reply style={{
-                  marginLeft: 'auto', padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)',
-                  fontSize: 10, fontWeight: 600, color: 'var(--cth-on-accent)', background: 'var(--cth-coral)'
-                }}>{t('inboxScreen.needsReply')}</span>
-              )}
-            </div>
-            <div style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {m.subject && <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{m.subject}</div>}
-              <div style={{ fontSize: 13, lineHeight: '17px', color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap' }}>{shown.join('\n')}</div>
-              {clamped && (
-                <button
-                  onClick={() => setExpanded((s) => new Set(s).add(m.id))}
-                  style={{ alignSelf: 'flex-start', border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, fontSize: 10, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-display)', textDecoration: 'underline' }}
-                >
-                  {hidden === 1 ? t('inboxScreen.showMoreLine') : t('inboxScreen.showMoreLines', { count: hidden })}
-                </button>
-              )}
-              {files.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                  {files.map((f) => (
-                    <span key={f} data-routed-file={f} style={{
-                      display: 'inline-flex', alignItems: 'center', gap: 3, padding: '1px 6px',
-                      fontFamily: 'var(--cth-font-ui)', fontSize: 10, color: 'var(--cth-ink-700)',
-                      background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', borderRadius: 4
-                    }}>{f}</span>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })}
+      {messages && messages.map((m) => (
+        <RoutedMessageCard
+          key={m.id}
+          m={m}
+          open={expanded.has(m.id)}
+          onExpand={() => setExpanded((s) => new Set(s).add(m.id))}
+        />
+      ))}
     </div>
   );
 }

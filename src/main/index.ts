@@ -3952,6 +3952,14 @@ ipcMain.handle('hive:inbox', (_evt, id: unknown) => (typeof id === 'string' ? hi
 ipcMain.handle('hive:messages', (_evt, opts: unknown) =>
   hive.voiceMessages(opts && typeof opts === 'object' ? (opts as Parameters<typeof hive.voiceMessages>[0]) : {})
 );
+// t-588 (Kelly's BLOCK): the Inbox EVERYONE feed's own reader — async, content-
+// cached by message id, safe to poll every few seconds (see hive.ts's
+// routedMessagesFeed doc comment). hive:messages/voiceMessages above is
+// UNCHANGED and untouched by this — that one-off, full-rescan reader keeps
+// serving the voice-briefing feature exactly as before.
+ipcMain.handle('hive:routedMessagesFeed', (_evt, limit: unknown) =>
+  hive.routedMessagesFeed(typeof limit === 'number' ? limit : 40)
+);
 ipcMain.handle('hive:send', (_evt, partial: Partial<HiveMessage>, from: unknown) => {
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   const sender = typeof from === 'string' ? from : 'system';

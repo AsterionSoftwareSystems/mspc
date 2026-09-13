@@ -247,19 +247,19 @@ test('CONTROL (Kelly\'s item 2): dropping the ask-me body line leaves Inbox\'s h
   assert.equal(after.split('data-stub="AskMeTab"').length - 1, 0, 'this is the check that actually catches it: the body is gone');
 });
 
-test("Pro Inbox: the ASK ME inner tab's label goes through i18n (t(labelKey)), never a hardcoded literal (Kelly's item 3)", () => {
+test("Pro Inbox: the ASK ME inner tab's label goes through i18n (t(labelKey)), never a hardcoded literal (Kelly's item 3; A3: its OWN inboxScreen.tabs.askMe key, not Office's lowercase commandCenter.tabs.human)", () => {
   const h = renderTab('professional', 'human');
   const tabAt = h.indexOf('data-inbox-tab="ask-me"');
   const closeAt = h.indexOf('</button>', tabAt);
-  assert.match(h.slice(tabAt, closeAt), />commandCenter\.tabs\.human$/, "the stub's t(key) => key contract means the RAW i18n key must be the button's text");
+  assert.match(h.slice(tabAt, closeAt), />inboxScreen\.tabs\.askMe$/, "the stub's t(key) => key contract means the RAW i18n key must be the button's text");
 });
 
 test('CONTROL (Kelly\'s item 3): a hardcoded English literal in place of t(labelKey) would slip past every other check', () => {
-  const LITERAL = "{ key: 'ask-me', labelKey: 'commandCenter.tabs.human' }";
+  const LITERAL = "{ key: 'ask-me', labelKey: 'inboxScreen.tabs.askMe' }";
   const h = renderTab('professional', 'human', mutant(LITERAL, "{ key: 'ask-me', labelKey: '' }"));
   const tabAt = h.indexOf('data-inbox-tab="ask-me"');
   const closeAt = h.indexOf('</button>', tabAt);
-  assert.doesNotMatch(h.slice(tabAt, closeAt), />commandCenter\.tabs\.human</, 'an empty/hardcoded label reads as anything but the real key — this is the check that would catch t-590\'s exact concern');
+  assert.doesNotMatch(h.slice(tabAt, closeAt), />inboxScreen\.tabs\.askMe</, 'an empty/hardcoded label reads as anything but the real key — this is the check that would catch t-590\'s exact concern');
 });
 
 test('Office is byte-identical and keeps its frame (renders equal the source without t-582) (control: no skin gate → red)', () => {

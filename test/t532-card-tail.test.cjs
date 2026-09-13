@@ -73,14 +73,26 @@ function region(s, startMark, endMark) {
   return [a, b + endMark.length];
 }
 function strip(s) {
-  // t-588 first (newest): the Inbox screen (InboxScreen, ASK ME as its first inner tab) undone —
+  // t-588 first (newest): FloorTab's godName fallback goes back to its hardcoded English
+  // literal (t-590 slice 1 translated the other 9 sites; this one waited for t-588's own commit).
+  s = s.replace("agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');", "agents.find((a) => a.isGod)?.name ?? 'the orchestrator';");
+  // t-588: the Inbox screen (InboxScreen, ASK ME as its first inner tab) undone —
   // the body-switch back to its one unconditional AskMeTab line, the automationsView line back to
   // t-566 S1's (tasks only, no 'human'), and the InboxScreen definition itself removed.
   s = s.replace(
     "        {/* t-588: under Pro, ASK ME lives inside the Inbox screen (its own header + inner-tab\n" +
     "            switcher); Office keeps the plain tab, unchanged. */}\n" +
     "        {tab === 'human' && skin !== 'professional' && <AskMeTab />}\n" +
-    "        {tab === 'human' && skin === 'professional' && <InboxScreen subtitle={screenSubtitle()} />}\n",
+    "        {/* t-588 (Dwight's QA B11): two CommandCenterPanel instances are mounted at once under\n" +
+    "            Pro whenever a god's fullscreen overlay is open (this docked one, covered behind it,\n" +
+    "            per AgentDetailPanel.tsx + FullscreenTerminal.tsx's own pre-existing design) — the\n" +
+    "            SAME isFullscreenedHere flag the terminal tab already uses to skip its own live\n" +
+    "            resource (PtyTerminalView) on the covered instance. InboxScreen's own poll needed\n" +
+    "            the same gate: nothing visible is lost (the docked body is genuinely covered by the\n" +
+    "            overlay's z-index), and the covered instance stops polling entirely. */}\n" +
+    "        {tab === 'human' && skin === 'professional' && !isFullscreenedHere && (\n" +
+    "          <InboxScreen subtitle={screenSubtitle()} godName={headerAgents.find((a) => a.isGod)?.name ?? t('common.orchestrator')} />\n" +
+    "        )}\n",
     "        {tab === 'human' && <AskMeTab />}\n"
   );
   s = s.replace(

@@ -133,10 +133,12 @@ test('C1: all four consumers read the shared ledger; exactly ONE hiveTasks read 
   // poll, so the task-poll claim above is unchanged; the count now names both.
   assert.match(src.CommandCenterPanel, /setInterval\(whenVisible\(refresh\), 3000\)/, 'the Activity poll');
   assert.match(src.CommandCenterPanel, /setInterval\(whenVisible\(refreshLog\), 5000\)/, 't-520: the Memory screen log poll');
-  // t-588 stage 2a: the Inbox screen's EVERYONE feed polls window.cth.hiveMessages
+  // t-588 stage 2a: the Inbox screen's EVERYONE feed polls window.cth.hiveRoutedMessagesFeed
   // (a THIRD, distinct source — not the hive-tasks ledger, not the memory-graph
   // log) only while its own tab is mounted; unmounting it (switching away, or
-  // leaving Inbox) clears the interval like every other tab body here.
+  // leaving Inbox, or the docked panel being covered by a fullscreen overlay —
+  // isFullscreenedHere, Kelly's QA B11) clears the interval like every other
+  // tab body here.
   assert.match(src.CommandCenterPanel, /setInterval\(whenVisible\(refresh\), 5000\);\n\s*return \(\) => clearInterval\(timer\);\n\s*\}, \[refresh\]\);/, 't-588: the routed-messages feed poll');
   assert.equal(src.CommandCenterPanel.split('setInterval(').length - 1, 3, 'the Activity poll, the Memory screen log poll, and the Inbox routed-messages poll are in the Command Center');
 });

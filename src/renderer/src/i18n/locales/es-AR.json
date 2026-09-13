@@ -1053,12 +1053,16 @@
   },
   "inboxScreen": {
     "title": "Bandeja de entrada",
+    "tabs": {
+      "askMe": "Preguntame"
+    },
     "everyone": "Todos los mensajes enrutados",
     "everyoneSubtitle": "Todos los mensajes entre agentes, enrutados por {{god}}",
     "needsReply": "necesita respuesta",
     "showMoreLine": "Mostrar 1 línea más",
     "showMoreLines": "Mostrar {{count}} líneas más",
     "empty": "Todavía no hay mensajes entre agentes.",
+    "fileMentionHint": "mencionado en este mensaje, no adjunto",
     "actRequest": "pedido",
     "actInform": "aviso",
     "actPropose": "propuesta",

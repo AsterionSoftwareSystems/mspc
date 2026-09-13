@@ -842,6 +842,13 @@ const api = {
    *  never sees a raw body or a secret — stripping happens main-side. */
   hiveMessages: (opts?: { agentId?: string; id?: string; limit?: number; includeArchived?: boolean }): Promise<VoiceMessage[]> =>
     ipcRenderer.invoke('hive:messages', opts ?? {}),
+  /** t-588: the Inbox EVERYONE feed's own reader — every routed message, newest
+   *  first, content-cached by id in main so a recurring poll costs nothing once
+   *  the floor's current history has been read once (see hive.ts's
+   *  routedMessagesFeed doc comment). Safe to call every few seconds; hiveMessages
+   *  above stays the voice-briefing feature's one-off, full-rescan reader. */
+  hiveRoutedMessagesFeed: (limit?: number): Promise<VoiceMessage[]> =>
+    ipcRenderer.invoke('hive:routedMessagesFeed', limit ?? 40),
   /** Consolidated per-agent directory (registry + telemetry + context), incl.
    *  archived agents. Backs Realtime Michael's get_agent_detail / list_agents. */
   hiveAgentDirectory: (): Promise<AgentDirectory> => ipcRenderer.invoke('hive:agentDirectory'),

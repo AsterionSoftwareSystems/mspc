@@ -159,6 +159,10 @@ const PRE_T517A_SHA256 = '7c47ae10bd1f633eaf8a30edeb1667c887671d9d6756861543f1f1
 
 function reconstructPreT517a(source) {
   let s = source;
+  // R13 (t-588 stage 2a, Kelly's QA note, newest of all): FloorTab's godName fallback
+  // goes back to its old hardcoded English literal (t-590 slice 1 translated the other
+  // 9 sites; this one, in a file t-590 doesn't own, waited for t-588's own next commit).
+  s = s.replace("agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');", "agents.find((a) => a.isGod)?.name ?? 'the orchestrator';");
   // R12 (t-582b, newest first): tasks leaves the pageFlows set (and its comment reverts to t-582's).
   s = T582B.undo(s);
   // R11 (t-582): the shared Pro page header and the frame line go back out.
@@ -253,13 +257,22 @@ function reconstructPreT517a(source) {
     "  const automationsView = skin === 'professional' && tab === 'triggers';\n"
   );
 
-  // R9 (t-588): the body switch for 'human' goes back to its one unconditional line
-  // (Office's own AskMeTab, no InboxScreen yet).
+  // R9 (t-588, extended by stage 2a's perf fix + B11): the body switch for 'human'
+  // goes back to its one unconditional line (Office's own AskMeTab, no InboxScreen yet).
   s = s.replace(
     "        {/* t-588: under Pro, ASK ME lives inside the Inbox screen (its own header + inner-tab\n" +
     "            switcher); Office keeps the plain tab, unchanged. */}\n" +
     "        {tab === 'human' && skin !== 'professional' && <AskMeTab />}\n" +
-    "        {tab === 'human' && skin === 'professional' && <InboxScreen subtitle={screenSubtitle()} />}\n",
+    "        {/* t-588 (Dwight's QA B11): two CommandCenterPanel instances are mounted at once under\n" +
+    "            Pro whenever a god's fullscreen overlay is open (this docked one, covered behind it,\n" +
+    "            per AgentDetailPanel.tsx + FullscreenTerminal.tsx's own pre-existing design) — the\n" +
+    "            SAME isFullscreenedHere flag the terminal tab already uses to skip its own live\n" +
+    "            resource (PtyTerminalView) on the covered instance. InboxScreen's own poll needed\n" +
+    "            the same gate: nothing visible is lost (the docked body is genuinely covered by the\n" +
+    "            overlay's z-index), and the covered instance stops polling entirely. */}\n" +
+    "        {tab === 'human' && skin === 'professional' && !isFullscreenedHere && (\n" +
+    "          <InboxScreen subtitle={screenSubtitle()} godName={headerAgents.find((a) => a.isGod)?.name ?? t('common.orchestrator')} />\n" +
+    "        )}\n",
     "        {tab === 'human' && <AskMeTab />}\n"
   );
 

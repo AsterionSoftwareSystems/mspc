@@ -464,7 +464,10 @@ test('no Arabic string is left as its English source', () => {
     'inboxScreen.everyone', 'inboxScreen.everyoneSubtitle', 'inboxScreen.needsReply',
     'inboxScreen.showMoreLine', 'inboxScreen.showMoreLines', 'inboxScreen.empty',
     'inboxScreen.actRequest', 'inboxScreen.actInform', 'inboxScreen.actPropose',
-    'inboxScreen.actQuery', 'inboxScreen.actAgree', 'inboxScreen.actRefuse', 'inboxScreen.actDone'
+    'inboxScreen.actQuery', 'inboxScreen.actAgree', 'inboxScreen.actRefuse', 'inboxScreen.actDone',
+    // t-588 stage 2a, Kelly's QA notes: the inner tab's own label + the file chip's
+    // hover hint. es-AR is done; Arabic waits for a human.
+    'inboxScreen.tabs.askMe', 'inboxScreen.fileMentionHint'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

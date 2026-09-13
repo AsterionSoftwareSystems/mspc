@@ -23,6 +23,10 @@ import {
   readdirSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
   symlinkSync, unlinkSync, copyFileSync, cpSync, chmodSync
 } from 'node:fs';
+// t-588 (Kelly's BLOCK on the Inbox EVERYONE feed): async, off the main thread's
+// event loop — see routedMessagesFeed()'s own doc comment for why voiceMessages()
+// itself (synchronous, built for a one-off voice query) is wrong for a 5s poll.
+import { readdir as readdirAsync, readFile as readFileAsync } from 'node:fs/promises';
 import { join, dirname, basename, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
@@ -404,6 +408,12 @@ export class HiveManager {
   /** t-530c: files whose rotation failed and was already reported; cleared by the
    *  next rotation of that file that works. */
   private rotateWarned = new Set<string>();
+  /** t-588: routedMessagesFeed()'s content cache, keyed by message id (== a
+   *  message JSON's filename stem — every message this hive ever writes is
+   *  named after its own `id`, and is written once and never edited, only
+   *  relocated to a .done/.sent archive folder later — see routedMessagesFeed()).
+   *  Cleared only by `clearRoutedMessageCache()` (tests). */
+  private routedMessageCache = new Map<string, VoiceMessage>();
 
   /**
    * @param getHome  Lazily resolve harnessHome so the hive follows config changes.
@@ -2329,6 +2339,104 @@ export class HiveManager {
       : 12;
     return out.slice(0, lim);
   }
+
+  /** t-588 (Kelly's BLOCK on the Inbox EVERYONE feed, 8e551fc): read+parse+redact
+   *  every message on the floor ONCE, ever — never again on a later call, no
+   *  matter how many times it's polled. `voiceMessages()` above was reused first
+   *  (it already merges, dedups and redacts exactly what the feed needs), but it
+   *  is a full synchronous re-scan of EVERY message file on EVERY call — on this
+   *  floor (5,501 files / 12.9 MB) that is 0.86-1.33s of the Electron MAIN
+   *  process blocked, every 5s, for as long as the feed's tab is open: PTY
+   *  output, hooks and every other IPC call freeze for that whole window, and it
+   *  only gets worse as the floor accumulates history. `voiceMessages()` itself
+   *  is UNCHANGED (the voice-briefing feature's one-off queries still cost what
+   *  they always did — that's fine at their call rate) — this is a SEPARATE
+   *  reader, purpose-built for a recurring poll.
+   *
+   *  Why the content cache is safe and correct, not just fast: a hive message
+   *  JSON is written once and never edited (HIVE_PROTOCOL.md) — its only later
+   *  mutation is being RENAMED into a `.done`/`.sent` archive folder, which does
+   *  not change its content, and its filename is always its own `id` (every
+   *  message this hive has ever written follows this — see hive/PROTOCOL.md and
+   *  every existing `send()`/router call site). So once a given id has been
+   *  read+redacted once, it never needs re-reading — regardless of which of the
+   *  4 folders it currently lives in, or whether it moved between calls.
+   *
+   *  Per-poll cost with the cache warm: one `readdir` per (agent × folder) —
+   *  cheap, async, and does not touch file CONTENTS — plus a `readFile` for
+   *  ids seen for the very first time (normally zero, once the floor's current
+   *  history has been read once). Never a JSON.parse or a redactSecrets() call
+   *  on an id already in `routedMessageCache`. See
+   *  test/t588-routed-messages-perf.test.cjs's "an unchanged floor triggers
+   *  zero readFile calls on the second poll" — the exact behaviour Kelly's
+   *  BLOCK asked to be pinned by a test, not just asserted in prose.
+   *
+   *  `readMessageFile` is its own method (not inlined) specifically so a test
+   *  can wrap it and count calls, the same spy technique
+   *  test/t583-s3-tick-cost.test.cjs already uses on `registry`. */
+  private async readMessageFile(path: string): Promise<VoiceMessage | null> {
+    let raw: string;
+    try { raw = await readFileAsync(path, 'utf8'); } catch { return null; }
+    let m: Partial<HiveMessage>;
+    try { m = JSON.parse(raw); } catch { return null; }
+    if (typeof m.id !== 'string' || typeof m.from !== 'string' || typeof m.to !== 'string') return null;
+    return {
+      id: m.id,
+      conversation: m.conversation ?? '',
+      from: m.from,
+      to: m.to,
+      act: (m.act ?? 'inform') as MessageAct,
+      subject: redactSecrets(m.subject ?? ''),
+      body: redactSecrets(m.body ?? ''),
+      requires_reply: !!m.requires_reply,
+      direction: 'inbox', // t-588: never read back — the feed shows from/to, not a per-agent mailbox side
+      owner: '',
+      archived: false,
+      created_at: m.created_at ?? ''
+    };
+  }
+
+  /** Every hive message on the floor, newest first, for the Inbox EVERYONE
+   *  feed's recurring poll. See the doc comment above `readMessageFile` for why
+   *  this exists beside `voiceMessages()` rather than replacing it. */
+  async routedMessagesFeed(limit = 40): Promise<VoiceMessage[]> {
+    const root = this.root();
+    if (!root) return [];
+    const agentsDir = join(root, 'agents');
+    if (!existsSync(agentsDir)) return [];
+    let owners: string[];
+    try { owners = readdirSync(agentsDir).filter((id) => !id.startsWith('.') && existsSync(this.agentDir(id))); }
+    catch { return []; }
+
+    const reads: Promise<void>[] = [];
+    for (const owner of owners) {
+      const base = this.agentDir(owner);
+      for (const dir of [join(base, 'inbox'), join(base, 'inbox', '.done'), join(base, 'outbox'), join(base, 'outbox', '.sent')]) {
+        let names: string[];
+        try { names = await readdirAsync(dir); } catch { continue; }
+        for (const name of names) {
+          if (!name.endsWith('.json')) continue;
+          const id = name.slice(0, -'.json'.length);
+          if (this.routedMessageCache.has(id)) continue; // t-588: the whole point — never re-read a known id
+          reads.push(this.readMessageFile(join(dir, name)).then((msg) => {
+            if (msg) this.routedMessageCache.set(id, msg);
+          }));
+        }
+      }
+    }
+    if (reads.length > 0) await Promise.all(reads);
+
+    const out = [...this.routedMessageCache.values()];
+    out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    return out.slice(0, Math.max(1, Math.min(200, Math.round(limit))));
+  }
+
+  /** Tests only: routedMessagesFeed()'s cache is meant to live for the process's
+   *  whole life, so a test that writes its own fixture files under a fresh temp
+   *  home never needs this — it exists only for a test that reuses one
+   *  HiveManager across two DIFFERENT fixture states. */
+  clearRoutedMessageCache(): void { this.routedMessageCache.clear(); }
+
   /** Count undrained inbox messages for an agent (cheap — for the fleet snapshot). */
   inboxBacklog(id: string): number {
     const dir = join(this.agentDir(id), 'inbox');
