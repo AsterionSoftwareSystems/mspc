@@ -192,3 +192,20 @@ linux:
     - target: AppImage
       arch: [x64]
   artifactName: MSPC-${version}-linux-x86_64.AppImage
+  # t-573 (Kelly's size note on t-572): this x64 glibc AppImage never loads other platforms' native
+  # prebuilds, ~16 MB of app.asar.unpacked. better-sqlite3 loads prebuilds/linux-x64.node (lib/binding.js:
+  # linuxmusl only without glibc); node-pty loads build/Release/pty.node (lib/utils.js). LINUX ONLY: the
+  # Windows build (t-563) needs the win32 ones, so none of this goes in the top-level `files`.
+  # A platform `files` REPLACES the top-level list for the app content: with exclusions only,
+  # electron-builder falls back to **/* and packs the whole repo (measured: app.asar 38 MB -> 132 MB).
+  # So the first five lines are the top-level `files`, VERBATIM; keep them in sync (the test fails if not).
+  # Guarded by test/t573-linux-prebuilds.test.cjs.
+  files:
+    - out/**
+    - package.json
+    - CHANGELOG.md
+    - "!**/*.{md,map,ts,tsx}"
+    - "!**/{.eslintrc,.prettierrc,tsconfig*.json,electron.vite.config.*}"
+    - "!**/node_modules/better-sqlite3/prebuilds/{win32,darwin,linuxmusl}-*.node"
+    - "!**/node_modules/better-sqlite3/prebuilds/linux-arm64.node"
+    - "!**/node_modules/node-pty/prebuilds/{win32,darwin}-*{,/**/*}"
