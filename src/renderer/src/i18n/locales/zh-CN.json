@@ -1015,7 +1015,8 @@
     "descEvery": "every {{interval}}",
     "descChecksEvery": "checks every {{interval}}",
     "descFromPct": "from {{pct}}% ({{large}}% on large windows)",
-    "orgRowName": "Organisation peers"
+    "orgRowName": "Organisation peers",
+    "newAutomation": "New automation"
   },
   "orgSection": {
     "acceptMessages": "接受来自你组织的消息",

@@ -122,14 +122,18 @@ export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => voi
 
 /** "add a schedule" and its form, moved out of SchedulesSection as they were
  *  (t-546) for the Pro Automations screen to reuse. */
-export function AddScheduleForm({ missions, persist }: {
+export function AddScheduleForm({ missions, persist, startAdding = false, onDone }: {
   missions: ScheduledMission[];
   persist: (next: ScheduledMission[]) => void;
+  /** t-546 stage 4: the Pro "New automation → Scheduled" opens the form straight
+   *  away, and hears when it was added or cancelled. Office never passes either. */
+  startAdding?: boolean;
+  onDone?: () => void;
 }) {
   const { t } = useTranslation();
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [mLabel, setMLabel] = useState('');
   const [mInterval, setMInterval] = useState<number>(DEFAULT_INTERVAL_MS);
   // null ⇒ the interval above is what runs. Non-null ⇒ days and a time do.
@@ -151,6 +155,7 @@ export function AddScheduleForm({ missions, persist }: {
       enabled: true
     }]);
     setMLabel(''); setMBody(''); setMWeekly(null); setAdding(false);
+    onDone?.();
   };
   /** A weekly draft with no days picked would never fire, so it cannot be saved. */
   const whenIsUsable = !mWeekly || weeklyIsUsable(mWeekly);
@@ -202,7 +207,7 @@ export function AddScheduleForm({ missions, persist }: {
             <PixelButton variant="primary" size="sm" onClick={add} disabled={!mLabel.trim() || !mBody.trim() || !whenIsUsable}>
               {t('common.add')}
             </PixelButton>
-            <PixelButton variant="ghost" size="sm" onClick={() => { setAdding(false); setMLabel(''); setMBody(''); setMWeekly(null); }}>
+            <PixelButton variant="ghost" size="sm" onClick={() => { setAdding(false); setMLabel(''); setMBody(''); setMWeekly(null); onDone?.(); }}>
               {t('common.cancel')}
             </PixelButton>
           </div>

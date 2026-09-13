@@ -51,7 +51,7 @@ let skin = 'office';
 global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => { saved.push(l); },
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
-const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore },
+const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
   '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => skin },
   './api': { getContextTrigger: async () => CTX, setContextTrigger(c) { calls.push(['setContextTrigger', c]); }, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => { calls.push(['saveWebhooks', l]); return l; }, deleteWebhook: async (id) => { calls.push(['deleteWebhook', id]); return HOOKS; },
     webhooksStatus: async () => ({ running: true, endpoints: [{ id: 'wh1', url: 'https://x/wh1' }] }), generateWebhookSecret: async () => 's',

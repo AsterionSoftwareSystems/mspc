@@ -1015,7 +1015,8 @@
     "descEvery": "cada {{interval}}",
     "descChecksEvery": "revisa cada {{interval}}",
     "descFromPct": "desde {{pct}}% ({{large}}% en ventanas grandes)",
-    "orgRowName": "Pares de la organización"
+    "orgRowName": "Pares de la organización",
+    "newAutomation": "Nueva automatización"
   },
   "orgSection": {
     "acceptMessages": "Aceptar mensajes de tu organización",

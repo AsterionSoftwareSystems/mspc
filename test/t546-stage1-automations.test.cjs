@@ -52,7 +52,7 @@ let skin = 'office';
 global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => { saved.push(l); },
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
-const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore },
+const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
   '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => skin },
   './api': { getContextTrigger: async () => CTX, setContextTrigger() {}, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => l, deleteWebhook: async () => HOOKS,
     webhooksStatus: async () => ({ running: true, endpoints: [{ id: 'wh1', url: 'https://x/wh1' }] }), generateWebhookSecret: async () => 's',
@@ -122,10 +122,11 @@ test('Pro: one list of every kind, from the existing rows: 2 schedules + the con
   assert.deepEqual(rowTypes, ['clock', 'clock', 'activity', 'activity', 'web', 'workers'], 'one compact row per automation, with its kind icon');
   const bar = findAll(s.tree, (el) => el.props.role === 'tablist')[0];
   assert.deepEqual(findAll(bar, (el) => el.props['data-automation-filter']).map((el) => el.props['data-automation-filter']), ['all', 'scheduled', 'context', 'webhooks', 'organisation']);
-  assert.ok(findAll(s.tree, (el) => el.type && el.type.name === 'AddScheduleForm').length === 1 && findAll(s.tree, (el) => el.type && el.type.name === 'AddWebhookButton').length === 1, 'adding a schedule / a webhook stays reachable');
+  // t-546 stage 4: adding moved behind "New automation" (test/t546-stage4-history-new.test.cjs), so nothing sits under the list.
+  assert.equal(findAll(s.tree, (el) => el.type && (el.type.name === 'AddScheduleForm' || el.type.name === 'AddWebhookButton')).length, 0);
 });
 
-test('Pro: each filter shows exactly its kind (and only the matching adder)', async () => {
+test('Pro: each filter shows exactly its kind', async () => {
   const s = await pro();
   const tab = (key) => findAll(s.tree, (el) => el.props['data-automation-filter'] === key)[0];
   const expect = { scheduled: ['scheduled', 'scheduled'], context: ['context', 'context'], webhooks: ['webhooks'], organisation: ['organisation'] };
@@ -133,8 +134,6 @@ test('Pro: each filter shows exactly its kind (and only the matching adder)', as
     tab(key).props.onClick(); s.render();
     assert.deepEqual(kinds(s.tree), want, key);
     assert.equal(findAll(s.tree, (el) => el.props['aria-selected'] === true)[0].props['data-automation-filter'], key);
-    assert.equal(findAll(s.tree, (el) => el.type && el.type.name === 'AddScheduleForm').length, key === 'scheduled' ? 1 : 0);
-    assert.equal(findAll(s.tree, (el) => el.type && el.type.name === 'AddWebhookButton').length, key === 'webhooks' ? 1 : 0);
   }
   tab('all').props.onClick(); s.render();
   assert.equal(kinds(s.tree).length, 6);

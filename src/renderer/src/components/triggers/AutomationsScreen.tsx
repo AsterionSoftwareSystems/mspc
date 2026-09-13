@@ -1,10 +1,11 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { IconName } from '../Icon';
 import { useTranslation } from 'react-i18next';
-import { useStore } from '@/store/store';
+import { useStore, triggerHistoryVisible } from '@/store/store';
+import { PixelButton } from '../PixelButton';
 import { AddScheduleForm, MissionEditor, relTime, useMissions, useTargetName } from './SchedulesSection';
 import { RuleEditor, useContextRuleCopy, useContextTriggerConfig } from './ContextSection';
-import { AddWebhookButton, WebhookEditor, useWebhooks } from './WebhooksSection';
+import { WebhookEditor, useWebhooks } from './WebhooksSection';
 import { OrgSection, useOrgTrigger } from './OrgSection';
 import { Callout, Muted, Scroll, Toggle, fmtInterval, weeklyDraft } from './ui';
 import { Icon } from '../Icon';
@@ -27,6 +28,11 @@ import { TRIGGER_MODES } from '@shared/triggers';
  * last-fired stamp where one exists (schedules only: context, webhooks and the
  * organisation record no fire time, so they show none rather than a made-up one),
  * and the same on/off its Office row has.
+ * Stage 4: "History" opens the EXISTING trigger history (Command Center's own tab, which
+ * exists only once an outside party can reach us, so History shows only then); "New
+ * automation" offers ONLY the kinds that can be created, Scheduled (today's add-schedule
+ * form) and Webhook (today's add-webhook). The context pair is fixed and the organisation
+ * setting is a singleton, so neither is offered.
  * Adding a schedule or a webhook stays under the list until "New automation" (stage 4).
  */
 export type AutomationKind = 'scheduled' | 'context' | 'webhooks' | 'organisation';
@@ -49,6 +55,9 @@ export function AutomationsScreen() {
   const agents = useStore((s) => s.agents);
   const [filter, setFilter] = useState<AutomationFilter>('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [creating, setCreating] = useState<'scheduled' | null>(null);
+  const showHistory = useStore(triggerHistoryVisible);
   const shows = (kind: AutomationKind) => filter === 'all' || filter === kind;
 
   const schedules = useMissions();
@@ -167,6 +176,31 @@ export function AutomationsScreen() {
             </button>
           ))}
         </div>
+        <span style={{ flex: 1 }} />
+        {/* The trigger history is Command Center's own tab; it only exists once a webhook or
+            an organisation key does (triggerHistoryVisible), so History shows only then. */}
+        {showHistory && (
+          <PixelButton variant="ghost" size="sm" onClick={() => useStore.getState().requestCommandCenterTab('trigger-history')}>
+            {t('commandCenter.tabs.history')}
+          </PixelButton>
+        )}
+        <span style={{ position: 'relative' }}>
+          <PixelButton variant="primary" size="sm" onClick={() => setPicking((p) => !p)}>
+            {t('triggersTab.newAutomation')}
+          </PixelButton>
+          {picking && (
+            <div role="menu" data-new-automation style={pickMenu}>
+              <button type="button" role="menuitem" data-new-kind="scheduled" style={pickItem}
+                onClick={() => { setPicking(false); setCreating('scheduled'); }}>
+                {t('triggersTab.filterScheduled')}
+              </button>
+              <button type="button" role="menuitem" data-new-kind="webhooks" style={pickItem}
+                onClick={() => { setPicking(false); setCreating(null); const next = webhooks.hooks.length; void webhooks.add().then(() => setSelectedKey(`webhooks:n${next}`)); }}>
+                {t('triggersTab.filterWebhooks')}
+              </button>
+            </div>
+          )}
+        </span>
       </div>
 
       {/* Master-detail: the list, and the selected automation's editor beside it.
@@ -184,13 +218,12 @@ export function AutomationsScreen() {
               </div>
             );
           })}
-          {/* Creating stays exactly where each kind had it, until "New automation" (stage 4). */}
-          {shows('scheduled') && <AddScheduleForm missions={schedules.missions} persist={schedules.persist} />}
-          {shows('webhooks') && <AddWebhookButton minting={webhooks.minting} onAdd={() => { void webhooks.add(); }} />}
         </div>
         {/* ONE slot: selecting another row swaps its content, the panel itself stays. */}
-        <div data-automation-detail={selected?.key ?? ''} style={detailPanel}>
-          {selected ? selected.editor() : null}
+        <div data-automation-detail={creating ? 'new:scheduled' : selected?.key ?? ''} style={detailPanel}>
+          {creating === 'scheduled'
+            ? <AddScheduleForm missions={schedules.missions} persist={schedules.persist} startAdding onDone={() => setCreating(null)} />
+            : selected ? selected.editor() : null}
         </div>
       </div>
     </Scroll>
@@ -252,6 +285,15 @@ const rowDesc: CSSProperties = {
   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
 };
 const rowStamp: CSSProperties = { flexShrink: 0, fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' };
+const pickMenu: CSSProperties = {
+  position: 'absolute', right: 0, top: 'calc(100% + 4px)', zIndex: 5, minWidth: 160,
+  display: 'flex', flexDirection: 'column', padding: 4,
+  background: 'var(--cth-cream-100)', boxShadow: '0 0 0 1px var(--cth-ink-300)', borderRadius: 6
+};
+const pickItem: CSSProperties = {
+  padding: '6px 10px', border: 'none', background: 'transparent', textAlign: 'left',
+  fontSize: 12, color: 'var(--cth-ink-900)', cursor: 'pointer', borderRadius: 4
+};
 const detailPanel: CSSProperties = {
   flex: '1 1 300px', minWidth: 0, padding: '8px 10px 10px',
   background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
