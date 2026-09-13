@@ -109,10 +109,16 @@ test('Cards: a grid with one compact card per task (the same card as the board)'
   assert.equal(html.split('data-pro-card').length - 1, 3);
 });
 
-test('TasksKanban: the view starts from the remembered one, every switch is remembered, Pro picks the view', () => {
+test('TasksKanban: the view starts from the remembered one', () => {
   assert.match(KANBAN, /import \{ readTasksView, writeTasksView, browserStorage, type TasksView \} from '\.\/tasksView';/);
   assert.match(KANBAN, /useState<TasksView>\(\(\) => readTasksView\(browserStorage\(\)\)\)/);
+});
+
+test('TasksKanban: every switch is remembered (control t566s4NotRemembered → red)', () => {
   assert.match(KANBAN, /const setView = \(v: TasksView\) => \{ setViewState\(v\); writeTasksView\(browserStorage\(\), v\); \};/);
+});
+
+test('TasksKanban: Pro wires the switcher and picks the view (control t566s4ListIgnored → red)', () => {
   assert.match(KANBAN, /view=\{view\}\n\s+onView=\{setView\}/);
   assert.match(KANBAN, /view === 'list' \? \(\n\s+<TasksListPro/);
   assert.match(KANBAN, /\) : view === 'cards' \? \(\n\s+<TasksCardsPro/);
