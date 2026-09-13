@@ -74,6 +74,8 @@ import {
 } from './triggerHistory';
 import { transcribeWithGroq, DEFAULT_GROQ_MODEL } from './freeflow';
 import { initStapler } from './stapler';
+import { gateClaudeConfig } from './claudeConfigGate';
+import { claudeConfigFilePath } from '../shared/claudeConfigGuard';
 import { registerRealtimeIpc } from './realtime';
 import { registerRealtimeActionIpc } from './realtimeActions';
 import { initCompletionWatcher } from './realtimeCompletionWatcher';
@@ -3226,6 +3228,16 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // from the shell that launched the app (ptyEnv.ts:52-55) — the launcher never
   // picks an agent's account by accident. The command string is not touched here.
   if (claudeAccount?.profile) opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeAccount.profile.configDir };
+  // t-593: never start claude while its config file is a sandbox placeholder (it would stop at
+  // "Configuration error" and our Enter picks Exit). READ ONLY. A claude that still meets the screen
+  // is t-593 stage 2: a blocker in the one submit helper (t-591b), never a separate Enter path.
+  if (provider === 'claude' && typeof opts.shellScript !== 'string') {
+    const configPath = claudeConfigFilePath(opts.env, process.env, homedir());
+    const readConfig = (): Uint8Array | null => {
+      try { return readFileSync(configPath); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
+    };
+    await gateClaudeConfig(configPath, { readConfig, log: (e) => { try { hive.appendLog({ ...e, ptyId: opts.id }); } catch { /* best-effort */ } } });
+  }
   const res = ptyManager.spawn(opts, owner);
   if (res.ok) analytics.track('agent_spawned', { provider });
   else analytics.track('agent_spawn_failed', { provider, reason: spawnFailReason(res.error) });
