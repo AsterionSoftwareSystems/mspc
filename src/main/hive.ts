@@ -1370,14 +1370,21 @@ export class HiveManager {
    * no-op on the vast majority of hook events. The id is the `--resume` key for
    * idempotent resume after a crash/restart AND the accounting/dedup key for cost
    * samples. Best-effort — never throws into a hook handler.
+   *
+   * `fillOnly` (t-586): the caller may SET an empty key but never REPLACE one. The
+   * OTel sample is such a caller: a `claude --resume <id>` process reports its own
+   * startup id as OTel `session.id` (a session with no transcript), while its hooks
+   * carry the resumed id. Letting the sample replace the key sent the next restart
+   * to a `--resume` that could not seed, i.e. a fresh session.
    */
-  recordSession(agentId: string, sessionId: string): void {
+  recordSession(agentId: string, sessionId: string, opts?: { fillOnly?: boolean }): void {
     const root = this.root();
     if (!root || !sessionId) return;
     try {
       const reg = this.registry();
       const agent = reg.agents[agentId];
       if (!agent || agent.sessionId === sessionId) return; // unknown agent or unchanged → no write
+      if (opts?.fillOnly && agent.sessionId) return; // a recorded resume key is the hooks' to change
       agent.sessionId = sessionId;
       agent.lastSeen = Date.now();
       this.atomicWriteJson(join(root, 'registry.json'), reg);

@@ -1325,14 +1325,15 @@ function runBreakerBeat(progressWindowMs: number): void {
     // (aggregateLive picks the most-recent live session id), so this gates on
     // "is there a live session" without changing any live-agent behavior.
     if (sample?.sessionId) hive.appendCostLedger(sample); // ledger covers everyone incl. god
-    // Second source for the resume key. recordSession() is otherwise reachable
-    // ONLY from the hook shim, so any window where hooks don't land leaves the
-    // registry with no sessionId and "Restart & Continue" refuses to continue —
-    // while this very sample proves the app knew the live session id all along
-    // (it was already being written to the cost ledger one line above). Same id,
-    // same liveness gate; recordSession writes only on change, so this is a
-    // no-op once the hooks are flowing.
-    if (sample?.sessionId) hive.recordSession(id, sample.sessionId);
+    // Second source for the resume key, FILL-ONLY. recordSession() is otherwise
+    // reachable only from the hook shim, so a window where hooks don't land leaves
+    // the registry with no sessionId and "Restart & Continue" refuses to continue;
+    // the sample fills that gap. It must never REPLACE a key: the OTel session.id
+    // is NOT always the hooks' id. A `claude --resume <id>` process reports its
+    // startup id here (no transcript behind it) while its hooks carry <id>, so
+    // replacing the key flipped it to a session that cannot be resumed (t-586:
+    // every Claude agent came back fresh in cutover 20260913T170327).
+    if (sample?.sessionId) hive.recordSession(id, sample.sessionId, { fillOnly: true });
     if (id === reg.godId) continue;            // breaker skips god
     // Progress = fresh coordination files OR a recent OTel tool span. The span
     // leg closes the background-work blind spot: subagent/Workflow tool calls
