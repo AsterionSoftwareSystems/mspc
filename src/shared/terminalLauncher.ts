@@ -25,10 +25,21 @@
  * distribution's own alternatives entry for "the terminal", so it respects a
  * choice the user may have made outside this app.
  *
- * NOT COVERED, and said rather than implied: Windows. `open` is equally wrong
- * there and the honest answer needs a machine to verify against — `wt`,
- * `cmd /c start`, and PowerShell behave differently and none of it was tested
- * here. The caller reports a named refusal instead of guessing.
+ * WINDOWS (t-563a). Preference order: Windows Terminal, then PowerShell, then
+ * Command Prompt. The untrusted folder (it can be an agent's cwd) is NEVER
+ * interpolated into a command string:
+ *   - `wt -d <dir>`: the dir is a DISCRETE argv element handed to a non-shell
+ *     binary (wt parses via CommandLineToArgvW), so spaces, quotes and cmd
+ *     metacharacters in the path are literal, not executable.
+ *   - powershell / cmd: the folder is the spawn's WORKING DIRECTORY
+ *     (`cwdAsArg: false`), never on the command line at all — so cmd.exe's own
+ *     re-parser (which honours & | < > ^ " and would otherwise be an injection
+ *     surface) never sees the path. This is deliberately NOT `cmd /K cd /d <dir>`:
+ *     that would put the untrusted path into cmd's command line; inheriting the
+ *     cwd lands the same interactive shell in the same folder with nothing for any
+ *     shell to interpret. Verified against the launch handler, which spawns with
+ *     an argv array and no shell (src/main/index.ts terminal:openAtFolder). Real
+ *     window behaviour is left to the running app — there is no Windows here.
  */
 
 export interface TerminalCandidate {
@@ -47,12 +58,32 @@ const LINUX_FALLBACKS = [
   'alacritty', 'kitty', 'wezterm', 'foot', 'xterm'
 ];
 
+/** Windows, in preference order (see the header for the injection-safety rules).
+ *  `wt` takes the folder as a discrete `-d` argument; PowerShell and Command
+ *  Prompt inherit it as the spawn's working directory, so the path never touches
+ *  a shell parser. `powershell` is Windows PowerShell 5.1 (always present) rather
+ *  than `pwsh` (may not be installed); `cmd` is the guaranteed last resort. */
+const WINDOWS_TERMINALS: readonly TerminalCandidate[] = [
+  { bin: 'wt', args: ['-d'], cwdAsArg: true },
+  { bin: 'powershell', args: [], cwdAsArg: false },
+  { bin: 'cmd', args: [], cwdAsArg: false }
+];
+
 export function terminalCandidates(
   platform: string,
-  env: Record<string, string | undefined> = {}
+  env: Record<string, string | undefined> = {},
+  // Windows only: keep just the terminals that exist. Production passes none, so
+  // all three are returned in preference order and the launch handler's own PATH
+  // check picks the first that resolves (mirroring how Linux returns every
+  // fallback and lets the handler try them). Tests inject a fake to pin the
+  // selection (wt present / only PowerShell / only cmd). Ignored off Windows.
+  which: (bin: string) => boolean = () => true
 ): TerminalCandidate[] {
   if (platform === 'darwin') {
     return [{ bin: 'open', args: ['-a', 'Terminal'], cwdAsArg: true }];
+  }
+  if (platform === 'win32') {
+    return WINDOWS_TERMINALS.filter((c) => which(c.bin)).map((c) => ({ ...c, args: [...c.args] }));
   }
   if (platform !== 'linux') return [];
 
@@ -72,6 +103,12 @@ export function terminalCandidates(
 
 /** The refusal shown when no candidate could be started, or the platform has none. */
 export function noTerminalMessage(platform: string, tried: readonly string[]): string {
+  if (platform === 'win32') {
+    return tried.length
+      ? `no terminal could be started (tried: ${tried.join(', ')}). `
+        + 'Install Windows Terminal, or make sure cmd.exe is on your PATH.'
+      : 'no terminal (Windows Terminal, PowerShell or Command Prompt) was found on PATH.';
+  }
   if (platform === 'darwin' || platform === 'linux') {
     return tried.length
       ? `no terminal emulator could be started (tried: ${tried.join(', ')}). `

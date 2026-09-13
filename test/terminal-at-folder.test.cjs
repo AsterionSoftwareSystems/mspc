@@ -65,13 +65,104 @@ test('no candidate is tried twice, however the environment names it', () => {
   assert.equal(bins[0], 'konsole');
 });
 
-test('an unsupported platform gets a NAMED refusal, not an empty list pretending to work', () => {
-  assert.deepEqual(terminalCandidates('win32', {}), [], 'Windows was not verified and must not be guessed');
-  const msg = noTerminalMessage('win32', []);
-  assert.match(msg, /win32/, 'the refusal must name the platform it is refusing on');
+test('a genuinely unsupported platform gets a NAMED refusal, not an empty list pretending to work', () => {
+  assert.deepEqual(terminalCandidates('freebsd', {}), [], 'an unverified platform must not be guessed');
+  const msg = noTerminalMessage('freebsd', []);
+  assert.match(msg, /freebsd/, 'the refusal must name the platform it is refusing on');
   assert.ok(msg.length > 40, 'and say what to do instead');
   assert.match(noTerminalMessage('linux', ['konsole', 'xterm']), /tried: konsole, xterm/,
     'on Linux the refusal must list what was actually attempted');
+});
+
+// ── Windows (t-563a) ──────────────────────────────────────────────────────────
+
+test('Windows offers Windows Terminal, then PowerShell, then Command Prompt', () => {
+  const win = terminalCandidates('win32', {}); // no `which` → the full ordered list
+  assert.deepEqual(win.map((c) => c.bin), ['wt', 'powershell', 'cmd'],
+    'preference order: wt, then powershell, then cmd');
+});
+
+test('Windows passes the folder SAFELY: wt gets it as a discrete -d argument; PowerShell/cmd inherit it as the cwd', () => {
+  const [wt, ps, cmd] = terminalCandidates('win32', {});
+  // wt: the folder is a discrete argv element after -d, handed to a non-shell binary.
+  assert.deepEqual(wt, { bin: 'wt', args: ['-d'], cwdAsArg: true });
+  // powershell / cmd: folder is the spawn's working directory, NEVER on a command
+  // line — so cmd.exe's own &|<>^ re-parser never sees the untrusted path.
+  assert.deepEqual(ps, { bin: 'powershell', args: [], cwdAsArg: false });
+  assert.deepEqual(cmd, { bin: 'cmd', args: [], cwdAsArg: false });
+  // No Windows candidate carries the folder inside a shell-command string, and
+  // none uses `cmd /K cd /d <dir>` (which would put the path into cmd's parser).
+  for (const c of terminalCandidates('win32', {})) {
+    for (const a of c.args) {
+      assert.ok(!/[&|<>^]/.test(a), `arg ${JSON.stringify(a)} must carry no shell metacharacters`);
+      assert.ok(!/\bcd\b/.test(a), 'no candidate runs `cd <dir>` with the path on the command line');
+    }
+  }
+});
+
+test('Windows selection follows a fake which/exists — wt present / only PowerShell / only cmd', () => {
+  const only = (...present) => (bin) => present.includes(bin);
+  assert.deepEqual(terminalCandidates('win32', {}, only('wt', 'powershell', 'cmd')).map((c) => c.bin),
+    ['wt', 'powershell', 'cmd'], 'all present → the full order');
+  assert.deepEqual(terminalCandidates('win32', {}, only('wt')).map((c) => c.bin), ['wt'],
+    'wt present → wt leads (and is the only one here)');
+  assert.deepEqual(terminalCandidates('win32', {}, only('powershell')).map((c) => c.bin), ['powershell'],
+    'only PowerShell installed');
+  assert.deepEqual(terminalCandidates('win32', {}, only('cmd')).map((c) => c.bin), ['cmd'],
+    'only Command Prompt — the guaranteed last resort');
+  assert.deepEqual(terminalCandidates('win32', {}, only('powershell', 'cmd')).map((c) => c.bin),
+    ['powershell', 'cmd'], 'no wt → PowerShell leads, cmd behind it');
+  assert.deepEqual(terminalCandidates('win32', {}, () => false), [],
+    'nothing present → empty, and the handler shows the named refusal');
+});
+
+test('a path with spaces, quotes, non-ASCII and shell metacharacters is never interpreted — it is a discrete arg or the cwd', () => {
+  // The launch handler builds the invocation as `cwdAsArg ? [...args, cwd] : args`
+  // and passes `cwd` as the spawn working directory otherwise (asserted against
+  // the real handler source below). Apply that same rule to a hostile path and
+  // prove it lands as ONE opaque argv element (wt) or the cwd (ps/cmd) — never
+  // concatenated into a string any shell would parse.
+  const hostile = 'C:\\Users\\a b\\proj" & calc.exe & "x\\日本語\\$(whoami)';
+  for (const c of terminalCandidates('win32', {})) {
+    if (c.cwdAsArg) {
+      const argv = [...c.args, hostile]; // exactly what the handler spawns
+      assert.equal(argv[argv.length - 1], hostile, 'the path is ONE trailing argv element, verbatim');
+      assert.equal(argv.filter((a) => a === hostile).length, 1, 'appears once, unsplit');
+      // it is never fused onto another token (which is how metacharacters escape)
+      assert.ok(!argv.some((a) => a !== hostile && a.includes(hostile)), 'never concatenated into another arg');
+    } else {
+      // folder is the spawn cwd; the args the handler runs carry no trace of it
+      assert.ok(!c.args.some((a) => a.includes('calc') || a.includes('whoami')),
+        'cwd-inherit candidates keep the path out of argv entirely');
+    }
+  }
+});
+
+test('the launch handler passes the untrusted folder as a discrete argv element or the spawn cwd — never through a shell', () => {
+  const path = require('node:path');
+  const indexSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+  const h = indexSrc.slice(indexSrc.indexOf("ipcMain.handle('terminal:openAtFolder'"));
+  const body = h.slice(0, h.indexOf('\n});') + 4);
+  // folder appended as a discrete arg when cwdAsArg, else it IS the spawn cwd
+  assert.match(body, /const args = candidate\.cwdAsArg \? \[\.\.\.candidate\.args, cwd\] : candidate\.args;/);
+  assert.match(body, /cwd: candidate\.cwdAsArg \? undefined : cwd/);
+  // spawned as (file, argv-array, options) with NO shell — so nothing re-parses the path
+  assert.match(body, /spawn\(resolved, args, \{/);
+  assert.ok(!/shell:\s*true/.test(body), 'the launch must NOT use a shell (that would re-parse the untrusted path)');
+});
+
+test('Windows refusal, when it happens, names what was tried', () => {
+  assert.match(noTerminalMessage('win32', ['wt', 'powershell', 'cmd']), /tried: wt, powershell, cmd/);
+  assert.ok(noTerminalMessage('win32', []).length > 40, 'and the empty case still says something useful');
+});
+
+test('macOS and Linux ignore the Windows `which` argument — behaviour is byte-identical', () => {
+  const never = () => false;
+  assert.deepEqual(terminalCandidates('darwin', {}, never), terminalCandidates('darwin', {}),
+    'darwin must not be affected by the win32-only which');
+  assert.deepEqual(terminalCandidates('linux', { TERMINAL: 'kitty' }, never),
+    terminalCandidates('linux', { TERMINAL: 'kitty' }),
+    'linux must not be affected by the win32-only which');
 });
 
 test('this machine HAS a candidate, so the fix is not theoretical here', () => {
