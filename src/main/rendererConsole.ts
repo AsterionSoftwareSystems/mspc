@@ -12,23 +12,38 @@ export const MAX_LINES = 40;
 export const WINDOW_MS = 10_000;
 export const MAX_LEN = 400;
 
+/** Lines never passed on. The voice actions log their raw args and spoken text on purpose
+ *  (realtime/actions.ts), which can carry a dictated message: devtools only (Kelly, 3f772df). */
+export const DROP_TAGS = ['[realtime-action]'];
+
 export function createConsoleForwarder(
   write: (line: string) => void,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  setTimer: (fn: () => void, ms: number) => void = (fn, ms) => { setTimeout(fn, ms).unref?.(); }
 ): (level: ConsoleLevel, message: string, source?: string) => void {
   let windowStart = -Infinity;
   let count = 0;
   let suppressed = 0;
+  // A flood that then stops must still report what it hid (Kelly, 3f772df): the count is
+  // flushed at the window's end, not only when a later line opens a new window.
+  const flush = (): void => {
+    if (suppressed > 0) write(`[renderer] ${suppressed} more console lines suppressed`);
+    suppressed = 0;
+  };
   return (level, message, source) => {
     if (level !== 'warning' && level !== 'error') return;
+    if (DROP_TAGS.some((tag) => String(message).includes(tag))) return;
     const t = now();
     if (t - windowStart >= WINDOW_MS) {
-      if (suppressed > 0) write(`[renderer] ${suppressed} more console lines suppressed`);
+      flush();
       windowStart = t;
       count = 0;
-      suppressed = 0;
     }
-    if (count >= MAX_LINES) { suppressed += 1; return; }
+    if (count >= MAX_LINES) {
+      if (suppressed === 0) setTimer(flush, Math.max(0, windowStart + WINDOW_MS - t));
+      suppressed += 1;
+      return;
+    }
     count += 1;
     const text = String(message)
       .replace(/\s+/g, ' ')
