@@ -867,7 +867,9 @@ function syncMissions(): void {
         // we deliberately do NOT add `&& m.body`, so other (dispatch) missions keep
         // their prior behaviour, including the historical empty-body send (Pam N1).
         if (m.kind !== 'compact' && hive.enabled()) {
-          hive.send({ to: m.to, act: 'request', subject: m.label, body: m.body }, 'scheduler');
+          // t-594: a scheduled mission (the hourly standup included) asks for work, not an answer —
+          // a reply to 'scheduler' bounces — so it never shows as "needs a reply" in the Inbox.
+          hive.send({ to: m.to, act: 'request', subject: m.label, body: m.body, requires_reply: false }, 'scheduler');
         }
         // Auto-compact: do NOT jam /compact into busy terminals. Hand it to the
         // renderer, which queues a /compact per agent (deduped — never two at
@@ -1286,7 +1288,8 @@ function godActionableInboxCount(): number {
  *  working god instead of interrupting him. */
 function reengageGod(digest: string): void {
   if (!hive.enabled()) return;
-  hive.send({ to: 'god', act: 'request', subject: 'Heartbeat', body: digest }, 'heartbeat');
+  // t-594: like the scheduled missions, the heartbeat asks god to act, not to answer 'heartbeat'.
+  hive.send({ to: 'god', act: 'request', subject: 'Heartbeat', body: digest, requires_reply: false }, 'heartbeat');
 }
 
 /** A native toast for breaker constrain/stop, gated on the notifications setting. */
