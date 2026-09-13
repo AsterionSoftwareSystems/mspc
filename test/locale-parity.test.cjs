@@ -162,7 +162,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1507 → 1509 (t-566 S1): the Pro Tasks header's two new chips, `kanban.filterAsks`/`filterUnassigned` (+2, same section).
   // 1509 → 1513 (t-559 S4): the Pro agent card, `commandCenter.agentCard.context`/`prompt`/
   // `promptTitle`/`restartFailed` (+4, same section).
-  assert.equal(EN_KEYS.length, 1513, 'the key count is pinned so a silent gain or loss is visible');
+  // 1513 → 1514 (t-566 S2): the Pro board's empty column, `kanban.nothingHere` (+1, same section).
+  assert.equal(EN_KEYS.length, 1514, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 57, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

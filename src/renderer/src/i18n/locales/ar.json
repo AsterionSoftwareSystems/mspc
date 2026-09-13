@@ -1448,7 +1448,8 @@
     "filterAll": "All",
     "filterArchived": "Archived",
     "filterAsks": "يسألني",
-    "filterUnassigned": "غير مُسندة"
+    "filterUnassigned": "غير مُسندة",
+    "nothingHere": "لا شيء هنا"
   },
   "queueComposer": {
     "recording": "● يسجّل — انقر إيقاف للتفريغ النصي",

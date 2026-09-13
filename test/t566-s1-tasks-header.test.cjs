@@ -36,7 +36,8 @@ const { filterTasksByAgent } = load('src/renderer/src/components/TasksKanban.tsx
   'react-i18next': T, './PixelPanel': {}, './PixelButton': {}, './PixelBadge': {}, './Icon': {},
   '@/store/store': { useStore: () => [] }, '@/markdown/MarkdownPreview': {},
   '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => 'office' },
-  '@/hooks/whenVisible': { whenVisible: (fn) => fn }, './TasksHeaderRow': { TasksHeaderRow: () => null }
+  '@/hooks/whenVisible': { whenVisible: (fn) => fn }, './TasksHeaderRow': { TasksHeaderRow: () => null },
+  './TasksBoardPro': { TasksBoardPro: () => null }
 });
 const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', { 'react-i18next': T });
 

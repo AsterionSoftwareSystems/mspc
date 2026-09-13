@@ -52,6 +52,7 @@ function harness() {
     '@/store/store': { useStore: () => [] }, '@/markdown/MarkdownPreview': {},
     '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => 'office' },
     './TasksHeaderRow': { TasksHeaderRow: () => null }, // t-566 S1: TasksKanban's new local import
+    './TasksBoardPro': { TasksBoardPro: () => null }, // t-566 S2: TasksKanban's new local import
     '@/hooks/whenVisible': { whenVisible }
   };
   const out = ts.transpileModule(read(C('TasksKanban')), {

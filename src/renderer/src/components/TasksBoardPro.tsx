@@ -1,0 +1,151 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useStore } from '@/store/store';
+import { SpritePortrait } from './SpritePortrait';
+import { drawnCharacterFor } from '@/scene/office/pickableCast';
+import type { HiveTask } from './TasksKanban';
+
+/**
+ * t-566 S2 (Nicolás's markup, like 0.5.2 key-001): the Pro Tasks board.
+ *  - Light column headers: a status dot, the name, the count. No coloured bar.
+ *  - "Nothing here" in an empty column.
+ *  - A compact card: the mono id on top, the title (up to 3 lines), the priority glyph
+ *    bottom-left and the assignee's portrait bottom-right.
+ *  - MSPC's "?" (waits on you), and a ✕ that shows only on hover or keyboard focus (Q4).
+ * Office keeps TasksKanban's own columns and TaskCard. The data comes in as props (only the
+ * HiveTask TYPE is imported from TasksKanban), so there is no import cycle.
+ */
+export interface ProColumn {
+  key: HiveTask['status'];
+  labelKey: string;
+  accent: string;
+}
+
+export function TasksBoardPro({ tasks, counts, columns, needsYou, onOpen, onDismiss }: {
+  tasks: HiveTask[];
+  counts: Record<HiveTask['status'], number>;
+  columns: ProColumn[];
+  needsYou: (task: HiveTask) => boolean;
+  onOpen: (id: string) => void;
+  onDismiss: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div data-tasks-board-pro style={{ flex: 1, minHeight: 0, display: 'flex', gap: 14, padding: '12px 14px', overflowX: 'auto' }}>
+      {columns.map((col) => {
+        const cards = tasks.filter((x) => x.status === col.key);
+        return (
+          <section key={col.key} aria-label={t(col.labelKey)} style={{ flex: '1 1 0', minWidth: 180, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <header style={{
+              display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'var(--cth-font-ui)', fontSize: 11,
+              fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--cth-ink-900)'
+            }}>
+              <span data-col-dot style={{ width: 8, height: 8, borderRadius: 2, background: col.accent, flexShrink: 0 }} />
+              {t(col.labelKey)}
+              <span style={{ marginLeft: 'auto', fontFamily: 'var(--cth-font-mono)', fontWeight: 400, color: 'var(--cth-ink-500)' }}>
+                {counts[col.key]}
+              </span>
+            </header>
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {cards.length === 0 && (
+                <div data-nothing-here style={{ fontSize: 12, color: 'var(--cth-ink-300)', textAlign: 'center', padding: '10px 0' }}>
+                  {t('kanban.nothingHere')}
+                </div>
+              )}
+              {cards.map((task) => (
+                <ProTaskCard
+                  key={task.id}
+                  task={task}
+                  needsYou={needsYou(task)}
+                  onOpen={() => onOpen(task.id)}
+                  onDismiss={() => onDismiss(task.id)}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function ProTaskCard({ task, needsYou, onOpen, onDismiss }: {
+  task: HiveTask;
+  needsYou: boolean;
+  onOpen: () => void;
+  onDismiss: () => void;
+}) {
+  const { t } = useTranslation();
+  const agents = useStore((s) => s.agents);
+  const restorable = useStore((s) => s.restorableAgents);
+  const theme = useStore((s) => s.officeTheme);
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  // A done card keeps its author's face after that worker's terminal is gone (the restorable roster).
+  const assignee = task.assignee
+    ? (agents.find((a) => a.id === task.assignee) ?? restorable.find((a) => a.id === task.assignee))
+    : undefined;
+  return (
+    <div data-pro-card onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} style={{ position: 'relative' }}>
+      <button onClick={onOpen} title={t('kanban.openTaskDetails')} style={{
+        width: '100%', display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px',
+        border: 'none', cursor: 'pointer', textAlign: 'left',
+        background: 'var(--cth-surface-card)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)', borderRadius: 'var(--cth-radius-sm)'
+      }}>
+        <span style={{
+          fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)', paddingRight: 16,
+          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+        }}>{task.id}</span>
+        <span style={{
+          fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)',
+          display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden'
+        }}>{task.title}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <PriorityBars level={Math.max(1, Math.min(5, task.priority))} />
+          {needsYou && (
+            <span data-needs-you title={t('kanban.needsYouTitle')} style={{
+              fontFamily: 'var(--cth-font-display)', fontSize: 10, padding: '1px 5px',
+              background: 'var(--cth-lilac)', color: 'var(--cth-ink-900)', borderRadius: 'var(--cth-radius-sm)'
+            }}>?</span>
+          )}
+          {assignee && (
+            <span data-assignee={assignee.id} title={assignee.name} style={{ marginLeft: 'auto', display: 'inline-flex', flexShrink: 0 }}>
+              {/* The pixel sprite, not `art`: the Knight Rider card art stays in the Pro header card and
+                  roster rows only (t-499's census, test/t499-knight-rider-theme). */}
+              <SpritePortrait character={drawnCharacterFor(theme, assignee)} scale={1} />
+            </span>
+          )}
+        </span>
+      </button>
+      {/* Q4: 0.5.2's cards show no ✕; ours stays for dismissing a card, visible only on hover or
+          keyboard focus (a sibling button, so it never opens the card). */}
+      <button
+        onClick={(e) => { e.stopPropagation(); onDismiss(); }}
+        onFocus={() => setFocus(true)}
+        onBlur={() => setFocus(false)}
+        title={t('kanban.dismissTitle')}
+        aria-label={t('kanban.dismissAria')}
+        style={{
+          position: 'absolute', top: 4, right: 4, width: 18, height: 18, padding: 0, border: 'none', cursor: 'pointer',
+          background: 'transparent', color: 'var(--cth-ink-500)', fontSize: 12, lineHeight: 1,
+          opacity: hover || focus ? 1 : 0
+        }}
+      >✕</button>
+    </div>
+  );
+}
+
+/** 0.5.2's priority glyph: five rising bars, filled up to the level (1-5). */
+function PriorityBars({ level }: { level: number }) {
+  const { t } = useTranslation();
+  return (
+    <span data-priority={level} title={t('kanban.priority', { level })} style={{ display: 'inline-flex', alignItems: 'flex-end', gap: 2 }}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <span key={i} style={{
+          width: 3, height: 3 + i * 2, borderRadius: 1,
+          background: i <= level ? 'var(--cth-coral)' : 'var(--cth-border-hairline, var(--cth-ink-300))'
+        }} />
+      ))}
+    </span>
+  );
+}

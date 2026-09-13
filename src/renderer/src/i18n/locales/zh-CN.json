@@ -1448,7 +1448,8 @@
     "filterAll": "All",
     "filterArchived": "Archived",
     "filterAsks": "问我的",
-    "filterUnassigned": "未分配"
+    "filterUnassigned": "未分配",
+    "nothingHere": "这里没有内容"
   },
   "queueComposer": {
     "recording": "● 录音中——点击停止转写",

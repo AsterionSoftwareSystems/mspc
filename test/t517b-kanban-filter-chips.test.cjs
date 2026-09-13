@@ -130,7 +130,7 @@ test('t517b (contract changed by t-566 S1): TasksKanban() reads skin ONCE, only 
   const fnEnd = src.indexOf('\n}\n', fnStart);
   const body = src.slice(fnStart, fnEnd);
   assert.equal(body.split('useAppSkin()').length - 1, 1, 'one read');
-  assert.equal((body.match(/skin [!=]== 'professional'/g) || []).length, 2, 'used only by the two t-566 gates');
+  assert.equal((body.match(/skin [!=]== 'professional'/g) || []).length, 3, 'used only by the t-566 gates (S1 header row + its Office wrapper, S2 board)');
 });
 
 // ── reconstruction: stripping every t-517b edit reconstructs HEAD byte-for-byte ──
@@ -212,6 +212,10 @@ function reconstructPreT517b(source) {
     assert.ok(s.includes(line), `R6 line must be found: ${line.trim()}`);
     s = s.replace(line, '');
   }
+
+  // R7 (t-566 S2): the Pro board's import and the Office columns' wrapper closing.
+  s = s.replace("import { TasksBoardPro } from './TasksBoardPro';\n", '');
+  s = s.replace("        })}\n      </div>\n      </>)}\n    </div>\n  );\n}\n", "        })}\n      </div>\n    </div>\n  );\n}\n");
 
   return s;
 }

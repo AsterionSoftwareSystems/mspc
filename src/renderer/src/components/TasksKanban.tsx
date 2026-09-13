@@ -10,6 +10,7 @@ import { useRtl } from '@/i18n/useDirection';
 import { useAppSkin } from '@/design/skin';
 import { whenVisible } from '@/hooks/whenVisible';
 import { TasksHeaderRow } from './TasksHeaderRow';
+import { TasksBoardPro } from './TasksBoardPro';
 
 /** A card on the task kanban. Mirrors HiveTask in the main/preload process —
  *  re-declared locally so the renderer doesn't reach into the preload package
@@ -338,6 +339,18 @@ export function TasksKanban() {
           </>}
         />
       )}
+      {/* t-566 S2: under Pro the board itself is 0.5.2's (key-001): light column headers, "Nothing
+          here", compact cards with the assignee's portrait (TasksBoardPro). Office keeps its columns. */}
+      {skin === 'professional' ? (
+        <TasksBoardPro
+          tasks={visibleTasks}
+          counts={counts}
+          columns={COLUMNS}
+          needsYou={waitsOnHuman}
+          onOpen={(id) => openTaskDetail(id)}
+          onDismiss={(id) => { void dismissTask(id); }}
+        />
+      ) : (<>
       {/* Columns */}
       <div style={{
         flex: 1, minHeight: 0, display: 'flex', gap: 8, padding: 10, overflowX: 'auto'
@@ -376,6 +389,7 @@ export function TasksKanban() {
           );
         })}
       </div>
+      </>)}
     </div>
   );
 }

@@ -1448,7 +1448,8 @@
     "filterAll": "All",
     "filterArchived": "Archived",
     "filterAsks": "Asks me",
-    "filterUnassigned": "Unassigned"
+    "filterUnassigned": "Unassigned",
+    "nothingHere": "Nothing here"
   },
   "queueComposer": {
     "recording": "● recording — click stop to transcribe",

@@ -48,6 +48,7 @@ const STUBS = {
   // at load time — 'office' matches this whole file's Office-rendered premise.
   '@/design/skin': { useAppSkin: () => 'office' },
   './TasksHeaderRow': { TasksHeaderRow: () => null }, // t-566 S1: TasksKanban's new local import
+  './TasksBoardPro': { TasksBoardPro: () => null }, // t-566 S2: TasksKanban's new local import
   '@/hooks/whenVisible': { whenVisible: (f) => f } // t-516 C2
 };
 

@@ -53,6 +53,7 @@ function loadKanbanModule() {
     '@/store/store': { useStore: () => [] }, '@/markdown/MarkdownPreview': {},
     '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => 'office' },
     './TasksHeaderRow': { TasksHeaderRow: () => null }, // t-566 S1: TasksKanban's new local import
+    './TasksBoardPro': { TasksBoardPro: () => null }, // t-566 S2: TasksKanban's new local import
     '@/hooks/whenVisible': { whenVisible: (fn) => fn }
   };
   const out = ts.transpileModule(src, {
@@ -157,5 +158,5 @@ test('t517c (contract changed by t-566 S1): TasksKanban() reads skin only for th
   const fnEnd = src.indexOf('\n}\n', fnStart);
   const body = src.slice(fnStart, fnEnd);
   assert.equal(body.split('useAppSkin()').length - 1, 1, 'one read');
-  assert.equal((body.match(/skin [!=]== 'professional'/g) || []).length, 2, 'used only by the two t-566 gates');
+  assert.equal((body.match(/skin [!=]== 'professional'/g) || []).length, 3, 'used only by the t-566 gates (S1 header row + its Office wrapper, S2 board)');
 });
