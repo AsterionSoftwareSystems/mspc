@@ -1449,7 +1449,9 @@
     "filterArchived": "Archived",
     "filterAsks": "يسألني",
     "filterUnassigned": "غير مُسندة",
-    "nothingHere": "لا شيء هنا"
+    "nothingHere": "لا شيء هنا",
+    "search": "ابحث في المهام",
+    "nothingMatches": "لا شيء يطابق"
   },
   "queueComposer": {
     "recording": "● يسجّل — انقر إيقاف للتفريغ النصي",

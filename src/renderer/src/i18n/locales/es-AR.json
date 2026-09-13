@@ -1449,7 +1449,9 @@
     "filterArchived": "Archivados",
     "filterAsks": "Me preguntan",
     "filterUnassigned": "Sin asignar",
-    "nothingHere": "Nada por acá"
+    "nothingHere": "Nada por acá",
+    "search": "Buscar tareas",
+    "nothingMatches": "Nada coincide"
   },
   "queueComposer": {
     "recording": "● grabando — tocá frenar para transcribir",

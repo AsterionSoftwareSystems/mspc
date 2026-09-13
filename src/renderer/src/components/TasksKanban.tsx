@@ -84,6 +84,15 @@ export function filterTasksByAgent(tasks: HiveTask[], agents: { id: string }[], 
   return tasks.filter((t) => t.assignee === filterAgent);
 }
 
+/** t-566 S3 (0.5.2's "Search tasks"): the cards whose id, title or description contains the
+ *  query, case-insensitive, applied AFTER the chip filter. An empty or blank query hides nothing
+ *  (the same array back). */
+export function filterTasksBySearch(tasks: HiveTask[], query: string): HiveTask[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return tasks;
+  return tasks.filter((t) => [t.id, t.title, t.description ?? ''].some((s) => s.toLowerCase().includes(q)));
+}
+
 // t-505 stage 2: routed through the new --cth-kanban-* tokens (t-504 jim §A.1)
 // instead of the raw agent-hue tokens. Office aliases each one 1:1 to the SAME
 // hue it always used (sky/lemon/coral/mint — see tokens.css, t-505 stage 1), so
@@ -234,6 +243,7 @@ export function TasksKanban() {
   // tokens already carry full Pro-dark coverage (aliased through
   // --cth-lemon-light/--cth-cream-200, same pattern as --cth-surface-card).
   const [filterAgent, setFilterAgent] = useState<'all' | 'archived' | string>('all');
+  const [query, setQuery] = useState(''); // t-566 S3: the Pro search box (Office has none: stays '')
   // t-517c (Stanley's review): if the filtered agent leaves the roster
   // (archived/deleted) while its chip is selected, fall back to 'all' rather
   // than silently filtering to a chip that no longer exists on screen.
@@ -271,6 +281,8 @@ export function TasksKanban() {
   // t-517b: the filtered view the chips control. 'all' is EXACTLY `tasks` —
   // no chip active means the board is byte-identical to before this stage.
   const visibleTasks = filterTasksByAgent(tasks, agents, filterAgent);
+  // t-566 S3: the Pro search narrows the chip set further (Office has no search box).
+  const shownTasks = filterTasksBySearch(visibleTasks, query);
 
   // t-511 stage 3: the SAME function Command Center's header uses for its
   // live "N doing · M blocked" subtitle — one source, not two hand-written
@@ -328,6 +340,8 @@ export function TasksKanban() {
           blocked={taskCounts(tasks).blocked}
           total={tasks.length}
           hint={t('kanban.newWorkHint')}
+          query={query}
+          onQuery={setQuery}
           chips={<>
             <FilterChip active={filterAgent === 'all'} onClick={() => setFilterAgent('all')}>{t('kanban.filterAll')}</FilterChip>
             {agents.map((a) => (
@@ -343,10 +357,11 @@ export function TasksKanban() {
           here", compact cards with the assignee's portrait (TasksBoardPro). Office keeps its columns. */}
       {skin === 'professional' ? (
         <TasksBoardPro
-          tasks={visibleTasks}
-          counts={counts}
+          tasks={shownTasks}
+          counts={taskCounts(shownTasks)}
           columns={COLUMNS}
           needsYou={waitsOnHuman}
+          nothingMatches={query.trim() !== '' && shownTasks.length === 0}
           onOpen={(id) => openTaskDetail(id)}
           onDismiss={(id) => { void dismissTask(id); }}
         />

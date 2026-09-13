@@ -21,17 +21,23 @@ export interface ProColumn {
   accent: string;
 }
 
-export function TasksBoardPro({ tasks, counts, columns, needsYou, onOpen, onDismiss }: {
+export function TasksBoardPro({ tasks, counts, columns, needsYou, onOpen, onDismiss, nothingMatches }: {
   tasks: HiveTask[];
   counts: Record<HiveTask['status'], number>;
   columns: ProColumn[];
   needsYou: (task: HiveTask) => boolean;
   onOpen: (id: string) => void;
   onDismiss: (id: string) => void;
+  /** t-566 S3: a non-empty search found nothing. */
+  nothingMatches?: boolean;
 }) {
   const { t } = useTranslation();
   return (
-    <div data-tasks-board-pro style={{ flex: 1, minHeight: 0, display: 'flex', gap: 14, padding: '12px 14px', overflowX: 'auto' }}>
+    <div data-tasks-board-pro style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {nothingMatches && (
+        <div data-nothing-matches style={{ padding: '10px 14px 0', fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('kanban.nothingMatches')}</div>
+      )}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 14, padding: '12px 14px', overflowX: 'auto' }}>
       {columns.map((col) => {
         const cards = tasks.filter((x) => x.status === col.key);
         return (
@@ -65,6 +71,7 @@ export function TasksBoardPro({ tasks, counts, columns, needsYou, onOpen, onDism
           </section>
         );
       })}
+      </div>
     </div>
   );
 }

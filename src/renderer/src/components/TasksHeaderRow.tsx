@@ -8,12 +8,15 @@ import { useTranslation } from 'react-i18next';
  * own-header set, t-551) and the board's old toolbar + chip row. Office never renders it.
  * The "N tasks" count moves into the title's tooltip.
  */
-export function TasksHeaderRow({ doing, blocked, total, chips, hint }: {
+export function TasksHeaderRow({ doing, blocked, total, chips, hint, query, onQuery }: {
   doing: number;
   blocked: number;
   total: number;
   chips: ReactNode;
   hint: string;
+  /** t-566 S3: 0.5.2's "Search tasks" (drawn only when a handler is given). */
+  query?: string;
+  onQuery?: (q: string) => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -34,6 +37,17 @@ export function TasksHeaderRow({ doing, blocked, total, chips, hint }: {
       }}>
         {chips}
       </div>
+      {onQuery && (
+        <input
+          type="search"
+          value={query ?? ''}
+          onChange={(e) => onQuery(e.target.value)}
+          placeholder={t('kanban.search')}
+          aria-label={t('kanban.search')}
+          className="cth-input"
+          style={{ width: 180, flexShrink: 0, fontSize: 12, padding: '4px 8px' }}
+        />
+      )}
       <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--cth-ink-300)', whiteSpace: 'nowrap', flexShrink: 0 }}>
         {hint}
       </span>
