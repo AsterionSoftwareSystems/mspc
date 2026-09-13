@@ -1047,6 +1047,9 @@
     "orgRowName": "Organisation peers",
     "newAutomation": "New automation"
   },
+  "inboxScreen": {
+    "title": "Inbox"
+  },
   "orgSection": {
     "acceptMessages": "接受来自你组织的消息",
     "key": "组织密钥",

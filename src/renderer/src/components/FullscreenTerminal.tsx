@@ -597,11 +597,13 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                       >
                         {/* t-559 S1: under Pro the monitor tab is the Agents page, so the rail says so. t-576 (Nicolás): the
                             triggers item says what its screen's own header says (t-551), "Automations" (triggersTab.automations);
-                            the shared commandCenter.tabs.triggers keeps naming Office's tab. Same tab id, same click. */}
-                        <Icon name={tb.icon} /> {t(tb.key === 'floor' ? 'commandCenter.agentsPage.title' : tb.key === 'triggers' ? 'triggersTab.automations' : tb.labelKey)}
-                        {/* t-533: the ask-me rail item's own count badge —
-                            sec-04's "Ask me · N" pattern, minimal (no unified
-                            Inbox screen — that's a separate product decision). */}
+                            the shared commandCenter.tabs.triggers keeps naming Office's tab. Same tab id, same click.
+                            t-588: 'human' gets the same treatment — the rail says "Inbox" (inboxScreen.title) while
+                            commandCenter.tabs.human keeps naming Office's plain 'ask me' tab. Same tab id, same click. */}
+                        <Icon name={tb.icon} /> {t(tb.key === 'floor' ? 'commandCenter.agentsPage.title' : tb.key === 'triggers' ? 'triggersTab.automations' : tb.key === 'human' ? 'inboxScreen.title' : tb.labelKey)}
+                        {/* t-533: the ask-me rail item's own count badge — sec-04's "Ask me · N" pattern.
+                            t-588: the item itself is now named Inbox (see the rename above); the badge counts
+                            the same waiting asks, now shown one level in as Inbox's first (ASK ME) tab. */}
                         {tb.key === 'human' && railWaitingCount > 0 && (
                           <span
                             aria-label={railWaitingCount === 1

@@ -1047,6 +1047,9 @@
     "orgRowName": "Organisation peers",
     "newAutomation": "New automation"
   },
+  "inboxScreen": {
+    "title": "Inbox"
+  },
   "orgSection": {
     "acceptMessages": "Accept messages from your organisation",
     "key": "ORGANISATION KEY",

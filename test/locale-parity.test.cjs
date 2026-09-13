@@ -169,8 +169,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1540 → 1544 (t-482): Edit's read-only Workspace section, `editAgent.workspaceHint/runsIn/isolationOn/isolationOff` (+4).
   // 1544 → 1546 (t-583 S1): the plan select on every account, `settings.accounts.plan/planTip` (+2).
   // 1546 → 1548 (t-583 S3): the Claude window brake's field, `settings.autonomy.windowTrip/windowTripPlaceholder` (+2).
-  assert.equal(EN_KEYS.length, 1548, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 57, 'top-level sections');
+  // 1548 → 1549, 57 → 58 sections (t-588): the Pro Inbox screen's title, `inboxScreen.title` (1 key in a new section).
+  assert.equal(EN_KEYS.length, 1549, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 58, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

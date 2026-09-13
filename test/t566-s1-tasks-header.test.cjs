@@ -91,7 +91,7 @@ test('Office: the old toolbar + chip row are drawn only outside Pro', () => {
 
 test("the panel's own-header set (t-551) now covers tasks", () => {
   assert.match(read('src/renderer/src/components/CommandCenterPanel.tsx'),
-    /const automationsView = skin === 'professional' && \(tab === 'triggers' \|\| tab === 'tasks'\);/);
+    /const automationsView = skin === 'professional' && \(tab === 'triggers' \|\| tab === 'tasks' \|\| tab === 'human'\);/);
 });
 
 test('i18n: the two new chips in every locale', () => {

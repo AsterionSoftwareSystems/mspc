@@ -244,8 +244,32 @@ function reconstructPreT517a(source) {
     s = s.slice(0, start) + s.slice(end + endMark.length);
   }
 
-  // R8 (t-566 S1): the panel's own-header set goes back to t-551's line (Automations only).
-  s = s.replace("  // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.\n  const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');\n", "  const automationsView = skin === 'professional' && tab === 'triggers';\n");
+  // R8 (t-566 S1, t-588): the panel's own-header set goes back to t-551's line (Automations only).
+  s = s.replace(
+    "  // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.\n" +
+    "  // t-588: 'human' joins them — under Pro it is the Inbox screen (InboxScreen, own header + ASK ME\n" +
+    "  // as its first inner tab), not the generic non-agent header below. Office keeps the plain 'ask me' tab.\n" +
+    "  const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks' || tab === 'human');\n",
+    "  const automationsView = skin === 'professional' && tab === 'triggers';\n"
+  );
+
+  // R9 (t-588): the body switch for 'human' goes back to its one unconditional line
+  // (Office's own AskMeTab, no InboxScreen yet).
+  s = s.replace(
+    "        {/* t-588: under Pro, ASK ME lives inside the Inbox screen (its own header + inner-tab\n" +
+    "            switcher); Office keeps the plain tab, unchanged. */}\n" +
+    "        {tab === 'human' && skin !== 'professional' && <AskMeTab />}\n" +
+    "        {tab === 'human' && skin === 'professional' && <InboxScreen subtitle={screenSubtitle()} />}\n",
+    "        {tab === 'human' && <AskMeTab />}\n"
+  );
+
+  // R10 (t-588): the Inbox screen itself, a pure contiguous addition beside FusedMemoryScreen.
+  {
+    const start = s.indexOf('// ─── Inbox (Pro) ───');
+    const end = s.indexOf('/** t-520 stage 4 (§D.4, sec-05\'s WHOSE MEMORY panel)');
+    assert.ok(start !== -1 && end !== -1 && start < end, 'R10 markers must be found');
+    s = s.slice(0, start) + s.slice(end);
+  }
 
   return s;
 }

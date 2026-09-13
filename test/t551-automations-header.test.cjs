@@ -211,11 +211,11 @@ test('CONTROL: the title guard without its new clause → the legacy "Triggers /
 });
 
 test('CONTROL: a gate on the skin alone → every Pro tab loses its strip (recover… unreachable)', () => {
-  const h = renderTab('professional', null, mutant("const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');", "const automationsView = skin === 'professional';"));
+  const h = renderTab('professional', null, mutant("const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks' || tab === 'human');", "const automationsView = skin === 'professional';"));
   assert.ok(!has.strip(h) && !has.recover(h));
 });
 
 test('CONTROL: a gate on the tab alone → Office\'s Triggers header changes', () => {
-  const h = renderTab('office', 'triggers', mutant("const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');", "const automationsView = (tab === 'triggers' || tab === 'tasks');"));
+  const h = renderTab('office', 'triggers', mutant("const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks' || tab === 'human');", "const automationsView = (tab === 'triggers' || tab === 'tasks' || tab === 'human');"));
   assert.notEqual(sha(h), OFFICE_SHA256.triggers);
 });

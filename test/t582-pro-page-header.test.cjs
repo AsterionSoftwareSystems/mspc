@@ -159,7 +159,11 @@ const T582 = require('./t582-source-edits.cjs');
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: tasks joined the pageFlows set
 const REAL = fs.readFileSync(CC, 'utf8');
 const AUTOMATIONS = fs.readFileSync(path.join(root, 'src/renderer/src/components/triggers/AutomationsScreen.tsx'), 'utf8');
-const PAGES = ['human', 'memory', 'graph', 'floor', 'activity', 'skills', 'workers', 'trigger-history'];
+// t-588: 'human' left PAGES — under Pro it is now the Inbox screen (InboxScreen, its
+// own header, tested separately below), the same way 'triggers'/'tasks' already aren't
+// here. It stays covered explicitly wherever the underlying behaviour (frame line,
+// Office parity) is unchanged for it.
+const PAGES = ['memory', 'graph', 'floor', 'activity', 'skills', 'workers', 'trigger-history'];
 const titleKey = (tab) => (tab === 'floor' ? 'commandCenter.agentsPage.title' : tab === 'trigger-history' ? 'commandCenter.tabs.history' : `commandCenter.tabs.${tab}`);
 /** The panel's root element (the PixelPanel) on `tab`, for its style. */
 function treeOf(skin, tab, Panel = loadPanel()) {
@@ -171,7 +175,7 @@ function treeOf(skin, tab, Panel = loadPanel()) {
 }
 const BOLD = /<span data-pro-page-title="true" style="font-family:var\(--cth-font-ui\);font-size:15px;font-weight:600;line-height:20px/;
 
-test('Pro: each of the eight pages draws the shared header, Automatizaciones\' bold title with the subtitle beside it (control: a light title → red)', () => {
+test('Pro: each of the seven pages draws the shared header, Automatizaciones\' bold title with the subtitle beside it (control: a light title → red)', () => {
   for (const tab of PAGES) {
     const h = renderTab('professional', tab);
     assert.ok(h.includes('data-pro-page-header'), `${tab}: the shared header`);
@@ -189,8 +193,8 @@ test('Pro Agentes: the same header carries its search and Agregar agente inline,
   assert.ok(order.every((i) => i > 0) && order.every((i, k) => k === 0 || i > order[k - 1]), 'title, subtitle, search, add, on one row');
 });
 
-test('Pro: the page flows, no frame line, on the eight, Automatizaciones and Tareas (t-582b); only terminal keeps it (control: frame back → red)', () => {
-  for (const tab of [...PAGES, 'triggers', 'tasks']) assert.equal(treeOf('professional', tab).props.style.boxShadow, 'none', `${tab}: no frame line`);
+test('Pro: the page flows, no frame line, on the seven, Automatizaciones, Tareas (t-582b) and Inbox (t-588); only terminal keeps it (control: frame back → red)', () => {
+  for (const tab of [...PAGES, 'triggers', 'tasks', 'human']) assert.equal(treeOf('professional', tab).props.style.boxShadow, 'none', `${tab}: no frame line`);
   for (const tab of [null]) assert.equal(treeOf('professional', tab).props.style.boxShadow, undefined, `${tab ?? 'terminal'}: its frame stays`);
 });
 
@@ -200,9 +204,30 @@ test('Automatizaciones uses the same component (its header is ProPageHeader, the
   assert.doesNotMatch(AUTOMATIONS, /fontSize: 15, fontWeight: 600/, 'the title style lives in the shared component now');
 });
 
+// ── t-588: Pro's Inbox screen (ASK ME as its first inner tab) ────────────────
+test("Pro Inbox: the shared header, Inbox's OWN title (not the generic capitalized 'ask me'), and ASK ME as its first, already-selected inner tab", () => {
+  const h = renderTab('professional', 'human');
+  assert.match(h, /data-pro-page-header="true" data-inbox-header="true"/, 'the shared header, Inbox-flavoured');
+  assert.match(h, BOLD, "Automatizaciones' bold title");
+  const at = h.indexOf('data-pro-page-title');
+  const titleEnd = h.indexOf('</span>', at);
+  assert.ok(h.indexOf('inboxScreen.title', at) > at && h.indexOf('inboxScreen.title', at) < titleEnd, "its own title, not the generic tab label");
+  assert.doesNotMatch(titleStyle(h), /text-transform:capitalize/, "Inbox's own title is not the generic capitalized one");
+  const tabAt = h.indexOf('data-inbox-tab="ask-me"');
+  assert.ok(tabAt > at, 'ASK ME is the first inner tab, after the title');
+  assert.match(h.slice(Math.max(0, tabAt - 80), tabAt + 200), /aria-selected="true"[^>]*data-inbox-tab="ask-me"|data-inbox-tab="ask-me"[^>]*aria-selected="true"/, 'ASK ME starts selected');
+});
+
+test('CONTROL (t-588): without automationsView covering human, the generic capitalized "ask me" header draws FIRST, ahead of Inbox\'s own', () => {
+  const h = renderTab('professional', 'human', mutant(" || tab === 'human');", ");"));
+  const at = h.indexOf('data-pro-page-title'); // the FIRST title on the page now
+  assert.ok(h.indexOf('commandCenter.tabs.human', at) > at, 'the generic tab label leads, not inboxScreen.title');
+  assert.match(h.slice(at, h.indexOf('</span>', at) + 20), /text-transform:capitalize/, "and it is the generic header's capitalized style");
+});
+
 test('Office is byte-identical and keeps its frame (renders equal the source without t-582) (control: no skin gate → red)', () => {
   const Before = loadPanel(T582.undo(T582B.undo(REAL)));
-  for (const tab of [...PAGES, null, 'tasks', 'triggers']) {
+  for (const tab of [...PAGES, null, 'tasks', 'triggers', 'human']) {
     assert.equal(sha(renderTab('office', tab)), sha(renderTab('office', tab, Before)), `Office ${tab ?? 'terminal'}: byte-identical`);
     assert.equal(treeOf('office', tab).props.style.boxShadow, undefined, `Office ${tab ?? 'terminal'}: its frame stays`);
   }

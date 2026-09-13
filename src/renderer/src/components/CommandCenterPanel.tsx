@@ -233,7 +233,9 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // title + filter row is the page header. The agent strip and the legacy "Triggers / N endpoints"
   // title are not drawn there; every other tab, and Office on every tab, keeps both (recover… included).
   // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.
-  const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');
+  // t-588: 'human' joins them — under Pro it is the Inbox screen (InboxScreen, own header + ASK ME
+  // as its first inner tab), not the generic non-agent header below. Office keeps the plain 'ask me' tab.
+  const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks' || tab === 'human');
   // t-574 (Nicolás's 2026-09-13 screenshots): the agent strip (the chip, auto, IDE, recover…) belongs to an
   // agent's own view. Under Pro, the pages that are not an agent (NON_AGENT_TABS) don't draw it; their title row
   // stays. terminal (Michael's own view: auto / IDE / recover… stay reachable there) keeps it.
@@ -517,7 +519,10 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
             taskCounts/waitsOnHuman, never a re-typed filter. */}
         {tab === 'floor' && <FloorTab seed={dispatchSeed} tasks={headerTasks} agentQuery={agentQuery} />}
         {tab === 'tasks' && <TasksKanban />}
-        {tab === 'human' && <AskMeTab />}
+        {/* t-588: under Pro, ASK ME lives inside the Inbox screen (its own header + inner-tab
+            switcher); Office keeps the plain tab, unchanged. */}
+        {tab === 'human' && skin !== 'professional' && <AskMeTab />}
+        {tab === 'human' && skin === 'professional' && <InboxScreen subtitle={screenSubtitle()} />}
         {tab === 'triggers' && <TriggersTab />}
         {tab === 'trigger-history' && <TriggerHistoryTab />}
         {tab === 'memory' && skin !== 'professional' && (
@@ -1850,6 +1855,64 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
         </WhoseMemoryChips>
       )}
       </div>
+    </div>
+  );
+}
+
+// ─── Inbox (Pro) ─────────────────────────────────────────────────────────────
+
+/** t-588 (Nicolás, 0.5.2's Inbox page): under Pro, ASK ME becomes the Inbox screen's
+ *  FIRST inner tab instead of its own nav entry — same 'human' CCTab id, same click
+ *  (the rail keeps naming Office's plain tab commandCenter.tabs.human; its OWN item
+ *  reads inboxScreen.title instead — the same "same tab id, same click" rename t-576
+ *  already used for triggers → Automations). Only ASK ME has a real body today; the
+ *  rest of Jim's t-587 spec (research/munder-difflin/t587-inbox-052-jim.md) adds more
+ *  entries to INBOX_TABS once it lands, reusing this same segmented switcher (the
+ *  markup AutomationsScreen's own filter bar uses, t-546). Office is untouched: it
+ *  keeps the plain 'ask me' tab and the bare AskMeTab body exactly as before.
+ *  Defined here beside FusedMemoryScreen rather than in a new file, same reason as
+ *  that screen: several test harnesses render this panel with every child import
+ *  stubbed, and a new import would break each of them. */
+type InboxSubTab = 'ask-me';
+const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string }> = [
+  { key: 'ask-me', labelKey: 'commandCenter.tabs.human' }
+];
+
+function InboxScreen({ subtitle }: { subtitle: string }) {
+  const { t } = useTranslation();
+  const [sub, setSub] = useState<InboxSubTab>('ask-me');
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {/* t-582 markup reused (Automatizaciones' bold title), the segmented control
+          inline like Automatizaciones' own filter bar (AutomationsScreen.tsx). */}
+      <ProPageHeader pad data-inbox-header title={t('inboxScreen.title')} subtitle={subtitle}>
+        <div role="tablist" aria-label={t('inboxScreen.title')} style={{
+          display: 'inline-flex', flexWrap: 'wrap', gap: 2, padding: 2, borderRadius: 8,
+          background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+        }}>
+          {INBOX_TABS.map((tb) => (
+            <button
+              key={tb.key}
+              type="button"
+              role="tab"
+              aria-selected={sub === tb.key}
+              data-inbox-tab={tb.key}
+              onClick={() => setSub(tb.key)}
+              style={sub === tb.key ? {
+                padding: '3px 12px', border: 'none', borderRadius: 6, background: 'var(--cth-cream-100)',
+                color: 'var(--cth-ink-900)', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+              } : {
+                padding: '3px 12px', border: 'none', borderRadius: 6, background: 'transparent',
+                color: 'var(--cth-ink-500)', fontSize: 12, cursor: 'pointer'
+              }}
+            >
+              {t(tb.labelKey)}
+            </button>
+          ))}
+        </div>
+      </ProPageHeader>
+      {sub === 'ask-me' && <AskMeTab />}
     </div>
   );
 }

@@ -1047,6 +1047,9 @@
     "orgRowName": "Pares de la organización",
     "newAutomation": "Nueva automatización"
   },
+  "inboxScreen": {
+    "title": "Bandeja de entrada"
+  },
   "orgSection": {
     "acceptMessages": "Aceptar mensajes de tu organización",
     "key": "CLAVE DE ORGANIZACIÓN",

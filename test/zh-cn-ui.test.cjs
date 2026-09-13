@@ -279,7 +279,9 @@ test('no Chinese string is left as its English source', () => {
     // t-546 stage 3: the Automations rows' descriptors. es-AR is done; Chinese waits for a human.
     'triggersTab.descEvery', 'triggersTab.descChecksEvery', 'triggersTab.descFromPct', 'triggersTab.orgRowName',
     // t-546 stage 4: "New automation". es-AR is done; Chinese waits for a human.
-    'triggersTab.newAutomation'
+    'triggersTab.newAutomation',
+    // t-588: the Pro Inbox screen's title. es-AR is done; Chinese waits for a human.
+    'inboxScreen.title'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];
