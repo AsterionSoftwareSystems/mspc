@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
+import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
 import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
 import { createQuitGuard } from './quitGuard';
@@ -7,6 +7,8 @@ import { createConsoleForwarder, isBootEventKind } from './rendererConsole';
 import { probeHive } from './startupHive';
 import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup';
 import { installQuitSignals } from './quitSignals';
+import { createExitLog, installExitLog } from './exitLog';
+import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
@@ -17,7 +19,7 @@ import { spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, createWriteStream, copyFileSync, lstatSync,
-  readlinkSync, symlinkSync
+  readlinkSync, symlinkSync, writeSync
 } from 'node:fs';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
@@ -146,6 +148,33 @@ if (appIdentity.isolated) {
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
 
+// t-570: say WHY the main process exits. Every quit phase (with what started
+// it), render/child-process-gone, fatal throws and the moment the last PTY dies
+// go to stdout AND the hive's log.jsonl, both written synchronously so a process
+// about to vanish has already flushed them; a native crash leaves a minidump in
+// userData/crash-dumps. Nothing is uploaded. The dev fork died twice with no trace
+// of why (t-569) — this is what makes the next one diagnosable. See exitLog.ts.
+const exitLog = createExitLog({
+  writeStdout: (line) => { try { writeSync(1, line + '\n'); } catch { /* stdout gone */ } },
+  // `hive` and `ptyManager` are declared further down: an event that fires before
+  // them hits the TDZ, and the try drops it (the stdout line still lands).
+  appendLog: (event) => { try { hive.appendLog(event); } catch { /* hive not up yet */ } },
+  ptyCount: () => { try { return ptyManager.list().length; } catch { return -1; } }
+});
+/** The frame that called the caller of this — names a teardownAndQuit caller in the log. */
+function callerFrame(): string {
+  const lines = (new Error().stack ?? '').split('\n');
+  return (lines[3] ?? '').trim();
+}
+installExitLog({
+  app,
+  proc: process,
+  crashReporter,
+  crashDumpsDir: () => join(app.getPath('userData'), 'crash-dumps'),
+  setCrashDumpsPath: (dir) => app.setPath('crashDumps', dir),
+  log: exitLog
+});
+
 // Keep the main process alive on an unexpected throw/rejection. The harness is a
 // multi-agent supervisor — a single stray throw (e.g. node-pty's ConPTY console
 // helper choking when a fast-exiting agent CLI's console is already gone) must
@@ -154,9 +183,11 @@ const isDev = !!process.env.ELECTRON_RENDERER_URL;
 // (Restored during the #71 merge — the PR's rebase dropped these handlers.)
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException (kept alive):', err);
+  exitLog.fatal('uncaughtException', err);
 });
 process.on('unhandledRejection', (reason) => {
   console.error('[main] unhandledRejection (kept alive):', reason);
+  exitLog.fatal('unhandledRejection', reason);
 });
 
 const ptyManager = new PtyManager();
@@ -395,6 +426,13 @@ let mainWindow: BrowserWindow | null = null;
 /** Every open window (primary + floors). A registry, not a single handle, so
  *  multi-window lifecycle (focus tracking, quit fan-out) is correct. */
 const allWindows = new Set<BrowserWindow>();
+// t-570 guard (windowGuard.ts): losing the last window while agents run recreates
+// it instead of killing the floor, and a crashed renderer is reloaded.
+const windowGuard = createWindowGuard();
+/** How the most recently closed window went away (for the window-all-closed log). */
+let lastWindowLoss: string | null = null;
+/** Sessions handed to the newest primary window when it opened (see adoptOrphans). */
+let lastAdopted = 0;
 /** Monotonic floor counter → a stable, unique session partition per floor so
  *  each floor's renderer state (localStorage: agents, queues, selection) is
  *  isolated from every other window's. */
@@ -648,7 +686,8 @@ function removeWorkerScratch(workerId: string): void {
 // SAME pty/window (no user click). Provider-agnostic. Idempotent by construction: the
 // relaunch carries `noAutoInstall`, so the installer can never fire (let alone loop) a
 // second time — a binary that's somehow still missing just spawns and exits normally.
-ptyManager.setExitHandler((id, exitCode, oom) => {
+ptyManager.setExitHandler((id, exitCode, oom, signal) => {
+  exitLog.ptyExit(id, exitCode, signal, ptyManager.list().length); // t-570: logs when the LAST one dies
   if (oom) {
     // t-531: the kernel's OOM killer stopped this agent's own scope. The app and
     // every other agent are untouched; say so where the floor looks.
@@ -2451,6 +2490,10 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
 
   // The primary is the default PTY sink; floors route purely by per-PTY owner.
   if (!isFloor) ptyManager.attachWebContents(wc);
+  // t-570: a PTY records the window that spawned it as its owner and output to a
+  // destroyed owner is dropped, so a primary recreated after a loss adopts the
+  // agents the old one left behind — their output shows again.
+  if (!isFloor) lastAdopted = ptyManager.adoptOrphans(wc);
 
   // A main-frame reload unmounts the renderer's hire subscription — queue again
   // until the fresh renderer drains. Guard on isMainFrame: a stray sub-frame
@@ -2465,6 +2508,33 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   } else {
     win.loadFile(join(__dirname, '../renderer/index.html'));
   }
+
+  // t-570: a crashed renderer is reloaded (the window and its agents stay); how
+  // this window goes away is remembered for the window-all-closed log.
+  let rendererGone: string | null = null;
+  let lastCloseEventAt = 0;
+  win.on('close', () => { lastCloseEventAt = Date.now(); });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    rendererGone = details.reason;
+    const d = windowGuard.onRendererGone({ allowQuit, reason: details.reason });
+    if (d.action === 'reload') {
+      exitLog.windowRecovery({ how: 'reload', trigger: d.reason, attempt: d.attempt });
+      if (!win.isDestroyed()) win.webContents.reload();
+    } else if (d.action === 'ask') {
+      exitLog.windowRecovery({ how: 'ask', trigger: `renderer-${details.reason}`, attempt: d.attempt });
+      askAfterRepeatedWindowLoss(win);
+    }
+  });
+  win.on('unresponsive', () => exitLog.windowEvent('unresponsive', isFloor ? 'floor' : 'primary'));
+  win.on('responsive', () => exitLog.windowEvent('responsive', isFloor ? 'floor' : 'primary'));
+  win.on('closed', () => {
+    // The primary's agents stop routing to this dead window; a recreated primary
+    // adopts them (floors' own agents are stopped by the handler below instead).
+    if (!isFloor) ptyManager.releaseOwner(wc);
+    const how = rendererGone ? `renderer-gone:${rendererGone}`
+      : Date.now() - lastCloseEventAt < 5_000 ? 'close-event' : 'destroyed-without-close';
+    lastWindowLoss = `${isFloor ? 'floor' : 'primary'}:${how}`;
+  });
 
   win.on('closed', () => {
     allWindows.delete(win);
@@ -3590,6 +3660,7 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
   allowQuit = true;
   writeConfig({ harnessHome: newHome });
   try { ptyManager.killAll(); } catch (e) { console.error('[changeHome] killAll:', e); }
+  exitLog.setInitiator('relaunch', 'changeHome');
   app.relaunch();
   app.exit(0);
   return { ok: true as const }; // unreachable (process exits) — typed for the renderer
@@ -4119,6 +4190,8 @@ ipcMain.handle('history:search', (_evt, query: unknown, limit: unknown) =>
 function teardownAndQuit(): void {
   allowQuit = true;
   quitGuard.markClosing(); // t-554: a terminal that exits from here on is not archived
+  exitLog.setInitiator('teardownAndQuit'); // t-570: only if nothing earlier (signal, user, ...) claimed it
+  exitLog.teardown(ptyManager.list().length, callerFrame());
   // Each teardown step is best-effort: a throw here (e.g. a dying child or a
   // half-torn-down socket) must never abort the quit or pop a crash dialog.
   try { clearMissionTimers(); } catch (e) { console.error('[quit] clearMissionTimers:', e); }
@@ -4140,6 +4213,7 @@ function teardownAndQuit(): void {
 }
 ipcMain.handle('app:confirmClose', () => {
   closingTime.cancel(); // a hard quit overrides a closing time in progress
+  exitLog.setInitiator('user', 'confirmClose');
   teardownAndQuit();
 });
 ipcMain.handle('app:cancelClose', () => {
@@ -4169,7 +4243,7 @@ const closingTime = new ClosingTimeController(
   // sessions that ended with a hard quit — never archived, never able to ACK.
   () => [...new Set(ptyToAgent.values())],
   () => liveWebContents(),
-  () => teardownAndQuit(),
+  () => { exitLog.setInitiator('closing-time'); teardownAndQuit(); },
   // #7C.2 steering — the graceful interrupt that reaches deeply busy agents
   // at their next hook boundary instead of waiting for a Stop.
   control
@@ -4213,6 +4287,7 @@ ipcMain.handle('app:resetAll', () => {
   // Back to first-run defaults, then relaunch clean so all in-memory services
   // re-bootstrap from scratch and the renderer lands on onboarding.
   resetConfig();
+  exitLog.setInitiator('relaunch', 'resetAll');
   app.relaunch();
   app.exit(0);
 });
@@ -5669,6 +5744,7 @@ app.whenReady().then(() => {
     platform: process.platform,
     onQuit: (sig) => {
       console.log(`[quit] ${sig} → orderly teardown`);
+      exitLog.setInitiator('signal', sig);
       teardownAndQuit();
     }
   });
@@ -5773,13 +5849,59 @@ onConfigWritten((config) => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    // Full teardown, not a bare killAll: this path must also stop the proxy
-    // sidecars and helper servers — on Windows a child is NOT killed when its
-    // parent exits, so anything skipped here outlives the app.
-    teardownAndQuit();
+  // t-570 guard: losing the last window while agents run is NOT a quit. Both fork
+  // deaths and the live 0.4.6's (t-569) were this path: a window lost without a
+  // user close (a renderer/GPU death, a programmatic destroy) ran teardownAndQuit
+  // and killed the floor. An explicit quit (the confirm button, Closing Time, an OS
+  // signal, a relaunch — each sets allowQuit first) and a floor with no live PTYs
+  // still tear down exactly as before; macOS keeps its no-window life.
+  const livePtys = ptyManager.list().length;
+  const d = windowGuard.onAllClosed({ platform: process.platform, allowQuit, livePtys });
+  exitLog.windowAllClosed({ allowQuit, livePtys, action: d.action, reason: d.reason, lastLoss: lastWindowLoss });
+  if (d.action === 'recreate') {
+    createWindow();
+    exitLog.windowRecovery({ how: 'recreate', trigger: lastWindowLoss ?? 'window-lost', attempt: d.attempt, adopted: lastAdopted });
+    return;
   }
+  if (d.action === 'ask') {
+    exitLog.windowRecovery({ how: 'ask', trigger: lastWindowLoss ?? 'window-lost', attempt: d.attempt });
+    askAfterRepeatedWindowLoss(null);
+    return;
+  }
+  if (d.action !== 'teardown') return;
+  // Full teardown, not a bare killAll: this path must also stop the proxy
+  // sidecars and helper servers — on Windows a child is NOT killed when its
+  // parent exits, so anything skipped here outlives the app.
+  exitLog.setInitiator('window-all-closed');
+  teardownAndQuit();
 });
+
+/** Past the recovery cap: say so and let the user choose — never a silent kill.
+ *  Only an explicit "Quit" answer tears the floor down. */
+function askAfterRepeatedWindowLoss(win: BrowserWindow | null): void {
+  const n = ptyManager.list().length;
+  void dialog.showMessageBox({
+    type: 'warning',
+    buttons: [win ? 'Reload the window' : 'Reopen the window', `Quit and stop ${n} agent${n === 1 ? '' : 's'}`],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    message: 'The window keeps closing on its own.',
+    detail: `It was lost ${windowGuard.recentRecoveries()} times in the last few minutes. Your agents are still running.`
+  }).then(({ response }) => {
+    if (response === 1) { exitLog.setInitiator('user', 'window-lost-quit'); teardownAndQuit(); return; }
+    if (win && !win.isDestroyed()) {
+      exitLog.windowRecovery({ how: 'reload', trigger: 'user-choice', attempt: 0 });
+      win.webContents.reload();
+      return;
+    }
+    createWindow();
+    exitLog.windowRecovery({ how: 'recreate', trigger: 'user-choice', attempt: 0, adopted: lastAdopted });
+  }).catch(() => {
+    // The dialog itself failed: keep the agents and bring a window back anyway.
+    if (!win || win.isDestroyed()) createWindow();
+  });
+}
 
 // Final analytics flush (session_ended + drain the send queue), bounded so a
 // hung network can never wedge quit: preventDefault ONCE, race the flush

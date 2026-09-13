@@ -170,7 +170,8 @@ test('the spawn and exit paths are wired: watch after attach, the counter decide
   assert.match(pty, /const oom = isOomExit\(signal, !!session\.appStopping, session\.oomWatch\);/);
   assert.doesNotMatch(pty, /systemctl|wasOomKilled/, 'no systemd call on the exit path');
   assert.match(pty, /oom \? \{ exitCode, signal, oom \} : \{ exitCode, signal \}/);
-  assert.match(pty, /this\.exitHandler\?\.\(opts\.id, exitCode, oom\)/);
+  // t-570 adds node-pty's signal as a 4th argument (the exit log); oom must still be forwarded.
+  assert.match(pty, /this\.exitHandler\?\.\(opts\.id, exitCode, oom(?:, signal)?\)/);
   assert.match(src('src/preload/index.ts'), /oom\?: boolean;/);
   assert.match(src('src/renderer/src/components/terminalPool.ts'), /─ killed: out of memory \(/);
   const index = src('src/main/index.ts');

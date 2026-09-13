@@ -317,7 +317,7 @@ export class PtyManager {
    *  externally), so the main process can run the SAME lifecycle teardown
    *  (archive, worktree removal, map cleanup) that the explicit kill() path
    *  runs. Best-effort — set once by the main process. */
-  private exitHandler: ((id: string, exitCode?: number, oom?: boolean) => void) | null = null;
+  private exitHandler: ((id: string, exitCode?: number, oom?: boolean, signal?: number) => void) | null = null;
   /** t-531: per-agent OOM boundary on Linux (oomScope.ts). */
   private readonly scopes = new AgentScopes();
   /** t-531b: the OOM killer killed a process under a live agent, which kept running. */
@@ -327,6 +327,32 @@ export class PtyManager {
    *  sessions with no recorded owner; owned sessions route to their owner. */
   attachWebContents(wc: WebContents) {
     this.webContents = wc;
+  }
+
+  /** t-570: the window whose webContents is `wc` has closed. Its sessions stop
+   *  routing to it (owner → null: they fall back to the default sink) until a new
+   *  primary adopts them. Needed because Electron runs 'closed' and then
+   *  window-all-closed BEFORE the old webContents reports isDestroyed(), so the
+   *  new window could not recognise them as orphans by that test alone.
+   *  Returns how many sessions were released. */
+  releaseOwner(wc: WebContents): number {
+    let n = 0;
+    for (const s of this.sessions.values()) if (s.owner === wc) { s.owner = null; n++; }
+    return n;
+  }
+
+  /** t-570: hand every session with no live owner window — released by
+   *  releaseOwner, or whose owner is already destroyed — to `wc` (the new
+   *  primary). Output to a destroyed owner is dropped (safeSend), so without this
+   *  a window recreated after a loss would list the agents but show none of their
+   *  output. Returns how many sessions changed hands. */
+  adoptOrphans(wc: WebContents): number {
+    let n = 0;
+    for (const s of this.sessions.values()) {
+      if (s.owner === wc) continue;
+      if (s.owner === null || s.owner.isDestroyed()) { s.owner = wc; n++; }
+    }
+    return n;
   }
 
   /** Count live PTYs owned by a given window — used to scope a floor's
@@ -358,7 +384,7 @@ export class PtyManager {
    *  onExit after the session is cleaned up. The exit code is forwarded so the
    *  handler can distinguish a clean exit (e.g. a successful first-time CLI
    *  install → auto restart-and-continue) from a crash. */
-  setExitHandler(handler: (id: string, exitCode?: number, oom?: boolean) => void): void {
+  setExitHandler(handler: (id: string, exitCode?: number, oom?: boolean, signal?: number) => void): void {
     this.exitHandler = handler;
   }
 
@@ -742,7 +768,8 @@ export class PtyManager {
         this.sessions.delete(opts.id);
         // Natural exit must run the same lifecycle teardown as an explicit kill.
         // Guarded so a teardown error can never crash node-pty's exit callback.
-        try { this.exitHandler?.(opts.id, exitCode, oom); } catch { /* never throw out of onExit */ }
+        // t-570: the signal too, so the exit log can say HOW each PTY ended.
+        try { this.exitHandler?.(opts.id, exitCode, oom, signal); } catch { /* never throw out of onExit */ }
       });
 
       return { ok: true };
