@@ -157,7 +157,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `hiveAtStartupDesc`/`hiveAtStartupLast`/`hiveAtStartupAsk` (+4, same section).
   // 1500 → 1504 (t-559 S1): the Pro Agents page header, `commandCenter.agentsPage.title`/
   // `search`/`noMatch`/`open` (+4, same section).
-  assert.equal(EN_KEYS.length, 1504, 'the key count is pinned so a silent gain or loss is visible');
+  // 1504 → 1507 (t-559 S2): the Pro orchestrator card, `commandCenter.orchestratorCard.badge`/
+  // `edit`/`send` (+3, same section).
+  assert.equal(EN_KEYS.length, 1507, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 57, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

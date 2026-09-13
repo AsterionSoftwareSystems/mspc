@@ -508,6 +508,11 @@
       "noMatch": "لا يطابق أي وكيل «{{query}}».",
       "open": "افتح صفحة الوكلاء"
     },
+    "orchestratorCard": {
+      "badge": "المنسِّق",
+      "edit": "تعديل",
+      "send": "أرسِل"
+    },
     "godTag": " (الإله)",
     "toolCalls": "{{count}} استدعاء أداة",
     "rate": "المعدّل",

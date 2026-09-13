@@ -130,7 +130,13 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // 04f8a98's file and of this one differ ONLY by t-559 S1's hunks: the agentQuery state +
 // setAddAgentOpen, the floor branch in the Pro title block, FloorTab's agentQuery, shownAgents
 // and the no-match line, agentMatchesQuery + AgentsPageHeader (checked with a line diff).
-const PRE_T517A_SHA256 = 'a6080edb0a8bd6ae6ee4799c9b376acf353f08729d77f90cc9cea57c139ac8b5'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
+// t-559 S2 (the Pro orchestrator card): re-pinned. The card itself sits inside t-517a's own R4 region
+// (it now wraps the stat-cards), so R4 strips it; the reconstructions of 5c781ab's file and of this one
+// differ ONLY by t-559 S2's other hunks: FloorTab exported, the Edit state, the card's consts and
+// renderGodEngine (god's engine row, moved out of his roster row and gated), Office's dispatch section
+// wrapped `skin !== 'professional'` without the note that rendered nothing there, Select's optional
+// label, and the card's style consts (checked with a line diff).
+const PRE_T517A_SHA256 = '767c990527a4c7264621d0df439533734943e183e419b37c29de82c5b7a712b4'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
 
 function reconstructPreT517a(source) {
   let s = source;

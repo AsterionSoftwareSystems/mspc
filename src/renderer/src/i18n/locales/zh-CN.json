@@ -508,6 +508,11 @@
       "noMatch": "没有与“{{query}}”匹配的智能体。",
       "open": "打开智能体页面"
     },
+    "orchestratorCard": {
+      "badge": "编排者",
+      "edit": "编辑",
+      "send": "发送"
+    },
     "godTag": "（上帝）",
     "toolCalls": "{{count}} 次工具调用",
     "rate": "速率",

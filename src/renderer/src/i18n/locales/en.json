@@ -508,6 +508,11 @@
       "noMatch": "No agent matches “{{query}}”.",
       "open": "Open the Agents page"
     },
+    "orchestratorCard": {
+      "badge": "orchestrator",
+      "edit": "Edit",
+      "send": "Send"
+    },
     "godTag": " (god)",
     "toolCalls": "{{count}} tool calls",
     "rate": "rate",

@@ -508,6 +508,11 @@
       "noMatch": "Ningún agente coincide con “{{query}}”.",
       "open": "Abrir la página de agentes"
     },
+    "orchestratorCard": {
+      "badge": "orquestador",
+      "edit": "Editar",
+      "send": "Enviar"
+    },
     "godTag": " (jefe)",
     "toolCalls": "{{count}} llamadas a herramientas",
     "rate": "ritmo",

@@ -71,8 +71,12 @@ test('each consequence surface mounts its line through ProEffectNote (never a ba
 
 test('each line sits next to the action it describes', () => {
   const cc = read(C + 'CommandCenterPanel.tsx');
-  const sec = cc.slice(cc.indexOf("t('commandCenter.dispatchViaMichael'"), cc.indexOf("t('commandCenter.agents')"));
-  assert.ok(sec.includes("t('commandCenter.dispatchEffect'"), 'the dispatch line is inside the dispatch section');
+  // t-559 S2: under Pro the dispatch box lives in the orchestrator card (Office's section,
+  // where the note always rendered nothing, no longer carries it), so the line sits there,
+  // beside the Send it describes.
+  const sec = cc.slice(cc.indexOf('<div data-orchestrator-card'), cc.indexOf("t('commandCenter.agents')"));
+  assert.ok(sec.includes("t('commandCenter.dispatchEffect'"), 'the dispatch line is inside the orchestrator card');
+  assert.ok(sec.indexOf('onClick={dispatch}') !== -1 && sec.indexOf('onClick={dispatch}') < sec.indexOf("t('commandCenter.dispatchEffect'"), 'right after its Send');
   const quit = read(C + 'QuitWarningModal.tsx');
   const classic = quit.slice(quit.indexOf('The classic quit warning'));
   const note = classic.indexOf("t('quitWarning.warn.effect')");

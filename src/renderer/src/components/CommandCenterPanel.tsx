@@ -551,7 +551,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
 
 // ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
 
-function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq: number }; tasks: HiveTask[]; agentQuery?: string }) {
+export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq: number }; tasks: HiveTask[]; agentQuery?: string }) {
   const { t } = useTranslation();
   const rtl = useRtl();
   const skin = useAppSkin();
@@ -586,6 +586,8 @@ function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq:
   const [dispatchTo, setDispatchTo] = useState<string>(''); // '' = Michael decides
   const [dispatchText, setDispatchText] = useState('');
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
+  // t-559 S2 (Pro): the orchestrator card's own Edit, which holds god's engine row.
+  const [godEditOpen, setGodEditOpen] = useState(false);
   // ── ISSUES section state ──
   const [issueRepo, setIssueRepo] = useState<string>('');
   const [issues, setIssues] = useState<GHIssue[]>([]);
@@ -871,6 +873,79 @@ function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq:
   // t-559 S1 (Pro): the Agents page's search filters the ROWS only. Every total on
   // this tab (above and below) still counts the whole roster. Office never filters.
   const shownAgents = skin === 'professional' ? agents.filter((a) => agentMatchesQuery(a, agentQuery)) : agents;
+  // t-559 S2 (Pro): the orchestrator card's head (god, its engine/model) and its task box,
+  // which grows with its text from one row up to six (a seeded issue keeps every line).
+  const god = agents.find((a) => a.isGod);
+  const godProvider = god ? inferAgentProvider(god.command, god.provider) : undefined;
+  const godModelLabel = god && godProvider
+    ? (modelsForProvider(godProvider).find((m) => m.id === god.model)?.label ?? god.model)
+    : undefined;
+  const godModelLine = godProvider ? [providerPreset(godProvider).label, godModelLabel].filter(Boolean).join(' · ') : '';
+  const taskRows = Math.min(6, Math.max(1, dispatchText.split('\n').length));
+  // t-559 S2: god's engine row (provider, model, apply, restart and continue), built once.
+  // Office draws it in god's roster row as before; under Pro it sits behind the card's Edit.
+  const renderGodEngine = (a: Agent) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{t('commandCenter.engine')}</span>
+      <Select
+        value={engineProvider}
+        disabled={restarting === a.id}
+        onChange={(v) => {
+          const p = v as AgentProvider;
+          setEngineProvider(p);
+          const preset = AGENT_PROVIDER_PRESETS.find((x) => x.id === p);
+          setEngineModel(preset?.recommendedOrchestratorModel);
+        }}
+      >
+        {/* isGodEligible, NOT canReceiveInbox: this Select PERSISTS godProvider
+            (Apply, below), so it is one of the real god pickers. Receiving mail
+            is necessary but not sufficient to run the floor — a provider with no
+            ctx% signal cannot be routed against. Same filter as the models
+            dropdown above (modelProvidersForAgent) and the onboarding radios. */}
+        {AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.label}{p.id === 'claude' ? ' ★' : ''}
+          </option>
+        ))}
+      </Select>
+      <Select
+        value={engineModel ?? ''}
+        disabled={restarting === a.id}
+        onChange={(v) => setEngineModel(v || undefined)}
+      >
+        {modelsForProvider(engineProvider).map((m) => (
+          <option key={m.label} value={m.id ?? ''}>{m.label}</option>
+        ))}
+      </Select>
+      <PixelButton
+        variant="secondary"
+        size="sm"
+        disabled={restarting === a.id}
+        onClick={async () => {
+          const currentProvider = inferAgentProvider(a.command, a.provider);
+          if (engineProvider !== currentProvider) {
+            if (!window.confirm(t('commandCenter.confirmRestartEngine', { name: a.name }))) return;
+          }
+          await window.cth.updateConfig({ godProvider: engineProvider, godModel: engineModel });
+          await restartWithModel(a, engineModel, { provider: engineProvider, resume: false });
+        }}
+      >
+        {restarting === a.id ? t('common.restarting') : t('commandCenter.apply')}
+      </PixelButton>
+      {/* Redraw a garbled terminal without losing the thread (resume the
+          SAME engine+model). Kept here since the god has no per-agent row above. */}
+      <PixelButton
+        variant="secondary"
+        size="sm"
+        disabled={restarting === a.id}
+        onClick={() => restartWithModel(a, a.model, { resume: true })}
+      >
+        <span title={t('commandCenter.restartContinueTitle', { name: a.name })}>
+          {t('commandCenter.restartContinue')}
+        </span>
+      </PixelButton>
+    </div>
+  );
 
   // t-517a (B1, t512-backlog-jim.md item 4): the sec-15 orchestrator stat-
   // cards, as CONTENT cards at the top of this tab — not the header (that's
@@ -891,32 +966,100 @@ function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq:
           not the header. Chill/Office render nothing here (skin gate); every
           number is read from the exact variable/export named in the comment
           above, so this can never disagree with the rest of the tab. */}
+      {/* t-559 S2 (Nicolás's markup, green; 0.5.2 sec-15): under Pro the stat-cards sit in
+          the orchestrator card, with god's head, god's engine behind Edit, and the task box. */}
       {skin === 'professional' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-          <StatCard
-            label={t('commandCenter.statCards.budget')}
-            value={t('commandCenter.statCards.budgetValue', { used: fmtTokens(sumTokens), cap: fmtTokens(floorCap) })}
-            warn={sumTokens >= floorCap}
-          />
-          <StatCard
-            label={t('commandCenter.statCards.breaker')}
-            value={anyBreakerArmed ? t('commandCenter.statCards.breakerArmed', { count: armedCount }) : t('commandCenter.statCards.breakerOk')}
-            warn={anyBreakerArmed}
-          />
-          <StatCard
-            label={t('commandCenter.statCards.tasks')}
-            value={t('commandCenter.statCards.tasksValue', { doing: floorTaskCounts.doing, blocked: floorTaskCounts.blocked })}
-          />
-          <StatCard
-            label={t('commandCenter.statCards.waiting')}
-            value={floorWaitingCount === 1
-              ? t('commandCenter.statCards.waitingValue', { count: floorWaitingCount })
-              : t('commandCenter.statCards.waitingValuePlural', { count: floorWaitingCount })}
-            warn={floorWaitingCount > 0}
-          />
+        <div data-orchestrator-card style={ORCH_CARD}>
+          {god && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <div style={{
+                width: 28, height: 28, background: `var(--cth-${god.accent}-light)`,
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                display: 'flex', alignItems: 'flex-end', justifyContent: 'center', overflow: 'hidden', flexShrink: 0
+              }}>
+                <SpritePortrait character={god.character} scale={1} />
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{god.name}</span>
+                  <span style={ORCH_BADGE}>{t('commandCenter.orchestratorCard.badge')}</span>
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{godModelLine}</div>
+              </div>
+              <PixelBadge status={god.status} />
+              <button
+                type="button"
+                data-orchestrator-edit
+                aria-expanded={godEditOpen}
+                aria-controls="orchestrator-engine"
+                onClick={() => setGodEditOpen((open) => !open)}
+                className="cth-hoverable"
+                style={ORCH_EDIT_BTN}
+              >{t('commandCenter.orchestratorCard.edit')}</button>
+            </div>
+          )}
+          {god && <div style={{ fontSize: 12, color: 'var(--cth-ink-700)' }}>{t('commandCenter.runsTheFloor', { name: god.name })}</div>}
+          {god && godEditOpen && (
+            <div id="orchestrator-engine" data-orchestrator-engine style={{
+              display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 8px',
+              background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)'
+            }}>
+              {renderGodEngine(god)}
+              {restartErrors[god.id] && <div style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{restartErrors[god.id]}</div>}
+            </div>
+          )}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <StatCard
+                label={t('commandCenter.statCards.budget')}
+                value={t('commandCenter.statCards.budgetValue', { used: fmtTokens(sumTokens), cap: fmtTokens(floorCap) })}
+                warn={sumTokens >= floorCap}
+              />
+              <StatCard
+                label={t('commandCenter.statCards.breaker')}
+                value={anyBreakerArmed ? t('commandCenter.statCards.breakerArmed', { count: armedCount }) : t('commandCenter.statCards.breakerOk')}
+                warn={anyBreakerArmed}
+              />
+              <StatCard
+                label={t('commandCenter.statCards.tasks')}
+                value={t('commandCenter.statCards.tasksValue', { doing: floorTaskCounts.doing, blocked: floorTaskCounts.blocked })}
+              />
+              <StatCard
+                label={t('commandCenter.statCards.waiting')}
+                value={floorWaitingCount === 1
+                  ? t('commandCenter.statCards.waitingValue', { count: floorWaitingCount })
+                  : t('commandCenter.statCards.waitingValuePlural', { count: floorWaitingCount })}
+                warn={floorWaitingCount > 0}
+              />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+            <Select value={dispatchTo} onChange={setDispatchTo} label={t('commandCenter.suggestedOwner')}>
+              <option value="">{t('commandCenter.michaelDecides', { godName })}</option>
+              {agents.filter((a) => !a.isGod).map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </Select>
+            <textarea
+              data-orchestrator-task
+              dir={rtl ? 'auto' : undefined}
+              value={dispatchText}
+              onChange={(e) => setDispatchText(e.target.value)}
+              rows={taskRows}
+              placeholder={t('commandCenter.dispatchPlaceholder', { godName })}
+              aria-label={t('commandCenter.dispatchPlaceholder', { godName })}
+              style={{ ...textareaStyle, width: 'auto', flex: '1 1 240px', minWidth: 0 }}
+            />
+            <PixelButton variant="primary" size="sm" onClick={dispatch} disabled={!dispatchText.trim()}>
+              {t('commandCenter.orchestratorCard.send')}
+            </PixelButton>
+          </div>
+          {dispatchMsg && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{dispatchMsg}</span>}
+          {/* t-521: dispatch() only hiveSends a request to god; it writes no card and reaches no worker. */}
+          <ProEffectNote style={{ marginTop: 6 }}>{t('commandCenter.dispatchEffect', { godName })}</ProEffectNote>
         </div>
       )}
 
+      {/* t-559 S2: Office keeps its dispatch section exactly as it was; under Pro the card above holds it. */}
+      {skin !== 'professional' && (
       <Section title={t('commandCenter.dispatchViaMichael', { godName: godName.toUpperCase() })}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
           <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
@@ -943,9 +1086,8 @@ function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq:
           </PixelButton>
           {dispatchMsg && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{dispatchMsg}</span>}
         </div>
-        {/* t-521: dispatch() only hiveSends a request to god; it writes no card and reaches no worker. */}
-        <ProEffectNote style={{ marginTop: 6 }}>{t('commandCenter.dispatchEffect', { godName })}</ProEffectNote>
       </Section>
+      )}
 
       <Section title={t('commandCenter.agents')}>
         {skin === 'professional' && shownAgents.length === 0 && agents.length > 0 && (
@@ -1186,68 +1328,8 @@ function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq:
                 {recoverFor?.id === a.id && <RecoverAgentModal agent={a} onClose={() => setRecoverFor(null)} />}
               </div>
             )}
-            {a.isGod && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{t('commandCenter.engine')}</span>
-                <Select
-                  value={engineProvider}
-                  disabled={restarting === a.id}
-                  onChange={(v) => {
-                    const p = v as AgentProvider;
-                    setEngineProvider(p);
-                    const preset = AGENT_PROVIDER_PRESETS.find((x) => x.id === p);
-                    setEngineModel(preset?.recommendedOrchestratorModel);
-                  }}
-                >
-                  {/* isGodEligible, NOT canReceiveInbox: this Select PERSISTS godProvider
-                      (Apply, below), so it is one of the real god pickers. Receiving mail
-                      is necessary but not sufficient to run the floor — a provider with no
-                      ctx% signal cannot be routed against. Same filter as the models
-                      dropdown above (modelProvidersForAgent) and the onboarding radios. */}
-                  {AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}{p.id === 'claude' ? ' ★' : ''}
-                    </option>
-                  ))}
-                </Select>
-                <Select
-                  value={engineModel ?? ''}
-                  disabled={restarting === a.id}
-                  onChange={(v) => setEngineModel(v || undefined)}
-                >
-                  {modelsForProvider(engineProvider).map((m) => (
-                    <option key={m.label} value={m.id ?? ''}>{m.label}</option>
-                  ))}
-                </Select>
-                <PixelButton
-                  variant="secondary"
-                  size="sm"
-                  disabled={restarting === a.id}
-                  onClick={async () => {
-                    const currentProvider = inferAgentProvider(a.command, a.provider);
-                    if (engineProvider !== currentProvider) {
-                      if (!window.confirm(t('commandCenter.confirmRestartEngine', { name: a.name }))) return;
-                    }
-                    await window.cth.updateConfig({ godProvider: engineProvider, godModel: engineModel });
-                    await restartWithModel(a, engineModel, { provider: engineProvider, resume: false });
-                  }}
-                >
-                  {restarting === a.id ? t('common.restarting') : t('commandCenter.apply')}
-                </PixelButton>
-                {/* Redraw a garbled terminal without losing the thread (resume the
-                    SAME engine+model). Kept here since the god has no per-agent row above. */}
-                <PixelButton
-                  variant="secondary"
-                  size="sm"
-                  disabled={restarting === a.id}
-                  onClick={() => restartWithModel(a, a.model, { resume: true })}
-                >
-                  <span title={t('commandCenter.restartContinueTitle', { name: a.name })}>
-                    {t('commandCenter.restartContinue')}
-                  </span>
-                </PixelButton>
-              </div>
-            )}
+            {/* t-559 S2: under Pro god's engine lives behind the orchestrator card's Edit. */}
+            {a.isGod && skin !== 'professional' && renderGodEngine(a)}
           </div>
           );
         })}
@@ -2058,13 +2140,31 @@ const textareaStyle: React.CSSProperties = {
   color: 'var(--cth-ink-900)', outline: 'none', boxSizing: 'border-box'
 };
 
-function Select({ value, onChange, disabled, children }: {
-  value: string; onChange: (v: string) => void; disabled?: boolean; children: React.ReactNode;
+/** t-559 S2 (Pro): the orchestrator card, its badge and its Edit toggle (StatCard's tokens). */
+const ORCH_CARD: React.CSSProperties = {
+  display: 'flex', flexDirection: 'column', gap: 8, padding: 10, marginBottom: 12,
+  background: 'var(--cth-surface-card)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)',
+  borderRadius: 'var(--cth-radius-md)'
+};
+const ORCH_BADGE: React.CSSProperties = {
+  fontFamily: 'var(--cth-font-ui)', fontSize: 10, lineHeight: '14px', padding: '0 6px', flexShrink: 0,
+  borderRadius: 'var(--cth-radius-pill, 999px)', background: 'var(--cth-lemon-light, var(--cth-cream-200))',
+  boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-900)'
+};
+const ORCH_EDIT_BTN: React.CSSProperties = {
+  flexShrink: 0, padding: '2px 8px', border: 'none', cursor: 'pointer',
+  background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+  borderRadius: 'var(--cth-radius-control)', fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
+};
+
+function Select({ value, onChange, disabled, label, children }: {
+  value: string; onChange: (v: string) => void; disabled?: boolean; label?: string; children: React.ReactNode;
 }) {
   return (
     <select
       value={value}
       disabled={disabled}
+      aria-label={label}
       onChange={(e) => onChange(e.target.value)}
       style={{
         padding: '3px 6px', background: 'var(--cth-paper-100)',
