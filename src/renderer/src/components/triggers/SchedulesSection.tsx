@@ -86,7 +86,7 @@ export function useTargetName() {
   const agents = useStore((s) => s.agents);
   return (to: string) =>
     to === 'broadcast' ? t('schedulesSection.everyone')
-      : to === 'god' ? (agents.find((a) => a.isGod)?.name ?? 'the orchestrator')
+      : to === 'god' ? (agents.find((a) => a.isGod)?.name ?? t('common.orchestrator'))
         : agents.find((a) => a.id === to)?.name ?? to;
 }
 
@@ -181,7 +181,7 @@ export function AddScheduleForm({ missions, persist, startAdding = false, onDone
           <Field label={t('schedulesSection.goesTo')}>
             <Select value={mTo} onChange={setMTo} style={{ width: '100%' }}>
               <option value="broadcast">{t('schedulesSection.everyone')}</option>
-              <option value="god">{agents.find((a) => a.isGod)?.name ?? 'the orchestrator'}</option>
+              <option value="god">{agents.find((a) => a.isGod)?.name ?? t('common.orchestrator')}</option>
               {agents.filter((a) => !a.isGod).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </Select>
           </Field>
@@ -350,7 +350,7 @@ export function MissionEditor({ mission, agents, onPatch, onDelete, showAutoComp
       <Field label={t('schedulesSection.goesTo')}>
         <Select value={to} onChange={setTo} style={{ width: '100%' }}>
           <option value="broadcast">{t('schedulesSection.everyone')}</option>
-          <option value="god">{agents.find((a) => a.isGod)?.name ?? 'the orchestrator'}</option>
+          <option value="god">{agents.find((a) => a.isGod)?.name ?? t('common.orchestrator')}</option>
           {agents.filter((a) => !a.isGod).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </Select>
       </Field>

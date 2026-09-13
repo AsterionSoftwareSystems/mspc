@@ -172,7 +172,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1548 → 1549, 57 → 58 sections (t-588 stage 1): the Pro Inbox screen's title, `inboxScreen.title` (1 key in a new section).
   // 1549 → 1562 (t-588 stage 2a): the Everyone/routed-messages feed's copy + 7 act labels,
   // `inboxScreen.everyone/everyoneSubtitle/needsReply/showMoreLine/showMoreLines/empty/act*` (+13, same section).
-  assert.equal(EN_KEYS.length, 1562, 'the key count is pinned so a silent gain or loss is visible');
+  // 1562 → 1563 (t-590 slice 1): the god-name fallback made translatable, `common.orchestrator` (+1).
+  assert.equal(EN_KEYS.length, 1563, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 58, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

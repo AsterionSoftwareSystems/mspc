@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import { useStore } from '@/store/store';
@@ -22,8 +23,9 @@ import { useStore } from '@/store/store';
  * work to itself is not a state worth having.
  */
 export function AgentHoldButton({ agentId }: { agentId: string }) {
+  const { t } = useTranslation();
   const agent = useStore((s) => s.agents.find((a) => a.id === agentId));
-  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
+  const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? t('common.orchestrator');
   const [busy, setBusy] = useState(false);
   /** Last failure, shown on the button itself. A control that silently does
    *  nothing is worse than one that says why. */

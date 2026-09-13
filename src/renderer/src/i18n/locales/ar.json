@@ -2,6 +2,7 @@
   "common": {
     "on": "تشغيل",
     "off": "إيقاف",
+    "orchestrator": "المنسّق",
     "cancel": "إلغاء",
     "save": "حفظ",
     "close": "إغلاق",

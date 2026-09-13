@@ -2,6 +2,7 @@
   "common": {
     "on": "on",
     "off": "off",
+    "orchestrator": "the orchestrator",
     "cancel": "cancel",
     "save": "save",
     "close": "close",

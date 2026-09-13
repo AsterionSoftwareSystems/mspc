@@ -205,7 +205,7 @@ function ThemeSwitchConfirmModal({
   const skin = useAppSkin();
   const n = agents.length;
   const working = agents.filter((a) => a.status && !['idle', 'success', 'error'].includes(a.status)).length;
-  const godName = useStore.getState().agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
+  const godName = useStore.getState().agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');
 
   return (
     <div

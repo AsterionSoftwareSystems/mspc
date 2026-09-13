@@ -2,6 +2,7 @@
   "common": {
     "on": "开",
     "off": "关",
+    "orchestrator": "协调者",
     "cancel": "取消",
     "save": "保存",
     "close": "关闭",
