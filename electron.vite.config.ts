@@ -1,5 +1,7 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
+import { voiceSdkChunkIntruders } from './src/shared/voiceSdkChunk';
 import { resolve, dirname } from 'node:path';
 import { readFileSync, copyFileSync, mkdirSync, statSync } from 'node:fs';
 
@@ -49,6 +51,19 @@ function copyMainSidecars() {
   };
 }
 
+// t-556d follow-up (Jim): fail the renderer build when app source lands in a voice-sdk-*
+// chunk, because rendererConsole.ts drops every console line from those chunks (SDK_SOURCE).
+function voiceSdkChunkGuard(): Plugin {
+  return {
+    name: 'voice-sdk-chunk-guard',
+    generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle).flatMap((c) => (c.type === 'chunk' ? [{ fileName: c.fileName, moduleIds: c.moduleIds }] : []));
+      const bad = voiceSdkChunkIntruders(chunks);
+      if (bad.length) throw new Error(`[t-556d] app source in a voice SDK chunk; its console lines would be dropped from the run log: ${bad.join(', ')}`);
+    }
+  };
+}
+
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin(), copyMainSidecars()],
@@ -79,12 +94,14 @@ export default defineConfig({
         // text out of the run log without matching the SDK's text. Naming only: rollup's split is
         // unchanged, so the SDK stays lazy (t-385). Not manualChunks: it pulled vite's preload
         // helper into the SDK chunk, and index then imported (and preloaded) it at boot.
+        // Assumption (Jim): voice-sdk-* must hold ONLY @openai/agents-* code (and its deps), or app lines
+        // there would be dropped from the run log too; voiceSdkChunkGuard below fails the build if not.
         output: {
           chunkFileNames: (chunk: { moduleIds: string[] }) => (chunk.moduleIds.some((id) => /[\\/]node_modules[\\/]@openai[\\/]agents-/.test(id)) ? 'assets/voice-sdk-[hash].js' : 'assets/[name]-[hash].js')
         }
       }
     },
-    plugins: [react()],
+    plugins: [react(), voiceSdkChunkGuard()],
     resolve: {
       alias: {
         '@': resolve(__dirname, 'src/renderer/src'),
