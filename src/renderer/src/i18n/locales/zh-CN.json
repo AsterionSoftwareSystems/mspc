@@ -502,6 +502,12 @@
       "waitingValuePlural": "{{count}} questions"
     },
     "agents": "智能体",
+    "agentsPage": {
+      "title": "智能体",
+      "search": "搜索智能体",
+      "noMatch": "没有与“{{query}}”匹配的智能体。",
+      "open": "打开智能体页面"
+    },
     "godTag": "（上帝）",
     "toolCalls": "{{count}} 次工具调用",
     "rate": "速率",

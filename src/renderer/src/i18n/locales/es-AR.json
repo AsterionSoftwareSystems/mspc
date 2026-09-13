@@ -502,6 +502,12 @@
       "waitingValuePlural": "{{count}} preguntas"
     },
     "agents": "AGENTES",
+    "agentsPage": {
+      "title": "Agentes",
+      "search": "Buscar agentes",
+      "noMatch": "Ningún agente coincide con “{{query}}”.",
+      "open": "Abrir la página de agentes"
+    },
     "godTag": " (jefe)",
     "toolCalls": "{{count}} llamadas a herramientas",
     "rate": "ritmo",

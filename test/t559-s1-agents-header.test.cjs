@@ -1,0 +1,390 @@
+'use strict';
+
+/**
+ * t-559 stage 1 (Nicolás's markup 2026-09-12-nicolas-monitor-to-agents-page.png, red;
+ * plan hive/research/munder-difflin/t559-agents-page-plan-kelly.md H1/H2/H8/H9/H10):
+ * under Pro, the monitor tab becomes the "Agents" page. Its header row is the title,
+ * the SAME live subtitle, a search box that filters the roster rows, and add agent.
+ * The sidebar's AGENTS label opens that page, and the rail item is named "Agents".
+ * Office (Chill) is byte-identical, and so is every other Pro screen's title.
+ *
+ * CommandCenterPanel and FullscreenTerminal are RENDERED: a hook harness runs the
+ * component (so its state really changes when the search box is typed into), and
+ * react-dom/server serialises the tree. The stub maps follow t551 (the god panel)
+ * and t508 (the focus view). The Office pins are sha256 of renders taken with this
+ * same harness on 04f8a98, before this stage.
+ *
+ * NOT PROVEN here: how it looks. Nobody has seen it rendered in the app.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+
+const root = path.join(__dirname, '..');
+const CC = path.join(root, 'src/renderer/src/components/CommandCenterPanel.tsx');
+const FT = path.join(root, 'src/renderer/src/components/FullscreenTerminal.tsx');
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+// ── the hook harness (t551's), with a re-render after an interaction ─────────
+
+let H = null;
+const hook = (n) => (...a) => (H ? H[n] : React[n])(...a);
+const REACT = Object.assign({}, React, { useState: hook('useState'), useEffect: hook('useEffect'), useLayoutEffect: hook('useEffect'), useCallback: hook('useCallback'), useMemo: hook('useMemo'), useRef: hook('useRef') });
+REACT.default = REACT;
+const realSetInterval = global.setInterval;
+global.setInterval = (...a) => { const h = realSetInterval(...a); if (h && h.unref) h.unref(); return h; };
+const anyAsync = new Proxy({}, { get: () => async () => [] });
+if (typeof globalThis.localStorage === 'undefined') globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+global.window = { cth: anyAsync, localStorage: globalThis.localStorage, addEventListener() {}, removeEventListener() {} };
+global.document = { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible', hidden: false };
+// FullscreenTerminal's effects schedule reflows; the harness runs effects, so give them no-ops.
+global.requestAnimationFrame = () => 0;
+global.cancelAnimationFrame = () => {};
+if (typeof global.ResizeObserver === 'undefined') global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+
+/** A component mounted with fake hooks. `render()` settles it (effects included) and
+ *  can be called again after a setter fired, keeping the same state slots. */
+function mount(Comp, props) {
+  const slots = [], effects = []; let i = 0, e = 0, dirty = false;
+  const fake = { useState(init) { const k = i++; if (!(k in slots)) slots[k] = typeof init === 'function' ? init() : init; return [slots[k], (v) => { const n = typeof v === 'function' ? v(slots[k]) : v; if (!Object.is(n, slots[k])) { slots[k] = n; dirty = true; } }]; },
+    useCallback: (f) => f, useMemo: (f) => f(), useRef(v) { const k = i++; if (!(k in slots)) slots[k] = { current: v }; return slots[k]; },
+    useEffect(fn, deps) { const k = e++, prev = effects[k]; if (!prev || !deps || deps.some((d, j) => !Object.is(d, prev.deps[j]))) effects[k] = { fn, deps, run: true, cleanup: prev && prev.cleanup }; } };
+  const render = () => {
+    for (let n = 0; n < 10; n++) {
+      dirty = false; i = 0; e = 0; H = fake;
+      let tree;
+      try { tree = Comp(props); } finally { H = null; }
+      for (const ef of effects) if (ef && ef.run) { ef.run = false; if (ef.cleanup) ef.cleanup(); ef.cleanup = ef.fn() || undefined; }
+      if (!dirty) return tree;
+    }
+    throw new Error('render loop');
+  };
+  return { render };
+}
+
+/** Every element in a tree (unrendered component elements keep their own props). */
+function findAll(node, pred, out = []) {
+  if (Array.isArray(node)) { for (const c of node) findAll(c, pred, out); return out; }
+  if (!node || typeof node !== 'object' || !node.props) return out;
+  if (pred(node)) out.push(node);
+  for (const v of Object.values(node.props)) if (v && typeof v === 'object') findAll(v, pred, out);
+  return out;
+}
+
+function transpile(file, source) {
+  return ts.transpileModule(source, {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    fileName: file
+  }).outputText;
+}
+function load(file, source, stubs) {
+  const mod = { exports: {} };
+  const req = (r) => {
+    if (stubs[r]) return stubs[r];
+    if (r.startsWith('.') || r.startsWith('@')) throw new Error(`unstubbed import ${r}`);
+    return require(r);
+  };
+  new Function('module', 'exports', 'require', transpile(file, source))(mod, mod.exports, req);
+  return mod.exports;
+}
+const mutant = (file, from, to) => {
+  const src = fs.readFileSync(file, 'utf8');
+  assert.ok(src.includes(from), `mutant anchor must exist: ${from.slice(0, 60)}`);
+  return src.replace(from, to);
+};
+
+// ── fixtures: a god and two workers ──────────────────────────────────────────
+
+const GOD = { id: 'god', name: 'Michael', isGod: true, character: 'michael', accent: 'coral', description: 'runs the floor', cwd: '/w/hive', status: 'idle', action: 'awaiting', ptyId: 'p0' };
+const JIM = { id: 'w1', name: 'Jim', character: 'jim', accent: 'sky', description: 'growth hacker', model: 'claude-opus-5', cwd: '/w/a', status: 'idle', ptyId: 'p1' };
+const PAM = { id: 'w2', name: 'Pam', character: 'pam', accent: 'mint', description: 'designer', model: 'claude-fable-5', cwd: '/w/b', status: 'working', ptyId: 'p2' };
+
+const calls = [];
+const STATE = {
+  agents: [GOD, JIM, PAM], restorableAgents: [], archivedAgents: [], selectedId: 'god', toolCounts: {},
+  triggerHistoryVisibleIds: [], webhookTriggers: [], ccTabRequest: null, fullscreenAgentId: 'god', addAgentOpen: false,
+  messageQueues: {}, drafts: {}, freeflowEnabled: false, hasGroqKey: false,
+  setIdeOpen() {}, updateAgent() {}, pushFeed() {}, requestCommandCenterTab() {}, select() {}, setFullscreen() {},
+  setAddAgentOpen: (v) => calls.push(['setAddAgentOpen', v]), openGodTab: (k) => calls.push(['openGodTab', k]),
+  setAgentNote() {}, reorderAgents() {}, removeRestorableAgent() {}, refocusFullscreen() {}
+};
+const useStore = (selector) => (typeof selector === 'function' ? selector(STATE) : STATE);
+useStore.getState = () => STATE;
+
+let SKIN = 'office';
+const marker = (name) => () => React.createElement('i', { 'data-stub': name });
+const passthrough = (tag) => (props) => React.createElement(tag, { title: props.title }, props.children ?? props.label ?? null);
+const nothing = () => null;
+const COMMON = {
+  react: REACT,
+  'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+  'react-dom': { createPortal: () => null },
+  '@/store/store': { useStore, triggerHistoryVisible: () => false },
+  '@/design/skin': { useAppSkin: () => SKIN },
+  '@/i18n/useDirection': { useRtl: () => false },
+  '@/i18n/platformCopy': { osVariant: () => 'Mac', holdKeyVariant: () => 'Mac' },
+  '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
+  '@/hooks/whenVisible': { whenVisible: (f) => f },
+  '@shared/imeGuard': { isComposingKey: () => false },
+  '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character },
+  './terminalRecovery': { terminalInstanceKey: (id) => String(id) },
+  './PixelBadge': { PixelBadge: passthrough('span') },
+  './PixelButton': { PixelButton: passthrough('button') },
+  './Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) },
+  './SpritePortrait': { SpritePortrait: nothing },
+  './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
+  './PtyTerminalView': { PtyTerminalView: nothing },
+  './MessageQueueComposer': { MessageQueueComposer: nothing },
+  './DeleteAgentModal': { DeleteAgentModal: nothing },
+  './RecoverAgentModal': { RecoverAgentModal: nothing },
+  './StuckBanner': { StuckBanner: marker('StuckBanner') }
+};
+const CC_STUBS = Object.assign({}, COMMON, {
+  '@/hooks/useTelemetry': { useFleetTelemetry: () => ({ breakers: {}, samples: {}, spark: {}, rate: {}, lastTool: {} }), isBreakerArmed: () => false, totalTokens: () => 0, fleetTokenTotal: () => 0 },
+  '@/hooks/useTerminalTails': { useTerminalTails: () => ({}) },
+  './terminalPool': { acquireTerminal: () => {}, disposeTerminal: () => {}, resetTerminal: () => {} },
+  './PixelPanel': { PixelPanel: passthrough('div') },
+  './AgentChip': { AgentChip: marker('AgentChip') },
+  './TasksKanban': { TasksKanban: marker('TasksKanban'), parseTasks: () => [], taskCounts: () => ({ todo: 0, doing: 0, blocked: 0, done: 0 }), waitsOnHuman: () => false, POLL_MS: 5000, useHiveTasks: () => [] },
+  './AskMeTab': { AskMeTab: nothing },
+  './triggers/TriggersTab': { TriggersTab: marker('TriggersTab') },
+  './triggers/TriggerHistoryTab': { TriggerHistoryTab: nothing },
+  './WorkersTab': { WorkersTab: marker('WorkersTab') },
+  './SkillsTab': { SkillsTab: nothing },
+  './MemoryGraphPanel': { MemoryGraphPanel: nothing, topicTotalOf: () => 0, topicsOf: () => [] },
+  './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) },
+  './ProEffectNote': { ProEffectNote: nothing },
+  './BlockedBanner': { BlockedBanner: nothing },
+  '@shared/agentRole': { roleForHiveSpawn: () => '' },
+  '@shared/agentProvider': { isGodEligible: () => true },
+  '@/store/config': {
+    buildSpawnCommand: () => '', decodeProviderModel: () => null, encodeProviderModel: () => '',
+    inferAgentProvider: () => 'claude', isClaudeProvider: () => true, modelProvidersForAgent: () => [],
+    modelsForProvider: () => [], providerCanResume: () => false, providerPreset: () => ({ id: 'claude', label: 'Claude', supportsModel: true }),
+    tokenizeCommand: () => [], AGENT_PROVIDER_PRESETS: []
+  }
+});
+
+let seq = 0;
+/** The god panel on `tab`, mounted: { html(), tree(), rerender() }. */
+function panel(skin, tab, source = fs.readFileSync(CC, 'utf8')) {
+  SKIN = skin;
+  STATE.ccTabRequest = { tab, seq: ++seq };
+  const exp = load(CC, source, CC_STUBS);
+  const m = mount(exp.CommandCenterPanel, { agent: GOD, fullscreen: true });
+  let tree = m.render();
+  return {
+    exports: exp,
+    tree: () => tree,
+    rerender: () => { tree = m.render(); return tree; },
+    html: () => { SKIN = skin; return renderToStaticMarkup(tree); }
+  };
+}
+/** Expand the (unrendered) AgentsPageHeader element one level, to reach its input and button. */
+function headerParts(p) {
+  const [el] = findAll(p.tree(), (n) => typeof n.props.onQuery === 'function');
+  assert.ok(el, 'the Agents page header element must be in the tree');
+  const inner = el.type(el.props);
+  const [input] = findAll(inner, (n) => n.type === 'input');
+  const [add] = findAll(inner, (n) => typeof n.props.onClick === 'function');
+  return { el, input, add };
+}
+const typeQuery = (p, q) => { headerParts(p).input.props.onChange({ target: { value: q } }); p.rerender(); };
+
+/** Office's god panel on the monitor tab, and Pro's tasks screen: the two renders
+ *  this stage must NOT change. Same harness, same fixtures. */
+function officeHashes(source) {
+  return {
+    officeFloor: sha(panel('office', 'floor', source).html()),
+    proTasks: sha(panel('professional', 'tasks', source).html())
+  };
+}
+const OFFICE_PINS = {
+  officeFloor: 'a03ab98971f9a04440d46980fe71725a5322b4bd610bce7d02a43ec176e068db',
+  proTasks: 'e3f26005cea8414f1ca6d686a448284b3b5768dcdfeafd085e2680b1262376ae'
+};
+
+// ── Pro: the header row ──────────────────────────────────────────────────────
+
+test('Pro monitor tab: the Agents header has the title, the live subtitle, the search box and add agent', () => {
+  const html = panel('professional', 'floor').html();
+  assert.match(html, /data-agents-header/);
+  assert.ok(html.includes('commandCenter.agentsPage.title'), 'the title is "Agents"');
+  assert.ok(html.includes('commandCenter.screenSubtitle.floor'), 'the SAME live subtitle as before (N agents · T tok)');
+  const input = html.match(/<input data-agents-search="true"[^>]*>/);
+  assert.ok(input, 'the search box is in the header');
+  for (const attr of ['type="search"', 'placeholder="commandCenter.agentsPage.search"', 'aria-label="commandCenter.agentsPage.search"', 'value=""']) {
+    assert.ok(input[0].includes(attr), `search box: ${attr}`);
+  }
+  assert.ok(html.includes('fullscreenTerminal.addAgent'), 'add agent is in the header');
+  assert.ok(!html.includes('commandCenter.tabs.floor'), 'the generic "monitor" title is replaced, not doubled');
+});
+
+test('Pro: add agent opens the SAME Add flow as the roster "+" (setAddAgentOpen(true))', () => {
+  const p = panel('professional', 'floor');
+  calls.length = 0;
+  headerParts(p).add.props.onClick();
+  assert.deepEqual(calls, [['setAddAgentOpen', true]]);
+});
+
+/** The roster ROWS' names, read from each row's name button (the dispatch box's
+ *  suggested-owner <option>s also carry the names, and must NOT be filtered). */
+const rowNames = (html) => [...html.matchAll(/cursor:pointer;padding:0;font-family:var\(--cth-font-ui\);font-size:12px;color:var\(--cth-ink-900\)">([^<]*?)(?:commandCenter\.godTag)?<\/button>/g)].map((m) => m[1]);
+
+test('Pro: typing in the search filters the roster rows; totals still count everyone', () => {
+  const p = panel('professional', 'floor');
+  assert.deepEqual(rowNames(p.html()), ['Michael', 'Jim', 'Pam'], 'all rows shown at first');
+  typeQuery(p, 'JIM');
+  assert.deepEqual(rowNames(p.html()), ['Jim'], 'only the match stays');
+  assert.match(p.html(), /<option value="w2">Pam<\/option>/, 'the suggested-owner picker still lists everyone');
+  typeQuery(p, 'designer');
+  assert.deepEqual(rowNames(p.html()), ['Pam'], 'the description matches too');
+  const src = fs.readFileSync(CC, 'utf8');
+  assert.match(src, /const sumTokens = fleetTokenTotal\(agents, samples\);/, 'the fleet total is over the whole roster');
+  assert.match(src, /for \(const a of agents\) \{\n    const s = samples\[a\.id\];/, 'the fleet band too');
+});
+
+test('Pro: a search with no match says so instead of an empty list', () => {
+  const p = panel('professional', 'floor');
+  typeQuery(p, 'zzz');
+  const html = p.html();
+  assert.ok(html.includes('commandCenter.agentsPage.noMatch'));
+  assert.deepEqual(rowNames(html), []);
+});
+
+test('agentMatchesQuery: case-insensitive over name, description and model; blank matches all', () => {
+  const { agentMatchesQuery: m } = panel('professional', 'floor').exports;
+  assert.equal(m(JIM, ''), true);
+  assert.equal(m(JIM, '   '), true);
+  assert.equal(m(JIM, 'jI'), true);
+  assert.equal(m(JIM, 'GROWTH'), true);
+  assert.equal(m(JIM, 'opus'), true);
+  assert.equal(m(PAM, 'opus'), false);
+  assert.equal(m({ name: 'X', description: 'y' }, 'z'), false, 'no model is fine');
+});
+
+// ── Office and the other Pro screens: unchanged ──────────────────────────────
+
+test('Office (Chill) monitor tab is BYTE-IDENTICAL to 04f8a98, and has no Agents header', () => {
+  const html = panel('office', 'floor').html();
+  assert.ok(!html.includes('data-agents-header') && !html.includes('commandCenter.agentsPage'));
+  assert.equal(sha(html), OFFICE_PINS.officeFloor);
+});
+
+test('Every other Pro screen keeps its own title block BYTE-IDENTICAL (tasks shown)', () => {
+  assert.equal(sha(panel('professional', 'tasks').html()), OFFICE_PINS.proTasks);
+});
+
+// ── the sidebar entry and the rail name ──────────────────────────────────────
+
+const FT_STUBS = Object.assign({}, COMMON, {
+  '@/design/theme': { useAppTheme: () => 'light', toggleAppTheme() {} },
+  '@/hooks/useRestoreTeam': { useRestoreTeam: () => ({ restoring: false, autoRestoring: false, restoreTeam() {} }) },
+  '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
+  '@shared/fork': { FORK_NAME: 'MSPC' },
+  '@shared/claudeProfiles': { agentAccountLabel: () => null },
+  '@/scene/office/portraitArt': { PORTRAIT_W: 16 },
+  '@/realtime/CostHud': { CostHud: nothing },
+  './terminalFontSize': { useTerminalFontSize: () => 13 },
+  './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
+    clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },
+  './AgentControlStrip': { AgentControlStrip: nothing },
+  './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'floor', labelKey: 'commandCenter.tabs.floor' }, { key: 'tasks', icon: 'check', labelKey: 'commandCenter.tabs.tasks' }] },
+  './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false },
+  './EditAgentModal': { EditAgentModal: nothing },
+  './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
+  './UpdateBadge': { UpdateBadge: nothing }
+});
+function sidebar(skin, source = fs.readFileSync(FT, 'utf8')) {
+  SKIN = skin;
+  const { FullscreenTerminal } = load(FT, source, FT_STUBS);
+  const tree = mount(FullscreenTerminal, { config: null }).render();
+  return { tree, html: () => { SKIN = skin; return renderToStaticMarkup(tree); } };
+}
+const entryOf = (tree) => findAll(tree, (n) => n.props['data-agents-page-entry'] !== undefined)[0];
+
+test('Pro sidebar: the AGENTS label opens the Agents page (god\'s monitor tab)', () => {
+  const s = sidebar('professional');
+  const entry = entryOf(s.tree);
+  assert.ok(entry, 'the entry button wraps the AGENTS label');
+  // A native <button type="button">: the button role, focus, and Enter/Space come with it.
+  assert.equal(entry.type, 'button');
+  assert.equal(entry.props.type, 'button');
+  assert.equal(entry.props['aria-label'], 'commandCenter.agentsPage.open', 'an accessible name');
+  assert.equal(entry.props.className, 'cth-hoverable', 'the shared hover state');
+  assert.equal(entry.props.disabled, false);
+  calls.length = 0;
+  entry.props.onClick();
+  assert.deepEqual(calls, [['openGodTab', 'floor']]);
+  assert.match(s.html(), /<button type="button" data-agents-page-entry="true" title="commandCenter\.agentsPage\.open"[^>]*><span[^>]*>commandCenter\.agents<\/span><\/button>/);
+});
+
+test('Pro sidebar: the "+" beside the label still only adds an agent, and is not inside the entry', () => {
+  const s = sidebar('professional');
+  const plus = findAll(s.tree, (n) => n.props['aria-label'] === 'agentStrip.addAgent')[0];
+  assert.ok(plus, 'the "+" is still there');
+  calls.length = 0;
+  plus.props.onClick();
+  assert.deepEqual(calls, [['setAddAgentOpen', true]], 'the "+" adds an agent and never opens the page');
+  assert.equal(findAll(entryOf(s.tree), (n) => n.props['aria-label'] === 'agentStrip.addAgent').length, 0,
+    'the "+" is a sibling of the entry, so a click on it cannot reach the entry');
+});
+
+test('Pro sidebar: with no god the entry is disabled, like the rail', () => {
+  const saved = { agents: STATE.agents, focus: STATE.fullscreenAgentId };
+  STATE.agents = [JIM, PAM];
+  STATE.fullscreenAgentId = 'w1'; // with no god, a worker is the one in focus
+  try {
+    const entry = entryOf(sidebar('professional').tree);
+    assert.ok(entry, 'the entry still renders');
+    assert.equal(entry.props.disabled, true);
+    assert.equal(entry.props.title, 'fullscreenTerminal.noGodForNav');
+  } finally { STATE.agents = saved.agents; STATE.fullscreenAgentId = saved.focus; }
+});
+
+test('Pro rail: the monitor item is named "Agents"; the other items keep their names', () => {
+  const html = sidebar('professional').html();
+  assert.ok(html.includes('commandCenter.agentsPage.title'));
+  assert.ok(!html.includes('commandCenter.tabs.floor'));
+  assert.ok(html.includes('commandCenter.tabs.tasks'));
+});
+
+test('Office sidebar: no entry button and no renamed rail (Office has no rail)', () => {
+  const html = sidebar('office').html();
+  assert.ok(!html.includes('data-agents-page-entry') && !html.includes('commandCenter.agentsPage'));
+});
+
+// ── NEGATIVE CONTROLS: each check above goes red on the bug it guards ─────────
+
+test('CONTROL: without the floor branch, Pro keeps the old "monitor" title and no search', () => {
+  const html = panel('professional', 'floor', mutant(CC, "tab === 'floor' ? (", 'false ? (')).html();
+  assert.ok(!html.includes('data-agents-header'));
+  assert.ok(html.includes('commandCenter.tabs.floor'));
+});
+
+test('CONTROL: without the filter, the search changes nothing (the filter test would fail)', () => {
+  const p = panel('professional', 'floor', mutant(CC, 'agents.filter((a) => agentMatchesQuery(a, agentQuery))', 'agents'));
+  typeQuery(p, 'jim');
+  assert.ok(p.html().includes('>Pam'));
+});
+
+test('CONTROL: with the filter ungated, it would be Office\'s code path too (the gate is what keeps Office out)', () => {
+  const src = mutant(CC, "const shownAgents = skin === 'professional' ? ", 'const shownAgents = true ? ');
+  assert.ok(src.includes('const shownAgents = true ? agents.filter'));
+  assert.ok(fs.readFileSync(CC, 'utf8').includes("const shownAgents = skin === 'professional' ? agents.filter((a) => agentMatchesQuery(a, agentQuery)) : agents;"));
+});
+
+test('CONTROL: an entry that opened the wrong tab is caught', () => {
+  const entry = entryOf(sidebar('professional', mutant(FT, "onClick={() => openGodTab('floor')}", "onClick={() => openGodTab('tasks')}")).tree);
+  calls.length = 0;
+  entry.props.onClick();
+  assert.notDeepEqual(calls, [['openGodTab', 'floor']]);
+});
+
+module.exports = { officeHashes };

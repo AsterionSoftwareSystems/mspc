@@ -502,6 +502,12 @@
       "waitingValuePlural": "{{count}} questions"
     },
     "agents": "AGENTS",
+    "agentsPage": {
+      "title": "Agents",
+      "search": "Search agents",
+      "noMatch": "No agent matches “{{query}}”.",
+      "open": "Open the Agents page"
+    },
     "godTag": " (god)",
     "toolCalls": "{{count}} tool calls",
     "rate": "rate",

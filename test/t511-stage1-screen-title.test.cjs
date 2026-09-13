@@ -149,7 +149,12 @@ test('t511 stage1: the new block sits as a sibling AFTER the header div closes, 
 // of the raw template literal (see the superseded test above).
 // t-551: re-pinned deliberately. The block differs from the previous pin ONLY by the guard's
 // added `&& !automationsView` clause (removing that clause gives back the old bytes exactly).
-const STAGE1_BLOCK_SHA256 = 'eba3ace8ea3036ec51b1b535b4e8fb18c6c710d78346e42e74f3f64fb73104e8';
+// t-559 S1: re-pinned deliberately. Under Pro the monitor tab draws the Agents page header
+// instead, so the block differs from the previous pin ONLY by that branch: the 5 lines
+// `tab === 'floor' ? ( … <AgentsPageHeader …/> ) : (` before the original title div and the
+// `)` after it (removing those 6 lines gives back the old bytes exactly). Every other tab's
+// title is the original branch, untouched.
+const STAGE1_BLOCK_SHA256 = '18498776adf60e42bea13fe29119d5cc5a18fced19a805f859e2d30fd63bbb85';
 
 test('t511 stage1: the block itself has not silently drifted from what was committed', () => {
   assert.equal(sha256(block), STAGE1_BLOCK_SHA256,

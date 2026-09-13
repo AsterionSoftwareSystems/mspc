@@ -502,6 +502,12 @@
       "waitingValuePlural": "{{count}} questions"
     },
     "agents": "الوكلاء",
+    "agentsPage": {
+      "title": "الوكلاء",
+      "search": "ابحث عن وكلاء",
+      "noMatch": "لا يطابق أي وكيل «{{query}}».",
+      "open": "افتح صفحة الوكلاء"
+    },
     "godTag": " (الإله)",
     "toolCalls": "{{count}} استدعاء أداة",
     "rate": "المعدّل",

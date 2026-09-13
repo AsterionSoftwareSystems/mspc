@@ -146,6 +146,10 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   }, [dispatchSeedRequest]);
   // Lifted so the memory-graph tab can jump to a specific agent's memory file.
   const [selectedMemoryAgent, setSelectedMemoryAgent] = useState<string | null>(null);
+  // t-559 S1 (Pro): the Agents page's search. Lifted here because the page header
+  // below draws the box and FloorTab filters its rows by it.
+  const [agentQuery, setAgentQuery] = useState('');
+  const setAddAgentOpen = useStore((s) => s.setAddAgentOpen);
   // t-502: in Pro mode (this panel as the fullscreen overlay) the god is DRAWN
   // through the theme's rule — Devon on Knight Rider. The docked panel (chill)
   // keeps drawing his own character, exactly as before.
@@ -346,6 +350,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
           this renders nothing, so that screen (in either skin) stays exactly
           as it was before this stage — see test/t511-stage1-screen-title.test.cjs. */}
       {skin === 'professional' && tab !== 'terminal' && !automationsView && (
+        tab === 'floor' ? (
+          // t-559 S1 (Nicolás's markup, red): under Pro the monitor tab IS the Agents
+          // page. Its header row is the title, the same live subtitle, search and add agent.
+          <AgentsPageHeader subtitle={screenSubtitle()} query={agentQuery} onQuery={setAgentQuery} onAdd={() => setAddAgentOpen(true)} />
+        ) : (
         <div style={{ padding: '10px 8px 2px', flexShrink: 0 }}>
           <div style={{
             fontFamily: 'var(--cth-font-display)', fontSize: 14, lineHeight: '20px',
@@ -360,6 +369,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
             {screenSubtitle()}
           </div>
         </div>
+        )
       )}
 
       {/* THE LAST CENTIMETRE OF A FINISHED FEATURE. usePtyParser has been
@@ -504,7 +514,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
             C1 note about not re-quadrupling the hiveTasks poller). FloorTab
             derives its own stat-card numbers from it via the SAME exported
             taskCounts/waitsOnHuman, never a re-typed filter. */}
-        {tab === 'floor' && <FloorTab seed={dispatchSeed} tasks={headerTasks} />}
+        {tab === 'floor' && <FloorTab seed={dispatchSeed} tasks={headerTasks} agentQuery={agentQuery} />}
         {tab === 'tasks' && <TasksKanban />}
         {tab === 'human' && <AskMeTab />}
         {tab === 'triggers' && <TriggersTab />}
@@ -541,7 +551,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
 
 // ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
 
-function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks: HiveTask[] }) {
+function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq: number }; tasks: HiveTask[]; agentQuery?: string }) {
   const { t } = useTranslation();
   const rtl = useRtl();
   const skin = useAppSkin();
@@ -858,6 +868,9 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
     sumRate += rate[a.id] ?? 0;
   }
   const fleetCachePct = sumInput > 0 ? Math.round((sumCacheRead / sumInput) * 100) : 0;
+  // t-559 S1 (Pro): the Agents page's search filters the ROWS only. Every total on
+  // this tab (above and below) still counts the whole roster. Office never filters.
+  const shownAgents = skin === 'professional' ? agents.filter((a) => agentMatchesQuery(a, agentQuery)) : agents;
 
   // t-517a (B1, t512-backlog-jim.md item 4): the sec-15 orchestrator stat-
   // cards, as CONTENT cards at the top of this tab — not the header (that's
@@ -935,7 +948,10 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
       </Section>
 
       <Section title={t('commandCenter.agents')}>
-        {agents.map((a) => {
+        {skin === 'professional' && shownAgents.length === 0 && agents.length > 0 && (
+          <Muted>{t('commandCenter.agentsPage.noMatch', { query: agentQuery.trim() })}</Muted>
+        )}
+        {shownAgents.map((a) => {
           const agentProvider = inferAgentProvider(a.command, a.provider);
           const agentPreset = providerPreset(agentProvider);
           const sample = samples[a.id];
@@ -1324,6 +1340,53 @@ function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks:
         )}
       </Section>
     </Scroll>
+  );
+}
+
+// ─── t-559 S1: the Pro Agents page header ────────────────────────────────────
+
+/** t-559 S1: does `a` match the Agents page search? Case-insensitive, over the
+ *  name, the description and the model id. A blank query matches everyone. */
+export function agentMatchesQuery(a: Pick<Agent, 'name' | 'description' | 'model'>, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [a.name, a.description, a.model].some((field) => (field ?? '').toLowerCase().includes(q));
+}
+
+/** t-559 S1 (Nicolás's markup, red; 0.5.2 sec-15): the Pro Agents page's header row.
+ *  The title, then the SAME live subtitle the monitor showed (N agents · T tok, plus
+ *  the breaker suffix), then the search box and add agent (the roster "+"'s own
+ *  handler). CommandCenterPanel draws it only for tab 'floor' under Pro. */
+function AgentsPageHeader({ subtitle, query, onQuery, onAdd }: {
+  subtitle: string; query: string; onQuery: (q: string) => void; onAdd: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div data-agents-header style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '10px 8px 2px', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flex: '1 1 auto', minWidth: 0 }}>
+        <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-900)', flexShrink: 0 }}>
+          {t('commandCenter.agentsPage.title')}
+        </div>
+        <div style={{
+          fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)',
+          minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+        }}>
+          {subtitle}
+        </div>
+      </div>
+      <input
+        data-agents-search
+        type="search"
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        placeholder={t('commandCenter.agentsPage.search')}
+        aria-label={t('commandCenter.agentsPage.search')}
+        style={{ ...textareaStyle, height: 30, width: 'auto', flex: '0 1 220px', minWidth: 120 }}
+      />
+      <PixelButton variant="primary" size="sm" onClick={onAdd}>
+        {t('fullscreenTerminal.addAgent')}
+      </PixelButton>
+    </div>
   );
 }
 

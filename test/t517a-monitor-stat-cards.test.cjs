@@ -80,8 +80,9 @@ test('t517a: TASKS/WAITING reuse taskCounts/waitsOnHuman — the SAME exports t-
 });
 
 test('t517a: FloorTab receives the SAME tasks array the header polls — no second poller added', () => {
-  assert.match(src, /function FloorTab\(\{ seed, tasks \}: \{ seed: \{ text: string; seq: number \}; tasks: HiveTask\[\] \}\) \{/);
-  assert.match(src, /\{tab === 'floor' && <FloorTab seed=\{dispatchSeed\} tasks=\{headerTasks\} \/>\}/);
+  // t-559 S1 added its own `agentQuery` param/prop after `tasks`; the tasks array is still the header's.
+  assert.match(src, /function FloorTab\(\{ seed, tasks, agentQuery = '' \}: \{ seed: \{ text: string; seq: number \}; tasks: HiveTask\[\]; agentQuery\?: string \}\) \{/);
+  assert.match(src, /\{tab === 'floor' && <FloorTab seed=\{dispatchSeed\} tasks=\{headerTasks\} agentQuery=\{agentQuery\} \/>\}/);
   // FloorTab itself must not start its OWN hiveTasks poll (that's exactly the
   // "5th poller" t-516's C1 note warns against re-adding).
   const floorTabStart = src.indexOf('function FloorTab(');
@@ -124,15 +125,22 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-551 (the Pro Automations view drops the agent strip and the legacy title): re-pinned. The
 // reconstructions of 5f1025c's file and of this one differ ONLY by t-551's 9 lines (the
 // automationsView const and its comment, the header wrap, the title guard's added clause).
-const PRE_T517A_SHA256 = '42ce6755109ef5daa37b6ceb4cea078ef93ac82f6d638a28520d924c7d75e4a9'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
+// t-559 S1 (the Pro Agents page header + search): re-pinned. R1/R5 now also carry t-559's
+// agentQuery param/prop (stripping only t-517a's `tasks`), and the reconstructions of
+// 04f8a98's file and of this one differ ONLY by t-559 S1's hunks: the agentQuery state +
+// setAddAgentOpen, the floor branch in the Pro title block, FloorTab's agentQuery, shownAgents
+// and the no-match line, agentMatchesQuery + AgentsPageHeader (checked with a line diff).
+const PRE_T517A_SHA256 = 'a6080edb0a8bd6ae6ee4799c9b376acf353f08729d77f90cc9cea57c139ac8b5'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
 
 function reconstructPreT517a(source) {
   let s = source;
 
-  // R1: FloorTab's signature gained a `tasks` param.
+  // R1: FloorTab's signature gained a `tasks` param. (t-559 S1 later added its own
+  // `agentQuery` param after it; only t-517a's `tasks` is stripped here, so the
+  // reconstruction keeps t-559's addition and the pin below covers it.)
   s = s.replace(
-    'function FloorTab({ seed, tasks }: { seed: { text: string; seq: number }; tasks: HiveTask[] }) {',
-    'function FloorTab({ seed }: { seed: { text: string; seq: number } }) {'
+    "function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq: number }; tasks: HiveTask[]; agentQuery?: string }) {",
+    "function FloorTab({ seed, agentQuery = '' }: { seed: { text: string; seq: number }; agentQuery?: string }) {"
   );
 
   // R2: FloorTab gained its own `const skin = useAppSkin();`.
@@ -162,15 +170,15 @@ function reconstructPreT517a(source) {
   }
 
   // R5: the FloorTab call site gained the `tasks` prop, plus an explanatory
-  // comment above it.
+  // comment above it. (t-559 S1's `agentQuery` prop after it is kept, as in R1.)
   s = s.replace(
     "        {/* t-517a: the same tasks array the header's own live subtitles read\n" +
     "            from (one poll, not a second one inside FloorTab — see t-516's\n" +
     "            C1 note about not re-quadrupling the hiveTasks poller). FloorTab\n" +
     "            derives its own stat-card numbers from it via the SAME exported\n" +
     "            taskCounts/waitsOnHuman, never a re-typed filter. */}\n" +
-    "        {tab === 'floor' && <FloorTab seed={dispatchSeed} tasks={headerTasks} />}",
-    "        {tab === 'floor' && <FloorTab seed={dispatchSeed} />}"
+    "        {tab === 'floor' && <FloorTab seed={dispatchSeed} tasks={headerTasks} agentQuery={agentQuery} />}",
+    "        {tab === 'floor' && <FloorTab seed={dispatchSeed} agentQuery={agentQuery} />}"
   );
 
   // R6: the new StatCard component, a pure contiguous addition right before

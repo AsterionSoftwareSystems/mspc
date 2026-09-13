@@ -146,8 +146,10 @@ test('t-508 Pro: the big "+ add agent" is gone from the column; Office keeps it'
 });
 
 test('t-508 Pro: a small "+" sits in the roster section header, beside the AGENTS micro-label, above the roster', () => {
+  // t-559 S1: the AGENTS label is wrapped in its own entry button (it opens the Pro
+  // Agents page), so that button's close sits between the label and the "+".
   assert.match(PRO.ft,
-    /commandCenter\.agents<\/span><button title="fullscreenTerminal\.addAgent" aria-label="agentStrip\.addAgent" class="cth-hoverable" style="[^"]*"><i data-icon="plus"><\/i><\/button>/,
+    /commandCenter\.agents<\/span><\/button><button title="fullscreenTerminal\.addAgent" aria-label="agentStrip\.addAgent" class="cth-hoverable" style="[^"]*"><i data-icon="plus"><\/i><\/button>/,
     'a "+" with the full text as tooltip AND aria-label, right after the section label');
   assert.ok(PRO.ft.includes(`<span style="${MICRO};flex:1;min-width:0">commandCenter.agents</span>`), 'the section label wears the micro-label');
   assert.ok(PRO.ft.indexOf('commandCenter.agents') < PRO.ft.indexOf('Michael'), 'the header comes before the first roster row');

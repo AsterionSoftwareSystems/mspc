@@ -37,7 +37,11 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // lines this unit inserts; checked at build time by repinCC).
 // t-551 (the Pro Automations view drops the agent strip and the legacy title): re-pinned. The
 // reconstructions of 5f1025c's file and of this one differ ONLY by t-551's 9 lines.
-const PRE_T532_SHA256 = 'fc800b458dbffe1fa82f9e0ed392cc39562f93be8471cf3ccd2a306dfbddc09c';
+// t-559 S1 (the Pro Agents page header + search): re-pinned. strip(04f8a98's file) and
+// strip(this file) differ ONLY by t-559 S1's hunks: the agentQuery state + setAddAgentOpen,
+// the floor branch in the Pro title block, FloorTab's agentQuery prop and param, shownAgents
+// and the no-match line, agentMatchesQuery + AgentsPageHeader (checked with a line diff).
+const PRE_T532_SHA256 = '5628dee9d769f17888c9c9787aa9bf704b1b4ef3f25dac0051af3097e7b3206f';
 
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';

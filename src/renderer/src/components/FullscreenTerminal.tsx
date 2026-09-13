@@ -589,7 +589,8 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                           opacity: godAgent ? 1 : 0.4
                         }}
                       >
-                        <Icon name={tb.icon} /> {t(tb.labelKey)}
+                        {/* t-559 S1: under Pro the monitor tab is the Agents page, so the rail says so. */}
+                        <Icon name={tb.icon} /> {t(tb.key === 'floor' ? 'commandCenter.agentsPage.title' : tb.labelKey)}
                         {/* t-533: the ask-me rail item's own count badge —
                             sec-04's "Ask me · N" pattern, minimal (no unified
                             Inbox screen — that's a separate product decision). */}
@@ -622,7 +623,26 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             // AGENTS micro-label): same handler, same Add flow, and the full text
             // lives on as its aria-label and tooltip. Office keeps its button.
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 8px 4px 10px' }}>
-              <span style={{ ...PRO_MICRO_LABEL, flex: 1, minWidth: 0 }}>{t('commandCenter.agents')}</span>
+              {/* t-559 S1 (Nicolás's markup, red, and his clarification): the word AGENTS
+                  itself is the way in. Clicking it opens the Pro Agents page (god's monitor
+                  tab) through the rail's own openGodTab and no-god guard. A native button, so
+                  Enter/Space and focus come with it; the "+" beside it is a separate button
+                  and still only adds an agent. */}
+              <button
+                type="button"
+                data-agents-page-entry
+                onClick={() => openGodTab('floor')}
+                disabled={!godAgent}
+                title={godAgent ? t('commandCenter.agentsPage.open') : t('fullscreenTerminal.noGodForNav')}
+                aria-label={t('commandCenter.agentsPage.open')}
+                className="cth-hoverable"
+                style={{
+                  flex: 1, minWidth: 0, display: 'flex', padding: 0, border: 'none', background: 'transparent',
+                  textAlign: 'start', cursor: godAgent ? 'pointer' : 'not-allowed'
+                }}
+              >
+                <span style={{ ...PRO_MICRO_LABEL, flex: 1, minWidth: 0 }}>{t('commandCenter.agents')}</span>
+              </button>
               <button
                 onClick={() => setAddAgentOpen(true)}
                 title={t('fullscreenTerminal.addAgent')}
