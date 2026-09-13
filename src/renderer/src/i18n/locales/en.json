@@ -1460,7 +1460,22 @@
     "listTitle": "Title",
     "listStatus": "Status",
     "listAssignee": "Assignee",
-    "listPriority": "Priority"
+    "listPriority": "Priority",
+    "newTask": "New task",
+    "newTaskTitle": "Title",
+    "newTaskTitlePlaceholder": "What needs doing, in one line",
+    "newTaskDetail": "Detail",
+    "newTaskDetailPlaceholder": "Context, constraints, what done looks like",
+    "newTaskFor": "For",
+    "newTaskForGod": "{{godName}} (orchestrator)",
+    "newTaskSend": "Send",
+    "newTaskCancel": "Cancel",
+    "newTaskEffectGod": "Goes to {{godName}} as a request: {{godName}} writes the card and picks who does it.",
+    "newTaskEffectAgent": "Writes a card on the board assigned to {{name}} and sends {{name}} a message. If the card cannot be written, nothing is sent.",
+    "newTaskSentGod": "Sent to {{godName}}",
+    "newTaskSentAgent": "Card {{id}} created and sent to {{name}}",
+    "newTaskFailed": "Could not send: {{error}}",
+    "newTaskAgentBody": "New card {{id}} is assigned to you: {{title}}"
   },
   "queueComposer": {
     "recording": "● recording — click stop to transcribe",

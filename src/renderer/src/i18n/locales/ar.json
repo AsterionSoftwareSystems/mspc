@@ -1460,7 +1460,22 @@
     "listTitle": "العنوان",
     "listStatus": "الحالة",
     "listAssignee": "المُسنَد إليه",
-    "listPriority": "الأولوية"
+    "listPriority": "الأولوية",
+    "newTask": "مهمة جديدة",
+    "newTaskTitle": "العنوان",
+    "newTaskTitlePlaceholder": "ما المطلوب، في سطر واحد",
+    "newTaskDetail": "التفاصيل",
+    "newTaskDetailPlaceholder": "السياق والقيود وشكل الإنجاز",
+    "newTaskFor": "إلى",
+    "newTaskForGod": "{{godName}} (المنسّق)",
+    "newTaskSend": "إرسال",
+    "newTaskCancel": "إلغاء",
+    "newTaskEffectGod": "تُرسل إلى {{godName}} كطلب: {{godName}} يكتب البطاقة ويختار من ينفّذها.",
+    "newTaskEffectAgent": "تكتب بطاقة على اللوحة مُسندة إلى {{name}} وترسل رسالة إلى {{name}}. إذا تعذّرت كتابة البطاقة فلن يُرسل شيء.",
+    "newTaskSentGod": "أُرسلت إلى {{godName}}",
+    "newTaskSentAgent": "أُنشئت البطاقة {{id}} وأُرسلت إلى {{name}}",
+    "newTaskFailed": "تعذّر الإرسال: {{error}}",
+    "newTaskAgentBody": "البطاقة الجديدة {{id}} مُسندة إليك: {{title}}"
   },
   "queueComposer": {
     "recording": "● يسجّل — انقر إيقاف للتفريغ النصي",

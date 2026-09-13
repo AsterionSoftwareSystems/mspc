@@ -1460,7 +1460,22 @@
     "listTitle": "标题",
     "listStatus": "状态",
     "listAssignee": "负责人",
-    "listPriority": "优先级"
+    "listPriority": "优先级",
+    "newTask": "新任务",
+    "newTaskTitle": "标题",
+    "newTaskTitlePlaceholder": "要做什么，一句话",
+    "newTaskDetail": "详情",
+    "newTaskDetailPlaceholder": "背景、约束、完成的标准",
+    "newTaskFor": "发给",
+    "newTaskForGod": "{{godName}}（编排者）",
+    "newTaskSend": "发送",
+    "newTaskCancel": "取消",
+    "newTaskEffectGod": "作为请求发给 {{godName}}：由 {{godName}} 写卡片并决定由谁来做。",
+    "newTaskEffectAgent": "在看板上写一张分配给 {{name}} 的卡片，并给 {{name}} 发消息。如果卡片写不进去，就什么都不发。",
+    "newTaskSentGod": "已发给 {{godName}}",
+    "newTaskSentAgent": "卡片 {{id}} 已创建并发给 {{name}}",
+    "newTaskFailed": "发送失败：{{error}}",
+    "newTaskAgentBody": "新卡片 {{id}} 分配给你：{{title}}"
   },
   "queueComposer": {
     "recording": "● 录音中——点击停止转写",

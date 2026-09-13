@@ -1460,7 +1460,22 @@
     "listTitle": "Título",
     "listStatus": "Estado",
     "listAssignee": "Asignada a",
-    "listPriority": "Prioridad"
+    "listPriority": "Prioridad",
+    "newTask": "Nueva tarea",
+    "newTaskTitle": "Título",
+    "newTaskTitlePlaceholder": "Qué hay que hacer, en una línea",
+    "newTaskDetail": "Detalle",
+    "newTaskDetailPlaceholder": "Contexto, restricciones, cómo se ve terminado",
+    "newTaskFor": "Para",
+    "newTaskForGod": "{{godName}} (orquestador)",
+    "newTaskSend": "Enviar",
+    "newTaskCancel": "Cancelar",
+    "newTaskEffectGod": "Va a {{godName}} como pedido: {{godName}} escribe la tarjeta y elige quién la hace.",
+    "newTaskEffectAgent": "Escribe una tarjeta en el tablero asignada a {{name}} y le manda un mensaje a {{name}}. Si la tarjeta no se puede escribir, no se envía nada.",
+    "newTaskSentGod": "Enviado a {{godName}}",
+    "newTaskSentAgent": "Tarjeta {{id}} creada y enviada a {{name}}",
+    "newTaskFailed": "No se pudo enviar: {{error}}",
+    "newTaskAgentBody": "La tarjeta nueva {{id}} es para vos: {{title}}"
   },
   "queueComposer": {
     "recording": "● grabando — tocá frenar para transcribir",

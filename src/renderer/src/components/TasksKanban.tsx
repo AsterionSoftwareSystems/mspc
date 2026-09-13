@@ -348,6 +348,7 @@ export function TasksKanban() {
           onQuery={setQuery}
           view={view}
           onView={setView}
+          agents={agents.filter((a) => !a.isGod).map((a) => ({ id: a.id, name: a.name }))}
           chips={<>
             <FilterChip active={filterAgent === 'all'} onClick={() => setFilterAgent('all')}>{t('kanban.filterAll')}</FilterChip>
             {agents.map((a) => (

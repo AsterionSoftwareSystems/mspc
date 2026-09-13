@@ -40,7 +40,9 @@ const { filterTasksByAgent } = load('src/renderer/src/components/TasksKanban.tsx
   './TasksBoardPro': { TasksBoardPro: () => null },
   './tasksView': { readTasksView: () => 'board', writeTasksView: () => {}, browserStorage: () => null }
 });
-const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', { 'react-i18next': T });
+const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', {
+  'react-i18next': T, './newTask': { submitNewTask: async () => ({ ok: true, to: 'god' }), newTaskId: () => 't-x' } // t-566 S5
+});
 
 const TASKS = [
   { id: 't-1', title: 'a', status: 'blocked', assignee: 'jim-1', humanQA: [{ q: 'which one?' }] },

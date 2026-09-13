@@ -40,7 +40,9 @@ const B = load('src/renderer/src/components/TasksBoardPro.tsx', {
   './SpritePortrait': { SpritePortrait: (p) => React.createElement('i', { 'data-portrait': p.character }) },
   '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character }
 });
-const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', { 'react-i18next': T });
+const { TasksHeaderRow } = load('src/renderer/src/components/TasksHeaderRow.tsx', {
+  'react-i18next': T, './newTask': { submitNewTask: async () => ({ ok: true, to: 'god' }), newTaskId: () => 't-x' } // t-566 S5
+});
 
 const COLUMNS = [
   { key: 'todo', labelKey: 'kanban.colTodo', accent: 'b' }, { key: 'doing', labelKey: 'kanban.colDoing', accent: 'g' },
