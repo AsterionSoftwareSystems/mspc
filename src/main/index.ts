@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, pow
 import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
 import { createQuitGuard } from './quitGuard';
+import { resolveAppIdentity } from './appIdentity';
 import { createConsoleForwarder, isBootEventKind } from './rendererConsole';
 import { probeHive } from './startupHive';
 import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup';
@@ -128,7 +129,19 @@ import {
 // Known residues, on purpose: the munderdifflin:// deep link stays registered
 // by both apps (hire-link ambiguity, no config risk), and integration secrets
 // do not migrate (a probe build should start without them).
-app.setName('msp-company');
+//
+// t-562c (Nicolás): the PACKAGED app is an in-place update of the installed 0.4.6, so it takes
+// 0.4.6's identity: the name 'munder-difflin' and its folder ~/.config/munder-difflin (the same
+// config.json, harness.db, safeStorage label and single-instance lock). Dev and tests stay
+// isolated as above. src/main/appIdentity.ts decides; MSPC_ISOLATED_USERDATA=1 keeps a packaged
+// probe build isolated. The explicit setPath keeps the folder even if the product is renamed.
+const appIdentity = resolveAppIdentity(app.isPackaged, process.env);
+if (appIdentity.isolated) {
+  app.setName('msp-company');
+} else {
+  app.setName(appIdentity.name);
+  app.setPath('userData', join(app.getPath('appData'), appIdentity.name));
+}
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL;
 
