@@ -151,10 +151,13 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-559 S5 (Prompt opens the agent with its composer focused): re-pinned. The reconstructions of
 // cc284e0's file and of this one differ by exactly two hunks: FloorTab's setFullscreen selector replaced
 // by openAgentFromAgentsPage (+ a comment), and the card's Prompt onClick calling it (checked with a line diff).
+const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPanel text it added
 const PRE_T517A_SHA256 = '7c47ae10bd1f633eaf8a30edeb1667c887671d9d6756861543f1f1a3d271e62d'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
 
 function reconstructPreT517a(source) {
   let s = source;
+  // R9 (t-574, newest first): the non-agent strip gate goes back out.
+  s = s.replace('\n' + T574.NEW_TABS, '').replace(T574.NEW_CONST, '').replace('{!noAgentStrip && (', '{!automationsView && (');
 
   // R1: FloorTab's signature gained a `tasks` param. (t-559 S1 later added its own
   // `agentQuery` param after it; only t-517a's `tasks` is stripped here, so the

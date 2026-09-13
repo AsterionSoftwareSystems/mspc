@@ -154,13 +154,8 @@ test('Pro, Triggers (the Automations view): no agent strip, no auto / IDE / reco
   assert.ok(!has.legacyTitle(h), 'the "Triggers / N endpoints" title is crossed out');
 });
 
-test('Pro, every other tab keeps the strip (recover… included) and its screen title, exactly as before', () => {
-  for (const tab of ['workers']) { // t-566 S1: tasks has its own header row now (next test)
-    const h = renderTab('professional', tab);
-    assert.ok(h.includes(`data-stub="${tab === 'tasks' ? 'TasksKanban' : 'WorkersTab'}"`), `reached ${tab}`);
-    assert.ok(has.strip(h) && has.auto(h) && has.ide(h) && has.recover(h), `${tab}: the strip stays`);
-    assert.ok(h.includes(`commandCenter.screenSubtitle.${tab}`), `${tab}: its screen title stays`);
-  }
+test('Pro, the terminal (the agent view) keeps the strip, recover… included', () => {
+  // t-574: every non-agent Pro page (workers included) drops the strip now; see test/t574-no-agent-strip.test.cjs.
   const term = renderTab('professional', null);
   assert.ok(has.auto(term) && has.ide(term) && has.recover(term), 'terminal: the original header stays');
 });
@@ -205,7 +200,7 @@ function mutant(from, to) {
 }
 
 test('CONTROL: the header drawn unconditionally again → the strip is back on Automations', () => {
-  const h = renderTab('professional', 'triggers', mutant('{!automationsView && (', '{true && ('));
+  const h = renderTab('professional', 'triggers', mutant('{!noAgentStrip && (', '{true && ('));
   assert.ok(has.strip(h) && has.recover(h));
 });
 
@@ -215,7 +210,7 @@ test('CONTROL: the title guard without its new clause → the legacy "Triggers /
 });
 
 test('CONTROL: a gate on the skin alone → every Pro tab loses its strip (recover… unreachable)', () => {
-  const h = renderTab('professional', 'workers', mutant("const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');", "const automationsView = skin === 'professional';"));
+  const h = renderTab('professional', null, mutant("const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');", "const automationsView = skin === 'professional';"));
   assert.ok(!has.strip(h) && !has.recover(h));
 });
 

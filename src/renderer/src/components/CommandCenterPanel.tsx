@@ -99,6 +99,9 @@ const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['na
  *  rather than keeping a second copy that can drift from Dwight's t-495 set. */
 export const GLOBAL_NAV_TABS = TABS.filter((tb) => tb.key !== 'terminal');
 
+/** t-574 (Nicolás): the Pro pages that are not an agent. They draw no agent strip (the page title stays). */
+const NON_AGENT_TABS: CCTab[] = ['human', 'memory', 'graph', 'floor', 'activity', 'skills', 'workers'];
+
 /** @param fullscreen this instance IS the fullscreen overlay, so it owns the pty
  *  and renders the real terminal. The docked instance renders the "open in
  *  fullscreen" placeholder instead — two live xterms on one pty fight over its
@@ -230,6 +233,10 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // title are not drawn there; every other tab, and Office on every tab, keeps both (recover… included).
   // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.
   const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');
+  // t-574 (Nicolás's 2026-09-13 screenshots): the agent strip (the chip, auto, IDE, recover…) belongs to an
+  // agent's own view. Under Pro, the pages that are not an agent (NON_AGENT_TABS) don't draw it; their title row
+  // stays. terminal (Michael's own view: auto / IDE / recover… stay reachable there) and trigger-history keep it.
+  const noAgentStrip = automationsView || (skin === 'professional' && NON_AGENT_TABS.includes(tab));
 
   return (
     <PixelPanel
@@ -238,7 +245,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
       style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: 0, overflow: 'hidden' }}
     >
       {/* Header */}
-      {!automationsView && (
+      {!noAgentStrip && (
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8,
         padding: '6px 8px', background: 'var(--cth-cream-100)',
