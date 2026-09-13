@@ -1447,6 +1447,7 @@
     "removeAttachment": "Quitar adjunto",
     "messagePlaceholder": "Mensaje para {{name}}",
     "busyPlaceholder": "{{name}} está ocupado — encolá un mensaje",
+    "enterHint": "Enter envía, Shift Enter para una línea nueva.",
     "files": "archivos",
     "collapse": "Contraer este mensaje",
     "showFull": "Mostrar el mensaje completo",

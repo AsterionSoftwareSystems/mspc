@@ -1447,6 +1447,7 @@
     "removeAttachment": "移除附件",
     "messagePlaceholder": "给 {{name}} 发消息",
     "busyPlaceholder": "{{name}} 正在忙——排队发消息",
+    "enterHint": "Enter 发送，Shift Enter 换行。",
     "files": "文件",
     "collapse": "收起此消息",
     "showFull": "显示完整消息",

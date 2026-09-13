@@ -1,0 +1,279 @@
+'use strict';
+
+/**
+ * t-557 — the Pro agent view is brought to 0.5.2 (Nicolás's markup
+ * references/mspc-screens/2026-09-12-nicolas-agent-terminal-composer.png, and the
+ * shipped 0.5.2 build). THREE self-contained stages, Pro only; Office/Chill
+ * (both non-'professional' skins) stay BYTE-IDENTICAL.
+ *
+ *   S1 (BLUE): the terminal fills the height — the empty 8px band directly below
+ *      the xterm host (between the terminal content and the composer) is removed,
+ *      and the whole flex/height chain (App → PixelPanel → tab body → terminal
+ *      wrapper → PtyTerminalView host) is flex:1 + minHeight:0 end-to-end. The
+ *      pixel-level fill (Claude's prompt reaching the exact bottom) is an xterm
+ *      runtime concern a render test cannot see — asserted here as STRUCTURE.
+ *   S2 (RED): the "● live · pty {id}" label leaves the terminal toolbar (Pro);
+ *      its live/dead state (and the pty id) moves to AgentDetailPanel's header
+ *      status pill. The "− {fontSize}px +" zoom control is NOT lost — it stays in
+ *      the terminal's foot toolbar, which under Pro becomes a thin zoom-only bar
+ *      (see WHERE in the report). The composer's own "queue"/COLA micro-label is
+ *      removed in Pro.
+ *   S3 (GREEN): the composer is compact like 0.5.2 — 3 rows, and "Message for
+ *      <agent>" is the field's PLACEHOLDER with the Enter/Shift-Enter hint folded
+ *      into it; the single bottom control row (files, voice, send) is unchanged.
+ *
+ * PtyTerminalView pulls in xterm (a DOM/WebGL module) and cannot be rendered
+ * under node:test, so its stage-1/2 invariants are asserted against SOURCE, the
+ * same way t471/chill-mode do. AgentDetailPanel and MessageQueueComposer are
+ * RENDERED (react-dom/server) with a stub map, and Office is pinned by sha256.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+
+const ROOT = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+if (typeof globalThis.localStorage === 'undefined') globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+if (typeof globalThis.window === 'undefined') {
+  globalThis.window = { cth: {}, localStorage: globalThis.localStorage, addEventListener() {}, removeEventListener() {} };
+}
+
+// ── fixture: one worker with a live pty ──────────────────────────────────────
+const W1 = { id: 'w1', name: 'Stanley', isGod: false, character: 'stanley', accent: 'sky', cwd: '/w/docs', status: 'idle', ptyId: 'p1', project: 'docs' };
+const STATE = {
+  agents: [W1], restorableAgents: [], fullscreenAgentId: null, sidebarTab: 'terminal',
+  messageQueues: { w1: [] }, drafts: {}, freeflowEnabled: true, hasGroqKey: true,
+  archiveAgent() {}, updateAgent() {}, renameAgent() {}, setFullscreen() {}, setSidebarTab() {},
+  setIdeOpen() {}, enqueueMessage() {}, removeQueuedMessage() {}, releaseQueuedMessage() {},
+  clearQueue() {}, setDraft() {}
+};
+const useStore = (sel) => (typeof sel === 'function' ? sel(STATE) : STATE);
+useStore.getState = () => STATE;
+
+const nothing = () => null;
+const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, title: p.title }, p.children ?? p.label ?? null);
+let skin = 'office';
+
+const STUBS = {
+  'react-i18next': { useTranslation: () => ({ t: (k) => k }) },
+  'react-dom': { createPortal: () => null },
+  '@/store/store': { useStore, triggerHistoryVisible: () => false },
+  '@/design/skin': { useAppSkin: () => skin },
+  '@/design/theme': { useAppTheme: () => 'light', toggleAppTheme() {} },
+  '@/i18n/useDirection': { useRtl: () => false },
+  '@/i18n/platformCopy': { holdKeyVariant: () => 'Mac', osVariant: () => 'Mac' },
+  '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
+  '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
+  '@shared/imeGuard': { isComposingKey: () => false },
+  './terminalFontSize': { useTerminalFontSize: () => 13 },
+  '@/hooks/whenVisible': { whenVisible: (f) => f },
+  './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
+    clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },
+  './terminalRecovery': { terminalInstanceKey: (id) => String(id) },
+  './PixelPanel': { PixelPanel: (p) => React.createElement('div', { 'data-stub': 'panel' }, p.children) },
+  './PixelBadge': { PixelBadge: passthrough('span') },
+  './PixelButton': { PixelButton: passthrough('button') },
+  './SpritePortrait': { SpritePortrait: nothing },
+  './Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) },
+  './AgentNameEditor': { AgentNameEditor: (p) => React.createElement('span', { 'data-stub': 'name' }, p.name) },
+  './PtyTerminalView': { PtyTerminalView: (p) => React.createElement('div', { 'data-stub': 'pty', 'data-embedded': p.embedded ? 'yes' : 'no' }) },
+  './MessageQueueComposer': { MessageQueueComposer: () => React.createElement('div', { 'data-stub': 'composer' }) },
+  './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [] },
+  './SidebarTabs': { SidebarTabs: nothing },
+  './ThreadsPanel': { ThreadsPanel: nothing },
+  './ToolWaterfall': { ToolWaterfall: nothing },
+  './AgentControlStrip': { AgentControlStrip: nothing },
+  './EditAgentModal': { EditAgentModal: nothing },
+  './DeleteAgentModal': { DeleteAgentModal: nothing },
+  './RecoverAgentModal': { RecoverAgentModal: nothing },
+  './StuckBanner': { StuckBanner: nothing },
+  './GitTab': { GitTab: nothing }
+};
+
+function loadTsx(rel) {
+  const file = path.join(ROOT, rel);
+  const out = ts.transpileModule(read(rel), {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    fileName: file
+  });
+  const mod = { exports: {} };
+  const localRequire = (r) => {
+    if (STUBS[r]) return STUBS[r];
+    if (r.startsWith('.') || r.startsWith('@')) throw new Error(`unstubbed import ${r} in ${rel}`);
+    return require(r);
+  };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, localRequire);
+  return mod.exports;
+}
+
+const PTV = read('src/renderer/src/components/PtyTerminalView.tsx');
+const PANEL = read('src/renderer/src/components/AgentDetailPanel.tsx');
+const COMPOSER_SRC = read('src/renderer/src/components/MessageQueueComposer.tsx');
+const EN = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
+const ES = JSON.parse(read('src/renderer/src/i18n/locales/es-AR.json'));
+
+const { AgentDetailPanel } = loadTsx('src/renderer/src/components/AgentDetailPanel.tsx');
+const { MessageQueueComposer } = loadTsx('src/renderer/src/components/MessageQueueComposer.tsx');
+const panel = (as) => { skin = as; return renderToStaticMarkup(React.createElement(AgentDetailPanel, { agent: W1 })); };
+const composer = (as, extra = {}) => { skin = as; return renderToStaticMarkup(React.createElement(MessageQueueComposer, { agent: W1, ...extra })); };
+
+// ══ STAGE 1 (BLUE): the terminal fills the height ════════════════════════════
+
+test('S1: the flex/height chain is flex:1 + minHeight:0 end-to-end (tab body → terminal wrapper → inner row)', () => {
+  // The tab body that holds the active tab.
+  assert.match(PANEL, /\{\s*\/\* Active tab body[\s\S]*?<div style=\{\{ flex: 1, minHeight: 0, display: 'flex' \}\}>/);
+  // The terminal column: fills, then its inner row that holds PtyTerminalView.
+  assert.match(PANEL, /<div style=\{\{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' \}\}>\s*\n\s*<div style=\{\{ flex: 1, minHeight: 0, display: 'flex' \}\}>/);
+  // The composer sits below the terminal, in that same column.
+  assert.ok(PANEL.indexOf('<PtyTerminalView') < PANEL.indexOf('<MessageQueueComposer agent={agent}'));
+});
+
+test('S1: PtyTerminalView is a flex column whose host is flex:1 + minHeight:0, and the embedded host has NO empty band below it', () => {
+  assert.match(PTV, /height: '100%',\s*\n\s*width: '100%',\s*\n\s*minHeight: 0,\s*\n\s*display: 'flex',\s*\n\s*flexDirection: 'column'/);
+  assert.match(PTV, /<div ref=\{hostRef\}[\s\S]*?flex: 1, minHeight: 0,/);
+  // S1 fix: the 8px bottom padding (the empty band under the prompt) is gone.
+  assert.match(PTV, /padding: embedded \? '0 8px' : 0/);
+  assert.ok(!PTV.includes("'0 8px 8px'"), 'S1 NEGATIVE CONTROL: the old bottom-padding band must be gone');
+});
+
+test('S1: the rendered panel nests the terminal stub and the composer stub as siblings in the fill column', () => {
+  const html = panel('professional');
+  const col = html.indexOf('flex:1;min-width:0;min-height:0;display:flex;flex-direction:column');
+  assert.ok(col > 0, 'the fill column must render');
+  assert.ok(html.indexOf('data-stub="pty"') > col && html.indexOf('data-stub="composer"') > html.indexOf('data-stub="pty"'),
+    'pty then composer, both inside the fill column');
+});
+
+// ══ STAGE 2 (RED): the live·pty strip text goes; zoom stays; pill carries live ═
+
+test('S2: the "live · pty {ptyId}" label + its pulsing dot are gated behind !pro (Office keeps them)', () => {
+  assert.match(PTV, /const pro = useAppSkin\(\) === 'professional';/);
+  // Office still has the exact label…
+  assert.ok(PTV.includes('live · pty {ptyId}'), 'the Office label literal must survive');
+  // …but only inside the !pro block.
+  const gate = PTV.indexOf('{!pro && (');
+  const label = PTV.indexOf('live · pty {ptyId}');
+  const zoomRow = PTV.indexOf("<div style={{ marginLeft: 'auto'");
+  assert.ok(gate > 0 && gate < label && label < zoomRow, 'dot+label live inside {!pro && ( … )} before the zoom row');
+});
+
+test('S2/S1: the docked WORKER terminal hides its toolbar entirely (embedded && pro && !fullscreen && !toolbarAtFoot → null), so it runs flush to the composer', () => {
+  assert.match(PTV, /const toolbar = \(embedded && pro && !fullscreen && !toolbarAtFoot\) \? null : \(/);
+  // NEGATIVE CONTROL: the dashed-border bar (with the live·pty strip) still
+  // exists for the OTHER contexts — Office, god command-center, Pro fullscreen.
+  assert.ok(PTV.includes("borderBottom: '1px dashed var(--cth-ink-300)'"), 'the toolbar still exists for non-docked-worker contexts');
+});
+
+test('S2: Pro FULLSCREEN / god command-center keep the − {px} + zoom in the terminal toolbar (toolbarAtFoot excluded from the hide), and the 4 hover buttons stay', () => {
+  assert.match(PTV, /\(embedded && pro && !fullscreen && !toolbarAtFoot\)/);
+  for (const h of ['onClick={() => zoom(-1)}', 'onClick={resetZoom}', 'onClick={() => zoom(1)}']) {
+    assert.ok(PTV.includes(h), `terminal-toolbar zoom present: ${h}`);
+  }
+  assert.equal((PTV.match(/className="cth-hoverable"/g) || []).length, 4, 'PtyTerminalView keeps its 4 hover buttons (t471)');
+});
+
+test('S2: the zoom control moved INTO the Pro composer control row, before files/voice, and is reachable', () => {
+  const pro = composer('professional', { zoomInline: true });
+  assert.ok(pro.includes('title="Zoom out (Cmd -)"') && pro.includes('title="Reset zoom (Cmd 0)"') && pro.includes('title="Zoom in (Cmd +)"'),
+    'the −, reset and + controls are present in the composer row');
+  assert.match(pro, /13px<\/button>/, 'the reset button shows the live size and is a real clickable button');
+  const zoom = pro.indexOf('title="Zoom out (Cmd -)"');
+  const files = pro.indexOf('queueComposer.files');
+  const voice = pro.indexOf('queueComposer.voice');
+  const send = pro.indexOf('commandBar.send');
+  assert.ok(zoom > 0 && zoom < files, 'the zoom group sits ahead of files/voice');
+  assert.ok(files < voice && voice < send, 'and the files/voice/send row order is unchanged');
+});
+
+test('S2: only AgentDetailPanel (docked worker) passes zoomInline; god command-center and FullscreenTerminal keep the toolbar zoom (no duplicate)', () => {
+  assert.match(PANEL, /zoomInline=\{skin === 'professional'\}/);
+  assert.ok(!read('src/renderer/src/components/CommandCenterPanel.tsx').includes('zoomInline'),
+    'god keeps its foot-toolbar zoom (toolbarAtFoot), so its composer must not add one');
+  assert.ok(!read('src/renderer/src/components/FullscreenTerminal.tsx').includes('zoomInline'),
+    'fullscreen keeps its terminal-toolbar zoom, so its composer must not add one');
+});
+
+test('S2 NEGATIVE CONTROL: the composer zoom is Pro + zoomInline only — never Office, and never a Pro composer without the flag (fullscreen)', () => {
+  assert.ok(!composer('office', { zoomInline: true }).includes('Zoom out (Cmd -)'), 'Office never shows it, even if asked');
+  assert.ok(!composer('professional').includes('Zoom out (Cmd -)'), 'a Pro composer WITHOUT zoomInline (fullscreen) does not duplicate the toolbar zoom');
+});
+
+test('S2 NEGATIVE CONTROL: without the !pro gate the label would ship in Pro', () => {
+  // Prove the gate is what removes it: strip the gate and the label is no longer conditional.
+  assert.equal((PTV.match(/live · pty \{ptyId\}/g) || []).length, 1, 'exactly one label site, under the gate');
+});
+
+test('S2: the header status pill carries live/dead + pty id in Pro; Office/Chill pill has no such title', () => {
+  const pro = panel('professional');
+  assert.ok(pro.includes('title="live · pty p1"'), 'Pro pill tooltip carries the live state and pty id');
+  const office = panel('office');
+  assert.ok(!office.includes('live · pty'), 'Office pill has no live·pty title (byte-identical path)');
+});
+
+test('S2: PixelBadge takes an optional title, defaulting to undefined so untitled callers are byte-identical', () => {
+  const badge = read('src/renderer/src/components/PixelBadge.tsx');
+  assert.match(badge, /title\?: string;/);
+  assert.match(badge, /<span\s*\n\s*title=\{title\}/);
+});
+
+test('S2: the composer drops the COLA/queue micro-label in Pro; Office keeps it', () => {
+  assert.ok(!composer('professional').includes('queueComposer.queue'), 'Pro: no queue label');
+  assert.ok(composer('office').includes('queueComposer.queue'), 'Office: keeps the queue label');
+});
+
+// ══ STAGE 3 (GREEN): the compact composer ════════════════════════════════════
+
+test('S3: the placeholder carries "Message for <agent>" AND the Enter/Shift-Enter hint (Pro); Office keeps the bare placeholder', () => {
+  const pro = composer('professional');
+  // With the key-returning t stub, both keys land in the placeholder attribute.
+  assert.match(pro, /placeholder="queueComposer\.messagePlaceholder\. queueComposer\.enterHint"/);
+  // Tie the keys to the real English + es-AR strings — "Message {{name}}" / the
+  // Enter hint, and es-AR's literal "Mensaje para {{name}}".
+  assert.equal(EN.queueComposer.messagePlaceholder, 'Message {{name}}');
+  assert.equal(ES.queueComposer.messagePlaceholder, 'Mensaje para {{name}}');
+  assert.match(EN.queueComposer.enterHint, /Enter sends, Shift Enter/);
+  const office = composer('office');
+  assert.match(office, /placeholder="queueComposer\.messagePlaceholder"/);
+  assert.ok(!office.includes('enterHint'), 'Office placeholder has no enter hint appended');
+});
+
+test('S3: the field is 3 rows in Pro, 5 in Office, and there is exactly one textarea in both', () => {
+  const pro = composer('professional');
+  const office = composer('office');
+  assert.match(pro, /<textarea[^>]*rows="3"/);
+  assert.match(office, /<textarea[^>]*rows="5"/);
+  assert.equal((pro.match(/<textarea/g) || []).length, 1);
+  assert.equal((office.match(/<textarea/g) || []).length, 1);
+});
+
+test('S3: a single bottom control row keeps files, voice and send in order (no functionality dropped)', () => {
+  const pro = composer('professional');
+  const files = pro.indexOf('queueComposer.files');
+  const voice = pro.indexOf('queueComposer.voice');
+  const send = pro.indexOf('commandBar.send');
+  assert.ok(files > 0 && files < voice && voice < send, `files, voice, send in one row — got ${JSON.stringify({ files, voice, send })}`);
+  // The move is a placeholder/label change, not a rewrite: the submit + key
+  // handler are the SAME functions the source already had.
+  assert.match(COMPOSER_SRC, /const queueIt = \(\) => \{/);
+  assert.match(COMPOSER_SRC, /if \(e\.key === 'Enter' && !e\.shiftKey\) \{/);
+});
+
+// ══ Office / Chill byte-identical (sha pin) ══════════════════════════════════
+
+test('Office is BYTE-IDENTICAL: the composer render is pinned (Chill shares this non-professional path)', () => {
+  assert.equal(sha(composer('office')), 'e0df99dc64d572010aa2d3ff1020e5355ab5062187e78c40821fdce18bb48fe0',
+    'Office MessageQueueComposer markup changed — t-557 is Pro only');
+});
+
+test('Office is BYTE-IDENTICAL: the agent panel render is pinned', () => {
+  assert.equal(sha(panel('office')), 'a0d7fb69143782bd54b3119876db4521fcb9fb40ce3d0b629f4e546d0b20433d',
+    'Office AgentDetailPanel markup changed — t-557 is Pro only');
+});

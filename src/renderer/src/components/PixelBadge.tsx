@@ -16,6 +16,10 @@ export interface PixelBadgeProps {
   status: StatusKind;
   label?: string;
   style?: CSSProperties;
+  /** t-557 S2 (Pro): a hover tooltip on the pill — used by AgentDetailPanel's
+   *  header to carry the live/dead + pty-id info that left the terminal strip.
+   *  Undefined by default, so callers that don't set it render byte-identically. */
+  title?: string;
   /** t-511 (O3 agent chip): a plain colour dot, no pill/no text — for a
    *  context where the name sitting right beside it already reads the
    *  identity and only the STATE needs a glance. The usual pill's accessible
@@ -58,7 +62,7 @@ export const labelKeyByStatus: Record<StatusKind, string> = {
   typing:     'badge.typing'
 };
 
-export function PixelBadge({ status, label, style, dot }: PixelBadgeProps) {
+export function PixelBadge({ status, label, style, dot, title }: PixelBadgeProps) {
   const { t } = useTranslation();
   const key = labelKeyByStatus[status];
   const text = label ?? (key ? t(key) : status);
@@ -83,6 +87,7 @@ export function PixelBadge({ status, label, style, dot }: PixelBadgeProps) {
   }
   return (
     <span
+      title={title}
       style={{
         display: 'inline-flex',
         alignItems: 'center',

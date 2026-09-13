@@ -151,7 +151,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `commandCenter.restoreArchived`/`restoreArchivedTip`/`restoreArchivedFailed`/`archivedHideTip` (+4, same section).
   // 1490 → 1495 (t-550): Recover's "restart and continue" option,
   // `recoverAgent.continueLabel`/`continueEffect`/`continueNoSession`/`continueNoTranscript`/`continueRefused` (+5, same section).
-  assert.equal(EN_KEYS.length, 1495, 'the key count is pinned so a silent gain or loss is visible');
+  // 1495 → 1496 (t-557 S3): the Pro compact composer folds the Enter/Shift-Enter
+  // hint into the message placeholder, `queueComposer.enterHint` (+1, same section).
+  assert.equal(EN_KEYS.length, 1496, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 57, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

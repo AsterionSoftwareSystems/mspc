@@ -1447,6 +1447,7 @@
     "removeAttachment": "أزِل المرفق",
     "messagePlaceholder": "راسِل {{name}}",
     "busyPlaceholder": "{{name}} مشغول — أضِف رسالة إلى الطابور",
+    "enterHint": "‏Enter للإرسال، Shift Enter لسطر جديد.",
     "files": "ملفات",
     "collapse": "اطوِ هذه الرسالة",
     "showFull": "اعرض الرسالة كاملة",

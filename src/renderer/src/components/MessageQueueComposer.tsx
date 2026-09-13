@@ -8,13 +8,39 @@ import { whenVisible } from '@/hooks/whenVisible';
 import { clearTerminalDraft, dismissTerminalPicker, terminalAutomationBlockFor } from './terminalPool';
 import type { TerminalAutomationBlock } from './terminalAutomation';
 import { freeflowRecorder, useFreeflow } from '@/freeflow/recorder';
-import { useTerminalFontSize } from './terminalFontSize';
+import {
+  DEFAULT_TERMINAL_FONT_SIZE,
+  MAX_TERMINAL_FONT_SIZE,
+  MIN_TERMINAL_FONT_SIZE,
+  getTerminalFontSize,
+  setTerminalFontSize,
+  useTerminalFontSize
+} from './terminalFontSize';
 import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
 import { holdKeyVariant } from '@/i18n/platformCopy';
 import { useAppSkin } from '@/design/skin';
 
 const EMPTY_QUEUE: QueuedMessage[] = [];
+
+/** t-557 S2 (Pro docked): the terminal's zoom control moves here — same look as
+ *  PtyTerminalView's zoomBtnStyle, so the − {px} + reads identically wherever it
+ *  lands. */
+const zoomBtnStyle: CSSProperties = {
+  width: 18,
+  height: 18,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  fontFamily: 'var(--cth-font-ui)',
+  fontSize: 12,
+  lineHeight: 1,
+  color: 'var(--cth-ink-700)',
+  background: 'var(--cth-paper-100)',
+  border: '1px solid var(--cth-ink-300)',
+  cursor: 'pointer',
+  padding: 0
+};
 
 /** t-508 (Pro only): the same 0.5.2 micro-label as the Pro roster's section
  *  headers (FullscreenTerminal's PRO_MICRO_LABEL, sec-01/sec-19), so COLA reads
@@ -61,6 +87,12 @@ export interface MessageQueueComposerProps {
   /** t-541 (Pro): one control placed beside Send; FullscreenTerminal hands it
    *  "talk" for a focused worker (Nicolás's markup #2, G2). Office never passes it. */
   trailing?: ReactNode;
+  /** t-557 S2 (Pro docked): host the terminal's − {px} + font-size control as a
+   *  discreet left item in the control row. The docked callers (AgentDetailPanel,
+   *  CommandCenterPanel not-fullscreen) pass it, because their terminal hides its
+   *  own toolbar; FullscreenTerminal does NOT (its terminal keeps the toolbar
+   *  zoom), so the control is never duplicated. Office/Chill never see it. */
+  zoomInline?: boolean;
 }
 
 /**
@@ -68,7 +100,7 @@ export interface MessageQueueComposerProps {
  * messages park in a per-agent queue and are submitted to the agent's Claude
  * TUI one-by-one as soon as it goes idle (see useHive's flush loop).
  */
-export function MessageQueueComposer({ agent, trailing }: MessageQueueComposerProps) {
+export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQueueComposerProps) {
   const { t } = useTranslation();
   const rtl = useRtl();
   const skin = useAppSkin();
@@ -108,6 +140,15 @@ export function MessageQueueComposer({ agent, trailing }: MessageQueueComposerPr
   // agent's output does, at every zoom level.
   const composerFontSize = useTerminalFontSize();
   const composerLineHeight = Math.round(composerFontSize * 1.4);
+
+  // t-557 S2 (Pro docked): the − {px} + control moved off the terminal's toolbar
+  // into this composer's row. It writes the SAME shared font size the terminal
+  // reads, so the terminal and this box scale together. Keyboard Cmd +/-/0 keeps
+  // working through PtyTerminalView's own global listener (mounted right beside
+  // this composer), so no second key handler is added here.
+  const zoomFont = (delta: number) => setTerminalFontSize(getTerminalFontSize() + delta);
+  const resetZoomFont = () => setTerminalFontSize(DEFAULT_TERMINAL_FONT_SIZE);
+  const showInlineZoom = pro && !!zoomInline;
 
   const idle = agent.status === 'idle';
 
@@ -258,11 +299,15 @@ export function MessageQueueComposer({ agent, trailing }: MessageQueueComposerPr
       )}
       {/* Header: label, count, status, clear-all */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={pro ? PRO_MICRO_LABEL : {
+        {/* t-557 S2 (Pro): the "QUEUE" micro-label read as the composer card's own
+            title (the "composer" label in Nicolás's markup) — dropped in Pro. The
+            count badge, status hint and clear-all below are untouched. Office/Chill
+            keep the label (same literals as before → byte-identical). */}
+        {!pro && <span style={{
           fontFamily: 'var(--cth-font-display)',
           fontSize: 9, lineHeight: '12px',
           color: 'var(--cth-ink-700)'
-        }}>{t('queueComposer.queue')}</span>
+        }}>{t('queueComposer.queue')}</span>}
         {queue.length > 0 && (
           <span style={{
             fontSize: 11, padding: '1px 6px 0',
@@ -400,8 +445,16 @@ export function MessageQueueComposer({ agent, trailing }: MessageQueueComposerPr
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
           onPaste={onPaste}
-          rows={5}
-          placeholder={idle ? t('queueComposer.messagePlaceholder', { name: agent.name }) : t('queueComposer.busyPlaceholder', { name: agent.name })}
+          // t-557 S3 (Pro): the compact composer is 3 rows like 0.5.2; Office keeps 5.
+          rows={pro ? 3 : 5}
+          // t-557 S3 (Pro): "Message for <agent>" IS the field now — the
+          // Enter/Shift-Enter hint is folded into the same placeholder, so no
+          // separate label line is needed. Office/Chill keep the bare placeholder.
+          placeholder={idle
+            ? (pro
+                ? `${t('queueComposer.messagePlaceholder', { name: agent.name })}. ${t('queueComposer.enterHint')}`
+                : t('queueComposer.messagePlaceholder', { name: agent.name }))
+            : t('queueComposer.busyPlaceholder', { name: agent.name })}
           style={{
             width: '100%',
             resize: 'vertical',
@@ -409,7 +462,7 @@ export function MessageQueueComposer({ agent, trailing }: MessageQueueComposerPr
             // buttons) instead of a hardcoded 13px. On a large display the
             // terminal text scaled up while this box stayed tiny; box height is
             // derived from the same size so the visible line count is stable.
-            minHeight: composerLineHeight * 5 + 14,
+            minHeight: composerLineHeight * (pro ? 3 : 5) + 14,
             maxHeight: composerLineHeight * 18,
             padding: pro ? '2px 0' : '6px 8px',
             background: pro ? 'transparent' : 'var(--cth-paper-100)',
@@ -429,6 +482,33 @@ export function MessageQueueComposer({ agent, trailing }: MessageQueueComposerPr
             pushing Send off-screen. Pro (t-508, sec-19): attach + voice sit on
             the card's bottom-left edge and Send on its bottom-right. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, rowGap: 6, flexWrap: 'wrap', minWidth: 0 }}>
+          {/* t-557 S2 (Pro docked): the terminal's − {px} + font-size control, as a
+              discreet left item ahead of files/voice. Same shared font size + same
+              button look as the terminal toolbar it left. */}
+          {showInlineZoom && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <button
+                onClick={() => zoomFont(-1)}
+                disabled={composerFontSize <= MIN_TERMINAL_FONT_SIZE}
+                title="Zoom out (Cmd -)"
+                className="cth-hoverable"
+                style={zoomBtnStyle}
+              >−</button>
+              <button
+                onClick={resetZoomFont}
+                title="Reset zoom (Cmd 0)"
+                className="cth-hoverable"
+                style={{ ...zoomBtnStyle, width: 'auto', padding: '0 4px', minWidth: 28 }}
+              >{composerFontSize}px</button>
+              <button
+                onClick={() => zoomFont(1)}
+                disabled={composerFontSize >= MAX_TERMINAL_FONT_SIZE}
+                title="Zoom in (Cmd +)"
+                className="cth-hoverable"
+                style={zoomBtnStyle}
+              >+</button>
+            </div>
+          )}
           {!pro && <span style={{ flex: 1 }} />}
           <PixelButton variant="secondary" size="sm" onClick={pickFiles}>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>

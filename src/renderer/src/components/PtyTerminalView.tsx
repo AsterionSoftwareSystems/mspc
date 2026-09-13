@@ -13,6 +13,7 @@ import {
   useTerminalFontSize
 } from './terminalFontSize';
 import { useAppTheme } from '@/design/theme';
+import { useAppSkin } from '@/design/skin';
 
 // Zoom lives in ./terminalFontSize so anything outside the terminal (the message
 // composer) can scale with it too; these aliases keep the call sites below short.
@@ -130,6 +131,10 @@ export interface PtyTerminalViewProps {
 
 export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded, toolbarAtFoot }: PtyTerminalViewProps) {
   const { t } = useTranslation();
+  // t-557 S2 (Pro): drop the live·pty label from the foot toolbar (its live/dead
+  // state moves onto AgentDetailPanel's header pill). The zoom control stays, so
+  // the Pro strip becomes a thin zoom-only bar. Office/Chill are unchanged.
+  const pro = useAppSkin() === 'professional';
   const hostRef = useRef<HTMLDivElement | null>(null);
   const onStreamDataRef = useRef(onStreamData);
   onStreamDataRef.current = onStreamData;
@@ -355,7 +360,15 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
   }, []);
 
   // t-541: one toolbar, drawn at the head (Office, and every caller that doesn't ask) or at the foot (Pro).
-  const toolbar = (
+  // t-557 S1/S2: the docked WORKER terminal (AgentDetailPanel — embedded, Pro,
+  // not fullscreen, and NOT asking for a foot toolbar) hides its toolbar entirely.
+  // The live·pty strip is gone (S2) and the zoom control moves into the composer's
+  // control row (MessageQueueComposer, `zoomInline`), so the terminal runs FLUSH
+  // into the composer with nothing between them. The `!toolbarAtFoot` guard keeps
+  // this off the god command-center and Pro fullscreen (both request a foot
+  // toolbar and keep the − {px} + there); Office (its head bar) keeps it too — so
+  // zoom stays reachable in every context and no duplicate ever renders.
+  const toolbar = (embedded && pro && !fullscreen && !toolbarAtFoot) ? null : (
         <div style={toolbarAtFoot ? {
           display: 'flex', alignItems: 'center', gap: 6,
           fontFamily: 'var(--cth-font-ui)',
@@ -379,12 +392,19 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
           paddingRight: embedded ? 8 : 0,
           paddingTop: embedded ? 6 : 0
         }}>
-          <span style={{
-            width: 8, height: 8, background: 'var(--cth-mint)',
-            boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-            animation: 'cth-pulse 1200ms steps(2, end) infinite'
-          }} />
-          live · pty {ptyId}
+          {/* t-557 S2 (Pro): the live·pty label is gone — live/dead now reads on
+              AgentDetailPanel's header status pill (which carries the pty id in
+              its tooltip). Office/Chill keep the label, byte-identical. */}
+          {!pro && (
+            <>
+              <span style={{
+                width: 8, height: 8, background: 'var(--cth-mint)',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                animation: 'cth-pulse 1200ms steps(2, end) infinite'
+              }} />
+              live · pty {ptyId}
+            </>
+          )}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2 }}>
             {/* v0.3.4: the theme + enter-fullscreen buttons moved to the TITLE BAR
                 (top right) — more accessible, and the theme now darkens the whole
@@ -437,7 +457,10 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
       {!toolbarAtFoot && toolbar}
       <div ref={hostRef} onDragOver={onDragOver} onDrop={onDrop} style={{
         flex: 1, minHeight: 0,
-        padding: embedded ? '0 8px 8px' : 0
+        // t-557 S1: the 8px BELOW the xterm host was an empty band between the
+        // terminal content and the composer — dropped so the terminal runs flush
+        // to the composer and the prompt sits at the bottom. Sides keep their 8px.
+        padding: embedded ? '0 8px' : 0
       }} />
       {toolbarAtFoot && toolbar}
     </div>

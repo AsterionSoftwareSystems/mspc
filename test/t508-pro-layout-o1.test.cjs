@@ -191,9 +191,12 @@ test('t-508 Pro: the composer is one soft card holding COLA, the field and every
   assert.equal(PRO.mq.split('border-radius:var(--cth-radius-sm)').length - 1, 1, 'exactly ONE card');
   const card = PRO.mq.slice(PRO.mq.lastIndexOf('<div', at));
   assert.match(card.slice(0, card.indexOf('>')), /background:var\(--cth-surface-card\);box-shadow:inset 0 0 0 1px var\(--cth-border-hairline\)/, 't-505 card tokens');
-  for (const k of [`<span style="${MICRO}">queueComposer.queue</span>`, '<textarea', 'queueComposer.files', 'queueComposer.voice', 'commandBar.send']) {
+  // t-557 S2 drops the COLA micro-label in Pro; the field + every action remain.
+  for (const k of ['<textarea', 'queueComposer.files', 'queueComposer.voice', 'commandBar.send']) {
     assert.ok(card.includes(k), `inside the card: ${k}`);
   }
+  assert.ok(!card.includes(`<span style="${MICRO}">queueComposer.queue</span>`),
+    't-557 S2: the COLA/queue micro-label is gone in Pro');
   assert.doesNotMatch(card.match(/<textarea[^>]*>/)[0], /class="cth-input"/, 'the field drops its own ring inside the card');
 });
 
@@ -215,9 +218,12 @@ test('t-508 Pro: files + voice on the card\'s bottom-left edge, send on its bott
 
 test('t-508: Pro removes nothing: every label, tooltip and control Office renders is still there', () => {
   const keys = (s) => new Set(s.match(/\b[a-zA-Z]+\.[a-zA-Z]+\b/g));
+  // t-557 S2 intentionally drops ONE label in Pro — the COLA/queue micro-label;
+  // everything else Office renders must still be present in Pro.
+  const REMOVED_IN_PRO = new Set(['queueComposer.queue']);
   for (const part of ['ft', 'mq']) {
     const pro = keys(PRO[part]);
-    assert.deepEqual([...keys(OFFICE[part])].filter((k) => !pro.has(k)), [], `${part}: keys Office shows and Pro lost`);
+    assert.deepEqual([...keys(OFFICE[part])].filter((k) => !pro.has(k) && !REMOVED_IN_PRO.has(k)), [], `${part}: keys Office shows and Pro lost`);
   }
   const count = (s, tag) => s.split(tag).length - 1;
   assert.equal(count(PRO.mq, '<button'), count(OFFICE.mq, '<button'), 'the composer keeps every button');

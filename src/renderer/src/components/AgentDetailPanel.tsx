@@ -176,7 +176,15 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
             display: 'flex', gap: 6, alignItems: 'center', marginTop: 1,
             minWidth: 0, overflow: 'hidden'
           }}>
-            <PixelBadge status={agent.status} />
+            {/* t-557 S2 (Pro): the terminal's live·pty strip lost its label; its
+                live/dead state (and the pty id) now reads here on the header pill.
+                Office/Chill pass no title, so their pill is byte-identical. */}
+            <PixelBadge
+              status={agent.status}
+              title={skin === 'professional'
+                ? (isReal ? `live · pty ${agent.ptyId}` : 'dead — no live session')
+                : undefined}
+            />
             <span style={{
               fontSize: 12, color: 'var(--cth-ink-500)',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
@@ -299,7 +307,9 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
                   embedded
                 />
               </div>
-              <MessageQueueComposer agent={agent} />
+              {/* t-557 S2 (Pro): this docked terminal hides its own toolbar, so the
+                  font-size control rides in the composer's control row instead. */}
+              <MessageQueueComposer agent={agent} zoomInline={skin === 'professional'} />
             </div>
             )
           ) : (

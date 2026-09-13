@@ -1447,6 +1447,7 @@
     "removeAttachment": "Remove attachment",
     "messagePlaceholder": "Message {{name}}",
     "busyPlaceholder": "{{name}} is busy — queue a message",
+    "enterHint": "Enter sends, Shift Enter for a new line.",
     "files": "files",
     "collapse": "Collapse this message",
     "showFull": "Show the full message",
