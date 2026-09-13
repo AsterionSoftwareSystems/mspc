@@ -23,7 +23,7 @@ export const DROP_TAGS = [
 /** t-556d: lines whose ORIGIN is the voice SDK never pass on, whatever they say. Its logger
  *  (agents-core getLogger: error/warn = console.error/warn) cannot be injected, and several
  *  paths interpolate tool arguments (dictated text). The build names that chunk voice-sdk-*
- *  (electron.vite.config.ts manualChunks); in dev, vite's pre-bundle is @openai_agents-*. */
+ *  (electron.vite.config.ts chunkFileNames); in dev, vite's pre-bundle is @openai_agents-*. */
 export const SDK_SOURCE = /voice-sdk-|@openai[/_]agents/;
 
 export function createConsoleForwarder(

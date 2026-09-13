@@ -74,11 +74,13 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/renderer/index.html') },
-        // t-556d: the voice SDK (@openai/agents-*) always lands in its own lazy chunk,
-        // voice-sdk-*, so main tells its console lines apart by ORIGIN (rendererConsole.ts)
-        // and keeps dictated text out of the run log without matching the SDK's text.
+        // t-556d: every chunk holding a voice SDK module (@openai/agents-*) is NAMED voice-sdk-*,
+        // so main tells its console lines apart by ORIGIN (rendererConsole.ts) and keeps dictated
+        // text out of the run log without matching the SDK's text. Naming only: rollup's split is
+        // unchanged, so the SDK stays lazy (t-385). Not manualChunks: it pulled vite's preload
+        // helper into the SDK chunk, and index then imported (and preloaded) it at boot.
         output: {
-          manualChunks: (id: string) => (/[\\/]node_modules[\\/]@openai[\\/]agents-/.test(id) ? 'voice-sdk' : undefined)
+          chunkFileNames: (chunk: { moduleIds: string[] }) => (chunk.moduleIds.some((id) => /[\\/]node_modules[\\/]@openai[\\/]agents-/.test(id)) ? 'assets/voice-sdk-[hash].js' : 'assets/[name]-[hash].js')
         }
       }
     },
