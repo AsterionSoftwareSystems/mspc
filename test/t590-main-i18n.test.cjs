@@ -25,7 +25,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const loadTs = require('./load-ts.cjs');
@@ -99,25 +98,37 @@ test('t590: {{godName}} (and any {{var}}) interpolates from vars; unknowns are l
   );
 });
 
+// ─── the English fallback, on a synthetic tree ────────────────────────────────
+test('t590: a key missing from the current language falls back to English', () => {
+  // The shipped locales can never exercise this step — parity guarantees every
+  // real key exists in every language, so `resolve` would find it in the current
+  // one and English would never be reached. Drive the fallback directly on a
+  // hand-built tree where es-AR is genuinely missing the key.
+  const tree = {
+    en: { common: { cancel: 'Cancel', onlyEn: 'English only' } },
+    'es-AR': { common: { cancel: 'Cancelar' } }   // no `onlyEn` here
+  };
+  assert.equal(i18n.resolve(tree, 'es-AR', 'common.cancel'), 'Cancelar', 'present in es-AR → es-AR wins');
+  assert.equal(i18n.resolve(tree, 'es-AR', 'common.onlyEn'), 'English only', 'missing in es-AR → English fills in');
+  assert.equal(i18n.resolve(tree, 'es-AR', 'common.nowhere'), 'common.nowhere', 'in no locale → the key itself');
+  // A language the tree does not carry at all still resolves via English.
+  assert.equal(i18n.resolve(tree, 'zh-CN', 'common.cancel'), 'Cancel', 'unknown language → English');
+});
+
 // ─── packaging / path: main can actually GET the JSONs in a built app ─────────
 test('t590: the locale JSONs are inlined into the built main bundle (packaged path)', () => {
   const built = path.join(root, 'out', 'main', 'index.js');
 
-  // Prefer grepping an existing build. Only build if one is missing — a full
-  // electron-vite build is minutes long, and CI/`npm run build` produces this
-  // artifact anyway. (In a sandbox that forbids writes under the repo the build
-  // cannot run; a pre-built out/main/index.js is what this asserts against.)
-  if (!fs.existsSync(built)) {
-    try {
-      execFileSync('npx', ['electron-vite', 'build'], { cwd: root, stdio: 'inherit', timeout: 10 * 60 * 1000 });
-    } catch (e) {
-      // Can't build here (sandbox / no toolchain): don't fail the mechanism
-      // suite for it. The value-level assertions above already proved main
-      // resolves the strings; packaging is proven when a build exists.
-      test.skip(`no out/main/index.js and build unavailable: ${e.message}`);
-      return;
-    }
-  }
+  // Assert against a pre-built bundle; never build inside the suite. A full
+  // electron-vite build is minutes long, would race the other test files that
+  // read out/ while it is half-written, and a failed build here used to call the
+  // GLOBAL test.skip — which in node:test registers a NEW skipped test while THIS
+  // one passes silently. `npm run build` / CI produce this artifact; mirror the
+  // repo convention (userdata-isolation.test.cjs) and fail loudly if it is absent.
+  assert.ok(
+    fs.existsSync(built),
+    'out/main/index.js is missing — run `npm run build` first; this pin measures the compiled bundle'
+  );
 
   const bundle = fs.readFileSync(built, 'utf8');
   // The distinctive es-AR value proves it was THAT JSON that got inlined, not

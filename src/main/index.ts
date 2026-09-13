@@ -3906,7 +3906,7 @@ ipcMain.on('roster:readSync', (evt) => { evt.returnValue = roster.read(); });
 ipcMain.on('config:homeSync', (evt) => { evt.returnValue = readConfig().harnessHome ?? null; });
 // The UI language lives in the renderer's localStorage, not config — so main is
 // TOLD it (i18n bootstrap on init + on every change) rather than reading it.
-ipcMain.on('app:setLanguage', (_evt, lng) => setMainLanguage(typeof lng === 'string' ? lng : 'en'));
+ipcMain.on('app:setLanguage', (_evt, lng) => setMainLanguage(lng));
 ipcMain.handle('roster:read', () => roster.read());
 ipcMain.handle('roster:write', (_evt, snap: unknown) => roster.write(snap));
 

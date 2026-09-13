@@ -47,7 +47,7 @@ let current = FALLBACK;
  * it was), so a stray or future value from the renderer can never blank the UI —
  * it degrades to the last good language, and 'en' at worst.
  */
-export function setMainLanguage(lng: string): void {
+export function setMainLanguage(lng: unknown): void {
   if (typeof lng === 'string' && Object.prototype.hasOwnProperty.call(RESOURCES, lng)) {
     current = lng;
   }
@@ -77,11 +77,24 @@ function interpolate(template: string, vars?: Record<string, string | number>): 
 }
 
 /**
+ * The raw fallback chain, with no interpolation: current language first, then
+ * English, then — if English hasn't got it either — the key itself, so a mistyped
+ * key surfaces visibly rather than as an empty string.
+ *
+ * Pure and parameterised over the resource map so the fallback can be tested
+ * directly on a synthetic tree (a key present only in `en`), instead of only
+ * through the shipped locales, where parity guarantees every real key exists in
+ * every language and the English step can never actually fire.
+ */
+export function resolve(resources: Record<string, unknown>, lng: string, key: string): string {
+  const hit = lookup(resources[lng], key) ?? lookup(resources[FALLBACK], key);
+  return hit === null ? key : hit;
+}
+
+/**
  * Resolve a UI string in the current language.
  *
- * Missing keys fall back exactly like the renderer's i18next: the current
- * language first, then English, then — if English hasn't got it either — the key
- * itself, so a mistyped key surfaces visibly rather than as an empty string.
+ * Missing keys fall back exactly like the renderer's i18next (see `resolve`).
  *
  * `{{godName}}` follows the renderer's convention: pass it in `vars` and it is
  * substituted like any other variable. (The renderer supplies it as an i18next
@@ -89,7 +102,5 @@ function interpolate(template: string, vars?: Record<string, string | number>): 
  * live name passes it here.)
  */
 export function mainT(key: string, vars?: Record<string, string | number>): string {
-  const hit = lookup(RESOURCES[current], key) ?? lookup(RESOURCES[FALLBACK], key);
-  if (hit === null) return key;
-  return interpolate(hit, vars);
+  return interpolate(resolve(RESOURCES, current, key), vars);
 }
