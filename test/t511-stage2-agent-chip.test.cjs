@@ -94,7 +94,8 @@ const PRE_STAGE2_RIGHT_CONTROLS_SHA256 = '0f268c3fbe542ba28e417c5e2446e6fa342d11
 
 test('t511 stage2: the right-side controls (auto + IDE + t-528\'s roster toggle) match the current baseline', () => {
   const marker = "{/* v0.3.4: floor-wide auto-delivery lives HERE";
-  const closeMarker = '\n      </div>\n\n      {/* t-511 stage 1';
+  // t-551: the header is wrapped in `{!automationsView && (...)}`, so `)}` follows its close; the slice (and its pin) is unchanged.
+  const closeMarker = '\n      </div>\n      )}\n\n      {/* t-511 stage 1';
   const newSlice = src.slice(src.indexOf(marker), src.indexOf(closeMarker));
   assert.equal(sha256(newSlice), PRE_STAGE2_RIGHT_CONTROLS_SHA256,
     'auto/IDE/roster-toggle cluster must be byte-identical to the t-528 baseline — never touched by this stage');

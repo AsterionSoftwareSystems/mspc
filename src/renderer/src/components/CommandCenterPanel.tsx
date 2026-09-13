@@ -221,6 +221,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
     return t(`commandCenter.screenSubtitle.${tab}`);
   };
 
+  // t-551 (Nicolás's markup): under Pro the Triggers tab IS the Automations screen, and its own
+  // title + filter row is the page header. The agent strip and the legacy "Triggers / N endpoints"
+  // title are not drawn there; every other tab, and Office on every tab, keeps both (recover… included).
+  const automationsView = skin === 'professional' && tab === 'triggers';
+
   return (
     <PixelPanel
       variant="default"
@@ -228,6 +233,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
       style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: 0, overflow: 'hidden' }}
     >
       {/* Header */}
+      {!automationsView && (
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8,
         padding: '6px 8px', background: 'var(--cth-cream-100)',
@@ -329,6 +335,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
           {recovering && <RecoverAgentModal agent={agent} onClose={() => setRecovering(false)} />}
         </div>
       </div>
+      )}
 
       {/* t-511 stage 1 (O3, Pro only): a per-screen title, coexisting with the
           header above rather than replacing anything in it yet (later stages
@@ -338,7 +345,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
           stage-1 boundary. Office is untouched (skin gate); with tab='terminal'
           this renders nothing, so that screen (in either skin) stays exactly
           as it was before this stage — see test/t511-stage1-screen-title.test.cjs. */}
-      {skin === 'professional' && tab !== 'terminal' && (
+      {skin === 'professional' && tab !== 'terminal' && !automationsView && (
         <div style={{ padding: '10px 8px 2px', flexShrink: 0 }}>
           <div style={{
             fontFamily: 'var(--cth-font-display)', fontSize: 14, lineHeight: '20px',

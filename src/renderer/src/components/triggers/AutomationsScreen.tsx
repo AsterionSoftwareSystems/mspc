@@ -207,9 +207,10 @@ export function AutomationsScreen() {
           Two columns that wrap to one (the editor under the list) in a narrow panel. */}
       <div data-automations-body style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 }}>
         <div data-automations-list style={{ flex: '1 1 300px', minWidth: 0 }}>
-          {shows('scheduled') && schedules.missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}
-          {shows('context') && !context.cfg && <Muted>{t('contextSection.loading')}</Muted>}
-          {shows('webhooks') && webhooks.hooks.length === 0 && <Muted>{t('webhooksSection.noEndpoints')}</Muted>}
+          {/* t-551: an empty state only when the list is truly empty ("No endpoints yet." stood over a full list). */}
+          {rows.length === 0 && shows('scheduled') && schedules.missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}
+          {rows.length === 0 && shows('context') && !context.cfg && <Muted>{t('contextSection.loading')}</Muted>}
+          {rows.length === 0 && shows('webhooks') && webhooks.hooks.length === 0 && <Muted>{t('webhooksSection.noEndpoints')}</Muted>}
           {rows.map((r) => {
             const sel = selected?.key === r.key;
             return (

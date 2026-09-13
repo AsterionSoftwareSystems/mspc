@@ -48,7 +48,8 @@ test('t511 stage1: the new screen-title block exists', () => {
 // Slice from the guard itself (not the comment above it — t-493's own lesson:
 // slicing from a comment false-positives "must not appear" checks that are
 // really about the comment's prose, not the code).
-const guardIdx = src.indexOf("{skin === 'professional' && tab !== 'terminal' && (", markerIdx);
+// t-551: the guard gained `&& !automationsView` (the Pro Automations screen draws its own header).
+const guardIdx = src.indexOf("{skin === 'professional' && tab !== 'terminal' && !automationsView && (", markerIdx);
 const blockEnd = src.indexOf('\n      )}\n', guardIdx) + '\n      )}\n'.length;
 const block = src.slice(guardIdx, blockEnd);
 
@@ -126,7 +127,8 @@ test('t511 stage1 NEGATIVE CONTROL: removing the tab!==terminal guard leaves no 
 test('t511 stage1: the new block sits as a sibling AFTER the header div closes, never nested inside it', () => {
   // Never nested inside any per-tab conditional, so it cannot affect any
   // OTHER branch's markup — only its own two clauses gate it.
-  const headerCloseIdx = src.lastIndexOf('</div>\n      </div>\n\n', guardIdx);
+  // t-551: the header is now wrapped in `{!automationsView && (...)}`, so its close is followed by `)}`.
+  const headerCloseIdx = src.lastIndexOf('</div>\n      </div>\n      )}\n\n', guardIdx);
   assert.ok(headerCloseIdx !== -1 && headerCloseIdx < guardIdx,
     'the block must sit as a sibling AFTER the header div closes, never nested inside it');
   const nextMarkerIdx = src.indexOf('{/* THE LAST CENTIMETRE', blockEnd - 1);
@@ -145,7 +147,9 @@ test('t511 stage1: the new block sits as a sibling AFTER the header div closes, 
 
 // Updated for stage 3: the subtitle line is now `{screenSubtitle()}` instead
 // of the raw template literal (see the superseded test above).
-const STAGE1_BLOCK_SHA256 = 'fc52aa8678fad9a9a5c7a656f81afff70ed802913f6bce7e13ad9f886b34d920';
+// t-551: re-pinned deliberately. The block differs from the previous pin ONLY by the guard's
+// added `&& !automationsView` clause (removing that clause gives back the old bytes exactly).
+const STAGE1_BLOCK_SHA256 = 'eba3ace8ea3036ec51b1b535b4e8fb18c6c710d78346e42e74f3f64fb73104e8';
 
 test('t511 stage1: the block itself has not silently drifted from what was committed', () => {
   assert.equal(sha256(block), STAGE1_BLOCK_SHA256,
