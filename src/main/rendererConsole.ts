@@ -14,7 +14,11 @@ export const MAX_LEN = 400;
 
 /** Lines never passed on. The voice actions log their raw args and spoken text on purpose
  *  (realtime/actions.ts), which can carry a dictated message: devtools only (Kelly, 3f772df). */
-export const DROP_TAGS = ['[realtime-action]'];
+export const DROP_TAGS = [
+  '[realtime-action]',
+  // t-556c: the voice SDK's own logger (@openai/agents-realtime) logs the tool call here.
+  'Error parsing tool call item'
+];
 
 export function createConsoleForwarder(
   write: (line: string) => void,
