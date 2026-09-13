@@ -121,11 +121,14 @@ test('wiring: main probes the home BEFORE the boot bootstrap and serves it; the 
   assert.match(main, /ipcMain\.handle\('hive:startupProbe', \(\) => \{/);
   assert.match(code('src/preload/index.ts'), /hiveStartupProbe: \(\)[^\n]*\n\s*ipcRenderer\.invoke\('hive:startupProbe'\)/);
   const app = code('src/renderer/src/App.tsx');
-  assert.match(app, /return null;\s*\}\);/, 'hiveOpened starts undecided (null)');
+  // t-564: hiveOpened is now unconditionally null on the first render — the SKIP_PICKER_ONCE
+  // fast path moved into `skipStartupProbe` so the hive-lock check still runs even right
+  // after a switch-relaunch (see the t564 wiring tests for that path in full).
+  assert.match(app, /const \[hiveOpened, setHiveOpened\] = useState<boolean \| null>\(null\);/, 'hiveOpened starts undecided (null)');
   assert.match(app, /runStartupHive\(config\.hiveAtStartup, config\.harnessHome,/);
   assert.match(app, /if \(hiveOpened === null\) \{\s*return <div/, 'nothing (no picker) is drawn while deciding');
   assert.match(app, /hiveOpened !== false \|\| bootLogged\.current\.picker/, 'hive-picker-open is logged only when the picker really shows');
-  assert.match(app, /if \(!hiveOpened\) \{\s*return <HivePicker/);
+  assert.match(app, /if \(!hiveOpened\) \{\s*return \(\s*<HivePicker/);
 });
 
 test('Settings: one "Hive at startup" row, i18n in every locale', () => {

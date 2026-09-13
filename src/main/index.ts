@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Menu, po
 import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
 import { createQuitGuard } from './quitGuard';
-import { resolveAppIdentity } from './appIdentity';
+import { resolveAppIdentity, UPSTREAM_APP_NAME } from './appIdentity';
 import { createConsoleForwarder, isBootEventKind } from './rendererConsole';
 import { probeHive } from './startupHive';
 import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup';
@@ -44,7 +44,7 @@ import {
   addWorktree, removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
-import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask } from './hive';
+import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
 import { HookServer } from './hooks';
 import { UsageWindowStore, usageLineText } from './usageWindows';
 import type { AgentPlanFacts } from './hive';
@@ -3672,6 +3672,7 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
   try { stopEphemeralWorkerWatcher(); } catch (e) { console.error('[changeHome] stopWorkerWatcher:', e); }
   try { integrationBroker.stop(); } catch (e) { console.error('[changeHome] broker.stop:', e); }
   try { hive.stopRouter(); } catch (e) { console.error('[changeHome] stopRouter:', e); }
+  try { hive.releaseLock(); } catch (e) { console.error('[changeHome] hive.releaseLock:', e); } // t-564: free the OLD home; bootstrapHiveServices acquires the new (or, on a failed move, the same) one fresh
   try { hookServer.stop(); } catch (e) { console.error('[changeHome] hookServer.stop:', e); }
   try { stopSlackServer(); } catch (e) { console.error('[changeHome] slack.stop:', e); }
   try { stopWebhookServer(); } catch (e) { console.error('[changeHome] webhook.stop:', e); }
@@ -3953,6 +3954,13 @@ ipcMain.handle('hive:startupProbe', () => {
   const pref = normalizeHiveAtStartup(readConfig().hiveAtStartup);
   return { current: startupHomeProbe, pinned: pref.mode === 'hive' ? probeHive(pref.home) : null };
 });
+/** t-564: is the CURRENT home's hive lock ours? Re-attempts every call (never just a
+ *  cached read) — `bootstrapHiveServices()` is idempotent once already held, so the
+ *  common case is a one-line no-op; a still-refused hive is retried fresh, which is
+ *  exactly what "Try again" on the locked screen needs, and it is also the FIRST check
+ *  the renderer makes (the boot-time attempt at app.whenReady already ran, but this is
+ *  what tells the renderer, and what post-relaunch "skip the picker once" waits on). */
+ipcMain.handle('hive:lockStatus', (): HiveOpenGate => bootstrapHiveServices());
 ipcMain.handle('hive:bootEvent', (_evt, kind: unknown) => {
   if (!isBootEventKind(kind)) return { ok: false };
   try { hive.appendLog({ kind }); } catch { /* hive off */ }
@@ -4248,6 +4256,7 @@ function teardownAndQuit(): void {
   try { stopEphemeralWorkerWatcher(); } catch (e) { console.error('[quit] stopWorkerWatcher:', e); }
   try { integrationBroker.stop(); } catch (e) { console.error('[quit] broker.stop:', e); }
   try { hive.stopRouter(); } catch (e) { console.error('[quit] stopRouter:', e); }
+  try { hive.releaseLock(); } catch (e) { console.error('[quit] hive.releaseLock:', e); } // t-564: free the hive for the next opener
   try { hookServer.stop(); } catch (e) { console.error('[quit] hookServer.stop:', e); }
   try { telemetry.stop(); } catch (e) { console.error('[quit] telemetry.stop:', e); }
   try { stopSlackServer(); } catch (e) { console.error('[quit] slack.stop:', e); }
@@ -5537,12 +5546,39 @@ ipcMain.handle('workers:stop', (_evt, workerId: string): { ok: boolean; error?: 
   return { ok: true };
 });
 
+/** t-564: the shared legacy identity's userData dir (0.4.6 / a Kimi-launcher AppImage /
+ *  any pre-t-564 packaged MSPC — all one identity, see appIdentity.ts). Read-only: this
+ *  app only ever reads its config.json + SingletonLock to detect it, never writes here.
+ *  `HIVE_LOCK_LEGACY_CFG_DIR` is a test-only override (same pattern as config.ts's
+ *  `CTH_TEST_CONFIG_DIR`) so a test can point this at a throwaway fixture folder. */
+function legacyCfgDir(): string {
+  return process.env.HIVE_LOCK_LEGACY_CFG_DIR ?? join(app.getPath('appData'), UPSTREAM_APP_NAME);
+}
+
 /** Start every hive-bound background service against the current harnessHome.
- *  Called on boot, and again to recover in place if a folder-change copy fails
- *  (config:changeHome tears these down before copying). No-op without a home. */
-function bootstrapHiveServices(): void {
-  if (!hive.enabled()) return;
+ *  Called on boot, again to recover in place if a folder-change copy fails
+ *  (config:changeHome tears these down before copying), and again from the renderer's
+ *  `hive:lockStatus` query (the initial check AND every "Try again") — t-564 made this
+ *  idempotent (`hive.holdsLock()`) specifically so that repeat call is always safe: once
+ *  already bootstrapped this session, it is a one-line no-op, never a second service start.
+ *  No-op (well, gate-only) without a home. */
+function bootstrapHiveServices(): HiveOpenGate {
+  if (!hive.enabled()) return { ok: true };
+  if (hive.holdsLock()) return { ok: true };
+  const gate = hive.acquireLock({
+    legacyCfgDir: legacyCfgDir(),
+    appIdentity: appIdentity.name,
+    isolated: appIdentity.isolated,
+    version: app.getVersion()
+  });
+  if (!gate.ok) {
+    console.log('[hive] lock refused:', gate.reason);
+    return gate;
+  }
   hive.ensureHive();
+  if (gate.reclaimed) {
+    hive.appendLog({ kind: 'hive-lock-reclaimed', reason: gate.reclaimed.reason, previousPid: gate.reclaimed.previousPid });
+  }
   // Tell the hive what it is running inside, BEFORE anything spawns: the prompt
   // builder reads this, so an agent spawned earlier would never learn it.
   hive.setRuntimeInfo({ version: app.getVersion(), packaged: app.isPackaged, appPath: app.getAppPath() });
@@ -5600,6 +5636,7 @@ function bootstrapHiveServices(): void {
   reflector.start(); // bound oversized memory.md files on a timer (no-op until threshold)
 
   armAlwaysOnBeats();
+  return { ok: true };
 }
 
 /** Cadence of the worker inbox-wake watchdog (#151). Well under the renderer's

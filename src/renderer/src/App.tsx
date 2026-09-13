@@ -16,7 +16,8 @@ import { AddAgentModal } from '@/components/AddAgentModal';
 import { MichaelBooting } from '@/components/MichaelBooting';
 import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { HivePicker } from '@/components/HivePicker';
-import { runStartupHive } from '@shared/hiveAtStartup';
+import { runStartupHive, checkHiveLockOnly } from '@shared/hiveAtStartup';
+import type { HiveOpenGate } from '@shared/hiveLock';
 import { QuitWarningModal, type ClosingTimeState } from '@/components/QuitWarningModal';
 import { RecoverHost } from '@/components/RecoverAgentModal';
 import { CompletionToast } from '@/realtime/CompletionToast';
@@ -97,20 +98,26 @@ export function App() {
   const setIdeOpen = useStore(s => s.setIdeOpen);
 
   const [config, setConfig] = useState<HarnessConfig | null>(null);
-  // Whether the user has passed the launch-time hive picker this session. Starts
-  // true (skip the picker) right after a hive SWITCH — changeHome relaunches and
-  // leaves a one-shot localStorage flag so we don't bounce back onto the picker for
-  // the hive we just chose. Also set true on onboarding completion (below).
-  const [hiveOpened, setHiveOpened] = useState<boolean | null>(() => {
+  // Whether the user has passed the launch-time hive picker this session. Undecided
+  // (null) until the startup effect below resolves it — it always ends in true (open)
+  // or false (picker), never left synchronously true, because t-564 added a hive-lock
+  // check that must run even on the fast "we just switched here" path (skipStartupProbe).
+  const [hiveOpened, setHiveOpened] = useState<boolean | null>(null);
+  /** t-564: set only when hiveOpened lands on false BECAUSE the hive is locked by
+   *  another app instance (vs. the ordinary "no home configured"/"ask" picker reasons) —
+   *  HivePicker shows the dedicated locked screen when this is non-null. */
+  const [hiveLockGate, setHiveLockGate] = useState<HiveOpenGate | null>(null);
+  // t-560: right after a hive SWITCH, changeHome relaunches and leaves a one-shot
+  // localStorage flag so the startup effect below skips decideStartupHive's probe (we
+  // already know the answer is 'open') — but it must still run the t-564 lock check.
+  const [skipStartupProbe] = useState<boolean>(() => {
     try {
       if (window.localStorage.getItem('cth.skipHivePickerOnce')) {
         window.localStorage.removeItem('cth.skipHivePickerOnce');
         return true;
       }
-    } catch { /* localStorage unavailable — decide below */ }
-    // t-560: otherwise undecided (null) until the config is in: runStartupHive (below)
-    // opens the last hive, the one saved in Settings → Hive at startup, or the picker.
-    return null;
+    } catch { /* localStorage unavailable */ }
+    return false;
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Which tab Settings opens on. Set by a `cth:open-settings` deep link, reset
@@ -302,14 +309,37 @@ export function App() {
   useEffect(() => {
     if (!config?.onboardingComplete || hiveOpened !== null || startupDecided.current) return;
     startupDecided.current = true;
+    // t-564: right after a switch-relaunch, skip decideStartupHive's probe (we already
+    // know the answer) but still run the lock check — a hive that's locked must show the
+    // locked screen, not the normal app shell over a hive that will silently no-op.
+    if (skipStartupProbe) {
+      void checkHiveLockOnly({ lockStatus: () => window.cth.hiveLockStatus() }).then((r) => {
+        if (r === 'locked') {
+          void window.cth.hiveLockStatus().then(setHiveLockGate).catch(() => {});
+          setHiveOpened(false);
+          return;
+        }
+        setHiveOpened(true);
+      });
+      return;
+    }
     let storage: Storage | null = null;
     try { storage = window.localStorage; } catch { /* no storage: a switch shows the picker once */ }
     void runStartupHive(config.hiveAtStartup, config.harnessHome, {
       probe: () => window.cth.hiveStartupProbe(),
+      lockStatus: () => window.cth.hiveLockStatus(),
       changeHome: (home, mode) => window.cth.changeHome(home, mode),
       storage
-    }).then((r) => { if (r !== 'switching') setHiveOpened(r === 'open'); });
-  }, [config?.onboardingComplete, hiveOpened]);
+    }).then((r) => {
+      if (r === 'switching') return;
+      if (r === 'locked') {
+        void window.cth.hiveLockStatus().then(setHiveLockGate).catch(() => {});
+        setHiveOpened(false);
+        return;
+      }
+      setHiveOpened(r === 'open');
+    });
+  }, [config?.onboardingComplete, hiveOpened, skipStartupProbe]);
 
   // Re-apply the persisted focus-mode preference as the roster fills in.
   //
@@ -363,7 +393,19 @@ export function App() {
     return <div style={{ width: '100vw', height: '100vh', background: 'var(--cth-cream-100)' }} />;
   }
   if (!hiveOpened) {
-    return <HivePicker config={config} onOpenCurrent={() => setHiveOpened(true)} />;
+    return (
+      <HivePicker
+        config={config}
+        onOpenCurrent={() => setHiveOpened(true)}
+        lockGate={hiveLockGate}
+        onRetryLock={() => {
+          void window.cth.hiveLockStatus().then((gate) => {
+            if (gate.ok) { setHiveLockGate(null); setHiveOpened(true); }
+            else setHiveLockGate(gate);
+          });
+        }}
+      />
+    );
   }
 
   return (

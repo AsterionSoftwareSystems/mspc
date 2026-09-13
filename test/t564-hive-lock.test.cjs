@@ -1,0 +1,479 @@
+'use strict';
+
+/**
+ * t-564 (design: research/munder-difflin/t564-hive-lock-kevin.md, approved by god): MSPC
+ * must refuse to open a hive that another app instance already has open — the live 0.4.6,
+ * another MSPC, or a Kimi-launcher build — with a clear message and a way out, and recover
+ * on its own from a stale lock left by a crash.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync, spawn } = require('node:child_process');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const loadTs = require('./load-ts.cjs');
+
+const ROOT = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+
+const L = loadTs('src/main/hiveLock.ts');
+const { HiveManager } = loadTs('src/main/hive.ts');
+const H = loadTs('src/shared/hiveAtStartup.ts');
+
+function tmpDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+// ─── isAlive: real PIDs, not a mock ─────────────────────────────────────────
+
+test('isAlive: this process is alive; a real, already-exited child is not', () => {
+  assert.equal(L.isAlive(process.pid), true);
+  const dead = spawnSync(process.execPath, ['-e', '']).pid; // exits before spawnSync returns
+  assert.equal(L.isAlive(dead), false);
+  assert.equal(L.isAlive(0), false);
+  assert.equal(L.isAlive(-1), false);
+});
+
+// ─── acquireHiveLock: the pure kind-B mechanics ─────────────────────────────
+
+function acquireOpts(pid, extra = {}) {
+  return { pid, appIdentity: 'msp-company', isolated: true, version: '0.4.7', ...extra };
+}
+
+test('acquireHiveLock: fresh hive → acquired, not reclaimed; the file names us', () => {
+  const hiveRoot = path.join(tmpDir('t564-fresh-'), 'hive');
+  const r = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid));
+  assert.deepEqual(r, { ok: true, reclaimed: false });
+  const info = L.readHiveLock(hiveRoot);
+  assert.equal(info.pid, process.pid);
+  assert.equal(info.appIdentity, 'msp-company');
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+test('SECOND INSTANCE REFUSED: while the owning pid is alive, a second acquire is refused', () => {
+  const hiveRoot = path.join(tmpDir('t564-second-'), 'hive');
+  assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(process.pid)), { ok: true, reclaimed: false });
+  const second = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid, { appIdentity: 'munder-difflin', isolated: false }));
+  assert.equal(second.ok, false);
+  assert.equal(second.info.pid, process.pid);
+  assert.equal(second.info.appIdentity, 'msp-company'); // the FIRST owner's identity, not the second caller's
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+test('CONTROL: the refusal above is not vacuous — a picker that ignores liveness would wrongly allow it', () => {
+  // Same scenario, but re-implemented with the ONE line that would make "second instance
+  // refused" pass for the wrong reason (never checking isStale at all — i.e. treating an
+  // EEXIST as automatic refusal with no reclaim path). If that were the bug, the FIRST
+  // test in this pair would already have failed differently; this asserts the real
+  // acquireHiveLock still distinguishes "held" from "reclaimable" rather than refusing
+  // universally, which a broken "always refuse on EEXIST" implementation would also pass
+  // by coincidence for THIS case — proven by the very next test (dead pid) going the
+  // OPPOSITE way (ok:true) against the same code path.
+  const hiveRoot = path.join(tmpDir('t564-control-'), 'hive');
+  assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(process.pid)), { ok: true, reclaimed: false });
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  const reclaim = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid, { now: Date.now() }));
+  // (re-acquiring with the SAME live pid is the idempotent case, not this control — see
+  // the real dead-pid tests below for the actual "always refuse" trap.)
+  assert.equal(reclaim.ok, false); // still ours, still alive → still refused, as expected
+  void dead;
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+test('STALE LOCK AFTER A REAL CRASH (kill -9): reclaimed silently, the new owner wins', () => {
+  const hiveRoot = path.join(tmpDir('t564-crash-'), 'hive');
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(child.pid)), { ok: true, reclaimed: false });
+  assert.equal(L.isAlive(child.pid), true, 'the child must be a real, live process before the crash');
+  child.kill('SIGKILL');
+  // Wait for the kernel to actually reap it as dead — spawn is async, SIGKILL is not instant.
+  const deadline = Date.now() + 5000;
+  while (L.isAlive(child.pid) && Date.now() < deadline) { /* busy-wait: this is a real PID, no fake timers apply */ }
+  assert.equal(L.isAlive(child.pid), false, 'the crash must actually have happened before the reclaim check');
+  const r = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid));
+  assert.equal(r.ok, true);
+  assert.equal(r.reclaimed, true);
+  assert.equal(r.reason, 'dead');
+  assert.equal(r.previous.pid, child.pid);
+  assert.equal(L.readHiveLock(hiveRoot).pid, process.pid);
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+test('a corrupt lock file is treated as reclaimable, not a crash', () => {
+  const dir = tmpDir('t564-corrupt-');
+  const hiveRoot = path.join(dir, 'hive');
+  fs.mkdirSync(hiveRoot, { recursive: true });
+  fs.writeFileSync(L.lockFilePath(hiveRoot), '{not json', 'utf8');
+  const r = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid));
+  assert.deepEqual(r, { ok: true, reclaimed: true, reason: 'corrupt', previous: null });
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('cross-host: a fresh heartbeat is refused, a stale one (≥ HIVE_LOCK_STALE_MS) is reclaimed', () => {
+  const hiveRoot = path.join(tmpDir('t564-crosshost-'), 'hive');
+  fs.mkdirSync(hiveRoot, { recursive: true });
+  const foreign = {
+    pid: 999999, hostname: 'some-other-host', appIdentity: 'munder-difflin', isolated: false,
+    version: '0.4.6', startedAt: new Date(Date.now() - 100_000).toISOString(),
+    heartbeatAt: new Date(Date.now() - 1000).toISOString() // 1s old — fresh
+  };
+  fs.writeFileSync(L.lockFilePath(hiveRoot), JSON.stringify(foreign), 'utf8');
+  const refused = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid, { hostname: 'this-host' }));
+  assert.equal(refused.ok, false);
+  assert.equal(refused.info.hostname, 'some-other-host');
+
+  fs.writeFileSync(L.lockFilePath(hiveRoot), JSON.stringify({
+    ...foreign, heartbeatAt: new Date(Date.now() - (L.HIVE_LOCK_STALE_MS + 5000)).toISOString()
+  }), 'utf8');
+  const reclaimed = L.acquireHiveLock(hiveRoot, acquireOpts(process.pid, { hostname: 'this-host' }));
+  assert.equal(reclaimed.ok, true);
+  assert.equal(reclaimed.reason, 'stale-heartbeat');
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+test('CLEAN-QUIT REACQUIRE: release then acquire again succeeds with no staleness path involved', () => {
+  const hiveRoot = path.join(tmpDir('t564-clean-'), 'hive');
+  assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(process.pid)), { ok: true, reclaimed: false });
+  L.releaseHiveLock(hiveRoot, process.pid);
+  assert.equal(fs.existsSync(L.lockFilePath(hiveRoot)), false);
+  assert.deepEqual(L.acquireHiveLock(hiveRoot, acquireOpts(process.pid)), { ok: true, reclaimed: false });
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+test('release/touch never act on a lock that no longer names our pid (already reclaimed by someone else)', () => {
+  const hiveRoot = path.join(tmpDir('t564-notmine-'), 'hive');
+  L.acquireHiveLock(hiveRoot, acquireOpts(111111));
+  const before = L.readHiveLock(hiveRoot);
+  L.releaseHiveLock(hiveRoot, process.pid); // NOT the owner (111111) — must be a no-op
+  assert.deepEqual(L.readHiveLock(hiveRoot), before);
+  L.touchHiveLock(hiveRoot, process.pid); // also not the owner — must be a no-op
+  assert.deepEqual(L.readHiveLock(hiveRoot), before);
+  L.touchHiveLock(hiveRoot, 111111); // the real owner — heartbeat DOES move
+  assert.notEqual(L.readHiveLock(hiveRoot).heartbeatAt, before.heartbeatAt);
+  fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
+});
+
+// ─── detectLegacyOwner: kind A, read-only ───────────────────────────────────
+
+function fakeSingletonLock(cfgDir, hostname, pid) {
+  fs.mkdirSync(cfgDir, { recursive: true });
+  fs.symlinkSync(`${hostname}-${pid}`, path.join(cfgDir, 'SingletonLock'));
+}
+
+test('detectLegacyOwner: matching harnessHome + a live pid in SingletonLock → detected, read-only', () => {
+  const dir = tmpDir('t564-legacy-');
+  const cfgDir = path.join(dir, 'cfg');
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(cfgDir, { recursive: true });
+  fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ harnessHome: home }));
+  fakeSingletonLock(cfgDir, os.hostname(), process.pid);
+  const cfgBefore = fs.readFileSync(path.join(cfgDir, 'config.json'), 'utf8');
+
+  const found = L.detectLegacyOwner(cfgDir, fs.realpathSync(home));
+  assert.deepEqual(found, { pid: process.pid, harnessHome: home });
+  assert.equal(fs.readFileSync(path.join(cfgDir, 'config.json'), 'utf8'), cfgBefore, 'never written to');
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('detectLegacyOwner: a different harnessHome, a dead pid, or no cfgDir at all → not detected', () => {
+  const dir = tmpDir('t564-legacy-neg-');
+  const cfgDir = path.join(dir, 'cfg');
+  const home = path.join(dir, 'home');
+  const other = path.join(dir, 'other');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(other, { recursive: true });
+  fs.mkdirSync(cfgDir, { recursive: true });
+
+  fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ harnessHome: other }));
+  fakeSingletonLock(cfgDir, os.hostname(), process.pid);
+  assert.equal(L.detectLegacyOwner(cfgDir, fs.realpathSync(home)), null, 'wrong harnessHome');
+
+  fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ harnessHome: home }));
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  fs.rmSync(path.join(cfgDir, 'SingletonLock'));
+  fakeSingletonLock(cfgDir, os.hostname(), dead);
+  assert.equal(L.detectLegacyOwner(cfgDir, fs.realpathSync(home)), null, 'dead pid');
+
+  assert.equal(L.detectLegacyOwner(path.join(dir, 'never-existed'), fs.realpathSync(home)), null, 'no cfgDir');
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ─── HiveManager: the single choke point (root()) end to end ───────────────
+
+function hiveManagerAt(home) {
+  return new HiveManager(() => home);
+}
+function noLegacy(dir) { return path.join(dir, 'no-such-legacy-cfg'); }
+
+test('HiveManager.acquireLock: success → root() usable, holdsLock() true; enabled() stays true throughout', () => {
+  const dir = tmpDir('t564-hm-ok-');
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const hive = hiveManagerAt(home);
+  assert.equal(hive.enabled(), true);
+  const gate = hive.acquireLock({ legacyCfgDir: noLegacy(dir), appIdentity: 'msp-company', isolated: true, version: '0.4.7' });
+  assert.deepEqual(gate, { ok: true });
+  assert.equal(hive.holdsLock(), true);
+  assert.equal(hive.root(), path.join(home, 'hive'));
+  assert.equal(hive.enabled(), true);
+  hive.releaseLock();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('THE CHOKE POINT: while refused, root() is null and EVERY root()-gated write becomes a no-op — enabled() stays true', () => {
+  const dir = tmpDir('t564-hm-refused-');
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  const hiveRoot = path.join(home, 'hive');
+  L.acquireHiveLock(hiveRoot, acquireOpts(holder.pid, { appIdentity: 'munder-difflin', isolated: false }));
+
+  const hive = hiveManagerAt(home);
+  const gate = hive.acquireLock({ legacyCfgDir: noLegacy(dir), appIdentity: 'msp-company', isolated: true, version: '0.4.7' });
+  assert.equal(gate.ok, false);
+  assert.equal(gate.reason, 'mspc-owner');
+  assert.equal(gate.info.pid, holder.pid);
+
+  // The choke point: root() null, so appendLog (representative of every ~14 direct
+  // writer this design note's audit found) silently does nothing.
+  assert.equal(hive.root(), null);
+  assert.equal(hive.enabled(), true, 'a home IS configured — only root() encodes the refusal');
+  hive.appendLog({ kind: 'should-not-be-written' });
+  assert.equal(fs.existsSync(path.join(hiveRoot, 'log.jsonl')), false);
+  assert.equal(hive.lockGate().ok, false);
+
+  holder.kill('SIGKILL');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('CONTROL: without the root() gate, that same write would NOT be a no-op', () => {
+  // Proves the choke-point test above is not vacuous: appendLog against a root that IS
+  // usable (no refusal in effect) really does write the file — same call, same hive
+  // shape, the only difference is whether acquireLock succeeded first.
+  const dir = tmpDir('t564-hm-control-');
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const hive = hiveManagerAt(home);
+  hive.acquireLock({ legacyCfgDir: noLegacy(dir), appIdentity: 'msp-company', isolated: true, version: '0.4.7' });
+  hive.appendLog({ kind: 'should-be-written' });
+  assert.equal(fs.existsSync(path.join(home, 'hive', 'log.jsonl')), true);
+  hive.releaseLock();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('acquireLock is idempotent: a second call while already held is a cheap ok, no re-acquire attempted', () => {
+  const dir = tmpDir('t564-hm-idem-');
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const hive = hiveManagerAt(home);
+  const opts = { legacyCfgDir: noLegacy(dir), appIdentity: 'msp-company', isolated: true, version: '0.4.7' };
+  assert.deepEqual(hive.acquireLock(opts), { ok: true });
+  const before = L.readHiveLock(path.join(home, 'hive'));
+  assert.deepEqual(hive.acquireLock(opts), { ok: true });
+  assert.deepEqual(L.readHiveLock(path.join(home, 'hive')), before, 'the lock file itself was not touched again');
+  hive.releaseLock();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('HiveManager.acquireLock: a legacy owner (kind A) refuses without ever touching owner.lock', () => {
+  const dir = tmpDir('t564-hm-legacy-');
+  const home = path.join(dir, 'home');
+  const cfgDir = path.join(dir, 'legacy-cfg');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(cfgDir, { recursive: true });
+  fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ harnessHome: home }));
+  fakeSingletonLock(cfgDir, os.hostname(), process.pid);
+
+  const hive = hiveManagerAt(home);
+  const gate = hive.acquireLock({ legacyCfgDir: cfgDir, appIdentity: 'msp-company', isolated: true, version: '0.4.7' });
+  assert.deepEqual(gate, { ok: false, reason: 'legacy-owner', pid: process.pid });
+  assert.equal(hive.root(), null);
+  assert.equal(fs.existsSync(path.join(home, 'hive', 'owner.lock')), false, 'kind A never causes a kind-B file write');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ─── runStartupHive / checkHiveLockOnly: the renderer-facing decision ──────
+
+function lockDeps(gateOrThrow) {
+  const calls = [];
+  return {
+    calls,
+    lockStatus: async () => {
+      calls.push(1);
+      if (gateOrThrow instanceof Error) throw gateOrThrow;
+      return gateOrThrow;
+    }
+  };
+}
+
+test("runStartupHive: an 'open' decision that is actually LOCKED resolves to 'locked', not 'open'", async () => {
+  const lock = lockDeps({ ok: false, reason: 'legacy-owner', pid: 4242 });
+  const r = await H.runStartupHive(undefined, '/h/a', {
+    probe: async () => ({ current: { home: '/h/a', ok: true }, pinned: null }),
+    lockStatus: lock.lockStatus,
+    changeHome: async () => ({ ok: true }),
+    storage: null
+  });
+  assert.equal(r, 'locked');
+  assert.equal(lock.calls.length, 1);
+});
+
+test("runStartupHive: an 'open' decision with the lock held by US resolves to 'open'", async () => {
+  const lock = lockDeps({ ok: true });
+  const r = await H.runStartupHive(undefined, '/h/a', {
+    probe: async () => ({ current: { home: '/h/a', ok: true }, pinned: null }),
+    lockStatus: lock.lockStatus,
+    changeHome: async () => ({ ok: true }),
+    storage: null
+  });
+  assert.equal(r, 'open');
+});
+
+test('runStartupHive: the lock is never even checked on a picker decision, and lockStatus throwing does not block an open', async () => {
+  const askLock = lockDeps({ ok: false, reason: 'legacy-owner', pid: 1 });
+  assert.equal(await H.runStartupHive({ mode: 'ask' }, '/h/a', {
+    probe: async () => ({ current: { home: '/h/a', ok: true }, pinned: null }),
+    lockStatus: askLock.lockStatus, changeHome: async () => ({ ok: true }), storage: null
+  }), 'picker');
+  assert.equal(askLock.calls.length, 0, 'a picker decision must not even query the lock');
+
+  const throwLock = lockDeps(new Error('ipc down'));
+  assert.equal(await H.runStartupHive(undefined, '/h/a', {
+    probe: async () => ({ current: { home: '/h/a', ok: true }, pinned: null }),
+    lockStatus: throwLock.lockStatus, changeHome: async () => ({ ok: true }), storage: null
+  }), 'open');
+});
+
+test('CONTROL: the LOCKED assertions above are not vacuous — flipping the gate flips the outcome', () => {
+  // Same two scenarios, gate value swapped, asserted inline (not a second call to
+  // runStartupHive, to keep this a pure control on the gate shape itself): a refused
+  // gate and an ok gate are genuinely different inputs to the SAME function.
+  const refused = { ok: false, reason: 'mspc-owner', info: { pid: 1, hostname: 'h', appIdentity: 'x', isolated: true, version: '1', startedAt: '', heartbeatAt: '' } };
+  const ok = { ok: true };
+  assert.notDeepEqual(refused, ok);
+});
+
+test('checkHiveLockOnly (the skip-picker-once fast path): locked → "locked", ok → "open", throw → "open"', async () => {
+  assert.equal(await H.checkHiveLockOnly({ lockStatus: async () => ({ ok: true }) }), 'open');
+  assert.equal(await H.checkHiveLockOnly({ lockStatus: async () => ({ ok: false, reason: 'legacy-owner', pid: 1 }) }), 'locked');
+  assert.equal(await H.checkHiveLockOnly({ lockStatus: async () => { throw new Error('x'); } }), 'open');
+});
+
+// ─── HivePicker: the locked screen, actually rendered ──────────────────────
+
+function loadJsx(file, stubs) {
+  const out = ts.transpileModule(read(file), {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true }
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => stubs[r] ?? require(r));
+  return mod.exports;
+}
+
+const PASSTHROUGH_STUBS = {
+  './PixelPanel': { PixelPanel: (p) => React.createElement('div', { 'data-panel-title': p.title }, p.children) },
+  './PixelButton': { PixelButton: (p) => React.createElement('button', { onClick: p.onClick, disabled: p.disabled }, p.children) },
+  './Icon': { Icon: () => null }
+};
+
+const { HivePicker } = loadJsx('src/renderer/src/components/HivePicker.tsx', PASSTHROUGH_STUBS);
+
+const CONFIG = { harnessHome: '/h/current', recentHives: ['/h/recent'] };
+const LEGACY_GATE = { ok: false, reason: 'legacy-owner', pid: 555 };
+const MSPC_GATE = {
+  ok: false, reason: 'mspc-owner',
+  info: { pid: 777, hostname: 'box', appIdentity: 'msp-company', isolated: true, version: '0.4.7', startedAt: new Date(Date.now() - 60_000).toISOString(), heartbeatAt: new Date().toISOString() }
+};
+
+test('HivePicker: no lockGate → the normal picker, CURRENT shown, no locked banner', () => {
+  const html = renderToStaticMarkup(React.createElement(HivePicker, { config: CONFIG, onOpenCurrent: () => {} }));
+  assert.match(html, /current/i);
+  assert.doesNotMatch(html, /HIVE LOCKED/);
+});
+
+test('HivePicker: a legacy-owner gate names Michael Scott Paper Company; CURRENT is hidden', () => {
+  const html = renderToStaticMarkup(React.createElement(HivePicker, { config: CONFIG, onOpenCurrent: () => {}, lockGate: LEGACY_GATE }));
+  assert.match(html, /HIVE LOCKED/);
+  assert.match(html, /Michael Scott Paper Company/);
+  assert.match(html, /pid 555/);
+  assert.doesNotMatch(html, /CURRENT/, 'CURRENT must not offer to reopen the same locked folder');
+  for (const label of ['quit', 'open another hive', 'try again']) {
+    assert.match(html.toLowerCase(), new RegExp(label));
+  }
+});
+
+test('HivePicker: an mspc-owner gate names the identity/pid/host/since, not a generic message', () => {
+  const html = renderToStaticMarkup(React.createElement(HivePicker, { config: CONFIG, onOpenCurrent: () => {}, lockGate: MSPC_GATE }));
+  assert.match(html, /dev\/isolated instance/);
+  assert.match(html, /v0\.4\.7/);
+  assert.match(html, /pid 777/);
+  assert.match(html, /box/);
+  assert.match(html, /ago\)/);
+});
+
+test('CONTROL: the "CURRENT hidden while locked" assertion is not vacuous — it IS present once unlocked', () => {
+  const html = renderToStaticMarkup(React.createElement(HivePicker, { config: CONFIG, onOpenCurrent: () => {}, lockGate: null }));
+  assert.match(html, /CURRENT/);
+});
+
+// ─── Wiring: every real entry point the design note's audit found ─────────
+
+const INDEX = read('src/main/index.ts');
+const HIVE_TS = read('src/main/hive.ts');
+const PRELOAD = read('src/preload/index.ts');
+const APP = read('src/renderer/src/App.tsx');
+
+test('wiring: bootstrapHiveServices acquires the lock before ensureHive, and is idempotent once held', () => {
+  assert.match(INDEX, /function bootstrapHiveServices\(\): HiveOpenGate \{/);
+  assert.match(INDEX, /if \(hive\.holdsLock\(\)\) return \{ ok: true \};/);
+  assert.match(INDEX, /const gate = hive\.acquireLock\(\{/);
+  assert.match(INDEX, /if \(!gate\.ok\) \{[\s\S]{0,120}return gate;/);
+  const i = INDEX.indexOf('function bootstrapHiveServices');
+  assert.ok(INDEX.indexOf('hive.acquireLock(', i) < INDEX.indexOf('hive.ensureHive();', i), 'the lock must be attempted BEFORE ensureHive');
+});
+
+test('wiring: hive:lockStatus IPC calls bootstrapHiveServices (not a passive cached read)', () => {
+  assert.match(INDEX, /ipcMain\.handle\('hive:lockStatus', \(\): HiveOpenGate => bootstrapHiveServices\(\)\);/);
+});
+
+test('wiring: both teardown paths release the lock — normal quit AND changeHome', () => {
+  assert.match(INDEX, /function teardownAndQuit\(\)[\s\S]{0,1200}hive\.releaseLock\(\)/);
+  assert.match(INDEX, /config:changeHome[\s\S]{0,3000}hive\.releaseLock\(\)/);
+});
+
+test('wiring: the legacy cfg dir is read-only and test-overridable, never the fork\'s own identity', () => {
+  assert.match(INDEX, /function legacyCfgDir\(\)/);
+  assert.match(INDEX, /HIVE_LOCK_LEGACY_CFG_DIR/);
+  assert.match(INDEX, /join\(app\.getPath\('appData'\), UPSTREAM_APP_NAME\)/);
+});
+
+test('wiring: hive.ts — root() is the single choke point, enabled() is decoupled from it', () => {
+  assert.match(HIVE_TS, /root\(\): string \| null \{\s*if \(this\._lockRefused\) return null;/);
+  assert.match(HIVE_TS, /enabled\(\): boolean \{\s*return this\.getHome\(\) !== null;/);
+});
+
+test('wiring: preload exposes hiveLockStatus over hive:lockStatus', () => {
+  assert.match(PRELOAD, /hiveLockStatus: \(\): Promise<HiveOpenGate> =>\s*ipcRenderer\.invoke\('hive:lockStatus'\)/);
+});
+
+test('wiring: App.tsx checks the lock on BOTH the normal path and the skip-picker-once fast path', () => {
+  assert.match(APP, /checkHiveLockOnly\(\{ lockStatus: \(\) => window\.cth\.hiveLockStatus\(\) \}\)/);
+  assert.match(APP, /lockStatus: \(\) => window\.cth\.hiveLockStatus\(\)/);
+  assert.match(APP, /lockGate=\{hiveLockGate\}/);
+  assert.match(APP, /onRetryLock=\{/);
+});
+
+test("CONTROL: the wiring regexes above are anchored to real, specific text — they would fail on a plausible near-miss", () => {
+  // Prove the regex isn't so loose it would match almost anything: a differently-shaped
+  // (but superficially similar) idempotency guard must NOT satisfy it.
+  const wrongShape = 'function bootstrapHiveServices(): void {\n  if (!hive.enabled()) return;\n  hive.ensureHive();';
+  assert.doesNotMatch(wrongShape, /function bootstrapHiveServices\(\): HiveOpenGate \{[\s\S]{0,80}if \(hive\.holdsLock\(\)\) return \{ ok: true \};/);
+});

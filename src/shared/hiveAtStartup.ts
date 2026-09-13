@@ -9,7 +9,13 @@
  * recreate it, src/main/startupHive.ts) never opens: the picker shows instead.
  *
  * Pure: App.tsx passes the IPC calls and localStorage in, so the tests run it as is.
+ *
+ * t-564: an 'open' decision now also has to survive a hive-lock check (another app
+ * instance — the live 0.4.6, another MSPC, a Kimi-launcher build, or another isolated
+ * MSPC process — may already have this exact hive open). See
+ * research/munder-difflin/t564-hive-lock-kevin.md.
  */
+import type { HiveOpenGate } from './hiveLock';
 
 export type HiveAtStartupMode = 'last' | 'ask' | 'hive';
 
@@ -64,28 +70,58 @@ export function decideStartupHive(pref: unknown, current: string | null, probes:
 
 export interface StartupDeps {
   probe: () => Promise<StartupProbes>;
+  /** t-564: re-checked (and re-attempted, if refused) every call — see the IPC handler's
+   *  own doc. Only consulted for an 'open' decision: a 'switch' relaunches, and the new
+   *  process's own boot/startup check covers it; 'picker' never touches the hive at all. */
+  lockStatus: () => Promise<HiveOpenGate>;
   changeHome: (home: string, mode: 'fresh') => Promise<{ ok: boolean; error?: string }>;
   storage: { setItem(key: string, value: string): void; removeItem(key: string): void } | null;
 }
 
 /** 'open' = enter the current hive, 'picker' = show the launch picker, 'switching' =
- *  changeHome accepted and the app is relaunching (render nothing). */
+ *  changeHome accepted and the app is relaunching (render nothing), 'locked' = another
+ *  app instance already has this hive open — the caller should query `lockStatus()`
+ *  again itself to get the holder detail for display (kept out of this return value so
+ *  the outward type stays a plain string union, same as before t-564). */
 export async function runStartupHive(
   pref: unknown,
   current: string | null,
   deps: StartupDeps
-): Promise<'open' | 'picker' | 'switching'> {
+): Promise<'open' | 'picker' | 'switching' | 'locked'> {
   let probes: StartupProbes;
   try { probes = await deps.probe(); } catch { return 'picker'; }
   const d = decideStartupHive(pref, current, probes);
-  if (d.kind !== 'switch') return d.kind;
-  try { deps.storage?.setItem(SKIP_PICKER_ONCE_KEY, '1'); } catch { /* no storage: the picker shows once */ }
-  try {
-    const res = await deps.changeHome(d.home, 'fresh');
-    if (res.ok) return 'switching';
-  } catch { /* fall through to the picker */ }
-  try { deps.storage?.removeItem(SKIP_PICKER_ONCE_KEY); } catch { /* ignore */ }
+  if (d.kind === 'switch') {
+    try { deps.storage?.setItem(SKIP_PICKER_ONCE_KEY, '1'); } catch { /* no storage: the picker shows once */ }
+    try {
+      const res = await deps.changeHome(d.home, 'fresh');
+      if (res.ok) return 'switching';
+    } catch { /* fall through to the picker */ }
+    try { deps.storage?.removeItem(SKIP_PICKER_ONCE_KEY); } catch { /* ignore */ }
+    return 'picker';
+  }
+  if (d.kind === 'open') {
+    try {
+      const gate = await deps.lockStatus();
+      if (!gate.ok) return 'locked';
+    } catch { /* lockStatus itself failing is not a reason to block opening */ }
+    return 'open';
+  }
   return 'picker';
+}
+
+/** t-564: the SKIP_PICKER_ONCE fast path (right after a switch-relaunch) already knows
+ *  the decision is 'open' — it skips `decideStartupHive`'s probe entirely — but it must
+ *  NOT also skip the lock check, or a hive that turned out to be locked would render the
+ *  normal app shell over a silently-dead hive (every write a no-op, no explanation). Same
+ *  gate `runStartupHive`'s 'open' branch uses, exposed separately for this one caller. */
+export async function checkHiveLockOnly(deps: Pick<StartupDeps, 'lockStatus'>): Promise<'open' | 'locked'> {
+  try {
+    const gate = await deps.lockStatus();
+    return gate.ok ? 'open' : 'locked';
+  } catch {
+    return 'open'; // lockStatus itself failing is not a reason to block a switch we just asked for
+  }
 }
 
 /** The Settings select: 'last' | 'ask' | 'hive:<home>'. */

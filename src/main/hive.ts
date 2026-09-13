@@ -45,7 +45,26 @@ import { preferredAgentRole } from '../shared/agentRole';
 import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
 import { expandTilde } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
+import {
+  acquireHiveLock, detectLegacyOwner, releaseHiveLock, touchHiveLock, HIVE_LOCK_HEARTBEAT_MS
+} from './hiveLock';
+import type { HiveOpenGate } from '../shared/hiveLock';
 import { USAGE_LINE_PREFIX } from './usageWindows';
+
+export type { HiveOpenGate };
+
+/** t-564: what `HiveManager.acquireLock()` needs from the Electron-specific world
+ *  (app identity, the legacy build's userData dir) — injected so hive.ts stays
+ *  Electron-free, same reason `getHome` is injected rather than importing config.ts. */
+export interface HiveLockOpts {
+  /** The shared legacy identity's userData folder (production:
+   *  `join(app.getPath('appData'), 'munder-difflin')`), read-only. */
+  legacyCfgDir: string;
+  appIdentity: string;
+  isolated: boolean;
+  version: string;
+  pid?: number;
+}
 
 /** t-529c (a): marker left by an unrestored tasks.json corruption (see readTasksLedger). */
 const UNRESOLVED_TASKS_MARKER = 'tasks.json.unresolved';
@@ -443,12 +462,81 @@ export class HiveManager {
   }
 
   // — paths —
+  /** t-564: null whenever a hive-lock refusal is in effect, EVEN THOUGH `getHome()`
+   *  still resolves — this is the one choke point (see the design note's entry-point
+   *  audit): every hive-root writer in this class, plus floorContent.ts's
+   *  `applyFloorContent`, already starts `const root = this.root(); if (!root) return;`,
+   *  so a refusal here makes every one of them a safe no-op with zero other changes. */
   root(): string | null {
+    if (this._lockRefused) return null;
     const home = this.getHome();
     return home ? join(home, 'hive') : null;
   }
+  /** Deliberately NOT `root() !== null` — this must stay true while locked-out (a home
+   *  IS configured) so `bootstrapHiveServices()`'s own `!enabled()` guard doesn't also
+   *  block a "Try again" retry. Only `root()` encodes the lock. */
   enabled(): boolean {
-    return this.root() !== null;
+    return this.getHome() !== null;
+  }
+
+  // — t-564: the hive-open lock —
+  private _lockRefused: (HiveOpenGate & { ok: false }) | null = null;
+  private _lockHeldPid: number | null = null;
+  private _lockHeartbeat: NodeJS.Timeout | null = null;
+
+  /** True once this process holds `<home>/hive/owner.lock` (or the home has no
+   *  identity/legacy owner to lock against — see acquireLock). Idempotent: calling
+   *  acquireLock again while true is a cheap no-op, so a caller never needs to guard
+   *  against re-entry itself (bootstrapHiveServices relies on exactly this). */
+  holdsLock(): boolean {
+    return this._lockHeldPid !== null;
+  }
+  /** The last refusal, or `{ok:true}` if none is in effect (including "never checked"). */
+  lockGate(): HiveOpenGate {
+    return this._lockRefused ?? { ok: true };
+  }
+
+  /** Try to become (or confirm we already are) the sole owner of the current home's
+   *  hive. Checks kind A (the shared legacy identity) first, then kind B (this hive's
+   *  own owner.lock) — see the design note §2c. Never touches anything outside this
+   *  hive's own `owner.lock` and a READ of the legacy identity's config/SingletonLock. */
+  acquireLock(opts: HiveLockOpts): HiveOpenGate {
+    const home = this.getHome();
+    if (!home) return { ok: true }; // nothing configured — nothing to lock
+    if (this._lockHeldPid !== null) return { ok: true }; // already hold it this session
+    let homeReal: string;
+    try { homeReal = realpathSync(home); } catch { homeReal = home; }
+    const legacy = detectLegacyOwner(opts.legacyCfgDir, homeReal);
+    if (legacy) {
+      this._lockRefused = { ok: false, reason: 'legacy-owner', pid: legacy.pid };
+      return this._lockRefused;
+    }
+    const pid = opts.pid ?? process.pid;
+    const hiveRoot = join(home, 'hive');
+    const result = acquireHiveLock(hiveRoot, {
+      pid, appIdentity: opts.appIdentity, isolated: opts.isolated, version: opts.version
+    });
+    if (!result.ok) {
+      this._lockRefused = { ok: false, reason: 'mspc-owner', info: result.info };
+      return this._lockRefused;
+    }
+    this._lockRefused = null;
+    this._lockHeldPid = pid;
+    this._lockHeartbeat = setInterval(() => touchHiveLock(hiveRoot, pid), HIVE_LOCK_HEARTBEAT_MS);
+    this._lockHeartbeat.unref?.();
+    return result.reclaimed
+      ? { ok: true, reclaimed: { reason: result.reason, previousPid: result.previous?.pid ?? null } }
+      : { ok: true };
+  }
+
+  /** Best-effort, like every other teardown step: release the heartbeat timer and the
+   *  lock file for the home we held it against. Safe to call when nothing is held. */
+  releaseLock(): void {
+    if (this._lockHeartbeat) { clearInterval(this._lockHeartbeat); this._lockHeartbeat = null; }
+    if (this._lockHeldPid === null) return;
+    const home = this.getHome();
+    if (home) releaseHiveLock(join(home, 'hive'), this._lockHeldPid);
+    this._lockHeldPid = null;
   }
   private agentDir(id: string): string {
     return join(this.root()!, 'agents', id);

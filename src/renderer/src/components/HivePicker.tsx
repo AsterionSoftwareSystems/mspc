@@ -3,11 +3,42 @@ import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import type { HarnessConfig } from '@/store/config';
+import type { HiveOpenGate } from '@shared/hiveLock';
 
 export interface HivePickerProps {
   config: HarnessConfig;
   /** Open the CURRENT harness home in-place (no relaunch). */
   onOpenCurrent: () => void;
+  /** t-564: set when the CURRENT home is refused because another app instance already
+   *  has it open — renders a dedicated banner naming the holder instead of silently
+   *  showing the normal picker over a hive that will no-op every write. */
+  lockGate?: HiveOpenGate | null;
+  /** Re-run the lock check against the same (still-current) home. */
+  onRetryLock?: () => void;
+}
+
+/** ms → "just now" / "3m ago" / … — plain, no i18n (this component has none yet). */
+function relativeTime(iso: string, now = Date.now()): string {
+  const ms = now - Date.parse(iso);
+  if (!Number.isFinite(ms) || ms < 0) return 'a moment ago';
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+/** t-564: who currently holds the lock, in one line — the exact "app/pid/host/since"
+ *  god asked for, worded per the design note §4. */
+function holderLine(gate: HiveOpenGate & { ok: false }): string {
+  if (gate.reason === 'legacy-owner') {
+    return `This hive is already open in Michael Scott Paper Company (pid ${gate.pid}).`;
+  }
+  const who = gate.info.isolated ? 'a dev/isolated instance' : gate.info.appIdentity;
+  return `This hive is already open in ${who} v${gate.info.version} ` +
+    `(pid ${gate.info.pid} on ${gate.info.hostname}, since ${relativeTime(gate.info.startedAt)}).`;
 }
 
 // Set right before a hive SWITCH so App skips this picker once after the relaunch
@@ -27,11 +58,15 @@ function folderName(path: string): string {
  * changeHome('fresh'), which tears down services and relaunches against it — so
  * every switch is a clean process restart (cheap here, before any work is live).
  */
-export function HivePicker({ config, onOpenCurrent }: HivePickerProps) {
+export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: HivePickerProps) {
   const current = config.harnessHome;
   const recents = (config.recentHives ?? []).filter((h) => h && h !== current);
   const [busy, setBusy] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
+  // t-564: "Open another hive" on the locked banner just reveals the normal picker
+  // below it — recents/browse/create are already exactly "a different hive."
+  const [dismissedLock, setDismissedLock] = useState(false);
+  const locked = lockGate && !lockGate.ok ? lockGate : null;
 
   // Open a hive. Same folder as the current one → just enter it (no relaunch).
   // A different folder → changeHome('fresh') re-points + relaunches the process.
@@ -83,8 +118,41 @@ export function HivePicker({ config, onOpenCurrent }: HivePickerProps) {
               Open the one you were working in, switch to another, or start a new one.
             </p>
 
-            {/* CURRENT — the last-used home, the one-click default. */}
-            {current && (
+            {/* t-564: another app instance already has the current home's hive open —
+                say who, and offer exactly the way-out god specified: pick a different
+                hive, quit, or try again (covers a stale lock clearing on its own, no
+                bypass involved). */}
+            {locked && !dismissedLock && (
+              <div style={{
+                display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 14px',
+                background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 2px var(--cth-coral)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Icon name="info" />
+                  <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 10, color: 'var(--cth-ink-900)' }}>
+                    HIVE LOCKED
+                  </div>
+                </div>
+                <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>
+                  {holderLine(locked)}
+                </p>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                  <PixelButton variant="secondary" size="md" onClick={() => window.cth.confirmClose()}>
+                    quit
+                  </PixelButton>
+                  <PixelButton variant="secondary" size="md" onClick={() => setDismissedLock(true)}>
+                    open another hive
+                  </PixelButton>
+                  <PixelButton variant="primary" size="md" onClick={onRetryLock}>
+                    try again
+                  </PixelButton>
+                </div>
+              </div>
+            )}
+
+            {/* CURRENT — the last-used home, the one-click default. Hidden while
+                locked: reopening the SAME folder would just hit the same refusal. */}
+            {current && !locked && (
               <div>
                 <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-500)', marginBottom: 4 }}>
                   CURRENT
