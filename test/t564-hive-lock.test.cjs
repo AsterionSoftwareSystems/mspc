@@ -153,7 +153,10 @@ test('release/touch never act on a lock that no longer names our pid (already re
   assert.deepEqual(L.readHiveLock(hiveRoot), before);
   L.touchHiveLock(hiveRoot, process.pid); // also not the owner — must be a no-op
   assert.deepEqual(L.readHiveLock(hiveRoot), before);
-  L.touchHiveLock(hiveRoot, 111111); // the real owner — heartbeat DOES move
+  // t-564 (Jim's review): an explicit `now` a full second later keeps this deterministic —
+  // two back-to-back toISOString() calls can land in the SAME millisecond under load,
+  // flaking this assertion (seen in Jim's --test-concurrency=2 run and his t-582b suite).
+  L.touchHiveLock(hiveRoot, 111111, Date.parse(before.heartbeatAt) + 1000); // the real owner — heartbeat DOES move
   assert.notEqual(L.readHiveLock(hiveRoot).heartbeatAt, before.heartbeatAt);
   fs.rmSync(path.dirname(hiveRoot), { recursive: true, force: true });
 });
