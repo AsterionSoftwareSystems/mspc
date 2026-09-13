@@ -505,6 +505,38 @@ test('the default menu blocker never stops at a real input prompt, nor at a menu
   }
 });
 
+// t-591c BLOCK (Kelly): the watchdog/hidden screen is screenText(tail), an APPEND-ONLY
+// stream, not a rendered grid. When a menu closes and Claude Code redraws the ordinary
+// input box just below it, the footer is STILL in the last 12 lines — but the input box
+// was drawn after it, so the menu is gone. These would false-hold an IDLE agent's nudges
+// forever under the old last-12-lines-contains-footer check.
+const CLOSED_MENU_STREAMS = {
+  'menu closed, then a 4-row prompt redraw':
+    'Enter to confirm · Esc to cancel\n' + RULE + '\n❯ \n' + RULE + '\n  ? for shortcuts',
+  'menu closed, then a 6-row prompt redraw':
+    'Enter to select · Esc to go back\n● done\n' + RULE + '\n❯ line one\n  line two\n' + RULE + '\n  ? for shortcuts',
+  'menu closed, flattened redraw (cursor moves, no newlines)':
+    'Enter to confirm · Esc to cancel' + RULE + '❯ ' + RULE + '  ? for shortcuts'
+};
+
+test('t-591c: a menu that CLOSED and left its footer in the output stream no longer holds delivery', () => {
+  for (const [name, screen] of Object.entries(CLOSED_MENU_STREAMS)) {
+    assert.equal(SV.INTERACTIVE_MENU_BLOCKER(screen), null, name);
+  }
+});
+
+test('t-591c: a LIVE menu on the same stream (its footer the last thing drawn) still blocks', () => {
+  // The discriminator is only "was an input box drawn after the footer", so a real open
+  // menu — footer last, no ❯/rule/shortcuts after it — must still block on the stream shape.
+  for (const [name, screen] of Object.entries(MENU_SCREENS)) {
+    assert.ok(SV.INTERACTIVE_MENU_BLOCKER(screen), `still blocks: ${name}`);
+  }
+  // And a menu whose footer trails a fresh chunk of menu output (no input box after it).
+  assert.ok(SV.INTERACTIVE_MENU_BLOCKER(
+    RULE + '\n❯ old prompt\n' + RULE + '\nRemote Control\n❯ Disconnect\n  Continue\nEnter to select · Esc to go back'
+  ), 'a menu reopened after an old prompt still blocks');
+});
+
 test('the escalation (fork #54): a stacked "/" text is never submitted as a command', async () => {
   // 1) the boot '/remote-control Michael' sits unsent in the box; 2)+3) two nudges arrive:
   for (let i = 0; i < 2; i++) {

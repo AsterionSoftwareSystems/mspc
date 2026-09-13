@@ -48,12 +48,26 @@ export type SubmitBlocker = (screen: string) => string | null;
  *  saw a stacked `/remote-control` open its menu, where the next automatic Enter could pick one
  *  (god 03fd8c). Only the LAST lines are read: a menu that already closed can leave its words
  *  higher up, or earlier in main's output tail. Whitespace-insensitive, because some screens
- *  arrive flattened ("Entertoconfirm·Esctokeep…"). */
+ *  arrive flattened ("Entertoconfirm·Esctokeep…").
+ *
+ *  The renderer passes a RENDERED grid (peekTerminalTail), where a footer is on screen
+ *  only while its menu is actually open. The main-process watchdog and the hidden
+ *  sessions pass screenText(tail), an APPEND-ONLY output stream — so when a menu closes
+ *  and Claude Code redraws the ordinary input box just below it, the old footer is still
+ *  in the tail (t-591c BLOCK, Kelly). An IDLE agent then emits nothing more and its nudges
+ *  would be held forever. So the footer counts as "menu open" only when NO input box was
+ *  drawn AFTER it: the input box is its `❯` prompt row, its full-width `─` rule, or its
+ *  "? for shortcuts" hint. On a rendered grid an open menu's footer is the last thing
+ *  drawn, so nothing follows it and this still blocks. */
 export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
   const bottom = screen.split(/\r?\n/).slice(-12).join('\n');
-  return /Enter\s*to\s*(?:select|confirm|choose)[\s\S]{0,60}?Esc\s*to/i.test(bottom)
-    ? 'an interactive menu is open (an Enter would choose an option)'
-    : null;
+  const footerRe = /Enter\s*to\s*(?:select|confirm|choose)[\s\S]{0,60}?Esc\s*to/gi;
+  let footer: RegExpExecArray | null = null;
+  for (let m: RegExpExecArray | null; (m = footerRe.exec(bottom)); ) footer = m;
+  if (!footer) return null;
+  const after = bottom.slice(footer.index + footer[0].length);
+  const inputBoxAfter = /❯/.test(after) || /─{10,}/.test(after) || /\?\s*for\s+shortcuts/i.test(after);
+  return inputBoxAfter ? null : 'an interactive menu is open (an Enter would choose an option)';
 };
 
 /** The one shared list every automated submit consults (t-591b). It ships with the menu
