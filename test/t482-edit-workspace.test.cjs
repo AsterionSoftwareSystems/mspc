@@ -96,7 +96,7 @@ function findAll(node, pred, out = []) {
 }
 
 const AGENT = { id: 'jim', name: 'Jim', character: 'jim', accent: 'sky', provider: 'claude', model: 'fable', account: undefined, description: 'writes', goal: '', command: 'claude',
-  project: 'msp-company', cwd: '/home/u/work/msp-company' };
+  project: 'paper-co', cwd: '/home/u/work/msp-company' }; // t-482b (Kelly): a project that is NOT part of its cwd, so a swap shows
 const ISOLATED = { ...AGENT, id: 'pam', name: 'Pam', cwd: '/home/u/work/msp-company/.worktrees/pam', worktreePath: '/home/u/work/msp-company/.worktrees/pam' };
 
 /** The settled modal at `skin` and viewport `width`: its element tree and its HTML. */
@@ -121,22 +121,30 @@ const byData = (tree, attr) => findAll(tree, (el) => el.props && el.props[attr] 
 const text = (el) => renderToStaticMarkup(React.createElement(React.Fragment, null, el));
 
 const cellOf = (tree) => byData(tree, 'data-edit-workspace-cell')[0];
+/** t-482b: the text of the ONE element carrying `attr` (a read-only value is a plain string child). */
+const valueOf = (tree, attr) => { const els = byData(tree, attr); assert.equal(els.length, 1, `one ${attr}`); return els[0].props.children; };
 
 test('Pro: Edit shows the Workspace section with the agent\'s real values (project, the folder it runs in, isolation off)', async () => {
   const { tree } = await open('professional', 1280);
   const cell = cellOf(tree);
   assert.ok(cell, 'the Workspace cell is drawn under Pro');
   const h = text(cell);
-  for (const s of ['addAgent.sections.workspace.label', 'editAgent.workspaceHint', 'addAgent.project', 'msp-company', 'editAgent.runsIn', '/home/u/work/msp-company', 'addAgent.gitIsolation', 'editAgent.isolationOff']) {
+  for (const s of ['addAgent.sections.workspace.label', 'editAgent.workspaceHint', 'addAgent.project', 'editAgent.runsIn', 'addAgent.gitIsolation', 'editAgent.isolationOff']) {
     assert.ok(h.includes(s), `shows ${s}`);
   }
+  // t-482b (Kelly's BLOCK): each value on ITS OWN element, not somewhere in the cell.
+  assert.equal(valueOf(tree, 'data-workspace-project'), 'paper-co', 'Project shows agent.project');
+  assert.equal(valueOf(tree, 'data-workspace-cwd'), '/home/u/work/msp-company', 'Runs in shows agent.cwd');
   assert.match(h, /data-workspace-isolation="off"/);
   assert.equal(cell.props.style.gridColumn, '1 / -1', 'it spans both columns');
   assert.equal(cell.props.style.gridRow, '4', 'below the rows t-558 pins (1-3)');
 });
 
 test('Pro, an isolated agent: isolation on, and it runs in its own worktree', async () => {
-  const h = text(cellOf((await open('professional', 1280, undefined, ISOLATED)).tree));
+  const { tree } = await open('professional', 1280, undefined, ISOLATED);
+  const h = text(cellOf(tree));
+  assert.equal(valueOf(tree, 'data-workspace-cwd'), ISOLATED.worktreePath, 'Runs in is the worktree');
+  assert.equal(valueOf(tree, 'data-workspace-project'), 'paper-co', 'Project is still the picked project');
   assert.match(h, /data-workspace-isolation="on"/);
   assert.ok(h.includes('editAgent.isolationOn') && !h.includes('editAgent.isolationOff'));
   assert.ok(h.includes('/home/u/work/msp-company/.worktrees/pam'), 'the folder it runs in is the worktree');
@@ -192,4 +200,10 @@ test('CONTROL: isolation read backwards → the isolated agent reads "off"', asy
   const M = mutant("agent.worktreePath ? t('editAgent.isolationOn') : t('editAgent.isolationOff')", "agent.worktreePath ? t('editAgent.isolationOff') : t('editAgent.isolationOn')");
   const h = text(cellOf((await open('professional', 1280, M, ISOLATED)).tree));
   assert.ok(h.includes('editAgent.isolationOff'));
+});
+
+test('CONTROL (t-482b, Kelly): the Project row showing the folder instead → caught', async () => {
+  const M = mutant('<span data-workspace-project style={readOnlyValue}>{agent.project}</span>', '<span data-workspace-project style={readOnlyValue}>{agent.cwd}</span>');
+  const { tree } = await open('professional', 1280, M);
+  assert.notEqual(valueOf(tree, 'data-workspace-project'), 'paper-co');
 });
