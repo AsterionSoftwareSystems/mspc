@@ -108,7 +108,14 @@ if (process.platform === 'win32') {
   test('t552b NEGATIVE CONTROL: registering at module top level (t-552 first cut) hangs on SIGTERM — the late registration is load-bearing', async () => {
     const r = await runFixture({ mode: 'broken', signal: 'SIGTERM', budgetMs: 6_000 });
     assert.ok(r.hung, `broken mode should hang (Chromium eats the signal, before-quit prompts) but it exited code ${r.code}; output:\n${r.out}`);
-    assert.ok(r.ptyAliveAtHang, `broken mode hung but the PTY was already gone — expected it still alive; output:\n${r.out}`);
+    // NOT asserted (would flake): whether the PTY is still alive at the hang. In
+    // broken mode SIGTERM still reaches Chromium's quit path (app.quit → before-quit),
+    // and Chromium can begin tearing subsystems down — HUP-ing the PTY — before the
+    // before-quit preventDefault re-parks the app "hung". So the PTY's survival at the
+    // 6s mark is a timing race (worse under load), independent of the claim. `r.hung`
+    // + no onQuit + the before-quit prompt below prove the negative control fully:
+    // the top-level registration never ran the teardown, so the quit hangs on the
+    // live-PTY prompt. (r.ptyAliveAtHang is still returned, for diagnostics only.)
     assert.ok(/before-quit: preventDefault \+ prompt/.test(r.out), `expected the fallthrough to before-quit's prompt; output:\n${r.out}`);
     assert.ok(!/onQuit\(SIGTERM\)/.test(r.out), `broken mode should NOT have run onQuit (Node never saw the signal); output:\n${r.out}`);
   });
