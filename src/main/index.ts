@@ -13,6 +13,7 @@ import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
+import { usageTokens } from '../shared/usageTokens';
 import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { spawn } from 'node:child_process';
@@ -1341,7 +1342,7 @@ function writeFleetSnapshot(): void {
       .map(([id, a]) => {
         const u = usageById.get(id);
         const spans = snap.spans[id] ?? [];
-        const tokens = u ? u.input + u.output + u.cacheRead + u.cacheCreation : 0;
+        const tokens = usageTokens(u); // t-580b: the one count the breaker, the bar and the header read
         // `usd` is LIFETIME (reset-corrected). Until the first fold completes we
         // fall back to the session figure rather than publishing a cold $0.
         const lifetime = costTotals.usdFor(id);
@@ -4330,7 +4331,7 @@ ipcMain.handle('hive:agentDirectory', () => {
   const agents = Object.entries(reg.agents).map(([id, a]) => {
     const u = usageById.get(id);
     const spans = snap.spans[id] ?? [];
-    const tokens = u ? u.input + u.output + u.cacheRead + u.cacheCreation : 0;
+    const tokens = usageTokens(u); // t-580b: the same count as fleet.json and the breaker
     const ctx = hookServer.contextFor(id);
     return {
       id,
@@ -5249,12 +5250,12 @@ async function processSpawnRequest(filePath: string): Promise<void> {
   archiveRequest(filePath, '.done');
 }
 
-/** Total tokens (input+output+cache) a worker has burned so far, from the usage
- *  provider — 0 when unknown. Mirrors the breaker's `tokensOf`. Used only by the
- *  (default-off) per-worker token cap. */
+/** Total tokens (all four kinds) a worker has burned so far, from the usage
+ *  provider — 0 when unknown. The breaker's own count (t-580b: the shared
+ *  usageTokens, so this cap can never drift from the breaker's). Used only by
+ *  the (default-off) per-worker token cap. */
 function workerTokensUsed(workerId: string): number {
-  const s = usageProvider.getAgentUsage(workerId);
-  return s ? s.input + s.output + s.cacheRead + s.cacheCreation : 0;
+  return usageTokens(usageProvider.getAgentUsage(workerId));
 }
 
 /** Throttle for the GC sweep — git checks are cheap but pointless every 1.5s tick. */

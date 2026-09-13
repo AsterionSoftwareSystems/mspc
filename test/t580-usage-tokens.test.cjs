@@ -38,6 +38,28 @@ const { totalTokens, fleetTokenTotal } = loadTs('src/renderer/src/hooks/useTelem
 const { TelemetryCollector } = loadTs('src/main/telemetry.ts');
 const { projectDir } = loadTs('src/main/transcript.ts');
 
+/** Every .ts/.tsx file under src/, repo-relative. */
+function srcFiles(dir = 'src') {
+  return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+    const rel = path.join(dir, e.name);
+    return e.isDirectory() ? srcFiles(rel) : /\.tsx?$/.test(e.name) ? [rel] : [];
+  });
+}
+
+/** t-580b: a line that sums all four kinds from fields (`x.input + … + x.cacheCreation`, any order) —
+ *  an inline copy of usageTokens. Returns `file:line` for every one outside the helper. */
+function inlineFourKindSums(files) {
+  const hits = [];
+  for (const [file, text] of files) {
+    if (file.replace(/\\/g, '/') === 'src/shared/usageTokens.ts') continue;
+    text.split('\n').forEach((line, i) => {
+      if (!line.includes('+')) return;
+      if (['input', 'output', 'cacheRead', 'cacheCreation'].every((k) => new RegExp(`\\.${k}\\b`).test(line))) hits.push(`${file}:${i + 1}`);
+    });
+  }
+  return hits;
+}
+
 const SRC = {
   helper: 'src/shared/usageTokens.ts',
   breaker: 'src/main/breaker.ts',
@@ -106,6 +128,19 @@ test('t580 B: the bar and the header read the SAME number the breaker compares',
 
 test('t580 B: pins — breaker, renderer total and bar all go through the one helper', () => {
   assert.deepEqual(formulaViolations(real), []);
+});
+
+test('t580b B: no inline four-kind sum anywhere in src/ outside the helper (fleet.json, agentDirectory and the worker cap included)', () => {
+  const files = srcFiles().map((f) => [f, read(f)]);
+  assert.ok(files.length > 100, 'the scan sees the whole tree');
+  assert.deepEqual(inlineFourKindSums(files), []);
+  const index = read('src/main/index.ts');
+  assert.match(index, /function workerTokensUsed\(workerId: string\): number \{\s*\n\s*return usageTokens\(usageProvider\.getAgentUsage\(workerId\)\);/,
+    'the worker token cap counts with the breaker\'s helper');
+  // CONTROL: a copy put back anywhere is caught, in any order.
+  assert.deepEqual(inlineFourKindSums([['src/main/x.ts', 'a\n  const t = s.output + s.input + s.cacheCreation + s.cacheRead;\n']]), ['src/main/x.ts:2']);
+  assert.deepEqual(inlineFourKindSums([['src/renderer/src/components/CommandCenterPanel.tsx', 'sumInput += s.input + s.cacheRead + s.cacheCreation;']]), [],
+    'an input-side sum (three kinds) is a different quantity and is not flagged');
 });
 
 test('t580 B CONTROL: giving either side its own formula alone turns the pins red', () => {
@@ -185,6 +220,43 @@ test('t580 C: snapshot(roster) backfills the SAME number the breaker sees', () =
   assert.equal(totalTokens(usage[0]), usageTokens(breakerSample));
 });
 
+function tokenBatch(agentId, sessionId, output) {
+  return {
+    resourceMetrics: [{
+      resource: { attributes: [{ key: 'agent.id', value: { stringValue: agentId } }] },
+      scopeMetrics: [{ metrics: [{ name: 'claude_code.token.usage', sum: { dataPoints: [{
+        asInt: String(output),
+        attributes: [
+          { key: 'session.id', value: { stringValue: sessionId } },
+          { key: 'type', value: { stringValue: 'output' } },
+          { key: 'model', value: { stringValue: 'claude-sonnet-5' } }
+        ]
+      }] } }] }]
+    }]
+  };
+}
+
+test('t580b C: snapshot(roster) lists every agent EXACTLY ONCE — a live agent keeps its live sample (the voice get_cost sums them)', async (t) => {
+  const { c } = transcriptOnlyAgent();
+  await c.start();
+  t.after(() => c.stop());
+  const res = await fetch(`${c.endpoint()}/v1/metrics`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(tokenBatch('live-1', 'sess-live', 700))
+  });
+  assert.equal(res.status, 200);
+  await res.text();
+  const live = c.getAgentUsage('live-1');
+  assert.equal(live.sessionId, 'sess-live', 'a live OTel agent');
+  const fallback = c.getAgentUsage('t');
+  const { usage } = c.snapshot(['live-1', 't', 'nobody']);
+  assert.deepEqual(usage.map((u) => u.agentId).sort(), ['live-1', 't'], 'each agent once — never the live one twice');
+  const liveRow = usage.find((u) => u.agentId === 'live-1');
+  assert.equal(liveRow.sessionId, 'sess-live', 'the live agent keeps its live sample, not a fallback');
+  assert.equal(liveRow.output, 700);
+  // what renderer realtime/tools.ts get_cost does with this snapshot: sum every entry
+  assert.equal(usage.reduce((n, u) => n + totalTokens(u), 0), usageTokens(live) + usageTokens(fallback));
+});
+
 test('t580 C: publishFallbackUsage pushes a fallback sample to the renderer only', () => {
   const { c, emitted } = transcriptOnlyAgent();
   const subs = [];
@@ -212,5 +284,11 @@ test('t580 C: pins — the beat mirrors the breaker\'s sample, the snapshot IPC 
   assert.ok(beat, 'beat found');
   assert.match(beat[0], /telemetry\.publishFallbackUsage\(sample\);/);
   assert.match(index, /ipcMain\.handle\('telemetry:snapshot', \(\) =>\s*telemetry\.snapshot\(hive\.enabled\(\)\s*\?\s*Object\.entries\(hive\.registry\(\)\.agents\)\.filter\(\(\[, a\]\) => !a\.archived\)\.map\(\(\[id\]\) => id\)\s*:\s*\[\]\)\);/);
-  assert.match(index, /const snap = telemetry\.snapshot\(\);\s*\n\s*const usageById/);
+  // t-580b: anchored on writeFleetSnapshot's own body (agentDirectory has the same two lines).
+  const at = index.indexOf('function writeFleetSnapshot(');
+  assert.ok(at >= 0, 'writeFleetSnapshot found');
+  const fleet = index.slice(at, index.indexOf('\n}\n', at));
+  assert.match(fleet, /const snap = telemetry\.snapshot\(\);/, 'fleet.json stays live-only (no roster)');
+  assert.doesNotMatch(fleet, /telemetry\.snapshot\([^)]/, 'fleet.json never passes a roster');
+  assert.match(fleet, /const tokens = usageTokens\(u\);/, 'and counts with the one helper');
 });
