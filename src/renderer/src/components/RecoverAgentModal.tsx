@@ -124,12 +124,16 @@ export function RecoverAgentModal({ agent, onClose }: { agent: Agent; onClose: (
           if (!useStore.getState().agents.some((x) => x.id === agent.id)) {
             useStore.getState().addAgent({
               ...agent, ptyId, cwd, provider, archived: false, status: 'idle', action: 'starting up',
-              carrying: undefined, seedPrompt: res.seedPrompt, currentStation: 'desk', worktreePath: undefined, recentTextTs: Date.now()
+              carrying: undefined, seedPrompt: res.seedPrompt, currentStation: 'desk', worktreePath: undefined, recentTextTs: Date.now(),
+              // t-550b: a continue runs the rebuilt command; save it, as the monitor does
+              ...(cont ? { command: command.trim() } : {})
             });
           } else updateAgent(agent.id, {
             ptyId, cwd, provider, archived: false, status: 'idle', action: 'starting up',
             blockReason: undefined, carrying: undefined, seedPrompt: res.seedPrompt,
-            terminalGeneration: (agent.terminalGeneration ?? 0) + 1
+            terminalGeneration: (agent.terminalGeneration ?? 0) + 1,
+            // t-550b: a continue runs the rebuilt command; save it, as the monitor does
+            ...(cont ? { command: command.trim() } : {})
           });
         }
         return { ok: res.ok, error: res.error, resumed: res.resumed };
