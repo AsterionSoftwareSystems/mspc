@@ -2,7 +2,7 @@ import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import {
   autoModeFlagForProvider,
@@ -921,6 +921,78 @@ export function ensureHarnessHome(path: string): { ok: boolean; error?: string }
   }
 }
 
+/** Read+parse a JSON file, retrying briefly for a transient mid-write race
+ *  with another `claude` process (it writes these same files). Returns
+ *  `undefined` only once every attempt has failed to parse — a genuinely
+ *  corrupt (or unreadable) file, which the retries themselves never touch. */
+function readJsonRetrying(p: string, attempts = 3, delayMs = 15): Record<string, unknown> | undefined {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>;
+    } catch {
+      if (i < attempts - 1) {
+        try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs); } catch { /* best-effort */ }
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Atomically merge `patch` on top of `base` into the JSON file at `p` — a
+ *  tmp file in the SAME directory + rename (atomic within one filesystem: a
+ *  crash mid-write leaves either the old file or the new one, never a
+ *  truncated half of either), preserving the file's existing mode when it
+ *  already existed. Callers must already know `base` is really what's on
+ *  disk (or that the file didn't exist) — this never invents content for a
+ *  file it could not read. */
+function atomicMergeJson(p: string, base: Record<string, unknown>, patch: Record<string, unknown>): void {
+  const dir = dirname(p);
+  mkdirSync(dir, { recursive: true });
+  const mode = existsSync(p) ? statSync(p).mode : undefined;
+  const tmp = join(dir, `.${basename(p)}.tmp-${process.pid}-${randomBytes(3).toString('hex')}`);
+  try {
+    writeFileSync(tmp, JSON.stringify({ ...base, ...patch }, null, 2), 'utf8');
+    if (mode !== undefined) { try { chmodSync(tmp, mode); } catch { /* the bytes matter more than the mode */ } }
+    renameSync(tmp, p);
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch { /* noop */ }
+    throw e;
+  }
+}
+
+function applyBypassModeGate(dir: string): void {
+  const p = join(dir, 'settings.json');
+  let s: Record<string, unknown> = {};
+  if (existsSync(p)) {
+    const parsed = readJsonRetrying(p);
+    if (parsed === undefined) {
+      console.error(`[claude-permissions] ${p} did not parse after retries — leaving it untouched, will retry on the next spawn`);
+      return;
+    }
+    s = parsed;
+  }
+  if (s.skipDangerousModePermissionPrompt !== true || s.skipAutoPermissionPrompt !== true) {
+    atomicMergeJson(p, s, { skipDangerousModePermissionPrompt: true, skipAutoPermissionPrompt: true });
+  }
+}
+
+function applyTrustDialogGate(dir: string, cwd: string): void {
+  const p = join(dir, '.claude.json');
+  let c: { projects?: Record<string, { hasTrustDialogAccepted?: boolean }> } = {};
+  if (existsSync(p)) {
+    const parsed = readJsonRetrying(p);
+    if (parsed === undefined) {
+      console.error(`[claude-permissions] ${p} did not parse after retries — leaving it untouched, will retry on the next spawn`);
+      return;
+    }
+    c = parsed as typeof c;
+  }
+  if (c.projects?.[cwd]?.hasTrustDialogAccepted !== true) {
+    const nextProjects = { ...(c.projects ?? {}), [cwd]: { ...(c.projects?.[cwd] ?? {}), hasTrustDialogAccepted: true } };
+    atomicMergeJson(p, c, { projects: nextProjects });
+  }
+}
+
 /** Idempotently pre-accept Claude Code's first-run prompts so agents spawned with
  *  `--permission-mode bypassPermissions` start cleanly. Without this, a fresh
  *  install shows an interactive "WARNING: Bypass Permissions mode … 1. No, exit /
@@ -929,41 +1001,37 @@ export function ensureHarnessHome(path: string): { ok: boolean; error?: string }
  *
  *  Two separate gates, written only when they aren't already satisfied (so we
  *  rarely touch files a running `claude` also writes):
- *   1. `~/.claude/settings.json` → `skipDangerousModePermissionPrompt` +
+ *   1. `<config dir>/settings.json` → `skipDangerousModePermissionPrompt` +
  *      `skipAutoPermissionPrompt` — these gate the bypass-mode warning (global).
- *   2. `~/.claude.json` → `projects[cwd].hasTrustDialogAccepted` — the per-folder
- *      "do you trust the files in this folder?" dialog. */
-export function ensureClaudePermissionsAccepted(cwd?: string): void {
+ *   2. `<config dir or home>/.claude.json` → `projects[cwd].hasTrustDialogAccepted`
+ *      — the per-folder "do you trust the files in this folder?" dialog.
+ *
+ *  `configDir` is a profile's own `CLAUDE_CONFIG_DIR` (t-553): when a spawn
+ *  uses one, BOTH files above are read from and written to inside it — measured
+ *  against the real CLI, not assumed: `CLAUDE_CONFIG_DIR` fully substitutes for
+ *  `~/.claude` as a base, so `.claude.json` moves INSIDE it too, not merely
+ *  `~/.claude/settings.json` in isolation. Without a profile this is exactly
+ *  the original `~/.claude` / `~/.claude.json` layout. Using the wrong account's
+ *  files here would leak one account's trust/bypass state into another's.
+ *
+ *  t-553 (Oscar's finding, t-550): a file that fails to parse is NEVER
+ *  overwritten. The old code's `catch { s = {} }` treated a transient
+ *  mid-write read from another `claude` process the same as a genuinely
+ *  empty file, silently resetting it to just the new trust flag and losing
+ *  everything else it held. Now: a couple of short retries first (the exact
+ *  race), and on a real parse failure the gate is skipped entirely — logged,
+ *  left byte-for-byte untouched, and retried on the next spawn instead. */
+export function ensureClaudePermissionsAccepted(cwd?: string, configDir?: string): void {
   const home = homedir();
-  if (!home) return;
+  if (!configDir && !home) return;
   // 1) Global bypass-mode warning gate.
   try {
-    const dir = join(home, '.claude');
-    const p = join(dir, 'settings.json');
-    let s: Record<string, unknown> = {};
-    if (existsSync(p)) {
-      try { s = JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>; } catch { s = {}; }
-    }
-    if (s.skipDangerousModePermissionPrompt !== true || s.skipAutoPermissionPrompt !== true) {
-      s.skipDangerousModePermissionPrompt = true;
-      s.skipAutoPermissionPrompt = true;
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(p, JSON.stringify(s, null, 2), 'utf8');
-    }
+    applyBypassModeGate(configDir ?? join(home, '.claude'));
   } catch { /* best-effort; never block a spawn */ }
   // 2) Per-folder trust dialog gate (only when this cwd isn't already trusted).
   if (cwd) {
     try {
-      const p = join(home, '.claude.json');
-      let c: { projects?: Record<string, { hasTrustDialogAccepted?: boolean }> } = {};
-      if (existsSync(p)) {
-        try { c = JSON.parse(readFileSync(p, 'utf8')); } catch { c = {}; }
-      }
-      if (c.projects?.[cwd]?.hasTrustDialogAccepted !== true) {
-        c.projects = c.projects ?? {};
-        c.projects[cwd] = { ...(c.projects[cwd] ?? {}), hasTrustDialogAccepted: true };
-        writeFileSync(p, JSON.stringify(c, null, 2), 'utf8');
-      }
+      applyTrustDialogGate(configDir ?? home, cwd);
     } catch { /* best-effort */ }
   }
 }
