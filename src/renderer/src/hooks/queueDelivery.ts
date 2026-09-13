@@ -13,6 +13,32 @@ export async function deliverWithAcknowledgement(
   }
 }
 
+/** t-591b: the verified twin of deliverWithAcknowledgement, for a send that reports
+ *  whether its Enter actually SUBMITTED (shared/submitVerify.ts).
+ *  - 'delivered': submitted, or not verifiable (the unverified paths keep the old
+ *    rule), so it is acknowledged.
+ *  - 'unsubmitted': the text is on the prompt, unsent. NOT acknowledged, and NOT a
+ *    write failure either: the caller must neither drop it nor type it again.
+ *  - 'blocked': the screen was not an input prompt (a dialog); no Enter was sent.
+ *    Not acknowledged, not a write failure.
+ *  - 'failed': the write itself failed (a dead pty); not acknowledged. */
+type VerifiedOutcome = 'submitted' | 'unsubmitted' | 'unverified' | 'blocked';
+export async function deliverVerified(
+  send: () => Promise<{ outcome: VerifiedOutcome }>,
+  acknowledge: () => void
+): Promise<'delivered' | 'unsubmitted' | 'blocked' | 'failed'> {
+  let result: { outcome: VerifiedOutcome };
+  try {
+    result = await send();
+  } catch {
+    return 'failed';
+  }
+  if (result.outcome === 'unsubmitted') return 'unsubmitted';
+  if (result.outcome === 'blocked') return 'blocked';
+  acknowledge();
+  return 'delivered';
+}
+
 /**
  * May the drain type into this agent's terminal right now?
  *

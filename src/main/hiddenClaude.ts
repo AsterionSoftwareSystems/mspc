@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { resolveCommand, userShellPath } from './shellEnv';
 import { expandTilde } from './fs';
-import { projectDir } from './transcript';
+import { projectDir, transcriptFiles, newTranscriptHasUserPrompt } from './transcript';
+import { typeAndSubmit, screenText, SCREEN_TAIL_CHARS } from '../shared/submitVerify';
 import { ensureKilled } from './procKill';
 
 /**
@@ -124,6 +125,9 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     const timeoutMs = opts.timeoutMs ?? 180_000;
 
     const spawnedAt = Date.now();
+    // t-591b: the transcripts that exist before this session, so the submit check
+    // reads only the one it creates (the cwd may be shared with a working agent).
+    const knownTranscripts = transcriptFiles(opts.cwd);
     // Windows: node-pty's CreateProcess can't exec the npm `.cmd`/extensionless
     // `claude` shim directly (ERROR_BAD_EXE_FORMAT, error 193) — route non-.exe
     // targets through cmd.exe. A real claude.exe (WinGet) launches directly. (#22)
@@ -150,6 +154,8 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
 
     let settled = false;
     let promptSent = false;
+    /** t-591b: recent output, the screen the submit's blockers read. */
+    let screenTail = '';
     let bootTimer: NodeJS.Timeout | null = null;
     let idleTimer: NodeJS.Timeout | null = null;
     let bootMaxTimer: NodeJS.Timeout;
@@ -186,9 +192,34 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
       if (settled || promptSent) return;
       promptSent = true;
       if (bootTimer) { clearTimeout(bootTimer); bootTimer = null; }
-      // Bracketed paste + enter — same mechanism as submitToPty in useHive.ts.
-      ptyProc.write(`\x1b[200~${prompt}\x1b[201~`);
-      setTimeout(() => { if (!settled) ptyProc.write('\r'); }, 140);
+      // Bracketed paste + Enter through the shared submit (t-591b), like submitToPty
+      // and the watchdog. The Enter used to be fired and forgotten; read together
+      // with the text, it lands as a newline in the box and the check only ever
+      // ended as 'hidden session timed out'. This one-shot session has no hive
+      // hooks, so the evidence is its own transcript gaining the user prompt. A
+      // missed Enter is retried alone (never the text); if it still did not submit
+      // it is logged, and the timers below decide as before, so a slow transcript
+      // write never aborts a session that is in fact working.
+      void typeAndSubmit({
+        write: (data) => {
+          if (settled) return { ok: false, error: 'hidden session already settled' };
+          ptyProc.write(data);
+          return { ok: true };
+        },
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        submitted: () => newTranscriptHasUserPrompt(opts.cwd, knownTranscripts),
+        screen: () => screenText(screenTail)
+      }, `\x1b[200~${prompt}\x1b[201~`).then((r) => {
+        // A dialog on screen (a SUBMIT_BLOCKERS match): nothing was answered. Fail now
+        // with the reason rather than as 'hidden session timed out' minutes later.
+        if (r.outcome === 'blocked' && !settled) {
+          finish({ ok: false, error: `hidden session blocked: ${r.reason}` });
+          return;
+        }
+        if (r.outcome === 'unsubmitted' && !settled) {
+          console.warn(`[hidden-claude] prompt not submitted after ${r.enters} Enters (no transcript record yet)`);
+        }
+      }, () => { /* settled mid-write: finish() has already resolved */ });
     };
 
     bootMaxTimer = setTimeout(sendPrompt, bootCapMs);
@@ -197,7 +228,8 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
       timeoutMs,
     );
 
-    ptyProc.onData(() => {
+    ptyProc.onData((data) => {
+      screenTail = (screenTail + data).slice(-SCREEN_TAIL_CHARS);
       if (!promptSent) {
         // Boot phase: reset quiet timer; send prompt once output goes quiet.
         if (bootTimer) clearTimeout(bootTimer);

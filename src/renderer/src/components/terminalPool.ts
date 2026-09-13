@@ -36,6 +36,10 @@ import {
   opensInteractiveTerminalUi,
   shouldFollowTerminalOutput,
   terminalAutomationBlock,
+  promptBlockFromRows,
+  pendingTail,
+  pendingStillOnPrompt,
+  type AutomationPending,
   type TerminalAutomationBlock
 } from './terminalAutomation';
 import { sanitizeTerminalSelection } from './terminalSelection';
@@ -74,6 +78,19 @@ export interface TerminalEntry {
   inputDirty: boolean;
   inputDirtyAt: number; // when the draft was last typed into; drives staleness expiry
   automationSettleUntil: number;
+  /** t-591b: a message automation typed is still on the prompt, unsubmitted (its
+   *  Enter was absorbed). The keystroke model cannot see it (automation writes do
+   *  not pass through onData), so the gate is told separately. */
+  automationDraft: boolean;
+  /** t-591b: the queue item that automation draft belongs to, if any. */
+  automationDraftId?: string;
+  /** t-591b: set when that draft was later submitted (a submit hook): the drain
+   *  acknowledges the item instead of typing it again. */
+  lateSubmittedId?: string;
+  /** t-591b: a text automation typed (any Claude submit not VERIFIED submitted: a slash
+   *  command, a seed, an unverified nudge). It holds delivery while the input box still
+   *  shows it, so nothing is glued onto it (the fork's '/remote-control Michael' + nudge). */
+  automationPending?: AutomationPending;
   /** Our model of the text on the live prompt line. On the ENTRY, not a closure
    * variable: `inputDirty` is derived from it, so anything that clears the
    * prompt (Ctrl-U, a respawn reset) has to clear both or the next keystroke
@@ -178,6 +195,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
     inputDirty: false,
     inputDirtyAt: 0,
     automationSettleUntil: 0,
+    automationDraft: false,
     lineBuf: '',
     generation: 0
   };
@@ -339,6 +357,10 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
   term.onData((data) => {
     if (entry.exited) return;
     window.cth.writePty(ptyId, data);
+    // t-591b: the user is working the prompt now: their Enter submits the stuck
+    // text, their Ctrl-U deletes it, their typing is tracked by the keystroke model.
+    entry.automationDraft = false;
+    entry.automationPending = undefined;
     // A lone Escape or Ctrl-C closes interactive pickers. Arrow-key escape
     // sequences must NOT clear the block while the user navigates a picker.
     if (data === '\x1b' || data === '\x03') {
@@ -502,17 +524,84 @@ export function useHasTerminalDraft(ptyId: string | undefined): boolean {
   return dirty;
 }
 
+/** t-591b: the text in the input box around the cursor (promptBlockFromRows), read
+ *  from the live screen (the bottom `rows` rows, wherever the user has scrolled), or
+ *  null when the screen is not evidence of anything. */
+function promptBlock(entry: TerminalEntry): string | null {
+  if (!entry.opened || entry.exited) return null;
+  try {
+    const buf = entry.term.buffer.active;
+    const rows: string[] = [];
+    for (let y = 0; y < entry.term.rows; y++) rows.push(buf.getLine(buf.baseY + y)?.translateToString(true) ?? '');
+    return promptBlockFromRows(rows, buf.cursorY);
+  } catch {
+    return null; // never let a buffer read break delivery
+  }
+}
+
+/** t-591b: the input box's text for a pty (the submit's slash checks), or null. */
+export function terminalPromptBlock(ptyId: string): string | null {
+  const entry = pool.get(ptyId);
+  return entry ? promptBlock(entry) : null;
+}
+
+/** t-591b: automation typed `text` into this pty and it is not known to be submitted. */
+export function markAutomationPending(ptyId: string, text: string): void {
+  const entry = pool.get(ptyId);
+  if (!entry) return;
+  entry.automationPending = { tail: pendingTail(text), at: Date.now() };
+}
+
 function automationStateOf(entry: TerminalEntry, now = Date.now()) {
   // The screen wins over the keystroke count, but only when it says "empty".
   const inputDirty = entry.inputDirty && promptLineHasText(entry, now) !== false;
+  // t-591b: automation's own pending text holds delivery while the box still shows it;
+  // once it is gone (submitted, or the TUI took it) the hold drops by itself.
+  let pending = false;
+  if (entry.automationPending) {
+    pending = pendingStillOnPrompt(entry.automationPending, promptBlock(entry), now);
+    if (!pending) entry.automationPending = undefined;
+  }
   return {
     exited: entry.exited,
     pickerOpen: entry.automationBlocked,
     pickerOpenedAt: entry.automationBlocked ? entry.automationBlockedAt : undefined,
     inputDirty,
     inputDirtyAt: inputDirty ? entry.inputDirtyAt : undefined,
-    settleUntil: entry.automationSettleUntil
+    settleUntil: entry.automationSettleUntil,
+    automationDraft: entry.automationDraft || pending
   };
+}
+
+/** t-591b: automation's message is on this prompt and its Enter did not submit.
+ *  Hold every further automated write (no stacking) until it is settled. */
+export function markAutomationDraft(ptyId: string, messageId?: string): void {
+  const entry = pool.get(ptyId);
+  if (!entry) return;
+  entry.automationDraft = true;
+  entry.automationDraftId = messageId;
+}
+
+/** t-591b: a submit hook arrived for this pty's agent. A pending automation draft
+ *  was therefore submitted after all; remember its queue item so the drain
+ *  acknowledges it rather than typing it again. */
+export function settleAutomationDraft(ptyId: string): void {
+  const entry = pool.get(ptyId);
+  if (!entry) return;
+  entry.automationPending = undefined; // the agent took a turn: whatever we typed went in
+  if (!entry.automationDraft) return;
+  entry.automationDraft = false;
+  if (entry.automationDraftId) entry.lateSubmittedId = entry.automationDraftId;
+  entry.automationDraftId = undefined;
+}
+
+/** t-591b: the queue item whose stuck text was later submitted, once. */
+export function takeLateSubmitted(ptyId: string): string | undefined {
+  const entry = pool.get(ptyId);
+  if (!entry) return undefined;
+  const id = entry.lateSubmittedId;
+  entry.lateSubmittedId = undefined;
+  return id;
 }
 
 /** Drop the picker latch and give the TUI a moment to repaint the freed line. */
@@ -546,6 +635,10 @@ export function clearTerminalDraft(ptyId: string): string {
   void window.cth.writePty(ptyId, '\x15');
   entry.inputDirty = false;
   entry.inputDirtyAt = 0;
+  // Ctrl-U also kills an automation draft (t-591b); its queue item stays queued.
+  entry.automationDraft = false;
+  entry.automationDraftId = undefined;
+  entry.automationPending = undefined;
   // Reset our model of the line too. Leaving it set made the very next keystroke
   // recompute `inputDirty` from the text we just deleted, so the draft block
   // came straight back and the deleted text corrupted the next parsed command.
@@ -892,6 +985,10 @@ export function resetTerminal(
   entry.lineBuf = '';
   entry.automationBlocked = false;
   entry.automationBlockedAt = 0;
+  entry.automationDraft = false;
+  entry.automationDraftId = undefined;
+  entry.lateSubmittedId = undefined;
+  entry.automationPending = undefined;
   try {
     if (opts.preserveScrollback) {
       entry.term.writeln('\r\n\x1b[2m─ resuming existing session ─\x1b[0m');

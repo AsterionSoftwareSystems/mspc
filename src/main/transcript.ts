@@ -129,6 +129,48 @@ export function resolveSessionCwd(sessionId: string): string | null {
   }
 }
 
+/** t-591b: the transcript files in `cwd`'s Claude project dir right now (names). */
+export function transcriptFiles(cwd: string): Set<string> {
+  try {
+    const dir = projectDir(cwd);
+    if (!existsSync(dir)) return new Set();
+    return new Set(readdirSync(dir).filter((f) => f.endsWith('.jsonl')));
+  } catch {
+    return new Set();
+  }
+}
+
+/** t-591b: has a NEW session in `cwd` (a transcript not in `known`) written a user
+ *  prompt? This is hiddenClaude's evidence that its automated Enter submitted: the
+ *  one-shot session has no hive hooks, but Claude writes the user record the
+ *  moment a prompt is submitted. Only files that appeared after the snapshot are
+ *  read. A hidden check often shares its cwd with a working agent whose own
+ *  transcript is large and full of "user" records (tool results), and reading
+ *  that file would be both slow and a false "submitted". Best-effort: an fs error
+ *  reads as "not yet". */
+export function newTranscriptHasUserPrompt(cwd: string, known: ReadonlySet<string>): boolean {
+  try {
+    const dir = projectDir(cwd);
+    if (!existsSync(dir)) return false;
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith('.jsonl') || known.has(f)) continue;
+      let text: string;
+      try { text = readFileSync(path.join(dir, f), 'utf8'); } catch { continue; }
+      for (const line of text.split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed.includes('"user"')) continue;
+        try {
+          const rec = JSON.parse(trimmed) as { type?: unknown; isMeta?: unknown };
+          if (rec.type === 'user' && rec.isMeta !== true) return true;
+        } catch { /* a line still being written */ }
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export interface AgentUsage {
   inputTokens: number;
   outputTokens: number;

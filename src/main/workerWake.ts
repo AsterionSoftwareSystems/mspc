@@ -29,6 +29,7 @@
  *
  * No electron import — unit-testable (mirrors ControlRegistry).
  */
+import { SUBMIT_EVIDENCE_EVENTS } from '../shared/submitVerify';
 
 /** The exact nudge the renderer's inbox-wake loop would have typed. */
 export const WORKER_WAKE_NUDGE =
@@ -90,22 +91,41 @@ export class WorkerWakeWatchdog {
   private lastNudgeAt = new Map<string, number>();
   /** agentId → timestamp of the last needsHuman hook notification. */
   private lastHumanNeedsAt = new Map<string, number>();
+  /** t-591b: agentId → last UserPromptSubmit hook (the evidence a nudge's Enter submitted). */
+  private lastPromptSubmitAt = new Map<string, number>();
+  /** t-591b: agentId → when a nudge was left on its prompt unsubmitted. Holds further
+   *  nudges (no stacking) until a hook shows the agent took a turn. */
+  private unsubmittedAt = new Map<string, number>();
 
   /** Record a PTY spawn so its boot sequence is left alone. */
   noteSpawn(ptyId: string, at = Date.now()): void {
     this.spawnedAt.set(ptyId, at);
   }
 
-  /** Feed hook events (from HookServer) so a HITL prompt blocks nudges. */
+  /** Feed hook events (from HookServer) so a HITL prompt blocks nudges, and so a
+   *  submitted prompt is seen (t-591b). */
   noteHook(agentId: string | undefined, event: string | undefined, message: string | undefined, at = Date.now()): void {
     if (!agentId) return;
     if (classifyHook(event, message) === 'needsHuman') this.lastHumanNeedsAt.set(agentId, at);
+    if (event === 'UserPromptSubmit') this.lastPromptSubmitAt.set(agentId, at);
+    if (event && SUBMIT_EVIDENCE_EVENTS.has(event)) this.unsubmittedAt.delete(agentId);
+  }
+
+  /** t-591b: last UserPromptSubmit seen for this agent (0 = never). */
+  lastPromptSubmit(agentId: string): number {
+    return this.lastPromptSubmitAt.get(agentId) ?? 0;
+  }
+
+  /** t-591b: a nudge's Enter did not submit; its text is still on the prompt. */
+  noteUnsubmitted(agentId: string, at = Date.now()): void {
+    this.unsubmittedAt.set(agentId, at);
   }
 
   /** Forget per-agent state (e.g. the agent's PTY was closed). */
   forget(agentId: string, ptyId?: string): void {
     this.lastNudgeAt.delete(agentId);
     this.lastHumanNeedsAt.delete(agentId);
+    this.unsubmittedAt.delete(agentId);
     if (ptyId) this.spawnedAt.delete(ptyId);
   }
 
@@ -122,6 +142,8 @@ export class WorkerWakeWatchdog {
       if (spawned > 0 && now - spawned < WORKER_WAKE_BOOT_GRACE_MS) continue;
       const lastHuman = this.lastHumanNeedsAt.get(f.agentId) ?? 0;
       if (lastHuman > 0 && now - lastHuman < WORKER_WAKE_HITL_REARM_MS) continue;
+      // t-591b: our last nudge is still on its prompt, unsent: never type on top of it.
+      if (this.unsubmittedAt.has(f.agentId)) continue;
       const lastNudge = this.lastNudgeAt.get(f.agentId) ?? 0;
       if (lastNudge > 0 && now - lastNudge < WORKER_WAKE_COOLDOWN_MS) continue;
       this.lastNudgeAt.set(f.agentId, now);

@@ -111,6 +111,7 @@ import {
   type AgentProvider
 } from '../shared/agentProvider';
 import { pastePayloadFor } from '../shared/providerAutomation';
+import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
@@ -3253,6 +3254,14 @@ ipcMain.handle('pty:write', (_evt, id: string, data: string) => {
   if (typeof id !== 'string' || typeof data !== 'string') return { ok: false, error: 'invalid args' };
   return ptyManager.write(id, data);
 });
+// t-591b: the renderer queue's delivery events (nudge / deliver / deliver-unsubmitted)
+// into log.jsonl, which used to hold no delivery evidence at all. Validated field by
+// field (sanitizeDeliveryLog): known kinds and bounded fields only, never text.
+ipcMain.handle('hive:deliveryLog', (_evt, raw: unknown) => {
+  const ev = sanitizeDeliveryLog(raw, 'renderer');
+  if (ev) hive.appendLog({ ...ev });
+  return { ok: ev !== null };
+});
 ipcMain.handle('pty:resize', (_evt, id: string, cols: number, rows: number) => {
   if (typeof id !== 'string' || typeof cols !== 'number' || typeof rows !== 'number') return { ok: false, error: 'invalid args' };
   return ptyManager.resize(id, cols, rows);
@@ -5668,7 +5677,7 @@ let workerWakeTimer: ReturnType<typeof setInterval> | null = null;
  *  (t-354): the raw path turns our Enter into a newline inside Kimi's anti-paste
  *  window. Making it a parameter means the compiler asks the next caller the
  *  question instead of silently answering it. */
-function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: string[] = []): void {
+function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: string[] = [], agentId?: string): void {
   // Same text the renderer queues (#187's inboxNudgeText), so the two wake paths
   // produce byte-identical nudges: the queue's one-pending rule recognises either
   // via isInboxNudge, and a watchdog nudge names its ids so the agent can still
@@ -5677,14 +5686,50 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
   // …and the same BYTES, not just the same text: pastePayloadFor is the single
   // decision point shared with submitToPty, so this path and the renderer's cannot
   // drift on whether a provider needs bracketed paste.
-  const wrote = ptyManager.write(ptyId, pastePayloadFor(provider, inboxNudgeText(ids)));
-  if (!wrote.ok) { console.warn(`[worker-wake] write failed for ${ptyId}: ${wrote.error}`); return; }
-  setTimeout(() => {
-    try {
-      const submitted = ptyManager.write(ptyId, '\r');
-      if (!submitted.ok) console.warn(`[worker-wake] submit failed for ${ptyId}: ${submitted.error}`);
-    } catch (e) { console.error('[worker-wake] submit threw:', e); }
-  }, 140);
+  //
+  // t-591b: and the same SUBMIT, through typeAndSubmit. The Enter used to be fired
+  // and forgotten; a TUI that read text and Enter as one chunk kept the nudge as
+  // unsent text. Now, for Claude, the Enter must be followed by the agent's
+  // UserPromptSubmit hook; without one it is re-sent alone (never the text), and a
+  // nudge still unsent holds further nudges (workerWake) and is shown to the
+  // renderer's queue as an automation draft. Every step lands in log.jsonl.
+  const text = inboxNudgeText(ids);
+  const since = Date.now();
+  const verify = agentId !== undefined && shouldVerifySubmit(provider, text);
+  const log = (kind: DeliveryLogKind, extra: Record<string, unknown> = {}): void => {
+    if (!agentId) return;
+    const ev = sanitizeDeliveryLog({ kind, agentId, nudge: true, ids, chars: text.length, ...extra }, 'watchdog');
+    if (ev) hive.appendLog({ ...ev });
+  };
+  log('nudge');
+  void typeAndSubmit({
+    write: (data) => ptyManager.write(ptyId, data),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    // The main process has no rendered screen: the recent output stream is what
+    // SUBMIT_BLOCKERS read (the words a dialog draws pass through it).
+    screen: () => screenText(ptyManager.tail(ptyId)),
+    ...(verify ? { submitted: () => workerWake.lastPromptSubmit(agentId!) >= since } : {})
+  }, pastePayloadFor(provider, text)).then((r) => {
+    if (r.outcome === 'blocked') {
+      // Not an input prompt (a dialog): no Enter was sent, so nothing was answered.
+      // If the text went in, hold further nudges and tell the renderer (no stacking).
+      if (r.typed && agentId) {
+        workerWake.noteUnsubmitted(agentId);
+        try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }
+      }
+      console.warn(`[worker-wake] ${agentId}: not submitted, the screen is not a prompt: ${r.reason}`);
+      log('deliver-blocked', { outcome: r.outcome, enters: r.enters, reason: r.reason });
+    } else if (r.outcome === 'unsubmitted') {
+      workerWake.noteUnsubmitted(agentId!);
+      try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }
+      console.warn(`[worker-wake] ${agentId}: Enter did not submit after ${r.enters} tries; nudge left on the prompt`);
+      log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
+    } else {
+      log('deliver', { outcome: r.outcome, enters: r.enters });
+    }
+  }, (e: unknown) => {
+    console.warn(`[worker-wake] write failed for ${ptyId}: ${e instanceof Error ? e.message : String(e)}`);
+  });
 }
 
 /** Main-process inbox-wake beat (issue #151, fix A): the renderer's idle nudge
@@ -5727,7 +5772,7 @@ function runWorkerWakeBeat(): void {
     const ids = hive.inbox(agentId).map((m) => m.id).filter(Boolean);
     if (!ids.length) { console.log(`[worker-wake] ${agentId} drained before delivery, skipping`); continue; }
     console.log(`[worker-wake] nudging ${agentId} on ${ptyId} (${ids.length} pending)`);
-    nudgeWorker(ptyId, reg.agents[agentId]?.provider, ids);
+    nudgeWorker(ptyId, reg.agents[agentId]?.provider, ids, agentId);
   }
 }
 

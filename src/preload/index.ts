@@ -621,6 +621,25 @@ const api = {
     ipcRenderer.invoke('pty:spawn', opts),
   writePty: (id: string, data: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('pty:write', id, data),
+  /** t-591b: record a queue delivery event (nudge / deliver / deliver-unsubmitted)
+   *  in log.jsonl. Main validates every field; the message text is never sent. */
+  hiveDeliveryLog: (ev: {
+    kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked';
+    agentId: string;
+    messageId?: string;
+    nudge?: boolean;
+    outcome?: 'submitted' | 'unsubmitted' | 'unverified' | 'blocked';
+    enters?: number;
+    chars?: number;
+    late?: boolean;
+    reason?: string;
+  }): Promise<{ ok: boolean }> => ipcRenderer.invoke('hive:deliveryLog', ev),
+  /** t-591b: the main-process watchdog left a nudge on this pty's prompt unsubmitted. */
+  onPtyAutomationDraft: (cb: (ptyId: string) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, ptyId: string) => cb(ptyId);
+    ipcRenderer.on('pty:automation-draft', listener);
+    return () => ipcRenderer.removeListener('pty:automation-draft', listener);
+  },
   resizePty: (id: string, cols: number, rows: number): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('pty:resize', id, cols, rows),
   redrawPty: (id: string): Promise<{ ok: boolean; error?: string }> =>

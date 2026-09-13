@@ -19,10 +19,21 @@ import { DEFAULT_CONTEXT_TRIGGER, type ContextRule } from '../../../shared/trigg
 import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
-import { inboxNudgeText } from '../../../shared/hiveNudge';
+import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
+import { typeAndSubmit, shouldVerifySubmit, SUBMIT_EVIDENCE_EVENTS, type SubmitResult } from '../../../shared/submitVerify';
 import { resolveGodName } from '../../../shared/godIdentity';
-import { acquireTerminal, resetTerminal, isTerminalAutomationSafe } from '@/components/terminalPool';
-import { canDeliverToAgent, deliverWithAcknowledgement, checkPrecondition } from './queueDelivery';
+import {
+  acquireTerminal,
+  resetTerminal,
+  isTerminalAutomationSafe,
+  markAutomationDraft,
+  settleAutomationDraft,
+  takeLateSubmitted,
+  peekTerminalTail,
+  terminalPromptBlock,
+  markAutomationPending
+} from '@/components/terminalPool';
+import { canDeliverToAgent, deliverVerified, checkPrecondition } from './queueDelivery';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
 import { restoreArchivedLive } from '@/components/restoreArchivedAgent';
 
@@ -128,14 +139,38 @@ async function waitForTerminalReady(
  * input box. Without them, every "\n" in a multi-line message acted as Enter —
  * the message submitted line-by-line in fragments (the agent saw only the last
  * chunk). The closing Enter, sent a tick later, submits the whole block. (#24) */
+/** t-591b: agentId → last UserPromptSubmit hook, the evidence that an automated
+ *  Enter really submitted (shared/submitVerify.ts explains why not the screen). */
+const lastPromptSubmitAt = new Map<string, number>();
+
+/** t-591b: a queue delivery event for log.jsonl. Best-effort: logging never blocks
+ *  or breaks a delivery. */
+function logDelivery(ev: {
+  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked';
+  agentId: string;
+  messageId?: string;
+  nudge?: boolean;
+  outcome?: SubmitResult['outcome'];
+  enters?: number;
+  chars?: number;
+  late?: boolean;
+  reason?: string;
+}): void {
+  try { void window.cth.hiveDeliveryLog(ev).catch(() => { /* best-effort */ }); } catch { /* best-effort */ }
+}
+
 function submitToPty(
   ptyId: string,
   text: string,
   provider: AgentProvider,
-  settleMs = 250
-): Promise<void> {
+  settleMs = 250,
+  /** t-591b: the agent whose UserPromptSubmit proves the Enter submitted. Given
+   *  (and the text is verifiable, see shouldVerifySubmit): a missing submit is
+   *  retried with the Enter alone and reported as 'unsubmitted'. */
+  verifyAgentId?: string
+): Promise<SubmitResult> {
   const prev = writeChains.get(ptyId) ?? Promise.resolve();
-  const next = prev.catch(() => { /* a failed prior write must not stall the chain */ }).then(async () => {
+  const next = prev.catch(() => { /* a failed prior write must not stall the chain */ }).then(async (): Promise<SubmitResult> => {
     await waitForTerminalReady(ptyId, provider);
     // Bracketed paste (ESC[200~ … ESC[201~) is mandatory for MULTI-LINE text so a
     // stray "\n" doesn't submit early (#24). For SINGLE-LINE text it is decided
@@ -150,14 +185,33 @@ function submitToPty(
     // successful (the queue-drain then destroyed the message it had already
     // popped, #36). Surface the failure as a rejection; the chain itself is
     // immune (the prev.catch above absorbs it for the next writer).
-    const wrote = await window.cth.writePty(ptyId, payload);
-    if (!wrote?.ok) throw new Error(wrote?.error ?? `pty write failed: ${ptyId}`);
-    await new Promise((r) => setTimeout(r, 140));
-    const submitted = await window.cth.writePty(ptyId, '\r');
-    if (!submitted?.ok) throw new Error(submitted?.error ?? `pty write failed: ${ptyId}`);
+    // typeAndSubmit rejects on a failed write (writePty resolves {ok:false} for a
+    // dead pty), so a failed delivery still never looks successful (#36). After
+    // the Enter it waits for this agent's UserPromptSubmit and, without one,
+    // re-sends the Enter alone (never the text) before reporting 'unsubmitted'.
+    const since = Date.now();
+    const verify = verifyAgentId !== undefined && shouldVerifySubmit(provider, text);
+    const result = await typeAndSubmit({
+      write: (data) => window.cth.writePty(ptyId, data),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      // The pooled terminal's rendered rows: what SUBMIT_BLOCKERS check before the
+      // text and before every Enter (a dialog is never typed into or answered).
+      screen: () => peekTerminalTail(ptyId, 40).join('\n'),
+      // The input box's text: never type onto a slash command already there, never
+      // send an Enter that would run one that is not ours.
+      promptBlock: () => terminalPromptBlock(ptyId),
+      ...(verify ? { submitted: () => (lastPromptSubmitAt.get(verifyAgentId!) ?? 0) >= since } : {})
+    }, payload);
+    // Anything typed into a Claude prompt that is not VERIFIED submitted (a slash
+    // command, a seed, an unverified nudge) stays pending until the box no longer shows
+    // it: the next automated write waits instead of gluing onto it.
+    if (provider === 'claude' && result.outcome !== 'submitted' && !(result.outcome === 'blocked' && !result.typed)) {
+      markAutomationPending(ptyId, text);
+    }
     await new Promise((r) => setTimeout(r, settleMs));
+    return result;
   });
-  writeChains.set(ptyId, next);
+  writeChains.set(ptyId, next.then(() => undefined));
   return next;
 }
 
@@ -479,6 +533,10 @@ export function useHive(config: HarnessConfig | null): void {
     return () => { cancelled = true; clearTimeout(t); };
   }, [config?.onboardingComplete, config?.harnessHome]);
 
+  // t-591b: the main-process watchdog left a nudge on this prompt unsubmitted. Mark
+  // it so this renderer's queue does not type on top of it either.
+  useEffect(() => window.cth.onPtyAutomationDraft((ptyId) => markAutomationDraft(ptyId)), []);
+
   // 2) Drive avatars from real hook events emitted by each agent's shim.
   useEffect(() => {
     return window.cth.onHiveHookEvent((e) => {
@@ -486,6 +544,10 @@ export function useHive(config: HarnessConfig | null): void {
       const { updateAgent, agents } = useStore.getState();
       const self = agents.find((a) => a.id === e.agentId);
       if (!self) return;
+      // t-591b: the evidence an automated Enter submitted, and the release of an
+      // automation draft that got submitted later (by the user's Enter, say).
+      if (e.event === 'UserPromptSubmit') lastPromptSubmitAt.set(e.agentId, Date.now());
+      if (e.event && SUBMIT_EVIDENCE_EVENTS.has(e.event) && self.ptyId) settleAutomationDraft(self.ptyId);
       // Breaker precedence (#5C): a constrained/stopped agent stays 'looping'
       // regardless of in-flight tool/prompt/compact events.
       const blevel = breakerLevel.current[e.agentId];
@@ -793,6 +855,9 @@ export function useHive(config: HarnessConfig | null): void {
     const MAX_SEND_ATTEMPTS = 3;
     const inFlight = new Set<string>();
     const sendFailures: Record<string, number> = {};
+    // t-591b: the last 'blocked' reason logged per agent, so a dialog that stays up
+    // across flushes is logged once, not every cooldown.
+    const lastBlocked: Record<string, string> = {};
 
 
     // Send the front of `srcId`'s queue into `target`'s pty (verbatim or wrapped),
@@ -844,17 +909,29 @@ export function useHive(config: HarnessConfig | null): void {
       inFlight.add(flightKey);
       lastFlush.current[target.id] = now;
       try {
-        const sent = await deliverWithAcknowledgement(
-          // `instruction` (when present) is the authoritative text to type into
-          // the PTY; UI/card surfaces continue to show the readable `text`.
-          () => submitToPty(
+        // t-591b: this item's text was left on the prompt unsubmitted and the agent
+        // took it in later (a submit hook settled the automation draft): it IS
+        // delivered. Acknowledge it; typing it again would duplicate it.
+        if (takeLateSubmitted(target.ptyId) === next.id) {
+          removeQueuedMessage(srcId, next.id);
+          delete sendFailures[next.id];
+          logDelivery({ kind: 'deliver', agentId: target.id, messageId: next.id, nudge: isInboxNudge(next.text), late: true });
+          return { sent: true, message: next };
+        }
+        // `instruction` (when present) is the authoritative text to type into
+        // the PTY; UI/card surfaces continue to show the readable `text`.
+        const typed = withStandingGoal(target, wrap ? wrap(next) : (next.instruction ?? next.text));
+        const nudge = isInboxNudge(next.text);
+        if (nudge) logDelivery({ kind: 'nudge', agentId: target.id, messageId: next.id, nudge, chars: typed.length });
+        let result: SubmitResult | undefined;
+        const verdict = await deliverVerified(
+          async () => (result = await submitToPty(
             target.ptyId!,
-            withStandingGoal(
-              target,
-              wrap ? wrap(next) : (next.instruction ?? next.text)
-            ),
-            inferAgentProvider(target.command, target.provider)
-          ),
+            typed,
+            inferAgentProvider(target.command, target.provider),
+            undefined,
+            target.id
+          )),
           () => {
             removeQueuedMessage(srcId, next.id);
             // Zero the gauge on a DELIVERED /clear — the new session's context
@@ -869,9 +946,44 @@ export function useHive(config: HarnessConfig | null): void {
             }
           }
         );
-        if (sent) {
+        if (verdict === 'delivered') {
           delete sendFailures[next.id];
+          delete lastBlocked[target.id];
+          logDelivery({
+            kind: 'deliver', agentId: target.id, messageId: next.id, nudge,
+            outcome: result?.outcome, enters: result?.enters, chars: typed.length
+          });
           return { sent: true, message: next };
+        }
+        if (verdict === 'unsubmitted') {
+          // The text is on the prompt, unsent (its Enter was absorbed, and the
+          // Enter-only retries did not submit it either). Not acknowledged, so it
+          // stays queued; not a write failure, so it is neither dropped nor typed
+          // again. The prompt is marked automation-owned so nothing is typed on top
+          // of it; a submit hook settles it and the item is acknowledged above.
+          markAutomationDraft(target.ptyId, next.id);
+          logDelivery({
+            kind: 'deliver-unsubmitted', agentId: target.id, messageId: next.id, nudge,
+            outcome: 'unsubmitted', enters: result?.enters, chars: typed.length
+          });
+          console.warn(`[queue-drain] ${target.id}: Enter did not submit after ${result?.enters} tries; left on the prompt, not acknowledged`);
+          return { sent: false };
+        }
+        if (verdict === 'blocked') {
+          // The screen is not an input prompt (a SUBMIT_BLOCKERS match, e.g. a
+          // dialog): no Enter was sent, so nothing was answered. Not acknowledged and
+          // not a write failure; the item waits for a later flush. If its text had
+          // already gone in, that prompt is automation-owned from now on (no stacking).
+          if (result?.typed) markAutomationDraft(target.ptyId, next.id);
+          const key = `${result?.reason}|${result?.typed}`;
+          if (lastBlocked[target.id] !== key) {
+            lastBlocked[target.id] = key;
+            logDelivery({
+              kind: 'deliver-blocked', agentId: target.id, messageId: next.id, nudge,
+              outcome: 'blocked', enters: result?.enters, chars: typed.length, reason: result?.reason
+            });
+          }
+          return { sent: false };
         }
         // Failed write (dead/crashed pty the store still thinks is idle): retry
         // on the next cooldown-spaced flush, but only MAX_SEND_ATTEMPTS times —

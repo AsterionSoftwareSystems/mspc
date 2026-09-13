@@ -8,6 +8,7 @@ import { AgentScopes, OomEventsWatch, isOomExit, raiseOomScoreAdj } from './oomS
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
 import { captureFromLoginShell, isSafeCommandName, userShellPath } from './shellEnv';
+import { SCREEN_TAIL_CHARS } from '../shared/submitVerify';
 
 /** APPEND the hive's bundled-node dir (`<HIVE_ROOT>/bin/runtime`, which holds a
  *  shim literally named `node`) to a child's PATH.
@@ -57,6 +58,9 @@ interface PtySession {
   /** True after the child has emitted at least one frame. Automation waits for
    *  this before typing, so startup prompts cannot outrun the TUI subscription. */
   hasOutput: boolean;
+  /** t-591b: the most recent output (SCREEN_TAIL_CHARS), the "screen" the main-process
+   *  submit checks read: this process keeps no rendered terminal. */
+  tail: string;
 }
 
 export interface SpawnOptions {
@@ -727,6 +731,7 @@ export class PtyManager {
         command: resolved,
         lastOutputAt: Date.now(),
         hasOutput: false,
+        tail: '',
         owner
       };
       this.sessions.set(opts.id, session);
@@ -750,6 +755,7 @@ export class PtyManager {
         if (this.sessions.get(opts.id) !== session) return;
         session.hasOutput = true;
         session.lastOutputAt = Date.now();
+        session.tail = (session.tail + data).slice(-SCREEN_TAIL_CHARS);
         // Route to the session's owner window (multi-window owner routing).
         this.safeSend(`pty:data:${opts.id}`, data, session.owner);
       });
@@ -855,6 +861,11 @@ export class PtyManager {
       lastOutputAt: s.lastOutputAt,
       hasOutput: s.hasOutput
     }));
+  }
+
+  /** t-591b: this PTY's most recent raw output ('' if no such PTY). */
+  tail(id: string): string {
+    return this.sessions.get(id)?.tail ?? '';
   }
 
   /** Epoch ms of this PTY's most recent output, or undefined if no such PTY. */

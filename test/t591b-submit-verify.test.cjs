@@ -1,0 +1,462 @@
+'use strict';
+
+/**
+ * t-591b: AN AUTOMATED MESSAGE ENDS UP SUBMITTED, OR IS KNOWN NOT TO BE.
+ *
+ * Both automated writers typed the text, slept 140 ms and wrote "\r", and the
+ * delivery counted as done once both writes returned. When the TUI read the text and
+ * its Enter as one chunk, the Enter became a newline INSIDE the input box: the inbox
+ * notice sat there unsent, the queue acknowledged it, and the next nudge was typed
+ * on top of it (research/munder-difflin/t591-inject-submit-dwight.md; god's prompt,
+ * 2026-09-13 21:11Z).
+ *
+ * The fake TUI below reproduces exactly that: an Enter can be ABSORBED (it becomes a
+ * newline in the box), and only a submitting Enter fires the UserPromptSubmit hook,
+ * some time later. Pinned: a merged Enter is retried with the Enter alone and the
+ * message is submitted; a persistent failure is reported, not acknowledged, and
+ * nothing is typed on top of it; the happy path is unchanged; the watchdog and the
+ * renderer are wired to all of it.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+
+const ROOT = path.join(__dirname, '..');
+const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+const SV = loadTs('src/shared/submitVerify.ts');
+const { deliverVerified } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+const TA = loadTs('src/renderer/src/components/terminalAutomation.ts');
+const { WorkerWakeWatchdog } = loadTs('src/main/workerWake.ts');
+
+const NUDGE = 'You have new hive inbox message(s): read your inbox now.';
+
+/** A fake Claude TUI on a fake clock. `absorb`: how many Enters land as a newline in
+ *  the input box instead of submitting. A submitting Enter clears the box and fires
+ *  the UserPromptSubmit hook `hookDelayMs` later. */
+function fakeTui({ absorb = 0, hookDelayMs = 200, dead = false } = {}) {
+  const t = { now: 0, writes: [], enterAt: [], box: '', sent: [], hookAt: null };
+  let left = absorb;
+  t.io = {
+    write(data) {
+      if (dead) return { ok: false, error: 'no pty: pty-x' };
+      t.writes.push(data);
+      if (data !== '\r') { t.box += data; return { ok: true }; }
+      t.enterAt.push(t.now);
+      if (!t.box) return { ok: true };                       // Enter on an empty prompt: nothing
+      if (left > 0) { left--; t.box += '\n'; return { ok: true }; } // the merged-chunk failure
+      t.sent.push(t.box);
+      t.box = '';
+      t.hookAt = t.now + hookDelayMs;
+      return { ok: true };
+    },
+    sleep(ms) { t.now += ms; return Promise.resolve(); },
+    submitted() { return t.hookAt !== null && t.now >= t.hookAt; }
+  };
+  return t;
+}
+
+// ---------------------------------------------------------------- typeAndSubmit
+
+test('happy path: text, then ONE Enter, submitted, exactly as before', async () => {
+  const t = fakeTui();
+  const r = await SV.typeAndSubmit(t.io, NUDGE);
+  assert.deepEqual(r, { outcome: 'submitted', enters: 1 });
+  assert.deepEqual(t.writes, [NUDGE, '\r']);
+  assert.deepEqual(t.sent, [NUDGE]);
+  assert.equal(t.enterAt[0], SV.ENTER_GAP_MS, 'the Enter still comes 140 ms after the text');
+});
+
+test('the Enter merged with the text (absorbed as a newline) -> the Enter ALONE is retried -> submitted', async () => {
+  const t = fakeTui({ absorb: 1 });
+  const r = await SV.typeAndSubmit(t.io, NUDGE);
+  assert.deepEqual(r, { outcome: 'submitted', enters: 2 });
+  assert.deepEqual(t.writes, [NUDGE, '\r', '\r'], 'the text is written ONCE; only the Enter is re-sent');
+  assert.equal(t.sent.length, 1);
+  assert.equal(t.box, '', 'nothing is left on the prompt');
+});
+
+test('two absorbed Enters: the second retry submits it', async () => {
+  const t = fakeTui({ absorb: 2 });
+  const r = await SV.typeAndSubmit(t.io, NUDGE);
+  assert.deepEqual(r, { outcome: 'submitted', enters: 3 });
+  assert.deepEqual(t.writes, [NUDGE, '\r', '\r', '\r']);
+});
+
+test('persistent failure: reported unsubmitted after 1 + 2 Enters, the text never retyped', async () => {
+  const t = fakeTui({ absorb: 99 });
+  const r = await SV.typeAndSubmit(t.io, NUDGE);
+  assert.deepEqual(r, { outcome: 'unsubmitted', enters: 1 + SV.ENTER_RETRIES });
+  assert.equal(t.writes.filter((w) => w === NUDGE).length, 1, 'no stacking: the text is typed once');
+  assert.deepEqual(t.writes.slice(1), ['\r', '\r', '\r']);
+  assert.deepEqual(t.sent, []);
+});
+
+test('timing: the first Enter gets the ~1.5 s verify window, each retry comes 300-500 ms after the last', async () => {
+  const t = fakeTui({ absorb: 99 });
+  await SV.typeAndSubmit(t.io, NUDGE);
+  const [first, second, third] = t.enterAt;
+  assert.equal(second - first, SV.SUBMIT_VERIFY_MS);
+  assert.ok(third - second >= 300 && third - second <= 500, `retry gap ${third - second} ms`);
+  assert.ok(SV.ENTER_RETRY_GAP_MS >= 300 && SV.ENTER_RETRY_GAP_MS <= 500);
+  assert.ok(SV.ENTER_RETRIES >= 1 && SV.ENTER_RETRIES <= 2);
+});
+
+test('a slow hook inside the window is not a failure: no extra Enter', async () => {
+  const t = fakeTui({ hookDelayMs: 1400 });
+  const r = await SV.typeAndSubmit(t.io, NUDGE);
+  assert.deepEqual(r, { outcome: 'submitted', enters: 1 });
+});
+
+test('without an evidence source the old path runs unchanged and is reported unverified', async () => {
+  const t = fakeTui({ absorb: 99 });
+  const { submitted, ...io } = t.io;
+  const r = await SV.typeAndSubmit(io, NUDGE);
+  assert.deepEqual(r, { outcome: 'unverified', enters: 1 });
+  assert.deepEqual(t.writes, [NUDGE, '\r']);
+});
+
+test('a dead pty still rejects (a failed write never looks delivered, #36)', async () => {
+  await assert.rejects(SV.typeAndSubmit(fakeTui({ dead: true }).io, NUDGE), /no pty/);
+});
+
+test('scope: Claude only, never a slash command (a retried Enter would pick a menu item)', () => {
+  assert.equal(SV.shouldVerifySubmit('claude', NUDGE), true);
+  for (const p of ['kimi', 'codex', 'antigravity', 'gemini', undefined]) {
+    assert.equal(SV.shouldVerifySubmit(p, NUDGE), false, String(p));
+  }
+  assert.equal(SV.shouldVerifySubmit('claude', '/model'), false);
+  assert.equal(SV.shouldVerifySubmit('claude', '  /clear'), false);
+  assert.equal(SV.shouldVerifySubmit('claude', '   '), false);
+});
+
+// ------------------------------------------------------------------- the queue ack
+
+test('queue: an unsubmitted delivery is NOT acknowledged, and is not a write failure', async () => {
+  let acked = 0;
+  const ack = () => { acked++; };
+  assert.equal(await deliverVerified(async () => ({ outcome: 'unsubmitted' }), ack), 'unsubmitted');
+  assert.equal(acked, 0);
+  assert.equal(await deliverVerified(async () => { throw new Error('no pty'); }, ack), 'failed');
+  assert.equal(acked, 0);
+  assert.equal(await deliverVerified(async () => ({ outcome: 'submitted' }), ack), 'delivered');
+  assert.equal(await deliverVerified(async () => ({ outcome: 'unverified' }), ack), 'delivered');
+  assert.equal(acked, 2);
+});
+
+// ---------------------------------------------------------- no stacking (renderer)
+
+const baseState = { exited: false, pickerOpen: false, inputDirty: false, settleUntil: 0 };
+
+test('gate: an automation draft holds delivery like a draft, and never expires into typing on top', () => {
+  const now = 1_000_000;
+  assert.equal(TA.terminalAutomationBlock({ ...baseState }, now), null);
+  const held = { ...baseState, automationDraft: true };
+  assert.equal(TA.terminalAutomationBlock(held, now), 'draft');
+  assert.equal(TA.canAutomateTerminal(held, now), false);
+  assert.equal(TA.canAutomateTerminal(held, now + 10 * TA.STALE_INPUT_MS), false, 'no staleness expiry');
+});
+
+// ---------------------------------------------------------- no stacking (watchdog)
+
+function fact(overrides = {}) {
+  return {
+    agentId: 'alice', ptyId: 'pty-alice', lastOutputAt: 100_000, inboxCount: 1,
+    autoDeliveryPaused: false, paused: false, halted: false, ...overrides
+  };
+}
+
+test('watchdog: a nudge left unsubmitted holds further nudges until a submit hook', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnsubmitted('alice', 0);
+  assert.deepEqual(w.decide([fact()], 1_000_000), [], 'held');
+  w.noteHook('alice', 'Status', undefined, 10);
+  assert.deepEqual(w.decide([fact()], 1_000_000), [], 'a statusLine tick is not evidence');
+  w.noteHook('alice', 'UserPromptSubmit', undefined, 20);
+  assert.equal(w.lastPromptSubmit('alice'), 20);
+  assert.deepEqual(w.decide([fact()], 1_000_000), ['alice'], 'released by the submit');
+});
+
+test('watchdog: forget() drops the hold with the rest of the per-agent state', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnsubmitted('alice', 0);
+  w.forget('alice', 'pty-alice');
+  assert.deepEqual(w.decide([fact()], 1_000_000), ['alice']);
+});
+
+// ----------------------------------------------------------------- log.jsonl events
+
+test('log events: known kinds and bounded fields only, the path set by the receiver', () => {
+  const ev = SV.sanitizeDeliveryLog({
+    kind: 'deliver-unsubmitted', agentId: 'god', path: 'watchdog', outcome: 'unsubmitted', enters: 3,
+    chars: 431, messageId: 'q-1', nudge: true, ids: ['m1', '../x', 7], text: 'SECRET', late: false
+  }, 'renderer');
+  assert.deepEqual(ev, {
+    kind: 'deliver-unsubmitted', path: 'renderer', agentId: 'god', nudge: true, outcome: 'unsubmitted',
+    enters: 3, chars: 431, messageId: 'q-1', ids: ['m1'], late: false
+  });
+  assert.equal(SV.sanitizeDeliveryLog({ kind: 'spawn', agentId: 'god' }, 'renderer'), null);
+  assert.equal(SV.sanitizeDeliveryLog({ kind: 'nudge', agentId: 'a b' }, 'renderer'), null);
+  assert.equal(SV.sanitizeDeliveryLog({ kind: 'nudge', agentId: 'god', enters: 1e6 }, 'renderer').enters, undefined);
+  assert.equal(SV.sanitizeDeliveryLog(null, 'renderer'), null);
+});
+
+// --------------------------------------------------------------------- the wiring
+
+test('renderer drain: verified submit, no ack + automation draft on unsubmitted, late submit acknowledged', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(hive, /const verdict = await deliverVerified\(/);
+  assert.match(hive, /submitToPty\([\s\S]{0,200}?target\.id\s*\)/, 'the drain names the agent whose hook is the evidence');
+  assert.match(hive, /verdict === 'unsubmitted'\) \{\s*markAutomationDraft\(target\.ptyId, next\.id\);/);
+  assert.match(hive, /kind: 'deliver-unsubmitted'/);
+  assert.match(hive, /takeLateSubmitted\(target\.ptyId\) === next\.id/);
+  assert.doesNotMatch(hive, /deliverWithAcknowledgement\(/, 'the unverified ack is gone from the drain');
+  assert.match(hive, /const result = await typeAndSubmit\(/, 'submitToPty goes through the shared module');
+  assert.match(hive, /e\.event === 'UserPromptSubmit'\) lastPromptSubmitAt\.set\(e\.agentId/);
+  assert.match(hive, /SUBMIT_EVIDENCE_EVENTS\.has\(e\.event\) && self\.ptyId\) settleAutomationDraft\(self\.ptyId\)/);
+  assert.match(hive, /onPtyAutomationDraft\(\(ptyId\) => markAutomationDraft\(ptyId\)\)/);
+});
+
+test('terminal pool: the gate sees the automation draft, and the user\'s keystroke releases it', () => {
+  const pool = code('src/renderer/src/components/terminalPool.ts');
+  assert.match(pool, /automationDraft: entry\.automationDraft/);
+  assert.match(pool, /window\.cth\.writePty\(ptyId, data\);\s*entry\.automationDraft = false;/);
+});
+
+test('watchdog: nudgeWorker goes through typeAndSubmit with the hook evidence, holds and logs', () => {
+  const main = code('src/main/index.ts');
+  const body = main.slice(main.indexOf('function nudgeWorker('), main.indexOf('function runWorkerWakeBeat('));
+  assert.match(body, /typeAndSubmit\(/);
+  assert.match(body, /workerWake\.lastPromptSubmit\(agentId!\) >= since/);
+  assert.match(body, /workerWake\.noteUnsubmitted\(agentId!\)/);
+  assert.match(body, /send\('pty:automation-draft', ptyId\)/);
+  assert.match(body, /log\('nudge'\)/);
+  assert.match(body, /log\('deliver-unsubmitted'/);
+  assert.match(body, /pastePayloadFor\(provider, text\)/, 'the Kimi/Codex bytes decision is untouched');
+  assert.doesNotMatch(body, /setTimeout\(\(\) => \{\s*try \{\s*const submitted = ptyManager\.write/, 'the fire-and-forget Enter is gone');
+  assert.match(main, /nudgeWorker\(ptyId, reg\.agents\[agentId\]\?\.provider, ids, agentId\)/);
+  assert.match(main, /ipcMain\.handle\('hive:deliveryLog',[\s\S]{0,120}sanitizeDeliveryLog\(raw, 'renderer'\)/);
+});
+
+test('preload exposes the two channels', () => {
+  const pre = code('src/preload/index.ts');
+  assert.match(pre, /hiveDeliveryLog: \([\s\S]{0,400}ipcRenderer\.invoke\('hive:deliveryLog', ev\)/);
+  assert.match(pre, /ipcRenderer\.on\('pty:automation-draft', listener\)/);
+});
+
+// ------------------------------------------------ the third writer (hiddenClaude)
+
+test('hiddenClaude evidence: only a NEW transcript with a user prompt counts, never a shared agent\'s', () => {
+  const os = require('node:os');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-t591b-'));
+  const oldHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const T = loadTs('src/main/transcript.ts');
+    const cwd = path.join(home, 'proj');
+    const dir = path.join(home, '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+    fs.mkdirSync(dir, { recursive: true });
+    // A working agent in the same cwd: its transcript is full of user records (tool results).
+    fs.writeFileSync(path.join(dir, 'agent.jsonl'), '{"type":"user","message":{"content":"tool result"}}\n');
+    const known = T.transcriptFiles(cwd);
+    assert.deepEqual([...known], ['agent.jsonl']);
+    assert.equal(T.newTranscriptHasUserPrompt(cwd, known), false, 'the shared agent\'s records are not evidence');
+    fs.writeFileSync(path.join(dir, 'hidden.jsonl'), '{"type":"queue-operation"}\n{"type":"user","isMeta":true}\n');
+    assert.equal(T.newTranscriptHasUserPrompt(cwd, known), false, 'meta and non-user records are not a prompt');
+    fs.appendFileSync(path.join(dir, 'hidden.jsonl'), '{"type":"user","message":{"content":"the check prompt"}}\n');
+    assert.equal(T.newTranscriptHasUserPrompt(cwd, known), true);
+    assert.equal(T.newTranscriptHasUserPrompt(path.join(home, 'nowhere'), new Set()), false);
+  } finally {
+    process.env.HOME = oldHome;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('hiddenClaude: its prompt goes through typeAndSubmit with the new-transcript evidence', () => {
+  const src = code('src/main/hiddenClaude.ts');
+  const send = src.slice(src.indexOf('const sendPrompt = () =>'), src.indexOf('bootMaxTimer = setTimeout(sendPrompt'));
+  assert.match(send, /typeAndSubmit\(/);
+  assert.match(send, /submitted: \(\) => newTranscriptHasUserPrompt\(opts\.cwd, knownTranscripts\)/);
+  assert.match(send, /\\x1b\[200~\$\{prompt\}\\x1b\[201~/, 'the bracketed paste bytes are unchanged');
+  assert.doesNotMatch(send, /setTimeout\(\(\) => \{ if \(!settled\) ptyProc\.write\('\\r'\)/, 'the fire-and-forget Enter is gone');
+  assert.match(src, /const knownTranscripts = transcriptFiles\(opts\.cwd\);/);
+});
+
+// -------------------------------- is the screen a real input prompt? (god 4f4bb1)
+
+const DIALOG = 'Configuration error\n❯ 1. Exit and fix manually\n  2. Reset with default configuration\nEnter to confirm';
+const cfgBlocker = (s) => (/Configuration error/.test(s) ? 'config-error dialog' : null);
+
+test('blocked BEFORE the text: nothing is written at all', async () => {
+  const t = fakeTui();
+  const r = await SV.typeAndSubmit({ ...t.io, screen: () => DIALOG, blockers: [cfgBlocker] }, NUDGE);
+  assert.deepEqual(r, { outcome: 'blocked', enters: 0, reason: 'config-error dialog', typed: false });
+  assert.deepEqual(t.writes, []);
+});
+
+test('blocked BEFORE the Enter: the text went in, but no Enter answers the dialog', async () => {
+  const t = fakeTui();
+  let reads = 0;
+  const r = await SV.typeAndSubmit({ ...t.io, screen: () => (reads++ === 0 ? '> ' : DIALOG), blockers: [cfgBlocker] }, NUDGE);
+  assert.deepEqual(r, { outcome: 'blocked', enters: 0, reason: 'config-error dialog', typed: true });
+  assert.deepEqual(t.writes, [NUDGE], 'no "\\r" was sent');
+});
+
+test('blocked before a RETRY: after an absorbed Enter a dialog appears, and no further Enter is sent', async () => {
+  const t = fakeTui({ absorb: 99 });
+  let enters = 0;
+  const io = {
+    ...t.io,
+    write: (d) => { if (d === '\r') enters++; return t.io.write(d); },
+    screen: () => (enters >= 1 ? DIALOG : '> '),
+    blockers: [cfgBlocker]
+  };
+  const r = await SV.typeAndSubmit(io, NUDGE);
+  assert.deepEqual(r, { outcome: 'blocked', enters: 1, reason: 'config-error dialog', typed: true });
+  assert.deepEqual(t.writes, [NUDGE, '\r']);
+});
+
+test('the shared SUBMIT_BLOCKERS slot ships empty, and a blocker added there applies without touching the logic', async () => {
+  assert.deepEqual(SV.SUBMIT_BLOCKERS, []);
+  SV.SUBMIT_BLOCKERS.push(cfgBlocker);
+  try {
+    const t = fakeTui();
+    const r = await SV.typeAndSubmit({ ...t.io, screen: () => DIALOG }, NUDGE);
+    assert.equal(r.outcome, 'blocked');
+    assert.deepEqual(t.writes, []);
+    const t2 = fakeTui();
+    const ok = await SV.typeAndSubmit({ ...t2.io, screen: () => '> ' }, NUDGE);
+    assert.equal(ok.outcome, 'submitted', 'a real prompt still submits');
+  } finally {
+    SV.SUBMIT_BLOCKERS.length = 0;
+  }
+});
+
+test('no screen source, or one that cannot be read, never blocks (fails open)', async () => {
+  const t = fakeTui();
+  assert.equal((await SV.typeAndSubmit({ ...t.io, blockers: [() => 'always'] }, NUDGE)).outcome, 'submitted');
+  const t2 = fakeTui();
+  const io = { ...t2.io, screen: () => { throw new Error('gone'); }, blockers: [() => 'always'] };
+  assert.equal((await SV.typeAndSubmit(io, NUDGE)).outcome, 'submitted');
+});
+
+test('screenText strips escapes, so a blocker sees the words a dialog draws', () => {
+  const raw = '\x1b[?25l\x1b[2J\x1b[1;1H\x1b[31mConfiguration\x1b[0m error\x1b]0;title\x07\r\n\x1b[?2004h';
+  assert.equal(SV.screenText(raw).replace(/\s+/g, ' ').trim(), 'Configuration error');
+});
+
+test('queue: a blocked delivery is not acknowledged', async () => {
+  let acked = 0;
+  assert.equal(await deliverVerified(async () => ({ outcome: 'blocked' }), () => { acked++; }), 'blocked');
+  assert.equal(acked, 0);
+});
+
+test('log: deliver-blocked carries a bounded reason with no control characters', () => {
+  const ev = SV.sanitizeDeliveryLog({
+    kind: 'deliver-blocked', agentId: 'jim', outcome: 'blocked', reason: 'config\x1b[31m dialog\n' + 'x'.repeat(300)
+  }, 'watchdog');
+  assert.equal(ev.kind, 'deliver-blocked');
+  assert.equal(ev.outcome, 'blocked');
+  assert.ok(ev.reason.length <= 120 && !/[\x00-\x1f]/.test(ev.reason));
+});
+
+test('all three writers give the check a screen, and each handles blocked', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(hive, /screen: \(\) => peekTerminalTail\(ptyId, 40\)\.join\('\\n'\)/);
+  assert.match(hive, /verdict === 'blocked'\) \{/);
+  const main = code('src/main/index.ts');
+  const body = main.slice(main.indexOf('function nudgeWorker('), main.indexOf('function runWorkerWakeBeat('));
+  assert.match(body, /screen: \(\) => screenText\(ptyManager\.tail\(ptyId\)\)/);
+  assert.match(body, /r\.outcome === 'blocked'/);
+  const hid = code('src/main/hiddenClaude.ts');
+  assert.match(hid, /screen: \(\) => screenText\(screenTail\)/);
+  assert.match(hid, /r\.outcome === 'blocked' && !settled/);
+  assert.match(code('src/main/pty.ts'), /session\.tail = \(session\.tail \+ data\)\.slice\(-SCREEN_TAIL_CHARS\)/);
+});
+
+// ------------- never type onto a prompt that already holds text (the fork's live pile-up)
+
+// The fork god's screen (research/munder-difflin/t591-fork-live-pileup-dwight.png): the
+// boot '/remote-control Michael' never submitted and the next nudge was glued onto it,
+// wrapped over three rows of the input box, with the cursor on the last one.
+const RULE = '─'.repeat(60);
+const NUDGE_TEXT = 'You have new hive inbox message(s) — at least: 2026-09-13T21-58-23-105Z-b62476. Read your inbox, act on what is pending there, and move handled ones to inbox/.done/.';
+const FORK_ROWS = [
+  '● I handled the 19:56Z standup, and the floor is still idle.',
+  RULE,
+  '❯ /remote-control MichaelYou have new hive inbox message(s) — at least: 2026-09-13T21-58-23-105Z-b62476. Read your inbox, act',
+  '  on what is pending there, and move handled ones to',
+  '  inbox/.done/.',
+  RULE,
+  '  ctx 57k/1000k (6%)                                        /rc',
+  '  ▸▸ bypass permissions on (shift+tab to cycle)'
+];
+const EMPTY_ROWS = ['● done', RULE, '❯ Try "refactor <filepath>"', RULE, '  ? for shortcuts'];
+
+test('the input box is read whole, even when the prompt wraps and the cursor is on its last row', () => {
+  const block = TA.promptBlockFromRows(FORK_ROWS, 4);
+  assert.ok(block.startsWith('/remote-control MichaelYou have new hive inbox'), block);
+  assert.ok(block.endsWith('inbox/.done/.'), block);
+  assert.equal(TA.promptBlockFromRows(EMPTY_ROWS, 2), 'Try "refactor <filepath>"');
+  assert.equal(TA.promptBlockFromRows(['no box here', 'at all'], 1), null, 'no box: not evidence');
+  // the Enter-as-newline state: text, then an empty row with the cursor on it
+  const nl = [RULE, '❯ ' + NUDGE_TEXT.slice(0, 80), '  ' + NUDGE_TEXT.slice(80), '', RULE];
+  assert.ok(TA.promptBlockFromRows(nl, 3).includes('inbox/.done/.'), 'the stuck text is seen from the empty cursor row');
+});
+
+test('pending automation text: held while the box shows its tail, released by the placeholder, bounded when unreadable', () => {
+  const now = 1_000_000;
+  const p = { tail: TA.pendingTail('/remote-control Michael'), at: now };
+  assert.equal(TA.pendingStillOnPrompt(p, TA.promptBlockFromRows(FORK_ROWS, 4), now), true, 'still on the prompt');
+  assert.equal(TA.pendingStillOnPrompt(p, TA.promptBlockFromRows(EMPTY_ROWS, 2), now), false, 'the placeholder never holds');
+  assert.equal(TA.pendingStillOnPrompt(p, null, now + 1000), true, 'unreadable: held for a while');
+  assert.equal(TA.pendingStillOnPrompt(p, null, now + TA.PENDING_UNREADABLE_MS), false, '…but not forever');
+});
+
+test('the fork, BEFORE vs AFTER: the boot slash command still on the prompt holds the nudge', () => {
+  const now = 1_000_000;
+  const box = TA.promptBlockFromRows(FORK_ROWS.slice(0, 2).concat(['❯ /remote-control Michael', RULE]), 2);
+  const pending = { tail: TA.pendingTail('/remote-control Michael'), at: now };
+  // before t-591b nothing marked the automated slash text, so the gate was open:
+  assert.equal(TA.terminalAutomationBlock({ ...baseState }, now), null);
+  // after: it is pending while the box shows it, so the gate holds the nudge
+  const held = { ...baseState, automationDraft: TA.pendingStillOnPrompt(pending, box, now) };
+  assert.equal(TA.terminalAutomationBlock(held, now), 'draft');
+});
+
+test('typeAndSubmit: a slash command already on the prompt -> nothing is typed (even with no pending mark)', async () => {
+  const t = fakeTui();
+  const r = await SV.typeAndSubmit({ ...t.io, promptBlock: () => '/remote-control Michael' }, NUDGE);
+  assert.deepEqual(r, { outcome: 'blocked', enters: 0, reason: 'a slash command is already on the prompt', typed: false });
+  assert.deepEqual(t.writes, []);
+});
+
+test('typeAndSubmit: a slash line that is not ours at Enter time -> no Enter; our own slash command still runs', async () => {
+  const t = fakeTui();
+  let reads = 0;
+  const r = await SV.typeAndSubmit({ ...t.io, promptBlock: () => (reads++ === 0 ? '' : '/model' + NUDGE) }, NUDGE);
+  assert.equal(r.outcome, 'blocked');
+  assert.equal(r.typed, true);
+  assert.deepEqual(t.writes, [NUDGE], 'no "\\r" under someone else\'s slash command');
+  // Our own slash command, as submitToPty sends it: no evidence source (shouldVerifySubmit
+  // excludes slash commands), so it is sent and reported unverified.
+  const t2 = fakeTui();
+  const { submitted: _noEvidence, ...io2 } = t2.io;
+  let reads2 = 0;
+  const own = await SV.typeAndSubmit({ ...io2, promptBlock: () => (reads2++ === 0 ? '' : '/compact') }, '/compact');
+  assert.equal(own.outcome, 'unverified', 'our own slash command is sent (and not verified)');
+  assert.deepEqual(t2.writes, ['/compact', '\r']);
+});
+
+test('wiring: the renderer passes the input box and marks every unverified Claude type as pending', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(hive, /promptBlock: \(\) => terminalPromptBlock\(ptyId\)/);
+  assert.match(hive, /provider === 'claude' && result\.outcome !== 'submitted' && !\(result\.outcome === 'blocked' && !result\.typed\)\) \{\s*markAutomationPending\(ptyId, text\);/);
+  const pool = code('src/renderer/src/components/terminalPool.ts');
+  assert.match(pool, /pending = pendingStillOnPrompt\(entry\.automationPending, promptBlock\(entry\), now\);/);
+  assert.match(pool, /automationDraft: entry\.automationDraft \|\| pending/);
+  assert.equal((pool.match(/entry\.automationPending = undefined;/g) || []).length >= 5, true, 'released by keystroke, settle, Ctrl-U, reset, and on release');
+});
