@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
 import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
+import { createQuitGuard } from './quitGuard';
 import { installQuitSignals } from './quitSignals';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
@@ -467,7 +468,12 @@ const preservedWorktrees = new Map<string, PreservedWorktree>();
  * step is wrapped so a teardown error can never crash the caller (an IPC
  * handler or node-pty's onExit).
  */
-function teardownPty(id: string): void {
+/** t-554: is the app closing? A natural PTY exit while it is (or within a short grace:
+ *  a scope stop SIGTERMs the PTYs and main at once) marks the agent disconnected,
+ *  never archived. teardownAndQuit marks it first thing. */
+const quitGuard = createQuitGuard();
+
+function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
   // Ephemeral-worker flag, read BEFORE the cleanup below deletes the entry. All
   // worker deaths (done-release, idle/token reap, manual stop, crash) funnel
   // through here, so this is the one place their floor card gets archived
@@ -491,7 +497,17 @@ function teardownPty(id: string): void {
     // PTY never leaves an orphan loopback listener. No-op for non-proxy agents.
     try { hive.stopProxyBridge(agentId); } catch (e) { console.error('[hive] stopProxyBridge failed:', e); }
     if (hive.enabled()) {
-      try { hive.setArchived(agentId, true); } catch (e) { console.error('[hive] setArchived failed:', e); }
+      // t-554: a NATURAL exit (no kill of ours caused it) may be the app closing under
+      // it: quitGuard archives only if the app is still alive after a short grace, and
+      // otherwise marks it disconnected (t-545). Deliberate kills archive at once.
+      if (opts.naturalExit) {
+        quitGuard.onNaturalExit(agentId, {
+          archive: (a) => { try { hive.setArchived(a, true); } catch (e) { console.error('[hive] setArchived failed:', e); } },
+          disconnect: (a) => { try { hive.markDisconnected([a]); } catch (e) { console.error('[hive] markDisconnected failed:', e); } }
+        });
+      } else {
+        try { hive.setArchived(agentId, true); } catch (e) { console.error('[hive] setArchived failed:', e); }
+      }
     }
   }
   // 2) Remove the isolated worktree, if any. Non-blocking; errors are logged.
@@ -640,7 +656,7 @@ ptyManager.setExitHandler((id, exitCode, oom) => {
     // Non-zero exit = install failed; leave its honest manual-fix message on screen.
     analytics.track('agent_install_finished', { provider, rung: pending.rung, outcome: 'install_failed' });
   }
-  teardownPty(id);
+  teardownPty(id, { naturalExit: true }); // t-554: quitGuard decides archive vs disconnected
 });
 // t-531b: the kernel's OOM killer killed a process under an agent (a build, a
 // test suite) and the agent kept running (OOMPolicy=continue). A toast, not a
@@ -4059,6 +4075,7 @@ ipcMain.handle('history:search', (_evt, query: unknown, limit: unknown) =>
  *  and the closing-time conclusion (after the god confirmed the floor saved). */
 function teardownAndQuit(): void {
   allowQuit = true;
+  quitGuard.markClosing(); // t-554: a terminal that exits from here on is not archived
   // Each teardown step is best-effort: a throw here (e.g. a dying child or a
   // half-torn-down socket) must never abort the quit or pop a crash dialog.
   try { clearMissionTimers(); } catch (e) { console.error('[quit] clearMissionTimers:', e); }
