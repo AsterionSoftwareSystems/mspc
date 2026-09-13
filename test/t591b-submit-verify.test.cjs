@@ -319,8 +319,8 @@ test('blocked before a RETRY: after an absorbed Enter a dialog appears, and no f
   assert.deepEqual(t.writes, [NUDGE, '\r']);
 });
 
-test('the shared SUBMIT_BLOCKERS slot ships empty, and a blocker added there applies without touching the logic', async () => {
-  assert.deepEqual(SV.SUBMIT_BLOCKERS, []);
+test('the shared SUBMIT_BLOCKERS slot ships with the menu blocker, and a blocker added there applies without touching the logic', async () => {
+  assert.deepEqual(SV.SUBMIT_BLOCKERS, [SV.INTERACTIVE_MENU_BLOCKER]);
   SV.SUBMIT_BLOCKERS.push(cfgBlocker);
   try {
     const t = fakeTui();
@@ -331,7 +331,7 @@ test('the shared SUBMIT_BLOCKERS slot ships empty, and a blocker added there app
     const ok = await SV.typeAndSubmit({ ...t2.io, screen: () => '> ' }, NUDGE);
     assert.equal(ok.outcome, 'submitted', 'a real prompt still submits');
   } finally {
-    SV.SUBMIT_BLOCKERS.length = 0;
+    SV.SUBMIT_BLOCKERS.splice(1);
   }
 });
 
@@ -459,4 +459,48 @@ test('wiring: the renderer passes the input box and marks every unverified Claud
   assert.match(pool, /pending = pendingStillOnPrompt\(entry\.automationPending, promptBlock\(entry\), now\);/);
   assert.match(pool, /automationDraft: entry\.automationDraft \|\| pending/);
   assert.equal((pool.match(/entry\.automationPending = undefined;/g) || []).length >= 5, true, 'released by keystroke, settle, Ctrl-U, reset, and on release');
+});
+
+// ------- t-591c: Claude Code's interactive menus are not an input prompt (god 03fd8c)
+
+const MENU_SCREENS = {
+  'config-error dialog': 'Configuration error\nThe configuration file contains invalid JSON.\n❯ 1. Exit and fix manually\n  2. Reset with default configuration\nEnter to confirm · Esc to cancel',
+  'folder-trust dialog': 'Quick safety check: Is this a project you created or one you trust?\n❯ No, exit\n  Yes, I trust this folder\nEnter to confirm · Esc to cancel',
+  'browser-tools dialog (flattened)': 'Turnbrowsertoolsoffforfuturesessionswith/chrome.\n❯No,keepbrowsertoolsoff\nYes,usemybrowser\nEntertoconfirm·Esctokeepbrowsertoolsoff',
+  'Remote Control menu': 'Remote Control\n❯ Disconnect\n  Show QR code\n  Continue\nEnter to select · Esc to go back'
+};
+const PROMPT_SCREENS = {
+  'idle prompt with its placeholder': '● done\n' + RULE + '\n❯ Try "refactor <filepath>"\n' + RULE + '\n  ? for shortcuts',
+  'bypass-permissions footer': RULE + '\n❯ \n' + RULE + '\n  ⏵⏵ bypass permissions on (shift+tab to cycle)',
+  'multi-line draft': RULE + '\n❯ line one\n  line two\n' + RULE + '\n  ctrl+g to edit in Vim',
+  'a menu that closed 12+ lines up': 'Enter to select · Esc to go back\n'
+    + Array.from({ length: 12 }, (_, i) => `● output line ${i}`).join('\n') + '\n' + RULE + '\n❯ \n' + RULE
+};
+
+test('the default menu blocker stops at every Claude Code menu/dialog seen live', () => {
+  for (const [name, screen] of Object.entries(MENU_SCREENS)) {
+    assert.ok(SV.INTERACTIVE_MENU_BLOCKER(screen), name);
+  }
+});
+
+test('the default menu blocker never stops at a real input prompt, nor at a menu that closed further up', () => {
+  for (const [name, screen] of Object.entries(PROMPT_SCREENS)) {
+    assert.equal(SV.INTERACTIVE_MENU_BLOCKER(screen), null, name);
+  }
+});
+
+test('the escalation (fork #54): a stacked "/" text is never submitted as a command', async () => {
+  // 1) the boot '/remote-control Michael' sits unsent in the box; 2)+3) two nudges arrive:
+  for (let i = 0; i < 2; i++) {
+    const t = fakeTui();
+    const r = await SV.typeAndSubmit({ ...t.io, promptBlock: () => '/remote-control Michael' }, NUDGE);
+    assert.equal(r.outcome, 'blocked');
+    assert.deepEqual(t.writes, [], 'nothing is stacked on the slash command');
+  }
+  // 4) with the Remote Control menu open, not even our own slash command gets a keystroke
+  const t = fakeTui();
+  const r = await SV.typeAndSubmit({ ...t.io, screen: () => MENU_SCREENS['Remote Control menu'] }, '/remote-control Michael');
+  assert.equal(r.outcome, 'blocked');
+  assert.match(r.reason, /interactive menu/);
+  assert.deepEqual(t.writes, [], 'no text and no Enter into the menu');
 });

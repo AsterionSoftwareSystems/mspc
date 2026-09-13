@@ -42,10 +42,24 @@ export interface SubmitIO {
  *  "Configuration error" dialog, for one, exits on Enter. */
 export type SubmitBlocker = (screen: string) => string | null;
 
-/** The one shared list every automated submit consults (t-591b). It is empty on purpose,
- *  so no current behaviour changes. A blocker added here (t-593: the config-error dialog)
- *  applies to all three writers at once; the submit logic does not change. */
-export const SUBMIT_BLOCKERS: SubmitBlocker[] = [];
+/** Claude Code's interactive menus and dialogs (the Remote Control menu, pickers, the
+ *  folder-trust, browser-tools and config-error dialogs) show an "Enter to select/confirm ·
+ *  Esc to …" footer, and an Enter there CHOOSES an option instead of submitting text: the fork
+ *  saw a stacked `/remote-control` open its menu, where the next automatic Enter could pick one
+ *  (god 03fd8c). Only the LAST lines are read: a menu that already closed can leave its words
+ *  higher up, or earlier in main's output tail. Whitespace-insensitive, because some screens
+ *  arrive flattened ("Entertoconfirm·Esctokeep…"). */
+export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
+  const bottom = screen.split(/\r?\n/).slice(-12).join('\n');
+  return /Enter\s*to\s*(?:select|confirm|choose)[\s\S]{0,60}?Esc\s*to/i.test(bottom)
+    ? 'an interactive menu is open (an Enter would choose an option)'
+    : null;
+};
+
+/** The one shared list every automated submit consults (t-591b). It ships with the menu
+ *  blocker (t-591c). A blocker added here (t-593: the config-error dialog) applies to all
+ *  the writers at once; the submit logic does not change. */
+export const SUBMIT_BLOCKERS: SubmitBlocker[] = [INTERACTIVE_MENU_BLOCKER];
 
 /** How much recent pty output the writers without a terminal buffer keep as "the screen". */
 export const SCREEN_TAIL_CHARS = 8192;
