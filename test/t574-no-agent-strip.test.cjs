@@ -5,7 +5,8 @@
  * recover…) sat on top of pages that are not an agent. Under Pro it is gone from the seven: preguntame (human),
  * memoria, grafo, Agentes (floor), actividad, skills, trabajadores (workers). Their page title row stays.
  *  - terminal, Michael's own view, keeps the whole strip, so auto / IDE / recover… stay reachable.
- *  - Disparadores (triggers) and Tareas already had none under Pro (t-551, t-566 S1); trigger-history keeps it.
+ *  - Disparadores (triggers) and Tareas already had none under Pro (t-551, t-566 S1).
+ *  - t-574b (Nicolás: "sí, sacala también del historial"): historial (trigger-history) is the eighth.
  *  - Office is byte-identical on the seven: its renders equal those of the source without t-574's edits.
  *
  * CommandCenterPanel is RENDERED with t551's harness (hook harness + stub map, copied verbatim).
@@ -37,6 +38,7 @@ global.window = { cth: anyAsync, addEventListener() {}, removeEventListener() {}
 global.document = { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible', hidden: false };
 
 let SKIN = 'office';
+let HISTORY = false; // t-574b: the store's triggerHistoryVisible, true for historial's render only
 const STATE = {
   agents: [], restorableAgents: [], archivedAgents: [], selectedId: 'god',
   triggerHistoryVisibleIds: [], setIdeOpen: () => {}, updateAgent: () => {}, pushFeed: () => {},
@@ -81,7 +83,7 @@ const STUBS = {
   './ProEffectNote': { ProEffectNote: nothing },
   './Icon': { Icon: nothing },
   './BlockedBanner': { BlockedBanner: nothing },
-  '@/store/store': { useStore, triggerHistoryVisible: () => false },
+  '@/store/store': { useStore, triggerHistoryVisible: () => HISTORY },
   '@shared/agentRole': { roleForHiveSpawn: () => '' },
   '@shared/agentProvider': { isGodEligible: () => true },
   '@shared/imeGuard': { isComposingKey: () => false },
@@ -128,7 +130,7 @@ const GOD = {
 let seq = 0;
 /** The panel's HTML on `tab` (null = the default terminal tab), asked for through the store as the app does. */
 function renderTab(skin, tab, Panel = loadPanel()) {
-  SKIN = skin;
+  SKIN = skin; HISTORY = tab === 'trigger-history';
   STATE.ccTabRequest = tab ? { tab, seq: ++seq } : null;
   const html = renderToStaticMarkup(React.createElement(React.Fragment, null, mount(Panel, { agent: GOD })));
   STATE.ccTabRequest = null;
@@ -146,11 +148,11 @@ const has = {
 };
 
 const REAL = fs.readFileSync(CC, 'utf8');
-const SEVEN = ['human', 'memory', 'graph', 'floor', 'activity', 'skills', 'workers'];
+const PAGES = ['human', 'memory', 'graph', 'floor', 'activity', 'skills', 'workers', 'trigger-history'];
 const title = (h, tab) => h.includes(`commandCenter.screenSubtitle.${tab}`);
 
-test('Pro: the seven non-agent pages draw no agent strip (no chip, auto, IDE, recover…) and keep their page title (control: strip back → red)', () => {
-  for (const tab of SEVEN) {
+test('Pro: the eight non-agent pages (historial included) draw no agent strip (no chip, auto, IDE, recover…) and keep their page title (control: strip back → red)', () => {
+  for (const tab of PAGES) {
     const h = renderTab('professional', tab);
     assert.ok(title(h, tab), `${tab}: reached, and its page title stays`);
     assert.ok(!has.strip(h) && !has.auto(h) && !has.ide(h) && !has.recover(h), `${tab}: no agent strip`);
@@ -162,10 +164,10 @@ test('Pro: terminal, Michael\'s own view, keeps the whole strip: auto, IDE, reco
   assert.ok(has.officeTitle(h) && has.auto(h) && has.ide(h) && has.recover(h));
 });
 
-test('the non-agent list is exactly the seven (terminal, tasks, triggers and trigger-history are not in it)', () => {
+test('the non-agent list is exactly the eight (terminal, tasks and triggers are not in it)', () => {
   const m = REAL.match(/const NON_AGENT_TABS: CCTab\[\] = \[([^\]]*)\];/);
   assert.ok(m, 'NON_AGENT_TABS is declared');
-  assert.deepEqual(m[1].split(',').map((s) => s.trim().replace(/'/g, '')), SEVEN);
+  assert.deepEqual(m[1].split(',').map((s) => s.trim().replace(/'/g, '')), PAGES);
   assert.match(REAL, /const noAgentStrip = automationsView \|\| \(skin === 'professional' && NON_AGENT_TABS\.includes\(tab\)\);/);
   assert.match(REAL, /\{\/\* Header \*\/\}\n\s+\{!noAgentStrip && \(/);
 });
@@ -181,9 +183,9 @@ function beforeT574() {
   return s;
 }
 
-test('Office is byte-identical on the seven pages and the terminal (renders equal the source without t-574)', () => {
+test('Office is byte-identical on the eight pages and the terminal (renders equal the source without t-574)', () => {
   const Before = loadPanel(beforeT574());
-  for (const tab of [...SEVEN, null]) {
+  for (const tab of [...PAGES, null]) {
     const h = renderTab('office', tab);
     assert.ok(has.officeTitle(h) && has.auto(h) && has.ide(h) && has.recover(h), `Office ${tab}: the header is there`);
     assert.equal(sha(h), sha(renderTab('office', tab, Before)), `Office ${tab}: byte-identical`);
@@ -206,7 +208,18 @@ test('CONTROL: the non-agent check without the skin gate → Office loses its he
   assert.ok(!has.auto(h) && !has.recover(h));
 });
 
-test('CONTROL: the title row gated on noAgentStrip too → the seven lose their page title', () => {
+test('CONTROL: the title row gated on noAgentStrip too → the eight lose their page title', () => {
   const h = renderTab('professional', 'memory', mutant("tab !== 'terminal' && !automationsView && (", "tab !== 'terminal' && !noAgentStrip && ("));
   assert.ok(!title(h, 'memory'));
+});
+
+test('Pro, historial (t-574b): reached, no chip / auto / IDE / recuperar, its own title kept', () => {
+  const h = renderTab('professional', 'trigger-history');
+  assert.ok(title(h, 'trigger-history'), 'the harness reached historial, and its title stays');
+  assert.ok(!has.strip(h) && !has.auto(h) && !has.ide(h) && !has.recover(h), 'no agent strip on historial');
+});
+
+test('CONTROL: historial out of the non-agent list → its strip is back', () => {
+  const h = renderTab('professional', 'trigger-history', mutant("'workers', 'trigger-history'];", "'workers'];"));
+  assert.ok(has.strip(h) && has.recover(h));
 });

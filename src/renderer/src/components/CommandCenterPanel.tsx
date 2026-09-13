@@ -99,8 +99,8 @@ const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['na
  *  rather than keeping a second copy that can drift from Dwight's t-495 set. */
 export const GLOBAL_NAV_TABS = TABS.filter((tb) => tb.key !== 'terminal');
 
-/** t-574 (Nicolás): the Pro pages that are not an agent. They draw no agent strip (the page title stays). */
-const NON_AGENT_TABS: CCTab[] = ['human', 'memory', 'graph', 'floor', 'activity', 'skills', 'workers'];
+/** t-574 (Nicolás): the Pro pages that are not an agent (t-574b: historial too). They draw no agent strip (the page title stays). */
+const NON_AGENT_TABS: CCTab[] = ['human', 'memory', 'graph', 'floor', 'activity', 'skills', 'workers', 'trigger-history'];
 
 /** @param fullscreen this instance IS the fullscreen overlay, so it owns the pty
  *  and renders the real terminal. The docked instance renders the "open in
@@ -235,7 +235,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   const automationsView = skin === 'professional' && (tab === 'triggers' || tab === 'tasks');
   // t-574 (Nicolás's 2026-09-13 screenshots): the agent strip (the chip, auto, IDE, recover…) belongs to an
   // agent's own view. Under Pro, the pages that are not an agent (NON_AGENT_TABS) don't draw it; their title row
-  // stays. terminal (Michael's own view: auto / IDE / recover… stay reachable there) and trigger-history keep it.
+  // stays. terminal (Michael's own view: auto / IDE / recover… stay reachable there) keeps it.
   const noAgentStrip = automationsView || (skin === 'professional' && NON_AGENT_TABS.includes(tab));
 
   return (
