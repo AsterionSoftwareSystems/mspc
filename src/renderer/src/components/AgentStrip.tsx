@@ -172,6 +172,7 @@ export function AgentStrip({ config, orientation = 'horizontal' }: AgentStripPro
             // NAMED, non-default account — an unset `account` or a config
             // with no claudeProfiles yields undefined here, same as today.
             accountLabel={shownAgentAccountLabel(a, config, t)}
+            degraded={a.degraded?.message}
           />
           {/* The note itself lives INSIDE the card (its own row above the gauge).
               This is the transient EDITOR: a fixed popover ABOVE the card —

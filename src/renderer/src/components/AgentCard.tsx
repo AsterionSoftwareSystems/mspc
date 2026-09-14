@@ -52,6 +52,8 @@ export interface AgentCardProps {
    *  when the agent is on a non-default account (t-480). Unset/default agents
    *  show nothing new here — that's the "subtle" the card asked for. */
   accountLabel?: string;
+  /** t-392c: the degraded message while the agent runs degraded; shows a badge (its tooltip). */
+  degraded?: string;
 }
 
 const fmtK = (n: number): string => `${Math.round(n / 1000)}k`;
@@ -64,7 +66,7 @@ const fmtK = (n: number): string => `${Math.round(n / 1000)}k`;
 export function AgentCard({
   name, character, accent, status, ptyId, project, action, progress = 0,
   contextTokens, contextLimit, selected, isGod, onClick, onRename,
-  doingCount = 0, onTaskNoteClick, draggable, note, onEditNote, accountLabel
+  doingCount = 0, onTaskNoteClick, draggable, note, onEditNote, accountLabel, degraded
 }: AgentCardProps) {
   const { t } = useTranslation();
   const skin = useAppSkin();
@@ -245,6 +247,13 @@ export function AgentCard({
                     background: `var(--cth-${accent})`, color: 'var(--cth-ink-900)',
                     padding: '1px 4px 0', flexShrink: 0
                   }}>{t('agentCard.boss')}</span>                )}
+                {degraded && (
+                  <span data-degraded title={degraded} style={{
+                    fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px',
+                    background: 'var(--cth-coral)', color: 'var(--cth-ink-900)',
+                    padding: '1px 4px 0', flexShrink: 0
+                  }}>{t('agentCard.degraded')}</span>
+                )}
               </span>
               {/* flexShrink:0 — the badge is a fixed 2-to-5 character chip; when
                   it was allowed to shrink, the browser resolved the overflow by

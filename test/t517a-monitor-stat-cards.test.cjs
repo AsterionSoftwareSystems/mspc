@@ -214,6 +214,8 @@ function reconstructPreT517a(source) {
   // word goes back to its old hardcoded English literal (Oscar's t-590 review found
   // it; this file isn't one t-590 itself touches, so it waited for this commit).
   s = s.replace("a.model ?? t('commandCenter.current')", "a.model ?? 'current'");
+  // t-392c: the degraded badge on the floor cards goes back out.
+  s = s.replace("              {a.degraded && <span data-degraded title={a.degraded.message} style={{ fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px', background: 'var(--cth-coral)', color: 'var(--cth-ink-900)', padding: '1px 4px 0', flexShrink: 0 }}>{t('agentCard.degraded')}</span>}\n", '');
   // R14 (t-588, Dwight's QA B4/B5/B7/B12, newest of all): the two new top-of-file
   // type-only imports (TFunction for relativeTime/inboxWho, AgentCharacterName for
   // the avatar) go back out — they didn't exist before this round of fixes.

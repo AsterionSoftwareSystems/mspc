@@ -91,6 +91,7 @@
   },
   "agentCard": {
     "boss": "BOSS",
+    "degraded": "DEGRADED",
     "contextTitle": "Context: {{used}} / {{limit}} tokens ({{pct}}%)",
     "contextGaugeTitle": "Context gauge — fills once the agent reports activity",
     "doingTasks": "actively working {{count}} task — click to open",

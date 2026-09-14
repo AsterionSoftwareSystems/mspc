@@ -105,6 +105,9 @@ export interface Agent {
   contextTokens?: number;
   /** The context-window limit assumed for this agent's model (tokens). */
   contextLimit?: number;
+  /** t-392c: set while the agent runs degraded (its hook bridge is missing or deaf), from
+   *  hive:degraded; cleared by its first readable hook event. LIVE only, never persisted. */
+  degraded?: { reason: string; message: string };
   /** True once this agent's terminal was closed. Archived agents are retained
    *  (in the store's `archivedAgents` list + the hive registry) but flagged and
    *  kept off the floor; only live-PTY agents are 'active'. */
@@ -410,7 +413,7 @@ const LS_FOCUS_MODE = 'cth.prefersFocusMode';
 // Fields that are large or transient — not worth persisting across reloads.
 // contextTokens/contextLimit describe a LIVE session; persisting them showed a
 // dead session's context gauge after a restart until the poll caught up.
-type PersistedAgent = Omit<Agent, 'recentAssistantText' | 'recentTextTs' | 'blockReason' | 'contextTokens' | 'contextLimit' | 'seedPrompt'>;
+type PersistedAgent = Omit<Agent, 'recentAssistantText' | 'recentTextTs' | 'blockReason' | 'contextTokens' | 'contextLimit' | 'seedPrompt' | 'degraded'>;
 
 // ─── The roster mirror ──────────────────────────────────────────────────────
 //
@@ -497,8 +500,8 @@ try {
 } catch { /* not a browser context (unit tests) */ }
 
 function slimAgents(agents: Agent[]): PersistedAgent[] {
-  return agents.map(({ recentAssistantText, recentTextTs, blockReason, contextTokens, contextLimit, seedPrompt, ...rest }) => {
-    void recentAssistantText; void recentTextTs; void blockReason; void contextTokens; void contextLimit; void seedPrompt;
+  return agents.map(({ recentAssistantText, recentTextTs, blockReason, contextTokens, contextLimit, seedPrompt, degraded, ...rest }) => {
+    void recentAssistantText; void recentTextTs; void blockReason; void contextTokens; void contextLimit; void seedPrompt; void degraded;
     return rest;
   });
 }

@@ -91,6 +91,7 @@
   },
   "agentCard": {
     "boss": "JEFE",
+    "degraded": "A MEDIAS",
     "contextTitle": "Contexto: {{used}} / {{limit}} tokens ({{pct}}%)",
     "contextGaugeTitle": "Medidor de contexto — se llena cuando el agente reporta actividad",
     "doingTasks": "trabajando en {{count}} tarea — tocá para abrir",

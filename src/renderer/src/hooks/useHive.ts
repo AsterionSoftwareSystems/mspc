@@ -38,6 +38,7 @@ import {
 import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, bootSubmitAttempts, type BootPrompt } from './queueDelivery';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
 import { restoreArchivedLive } from '@/components/restoreArchivedAgent';
+import { clearsDegraded, degradedFromPayload } from './degraded';
 
 const GOD_ID = 'god';
 /** Accent palette for MAIN-spawned (voice-hired) agents — picked deterministically
@@ -637,6 +638,8 @@ export function useHive(config: HarnessConfig | null): void {
       const { updateAgent, agents } = useStore.getState();
       const self = agents.find((a) => a.id === e.agentId);
       if (!self) return;
+      // t-392c: a readable hook event means the agent's bridge works again: drop its degraded badge.
+      if (self.degraded && clearsDegraded(e.event)) updateAgent(e.agentId, { degraded: undefined });
       // t-591b: the evidence an automated Enter submitted, and the release of an
       // automation draft that got submitted later (by the user's Enter, say).
       if (e.event === 'UserPromptSubmit') lastPromptSubmitAt.set(e.agentId, Date.now());
@@ -763,6 +766,15 @@ export function useHive(config: HarnessConfig | null): void {
       if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(tokens)) return;
       const progress = Math.max(0, Math.min(8, Math.round((tokens / limit) * 8)));
       useStore.getState().updateAgent(agentId, { contextTokens: tokens, contextLimit: limit, progress });
+    });
+  }, []);
+
+  // t-392c: hive:degraded had no listener, so a degraded agent was invisible with notifications off.
+  // Keep the state on the agent (a badge on its floor card) until a readable hook event clears it.
+  useEffect(() => {
+    return window.cth.onHiveDegraded?.((p) => {
+      const d = degradedFromPayload(p);
+      if (d) useStore.getState().updateAgent(d.agentId, { degraded: d.degraded });
     });
   }, []);
 

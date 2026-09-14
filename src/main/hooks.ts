@@ -381,9 +381,6 @@ export class HookServer {
     return {};
   }
 
-  /** Fire a native desktop notification — gated on the user's `notifications`
-   *  setting. Only the OS toast is gated; the hive:hookEvent emit is always sent
-   *  so avatars/UI stay live regardless. Best-effort: never throw into the hook. */
   /** t-392 (Angela's gap #6): the install-time degraded notice, at RUNTIME. A bridge that installed
    *  fine but whose every event arrives as 'Unknown' (a CLI that changed its hook payload) leaves the
    *  floor green while the tool gate, the breaker and session resume are dead. After
@@ -405,6 +402,15 @@ export class HookServer {
     } catch { /* the notice must never break the hook path */ }
   }
 
+  /** t-392c (Kelly's nit on 3614378): drop an agent's 'Unknown' run when the agent is deleted. */
+  forgetAgent(agentId: string): void {
+    this.unknownRun.delete(agentId);
+    this.unknownFlagged.delete(agentId);
+  }
+
+  /** Fire a native desktop notification — gated on the user's `notifications`
+   *  setting. Only the OS toast is gated; the hive:hookEvent emit is always sent
+   *  so avatars/UI stay live regardless. Best-effort: never throw into the hook. */
   private notify(title: string, body: string): void {
     if (!this.getConfig().notifications) return;
     try {

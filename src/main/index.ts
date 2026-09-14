@@ -3101,9 +3101,10 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       );
       opts.args = [...(opts.args ?? []), ...inj.args];
       seedPrompt = inj.seedPrompt;
-      // A degraded spawn (proxy bridge never bound) is told to the user the same
-      // way breaker escalations are: a native toast, gated on the notifications
-      // setting. The hive already logged it and pushed hive:degraded to the floor.
+      // A degraded spawn (proxy bridge never bound, Kimi hooks not installed) is told
+      // to the user the same way breaker escalations are: a native toast, gated on the
+      // notifications setting. The hive also logged it and sent hive:degraded, which the
+      // floor keeps as a badge on the agent's card (t-392c), notifications on or off.
       if (inj.degraded) breakerToast(mainT('mainUi.degradedTitle'), inj.degraded);
       // Point the agent's mempalace CLI at the shared palace + the `kg` CLI at the
       // enterprise knowledge store (both no-ops / empty when their flags are off).
@@ -4152,6 +4153,7 @@ ipcMain.handle('hive:deletePreview', (_evt, id: unknown) => previewAgentDelete(a
 ipcMain.handle('hive:deleteAgent', (_evt, id: unknown, deleteFolder: unknown) => {
   const r = deleteAgentRecord(agentDeleteDeps, id, deleteFolder === true);
   if (r.ok) hive.commit(`hive: delete ${String(id)}`);
+  if (r.ok && typeof id === 'string') hookServer.forgetAgent(id); // t-392c: drop its 'Unknown' run
   return r;
 });
 ipcMain.handle('hive:patchAgentRole', (_evt, id: unknown, role: unknown) => {

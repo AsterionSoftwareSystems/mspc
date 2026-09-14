@@ -1007,6 +1007,15 @@ const api = {
     ipcRenderer.on('hive:contextUpdate', listener);
     return () => ipcRenderer.removeListener('hive:contextUpdate', listener);
   },
+  /** t-392c: an agent running degraded (hook bridge not installed, proxy not bound, or every
+   *  hook event 'Unknown'). Nothing listened before; the floor now badges the agent's card. */
+  onHiveDegraded: (
+    cb: (e: { agentId: string; name?: string; reason: string; message: string }) => void
+  ): (() => void) => {
+    const listener = (_e: IpcRendererEvent, payload: { agentId: string; name?: string; reason: string; message: string }) => cb(payload);
+    ipcRenderer.on('hive:degraded', listener);
+    return () => ipcRenderer.removeListener('hive:degraded', listener);
+  },
   onHiveMessage: (cb: (e: HiveRouteEvent) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, payload: HiveRouteEvent) => cb(payload);
     ipcRenderer.on('hive:message', listener);

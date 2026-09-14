@@ -91,6 +91,7 @@
   },
   "agentCard": {
     "boss": "المدير",
+    "degraded": "منقوص",
     "contextTitle": "السياق: {{used}} / {{limit}} رمز ({{pct}}%)",
     "contextGaugeTitle": "مقياس السياق — يمتلئ بمجرد أن يبلّغ الوكيل عن نشاط",
     "doingTasks": "يعمل فعليًا على {{count}} مهمة — انقر للفتح",
