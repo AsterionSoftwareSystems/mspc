@@ -143,7 +143,7 @@ export const BOOT_SUBMIT_MARGIN_MS = 90_000;
  * t-593d (Kelly's nit on 6234ae1): the tries submitBootPrompts gets at `retryMs`, sized
  * from the config-error restarter so it outlasts it — the watch of the first start, plus
  * its whole budget after the screen (t-593e: checks every second until 10 min after the
- * first kill, plus one 500 ms confirming read = 600.5 s, configRestartBudgetMs), plus
+ * first kill, one more 1 s poll and one 500 ms confirming read = 601.5 s, configRestartBudgetMs), plus
  * BOOT_SUBMIT_MARGIN_MS: ~12 min. The sleeps alone (attempts − 1 of them) cover that, so a
  * restart the restarter can still make always lands before the loop gives up. The bound is
  * not what keeps it safe: when the restarter gives up, end() drops the pty and the next

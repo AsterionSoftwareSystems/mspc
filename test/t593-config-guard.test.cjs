@@ -64,7 +64,7 @@ test('t593: the config file is absent, valid or invalid (a 0-byte placeholder is
   assert.equal(G.classifyClaudeConfig(Buffer.from('{"numStartups":3}')), 'valid');
   assert.equal(G.configAllowsStart('absent') && G.configAllowsStart('valid') && !G.configAllowsStart('invalid'), true);
   assert.deepEqual([G.CONFIG_POLL_MS, G.CONFIG_CONFIRM_MS, G.CONFIG_GATE_MAX_WAIT_MS, G.CONFIG_RESTART_GIVE_UP_MS], [1_000, 500, 300_000, 600_000]);
-  assert.equal(G.configRestartBudgetMs(), 600_500, 'the restarter\'s last possible restart: 10 min + one confirming read');
+  assert.equal(G.configRestartBudgetMs(), 601_500, 'the restarter\'s last possible restart: 10 min + one more poll + one confirming read');
   assert.equal(G.retryDelay, undefined, 'the 3/10/30 s back-off is gone (t-593e)');
 });
 

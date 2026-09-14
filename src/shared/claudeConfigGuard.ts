@@ -35,11 +35,13 @@ export const CONFIG_GATE_MAX_WAIT_MS = 5 * 60_000;
 export const CONFIG_RESTART_WATCH_MS = 30_000;
 export const CONFIG_RESTART_GIVE_UP_MS = 10 * 60_000;
 
-/** The restarter's whole budget after it first sees the screen: its checks run until
- *  CONFIG_RESTART_GIVE_UP_MS, and an OK one is confirmed CONFIG_CONFIRM_MS later — so its
- *  last possible restart comes at 600.5 s. (t-593e; the 3/10/30 s ladder it replaces gave 613 s.) */
+/** The restarter's whole budget after it first sees the screen: a check made just before
+ *  CONFIG_RESTART_GIVE_UP_MS schedules one more CONFIG_POLL_MS later, and an OK one is
+ *  confirmed CONFIG_CONFIRM_MS after that — so its last possible restart comes at 601.5 s
+ *  (Kelly's nit on 966f118: the helper used to leave that last poll out). (t-593e; the
+ *  3/10/30 s ladder it replaces gave 613 s.) */
 export function configRestartBudgetMs(): number {
-  return CONFIG_RESTART_GIVE_UP_MS + CONFIG_CONFIRM_MS;
+  return CONFIG_RESTART_GIVE_UP_MS + CONFIG_POLL_MS + CONFIG_CONFIRM_MS;
 }
 
 export type ClaudeConfigState = 'absent' | 'valid' | 'invalid';

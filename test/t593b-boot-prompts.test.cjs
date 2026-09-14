@@ -37,9 +37,9 @@ const hiveRetryMs = () => {
   return Number(m[1].replace(/_/g, ''));
 };
 
-test('t593d/t593e: the boot loop outlasts the restarter — its sleeps alone cover the watch + the restarter\'s whole budget (10 min of 1 s checks + one 500 ms confirmation = 600.5 s), and it stays bounded', () => {
-  const budget = RS.GIVE_UP_MS + G.CONFIG_CONFIRM_MS;
-  assert.equal(budget, 600_500, 'the restarter\'s last possible restart comes 600.5 s after it first sees the screen');
+test('t593d/t593e: the boot loop outlasts the restarter — its sleeps alone cover the watch + the restarter\'s whole budget (10 min of 1 s checks + one more poll + one 500 ms confirmation = 601.5 s), and it stays bounded', () => {
+  const budget = RS.GIVE_UP_MS + G.CONFIG_POLL_MS + G.CONFIG_CONFIRM_MS;
+  assert.equal(budget, 601_500, 'the restarter\'s last possible restart comes 601.5 s after it first sees the screen');
   assert.equal(G.configRestartBudgetMs(), budget);
   const retryMs = hiveRetryMs();
   const attempts = bootSubmitAttempts(retryMs);
