@@ -2280,11 +2280,14 @@ function RoutedMessageCard({ m, open, onExpand, fromWho, toWho }: {
 }
 
 /** t-588t: how many routed messages a NARROWED feed (one agent's thread, or a search)
- *  reads — the newest N of the whole floor, filtered here. The plain feed keeps 40. */
+ *  reads — the newest N of the whole floor, filtered here. The plain feed keeps 40.
+ *  t-588u: main returns at most hive.ts's ROUTED_FEED_MAX_LIMIT; the two are pinned equal,
+ *  and the empty states name this window ("in the latest {{n}}"), never all of history. */
 const FEED_NARROW_LIMIT = 300;
 
 /** t-588t (YOUR TEAM + search): the routed feed narrowed to one agent's thread — every
- *  message from or to it (for the orchestrator, its 'god' alias too) — and/or to a text
+ *  message from or to it (for the orchestrator, its 'god' and 'human' aliases too: the ids
+ *  inboxWho already shows under its name, t-588u) — and/or to a text
  *  query: case-insensitive, over the subject, the body, both ends' ids and their resolved
  *  names. No hooks, no JSX: pure, so a test runs it for real. */
 function filterRoutedFeed(
@@ -2295,7 +2298,7 @@ function filterRoutedFeed(
   const agent = f.agent ?? null;
   return messages.filter((m) => {
     if (agent) {
-      const mine = m.from === agent.id || m.to === agent.id || (agent.isGod && (m.from === 'god' || m.to === 'god'));
+      const mine = m.from === agent.id || m.to === agent.id || (agent.isGod && (m.from === 'god' || m.to === 'god' || m.from === 'human' || m.to === 'human'));
       if (!mine) return false;
     }
     if (!q) return true;
@@ -2332,8 +2335,8 @@ function RoutedMessagesFeed({ agent = null, query = '' }: { agent?: { id: string
   const emptyText = !narrowed
     ? t('inboxScreen.empty')
     : query.trim()
-      ? t('inboxScreen.searchEmpty', { query: query.trim() })
-      : t('inboxScreen.teamEmpty', { name: agent?.name ?? '' });
+      ? t('inboxScreen.searchEmpty', { query: query.trim(), n: FEED_NARROW_LIMIT })
+      : t('inboxScreen.teamEmpty', { name: agent?.name ?? '', n: FEED_NARROW_LIMIT });
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>

@@ -320,6 +320,27 @@ test("routedMessagesFeed: never runs more than ROUTED_READ_CONCURRENCY (32) read
   assert.ok(maxInFlight > 1, 'sanity: reads really do overlap (not accidentally serialized to 1)');
 });
 
+// t-588u (Kelly's nit 1 on 5f79e93): the renderer's narrowed feeds ask for 300; main used to
+// clamp every call to 200, which the renderer tests (a stubbed feed) could never see.
+test('t588u: routedMessagesFeed returns up to ROUTED_FEED_MAX_LIMIT (300), and that is exactly the Inbox\'s FEED_NARROW_LIMIT', async (t) => {
+  const H = loadTs('src/main/hive.ts');
+  assert.equal(H.ROUTED_FEED_MAX_LIMIT, 300);
+  const panel = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/CommandCenterPanel.tsx'), 'utf8');
+  const m = panel.match(/^const FEED_NARROW_LIMIT = (\d+);$/m);
+  assert.ok(m, 'FEED_NARROW_LIMIT is a plain number in the panel');
+  assert.equal(Number(m[1]), H.ROUTED_FEED_MAX_LIMIT, 'what the Inbox asks for is what main returns');
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  const kevin = makeAgentDirs(home, 'kevin');
+  for (let i = 0; i < 350; i++) writeMsg(path.join(kevin, 'inbox', '.done'), MSG(`2026-01-01T00-00-00-${String(i).padStart(4, '0')}Z-w${i}`, 'god', 'kevin'));
+  const feed = await hive.routedMessagesFeed(300);
+  assert.equal(feed.length, 300, 'the real main path returns all 300 asked for (the old clamp gave 200)');
+  assert.equal(feed[0].id, '2026-01-01T00-00-00-0349Z-w349', 'the newest first');
+  assert.equal((await hive.routedMessagesFeed(10_000)).length, 300, 'and never more than the cap');
+  assert.equal((await hive.routedMessagesFeed(40)).length, 40, 'the plain feed still gets its 40');
+});
+
 test('CONTROL: without the id-cache check, the second poll would re-read every file (proves the "zero new reads" test above is not vacuous)', async (t) => {
   const home = tmpHome();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

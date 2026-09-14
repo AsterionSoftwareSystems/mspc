@@ -241,6 +241,12 @@ export interface SpawnInjection {
 
 const HOP_CAP = 12;
 
+/** t-588u (Kelly's nit on 5f79e93): the most messages one routedMessagesFeed() call returns.
+ *  The Inbox's narrowed feeds (one agent's thread, a search) ask for FEED_NARROW_LIMIT
+ *  (CommandCenterPanel.tsx), which must equal this: the old hard 200 cut their 300 silently.
+ *  Pinned together in test/t588-routed-messages-perf.test.cjs. */
+export const ROUTED_FEED_MAX_LIMIT = 300;
+
 /** t-588 (Kelly's review nit): routedMessagesFeed()'s cold-poll concurrency cap —
  *  a floor with no prior cache runs this many file reads at once instead of
  *  firing every one of them (potentially thousands) as a single unbounded
@@ -2503,7 +2509,7 @@ export class HiveManager {
     }
     const out = [...byId.values()].map((entry) => entry.msg);
     out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-    return out.slice(0, Math.max(1, Math.min(200, Math.round(limit))));
+    return out.slice(0, Math.max(1, Math.min(ROUTED_FEED_MAX_LIMIT, Math.round(limit))));
   }
 
   /** Tests only: routedMessagesFeed()'s cache is meant to live for the process's

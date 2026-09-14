@@ -191,11 +191,27 @@ test('RoutedMessagesFeed (rendered): a search narrows the feed, names included (
 test('RoutedMessagesFeed (rendered): each empty state says what is empty — no match, an empty thread, an empty floor', async () => {
   const noMatch = await renderFeed({ agent: { id: 'jim', isGod: false, name: 'Jim' }, query: 'zzz' });
   assert.deepEqual(cards(noMatch.out), []);
-  assert.ok(noMatch.out.includes('inboxScreen.searchEmpty:{&quot;query&quot;:&quot;zzz&quot;}'), noMatch.out);
+  assert.ok(noMatch.out.includes('inboxScreen.searchEmpty:{&quot;query&quot;:&quot;zzz&quot;,&quot;n&quot;:300}'), noMatch.out);
   const emptyThread = await renderFeed({ agent: { id: 'pam', isGod: false, name: 'Pam' } });
-  assert.ok(emptyThread.out.includes('inboxScreen.teamEmpty:{&quot;name&quot;:&quot;Pam&quot;}'), emptyThread.out);
+  assert.ok(emptyThread.out.includes('inboxScreen.teamEmpty:{&quot;name&quot;:&quot;Pam&quot;,&quot;n&quot;:300}'), emptyThread.out);
   const emptyFloor = await renderFeed({}, []);
   assert.match(emptyFloor.out, /data-routed-empty[^>]*>inboxScreen\.empty</);
+});
+
+// t-588u (Kelly's nit 3): 'human' is the orchestrator too — inboxWho shows it under its name.
+test("t588u: the orchestrator's thread also takes the 'human' alias, from or to", () => {
+  const feed = [M('a', 'human', 'kevin'), M('b', 'kevin', 'human'), M('c', 'jim', 'dwight'), M('d', 'god', 'jim')];
+  assert.deepEqual(ids(P.filterRoutedFeed(feed, { agent: { id: 'god-mt1', isGod: true } })), ['a', 'b', 'd']);
+  assert.deepEqual(ids(P.filterRoutedFeed(feed, { agent: { id: 'god-mt1', isGod: false } })), [], 'CONTROL: not the orchestrator, no alias');
+  assert.deepEqual(ids(P.filterRoutedFeed(feed, { agent: { id: 'kevin', isGod: false } })), ['a', 'b'], 'the other end still sees it');
+});
+
+// t-588u (Kelly's nit 2): the empty states name the window they looked at.
+test('t588u (rendered): both narrowed empty states get n = FEED_NARROW_LIMIT, the plain one none', async () => {
+  const q = await renderFeed({ query: 'zzz' });
+  assert.ok(q.out.includes(`,&quot;n&quot;:${P.FEED_NARROW_LIMIT}}`), q.out);
+  const th = await renderFeed({ agent: { id: 'pam', isGod: false, name: 'Pam' } });
+  assert.ok(th.out.includes(`,&quot;n&quot;:${P.FEED_NARROW_LIMIT}}`), th.out);
 });
 
 // ── the REAL InboxScreen, rendered, its children stubbed ──────────────────────
