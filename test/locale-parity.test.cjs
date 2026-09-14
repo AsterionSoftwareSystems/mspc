@@ -216,7 +216,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 'terminal' so Office's tab strip and the Pro agent card are unchanged (net 0 there).
   // 1809 → 1814 (t-588t): the Inbox's YOUR TEAM section and its search box —
   // `inboxScreen.sectionTeam/search/teamSubtitle/teamEmpty/searchEmpty` (+5, same section).
-  assert.equal(EN_KEYS.length, 1814, 'the key count is pinned so a silent gain or loss is visible');
+  // 1814 → 1819 (t-588 stage 2c): the OUTSIDE section (webhooks + org, reusing the
+  // existing TriggerHistoryTab verbatim) and the composer, `inboxScreen.sectionOutside/
+  // outside/outsideSubtitle/composerSend/composerPlaceholder` (+5, same section — inboxScreen
+  // already existed, so the section count is unaffected).
+  assert.equal(EN_KEYS.length, 1819, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 74, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

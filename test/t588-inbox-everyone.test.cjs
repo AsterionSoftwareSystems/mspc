@@ -268,8 +268,10 @@ function buildFeed(body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1)) {
     `import { useStore } from '@/store/store';\n` +
     `import { SpritePortrait } from './SpritePortrait';\n` +
     `import { whenVisible } from '@/hooks/whenVisible';\n` +
+    `import { PixelButton } from './PixelButton';\n` +
+    `import { isComposingKey } from '@shared/imeGuard';\n` +
     body +
-    `\nexport { RoutedMessagesFeed };`,
+    `\nexport { RoutedMessagesFeed, InboxComposer };`,
     { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }
   );
   const STUBS = {
@@ -277,7 +279,9 @@ function buildFeed(body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1)) {
     'react-i18next': { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }) },
     '@/store/store': { useStore: (selector) => selector(FEED_STORE_STATE) },
     './SpritePortrait': { SpritePortrait: ({ character }) => React.createElement('canvas', { 'data-avatar-character': character }) },
-    '@/hooks/whenVisible': { whenVisible: (f) => f }
+    '@/hooks/whenVisible': { whenVisible: (f) => f },
+    './PixelButton': { PixelButton: ({ children, ...rest }) => React.createElement('button', rest, children) },
+    '@shared/imeGuard': { isComposingKey: () => false }
   };
   const mod = { exports: {} };
   const localRequire = (r) => (STUBS[r] ? STUBS[r] : require(r));
@@ -285,7 +289,38 @@ function buildFeed(body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1)) {
   fn(mod, mod.exports, localRequire, () => 0, () => {});
   return mod.exports.RoutedMessagesFeed;
 }
+/** Same loader, but hands back InboxComposer directly (t-588 stage 2c) — for
+ *  tests that want to render just the composer without the feed around it. */
+function buildComposer(body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1)) {
+  const out = ts.transpileModule(
+    `import { useState, useEffect, useCallback } from 'react';\n` +
+    `import { useTranslation } from 'react-i18next';\n` +
+    `import { useStore } from '@/store/store';\n` +
+    `import { SpritePortrait } from './SpritePortrait';\n` +
+    `import { whenVisible } from '@/hooks/whenVisible';\n` +
+    `import { PixelButton } from './PixelButton';\n` +
+    `import { isComposingKey } from '@shared/imeGuard';\n` +
+    body +
+    `\nexport { InboxComposer };`,
+    { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }
+  );
+  const STUBS = {
+    react: FEED_REACT,
+    'react-i18next': { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }) },
+    '@/store/store': { useStore: (selector) => selector(FEED_STORE_STATE) },
+    './SpritePortrait': { SpritePortrait: ({ character }) => React.createElement('canvas', { 'data-avatar-character': character }) },
+    '@/hooks/whenVisible': { whenVisible: (f) => f },
+    './PixelButton': { PixelButton: ({ children, ...rest }) => React.createElement('button', rest, children) },
+    '@shared/imeGuard': { isComposingKey: () => false }
+  };
+  const mod = { exports: {} };
+  const localRequire = (r) => (STUBS[r] ? STUBS[r] : require(r));
+  const fn = new Function('module', 'exports', 'require', 'setInterval', 'clearInterval', out.outputText);
+  fn(mod, mod.exports, localRequire, () => 0, () => {});
+  return mod.exports.InboxComposer;
+}
 const FEED = buildFeed();
+const COMPOSER = buildComposer();
 
 /** A minimal stateful mount: unlike t582's mount() (fresh slots every call, for
  *  a single synchronous settle), this KEEPS slots across calls so a render
@@ -363,21 +398,21 @@ test('CONTROL (K12): swapping fromWho={inboxWho(m.to, …)} would show the RECIP
 
 test('the Inbox queue list gained EVERYONE as its second entry, labelled inboxScreen.everyone (ASK ME reading its own inboxScreen.tabs.askMe key, per Kelly\'s A3)', () => {
   assert.match(src, /\{ key: 'ask-me', labelKey: 'inboxScreen\.tabs\.askMe', section: 'forYou', icon: 'ask' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.everyone', section: 'everyone', icon: 'ledger' \}/);
-  assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone';/);
+  assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone' \| 'outside';/, 'stage 2c widened this to add outside — see test/t588c-outside-composer.test.cjs');
   assert.match(src, /\{!teamAgent && sub === 'everyone' && <RoutedMessagesFeed query=\{query\} \/>\}/); // t-588t: the search narrows it; a team row replaces it
 });
 
-test('the left column groups rows by section, and a section with nothing in it draws nothing', () => {
-  assert.match(src, /const rows = INBOX_TABS\.filter\(\(tb\) => tb\.section === section\.key\);\s*if \(rows\.length === 0\) return null;/);
-  assert.match(src, /\{ key: 'forYou', labelKey: 'inboxScreen\.sectionForYou' \},\s*\{ key: 'team', labelKey: 'inboxScreen\.sectionTeam' \}, \/\/ [^\n]*\n\s*\{ key: 'everyone', labelKey: 'inboxScreen\.sectionEveryone' \}/); // t-588t: YOUR TEAM between them
+test('the left column groups rows by section, and a section with nothing in it draws nothing (rows now come from `tabs`, stage 2c\'s conditional OUTSIDE-augmented list, not the static INBOX_TABS — see test/t588c-outside-composer.test.cjs)', () => {
+  assert.match(src, /const rows = tabs\.filter\(\(tb\) => tb\.section === section\.key\);\s*if \(rows\.length === 0\) return null;/);
+  assert.match(src, /\{ key: 'forYou', labelKey: 'inboxScreen\.sectionForYou' \},\s*\{ key: 'team', labelKey: 'inboxScreen\.sectionTeam' \}, \/\/ [^\n]*\n\s*\{ key: 'everyone', labelKey: 'inboxScreen\.sectionEveryone' \},\s*\{ key: 'outside', labelKey: 'inboxScreen\.sectionOutside' \}/); // t-588t's team between forYou/everyone, stage 2c's outside last
 });
 
 test("the ask-me row's own count badge is gated on askMeWaitingCount > 0 (never a confident 0)", () => {
   assert.match(src, /\{tb\.key === 'ask-me' && askMeWaitingCount > 0 && \(/);
 });
 
-test("the right column's own header follows the SELECTED row (activeTab), not a fixed one", () => {
-  assert.match(src, /const activeTab = INBOX_TABS\.find\(\(tb\) => tb\.key === sub\)!;/);
+test("the right column's own header follows the SELECTED row (activeTab), not a fixed one (activeTab now comes from `tabs`, stage 2c's conditional list — see test/t588c-outside-composer.test.cjs)", () => {
+  assert.match(src, /const activeTab = tabs\.find\(\(tb\) => tb\.key === sub\)!;/);
   // t-588t: a selected team row heads it with the agent's name instead (t588t-inbox-team-search renders that).
   assert.match(src, /data-inbox-active-header[\s\S]{0,300}\{teamAgent \? teamAgent\.name : t\(activeTab\.labelKey\)\}[\s\S]{0,300}: rowSubtitle\(sub\)\}/);
 });

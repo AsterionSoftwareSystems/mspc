@@ -1914,18 +1914,34 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
  *  "Buscar mensajes" (a search box at the top of the column that narrows
  *  whichever feed is showing; typed from ASK ME, which is not a feed, it moves
  *  to EVERYONE). Both filter the same routed feed in the renderer
- *  (filterRoutedFeed) — hive.ts's routedMessagesFeed is untouched. */
-type InboxSection = 'forYou' | 'team' | 'everyone';
+ *  (filterRoutedFeed) — hive.ts's routedMessagesFeed is untouched.
+ *  t-588 stage 2c: OUTSIDE (webhooks + organisation, Approve/Reject) joins as
+ *  the 4th and last section, matching 0.5.2's own FOR YOU/YOUR TEAM/EVERYONE/
+ *  OUTSIDE order. */
+type InboxSection = 'forYou' | 'team' | 'everyone' | 'outside';
 const INBOX_SECTIONS: ReadonlyArray<{ key: InboxSection; labelKey: string }> = [
   { key: 'forYou', labelKey: 'inboxScreen.sectionForYou' },
   { key: 'team', labelKey: 'inboxScreen.sectionTeam' }, // t-588t: its rows are the live agents (teamRows), not INBOX_TABS
-  { key: 'everyone', labelKey: 'inboxScreen.sectionEveryone' }
+  { key: 'everyone', labelKey: 'inboxScreen.sectionEveryone' },
+  { key: 'outside', labelKey: 'inboxScreen.sectionOutside' }
 ];
-type InboxSubTab = 'ask-me' | 'everyone';
+type InboxSubTab = 'ask-me' | 'everyone' | 'outside';
 const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string; section: InboxSection; icon: Parameters<typeof Icon>[0]['name'] }> = [
   { key: 'ask-me', labelKey: 'inboxScreen.tabs.askMe', section: 'forYou', icon: 'ask' },
   { key: 'everyone', labelKey: 'inboxScreen.everyone', section: 'everyone', icon: 'ledger' }
 ];
+/** t-588 stage 2c: OUTSIDE (webhooks + organisation peers, Approve/Reject) is its
+ *  own array entry, not baked into INBOX_TABS, because unlike ASK ME/EVERYONE it
+ *  is CONDITIONAL — Nicolás's spec: "Outside — only if we already have that
+ *  source". `triggerHistoryVisible` (store.ts) is the EXISTING gate for this exact
+ *  rule (already used to show/hide the standalone trigger-history tab); reused
+ *  live here, not copied. Slack is NOT included — it has no listable, persisted
+ *  history reachable from the renderer today (only a live push event and a reply
+ *  call), so a real Outside row for it would need new main-process persistence.
+ *  Flagged as a separate future card in research/munder-difflin/t588c-plan-kevin.md
+ *  rather than built as a placeholder or silently dropped. */
+const OUTSIDE_TAB: { key: InboxSubTab; labelKey: string; section: InboxSection; icon: Parameters<typeof Icon>[0]['name'] } =
+  { key: 'outside', labelKey: 'inboxScreen.outside', section: 'outside', icon: 'web' };
 
 function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: string; godName: string; askMeWaitingCount: number }) {
   const { t } = useTranslation();
@@ -1936,9 +1952,18 @@ function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: strin
   const [query, setQuery] = useState('');
   const team = teamRows(useStore((s) => s.agents));
   const teamAgent = teamId ? team.find((a) => a.id === teamId) ?? null : null;
+  const showOutside = useStore(triggerHistoryVisible);
+  const tabs = showOutside ? [...INBOX_TABS, OUTSIDE_TAB] : INBOX_TABS;
+  // Never leave the panel parked on OUTSIDE once its own source disappears (the
+  // last webhook removed, the org key cleared) — same rule CommandCenterPanel's
+  // own trigger-history tab already follows for the identical reason.
+  useEffect(() => {
+    if (!showOutside && sub === 'outside') setSub('ask-me');
+  }, [showOutside, sub]);
   const everyoneSubtitle = t('inboxScreen.everyoneSubtitle', { god: godName });
-  const rowSubtitle = (key: InboxSubTab): string => (key === 'everyone' ? everyoneSubtitle : subtitle);
-  const activeTab = INBOX_TABS.find((tb) => tb.key === sub)!;
+  const rowSubtitle = (key: InboxSubTab): string =>
+    key === 'everyone' ? everyoneSubtitle : key === 'outside' ? t('inboxScreen.outsideSubtitle') : subtitle;
+  const activeTab = tabs.find((tb) => tb.key === sub)!;
   const onSearch = (value: string): void => {
     setQuery(value);
     // ASK ME is not a message feed: a search typed from there moves to the feed it searches.
@@ -2008,7 +2033,7 @@ function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: strin
                 </div>
               );
             }
-            const rows = INBOX_TABS.filter((tb) => tb.section === section.key);
+            const rows = tabs.filter((tb) => tb.section === section.key);
             if (rows.length === 0) return null; // t-588: a section with nothing in it draws nothing, not a bare label
             return (
               <div key={section.key} data-inbox-section={section.key}>
@@ -2050,6 +2075,10 @@ function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: strin
           {!teamAgent && sub === 'ask-me' && <AskMeTab />}
           {!teamAgent && sub === 'everyone' && <RoutedMessagesFeed query={query} />}
           {teamAgent && <RoutedMessagesFeed key={teamAgent.id} agent={{ id: teamAgent.id, isGod: teamAgent.isGod === true, name: teamAgent.name }} query={query} />}
+          {/* t-588 stage 2c: the EXISTING trigger-history component, reused
+              verbatim — it already groups by conversation, shows a decision badge,
+              and wires Approve/Reject to decideTriggerHistory. No new data layer. */}
+          {!teamAgent && sub === 'outside' && <TriggerHistoryTab />}
         </div>
       </div>
     </div>
@@ -2299,22 +2328,80 @@ function RoutedMessagesFeed({ agent = null, query = '' }: { agent?: { id: string
       ? t('inboxScreen.searchEmpty', { query: query.trim() })
       : t('inboxScreen.teamEmpty', { name: agent?.name ?? '' });
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
-      {shown && shown.length === 0 && (
-        <div data-routed-empty style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
-          {emptyText}
-        </div>
-      )}
-      {shown && groupRepeats(shown).map((m) => (
-        <RoutedMessageCard
-          key={m.id}
-          m={m}
-          fromWho={inboxWho(m.from, feedAgents, feedRestorable, t)}
-          toWho={inboxWho(m.to, feedAgents, feedRestorable, t)}
-          open={expanded.has(m.id)}
-          onExpand={() => setExpanded((s) => new Set(s).add(m.id))}
-        />
-      ))}
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
+        {shown && shown.length === 0 && (
+          <div data-routed-empty style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
+            {emptyText}
+          </div>
+        )}
+        {shown && groupRepeats(shown).map((m) => (
+          <RoutedMessageCard
+            key={m.id}
+            m={m}
+            fromWho={inboxWho(m.from, feedAgents, feedRestorable, t)}
+            toWho={inboxWho(m.to, feedAgents, feedRestorable, t)}
+            open={expanded.has(m.id)}
+            onExpand={() => setExpanded((s) => new Set(s).add(m.id))}
+          />
+        ))}
+      </div>
+      {/* t-588 stage 2c: "one composer to the orchestrator" — Jim's t-587 addendum
+          spec ("agent/team/everyone/dm → free-text composer"; ASK ME keeps its own
+          per-card answer flow; OUTSIDE gets Approve/Reject, never a composer).
+          Lives at the foot of every RoutedMessagesFeed mount — EVERYONE, a team
+          thread, or a search — since t-588t's `agent`/`query` narrowing is a filter
+          on the SAME feed, not a different screen. */}
+      <InboxComposer godAgent={feedAgents.find((a) => a.isGod)} />
+    </div>
+  );
+}
+
+/** t-588 stage 2c: the free-text composer at the foot of EVERYONE — "Para: {name}
+ *  (lo enruta)" in Nicolás's screenshot. Routes through the SAME call FloorTab's
+ *  own dispatch box already makes (`window.cth.hiveSend({ to: 'god', act:
+ *  'request', ... }, 'human')`) — no new IPC, matching Jim's addendum spec exactly
+ *  ("agent/team/everyone/dm → free text... posts the draft to the orchestrator,
+ *  who routes it... disabled when no orchestrator is running"). */
+function InboxComposer({ godAgent }: { godAgent: Agent | undefined }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    const body = text.trim();
+    if (!body || !godAgent || sending) return;
+    setSending(true);
+    setError(null);
+    const res = await window.cth.hiveSend({ to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body }, 'human');
+    setSending(false);
+    if (res.ok) setText(''); else setError(t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));
+  };
+  return (
+    <div data-inbox-composer style={{ flexShrink: 0, padding: 8, display: 'flex', flexDirection: 'column', gap: 6, boxShadow: 'inset 0 1px 0 var(--cth-ink-100)' }}>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (isComposingKey(e)) return; if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send(); }}
+        rows={2}
+        disabled={!godAgent}
+        placeholder={godAgent ? t('inboxScreen.composerPlaceholder', { name: godAgent.name }) : t('fullscreenTerminal.noGodForNav')}
+        style={{
+          width: '100%', boxSizing: 'border-box', padding: '6px 8px', resize: 'vertical',
+          background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
+          fontFamily: 'var(--cth-font-mono)', fontSize: 13, lineHeight: '17px', color: 'var(--cth-ink-900)'
+        }}
+      />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <PixelButton
+          variant="primary" size="sm" onClick={() => void send()}
+          disabled={!text.trim() || !godAgent || sending}
+          title={godAgent ? undefined : t('fullscreenTerminal.noGodForNav')}
+        >
+          {godAgent ? t('inboxScreen.composerSend', { name: godAgent.name }) : t('fullscreenTerminal.noGodForNav')}
+        </PixelButton>
+        {error && <span style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{error}</span>}
+      </div>
     </div>
   );
 }

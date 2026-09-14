@@ -472,6 +472,10 @@ test('no Arabic string is left as its English source', () => {
     // t-588, Nicolás's left-queue-list layout: the two section micro-labels.
     // es-AR is done; Arabic waits for a human.
     'inboxScreen.sectionForYou', 'inboxScreen.sectionEveryone',
+    // t-588 stage 2c: the OUTSIDE section (webhooks + org, reusing TriggerHistoryTab
+    // verbatim) and the composer. es-AR is done; Arabic waits for a human.
+    'inboxScreen.sectionOutside', 'inboxScreen.outside', 'inboxScreen.outsideSubtitle',
+    'inboxScreen.composerSend', 'inboxScreen.composerPlaceholder',
     // t-588, Dwight's QA B4/B5/B7/B12: the repeat badge, translated 'broadcast',
     // the 3-bucket relative time, and the non-counted "show more" fallback.
     // es-AR is done; Arabic waits for a human.
