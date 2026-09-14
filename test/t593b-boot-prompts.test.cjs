@@ -23,7 +23,7 @@ const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-const { submitBootPrompts, bootSubmitAttempts } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+const { submitBootPrompts, bootSubmitAttempts, BOOT_SUBMIT_MARGIN_MS } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
 const G = loadTs('src/shared/claudeConfigGuard.ts');
 const RS = loadTs('src/main/configErrorRestart.ts');
 
@@ -37,15 +37,15 @@ const hiveRetryMs = () => {
   return Number(m[1].replace(/_/g, ''));
 };
 
-test('t593d: the boot loop outlasts the restarter — its sleeps alone cover the watch + the whole 3/10/30 s ladder (613 s), and it stays bounded', () => {
-  let ladder = 0;
-  for (let attempt = 0; attempt < RS.MAX_ATTEMPTS; attempt++) ladder += G.retryDelay(attempt);
-  assert.equal(ladder, 613_000, 'the restarter gives up 613 s after it first sees the screen');
-  assert.equal(G.configRestartLadderMs(), ladder);
+test('t593d/t593e: the boot loop outlasts the restarter — its sleeps alone cover the watch + the restarter\'s whole budget (10 min of 1 s checks + one 500 ms confirmation = 600.5 s), and it stays bounded', () => {
+  const budget = RS.GIVE_UP_MS + G.CONFIG_CONFIRM_MS;
+  assert.equal(budget, 600_500, 'the restarter\'s last possible restart comes 600.5 s after it first sees the screen');
+  assert.equal(G.configRestartBudgetMs(), budget);
   const retryMs = hiveRetryMs();
   const attempts = bootSubmitAttempts(retryMs);
-  assert.ok((attempts - 1) * retryMs >= RS.WATCH_MS + ladder,
-    `${attempts} tries x ${retryMs} ms must outlast the watch + the ladder (${RS.WATCH_MS + ladder} ms)`);
+  // Dwight/Kelly (f4863c7): the margin is part of the pin, so a bound that dropped it fails here.
+  assert.ok((attempts - 1) * retryMs >= RS.WATCH_MS + budget + BOOT_SUBMIT_MARGIN_MS,
+    `${attempts} tries x ${retryMs} ms must outlast the watch + the budget + the margin (${RS.WATCH_MS + budget + BOOT_SUBMIT_MARGIN_MS} ms)`);
   assert.ok((attempts - 1) * retryMs <= 15 * 60_000, 'still bounded: about 12 minutes, not forever');
 });
 
@@ -75,7 +75,7 @@ test('t593d: a config that stays bad until the restarter\'s LAST check still get
   assert.equal(rs.currentState, 'waiting', 'the restarter saw the screen and is waiting for the file');
 
   // The file only becomes valid in the last second before the restarter's final check.
-  const lastCheckAt = G.configRestartLadderMs();
+  const lastCheckAt = RS.GIVE_UP_MS; // t-593e: its last check (then one 500 ms confirmation)
   const typed = [];
   const submit = async (p) => {
     if (ended) throw new Error('pty gone');
@@ -91,7 +91,9 @@ test('t593d: a config that stays bad until the restarter\'s LAST check still get
   await submitBootPrompts([{ text: '/remote-control Michael' }], submit,
     { attempts: bootSubmitAttempts(retryMs), retryMs, sleep, cancelled: () => false });
 
-  assert.equal(logs.find((e) => e.kind === 'agent-spawn-config-retry')?.attempt, RS.MAX_ATTEMPTS, 'the restart came at the restarter\'s last check');
+  const retry = logs.find((e) => e.kind === 'agent-spawn-config-retry');
+  assert.ok(retry && retry.waitedMs >= RS.GIVE_UP_MS - 5_000 && retry.waitedMs <= G.configRestartBudgetMs(),
+    `the restart came in the restarter's last seconds: ${retry && retry.waitedMs} ms`);
   assert.equal(ended, 0);
   assert.deepEqual(typed, ['/remote-control Michael'], 'the prompt landed after that late restart, exactly once');
 });

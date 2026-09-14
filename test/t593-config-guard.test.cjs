@@ -56,14 +56,16 @@ test('t593: the watch only answers while armed — disarmed, even the real scree
   assert.equal(w.feed(SCREEN), true);
 });
 
-test('t593: the config file is absent, valid or invalid (a 0-byte placeholder is invalid); the ladder is 3s, 10s, 30s…', () => {
+test('t593: the config file is absent, valid or invalid (a 0-byte placeholder is invalid); it is polled every second (t-593e)', () => {
   assert.equal(G.classifyClaudeConfig(null), 'absent');
   assert.equal(G.classifyClaudeConfig(new Uint8Array(0)), 'invalid');
   assert.equal(G.classifyClaudeConfig(''), 'invalid');
   assert.equal(G.classifyClaudeConfig('{'), 'invalid');
   assert.equal(G.classifyClaudeConfig(Buffer.from('{"numStartups":3}')), 'valid');
   assert.equal(G.configAllowsStart('absent') && G.configAllowsStart('valid') && !G.configAllowsStart('invalid'), true);
-  assert.deepEqual([0, 1, 2, 3, 9].map(G.retryDelay), [3000, 10000, 30000, 30000, 30000]);
+  assert.deepEqual([G.CONFIG_POLL_MS, G.CONFIG_CONFIRM_MS, G.CONFIG_GATE_MAX_WAIT_MS, G.CONFIG_RESTART_GIVE_UP_MS], [1_000, 500, 300_000, 600_000]);
+  assert.equal(G.configRestartBudgetMs(), 600_500, 'the restarter\'s last possible restart: 10 min + one confirming read');
+  assert.equal(G.retryDelay, undefined, 'the 3/10/30 s back-off is gone (t-593e)');
 });
 
 test('t593: the file claude reads — the agent\'s CLAUDE_CONFIG_DIR, then the app\'s, then ~/.claude', () => {
@@ -74,22 +76,39 @@ test('t593: the file claude reads — the agent\'s CLAUDE_CONFIG_DIR, then the a
 
 const kinds = (logs) => logs.map((e) => e.kind);
 
-test('t593: before a claude spawn — no wait when the file is absent or valid; otherwise it waits 3s, 10s, 30s… until it is', async () => {
+test('t593e: before a claude spawn the file is read twice, 500 ms apart — absent or valid both times → start, nothing logged', async () => {
   let t = 0; const slept = []; const logs = [];
   const sleep = async (ms) => { slept.push(ms); t += ms; };
   const r0 = await gateClaudeConfig('/fake/.config.json', { readConfig: () => null, log: (e) => logs.push(e), sleep, now: () => t });
-  assert.deepEqual([r0.state, r0.waitedMs, slept.length, logs.length], ['absent', 0, 0, 0]);
+  assert.deepEqual([r0.state, r0.waitedMs, slept, logs.length], ['absent', 500, [500], 0]);
+  slept.length = 0;
   const rv = await gateClaudeConfig('/fake/.config.json', { readConfig: () => Buffer.from('{}'), log: (e) => logs.push(e), sleep, now: () => t });
-  assert.deepEqual([rv.state, slept.length, logs.length], ['valid', 0, 0], 'a valid file: no wait, nothing logged');
+  assert.deepEqual([rv.state, slept, logs.length], ['valid', [500], 0], 'a valid file: the same two reads, nothing logged');
+});
+
+test('t593e: a placeholder → the file is re-read EVERY SECOND (not 3/10/30 s) until it is absent, confirmed 500 ms later', async () => {
+  let t = 0; const slept = []; const logs = [];
+  const sleep = async (ms) => { slept.push(ms); t += ms; };
   let n = 0;
   const r1 = await gateClaudeConfig('/fake/.config.json', {
     readConfig: () => (n++ < 3 ? new Uint8Array(0) : null), log: (e) => logs.push(e), sleep, now: () => t
   });
   assert.equal(r1.state, 'absent', 'the sandboxed command finished: the placeholder is gone');
-  assert.deepEqual(slept, [3000, 10000, 30000]);
-  assert.equal(r1.waitedMs, 43000);
+  assert.deepEqual(slept, [1000, 1000, 1000, 500], 'three one-second polls, then the confirming read');
+  assert.equal(r1.waitedMs, 3500);
   assert.deepEqual(kinds(logs), ['agent-spawn-config-wait', 'agent-spawn-config-ready']);
   assert.equal(logs[0].config, 'invalid');
+});
+
+test('t593e: a placeholder that appears between the two reads spoils the start — the gate keeps polling instead of spawning into it', async () => {
+  let t = 0; const slept = []; const logs = [];
+  const sleep = async (ms) => { slept.push(ms); t += ms; };
+  const seq = [null, new Uint8Array(0), new Uint8Array(0), null, null]; let i = 0;
+  const r = await gateClaudeConfig('/fake/.config.json', { readConfig: () => seq[Math.min(i++, seq.length - 1)], log: (e) => logs.push(e), sleep, now: () => t });
+  assert.equal(r.state, 'absent');
+  assert.deepEqual(slept, [500, 1000, 1000, 500], 'confirm (spoiled), poll, poll, confirm');
+  assert.deepEqual(kinds(logs), ['agent-spawn-config-wait', 'agent-spawn-config-ready']);
+  assert.equal(logs[0].config, 'invalid', 'the wait names what spoiled it');
 });
 
 test('t593: past its cap the gate returns anyway and says so; an unreadable file counts as not ready', async () => {
@@ -182,7 +201,7 @@ function fakeClock() {
 }
 function restarterWorld(config = new Uint8Array(0)) {
   const clock = fakeClock();
-  const calls = { order: [], logs: [], notices: [], ended: 0 };
+  const calls = { order: [], logs: [], notices: [], ended: 0, endedAt: null };
   const cfg = { value: config };
   const rs = new RS.ConfigErrorRestarter({
     id: 'agent-1', configPath: '/fake/.claude/.config.json',
@@ -192,29 +211,46 @@ function restarterWorld(config = new Uint8Array(0)) {
     clearScreen: () => calls.order.push('clear'),
     notice: (t) => calls.notices.push(t),
     log: (e) => calls.logs.push(e),
-    end: () => { calls.ended++; },
+    end: () => { calls.ended++; calls.endedAt = clock.now(); },
     now: clock.now, setTimer: clock.set, clearTimer: clock.clear
   });
   return { rs, calls, clock, cfg };
 }
 
-test('t593 s2: the dialog at start → that claude is killed and logged, the file re-read at 3s/10s/30s, the screen cleared, and the same command started again once it is gone', () => {
+test('t593 s2/t593e: the dialog at start → that claude is killed and logged, the file re-read EVERY SECOND, an OK read confirmed 500 ms later, the screen cleared, and the same command started again', () => {
   const { rs, calls, clock, cfg } = restarterWorld();
   rs.onData(SCREEN);
   assert.deepEqual(calls.order, ['kill']);
   assert.deepEqual(kinds(calls.logs), ['agent-spawn-config-error']);
   assert.match(calls.notices[0], /Not answering it: Enter would pick "Exit"/);
+  assert.match(calls.notices[0], /checking every 1s/);
   assert.equal(rs.ownsExit(), true, 'its exit is the restarter\'s: the session stays');
   assert.equal(rs.ownsExit(), false);
-  clock.advance(3_000); clock.advance(10_000);
-  assert.deepEqual(calls.order, ['kill'], 'still a placeholder at 3 s and 13 s');
+  clock.advance(5_000);
+  assert.deepEqual(calls.order, ['kill'], 'still a placeholder at each of the first 5 checks');
   cfg.value = null;
-  clock.advance(29_999);
+  clock.advance(1_000);
+  assert.deepEqual(calls.order, ['kill'], 'the check reads absent, but one read never starts claude');
+  clock.advance(499);
   assert.deepEqual(calls.order, ['kill']);
   clock.advance(1);
-  assert.deepEqual(calls.order, ['kill', 'clear', 'restart'], 'the old dialog is cleared BEFORE claude starts again');
+  assert.deepEqual(calls.order, ['kill', 'clear', 'restart'], 'confirmed 500 ms later: the old dialog is cleared BEFORE claude starts again');
   assert.deepEqual(kinds(calls.logs), ['agent-spawn-config-error', 'agent-spawn-config-retry']);
+  assert.equal(calls.logs[1].waitedMs, 6_500);
   assert.equal(rs.currentState, 'watching', 'the new claude\'s start is watched too');
+});
+
+test('t593e: a placeholder that comes back between the check and its confirmation → no restart; the polling goes on', () => {
+  const { rs, calls, clock, cfg } = restarterWorld();
+  rs.onData(SCREEN);
+  cfg.value = null;
+  clock.advance(1_000);
+  cfg.value = new Uint8Array(0);
+  clock.advance(500);
+  assert.deepEqual(calls.order, ['kill'], 'spoiled: not started');
+  cfg.value = null;
+  clock.advance(1_500);
+  assert.deepEqual(calls.order, ['kill', 'clear', 'restart'], 'the next check and its confirmation both OK');
 });
 
 test('t593 s2: a healthy start, or a claude already written to, is left alone — and the watch lasts 30 s', () => {
@@ -229,13 +265,34 @@ test('t593 s2: a healthy start, or a claude already written to, is left alone �
   assert.deepEqual(w.calls.order, []);
 });
 
-test('t593 s2: it gives up after MAX_ATTEMPTS checks — logged, the session ended, never started again', () => {
+test('t593e: it gives up GIVE_UP_MS (10 min) after the first kill — logged, the session ended, never started again', () => {
   const { rs, calls, clock } = restarterWorld();
   rs.onData(SCREEN);
+  clock.advance(RS.GIVE_UP_MS - 1);
+  assert.equal(calls.ended, 0, 'still checking just before 10 minutes');
   clock.advance(60 * 60_000);
   assert.deepEqual(calls.order, ['kill']);
   assert.equal(calls.ended, 1);
-  assert.equal(calls.logs.find((e) => e.kind === 'agent-spawn-config-gave-up').attempts, RS.MAX_ATTEMPTS);
+  const gave = calls.logs.find((e) => e.kind === 'agent-spawn-config-gave-up');
+  assert.equal(gave.waitedMs, RS.GIVE_UP_MS);
+  assert.equal(gave.attempts, RS.GIVE_UP_MS / 1000, 'one read a second');
+});
+
+test('t593e: a claude that meets the screen AGAIN after a restart does not restart the 10-minute clock (the whole thing stays bounded, t-593d)', () => {
+  const { rs, calls, clock, cfg } = restarterWorld();
+  const t0 = clock.now(); // the fake clock does not start at 0
+  rs.onData(SCREEN); // first kill at t0
+  clock.advance(299_000); cfg.value = null; clock.advance(1_500); // restarted at ~300.5 s
+  assert.deepEqual(calls.order, ['kill', 'clear', 'restart']);
+  cfg.value = new Uint8Array(0);
+  rs.onData(SCREEN); // the restarted claude hits it again
+  clock.advance(60 * 60_000);
+  assert.deepEqual(calls.order, ['kill', 'clear', 'restart', 'kill']);
+  assert.equal(calls.ended, 1);
+  // On the fake clock: the end must come ~600 s after the FIRST kill (t0) — not 600 s
+  // after the SECOND one (~900 s after t0), which a reset clock would give.
+  const after = calls.endedAt - t0;
+  assert.ok(after >= RS.GIVE_UP_MS && after < RS.GIVE_UP_MS + 1_000, `ended ${after} ms after the first kill`);
 });
 
 test('t593 s2: the wiring — the blocker ships in SUBMIT_BLOCKERS; pty.ts watches the start, owns the killed exit and clears the tail; index.ts arms every claude spawn', () => {

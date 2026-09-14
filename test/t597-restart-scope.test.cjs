@@ -117,6 +117,32 @@ async function restartCase({ dir, mgr, attaches, oomChild, configPath }) {
   assert.equal(session.oomWatch.watching, false, 'and its watch ends with the session');
 }
 
+test("t597 (Kelly's P6): a FAILED re-attach (busctl down) leaves the restarted claude with NO scope — scopeOf() null, no watch — never the killed claude's dead unit", { skip: process.platform !== 'linux' }, async () => {
+  spawned.length = 0; raised.length = 0;
+  const w = world();
+  const realAttach = w.mgr['scopes'].attach.bind(w.mgr['scopes']);
+  let asked = 0;
+  w.mgr['scopes'] = { attach: (id, pid) => (++asked === 1 ? realAttach(id, pid) : null) };
+  try {
+    const r = w.mgr.spawn({ id: 'claude-b', command: '/bin/sh', args: [], cwd: w.dir, watchConfigError: true, configPath: w.configPath });
+    assert.deepEqual(r, { ok: true });
+    assert.ok(w.mgr.scopeOf('claude-b'), 'sanity: the first spawn got its scope');
+    const firstWatch = w.mgr['sessions'].get('claude-b').oomWatch;
+    spawned[0].dataCb(SCREEN);
+    fs.rmSync(w.configPath);
+    const end = Date.now() + 8000;
+    while (spawned.length < 2 && Date.now() < end) await sleep(100);
+    assert.equal(spawned.length, 2, 'the restarter started claude again');
+    assert.equal(asked, 2, 'the restart asked for a scope, and got none');
+    assert.equal(w.mgr.scopeOf('claude-b'), null, "no scope: t-524's forced stop takes its no-scope path, never the dead unit");
+    assert.equal(w.mgr['sessions'].get('claude-b').oomWatch, null, 'no watch on a scope it does not have');
+    assert.equal(firstWatch.watching, false, "and the killed claude's scope is not followed any more");
+  } finally {
+    try { w.mgr.kill('claude-b'); } catch { /* not spawned */ }
+    fs.rmSync(w.dir, { recursive: true, force: true });
+  }
+});
+
 test('t597: the first spawn and the restart go through ONE scope helper — no second copy that can drift', () => {
   const pty = fs.readFileSync(path.join(__dirname, '..', 'src/main/pty.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   assert.equal((pty.match(/this\.attachScope\(session, proc, opts\);/g) || []).length, 2, 'the first spawn and the restart');

@@ -13,24 +13,28 @@
  *     it); when the screen appears, `agent-spawn-config-error` is logged, a line in
  *     the agent's terminal says why, and that process is killed — its exit is owned
  *     here, so the PTY session (and its id) stays;
- *   - the config file is re-read at retryDelay() steps — 3 s, 10 s, 30 s, 30 s…; once
- *     it is absent or valid, the screen is cleared (the old dialog would otherwise keep
- *     every submit blocked) and the SAME command line starts again in the same session
- *     (`agent-spawn-config-retry`); the queue's blocked messages then go through;
- *   - after MAX_ATTEMPTS checks it gives up (`agent-spawn-config-gave-up`) and the
- *     session ends like any exited PTY.
+ *   - t-593e: the config file is re-read every CONFIG_POLL_MS (1 s); once it is absent
+ *     or valid AND still is CONFIG_CONFIRM_MS (500 ms) later, the screen is cleared (the
+ *     old dialog would otherwise keep every submit blocked) and the SAME command line
+ *     starts again in the same session (`agent-spawn-config-retry`); the queue's blocked
+ *     messages then go through;
+ *   - GIVE_UP_MS after the FIRST kill (a claude that meets the screen again after a
+ *     restart does not reset it, so the whole thing stays bounded — god's boot loop is
+ *     sized from configRestartBudgetMs(), t-593d) it gives up
+ *     (`agent-spawn-config-gave-up`) and the session ends like any exited PTY.
  *
  * READ ONLY on the config file. No electron / node-pty import: every effect is
  * injected, so the whole ladder runs in tests with a fake process and clock.
  */
 import {
-  CONFIG_RESTART_MAX_ATTEMPTS, CONFIG_RESTART_WATCH_MS, ConfigScreenWatch, classifyClaudeConfig, configAllowsStart, retryDelay, type ClaudeConfigState
+  CONFIG_CONFIRM_MS, CONFIG_POLL_MS, CONFIG_RESTART_GIVE_UP_MS, CONFIG_RESTART_WATCH_MS, ConfigScreenWatch, classifyClaudeConfig, configAllowsStart,
+  type ClaudeConfigState
 } from '../shared/claudeConfigGuard';
 
 export const WATCH_MS = CONFIG_RESTART_WATCH_MS;
-/** ~10 minutes of checks at the 30 s cadence before giving up (shared: god's boot loop
- *  is sized from it, t-593d). */
-export const MAX_ATTEMPTS = CONFIG_RESTART_MAX_ATTEMPTS;
+/** How long after the first kill the file is checked before giving up (shared: god's boot
+ *  loop is sized from it, t-593d). */
+export const GIVE_UP_MS = CONFIG_RESTART_GIVE_UP_MS;
 
 export type RestartEvent = Record<string, unknown> & { kind: string };
 
@@ -62,6 +66,8 @@ export class ConfigErrorRestarter {
   private readonly watch = new ConfigScreenWatch();
   private startedAt: number;
   private attempt = 0;
+  /** t-593e: when the screen was first met; the give-up time counts from here. */
+  private firstKillAt: number | null = null;
   private timer: unknown = null;
   private killedPending = 0;
   private readonly now: () => number;
@@ -105,43 +111,58 @@ export class ConfigErrorRestarter {
   private hitScreen(): void {
     this.state = 'waiting';
     this.watch.disarm();
+    if (this.firstKillAt === null) this.firstKillAt = this.now();
     const config = this.configState();
     this.d.log({ kind: 'agent-spawn-config-error', ptyId: this.d.id, configPath: this.d.configPath, config, attempt: this.attempt });
-    const wait = retryDelay(this.attempt);
     this.d.notice(`\r\n\x1b[33m[MSPC] Claude stopped at its "Configuration error" screen (${this.d.configPath} is ${config}). `
-      + `Not answering it: Enter would pick "Exit". Starting claude again when the file is gone or valid (next check in ${Math.round(wait / 1000)}s)…\x1b[0m\r\n`);
+      + `Not answering it: Enter would pick "Exit". Starting claude again as soon as the file is gone or valid (checking every ${Math.round(CONFIG_POLL_MS / 1000)}s)…\x1b[0m\r\n`);
     this.killedPending++;
     try { this.d.killProc(); } catch { /* already gone */ }
-    this.timer = this.setTimer(() => this.check(), wait);
+    this.timer = this.setTimer(() => this.check(), CONFIG_POLL_MS);
   }
 
+  /** One read of the file: OK → confirm it CONFIG_CONFIRM_MS later; not OK → poll again, or give up. */
   private check(): void {
     this.timer = null;
     if (this.state !== 'waiting') return;
     this.attempt++;
     const config = this.configState();
-    if (configAllowsStart(config)) {
-      this.d.log({ kind: 'agent-spawn-config-retry', ptyId: this.d.id, configPath: this.d.configPath, config, attempt: this.attempt });
-      try { this.d.clearScreen(); } catch { /* best-effort */ }
-      this.state = 'watching';
-      this.startedAt = this.now();
-      this.watch.rearm();
-      try { this.d.restart(); } catch (e) {
-        this.d.log({ kind: 'agent-spawn-config-error', ptyId: this.d.id, error: e instanceof Error ? e.message : String(e), attempt: this.attempt });
-        this.state = 'waiting';
-        this.timer = this.setTimer(() => this.check(), retryDelay(this.attempt));
-      }
-      return;
+    if (configAllowsStart(config)) { this.timer = this.setTimer(() => this.confirm(), CONFIG_CONFIRM_MS); return; }
+    this.pollOrGiveUp(config);
+  }
+
+  /** The second read: still OK → start claude again; spoiled → keep polling. */
+  private confirm(): void {
+    this.timer = null;
+    if (this.state !== 'waiting') return;
+    const config = this.configState();
+    if (!configAllowsStart(config)) { this.pollOrGiveUp(config); return; }
+    this.d.log({ kind: 'agent-spawn-config-retry', ptyId: this.d.id, configPath: this.d.configPath, config, attempt: this.attempt, waitedMs: this.sinceFirstKill() });
+    try { this.d.clearScreen(); } catch { /* best-effort */ }
+    this.state = 'watching';
+    this.startedAt = this.now();
+    this.watch.rearm();
+    try { this.d.restart(); } catch (e) {
+      this.d.log({ kind: 'agent-spawn-config-error', ptyId: this.d.id, error: e instanceof Error ? e.message : String(e), attempt: this.attempt });
+      this.state = 'waiting';
+      this.pollOrGiveUp(config);
     }
-    if (this.attempt >= MAX_ATTEMPTS) {
-      this.d.log({ kind: 'agent-spawn-config-gave-up', ptyId: this.d.id, configPath: this.d.configPath, config, attempts: this.attempt });
+  }
+
+  private pollOrGiveUp(config: ClaudeConfigState): void {
+    if (this.sinceFirstKill() >= GIVE_UP_MS) {
+      this.d.log({ kind: 'agent-spawn-config-gave-up', ptyId: this.d.id, configPath: this.d.configPath, config, attempts: this.attempt, waitedMs: this.sinceFirstKill() });
       this.d.notice(`\r\n\x1b[31m[MSPC] ${this.d.configPath} stayed ${config}: claude was not started again. `
         + `Start the agent again once the file is gone.\x1b[0m\r\n`);
       this.state = 'done';
       this.d.end();
       return;
     }
-    this.timer = this.setTimer(() => this.check(), retryDelay(this.attempt));
+    this.timer = this.setTimer(() => this.check(), CONFIG_POLL_MS);
+  }
+
+  private sinceFirstKill(): number {
+    return this.firstKillAt === null ? 0 : this.now() - this.firstKillAt;
   }
 
   private configState(): ClaudeConfigState {

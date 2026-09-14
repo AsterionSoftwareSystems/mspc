@@ -15,26 +15,31 @@
  * Nothing in the app ever creates, edits or deletes that file — only reads it.
  */
 
-/** Waits between checks of the config file (pre-spawn gate) and between restarts of
- *  a claude that hit the screen; the last value repeats. */
-export const CONFIG_RETRY_DELAYS_MS: readonly number[] = [3_000, 10_000, 30_000];
-
-export function retryDelay(attempt: number): number {
-  return CONFIG_RETRY_DELAYS_MS[Math.min(Math.max(attempt, 0), CONFIG_RETRY_DELAYS_MS.length - 1)];
-}
+/** t-593e: how often the pre-spawn gate and the restarter re-read the config file. The
+ *  0-byte placeholder comes and goes in seconds — Claude Code's own Bash sandbox, from any
+ *  session on this account, puts it there for as long as a sandboxed command runs
+ *  (hive/research/munder-difflin/t593e-config-empty-stanley.md) — so a fast poll up to a
+ *  TIME cap finds the absent windows that the old 3/10/30 s back-off kept missing (fork
+ *  #57 took 9 minutes to come back). One stat/read of one small file per second. */
+export const CONFIG_POLL_MS = 1_000;
+/** Before any claude is started, a second read this long after an OK one: both must say
+ *  absent or valid. It narrows the race with a placeholder that appears between our check
+ *  and claude's own read of the file (the restarter still covers what is left of it). */
+export const CONFIG_CONFIRM_MS = 500;
+/** The pre-spawn gate's cap: past it the spawn goes ahead anyway (the restarter is the net). */
+export const CONFIG_GATE_MAX_WAIT_MS = 5 * 60_000;
 
 /** The config-error restarter (main/configErrorRestart.ts): how long a claude's start is
- *  watched for the screen, and how many checks it makes before giving up (~10 minutes at
- *  the 30 s cadence). Kept here so the renderer's boot loop can size itself from them (t-593d). */
+ *  watched for the screen, and how long after its FIRST kill it keeps checking the file
+ *  before giving up. Kept here so the renderer's boot loop can size itself from them (t-593d). */
 export const CONFIG_RESTART_WATCH_MS = 30_000;
-export const CONFIG_RESTART_MAX_ATTEMPTS = 22;
+export const CONFIG_RESTART_GIVE_UP_MS = 10 * 60_000;
 
-/** The restarter's whole ladder: the waits before each of its checks, the last of which
- *  gives up — 3 s + 10 s + 20 × 30 s = 613 s. */
-export function configRestartLadderMs(maxAttempts: number = CONFIG_RESTART_MAX_ATTEMPTS): number {
-  let ms = 0;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) ms += retryDelay(attempt);
-  return ms;
+/** The restarter's whole budget after it first sees the screen: its checks run until
+ *  CONFIG_RESTART_GIVE_UP_MS, and an OK one is confirmed CONFIG_CONFIRM_MS later — so its
+ *  last possible restart comes at 600.5 s. (t-593e; the 3/10/30 s ladder it replaces gave 613 s.) */
+export function configRestartBudgetMs(): number {
+  return CONFIG_RESTART_GIVE_UP_MS + CONFIG_CONFIRM_MS;
 }
 
 export type ClaudeConfigState = 'absent' | 'valid' | 'invalid';
