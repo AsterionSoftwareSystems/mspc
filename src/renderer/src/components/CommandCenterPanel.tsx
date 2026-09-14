@@ -1908,13 +1908,17 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
  *  0.5.2's FOR YOU/YOUR TEAM/EVERYONE/OUTSIDE — YOUR TEAM and OUTSIDE gain
  *  their own rows once stage 2b/2c give them real data; the section renders
  *  only once it has at least one row, so an empty section never shows as a
- *  bare label over nothing. Search ("Buscar mensajes" in Nicolás's screenshot)
- *  is deliberately NOT built yet: with 2 rows there is nothing worth
- *  searching, and a box that visibly does nothing is worse than no box —
- *  lands with 2b once YOUR TEAM gives the list enough rows to search over. */
-type InboxSection = 'forYou' | 'everyone';
+ *  bare label over nothing.
+ *  t-588t: YOUR TEAM (one row per live agent, the orchestrator first; selecting
+ *  one shows that agent's own thread — every routed message from or to it) and
+ *  "Buscar mensajes" (a search box at the top of the column that narrows
+ *  whichever feed is showing; typed from ASK ME, which is not a feed, it moves
+ *  to EVERYONE). Both filter the same routed feed in the renderer
+ *  (filterRoutedFeed) — hive.ts's routedMessagesFeed is untouched. */
+type InboxSection = 'forYou' | 'team' | 'everyone';
 const INBOX_SECTIONS: ReadonlyArray<{ key: InboxSection; labelKey: string }> = [
   { key: 'forYou', labelKey: 'inboxScreen.sectionForYou' },
+  { key: 'team', labelKey: 'inboxScreen.sectionTeam' }, // t-588t: its rows are the live agents (teamRows), not INBOX_TABS
   { key: 'everyone', labelKey: 'inboxScreen.sectionEveryone' }
 ];
 type InboxSubTab = 'ask-me' | 'everyone';
@@ -1926,9 +1930,33 @@ const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string; section: I
 function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: string; godName: string; askMeWaitingCount: number }) {
   const { t } = useTranslation();
   const [sub, setSub] = useState<InboxSubTab>('ask-me');
+  // t-588t: a YOUR TEAM row (an agent id) or null for an INBOX_TABS row; and the
+  // search box's text, which narrows whichever feed is showing.
+  const [teamId, setTeamId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const team = teamRows(useStore((s) => s.agents));
+  const teamAgent = teamId ? team.find((a) => a.id === teamId) ?? null : null;
   const everyoneSubtitle = t('inboxScreen.everyoneSubtitle', { god: godName });
   const rowSubtitle = (key: InboxSubTab): string => (key === 'everyone' ? everyoneSubtitle : subtitle);
   const activeTab = INBOX_TABS.find((tb) => tb.key === sub)!;
+  const onSearch = (value: string): void => {
+    setQuery(value);
+    // ASK ME is not a message feed: a search typed from there moves to the feed it searches.
+    if (value.trim() && !teamAgent && sub === 'ask-me') setSub('everyone');
+  };
+  const sectionLabel = (labelKey: string) => (
+    <div style={{
+      padding: '6px 10px 2px', fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 600,
+      letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--cth-ink-500)'
+    }}>{t(labelKey)}</div>
+  );
+  const rowStyle = (selected: boolean): React.CSSProperties => ({
+    display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
+    padding: '6px 10px', border: 'none', cursor: 'pointer',
+    background: selected ? 'var(--cth-cream-100)' : 'transparent',
+    boxShadow: selected ? 'inset 3px 0 0 var(--cth-ink-900)' : 'none'
+  });
+  const lineStyle: React.CSSProperties = { display: 'block', fontSize: 11, color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* t-582 markup reused (Automatizaciones' bold title). Page-level status only —
@@ -1939,34 +1967,66 @@ function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: strin
           width: 220, flexShrink: 0, minHeight: 0, overflowY: 'auto', padding: '8px 0',
           boxShadow: 'inset -1px 0 0 var(--cth-ink-100)', display: 'flex', flexDirection: 'column', gap: 2
         }}>
+          <div style={{ padding: '0 8px 6px' }}>
+            <input
+              type="search"
+              data-inbox-search
+              value={query}
+              onChange={(e) => onSearch(e.target.value)}
+              placeholder={t('inboxScreen.search')}
+              aria-label={t('inboxScreen.search')}
+              style={{
+                width: '100%', boxSizing: 'border-box', padding: '5px 8px', border: 'none', borderRadius: 4,
+                fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
+                background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
+              }}
+            />
+          </div>
           {INBOX_SECTIONS.map((section) => {
+            if (section.key === 'team') {
+              if (team.length === 0) return null;
+              return (
+                <div key={section.key} data-inbox-section={section.key}>
+                  {sectionLabel(section.labelKey)}
+                  {team.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={teamId === a.id}
+                      data-inbox-team={a.id}
+                      onClick={() => setTeamId(a.id)}
+                      style={rowStyle(teamId === a.id)}
+                    >
+                      <SpritePortrait character={a.character} scale={1} />
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: 'block', fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
+                        <span style={lineStyle}>{a.isGod ? t('common.orchestrator') : (a.model ?? '')}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              );
+            }
             const rows = INBOX_TABS.filter((tb) => tb.section === section.key);
             if (rows.length === 0) return null; // t-588: a section with nothing in it draws nothing, not a bare label
             return (
               <div key={section.key} data-inbox-section={section.key}>
-                <div style={{
-                  padding: '6px 10px 2px', fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 600,
-                  letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--cth-ink-500)'
-                }}>{t(section.labelKey)}</div>
+                {sectionLabel(section.labelKey)}
                 {rows.map((tb) => (
                   <button
                     key={tb.key}
                     type="button"
                     role="tab"
-                    aria-selected={sub === tb.key}
+                    aria-selected={!teamAgent && sub === tb.key}
                     data-inbox-tab={tb.key}
-                    onClick={() => setSub(tb.key)}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
-                      padding: '6px 10px', border: 'none', cursor: 'pointer',
-                      background: sub === tb.key ? 'var(--cth-cream-100)' : 'transparent',
-                      boxShadow: sub === tb.key ? 'inset 3px 0 0 var(--cth-ink-900)' : 'none'
-                    }}
+                    onClick={() => { setSub(tb.key); setTeamId(null); }}
+                    style={rowStyle(!teamAgent && sub === tb.key)}
                   >
                     <Icon name={tb.icon} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: 'block', fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t(tb.labelKey)}</span>
-                      <span style={{ display: 'block', fontSize: 11, color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rowSubtitle(tb.key)}</span>
+                      <span style={lineStyle}>{rowSubtitle(tb.key)}</span>
                     </span>
                     {tb.key === 'ask-me' && askMeWaitingCount > 0 && (
                       <span data-inbox-badge style={{
@@ -1984,11 +2044,12 @@ function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: strin
         </div>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <div data-inbox-active-header style={{ padding: '8px 10px', boxShadow: 'inset 0 -1px 0 var(--cth-ink-100)', flexShrink: 0 }}>
-            <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t(activeTab.labelKey)}</div>
-            <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{rowSubtitle(sub)}</div>
+            <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{teamAgent ? teamAgent.name : t(activeTab.labelKey)}</div>
+            <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{teamAgent ? t('inboxScreen.teamSubtitle', { name: teamAgent.name }) : rowSubtitle(sub)}</div>
           </div>
-          {sub === 'ask-me' && <AskMeTab />}
-          {sub === 'everyone' && <RoutedMessagesFeed />}
+          {!teamAgent && sub === 'ask-me' && <AskMeTab />}
+          {!teamAgent && sub === 'everyone' && <RoutedMessagesFeed query={query} />}
+          {teamAgent && <RoutedMessagesFeed key={teamAgent.id} agent={{ id: teamAgent.id, isGod: teamAgent.isGod === true, name: teamAgent.name }} query={query} />}
         </div>
       </div>
     </div>
@@ -2182,28 +2243,69 @@ function RoutedMessageCard({ m, open, onExpand, fromWho, toWho }: {
   );
 }
 
-function RoutedMessagesFeed() {
+/** t-588t: how many routed messages a NARROWED feed (one agent's thread, or a search)
+ *  reads — the newest N of the whole floor, filtered here. The plain feed keeps 40. */
+const FEED_NARROW_LIMIT = 300;
+
+/** t-588t (YOUR TEAM + search): the routed feed narrowed to one agent's thread — every
+ *  message from or to it (for the orchestrator, its 'god' alias too) — and/or to a text
+ *  query: case-insensitive, over the subject, the body, both ends' ids and their resolved
+ *  names. No hooks, no JSX: pure, so a test runs it for real. */
+function filterRoutedFeed(
+  messages: RoutedMsg[],
+  f: { agent?: { id: string; isGod: boolean } | null; query?: string; nameOf?: (id: string) => string }
+): RoutedMsg[] {
+  const q = (f.query ?? '').trim().toLowerCase();
+  const agent = f.agent ?? null;
+  return messages.filter((m) => {
+    if (agent) {
+      const mine = m.from === agent.id || m.to === agent.id || (agent.isGod && (m.from === 'god' || m.to === 'god'));
+      if (!mine) return false;
+    }
+    if (!q) return true;
+    const names = f.nameOf ? [f.nameOf(m.from), f.nameOf(m.to)] : [];
+    return [m.subject, m.body, m.from, m.to, ...names].some((text) => (text ?? '').toLowerCase().includes(q));
+  });
+}
+
+/** t-588t: the YOUR TEAM rows — every live (not archived) agent, the orchestrator
+ *  first, then the roster's own order. */
+function teamRows(agents: Agent[]): Agent[] {
+  const live = agents.filter((a) => !a.archived);
+  return [...live.filter((a) => a.isGod), ...live.filter((a) => !a.isGod)];
+}
+
+function RoutedMessagesFeed({ agent = null, query = '' }: { agent?: { id: string; isGod: boolean; name: string } | null; query?: string }) {
   const { t } = useTranslation();
   const feedAgents = useStore((s) => s.agents);
   const feedRestorable = useStore((s) => s.restorableAgents);
   const [messages, setMessages] = useState<RoutedMsg[] | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // t-588t: one agent's thread or a search reads further back, then filters.
+  const narrowed = agent !== null || query.trim() !== '';
+  const limit = narrowed ? FEED_NARROW_LIMIT : 40;
   const refresh = useCallback(async () => {
-    try { setMessages(await window.cth.hiveRoutedMessagesFeed(40)); } catch { /* keep the last feed */ }
-  }, []);
+    try { setMessages(await window.cth.hiveRoutedMessagesFeed(limit)); } catch { /* keep the last feed */ }
+  }, [limit]);
   useEffect(() => {
     refresh();
     const timer = setInterval(whenVisible(refresh), 5000);
     return () => clearInterval(timer);
   }, [refresh]);
+  const shown = messages && filterRoutedFeed(messages, { agent, query, nameOf: (id) => inboxWho(id, feedAgents, feedRestorable, t).name });
+  const emptyText = !narrowed
+    ? t('inboxScreen.empty')
+    : query.trim()
+      ? t('inboxScreen.searchEmpty', { query: query.trim() })
+      : t('inboxScreen.teamEmpty', { name: agent?.name ?? '' });
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
-      {messages && messages.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
-          {t('inboxScreen.empty')}
+      {shown && shown.length === 0 && (
+        <div data-routed-empty style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
+          {emptyText}
         </div>
       )}
-      {messages && groupRepeats(messages).map((m) => (
+      {shown && groupRepeats(shown).map((m) => (
         <RoutedMessageCard
           key={m.id}
           m={m}

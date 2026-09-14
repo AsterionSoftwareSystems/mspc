@@ -88,7 +88,7 @@ test('filesMentionedIn: catches a backtick-quoted, extension-bearing token, igno
 // ── RoutedMessageCard: extracted as a pure component (Kelly's testing note) —
 // loaded and RENDERED for real via react-dom/server, not source-text regex. ──
 
-const cardSrc = sliceBetween('function RoutedMessageCard(', 'function RoutedMessagesFeed()');
+const cardSrc = sliceBetween('function RoutedMessageCard(', '/** t-588t: how many routed messages a NARROWED feed');
 const CARD = (() => {
   const out = ts.transpileModule(
     `import { useTranslation } from 'react-i18next';\n` +
@@ -364,12 +364,12 @@ test('CONTROL (K12): swapping fromWho={inboxWho(m.to, …)} would show the RECIP
 test('the Inbox queue list gained EVERYONE as its second entry, labelled inboxScreen.everyone (ASK ME reading its own inboxScreen.tabs.askMe key, per Kelly\'s A3)', () => {
   assert.match(src, /\{ key: 'ask-me', labelKey: 'inboxScreen\.tabs\.askMe', section: 'forYou', icon: 'ask' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.everyone', section: 'everyone', icon: 'ledger' \}/);
   assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone';/);
-  assert.match(src, /\{sub === 'everyone' && <RoutedMessagesFeed \/>\}/);
+  assert.match(src, /\{!teamAgent && sub === 'everyone' && <RoutedMessagesFeed query=\{query\} \/>\}/); // t-588t: the search narrows it; a team row replaces it
 });
 
 test('the left column groups rows by section, and a section with nothing in it draws nothing', () => {
   assert.match(src, /const rows = INBOX_TABS\.filter\(\(tb\) => tb\.section === section\.key\);\s*if \(rows\.length === 0\) return null;/);
-  assert.match(src, /\{ key: 'forYou', labelKey: 'inboxScreen\.sectionForYou' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.sectionEveryone' \}/);
+  assert.match(src, /\{ key: 'forYou', labelKey: 'inboxScreen\.sectionForYou' \},\s*\{ key: 'team', labelKey: 'inboxScreen\.sectionTeam' \}, \/\/ [^\n]*\n\s*\{ key: 'everyone', labelKey: 'inboxScreen\.sectionEveryone' \}/); // t-588t: YOUR TEAM between them
 });
 
 test("the ask-me row's own count badge is gated on askMeWaitingCount > 0 (never a confident 0)", () => {
@@ -378,7 +378,8 @@ test("the ask-me row's own count badge is gated on askMeWaitingCount > 0 (never 
 
 test("the right column's own header follows the SELECTED row (activeTab), not a fixed one", () => {
   assert.match(src, /const activeTab = INBOX_TABS\.find\(\(tb\) => tb\.key === sub\)!;/);
-  assert.match(src, /data-inbox-active-header[\s\S]{0,300}\{t\(activeTab\.labelKey\)\}[\s\S]{0,300}\{rowSubtitle\(sub\)\}/);
+  // t-588t: a selected team row heads it with the agent's name instead (t588t-inbox-team-search renders that).
+  assert.match(src, /data-inbox-active-header[\s\S]{0,300}\{teamAgent \? teamAgent\.name : t\(activeTab\.labelKey\)\}[\s\S]{0,300}: rowSubtitle\(sub\)\}/);
 });
 
 test('the OUTER page header keeps ASK ME\'s own subtitle always (a page-level status, not tied to the selected queue) — everyoneSubtitle lives in the right column\'s own header instead', () => {
@@ -387,7 +388,9 @@ test('the OUTER page header keeps ASK ME\'s own subtitle always (a page-level st
 });
 
 test('RoutedMessagesFeed fetches through hive.ts\'s OWN routedMessagesFeed reader (t-588\'s perf fix — see test/t588-routed-messages-perf.test.cjs), capped at its own hard limit', () => {
-  assert.match(src, /setMessages\(await window\.cth\.hiveRoutedMessagesFeed\(40\)\)/);
+  // t-588t: 40 for the plain feed; a team thread or a search reads FEED_NARROW_LIMIT, then filters.
+  assert.match(src, /const limit = narrowed \? FEED_NARROW_LIMIT : 40;/);
+  assert.match(src, /setMessages\(await window\.cth\.hiveRoutedMessagesFeed\(limit\)\)/);
 });
 
 test('the body clamp reads FEED_CLAMP_LINES/FEED_CLAMP_CHARS, not a magic number re-typed at the call site', () => {
@@ -399,7 +402,7 @@ test('the body clamp reads FEED_CLAMP_LINES/FEED_CLAMP_CHARS, not a magic number
 });
 
 test('the empty state shows only once the feed has loaded and is genuinely empty (never during the initial null/loading state)', () => {
-  assert.match(src, /\{messages && messages\.length === 0 && \(/, 'gated on messages !== null, not just falsy');
+  assert.match(src, /\{shown && shown\.length === 0 && \(/, 'gated on the loaded (then filtered) feed, not just falsy'); // t-588t: shown = messages filtered
 });
 
 // ── i18n: every key this feed uses actually exists (all 4 locales) ──────────

@@ -1,0 +1,306 @@
+'use strict';
+
+/**
+ * t-588t — the Inbox's left column gains YOUR TEAM ("Tu equipo": one row per live
+ * agent, the orchestrator first) and a "Buscar mensajes" search box. Selecting a team
+ * row shows that agent's real thread (every routed message from or to it) in the right
+ * panel; the search narrows whichever feed is showing (typed from ASK ME, it moves to
+ * EVERYONE). Both filter hive.ts's routed feed in the renderer (filterRoutedFeed);
+ * routedMessagesFeed itself is untouched (Dwight's t-588d).
+ *
+ * Held here, each for real:
+ *   - the pure pieces (filterRoutedFeed, teamRows), sliced from the real source;
+ *   - the REAL RoutedMessagesFeed, rendered through a stateful hook harness (039a32c's
+ *     style): what it fetches (40 plain, FEED_NARROW_LIMIT narrowed), which cards reach
+ *     the DOM for an agent / a query, and each empty state;
+ *   - the REAL InboxScreen, rendered the same way with its children stubbed: team rows,
+ *     clicking one, typing a search from ASK ME, and going back to a queue row.
+ * NOT held: a real Electron window, and the main-process feed (t588-routed-messages-perf).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+
+const root = path.join(__dirname, '..');
+const src = fs.readFileSync(path.join(root, 'src/renderer/src/components/CommandCenterPanel.tsx'), 'utf8');
+
+function sliceBetween(startMark, endMark) {
+  const a = src.indexOf(startMark);
+  assert.ok(a !== -1, `missing ${startMark}`);
+  const b = src.indexOf(endMark, a);
+  assert.ok(b > a, `missing ${endMark} after ${startMark}`);
+  return src.slice(a, b);
+}
+function compile(tsSource, stubs, jsx = false) {
+  const out = ts.transpileModule(tsSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, ...(jsx ? { jsx: ts.JsxEmit.ReactJSX } : {}) }
+  });
+  const mod = { exports: {} };
+  const localRequire = (r) => (stubs && stubs[r] ? stubs[r] : require(r));
+  new Function('module', 'exports', 'require', 'setInterval', 'clearInterval', out.outputText)(mod, mod.exports, localRequire, () => 0, () => {});
+  return mod.exports;
+}
+
+// ── the pure pieces ─────────────────────────────────────────────────────────
+const pureSrc = sliceBetween('/** t-588t: how many routed messages a NARROWED feed', 'function RoutedMessagesFeed(');
+const P = compile(pureSrc + '\nexport { FEED_NARROW_LIMIT, filterRoutedFeed, teamRows };');
+
+const M = (id, from, to, subject = 's', body = 'b') => ({ id, from, to, act: 'inform', subject, body, requires_reply: false, created_at: '2026-01-01T00:00:00.000Z' });
+const FEED = [
+  M('1', 'kevin', 'god', 'Deploy plan', 'build is green'),
+  M('2', 'god', 'kevin', 'Re: deploy', 'ok'),
+  M('3', 'jim', 'dwight', 'Locales', 'parity 1670'),
+  M('4', 'human', 'god', 'Question', 'where is the report?'),
+  M('5', 'dwight', 'kevin', 'hi', 'see research/x.md'),
+  M('6', 'jim', 'god-mt1', 'direct', 'to the orchestrator by its own id')
+];
+const ids = (list) => list.map((m) => m.id);
+
+test('filterRoutedFeed: an agent\'s thread is every message FROM or TO it, in the feed\'s own order', () => {
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { agent: { id: 'kevin', isGod: false } })), ['1', '2', '5']);
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { agent: { id: 'jim', isGod: false } })), ['3', '6']);
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { agent: { id: 'pam', isGod: false } })), [], 'an agent nobody wrote to: an empty thread, never the whole feed');
+});
+
+test("filterRoutedFeed: the orchestrator's thread also takes its 'god' alias (a message to 'god' is a message to it)", () => {
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { agent: { id: 'god-mt1', isGod: true } })), ['1', '2', '4', '6']);
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { agent: { id: 'god-mt1', isGod: false } })), ['6'], 'CONTROL: without isGod only its own id matches');
+});
+
+test('filterRoutedFeed: a query is case-insensitive and trimmed, over subject, body, both ids and the resolved names', () => {
+  const nameOf = (id) => ({ kevin: 'Kevin Malone', god: 'Michael', 'god-mt1': 'Michael' }[id] ?? id);
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { query: '  DEPLOY  ' })), ['1', '2'], 'subject');
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { query: 'parity' })), ['3'], 'body');
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { query: 'dwight' })), ['3', '5'], 'an id at either end');
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { query: 'malone', nameOf })), ['1', '2', '5'], 'a resolved name');
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { query: 'malone' })), [], 'CONTROL: names are only searched through nameOf');
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { query: '   ' })), ids(FEED), 'a blank query filters nothing');
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, {})), ids(FEED));
+});
+
+test('filterRoutedFeed: an agent AND a query narrow together (the search inside a team thread)', () => {
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { agent: { id: 'kevin', isGod: false }, query: 'deploy' })), ['1', '2']);
+  assert.deepEqual(ids(P.filterRoutedFeed(FEED, { agent: { id: 'jim', isGod: false }, query: 'deploy' })), []);
+});
+
+test('teamRows: every live agent, the orchestrator first, then the roster order; archived agents never', () => {
+  const rows = P.teamRows([{ id: 'k' }, { id: 'g', isGod: true }, { id: 'a', archived: true }, { id: 'j' }]);
+  assert.deepEqual(rows.map((a) => a.id), ['g', 'k', 'j']);
+  assert.deepEqual(P.teamRows([]), []);
+});
+
+// ── a stateful hook harness (039a32c's style): slots survive re-renders ────────
+let H = null;
+const hook = (n) => (...a) => (H ? H[n] : React[n])(...a);
+const HOOK_REACT = Object.assign({}, React, { useState: hook('useState'), useEffect: hook('useEffect'), useCallback: hook('useCallback') });
+HOOK_REACT.default = HOOK_REACT;
+function statefulHarness() {
+  const slots = []; let i = 0;
+  const effects = []; let e = 0;
+  const cbs = []; let c = 0;
+  const same = (a, b) => !!a && !!b && a.length === b.length && a.every((d, j) => Object.is(d, b[j]));
+  const fake = {
+    useState(init) {
+      const k = i++;
+      if (!(k in slots)) slots[k] = typeof init === 'function' ? init() : init;
+      return [slots[k], (v) => { slots[k] = typeof v === 'function' ? v(slots[k]) : v; }];
+    },
+    // Like React: the same function while its deps are the same, so an effect keyed on it
+    // does not re-run on every render (a real double fetch would then show up as one).
+    useCallback(fn, deps) {
+      const k = c++;
+      if (cbs[k] && same(deps, cbs[k].deps)) return cbs[k].fn;
+      cbs[k] = { fn, deps };
+      return fn;
+    },
+    useEffect(fn, deps) {
+      const k = e++, prev = effects[k];
+      if (!prev || !deps || deps.some((d, j) => !Object.is(d, prev.deps[j]))) { effects[k] = { fn, deps, fresh: true }; }
+    }
+  };
+  return {
+    render(Comp, props) {
+      i = 0; e = 0; c = 0; H = fake;
+      let tree;
+      try { tree = Comp(props); } finally { H = null; }
+      for (const ef of effects) if (ef && ef.fresh) { ef.fresh = false; ef.fn(); }
+      return tree;
+    }
+  };
+}
+const flush = () => new Promise((r) => setImmediate(r));
+const html = (tree) => renderToStaticMarkup(React.createElement(React.Fragment, null, tree));
+let STORE = { agents: [], restorableAgents: [] };
+const T = { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }) };
+const BASE_STUBS = {
+  react: HOOK_REACT,
+  'react-i18next': T,
+  '@/store/store': { useStore: (selector) => selector(STORE) },
+  './SpritePortrait': { SpritePortrait: ({ character }) => React.createElement('canvas', { 'data-avatar-character': character }) },
+  '@/hooks/whenVisible': { whenVisible: (f) => f }
+};
+
+// ── the REAL RoutedMessagesFeed, rendered ─────────────────────────────────────
+const feedSrc = sliceBetween("const ACT_COLOR: Record<RoutedMsg['act'], string> = {", '/** t-520 stage 4');
+const FEED_COMP = compile(
+  "import { useState, useEffect, useCallback } from 'react';\nimport { useTranslation } from 'react-i18next';\n" +
+  "import { useStore } from '@/store/store';\nimport { SpritePortrait } from './SpritePortrait';\nimport { whenVisible } from '@/hooks/whenVisible';\n" +
+  feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1) + '\nexport { RoutedMessagesFeed };', BASE_STUBS, true
+).RoutedMessagesFeed;
+
+async function renderFeed(props, feed = FEED) {
+  const limits = [];
+  STORE = { agents: [{ id: 'kevin', name: 'Kevin', character: 'kevin', isGod: false }], restorableAgents: [] };
+  global.window = { cth: { hiveRoutedMessagesFeed: async (limit) => { limits.push(limit); return feed; } } };
+  const h = statefulHarness();
+  h.render(FEED_COMP, props);
+  await flush();
+  return { out: html(h.render(FEED_COMP, props)), limits };
+}
+const cards = (out) => [...out.matchAll(/data-routed-message="([^"]+)"/g)].map((x) => x[1]);
+
+test('RoutedMessagesFeed (rendered): the plain feed reads the newest 40 and shows them all', async () => {
+  const { out, limits } = await renderFeed({});
+  assert.deepEqual(limits, [40]);
+  assert.deepEqual(cards(out), ids(FEED));
+});
+
+test('RoutedMessagesFeed (rendered): a team thread reads further back (FEED_NARROW_LIMIT) and shows ONLY that agent\'s messages', async () => {
+  const { out, limits } = await renderFeed({ agent: { id: 'kevin', isGod: false, name: 'Kevin' } });
+  assert.deepEqual(limits, [P.FEED_NARROW_LIMIT]);
+  assert.ok(P.FEED_NARROW_LIMIT > 40);
+  assert.deepEqual(cards(out), ['1', '2', '5']);
+});
+
+test('RoutedMessagesFeed (rendered): a search narrows the feed, names included (via inboxWho)', async () => {
+  const { out, limits } = await renderFeed({ query: 'deploy' });
+  assert.deepEqual(limits, [P.FEED_NARROW_LIMIT]);
+  assert.deepEqual(cards(out), ['1', '2']);
+  const byName = await renderFeed({ query: 'KEVIN' });
+  assert.deepEqual(cards(byName.out), ['1', '2', '5'], "'Kevin' is the resolved name of the id kevin");
+});
+
+test('RoutedMessagesFeed (rendered): each empty state says what is empty — no match, an empty thread, an empty floor', async () => {
+  const noMatch = await renderFeed({ agent: { id: 'jim', isGod: false, name: 'Jim' }, query: 'zzz' });
+  assert.deepEqual(cards(noMatch.out), []);
+  assert.ok(noMatch.out.includes('inboxScreen.searchEmpty:{&quot;query&quot;:&quot;zzz&quot;}'), noMatch.out);
+  const emptyThread = await renderFeed({ agent: { id: 'pam', isGod: false, name: 'Pam' } });
+  assert.ok(emptyThread.out.includes('inboxScreen.teamEmpty:{&quot;name&quot;:&quot;Pam&quot;}'), emptyThread.out);
+  const emptyFloor = await renderFeed({}, []);
+  assert.match(emptyFloor.out, /data-routed-empty[^>]*>inboxScreen\.empty</);
+});
+
+// ── the REAL InboxScreen, rendered, its children stubbed ──────────────────────
+const screenSrc = sliceBetween('type InboxSection =', '/** Every hive message this floor has ever routed');
+const teamRowsSrc = sliceBetween('/** t-588t: the YOUR TEAM rows', 'function RoutedMessagesFeed(');
+const SEEN = [];
+const SCREEN = compile(
+  "import { useState } from 'react';\nimport { useTranslation } from 'react-i18next';\nimport { useStore } from '@/store/store';\n" +
+  "import { SpritePortrait } from './SpritePortrait';\nimport { ProPageHeader, Icon, AskMeTab, RoutedMessagesFeed } from './__stubs';\n" +
+  screenSrc + teamRowsSrc + '\nexport { InboxScreen };',
+  {
+    ...BASE_STUBS,
+    './__stubs': {
+      ProPageHeader: (p) => React.createElement('header', { 'data-inbox-header': true }, p.title),
+      Icon: () => React.createElement('i'),
+      AskMeTab: () => React.createElement('div', { 'data-stub': 'AskMeTab' }),
+      RoutedMessagesFeed: (p) => { SEEN.push(p); return React.createElement('div', { 'data-stub': 'Feed', 'data-agent': p.agent ? p.agent.id : '', 'data-query': p.query ?? '' }); }
+    }
+  },
+  true
+).InboxScreen;
+
+function find(node, pred) {
+  if (Array.isArray(node)) { for (const n of node) { const f = find(n, pred); if (f) return f; } return null; }
+  if (!node || typeof node !== 'object' || !node.props) return null;
+  if (pred(node)) return node;
+  return find(node.props.children, pred);
+}
+const ROSTER = [
+  { id: 'kevin', name: 'Kevin', character: 'kevin', model: 'opus 5' },
+  { id: 'god-mt1', name: 'Michael', character: 'michael', isGod: true },
+  { id: 'old', name: 'Toby', character: 'toby', archived: true }
+];
+function screen(agents = ROSTER) {
+  STORE = { agents, restorableAgents: [] };
+  const h = statefulHarness();
+  const props = { subtitle: '2 waiting', godName: 'Michael', askMeWaitingCount: 2 };
+  let tree = h.render(SCREEN, props);
+  return {
+    get tree() { return tree; },
+    html: () => html(tree),
+    click(pred) { find(tree, pred).props.onClick(); tree = h.render(SCREEN, props); },
+    type(value) { find(tree, (n) => n.props['data-inbox-search']).props.onChange({ target: { value } }); tree = h.render(SCREEN, props); }
+  };
+}
+const teamIds = (out) => [...out.matchAll(/data-inbox-team="([^"]+)"/g)].map((x) => x[1]);
+
+test('InboxScreen (rendered): a search box heads the left column, then FOR YOU, YOUR TEAM (orchestrator first, no archived agent), EVERYONE', () => {
+  const s = screen();
+  const out = s.html();
+  assert.match(out, /<input type="search" data-inbox-search="true"[^>]*placeholder="inboxScreen\.search"[^>]*aria-label="inboxScreen\.search"/);
+  const order = [...out.matchAll(/data-inbox-section="([^"]+)"/g)].map((x) => x[1]);
+  assert.deepEqual(order, ['forYou', 'team', 'everyone']);
+  assert.ok(out.indexOf('data-inbox-search') < out.indexOf('data-inbox-section="forYou"'), 'the search box is at the top');
+  assert.deepEqual(teamIds(out), ['god-mt1', 'kevin']);
+  assert.match(out, /data-inbox-team="god-mt1"[\s\S]*?data-avatar-character="michael"[\s\S]*?>Michael<[\s\S]*?>common\.orchestrator</, "the orchestrator's avatar, name and role");
+  assert.match(out, /data-inbox-team="kevin"[\s\S]*?data-avatar-character="kevin"[\s\S]*?>Kevin<[\s\S]*?>opus 5</);
+  assert.match(out, /data-stub="AskMeTab"/, 'ASK ME stays the landing queue');
+});
+
+test('InboxScreen (rendered): selecting a team row shows THAT agent\'s thread on the right, headed by its name', () => {
+  const s = screen();
+  s.click((n) => n.props['data-inbox-team'] === 'kevin');
+  const out = s.html();
+  assert.match(out, /data-stub="Feed" data-agent="kevin" data-query=""/);
+  assert.deepEqual(SEEN[SEEN.length - 1].agent, { id: 'kevin', isGod: false, name: 'Kevin' });
+  assert.doesNotMatch(out, /data-stub="AskMeTab"/);
+  assert.match(out, /data-inbox-active-header[\s\S]*?>Kevin<[\s\S]*?>inboxScreen\.teamSubtitle:\{&quot;name&quot;:&quot;Kevin&quot;\}</);
+  assert.match(out, /aria-selected="true" data-inbox-team="kevin"/);
+  assert.match(out, /aria-selected="false" data-inbox-tab="ask-me"/, 'the queue row is no longer selected');
+  s.click((n) => n.props['data-inbox-team'] === 'god-mt1');
+  s.html(); // the stubbed feed records its props when it renders
+  assert.deepEqual(SEEN[SEEN.length - 1].agent, { id: 'god-mt1', isGod: true, name: 'Michael' }, 'the orchestrator\'s thread carries isGod (its god alias)');
+});
+
+test('InboxScreen (rendered): a search typed from ASK ME moves to the EVERYONE feed it searches; inside a team thread it narrows that thread', () => {
+  const s = screen();
+  s.type('deploy');
+  let out = s.html();
+  assert.doesNotMatch(out, /data-stub="AskMeTab"/);
+  assert.match(out, /data-stub="Feed" data-agent="" data-query="deploy"/);
+  assert.match(out, /aria-selected="true" data-inbox-tab="everyone"/);
+  s.click((n) => n.props['data-inbox-team'] === 'kevin');
+  assert.match(s.html(), /data-stub="Feed" data-agent="kevin" data-query="deploy"/, 'the query follows into the thread');
+  s.click((n) => n.props['data-inbox-tab'] === 'everyone');
+  out = s.html();
+  assert.match(out, /data-stub="Feed" data-agent="" data-query="deploy"/, 'a queue row clears the team selection');
+  assert.match(out, /aria-selected="false" data-inbox-team="kevin"/);
+});
+
+test('InboxScreen (rendered): with no live agent there is no YOUR TEAM section at all (never a bare label)', () => {
+  const out = screen([{ id: 'old', name: 'Toby', character: 'toby', archived: true }]).html();
+  assert.doesNotMatch(out, /data-inbox-section="team"/);
+  assert.deepEqual([...out.matchAll(/data-inbox-section="([^"]+)"/g)].map((x) => x[1]), ['forYou', 'everyone']);
+});
+
+// ── i18n ────────────────────────────────────────────────────────────────────
+const NEW_KEYS = ['sectionTeam', 'search', 'teamSubtitle', 'teamEmpty', 'searchEmpty'];
+for (const code of ['en', 'es-AR', 'ar', 'zh-CN']) {
+  test(`t588t: ${code}.json carries the 5 new inboxScreen words, with their {{name}}/{{query}}`, () => {
+    const inbox = JSON.parse(fs.readFileSync(path.join(root, `src/renderer/src/i18n/locales/${code}.json`), 'utf8')).inboxScreen;
+    for (const k of NEW_KEYS) assert.ok(typeof inbox[k] === 'string' && inbox[k].trim(), `${code}: inboxScreen.${k}`);
+    for (const k of ['teamSubtitle', 'teamEmpty']) assert.match(inbox[k], /\{\{name\}\}/, `${code}: ${k}`);
+    assert.match(inbox.searchEmpty, /\{\{query\}\}/, `${code}: searchEmpty`);
+  });
+}
+test("t588t: es-AR says what Nicolás's screenshot says — 'Tu equipo' and 'Buscar mensajes'", () => {
+  const inbox = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/src/i18n/locales/es-AR.json'), 'utf8')).inboxScreen;
+  assert.equal(inbox.sectionTeam, 'Tu equipo');
+  assert.equal(inbox.search, 'Buscar mensajes');
+});

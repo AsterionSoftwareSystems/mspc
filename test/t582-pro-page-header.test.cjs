@@ -260,7 +260,7 @@ test("Pro Inbox: ASK ME's real body (the stubbed AskMeTab marker) renders exactl
 });
 
 test('CONTROL (Kelly\'s item 2): dropping the ask-me body line leaves Inbox\'s header with nothing under it, undetected by every OTHER check here', () => {
-  const DROP = "      {sub === 'ask-me' && <AskMeTab />}\n";
+  const DROP = "      {!teamAgent && sub === 'ask-me' && <AskMeTab />}\n"; // t-588t: the arm now also yields to a team row
   const before = renderTab('professional', 'human');
   assert.match(before, /data-inbox-header="true"/, 'sanity: the header still renders in the real source');
   const after = renderTab('professional', 'human', mutant(DROP, ''));

@@ -214,7 +214,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1808 → 1809 (t-596 block-fix): the rail's rename moves to a rail-only key
   // `fullscreenTerminal.commandCenter` (+1); `commandCenter.tabs.terminal` reverts to
   // 'terminal' so Office's tab strip and the Pro agent card are unchanged (net 0 there).
-  assert.equal(EN_KEYS.length, 1809, 'the key count is pinned so a silent gain or loss is visible');
+  // 1809 → 1814 (t-588t): the Inbox's YOUR TEAM section and its search box —
+  // `inboxScreen.sectionTeam/search/teamSubtitle/teamEmpty/searchEmpty` (+5, same section).
+  assert.equal(EN_KEYS.length, 1814, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 74, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
