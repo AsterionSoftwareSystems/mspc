@@ -220,7 +220,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // existing TriggerHistoryTab verbatim) and the composer, `inboxScreen.sectionOutside/
   // outside/outsideSubtitle/composerSend/composerPlaceholder` (+5, same section — inboxScreen
   // already existed, so the section count is unaffected).
-  assert.equal(EN_KEYS.length, 1819, 'the key count is pinned so a silent gain or loss is visible');
+  // 1819 → 1820 (Oscar's t-590 review flagged this in my file): the model-select
+  // fallback word shown when an agent's own model id isn't known yet,
+  // `commandCenter.current` (+1, same section — real ar/zh-CN, not allowlisted).
+  assert.equal(EN_KEYS.length, 1820, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 74, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

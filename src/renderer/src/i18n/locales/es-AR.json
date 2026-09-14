@@ -504,6 +504,7 @@
     "dispatchEffect": "Esto va al inbox de {{godName}} como pedido. {{godName}} escribe la tarjeta y elige quién la hace: desde acá no le llega nada a ningún worker ni al tablero.",
     "dispatchSuggestion": "(El humano sugiere a {{name}} ({{id}}) para esto — la decisión es tuya como orquestador.)",
     "taskFromHuman": "Tarea del humano",
+    "current": "actual",
     "statCards": {
       "budget": "PRESUPUESTO",
       "budgetValue": "{{used}} / {{cap}} tok",

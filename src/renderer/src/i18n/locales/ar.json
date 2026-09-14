@@ -504,6 +504,7 @@
     "dispatchEffect": "This goes to {{godName}}'s inbox as a request. {{godName}} writes the card and picks who does it: nothing reaches a worker or the task board from here.",
     "dispatchSuggestion": "(يقترح المستخدم {{name}} ({{id}}) لهذه المهمة — والقرار لك كمنسّق.)",
     "taskFromHuman": "مهمة من المستخدم",
+    "current": "الحالي",
     "statCards": {
       "budget": "BUDGET",
       "budgetValue": "{{used}} / {{cap}} tok",

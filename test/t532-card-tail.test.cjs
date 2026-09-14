@@ -73,6 +73,10 @@ function region(s, startMark, endMark) {
   return [a, b + endMark.length];
 }
 function strip(s) {
+  // t-590 review note on this file (newest of all): the model-select fallback word
+  // goes back to its old hardcoded English literal (Oscar's t-590 review found it;
+  // this file isn't one t-590 itself touches, so it waited for this commit).
+  s = s.replace("a.model ?? t('commandCenter.current')", "a.model ?? 'current'");
   // t-588 (Dwight's QA B4/B5/B7/B12, newest of all): the two new top-of-file type-only
   // imports (TFunction, AgentCharacterName) go back out — they didn't exist before this round.
   s = s.replace("import type { TFunction } from 'i18next';\n", '').replace("import type { AgentCharacterName } from '@/scene/office/characterNames';\n", '');

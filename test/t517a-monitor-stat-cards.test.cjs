@@ -159,6 +159,10 @@ const PRE_T517A_SHA256 = '7c47ae10bd1f633eaf8a30edeb1667c887671d9d6756861543f1f1
 
 function reconstructPreT517a(source) {
   let s = source;
+  // R15 (t-590 review note on this file, newest of all): the model-select fallback
+  // word goes back to its old hardcoded English literal (Oscar's t-590 review found
+  // it; this file isn't one t-590 itself touches, so it waited for this commit).
+  s = s.replace("a.model ?? t('commandCenter.current')", "a.model ?? 'current'");
   // R14 (t-588, Dwight's QA B4/B5/B7/B12, newest of all): the two new top-of-file
   // type-only imports (TFunction for relativeTime/inboxWho, AgentCharacterName for
   // the avatar) go back out — they didn't exist before this round of fixes.

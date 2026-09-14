@@ -1577,7 +1577,7 @@ function AgentFloorControls({
         >
           {(!agentPreset.supportsModel || !currentModelKnown) && (
             <option value={encodeProviderModel(agentProvider, a.model)}>
-              {agentPreset.label} · {a.model ?? 'current'}
+              {agentPreset.label} · {a.model ?? t('commandCenter.current')}
             </option>
           )}
           {modelProvidersForAgent(a.isGod).map((preset) => (

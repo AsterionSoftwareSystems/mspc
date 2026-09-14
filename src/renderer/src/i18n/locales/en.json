@@ -504,6 +504,7 @@
     "dispatchEffect": "This goes to {{godName}}'s inbox as a request. {{godName}} writes the card and picks who does it: nothing reaches a worker or the task board from here.",
     "dispatchSuggestion": "(The human suggests {{name}} ({{id}}) for this — your call as orchestrator.)",
     "taskFromHuman": "Task from the human",
+    "current": "current",
     "statCards": {
       "budget": "BUDGET",
       "budgetValue": "{{used}} / {{cap}} tok",
