@@ -116,6 +116,29 @@ test('afterPack-conpty: a win32 target whose file is already patched is a safe i
   assert.equal(fs.readFileSync(agent, 'utf8'), already, 'must not double-patch a file the postinstall step already guarded');
 });
 
+test("afterPack-conpty (Kelly's nit): a win32 target whose agent file is MISSING throws, refusing to ship silently unpatched", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afterpack-test-'));
+  // No node-pty tree created at all under dir — the agent file cannot exist.
+  await assert.rejects(
+    afterPackConpty({ electronPlatformName: 'win32', appOutDir: dir }),
+    /missing or unreadable/
+  );
+});
+
+test("afterPack-conpty (Kelly's nit): a win32 target whose agent file matches NEITHER form (an upstream node-pty change) throws", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afterpack-test-'));
+  const nested = path.join(dir, 'resources', 'app.asar.unpacked', 'node_modules', 'node-pty', 'lib');
+  fs.mkdirSync(nested, { recursive: true });
+  const agent = path.join(nested, 'conpty_console_list_agent.js');
+  fs.writeFileSync(agent, '// a hypothetical future node-pty rewrote this file entirely\n', 'utf8');
+  await assert.rejects(
+    afterPackConpty({ electronPlatformName: 'win32', appOutDir: dir }),
+    /does not contain the expected patch marker/
+  );
+  // Refusing to ship it must not itself corrupt the file.
+  assert.match(fs.readFileSync(agent, 'utf8'), /a hypothetical future node-pty/);
+});
+
 // ── (3) wiring ──────────────────────────────────────────────────────────────
 
 test('electron-builder.yml declares the afterPack hook at the top level', () => {
