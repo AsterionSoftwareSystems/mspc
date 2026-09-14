@@ -35,9 +35,18 @@ export function parseStat(pid: number, text: string): ProcEntry | null {
   return { pid, ppid, start, state: f[0] ?? '' };
 }
 
+/** t-562r: `ps` runs on the main thread, so it is bounded like the other sync helpers. */
+const PS_TIMEOUT_MS = 3000;
+
+export interface ListProcessesDeps {
+  platform?: NodeJS.Platform;
+  exec?: (cmd: string, args: string[], opts: { encoding: 'utf8'; timeout: number }) => string;
+}
+
 /** Every process on the machine: pid, ppid, start time, state. */
-export function listProcesses(): ProcEntry[] {
-  if (process.platform === 'linux') {
+export function listProcesses(deps: ListProcessesDeps = {}): ProcEntry[] {
+  const platform = deps.platform ?? process.platform;
+  if (platform === 'linux') {
     const out: ProcEntry[] = [];
     for (const name of readdirSync('/proc')) {
       if (!/^\d+$/.test(name)) continue;
@@ -48,9 +57,11 @@ export function listProcesses(): ProcEntry[] {
     }
     return out;
   }
-  if (process.platform === 'win32') return [];
+  if (platform === 'win32') return [];
   try {
-    const text = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,stat=,lstart='], { encoding: 'utf8' });
+    // A ps that hangs past the timeout throws (ETIMEDOUT) and lands in the catch: an empty table, as before.
+    const exec = deps.exec ?? ((cmd, args, opts) => execFileSync(cmd, args, opts));
+    const text = exec('ps', ['-A', '-o', 'pid=,ppid=,stat=,lstart='], { encoding: 'utf8', timeout: PS_TIMEOUT_MS });
     const out: ProcEntry[] = [];
     for (const line of text.split('\n')) {
       const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);

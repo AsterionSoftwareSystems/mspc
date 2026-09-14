@@ -9,6 +9,7 @@ import { probeHive } from './startupHive';
 import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup';
 import { installQuitSignals } from './quitSignals';
 import { createExitLog, installExitLog } from './exitLog';
+import { startStallWatch } from './mainStall';
 import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
@@ -185,6 +186,12 @@ installExitLog({
   crashDumpsDir: () => join(app.getPath('userData'), 'crash-dumps'),
   setCrashDumpsPath: (dir) => app.setPath('crashDumps', dir),
   log: exitLog
+});
+// t-562r: log every >1 s block of this event loop, the kind that got MSPC dropped
+// by KWin (t-562q). Same sinks as the exit log; see mainStall.ts.
+startStallWatch({
+  writeStdout: (line) => { try { writeSync(1, line + '\n'); } catch { /* stdout gone */ } },
+  append: (event) => { try { hive.appendLog(event); } catch { /* hive not up yet */ } }
 });
 
 // Keep the main process alive on an unexpected throw/rejection. The harness is a
