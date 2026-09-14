@@ -31,7 +31,9 @@ export type ExitInitiator =
   | 'window-all-closed'
   | 'teardownAndQuit'
   | 'relaunch'
-  | 'app-quit';
+  | 'app-quit'
+  // t-562r: the main loop ended with no before-quit and no recorded cause.
+  | 'platform';
 
 export type ExitPhase = 'before-quit' | 'will-quit' | 'quit' | 'exit';
 
@@ -223,12 +225,17 @@ export interface ExitLogDeps {
   /** app.setPath('crashDumps', dir) — must run before crashReporter.start. */
   setCrashDumpsPath?: (dir: string) => void;
   log: ExitLog;
+  /** t-562r: run ONCE when the main loop ends with no recorded cause (so no
+   *  before-quit either): a platform death, where teardownAndQuit never ran.
+   *  Synchronous only — it runs in 'exit'. See platformExitHardPath. */
+  onPlatformExit?: () => void;
 }
 
 /**
  * Start the local-only crash reporter and hook every exit-related event onto the
  * log. The listeners only log — none of them calls preventDefault, so the quit
- * flow in index.ts is unchanged. Returns the crash-dump folder (null if the
+ * flow in index.ts is unchanged — except that a quit/exit with no recorded cause
+ * also runs onPlatformExit once (t-562r). Returns the crash-dump folder (null if the
  * reporter could not start; the event logging is installed either way).
  */
 export function installExitLog(d: ExitLogDeps): { crashDumpsDir: string | null } {
@@ -243,13 +250,40 @@ export function installExitLog(d: ExitLogDeps): { crashDumpsDir: string | null }
       dir = null;
     }
   }
+  // t-562r: the main loop can end with no before-quit at all. Chromium's Wayland
+  // fatal (KWin dropping the client, t-562q) goes straight to 'exit' and 'quit'.
+  // Then no cause was recorded (a before-quit always records one, app-quit at
+  // least) and teardownAndQuit never ran. Name it 'platform' and run the caller's
+  // hard path once, before the phase is logged so the line carries the name.
+  let platformHandled = false;
+  const platformExit = (): void => {
+    if (platformHandled || d.log.initiator()) return;
+    platformHandled = true;
+    d.log.setInitiator('platform', 'main loop ended without before-quit');
+    try { d.onPlatformExit?.(); } catch { /* the exit path must never throw */ }
+  };
   d.app.on('before-quit', () => d.log.phase('before-quit'));
   d.app.on('will-quit', () => d.log.phase('will-quit'));
-  d.app.on('quit', (_e: unknown, code?: number) => d.log.phase('quit', code));
-  d.proc.on('exit', (code?: number) => d.log.phase('exit', code));
+  d.app.on('quit', (_e: unknown, code?: number) => { platformExit(); d.log.phase('quit', code); });
+  d.proc.on('exit', (code?: number) => { platformExit(); d.log.phase('exit', code); });
   d.app.on('render-process-gone', (_e: unknown, _wc: unknown, details: unknown) =>
     d.log.processGone('render-process-gone', details));
   d.app.on('child-process-gone', (_e: unknown, details: unknown) =>
     d.log.processGone('child-process-gone', details));
   return { crashDumpsDir: dir };
+}
+
+/**
+ * t-562r (Kelly's guard): the hard path for a platform exit. ORDER is the point:
+ * the agent PTYs die BEFORE owner.lock is freed. A lock freed while those claude
+ * sessions still live would let a fast relaunch take the hive and resume the SAME
+ * sessionIds — two writers on one session. killPtys throwing means the PTY manager
+ * does not exist yet (nothing to protect), so the lock is freed either way. Both
+ * steps are synchronous: this runs in 'exit', where no timer or promise will.
+ */
+export function platformExitHardPath(steps: { killPtys: () => void; releaseLock: () => void }): () => void {
+  return () => {
+    try { steps.killPtys(); } catch { /* no PTY manager yet: nothing to kill */ }
+    try { steps.releaseLock(); } catch { /* hive not up */ }
+  };
 }

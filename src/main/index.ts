@@ -8,7 +8,7 @@ import { createConsoleForwarder, isBootEventKind } from './rendererConsole';
 import { probeHive } from './startupHive';
 import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup';
 import { installQuitSignals } from './quitSignals';
-import { createExitLog, installExitLog } from './exitLog';
+import { createExitLog, installExitLog, platformExitHardPath } from './exitLog';
 import { startStallWatch } from './mainStall';
 import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
@@ -185,7 +185,15 @@ installExitLog({
   crashReporter,
   crashDumpsDir: () => join(app.getPath('userData'), 'crash-dumps'),
   setCrashDumpsPath: (dir) => app.setPath('crashDumps', dir),
-  log: exitLog
+  log: exitLog,
+  // t-562r (Kelly's guard): the main loop ended with no recorded cause, so
+  // teardownAndQuit never ran. Kill the agent PTYs' process groups FIRST, THEN free
+  // owner.lock: a lock freed while those sessions live would let a fast relaunch
+  // resume the same sessionIds (two writers). Lazy closures: TDZ-safe at exit.
+  onPlatformExit: platformExitHardPath({
+    killPtys: () => ptyManager.killAllSync(),
+    releaseLock: () => hive.releaseLock()
+  })
 });
 // t-562r: log every >1 s block of this event loop, the kind that got MSPC dropped
 // by KWin (t-562q). Same sinks as the exit log; see mainStall.ts.

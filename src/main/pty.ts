@@ -985,4 +985,19 @@ export class PtyManager {
     }
     this.sessions.clear();
   }
+
+  /** t-562r: the synchronous hard path for an exit that skipped teardown (the main
+   *  loop ended with no before-quit, e.g. the compositor dropped the app). killAll()
+   *  on POSIX is graceful — node-pty's SIGHUP plus an unref'd sweep timer that never
+   *  fires once the process is exiting — so here every PTY's process group gets
+   *  SIGKILL now, through the same hardKillTree the sweep uses. Returns the count. */
+  killAllSync(): number {
+    this.exitHandler = null;
+    let n = 0;
+    for (const s of this.sessions.values()) {
+      try { hardKillTree(s.proc.pid); n++; } catch { /* already gone */ }
+    }
+    this.sessions.clear();
+    return n;
+  }
 }
