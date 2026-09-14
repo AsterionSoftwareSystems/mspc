@@ -15,17 +15,18 @@ import { useAppSkin } from '@/design/skin';
 // until their content lands (Phase 2). `built: false` shows a "soon" tag and a
 // fallback note on switch, but the destructive switch flow still runs so the
 // whole pipeline (modal → delete cast → persist → re-seat) is exercisable now.
-interface ThemeMeta { id: ThemeId; label: string; built: boolean; swatch: string; }
-/** Each theme's one-line blurb is `themeBlurbs.<id>` (t-590); the label is the show's own title. */
+interface ThemeMeta { id: ThemeId; built: boolean; swatch: string; }
+/** Each theme's one-line blurb is `themeBlurbs.<id>` (t-590); its title is `themeTitles.<id>` (t-590n S15):
+ *  each market's OFFICIAL title for the show, English where it is released under that. */
 const THEME_META: ThemeMeta[] = [
-  { id: 'office',        label: 'The Office', built: true,  swatch: '#6b5a4a' },
-  { id: 'friends',       label: 'Friends',           built: false, swatch: '#9a5a32' },
-  { id: 'brooklyn99',    label: 'Brooklyn Nine-Nine',           built: true,  swatch: '#3a5a7a' },
-  { id: 'siliconvalley', label: 'Silicon Valley',                   built: false, swatch: '#4a6a4a' },
-  { id: 'got',           label: 'Game of Thrones',            built: false, swatch: '#6a2630' },
-  { id: 'hogwarts',      label: 'Harry Potter',                 built: false, swatch: '#39305a' },
+  { id: 'office',        built: true,  swatch: '#6b5a4a' },
+  { id: 'friends',       built: false, swatch: '#9a5a32' },
+  { id: 'brooklyn99',    built: true,  swatch: '#3a5a7a' },
+  { id: 'siliconvalley', built: false, swatch: '#4a6a4a' },
+  { id: 'got',           built: false, swatch: '#6a2630' },
+  { id: 'hogwarts',      built: false, swatch: '#39305a' },
   // t-499: its own cast on a PLACEHOLDER MAP (the office's) until FLAG's is drawn.
-  { id: 'knightrider',   label: 'Knight Rider',  built: true,  swatch: '#8a1a1a' },
+  { id: 'knightrider',   built: true,  swatch: '#8a1a1a' },
 ];
 
 /** Settings "Office Theme" section: an experimental flag toggle + a 7-card
@@ -88,7 +89,7 @@ export function OfficeThemePicker({ config }: { config: HarnessConfig }) {
       setCurrent(id);
       setOfficeTheme(id); // → OfficeFloor rebuilds the scene on the new map/cast
       const meta = THEME_META.find((t) => t.id === id);
-      if (meta && !meta.built) setNote(t('officeTheme.notBuiltYet', { label: meta.label }));
+      if (meta && !meta.built) setNote(t('officeTheme.notBuiltYet', { label: t(`themeTitles.${meta.id}`) }));
     } catch (e) {
       setNote(t('officeTheme.switchAborted', { error: e instanceof Error ? e.message : String(e) }));
     } finally {
@@ -150,7 +151,7 @@ export function OfficeThemePicker({ config }: { config: HarnessConfig }) {
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-900)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {theme.label}
+                      {t(`themeTitles.${theme.id}`)}
                     </span>
                     {isCurrent && (
                       <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 7, color: 'var(--cth-mint)', textTransform: 'uppercase' }}>
@@ -179,7 +180,7 @@ export function OfficeThemePicker({ config }: { config: HarnessConfig }) {
 
       {pending && pendingMeta && (
         <ThemeSwitchConfirmModal
-          label={pendingMeta.label}
+          label={t(`themeTitles.${pendingMeta.id}`)}
           agents={nonGodAgents()}
           busy={busy}
           onCancel={() => setPending(null)}

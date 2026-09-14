@@ -3124,5 +3124,14 @@
         "2": "nada. solo chequeaba."
       }
     }
+  },
+  "themeTitles": {
+    "office": "La oficina",
+    "friends": "Friends",
+    "brooklyn99": "Brooklyn Nine-Nine",
+    "siliconvalley": "Silicon Valley",
+    "got": "El juego de tronos",
+    "hogwarts": "Harry Potter",
+    "knightrider": "El auto fantástico"
   }
 }

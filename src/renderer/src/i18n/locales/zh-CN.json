@@ -3124,5 +3124,14 @@
         "2": "没事。就确认一下。"
       }
     }
+  },
+  "themeTitles": {
+    "office": "办公室",
+    "friends": "老友记",
+    "brooklyn99": "神烦警探",
+    "siliconvalley": "硅谷",
+    "got": "权力的游戏",
+    "hogwarts": "哈利·波特",
+    "knightrider": "霹雳游侠"
   }
 }

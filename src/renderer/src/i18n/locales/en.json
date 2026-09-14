@@ -3124,5 +3124,14 @@
         "2": "nothing. just checking."
       }
     }
+  },
+  "themeTitles": {
+    "office": "The Office",
+    "friends": "Friends",
+    "brooklyn99": "Brooklyn Nine-Nine",
+    "siliconvalley": "Silicon Valley",
+    "got": "Game of Thrones",
+    "hogwarts": "Harry Potter",
+    "knightrider": "Knight Rider"
   }
 }

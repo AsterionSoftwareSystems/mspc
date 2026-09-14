@@ -128,8 +128,8 @@
   },
   {
    "pair": "src/renderer/src/components/CommandCenterPanel.tsx | GitHub Issue #…: … … URL: …",
-   "class": "model",
-   "reason": "dispatch seed: pre-fills the message the user sends to the god agent (an agent-facing prompt, like setupPrompt in S8); the user reads it but the agent is briefed in English"
+   "class": "kept",
+   "reason": "dispatch seed: pre-fills the composer, which the user reads and edits before sending to the god agent (user-visible); kept English by god's S8 decision, since the agent is briefed in English"
   },
   {
    "pair": "src/renderer/src/components/CommandCenterPanel.tsx | recreating terminal…",
@@ -143,8 +143,8 @@
   },
   {
    "pair": "src/renderer/src/components/MessageQueueComposer.tsx | Attached files:",
-   "class": "model",
-   "reason": "Attachment block prepended to the queued message body the agent reads (same convention as Slack inbound)"
+   "class": "kept",
+   "reason": "attachment block prepended to a queued message: the queue list shows the body (user-visible) and the agent reads it; kept English by god's S8 decision, the same convention as useHive's attachment lines"
   },
   {
    "pair": "src/renderer/src/components/MessageQueueComposer.tsx | px",
@@ -153,43 +153,8 @@
   },
   {
    "pair": "src/renderer/src/components/MessageQueueComposer.tsx | … Attached files:",
-   "class": "model",
-   "reason": "Attachment block prepended to the queued message body the agent reads (same convention as Slack inbound)"
-  },
-  {
-   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Brooklyn Nine-Nine",
-   "class": "data",
-   "reason": "TV show's own title (proper noun); the blurb is translated separately"
-  },
-  {
-   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Friends",
-   "class": "data",
-   "reason": "TV show's own title (proper noun); the blurb is translated separately"
-  },
-  {
-   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Game of Thrones",
-   "class": "data",
-   "reason": "TV show's own title (proper noun); the blurb is translated separately"
-  },
-  {
-   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Harry Potter",
-   "class": "data",
-   "reason": "TV show's own title (proper noun); the blurb is translated separately"
-  },
-  {
-   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Knight Rider",
-   "class": "data",
-   "reason": "TV show's own title (proper noun); the blurb is translated separately"
-  },
-  {
-   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Silicon Valley",
-   "class": "data",
-   "reason": "TV show's own title (proper noun); the blurb is translated separately"
-  },
-  {
-   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | The Office",
-   "class": "data",
-   "reason": "TV show's own title (proper noun); the blurb is translated separately"
+   "class": "kept",
+   "reason": "attachment block prepended to a queued message: the queue list shows the body (user-visible) and the agent reads it; kept English by god's S8 decision, the same convention as useHive's attachment lines"
   },
   {
    "pair": "src/renderer/src/components/PtyTerminalView.tsx | px",
@@ -213,8 +178,8 @@
   },
   {
    "pair": "src/renderer/src/components/TaskDetailOverlay.tsx | Task: … Context: …",
-   "class": "model",
-   "reason": "dispatch seed: pre-fills the message the user sends to the god agent (an agent-facing prompt, like setupPrompt in S8); the user reads it but the agent is briefed in English"
+   "class": "kept",
+   "reason": "dispatch seed: pre-fills the composer, which the user reads and edits before sending to the god agent (user-visible); kept English by god's S8 decision, since the agent is briefed in English"
   },
   {
    "pair": "src/renderer/src/components/WorkersTab.tsx | slack",

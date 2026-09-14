@@ -26,16 +26,19 @@ test('every static t() key the slice-7b files use exists in all four locales', (
   assert.deepEqual(missing, []);
 });
 
-test('office themes: every theme in the table has a blurb key in every locale; the table keeps only the titles', () => {
+test('office themes: every theme in the table has a blurb and a title key in every locale; the table keeps neither', () => {
   const src = read(C + 'OfficeThemePicker.tsx');
   const table = src.slice(src.indexOf('const THEME_META'), src.indexOf('];', src.indexOf('const THEME_META')));
   const ids = [...table.matchAll(/\{ id: '(\w+)'/g)].map((m) => m[1]);
   assert.equal(ids.length, 7);
   assert.ok(!table.includes('blurb:'), 'no English blurb left in the table');
-  for (const title of ['The Office', 'Brooklyn Nine-Nine', 'Game of Thrones', 'Knight Rider']) assert.ok(table.includes(`'${title}'`), title);
+  // t-590n S15: the show titles moved to themeTitles.<id> (each market's official title)
+  assert.ok(!table.includes('label:'), 'no English title left in the table');
+  assert.equal(LOC('en').themeTitles.office, 'The Office');
   assert.ok(src.includes('{t(`themeBlurbs.${theme.id}`)}'));
   for (const c of ['en', 'es-AR', 'ar', 'zh-CN']) {
     for (const id of ids) assert.equal(typeof LOC(c).themeBlurbs[id], 'string', `${c} themeBlurbs.${id}`);
+    for (const id of ids) assert.equal(typeof LOC(c).themeTitles[id], 'string', `${c} themeTitles.${id}`);
   }
   assert.equal(LOC('en').themeBlurbs.office, 'Dunder Mifflin — the original floor');
 });
