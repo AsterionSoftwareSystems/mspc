@@ -2830,7 +2830,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // returned to the caller so the renderer records the same absolute path.
   opts.cwd = expandTilde(opts.cwd);
   if (opts.hive) opts.hive = { ...opts.hive, cwd: expandTilde(opts.hive.cwd) };
-  // ── t-562j: REFUSE a hive-registered spawn while the hive lock is refused ──
+  // ── t-562j: REFUSE a hive-registered spawn unless this instance HOLDS the
+  // hive lock ────────────────────────────────────────────────────────────────
   // spawnAgentCore is the single door EVERY agent spawn comes through (see the
   // cwd-ingestion comment above) — `pty:spawn` IPC (manual hires AND
   // useRestoreTeam's automatic boot restore) and the realtime/voice god
@@ -2842,15 +2843,29 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // that check alone let a refused lock spawn a real, hive-blind PTY anyway:
   // a live agent process invisible to the lock but fully counted by
   // ptyManager.list() (keep-awake, ptys=N at teardown). Gate the ACTUAL spawn
-  // here instead, at the one choke point every caller shares. Scoped to
-  // `opts.hive` truthy so a hive-less spawn (if any) is unaffected — same
-  // condition as the provisioning branch below.
-  const lockGate = hive.lockGate();
-  if (opts.hive && !lockGate.ok) {
+  // here instead, at the one choke point every caller shares.
+  //
+  // Gated on `holdsLock()`, NOT `lockGate().ok`, on Kelly's review (t-562j,
+  // kelly-t-562j-kevin-v): `lockGate()` is `_lockRefused ?? {ok:true}` — it
+  // reads {ok:true} for BOTH "the lock is genuinely held" and "acquireLock was
+  // never called, or threw, so _lockRefused was never set" (e.g. onboarding's
+  // `try { bootstrapHiveServices() } catch (e) { console.error(...) }`,
+  // config:update). That second case fails OPEN: a hive that was never
+  // actually acquired would still pass `lockGate().ok`. `holdsLock()` only
+  // ever answers "did acquireLock succeed and set `_lockHeldPid`" — true
+  // possession, not the absence of a recorded refusal — so it fails CLOSED in
+  // both cases (an explicit refusal and a never-attempted/threw acquire).
+  // `hive.enabled()` keeps a no-home configuration exempt (nothing to hold a
+  // lock against, same condition as the provisioning branch below) — without
+  // it, EVERY spawn would refuse whenever no harnessHome is configured, since
+  // holdsLock() is permanently false there too.
+  if (opts.hive && hive.enabled() && !hive.holdsLock()) {
+    const lockGate = hive.lockGate();
     return {
       ok: false,
-      error: `refusing spawn: hive lock is refused (${lockGate.reason}) — `
-        + 'this app instance does not own the hive.'
+      error: lockGate.ok
+        ? 'refusing spawn: hive lock was never acquired — this app instance does not own the hive.'
+        : `refusing spawn: hive lock is refused (${lockGate.reason}) — this app instance does not own the hive.`
     };
   }
   // Which CLI is this? Explicit wins; else inferred from the binary
