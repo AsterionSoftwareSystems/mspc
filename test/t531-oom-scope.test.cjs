@@ -140,6 +140,15 @@ test('an exit counts as out of memory only right after a kill, and the watch clo
   assert.equal(new O.OomEventsWatch('/gone/memory.events', () => {}, fakeEvents(null).io).watching, false, 'no cgroup, nothing to follow');
 });
 
+test("t-597 (Kelly's nit): a closed watch never reports again, even if check() is still called", () => {
+  const f = fakeEvents(EVENTS(0));
+  let kills = 0;
+  const w = new O.OomEventsWatch('/x/memory.events', () => kills++, f.io, () => 7000);
+  w.close();
+  f.set(EVENTS(1)); w.check();
+  assert.deepEqual([kills, w.killedRecently()], [0, false], 'check after close is a no-op');
+});
+
 test('a score already at or above the target is never lowered (the guard, not the kernel, decides)', () => {
   const writes = [];
   const io = (current) => ({ read: () => `${current}\n`, write: (p, v) => writes.push([p, v]) });

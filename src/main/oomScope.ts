@@ -139,6 +139,9 @@ export class OomEventsWatch {
   lastKillAt: number | null = null;
   private count = 0;
   private handle: { close(): void } | null = null;
+  /** t-597 (Kelly's nit): once closed, a watch never reports again — even if something
+   *  still calls check(), e.g. a restarted claude's session holding the old scope's watch. */
+  private closed = false;
 
   constructor(
     private readonly eventsPath: string,
@@ -156,6 +159,7 @@ export class OomEventsWatch {
 
   /** Read the count now; called on every change event (and by tests). */
   check(): void {
+    if (this.closed) return;
     let text: string;
     try { text = this.io.read(this.eventsPath); } catch { this.close(); return; }
     const next = oomKillCount(text);
@@ -171,6 +175,7 @@ export class OomEventsWatch {
   }
 
   close(): void {
+    this.closed = true;
     try { this.handle?.close(); } catch { /* already closed */ }
     this.handle = null;
   }
