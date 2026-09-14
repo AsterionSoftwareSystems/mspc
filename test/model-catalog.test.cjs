@@ -47,7 +47,7 @@ const SHIPPED = {
   ],
   opencode: [
     [undefined, "CLI default"],
-    ["anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5 (Anthropic)"],
+    ["anthropic/claude-sonnet-5", "Claude Sonnet 5 (Anthropic)"],
     ["anthropic/claude-haiku-4-5", "Claude Haiku 4.5 (Anthropic)"],
     ["openai/gpt-5", "GPT-5 (OpenAI)"],
     ["openai/gpt-5-mini", "GPT-5 mini (OpenAI)"],
@@ -57,8 +57,8 @@ const SHIPPED = {
   ],
   crush: [
     [undefined, "Crush default (config)"],
-    ["anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5 (Anthropic)"],
-    ["anthropic/claude-opus-4-1", "Claude Opus (Anthropic)"],
+    ["anthropic/claude-sonnet-5", "Claude Sonnet 5 (Anthropic)"],
+    ["anthropic/claude-opus-5", "Claude Opus 5 (Anthropic)"],
     ["openai/gpt-4o", "GPT-4o (OpenAI)"],
     ["openai/o3", "o3 (OpenAI)"],
     ["gemini/gemini-2.5-pro", "Gemini 2.5 Pro"],
@@ -67,8 +67,8 @@ const SHIPPED = {
   ],
   pi: [
     [undefined, "default"],
-    ["anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5 (Anthropic)"],
-    ["anthropic/claude-opus-4-1", "Claude Opus (Anthropic)"],
+    ["anthropic/claude-sonnet-5", "Claude Sonnet 5 (Anthropic)"],
+    ["anthropic/claude-opus-5", "Claude Opus 5 (Anthropic)"],
     ["openai/gpt-5", "GPT-5 (OpenAI)"],
     ["google/gemini-2.5-pro", "Gemini 2.5 Pro (Google)"],
     ["groq/llama-3.3-70b", "Llama 3.3 70B (Groq)"],

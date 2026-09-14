@@ -654,7 +654,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // `bridge` is set (NOT the legacy hookBridge) — bridgeOf returns preset.bridge
     // first, so a hookBridge:'pi' would be dead weight + force a second union widening.
     bridge: { kind: 'hooks', shim: 'pi' },
-    recommendedOrchestratorModel: 'anthropic/claude-sonnet-4-5',
+    recommendedOrchestratorModel: 'anthropic/claude-sonnet-5',
     // god-eligible. Live runtime (whether the extension auto-continues from agent_end,
     // or we lean on the renderer idle nudge) is UNVERIFIED pending keys. Renderer nudge
     // is the guaranteed drain fallback either way.
