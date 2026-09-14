@@ -1894,6 +1894,7 @@
     "transcribing": "正在转写…",
     "sent": "已发送给 {{godName}}",
     "cancelled": "已取消",
+    "cancel": "取消录音",
     "shotTaking": "正在截图…",
     "shotSent": "截图已发送给 {{godName}}",
     "errors": {

@@ -56,6 +56,22 @@ for (const [mode, lang, dir] of [['on', 'en', 'ltr'], ['off', 'es-AR', 'ltr'], [
   });
 }
 
+test('t598b real window: a recording is cancelled with the pointer — the ✕ (shown only while recording) and a right-click on the face; nothing is transcribed', async () => {
+  const { res, out } = await get('on');
+  assert.ok(res && !res.error, `no RESULT; output:\n${out}`);
+  assert.deepStrictEqual(res.cancels.map((c) => c.how), ['button', 'contextmenu'], `the cancel phase did not run: ${JSON.stringify(res.cancels)}`);
+  for (const c of res.cancels) {
+    assert.deepStrictEqual(c.shown.display, 'block', `${c.how}: the ✕ is shown while recording`);
+    assert.strictEqual(c.shown.topmost, true, `${c.how}: nothing covers it`);
+    assert.strictEqual(c.shown.inWindow, true, `${c.how}: inside the open window`);
+    assert.strictEqual(c.shown.region, 'no-drag', `${c.how}: a click, not a drag`);
+    assert.strictEqual(c.shown.label, 'Cancel the recording');
+    assert.strictEqual(c.mode, 'idle', `${c.how}: back to idle`);
+    assert.strictEqual(c.transcribed, 0, `${c.how}: nothing reached the transcriber`);
+    assert.strictEqual(c.displayAfter, 'none', `${c.how}: the ✕ goes away`);
+  }
+});
+
 test('t598 real window, compositor placement (ar): not focusable; the ring opens by a resize, the face stays in its corner, every button inside', async () => {
   const { res, out } = await get('ar');
   assert.ok(res && !res.error, `no RESULT; output:\n${out}`);

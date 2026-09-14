@@ -77,15 +77,15 @@ async function puckRun() {
   ipcMain.handle('stapler:screenshot', (evt) => { calls.screenshot++; return fromPuck(evt) ? { ok: true, path: '/h/hive/stapler/screenshots/x.png' } : { ok: false }; });
   ipcMain.handle('stapler:setExpanded', (evt, v) => {
     calls.setExpanded.push(v);
-    if (HELLO.placement !== 'compositor' || !fromPuck(evt)) return;
-    // What main does under a compositor (main/stapler.ts): only the size changes.
-    const r = S.puckResize(win.getBounds(), v, 'compositor');
+    if (!fromPuck(evt)) return;
+    // What main does (main/stapler.ts): around the centre, or under a compositor only the size.
+    const r = S.puckResize(win.getBounds(), v, HELLO.placement);
     win.setResizable(true);
     if (r.bounds) win.setBounds(r.bounds); else win.setSize(r.size, r.size);
     win.setResizable(false);
   });
 
-  win = new BrowserWindow(S.puckWindowOptions(path.join(dir, 'stapler.js'), { x: 100, y: 100, width: S.PUCK_COLLAPSED, height: S.PUCK_COLLAPSED }, { placement: HELLO.placement, platform: process.platform }));
+  win = new BrowserWindow(S.puckWindowOptions(path.join(dir, 'stapler.js'), { x: 100, y: 100, width: S.PUCK_COLLAPSED, height: S.PUCK_COLLAPSED }, { placement: HELLO.placement }));
   const ses = win.webContents.session;
   ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
     const types = details && 'mediaTypes' in details ? details.mediaTypes : undefined;
@@ -173,7 +173,31 @@ async function puckRun() {
     await waitFor(async () => calls.transcribe.length > 0 && (await stage()).r === 'ok', 5000);
   }
   const micNote = await note();
-  result({ doc, drag, surface, net, ring: ringNow, hello: calls.hello, setExpanded: calls.setExpanded, video, screenshot: calls.screenshot, screenNote, recording, transcribe: calls.transcribe, micNote, perms: calls.perms });
+
+  // t-598b: a POINTER cancel (a non-focusable puck gets no Escape): the ✕ shown while
+  // recording, then a right-click on the face. Each: nothing transcribed, back to idle.
+  const cancels = [];
+  if (staplerOn && recording) {
+    await sleep(2800); // the success flash closes the ring
+    for (const how of ['button', 'contextmenu']) {
+      if (!(await ev("document.querySelector('.stage').classList.contains('open')"))) await ev("document.querySelector('.face').click()");
+      await sleep(300);
+      await ev("document.querySelector('.act-mic').click()");
+      await waitFor(async () => (await stage()).m === 'recording', 3000);
+      const shown = await ev(`(() => {
+        const c = document.querySelector('.cancel'); const r = c.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { display: getComputedStyle(c).display, topmost: !!top && (top === c || c.contains(top)), region: getComputedStyle(c).getPropertyValue('-webkit-app-region').trim(), label: c.getAttribute('aria-label'), inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+      })()`);
+      const before = calls.transcribe.length;
+      if (how === 'button') await ev("document.querySelector('.cancel').click()");
+      else await ev("document.querySelector('.face').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))");
+      await waitFor(async () => (await stage()).m === 'idle', 3000);
+      await sleep(1500); // a send would have reached main by now
+      cancels.push({ how, shown, mode: (await stage()).m, transcribed: calls.transcribe.length - before, displayAfter: await ev("getComputedStyle(document.querySelector('.cancel')).display") });
+    }
+  }
+  result({ cancels, doc, drag, surface, net, ring: ringNow, hello: calls.hello, setExpanded: calls.setExpanded, video, screenshot: calls.screenshot, screenNote, recording, transcribe: calls.transcribe, micNote, perms: calls.perms });
 }
 
 app.whenReady().then(async () => {

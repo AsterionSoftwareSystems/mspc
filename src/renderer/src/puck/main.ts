@@ -44,10 +44,15 @@ const ring = el('div', 'ring');
 const body = el('div', 'body');
 const face = el('button', 'face') as HTMLButtonElement;
 const note = el('div', 'note');
+// t-598b: a pointer cancel, shown while recording. Where the puck cannot take focus
+// (Wayland) it gets no keys, so Escape alone would leave "send" as the only way out.
+const cancel = el('button', 'cancel') as HTMLButtonElement;
 face.type = 'button';
 face.innerHTML = '<span class="eye l"></span><span class="eye r"></span><span class="mouth"></span>';
+cancel.type = 'button';
+cancel.textContent = '✕';
 body.append(face);
-stage.append(ring, body, note);
+stage.append(ring, body, cancel, note);
 root.append(stage);
 
 const buttons = new Map<PuckActionId, HTMLButtonElement>();
@@ -69,6 +74,13 @@ face.addEventListener('click', () => {
   if (mode === 'busy') return;
   void setOpen(!open);
 });
+cancel.addEventListener('click', () => { if (mode === 'recording') cancelRecording(); });
+// A right-click on the face cancels too (and never opens a menu).
+face.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (mode === 'recording') cancelRecording();
+});
+// Escape, where the window takes keys (it is focusable everywhere but Wayland).
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (mode === 'recording') cancelRecording();
@@ -207,6 +219,8 @@ function label(): void {
   for (const s of soonBadges) s.textContent = tr('soon');
   body.title = tr('drag');
   face.setAttribute('aria-label', tr('face'));
+  cancel.title = tr('cancel');
+  cancel.setAttribute('aria-label', tr('cancel'));
 }
 
 function el(tag: string, cls: string): HTMLElement {

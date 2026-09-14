@@ -1894,6 +1894,7 @@
     "transcribing": "جارٍ تحويل الكلام إلى نص…",
     "sent": "أُرسل إلى {{godName}}",
     "cancelled": "أُلغي",
+    "cancel": "إلغاء التسجيل",
     "shotTaking": "جارٍ التقاط الشاشة…",
     "shotSent": "أُرسلت لقطة الشاشة إلى {{godName}}",
     "errors": {

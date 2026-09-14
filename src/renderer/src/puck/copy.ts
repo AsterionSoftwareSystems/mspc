@@ -20,6 +20,7 @@ export const PUCK_FALLBACK: PuckCopy = {
   transcribing: 'Transcribing…',
   sent: 'Sent to {{godName}}',
   cancelled: 'Cancelled',
+  cancel: 'Cancel the recording',
   shotTaking: 'Taking the screenshot…',
   shotSent: 'Screenshot sent to {{godName}}',
   'errors.micDenied': 'Microphone permission denied',

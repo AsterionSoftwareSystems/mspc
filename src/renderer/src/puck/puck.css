@@ -117,6 +117,30 @@ html, body {
 .stage.open .act-screen { transform: translate(-50px, 50px); }
 .stage.open .act-eye    { transform: translate(50px, 50px); }
 
+/* t-598b: the cancel ✕, only while recording. A non-focusable puck (Wayland) gets no
+   keys, so Escape cannot cancel there: this (or a right-click on the face) does.
+   Offsets = PUCK_CANCEL_OFFSET in shared/stapler.ts. */
+.cancel {
+  -webkit-app-region: no-drag;
+  display: none;
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 24px; height: 24px;
+  margin: -12px 0 0 -12px;
+  transform: translate(0, -52px);
+  box-sizing: border-box;
+  border: 2px solid var(--puck-rim);
+  border-radius: 50%;
+  background: var(--puck-paper);
+  color: var(--puck-red);
+  font: 700 12px/20px sans-serif;
+  padding: 0;
+  cursor: pointer;
+}
+.cancel:hover { background: var(--puck-yellow); }
+.stage[data-mode="recording"] .cancel { display: block; }
+.stage[data-placement="compositor"] .cancel { left: 38px; top: 38px; transform: translate(34px, 34px); }
+
 /* t-598: where the compositor places the window (Wayland) it grows from its top-left,
    so the face stays in the 76 px corner it started in and the ring opens as a quarter
    arc toward the bottom-right, inside the 216 px window. Physical offsets: an rtl page

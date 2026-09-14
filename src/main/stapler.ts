@@ -27,7 +27,7 @@ import { currentMainLanguage } from './i18n';
 import {
   STAPLER_PUCK_CHANNELS as CH, STAPLER_DELIVER_CHANNEL, STAPLER_DELIVERED_CHANNEL, STAPLER_COPY_CHANNEL, sanitizeCopy, type PuckCopy,
   PUCK_COLLAPSED, allowPuckPermission, clampToArea, defaultPuckBounds, puckDocumentLocale, puckPlacement, puckResize,
-  puckTrayBitmap, puckWindowOptions, readSavedBounds, resizeAroundCenter
+  puckShape, puckTrayBitmap, puckWindowOptions, readSavedBounds, resizeAroundCenter
 } from '../shared/stapler';
 import { dictateToMichael, screenshotToMichael } from './staplerCore';
 
@@ -121,6 +121,15 @@ export function initStapler(host: StaplerHost): void {
   });
 
   // ─── The puck window ───────────────────────────────────────────────────────
+  // t-598b: outside the puck itself (puckShape), clicks go through to the window
+  // underneath. Linux only — Electron's setShape: X11's shape, and Wayland's input
+  // region where the compositor takes it (best-effort, not checkable unattended).
+  // Windows and macOS keep their behaviour from before t-598 until someone checks them.
+  const applyShape = (win: BrowserWindow, open: boolean): void => {
+    if (process.platform !== 'linux') return;
+    try { win.setShape(puckShape(open, placement)); } catch { /* best-effort */ }
+  };
+
   const initialBounds = () => {
     const saved = readSavedBounds(host.getKv(BOUNDS_KEY));
     if (saved) {
@@ -134,12 +143,13 @@ export function initStapler(host: StaplerHost): void {
     creating = true;
     let win: BrowserWindow;
     try {
-      win = new BrowserWindow(puckWindowOptions(join(__dirname, '../preload/stapler.js'), initialBounds(), { placement, platform: process.platform }));
+      win = new BrowserWindow(puckWindowOptions(join(__dirname, '../preload/stapler.js'), initialBounds(), { placement }));
     } finally { creating = false; }
     puck = win;
     expanded = false;
     // Above ordinary windows where the OS lets an app ask for it.
     win.setAlwaysOnTop(true, 'floating');
+    applyShape(win, false);
     if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
 
     const ses = win.webContents.session;
@@ -178,6 +188,8 @@ export function initStapler(host: StaplerHost): void {
   // there as long as the puck is wanted, brings it back: hiding and showing it again
   // (inactive, so no focus is taken) puts it above the other windows; a closed puck is
   // made again. Without a tray, turning the Stapler off and on in Settings does the same.
+  // Only where the compositor places windows (t-598b): elsewhere the puck is on top as
+  // before t-598, and the tray waits until someone checks it there.
   let tray: Tray | null = null;
   const trayLabel = (): string => copy?.face || 'Stapler';
   const bringBack = (): void => {
@@ -207,7 +219,7 @@ export function initStapler(host: StaplerHost): void {
 
   const sync = (): void => {
     const want = staplerOn() && appWindowOpen();
-    syncTray(want);
+    syncTray(want && placement === 'compositor');
     if (want && (!puck || puck.isDestroyed())) create();
     else if (!want && puck && !puck.isDestroyed()) puck.close();
   };
@@ -258,6 +270,7 @@ export function initStapler(host: StaplerHost): void {
     if (next.bounds) puck.setBounds(next.bounds);
     else puck.setSize(next.size, next.size);
     puck.setResizable(false);
+    applyShape(puck, value);
   });
 
   /** PNG of the display the puck sits on, taken with the puck out of the way. */

@@ -138,7 +138,8 @@ export function pickMichael<A extends { id: string; isGod?: boolean }>(agents: r
  * (screenX/Y are 0 there, t598-puck-diag-dwight.md): nothing is saved or re-centred,
  * and the ring opens toward the bottom-right, the one way a window grows there (its
  * top-left stays put). Electron ≥ 38 picks Wayland on its own under a Wayland session
- * (`--ozone-platform-hint=auto`); a forced `--ozone-platform` / hint wins.
+ * (`--ozone-platform-hint=auto`); a forced `--ozone-platform` / hint wins. It no longer
+ * reads ELECTRON_OZONE_PLATFORM_HINT (Kelly, t-598b: absent from Electron 43's binary).
  */
 export type PuckPlacement = 'app' | 'compositor';
 
@@ -150,7 +151,7 @@ export function puckPlacement(
   if (platform !== 'linux') return 'app';
   const forced = switches.ozonePlatform || '';
   if (forced) return forced === 'wayland' ? 'compositor' : 'app';
-  const hint = switches.ozonePlatformHint || env.ELECTRON_OZONE_PLATFORM_HINT || 'auto';
+  const hint = switches.ozonePlatformHint || 'auto';
   if (hint === 'wayland') return 'compositor';
   if (hint !== 'auto') return 'app';
   return env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === 'wayland' ? 'compositor' : 'app';
@@ -165,6 +166,46 @@ export function puckPlacement(
 export function puckResize(current: Rect, expanded: boolean, placement: PuckPlacement): { size: number; bounds: Rect | null } {
   const size = expanded ? PUCK_EXPANDED : PUCK_COLLAPSED;
   return { size, bounds: placement === 'app' ? resizeAroundCenter(current, size) : null };
+}
+
+/** t-598b: where the ring's buttons and the cancel ✕ sit, from the face's centre, in
+ *  each layout. puck.css draws them at these same offsets (a test pins the two equal). */
+export const PUCK_RING_OFFSETS: Record<PuckPlacement, ReadonlyArray<readonly [number, number]>> = {
+  app: [[-50, -50], [50, -50], [-50, 50], [50, 50]],
+  compositor: [[92, 0], [80, 46], [46, 80], [0, 92]]
+};
+export const PUCK_CANCEL_OFFSET: Record<PuckPlacement, readonly [number, number]> = { app: [0, -52], compositor: [34, 34] };
+
+const clampRect = (b: Rect, size: number): Rect => {
+  const x = Math.max(0, b.x);
+  const y = Math.max(0, b.y);
+  return { x, y, width: Math.min(size, b.x + b.width) - x, height: Math.min(size, b.y + b.height) - y };
+};
+
+/**
+ * t-598b — the part of the window that IS the puck, as rects for BrowserWindow.setShape:
+ * outside them a click reaches the window underneath instead of being eaten (or, since
+ * the whole page is a drag area, starting a move) by the transparent square. The disc
+ * with its status ring; with the ring open, also each button (and its "soon" badge),
+ * the cancel ✕ and the status line along the bottom.
+ */
+export function puckShape(expanded: boolean, placement: PuckPlacement): Rect[] {
+  const size = expanded ? PUCK_EXPANDED : PUCK_COLLAPSED;
+  const c = placement === 'compositor' ? PUCK_COLLAPSED / 2 : size / 2;
+  const r = 34; // the 30 px disc, its 3 px result ring, 1 px spare
+  const rects: Rect[] = [];
+  for (let y = -r; y < r; y += 2) {
+    const dy = y < 0 && y + 2 > 0 ? 0 : Math.min(Math.abs(y), Math.abs(y + 2));
+    const half = Math.ceil(Math.sqrt(r * r - dy * dy));
+    rects.push({ x: c - half, y: c + y, width: 2 * half, height: 2 });
+  }
+  if (expanded) {
+    for (const [dx, dy] of PUCK_RING_OFFSETS[placement]) rects.push({ x: c + dx - 21, y: c + dy - 21, width: 42, height: 52 });
+    const [cx, cy] = PUCK_CANCEL_OFFSET[placement];
+    rects.push({ x: c + cx - 13, y: c + cy - 13, width: 26, height: 26 });
+    rects.push({ x: 0, y: size - 22, width: size, height: 22 });
+  }
+  return rects.map((b) => clampRect(b, size)).filter((b) => b.width > 0 && b.height > 0);
 }
 
 /** The app's right-to-left languages — the same set as LANGUAGES' `dir: 'rtl'`
@@ -203,14 +244,14 @@ export function puckTrayBitmap(size = 32): Uint8Array {
  * The puck window's options. Plain data (no `electron` import) so the real-Electron
  * test builds its window from the SAME object main does.
  *
- * t-598: `focusable: false` — clicking the puck no longer makes it the active window,
- * so the desktop's shortcuts (maximize…) keep going to the window the user was in.
- * Except on X11: Electron documents that on Linux a non-focusable window "stops
- * interacting with the window manager", and on X11 the window manager is what runs an
- * app-region drag (not checkable on this machine: X11 Electron crashes here), so X11
- * keeps today's behaviour. Where the compositor places windows, no x/y is passed.
+ * t-598: `focusable: false` under a compositor (native Wayland) — clicking the puck no
+ * longer makes it the active window, so the desktop's shortcuts (maximize…) keep going
+ * to the window the user was in; it then takes no keys, so a recording is cancelled with
+ * the pointer (puck/main.ts). Everywhere else (X11, Windows, macOS) it stays focusable,
+ * as before t-598, until someone checks it there (t-598b, god's call on Kelly's review).
+ * Where the compositor places windows, no x/y is passed.
  */
-export function puckWindowOptions(preload: string, bounds: Rect, where: { placement: PuckPlacement; platform: string }) {
+export function puckWindowOptions(preload: string, bounds: Rect, where: { placement: PuckPlacement }) {
   const at = where.placement === 'compositor' ? { width: bounds.width, height: bounds.height } : { ...bounds };
   return {
     ...at,
@@ -219,7 +260,7 @@ export function puckWindowOptions(preload: string, bounds: Rect, where: { placem
     frame: false,
     resizable: false,
     movable: true,
-    focusable: where.platform === 'linux' && where.placement === 'app',
+    focusable: where.placement !== 'compositor',
     minimizable: false,
     maximizable: false,
     fullscreenable: false,

@@ -1894,6 +1894,7 @@
     "transcribing": "Transcribiendo…",
     "sent": "Enviado a {{godName}}",
     "cancelled": "Cancelado",
+    "cancel": "Cancelar la grabación",
     "shotTaking": "Sacando la captura…",
     "shotSent": "Captura enviada a {{godName}}",
     "errors": {
