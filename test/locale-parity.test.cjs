@@ -206,8 +206,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // graph's empty state + tooltips (+4) and the office-theme blurbs (new `themeBlurbs`, +7).
   // 1765 → 1777, 69 → 71 sections (t-590 slice 6b): the 1:1 hold button's tooltips, labels and
   // errors (new `agentHold`, +8) and the rename editor + the store's rename fallback (new `agentName`, +4).
-  assert.equal(EN_KEYS.length, 1777, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 71, 'top-level sections');
+  // 1777 → 1800, 71 → 72 sections (t-590 slice 6c): the agents' stored status captions, shown in
+  // the UI language through i18n/captions.ts — the new `captions` section (+23).
+  assert.equal(EN_KEYS.length, 1800, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 72, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

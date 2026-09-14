@@ -38,6 +38,7 @@ import { SpritePortrait } from './SpritePortrait';
 import { AgentControlStrip } from './AgentControlStrip';
 import { KnightRiderInfoCard, hasKnightRiderCard, krCardPortrait } from './KnightRiderInfoCard';
 import type { Agent } from '@/store/store';
+import { displayCaption } from '@/i18n/captions';
 
 export function AgentChip({ agent, drawn, fullscreen }: { agent: Agent; drawn: string; fullscreen: boolean }) {
   const { t } = useTranslation();
@@ -127,7 +128,7 @@ export function AgentChip({ agent, drawn, fullscreen }: { agent: Agent; drawn: s
               <KnightRiderInfoCard character={drawn} height={32} />
             ) : agent.description ? (
               <p style={{ margin: 0, fontSize: 12, color: 'var(--cth-ink-700)', fontStyle: 'italic' }}>
-                “{agent.description}”
+                “{displayCaption(agent.description, t)}”
               </p>
             ) : null}
             {/* B1 fix: this line disappeared entirely in the first version of

@@ -2112,5 +2112,30 @@
     "renameFailed": "Could not rename agent",
     "renameAria": "Rename {{name}}",
     "doubleClickTitle": "{{name}} — double-click to rename"
+  },
+  "captions": {
+    "startingUp": "starting up",
+    "freshHarness": "a fresh harness",
+    "idle": "idle",
+    "thinking": "thinking",
+    "resumed": "resumed",
+    "awaiting": "awaiting",
+    "waitingOnYou": "waiting on you",
+    "waitingOnGod": "waiting on {{godName}}",
+    "runningTheFloor": "running the floor",
+    "compacting": "compacting context",
+    "readingInbox": "reading inbox",
+    "restoring": "restoring",
+    "worktreeGone": "worktree gone — using base repo",
+    "sessionNotFound": "session not found — fresh start",
+    "standby": "on standby",
+    "paused": "paused",
+    "working": "working",
+    "archived": "archived",
+    "reconnecting": "reconnecting…",
+    "recreatingTerminal": "recreating terminal…",
+    "continuing": "continuing…",
+    "revivedAfterSleep": "revived after sleep",
+    "using": "using {{tool}}"
   }
 }

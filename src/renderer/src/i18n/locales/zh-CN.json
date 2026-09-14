@@ -2112,5 +2112,30 @@
     "renameFailed": "无法重命名智能体",
     "renameAria": "重命名 {{name}}",
     "doubleClickTitle": "{{name}} — 双击重命名"
+  },
+  "captions": {
+    "startingUp": "正在启动",
+    "freshHarness": "一个全新的 harness",
+    "idle": "空闲",
+    "thinking": "思考中",
+    "resumed": "已恢复",
+    "awaiting": "等待中",
+    "waitingOnYou": "等你回复",
+    "waitingOnGod": "等待 {{godName}}",
+    "runningTheFloor": "正在管理楼层",
+    "compacting": "正在压缩上下文",
+    "readingInbox": "正在阅读收件箱",
+    "restoring": "恢复中",
+    "worktreeGone": "worktree 已不存在——使用基础仓库",
+    "sessionNotFound": "未找到会话——重新开始",
+    "standby": "待命",
+    "paused": "已暂停",
+    "working": "工作中",
+    "archived": "已归档",
+    "reconnecting": "重新连接中…",
+    "recreatingTerminal": "正在重建终端…",
+    "continuing": "继续中…",
+    "revivedAfterSleep": "休眠后已恢复",
+    "using": "正在使用 {{tool}}"
   }
 }

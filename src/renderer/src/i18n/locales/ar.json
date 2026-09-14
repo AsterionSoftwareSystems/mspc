@@ -2112,5 +2112,30 @@
     "renameFailed": "تعذّرت إعادة تسمية الوكيل",
     "renameAria": "إعادة تسمية {{name}}",
     "doubleClickTitle": "{{name}} — انقر مرتين لإعادة التسمية"
+  },
+  "captions": {
+    "startingUp": "قيد التشغيل",
+    "freshHarness": "بيئة عمل جديدة",
+    "idle": "خامل",
+    "thinking": "يفكر",
+    "resumed": "استُؤنف",
+    "awaiting": "بانتظار",
+    "waitingOnYou": "بانتظارك",
+    "waitingOnGod": "بانتظار {{godName}}",
+    "runningTheFloor": "يدير الطابق",
+    "compacting": "ضغط السياق",
+    "readingInbox": "يقرأ صندوق الوارد",
+    "restoring": "قيد الاستعادة",
+    "worktreeGone": "لم يعد الـworktree موجودًا — يُستخدم المستودع الأساسي",
+    "sessionNotFound": "لم يُعثر على الجلسة — بداية جديدة",
+    "standby": "في وضع الاستعداد",
+    "paused": "متوقف مؤقتًا",
+    "working": "يعمل",
+    "archived": "مؤرشف",
+    "reconnecting": "إعادة الاتصال…",
+    "recreatingTerminal": "إعادة إنشاء الطرفية…",
+    "continuing": "جارٍ المتابعة…",
+    "revivedAfterSleep": "عاد بعد السكون",
+    "using": "يستخدم {{tool}}"
   }
 }

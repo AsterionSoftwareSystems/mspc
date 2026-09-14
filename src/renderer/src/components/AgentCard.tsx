@@ -10,6 +10,7 @@ import { AccentColorName } from '@/design/tokens';
 import type { AgentCharacterName } from '@/scene/office/characterNames';
 import { AgentNameEditor } from './AgentNameEditor';
 import { useAppSkin } from '@/design/skin';
+import { displayCaption } from '@/i18n/captions';
 
 export interface AgentCardProps {
   name: string;
@@ -147,7 +148,7 @@ export function AgentCard({
   // One context line: what it's DOING while working, WHERE it lives while idle.
   // The account label, when the agent isn't on the default one, rides the SAME
   // line rather than adding a new row — "subtly" per the card's own ask.
-  const infoLine = ((status !== 'idle' && action) ? action : project) + (accountLabel ? ` · ${accountLabel}` : '');
+  const infoLine = ((status !== 'idle' && action) ? displayCaption(action, t) : project) + (accountLabel ? ` · ${accountLabel}` : '');
   const noteFirstLine = (note ?? '').split('\n').find((l) => l.trim()) ?? '';
 
   return (
@@ -254,7 +255,7 @@ export function AgentCard({
 
             {/* Context line: action while working, repo while idle. */}
             <div
-              title={`${project}${action && status !== 'idle' ? ` — ${action}` : ''}`}
+              title={`${project}${action && status !== 'idle' ? ` — ${displayCaption(action, t)}` : ''}`}
               style={{
                 fontSize: 11, lineHeight: '14px',
                 color: 'var(--cth-ink-500)',

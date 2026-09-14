@@ -2112,5 +2112,30 @@
     "renameFailed": "No se pudo renombrar al agente",
     "renameAria": "Renombrar a {{name}}",
     "doubleClickTitle": "{{name}} — doble clic para renombrar"
+  },
+  "captions": {
+    "startingUp": "arrancando",
+    "freshHarness": "un harness nuevo",
+    "idle": "en espera",
+    "thinking": "pensando",
+    "resumed": "retomó",
+    "awaiting": "esperando",
+    "waitingOnYou": "esperándote",
+    "waitingOnGod": "esperando a {{godName}}",
+    "runningTheFloor": "coordinando el piso",
+    "compacting": "compactando el contexto",
+    "readingInbox": "leyendo la bandeja",
+    "restoring": "restaurando",
+    "worktreeGone": "el worktree ya no está — usa el repo base",
+    "sessionNotFound": "no se encontró la sesión — arranca de cero",
+    "standby": "en reposo",
+    "paused": "en pausa",
+    "working": "trabajando",
+    "archived": "archivado",
+    "reconnecting": "reconectando…",
+    "recreatingTerminal": "recreando la terminal…",
+    "continuing": "continuando…",
+    "revivedAfterSleep": "revivió después de la suspensión",
+    "using": "usando {{tool}}"
   }
 }

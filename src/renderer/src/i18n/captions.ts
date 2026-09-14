@@ -1,0 +1,56 @@
+/**
+ * t-590: the agents' status captions, shown in the UI language.
+ *
+ * The captions an agent carries in `action` ('starting up', 'thinking', 'idle', …)
+ * and the default `description` ('a fresh harness') are STORED in English, on
+ * purpose: src/shared/agentRole.ts matches those exact English strings to keep
+ * run-state out of the hive `role`, and the roster files persist them. So they
+ * are never translated where they are written — only here, where they are SHOWN.
+ *
+ * Anything that is not one of these captions — a description the user wrote, a
+ * concrete tool action like "edit App.tsx" — is shown exactly as written.
+ */
+import type { TFunction } from 'i18next';
+
+/** Stored English caption → its key. The English of every key equals the stored
+ *  string (except `waiting on god`, which now names the orchestrator). */
+const CAPTIONS: Record<string, string> = {
+  'starting up': 'captions.startingUp',
+  'a fresh harness': 'captions.freshHarness',
+  'idle': 'captions.idle',
+  'thinking': 'captions.thinking',
+  'resumed': 'captions.resumed',
+  'awaiting': 'captions.awaiting',
+  'waiting on you': 'captions.waitingOnYou',
+  'waiting on god': 'captions.waitingOnGod',
+  'running the floor': 'captions.runningTheFloor',
+  'compacting context': 'captions.compacting',
+  'reading inbox': 'captions.readingInbox',
+  'restoring': 'captions.restoring',
+  'worktree gone — using base repo': 'captions.worktreeGone',
+  'session not found — fresh start': 'captions.sessionNotFound',
+  'on standby': 'captions.standby',
+  'standby': 'captions.standby',
+  'paused': 'captions.paused',
+  'working': 'captions.working',
+  'archived': 'captions.archived',
+  'reconnecting…': 'captions.reconnecting',
+  'recreating terminal…': 'captions.recreatingTerminal',
+  'continuing…': 'captions.continuing',
+  'revived after sleep': 'captions.revivedAfterSleep',
+};
+
+/** The stored captions this table knows, for tests and callers that need the list. */
+export const KNOWN_CAPTIONS: readonly string[] = Object.keys(CAPTIONS);
+
+/** A stored caption in the UI language; anything else exactly as written. */
+export function displayCaption(text: string | null | undefined, t: TFunction): string {
+  const raw = text ?? '';
+  const v = raw.trim();
+  const key = CAPTIONS[v];
+  if (key) return t(key);
+  // useHive writes `using <tool>` on every PreToolUse; the tool name is technical.
+  const using = /^using (.+)$/.exec(v);
+  if (using) return t('captions.using', { tool: using[1] });
+  return raw;
+}

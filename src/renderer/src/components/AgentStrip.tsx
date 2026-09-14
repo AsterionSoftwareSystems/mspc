@@ -9,6 +9,7 @@ import { type HarnessConfig } from '@/store/config';
 import { agentAccountLabel } from '@shared/claudeProfiles';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
 import { useRtl } from '@/i18n/useDirection';
+import { displayCaption } from '@/i18n/captions';
 
 export interface AgentStripProps {
   /** Needed to rebuild a spawn command when a restorable agent predates the
@@ -332,10 +333,10 @@ export function AgentStrip({ config, orientation = 'horizontal' }: AgentStripPro
                     the tooltip so nothing is lost (t-468 #11). 160px is about
                     the old 24 characters at 11px. */}
                 <span
-                  title={a.description || undefined}
+                  title={a.description ? displayCaption(a.description, t) : undefined}
                   style={{ fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}
                 >
-                  {a.description ?? ''}
+                  {displayCaption(a.description, t)}
                 </span>
                 <button
                   onClick={() => useStore.getState().removeRestorableAgent(a.id)}
