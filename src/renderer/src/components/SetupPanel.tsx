@@ -28,6 +28,14 @@ const SECTIONS: { kind: ToolKind; titleKey: string; blurbKey: string }[] = [
   { kind: 'engine', titleKey: 'setupPanel.sections.engine.title', blurbKey: 'setupPanel.sections.engine.blurb' }
 ];
 
+/** t-590: what each tool row SAYS, in the UI language, by row id. The catalog's English
+ *  `why`/`note` stay the source — setupPrompt hands `note` to the model — and a row this
+ *  table does not know shows it. Every engine row shares one line naming its command. */
+const WHY_KEYS: Record<string, string> = {
+  uv: 'setupTools.uvWhy', mempalace: 'setupTools.mempalaceWhy', git: 'setupTools.gitWhy', node: 'setupTools.nodeWhy'
+};
+const NOTE_KEYS: Record<string, string> = { mempalace: 'setupTools.mempalaceNote', node: 'setupTools.nodeNote' };
+
 function StatusChip({ tool }: { tool: ToolStatus }) {
   const { t } = useTranslation();
   const ready = tool.found;
@@ -46,6 +54,9 @@ function StatusChip({ tool }: { tool: ToolStatus }) {
 
 function ToolRow({ tool }: { tool: ToolStatus }) {
   const { t } = useTranslation();
+  const why = tool.kind === 'engine' ? t('setupTools.engineWhy', { command: tool.bin ?? tool.label })
+    : WHY_KEYS[tool.id] ? t(WHY_KEYS[tool.id]) : tool.why;
+  const note = tool.note && (NOTE_KEYS[tool.id] ? t(NOTE_KEYS[tool.id]) : tool.note);
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard.writeText(tool.installCommand).then(
@@ -68,7 +79,7 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
         <StatusChip tool={tool} />
       </div>
 
-      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.5 }}>{tool.why}</div>
+      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.5 }}>{why}</div>
 
       {/* Found: show WHERE, so a "ready" claim is verifiable rather than trusted. */}
       {tool.found && tool.path && (
@@ -103,7 +114,7 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
 
       {(tool.note || tool.docsUrl) && (
         <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {tool.note && <span>{tool.note}</span>}
+          {note && <span>{note}</span>}
           {tool.docsUrl && (
             <a
               href={tool.docsUrl}

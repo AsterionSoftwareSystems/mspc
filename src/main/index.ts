@@ -3558,7 +3558,7 @@ ipcMain.handle('terminal:openAtFolder', async (_evt, cwd: unknown) => {
     if (started.ok) return { ok: true };
   }
 
-  return { ok: false, error: noTerminalMessage(process.platform, tried) };
+  return { ok: false, error: noTerminalMessage(process.platform, tried, mainT) };
 });
 
 // ─── IPC: integrations (Phase 2 registry — backend for Ryan's Settings UI) ────
@@ -4157,7 +4157,7 @@ ipcMain.handle('tools:status', (): ToolStatus[] => {
         found: !!mem?.available,
         path: mem?.bin ?? null,
         detail: mem?.available
-          ? (mem.initialized ? 'palace initialised' : 'installed — palace not built yet')
+          ? (mem.initialized ? mainT('mainUi.palaceInitialised') : mainT('mainUi.palaceNotBuilt'))
           : undefined
       };
     }

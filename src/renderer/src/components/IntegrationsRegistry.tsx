@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { authTypeNeedsSecret as needsSecret } from '@shared/integrations';
 import { PixelButton } from './PixelButton';
 import {
@@ -92,6 +93,19 @@ function draftFromRecord(r: IntegrationRecordView): Draft {
     authType: r.authType, authHeader: r.authHeader ?? '', enabled: r.enabled,
     hasSecret: r.hasSecret, createdAt: r.createdAt, secret: ''
   };
+}
+
+/** t-590: a template's secret label / help in the UI language, by template id. Vendor menu
+ *  paths, URLs, header formats and product names stay verbatim inside every translation; a
+ *  template this table does not know (one added later) shows the catalog's English. */
+const TEMPLATE_KEYS: Record<string, string> = {
+  github: 'github', 'my-api': 'customRest', linear: 'linear', jira: 'jira', notion: 'notion',
+  stripe: 'stripe', confluence: 'confluence', sentry: 'sentry', hubspot: 'hubspot'
+};
+function templateText(tr: TFunction, tpl: IntegrationTemplate | undefined, field: 'secretLabel' | 'secretHelp'): string {
+  if (!tpl) return '';
+  const k = TEMPLATE_KEYS[tpl.idSuggestion];
+  return k ? tr(`integrationTemplates.${k}.${field}`) : (tpl[field] ?? '');
 }
 
 export function IntegrationsRegistry() {
@@ -227,7 +241,7 @@ export function IntegrationsRegistry() {
                 <Glyph mono={g.mono} bg={g.bg} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, overflowWrap: 'anywhere' }}>
                   <span style={{ fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)', fontWeight: 600 }}>{t.label}</span>
-                  <span style={hint}>{t.secretHelp || (t.kind === 'custom-rest' ? tr('integrations.anyHttpApi') : '')}</span>
+                  <span style={hint}>{templateText(tr, t, 'secretHelp') || (t.kind === 'custom-rest' ? tr('integrations.anyHttpApi') : '')}</span>
                 </div>
               </button>
             );
@@ -245,7 +259,7 @@ export function IntegrationsRegistry() {
   if (view === 'configure' && draft) {
     const g = glyphFor(draft.kind, draft.label);
     const tpl = templates.find((t) => t.kind === draft.kind);
-    const secretLabel = tpl?.secretLabel || 'Secret';
+    const secretLabel = templateText(tr, tpl, 'secretLabel') || tr('integrationTemplates.secretFallback');
     const showSavedPill = !draft.isNew && draft.hasSecret && !replacing;
     const isUsable = usable(draft);
     return (
@@ -263,7 +277,7 @@ export function IntegrationsRegistry() {
         {/* Label */}
         <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
           <span style={fieldLabel}>{tr('integrations.label')}</span>
-          <input value={draft.label} onChange={(e) => patch({ label: e.target.value, ...(draft.isNew ? { id: slugify(e.target.value) } : {}) })} placeholder={`e.g. ${tpl?.label ?? 'My API'} (prod)`} style={inputStyle} />
+          <input value={draft.label} onChange={(e) => patch({ label: e.target.value, ...(draft.isNew ? { id: slugify(e.target.value) } : {}) })} placeholder={tr('integrationTemplates.labelPlaceholder', { label: tpl?.label ?? tr('integrationTemplates.myApi') })} style={inputStyle} />
           <span style={hint}>{tr('integrations.labelHint')}: <code style={{ fontFamily: 'var(--cth-font-mono)' }}>{slugify(draft.id || draft.label) || '—'}</code>{draft.isNew ? '' : ` (${tr('integrations.fixed')})`}</span>
         </label>
 
@@ -316,7 +330,7 @@ export function IntegrationsRegistry() {
                 <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', padding: '7px 9px', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100, var(--cth-ink-300))', ...hint }}>
                   🔒&nbsp;<span><b style={{ color: 'var(--cth-ink-700)' }}>{tr('integrations.writeOnly')}.</b> {tr('integrations.secretDesc')}{!draft.isNew && draft.hasSecret ? ` ${tr('integrations.blankKeepsKey')}` : ''}</span>
                 </div>
-                {tpl?.secretHelp && <span style={hint}>{tpl.secretHelp}</span>}
+                {tpl?.secretHelp && <span style={hint}>{templateText(tr, tpl, 'secretHelp')}</span>}
               </>
             )}
           </div>

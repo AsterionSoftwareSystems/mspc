@@ -73,10 +73,13 @@ export function AutomationsScreen() {
   const cadenceOf = (m: (typeof schedules.missions)[number]) => {
     const weekly = weeklyDraft(m.weekly);
     return m.kind === 'heartbeat' ? t('schedulesSection.beat')
-      : weekly ? formatWeekly(weekly)
+      : weekly ? formatWeekly(weekly, (k, v) => t(k, v))
         : t('triggersTab.descEvery', { interval: fmtInterval(m.intervalMs) });
   };
-  const modeLabel = (mode: string) => TRIGGER_MODES.find((x) => x.value === mode)?.label ?? mode;
+  const modeLabel = (mode: string) => {
+    const m = TRIGGER_MODES.find((x) => x.value === mode);
+    return m ? t(m.labelKey) : mode;
+  };
 
   const rows: Row[] = [];
   if (shows('scheduled')) {

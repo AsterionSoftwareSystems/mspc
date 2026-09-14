@@ -5,7 +5,6 @@ import { useStore } from '@/store/store';
 import { useAppSkin } from '@/design/skin';
 import { hiveAtStartupFromValue, hiveAtStartupValue, hiveStartupChoices } from '@shared/hiveAtStartup';
 import {
-  CLONE_NODE_BLURB,
   DEFAULT_TRIGGER_MODE,
   DEFAULT_WEBHOOK_SCHEMA,
   TRIGGER_MODES,
@@ -1887,7 +1886,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             {webhookTriggers.map((w) => {
                               const shown = shownSecrets[w.id] === true;
                               const endpoint = webhookEndpoint(w.id);
-                              const modeBlurb = TRIGGER_MODES.find((m) => m.value === w.mode)?.blurb ?? '';
+                              const modeMeta = TRIGGER_MODES.find((m) => m.value === w.mode);
+                              const modeBlurb = modeMeta ? t(modeMeta.blurbKey) : '';
                               return (
                                 <div
                                   key={w.id}
@@ -1997,7 +1997,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                       style={{ ...slackInputStyle, width: 160, flexShrink: 0 }}
                                     >
                                       {TRIGGER_MODES.map((m) => (
-                                        <option key={m.value} value={m.value}>{m.label}</option>
+                                        <option key={m.value} value={m.value}>{t(m.labelKey)}</option>
                                       ))}
                                     </select>
                                     <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
@@ -2070,7 +2070,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </label>
 
                         <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
-                          {CLONE_NODE_BLURB}
+                          {t('orgSection.cloneNodeBlurb')}
                         </span>
 
                         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, width: 200 }}>
@@ -2082,12 +2082,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             style={slackInputStyle}
                           >
                             {TRIGGER_MODES.map((m) => (
-                              <option key={m.value} value={m.value}>{m.label}</option>
+                              <option key={m.value} value={m.value}>{t(m.labelKey)}</option>
                             ))}
                           </select>
                         </label>
                         <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
-                          {TRIGGER_MODES.find((m) => m.value === orgTrigger.mode)?.blurb ?? ''}
+                          {(() => { const m = TRIGGER_MODES.find((x) => x.value === orgTrigger.mode); return m ? t(m.blurbKey) : ''; })()}
                         </span>
 
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

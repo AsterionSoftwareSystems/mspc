@@ -96,6 +96,8 @@ const ALLOWED_IDENTICAL = new Set([
   'triggersTab.webhooks',
   'triggersUi.min',
   'webhooksSection.summary',
+  'weekly.initials.sat', // 'S': sábado and Saturday share the initial
+  'weekly.listSep', // ', ' — punctuation, the same in Spanish
   'workersTab.base',
   'workersTab.tokens',
 ]);

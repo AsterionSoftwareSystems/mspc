@@ -29,10 +29,14 @@ export interface WeeklySchedule {
   minute: number;
 }
 
-export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-/** Initials for the 7-button picker. Two Ts and two Ss — the position carries
- *  the meaning, and every calendar in the world does the same. */
-export const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+/** Day ids, 0 = Sunday. The words are `weekly.days.<id>` (short name) and
+ *  `weekly.initials.<id>` (the 7-button picker) in the locales (t-590). English
+ *  has two Ts and two Ss — the position carries the meaning, as on every calendar. */
+export const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+
+/** A translator (react-i18next's `t`, wrapped), so formatWeekly speaks the UI language
+ *  while this module stays import-free. */
+export type WeeklyT = (key: string, vars?: Record<string, string>) => string;
 
 /**
  * How long after a MISSED slot the mission still fires.
@@ -71,16 +75,18 @@ export function formatMinute(minute: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-/** Human summary for a row: "weekdays at 09:00", "Mon, Thu at 14:30". */
-export function formatWeekly(w: unknown): string {
+/** Human summary for a row: "weekdays at 09:00", "Mon, Thu at 14:30" — in the UI
+ *  language, through `t` (the `weekly.*` keys). */
+export function formatWeekly(w: unknown, t: WeeklyT): string {
   const n = normalizeWeekly(w);
-  if (!n) return 'no days picked';
+  if (!n) return t('weekly.none');
   const at = formatMinute(n.minute);
   const key = n.days.join(',');
-  if (key === '0,1,2,3,4,5,6') return `every day at ${at}`;
-  if (key === '1,2,3,4,5') return `weekdays at ${at}`;
-  if (key === '0,6') return `weekends at ${at}`;
-  return `${n.days.map((d) => WEEKDAY_LABELS[d]).join(', ')} at ${at}`;
+  if (key === '0,1,2,3,4,5,6') return t('weekly.everyDay', { at });
+  if (key === '1,2,3,4,5') return t('weekly.weekdays', { at });
+  if (key === '0,6') return t('weekly.weekends', { at });
+  const days = n.days.map((d) => t(`weekly.days.${WEEKDAY_KEYS[d]}`)).join(t('weekly.listSep'));
+  return t('weekly.onDays', { days, at });
 }
 
 /** Build the local instant for `minute` on the day `offset` days from `from`.

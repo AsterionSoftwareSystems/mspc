@@ -8,7 +8,7 @@ import { ProviderLogo } from './ProviderLogo';
 import { modelsForProvider, onboardingEngineChoices, type AgentProvider, type HarnessConfig } from '@/store/config';
 import { canReceiveInbox, providerPreset } from '@shared/agentProvider';
 import {
-  classifyEngineAvailability, engineAvailabilityBadge, engineAvailabilityMessage, engineBlocksOnboarding
+  classifyEngineAvailability, engineAvailabilityBadgeKey, engineBlocksOnboarding
 } from '@shared/engineAvailability';
 import type { ToolStatus } from '@shared/toolCatalog';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
@@ -504,8 +504,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                         </span>
                         {(() => {
                           const a = classifyEngineAvailability(engines, p.id);
-                          const badge = engineAvailabilityBadge(a);
-                          if (!badge) return null;
+                          const badgeKey = engineAvailabilityBadgeKey(a);
+                          if (!badgeKey) return null;
                           const bad = a.state === 'not-installable';
                           return (
                             <span title={a.path ?? undefined} style={{
@@ -514,7 +514,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                               color: bad ? 'var(--cth-ink-500)' : 'var(--cth-ink-900)',
                               boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                               fontFamily: 'var(--cth-font-display)', flexShrink: 0
-                            }}>{badge}</span>
+                            }}>{t(badgeKey)}</span>
                           );
                         })()}
                         {p.id === 'claude' && (
@@ -583,7 +583,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 2px var(--cth-ink-900)',
                     fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)'
                   }}>
-                    <span>{engineAvailabilityMessage(selectedEngine, providerPreset(godProvider).label)}</span>
+                    <span>{t('engineStatus.notInstallable', { name: providerPreset(godProvider).label, godName })}</span>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <PixelButton variant="secondary" size="sm" onClick={() => { void probeEngines(); }} disabled={probing}>
                         {probing ? t('onboarding.engineCheck.checking') : t('onboarding.engineCheck.checkAgain')}

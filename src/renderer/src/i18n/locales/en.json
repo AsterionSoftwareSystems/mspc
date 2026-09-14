@@ -1115,7 +1115,8 @@
     "trust": "TRUST",
     "settingsOnly": "Settings only, for now. The org messaging service does not exist yet, so a key here starts no connection and nothing is sent or received. It is stored ready for when it does.",
     "noKeyWarning": "This is switched on with no key set, so no teammate can reach you yet.",
-    "noKey": "no key"
+    "noKey": "no key",
+    "cloneNodeBlurb": "Set an organisation key and your teammates can message your clone node — the copy of Munder Difflin running on your machine. Each teammate runs their own, so an org key is how two installs find each other."
   },
   "contextSection": {
     "loading": "One sec…",
@@ -2051,7 +2052,14 @@
     "agentFallback": "Agent",
     "degradedKimi": "{{name}} is running WITHOUT its hook bridge ({{error}}). Live status and the operator's tool gate will not reach it — a paused agent can still run tools. Mail still arrives through the nudge. Respawn the agent to try again.",
     "degradedProxy": "{{name}} is running without hive events: its proxy bridge did not bind after {{n}} attempts. Live status, cost and inbox wake will not work for this session. Respawn the agent to try again.",
-    "degradedNoProtocol": "{{name}} started WITHOUT the hive protocol: {{reason}}. It will not know it has an inbox."
+    "degradedNoProtocol": "{{name}} started WITHOUT the hive protocol: {{reason}}. It will not know it has an inbox.",
+    "noTerminalWinTried": "no terminal could be started (tried: {{tried}}). Install Windows Terminal, or make sure cmd.exe is on your PATH.",
+    "noTerminalWinNone": "no terminal (Windows Terminal, PowerShell or Command Prompt) was found on PATH.",
+    "noTerminalTried": "no terminal emulator could be started (tried: {{tried}}). Set $TERMINAL to the one you use, or install x-terminal-emulator.",
+    "noTerminalNone": "no terminal emulator was found on PATH. Set $TERMINAL to the one you use.",
+    "noTerminalUnsupported": "opening a terminal is not wired up on {{platform}} yet — the folder path is on the clipboard-free path, so open your terminal and cd there.",
+    "palaceInitialised": "palace initialised",
+    "palaceNotBuilt": "installed — palace not built yet"
   },
   "hivePicker": {
     "title": "SELECT A HARNESS CONFIG",
@@ -2161,5 +2169,107 @@
   "recentText": {
     "idle": "idle",
     "live": "live"
+  },
+  "weekly": {
+    "none": "no days picked",
+    "everyDay": "every day at {{at}}",
+    "weekdays": "weekdays at {{at}}",
+    "weekends": "weekends at {{at}}",
+    "onDays": "{{days}} at {{at}}",
+    "listSep": ", ",
+    "days": {
+      "sun": "Sun",
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat"
+    },
+    "initials": {
+      "sun": "S",
+      "mon": "M",
+      "tue": "T",
+      "wed": "W",
+      "thu": "T",
+      "fri": "F",
+      "sat": "S"
+    }
+  },
+  "triggerModes": {
+    "strict": "strict",
+    "strictBlurb": "Ask me before anything reaches the hive.",
+    "allowAll": "allow all",
+    "allowAllBlurb": "Messages, directives and communication all flow.",
+    "communicationOnly": "communication only",
+    "communicationOnlyBlurb": "Chatter flows; directives need my approval."
+  },
+  "engineStatus": {
+    "installed": "INSTALLED",
+    "installsOnFirstRun": "INSTALLS ON FIRST RUN",
+    "notInstalled": "NOT INSTALLED",
+    "notInstallable": "{{name}} is not installed on this computer and the app has no installer for it, so {{godName}} could not start. Install it first, then press \"check again\". Or pick Claude Code, which installs itself on first run."
+  },
+  "setupTools": {
+    "uvWhy": "Installs and runs mempalace. A self-contained Python toolchain — it does not touch any Python you already have.",
+    "mempalaceWhy": "Meaning-based recall across everything your agents have learned. Without it they still keep plain markdown notes, but cannot search them by meaning.",
+    "gitWhy": "Worktrees let agents work in parallel without fighting over one checkout, and the hive keeps its own history in git.",
+    "nodeWhy": "Runs the npm-installed agent engines (OpenCode, and Claude Code on machines without the native build).",
+    "engineWhy": "Agent engine — {{command}}.",
+    "mempalaceNote": "Needs uv first.",
+    "nodeNote": "The app installs this for you when an engine needs it — nothing to do by hand."
+  },
+  "mcpDescriptions": {
+    "sequentialThinking": "Structured step-by-step reasoning scratchpad. No I/O, no secrets.",
+    "time": "Current time and timezone conversions.",
+    "fetch": "Fetch a URL and return its content as markdown (read-only HTTP GET).",
+    "context7": "Up-to-date library/framework documentation lookups.",
+    "filesystem": "Read/edit files within the agent workspace only (scoped to cwd at spawn).",
+    "git": "Inspect git status/log/diff for the workspace repo (scoped to cwd at spawn).",
+    "githubToken": "Read/write GitHub issues, PRs, and repos. Requires a personal access token.",
+    "db": "Query a SQL database. Requires a connection string.",
+    "emailCalendar": "Read/send mail and read/write calendar events. Requires account credentials.",
+    "searchWithKey": "Keyed web search. Requires a search-provider API key."
+  },
+  "integrationTemplates": {
+    "github": {
+      "secretLabel": "GitHub personal access token",
+      "secretHelp": "Create a fine-grained or classic PAT at github.com/settings/tokens with the scopes your workers need."
+    },
+    "customRest": {
+      "secretLabel": "API key / token",
+      "secretHelp": "Point baseUrl at any REST API. Choose how its credential is sent: Bearer token, a custom header, or none."
+    },
+    "linear": {
+      "secretLabel": "Linear API key",
+      "secretHelp": "Linear → Settings → Security & access → Personal API keys. Sent verbatim in Authorization (no \"Bearer\"). Every call POSTs to /graphql."
+    },
+    "jira": {
+      "secretLabel": "Authorization header (Basic …)",
+      "secretHelp": "Basic auth: paste \"Basic \" + base64(\"<email>:<api-token>\"). Token at id.atlassian.com → Security → API tokens. Replace your-domain with your Atlassian site."
+    },
+    "notion": {
+      "secretLabel": "Notion internal integration token",
+      "secretHelp": "notion.so/my-integrations → Internal Integration Secret; share target pages/DBs with it. Every request also needs header \"Notion-Version: 2022-06-28\" (worker sends it per request)."
+    },
+    "stripe": {
+      "secretLabel": "Stripe secret key",
+      "secretHelp": "dashboard.stripe.com → Developers → API keys → Secret key (sk_live_/sk_test_). Restricted keys recommended. Bodies are form-encoded, not JSON."
+    },
+    "confluence": {
+      "secretLabel": "Authorization header (Basic …)",
+      "secretHelp": "Basic auth: paste \"Basic \" + base64(\"<email>:<api-token>\") (same Atlassian token as Jira). Replace your-domain with your site."
+    },
+    "sentry": {
+      "secretLabel": "Sentry auth token",
+      "secretHelp": "sentry.io → Settings → Auth Tokens. Org-scoped routes carry your org slug in the path, e.g. /organizations/<org>/issues/."
+    },
+    "hubspot": {
+      "secretLabel": "HubSpot private app token",
+      "secretHelp": "HubSpot → Settings → Integrations → Private Apps → create app → Access token (scopes crm.objects.*)."
+    },
+    "secretFallback": "Secret",
+    "labelPlaceholder": "e.g. {{label}} (prod)",
+    "myApi": "My API"
   }
 }

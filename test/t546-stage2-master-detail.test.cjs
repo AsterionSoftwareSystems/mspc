@@ -95,7 +95,8 @@ const comp = (file, name) => load(path.join(DIR, file + '.tsx'))[name];
 const OFFICE_OPEN_SHA256 = {
   SchedulesSection: 'c12c37e524054f2476800830bb5744d9a931fbe83d8790d29c464e040562709d',
   ContextSection: '048e34edaba1e4c29ad37a757e2961a7839deb918a197ae5a97dbbd8dc3f79b2',
-  WebhooksSection: 'b6d5c805ca45472f70f6ff4daa0a19d704126c2a9a28b70f912d0591a85f91ab'
+  // t-590 S8: re-pinned — the mode picker renders t(labelKey)/t(blurbKey), which the stub echoes as the key.
+  WebhooksSection: '99ae7d955f96fec8b40e57b68f2dd1b530a0a9e99ec48300f2e7f45dd1b21433'
 };
 
 test('Office rows are unchanged OPEN too: the editors moved out of them render exactly as before', async () => {

@@ -101,20 +101,18 @@ export function terminalCandidates(
     .map((bin) => ({ bin, args: [], cwdAsArg: false }));
 }
 
-/** The refusal shown when no candidate could be started, or the platform has none. */
-export function noTerminalMessage(platform: string, tried: readonly string[]): string {
+/** A translator — main passes `mainT`, so the refusal reads in the UI language (t-590). */
+export type TerminalT = (key: string, vars?: Record<string, string>) => string;
+
+/** The refusal shown when no candidate could be started, or the platform has none. The
+ *  words are `mainUi.noTerminal*`; `$TERMINAL`, `PATH`, `cmd.exe`, `x-terminal-emulator`
+ *  and the product names stay verbatim inside every translation. */
+export function noTerminalMessage(platform: string, tried: readonly string[], t: TerminalT): string {
   if (platform === 'win32') {
-    return tried.length
-      ? `no terminal could be started (tried: ${tried.join(', ')}). `
-        + 'Install Windows Terminal, or make sure cmd.exe is on your PATH.'
-      : 'no terminal (Windows Terminal, PowerShell or Command Prompt) was found on PATH.';
+    return tried.length ? t('mainUi.noTerminalWinTried', { tried: tried.join(', ') }) : t('mainUi.noTerminalWinNone');
   }
   if (platform === 'darwin' || platform === 'linux') {
-    return tried.length
-      ? `no terminal emulator could be started (tried: ${tried.join(', ')}). `
-        + 'Set $TERMINAL to the one you use, or install x-terminal-emulator.'
-      : 'no terminal emulator was found on PATH. Set $TERMINAL to the one you use.';
+    return tried.length ? t('mainUi.noTerminalTried', { tried: tried.join(', ') }) : t('mainUi.noTerminalNone');
   }
-  return `opening a terminal is not wired up on ${platform} yet — `
-    + 'the folder path is on the clipboard-free path, so open your terminal and cd there.';
+  return t('mainUi.noTerminalUnsupported', { platform });
 }

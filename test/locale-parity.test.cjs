@@ -223,8 +223,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1819 → 1820 (Oscar's t-590 review flagged this in my file): the model-select
   // fallback word shown when an agent's own model id isn't known yet,
   // `commandCenter.current` (+1, same section — real ar/zh-CN, not allowlisted).
-  assert.equal(EN_KEYS.length, 1820, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 74, 'top-level sections');
+  // 1820 → 1896, 74 → 80 sections (t-590 slice 8): the shared catalogs — weekly schedules (new
+  // `weekly`, +20), the trigger-mode gate (new `triggerModes`, +6) and `orgSection.cloneNodeBlurb` (+1),
+  // onboarding's engine badges + dead-end message (new `engineStatus`, +4), the setup panel's tool lines
+  // (new `setupTools`, +7), the MCP descriptions (new `mcpDescriptions`, +10), the integration templates'
+  // secret label/help (new `integrationTemplates`, +21) and main's no-terminal + palace lines (`mainUi`, +7).
+  assert.equal(EN_KEYS.length, 1896, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 80, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

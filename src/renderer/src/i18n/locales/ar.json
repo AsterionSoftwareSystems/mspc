@@ -796,7 +796,7 @@
       "descPlain": "{{godName}} هو نسختك — يقرأ طلباتك، ويفكّكها إلى مهام، ويسلّمها إلى الوكيل المناسب. هو مدير الأرضية؛ وأنت ما زلت مديره. اختر محرّك الذكاء الاصطناعي الذي يشغّله.",
       "desc": "{{godName}} هو نسختك — مدير الأرضية الذي قابلته للتوّ. يفرز طلباتك، ويُسنِد المهام، ويُدير الفريق، ويُصعِّد كل ما يحتاجك فعلًا. اختر المحرّك والنموذج اللذين يشغّلانه؛ وأعطِه نموذجًا بسياق أطول وقدرة أعلى.",
       "cliAgentPlain": "<strong>وكيل الـCLI</strong> مساعد برمجة ذكي يعمل على حاسوبك — وأشهرها Claude Code (من Anthropic) وCodex (من OpenAI) وAntigravity (من Google Gemini). و<strong>نسختك</strong> هي الوكيل الدائم الذي يُدير مكتبك كله. ننصح بـClaude Code على Opus 4.8 (1M). ويمكنك إضافة الباقي أو التبديل إليها لاحقًا.",
-      "cliAgent": "كل خيار هو <strong>محرّك CLI</strong> (Claude Code أو Codex أو Antigravity/Gemini أو وسيط محلي مثل Qwen). المحرّكات المعلَّمة بـINSTALLED موجودة على هذا الجهاز؛ وINSTALLS ON FIRST RUN يعني أن التطبيق يُعِدّها عند أول تشغيل لـ{{godName}}. و<strong>نسختك</strong> ({{godName}}) هي المحرّك الذي ينسّق الخلية كلها. الموصى به: Claude Code · Opus 4.8 · 1M. ويمكن ربط مزوّدين آخرين لكل وكيل لاحقًا.",
+      "cliAgent": "كل خيار هو <strong>محرّك CLI</strong> (Claude Code أو Codex أو Antigravity/Gemini أو وسيط محلي مثل Qwen). المحرّكات المعلَّمة بـ«مثبّت» موجودة على هذا الجهاز؛ و«يُثبَّت عند أول تشغيل» يعني أن التطبيق يُعِدّها عند أول تشغيل لـ{{godName}}. و<strong>نسختك</strong> ({{godName}}) هي المحرّك الذي ينسّق الخلية كلها. الموصى به: Claude Code · Opus 4.8 · 1M. ويمكن ربط مزوّدين آخرين لكل وكيل لاحقًا.",
       "recommended": "موصى به",
       "workersOnly": "للعمّال فقط",
       "workersOnlyHint": "لا يستطيع تصريف بريد الخليّة بعد، لذا لا يمكنه تشغيل نسختك — لكنه يبقى متاحًا عند تعيين العمّال.",
@@ -1115,7 +1115,8 @@
     "trust": "الثقة",
     "settingsOnly": "إعدادات فقط، في الوقت الحالي. خدمة مراسلة المؤسسة غير موجودة بعد، لذا لا يبدأ المفتاح هنا أي اتصال ولا يُرسَل أو يُستقبَل شيء. يُخزَّن جاهزًا لحين توفّرها.",
     "noKeyWarning": "هذا مفعّل بلا مفتاح، لذا لا يستطيع أي زميل الوصول إليك بعد.",
-    "noKey": "بلا مفتاح"
+    "noKey": "بلا مفتاح",
+    "cloneNodeBlurb": "اضبط مفتاح مؤسسة ليتمكن زملاؤك من مراسلة عقدة نسختك — نسخة Munder Difflin التي تعمل على جهازك. يشغّل كل زميل نسخته الخاصة، لذا فمفتاح المؤسسة هو ما يجعل تثبيتين يعثران على بعضهما."
   },
   "contextSection": {
     "loading": "لحظة…",
@@ -2051,7 +2052,14 @@
     "agentFallback": "وكيل",
     "degradedKimi": "{{name}} يعمل بدون جسر الخطافات ({{error}}). لن تصله الحالة المباشرة ولا بوابة أدوات المشغّل — يمكن للوكيل المتوقف مؤقتًا تشغيل الأدوات. ما زال البريد يصل عبر التنبيه. أعد تشغيل الوكيل للمحاولة مجددًا.",
     "degradedProxy": "{{name}} يعمل بدون أحداث الخلية: لم يرتبط جسر الوكيل بعد {{n}} محاولات. لن تعمل الحالة المباشرة والتكلفة وتنبيه البريد في هذه الجلسة. أعد تشغيل الوكيل للمحاولة مجددًا.",
-    "degradedNoProtocol": "{{name}} بدأ بدون بروتوكول الخلية: {{reason}}. لن يعرف أن لديه صندوق وارد."
+    "degradedNoProtocol": "{{name}} بدأ بدون بروتوكول الخلية: {{reason}}. لن يعرف أن لديه صندوق وارد.",
+    "noTerminalWinTried": "تعذّر تشغيل أي طرفية (جُرِّب: {{tried}}). ثبّت Windows Terminal، أو تأكد من وجود cmd.exe في PATH لديك.",
+    "noTerminalWinNone": "لم يُعثر على أي طرفية (Windows Terminal أو PowerShell أو Command Prompt) في PATH.",
+    "noTerminalTried": "تعذّر تشغيل أي محاكي طرفية (جُرِّب: {{tried}}). اضبط $TERMINAL على المحاكي الذي تستخدمه، أو ثبّت x-terminal-emulator.",
+    "noTerminalNone": "لم يُعثر على أي محاكي طرفية في PATH. اضبط $TERMINAL على المحاكي الذي تستخدمه.",
+    "noTerminalUnsupported": "فتح طرفية غير مدعوم على {{platform}} بعد — لا يُنسخ مسار المجلد إلى الحافظة، لذا افتح طرفيتك وانتقل إليه بـ cd.",
+    "palaceInitialised": "تمت تهيئة القصر",
+    "palaceNotBuilt": "مثبّت — لم يُبنَ القصر بعد"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",
@@ -2161,5 +2169,107 @@
   "recentText": {
     "idle": "خامل",
     "live": "مباشر"
+  },
+  "weekly": {
+    "none": "لم تُختر أي أيام",
+    "everyDay": "كل يوم عند {{at}}",
+    "weekdays": "أيام العمل عند {{at}}",
+    "weekends": "عطلات نهاية الأسبوع عند {{at}}",
+    "onDays": "{{days}} عند {{at}}",
+    "listSep": "، ",
+    "days": {
+      "sun": "الأحد",
+      "mon": "الاثنين",
+      "tue": "الثلاثاء",
+      "wed": "الأربعاء",
+      "thu": "الخميس",
+      "fri": "الجمعة",
+      "sat": "السبت"
+    },
+    "initials": {
+      "sun": "ح",
+      "mon": "ن",
+      "tue": "ث",
+      "wed": "ر",
+      "thu": "خ",
+      "fri": "ج",
+      "sat": "س"
+    }
+  },
+  "triggerModes": {
+    "strict": "صارم",
+    "strictBlurb": "اسألني قبل أن يصل أي شيء إلى الخلية.",
+    "allowAll": "السماح بالكل",
+    "allowAllBlurb": "تمر الرسائل والتوجيهات والتواصل كلها.",
+    "communicationOnly": "التواصل فقط",
+    "communicationOnlyBlurb": "تمر الدردشة؛ أما التوجيهات فتحتاج إلى موافقتي."
+  },
+  "engineStatus": {
+    "installed": "مثبّت",
+    "installsOnFirstRun": "يُثبَّت عند أول تشغيل",
+    "notInstalled": "غير مثبّت",
+    "notInstallable": "{{name}} غير مثبّت على هذا الحاسوب وليس لدى التطبيق مثبّت له، لذا تعذّر على {{godName}} البدء. ثبّته أولًا ثم اضغط «تحقق مجددًا». أو اختر Claude Code، الذي يثبّت نفسه عند أول تشغيل."
+  },
+  "setupTools": {
+    "uvWhy": "يثبّت mempalace ويشغّله. سلسلة أدوات Python مستقلة بذاتها — لا تمسّ أي Python لديك بالفعل.",
+    "mempalaceWhy": "استرجاع قائم على المعنى لكل ما تعلّمه وكلاؤك. من دونه يحتفظون بملاحظات markdown عادية، لكن لا يمكنهم البحث فيها بالمعنى.",
+    "gitWhy": "تتيح worktrees للوكلاء العمل بالتوازي دون التنازع على نسخة عمل واحدة، وتحفظ الخلية سجلها الخاص في git.",
+    "nodeWhy": "يشغّل محرّكات الوكلاء المثبّتة عبر npm (OpenCode، وClaude Code على الأجهزة التي لا تتوفر فيها النسخة الأصلية).",
+    "engineWhy": "محرّك وكلاء — {{command}}.",
+    "mempalaceNote": "يحتاج إلى uv أولًا.",
+    "nodeNote": "يثبّته التطبيق لك عندما يحتاجه محرّك — لا شيء لتفعله يدويًا."
+  },
+  "mcpDescriptions": {
+    "sequentialThinking": "مسودة تفكير منظّمة خطوة بخطوة. بلا إدخال/إخراج، وبلا أسرار.",
+    "time": "الوقت الحالي وتحويلات المناطق الزمنية.",
+    "fetch": "يجلب عنوان URL ويعيد محتواه بصيغة markdown (طلب HTTP GET للقراءة فقط).",
+    "context7": "بحث في توثيق محدَّث للمكتبات وأطر العمل.",
+    "filesystem": "قراءة/تحرير الملفات داخل مساحة عمل الوكيل فقط (مقيّد بـ cwd عند التشغيل).",
+    "git": "فحص git status/log/diff لمستودع مساحة العمل (مقيّد بـ cwd عند التشغيل).",
+    "githubToken": "قراءة/كتابة مشكلات GitHub وطلبات السحب والمستودعات. يتطلب رمز وصول شخصيًا.",
+    "db": "الاستعلام عن قاعدة بيانات SQL. يتطلب سلسلة اتصال.",
+    "emailCalendar": "قراءة البريد وإرساله وقراءة أحداث التقويم وكتابتها. يتطلب بيانات اعتماد الحساب.",
+    "searchWithKey": "بحث ويب بمفتاح. يتطلب مفتاح API من مزوّد البحث."
+  },
+  "integrationTemplates": {
+    "github": {
+      "secretLabel": "رمز الوصول الشخصي لـ GitHub",
+      "secretHelp": "أنشئ PAT دقيق الصلاحيات أو كلاسيكيًا على github.com/settings/tokens بالنطاقات التي يحتاجها العاملون لديك."
+    },
+    "customRest": {
+      "secretLabel": "مفتاح API / رمز",
+      "secretHelp": "وجّه baseUrl إلى أي واجهة REST API. اختر كيف تُرسَل بيانات اعتمادها: رمز Bearer، أو ترويسة مخصّصة، أو بلا شيء."
+    },
+    "linear": {
+      "secretLabel": "مفتاح API لـ Linear",
+      "secretHelp": "Linear → Settings → Security & access → Personal API keys. يُرسَل كما هو في Authorization (بلا \"Bearer\"). كل استدعاء يرسل POST إلى /graphql."
+    },
+    "jira": {
+      "secretLabel": "ترويسة Authorization (Basic …)",
+      "secretHelp": "مصادقة Basic: الصق \"Basic \" + base64(\"<email>:<api-token>\"). الرمز في id.atlassian.com → Security → API tokens. استبدل your-domain بموقع Atlassian الخاص بك."
+    },
+    "notion": {
+      "secretLabel": "رمز التكامل الداخلي لـ Notion",
+      "secretHelp": "notion.so/my-integrations → Internal Integration Secret؛ شارك معه الصفحات/قواعد البيانات المستهدفة. يحتاج كل طلب أيضًا إلى الترويسة \"Notion-Version: 2022-06-28\" (يرسلها العامل مع كل طلب)."
+    },
+    "stripe": {
+      "secretLabel": "المفتاح السري لـ Stripe",
+      "secretHelp": "dashboard.stripe.com → Developers → API keys → Secret key (sk_live_/sk_test_). يُنصح بالمفاتيح المقيّدة. تُرمَّز أجسام الطلبات كنماذج (form-encoded) لا JSON."
+    },
+    "confluence": {
+      "secretLabel": "ترويسة Authorization (Basic …)",
+      "secretHelp": "مصادقة Basic: الصق \"Basic \" + base64(\"<email>:<api-token>\") (رمز Atlassian نفسه المستخدم مع Jira). استبدل your-domain بموقعك."
+    },
+    "sentry": {
+      "secretLabel": "رمز مصادقة Sentry",
+      "secretHelp": "sentry.io → Settings → Auth Tokens. تحمل مسارات نطاق المؤسسة معرّف مؤسستك في المسار، مثل /organizations/<org>/issues/."
+    },
+    "hubspot": {
+      "secretLabel": "رمز التطبيق الخاص لـ HubSpot",
+      "secretHelp": "HubSpot → Settings → Integrations → Private Apps → أنشئ تطبيقًا → Access token (النطاقات crm.objects.*)."
+    },
+    "secretFallback": "السرّ",
+    "labelPlaceholder": "مثال: {{label}} (prod)",
+    "myApi": "واجهتي البرمجية"
   }
 }

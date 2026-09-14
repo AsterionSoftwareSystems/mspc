@@ -172,7 +172,8 @@ export function WebhookRowHeader({ hook, url, serverRunning, open, onToggleOpen,
   onPatch: (fields: Partial<WebhookTrigger>, persist?: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const modeLabel = TRIGGER_MODES.find((m) => m.value === hook.mode)?.label ?? hook.mode;
+  const modeMeta = TRIGGER_MODES.find((m) => m.value === hook.mode);
+  const modeLabel = modeMeta ? t(modeMeta.labelKey) : hook.mode;
   return (
     <SubHeader
       open={open}

@@ -93,7 +93,10 @@ function findAll(node, pred, out = []) {
 const comp = (file, name) => load(path.join(DIR, file + '.tsx'))[name];
 
 // sha256 of each Office render taken from 231f52a's files (before t-546), same harness and data.
-const OFFICE_SHA256 = {"SchedulesSection": "843e291e86c98782c148274bdce2c5131b41175fe4d5c3ec2b2ceeb99c104c9f", "ContextSection": "bb3ccbc97d8d435bdadc395095a0606f7084b0241f39f27d0d0b7e3138e60d83", "WebhooksSection": "6ab2c9be86c70773a3e6b4ad12f6ce469df20b8d99dce7237cd1e188b4ac8a3c", "OrgSection": "9e31cb35adc9ce5c220dfec6d405103cd4161c8f87e610c4b79e8225c90ceded", "TriggersTab": "3ddb86c22dd0085ffb628af318881788788c0ee894f19c0f3c69b48a076955f2"};
+// t-590 S8: WebhooksSection, OrgSection and TriggersTab (which renders both) re-pinned — the mode picker shows
+// t(labelKey)/t(blurbKey) and the org hint t('orgSection.cloneNodeBlurb'), which the key-echo stub renders as
+// the key; with those pointed back at the old English, all five old hashes match.
+const OFFICE_SHA256 = {"SchedulesSection": "843e291e86c98782c148274bdce2c5131b41175fe4d5c3ec2b2ceeb99c104c9f", "ContextSection": "bb3ccbc97d8d435bdadc395095a0606f7084b0241f39f27d0d0b7e3138e60d83", "WebhooksSection": "d34497b07cadf3492bca733ee66c35a6e382c151dd1ad52509b64415dab804ec", "OrgSection": "aaa9eac4c213ad4b282ccda060389d2e0a113c795f2656a789d0b0979cf799cc", "TriggersTab": "6fadbf5fd4c43d9c6b2940040dda4a2d8c9ea6e326519c2edb9de0c31b7b3555"};
 
 test('Office is byte-identical: each section and the Office tab render exactly what they did before t-546', async () => {
   skin = 'office';

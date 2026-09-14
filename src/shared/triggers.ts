@@ -27,10 +27,12 @@
  */
 export type TriggerMode = 'strict' | 'allow-all' | 'communication-only';
 
-export const TRIGGER_MODES: { value: TriggerMode; label: string; blurb: string }[] = [
-  { value: 'strict', label: 'strict', blurb: 'Ask me before anything reaches the hive.' },
-  { value: 'allow-all', label: 'allow all', blurb: 'Messages, directives and communication all flow.' },
-  { value: 'communication-only', label: 'communication only', blurb: 'Chatter flows; directives need my approval.' }
+/** The gate's choices. Label and blurb are i18n keys (`triggerModes.*`, t-590): every
+ *  surface shows them through `t`, so webhooks, org and Settings still cannot drift apart. */
+export const TRIGGER_MODES: { value: TriggerMode; labelKey: string; blurbKey: string }[] = [
+  { value: 'strict', labelKey: 'triggerModes.strict', blurbKey: 'triggerModes.strictBlurb' },
+  { value: 'allow-all', labelKey: 'triggerModes.allowAll', blurbKey: 'triggerModes.allowAllBlurb' },
+  { value: 'communication-only', labelKey: 'triggerModes.communicationOnly', blurbKey: 'triggerModes.communicationOnlyBlurb' }
 ];
 
 export const DEFAULT_TRIGGER_MODE: TriggerMode = 'strict';
@@ -211,11 +213,8 @@ export const DEFAULT_ORG_TRIGGER: OrgTriggerConfig = {
   mode: DEFAULT_TRIGGER_MODE
 };
 
-/** Copy shown under the org key field. Kept here so Settings and Triggers agree. */
-export const CLONE_NODE_BLURB =
-  'Set an organisation key and your teammates can message your clone node — the copy of '
-  + 'Munder Difflin running on your machine. Each teammate runs their own, so an org key '
-  + 'is how two installs find each other.';
+/** The copy shown under the org key field is `orgSection.cloneNodeBlurb` (t-590), one key
+ *  for both Settings and Triggers so they still agree. */
 
 /* ──────────────────────────── trigger history ────────────────────────────── */
 

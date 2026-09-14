@@ -796,7 +796,7 @@
       "descPlain": "{{godName}} 就是你的克隆——他读取你的请求，拆成任务，分给合适的智能体。他是楼层的老板；而你仍然是他的老板。选择用什么 AI 引擎驱动他。",
       "desc": "{{godName}} 就是你的克隆——你刚认识的那层楼的老板。他分流你的请求、分配任务、管理团队，同时把真正需要你的情况升级上来。选择驱动他的引擎和模型；给他一个更长上下文、更强能力的模型。",
       "cliAgentPlain": "一个<strong>CLI 智能体</strong>是运行在你电脑上的 AI 编程助手 —— 常见的有 Claude Code（Anthropic）、Codex（OpenAI）和 Antigravity（Google Gemini）。<strong>你的克隆体</strong>是常驻运行、打理整个办公室的那一个。我们推荐使用 Opus 4.8（1M）的 Claude Code。其他引擎之后可以随时添加或切换。",
-      "cliAgent": "每个选项都是一个<strong>CLI 引擎</strong>（Claude Code、Codex、Antigravity/Gemini，或本地代理如 Qwen）。标记为 INSTALLED 的引擎已在本机就绪；INSTALLS ON FIRST RUN 表示应用会在 {{godName}} 首次启动时进行安装。<strong>你的克隆体</strong>（{{godName}}）是统筹整个 hive 的引擎。推荐：Claude Code · Opus 4.8 · 1M。其他提供方之后可按智能体逐一接入。",
+      "cliAgent": "每个选项都是一个<strong>CLI 引擎</strong>（Claude Code、Codex、Antigravity/Gemini，或本地代理如 Qwen）。标记为“已安装”的引擎已在本机就绪；“首次运行时安装”表示应用会在 {{godName}} 首次启动时进行安装。<strong>你的克隆体</strong>（{{godName}}）是统筹整个 hive 的引擎。推荐：Claude Code · Opus 4.8 · 1M。其他提供方之后可按智能体逐一接入。",
       "recommended": "推荐",
       "workersOnly": "仅限雇员",
       "workersOnlyHint": "暂时无法接收蜂巢邮件，因此不能运行你的分身——但雇佣工作智能体时仍然可用。",
@@ -1115,7 +1115,8 @@
     "trust": "信任",
     "settingsOnly": "目前仅限设置。组织消息服务尚不存在，所以这里的密钥不会启动任何连接，也不会发送或接收任何内容。它会保存好，等服务就绪后使用。",
     "noKeyWarning": "此项已开启但没有设置密钥，所以目前还没有队友能联系到你。",
-    "noKey": "无密钥"
+    "noKey": "无密钥",
+    "cloneNodeBlurb": "设置组织密钥后，你的队友就能给你的克隆节点发消息——也就是在你机器上运行的那份 Munder Difflin。每位队友都运行自己的一份，所以两个安装靠组织密钥找到彼此。"
   },
   "contextSection": {
     "loading": "稍等…",
@@ -2051,7 +2052,14 @@
     "agentFallback": "智能体",
     "degradedKimi": "{{name}} 正在没有钩子桥的情况下运行（{{error}}）。实时状态和操作员的工具闸门都无法到达它——暂停的智能体仍可运行工具。邮件仍会通过提醒送达。请重新启动该智能体重试。",
     "degradedProxy": "{{name}} 正在没有蜂巢事件的情况下运行：其代理桥在 {{n}} 次尝试后仍未绑定。本次会话的实时状态、成本和收件提醒都将无法工作。请重新启动该智能体重试。",
-    "degradedNoProtocol": "{{name}} 启动时没有蜂巢协议：{{reason}}。它不会知道自己有收件箱。"
+    "degradedNoProtocol": "{{name}} 启动时没有蜂巢协议：{{reason}}。它不会知道自己有收件箱。",
+    "noTerminalWinTried": "无法启动任何终端（已尝试：{{tried}}）。请安装 Windows Terminal，或确认 cmd.exe 在你的 PATH 中。",
+    "noTerminalWinNone": "在 PATH 中找不到任何终端（Windows Terminal、PowerShell 或 Command Prompt）。",
+    "noTerminalTried": "无法启动任何终端模拟器（已尝试：{{tried}}）。把 $TERMINAL 设为你使用的那个，或安装 x-terminal-emulator。",
+    "noTerminalNone": "在 PATH 中找不到任何终端模拟器。把 $TERMINAL 设为你使用的那个。",
+    "noTerminalUnsupported": "在 {{platform}} 上还不支持打开终端——文件夹路径不会复制到剪贴板，请自己打开终端并 cd 过去。",
+    "palaceInitialised": "记忆宫殿已初始化",
+    "palaceNotBuilt": "已安装——记忆宫殿尚未构建"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",
@@ -2161,5 +2169,107 @@
   "recentText": {
     "idle": "空闲",
     "live": "实时"
+  },
+  "weekly": {
+    "none": "未选择任何日期",
+    "everyDay": "每天 {{at}}",
+    "weekdays": "工作日 {{at}}",
+    "weekends": "周末 {{at}}",
+    "onDays": "{{days}} {{at}}",
+    "listSep": "、",
+    "days": {
+      "sun": "周日",
+      "mon": "周一",
+      "tue": "周二",
+      "wed": "周三",
+      "thu": "周四",
+      "fri": "周五",
+      "sat": "周六"
+    },
+    "initials": {
+      "sun": "日",
+      "mon": "一",
+      "tue": "二",
+      "wed": "三",
+      "thu": "四",
+      "fri": "五",
+      "sat": "六"
+    }
+  },
+  "triggerModes": {
+    "strict": "严格",
+    "strictBlurb": "任何内容进入蜂巢之前先问我。",
+    "allowAll": "全部允许",
+    "allowAllBlurb": "消息、指令和交流全部放行。",
+    "communicationOnly": "仅限交流",
+    "communicationOnlyBlurb": "闲聊直接放行；指令需要我批准。"
+  },
+  "engineStatus": {
+    "installed": "已安装",
+    "installsOnFirstRun": "首次运行时安装",
+    "notInstalled": "未安装",
+    "notInstallable": "{{name}} 未安装在这台电脑上，应用也没有它的安装程序，所以 {{godName}} 无法启动。请先安装它，然后点击“再次检查”。或者选择 Claude Code，它会在首次运行时自动安装。"
+  },
+  "setupTools": {
+    "uvWhy": "安装并运行 mempalace。一套独立的 Python 工具链——不会动你已有的任何 Python。",
+    "mempalaceWhy": "按语义回忆你的智能体学到的一切。没有它，它们仍会保存普通的 markdown 笔记，但无法按语义搜索。",
+    "gitWhy": "worktree 让智能体并行工作，不必争抢同一个 checkout；蜂巢也把自己的历史保存在 git 里。",
+    "nodeWhy": "运行通过 npm 安装的智能体引擎（OpenCode，以及在没有原生版本的机器上的 Claude Code）。",
+    "engineWhy": "智能体引擎——{{command}}。",
+    "mempalaceNote": "需要先安装 uv。",
+    "nodeNote": "当某个引擎需要时，应用会替你安装——无需手动操作。"
+  },
+  "mcpDescriptions": {
+    "sequentialThinking": "结构化的逐步推理草稿板。无 I/O，无密钥。",
+    "time": "当前时间与时区换算。",
+    "fetch": "获取一个 URL 并以 markdown 返回其内容（只读 HTTP GET）。",
+    "context7": "查询最新的库/框架文档。",
+    "filesystem": "仅在智能体工作区内读取/编辑文件（启动时限定在 cwd）。",
+    "git": "查看工作区仓库的 git status/log/diff（启动时限定在 cwd）。",
+    "githubToken": "读写 GitHub 的 issue、PR 和仓库。需要个人访问令牌。",
+    "db": "查询 SQL 数据库。需要连接字符串。",
+    "emailCalendar": "收发邮件并读写日历事件。需要账户凭据。",
+    "searchWithKey": "使用密钥的网页搜索。需要搜索服务商的 API 密钥。"
+  },
+  "integrationTemplates": {
+    "github": {
+      "secretLabel": "GitHub 个人访问令牌",
+      "secretHelp": "在 github.com/settings/tokens 创建细粒度或经典 PAT，并勾选你的 worker 需要的权限范围。"
+    },
+    "customRest": {
+      "secretLabel": "API 密钥 / 令牌",
+      "secretHelp": "将 baseUrl 指向任意 REST API。选择凭据的发送方式：Bearer 令牌、自定义请求头，或不发送。"
+    },
+    "linear": {
+      "secretLabel": "Linear API 密钥",
+      "secretHelp": "Linear → Settings → Security & access → Personal API keys。原样放在 Authorization 中发送（不加 \"Bearer\"）。每次调用都 POST 到 /graphql。"
+    },
+    "jira": {
+      "secretLabel": "Authorization 请求头（Basic …）",
+      "secretHelp": "Basic 认证：粘贴 \"Basic \" + base64(\"<email>:<api-token>\")。令牌在 id.atlassian.com → Security → API tokens。把 your-domain 换成你的 Atlassian 站点。"
+    },
+    "notion": {
+      "secretLabel": "Notion 内部集成令牌",
+      "secretHelp": "notion.so/my-integrations → Internal Integration Secret；把目标页面/数据库共享给它。每个请求还需要请求头 \"Notion-Version: 2022-06-28\"（worker 会在每次请求时发送）。"
+    },
+    "stripe": {
+      "secretLabel": "Stripe 密钥",
+      "secretHelp": "dashboard.stripe.com → Developers → API keys → Secret key（sk_live_/sk_test_）。建议使用受限密钥。请求体是 form 编码，不是 JSON。"
+    },
+    "confluence": {
+      "secretLabel": "Authorization 请求头（Basic …）",
+      "secretHelp": "Basic 认证：粘贴 \"Basic \" + base64(\"<email>:<api-token>\")（与 Jira 相同的 Atlassian 令牌）。把 your-domain 换成你的站点。"
+    },
+    "sentry": {
+      "secretLabel": "Sentry 认证令牌",
+      "secretHelp": "sentry.io → Settings → Auth Tokens。组织级路由会在路径中带上你的组织 slug，例如 /organizations/<org>/issues/。"
+    },
+    "hubspot": {
+      "secretLabel": "HubSpot 私有应用令牌",
+      "secretHelp": "HubSpot → Settings → Integrations → Private Apps → 创建应用 → Access token（权限范围 crm.objects.*）。"
+    },
+    "secretFallback": "密钥",
+    "labelPlaceholder": "例如 {{label}}（prod）",
+    "myApi": "我的 API"
   }
 }

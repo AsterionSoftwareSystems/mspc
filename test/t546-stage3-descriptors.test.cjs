@@ -102,7 +102,7 @@ async function pro() {
 }
 const lines = (tree) => Object.fromEntries(findAll(tree, (el) => el.props['data-automation-key']).map((row) => [row.props['data-automation-key'], findAll(row, (c) => typeof c.type === 'function' && c.type.name === 'AutomationRow')[0].props.line]));
 const fmtInterval = comp('ui', 'fmtInterval');
-const modeLabel = (mode) => STUBS['@shared/triggers'].TRIGGER_MODES.find((m) => m.value === mode).label;
+const modeLabel = (mode) => STUBS['@shared/triggers'].TRIGGER_MODES.find((m) => m.value === mode).labelKey; // t-590: the stub t returns the key
 
 test('every descriptor part is exactly what the automation\'s own fields give (nothing invented)', async () => {
   const L = lines((await pro()).tree);

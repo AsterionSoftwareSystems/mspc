@@ -31,6 +31,8 @@ const fs = require('node:fs');
 const loadTs = require('./load-ts.cjs');
 
 const { terminalCandidates, noTerminalMessage } = loadTs('src/shared/terminalLauncher.ts');
+// t-590: main builds the refusal with its own translator; English until the renderer says otherwise.
+const { mainT } = loadTs('src/main/i18n.ts');
 
 test('macOS keeps exactly what worked, and the folder stays an ARGUMENT there', () => {
   const mac = terminalCandidates('darwin', {});
@@ -67,10 +69,10 @@ test('no candidate is tried twice, however the environment names it', () => {
 
 test('a genuinely unsupported platform gets a NAMED refusal, not an empty list pretending to work', () => {
   assert.deepEqual(terminalCandidates('freebsd', {}), [], 'an unverified platform must not be guessed');
-  const msg = noTerminalMessage('freebsd', []);
+  const msg = noTerminalMessage('freebsd', [], mainT);
   assert.match(msg, /freebsd/, 'the refusal must name the platform it is refusing on');
   assert.ok(msg.length > 40, 'and say what to do instead');
-  assert.match(noTerminalMessage('linux', ['konsole', 'xterm']), /tried: konsole, xterm/,
+  assert.match(noTerminalMessage('linux', ['konsole', 'xterm'], mainT), /tried: konsole, xterm/,
     'on Linux the refusal must list what was actually attempted');
 });
 
@@ -152,8 +154,8 @@ test('the launch handler passes the untrusted folder as a discrete argv element 
 });
 
 test('Windows refusal, when it happens, names what was tried', () => {
-  assert.match(noTerminalMessage('win32', ['wt', 'powershell', 'cmd']), /tried: wt, powershell, cmd/);
-  assert.ok(noTerminalMessage('win32', []).length > 40, 'and the empty case still says something useful');
+  assert.match(noTerminalMessage('win32', ['wt', 'powershell', 'cmd'], mainT), /tried: wt, powershell, cmd/);
+  assert.ok(noTerminalMessage('win32', [], mainT).length > 40, 'and the empty case still says something useful');
 });
 
 test('macOS and Linux ignore the Windows `which` argument — behaviour is byte-identical', () => {

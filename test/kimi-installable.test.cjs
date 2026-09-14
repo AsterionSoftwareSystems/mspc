@@ -29,7 +29,7 @@ const loadTs = require('./load-ts.cjs');
 const { AGENT_PROVIDER_PRESETS, installInfoForProvider } = loadTs('src/shared/agentProvider.ts');
 const { toolCatalog } = loadTs('src/shared/toolCatalog.ts');
 const {
-  classifyEngineAvailability, engineBlocksOnboarding, engineAvailabilityBadge
+  classifyEngineAvailability, engineBlocksOnboarding, engineAvailabilityBadgeKey
 } = loadTs('src/shared/engineAvailability.ts');
 
 /** What tools:status reports for an engine that is NOT on this machine. */
@@ -44,7 +44,7 @@ test('a missing kimi is now installable, where it used to be a dead end', () => 
     const a = classifyEngineAvailability(missing('kimi', platform), 'kimi');
     assert.equal(a.state, 'installs-on-first-run', `${platform}: kimi still classifies as a dead end`);
     assert.equal(engineBlocksOnboarding(a), false, `${platform}: the wizard still refuses to continue with kimi`);
-    assert.equal(engineAvailabilityBadge(a), 'INSTALLS ON FIRST RUN');
+    assert.equal(engineAvailabilityBadgeKey(a), 'engineStatus.installsOnFirstRun');
   }
 });
 

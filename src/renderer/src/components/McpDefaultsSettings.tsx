@@ -27,6 +27,15 @@ const labelStyle: React.CSSProperties = {
   textTransform: 'uppercase'
 };
 
+/** t-590: each catalog entry's one-line description in the UI language, by id. The
+ *  catalog keeps the English (hire manifests read it); an id not listed here shows it. */
+const MCP_DESCRIPTION_KEYS: Record<string, string> = {
+  'sequential-thinking': 'mcpDescriptions.sequentialThinking', time: 'mcpDescriptions.time',
+  fetch: 'mcpDescriptions.fetch', context7: 'mcpDescriptions.context7', filesystem: 'mcpDescriptions.filesystem',
+  git: 'mcpDescriptions.git', 'github-token': 'mcpDescriptions.githubToken', db: 'mcpDescriptions.db',
+  'email-calendar': 'mcpDescriptions.emailCalendar', 'search-with-key': 'mcpDescriptions.searchWithKey'
+};
+
 export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {
   const { t } = useTranslation();
   const [note, setNote] = useState('');
@@ -103,7 +112,7 @@ export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {
                         }}>{entry.id}</code>
                       </span>
                       <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)', wordBreak: 'break-word' }}>
-                        {entry.description}
+                        {MCP_DESCRIPTION_KEYS[entry.id] ? t(MCP_DESCRIPTION_KEYS[entry.id]) : entry.description}
                       </span>
                     </div>
                     <button

@@ -15,6 +15,9 @@ const {
   normalizeWeekly, formatWeekly, formatMinute,
   nextWeeklyFireMs, previousWeeklyFireMs, weeklyDelayMs, WEEKLY_CATCHUP_MS
 } = loadTs('src/shared/weeklySchedule.ts');
+// t-590: formatWeekly takes the UI's translator; resolve against en.json the way i18next does.
+const EN = require('../src/renderer/src/i18n/locales/en.json');
+const enT = (k, v = {}) => k.split('.').reduce((o, p) => o[p], EN).replace(/\{\{(\w+)\}\}/g, (_, n) => v[n]);
 
 /** Local-time helper: these tests run under TZ=UTC (set below), so a local
  *  construction and a UTC one agree except in the DST block, which sets its own. */
@@ -32,11 +35,11 @@ test('normalizeWeekly sorts, de-dupes and rejects nonsense', () => {
 });
 
 test('formatWeekly names the common sets rather than listing them', () => {
-  assert.equal(formatWeekly({ days: [0, 1, 2, 3, 4, 5, 6], minute: 540 }), 'every day at 09:00');
-  assert.equal(formatWeekly({ days: [1, 2, 3, 4, 5], minute: 540 }), 'weekdays at 09:00');
-  assert.equal(formatWeekly({ days: [0, 6], minute: 630 }), 'weekends at 10:30');
-  assert.equal(formatWeekly({ days: [1, 4], minute: 870 }), 'Mon, Thu at 14:30');
-  assert.equal(formatWeekly({ days: [], minute: 0 }), 'no days picked');
+  assert.equal(formatWeekly({ days: [0, 1, 2, 3, 4, 5, 6], minute: 540 }, enT), 'every day at 09:00');
+  assert.equal(formatWeekly({ days: [1, 2, 3, 4, 5], minute: 540 }, enT), 'weekdays at 09:00');
+  assert.equal(formatWeekly({ days: [0, 6], minute: 630 }, enT), 'weekends at 10:30');
+  assert.equal(formatWeekly({ days: [1, 4], minute: 870 }, enT), 'Mon, Thu at 14:30');
+  assert.equal(formatWeekly({ days: [], minute: 0 }, enT), 'no days picked');
   assert.equal(formatMinute(0), '00:00');
   assert.equal(formatMinute(1439), '23:59');
 });
