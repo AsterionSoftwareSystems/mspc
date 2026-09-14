@@ -2027,5 +2027,40 @@
     "degradedKimi": "{{name}} is running WITHOUT its hook bridge ({{error}}). Live status and the operator's tool gate will not reach it — a paused agent can still run tools. Mail still arrives through the nudge. Respawn the agent to try again.",
     "degradedProxy": "{{name}} is running without hive events: its proxy bridge did not bind after {{n}} attempts. Live status, cost and inbox wake will not work for this session. Respawn the agent to try again.",
     "degradedNoProtocol": "{{name}} started WITHOUT the hive protocol: {{reason}}. It will not know it has an inbox."
+  },
+  "hivePicker": {
+    "title": "SELECT A HARNESS CONFIG",
+    "introLead": "A ",
+    "introTerm": "harness config",
+    "introRest": " is the folder where the app keeps everything for one workspace — its settings, your agents and their memory, tasks, triggers, and history. Each config is separate and self-contained, so you can run different setups side by side. Open the one you were working in, switch to another, or start a new one.",
+    "lockedTitle": "HIVE LOCKED",
+    "current": "CURRENT",
+    "recent": "RECENT",
+    "switchRow": "switch →",
+    "openingRow": "opening…",
+    "momentAgo": "a moment ago",
+    "justNow": "just now",
+    "minutesAgo": "{{n}}m ago",
+    "hoursAgo": "{{n}}h ago",
+    "daysAgo": "{{n}}d ago",
+    "heldLegacy": "This hive is already open in {{app}} (pid {{pid}}).",
+    "heldBy": "This hive is already open in {{who}} v{{version}} (pid {{pid}} on {{host}}, since {{since}}).",
+    "devInstance": "a dev/isolated instance",
+    "openFailed": "Could not open that folder.",
+    "quit": "quit",
+    "openAnother": "open another hive",
+    "tryAgain": "try again",
+    "open": "open",
+    "switchTitle": "Switch to {{name}} (reloads the app)",
+    "opening": "Opening {{name}} — the app will reload…",
+    "openExisting": "open existing config…",
+    "createNew": "create new config…"
+  },
+  "booting": {
+    "title": "CLOCKING IN",
+    "settling": "{{godName}} is settling into the corner office and getting the floor ready. Hang tight…"
+  },
+  "credits": {
+    "title": "Credits"
   }
 }

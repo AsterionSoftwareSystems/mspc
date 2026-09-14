@@ -2027,5 +2027,40 @@
     "degradedKimi": "{{name}} está corriendo SIN su puente de hooks ({{error}}). El estado en vivo y el control de herramientas del operador no le van a llegar — un agente en pausa igual puede usar herramientas. El correo sigue llegando por el aviso. Volvé a levantar el agente para reintentar.",
     "degradedProxy": "{{name}} está corriendo sin eventos de la colmena: su puente proxy no se conectó después de {{n}} intentos. El estado en vivo, el costo y el aviso de bandeja no van a funcionar en esta sesión. Volvé a levantar el agente para reintentar.",
     "degradedNoProtocol": "{{name}} arrancó SIN el protocolo de la colmena: {{reason}}. No va a saber que tiene una bandeja de entrada."
+  },
+  "hivePicker": {
+    "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",
+    "introLead": "Una ",
+    "introTerm": "configuración de harness",
+    "introRest": " es la carpeta donde la app guarda todo lo de un espacio de trabajo: su configuración, tus agentes y su memoria, las tareas, los disparadores y el historial. Cada configuración es independiente, así que podés tener distintos entornos lado a lado. Abrí la que estabas usando, cambiá a otra o empezá una nueva.",
+    "lockedTitle": "COLMENA BLOQUEADA",
+    "current": "ACTUAL",
+    "recent": "RECIENTES",
+    "switchRow": "cambiar →",
+    "openingRow": "abriendo…",
+    "momentAgo": "hace un momento",
+    "justNow": "recién",
+    "minutesAgo": "hace {{n}} min",
+    "hoursAgo": "hace {{n}} h",
+    "daysAgo": "hace {{n}} d",
+    "heldLegacy": "Esta colmena ya está abierta en {{app}} (pid {{pid}}).",
+    "heldBy": "Esta colmena ya está abierta en {{who}} v{{version}} (pid {{pid}} en {{host}}, desde {{since}}).",
+    "devInstance": "una instancia de desarrollo/aislada",
+    "openFailed": "No se pudo abrir esa carpeta.",
+    "quit": "salir",
+    "openAnother": "abrir otra colmena",
+    "tryAgain": "reintentar",
+    "open": "abrir",
+    "switchTitle": "Cambiar a {{name}} (recarga la app)",
+    "opening": "Abriendo {{name}} — la app se va a recargar…",
+    "openExisting": "abrir una configuración existente…",
+    "createNew": "crear una configuración nueva…"
+  },
+  "booting": {
+    "title": "FICHANDO",
+    "settling": "{{godName}} se está acomodando en la oficina de la esquina y preparando el piso. Aguantá un toque…"
+  },
+  "credits": {
+    "title": "Créditos"
   }
 }

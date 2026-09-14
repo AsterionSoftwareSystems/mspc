@@ -2027,5 +2027,40 @@
     "degradedKimi": "{{name}} 正在没有钩子桥的情况下运行（{{error}}）。实时状态和操作员的工具闸门都无法到达它——暂停的智能体仍可运行工具。邮件仍会通过提醒送达。请重新启动该智能体重试。",
     "degradedProxy": "{{name}} 正在没有蜂巢事件的情况下运行：其代理桥在 {{n}} 次尝试后仍未绑定。本次会话的实时状态、成本和收件提醒都将无法工作。请重新启动该智能体重试。",
     "degradedNoProtocol": "{{name}} 启动时没有蜂巢协议：{{reason}}。它不会知道自己有收件箱。"
+  },
+  "hivePicker": {
+    "title": "选择一个 HARNESS 配置",
+    "introLead": "所谓",
+    "introTerm": "harness 配置",
+    "introRest": "，就是应用为一个工作区保存一切的文件夹——它的设置、你的智能体及其记忆、任务、触发器和历史。每个配置彼此独立、自成一体，所以你可以并排运行不同的配置。打开你之前在用的那个、切换到另一个，或者新建一个。",
+    "lockedTitle": "蜂巢已锁定",
+    "current": "当前",
+    "recent": "最近",
+    "switchRow": "切换 →",
+    "openingRow": "正在打开…",
+    "momentAgo": "刚才",
+    "justNow": "刚刚",
+    "minutesAgo": "{{n}} 分钟前",
+    "hoursAgo": "{{n}} 小时前",
+    "daysAgo": "{{n}} 天前",
+    "heldLegacy": "此蜂巢已在 {{app}} 中打开（pid {{pid}}）。",
+    "heldBy": "此蜂巢已在 {{who}} v{{version}} 中打开（{{host}} 上的 pid {{pid}}，自 {{since}} 起）。",
+    "devInstance": "一个开发/隔离实例",
+    "openFailed": "无法打开该文件夹。",
+    "quit": "退出",
+    "openAnother": "打开另一个蜂巢",
+    "tryAgain": "重试",
+    "open": "打开",
+    "switchTitle": "切换到 {{name}}（会重新加载应用）",
+    "opening": "正在打开 {{name}}——应用将重新加载…",
+    "openExisting": "打开现有配置…",
+    "createNew": "新建配置…"
+  },
+  "booting": {
+    "title": "打卡上班",
+    "settling": "{{godName}} 正在角落办公室安顿下来，准备好整层楼。稍等一下…"
+  },
+  "credits": {
+    "title": "致谢"
   }
 }

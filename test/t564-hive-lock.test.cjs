@@ -381,7 +381,14 @@ function loadJsx(file, stubs) {
   return mod.exports;
 }
 
+// t-590: HivePicker speaks through i18n now. Resolve its keys against en.json (with {{var}}
+// interpolation), so these assertions keep checking the real English words the user reads.
+const EN = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
+const enT = (k, o = {}) => String(k.split('.').reduce((n, p) => (n == null ? n : n[p]), EN) ?? k)
+  .replace(/\{\{(\w+)\}\}/g, (_, v) => (v in o ? String(o[v]) : `{{${v}}}`));
 const PASSTHROUGH_STUBS = {
+  'react-i18next': { useTranslation: () => ({ t: enT }) },
+  '@shared/fork': loadTs('src/shared/fork.ts'),
   './PixelPanel': { PixelPanel: (p) => React.createElement('div', { 'data-panel-title': p.title }, p.children) },
   './PixelButton': { PixelButton: (p) => React.createElement('button', { onClick: p.onClick, disabled: p.disabled }, p.children) },
   './Icon': { Icon: () => null }

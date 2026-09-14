@@ -1,9 +1,12 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import type { HarnessConfig } from '@/store/config';
 import type { HiveOpenGate } from '@shared/hiveLock';
+import { FORK_NAME } from '@shared/fork';
 
 export interface HivePickerProps {
   config: HarnessConfig;
@@ -17,28 +20,30 @@ export interface HivePickerProps {
   onRetryLock?: () => void;
 }
 
-/** ms → "just now" / "3m ago" / … — plain, no i18n (this component has none yet). */
-function relativeTime(iso: string, now = Date.now()): string {
+/** ms → "just now" / "3m ago" / … in the UI language. */
+function relativeTime(iso: string, t: TFunction, now = Date.now()): string {
   const ms = now - Date.parse(iso);
-  if (!Number.isFinite(ms) || ms < 0) return 'a moment ago';
+  if (!Number.isFinite(ms) || ms < 0) return t('hivePicker.momentAgo');
   const s = Math.floor(ms / 1000);
-  if (s < 60) return 'just now';
+  if (s < 60) return t('hivePicker.justNow');
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return t('hivePicker.minutesAgo', { n: m });
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return t('hivePicker.hoursAgo', { n: h });
+  return t('hivePicker.daysAgo', { n: Math.floor(h / 24) });
 }
 
 /** t-564: who currently holds the lock, in one line — the exact "app/pid/host/since"
  *  god asked for, worded per the design note §4. */
-function holderLine(gate: HiveOpenGate & { ok: false }): string {
+function holderLine(gate: HiveOpenGate & { ok: false }, t: TFunction): string {
   if (gate.reason === 'legacy-owner') {
-    return `This hive is already open in Michael Scott Paper Company (pid ${gate.pid}).`;
+    return t('hivePicker.heldLegacy', { app: FORK_NAME, pid: gate.pid });
   }
-  const who = gate.info.isolated ? 'a dev/isolated instance' : gate.info.appIdentity;
-  return `This hive is already open in ${who} v${gate.info.version} ` +
-    `(pid ${gate.info.pid} on ${gate.info.hostname}, since ${relativeTime(gate.info.startedAt)}).`;
+  const who = gate.info.isolated ? t('hivePicker.devInstance') : gate.info.appIdentity;
+  return t('hivePicker.heldBy', {
+    who, version: gate.info.version, pid: gate.info.pid, host: gate.info.hostname,
+    since: relativeTime(gate.info.startedAt, t)
+  });
 }
 
 // Set right before a hive SWITCH so App skips this picker once after the relaunch
@@ -59,6 +64,7 @@ function folderName(path: string): string {
  * every switch is a clean process restart (cheap here, before any work is live).
  */
 export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: HivePickerProps) {
+  const { t } = useTranslation();
   const current = config.harnessHome;
   const recents = (config.recentHives ?? []).filter((h) => h && h !== current);
   const [busy, setBusy] = useState<string | undefined>();
@@ -81,7 +87,7 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
       // Success never returns (the process relaunches). A return means an error.
       if (!res.ok) {
         window.localStorage.removeItem(SKIP_KEY);
-        setError(res.error ?? 'Could not open that folder.');
+        setError(res.error ?? t('hivePicker.openFailed'));
         setBusy(undefined);
       }
     } catch (e) {
@@ -109,13 +115,10 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
       padding: 32
     }}>
       <div style={{ width: 560, maxWidth: '94vw' }}>
-        <PixelPanel variant="dialog" title="SELECT A HARNESS CONFIG" noPadding>
+        <PixelPanel variant="dialog" title={t('hivePicker.title')} noPadding>
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <p style={{ margin: 0, fontSize: 12, lineHeight: '19px', color: 'var(--cth-ink-700)' }}>
-              A <strong>harness config</strong> is the folder where the app keeps everything for one
-              workspace — its settings, your agents and their memory, tasks, triggers, and history.
-              Each config is separate and self-contained, so you can run different setups side by side.
-              Open the one you were working in, switch to another, or start a new one.
+              {t('hivePicker.introLead')}<strong>{t('hivePicker.introTerm')}</strong>{t('hivePicker.introRest')}
             </p>
 
             {/* t-564: another app instance already has the current home's hive open —
@@ -130,21 +133,21 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Icon name="info" />
                   <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 10, color: 'var(--cth-ink-900)' }}>
-                    HIVE LOCKED
+                    {t('hivePicker.lockedTitle')}
                   </div>
                 </div>
                 <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>
-                  {holderLine(locked)}
+                  {holderLine(locked, t)}
                 </p>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                   <PixelButton variant="secondary" size="md" onClick={() => window.cth.confirmClose()}>
-                    quit
+                    {t('hivePicker.quit')}
                   </PixelButton>
                   <PixelButton variant="secondary" size="md" onClick={() => setDismissedLock(true)}>
-                    open another hive
+                    {t('hivePicker.openAnother')}
                   </PixelButton>
                   <PixelButton variant="primary" size="md" onClick={onRetryLock}>
-                    try again
+                    {t('hivePicker.tryAgain')}
                   </PixelButton>
                 </div>
               </div>
@@ -155,7 +158,7 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
             {current && !locked && (
               <div>
                 <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-500)', marginBottom: 4 }}>
-                  CURRENT
+                  {t('hivePicker.current')}
                 </div>
                 <div style={{
                   display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px',
@@ -172,7 +175,7 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
                     }}>{current}</div>
                   </div>
                   <PixelButton variant="primary" size="md" onClick={onOpenCurrent} disabled={!!busy}>
-                    open
+                    {t('hivePicker.open')}
                   </PixelButton>
                 </div>
               </div>
@@ -182,7 +185,7 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
             {recents.length > 0 && (
               <div>
                 <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-500)', marginBottom: 4 }}>
-                  RECENT
+                  {t('hivePicker.recent')}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
                   {recents.map((h) => (
@@ -190,7 +193,7 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
                       key={h}
                       onClick={() => openHive(h)}
                       disabled={!!busy}
-                      title={`Switch to ${h} (reloads the app)`}
+                      title={t('hivePicker.switchTitle', { name: h })}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
                         background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
@@ -209,7 +212,7 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
                         }}>{h}</div>
                       </div>
                       <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
-                        {busy === h ? 'opening…' : 'switch →'}
+                        {busy === h ? t('hivePicker.openingRow') : t('hivePicker.switchRow')}
                       </span>
                     </button>
                   ))}
@@ -226,7 +229,7 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
 
             {busy && (
               <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
-                Opening {folderName(busy)} — the app will reload…
+                {t('hivePicker.opening', { name: folderName(busy) })}
               </div>
             )}
 
@@ -235,12 +238,12 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <PixelButton variant="secondary" size="md" onClick={browse} disabled={!!busy}>
                 <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                  <Icon name="folder" /> open existing config…
+                  <Icon name="folder" /> {t('hivePicker.openExisting')}
                 </span>
               </PixelButton>
               <PixelButton variant="secondary" size="md" onClick={browse} disabled={!!busy}>
                 <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                  <Icon name="plus" /> create new config…
+                  <Icon name="plus" /> {t('hivePicker.createNew')}
                 </span>
               </PixelButton>
             </div>

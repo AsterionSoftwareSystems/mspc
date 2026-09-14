@@ -1,5 +1,6 @@
 import { CSSProperties } from 'react';
 import { FORK_NAME, UPSTREAM, ART_CREDIT } from '@shared/fork';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Credits — the in-app half of INVARIANT I1.
@@ -17,6 +18,7 @@ import { FORK_NAME, UPSTREAM, ART_CREDIT } from '@shared/fork';
  * translatable string that can.
  */
 export function CreditsSection() {
+  const { t } = useTranslation();
   // A REAL <a href>, with the navigation cancelled. The href is what makes the
   // URL observable: copyable, openable in a new tab, and visible to anything that
   // reads the DOM for links — a <span onClick> emits no URL at all. The click
@@ -39,7 +41,7 @@ export function CreditsSection() {
         fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
         color: 'var(--cth-ink-500)', textTransform: 'uppercase', marginBottom: 10
       }}>
-        Credits
+        {t('credits.title')}
       </div>
       <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
         <div style={{ marginBottom: 8 }}>

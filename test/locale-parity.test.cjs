@@ -198,8 +198,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1672 → 1708, 63 → 64 sections (t-590 slice 2b): the main process's own native strings —
   // menus, dialogs, notifications, the hook/degraded notices — in the new `mainUi` section
   // (+35), and the built-in standup's display label `schedulesSection.opsStandupLabel` (+1).
-  assert.equal(EN_KEYS.length, 1708, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 64, 'top-level sections');
+  // 1708 → 1737, 64 → 67 sections (t-590 slice 7a): the hive picker (it had no i18n at all),
+  // the new `hivePicker` section (+26), the booting card `booting.title/settling` (+2) and the Credits
+  // title `credits.title` (+1; the attribution lines stay verbatim).
+  assert.equal(EN_KEYS.length, 1737, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 67, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });
