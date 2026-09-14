@@ -548,7 +548,13 @@ export class HiveManager {
     if (this._lockHeldPid !== null) return { ok: true }; // already hold it this session
     let homeReal: string;
     try { homeReal = realpathSync(home); } catch { homeReal = home; }
-    const legacy = detectLegacyOwner(opts.legacyCfgDir, homeReal);
+    // Cutover RCA (2026-09-14): kind A only for an ISOLATED identity. A non-isolated (shared
+    // 'munder-difflin') MSPC's userData IS legacyCfgDir, so that SingletonLock is always OUR OWN
+    // (index.ts takes app.requestSingleInstanceLock() and quits without it: no other process of
+    // this identity can be running). Checking it made the packaged MSPC refuse its own hive:
+    // root() went null, no app-start reached log.jsonl, and the cutover rolled back. Kind B
+    // (owner.lock, below) still guards every case.
+    const legacy = opts.isolated ? detectLegacyOwner(opts.legacyCfgDir, homeReal) : null;
     if (legacy) {
       this._lockRefused = { ok: false, reason: 'legacy-owner', pid: legacy.pid };
       return this._lockRefused;

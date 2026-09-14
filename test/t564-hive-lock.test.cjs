@@ -487,3 +487,43 @@ test("CONTROL: the wiring regexes above are anchored to real, specific text — 
   const wrongShape = 'function bootstrapHiveServices(): void {\n  if (!hive.enabled()) return;\n  hive.ensureHive();';
   assert.doesNotMatch(wrongShape, /function bootstrapHiveServices\(\): HiveOpenGate \{[\s\S]{0,80}if \(hive\.holdsLock\(\)\) return \{ ok: true \};/);
 });
+
+// ─── Cutover RCA (2026-09-14): a non-isolated MSPC must never refuse its OWN hive ───
+
+test("CUTOVER RCA: a NON-isolated MSPC (userData == the legacy dir) is not refused by its OWN SingletonLock; root() stays usable", () => {
+  const dir = tmpDir('t564-self-');
+  const home = path.join(dir, 'home');
+  const cfgDir = path.join(dir, 'munder-difflin'); // our own userData AND legacyCfgDir, as in production
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(cfgDir, { recursive: true });
+  fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ harnessHome: home }));
+  fakeSingletonLock(cfgDir, os.hostname(), process.pid); // Chromium's own single-instance lock: US
+  const hive = hiveManagerAt(home);
+  const gate = hive.acquireLock({ legacyCfgDir: cfgDir, appIdentity: 'munder-difflin', isolated: false, version: '0.4.646' });
+  assert.deepEqual(gate, { ok: true }, 'our own SingletonLock is never a "legacy owner"');
+  assert.equal(hive.root(), path.join(home, 'hive'), 'the hive is usable, so app-start reaches log.jsonl');
+  assert.equal(hive.holdsLock(), true, 'kind B (owner.lock) was taken as usual');
+  hive.releaseLock();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('CUTOVER RCA CONTROL: the same fixture from an ISOLATED identity is still refused (kind A still guards isolated builds)', () => {
+  const dir = tmpDir('t564-self-ctl-');
+  const home = path.join(dir, 'home');
+  const cfgDir = path.join(dir, 'munder-difflin');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(cfgDir, { recursive: true });
+  fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify({ harnessHome: home }));
+  fakeSingletonLock(cfgDir, os.hostname(), process.pid);
+  const hive = hiveManagerAt(home);
+  const gate = hive.acquireLock({ legacyCfgDir: cfgDir, appIdentity: 'msp-company', isolated: true, version: '0.4.646' });
+  assert.deepEqual(gate, { ok: false, reason: 'legacy-owner', pid: process.pid });
+  assert.equal(hive.root(), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('CUTOVER RCA pin: the single-instance lock that makes the non-isolated skip safe is still taken, and the app quits without it', () => {
+  const idx = read('src/main/index.ts');
+  assert.match(idx, /const gotInstanceLock = app\.requestSingleInstanceLock\(\);\nif \(!gotInstanceLock\) \{\n\s+allowQuit = true;\n\s+app\.quit\(\);/);
+  assert.match(read('src/main/hive.ts'), /const legacy = opts\.isolated \? detectLegacyOwner\(opts\.legacyCfgDir, homeReal\) : null;/);
+});
