@@ -548,3 +548,16 @@ test('t588s S3c: the two new words and the corrected help text in all four local
     }
   }
 });
+
+/* ─────────────── Kelly on 507e86a: the same silent drop, webhook side ─────────────── */
+
+test("t588s S3d (Kelly on 507e86a): a held webhook whose row did not reach disk answers the error (null), never { pending: true } for a message that exists nowhere", () => {
+  const IDX = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
+  const a = IDX.indexOf('function handleWebhookMessage(');
+  assert.ok(a > 0, 'handleWebhookMessage');
+  const fn = IDX.slice(a, IDX.indexOf('\n}\n', a));
+  assert.match(fn, /const entry = appendTriggerHistoryChecked\(\{ \.\.\.base, decision: 'pending' \}\);\n\s+if \(!entry\) return null;\n\s+heldTokens\(\)\.set\(tokenHash, entry\.id\);/,
+    'the checked append, and null (the caller\'s error reply) before any token points at the row');
+  assert.ok(fn.indexOf('if (!entry) return null;') < fn.indexOf('return { token, pending: true };'), 'never pending without a row');
+  assert.match(fn, /if \(!dispatchWebhookWork\([\s\S]{0,200}\)\) return null;/, 'null is the same answer a failed dispatch already gives');
+});

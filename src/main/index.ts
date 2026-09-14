@@ -2097,7 +2097,11 @@ function handleWebhookMessage(msg: WebhookInbound, endpoint: WebhookEndpointRef)
   };
 
   if (!isAutoAllowed(mode, kind)) {
-    const entry = appendTriggerHistory({ ...base, decision: 'pending' });
+    // t-588s (Kelly on 507e86a): a held message whose row did not reach disk exists nowhere, and its
+    // token would later resolve to 'unknown'. Answer the caller's error instead (null, the same path as a
+    // failed dispatch), so the sender retries; heldTokens never points at a row that does not exist.
+    const entry = appendTriggerHistoryChecked({ ...base, decision: 'pending' });
+    if (!entry) return null;
     heldTokens().set(tokenHash, entry.id);
     persistHeldTokens();
     notifyTriggerHistoryUpdated();
