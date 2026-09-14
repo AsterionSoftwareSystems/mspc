@@ -124,6 +124,32 @@ async function puckRun() {
   })()`);
   const ring = () => ev("[...document.querySelectorAll('.act')].map((b) => ({ id: b.className.replace(/.*act-/, '').split(' ')[0], disabled: b.disabled, label: b.getAttribute('aria-label') }))");
   const faceAt = () => ev("(() => { const r = document.querySelector('.face').getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()");
+  const stage = () => ev("({ m: document.querySelector('.stage').dataset.mode, r: document.querySelector('.stage').dataset.result || '' })");
+  // t-598b/c: a POINTER cancel (a non-focusable puck gets no Escape): the ✕ shown while
+  // recording, then a right-click on the face. Each: nothing transcribed, back to idle.
+  // Run in both layouts — the compositor one (mode ar) is where the ✕ is needed.
+  const cancelPhase = async () => {
+    const out = [];
+    for (const how of ['button', 'contextmenu']) {
+      if (!(await ev("document.querySelector('.stage').classList.contains('open')"))) await ev("document.querySelector('.face').click()");
+      await sleep(300);
+      await ev("document.querySelector('.act-mic').click()");
+      await waitFor(async () => (await stage()).m === 'recording', 3000);
+      const shown = await ev(`(() => {
+        const c = document.querySelector('.cancel'); const r = c.getBoundingClientRect();
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const top = document.elementFromPoint(cx, cy);
+        return { display: getComputedStyle(c).display, topmost: !!top && (top === c || c.contains(top)), region: getComputedStyle(c).getPropertyValue('-webkit-app-region').trim(), label: c.getAttribute('aria-label'), inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, centre: [Math.round(cx), Math.round(cy)] };
+      })()`);
+      const before = calls.transcribe.length;
+      if (how === 'button') await ev("document.querySelector('.cancel').click()");
+      else await ev("document.querySelector('.face').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))");
+      await waitFor(async () => (await stage()).m === 'idle', 3000);
+      await sleep(1500); // a send would have reached main by now
+      out.push({ how, shown, mode: (await stage()).m, transcribed: calls.transcribe.length - before, displayAfter: await ev("getComputedStyle(document.querySelector('.cancel')).display") });
+    }
+    return out;
+  };
 
   if (mode === 'ar') {
     const closed = { face: await faceAt(), size: await ev('[window.innerWidth, window.innerHeight]') };
@@ -135,7 +161,8 @@ async function puckRun() {
       size: await ev('[window.innerWidth, window.innerHeight]'),
       acts: await ev("[...document.querySelectorAll('.act')].map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })")
     };
-    result({ doc, drag, ring: await ring(), focusable: win.isFocusable(), setExpanded: calls.setExpanded, closed, opened });
+    const cancels = await cancelPhase();
+    result({ doc, drag, ring: await ring(), focusable: win.isFocusable(), setExpanded: calls.setExpanded, closed, opened, cancels });
     return;
   }
 
@@ -164,7 +191,6 @@ async function puckRun() {
   await ev("document.querySelector('.act-mic').click()");
   // Wait on the puck's own state, never on its words (they are in the user's language):
   // recording, or an error result (whose note stays up 6 s — read it at once).
-  const stage = () => ev("({ m: document.querySelector('.stage').dataset.mode, r: document.querySelector('.stage').dataset.result || '' })");
   await waitFor(async () => { const s = await stage(); return s.m === 'recording' || s.r === 'error'; }, 3000);
   const recording = (await stage()).m === 'recording';
   if (recording) {
@@ -174,28 +200,10 @@ async function puckRun() {
   }
   const micNote = await note();
 
-  // t-598b: a POINTER cancel (a non-focusable puck gets no Escape): the ✕ shown while
-  // recording, then a right-click on the face. Each: nothing transcribed, back to idle.
-  const cancels = [];
+  let cancels = [];
   if (staplerOn && recording) {
     await sleep(2800); // the success flash closes the ring
-    for (const how of ['button', 'contextmenu']) {
-      if (!(await ev("document.querySelector('.stage').classList.contains('open')"))) await ev("document.querySelector('.face').click()");
-      await sleep(300);
-      await ev("document.querySelector('.act-mic').click()");
-      await waitFor(async () => (await stage()).m === 'recording', 3000);
-      const shown = await ev(`(() => {
-        const c = document.querySelector('.cancel'); const r = c.getBoundingClientRect();
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return { display: getComputedStyle(c).display, topmost: !!top && (top === c || c.contains(top)), region: getComputedStyle(c).getPropertyValue('-webkit-app-region').trim(), label: c.getAttribute('aria-label'), inWindow: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
-      })()`);
-      const before = calls.transcribe.length;
-      if (how === 'button') await ev("document.querySelector('.cancel').click()");
-      else await ev("document.querySelector('.face').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))");
-      await waitFor(async () => (await stage()).m === 'idle', 3000);
-      await sleep(1500); // a send would have reached main by now
-      cancels.push({ how, shown, mode: (await stage()).m, transcribed: calls.transcribe.length - before, displayAfter: await ev("getComputedStyle(document.querySelector('.cancel')).display") });
-    }
+    cancels = await cancelPhase();
   }
   result({ cancels, doc, drag, surface, net, ring: ringNow, hello: calls.hello, setExpanded: calls.setExpanded, video, screenshot: calls.screenshot, screenNote, recording, transcribe: calls.transcribe, micNote, perms: calls.perms });
 }

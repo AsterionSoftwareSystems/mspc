@@ -15,8 +15,10 @@
  */
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const S = require('./load-ts.cjs')('src/shared/stapler.ts');
 
 const electronBin = require('electron');
 const fixture = path.join(__dirname, 'fixtures', 't589-stapler-puck-main.cjs');
@@ -56,21 +58,29 @@ for (const [mode, lang, dir] of [['on', 'en', 'ltr'], ['off', 'es-AR', 'ltr'], [
   });
 }
 
-test('t598b real window: a recording is cancelled with the pointer — the ✕ (shown only while recording) and a right-click on the face; nothing is transcribed', async () => {
-  const { res, out } = await get('on');
-  assert.ok(res && !res.error, `no RESULT; output:\n${out}`);
-  assert.deepStrictEqual(res.cancels.map((c) => c.how), ['button', 'contextmenu'], `the cancel phase did not run: ${JSON.stringify(res.cancels)}`);
-  for (const c of res.cancels) {
-    assert.deepStrictEqual(c.shown.display, 'block', `${c.how}: the ✕ is shown while recording`);
-    assert.strictEqual(c.shown.topmost, true, `${c.how}: nothing covers it`);
-    assert.strictEqual(c.shown.inWindow, true, `${c.how}: inside the open window`);
-    assert.strictEqual(c.shown.region, 'no-drag', `${c.how}: a click, not a drag`);
-    assert.strictEqual(c.shown.label, 'Cancel the recording');
-    assert.strictEqual(c.mode, 'idle', `${c.how}: back to idle`);
-    assert.strictEqual(c.transcribed, 0, `${c.how}: nothing reached the transcriber`);
-    assert.strictEqual(c.displayAfter, 'none', `${c.how}: the ✕ goes away`);
-  }
-});
+// t-598b in the app layout (mode on); t-598c also under the compositor (mode ar), the
+// non-focusable window where the ✕ is the only cancel besides a right-click.
+const AR_CANCEL = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/ar.json'), 'utf8')).stapler.cancel;
+for (const [mode, placement, label] of [['on', 'app', 'Cancel the recording'], ['ar', 'compositor', AR_CANCEL]]) {
+  test(`t598b/c real window (${placement}): a recording is cancelled with the pointer — the ✕ (shown only while recording) and a right-click on the face; nothing is transcribed`, async () => {
+    const { res, out } = await get(mode);
+    assert.ok(res && !res.error, `no RESULT; output:\n${out}`);
+    assert.deepStrictEqual(res.cancels.map((c) => c.how), ['button', 'contextmenu'], `the cancel phase did not run: ${JSON.stringify(res.cancels)}`);
+    const c0 = placement === 'compositor' ? S.PUCK_COLLAPSED / 2 : S.PUCK_EXPANDED / 2;
+    const [dx, dy] = S.PUCK_CANCEL_OFFSET[placement];
+    for (const c of res.cancels) {
+      assert.deepStrictEqual(c.shown.display, 'block', `${c.how}: the ✕ is shown while recording`);
+      assert.strictEqual(c.shown.topmost, true, `${c.how}: nothing covers it`);
+      assert.strictEqual(c.shown.inWindow, true, `${c.how}: inside the open window`);
+      assert.deepStrictEqual(c.shown.centre, [c0 + dx, c0 + dy], `${c.how}: where puckShape leaves it clickable`);
+      assert.strictEqual(c.shown.region, 'no-drag', `${c.how}: a click, not a drag`);
+      assert.strictEqual(c.shown.label, label, `${c.how}: labelled in the page's language`);
+      assert.strictEqual(c.mode, 'idle', `${c.how}: back to idle`);
+      assert.strictEqual(c.transcribed, 0, `${c.how}: nothing reached the transcriber`);
+      assert.strictEqual(c.displayAfter, 'none', `${c.how}: the ✕ goes away`);
+    }
+  });
+}
 
 test('t598 real window, compositor placement (ar): not focusable; the ring opens by a resize, the face stays in its corner, every button inside', async () => {
   const { res, out } = await get('ar');
