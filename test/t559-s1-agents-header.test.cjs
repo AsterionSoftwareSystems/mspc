@@ -361,6 +361,26 @@ test('Pro rail (t-596): the duplicate monitor/Agents item is gone; the AGENTES h
   assert.ok(html.includes('commandCenter.tabs.tasks'));
 });
 
+test('Pro rail (t-596): folding hides the nav sections but keeps the terminal item, the AGENTES header and the aria-controls region', () => {
+  const KEY = 'cth.fullscreen.navSectionsCollapsed';
+  // expanded (default localStorage returns null): the Work/Memory micro-labels render.
+  const open = sidebar('professional').html();
+  assert.ok(open.includes('fullscreenTerminal.navGroupWork'), 'the section group micro-labels show when expanded');
+  assert.ok(open.includes('fullscreenTerminal.commandCenter'), 'the Command center item is present');
+  // folded: localStorage says the sections are collapsed.
+  const orig = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (k) => (k === KEY ? '1' : null);
+  try {
+    const shut = sidebar('professional').html();
+    assert.ok(!shut.includes('fullscreenTerminal.navGroupWork'), 'the sections are hidden when folded');
+    assert.ok(shut.includes('fullscreenTerminal.commandCenter'), 'the terminal/Command center item stays');
+    assert.ok(shut.includes('id="cth-nav-sections"'), 'the aria-controls region container remains');
+    assert.ok(shut.includes('commandCenter.agentsPage.open'), 'the AGENTES header stays reachable when folded');
+  } finally {
+    globalThis.localStorage.getItem = orig;
+  }
+});
+
 /** The rail button whose label is `key` (the i18n stub renders keys). */
 const railItem = (tree, key) => findAll(tree, (n) => n.type === 'button' && [].concat(n.props.children).flat(Infinity).includes(key))[0];
 

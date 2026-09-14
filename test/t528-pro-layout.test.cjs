@@ -90,7 +90,9 @@ test('t528 C: the terminal rail button sits BEFORE RAIL_GROUPS.map, as the rail\
   const between = fsSrc.slice(markerIdx, mapIdx);
   assert.match(between, /onClick=\{\(\) => \{ if \(agent\.isGod\) openGodTab\('terminal'\); \}\}/,
     'god: jumps to CC\'s own terminal tab; non-god: a no-op, since that terminal is already showing');
-  assert.match(between, /<Icon name="terminal" \/> \{t\('commandCenter\.tabs\.terminal'\)\}/);
+  // t-596: the rail's own item is renamed via a RAIL-ONLY key (fullscreenTerminal.commandCenter);
+  // the shared commandCenter.tabs.terminal keeps naming Office's tab strip + the Pro agent card.
+  assert.match(between, /<Icon name="terminal" \/> \{t\('fullscreenTerminal\.commandCenter'\)\}/);
 });
 
 test('t528 C NEGATIVE CONTROL: without the isGod guard, the terminal button would redirect AWAY from a focused non-god agent', () => {

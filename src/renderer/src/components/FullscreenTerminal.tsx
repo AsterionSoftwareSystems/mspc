@@ -215,6 +215,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
   // OTHER subscriber must not start the shared 5s poll just for this.
   const railTasks = useHiveTasks(skin === 'professional');
   const railWaitingCount = railTasks.filter(waitsOnHuman).length;
+  const railRtl = useRtl(); // t-596: the nav-sections fold chevron mirrors in RTL
   // Owned HERE, not in Header, purely so the Esc handler below can see it:
   // Esc closing the dialog must not also throw you out of focus mode.
   // t-479: an id, not a boolean — the roster's quick edit opens ANY row's
@@ -526,6 +527,38 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
               display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
               padding: '8px 10px', borderBottom: '1px solid var(--cth-ink-300)'
             }}>
+              {/* t-596 (Nicolás's markup): the nav-sections fold toggle sits in the header,
+                  just left of the roster '‹'. While folded it carries the Inbox waiting-asks
+                  count, which is otherwise hidden away with the sections. The chevron points
+                  down when open and toward the collapsed content when shut (mirrored in RTL). */}
+              {sectionsCollapsed && railWaitingCount > 0 && (
+                <span
+                  aria-label={railWaitingCount === 1
+                    ? t('fullscreenTerminal.askMeWaitingAria', { count: railWaitingCount })
+                    : t('fullscreenTerminal.askMeWaitingAriaPlural', { count: railWaitingCount })}
+                  style={{
+                    minWidth: 16, height: 16, padding: '0 4px', marginInlineEnd: 4,
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    borderRadius: 'var(--cth-radius-pill, 999px)',
+                    background: 'var(--cth-coral)', color: 'var(--cth-on-accent)',
+                    fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 700, lineHeight: 1
+                  }}
+                >{railWaitingCount}</span>
+              )}
+              <button
+                onClick={toggleSections}
+                aria-expanded={!sectionsCollapsed}
+                aria-controls="cth-nav-sections"
+                title={sectionsCollapsed ? t('fullscreenTerminal.expandSections') : t('fullscreenTerminal.collapseSections')}
+                aria-label={sectionsCollapsed ? t('fullscreenTerminal.expandSections') : t('fullscreenTerminal.collapseSections')}
+                className="cth-hoverable"
+                style={{
+                  flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  width: 22, height: 22, padding: 0, marginInlineEnd: 4, background: 'transparent',
+                  border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
+                  color: 'var(--cth-ink-700)', fontSize: 12, lineHeight: 1
+                }}
+              >{sectionsCollapsed ? (railRtl ? '◂' : '▸') : '▾'}</button>
               <button
                 onClick={toggleRoster}
                 title={t('fullscreenTerminal.hideAgentList')}
@@ -569,37 +602,25 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   click); for anyone else, that agent's terminal is what
                   Header()+PtyTerminalView already renders, so the click is a
                   no-op rather than a redirect away from them. */}
-              {/* t-596: the terminal item and, pinned to its right, the fold toggle for the
-                  nav SECTIONS below (Work/Memory/Floor) — the terminal item and the AGENTES
-                  roster/DOCUMENTS are never folded. */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <button
-                  onClick={() => { if (agent.isGod) openGodTab('terminal'); }}
-                  className="cth-hoverable"
-                  style={{
-                    flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6,
-                    padding: '5px 6px', border: 'none', background: 'transparent',
-                    fontFamily: 'var(--cth-font-ui)', fontSize: 12, textAlign: 'left',
-                    color: 'var(--cth-ink-900)', cursor: 'pointer'
-                  }}
-                >
-                  <Icon name="terminal" /> {t('commandCenter.tabs.terminal')}
-                </button>
-                <button
-                  onClick={toggleSections}
-                  className="cth-hoverable"
-                  aria-pressed={sectionsCollapsed}
-                  aria-expanded={!sectionsCollapsed}
-                  title={sectionsCollapsed ? t('fullscreenTerminal.expandSections') : t('fullscreenTerminal.collapseSections')}
-                  aria-label={sectionsCollapsed ? t('fullscreenTerminal.expandSections') : t('fullscreenTerminal.collapseSections')}
-                  style={{
-                    flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                    width: 22, height: 22, padding: 0, background: 'transparent',
-                    border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
-                    color: 'var(--cth-ink-700)', fontSize: 12, lineHeight: 1
-                  }}
-                >{sectionsCollapsed ? '▸' : '▾'}</button>
-              </div>
+              {/* t-596: the rail's own 'terminal' item, renamed 'Command center' via a
+                  RAIL-ONLY key (fullscreenTerminal.commandCenter) — the shared
+                  commandCenter.tabs.terminal keeps naming Office's tab strip and the Pro
+                  agent-card label, untouched. */}
+              <button
+                onClick={() => { if (agent.isGod) openGodTab('terminal'); }}
+                className="cth-hoverable"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 6,
+                  width: '100%', padding: '5px 6px', border: 'none', background: 'transparent',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 12, textAlign: 'left',
+                  color: 'var(--cth-ink-900)', cursor: 'pointer'
+                }}
+              >
+                <Icon name="terminal" /> {t('fullscreenTerminal.commandCenter')}
+              </button>
+              {/* t-596: the nav SECTIONS (Work/Memory/Floor). The fold toggle lives in the
+                  sidebar header (next to the roster '‹'); it controls this region by id. */}
+              <div id="cth-nav-sections">
               {!sectionsCollapsed && RAIL_GROUPS.map(({ labelKey, keys }) => {
                 const items = GLOBAL_NAV_TABS
                   .filter((tb) => keys.includes(tb.key))
@@ -664,6 +685,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
           {skin === 'professional' ? (

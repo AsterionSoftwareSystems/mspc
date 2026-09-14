@@ -39,6 +39,17 @@ test('t596: a remembered per-viewer toggle folds the nav sections', () => {
   assert.match(rail, /onClick=\{toggleSections\}/);
   // it is a SEPARATE control from the whole-sidebar roster collapse
   assert.notEqual('cth.fullscreen.navSectionsCollapsed', 'cth.fullscreen.rosterCollapsed');
+  // the chevron is a disclosure control: aria-expanded + aria-controls (never aria-pressed),
+  // pointing at the region it folds.
+  assert.match(rail, /aria-expanded=\{!sectionsCollapsed\}\s*aria-controls="cth-nav-sections"/);
+  assert.doesNotMatch(rail, /aria-pressed=\{sectionsCollapsed\}/, 'a disclosure uses aria-expanded, not aria-pressed');
+  assert.match(rail, /<div id="cth-nav-sections">/, 'the folded region is identified for aria-controls');
+  // it sits in the sidebar header, next to the roster collapse '‹' (Nicolás's markup)…
+  const header = rail.slice(rail.indexOf("justifyContent: 'flex-end'"), rail.indexOf("openGodTab('terminal')"));
+  assert.match(header, /onClick=\{toggleSections\}[\s\S]*onClick=\{toggleRoster\}/, 'the fold toggle is in the header, left of the roster ‹');
+  // …the chevron mirrors in RTL, and while folded it carries the Inbox waiting-asks count.
+  assert.match(rail, /sectionsCollapsed \? \(railRtl \? '◂' : '▸'\) : '▾'/);
+  assert.match(rail, /sectionsCollapsed && railWaitingCount > 0 &&/, 'the waiting-asks count shows on the toggle while folded');
 });
 
 test('t596: only the section groups are folded — the terminal item, AGENTES roster and DOCUMENTS are not', () => {
@@ -70,20 +81,26 @@ test('t596: the Inbox rail item takes the tray icon via a rail-only override, le
   assert.match(rail, /Icon name=\{tb\.key === 'human' \? 'floor' : tb\.icon\}/);
 });
 
-// ── 4. the terminal rename ────────────────────────────────────────────────────
-test('t596: the rail label commandCenter.tabs.terminal is renamed "Command center" / "Centro de comandos"', () => {
-  assert.equal(locale('en').commandCenter.tabs.terminal, 'Command center');
-  assert.equal(locale('es-AR').commandCenter.tabs.terminal, 'Centro de comandos');
-  // ar/zh get real translations too (the arabic/chinese completeness tests forbid the
-  // English source), each different from en and from the old "terminal" wording.
-  assert.equal(locale('ar').commandCenter.tabs.terminal, 'مركز القيادة');
-  assert.equal(locale('zh-CN').commandCenter.tabs.terminal, '指挥中心');
+// ── 4. the terminal rename — RAIL-ONLY key (Office's tab strip + Pro agent card untouched) ──
+test('t596: the rail is renamed via fullscreenTerminal.commandCenter; the shared commandCenter.tabs.terminal is unchanged', () => {
+  // The RAIL uses its own key and renders it (FullscreenTerminal.tsx).
+  assert.match(rail, /<Icon name="terminal" \/> \{t\('fullscreenTerminal\.commandCenter'\)\}/);
+  assert.equal(locale('en').fullscreenTerminal.commandCenter, 'Command center');
+  assert.equal(locale('es-AR').fullscreenTerminal.commandCenter, 'Centro de comandos');
+  // ar/zh get real translations (the arabic/chinese completeness tests forbid the English source).
+  assert.equal(locale('ar').fullscreenTerminal.commandCenter, 'مركز القيادة');
+  assert.equal(locale('zh-CN').fullscreenTerminal.commandCenter, '指挥中心');
   for (const l of ['es-AR', 'ar', 'zh-CN']) {
-    assert.notEqual(locale(l).commandCenter.tabs.terminal, locale('en').commandCenter.tabs.terminal, `${l} is translated`);
+    assert.notEqual(locale(l).fullscreenTerminal.commandCenter, locale('en').fullscreenTerminal.commandCenter, `${l} is translated`);
   }
-  // the Office skin's own sidebar.terminal label is a DIFFERENT key, untouched.
-  assert.equal(locale('en').sidebar.terminal, 'terminal');
-  assert.equal(locale('ar').sidebar.terminal, 'الطرفية', 'Office/sidebar terminal keeps its real translation');
+  // The SHARED key (Office's tab strip CC:480 + the Pro agent-card label CC:1239) is reverted
+  // to 'terminal' in every locale — no Office regression.
+  assert.equal(locale('en').commandCenter.tabs.terminal, 'terminal');
+  assert.equal(locale('es-AR').commandCenter.tabs.terminal, 'terminal');
+  assert.equal(locale('ar').commandCenter.tabs.terminal, 'الطرفية');
+  assert.equal(locale('zh-CN').commandCenter.tabs.terminal, '终端');
+  // the rail no longer draws the shared key.
+  assert.doesNotMatch(rail, /t\('commandCenter\.tabs\.terminal'\)/);
 });
 
 test('t596: the fold toggle has its own i18n label in every locale', () => {
