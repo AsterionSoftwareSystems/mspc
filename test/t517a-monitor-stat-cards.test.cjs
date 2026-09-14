@@ -159,6 +159,10 @@ const PRE_T517A_SHA256 = '7c47ae10bd1f633eaf8a30edeb1667c887671d9d6756861543f1f1
 
 function reconstructPreT517a(source) {
   let s = source;
+  // R14 (t-588, Dwight's QA B4/B5/B7/B12, newest of all): the two new top-of-file
+  // type-only imports (TFunction for relativeTime/inboxWho, AgentCharacterName for
+  // the avatar) go back out — they didn't exist before this round of fixes.
+  s = s.replace("import type { TFunction } from 'i18next';\n", '').replace("import type { AgentCharacterName } from '@/scene/office/characterNames';\n", '');
   // R13 (t-588 stage 2a, Kelly's QA note, newest of all): FloorTab's godName fallback
   // goes back to its old hardcoded English literal (t-590 slice 1 translated the other
   // 9 sites; this one, in a file t-590 doesn't own, waited for t-588's own next commit).

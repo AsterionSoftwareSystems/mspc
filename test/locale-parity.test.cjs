@@ -179,7 +179,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // and the file chip's honest-heuristic hover hint, `inboxScreen.fileMentionHint` (+2, same section).
   // 1598 → 1600 (t-588, Nicolás's left-queue-list layout): the two section micro-labels
   // over the left column, `inboxScreen.sectionForYou/sectionEveryone` (+2, same section).
-  assert.equal(EN_KEYS.length, 1600, 'the key count is pinned so a silent gain or loss is visible');
+  // 1600 → 1607 (t-588, Dwight's QA B4/B5/B7/B12): the repeat-count badge + its hover hint,
+  // the translated 'broadcast' word, the 3-bucket relative-time strings, and the
+  // non-counted "show more" fallback for a clamp with no real newlines to count
+  // (+7: showMore/broadcast/timeJustNow/timeAgo/timeIn/repeatCount/repeatHint, same section).
+  assert.equal(EN_KEYS.length, 1607, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 59, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

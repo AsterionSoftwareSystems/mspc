@@ -240,6 +240,27 @@ export interface SpawnInjection {
 
 const HOP_CAP = 12;
 
+/** t-588 (Kelly's review nit): routedMessagesFeed()'s cold-poll concurrency cap —
+ *  a floor with no prior cache runs this many file reads at once instead of
+ *  firing every one of them (potentially thousands) as a single unbounded
+ *  Promise.all, which pressures the libuv fs thread pool for no real benefit
+ *  once past a modest number in flight. */
+const ROUTED_READ_CONCURRENCY = 32;
+
+/** Run `tasks` with at most `limit` in flight at once, each awaited to
+ *  completion before that slot picks up its next task. Plain worker-pool
+ *  shape — no library, matching this file's existing no-new-dependency norm. */
+async function runLimited(tasks: Array<() => Promise<void>>, limit: number): Promise<void> {
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
+    while (i < tasks.length) {
+      const task = tasks[i++];
+      await task();
+    }
+  });
+  await Promise.all(workers);
+}
+
 function sleepSync(ms: number): void {
   const sab = new SharedArrayBuffer(4);
   Atomics.wait(new Int32Array(sab), 0, 0, ms);
@@ -2408,7 +2429,17 @@ export class HiveManager {
     try { owners = readdirSync(agentsDir).filter((id) => !id.startsWith('.') && existsSync(this.agentDir(id))); }
     catch { return []; }
 
-    const reads: Promise<void>[] = [];
+    // Kelly's review of the first cut, both nits folded in here:
+    // (a) every id this listing pass actually sees is tracked in `seen`; any
+    //     cached id NOT in it (its owner agent was deleted, or every copy of
+    //     that message was pruned) is evicted below, so a removed agent's
+    //     messages don't linger in the feed until the next app restart.
+    // (b) new reads are queued as thunks and run through `runLimited`
+    //     (ROUTED_READ_CONCURRENCY at a time) rather than as one unbounded
+    //     Promise.all — kinder to the fs thread pool on a cold poll over a
+    //     large, never-before-seen history (thousands of ids at once).
+    const seen = new Set<string>();
+    const pending: Array<() => Promise<void>> = [];
     for (const owner of owners) {
       const base = this.agentDir(owner);
       for (const dir of [join(base, 'inbox'), join(base, 'inbox', '.done'), join(base, 'outbox'), join(base, 'outbox', '.sent')]) {
@@ -2417,14 +2448,18 @@ export class HiveManager {
         for (const name of names) {
           if (!name.endsWith('.json')) continue;
           const id = name.slice(0, -'.json'.length);
+          seen.add(id);
           if (this.routedMessageCache.has(id)) continue; // t-588: the whole point — never re-read a known id
-          reads.push(this.readMessageFile(join(dir, name)).then((msg) => {
+          const path = join(dir, name);
+          pending.push(async () => {
+            const msg = await this.readMessageFile(path);
             if (msg) this.routedMessageCache.set(id, msg);
-          }));
+          });
         }
       }
     }
-    if (reads.length > 0) await Promise.all(reads);
+    if (pending.length > 0) await runLimited(pending, ROUTED_READ_CONCURRENCY);
+    for (const id of this.routedMessageCache.keys()) if (!seen.has(id)) this.routedMessageCache.delete(id);
 
     const out = [...this.routedMessageCache.values()];
     out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));

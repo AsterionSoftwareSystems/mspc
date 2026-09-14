@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import type { AgentCharacterName } from '@/scene/office/characterNames';
 import { PixelPanel } from './PixelPanel';
 import { PixelBadge } from './PixelBadge';
 import { PixelButton } from './PixelButton';
@@ -2013,8 +2015,14 @@ const ACT_LABEL_KEY: Record<RoutedMsg['act'], string> = {
   request: 'inboxScreen.actRequest', inform: 'inboxScreen.actInform', propose: 'inboxScreen.actPropose',
   query: 'inboxScreen.actQuery', agree: 'inboxScreen.actAgree', refuse: 'inboxScreen.actRefuse', done: 'inboxScreen.actDone'
 };
-/** A message card's body is clamped to this many lines before "Show N more lines". */
+/** A message card's body is clamped to this many lines before "Show more". */
 const FEED_CLAMP_LINES = 4;
+/** t-588 (Dwight's QA B7): a body with no newlines at all — one long paragraph —
+ *  still needs clamping; a `\n`-count alone never triggers for it. Past this many
+ *  characters the CSS clamp below applies even with zero real line breaks. A
+ *  rough proxy for "probably wraps past FEED_CLAMP_LINES lines at this card's
+ *  width/font", not a measurement — disclosed, not pretended precise. */
+const FEED_CLAMP_CHARS = 320;
 /** t-588 stage 2a: files a message MENTIONS, not attaches — this hive has no
  *  attachment field, so a backtick-quoted, extension-bearing token in the body
  *  (the way every agent already writes a path in a message, per hive/PROTOCOL.md
@@ -2029,6 +2037,60 @@ function filesMentionedIn(body: string): string[] {
   return out;
 }
 
+/** t-588 (Dwight's QA B4): the SAME message repeated back-to-back — the hourly
+ *  ops standup is the common case, dozens of identical copies — reads as one
+ *  card + a "N×" count instead of N separate cards. Grouped by identical
+ *  (from,to,subject,body) CONSECUTIVE in the already-sorted (newest-first) feed
+ *  ONLY: two messages that happen to share text days apart, with unrelated
+ *  traffic between them, are never merged. */
+interface GroupedRoutedMsg extends RoutedMsg { count: number }
+function groupRepeats(messages: RoutedMsg[]): GroupedRoutedMsg[] {
+  const out: GroupedRoutedMsg[] = [];
+  for (const m of messages) {
+    const last = out[out.length - 1];
+    if (last && last.from === m.from && last.to === m.to && last.subject === m.subject && last.body === m.body) {
+      last.count += 1;
+    } else {
+      out.push({ ...m, count: 1 });
+    }
+  }
+  return out;
+}
+
+/** t-588 (Dwight's QA B12): a card's own relative time, exact moment on hover.
+ *  Same 3-bucket shape as SchedulesSection.tsx's relTime — not imported: that
+ *  file has JSX, and importing from it would need a new stub entry in every
+ *  one of this panel's ~54 test harnesses (see InboxScreen's own doc comment
+ *  on why this file never imports a new sibling component). */
+function relativeTime(iso: string, t: TFunction): string {
+  const then = new Date(iso).getTime();
+  if (!isFinite(then)) return '';
+  const ms = Date.now() - then;
+  const a = Math.abs(ms);
+  if (a < 45_000) return t('inboxScreen.timeJustNow');
+  const mins = Math.round(a / 60_000);
+  const unit = mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
+  return ms >= 0 ? t('inboxScreen.timeAgo', { unit }) : t('inboxScreen.timeIn', { unit });
+}
+
+/** t-588 (Dwight's QA B5): a card showed the raw id ("scheduler", "jim-mtyxh9fm")
+ *  for from/to instead of a display name + avatar. 'broadcast' gets its own
+ *  translated word (never a name lookup); 'human'/'god' — the routing aliases
+ *  hive.ts's resolveTo() maps to the real god agent, and the id a message can
+ *  still be addressed to/from even after routing — resolve to that agent's own
+ *  name, same as everywhere else on screen. Falls back to the raw id only for
+ *  something truly unresolvable (an archived-and-purged agent, a typo/renamed
+ *  id) — never a blank. */
+function inboxWho(id: string, agents: Agent[], restorable: Agent[], t: TFunction): { name: string; character: AgentCharacterName | null } {
+  if (id === 'broadcast') return { name: t('inboxScreen.broadcast'), character: null };
+  if (id === 'human' || id === 'god') {
+    const god = agents.find((a) => a.isGod) ?? restorable.find((a) => a.isGod);
+    if (god) return { name: god.name, character: god.character };
+  }
+  const found = agents.find((a) => a.id === id) ?? restorable.find((a) => a.id === id);
+  return { name: found?.name ?? id, character: found?.character ?? null };
+}
+
 /** t-588 (Kelly's testing note on 8e551fc): one message's card, pulled out of
  *  RoutedMessagesFeed as its OWN pure function — no hooks, no effects, just
  *  props → JSX — specifically so a test can renderToStaticMarkup it directly
@@ -2036,12 +2098,23 @@ function filesMentionedIn(body: string): string[] {
  *  behaviour (from, the act chip, "→ to", the needs-reply gate, the clamp, the
  *  file chips) instead of pinning it by source-text regex. `open`/`onExpand`
  *  are lifted to the feed (the `expanded` Set is shared across every card). */
-function RoutedMessageCard({ m, open, onExpand }: { m: RoutedMsg; open: boolean; onExpand: () => void }) {
+function RoutedMessageCard({ m, open, onExpand, fromWho, toWho }: {
+  m: GroupedRoutedMsg; open: boolean; onExpand: () => void;
+  fromWho: { name: string; character: AgentCharacterName | null }; toWho: { name: string; character: AgentCharacterName | null };
+}) {
   const { t } = useTranslation();
-  const lines = m.body.split('\n');
-  const clamped = !open && lines.length > FEED_CLAMP_LINES;
-  const shown = clamped ? lines.slice(0, FEED_CLAMP_LINES) : lines;
-  const hidden = lines.length - FEED_CLAMP_LINES;
+  // t-588 (Dwight's QA B7): a real CSS line-clamp (WebkitLineClamp), not a `\n`
+  // count — the OLD code sliced by newline, so a single long paragraph with NO
+  // newlines at all (lines.length === 1) never clamped no matter how long it
+  // was. The clamp now applies to the FULL, un-sliced body whenever there are
+  // either too many real lines OR the body is simply long (FEED_CLAMP_CHARS).
+  // The "show more" affordance's own COUNT is exact when real newlines gave us
+  // one; otherwise it reads as a plain "show more" rather than a guessed number.
+  const lineCount = m.body.split('\n').length;
+  const overLineCount = lineCount > FEED_CLAMP_LINES;
+  const overLength = m.body.length > FEED_CLAMP_CHARS;
+  const clamped = !open && (overLineCount || overLength);
+  const hiddenLines = lineCount - FEED_CLAMP_LINES;
   const files = filesMentionedIn(m.body);
   return (
     <div data-routed-message={m.id} style={{
@@ -2049,12 +2122,24 @@ function RoutedMessageCard({ m, open, onExpand }: { m: RoutedMsg; open: boolean;
       display: 'flex', flexDirection: 'column'
     }}>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, padding: '6px 9px', boxShadow: 'inset 0 -1px 0 var(--cth-ink-700)' }}>
-        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{m.from}</span>
+        {fromWho.character && <SpritePortrait character={fromWho.character} scale={1} />}
+        <span data-routed-from style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{fromWho.name}</span>
         <span data-routed-act={m.act} style={{
           padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 600,
           color: 'var(--cth-ink-900)', background: ACT_COLOR[m.act]
         }}>{t(ACT_LABEL_KEY[m.act])}</span>
-        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-500)' }}>→ {m.to}</span>
+        <span data-routed-to style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-500)' }}>→ {toWho.name}</span>
+        {m.count > 1 && (
+          <span data-routed-count title={t('inboxScreen.repeatHint')} style={{
+            padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 600,
+            color: 'var(--cth-ink-700)', background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+          }}>{t('inboxScreen.repeatCount', { count: m.count })}</span>
+        )}
+        <span
+          data-routed-time
+          title={new Date(m.created_at).toLocaleString()}
+          style={{ marginLeft: m.requires_reply ? undefined : 'auto', fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-300)' }}
+        >{relativeTime(m.created_at, t)}</span>
         {m.requires_reply && (
           <span data-routed-needs-reply style={{
             marginLeft: 'auto', padding: '1px 6px', borderRadius: 999, fontFamily: 'var(--cth-font-ui)',
@@ -2064,13 +2149,16 @@ function RoutedMessageCard({ m, open, onExpand }: { m: RoutedMsg; open: boolean;
       </div>
       <div style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 6 }}>
         {m.subject && <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{m.subject}</div>}
-        <div style={{ fontSize: 13, lineHeight: '17px', color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap' }}>{shown.join('\n')}</div>
+        <div style={{
+          fontSize: 13, lineHeight: '17px', color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap',
+          ...(clamped ? { display: '-webkit-box', WebkitLineClamp: FEED_CLAMP_LINES, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {})
+        }}>{m.body}</div>
         {clamped && (
           <button
             onClick={onExpand}
             style={{ alignSelf: 'flex-start', border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, fontSize: 10, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-display)', textDecoration: 'underline' }}
           >
-            {hidden === 1 ? t('inboxScreen.showMoreLine') : t('inboxScreen.showMoreLines', { count: hidden })}
+            {overLineCount ? (hiddenLines === 1 ? t('inboxScreen.showMoreLine') : t('inboxScreen.showMoreLines', { count: hiddenLines })) : t('inboxScreen.showMore')}
           </button>
         )}
         {files.length > 0 && (
@@ -2091,6 +2179,8 @@ function RoutedMessageCard({ m, open, onExpand }: { m: RoutedMsg; open: boolean;
 
 function RoutedMessagesFeed() {
   const { t } = useTranslation();
+  const feedAgents = useStore((s) => s.agents);
+  const feedRestorable = useStore((s) => s.restorableAgents);
   const [messages, setMessages] = useState<RoutedMsg[] | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const refresh = useCallback(async () => {
@@ -2108,10 +2198,12 @@ function RoutedMessagesFeed() {
           {t('inboxScreen.empty')}
         </div>
       )}
-      {messages && messages.map((m) => (
+      {messages && groupRepeats(messages).map((m) => (
         <RoutedMessageCard
           key={m.id}
           m={m}
+          fromWho={inboxWho(m.from, feedAgents, feedRestorable, t)}
+          toWho={inboxWho(m.to, feedAgents, feedRestorable, t)}
           open={expanded.has(m.id)}
           onExpand={() => setExpanded((s) => new Set(s).add(m.id))}
         />

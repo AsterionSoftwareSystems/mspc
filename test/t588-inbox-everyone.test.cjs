@@ -92,56 +92,153 @@ const cardSrc = sliceBetween('function RoutedMessageCard(', 'function RoutedMess
 const CARD = (() => {
   const out = ts.transpileModule(
     `import { useTranslation } from 'react-i18next';\n` +
+    `import { SpritePortrait } from './SpritePortrait';\n` +
     `const ACT_COLOR = ${JSON.stringify(ACT_MAPS.ACT_COLOR)};\n` +
     `const ACT_LABEL_KEY = ${JSON.stringify(ACT_MAPS.ACT_LABEL_KEY)};\n` +
     `const FEED_CLAMP_LINES = 4;\n` +
+    `const FEED_CLAMP_CHARS = 320;\n` +
     `${FILES.filesMentionedIn.toString()}\n` +
+    `function relativeTime(iso, t) { return t('inboxScreen.timeAgo', { unit: 'STUB' }); }\n` + // t-588: real relativeTime is its own directly-tested function below; the card only needs SOMETHING here
     `export ${cardSrc.slice(0, cardSrc.lastIndexOf('}\n') + 1)}`,
     { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }
   );
-  const STUBS = { react: React, 'react-i18next': { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key) }) } };
+  const STUBS = {
+    react: React,
+    'react-i18next': { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key) }) },
+    './SpritePortrait': { SpritePortrait: ({ character }) => React.createElement('canvas', { 'data-avatar-character': character }) }
+  };
   const mod = { exports: {} };
   new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => (STUBS[r] ? STUBS[r] : require(r)));
   return mod.exports.RoutedMessageCard;
 })();
 
-const CARD_MSG = { id: 'm1', from: 'Kevin', to: 'god', act: 'request', subject: 'a subject', body: 'one line body', requires_reply: false };
+// ── groupRepeats (B4), extracted and executed for real ────────────────────────
+const groupSrc = sliceBetween('function groupRepeats(messages: RoutedMsg[]): GroupedRoutedMsg[] {', 'function relativeTime(');
+const GROUP = loadModule('export ' + groupSrc.slice(0, groupSrc.lastIndexOf('}\n') + 1));
+const rm = (id, from, to, subject, body) => ({ id, from, to, subject, body, act: 'request', requires_reply: false, created_at: id });
 
-test('RoutedMessageCard: renders from, the act label, and "→ to" for real', () => {
-  const html = renderToStaticMarkup(React.createElement(CARD, { m: CARD_MSG, open: false, onExpand: () => {} }));
-  assert.match(html, />Kevin</, 'the sender');
+test('groupRepeats: identical CONSECUTIVE (from,to,subject,body) collapse into one entry with the real count', () => {
+  const out = GROUP.groupRepeats([rm('3', 'scheduler', 'god', 's', 'b'), rm('2', 'scheduler', 'god', 's', 'b'), rm('1', 'scheduler', 'god', 's', 'b')]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].count, 3);
+  assert.equal(out[0].id, '3', 'keeps the FIRST (newest, since the feed is already sorted newest-first) entry\'s own id');
+});
+
+test('groupRepeats: a DIFFERENT message in between breaks the run — never merges across unrelated traffic', () => {
+  const out = GROUP.groupRepeats([rm('3', 'scheduler', 'god', 's', 'b'), rm('2', 'kevin', 'god', 'other', 'other'), rm('1', 'scheduler', 'god', 's', 'b')]);
+  assert.equal(out.length, 3, 'CONTROL: without the consecutive-only rule, the two scheduler messages would wrongly merge across the unrelated one in between');
+  assert.deepEqual(out.map((m) => m.count), [1, 1, 1]);
+});
+
+test('groupRepeats: messages that differ in ANY of from/to/subject/body are never merged', () => {
+  assert.equal(GROUP.groupRepeats([rm('2', 'a', 'x', 's', 'b'), rm('1', 'b', 'x', 's', 'b')]).length, 2, 'different from');
+  assert.equal(GROUP.groupRepeats([rm('2', 'a', 'x', 's', 'b'), rm('1', 'a', 'y', 's', 'b')]).length, 2, 'different to');
+  assert.equal(GROUP.groupRepeats([rm('2', 'a', 'x', 's1', 'b'), rm('1', 'a', 'x', 's2', 'b')]).length, 2, 'different subject');
+  assert.equal(GROUP.groupRepeats([rm('2', 'a', 'x', 's', 'b1'), rm('1', 'a', 'x', 's', 'b2')]).length, 2, 'different body');
+});
+
+test('groupRepeats: an empty feed stays empty', () => {
+  assert.deepEqual(GROUP.groupRepeats([]), []);
+});
+
+// ── relativeTime, extracted and executed for real (B12) ──────────────────────
+const timeFnSrc = sliceBetween('function relativeTime(iso: string, t: TFunction): string {', 'function inboxWho(');
+const TIME = loadModule('export ' + timeFnSrc.slice(0, timeFnSrc.lastIndexOf('}\n') + 1));
+
+test('relativeTime: "just now" under 45s, then m/h/d buckets, ago vs in', () => {
+  const t = (key, opts) => (opts ? `${key}:${opts.unit}` : key);
+  const now = new Date().toISOString();
+  assert.equal(TIME.relativeTime(now, t), 'inboxScreen.timeJustNow');
+  const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+  assert.equal(TIME.relativeTime(fiveMinAgo, t), 'inboxScreen.timeAgo:5m');
+  const twoHoursFromNow = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  assert.equal(TIME.relativeTime(twoHoursFromNow, t), 'inboxScreen.timeIn:2h');
+});
+
+// ── inboxWho (B5), extracted and executed for real ────────────────────────────
+const whoSrc = sliceBetween('function inboxWho(', 'function RoutedMessageCard(');
+const WHO = loadModule('export ' + whoSrc.slice(0, whoSrc.lastIndexOf('}\n') + 1));
+const AGENTS = [{ id: 'kevin', name: 'Kevin', character: 'kevin', isGod: false }, { id: 'michael', name: 'Michael', character: 'michael', isGod: true }];
+
+test('inboxWho: broadcast gets its own translated word, never a name lookup', () => {
+  assert.deepEqual(WHO.inboxWho('broadcast', AGENTS, [], (k) => k), { name: 'inboxScreen.broadcast', character: null });
+});
+test("inboxWho: 'human'/'god' resolve to the REAL god agent's own name + character", () => {
+  assert.deepEqual(WHO.inboxWho('god', AGENTS, [], (k) => k), { name: 'Michael', character: 'michael' });
+  assert.deepEqual(WHO.inboxWho('human', AGENTS, [], (k) => k), { name: 'Michael', character: 'michael' });
+});
+test('inboxWho: a known agent id resolves to its own name + character', () => {
+  assert.deepEqual(WHO.inboxWho('kevin', AGENTS, [], (k) => k), { name: 'Kevin', character: 'kevin' });
+});
+test('inboxWho: an unresolvable id falls back to the raw id, never a blank (control: no god in the roster)', () => {
+  assert.deepEqual(WHO.inboxWho('scheduler', AGENTS, [], (k) => k), { name: 'scheduler', character: null });
+  assert.deepEqual(WHO.inboxWho('god', [], [], (k) => k), { name: 'god', character: null }, 'no god anywhere in the roster: falls back like any other unresolvable id');
+});
+
+const CARD_MSG = { id: 'm1', act: 'request', subject: 'a subject', body: 'one line body', requires_reply: false, count: 1, created_at: new Date().toISOString() };
+const KEVIN_WHO = { name: 'Kevin', character: null };
+const GOD_WHO = { name: 'god', character: null };
+const cardProps = (over = {}) => ({ m: { ...CARD_MSG, ...over.m }, fromWho: over.fromWho ?? KEVIN_WHO, toWho: over.toWho ?? GOD_WHO, open: over.open ?? false, onExpand: over.onExpand ?? (() => {}) });
+
+test('RoutedMessageCard: renders the RESOLVED from/to names (not raw ids), and the act label, for real', () => {
+  const html = renderToStaticMarkup(React.createElement(CARD, cardProps()));
+  assert.match(html, /data-routed-from[^>]*>Kevin</, 'the resolved sender name');
   assert.match(html, />inboxScreen\.actRequest</, "the real act label key, via t()");
-  assert.match(html, />→ god</, 'the recipient, arrow-prefixed');
+  assert.match(html, /data-routed-to[^>]*>→ god</, 'the resolved recipient name, arrow-prefixed');
+});
+
+test('RoutedMessageCard: an avatar renders only when the resolved who has a character (never for broadcast/unresolvable ids)', () => {
+  const withChar = renderToStaticMarkup(React.createElement(CARD, cardProps({ fromWho: { name: 'Kevin', character: 'kevin' } })));
+  assert.match(withChar, /data-stub="SpritePortrait"|canvas/, 'sanity: something rendered for a real character (SpritePortrait is unstubbed here — real component)');
+  const noChar = renderToStaticMarkup(React.createElement(CARD, cardProps()));
+  assert.doesNotMatch(noChar, /<canvas/, 'CONTROL: no character, no avatar canvas at all');
+});
+
+test("RoutedMessageCard: the repeat count ('N×') renders ONLY when count > 1 (never a confident '1×')", () => {
+  const repeated = renderToStaticMarkup(React.createElement(CARD, cardProps({ m: { count: 3 } })));
+  const single = renderToStaticMarkup(React.createElement(CARD, cardProps()));
+  assert.match(repeated, /data-routed-count[^>]*>inboxScreen\.repeatCount:\{&quot;count&quot;:3\}</);
+  assert.doesNotMatch(single, /data-routed-count/, 'CONTROL: count === 1 renders no badge at all');
 });
 
 test('RoutedMessageCard: the needs-reply chip renders ONLY when requires_reply is true (control: the false case has no chip at all)', () => {
-  const withReply = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, requires_reply: true }, open: false, onExpand: () => {} }));
-  const withoutReply = renderToStaticMarkup(React.createElement(CARD, { m: CARD_MSG, open: false, onExpand: () => {} }));
+  const withReply = renderToStaticMarkup(React.createElement(CARD, cardProps({ m: { requires_reply: true } })));
+  const withoutReply = renderToStaticMarkup(React.createElement(CARD, cardProps()));
   assert.match(withReply, /data-routed-needs-reply/);
   assert.doesNotMatch(withoutReply, /data-routed-needs-reply/, 'CONTROL: false must render no chip, not an empty one');
 });
 
-test('RoutedMessageCard: a body over FEED_CLAMP_LINES is clamped with "Show N more lines"; open=true shows it all', () => {
+test('RoutedMessageCard: a body over FEED_CLAMP_LINES gets a REAL CSS line-clamp (full text still in the DOM) + the EXACT hidden-line count; open=true drops the clamp', () => {
   const longBody = Array.from({ length: 7 }, (_, i) => `line ${i}`).join('\n');
-  const closed = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, body: longBody }, open: false, onExpand: () => {} }));
-  assert.doesNotMatch(closed, /line 4/, 'line 5 onward is clamped away (0-indexed: lines 0-3 shown)');
-  assert.match(closed, /inboxScreen\.showMoreLines:\{&quot;count&quot;:3\}/, 'the exact hidden count, via t()');
-  const open = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, body: longBody }, open: true, onExpand: () => {} }));
-  assert.match(open, /line 6/, 'open=true shows the whole body');
+  const closed = renderToStaticMarkup(React.createElement(CARD, cardProps({ m: { body: longBody } })));
+  assert.match(closed, /line 6/, 'the FULL body is still in the DOM — CSS does the visual clamping, not string slicing (this is the actual B7 fix)');
+  assert.match(closed, /-webkit-line-clamp:4/, 'the real CSS clamp property, at FEED_CLAMP_LINES');
+  assert.match(closed, /inboxScreen\.showMoreLines:\{&quot;count&quot;:3\}/, 'the exact hidden-line count, via t() — real newlines give us an exact number');
+  const open = renderToStaticMarkup(React.createElement(CARD, cardProps({ m: { body: longBody }, open: true })));
+  assert.doesNotMatch(open, /-webkit-line-clamp/, 'open=true: no clamp style at all');
   assert.doesNotMatch(open, /showMoreLines/, 'and no "show more" button once open');
 });
 
-test('RoutedMessageCard: a body at or under FEED_CLAMP_LINES is never clamped', () => {
-  const shortBody = 'line 0\nline 1\nline 2\nline 3'; // exactly FEED_CLAMP_LINES
-  const html = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, body: shortBody }, open: false, onExpand: () => {} }));
+test('RoutedMessageCard: a body at or under FEED_CLAMP_LINES/FEED_CLAMP_CHARS is never clamped', () => {
+  const shortBody = 'line 0\nline 1\nline 2\nline 3'; // exactly FEED_CLAMP_LINES, well under FEED_CLAMP_CHARS
+  const html = renderToStaticMarkup(React.createElement(CARD, cardProps({ m: { body: shortBody } })));
   assert.doesNotMatch(html, /showMoreLine/, 'exactly at the limit: no clamp button');
+  assert.doesNotMatch(html, /-webkit-line-clamp/, 'and no clamp style either');
+});
+
+test('RoutedMessageCard: a body with NO newlines at all, but long, clamps too (B7\'s actual bug — the OLD \\n-count alone never caught this) and reads "Show more" with no guessed count', () => {
+  const oneHugeLine = 'x'.repeat(400); // no \n at all, well over FEED_CLAMP_CHARS
+  const html = renderToStaticMarkup(React.createElement(CARD, cardProps({ m: { body: oneHugeLine } })));
+  assert.match(html, /-webkit-line-clamp:4/, 'FEED_CLAMP_CHARS alone triggers the clamp with zero real newlines');
+  assert.match(html, />inboxScreen\.showMore</, 'no fake per-line count when there is nothing real to count');
+  assert.doesNotMatch(html, /showMoreLines/, 'never the counted variant here — that would be a guess, not a fact');
 });
 
 test('RoutedMessageCard: file chips only for backtick-quoted, extension-bearing mentions; each carries the honest hover hint', () => {
-  const html = renderToStaticMarkup(React.createElement(CARD, { m: { ...CARD_MSG, body: 'see `research/x.md` please' }, open: false, onExpand: () => {} }));
+  const html = renderToStaticMarkup(React.createElement(CARD, cardProps({ m: { body: 'see `research/x.md` please' } })));
   assert.match(html, /data-routed-file="research\/x\.md"/);
   assert.match(html, /title="inboxScreen\.fileMentionHint"/, "the hint disclosing it's a mention, not an attachment");
-  const noFiles = renderToStaticMarkup(React.createElement(CARD, { m: CARD_MSG, open: false, onExpand: () => {} }));
+  const noFiles = renderToStaticMarkup(React.createElement(CARD, cardProps()));
   assert.doesNotMatch(noFiles, /data-routed-file/);
 });
 
@@ -176,10 +273,12 @@ test('RoutedMessagesFeed fetches through hive.ts\'s OWN routedMessagesFeed reade
   assert.match(src, /setMessages\(await window\.cth\.hiveRoutedMessagesFeed\(40\)\)/);
 });
 
-test('the body clamp reads FEED_CLAMP_LINES, not a magic number re-typed at the call site', () => {
+test('the body clamp reads FEED_CLAMP_LINES/FEED_CLAMP_CHARS, not a magic number re-typed at the call site', () => {
   assert.match(src, /const FEED_CLAMP_LINES = 4;/);
-  assert.match(src, /lines\.length > FEED_CLAMP_LINES/);
-  assert.match(src, /lines\.slice\(0, FEED_CLAMP_LINES\)/);
+  assert.match(src, /const FEED_CLAMP_CHARS = 320;/);
+  assert.match(src, /lineCount > FEED_CLAMP_LINES/);
+  assert.match(src, /m\.body\.length > FEED_CLAMP_CHARS/);
+  assert.match(src, /WebkitLineClamp: FEED_CLAMP_LINES/);
 });
 
 test('the empty state shows only once the feed has loaded and is genuinely empty (never during the initial null/loading state)', () => {

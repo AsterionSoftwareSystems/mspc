@@ -166,6 +166,41 @@ test('routedMessagesFeed: a warm poll over 1,000 already-cached messages stays w
   assert.ok(warmMs < 200, `a warm poll over 1,000 cached messages took ${warmMs}ms — expected well under voiceMessages()'s measured per-call cost`);
 });
 
+test("routedMessagesFeed: a message whose OWNER agent is entirely deleted drops out of the feed on the next poll (Kelly's eviction nit)", async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  const kevin = makeAgentDirs(home, 'kevin');
+  writeMsg(path.join(kevin, 'inbox'), MSG('2026-01-01T00-00-00-000Z-gone', 'god', 'kevin'));
+  const before = await hive.routedMessagesFeed(40);
+  assert.deepEqual(before.map((m) => m.id), ['2026-01-01T00-00-00-000Z-gone']);
+
+  fs.rmSync(kevin, { recursive: true, force: true }); // the whole agent directory is gone
+  const after = await hive.routedMessagesFeed(40);
+  assert.deepEqual(after, [], "an id no longer seen in ANY listing is evicted, not left stale until restart");
+});
+
+test("routedMessagesFeed: never runs more than ROUTED_READ_CONCURRENCY (32) reads at once on a cold poll (Kelly's concurrency-cap nit)", async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  const kevin = makeAgentDirs(home, 'kevin');
+  for (let i = 0; i < 80; i++) writeMsg(path.join(kevin, 'inbox'), MSG(`2026-01-01T00-01-${String(i).padStart(2, '0')}-000Z-p${i}`, 'god', 'kevin'));
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const real = hive.readMessageFile.bind(hive);
+  hive.readMessageFile = async (p) => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    try { return await real(p); } finally { inFlight--; }
+  };
+  const feed = await hive.routedMessagesFeed(200);
+  assert.equal(feed.length, 80, 'every message still shows up — the cap limits concurrency, not correctness');
+  assert.ok(maxInFlight <= 32, `at most 32 reads in flight at once, saw ${maxInFlight}`);
+  assert.ok(maxInFlight > 1, 'sanity: reads really do overlap (not accidentally serialized to 1)');
+});
+
 test('CONTROL: without the id-cache check, the second poll would re-read every file (proves the "zero new reads" test above is not vacuous)', async (t) => {
   const home = tmpHome();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));

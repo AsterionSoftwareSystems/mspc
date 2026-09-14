@@ -48,7 +48,8 @@ let HISTORY = false; // t-574b: the store's triggerHistoryVisible, true for hist
 const STATE = {
   agents: [], restorableAgents: [], archivedAgents: [], selectedId: 'god',
   triggerHistoryVisibleIds: [], setIdeOpen: () => {}, updateAgent: () => {}, pushFeed: () => {},
-  ccTabRequest: null, requestCommandCenterTab: () => {}, webhookTriggers: []
+  ccTabRequest: null, requestCommandCenterTab: () => {}, webhookTriggers: [],
+  fullscreenAgentId: null // t-588 B11: null by default (this render is not covered by an overlay)
 };
 const useStore = (selector) => (typeof selector === 'function' ? selector(STATE) : STATE);
 useStore.getState = () => STATE;
@@ -223,6 +224,26 @@ test('CONTROL (t-588): without automationsView covering human, the generic capit
   const at = h.indexOf('data-pro-page-title'); // the FIRST title on the page now
   assert.ok(h.indexOf('commandCenter.tabs.human', at) > at, 'the generic tab label leads, not inboxScreen.title');
   assert.match(h.slice(at, h.indexOf('</span>', at) + 20), /text-transform:capitalize/, "and it is the generic header's capitalized style");
+});
+
+test("Pro Inbox (Kelly's B11 review nit): the DOCKED instance, covered by a fullscreen overlay on the SAME agent, does not mount InboxScreen at all — only the source reconstructions caught this before", () => {
+  const saved = STATE.fullscreenAgentId;
+  try {
+    STATE.fullscreenAgentId = 'god'; // covered: fullscreenAgentId === agent.id, and this render is the docked one (fullscreen=false)
+    const covered = renderTab('professional', 'human');
+    assert.doesNotMatch(covered, /data-inbox-header/, 'the covered docked instance renders nothing for the human tab — no second poll');
+    STATE.fullscreenAgentId = null;
+    const uncovered = renderTab('professional', 'human');
+    assert.match(uncovered, /data-inbox-header/, 'sanity: with nothing covering it, InboxScreen renders as normal');
+  } finally { STATE.fullscreenAgentId = saved; }
+});
+
+test('CONTROL (Kelly\'s B11 review nit): removing the !isFullscreenedHere gate would mount InboxScreen on the covered instance too', () => {
+  STATE.fullscreenAgentId = 'god';
+  try {
+    const h = renderTab('professional', 'human', mutant(" && !isFullscreenedHere && (", " && ("));
+    assert.match(h, /data-inbox-header/, 'without the gate, the covered instance WOULD mount InboxScreen — this is what the gate prevents');
+  } finally { STATE.fullscreenAgentId = null; }
 });
 
 // ── Kelly's BLOCK on b436666 (test-only): items 2 and 3 ──────────────────────

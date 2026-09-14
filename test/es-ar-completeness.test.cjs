@@ -62,6 +62,7 @@ const ALLOWED_IDENTICAL = new Set([
   'idePanel.diff',
   'idePanel.img',
   'idePanel.rev',
+  'inboxScreen.repeatCount', // "{{count}}×" — pure interpolation + symbol, same convention as fleetTokens
   'integrations.failed',
   'kanban.listId',
   'knightRider.roles.director',

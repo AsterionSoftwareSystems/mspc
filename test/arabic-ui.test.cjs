@@ -337,7 +337,8 @@ test('no Arabic string is left as its English source', () => {
     'onboarding.home.placeholder',           // /path/to/HarnessAgents — same
     'mcpDefaults.toggleNote',                // "{{id}}: {{state}}" — pure interpolation
     'webhooksSection.summary',               // "{{count}} · {{state}}" — same
-    'triggersTab.channelSlack'               // product name, same convention as settings.connections.slack
+    'triggersTab.channelSlack',              // product name, same convention as settings.connections.slack
+    'inboxScreen.repeatCount'                 // "{{count}}×" — pure interpolation + symbol, same convention
   ]);
   // PENDING HUMAN TRANSLATION, declared (t-437). The English was fixed at the
   // source for all four locales at once — per-platform splits and rewrites of
@@ -470,7 +471,12 @@ test('no Arabic string is left as its English source', () => {
     'inboxScreen.tabs.askMe', 'inboxScreen.fileMentionHint',
     // t-588, Nicolás's left-queue-list layout: the two section micro-labels.
     // es-AR is done; Arabic waits for a human.
-    'inboxScreen.sectionForYou', 'inboxScreen.sectionEveryone'
+    'inboxScreen.sectionForYou', 'inboxScreen.sectionEveryone',
+    // t-588, Dwight's QA B4/B5/B7/B12: the repeat badge, translated 'broadcast',
+    // the 3-bucket relative time, and the non-counted "show more" fallback.
+    // es-AR is done; Arabic waits for a human.
+    'inboxScreen.showMore', 'inboxScreen.broadcast', 'inboxScreen.timeJustNow',
+    'inboxScreen.timeAgo', 'inboxScreen.timeIn', 'inboxScreen.repeatHint'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);
   const untranslated = [];

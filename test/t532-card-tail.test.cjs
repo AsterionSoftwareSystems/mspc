@@ -73,7 +73,10 @@ function region(s, startMark, endMark) {
   return [a, b + endMark.length];
 }
 function strip(s) {
-  // t-588 first (newest): FloorTab's godName fallback goes back to its hardcoded English
+  // t-588 (Dwight's QA B4/B5/B7/B12, newest of all): the two new top-of-file type-only
+  // imports (TFunction, AgentCharacterName) go back out — they didn't exist before this round.
+  s = s.replace("import type { TFunction } from 'i18next';\n", '').replace("import type { AgentCharacterName } from '@/scene/office/characterNames';\n", '');
+  // t-588 (stage 1): FloorTab's godName fallback goes back to its hardcoded English
   // literal (t-590 slice 1 translated the other 9 sites; this one waited for t-588's own commit).
   s = s.replace("agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');", "agents.find((a) => a.isGod)?.name ?? 'the orchestrator';");
   // t-588: the Inbox screen (InboxScreen, ASK ME as its first inner tab) undone —
