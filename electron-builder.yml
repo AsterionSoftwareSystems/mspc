@@ -47,6 +47,13 @@ releaseInfo:
 # (the hook no-ops otherwise, so contributor builds still work). Root-level hook.
 afterSign: build/notarize.cjs
 
+# t-601a: apply node-pty's Windows-only conpty crash guard to the PACKAGED
+# output, gated on the package TARGET rather than the build host — so a win32
+# build cross-packaged from Linux/macOS still ships the patched file (see
+# build/afterPack-conpty.cjs). Runs for every platform electron-builder packs
+# (unlike afterSign, mac-only here); a no-op on a non-win32 target.
+afterPack: build/afterPack-conpty.cjs
+
 # Register the munderdifflin:// URL scheme (shareable-hires deep link) in the
 # packaged app: CFBundleURLTypes on macOS, registry entries via NSIS on Windows.
 protocols:
