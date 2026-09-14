@@ -2340,5 +2340,638 @@
     "secretFallback": "Secret",
     "labelPlaceholder": "e.g. {{label}} (prod)",
     "myApi": "My API"
+  },
+  "cafeteria": {
+    "spot": {
+      "coffee": {
+        "0": "is this… decaf?? who did this",
+        "1": "we're out of beans again",
+        "2": "World’s Best Boss mug",
+        "3": "first cup of the day. and the fifth.",
+        "4": "the coffee here is basically a hug",
+        "5": "who took my mug?"
+      },
+      "vending": {
+        "0": "the machine ate my dollar",
+        "1": "B4… please be the pretzels",
+        "2": "it’s stuck. classic.",
+        "3": "shaking it. gently. respectfully.",
+        "4": "one (1) emotional-support snack",
+        "5": "A1 again. living dangerously."
+      },
+      "snack": {
+        "0": "is it Pretzel Day?",
+        "1": "who finished the chips??",
+        "2": "just a little treat",
+        "3": "these are everyone’s? cool cool cool",
+        "4": "second breakfast"
+      },
+      "table": {
+        "0": "big day. lots of meetings.",
+        "1": "just five more minutes",
+        "2": "did you see the standup notes?",
+        "3": "pretending to read my notes",
+        "4": "I needed this break, honestly",
+        "5": "do NOT tell {{godName}} I’m in here"
+      }
+    },
+    "character": {
+      "boss": {
+        "0": "I DECLARE… BANKRUPTCY!",
+        "1": "that's what she said",
+        "2": "I'm not superstitious. just a little stitious.",
+        "3": "no meetings before coffee. that’s the rule."
+      },
+      "dwight": {
+        "0": "FALSE.",
+        "1": "identity theft is not a joke",
+        "2": "that mug is regulation",
+        "3": "this fridge needs a beet drawer",
+        "4": "Schrute Farms has better coffee"
+      },
+      "jim": {
+        "0": "...that's what she said",
+        "1": "bears. beets. Battlestar Galactica.",
+        "2": "I moved Dwight’s stapler again",
+        "3": "just here for the gossip"
+      },
+      "pam": {
+        "0": "Dunder Mifflin, this is Pam",
+        "1": "sketching the vending machine",
+        "2": "the watercolor of the break room"
+      },
+      "kevin": {
+        "0": "the chili is NOT ready",
+        "1": "why waste time say lot word",
+        "2": "me want snack",
+        "3": "cookie? cookie."
+      },
+      "angela": {
+        "0": "this break room is filthy",
+        "1": "party planning committee, 3pm",
+        "2": "I’m judging the fridge"
+      },
+      "oscar": {
+        "0": "actually, it’s “espresso”",
+        "1": "well, actually…",
+        "2": "the budget for snacks is concerning"
+      },
+      "stanley": {
+        "0": "is it Pretzel Day?",
+        "1": "did I stutter?",
+        "2": "crossword and coffee. leave me be.",
+        "3": "I'll retire before this brews"
+      },
+      "phyllis": {
+        "0": "Bob is picking me up at five",
+        "1": "knitting and a nice cup of tea"
+      },
+      "andy": {
+        "0": "Cornell, ever heard of it?",
+        "1": "rit-dit-dit, coffee break!",
+        "2": "Big Tuna, grab a chair"
+      },
+      "kelly": {
+        "0": "did you HEAR what happened??",
+        "1": "so. much. to tell you.",
+        "2": "I am the GOSSIP queen"
+      },
+      "ryan": {
+        "0": "I’m kind of a big deal",
+        "1": "the temp needs caffeine",
+        "2": "starting a coffee startup, actually"
+      },
+      "toby": {
+        "0": "I should write that up…",
+        "1": "HR-wise this break is fine",
+        "2": "no one ever sits with me"
+      },
+      "creed": {
+        "0": "which one of you is the new guy?",
+        "1": "I’ve eaten worse out of that fridge",
+        "2": "mung beans. under my desk."
+      },
+      "meredith": {
+        "0": "is it 5 o’clock yet?",
+        "1": "someone spike the coffee?"
+      }
+    },
+    "exchange": {
+      "0": {
+        "0": "world’s best boss.",
+        "1": "you are. I had the mug made.",
+        "2": "and I cherish it."
+      },
+      "1": {
+        "0": "would an idiot do this?",
+        "1": "...if yes, I don’t.",
+        "2": "that’s my boy."
+      },
+      "2": {
+        "0": "feared or loved? both.",
+        "1": "that’s beautiful.",
+        "2": "I know."
+      },
+      "3": {
+        "0": "I edited your wiki page again.",
+        "1": "I know. thank you."
+      },
+      "4": {
+        "0": "question. how many bears?",
+        "1": "one.",
+        "2": "that’s too many."
+      },
+      "5": {
+        "0": "fact: bears eat beets.",
+        "1": "bears. beets. Galactica.",
+        "2": "what is happening."
+      },
+      "6": {
+        "0": "I grew up on a beet farm.",
+        "1": "shocking.",
+        "2": "...not shocking at all."
+      },
+      "7": {
+        "0": "what’s Schrute Farms smell like?",
+        "1": "victory. and beets."
+      },
+      "8": {
+        "0": "did you just throw your phone?",
+        "1": "didn’t like what it said.",
+        "2": "cool."
+      },
+      "9": {
+        "0": "is a hot dog a sandwich?",
+        "1": "it is.",
+        "2": "I know, right?"
+      },
+      "10": {
+        "0": "three-hole-punch Jim returns.",
+        "1": "never gets old."
+      },
+      "11": {
+        "0": "why few word when lot word?",
+        "1": "...genuinely profound.",
+        "2": "I know."
+      },
+      "12": {
+        "0": "I am not a bad person.",
+        "1": "...",
+        "2": "not a great person either.",
+        "3": "there it is."
+      },
+      "13": {
+        "0": "I love my cats more than people.",
+        "1": "including us?",
+        "2": "especially you."
+      },
+      "14": {
+        "0": "cats are better than dogs.",
+        "1": "dogs are better.",
+        "2": "...sorry."
+      },
+      "15": {
+        "0": "do you love me?",
+        "1": "I love… being here.",
+        "2": "that’s a yes."
+      },
+      "16": {
+        "0": "I’m kind of a big deal.",
+        "1": "you are?",
+        "2": "in my mind. yes."
+      },
+      "17": {
+        "0": "did you miss me?",
+        "1": "no.",
+        "2": "a little?",
+        "3": "...there it is."
+      },
+      "18": {
+        "0": "did you just roll your eyes?",
+        "1": "I did.",
+        "2": "why?",
+        "3": "muscle memory."
+      },
+      "19": {
+        "0": "I’ve watched that clock since 4.",
+        "1": "weren’t you working?",
+        "2": "watching the clock."
+      },
+      "20": {
+        "0": "what do we sell again?",
+        "1": "paper.",
+        "2": "sure, yeah."
+      },
+      "21": {
+        "0": "how old are you?",
+        "1": "yeah.",
+        "2": "that’s not an answer.",
+        "3": "sure it is."
+      },
+      "22": {
+        "0": "that’s not how math works.",
+        "1": "I know.",
+        "2": "then why?",
+        "3": "faster."
+      },
+      "23": {
+        "0": "I’m not an alcoholic.",
+        "1": "you went to a meeting.",
+        "2": "for the food."
+      },
+      "24": {
+        "0": "I went to Cornell.",
+        "1": "nobody cares.",
+        "2": "I went to Cornell.",
+        "3": "still nobody cares."
+      },
+      "25": {
+        "0": "I have a lot of feelings.",
+        "1": "I can tell.",
+        "2": "is that bad?",
+        "3": "for us? yes."
+      },
+      "26": {
+        "0": "why are you the way you are?",
+        "1": "...",
+        "2": "honestly."
+      },
+      "27": {
+        "0": "your cat died.",
+        "1": "I know.",
+        "2": "I’m sorry.",
+        "3": "...thank you."
+      },
+      "28": {
+        "0": "stop looking at me.",
+        "1": "you stop looking at me."
+      },
+      "29": {
+        "0": "sign this.",
+        "1": "what is it?",
+        "2": "doesn’t matter.",
+        "3": "...fine."
+      },
+      "30": {
+        "0": "you can’t say that.",
+        "1": "I just did.",
+        "2": "gonna stop me?",
+        "3": "...no."
+      },
+      "31": {
+        "0": "that’s a fire lane.",
+        "1": "fire hasn’t happened yet."
+      },
+      "32": {
+        "0": "I wrapped your stapler in Jello.",
+        "1": "I’ll eat around it.",
+        "2": "fair."
+      },
+      "33": {
+        "0": "zombie attack plan?",
+        "1": "especially that.",
+        "2": "of course."
+      },
+      "34": {
+        "0": "just seeing if you’d answer.",
+        "1": "I hate you.",
+        "2": "I know."
+      },
+      "35": {
+        "0": "a little stitious, not super.",
+        "1": "that’s not a word.",
+        "2": "it is now."
+      },
+      "36": {
+        "0": "funniest person in the office?",
+        "1": "and other times?",
+        "2": "other times I know it."
+      },
+      "37": {
+        "1": "...every time.",
+        "2": "come on."
+      },
+      "38": {
+        "0": "I started the fire.",
+        "1": "no you didn’t.",
+        "2": "in our hearts, I did."
+      },
+      "39": {
+        "0": "is today a day ending in Y?",
+        "1": "yes.",
+        "2": "then no."
+      },
+      "40": {
+        "0": "Bob Vance.",
+        "1": "Phyllis Vance.",
+        "2": "Vance Refrigeration."
+      },
+      "41": {
+        "0": "you look beautiful today.",
+        "1": "...I know."
+      },
+      "42": {
+        "0": "I’m better than you in every way.",
+        "1": "probably.",
+        "2": "definitely.",
+        "3": "sure."
+      },
+      "43": {
+        "0": "I’m a nice guy.",
+        "1": "you’re okay.",
+        "2": "nicest thing you’ve said."
+      },
+      "44": {
+        "0": "are you okay?",
+        "1": "I’ve been worse.",
+        "2": "when?",
+        "3": "can’t narrow it down."
+      },
+      "45": {
+        "0": "there’s a spider on your desk.",
+        "1": "where?",
+        "2": "...you ate it.",
+        "3": "protein."
+      },
+      "46": {
+        "0": "soul mates can be bosses.",
+        "1": "you’re my boss.",
+        "2": "exactly."
+      },
+      "47": {
+        "0": "standup ran 40 minutes.",
+        "1": "could’ve been an email."
+      },
+      "48": {
+        "0": "is the build green yet?",
+        "1": "...don’t look."
+      },
+      "49": {
+        "0": "who reply-all’d everyone?",
+        "1": "we don’t talk about it."
+      }
+    },
+    "twss": {
+      "punchline": "that’s what she said.",
+      "0": {
+        "0": "taking way longer than I expected."
+      },
+      "1": {
+        "0": "it’s too big, can’t fit it in my mouth."
+      },
+      "2": {
+        "0": "you really need to slow down."
+      },
+      "3": {
+        "0": "gonna need a bigger one."
+      },
+      "4": {
+        "0": "help, I can’t get it to go in."
+      },
+      "5": {
+        "0": "it’s not that hard if you just push."
+      },
+      "6": {
+        "0": "I can’t do this all night."
+      },
+      "7": {
+        "0": "I need it now, I can’t wait."
+      },
+      "8": {
+        "0": "so hot in here, I’m sweating."
+      },
+      "9": {
+        "0": "it keeps slipping out of my hands."
+      },
+      "10": {
+        "0": "why not just stick it in already?",
+        "2": "*looks at camera*"
+      },
+      "11": {
+        "0": "I just need a few more inches.",
+        "2": "for the shelf!",
+        "3": "still counts."
+      },
+      "12": {
+        "0": "make it louder, I can barely feel it."
+      },
+      "13": {
+        "0": "can we get this over with quickly?",
+        "2": "I meant the meeting.",
+        "3": "sure."
+      },
+      "14": {
+        "0": "I just need you to hold it steady."
+      },
+      "15": {
+        "0": "can’t believe I did that all morning."
+      },
+      "16": {
+        "0": "my hands are cramping.",
+        "2": "from typing!"
+      },
+      "17": {
+        "0": "hours in and barely halfway done."
+      },
+      "18": {
+        "0": "surprisingly heavy for its size."
+      },
+      "19": {
+        "0": "be more precise. less sloppy.",
+        "2": "I meant the spreadsheet.",
+        "3": "I know."
+      },
+      "20": {
+        "0": "how long was it?",
+        "2": "*the whole room goes quiet*",
+        "3": "I’m sorry, I can’t help it."
+      },
+      "21": {
+        "0": "too tight, cutting off my circulation.",
+        "2": "*mouths thank you*"
+      },
+      "22": {
+        "0": "I don’t think it’ll fit.",
+        "2": "*stands up and applauds*"
+      },
+      "23": {
+        "0": "stop, you’re doing it wrong.",
+        "2": "never been prouder."
+      },
+      "24": {
+        "0": "this just keeps getting harder.",
+        "2": "he’s ready."
+      },
+      "25": {
+        "0": "not wide enough, I need more room."
+      },
+      "26": {
+        "0": "I can hold it a really long time.",
+        "2": "my breath!",
+        "3": "still."
+      },
+      "27": {
+        "0": "why is it taking so long?",
+        "2": "I hate you.",
+        "3": "then why set me up?"
+      },
+      "28": {
+        "0": "I can’t do it with people watching.",
+        "2": "the presentation!",
+        "3": "sure."
+      },
+      "29": {
+        "0": "it’s deeper than it looks.",
+        "2": "the pothole, {{godName}}!",
+        "3": "doesn’t matter."
+      },
+      "30": {
+        "0": "so much longer than last time.",
+        "2": "the report, {{godName}}.",
+        "3": "right, right."
+      },
+      "31": {
+        "0": "oh my god, it went on FOREVER.",
+        "2": "the Twilight movie!",
+        "3": "classic."
+      },
+      "32": {
+        "0": "can’t believe how thick this is.",
+        "2": "the folder. *stares*"
+      },
+      "33": {
+        "0": "I fit all THAT in one day?",
+        "2": "that’s actually what I said!",
+        "3": "meta."
+      },
+      "34": {
+        "0": "I went at it hard this morning.",
+        "2": "at the gym!",
+        "3": "irrelevant."
+      },
+      "35": {
+        "0": "someone help me finish this off.",
+        "2": "the leftover cake!",
+        "3": "still works."
+      },
+      "36": {
+        "0": "get in, do my thing, get out.",
+        "2": "*doesn’t look up from crossword*"
+      },
+      "37": {
+        "0": "can’t believe it took this long.",
+        "2": "the raise. eight years.",
+        "3": "that one’s on me."
+      },
+      "38": {
+        "0": "do it slower, it’ll hurt less.",
+        "2": "for the quarterly review.",
+        "3": "sure, Oscar."
+      },
+      "39": {
+        "0": "didn’t realize how big it’d be.",
+        "2": "the calzone, it’s enormous!",
+        "3": "I love this office."
+      },
+      "40": {
+        "0": "*to no one* that’s what she said.",
+        "1": "nobody said anything.",
+        "2": "just thinking about earlier."
+      },
+      "41": {
+        "0": "*on the phone* that’s what she said.",
+        "1": "who was that?",
+        "2": "my mother. about a sandwich."
+      },
+      "42": {
+        "0": "too hot in here! that’s what she said.",
+        "1": "you said both parts.",
+        "2": "I contain multitudes."
+      },
+      "43": {
+        "0": "*at the TV* that’s what she said.",
+        "1": "you’re alone, {{godName}}.",
+        "2": "she doesn’t know that."
+      },
+      "44": {
+        "0": "you need to be more professional.",
+        "2": "I am she.",
+        "3": "...that’s what she said."
+      },
+      "45": {
+        "0": "stop. just stop. every time—",
+        "2": "*leaves the room*",
+        "3": "*whispers* that’s what she said."
+      },
+      "46": {
+        "0": "as you can see, it’s going up.",
+        "2": "*everyone groans*",
+        "3": "set that one up myself."
+      },
+      "47": {
+        "0": "I declared bankruptcy once. felt good.",
+        "1": "what does that have to do with—",
+        "3": "it doesn’t.",
+        "4": "I know."
+      },
+      "48": {
+        "0": "you didn’t say it.",
+        "1": "I know.",
+        "2": "why not?",
+        "3": "I’m growing.",
+        "4": "...that’s what she said.",
+        "5": "there it is."
+      },
+      "49": {
+        "0": "impressive you held back today.",
+        "1": "thank you.",
+        "2": "I counted zero times.",
+        "4": "still counts."
+      }
+    },
+    "keyed": {
+      "boss": {
+        "1": "...there it is."
+      },
+      "dwight": {
+        "0": "identity theft is not a joke.",
+        "1": "nobody touched your stapler, Dwight."
+      },
+      "kevin": {
+        "0": "why few word when lot word?",
+        "1": "...just use the words, Kevin."
+      },
+      "kelly": {
+        "0": "okay don’t freak out, but—",
+        "1": "I’m already freaking out."
+      },
+      "oscar": {
+        "0": "well, actually—",
+        "1": "...here we go."
+      },
+      "angela": {
+        "0": "this table is filthy.",
+        "1": "it’s a break room, Angela."
+      },
+      "creed": {
+        "0": "which one are you again?",
+        "1": "...we sit next to each other."
+      },
+      "stanley": {
+        "0": "is it Pretzel Day?",
+        "1": "no, Stanley.",
+        "2": "...did I stutter?"
+      },
+      "andy": {
+        "0": "I went to Cornell.",
+        "1": "nobody cares.",
+        "2": "...I went to Cornell."
+      },
+      "jim": {
+        "0": "question.",
+        "1": "yes.",
+        "2": "nothing. just checking."
+      }
+    }
   }
 }

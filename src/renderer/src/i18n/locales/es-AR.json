@@ -2340,5 +2340,638 @@
     "secretFallback": "Secreto",
     "labelPlaceholder": "p. ej. {{label}} (prod)",
     "myApi": "Mi API"
+  },
+  "cafeteria": {
+    "spot": {
+      "coffee": {
+        "0": "¿esto es… descafeinado?? ¿quién fue?",
+        "1": "se acabó el café en grano otra vez",
+        "2": "la taza de «El mejor jefe del mundo»",
+        "3": "primer café del día. y el quinto.",
+        "4": "el café de acá es básicamente un abrazo",
+        "5": "¿quién se llevó mi taza?"
+      },
+      "vending": {
+        "0": "la máquina se tragó mis monedas",
+        "1": "B4… que sean los pretzels, por favor",
+        "2": "se trabó. clásico.",
+        "3": "la sacudo. suave. con respeto.",
+        "4": "un (1) snack de apoyo emocional",
+        "5": "A1 otra vez. vivo al límite."
+      },
+      "snack": {
+        "0": "¿es el Día del Pretzel?",
+        "1": "¿¿quién se terminó las papas fritas??",
+        "2": "un gustito nomás",
+        "3": "¿son de todos? joya joya joya",
+        "4": "segundo desayuno"
+      },
+      "table": {
+        "0": "día largo. muchas reuniones.",
+        "1": "cinco minutitos más",
+        "2": "¿viste las notas de la daily?",
+        "3": "hago que leo mis notas",
+        "4": "necesitaba este recreo, posta",
+        "5": "NO le digas a {{godName}} que estoy acá"
+      }
+    },
+    "character": {
+      "boss": {
+        "0": "¡ME DECLARO… EN BANCARROTA!",
+        "1": "eso dijo ella",
+        "2": "no soy supersticioso. solo un poco sticioso.",
+        "3": "nada de reuniones antes del café. es la regla."
+      },
+      "dwight": {
+        "0": "FALSO.",
+        "1": "el robo de identidad no es una broma",
+        "2": "esa taza es reglamentaria",
+        "3": "a esta heladera le falta un cajón para remolachas",
+        "4": "en la Granja Schrute el café es mejor"
+      },
+      "jim": {
+        "0": "…eso dijo ella",
+        "1": "osos. remolachas. Battlestar Galactica.",
+        "2": "le volví a mover la abrochadora a Dwight",
+        "3": "vine por el chusmerío"
+      },
+      "pam": {
+        "0": "Dunder Mifflin, habla Pam",
+        "1": "dibujando la máquina expendedora",
+        "2": "la acuarela del comedor"
+      },
+      "kevin": {
+        "0": "el chili NO está listo",
+        "1": "para qué gastar tiempo decir mucha palabra",
+        "2": "yo querer snack",
+        "3": "¿galletita? galletita."
+      },
+      "angela": {
+        "0": "este comedor es un asco",
+        "1": "Comité de Planificación de Fiestas, 15 h",
+        "2": "estoy juzgando la heladera"
+      },
+      "oscar": {
+        "0": "en realidad, es «espresso», no «expreso»",
+        "1": "bueno, en realidad…",
+        "2": "el presupuesto para snacks es preocupante"
+      },
+      "stanley": {
+        "0": "¿es el Día del Pretzel?",
+        "1": "¿acaso tartamudeé?",
+        "2": "crucigrama y café. dejame tranquilo.",
+        "3": "me jubilo antes de que esto termine de salir"
+      },
+      "phyllis": {
+        "0": "Bob me pasa a buscar a las cinco",
+        "1": "tejiendo con un tecito"
+      },
+      "andy": {
+        "0": "Cornell, ¿te suena?",
+        "1": "¡rit-dit-dit, recreo de café!",
+        "2": "Gran Atún, agarrá una silla"
+      },
+      "kelly": {
+        "0": "¿¿te ENTERASTE de lo que pasó??",
+        "1": "tengo. tanto. para contarte.",
+        "2": "soy la REINA del chusmerío"
+      },
+      "ryan": {
+        "0": "soy medio un capo",
+        "1": "el temporario necesita cafeína",
+        "2": "de hecho, estoy armando una startup de café"
+      },
+      "toby": {
+        "0": "debería hacer un informe de esto…",
+        "1": "para RR. HH., este recreo está bien",
+        "2": "nunca nadie se sienta conmigo"
+      },
+      "creed": {
+        "0": "¿cuál de ustedes es el nuevo?",
+        "1": "comí cosas peores de esa heladera",
+        "2": "porotos mung. debajo de mi escritorio."
+      },
+      "meredith": {
+        "0": "¿ya son las cinco?",
+        "1": "¿alguien le echó un chorrito al café?"
+      }
+    },
+    "exchange": {
+      "0": {
+        "0": "el mejor jefe del mundo.",
+        "1": "lo sos. mandé a hacer la taza.",
+        "2": "y la atesoro."
+      },
+      "1": {
+        "0": "¿haría esto un idiota?",
+        "1": "…si la respuesta es sí, no lo hago.",
+        "2": "ese es mi pibe."
+      },
+      "2": {
+        "0": "¿temido o amado? ambos.",
+        "1": "qué hermoso.",
+        "2": "ya sé."
+      },
+      "3": {
+        "0": "te volví a editar la página de Wikipedia.",
+        "1": "ya sé. gracias."
+      },
+      "4": {
+        "0": "pregunta. ¿cuántos osos?",
+        "1": "uno.",
+        "2": "son demasiados."
+      },
+      "5": {
+        "0": "dato: los osos comen remolachas.",
+        "1": "osos. remolachas. Galactica.",
+        "2": "¿qué está pasando?"
+      },
+      "6": {
+        "0": "me crié en una granja de remolachas.",
+        "1": "qué sorpresa.",
+        "2": "…ninguna sorpresa."
+      },
+      "7": {
+        "0": "¿a qué huele la Granja Schrute?",
+        "1": "a victoria. y a remolacha."
+      },
+      "8": {
+        "0": "¿recién tiraste el celular?",
+        "1": "no me gustó lo que dijo.",
+        "2": "joya."
+      },
+      "9": {
+        "0": "¿un pancho es un sándwich?",
+        "1": "sí, lo es.",
+        "2": "¿viste?"
+      },
+      "10": {
+        "0": "vuelve Jim Perforadora de Tres Agujeros.",
+        "1": "nunca pasa de moda."
+      },
+      "11": {
+        "0": "¿para qué poca palabra cuando mucha palabra?",
+        "1": "…genuinamente profundo.",
+        "2": "ya sé."
+      },
+      "12": {
+        "0": "no soy mala persona.",
+        "1": "*silencio*",
+        "2": "tampoco una gran persona.",
+        "3": "ahí está."
+      },
+      "13": {
+        "0": "quiero más a mis gatos que a la gente.",
+        "1": "¿incluso a nosotros?",
+        "2": "sobre todo a ustedes."
+      },
+      "14": {
+        "0": "los gatos son mejores que los perros.",
+        "1": "los perros son mejores.",
+        "2": "…perdón."
+      },
+      "15": {
+        "0": "¿me querés?",
+        "1": "me encanta… estar acá.",
+        "2": "eso es un sí."
+      },
+      "16": {
+        "0": "soy medio un capo.",
+        "1": "¿ah, sí?",
+        "2": "en mi cabeza, sí."
+      },
+      "17": {
+        "0": "¿me extrañaste?",
+        "1": "para nada.",
+        "2": "¿un poquito?",
+        "3": "…ahí está."
+      },
+      "18": {
+        "0": "¿me revoleaste los ojos?",
+        "1": "sí.",
+        "2": "¿por qué?",
+        "3": "memoria muscular."
+      },
+      "19": {
+        "0": "miro ese reloj desde las 4.",
+        "1": "¿no estabas trabajando?",
+        "2": "estaba mirando el reloj."
+      },
+      "20": {
+        "0": "¿qué vendíamos, perdón?",
+        "1": "papel.",
+        "2": "ah, sí, claro."
+      },
+      "21": {
+        "0": "¿cuántos años tenés?",
+        "1": "sí.",
+        "2": "eso no es una respuesta.",
+        "3": "claro que sí."
+      },
+      "22": {
+        "0": "así no funcionan las matemáticas.",
+        "1": "ya sé.",
+        "2": "¿y entonces?",
+        "3": "es más rápido."
+      },
+      "23": {
+        "0": "no tengo un problema con el alcohol.",
+        "1": "fuiste a una reunión de AA.",
+        "2": "por la comida."
+      },
+      "24": {
+        "0": "fui a Cornell.",
+        "1": "a nadie le importa.",
+        "2": "fui a Cornell.",
+        "3": "sigue sin importarle a nadie."
+      },
+      "25": {
+        "0": "tengo muchos sentimientos.",
+        "1": "se nota.",
+        "2": "¿eso es malo?",
+        "3": "¿para nosotros? sí."
+      },
+      "26": {
+        "0": "¿por qué sos como sos?",
+        "1": "*silencio*",
+        "2": "en serio."
+      },
+      "27": {
+        "0": "se murió tu gato.",
+        "1": "ya sé.",
+        "2": "lo siento.",
+        "3": "…gracias."
+      },
+      "28": {
+        "0": "dejá de mirarme.",
+        "1": "vos dejá de mirarme."
+      },
+      "29": {
+        "0": "firmá esto.",
+        "1": "¿qué es?",
+        "2": "no importa.",
+        "3": "…bueno."
+      },
+      "30": {
+        "0": "no podés decir eso.",
+        "1": "ya lo dije.",
+        "2": "¿me vas a frenar?",
+        "3": "…no, che."
+      },
+      "31": {
+        "0": "eso es zona de bomberos.",
+        "1": "el incendio todavía no pasó."
+      },
+      "32": {
+        "0": "te metí la abrochadora en gelatina.",
+        "1": "como alrededor.",
+        "2": "justo."
+      },
+      "33": {
+        "0": "¿plan contra ataque zombi?",
+        "1": "sobre todo eso.",
+        "2": "obvio."
+      },
+      "34": {
+        "0": "solo quería ver si contestabas.",
+        "1": "te odio.",
+        "2": "ya sé."
+      },
+      "35": {
+        "0": "un poco sticioso, no súper.",
+        "1": "esa palabra no existe.",
+        "2": "ahora sí."
+      },
+      "36": {
+        "0": "¿la persona más graciosa de la oficina?",
+        "1": "¿y las otras veces?",
+        "2": "las otras veces lo sé."
+      },
+      "37": {
+        "1": "…cada vez.",
+        "2": "dale, che."
+      },
+      "38": {
+        "0": "yo empecé el incendio.",
+        "1": "no, no fuiste vos.",
+        "2": "en nuestros corazones, sí."
+      },
+      "39": {
+        "0": "¿hoy es un día que termina en «s»?",
+        "1": "sí.",
+        "2": "entonces no."
+      },
+      "40": {
+        "0": "soy Bob Vance.",
+        "1": "y yo, Phyllis Vance.",
+        "2": "Refrigeración Vance."
+      },
+      "41": {
+        "0": "hoy estás radiante.",
+        "1": "…ya sé."
+      },
+      "42": {
+        "0": "soy mejor que vos en todo.",
+        "1": "capaz.",
+        "2": "sin duda.",
+        "3": "claro."
+      },
+      "43": {
+        "0": "soy un buen tipo.",
+        "1": "zafás.",
+        "2": "lo más lindo que me dijiste."
+      },
+      "44": {
+        "0": "¿estás bien?",
+        "1": "estuve peor.",
+        "2": "¿cuándo?",
+        "3": "hay demasiadas para elegir."
+      },
+      "45": {
+        "0": "hay una araña en tu escritorio.",
+        "1": "¿dónde?",
+        "2": "…te la comiste.",
+        "3": "proteína."
+      },
+      "46": {
+        "0": "un alma gemela puede ser tu jefe.",
+        "1": "vos sos mi jefe.",
+        "2": "exacto."
+      },
+      "47": {
+        "0": "la daily duró 40 minutos.",
+        "1": "podría haber sido un mail."
+      },
+      "48": {
+        "0": "¿ya está en verde el build?",
+        "1": "…no mires."
+      },
+      "49": {
+        "0": "¿quién le dio a «responder a todos»?",
+        "1": "de eso no se habla."
+      }
+    },
+    "twss": {
+      "punchline": "eso dijo ella.",
+      "0": {
+        "0": "tarda mucho más de lo que pensaba."
+      },
+      "1": {
+        "0": "es muy grande, no me entra en la boca."
+      },
+      "2": {
+        "0": "tenés que ir más despacio."
+      },
+      "3": {
+        "0": "voy a necesitar uno más grande."
+      },
+      "4": {
+        "0": "ayuda, no logro que entre."
+      },
+      "5": {
+        "0": "no es tan difícil si empujás."
+      },
+      "6": {
+        "0": "no puedo seguir así toda la noche."
+      },
+      "7": {
+        "0": "lo necesito ya, no aguanto más."
+      },
+      "8": {
+        "0": "qué calor hace acá, estoy transpirando."
+      },
+      "9": {
+        "0": "se me resbala de las manos."
+      },
+      "10": {
+        "0": "¿por qué no lo metés de una vez?",
+        "2": "*mira a cámara*"
+      },
+      "11": {
+        "0": "me faltan unos centímetros nomás.",
+        "2": "¡para el estante!",
+        "3": "igual cuenta."
+      },
+      "12": {
+        "0": "subilo, casi no lo siento."
+      },
+      "13": {
+        "0": "¿terminamos rápido con esto?",
+        "2": "hablaba de la reunión.",
+        "3": "claro."
+      },
+      "14": {
+        "0": "solo necesito que lo sostengas firme."
+      },
+      "15": {
+        "0": "no puedo creer que estuve toda la mañana con eso."
+      },
+      "16": {
+        "0": "se me acalambran las manos.",
+        "2": "¡de tipear!"
+      },
+      "17": {
+        "0": "horas dándole y ni por la mitad."
+      },
+      "18": {
+        "0": "pesa un montón para lo chiquito que es."
+      },
+      "19": {
+        "0": "más preciso. menos desprolijo.",
+        "2": "hablaba de la planilla.",
+        "3": "ya sé."
+      },
+      "20": {
+        "0": "¿qué tan largo era?",
+        "2": "*silencio en toda la oficina*",
+        "3": "perdón, es más fuerte que yo."
+      },
+      "21": {
+        "0": "está muy apretado, me corta la circulación.",
+        "2": "*dice «gracias» sin voz*"
+      },
+      "22": {
+        "0": "no creo que entre.",
+        "2": "*se para y aplaude*"
+      },
+      "23": {
+        "0": "pará, lo estás haciendo mal.",
+        "2": "nunca estuve tan orgulloso."
+      },
+      "24": {
+        "0": "esto se pone cada vez más duro.",
+        "2": "está listo."
+      },
+      "25": {
+        "0": "no es lo bastante ancho, necesito más lugar."
+      },
+      "26": {
+        "0": "lo puedo aguantar un montón de tiempo.",
+        "2": "¡la respiración!",
+        "3": "igual."
+      },
+      "27": {
+        "0": "¿por qué tarda tanto?",
+        "2": "te odio.",
+        "3": "¿y entonces para qué me la dejás picando?"
+      },
+      "28": {
+        "0": "no puedo hacerlo con gente mirando.",
+        "2": "¡la presentación!",
+        "3": "claro."
+      },
+      "29": {
+        "0": "es más profundo de lo que parece.",
+        "2": "¡el bache, {{godName}}!",
+        "3": "no importa."
+      },
+      "30": {
+        "0": "mucho más largo que la última vez.",
+        "2": "el informe, {{godName}}.",
+        "3": "sí, sí."
+      },
+      "31": {
+        "0": "Dios mío, duró una ETERNIDAD.",
+        "2": "¡la película de Crepúsculo!",
+        "3": "clásico."
+      },
+      "32": {
+        "0": "no puedo creer lo grueso que es.",
+        "2": "la carpeta. *mirada fija*"
+      },
+      "33": {
+        "0": "¿metí TODO eso en un día?",
+        "2": "¡es literalmente lo que dije yo!",
+        "3": "re meta."
+      },
+      "34": {
+        "0": "hoy a la mañana le di duro.",
+        "2": "¡en el gimnasio!",
+        "3": "irrelevante."
+      },
+      "35": {
+        "0": "que alguien me ayude a terminarlo.",
+        "2": "¡lo que sobró de la torta!",
+        "3": "igual funciona."
+      },
+      "36": {
+        "0": "entro, hago lo mío, salgo.",
+        "2": "*no levanta la vista del crucigrama*"
+      },
+      "37": {
+        "0": "no puedo creer que haya tardado tanto.",
+        "2": "el aumento. ocho años.",
+        "3": "esa es culpa mía."
+      },
+      "38": {
+        "0": "hacelo más despacio, va a doler menos.",
+        "2": "para la evaluación trimestral.",
+        "3": "claro, Oscar."
+      },
+      "39": {
+        "0": "no me imaginé que iba a ser tan grande.",
+        "2": "¡el calzone, es enorme!",
+        "3": "amo esta oficina."
+      },
+      "40": {
+        "0": "*a nadie* eso dijo ella.",
+        "1": "nadie dijo nada.",
+        "2": "me acordé de algo de hace un rato."
+      },
+      "41": {
+        "0": "*por teléfono* eso dijo ella.",
+        "1": "¿quién era?",
+        "2": "mi mamá. por un sándwich."
+      },
+      "42": {
+        "0": "¡qué calor hace acá! eso dijo ella.",
+        "1": "dijiste las dos partes.",
+        "2": "contengo multitudes."
+      },
+      "43": {
+        "0": "*a la tele* eso dijo ella.",
+        "1": "estás solo, {{godName}}.",
+        "2": "ella no lo sabe."
+      },
+      "44": {
+        "0": "tenés que ser más profesional.",
+        "2": "yo soy ella.",
+        "3": "…eso dijo ella."
+      },
+      "45": {
+        "0": "basta. basta ya. cada vez que—",
+        "2": "*se va de la sala*",
+        "3": "*susurra* eso dijo ella."
+      },
+      "46": {
+        "0": "como ven, está subiendo.",
+        "2": "*todos resoplan*",
+        "3": "esa me la dejé picando yo solo."
+      },
+      "47": {
+        "0": "una vez me declaré en bancarrota. qué alivio.",
+        "1": "¿y eso qué tiene que ver con—",
+        "3": "nada.",
+        "4": "ya sé."
+      },
+      "48": {
+        "0": "no lo dijiste.",
+        "1": "ya sé.",
+        "2": "¿por qué no?",
+        "3": "estoy creciendo.",
+        "4": "…eso dijo ella.",
+        "5": "ahí está."
+      },
+      "49": {
+        "0": "impresionante cómo te contuviste hoy.",
+        "1": "gracias.",
+        "2": "conté cero veces.",
+        "4": "igual cuenta."
+      }
+    },
+    "keyed": {
+      "boss": {
+        "1": "…ahí está."
+      },
+      "dwight": {
+        "0": "el robo de identidad no es una broma.",
+        "1": "nadie te tocó la abrochadora, Dwight."
+      },
+      "kevin": {
+        "0": "¿para qué poca palabra cuando mucha palabra?",
+        "1": "…usá las palabras, Kevin."
+      },
+      "kelly": {
+        "0": "ok, no te asustes, pero—",
+        "1": "ya estoy en pánico."
+      },
+      "oscar": {
+        "0": "bueno, en realidad—",
+        "1": "…ahí vamos."
+      },
+      "angela": {
+        "0": "esta mesa es un asco.",
+        "1": "es un comedor, Angela."
+      },
+      "creed": {
+        "0": "¿vos quién eras?",
+        "1": "…nos sentamos uno al lado del otro."
+      },
+      "stanley": {
+        "0": "¿es el Día del Pretzel?",
+        "1": "hoy no, Stanley.",
+        "2": "…¿acaso tartamudeé?"
+      },
+      "andy": {
+        "0": "fui a Cornell.",
+        "1": "a nadie le importa.",
+        "2": "…fui a Cornell."
+      },
+      "jim": {
+        "0": "pregunta.",
+        "1": "sí.",
+        "2": "nada. solo chequeaba."
+      }
+    }
   }
 }

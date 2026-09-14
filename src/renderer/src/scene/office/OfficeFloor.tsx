@@ -29,7 +29,7 @@ import type { TFunction } from 'i18next';
 /** A cafeteria break in progress for one agent — set by the coffee-break
  *  director, cleared when the agent leaves or gets pulled back to work. */
 interface CafeChat {
-  lines: readonly string[];        // alternating beats: even = initiator, odd = partner
+  lines: readonly string[];        // alternating beat keys (cafeteria.*): even = initiator, odd = partner
   partnerId: string;
   idx: number;                     // next beat to speak
   beat: number;                    // seconds until the next beat
@@ -627,7 +627,7 @@ export function OfficeFloor() {
           rt.character.showThought(t(GOSSIP_KEYS[Math.floor(Math.random() * GOSSIP_KEYS.length)]));
           return;
         }
-        rt.character.showThought(pickSoloLine(character, spot.spot, seed));
+        rt.character.showThought(t(pickSoloLine(character, spot.spot, seed)));   // a key (t-590c)
       };
 
       // If the newcomer's table-mate is already lingering (and neither is mid-
@@ -757,7 +757,8 @@ export function OfficeFloor() {
             if (b.chat.beat <= 0) {
               if (b.chat.idx < b.chat.lines.length) {
                 const speaker = (b.chat.idx % 2 === 0) ? rt : runtimes.get(b.chat.partnerId);
-                speaker?.character.showThought(b.chat.lines[b.chat.idx]);
+                // Each beat is a key, resolved as it is played (t-590c): a language switch mid-chat just works.
+                speaker?.character.showThought(t(b.chat.lines[b.chat.idx]));
                 b.chat.idx++;
                 b.chat.beat = 2.4;                // seconds per line
                 b.timer = Math.max(b.timer, 3.5); // keep both around to finish
