@@ -140,7 +140,7 @@ test('t518: outside the five fields nothing else lost its outline:none — each 
 test('t518: the Pro strip mounts the SAME UpdateBadge (running version), no typed version, no "connected" dot', () => {
   const ft = read('src/renderer/src/components/FullscreenTerminal.tsx');
   assert.match(ft, /import \{ UpdateBadge \} from '\.\/UpdateBadge';/);
-  const strip = ft.slice(ft.indexOf('· PRO MODE</span>'), ft.indexOf('marginLeft: \'auto\''));
+  const strip = ft.slice(ft.indexOf("· {t('fullscreenTerminal.proModeTag')}</span>") /* t-590 S9 */, ft.indexOf('marginLeft: \'auto\''));
   // Checks run on the CODE of the strip: its own comment is allowed to say what it does not do.
   const code = strip.replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
   assert.match(code, /<UpdateBadge \/>/, 'the badge sits in the strip, between the label and the right-hand controls');

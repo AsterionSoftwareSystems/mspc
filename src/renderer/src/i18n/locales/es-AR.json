@@ -127,13 +127,16 @@
     "restorable": "{{name}} — se puede restaurar de la sesión anterior",
     "dismiss": "Descartar a {{name}} — sacarlo para siempre de la lista de restauración",
     "dismissAria": "Descartar a {{name}}",
-    "restoreAll": "restaurar todos ({{count}})"
+    "restoreAll": "restaurar todos ({{count}})",
+    "noNote": "sin nota",
+    "privateNoteHeading": "NOTA PRIVADA"
   },
   "sidebar": {
     "terminal": "terminal",
     "git": "git",
     "messages": "mensajes",
-    "traces": "trazas"
+    "traces": "trazas",
+    "resizeTip": "Arrastrá para cambiar el tamaño · doble clic para restablecerlo"
   },
   "toolWaterfall": {
     "fresh": "nuevos {{tokens}}t",
@@ -962,7 +965,8 @@
         "title": "Motores de agentes",
         "blurb": "Las CLIs sobre las que corren tus agentes. Necesitás las que realmente uses — no todas."
       }
-    }
+    },
+    "summaryMissingOne": " · falta 1 recomendado"
   },
   "aiEngines": {
     "providers": "PROVEEDORES DE MOTORES DE IA (BYOK)",
@@ -979,7 +983,11 @@
     "runningOpenModels": "¿Corrés modelos abiertos? Guías paso a paso:",
     "runOnOpenModels": "correr Munder Difflin con modelos abiertos",
     "setUpMacMini": "armarlo en una Mac Mini",
-    "autoModeCaveat": "⚠ En modo auto estos motores corren con acceso completo al sistema de archivos + shell (sin sandbox) — como el modo bypass de Claude. Desactivá el modo auto (General) para que pregunten primero. La verificación de punta a punta en vivo, con llamadas reales al modelo, está pendiente de tus claves / un LLM local."
+    "autoModeCaveat": "⚠ En modo auto estos motores corren con acceso completo al sistema de archivos + shell (sin sandbox) — como el modo bypass de Claude. Desactivá el modo auto (General) para que pregunten primero. La verificación de punta a punta en vivo, con llamadas reales al modelo, está pendiente de tus claves / un LLM local.",
+    "baseUrlPlaceholder": "URL base — {{hint}}",
+    "hintOpencode": "http://localhost:11434/v1 (Ollama) — se inyecta como proveedor local",
+    "hintProxy": "endpoint compatible con OpenAI — se usa como upstream del proxy",
+    "hintPi": "los modelos locales van por archivo (models.json); la URL base queda reservada"
   },
   "mcpDefaults": {
     "title": "Servidores MCP por defecto",
@@ -999,7 +1007,9 @@
     "microphone": "Micrófono",
     "speaker": "Parlante",
     "systemDefault": "El del sistema",
-    "namesHint": "Los nombres de los dispositivos aparecen después de que arranques una sesión de voz por primera vez y des permiso al micrófono. La elección de micrófono se aplica la próxima vez que {{godName}} se conecte; el parlante cambia en vivo."
+    "namesHint": "Los nombres de los dispositivos aparecen después de que arranques una sesión de voz por primera vez y des permiso al micrófono. La elección de micrófono se aplica la próxima vez que {{godName}} se conecte; el parlante cambia en vivo.",
+    "osDefault": "Predeterminado",
+    "osDefaultOf": "Predeterminado - {{name}}"
   },
   "realtimeToggle": {
     "talk": "hablar",
@@ -1164,7 +1174,8 @@
     "when": "CUÁNDO",
     "beatCeiling": "El latido se adapta a qué tan tranquilo está el piso, así que esto es el techo, no el intervalo exacto.",
     "autoCompact": "Compactar las terminales llenas cuando se dispara",
-    "opsStandupLabel": "Reunión operativa cada hora"
+    "opsStandupLabel": "Reunión operativa cada hora",
+    "heartbeatLabel": "Latido del piso"
   },
   "webhooksSection": {
     "summaryNone": "ninguno",
@@ -1321,7 +1332,8 @@
     "editTip": "Editá a {{name}}: su nombre y su cara, en qué motor corre y la consigna que le dice para qué está.",
     "editAria": "Editar a {{name}}",
     "askMeWaitingAria": "{{count}} pregunta esperando tu respuesta",
-    "askMeWaitingAriaPlural": "{{count}} preguntas esperando tu respuesta"
+    "askMeWaitingAriaPlural": "{{count}} preguntas esperando tu respuesta",
+    "proModeTag": "MODO PRO"
   },
   "memoryPanel": {
     "pill": "🧠 memoria",
@@ -2059,7 +2071,12 @@
     "noTerminalNone": "no se encontró ningún emulador de terminal en el PATH. Poné en $TERMINAL el que usás.",
     "noTerminalUnsupported": "abrir una terminal todavía no está conectado en {{platform}} — la ruta de la carpeta no se copia al portapapeles, así que abrí tu terminal y hacé cd ahí.",
     "palaceInitialised": "palacio inicializado",
-    "palaceNotBuilt": "instalado — el palacio todavía no está armado"
+    "palaceNotBuilt": "instalado — el palacio todavía no está armado",
+    "configErrorScreen": "Claude se frenó en su pantalla \"Configuration error\" ({{path}}: {{state}}). No la contesto: Enter elegiría \"Exit\". Vuelvo a arrancar claude apenas el archivo ya no esté o sea válido (reviso cada {{seconds}} s)…",
+    "configGaveUp": "{{path}} siguió {{state}}: claude no se volvió a arrancar. Volvé a arrancar el agente cuando el archivo ya no esté.",
+    "configStateAbsent": "ausente",
+    "configStateValid": "válido",
+    "configStateInvalid": "inválido"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",
@@ -2094,7 +2111,11 @@
     "settling": "{{godName}} se está acomodando en la oficina de la esquina y preparando el piso. Aguantá un toque…"
   },
   "credits": {
-    "title": "Créditos"
+    "title": "Créditos",
+    "forkOf": "es un fork privado de",
+    "pixelArt": "Arte pixelado:",
+    "by": "de",
+    "usedUnder": ", usada bajo la licencia Complete Version."
   },
   "settingsNotes": {
     "listening": "escuchando",
@@ -2118,7 +2139,7 @@
     "siliconvalley": "La Hacker Hostel",
     "got": "La sala del trono de la Fortaleza Roja",
     "hogwarts": "El Gran Comedor de Hogwarts",
-    "knightrider": "FLAG — mapa provisorio: la oficina"
+    "knightrider": "El cuartel general de FLAG"
   },
   "agentHold": {
     "endTip": "Terminar el 1:1. {{godName}} puede volver a pasarle trabajo a {{name}}.",

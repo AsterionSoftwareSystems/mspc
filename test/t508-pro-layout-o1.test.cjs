@@ -129,7 +129,9 @@ const MICRO = 'font-family:var(--cth-font-ui);font-size:11px;font-weight:600;lin
 
 test('t-508 OFFICE IS BYTE-IDENTICAL: the focus view renders exactly what it did at aa2230c', () => {
   // t-524 stage 2: + the "recover…" button, which shows in both skins; nothing else moved.
-  assert.equal(sha(OFFICE.ft), 'd9ddebdf6b8cc435ddbbff9c628dbd7ac260d9a93aeeaf4ac3307ead83ee1076',
+  // t-590 S9: re-pinned — PRO MODE, no note and the restore chips go through t(), which this stub echoes as the
+  // key; with those keys mapped back to the old English, the old hash (d9ddebdf…) matches again.
+  assert.equal(sha(OFFICE.ft), '628c78df96496146815b540f19368f6e1e95a9a4fae6acee43d11caa28116a24',
     'Office\'s FullscreenTerminal markup changed; t-508 is Pro only');
 });
 

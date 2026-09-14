@@ -27,13 +27,14 @@ const BACKENDS: Array<{ id: string; label: string; envVar: string }> = [
   { id: 'groq', label: 'Groq', envVar: 'GROQ_API_KEY' }
 ];
 
-/** CLI engines that take a per-provider local base-URL + default model. `hint`
- *  values are technical endpoint descriptions — kept English (technical data). */
-const CLIS: Array<{ id: AgentProvider; label: string; hint: string }> = [
-  { id: 'opencode', label: 'OpenCode', hint: 'http://localhost:11434/v1 (Ollama) — injected as a local provider' },
-  { id: 'crush', label: 'Crush', hint: 'OpenAI-compatible endpoint — used as the proxy upstream' },
-  { id: 'pi', label: 'Pi', hint: 'local models are file-based (models.json); base-URL reserved' },
-  { id: 'qwen', label: 'Qwen', hint: 'OpenAI-compatible endpoint — used as the proxy upstream' }
+/** CLI engines that take a per-provider local base-URL + default model. `hintKey` is the
+ *  placeholder's description (`aiEngines.hint*`, t-590 S9): the words translate, the URL,
+ *  'Ollama' and 'models.json' stay verbatim in every locale. */
+const CLIS: Array<{ id: AgentProvider; label: string; hintKey: string }> = [
+  { id: 'opencode', label: 'OpenCode', hintKey: 'aiEngines.hintOpencode' },
+  { id: 'crush', label: 'Crush', hintKey: 'aiEngines.hintProxy' },
+  { id: 'pi', label: 'Pi', hintKey: 'aiEngines.hintPi' },
+  { id: 'qwen', label: 'Qwen', hintKey: 'aiEngines.hintProxy' }
 ];
 
 const inputStyle: CSSProperties = {
@@ -173,7 +174,7 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
             </label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
-                placeholder={`base-URL — ${c.hint}`}
+                placeholder={t('aiEngines.baseUrlPlaceholder', { hint: t(c.hintKey) })}
                 defaultValue={baseUrls[c.id] ?? ''}
                 onBlur={(e) => saveBaseUrl(c.id, e.target.value)}
                 style={inputStyle}

@@ -67,7 +67,9 @@ test('the two views are named Pro mode and Chill mode, in English and es-AR', ()
     assert.match(loc.commandCenter.terminalFullscreen, pro);
   }
   assert.match(es.agentDetail.fullscreenDesc, /Apretá .* pasá /, 'voseo');
-  assert.match(read('src/renderer/src/components/FullscreenTerminal.tsx'), /\{FORK_NAME\.toUpperCase\(\)\} · PRO MODE</);
+  assert.match(read('src/renderer/src/components/FullscreenTerminal.tsx'), /\{FORK_NAME\.toUpperCase\(\)\} · \{t\('fullscreenTerminal\.proModeTag'\)\}</); // t-590 S9: the tag is a key now
+  assert.equal(en.fullscreenTerminal.proModeTag, 'PRO MODE');
+  assert.equal(es.fullscreenTerminal.proModeTag, 'MODO PRO');
 });
 
 test('no UI string still names the old "focus mode" or calls it fullscreen', () => {

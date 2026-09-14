@@ -87,7 +87,8 @@ export function AutomationsScreen() {
       key: `scheduled:${m.id}`, kind: 'scheduled',
       line: {
         icon: 'clock',
-        name: m.id === 'ops-standup' && m.label === 'Hourly ops standup' ? t('schedulesSection.opsStandupLabel') : m.label,
+        name: m.id === 'heartbeat' && m.label === 'Floor heartbeat' ? t('schedulesSection.heartbeatLabel')
+          : m.id === 'ops-standup' && m.label === 'Hourly ops standup' ? t('schedulesSection.opsStandupLabel') : m.label,
         descriptor: [t('triggersTab.filterScheduled'), cadenceOf(m), targetName(m.to)],
         stamp: m.lastFiredAt ? t('schedulesSection.fired', { time: relTime(Date.now() - m.lastFiredAt, t) }) : t('schedulesSection.notFired'),
         on: m.enabled,

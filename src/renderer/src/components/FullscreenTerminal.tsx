@@ -399,7 +399,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
         <span style={{
           fontFamily: 'var(--cth-font-display)', fontSize: 12, lineHeight: '20px',
           color: 'var(--cth-ink-900)'
-        }}>{FORK_NAME.toUpperCase()} · PRO MODE</span>
+        }}>{FORK_NAME.toUpperCase()} · {t('fullscreenTerminal.proModeTag')}</span>
         {/* t-518 (0.5.2 sec-01's version pill): this strip covers the app title bar, and with it the version.
             The SAME UpdateBadge, not a copy — the running version (__APP_VERSION__) and the update control come
             with it. No 'connected' dot: we have no such global state to show.
@@ -835,7 +835,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   background: 'var(--cth-status-working)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
                 }}>
-                  <Icon name="play" /> restoring your team…
+                  <Icon name="play" /> {t('agentStrip.restoringTeam')}
                 </div>
               )}
               {!autoRestoring && restorableAgents.length > 0 && (
@@ -857,7 +857,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   {restorableAgents.map((a: Agent) => (
                     <span
                       key={a.id}
-                      title={`${a.name} — restorable from last session`}
+                      title={t('agentStrip.restorable', { name: a.name })}
                       style={{
                         display: 'inline-flex', alignItems: 'center', gap: 2,
                         height: 20, padding: '0 2px 0 6px',
@@ -869,8 +869,8 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                       {a.name}
                       <button
                         onClick={() => useStore.getState().removeRestorableAgent(a.id)}
-                        title={`Dismiss ${a.name} — remove permanently from the restore list`}
-                        aria-label={`Dismiss ${a.name}`}
+                        title={t('agentStrip.dismiss', { name: a.name })}
+                        aria-label={t('agentStrip.dismissAria', { name: a.name })}
                         className="cth-hoverable"
                         style={{
                           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -1229,7 +1229,7 @@ function SidebarRow({
               <span style={{
                 fontSize: scale.note, lineHeight: 1.35,
                 color: 'var(--cth-ink-300)', fontStyle: 'italic'
-              }}>no note</span>
+              }}>{t('agentStrip.noNote')}</span>
             )}
           </div>
         </div>
@@ -1262,7 +1262,7 @@ function SidebarRow({
             fontSize: noteLabelSize,
             lineHeight: `${Math.round(noteLabelSize * 1.5)}px`,
             color: 'var(--cth-ink-700)'
-          }}>PRIVATE NOTE</div>
+          }}>{t('agentStrip.privateNoteHeading')}</div>
           {/* A textarea, not an input: the note is a bullet list, so Enter has
               to make a new line rather than doing nothing. autoFocus is safe
               now that opening is an explicit click, not a pointer fly-by. */}
@@ -1298,7 +1298,7 @@ function SidebarRow({
           />
           <div style={{
             marginTop: 5, fontSize: 10, color: 'var(--cth-ink-500)'
-          }}>one line = one bullet · esc to close</div>
+          }}>{t('agentStrip.oneLineOneBullet')}</div>
         </div>
         </>,
         document.body

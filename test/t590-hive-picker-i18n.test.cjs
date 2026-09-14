@@ -77,10 +77,13 @@ test('relativeTime and holderLine take the translator — no module-level Englis
   }
 });
 
-test('Credits: only the title moved to i18n; the attribution lines are untouched', () => {
+// t-590 S9 re-pin: the connecting words translate now, each with its English as t()'s default so a missing
+// key still reads the English line (t590-dwight-r3-i18n pins the rest).
+test('Credits: the title and the connecting words go through i18n, the English kept as each default', () => {
   const src = read('src/renderer/src/components/CreditsSection.tsx');
   assert.ok(src.includes("{t('credits.title')}"));
-  for (const s of ['is a private fork of', 'Pixel art:', 'used under the Complete Version licence.']) assert.ok(src.includes(s), s);
+  for (const s of ["t('credits.forkOf', 'is a private fork of')", "t('credits.pixelArt', 'Pixel art:')",
+    "t('credits.usedUnder', ', used under the Complete Version licence.')"]) assert.ok(src.includes(s), s);
   assert.equal(LOC('es-AR').credits.title, 'Créditos');
 });
 

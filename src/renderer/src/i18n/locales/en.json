@@ -127,13 +127,16 @@
     "restorable": "{{name}} — restorable from last session",
     "dismiss": "Dismiss {{name}} — remove permanently from the restore list",
     "dismissAria": "Dismiss {{name}}",
-    "restoreAll": "restore all ({{count}})"
+    "restoreAll": "restore all ({{count}})",
+    "noNote": "no note",
+    "privateNoteHeading": "PRIVATE NOTE"
   },
   "sidebar": {
     "terminal": "terminal",
     "git": "git",
     "messages": "messages",
-    "traces": "traces"
+    "traces": "traces",
+    "resizeTip": "Drag to resize · double-click to reset"
   },
   "toolWaterfall": {
     "fresh": "fresh {{tokens}}t",
@@ -962,7 +965,8 @@
         "title": "Agent engines",
         "blurb": "The CLIs your agents run on. You need whichever ones you actually use — not all of them."
       }
-    }
+    },
+    "summaryMissingOne": " · 1 recommended missing"
   },
   "aiEngines": {
     "providers": "AI ENGINE PROVIDERS (BYOK)",
@@ -979,7 +983,11 @@
     "runningOpenModels": "Running open models? Step-by-step guides:",
     "runOnOpenModels": "run Munder Difflin on open models",
     "setUpMacMini": "set it up on a Mac Mini",
-    "autoModeCaveat": "⚠ In auto mode these engines run with full filesystem + shell access (no sandbox) — like Claude's bypass mode. Turn auto mode off (General) to make them ask first. Live end-to-end verification with real model calls is pending your keys / a local LLM."
+    "autoModeCaveat": "⚠ In auto mode these engines run with full filesystem + shell access (no sandbox) — like Claude's bypass mode. Turn auto mode off (General) to make them ask first. Live end-to-end verification with real model calls is pending your keys / a local LLM.",
+    "baseUrlPlaceholder": "base-URL — {{hint}}",
+    "hintOpencode": "http://localhost:11434/v1 (Ollama) — injected as a local provider",
+    "hintProxy": "OpenAI-compatible endpoint — used as the proxy upstream",
+    "hintPi": "local models are file-based (models.json); base-URL reserved"
   },
   "mcpDefaults": {
     "title": "Default MCP servers",
@@ -999,7 +1007,9 @@
     "microphone": "Microphone",
     "speaker": "Speaker",
     "systemDefault": "System default",
-    "namesHint": "Device names appear after you first start a voice session and grant mic access. The microphone choice applies the next time {{godName}} connects; the speaker switches live."
+    "namesHint": "Device names appear after you first start a voice session and grant mic access. The microphone choice applies the next time {{godName}} connects; the speaker switches live.",
+    "osDefault": "Default",
+    "osDefaultOf": "Default - {{name}}"
   },
   "realtimeToggle": {
     "talk": "talk",
@@ -1164,7 +1174,8 @@
     "when": "WHEN",
     "beatCeiling": "The beat adapts to how quiet the floor is, so this is the ceiling, not the exact gap.",
     "autoCompact": "Compact full terminals when this fires",
-    "opsStandupLabel": "Hourly ops standup"
+    "opsStandupLabel": "Hourly ops standup",
+    "heartbeatLabel": "Floor heartbeat"
   },
   "webhooksSection": {
     "summaryNone": "none",
@@ -1321,7 +1332,8 @@
     "editTip": "Edit {{name}}: their name and face, which engine they run on, and the briefing that tells them what they are for.",
     "editAria": "Edit {{name}}",
     "askMeWaitingAria": "{{count}} question waiting for your answer",
-    "askMeWaitingAriaPlural": "{{count}} questions waiting for your answer"
+    "askMeWaitingAriaPlural": "{{count}} questions waiting for your answer",
+    "proModeTag": "PRO MODE"
   },
   "memoryPanel": {
     "pill": "🧠 memory",
@@ -2059,7 +2071,12 @@
     "noTerminalNone": "no terminal emulator was found on PATH. Set $TERMINAL to the one you use.",
     "noTerminalUnsupported": "opening a terminal is not wired up on {{platform}} yet — the folder path is on the clipboard-free path, so open your terminal and cd there.",
     "palaceInitialised": "palace initialised",
-    "palaceNotBuilt": "installed — palace not built yet"
+    "palaceNotBuilt": "installed — palace not built yet",
+    "configErrorScreen": "Claude stopped at its \"Configuration error\" screen ({{path}} is {{state}}). Not answering it: Enter would pick \"Exit\". Starting claude again as soon as the file is gone or valid (checking every {{seconds}}s)…",
+    "configGaveUp": "{{path}} stayed {{state}}: claude was not started again. Start the agent again once the file is gone.",
+    "configStateAbsent": "absent",
+    "configStateValid": "valid",
+    "configStateInvalid": "invalid"
   },
   "hivePicker": {
     "title": "SELECT A HARNESS CONFIG",
@@ -2094,7 +2111,11 @@
     "settling": "{{godName}} is settling into the corner office and getting the floor ready. Hang tight…"
   },
   "credits": {
-    "title": "Credits"
+    "title": "Credits",
+    "forkOf": "is a private fork of",
+    "pixelArt": "Pixel art:",
+    "by": "by",
+    "usedUnder": ", used under the Complete Version licence."
   },
   "settingsNotes": {
     "listening": "listening",
@@ -2118,7 +2139,7 @@
     "siliconvalley": "The Hacker Hostel",
     "got": "The Red Keep throne room",
     "hogwarts": "Hogwarts great hall",
-    "knightrider": "FLAG — placeholder map: the office"
+    "knightrider": "FLAG headquarters"
   },
   "agentHold": {
     "endTip": "End the 1:1. {{godName}} can hand {{name}} work again.",

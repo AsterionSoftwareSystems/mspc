@@ -127,13 +127,16 @@
     "restorable": "{{name}} — قابل للاستعادة من الجلسة الماضية",
     "dismiss": "تجاهل {{name}} — أزِله نهائيًا من قائمة الاستعادة",
     "dismissAria": "تجاهل {{name}}",
-    "restoreAll": "استعادة الكل ({{count}})"
+    "restoreAll": "استعادة الكل ({{count}})",
+    "noNote": "لا ملاحظة",
+    "privateNoteHeading": "ملاحظة خاصة"
   },
   "sidebar": {
     "terminal": "الطرفية",
     "git": "git",
     "messages": "الرسائل",
-    "traces": "التتبّع"
+    "traces": "التتبّع",
+    "resizeTip": "اسحب لتغيير الحجم · انقر نقرًا مزدوجًا لإعادة الضبط"
   },
   "toolWaterfall": {
     "fresh": "جديد {{tokens}}ر",
@@ -962,7 +965,8 @@
         "title": "محرّكات الوكلاء",
         "blurb": "أدوات الـCLI التي يعمل عليها وكلاؤك. تحتاج ما تستخدمه فعلًا منها — لا كلها."
       }
-    }
+    },
+    "summaryMissingOne": " · أداة موصى بها واحدة ناقصة"
   },
   "aiEngines": {
     "providers": "مزوّدو محرّكات الذكاء الاصطناعي (بمفتاحك)",
@@ -979,7 +983,11 @@
     "runningOpenModels": "تشغّل نماذج مفتوحة؟ أدلّة خطوة بخطوة:",
     "runOnOpenModels": "شغّل Munder Difflin على نماذج مفتوحة",
     "setUpMacMini": "أعِدّه على جهاز Mac Mini",
-    "autoModeCaveat": "⚠ في الوضع التلقائي تعمل هذه المحرّكات بصلاحية كاملة على نظام الملفات والصدفة (بلا صندوق رملي) — مثل وضع التجاوز لدى Claude. أوقف الوضع التلقائي (عام) لتجعلها تسأل أولًا. التحقّق الحيّ الكامل باستدعاءات نماذج حقيقية ينتظر مفاتيحك أو نموذجًا محليًا."
+    "autoModeCaveat": "⚠ في الوضع التلقائي تعمل هذه المحرّكات بصلاحية كاملة على نظام الملفات والصدفة (بلا صندوق رملي) — مثل وضع التجاوز لدى Claude. أوقف الوضع التلقائي (عام) لتجعلها تسأل أولًا. التحقّق الحيّ الكامل باستدعاءات نماذج حقيقية ينتظر مفاتيحك أو نموذجًا محليًا.",
+    "baseUrlPlaceholder": "عنوان URL الأساسي — {{hint}}",
+    "hintOpencode": "http://localhost:11434/v1 (Ollama) — يُحقَن كمزوّد محلي",
+    "hintProxy": "نقطة نهاية متوافقة مع OpenAI — تُستخدم كمصدر أعلى للوكيل",
+    "hintPi": "النماذج المحلية قائمة على الملفات (models.json)؛ عنوان URL الأساسي محجوز"
   },
   "mcpDefaults": {
     "title": "خوادم MCP الافتراضية",
@@ -999,7 +1007,9 @@
     "microphone": "الميكروفون",
     "speaker": "السمّاعة",
     "systemDefault": "افتراضي النظام",
-    "namesHint": "تظهر أسماء الأجهزة بعد أول جلسة صوتية تبدأها وتمنح فيها إذن الميكروفون. يُطبَّق اختيار الميكروفون في المرة القادمة التي يتصل فيها {{godName}}؛ أمّا السمّاعة فتتبدّل مباشرةً."
+    "namesHint": "تظهر أسماء الأجهزة بعد أول جلسة صوتية تبدأها وتمنح فيها إذن الميكروفون. يُطبَّق اختيار الميكروفون في المرة القادمة التي يتصل فيها {{godName}}؛ أمّا السمّاعة فتتبدّل مباشرةً.",
+    "osDefault": "الافتراضي",
+    "osDefaultOf": "الافتراضي - {{name}}"
   },
   "realtimeToggle": {
     "talk": "تحدّث",
@@ -1164,7 +1174,8 @@
     "when": "متى",
     "beatCeiling": "تتكيّف النبضة مع هدوء الأرضية، فهذا هو الحدّ الأعلى لا الفاصل الدقيق.",
     "autoCompact": "Compact full terminals when this fires",
-    "opsStandupLabel": "اجتماع العمليات كل ساعة"
+    "opsStandupLabel": "اجتماع العمليات كل ساعة",
+    "heartbeatLabel": "نبض الطابق"
   },
   "webhooksSection": {
     "summaryNone": "لا شيء",
@@ -1321,7 +1332,8 @@
     "editTip": "Edit {{name}}: their name and face, which engine they run on, and the briefing that tells them what they are for.",
     "editAria": "Edit {{name}}",
     "askMeWaitingAria": "{{count}} question waiting for your answer",
-    "askMeWaitingAriaPlural": "{{count}} questions waiting for your answer"
+    "askMeWaitingAriaPlural": "{{count}} questions waiting for your answer",
+    "proModeTag": "وضع PRO"
   },
   "memoryPanel": {
     "pill": "🧠 الذاكرة",
@@ -1967,8 +1979,8 @@
     "nothingToRestore": "لا شيء للاستعادة",
     "restoredOne": "استُعيد 1",
     "restoredMany": "استُعيد {{n}}",
-    "alreadyLiveOne": "1 يعمل بالفعل",
-    "alreadyLiveMany": "{{n}} يعمل بالفعل",
+    "alreadyLiveOne": "يعمل 1 بالفعل",
+    "alreadyLiveMany": "يعمل {{n}} بالفعل",
     "restoreFailedOne": "فشل 1 — {{list}}",
     "restoreFailedMany": "فشل {{n}} — {{list}}"
   },
@@ -2059,7 +2071,12 @@
     "noTerminalNone": "لم يُعثر على أي محاكي طرفية في PATH. اضبط $TERMINAL على المحاكي الذي تستخدمه.",
     "noTerminalUnsupported": "فتح طرفية غير مدعوم على {{platform}} بعد — لا يُنسخ مسار المجلد إلى الحافظة، لذا افتح طرفيتك وانتقل إليه بـ cd.",
     "palaceInitialised": "تمت تهيئة القصر",
-    "palaceNotBuilt": "مثبّت — لم يُبنَ القصر بعد"
+    "palaceNotBuilt": "مثبّت — لم يُبنَ القصر بعد",
+    "configErrorScreen": "توقّف Claude عند شاشة \"Configuration error\" ({{path}}: {{state}}). لن أجيب عنها: Enter سيختار \"Exit\". سيُعاد تشغيل claude فور أن يختفي الملف أو يصبح صالحًا (يُفحص كل {{seconds}} ث)…",
+    "configGaveUp": "بقي {{path}} {{state}}: لم يُعَد تشغيل claude. شغّل الوكيل مجددًا بعد أن يختفي الملف.",
+    "configStateAbsent": "غير موجود",
+    "configStateValid": "صالح",
+    "configStateInvalid": "غير صالح"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",
@@ -2094,7 +2111,11 @@
     "settling": "{{godName}} يستقر في مكتب الزاوية ويجهّز الطابق. انتظر قليلًا…"
   },
   "credits": {
-    "title": "الاعتمادات"
+    "title": "الاعتمادات",
+    "forkOf": "نسخة متفرّعة خاصة من",
+    "pixelArt": "فن البكسل:",
+    "by": "من إعداد",
+    "usedUnder": "، مستخدَم بموجب ترخيص Complete Version."
   },
   "settingsNotes": {
     "listening": "قيد الاستماع",
@@ -2118,7 +2139,7 @@
     "siliconvalley": "نُزل الهاكرز",
     "got": "قاعة العرش في القلعة الحمراء",
     "hogwarts": "القاعة الكبرى في هوغوورتس",
-    "knightrider": "FLAG — خريطة مؤقتة: المكتب"
+    "knightrider": "مقرّ FLAG"
   },
   "agentHold": {
     "endTip": "إنهاء جلسة 1:1. يمكن لـ {{godName}} أن يعطي {{name}} عملًا مجددًا.",

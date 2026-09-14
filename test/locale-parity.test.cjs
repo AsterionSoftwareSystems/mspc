@@ -228,7 +228,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // onboarding's engine badges + dead-end message (new `engineStatus`, +4), the setup panel's tool lines
   // (new `setupTools`, +7), the MCP descriptions (new `mcpDescriptions`, +10), the integration templates'
   // secret label/help (new `integrationTemplates`, +21) and main's no-terminal + palace lines (`mainUi`, +7).
-  assert.equal(EN_KEYS.length, 1896, 'the key count is pinned so a silent gain or loss is visible');
+  // 1896 → 1917 (t-590 slice 9, Dwight's live walks): the Pro title bar + roster notes (fullscreenTerminal +1,
+  // agentStrip +2), the splitter tip (sidebar +1), main's config-error notices (mainUi +5), Credits' connecting
+  // words (credits +4), the heartbeat's display label (schedulesSection +1), the setup summary's singular tail
+  // (setupPanel +1), the base-URL placeholders (aiEngines +4) and the browser's 'Default' device (devicePicker +2).
+  assert.equal(EN_KEYS.length, 1917, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 80, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

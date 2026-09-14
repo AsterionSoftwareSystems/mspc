@@ -11,11 +11,12 @@ import { useTranslation } from 'react-i18next';
  * cannot quietly orphan them — renaming is exactly when a credit like this gets
  * lost.
  *
- * Deliberately NOT run through i18n. Every other string in Settings goes through
- * `t()`, but attribution is a licence obligation: a missing key renders as the key
- * itself in this app, and "settings.credits.limezu" on the credits screen is a
- * breach, not a cosmetic bug. English text that cannot go missing beats a
- * translatable string that can.
+ * The connecting words are translated (t-590 S9), but every attribution call passes
+ * its English as t()'s default value: attribution is a licence obligation, and a
+ * missing key would otherwise render as the key itself — "credits.pixelArt" on the
+ * credits screen is a breach, not a cosmetic bug. With the default, a missing key
+ * reads the English line instead. The names (FORK_NAME, UPSTREAM, ART_CREDIT) and the
+ * licence's own name, "Complete Version", are never translated.
  */
 export function CreditsSection() {
   const { t } = useTranslation();
@@ -45,7 +46,7 @@ export function CreditsSection() {
       </div>
       <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
         <div style={{ marginBottom: 8 }}>
-          <strong>{FORK_NAME}</strong> is a private fork of{' '}
+          <strong>{FORK_NAME}</strong> {t('credits.forkOf', 'is a private fork of')}{' '}
           <a
             href={UPSTREAM.repo}
             rel="noreferrer"
@@ -56,15 +57,14 @@ export function CreditsSection() {
           {UPSTREAM.tag} ({UPSTREAM.commit}), {UPSTREAM.licence} © 2026 {UPSTREAM.author}.
         </div>
         <div>
-          Pixel art: <strong>{ART_CREDIT.work}</strong> by{' '}
+          {t('credits.pixelArt', 'Pixel art:')} <strong>{ART_CREDIT.work}</strong> {t('credits.by', 'by')}{' '}
           <a
             href={ART_CREDIT.url}
             rel="noreferrer"
             className="cth-hoverable"
             style={link}
             onClick={(e) => openFromAnchor(e, ART_CREDIT.url)}
-          >{ART_CREDIT.author}</a>,
-          used under the Complete Version licence.
+          >{ART_CREDIT.author}</a>{t('credits.usedUnder', ', used under the Complete Version licence.')}
         </div>
       </div>
     </div>

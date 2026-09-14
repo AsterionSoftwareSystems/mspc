@@ -127,13 +127,16 @@
     "restorable": "{{name}}——可从上次会话恢复",
     "dismiss": "忽略 {{name}}——从恢复列表中永久移除",
     "dismissAria": "忽略 {{name}}",
-    "restoreAll": "全部恢复（{{count}}）"
+    "restoreAll": "全部恢复（{{count}}）",
+    "noNote": "无笔记",
+    "privateNoteHeading": "私人笔记"
   },
   "sidebar": {
     "terminal": "终端",
     "git": "Git",
     "messages": "消息",
-    "traces": "追踪"
+    "traces": "追踪",
+    "resizeTip": "拖动以调整大小 · 双击恢复默认"
   },
   "toolWaterfall": {
     "fresh": "新计 {{tokens}}t",
@@ -962,7 +965,8 @@
         "title": "智能体引擎",
         "blurb": "你的智能体所运行的 CLI。你只需要实际使用的那些——不是全部。"
       }
-    }
+    },
+    "summaryMissingOne": " · 1 个推荐项缺失"
   },
   "aiEngines": {
     "providers": "AI 引擎提供商（BYOK）",
@@ -979,7 +983,11 @@
     "runningOpenModels": "要跑开源模型？分步指南：",
     "runOnOpenModels": "在开源模型上运行 Munder Difflin",
     "setUpMacMini": "在 Mac Mini 上配置",
-    "autoModeCaveat": "⚠ 在自动模式下，这些引擎以完整的文件系统 + shell 访问权限运行（无沙箱）——就像 Claude 的绕过模式。把自动模式关掉（通用页）即可让它们先询问。与真实模型调用的端到端实测仍在等待你的密钥 / 本地 LLM。"
+    "autoModeCaveat": "⚠ 在自动模式下，这些引擎以完整的文件系统 + shell 访问权限运行（无沙箱）——就像 Claude 的绕过模式。把自动模式关掉（通用页）即可让它们先询问。与真实模型调用的端到端实测仍在等待你的密钥 / 本地 LLM。",
+    "baseUrlPlaceholder": "基础 URL — {{hint}}",
+    "hintOpencode": "http://localhost:11434/v1（Ollama）——作为本地提供方注入",
+    "hintProxy": "兼容 OpenAI 的端点——用作代理的上游",
+    "hintPi": "本地模型基于文件（models.json）；基础 URL 保留"
   },
   "mcpDefaults": {
     "title": "默认 MCP 服务器",
@@ -999,7 +1007,9 @@
     "microphone": "麦克风",
     "speaker": "扬声器",
     "systemDefault": "系统默认",
-    "namesHint": "设备名称会在你首次启动语音会话并授予麦克风权限后显示。麦克风选择在 {{godName}} 下次连接时生效；扬声器实时切换。"
+    "namesHint": "设备名称会在你首次启动语音会话并授予麦克风权限后显示。麦克风选择在 {{godName}} 下次连接时生效；扬声器实时切换。",
+    "osDefault": "默认",
+    "osDefaultOf": "默认 - {{name}}"
   },
   "realtimeToggle": {
     "talk": "说话",
@@ -1164,7 +1174,8 @@
     "when": "何时",
     "beatCeiling": "心跳频率会根据楼层的繁忙程度调整，因此这是上限，而非精确间隔。",
     "autoCompact": "Compact full terminals when this fires",
-    "opsStandupLabel": "每小时运营站会"
+    "opsStandupLabel": "每小时运营站会",
+    "heartbeatLabel": "楼层心跳"
   },
   "webhooksSection": {
     "summaryNone": "无",
@@ -1321,7 +1332,8 @@
     "editTip": "Edit {{name}}: their name and face, which engine they run on, and the briefing that tells them what they are for.",
     "editAria": "Edit {{name}}",
     "askMeWaitingAria": "{{count}} question waiting for your answer",
-    "askMeWaitingAriaPlural": "{{count}} questions waiting for your answer"
+    "askMeWaitingAriaPlural": "{{count}} questions waiting for your answer",
+    "proModeTag": "PRO 模式"
   },
   "memoryPanel": {
     "pill": "🧠 记忆",
@@ -2059,7 +2071,12 @@
     "noTerminalNone": "在 PATH 中找不到任何终端模拟器。把 $TERMINAL 设为你使用的那个。",
     "noTerminalUnsupported": "在 {{platform}} 上还不支持打开终端——文件夹路径不会复制到剪贴板，请自己打开终端并 cd 过去。",
     "palaceInitialised": "记忆宫殿已初始化",
-    "palaceNotBuilt": "已安装——记忆宫殿尚未构建"
+    "palaceNotBuilt": "已安装——记忆宫殿尚未构建",
+    "configErrorScreen": "Claude 停在了它的 \"Configuration error\" 界面（{{path}}：{{state}}）。不作回应：按 Enter 会选中 \"Exit\"。该文件一消失或变为有效就会重新启动 claude（每 {{seconds}} 秒检查一次）…",
+    "configGaveUp": "{{path}} 一直处于{{state}}状态：未再启动 claude。等该文件消失后，请重新启动这个智能体。",
+    "configStateAbsent": "不存在",
+    "configStateValid": "有效",
+    "configStateInvalid": "无效"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",
@@ -2094,7 +2111,11 @@
     "settling": "{{godName}} 正在角落办公室安顿下来，准备好整层楼。稍等一下…"
   },
   "credits": {
-    "title": "致谢"
+    "title": "致谢",
+    "forkOf": "是一个私有分支，上游为",
+    "pixelArt": "像素美术：",
+    "by": "作者",
+    "usedUnder": "，依据 Complete Version 许可使用。"
   },
   "settingsNotes": {
     "listening": "监听中",
@@ -2118,7 +2139,7 @@
     "siliconvalley": "黑客旅馆",
     "got": "红堡王座厅",
     "hogwarts": "霍格沃茨大礼堂",
-    "knightrider": "FLAG——临时地图：办公室"
+    "knightrider": "FLAG 总部"
   },
   "agentHold": {
     "endTip": "结束 1:1。{{godName}} 可以再次给 {{name}} 分配工作。",

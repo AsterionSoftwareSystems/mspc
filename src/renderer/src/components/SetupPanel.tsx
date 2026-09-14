@@ -168,7 +168,13 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
           <div style={{ fontSize: 12, color: 'var(--cth-ink-500)', marginTop: 2 }}>
             {tools === null
               ? t('setupPanel.checking')
-              : t('setupPanel.summary', { ready: readyCount, total: tools.length, missing: missingEssential.length })}
+              : t('setupPanel.summary', {
+                  ready: readyCount, total: tools.length,
+                  // t-590 S9: {{missing}} is the formatted ' · N missing' tail (it was the bare count: '… listos2').
+                  missing: missingEssential.length === 0 ? ''
+                    : missingEssential.length === 1 ? t('setupPanel.summaryMissingOne')
+                    : t('setupPanel.summaryMissing', { count: missingEssential.length })
+                })}
           </div>
         </div>
         <PixelButton variant="ghost" size="md" onClick={() => void refresh()} disabled={busy}>
@@ -185,7 +191,8 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
       }}>
         <div style={{ flex: 1, minWidth: 220, fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.5 }}>
           {missingEssential.length
-            ? t('setupPanel.askDesc', { count: missingEssential.length })
+            ? (missingEssential.length === 1 ? t('setupPanel.askDesc', { count: 1 })
+              : t('setupPanel.askDescPlural', { count: missingEssential.length }))
             : t('setupPanel.allReady')}
         </div>
         <PixelButton

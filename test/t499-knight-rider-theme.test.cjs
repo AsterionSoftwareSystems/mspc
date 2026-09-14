@@ -108,11 +108,12 @@ test('the theme is registered — on the Office map as a PLACEHOLDER, with its o
     /const charName = resolveCastCharacter\(theme\.cast, agent\.character, agent\.isGod\);/);
 });
 
-test('selectable: the picker offers it as built, saying the map is a placeholder; every officeTheme gate accepts it', () => {
+test('selectable: the picker offers it as built, with a real blurb; every officeTheme gate accepts it', () => {
   const picker = code('src/renderer/src/components/OfficeThemePicker.tsx');
   // t-590: the blurb lives in i18n now (themeBlurbs.knightrider); the table keeps the title + built flag.
   assert.match(picker, /\{ id: 'knightrider',\s+label: 'Knight Rider',\s+built: true,/);
-  assert.equal(require('../src/renderer/src/i18n/locales/en.json').themeBlurbs.knightrider, 'FLAG — placeholder map: the office');
+  // t-590 S9: the blurb was a dev note ('FLAG — placeholder map: the office') leaking into the UI; it describes the floor now.
+  assert.equal(require('../src/renderer/src/i18n/locales/en.json').themeBlurbs.knightrider, 'FLAG headquarters');
   for (const f of ['src/main/config.ts', 'src/preload/index.ts', 'src/renderer/src/store/config.ts'])
     assert.match(read(f), /officeTheme\?: [^;]*\| 'knightrider';/, f);
   assert.match(read('src/main/realtimeActions.ts'), /officeTheme: \{ tier: 'soft', type: 'string', values: \[[^\]]*'knightrider'\] \}/);

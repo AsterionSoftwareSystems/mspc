@@ -18,6 +18,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useRealtimeMichael } from './session';
 import { useStore } from '@/store/store';
 
@@ -41,6 +42,16 @@ async function listDevices(kind: 'audioinput' | 'audiooutput'): Promise<AudioDev
   return devices
     .filter((d) => d.kind === kind)
     .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `${fallback} ${i + 1}` }));
+}
+
+/** t-590 S9: Chromium lists the OS's default device itself, under deviceId 'default' and an
+ *  ENGLISH label ('Default', or 'Default - <device>'). That one browser-made label is
+ *  translated here; a real device's name stays exactly as the OS gives it. */
+function deviceLabel(d: AudioDevice, t: TFunction): string {
+  if (d.deviceId !== 'default') return d.label;
+  const m = /^Default(?: - (.+))?$/.exec(d.label);
+  if (!m) return d.label;
+  return m[1] ? t('devicePicker.osDefaultOf', { name: m[1] }) : t('devicePicker.osDefault');
 }
 
 const labelStyle: React.CSSProperties = {
@@ -100,7 +111,7 @@ export function RealtimeDevicePicker(): React.ReactElement {
           <option value="">{t('devicePicker.systemDefault')}</option>
           {mics.map((m) => (
             <option key={m.deviceId} value={m.deviceId}>
-              {m.label}
+              {deviceLabel(m, t)}
             </option>
           ))}
         </select>
@@ -117,7 +128,7 @@ export function RealtimeDevicePicker(): React.ReactElement {
             <option value="">{t('devicePicker.systemDefault')}</option>
             {speakers.map((s) => (
               <option key={s.deviceId} value={s.deviceId}>
-                {s.label}
+                {deviceLabel(s, t)}
               </option>
             ))}
           </select>

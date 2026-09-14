@@ -30,11 +30,19 @@ import {
   CONFIG_CONFIRM_MS, CONFIG_POLL_MS, CONFIG_RESTART_GIVE_UP_MS, CONFIG_RESTART_WATCH_MS, ConfigScreenWatch, classifyClaudeConfig, configAllowsStart,
   type ClaudeConfigState
 } from '../shared/claudeConfigGuard';
+import { mainT } from './i18n';
 
 export const WATCH_MS = CONFIG_RESTART_WATCH_MS;
 /** How long after the first kill the file is checked before giving up (shared: god's boot
  *  loop is sized from it, t-593d). */
 export const GIVE_UP_MS = CONFIG_RESTART_GIVE_UP_MS;
+
+/** t-590 S9: the notices are UI text, so they read in the UI language (`mainUi.config*`). The ANSI colour and
+ *  the [MSPC] tag stay here; claude's own screen words ("Configuration error", "Exit") stay verbatim inside
+ *  every translation, because that is what the user sees claude print. */
+const STATE_KEY: Record<ClaudeConfigState, string> = {
+  absent: 'mainUi.configStateAbsent', valid: 'mainUi.configStateValid', invalid: 'mainUi.configStateInvalid'
+};
 
 export type RestartEvent = Record<string, unknown> & { kind: string };
 
@@ -114,8 +122,8 @@ export class ConfigErrorRestarter {
     if (this.firstKillAt === null) this.firstKillAt = this.now();
     const config = this.configState();
     this.d.log({ kind: 'agent-spawn-config-error', ptyId: this.d.id, configPath: this.d.configPath, config, attempt: this.attempt });
-    this.d.notice(`\r\n\x1b[33m[MSPC] Claude stopped at its "Configuration error" screen (${this.d.configPath} is ${config}). `
-      + `Not answering it: Enter would pick "Exit". Starting claude again as soon as the file is gone or valid (checking every ${Math.round(CONFIG_POLL_MS / 1000)}s)…\x1b[0m\r\n`);
+    const screen = mainT('mainUi.configErrorScreen', { path: this.d.configPath, state: mainT(STATE_KEY[config]), seconds: Math.round(CONFIG_POLL_MS / 1000) });
+    this.d.notice(`\r\n\x1b[33m[MSPC] ${screen}\x1b[0m\r\n`);
     this.killedPending++;
     try { this.d.killProc(); } catch { /* already gone */ }
     this.timer = this.setTimer(() => this.check(), CONFIG_POLL_MS);
@@ -152,8 +160,8 @@ export class ConfigErrorRestarter {
   private pollOrGiveUp(config: ClaudeConfigState): void {
     if (this.sinceFirstKill() >= GIVE_UP_MS) {
       this.d.log({ kind: 'agent-spawn-config-gave-up', ptyId: this.d.id, configPath: this.d.configPath, config, attempts: this.attempt, waitedMs: this.sinceFirstKill() });
-      this.d.notice(`\r\n\x1b[31m[MSPC] ${this.d.configPath} stayed ${config}: claude was not started again. `
-        + `Start the agent again once the file is gone.\x1b[0m\r\n`);
+      const gaveUp = mainT('mainUi.configGaveUp', { path: this.d.configPath, state: mainT(STATE_KEY[config]) });
+      this.d.notice(`\r\n\x1b[31m[MSPC] ${gaveUp}\x1b[0m\r\n`);
       this.state = 'done';
       this.d.end();
       return;
