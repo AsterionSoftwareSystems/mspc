@@ -44,7 +44,7 @@ export function RecentText({ accent, text, seed }: RecentTextProps) {
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
             animation: done ? 'none' : 'cth-pulse 800ms steps(2, end) infinite'
           }} />
-          {done ? 'idle' : 'live'}
+          {done ? t('recentText.idle') : t('recentText.live')}
         </span>
       </div>
       <div style={{

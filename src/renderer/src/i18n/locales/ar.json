@@ -1951,10 +1951,13 @@
     "notSent": "لم يُرسَل",
     "cardNotWritten": "لم تُكتب البطاقة",
     "noFolderAssigned": "{{name}}: لم يُحدَّد له مجلد بعد",
-    "restored": "استُعيد {{n}}",
-    "alreadyLive": "{{n}} يعمل بالفعل",
-    "restoreFailed": "فشل {{n}} — {{list}}",
-    "nothingToRestore": "لا شيء للاستعادة"
+    "nothingToRestore": "لا شيء للاستعادة",
+    "restoredOne": "استُعيد 1",
+    "restoredMany": "استُعيد {{n}}",
+    "alreadyLiveOne": "1 يعمل بالفعل",
+    "alreadyLiveMany": "{{n}} يعمل بالفعل",
+    "restoreFailedOne": "فشل 1 — {{list}}",
+    "restoreFailedMany": "فشل {{n}} — {{list}}"
   },
   "stuckBanner": {
     "label": "⚠ stuck: {{reason}}",
@@ -2137,5 +2140,14 @@
     "continuing": "جارٍ المتابعة…",
     "revivedAfterSleep": "عاد بعد السكون",
     "using": "يستخدم {{tool}}"
+  },
+  "markdownImage": {
+    "image": "صورة",
+    "loading": "جارٍ التحميل",
+    "decodeFailed": "تعذّر فك الترميز"
+  },
+  "recentText": {
+    "idle": "خامل",
+    "live": "مباشر"
   }
 }

@@ -1951,10 +1951,13 @@
     "notSent": "未发送",
     "cardNotWritten": "卡片未写入",
     "noFolderAssigned": "{{name}}：尚未分配文件夹",
-    "restored": "已恢复 {{n}} 个",
-    "alreadyLive": "{{n}} 个已在运行",
-    "restoreFailed": "{{n}} 个失败——{{list}}",
-    "nothingToRestore": "没有可恢复的内容"
+    "nothingToRestore": "没有可恢复的内容",
+    "restoredOne": "已恢复 1 个",
+    "restoredMany": "已恢复 {{n}} 个",
+    "alreadyLiveOne": "1 个已在运行",
+    "alreadyLiveMany": "{{n}} 个已在运行",
+    "restoreFailedOne": "1 个失败——{{list}}",
+    "restoreFailedMany": "{{n}} 个失败——{{list}}"
   },
   "stuckBanner": {
     "label": "⚠ stuck: {{reason}}",
@@ -2137,5 +2140,14 @@
     "continuing": "继续中…",
     "revivedAfterSleep": "休眠后已恢复",
     "using": "正在使用 {{tool}}"
+  },
+  "markdownImage": {
+    "image": "图片",
+    "loading": "加载中",
+    "decodeFailed": "无法解码"
+  },
+  "recentText": {
+    "idle": "空闲",
+    "live": "实时"
   }
 }

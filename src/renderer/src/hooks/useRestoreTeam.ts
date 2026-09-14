@@ -209,9 +209,11 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
       restoring = false;
       // ALWAYS surface a result so the button can never look inert.
       const parts: string[] = [];
-      if (restored) parts.push(i18n.t('agentFlow.restored', { n: restored }));
-      if (alreadyLive) parts.push(i18n.t('agentFlow.alreadyLive', { n: alreadyLive }));
-      if (failures.length) parts.push(i18n.t('agentFlow.restoreFailed', { n: failures.length, list: failures.join('; ') }));
+      if (restored) parts.push(restored === 1 ? i18n.t('agentFlow.restoredOne') : i18n.t('agentFlow.restoredMany', { n: restored }));
+      if (alreadyLive) parts.push(alreadyLive === 1 ? i18n.t('agentFlow.alreadyLiveOne') : i18n.t('agentFlow.alreadyLiveMany', { n: alreadyLive }));
+      if (failures.length) parts.push(failures.length === 1
+        ? i18n.t('agentFlow.restoreFailedOne', { list: failures.join('; ') })
+        : i18n.t('agentFlow.restoreFailedMany', { n: failures.length, list: failures.join('; ') }));
       note = parts.length ? parts.join(' · ') : i18n.t('agentFlow.nothingToRestore');
       emit();
     }

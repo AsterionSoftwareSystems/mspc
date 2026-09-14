@@ -21,6 +21,7 @@ import { isExternal, isRelativeMd, resolveLocalImageRel, resolveRel } from './md
 import { remarkSoftBreaks } from './remarkSoftBreaks';
 import { rehypeAutoDir } from './rehypeAutoDir';
 import { useRtl } from '@/i18n/useDirection';
+import { useTranslation } from 'react-i18next';
 
 /** How the rendered markdown sits in its host.
  *  - `document` (default): a page — its own type scale, 72ch measure, page padding.
@@ -117,9 +118,10 @@ export const MarkdownPreview = memo(function MarkdownPreview({
 /** Fallback for anything we won't (or can't) load: remote URLs, non-images,
  *  and local files that turned out to be missing or undecodable. */
 function ImageChip({ alt, src, note }: { alt?: string; src?: string; note?: string }) {
+  const { t } = useTranslation();
   return (
     <span className="cth-md-img" title={src}>
-      🖼 {alt || 'image'}{note ? ` — ${note}` : ''}
+      🖼 {alt || t('markdownImage.image')}{note ? ` — ${note}` : ''}
     </span>
   );
 }
@@ -128,11 +130,12 @@ function ImageChip({ alt, src, note }: { alt?: string; src?: string; note?: stri
  *  failure so a stale path in a report degrades to the old behaviour instead of
  *  a broken-image glyph. Blob lifetime (create AND revoke) belongs to the hook. */
 function MdImage({ root, rel, alt, src }: { root: string; rel: string; alt?: string; src?: string }) {
+  const { t } = useTranslation();
   const img = useWorkspaceImage(root, rel);
   const [decodeFailed, setDecodeFailed] = useState(false);
-  if (img.status === 'loading') return <ImageChip alt={alt} src={src} note="loading" />;
+  if (img.status === 'loading') return <ImageChip alt={alt} src={src} note={t('markdownImage.loading')} />;
   if (img.status === 'error') return <ImageChip alt={alt} src={src} note={img.error} />;
-  if (decodeFailed) return <ImageChip alt={alt} src={src} note="could not decode" />;
+  if (decodeFailed) return <ImageChip alt={alt} src={src} note={t('markdownImage.decodeFailed')} />;
   return (
     <img
       className="cth-md-image"

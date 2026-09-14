@@ -1951,10 +1951,13 @@
     "notSent": "no se envió",
     "cardNotWritten": "no se escribió la tarjeta",
     "noFolderAssigned": "{{name}}: todavía no tiene carpeta asignada",
-    "restored": "{{n}} restaurados",
-    "alreadyLive": "{{n}} ya estaban activos",
-    "restoreFailed": "{{n}} fallaron — {{list}}",
-    "nothingToRestore": "no hay nada para restaurar"
+    "nothingToRestore": "no hay nada para restaurar",
+    "restoredOne": "1 restaurado",
+    "restoredMany": "{{n}} restaurados",
+    "alreadyLiveOne": "1 ya estaba activo",
+    "alreadyLiveMany": "{{n}} ya estaban activos",
+    "restoreFailedOne": "1 falló — {{list}}",
+    "restoreFailedMany": "{{n}} fallaron — {{list}}"
   },
   "stuckBanner": {
     "label": "⚠ trabado: {{reason}}",
@@ -2137,5 +2140,14 @@
     "continuing": "continuando…",
     "revivedAfterSleep": "revivió después de la suspensión",
     "using": "usando {{tool}}"
+  },
+  "markdownImage": {
+    "image": "imagen",
+    "loading": "cargando",
+    "decodeFailed": "no se pudo decodificar"
+  },
+  "recentText": {
+    "idle": "en espera",
+    "live": "en vivo"
   }
 }

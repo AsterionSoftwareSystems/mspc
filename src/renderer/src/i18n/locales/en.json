@@ -1951,10 +1951,13 @@
     "notSent": "not sent",
     "cardNotWritten": "card not written",
     "noFolderAssigned": "{{name}}: no folder assigned yet",
-    "restored": "restored {{n}}",
-    "alreadyLive": "{{n}} already live",
-    "restoreFailed": "{{n}} failed — {{list}}",
-    "nothingToRestore": "nothing to restore"
+    "nothingToRestore": "nothing to restore",
+    "restoredOne": "restored 1",
+    "restoredMany": "restored {{n}}",
+    "alreadyLiveOne": "1 already live",
+    "alreadyLiveMany": "{{n}} already live",
+    "restoreFailedOne": "1 failed — {{list}}",
+    "restoreFailedMany": "{{n}} failed — {{list}}"
   },
   "stuckBanner": {
     "label": "⚠ stuck: {{reason}}",
@@ -2137,5 +2140,14 @@
     "continuing": "continuing…",
     "revivedAfterSleep": "revived after sleep",
     "using": "using {{tool}}"
+  },
+  "markdownImage": {
+    "image": "image",
+    "loading": "loading",
+    "decodeFailed": "could not decode"
+  },
+  "recentText": {
+    "idle": "idle",
+    "live": "live"
   }
 }
