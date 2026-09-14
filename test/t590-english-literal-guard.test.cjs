@@ -1,17 +1,20 @@
 // t-590: nothing visible stays English — the source guard (Kelly + god).
 //
-// Keys can be translated (es-ar-completeness pins that); a string written
-// straight into a component never reaches i18n at all. This test runs
-// ./english-literals.cjs over src/renderer + src/shared and pins what it finds.
+// Keys can be checked (es-ar-completeness); a string written straight into a
+// component never reaches i18n at all. This runs ./english-literals.cjs over
+// src/renderer + src/shared and pins EXACTLY what it finds.
 //
-// REPORT MODE (now): BASELINE is the exact number of English literals per file.
-// It is a ratchet, not a tolerance — the count must MATCH:
-//   - a file that gains one fails (a new English string slipped in: route it
-//     through t() instead);
-//   - a file that loses one fails too, until you lower its number here — so each
-//     t-590 slice records its own progress and nothing can quietly climb back.
-// HARD-FAIL MODE (t-590's last step): BASELINE is empty and every literal that
-// stays English on purpose is listed, with its reason, in a reviewed allowlist.
+// REPORT MODE (now): test/fixtures/t590-english-literals.json lists every English
+// literal still in the source as a "file | text" pair. A ratchet on the TEXT, not
+// a count (Kelly, S4 review):
+//   - a pair the scan finds that the fixture lacks fails: a new English string
+//     slipped in — route it through t();
+//   - a pair in the fixture the scan no longer finds fails too, until it is
+//     removed from the fixture — so every slice records exactly what it fixed,
+//     and a file can never trade one English string for another.
+// Regenerate the fixture only after LOOKING at the diff (scratchpad rebaseline).
+// HARD-FAIL MODE (t-590's last step): the fixture holds only what stays English on
+// purpose, each entry with its reason, reviewed.
 'use strict';
 
 const test = require('node:test');
@@ -22,83 +25,21 @@ const path = require('node:path');
 const { scan, SKIP_FILES } = require('./english-literals.cjs');
 
 const ROOT = path.join(__dirname, '..');
+const FIXTURE = path.join(__dirname, 'fixtures', 't590-english-literals.json');
+const pair = (h) => `${h.file} | ${h.text}`;
 
-// Per-file English-literal counts. LOWER a number when a slice translates that
-// file; never raise one — translate the new string instead.
-const BASELINE = {
-  'src/renderer/src/components/AddAgentModal.tsx': 14,
-  'src/renderer/src/components/AgentDetailPanel.tsx': 2,
-  'src/renderer/src/components/AiEnginesSettings.tsx': 4,
-  'src/renderer/src/components/AskMeTab.tsx': 5,
-  'src/renderer/src/components/CommandCenterPanel.tsx': 11,
-  'src/renderer/src/components/CreditsSection.tsx': 4,
-  'src/renderer/src/components/EditAgentModal.tsx': 1,
-  'src/renderer/src/components/FullscreenTerminal.tsx': 8,
-  'src/renderer/src/components/IntegrationsRegistry.tsx': 3,
-  'src/renderer/src/components/MessageQueueComposer.tsx': 3,
-  'src/renderer/src/components/OfficeThemePicker.tsx': 5,
-  'src/renderer/src/components/PtyTerminalView.tsx': 1,
-  'src/renderer/src/components/RecoverAgentModal.tsx': 2,
-  'src/renderer/src/components/ReleaseDrop.tsx': 1,
-  'src/renderer/src/components/SettingsModal.tsx': 4,
-  'src/renderer/src/components/SidebarSplitter.tsx': 1,
-  'src/renderer/src/components/SkillsTab.tsx': 1,
-  'src/renderer/src/components/TaskDetailOverlay.tsx': 1,
-  'src/renderer/src/components/WorkersTab.tsx': 1,
-  'src/renderer/src/components/git/CommitGraph.tsx': 1,
-  'src/renderer/src/components/memoryGraph/extractTopics.ts': 1,
-  'src/renderer/src/components/restoreArchivedAgent.ts': 1,
-  'src/renderer/src/freeflow/recorder.ts': 8,
-  'src/renderer/src/hooks/usePtyParser.ts': 4,
-  'src/renderer/src/hooks/useRestoreTeam.ts': 3,
-  'src/renderer/src/hooks/useWorkspaceImage.ts': 1,
-  'src/renderer/src/integrations/registryClient.ts': 3,
-  'src/renderer/src/main.tsx': 1,
-  'src/renderer/src/scene/office/OfficeFloor.tsx': 10,
-  'src/renderer/src/scene/office/cafeteriaLines.ts': 366,
-  'src/renderer/src/scene/office/cast.ts': 12,
-  'src/renderer/src/scene/office/knightRiderCast.ts': 19,
-  'src/renderer/src/stapler/useStaplerInbox.ts': 2,
-  'src/shared/agentProvider.ts': 25,
-  'src/shared/agentRole.ts': 1,
-  'src/shared/claudeConfigGuard.ts': 1,
-  'src/shared/claudeProfiles.ts': 6,
-  'src/shared/engineAvailability.ts': 6,
-  'src/shared/floorPackage.ts': 57,
-  'src/shared/fork.ts': 4,
-  'src/shared/heroPayload.ts': 1,
-  'src/shared/hire.ts': 23,
-  'src/shared/hiveAtStartup.ts': 2,
-  'src/shared/hiveNudge.ts': 2,
-  'src/shared/integrations.ts': 31,
-  'src/shared/mcpCatalog.ts': 13,
-  'src/shared/ossModels.ts': 3,
-  'src/shared/providerPlans.ts': 12,
-  'src/shared/stapler.ts': 1,
-  'src/shared/submitVerify.ts': 4,
-  'src/shared/terminalLauncher.ts': 7,
-  'src/shared/toolCatalog.ts': 22,
-  'src/shared/triggers.ts': 15,
-  'src/shared/updateState.ts': 26,
-  'src/shared/weeklySchedule.ts': 4
-};
-
-const byFile = (hits) => hits.reduce((m, h) => ((m[h.file] ??= []).push(h), m), {});
-
-test('English literals per file match the ratchet exactly', (t) => {
-  const found = byFile(scan(ROOT));
-  const grew = [];
-  const shrank = [];
-  for (const f of new Set([...Object.keys(found), ...Object.keys(BASELINE)])) {
-    const n = (found[f] ?? []).length;
-    const want = BASELINE[f] ?? 0;
-    if (n > want) grew.push(`  ${f}: ${want} → ${n}\n` + found[f].map((h) => `      ${h.line} [${h.kind}] ${JSON.stringify(h.text)}`).join('\n'));
-    else if (n < want) shrank.push(`  '${f}': ${want} → ${n}`);
-  }
-  const total = Object.values(found).reduce((s, hs) => s + hs.length, 0);
-  t.diagnostic(`t-590 report: ${total} English literal(s) left in ${Object.keys(found).length} file(s)`);
-  assert.deepEqual(grew, [], `New English literals (route them through t()):\n${grew.join('\n')}`);
-  assert.deepEqual(shrank, [], `Translated — lower these BASELINE numbers:\n${shrank.join('\n')}`);
+test('English literals match the reviewed fixture exactly (file | text pairs)', (t) => {
+  const baseline = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+  const found = scan(ROOT);
+  const foundPairs = new Map();
+  for (const h of found) if (!foundPairs.has(pair(h))) foundPairs.set(pair(h), h);
+  const base = new Set(baseline.pairs);
+  const added = [...foundPairs.keys()].filter((p) => !base.has(p));
+  const gone = baseline.pairs.filter((p) => !foundPairs.has(p));
+  t.diagnostic(`t-590 report: ${foundPairs.size} English literal(s) left in ${new Set(found.map((h) => h.file)).size} file(s)`);
+  assert.deepEqual(added.map((p) => `${p}   (line ${foundPairs.get(p).line}, ${foundPairs.get(p).kind})`), [],
+    'New English literals — route them through t():');
+  assert.deepEqual(gone, [], 'Translated or removed — drop these pairs from test/fixtures/t590-english-literals.json:');
 });
 
 test('the scanner flags visible English and ignores everything that never reaches a screen', () => {
@@ -111,25 +52,35 @@ test('the scanner flags visible English and ignores everything that never reache
       import { Trans } from 'react-i18next';
       type Mode = 'first value here' | 'second value here';
       // a comment that is English prose and must never count
-      export function F({ t, n, x, setError }: any) {
+      export function F({ t, n, x, busy, setError }: any) {
         console.log('a debug line that users never see');
         if (x === 'a comparison against prose') setError('could not save the file');
         const failed = \`\${n} files failed to load\`;
+        const items = [{ id: 'row-1', label: 'Delete' }];
         return (
-          <div className="flex items-center gap-2" style={{ boxShadow: 'inset 0 0 0 1px red' }} title="Close this dialog">
+          <div className="flex items-center gap-2" style={{ boxShadow: 'inset 0 0 0 1px red', width: '12px' }} title="Close this dialog">
             Save changes
             {t('some.key')}
+            {busy ? 'Running' : 'Stopped'}
+            {x && 'current'}
+            <Panel subtitle="Every message routed by the hive" note="loading" variant="primary" size="sm" data-x="an internal marker value" />
+            <Schedule banner="Nothing is scheduled yet" tone="quiet" />
             <Trans i18nKey="k">fallback text that never renders</Trans>
             <Trans i18nKey="k2">nested text <strong>inside bold</strong> never renders either</Trans>
             <div title="HIVE LOCKED">CURRENT</div>
             <span>IDE</span><span>DIFF</span>
-            <input placeholder="Search everything" data-x="an internal marker value" />
+            <span>{'3 agents waiting'}</span>
+            <input placeholder="Search everything" />
           </div>
         );
       }
     `);
     const texts = scan(root).map((h) => h.text).sort();
-    assert.deepEqual(texts, ['CURRENT', 'Close this dialog', 'HIVE LOCKED', 'Save changes', 'Search everything', 'could not save the file', '… files failed to load'].sort());
+    assert.deepEqual(texts, [
+      '3 agents waiting', 'CURRENT', 'Close this dialog', 'Delete', 'Every message routed by the hive', 'HIVE LOCKED', 'Nothing is scheduled yet',
+      'Running', 'Save changes', 'Search everything', 'Stopped', 'could not save the file', 'current', 'loading',
+      '… files failed to load',
+    ].sort());
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
