@@ -351,10 +351,13 @@ test('Pro sidebar: with no god the entry is disabled, like the rail', () => {
   } finally { STATE.agents = saved.agents; STATE.fullscreenAgentId = saved.focus; }
 });
 
-test('Pro rail: the monitor item is named "Agents"; the other items keep their names', () => {
+test('Pro rail (t-596): the duplicate monitor/Agents item is gone; the AGENTES header opens the Agents page, other items keep their names', () => {
   const html = sidebar('professional').html();
-  assert.ok(html.includes('commandCenter.agentsPage.title'));
+  // t-596 removed the old duplicate monitor rail item (which the rail labelled
+  // agentsPage.title); the Agents page is now reached only via the AGENTES section header.
   assert.ok(!html.includes('commandCenter.tabs.floor'));
+  assert.ok(!html.includes('commandCenter.agentsPage.title'), 'the floor/monitor rail item is removed');
+  assert.ok(html.includes('commandCenter.agentsPage.open'), 'the AGENTES header still opens the Agents page');
   assert.ok(html.includes('commandCenter.tabs.tasks'));
 });
 

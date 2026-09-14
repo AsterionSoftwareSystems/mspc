@@ -456,7 +456,7 @@
     "ideTitle": "打开 IDE：浏览并编辑所选智能体工作区中的文件，并将未提交的更改作为差异查看。",
     "ide": "IDE",
     "tabs": {
-      "terminal": "终端",
+      "terminal": "指挥中心",
       "floor": "监控",
       "tasks": "任务",
       "human": "问我",
@@ -1278,6 +1278,8 @@
   "fullscreenTerminal": {
     "showAgentList": "显示智能体列表",
     "hideAgentList": "隐藏智能体列表——全宽终端",
+    "collapseSections": "折叠分区",
+    "expandSections": "展开分区",
     "lightTheme": "切换到浅色主题",
     "darkTheme": "切换到深色主题",
     "toggleTheme": "切换深色模式",

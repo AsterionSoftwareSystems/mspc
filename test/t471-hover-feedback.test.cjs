@@ -66,7 +66,7 @@ const SITES = [
   ['ReleaseDrop', 'src/renderer/src/components/ReleaseDrop.tsx', 1],
   ['SidebarTabs', 'src/renderer/src/components/SidebarTabs.tsx', 1],
   ['MessageQueueComposer', 'src/renderer/src/components/MessageQueueComposer.tsx', 11], // t-557 S2: +3 for the font-size − {px} + control relocated from the terminal toolbar into the composer row
-  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 13], // t-559 S5 +1: the worker header's '‹ Agents' way back; t-559 S1 +1: the Pro AGENTS label, now the Agents page's entry button; +1 stage A's chevron, +1 stage B's nav rail (one literal className, mapped over 10 tabs at runtime), +1 t-508's Pro roster "+", +1 t-528's 'terminal' rail item, +1 t-528's roster-toggle copy in the non-god Header (t-541 took that copy out and added the collapsed rail edge's chevron instead: net 0)
+  ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 14], // t-559 S5 +1: the worker header's '‹ Agents' way back; t-559 S1 +1: the Pro AGENTS label, now the Agents page's entry button; +1 stage A's chevron, +1 stage B's nav rail (one literal className, mapped over 10 tabs at runtime), +1 t-508's Pro roster "+", +1 t-528's 'terminal' rail item, +1 t-528's roster-toggle copy in the non-god Header (t-541 took that copy out and added the collapsed rail edge's chevron instead: net 0); +1 t-596's nav-section fold toggle (the ▾/▸ chevron pinned to the right of the terminal item)
   ['SetupPanel', 'src/renderer/src/components/SetupPanel.tsx', 1],
   ['CreditsSection', 'src/renderer/src/components/CreditsSection.tsx', 2],
   ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 6], // t-559 S4 +1: each Pro agent card's Edit toggle; t-559 S2 +1: the Pro orchestrator card's Edit toggle; t-528's roster-toggle copy after auto/IDE was +1; t-541 (Nicolás's markup #2, R1) removed it again
@@ -83,9 +83,9 @@ for (const [name, rel, expected] of SITES) {
   });
 }
 
-test('total: 75 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder)', () => {
+test('total: 83 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder + t-596\'s nav-section fold toggle)', () => {
   const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
-  assert.equal(total, 82); // t-559 S5 +1 (the header's way back to the Agents page); t-559 S4 +1 (the agent card's Edit); t-559 S2 +1 (the orchestrator card's Edit);  t-541 removed CC's ⧉ copy (−1); FullscreenTerminal nets 0; t-557 S2 +3 (the composer's relocated font-size control); t-559 S1 +1 (the Pro AGENTS label as the Agents page entry)
+  assert.equal(total, 83); // t-559 S5 +1 (the header's way back to the Agents page); t-559 S4 +1 (the agent card's Edit); t-559 S2 +1 (the orchestrator card's Edit);  t-541 removed CC's ⧉ copy (−1); FullscreenTerminal nets 0; t-557 S2 +3 (the composer's relocated font-size control); t-559 S1 +1 (the Pro AGENTS label as the Agents page entry); t-596 +1 (the nav-section fold toggle in FullscreenTerminal)
   let actual = 0;
   for (const [, rel] of SITES) {
     actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;

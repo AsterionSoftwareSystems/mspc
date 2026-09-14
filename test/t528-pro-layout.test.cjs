@@ -82,7 +82,10 @@ test('t528 C: \'terminal\' is a new, standalone rail item — NOT added to GLOBA
 
 test('t528 C: the terminal rail button sits BEFORE RAIL_GROUPS.map, as the rail\'s first item', () => {
   const markerIdx = fsSrc.indexOf("t-528 (Nicolás's markup): 'terminal' as the rail's own first");
-  const mapIdx = fsSrc.indexOf('{RAIL_GROUPS.map(', markerIdx);
+  // t-596: the groups are now behind the fold guard — `{!sectionsCollapsed && RAIL_GROUPS.map(`
+  // (the fold chevron collapses just the sections, never the terminal item). The terminal
+  // button is still the rail's first item, above that guarded group map.
+  const mapIdx = fsSrc.indexOf('{!sectionsCollapsed && RAIL_GROUPS.map(', markerIdx);
   assert.ok(markerIdx !== -1 && mapIdx !== -1 && markerIdx < mapIdx);
   const between = fsSrc.slice(markerIdx, mapIdx);
   assert.match(between, /onClick=\{\(\) => \{ if \(agent\.isGod\) openGodTab\('terminal'\); \}\}/,

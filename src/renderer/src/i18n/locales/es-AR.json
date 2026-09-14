@@ -456,7 +456,7 @@
     "ideTitle": "Abrir el IDE: recorré y editá los archivos del espacio de trabajo del agente elegido, y mirá los cambios sin commitear como diff.",
     "ide": "IDE",
     "tabs": {
-      "terminal": "terminal",
+      "terminal": "Centro de comandos",
       "floor": "monitor",
       "tasks": "tareas",
       "human": "preguntame",
@@ -1278,6 +1278,8 @@
   "fullscreenTerminal": {
     "showAgentList": "Mostrar la lista de agentes",
     "hideAgentList": "Ocultar la lista de agentes — terminal a todo el ancho",
+    "collapseSections": "Plegar secciones",
+    "expandSections": "Desplegar secciones",
     "lightTheme": "Pasar al tema claro",
     "darkTheme": "Pasar al tema oscuro",
     "toggleTheme": "Alternar el modo oscuro",

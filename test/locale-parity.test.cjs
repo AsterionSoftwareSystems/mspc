@@ -194,7 +194,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1649 → 1670, 62 → 63 sections (t-590 slice 6a): the agent flows' own error/result lines —
   // recover, restore, delete, theme switch, new task, the team-restore summary — in the new
   // `agentFlow` section (+17), and AddAgentModal's skipped-hire and remove-project lines (+4).
-  assert.equal(EN_KEYS.length, 1670, 'the key count is pinned so a silent gain or loss is visible');
+  // 1670 → 1672 (t-596): fullscreenTerminal.collapseSections + expandSections (+2, same section).
+  assert.equal(EN_KEYS.length, 1672, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 63, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

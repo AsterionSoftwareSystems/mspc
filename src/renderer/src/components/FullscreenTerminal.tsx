@@ -39,6 +39,9 @@ import { agentAccountLabel } from '@shared/claudeProfiles';
 const SIDEBAR_WIDTH = 'clamp(232px, 14vw, 340px)';
 /** Remembers the roster collapse across fullscreen sessions and app restarts. */
 const ROSTER_COLLAPSED_KEY = 'cth.fullscreen.rosterCollapsed';
+// t-596 (Nicolás): fold just the nav SECTIONS (Work/Memory/Floor and their items),
+// independently of the whole-sidebar roster collapse. Per-viewer, remembered.
+const NAV_SECTIONS_COLLAPSED_KEY = 'cth.fullscreen.navSectionsCollapsed';
 
 /** Roster type scale, derived from the shared terminal zoom so Cmd +/- resizes
  *  the whole roster along with the terminal — one knob for the whole view
@@ -162,7 +165,9 @@ const PRO_MICRO_LABEL: CSSProperties = {
 const RAIL_GROUPS: { labelKey: string; keys: string[] }[] = [
   { labelKey: 'fullscreenTerminal.navGroupWork', keys: ['tasks', 'human', 'triggers', 'trigger-history'] },
   { labelKey: 'fullscreenTerminal.navGroupMemory', keys: ['memory', 'graph'] },
-  { labelKey: 'fullscreenTerminal.navGroupFloor', keys: ['floor', 'activity', 'workers', 'skills'] }
+  // t-596: 'floor' (the old "Agentes" rail item) removed — it duplicated the Agents page
+  // that clicking the AGENTES section header already opens (openGodTab('floor') below).
+  { labelKey: 'fullscreenTerminal.navGroupFloor', keys: ['activity', 'workers', 'skills'] }
 ];
 
 /** Drag-reorder wiring handed down to each row. */
@@ -251,6 +256,18 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
     setRosterCollapsed((v) => {
       const next = !v;
       try { localStorage.setItem(ROSTER_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* private mode */ }
+      return next;
+    });
+  };
+  // t-596 (Nicolás): fold the nav SECTIONS (Work/Memory/Floor). Independent of the
+  // roster collapse above, and remembered per-viewer. Reads correctly if storage throws.
+  const [sectionsCollapsed, setSectionsCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem(NAV_SECTIONS_COLLAPSED_KEY) === '1'; } catch { return false; }
+  });
+  const toggleSections = (): void => {
+    setSectionsCollapsed((v) => {
+      const next = !v;
+      try { localStorage.setItem(NAV_SECTIONS_COLLAPSED_KEY, next ? '1' : '0'); } catch { /* private mode */ }
       return next;
     });
   };
@@ -552,19 +569,38 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   click); for anyone else, that agent's terminal is what
                   Header()+PtyTerminalView already renders, so the click is a
                   no-op rather than a redirect away from them. */}
-              <button
-                onClick={() => { if (agent.isGod) openGodTab('terminal'); }}
-                className="cth-hoverable"
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 6,
-                  width: '100%', padding: '5px 6px', border: 'none', background: 'transparent',
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 12, textAlign: 'left',
-                  color: 'var(--cth-ink-900)', cursor: 'pointer'
-                }}
-              >
-                <Icon name="terminal" /> {t('commandCenter.tabs.terminal')}
-              </button>
-              {RAIL_GROUPS.map(({ labelKey, keys }) => {
+              {/* t-596: the terminal item and, pinned to its right, the fold toggle for the
+                  nav SECTIONS below (Work/Memory/Floor) — the terminal item and the AGENTES
+                  roster/DOCUMENTS are never folded. */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  onClick={() => { if (agent.isGod) openGodTab('terminal'); }}
+                  className="cth-hoverable"
+                  style={{
+                    flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6,
+                    padding: '5px 6px', border: 'none', background: 'transparent',
+                    fontFamily: 'var(--cth-font-ui)', fontSize: 12, textAlign: 'left',
+                    color: 'var(--cth-ink-900)', cursor: 'pointer'
+                  }}
+                >
+                  <Icon name="terminal" /> {t('commandCenter.tabs.terminal')}
+                </button>
+                <button
+                  onClick={toggleSections}
+                  className="cth-hoverable"
+                  aria-pressed={sectionsCollapsed}
+                  aria-expanded={!sectionsCollapsed}
+                  title={sectionsCollapsed ? t('fullscreenTerminal.expandSections') : t('fullscreenTerminal.collapseSections')}
+                  aria-label={sectionsCollapsed ? t('fullscreenTerminal.expandSections') : t('fullscreenTerminal.collapseSections')}
+                  style={{
+                    flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    width: 22, height: 22, padding: 0, background: 'transparent',
+                    border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
+                    color: 'var(--cth-ink-700)', fontSize: 12, lineHeight: 1
+                  }}
+                >{sectionsCollapsed ? '▸' : '▾'}</button>
+              </div>
+              {!sectionsCollapsed && RAIL_GROUPS.map(({ labelKey, keys }) => {
                 const items = GLOBAL_NAV_TABS
                   .filter((tb) => keys.includes(tb.key))
                   .filter((tb) => tb.key !== 'trigger-history' || showTriggerHistory);
@@ -600,7 +636,10 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                             the shared commandCenter.tabs.triggers keeps naming Office's tab. Same tab id, same click.
                             t-588: 'human' gets the same treatment — the rail says "Inbox" (inboxScreen.title) while
                             commandCenter.tabs.human keeps naming Office's plain 'ask me' tab. Same tab id, same click. */}
-                        <Icon name={tb.icon} /> {t(tb.key === 'floor' ? 'commandCenter.agentsPage.title' : tb.key === 'triggers' ? 'triggersTab.automations' : tb.key === 'human' ? 'inboxScreen.title' : tb.labelKey)}
+                        {/* t-596 (Nicolás): the Inbox rail item takes the old Agentes tray/box
+                            icon ('floor'), off its default 'ask'/? — a RAIL-ONLY override, so the
+                            shared TABS icon and the Office skin's own tab row are untouched. */}
+                        <Icon name={tb.key === 'human' ? 'floor' : tb.icon} /> {t(tb.key === 'triggers' ? 'triggersTab.automations' : tb.key === 'human' ? 'inboxScreen.title' : tb.labelKey)}
                         {/* t-533: the ask-me rail item's own count badge — sec-04's "Ask me · N" pattern.
                             t-588: the item itself is now named Inbox (see the rename above); the badge counts
                             the same waiting asks, now shown one level in as Inbox's first (ASK ME) tab. */}

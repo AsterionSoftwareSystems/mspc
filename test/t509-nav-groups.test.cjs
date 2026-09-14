@@ -78,7 +78,12 @@ test('Stanley #1 / B1 fix: the union of the SOURCE-PARSED groups equals GLOBAL_N
   const tabsIdx = ccp.indexOf('const TABS: {');
   const tabsEnd = ccp.indexOf('];', tabsIdx);
   const allKeys = [...ccp.slice(tabsIdx, tabsEnd).matchAll(/key: '([a-z-]+)'/g)].map((m) => m[1]);
-  const globalNavKeys = allKeys.filter((k) => k !== 'terminal'); // mirrors GLOBAL_NAV_TABS's own filter
+  // t-596: 'floor' left the rail groups — it duplicated the Agents page that clicking the
+  // AGENTES section header already opens (openGodTab('floor')). It is still a tab in
+  // GLOBAL_NAV_TABS, but is INTENTIONALLY in no rail group now, so the rail-group union
+  // equals GLOBAL_NAV_TABS MINUS 'floor'. Everything else must still be grouped exactly
+  // once (no duplicates, nothing else missing, nothing extra).
+  const globalNavKeys = allKeys.filter((k) => k !== 'terminal' && k !== 'floor'); // mirrors GLOBAL_NAV_TABS's own filter, minus t-596's rail-hidden 'floor'
 
   const grouped = parseRailGroups(groupMapBlock).flatMap((g) => g.keys);
   const dupes = grouped.filter((k, i) => grouped.indexOf(k) !== i);
