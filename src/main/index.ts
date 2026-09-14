@@ -1783,6 +1783,11 @@ function stopSlackDoneObserver(): void {
   slackDoneBaseline = null;
 }
 
+/** t-588s (Kelly/god on 222892c: fail closed must be VISIBLE): held Slack messages that could not be
+ *  written to the trigger history. They were never delivered and are not listed, so the UI shows them
+ *  from here (slack:status). Ids only, never the body; the last 20; reset on restart. */
+const slackHeldLost: { channel: string; ts: string; at: number }[] = [];
+
 /** t-588s: the ONE hand-off of a Slack message to the renderer's dispatch path
  *  (useHive's slack:incomingMessage listener → god's queue), for a live message and an
  *  Approved held one alike. `text` is what god works from; the autonomy preamble is
@@ -1845,6 +1850,8 @@ async function startSlackServer(): Promise<{ ok: boolean; url?: string; error?: 
         // t-588s (Kelly's nit b; god: fail closed + loud): held but not recorded, so it exists nowhere.
         // Strict promised nothing reaches the hive unapproved, so it is NOT sent on: say so (ids only, never the body).
         console.error('[slack] a held message could not be written to the trigger history and was NOT delivered: channel', m.channel, 'ts', m.ts);
+        slackHeldLost.push({ channel: m.channel, ts: m.ts, at: Date.now() });
+        if (slackHeldLost.length > 20) slackHeldLost.shift();
       }
       notifyTriggerHistoryUpdated();
       if (dispatch) emitSlackMessage(inbound);
@@ -4674,7 +4681,7 @@ ipcMain.handle('slack:stop', () => {
 });
 /** Current connection state + last Request URL — lets Settings hydrate the
  *  "Connected" badge and re-show the persisted tunnel URL on reopen. */
-ipcMain.handle('slack:status', () => ({ running: slackServer != null, url: lastSlackUrl }));
+ipcMain.handle('slack:status', () => ({ running: slackServer != null, url: lastSlackUrl, heldLost: slackHeldLost.slice() }));
 /** Absolute path to the bundled reply helper, for the prompt the office worker
  *  runs to post its summary back in-thread. No secret crosses this boundary. */
 ipcMain.handle('slack:replyScriptPath', () => slackReplyScriptPath());

@@ -356,7 +356,9 @@ test('t588v (the REAL tab): Approve answered with null, { ok: false } or another
     const s = await open([row({ id: 'held', decision: 'pending' })], { decide: async (arg) => answer(arg) });
     await approveFirst(s);
     assert.deepEqual(bridge.decideCalls, [{ id: 'held', decision: 'approved' }], label);
-    assert.match(html(s.tree), new RegExp(THK.decideFailed), label);
+    // t-588s (Kelly's nit c): decided the other way elsewhere says so; every other miss is a plain failure.
+    const want = label === 'another verdict' ? THK.decidedElsewhere : THK.decideFailed;
+    assert.ok(html(s.tree).includes(want), `${label}: ${want}`);
     assert.equal(bridge.listCalls, 2, `${label}: re-read after the miss`);
     assert.equal(buttons(cardTree(cards(s.tree)[0]), THK.approve).length, 1, `${label}: still held, the buttons are back`);
   }
@@ -496,4 +498,53 @@ test("t588s (Kelly on 222892c): a config:changed from another window or a voice 
   assert.equal(state.slackEnabled, false);
   assert.deepEqual(state.webhookTriggers, []);
   assert.deepEqual(state.orgTrigger, { apiKey: '' });
+});
+
+/* ─────────────── S3c: an unrecorded hold is VISIBLE; 'decided elsewhere'; the help wording ─────────────── */
+
+test('t588s S3c (the REAL tab): a held Slack message main could not record shows in the Slack section, never on the others', async () => {
+  mockCth([]);
+  global.window.cth.slackStatus = async () => ({ running: true, heldLost: [{ channel: 'C1', ts: '1.1', at: 1 }, { channel: 'C7', ts: '2.2', at: 2 }] });
+  const s = mount(TriggerHistoryTab);
+  await tick();
+  s.render();
+  assert.doesNotMatch(html(s.tree), /data-slack-held-lost/, 'not on the Webhooks section');
+  sectionButton(s.tree, THK.sectionSlack.toUpperCase()).props.onClick();
+  s.render();
+  const out = html(s.tree);
+  assert.match(out, /data-slack-held-lost/, 'the Slack section says it');
+  assert.ok(out.includes(t('triggerHistory.slackHeldLost', { n: 2, channel: '#C7' })), out);
+  assert.match(out, /NO se entregaron/, 'in es-AR, with the count and the latest channel interpolated');
+});
+
+test('t588s S3c (the REAL tab): nothing lost, or no slackStatus in the bridge: no notice and no crash', async () => {
+  const s = await open([]);
+  sectionButton(s.tree, THK.sectionSlack.toUpperCase()).props.onClick();
+  s.render();
+  assert.doesNotMatch(html(s.tree), /data-slack-held-lost/);
+});
+
+test('t588s S3c wiring: main keeps the unrecorded holds (ids only) and returns them from slack:status; Settings shows them in the Slack note', () => {
+  const IDX = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
+  assert.match(IDX, /const slackHeldLost: \{ channel: string; ts: string; at: number \}\[\] = \[\];/);
+  assert.match(IDX, /if \(!entry && !dispatch\) \{[\s\S]{0,700}slackHeldLost\.push\(\{ channel: m\.channel, ts: m\.ts, at: Date\.now\(\) \}\);/, 'recorded on the unrecorded-hold path (never the body)');
+  assert.match(IDX, /ipcMain\.handle\('slack:status', \(\) => \(\{ running: slackServer != null, url: lastSlackUrl, heldLost: slackHeldLost\.slice\(\) \}\)\);/);
+  const settings = fs.readFileSync(path.join(root, 'src/renderer/src/components/SettingsModal.tsx'), 'utf8');
+  assert.match(settings, /if \(s\.heldLost && s\.heldLost\.length > 0\) \{\n\s+setSlackNote\(t\('triggerHistory\.slackHeldLost'/);
+});
+
+test('t588s S3c: the two new words and the corrected help text in all four locales', () => {
+  const loc = (code) => JSON.parse(fs.readFileSync(path.join(root, `src/renderer/src/i18n/locales/${code}.json`), 'utf8'));
+  const en = loc('en');
+  assert.match(en.settings.connections.slackModeHelp, /^Every Slack message that reaches the hive /, "Kelly's wording: only what reaches the hive is kept");
+  for (const code of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const th = loc(code).triggerHistory;
+    assert.ok(typeof th.decidedElsewhere === 'string' && th.decidedElsewhere.trim(), `${code}: decidedElsewhere`);
+    assert.match(th.slackHeldLost, /\{\{n\}\}/, `${code}: slackHeldLost counts`);
+    assert.match(th.slackHeldLost, /\{\{channel\}\}/, `${code}: slackHeldLost names the channel`);
+    if (code !== 'en') {
+      assert.notEqual(th.decidedElsewhere, en.triggerHistory.decidedElsewhere, `${code}: translated`);
+      assert.notEqual(th.slackHeldLost, en.triggerHistory.slackHeldLost, `${code}: translated`);
+    }
+  }
 });

@@ -42,6 +42,8 @@ interface TriggerHistoryApi {
     decision: 'approved' | 'rejected';
   }) => Promise<(Partial<TriggerHistoryEntry> & { ok?: boolean; error?: string }) | null | undefined>;
   clearTriggerHistory?: (source?: 'webhook' | 'org' | 'slack') => Promise<unknown>;
+  /** t-588s: held Slack messages main could not record (never delivered, not listed). */
+  slackStatus?: () => Promise<{ heldLost?: { channel: string; ts: string; at: number }[] } | undefined>;
 }
 
 /** Read lazily: `window.cth` is installed by preload, not by module load order. */
@@ -384,6 +386,7 @@ export function TriggerHistoryTab() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [confirmClear, setConfirmClear] = useState(false);
+  const [heldLost, setHeldLost] = useState<{ channel: string; ts: string; at: number }[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -392,6 +395,9 @@ export function TriggerHistoryTab() {
     list()
       .then((rows) => setEntries(Array.isArray(rows) ? rows : []))
       .catch(() => { /* main not ready; the update event will bring us back */ });
+    // t-588s (Kelly/god on 222892c): a held Slack message main could not record exists nowhere else.
+    const status = api().slackStatus;
+    if (status) status().then((s) => setHeldLost(Array.isArray(s?.heldLost) ? s.heldLost : [])).catch(() => { /* not running */ });
   }, []);
 
   useEffect(() => {
@@ -421,7 +427,9 @@ export function TriggerHistoryTab() {
         // No in-flight guard on purpose (Kelly, god on t-588v): main returns early on an already-decided
         // row (decideHeld), so a double click never dispatches twice; after a FAILED dispatch it is a retry.
         if (!res || res.ok === false || res.decision !== decision) {
-          setError(t('triggerHistory.decideFailed'));
+          // t-588s (Kelly's nit c): a row that came back decided the OTHER way was decided elsewhere.
+          const elsewhere = !!res && res.ok !== false && (res.decision === 'approved' || res.decision === 'rejected');
+          setError(t(elsewhere ? 'triggerHistory.decidedElsewhere' : 'triggerHistory.decideFailed'));
           load();
         }
       })
@@ -522,6 +530,13 @@ export function TriggerHistoryTab() {
             background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)',
             padding: '6px 8px', ...uiText, fontSize: 11, lineHeight: '16px'
           }}>{error}</div>
+        )}
+
+        {source === 'slack' && heldLost.length > 0 && (
+          <div data-slack-held-lost style={{
+            background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)',
+            padding: '6px 8px', ...uiText, fontSize: 11, lineHeight: '16px'
+          }}>{t('triggerHistory.slackHeldLost', { n: heldLost.length, channel: `#${heldLost[heldLost.length - 1].channel}` })}</div>
         )}
 
         {exchanges.length === 0 ? (

@@ -240,7 +240,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `settings.connections.slackModeHelp` (+5, existing sections).
   // 1959 → 2322, 80 → 81 sections (t-590c): the Office cafeteria's break-room lines, the new `cafeteria`
   // section (+363: 410 beats, the 48 identical "that’s what she said." punchlines sharing one key).
-  assert.equal(EN_KEYS.length, 2322, 'the key count is pinned so a silent gain or loss is visible');
+  // 2322 → 2324 (t-588s S3c): `triggerHistory.decidedElsewhere` (Kelly's nit c) and
+  // `triggerHistory.slackHeldLost`, the notice for a held Slack message that could not be recorded (+2).
+  assert.equal(EN_KEYS.length, 2324, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 81, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

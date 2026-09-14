@@ -594,6 +594,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       if (!alive) return;
       setRunning(s.running);
       if (s.url) setTunnelUrl(s.url);
+      // t-588s: say it when main held a Slack message it could not record (never delivered).
+      if (s.heldLost && s.heldLost.length > 0) {
+        setSlackNote(t('triggerHistory.slackHeldLost', { n: s.heldLost.length, channel: `#${s.heldLost[s.heldLost.length - 1].channel}` }));
+      }
     }).catch(() => { /* status unavailable - assume not running */ });
     // Triggers: re-read main and push the result into the shared mirror. App
     // already seeded it at launch; this catches anything the Triggers tab (or

@@ -1322,7 +1322,7 @@ const api = {
     ipcRenderer.invoke('slack:stop'),
   /** Current connection state + last Request URL (so Settings can hydrate the
    *  "Connected" badge and re-show the persisted tunnel URL on reopen). */
-  slackStatus: (): Promise<{ running: boolean; url?: string }> =>
+  slackStatus: (): Promise<{ running: boolean; url?: string; heldLost?: { channel: string; ts: string; at: number }[] }> =>
     ipcRenderer.invoke('slack:status'),
   /** Post a reply into a Slack thread (the bot token stays in main). Used for the
    *  renderer's immediate "queued" ack. */
