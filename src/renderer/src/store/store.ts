@@ -19,6 +19,7 @@ import { isInboxNudge } from '@shared/hiveNudge';
 import { refocusAfterRemoval, focusOnLoad, restoreFocus, prefersFocusModeFrom } from './focusMode';
 import { chooseRosterSource } from './rosterSource';
 import { replaceRosterSlices } from '@shared/floorPackage';
+import i18n from '@/i18n';
 
 export type ToolKind =
   | 'Read' | 'Edit' | 'Write' | 'Bash' | 'WebFetch' | 'WebSearch'
@@ -804,7 +805,7 @@ export const useStore = create<State>((set, get) => ({
   renameAgent: async (id, name) => {
     try {
       const result = await window.cth.hiveRenameAgent(id, name);
-      if (!result.ok || !result.name) return { ok: false, error: result.error ?? 'Could not rename agent' };
+      if (!result.ok || !result.name) return { ok: false, error: result.error ?? i18n.t('agentName.renameFailed') };
       const nextName = result.name;
 
       set((s) => {
@@ -820,7 +821,7 @@ export const useStore = create<State>((set, get) => ({
       });
       return { ok: true };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : 'Could not rename agent' };
+      return { ok: false, error: error instanceof Error ? error.message : i18n.t('agentName.renameFailed') };
     }
   },
   setAgentNote: (id, note) =>

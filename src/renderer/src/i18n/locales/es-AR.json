@@ -2096,5 +2096,21 @@
     "got": "La sala del trono de la Fortaleza Roja",
     "hogwarts": "El Gran Comedor de Hogwarts",
     "knightrider": "FLAG — mapa provisorio: la oficina"
+  },
+  "agentHold": {
+    "endTip": "Terminar el 1:1. {{godName}} puede volver a pasarle trabajo a {{name}}.",
+    "takeTip": "Apartar a {{name}}. {{godName}} deja de pasarle trabajo hasta que lo termines. A diferencia de los otros dos botones, esto no frena al agente: sigue corriendo y te sigue respondiendo.",
+    "endAria": "Terminar el 1:1 y devolverle este agente a {{godName}}",
+    "takeAria": "Apartar a este agente para un 1:1",
+    "failed": "falló el 1:1",
+    "inSession": "en 1:1",
+    "setFailed": "no se pudo cambiar el 1:1",
+    "preloadOld": "reiniciá la app: el preload de esta versión es anterior al control de 1:1"
+  },
+  "agentName": {
+    "required": "El nombre es obligatorio",
+    "renameFailed": "No se pudo renombrar al agente",
+    "renameAria": "Renombrar a {{name}}",
+    "doubleClickTitle": "{{name}} — doble clic para renombrar"
   }
 }

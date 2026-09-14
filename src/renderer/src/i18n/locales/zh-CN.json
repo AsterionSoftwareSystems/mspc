@@ -2096,5 +2096,21 @@
     "got": "红堡王座厅",
     "hogwarts": "霍格沃茨大礼堂",
     "knightrider": "FLAG——临时地图：办公室"
+  },
+  "agentHold": {
+    "endTip": "结束 1:1。{{godName}} 可以再次给 {{name}} 分配工作。",
+    "takeTip": "把 {{name}} 单独叫到一边。在你结束之前，{{godName}} 不再给它派活。与这里的另外两个按钮不同，这不会限制智能体：它会继续运行并继续回复你。",
+    "endAria": "结束 1:1，把这个智能体交还给 {{godName}}",
+    "takeAria": "把这个智能体叫到一边进行 1:1",
+    "failed": "1:1 失败",
+    "inSession": "1:1 中",
+    "setFailed": "无法设置 1:1",
+    "preloadOld": "请重启应用：此版本的 preload 早于 1:1 控制"
+  },
+  "agentName": {
+    "required": "名称为必填项",
+    "renameFailed": "无法重命名智能体",
+    "renameAria": "重命名 {{name}}",
+    "doubleClickTitle": "{{name}} — 双击重命名"
   }
 }

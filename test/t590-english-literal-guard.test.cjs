@@ -28,8 +28,6 @@ const ROOT = path.join(__dirname, '..');
 const BASELINE = {
   'src/renderer/src/components/AddAgentModal.tsx': 14,
   'src/renderer/src/components/AgentDetailPanel.tsx': 2,
-  'src/renderer/src/components/AgentHoldButton.tsx': 6,
-  'src/renderer/src/components/AgentNameEditor.tsx': 7,
   'src/renderer/src/components/AiEnginesSettings.tsx': 4,
   'src/renderer/src/components/AskMeTab.tsx': 5,
   'src/renderer/src/components/CommandCenterPanel.tsx': 11,
@@ -61,7 +59,6 @@ const BASELINE = {
   'src/renderer/src/scene/office/cast.ts': 12,
   'src/renderer/src/scene/office/knightRiderCast.ts': 19,
   'src/renderer/src/stapler/useStaplerInbox.ts': 2,
-  'src/renderer/src/store/store.ts': 2,
   'src/shared/agentProvider.ts': 25,
   'src/shared/agentRole.ts': 1,
   'src/shared/claudeConfigGuard.ts': 1,

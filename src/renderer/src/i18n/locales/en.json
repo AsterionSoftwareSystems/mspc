@@ -2096,5 +2096,21 @@
     "got": "The Red Keep throne room",
     "hogwarts": "Hogwarts great hall",
     "knightrider": "FLAG — placeholder map: the office"
+  },
+  "agentHold": {
+    "endTip": "End the 1:1. {{godName}} can hand {{name}} work again.",
+    "takeTip": "Take {{name}} aside. {{godName}} stops sending them work until you end it. Unlike the two buttons here, this does not restrain the agent: they keep running and keep answering you.",
+    "endAria": "End the 1:1 and release this agent to {{godName}}",
+    "takeAria": "Take this agent aside for a 1:1",
+    "failed": "1:1 failed",
+    "inSession": "in 1:1",
+    "setFailed": "could not set the hold",
+    "preloadOld": "restart the app: this build's preload predates the 1:1 control"
+  },
+  "agentName": {
+    "required": "Name is required",
+    "renameFailed": "Could not rename agent",
+    "renameAria": "Rename {{name}}",
+    "doubleClickTitle": "{{name}} — double-click to rename"
   }
 }
