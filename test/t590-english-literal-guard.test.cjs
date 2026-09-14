@@ -77,7 +77,7 @@ test('the scanner flags visible English and ignores everything that never reache
         );
       }
       // S4d: plain DOM (the puck's way of writing UI) and one-word UI calls.
-      export function wire(el: HTMLElement, box: HTMLInputElement, { toast, notify, setNote, setMode, useState, shows }: any) {
+      export function wire(el: HTMLElement, box: HTMLInputElement, { toast, notify, setNote, setMode, useState, shows, store, setStatus, setGodStatus }: any) {
         el.title = 'Close';
         el.textContent = 'Saved';
         el.innerText = 'Loading';
@@ -94,6 +94,7 @@ test('the scanner flags visible English and ignores everything that never reache
         setNote('synced');
         window.alert('Careful');
         confirm('Proceed?');
+        store.getState().setNote('queued');          // S4e: a qualified setter is a UI call too
         // never counted: a class list, a data-* attribute, a form value, a bare one-word
         // const, one-word args of calls that are not UI, and the attribute NAME itself
         el.className = 'foo bar';
@@ -101,6 +102,7 @@ test('the scanner flags visible English and ignores everything that never reache
         box.value = 'Hello';
         const st = 'Pending';
         setMode('compact'); useState('idle'); shows('scheduled');
+        setStatus('stopping'); store.getState().setGodStatus('booting');   // S4e: status setters write enums
         return st;
       }
     `);
@@ -112,6 +114,8 @@ test('the scanner flags visible English and ignores everything that never reache
       // S4d
       'Avatar', 'Careful', 'Close', 'Dismiss', 'Done!', 'Filter', 'Loading', 'Logo', 'Oops', 'Pin', 'Proceed?', 'Ready',
       'Saved', 'Search', 'Unpin', 'synced',
+      // S4e
+      'queued',
     ].sort());
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

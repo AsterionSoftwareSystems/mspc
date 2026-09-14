@@ -15,8 +15,12 @@
 //     aria-label, placeholder, alt: one word; data-*, class…: never). An assignment
 //     to a NON_VISIBLE property (.className, .value, .id…) never counts;
 //   - an argument of a UI call (S4d) — toast / notify / alert / confirm / prompt,
-//     show / showX, setXError|Note|Msg|Message|Status|Title|Label|Text|Hint —
-//     one word up (toast('Saved!'), setError('Failed'));
+//     show / showX, setXError|Note|Msg|Message|Title|Label|Text|Hint —
+//     one word up (toast('Saved!'), setError('Failed')). A setter is judged on the
+//     LAST callee segment (S4e), so store.getState().setNote('Saved') counts too;
+//     setXStatus does not (it writes an enum: setStatus('idle')). Title/Label/Text
+//     setters are kept: a one-word enum there is rare and would show up as a new pair.
+//     NOT covered: element-access writes (el['title'] = 'x'), rare in this tree;
 //   - any other string / template literal that reads as prose (two words or more):
 //     a bare one-word `const st = 'Saved'` stays out.
 // What it skips: i18n keys and t()/log/console arguments, type unions, imports,
@@ -78,7 +82,8 @@ function isNoise(v) {
 // Plain-DOM properties whose value is on screen (besides the TEXTY names).
 const DOM_TEXT = /^(textContent|innerText|ariaLabel|ariaDescription|ariaValueText|ariaRoleDescription)$/;
 // Calls that put their string arguments in front of the user (window.* stripped first).
-const UI_CALL = /^(toast(\.\w+)?|notify|alert|confirm|prompt|show|show[A-Z]\w*|set\w*(Error|Note|Msg|Message|Status|Title|Label|Text|Hint))$/;
+const UI_CALL = /^(toast(\.\w+)?|notify|alert|confirm|prompt|show|show[A-Z]\w*)$/;
+const UI_SETTER = /^set\w*(Error|Note|Msg|Message|Title|Label|Text|Hint)$/;   // on the last callee segment (S4e)
 
 /** `oneWord`: a single English word is enough (JSX text, JSX {…} children, text-like props). */
 function looksEnglish(raw, oneWord) {
@@ -164,7 +169,8 @@ function scan(root) {
             if (n === args[0]) return { kind: 'skip' };                                 // the attribute NAME
             if (n === args[1]) return { kind: 'attr', name: args[0].text };
           }
-          if (UI_CALL.test(callee.replace(/^(window|globalThis)\./, '')) && args.includes(n)) return { kind: 'ui-call' };
+          const last = callee.split('.').pop();
+          if ((UI_CALL.test(callee.replace(/^(window|globalThis)\./, '')) || UI_SETTER.test(last)) && args.includes(n)) return { kind: 'ui-call' };
           return { kind: 'plain' };
         }
         if (ts.isImportDeclaration(p) || ts.isExportDeclaration(p) || ts.isLiteralTypeNode(p) ||
@@ -198,4 +204,4 @@ function scan(root) {
   return hits;
 }
 
-module.exports = { scan, SKIP_FILES, looksEnglish, NON_VISIBLE, DOM_TEXT, UI_CALL };
+module.exports = { scan, SKIP_FILES, looksEnglish, NON_VISIBLE, DOM_TEXT, UI_CALL, UI_SETTER };
