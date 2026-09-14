@@ -433,8 +433,11 @@ export class HiveManager {
    *  message JSON's filename stem — every message this hive ever writes is
    *  named after its own `id`, and is written once and never edited, only
    *  relocated to a .done/.sent archive folder later — see routedMessagesFeed()).
+   *  t-588d: each entry also remembers which kind of folder its copy came from,
+   *  so a delivered (inbox) copy can replace a sender's outbox copy of the same
+   *  message — never the reverse.
    *  Cleared only by `clearRoutedMessageCache()` (tests). */
-  private routedMessageCache = new Map<string, VoiceMessage>();
+  private routedMessageCache = new Map<string, { msg: VoiceMessage; kind: 'inbox' | 'outbox' }>();
 
   /**
    * @param getHome  Lazily resolve harnessHome so the hive follows config changes.
@@ -2442,18 +2445,30 @@ export class HiveManager {
     const pending: Array<() => Promise<void>> = [];
     for (const owner of owners) {
       const base = this.agentDir(owner);
-      for (const dir of [join(base, 'inbox'), join(base, 'inbox', '.done'), join(base, 'outbox'), join(base, 'outbox', '.sent')]) {
+      const folders = [
+        [join(base, 'inbox'), 'inbox'], [join(base, 'inbox', '.done'), 'inbox'],
+        [join(base, 'outbox'), 'outbox'], [join(base, 'outbox', '.sent'), 'outbox']
+      ] as const;
+      for (const [dir, kind] of folders) {
         let names: string[];
         try { names = await readdirAsync(dir); } catch { continue; }
         for (const name of names) {
           if (!name.endsWith('.json')) continue;
           const id = name.slice(0, -'.json'.length);
           seen.add(id);
-          if (this.routedMessageCache.has(id)) continue; // t-588: the whole point — never re-read a known id
+          // t-588: the whole point — never re-read a known file name. t-588d: except
+          // once, when the cached copy came from an outbox and this one sits in an
+          // inbox: the DELIVERED copy wins (a bounce or forward keeps the id but not
+          // the to/from/subject), whichever of the two the walk reached first.
+          const cached = this.routedMessageCache.has(id) ? this.routedMessageCache.get(id) : undefined;
+          if (cached && !(cached.kind === 'outbox' && kind === 'inbox')) continue;
           const path = join(dir, name);
           pending.push(async () => {
             const msg = await this.readMessageFile(path);
-            if (msg) this.routedMessageCache.set(id, msg);
+            if (!msg) return;
+            // Reads finish in any order (runLimited), so the same rule applies here.
+            const prev = this.routedMessageCache.get(id);
+            if (!prev || (prev.kind === 'outbox' && kind === 'inbox')) this.routedMessageCache.set(id, { msg, kind });
           });
         }
       }
@@ -2473,11 +2488,19 @@ export class HiveManager {
     // code let groupRepeats "merge" them into a false "2× — the same message,
     // repeated" badge, when it is really ONE message counted twice. The cache
     // itself is correctly keyed by filename (nothing above this line changes);
-    // only the OUTPUT is deduped here, by the message's own id — keeping either
-    // copy is fine, they are byte-identical content.
-    const byId = new Map<string, VoiceMessage>();
-    for (const msg of this.routedMessageCache.values()) byId.set(msg.id, msg);
-    const out = [...byId.values()];
+    // only the OUTPUT is deduped here, by the message's own id.
+    // t-588d (Kelly's nit on 039a32c): the two copies are NOT always identical — a
+    // bounce, forward or rewrite keeps the id with a different to/from/subject
+    // (11 of 3,114 ids on the floor, always a sender's outbox copy against a
+    // recipient's inbox copy). Keep the DELIVERED one: an inbox copy replaces an
+    // outbox copy, never the reverse, so the survivor no longer depends on the
+    // walk or read order.
+    const byId = new Map<string, { msg: VoiceMessage; kind: 'inbox' | 'outbox' }>();
+    for (const entry of this.routedMessageCache.values()) {
+      const prev = byId.get(entry.msg.id);
+      if (!prev || (prev.kind === 'outbox' && entry.kind === 'inbox')) byId.set(entry.msg.id, entry);
+    }
+    const out = [...byId.values()].map((entry) => entry.msg);
     out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     return out.slice(0, Math.max(1, Math.min(200, Math.round(limit))));
   }

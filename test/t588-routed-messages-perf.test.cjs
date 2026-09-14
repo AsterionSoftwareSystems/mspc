@@ -158,6 +158,87 @@ test('routedMessagesFeed: a message relocated to its .done/.sent archive between
   assert.equal(feed.length, 1, 'and it still shows up exactly once, from its cached content');
 });
 
+// t-588d (Kelly's nit on 039a32c): one inner id, two DIFFERENT versions — a bounce keeps the id,
+// so the sender's outbox/.sent copy says to 'kelly' while the copy delivered to god's inbox says to
+// 'god' (her t598-review-kelly shape). The feed must show the DELIVERED (inbox) copy whichever copy
+// is reached or read first.
+const BOUNCE_ID = '2026-01-01T00-00-00-000Z-bounce';
+const SENT_COPY = MSG(BOUNCE_ID, 'stanley', 'kelly');
+const DELIVERED_COPY = MSG(BOUNCE_ID, 'stanley', 'god', { subject: `s-${BOUNCE_ID} (bounced to god: no agent 'kelly')` });
+
+/** Make one kind of copy ('inbox' or 'outbox') finish reading FIRST: the other kind's reads are
+ *  held back a little, so the order they land in the cache is forced both ways. */
+function readsFinishFirst(hive, first) {
+  const real = hive.readMessageFile.bind(hive);
+  hive.readMessageFile = async (p) => {
+    const kind = p.includes(`${path.sep}outbox${path.sep}`) ? 'outbox' : 'inbox';
+    const msg = await real(p);
+    if (kind !== first) await new Promise((r) => setTimeout(r, 30));
+    return msg;
+  };
+}
+
+for (const first of ['inbox', 'outbox']) {
+  test(`t588d: the same id with a different 'to' in outbox/.sent and inbox/.done (SAME filename) -> the inbox version, with the ${first} copy read first`, async (t) => {
+    const home = tmpHome();
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const hive = new HiveManager(() => home);
+    writeMsg(path.join(makeAgentDirs(home, 'stanley'), 'outbox', '.sent'), SENT_COPY);
+    writeMsg(path.join(makeAgentDirs(home, 'god'), 'inbox', '.done'), DELIVERED_COPY);
+    readsFinishFirst(hive, first);
+    const feed = await hive.routedMessagesFeed(40);
+    assert.equal(feed.length, 1);
+    assert.equal(feed[0].to, 'god', 'the delivered copy, not the sender\'s outbox copy');
+    assert.match(feed[0].subject, /bounced to god/);
+  });
+
+  test(`t588d: the same id with a different 'to' under DIFFERENT filenames (a freely-named outbox copy) -> the inbox version, with the ${first} copy read first`, async (t) => {
+    const home = tmpHome();
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const hive = new HiveManager(() => home);
+    writeMsgNamed(path.join(makeAgentDirs(home, 'stanley'), 'outbox', '.sent'), 'stanley-t598-review-001.json', SENT_COPY);
+    writeMsg(path.join(makeAgentDirs(home, 'god'), 'inbox', '.done'), DELIVERED_COPY);
+    readsFinishFirst(hive, first);
+    const feed = await hive.routedMessagesFeed(40);
+    assert.equal(feed.length, 1);
+    assert.equal(feed[0].to, 'god', 'the output dedupe keeps the delivered copy too');
+  });
+}
+
+test('t588d: across polls — an outbox copy cached first is replaced by the inbox copy once it appears (ONE read), and an inbox copy is never replaced by a later outbox copy', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  const stanley = makeAgentDirs(home, 'stanley');
+  const god = makeAgentDirs(home, 'god');
+  const calls = countedReads(hive);
+
+  writeMsg(path.join(stanley, 'outbox', '.sent'), SENT_COPY);
+  assert.equal((await hive.routedMessagesFeed(40))[0].to, 'kelly', 'only the sender\'s copy exists yet');
+  assert.equal(calls(), 1);
+
+  writeMsg(path.join(god, 'inbox', '.done'), DELIVERED_COPY);
+  assert.equal((await hive.routedMessagesFeed(40))[0].to, 'god', 'the delivered copy replaces it');
+  assert.equal(calls(), 2, 'by reading just that one inbox file');
+
+  const feed = await hive.routedMessagesFeed(40);
+  assert.equal(feed[0].to, 'god');
+  assert.equal(feed.length, 1);
+  assert.equal(calls(), 2, 'and a warm poll after that reads nothing');
+
+  // The other order: the inbox copy is cached first; an outbox copy showing up later changes nothing.
+  const home2 = tmpHome();
+  t.after(() => fs.rmSync(home2, { recursive: true, force: true }));
+  const hive2 = new HiveManager(() => home2);
+  const calls2 = countedReads(hive2);
+  writeMsg(path.join(makeAgentDirs(home2, 'god'), 'inbox', '.done'), DELIVERED_COPY);
+  assert.equal((await hive2.routedMessagesFeed(40))[0].to, 'god');
+  writeMsg(path.join(makeAgentDirs(home2, 'stanley'), 'outbox', '.sent'), SENT_COPY);
+  const feed2 = await hive2.routedMessagesFeed(40);
+  assert.equal(feed2[0].to, 'god', 'a later outbox copy never replaces the delivered one');
+  assert.equal(calls2(), 1, 'and the known file name is not re-read for it');
+});
+
 test('routedMessagesFeed: no agents directory at all → empty, no throw', async (t) => {
   const home = tmpHome();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
