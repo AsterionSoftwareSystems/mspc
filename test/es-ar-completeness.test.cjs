@@ -35,6 +35,8 @@ function flat(node, prefix = '') {
 // identical in Spanish (General, Color, terminal, monitor, auto, Plan,
 // experimental, Director, ok). See t590-es-gaps-jim.md (a.2).
 const ALLOWED_IDENTICAL = new Set([
+  'cafeteria.exchange.12.1', // god-oscar-pause-001: a cafeteria pause beat, '...' in every locale (t-590 S13)
+  'cafeteria.exchange.26.1',
   'addAgent.color',
   'addAgent.namePlaceholder',
   'agentDetail.ide',

@@ -4,7 +4,7 @@
 // component never reaches i18n at all. This runs ./english-literals.cjs over
 // src/renderer + src/shared and pins EXACTLY what it finds.
 //
-// REPORT MODE (now): test/fixtures/t590-english-literals.json lists every English
+// REPORT MODE (until t-590's last step): test/fixtures/t590-english-literals.json listed every English
 // literal still in the source as a "file | text" pair. A ratchet on the TEXT, not
 // a count (Kelly, S4 review):
 //   - a pair the scan finds that the fixture lacks fails: a new English string
@@ -15,8 +15,11 @@
 // Regenerate the fixture only after LOOKING at the diff (scratchpad rebaseline).
 // The scanner's rules — what counts as visible English — are in its header; the
 // self-test below pins one case per rule, positive and negative.
-// HARD-FAIL MODE (t-590's last step): the fixture holds only what stays English on
-// purpose, each entry with its reason, reviewed.
+// HARD-FAIL MODE (now, t-590 S13): the fixture holds only what stays English on
+// purpose, as {pair, class, reason}: data (ids, names, protocol tokens), fallback
+// (English source the UI translates by id, with a test that every id has a key),
+// model (agent/model-facing text, logs, diagnostics) or kept (a reviewed exception).
+// A new visible string fails: route it through t(). Adding an entry is a reviewed act.
 'use strict';
 
 const test = require('node:test');
@@ -35,13 +38,25 @@ test('English literals match the reviewed fixture exactly (file | text pairs)', 
   const found = scan(ROOT);
   const foundPairs = new Map();
   for (const h of found) if (!foundPairs.has(pair(h))) foundPairs.set(pair(h), h);
-  const base = new Set(baseline.pairs);
+  const entries = baseline.pairs;                                      // [{pair, class, reason}] (S13)
+  const base = new Set(entries.map((e) => e.pair));
   const added = [...foundPairs.keys()].filter((p) => !base.has(p));
-  const gone = baseline.pairs.filter((p) => !foundPairs.has(p));
+  const gone = entries.map((e) => e.pair).filter((p) => !foundPairs.has(p));
   t.diagnostic(`t-590 report: ${foundPairs.size} English literal(s) left in ${new Set(found.map((h) => h.file)).size} file(s)`);
   assert.deepEqual(added.map((p) => `${p}   (line ${foundPairs.get(p).line}, ${foundPairs.get(p).kind})`), [],
-    'New English literals — route them through t():');
+    'New English literals — route them through t() (hard fail: only a string that never reaches a screen may be added to the fixture, with its class and reason):');
   assert.deepEqual(gone, [], 'Translated or removed — drop these pairs from test/fixtures/t590-english-literals.json:');
+});
+
+test('every English literal kept is kept on purpose: a known class, a real reason, no duplicates (S13)', () => {
+  const { pairs } = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+  const CLASSES = ['data', 'fallback', 'model', 'kept'];
+  assert.deepEqual(pairs.filter((e) => typeof e !== 'object' || !CLASSES.includes(e.class)).map((e) => e.pair ?? e), [],
+    'entries without a known class (data | fallback | model | kept)');
+  assert.deepEqual(pairs.filter((e) => typeof e.reason !== 'string' || e.reason.trim().length < 15).map((e) => e.pair), [],
+    'entries without a real reason (say where the string goes)');
+  const seen = new Set(); const dup = pairs.filter((e) => seen.has(e.pair) || !seen.add(e.pair)).map((e) => e.pair);
+  assert.deepEqual(dup, [], 'duplicate entries');
 });
 
 test('the scanner flags visible English and ignores everything that never reaches a screen', () => {
@@ -95,6 +110,7 @@ test('the scanner flags visible English and ignores everything that never reache
         window.alert('Careful');
         confirm('Proceed?');
         store.getState().setNote('queued');          // S4e: a qualified setter is a UI call too
+        setNote?.('pending'); store?.getState?.().setNote?.('parked');   // S4f: optional calls too (TS keeps '?.' out of the callee text)
         // never counted: a class list, a data-* attribute, a form value, a bare one-word
         // const, one-word args of calls that are not UI, and the attribute NAME itself
         el.className = 'foo bar';
@@ -114,8 +130,8 @@ test('the scanner flags visible English and ignores everything that never reache
       // S4d
       'Avatar', 'Careful', 'Close', 'Dismiss', 'Done!', 'Filter', 'Loading', 'Logo', 'Oops', 'Pin', 'Proceed?', 'Ready',
       'Saved', 'Search', 'Unpin', 'synced',
-      // S4e
-      'queued',
+      // S4e, S4f
+      'queued', 'pending', 'parked',
     ].sort());
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

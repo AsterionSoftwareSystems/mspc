@@ -152,6 +152,8 @@ test('no Chinese string is left as its English source', () => {
   // would make the UI wrong, not more Chinese. Measured on zh-CN itself, not
   // copied from the Arabic list: the two locales made different calls.
   const SAME_ON_PURPOSE = new Set([
+    'cafeteria.exchange.12.1', // god-oscar-pause-001: a cafeteria pause beat, '...' in every locale (t-590 S13)
+    'cafeteria.exchange.26.1',
     'floorBackup.accountMatched',            // "{{label}}" — pure interpolation (t-477)
     'settings.connections.slack',            // product name
     'onboarding.providerBlurb.claude',       // "Claude Code — Anthropic": two product names

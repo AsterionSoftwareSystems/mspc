@@ -125,6 +125,9 @@ test('the keys are written out literally, and no English is left in the source',
   assert.deepEqual(other.sort(), ['./cast', 'coffee', 'snack', 'table', 'vending']);
 });
 
+// the two pause beats are '...' in every locale (the bubble is plain text; a pause needs no translation)
+const PAUSES = new Set(['cafeteria.exchange.12.1', 'cafeteria.exchange.26.1']);
+
 test('every locale carries exactly the keys the pools use, in real translations', () => {
   const used = [...new Set(ALL)].sort();
   assert.equal(used.length, 363);
@@ -138,6 +141,7 @@ test('every locale carries exactly the keys the pools use, in real translations'
       assert.equal(vars(v), vars(get(en, k)), `${c}: ${k} placeholders drifted`);
       assert.ok(v.replace('{{godName}}', 'Michael').length <= 160, `${c}: ${k} overflows the thought bubble`);
       if (c === 'en') continue;
+      if (PAUSES.has(k)) { assert.equal(v, '...', `${c}: ${k} is a pause, '...' in every locale`); continue; }   // S13, god-oscar-pause-001
       assert.notEqual(v, get(en, k), `${c}: ${k} is still English`);
       if (c === 'ar') assert.match(v, /[؀-ۿ]/, `ar: ${k} has no Arabic`);
       if (c === 'zh-CN') assert.match(v, /[一-鿿]/, `zh-CN: ${k} has no Chinese`);

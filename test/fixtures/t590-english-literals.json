@@ -1,246 +1,1210 @@
 {
- "_comment": "t-590 English-literal guard (report mode): every English literal still in src/renderer + src/shared, as 'file | text'. Remove a pair when you translate it; never add one without routing the string through t() first — or, at the hard-fail step, a reviewed reason.",
+ "_comment": "t-590 English-literal guard, HARD-FAIL mode: every English literal still in src/renderer + src/shared, kept on purpose. class: data (ids, names, protocol tokens, values matched against input or APIs) | fallback (English source the UI translates by id; a test checks every id has a key) | model (agent/model-facing text, logs, diagnostics) | kept (a reviewed exception). A new visible string goes through t(); only a string that never reaches a screen may be added here, with its class and reason, in a reviewed commit.",
  "pairs": [
-  "src/renderer/src/components/AddAgentModal.tsx | Continuously hunt for dead code, lint errors, flaky tests, and small safe refactors. Fix the safe ones and leave a note for anything risky. Never change behavior without flagging it.",
-  "src/renderer/src/components/AddAgentModal.tsx | For each reported issue: reproduce it, find the root cause, then propose a minimal fix with evidence. No fixes without a confirmed root cause.",
-  "src/renderer/src/components/AddAgentModal.tsx | Research the questions you are given across multiple sources, verify the key claims, and return a concise, cited summary.",
-  "src/renderer/src/components/AddAgentModal.tsx | Track what has shipped since the last release, update the changelog and version, and draft clear release notes.",
-  "src/renderer/src/components/AddAgentModal.tsx | Watch for code changes that outdate the README and docs, then update them. Write for newcomers and prefer concrete examples over prose.",
-  "src/renderer/src/components/AddAgentModal.tsx | a fresh harness",
-  "src/renderer/src/components/AddAgentModal.tsx | agy",
-  "src/renderer/src/components/AddAgentModal.tsx | claude",
-  "src/renderer/src/components/AddAgentModal.tsx | codex",
-  "src/renderer/src/components/AddAgentModal.tsx | session not found — fresh start",
-  "src/renderer/src/components/AddAgentModal.tsx | starting up",
-  "src/renderer/src/components/AiEnginesSettings.tsx | Anthropic",
-  "src/renderer/src/components/AiEnginesSettings.tsx | Crush",
-  "src/renderer/src/components/AiEnginesSettings.tsx | Google · Gemini",
-  "src/renderer/src/components/AiEnginesSettings.tsx | Groq",
-  "src/renderer/src/components/AiEnginesSettings.tsx | OpenAI",
-  "src/renderer/src/components/AiEnginesSettings.tsx | OpenCode",
-  "src/renderer/src/components/AiEnginesSettings.tsx | OpenRouter",
-  "src/renderer/src/components/AiEnginesSettings.tsx | Pi",
-  "src/renderer/src/components/AiEnginesSettings.tsx | Qwen",
-  "src/renderer/src/components/AskMeTab.tsx | HUMAN ANSWER on task \"…\"",
-  "src/renderer/src/components/AskMeTab.tsx | The answer is also recorded in the card's humanQA. Act on it, unblock the card, and continue the work.",
-  "src/renderer/src/components/AskMeTab.tsx | The human answered the open question on task … (\"…\"):",
-  "src/renderer/src/components/AskMeTab.tsx | task changed before answer could be saved",
-  "src/renderer/src/components/AskMeTab.tsx | task changed before ask could be dismissed",
-  "src/renderer/src/components/CommandCenterPanel.tsx | GitHub Issue #…: … … URL: …",
-  "src/renderer/src/components/CommandCenterPanel.tsx | recreating terminal…",
-  "src/renderer/src/components/EditAgentModal.tsx | a fresh harness",
-  "src/renderer/src/components/MessageQueueComposer.tsx | Attached files:",
-  "src/renderer/src/components/MessageQueueComposer.tsx | px",
-  "src/renderer/src/components/MessageQueueComposer.tsx | … Attached files:",
-  "src/renderer/src/components/OfficeThemePicker.tsx | Brooklyn Nine-Nine",
-  "src/renderer/src/components/OfficeThemePicker.tsx | Friends",
-  "src/renderer/src/components/OfficeThemePicker.tsx | Game of Thrones",
-  "src/renderer/src/components/OfficeThemePicker.tsx | Harry Potter",
-  "src/renderer/src/components/OfficeThemePicker.tsx | Knight Rider",
-  "src/renderer/src/components/OfficeThemePicker.tsx | Silicon Valley",
-  "src/renderer/src/components/OfficeThemePicker.tsx | The Office",
-  "src/renderer/src/components/PtyTerminalView.tsx | px",
-  "src/renderer/src/components/RecoverAgentModal.tsx | starting up",
-  "src/renderer/src/components/ReleaseDrop.tsx | esc",
-  "src/renderer/src/components/SkillsTab.tsx | Claude Code",
-  "src/renderer/src/components/TaskDetailOverlay.tsx | Task: … Context: …",
-  "src/renderer/src/components/WorkersTab.tsx | slack",
-  "src/renderer/src/components/memoryGraph/extractTopics.ts | open / next",
-  "src/renderer/src/components/restoreArchivedAgent.ts | starting up",
-  "src/renderer/src/hooks/usePtyParser.ts | waiting on god",
-  "src/renderer/src/hooks/usePtyParser.ts | waiting on you",
-  "src/renderer/src/hooks/useRestoreTeam.ts | already exists",
-  "src/renderer/src/hooks/useRestoreTeam.ts | starting up",
-  "src/renderer/src/hooks/useRestoreTeam.ts | worktree gone — using base repo",
-  "src/renderer/src/i18n/index.ts | English",
-  "src/renderer/src/integrations/registryClient.ts | integration is disabled",
-  "src/renderer/src/integrations/registryClient.ts | no secret set",
-  "src/renderer/src/integrations/registryClient.ts | unknown integration",
-  "src/renderer/src/main.tsx | No root element",
-  "src/renderer/src/scene/office/OfficeFloor.tsx | failed to load",
-  "src/renderer/src/scene/office/knightRiderCast.ts | April Curtis",
-  "src/renderer/src/scene/office/knightRiderCast.ts | Bonnie Barstow",
-  "src/renderer/src/scene/office/knightRiderCast.ts | Chuck Wallyburton",
-  "src/renderer/src/scene/office/knightRiderCast.ts | Devon Miles",
-  "src/renderer/src/scene/office/knightRiderCast.ts | Elliot Sykes",
-  "src/renderer/src/scene/office/knightRiderCast.ts | Michael Knight",
-  "src/renderer/src/scene/office/knightRiderCast.ts | Wilton Knight",
-  "src/renderer/src/scene/office/knightRiderCast.ts | failed to load",
-  "src/renderer/src/scene/office/knightRiderCast.ts | portrait is …x…, expected 18x28",
-  "src/renderer/src/scene/office/knightRiderCast.ts | sheet is …x…, expected 126x96",
-  "src/renderer/src/stapler/useStaplerInbox.ts | Michael is not on this floor",
-  "src/renderer/src/stapler/useStaplerInbox.ts | empty message",
-  "src/shared/agentProvider.ts | Antigravity · Gemini",
-  "src/shared/agentProvider.ts | Claude Code",
-  "src/shared/agentProvider.ts | Codex · GPT",
-  "src/shared/agentProvider.ts | Copilot",
-  "src/shared/agentProvider.ts | Crush · Charm",
-  "src/shared/agentProvider.ts | Cursor",
-  "src/shared/agentProvider.ts | Custom",
-  "src/shared/agentProvider.ts | Gemini 3.1 Pro (High)",
-  "src/shared/agentProvider.ts | Gemini CLI",
-  "src/shared/agentProvider.ts | Grok · xAI",
-  "src/shared/agentProvider.ts | It is the fallback for an unrecognized engine id; without it an unknown id",
-  "src/shared/agentProvider.ts | Kimi Code",
-  "src/shared/agentProvider.ts | OpenCode",
-  "src/shared/agentProvider.ts | Pi",
-  "src/shared/agentProvider.ts | Qwen (local available)",
-  "src/shared/agentProvider.ts | agentProvider: the \"custom\" preset is missing from AGENT_PROVIDER_PRESETS.",
-  "src/shared/agentProvider.ts | curl -fsSL https://claude.ai/install.sh | bash",
-  "src/shared/agentProvider.ts | curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
-  "src/shared/agentProvider.ts | curl -fsSL https://opencode.ai/install | bash",
-  "src/shared/agentProvider.ts | curl https://cursor.com/install -fsS | bash",
-  "src/shared/agentProvider.ts | irm https://cursor.com/install?win32=true | iex",
-  "src/shared/agentProvider.ts | npm install -g --ignore-scripts @earendil-works/pi-coding-agent",
-  "src/shared/agentProvider.ts | npm install -g @anthropic-ai/claude-code",
-  "src/shared/agentProvider.ts | npm install -g @charmland/crush",
-  "src/shared/agentProvider.ts | npm install -g @github/copilot",
-  "src/shared/agentProvider.ts | npm install -g @google/gemini-cli",
-  "src/shared/agentProvider.ts | npm install -g @openai/codex",
-  "src/shared/agentProvider.ts | npm install -g opencode-ai@latest",
-  "src/shared/agentProvider.ts | powershell -c irm https://claude.ai/install.ps1 ^| iex",
-  "src/shared/agentProvider.ts | powershell -c irm https://code.kimi.com/kimi-code/install.ps1 ^| iex",
-  "src/shared/agentProvider.ts | would inherit the first preset's capabilities (installers included).",
-  "src/shared/agentRole.ts | Michael's prep assistant",
-  "src/shared/claudeConfigGuard.ts | config error: claude is at its \"Configuration error\" screen (an Enter would pick \"Exit\")",
-  "src/shared/claudeProfiles.ts | The Claude account \"…\" this agent was assigned no longer exists;",
-  "src/shared/claudeProfiles.ts | it is running on … instead.…",
-  "src/shared/claudeProfiles.ts | the default Claude login",
-  "src/shared/claudeProfiles.ts | the default account \"…\" no longer exists",
-  "src/shared/claudeProfiles.ts | ……; new agents run on the default Claude login.",
-  "src/shared/fork.ts | Chaitanya Giri",
-  "src/shared/fork.ts | Michael Scott Paper Company",
-  "src/shared/fork.ts | Modern Interiors — RPG Tileset [16x16]",
-  "src/shared/fork.ts | Munder Difflin",
-  "src/shared/heroPayload.ts | Every agent runs on your machine, in your folders, under your own keys. No seat limit, nothing metered.",
-  "src/shared/heroPayload.ts | Local",
-  "src/shared/hiveAtStartup.ts | last hive …",
-  "src/shared/hiveAtStartup.ts | saved hive …",
-  "src/shared/hiveNudge.ts | You have new hive inbox message(s)",
-  "src/shared/hiveNudge.ts | — at least: …",
-  "src/shared/integrations.ts | API key / token",
-  "src/shared/integrations.ts | Authorization header (Basic …)",
-  "src/shared/integrations.ts | Basic auth: paste \"Basic \" + base64(\"<email>:<api-token>\") (same Atlassian token as Jira). Replace your-domain with your site.",
-  "src/shared/integrations.ts | Basic auth: paste \"Basic \" + base64(\"<email>:<api-token>\"). Token at id.atlassian.com → Security → API tokens. Replace your-domain with your Atlassian site.",
-  "src/shared/integrations.ts | Confluence",
-  "src/shared/integrations.ts | Create a fine-grained or classic PAT at github.com/settings/tokens with the scopes your workers need.",
-  "src/shared/integrations.ts | GitHub",
-  "src/shared/integrations.ts | GitHub personal access token",
-  "src/shared/integrations.ts | HubSpot",
-  "src/shared/integrations.ts | HubSpot private app token",
-  "src/shared/integrations.ts | HubSpot → Settings → Integrations → Private Apps → create app → Access token (scopes crm.objects.*).",
-  "src/shared/integrations.ts | Jira",
-  "src/shared/integrations.ts | Linear",
-  "src/shared/integrations.ts | Linear API key",
-  "src/shared/integrations.ts | Linear → Settings → Security & access → Personal API keys. Sent verbatim in Authorization (no \"Bearer\"). Every call POSTs to /graphql.",
-  "src/shared/integrations.ts | Notion",
-  "src/shared/integrations.ts | Notion internal integration token",
-  "src/shared/integrations.ts | Point baseUrl at any REST API. Choose how its credential is sent: Bearer token, a custom header, or none.",
-  "src/shared/integrations.ts | Sentry",
-  "src/shared/integrations.ts | Sentry auth token",
-  "src/shared/integrations.ts | Stripe",
-  "src/shared/integrations.ts | Stripe secret key",
-  "src/shared/integrations.ts | dashboard.stripe.com → Developers → API keys → Secret key (sk_live_/sk_test_). Restricted keys recommended. Bodies are form-encoded, not JSON.",
-  "src/shared/integrations.ts | sentry.io → Settings → Auth Tokens. Org-scoped routes carry your org slug in the path, e.g. /organizations/<org>/issues/.",
-  "src/shared/mcpCatalog.ts | Context7 Docs",
-  "src/shared/mcpCatalog.ts | Current time and timezone conversions.",
-  "src/shared/mcpCatalog.ts | Database",
-  "src/shared/mcpCatalog.ts | Email & Calendar",
-  "src/shared/mcpCatalog.ts | Fetch",
-  "src/shared/mcpCatalog.ts | Fetch a URL and return its content as markdown (read-only HTTP GET).",
-  "src/shared/mcpCatalog.ts | Filesystem (cwd)",
-  "src/shared/mcpCatalog.ts | Git (cwd)",
-  "src/shared/mcpCatalog.ts | GitHub",
-  "src/shared/mcpCatalog.ts | Inspect git status/log/diff for the workspace repo (scoped to cwd at spawn).",
-  "src/shared/mcpCatalog.ts | Keyed web search. Requires a search-provider API key.",
-  "src/shared/mcpCatalog.ts | Query a SQL database. Requires a connection string.",
-  "src/shared/mcpCatalog.ts | Read/edit files within the agent workspace only (scoped to cwd at spawn).",
-  "src/shared/mcpCatalog.ts | Read/send mail and read/write calendar events. Requires account credentials.",
-  "src/shared/mcpCatalog.ts | Read/write GitHub issues, PRs, and repos. Requires a personal access token.",
-  "src/shared/mcpCatalog.ts | Sequential Thinking",
-  "src/shared/mcpCatalog.ts | Structured step-by-step reasoning scratchpad. No I/O, no secrets.",
-  "src/shared/mcpCatalog.ts | Time",
-  "src/shared/mcpCatalog.ts | Up-to-date library/framework documentation lookups.",
-  "src/shared/mcpCatalog.ts | Web Search",
-  "src/shared/ossModels.ts | DeepSeek-V4-Flash · DeepSeek",
-  "src/shared/ossModels.ts | DeepSeek-V4-Flash · OpenRouter",
-  "src/shared/ossModels.ts | GLM-4.6 · OpenRouter",
-  "src/shared/ossModels.ts | Kimi K2.6 · OpenRouter",
-  "src/shared/ossModels.ts | Llama 3.3 70B",
-  "src/shared/ossModels.ts | Llama 3.3 70B · Groq",
-  "src/shared/ossModels.ts | Mistral Small 24B",
-  "src/shared/ossModels.ts | Qwen3 235B · OpenRouter",
-  "src/shared/ossModels.ts | Qwen3-Coder 480B · OpenRouter",
-  "src/shared/ossModels.ts | gpt-oss 120B · Groq",
-  "src/shared/ossModels.ts | gpt-oss 120B · OpenRouter",
-  "src/shared/providerPlans.ts | ChatGPT Plus",
-  "src/shared/providerPlans.ts | ChatGPT Pro",
-  "src/shared/providerPlans.ts | Claude Max 20x",
-  "src/shared/providerPlans.ts | Claude Max 5x",
-  "src/shared/providerPlans.ts | Claude Pro",
-  "src/shared/providerPlans.ts | Gemini Plus",
-  "src/shared/providerPlans.ts | Google AI Pro",
-  "src/shared/providerPlans.ts | Google AI Ultra",
-  "src/shared/providerPlans.ts | Kimi Allegretto",
-  "src/shared/providerPlans.ts | Kimi Allegro",
-  "src/shared/providerPlans.ts | Kimi Andante",
-  "src/shared/providerPlans.ts | Kimi Moderato",
-  "src/shared/stapler.ts | Screenshot from the Stapler. Attached files: - … (…)",
-  "src/shared/submitVerify.ts | a slash command is already on the prompt",
-  "src/shared/submitVerify.ts | an interactive menu is open (an Enter would choose an option)",
-  "src/shared/submitVerify.ts | pty write failed",
-  "src/shared/submitVerify.ts | the prompt starts with a slash command that is not ours",
-  "src/shared/toolCatalog.ts | (`which <bin>`, or `where <bin>` on Windows) before moving on — do not assume an installer that",
-  "src/shared/toolCatalog.ts | Agent engine — ….",
-  "src/shared/toolCatalog.ts | For each one: run the install command in your own terminal, then VERIFY it actually resolves",
-  "src/shared/toolCatalog.ts | If a command needs my password or a decision only I can make, stop and ask me rather than",
-  "src/shared/toolCatalog.ts | Installs and runs mempalace. A self-contained Python toolchain — it does not touch any Python you already have.",
-  "src/shared/toolCatalog.ts | Meaning-based recall across everything your agents have learned. Without it they still keep plain markdown notes, but cannot search them by meaning.",
-  "src/shared/toolCatalog.ts | MemPalace — semantic memory",
-  "src/shared/toolCatalog.ts | Needs uv first.",
-  "src/shared/toolCatalog.ts | Runs the npm-installed agent engines (OpenCode, and Claude Code on machines without the native build).",
-  "src/shared/toolCatalog.ts | Set up my missing local tooling. These are the tools this harness uses that are not installed on this machine:",
-  "src/shared/toolCatalog.ts | The app installs this for you when an engine needs it — nothing to do by hand.",
-  "src/shared/toolCatalog.ts | Worktrees let agents work in parallel without fighting over one checkout, and the hive keeps its own history in git.",
-  "src/shared/toolCatalog.ts | curl -LsSf https://astral.sh/uv/install.sh | sh",
-  "src/shared/toolCatalog.ts | fail outright without it.",
-  "src/shared/toolCatalog.ts | git",
-  "src/shared/toolCatalog.ts | guessing or working around it. When you are done, report one line per tool: installed, already",
-  "src/shared/toolCatalog.ts | powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/install.ps1 | iex\"",
-  "src/shared/toolCatalog.ts | present, or failed with the reason.",
-  "src/shared/toolCatalog.ts | printed no error succeeded. Install uv BEFORE mempalace; mempalace is installed BY uv and will",
-  "src/shared/toolCatalog.ts | uv",
-  "src/shared/toolCatalog.ts | uv tool install mempalace",
-  "src/shared/toolCatalog.ts | winget install --id Git.Git -e",
-  "src/shared/toolCatalog.ts | xcode-select --install # macOS · or: sudo apt install git",
-  "src/shared/triggers.ts | Keep the current task, recent decisions, open questions, and file paths in play. Drop resolved tangents.",
-  "src/shared/triggers.ts | Short label for the kanban card.",
-  "src/shared/triggers.ts | What you want the orchestrator to know or do.",
-  "src/shared/triggers.ts | Who is sending, for the trigger history.",
-  "src/shared/triggers.ts | directive = asks the hive to act; communication = informational.",
-  "src/shared/triggers.ts | expected object",
-  "src/shared/triggers.ts | must be one of …",
-  "src/shared/updateState.ts | Check again",
-  "src/shared/updateState.ts | Check for updates",
-  "src/shared/updateState.ts | Checking for a newer release…",
-  "src/shared/updateState.ts | Download v…",
-  "src/shared/updateState.ts | Downloading v…",
-  "src/shared/updateState.ts | Freshly updated. This is the latest release.",
-  "src/shared/updateState.ts | Open release page",
-  "src/shared/updateState.ts | Restart Munder Difflin to finish updating from v….",
-  "src/shared/updateState.ts | Restart to update",
-  "src/shared/updateState.ts | This install can't update itself (…) — download it from the release page.",
-  "src/shared/updateState.ts | This install can't update itself — download it from the release page.",
-  "src/shared/updateState.ts | Try again",
-  "src/shared/updateState.ts | Update check failed",
-  "src/shared/updateState.ts | Updates are checked automatically every 6 hours. Check now if you want to be sure.",
-  "src/shared/updateState.ts | You're already up to date — nothing to install.",
-  "src/shared/updateState.ts | You're on v…",
-  "src/shared/updateState.ts | You're on v…. Download it now — you'll be asked to restart once it's ready.",
-  "src/shared/updateState.ts | v… is available",
-  "src/shared/updateState.ts | v… is ready to install",
-  "src/shared/updateState.ts | v… is the latest version",
-  "src/shared/updateState.ts | … (you're on v…).",
-  "src/shared/updateState.ts | …% done. You can keep working; the restart is yours to trigger."
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | Continuously hunt for dead code, lint errors, flaky tests, and small safe refactors. Fix the safe ones and leave a note for anything risky. Never change behavior without flagging it.",
+   "class": "kept",
+   "reason": "Add Agent template goal: copied into the goal textarea as the new agent's brief; English on purpose (code comment in AddAgentModal), agents are briefed in English"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | For each reported issue: reproduce it, find the root cause, then propose a minimal fix with evidence. No fixes without a confirmed root cause.",
+   "class": "kept",
+   "reason": "Add Agent template goal: copied into the goal textarea as the new agent's brief; English on purpose (code comment in AddAgentModal), agents are briefed in English"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | Research the questions you are given across multiple sources, verify the key claims, and return a concise, cited summary.",
+   "class": "kept",
+   "reason": "Add Agent template goal: copied into the goal textarea as the new agent's brief; English on purpose (code comment in AddAgentModal), agents are briefed in English"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | Track what has shipped since the last release, update the changelog and version, and draft clear release notes.",
+   "class": "kept",
+   "reason": "Add Agent template goal: copied into the goal textarea as the new agent's brief; English on purpose (code comment in AddAgentModal), agents are briefed in English"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | Watch for code changes that outdate the README and docs, then update them. Write for newcomers and prefer concrete examples over prose.",
+   "class": "kept",
+   "reason": "Add Agent template goal: copied into the goal textarea as the new agent's brief; English on purpose (code comment in AddAgentModal), agents are briefed in English"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | a fresh harness",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | agy",
+   "class": "data",
+   "reason": "CLI binary name used as the command placeholder (agy/codex/claude)"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | claude",
+   "class": "data",
+   "reason": "CLI binary name used as the command placeholder (agy/codex/claude)"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | codex",
+   "class": "data",
+   "reason": "CLI binary name used as the command placeholder (agy/codex/claude)"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | session not found — fresh start",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/components/AddAgentModal.tsx | starting up",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | Anthropic",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | Crush",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | Google · Gemini",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | Groq",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | OpenAI",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | OpenCode",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | OpenRouter",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | Pi",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AiEnginesSettings.tsx | Qwen",
+   "class": "data",
+   "reason": "Vendor/CLI brand name label"
+  },
+  {
+   "pair": "src/renderer/src/components/AskMeTab.tsx | HUMAN ANSWER on task \"…\"",
+   "class": "model",
+   "reason": "Subject/body of the hiveSend message to the god agent"
+  },
+  {
+   "pair": "src/renderer/src/components/AskMeTab.tsx | The answer is also recorded in the card's humanQA. Act on it, unblock the card, and continue the work.",
+   "class": "model",
+   "reason": "Subject/body of the hiveSend message to the god agent"
+  },
+  {
+   "pair": "src/renderer/src/components/AskMeTab.tsx | The human answered the open question on task … (\"…\"):",
+   "class": "model",
+   "reason": "Subject/body of the hiveSend message to the god agent"
+  },
+  {
+   "pair": "src/renderer/src/components/AskMeTab.tsx | task changed before answer could be saved",
+   "class": "model",
+   "reason": "Thrown and swallowed by an empty catch (draft kept / tasks restored); never displayed"
+  },
+  {
+   "pair": "src/renderer/src/components/AskMeTab.tsx | task changed before ask could be dismissed",
+   "class": "model",
+   "reason": "Thrown and swallowed by an empty catch (draft kept / tasks restored); never displayed"
+  },
+  {
+   "pair": "src/renderer/src/components/CommandCenterPanel.tsx | GitHub Issue #…: … … URL: …",
+   "class": "model",
+   "reason": "dispatch seed: pre-fills the message the user sends to the god agent (an agent-facing prompt, like setupPrompt in S8); the user reads it but the agent is briefed in English"
+  },
+  {
+   "pair": "src/renderer/src/components/CommandCenterPanel.tsx | recreating terminal…",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/components/EditAgentModal.tsx | a fresh harness",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/components/MessageQueueComposer.tsx | Attached files:",
+   "class": "model",
+   "reason": "Attachment block prepended to the queued message body the agent reads (same convention as Slack inbound)"
+  },
+  {
+   "pair": "src/renderer/src/components/MessageQueueComposer.tsx | px",
+   "class": "data",
+   "reason": "CSS unit suffix after the font-size number"
+  },
+  {
+   "pair": "src/renderer/src/components/MessageQueueComposer.tsx | … Attached files:",
+   "class": "model",
+   "reason": "Attachment block prepended to the queued message body the agent reads (same convention as Slack inbound)"
+  },
+  {
+   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Brooklyn Nine-Nine",
+   "class": "data",
+   "reason": "TV show's own title (proper noun); the blurb is translated separately"
+  },
+  {
+   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Friends",
+   "class": "data",
+   "reason": "TV show's own title (proper noun); the blurb is translated separately"
+  },
+  {
+   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Game of Thrones",
+   "class": "data",
+   "reason": "TV show's own title (proper noun); the blurb is translated separately"
+  },
+  {
+   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Harry Potter",
+   "class": "data",
+   "reason": "TV show's own title (proper noun); the blurb is translated separately"
+  },
+  {
+   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Knight Rider",
+   "class": "data",
+   "reason": "TV show's own title (proper noun); the blurb is translated separately"
+  },
+  {
+   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | Silicon Valley",
+   "class": "data",
+   "reason": "TV show's own title (proper noun); the blurb is translated separately"
+  },
+  {
+   "pair": "src/renderer/src/components/OfficeThemePicker.tsx | The Office",
+   "class": "data",
+   "reason": "TV show's own title (proper noun); the blurb is translated separately"
+  },
+  {
+   "pair": "src/renderer/src/components/PtyTerminalView.tsx | px",
+   "class": "data",
+   "reason": "CSS unit suffix after the font-size number"
+  },
+  {
+   "pair": "src/renderer/src/components/RecoverAgentModal.tsx | starting up",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/components/ReleaseDrop.tsx | esc",
+   "class": "data",
+   "reason": "Esc key-cap label"
+  },
+  {
+   "pair": "src/renderer/src/components/SkillsTab.tsx | Claude Code",
+   "class": "data",
+   "reason": "Product name (Claude Code)"
+  },
+  {
+   "pair": "src/renderer/src/components/TaskDetailOverlay.tsx | Task: … Context: …",
+   "class": "model",
+   "reason": "dispatch seed: pre-fills the message the user sends to the god agent (an agent-facing prompt, like setupPrompt in S8); the user reads it but the agent is briefed in English"
+  },
+  {
+   "pair": "src/renderer/src/components/WorkersTab.tsx | slack",
+   "class": "data",
+   "reason": "Brand badge (slack) with a translated tooltip"
+  },
+  {
+   "pair": "src/renderer/src/components/memoryGraph/extractTopics.ts | open / next",
+   "class": "data",
+   "reason": "Stop-word matched against memory headings; never displayed"
+  },
+  {
+   "pair": "src/renderer/src/components/restoreArchivedAgent.ts | starting up",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/hooks/usePtyParser.ts | waiting on god",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/hooks/usePtyParser.ts | waiting on you",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/hooks/useRestoreTeam.ts | already exists",
+   "class": "data",
+   "reason": "Substring matched against the main-process spawn error"
+  },
+  {
+   "pair": "src/renderer/src/hooks/useRestoreTeam.ts | starting up",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/hooks/useRestoreTeam.ts | worktree gone — using base repo",
+   "class": "fallback",
+   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
+  },
+  {
+   "pair": "src/renderer/src/i18n/index.ts | English",
+   "class": "data",
+   "reason": "Language endonym in the language picker"
+  },
+  {
+   "pair": "src/renderer/src/integrations/registryClient.ts | integration is disabled",
+   "class": "kept",
+   "reason": "browser-preview mock integration client only (registryClient's mock); never reached in the Electron app"
+  },
+  {
+   "pair": "src/renderer/src/integrations/registryClient.ts | no secret set",
+   "class": "kept",
+   "reason": "browser-preview mock integration client only (registryClient's mock); never reached in the Electron app"
+  },
+  {
+   "pair": "src/renderer/src/integrations/registryClient.ts | unknown integration",
+   "class": "kept",
+   "reason": "browser-preview mock integration client only (registryClient's mock); never reached in the Electron app"
+  },
+  {
+   "pair": "src/renderer/src/main.tsx | No root element",
+   "class": "model",
+   "reason": "Boot invariant throw (developer crash only)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/OfficeFloor.tsx | failed to load",
+   "class": "model",
+   "reason": "image-loader diagnostic: only in the raw error stack under the translated init-failure note (S10 decision)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | April Curtis",
+   "class": "data",
+   "reason": "Knight Rider character name (proper noun)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | Bonnie Barstow",
+   "class": "data",
+   "reason": "Knight Rider character name (proper noun)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | Chuck Wallyburton",
+   "class": "data",
+   "reason": "Knight Rider character name (proper noun)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | Devon Miles",
+   "class": "data",
+   "reason": "Knight Rider character name (proper noun)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | Elliot Sykes",
+   "class": "data",
+   "reason": "Knight Rider character name (proper noun)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | Michael Knight",
+   "class": "data",
+   "reason": "Knight Rider character name (proper noun)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | Wilton Knight",
+   "class": "data",
+   "reason": "Knight Rider character name (proper noun)"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | failed to load",
+   "class": "model",
+   "reason": "Caught and console.warn-ed; borrowed frames/portrait are shown instead"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | portrait is …x…, expected 18x28",
+   "class": "model",
+   "reason": "Caught and console.warn-ed; borrowed frames/portrait are shown instead"
+  },
+  {
+   "pair": "src/renderer/src/scene/office/knightRiderCast.ts | sheet is …x…, expected 126x96",
+   "class": "model",
+   "reason": "Caught and console.warn-ed; borrowed frames/portrait are shown instead"
+  },
+  {
+   "pair": "src/renderer/src/stapler/useStaplerInbox.ts | Michael is not on this floor",
+   "class": "model",
+   "reason": "Error detail returned to main for the log; the puck shows stapler.errors.* by code"
+  },
+  {
+   "pair": "src/renderer/src/stapler/useStaplerInbox.ts | empty message",
+   "class": "model",
+   "reason": "Error detail returned to main for the log; the puck shows stapler.errors.* by code"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Antigravity · Gemini",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Claude Code",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Codex · GPT",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Copilot",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Crush · Charm",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Cursor",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Custom",
+   "class": "fallback",
+   "reason": "shared English label kept as the fallback; every display site shows it by key (engine presets: labelKey; MCP / setup labels: looked up by id), pinned by t590-s12-i18n (S12)"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Gemini 3.1 Pro (High)",
+   "class": "data",
+   "reason": "agy model display-name id (recommendedOrchestratorModel is matched by agy)"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Gemini CLI",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Grok · xAI",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | It is the fallback for an unrecognized engine id; without it an unknown id",
+   "class": "model",
+   "reason": "Developer invariant throw at module load"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Kimi Code",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | OpenCode",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Pi",
+   "class": "data",
+   "reason": "Engine brand/product label"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | Qwen (local available)",
+   "class": "fallback",
+   "reason": "shared English label kept as the fallback; every display site shows it by key (engine presets: labelKey; MCP / setup labels: looked up by id), pinned by t590-s12-i18n (S12)"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | agentProvider: the \"custom\" preset is missing from AGENT_PROVIDER_PRESETS.",
+   "class": "model",
+   "reason": "Developer invariant throw at module load"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | curl -fsSL https://claude.ai/install.sh | bash",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | curl -fsSL https://opencode.ai/install | bash",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | curl https://cursor.com/install -fsS | bash",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | irm https://cursor.com/install?win32=true | iex",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | npm install -g --ignore-scripts @earendil-works/pi-coding-agent",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | npm install -g @anthropic-ai/claude-code",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | npm install -g @charmland/crush",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | npm install -g @github/copilot",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | npm install -g @google/gemini-cli",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | npm install -g @openai/codex",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | npm install -g opencode-ai@latest",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | powershell -c irm https://claude.ai/install.ps1 ^| iex",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | powershell -c irm https://code.kimi.com/kimi-code/install.ps1 ^| iex",
+   "class": "data",
+   "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
+  },
+  {
+   "pair": "src/shared/agentProvider.ts | would inherit the first preset's capabilities (installers included).",
+   "class": "model",
+   "reason": "Developer invariant throw at module load"
+  },
+  {
+   "pair": "src/shared/agentRole.ts | Michael's prep assistant",
+   "class": "model",
+   "reason": "Hive registry role for the prep assistant (roleForHiveSpawn); read by agents, no render site"
+  },
+  {
+   "pair": "src/shared/claudeConfigGuard.ts | config error: claude is at its \"Configuration error\" screen (an Enter would pick \"Exit\")",
+   "class": "model",
+   "reason": "Blocker reason, which becomes \"hidden session blocked: …\" and goes to reflect logAbort and the delivery log"
+  },
+  {
+   "pair": "src/shared/claudeProfiles.ts | The Claude account \"…\" this agent was assigned no longer exists;",
+   "class": "model",
+   "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
+  },
+  {
+   "pair": "src/shared/claudeProfiles.ts | it is running on … instead.…",
+   "class": "model",
+   "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
+  },
+  {
+   "pair": "src/shared/claudeProfiles.ts | the default Claude login",
+   "class": "model",
+   "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
+  },
+  {
+   "pair": "src/shared/claudeProfiles.ts | the default account \"…\" no longer exists",
+   "class": "model",
+   "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
+  },
+  {
+   "pair": "src/shared/claudeProfiles.ts | ……; new agents run on the default Claude login.",
+   "class": "model",
+   "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
+  },
+  {
+   "pair": "src/shared/fork.ts | Chaitanya Giri",
+   "class": "data",
+   "reason": "Fork/upstream/art-credit proper noun"
+  },
+  {
+   "pair": "src/shared/fork.ts | Michael Scott Paper Company",
+   "class": "data",
+   "reason": "Fork/upstream/art-credit proper noun"
+  },
+  {
+   "pair": "src/shared/fork.ts | Modern Interiors — RPG Tileset [16x16]",
+   "class": "data",
+   "reason": "Fork/upstream/art-credit proper noun"
+  },
+  {
+   "pair": "src/shared/fork.ts | Munder Difflin",
+   "class": "data",
+   "reason": "Fork/upstream/art-credit proper noun"
+  },
+  {
+   "pair": "src/shared/heroPayload.ts | Every agent runs on your machine, in your folders, under your own keys. No seat limit, nothing metered.",
+   "class": "fallback",
+   "reason": "DEFAULT_HERO plan; SettingsHeroCard swaps it for settingsHero.localLabel/localBlurb (test/settings-card-fork.test.cjs, locale-parity)"
+  },
+  {
+   "pair": "src/shared/heroPayload.ts | Local",
+   "class": "fallback",
+   "reason": "DEFAULT_HERO plan; SettingsHeroCard swaps it for settingsHero.localLabel/localBlurb (test/settings-card-fork.test.cjs, locale-parity)"
+  },
+  {
+   "pair": "src/shared/hiveAtStartup.ts | last hive …",
+   "class": "model",
+   "reason": "Picker reason; App.tsx only uses the result kind, the reason is never rendered"
+  },
+  {
+   "pair": "src/shared/hiveAtStartup.ts | saved hive …",
+   "class": "model",
+   "reason": "Picker reason; App.tsx only uses the result kind, the reason is never rendered"
+  },
+  {
+   "pair": "src/shared/hiveNudge.ts | You have new hive inbox message(s)",
+   "class": "model",
+   "reason": "Inbox nudge typed into the agent PTY"
+  },
+  {
+   "pair": "src/shared/hiveNudge.ts | — at least: …",
+   "class": "model",
+   "reason": "Inbox nudge typed into the agent PTY"
+  },
+  {
+   "pair": "src/shared/integrations.ts | API key / token",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Authorization header (Basic …)",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Basic auth: paste \"Basic \" + base64(\"<email>:<api-token>\") (same Atlassian token as Jira). Replace your-domain with your site.",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Basic auth: paste \"Basic \" + base64(\"<email>:<api-token>\"). Token at id.atlassian.com → Security → API tokens. Replace your-domain with your Atlassian site.",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Confluence",
+   "class": "data",
+   "reason": "Service brand name (template label)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Create a fine-grained or classic PAT at github.com/settings/tokens with the scopes your workers need.",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | GitHub",
+   "class": "data",
+   "reason": "Service brand name (template label)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | GitHub personal access token",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | HubSpot",
+   "class": "data",
+   "reason": "Service brand name (template label)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | HubSpot private app token",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | HubSpot → Settings → Integrations → Private Apps → create app → Access token (scopes crm.objects.*).",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Jira",
+   "class": "data",
+   "reason": "Service brand name (template label)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Linear",
+   "class": "data",
+   "reason": "Service brand name (template label)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Linear API key",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Linear → Settings → Security & access → Personal API keys. Sent verbatim in Authorization (no \"Bearer\"). Every call POSTs to /graphql.",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Notion",
+   "class": "data",
+   "reason": "Service brand name (template label)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Notion internal integration token",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Point baseUrl at any REST API. Choose how its credential is sent: Bearer token, a custom header, or none.",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Sentry",
+   "class": "data",
+   "reason": "Service brand name (template label)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Sentry auth token",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Stripe",
+   "class": "data",
+   "reason": "Service brand name (template label)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | Stripe secret key",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | dashboard.stripe.com → Developers → API keys → Secret key (sk_live_/sk_test_). Restricted keys recommended. Bodies are form-encoded, not JSON.",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/integrations.ts | sentry.io → Settings → Auth Tokens. Org-scoped routes carry your org slug in the path, e.g. /organizations/<org>/issues/.",
+   "class": "fallback",
+   "reason": "Template secretLabel/secretHelp; the UI reads integrationTemplates.<k>.secretLabel/secretHelp via TEMPLATE_KEYS (test/t590-shared-catalogs-i18n.test.cjs asserts a key per template)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Context7 Docs",
+   "class": "data",
+   "reason": "MCP server product name, kept English by the test (\"product labels\"). UNSURE for Time/Fetch (also generic words)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Current time and timezone conversions.",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Database",
+   "class": "fallback",
+   "reason": "shared English label kept as the fallback; every display site shows it by key (engine presets: labelKey; MCP / setup labels: looked up by id), pinned by t590-s12-i18n (S12)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Email & Calendar",
+   "class": "fallback",
+   "reason": "shared English label kept as the fallback; every display site shows it by key (engine presets: labelKey; MCP / setup labels: looked up by id), pinned by t590-s12-i18n (S12)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Fetch",
+   "class": "data",
+   "reason": "MCP server product name, kept English by the test (\"product labels\"). UNSURE for Time/Fetch (also generic words)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Fetch a URL and return its content as markdown (read-only HTTP GET).",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Filesystem (cwd)",
+   "class": "data",
+   "reason": "MCP server product name, kept English by the test (\"product labels\"). UNSURE for Time/Fetch (also generic words)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Git (cwd)",
+   "class": "data",
+   "reason": "MCP server product name, kept English by the test (\"product labels\"). UNSURE for Time/Fetch (also generic words)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | GitHub",
+   "class": "data",
+   "reason": "MCP server product name, kept English by the test (\"product labels\"). UNSURE for Time/Fetch (also generic words)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Inspect git status/log/diff for the workspace repo (scoped to cwd at spawn).",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Keyed web search. Requires a search-provider API key.",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Query a SQL database. Requires a connection string.",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Read/edit files within the agent workspace only (scoped to cwd at spawn).",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Read/send mail and read/write calendar events. Requires account credentials.",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Read/write GitHub issues, PRs, and repos. Requires a personal access token.",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Sequential Thinking",
+   "class": "data",
+   "reason": "MCP server product name, kept English by the test (\"product labels\"). UNSURE for Time/Fetch (also generic words)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Structured step-by-step reasoning scratchpad. No I/O, no secrets.",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Time",
+   "class": "data",
+   "reason": "MCP server product name, kept English by the test (\"product labels\"). UNSURE for Time/Fetch (also generic words)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Up-to-date library/framework documentation lookups.",
+   "class": "fallback",
+   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
+  },
+  {
+   "pair": "src/shared/mcpCatalog.ts | Web Search",
+   "class": "fallback",
+   "reason": "shared English label kept as the fallback; every display site shows it by key (engine presets: labelKey; MCP / setup labels: looked up by id), pinned by t590-s12-i18n (S12)"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | DeepSeek-V4-Flash · DeepSeek",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | DeepSeek-V4-Flash · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | GLM-4.6 · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | Kimi K2.6 · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | Llama 3.3 70B",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | Llama 3.3 70B · Groq",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | Mistral Small 24B",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | Qwen3 235B · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | Qwen3-Coder 480B · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | gpt-oss 120B · Groq",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | gpt-oss 120B · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | ChatGPT Plus",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | ChatGPT Pro",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Claude Max 20x",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Claude Max 5x",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Claude Pro",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Gemini Plus",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Google AI Pro",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Google AI Ultra",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Kimi Allegretto",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Kimi Allegro",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Kimi Andante",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/providerPlans.ts | Kimi Moderato",
+   "class": "data",
+   "reason": "Vendor subscription plan name"
+  },
+  {
+   "pair": "src/shared/stapler.ts | Screenshot from the Stapler. Attached files: - … (…)",
+   "class": "model",
+   "reason": "Message body queued to Michael (attachment convention)"
+  },
+  {
+   "pair": "src/shared/submitVerify.ts | a slash command is already on the prompt",
+   "class": "model",
+   "reason": "Submit-verify block reason, only logged (deliver-blocked)"
+  },
+  {
+   "pair": "src/shared/submitVerify.ts | an interactive menu is open (an Enter would choose an option)",
+   "class": "model",
+   "reason": "Submit-verify block reason, only logged (deliver-blocked)"
+  },
+  {
+   "pair": "src/shared/submitVerify.ts | pty write failed",
+   "class": "model",
+   "reason": "Delivery failure reason, only logged"
+  },
+  {
+   "pair": "src/shared/submitVerify.ts | the prompt starts with a slash command that is not ours",
+   "class": "model",
+   "reason": "Submit-verify block reason, only logged (deliver-blocked)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | (`which <bin>`, or `where <bin>` on Windows) before moving on — do not assume an installer that",
+   "class": "model",
+   "reason": "setupPrompt: seeded into the dispatch box for the god agent (agent-facing); S8 decision, pinned English by t590-shared-catalogs-i18n"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | Agent engine — ….",
+   "class": "fallback",
+   "reason": "Engine why; SetupPanel shows setupTools.engineWhy for engines (no per-id test)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | For each one: run the install command in your own terminal, then VERIFY it actually resolves",
+   "class": "model",
+   "reason": "setupPrompt: seeded into the dispatch box for the god agent (agent-facing); S8 decision, pinned English by t590-shared-catalogs-i18n"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | If a command needs my password or a decision only I can make, stop and ask me rather than",
+   "class": "model",
+   "reason": "setupPrompt: seeded into the dispatch box for the god agent (agent-facing); S8 decision, pinned English by t590-shared-catalogs-i18n"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | Installs and runs mempalace. A self-contained Python toolchain — it does not touch any Python you already have.",
+   "class": "fallback",
+   "reason": "Tool why; SetupPanel WHY_KEYS maps uv/mempalace/git/node to setupTools.*Why (no per-id test)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | Meaning-based recall across everything your agents have learned. Without it they still keep plain markdown notes, but cannot search them by meaning.",
+   "class": "fallback",
+   "reason": "Tool why; SetupPanel WHY_KEYS maps uv/mempalace/git/node to setupTools.*Why (no per-id test)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | MemPalace — semantic memory",
+   "class": "fallback",
+   "reason": "shared English label kept as the fallback; every display site shows it by key (engine presets: labelKey; MCP / setup labels: looked up by id), pinned by t590-s12-i18n (S12)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | Needs uv first.",
+   "class": "fallback",
+   "reason": "Tool note; NOTE_KEYS maps it to setupTools.*Note on screen; the English note also goes into setupPrompt (test asserts 'Needs uv first.' stays)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | Runs the npm-installed agent engines (OpenCode, and Claude Code on machines without the native build).",
+   "class": "fallback",
+   "reason": "Tool why; SetupPanel WHY_KEYS maps uv/mempalace/git/node to setupTools.*Why (no per-id test)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | Set up my missing local tooling. These are the tools this harness uses that are not installed on this machine:",
+   "class": "model",
+   "reason": "setupPrompt: seeded into the dispatch box for the god agent (agent-facing); S8 decision, pinned English by t590-shared-catalogs-i18n"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | The app installs this for you when an engine needs it — nothing to do by hand.",
+   "class": "fallback",
+   "reason": "Tool note; NOTE_KEYS maps it to setupTools.*Note on screen; the English note also goes into setupPrompt (test asserts 'Needs uv first.' stays)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | Worktrees let agents work in parallel without fighting over one checkout, and the hive keeps its own history in git.",
+   "class": "fallback",
+   "reason": "Tool why; SetupPanel WHY_KEYS maps uv/mempalace/git/node to setupTools.*Why (no per-id test)"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | curl -LsSf https://astral.sh/uv/install.sh | sh",
+   "class": "data",
+   "reason": "Shell install command, shown in a code block and copied"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | fail outright without it.",
+   "class": "model",
+   "reason": "setupPrompt: seeded into the dispatch box for the god agent (agent-facing); S8 decision, pinned English by t590-shared-catalogs-i18n"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | git",
+   "class": "data",
+   "reason": "Binary/tool name"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | guessing or working around it. When you are done, report one line per tool: installed, already",
+   "class": "model",
+   "reason": "setupPrompt: seeded into the dispatch box for the god agent (agent-facing); S8 decision, pinned English by t590-shared-catalogs-i18n"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | powershell -ExecutionPolicy ByPass -c \"irm https://astral.sh/uv/install.ps1 | iex\"",
+   "class": "data",
+   "reason": "Shell install command, shown in a code block and copied"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | present, or failed with the reason.",
+   "class": "model",
+   "reason": "setupPrompt: seeded into the dispatch box for the god agent (agent-facing); S8 decision, pinned English by t590-shared-catalogs-i18n"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | printed no error succeeded. Install uv BEFORE mempalace; mempalace is installed BY uv and will",
+   "class": "model",
+   "reason": "setupPrompt: seeded into the dispatch box for the god agent (agent-facing); S8 decision, pinned English by t590-shared-catalogs-i18n"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | uv",
+   "class": "data",
+   "reason": "Binary/tool name"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | uv tool install mempalace",
+   "class": "data",
+   "reason": "Shell install command, shown in a code block and copied"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | winget install --id Git.Git -e",
+   "class": "data",
+   "reason": "Shell install command, shown in a code block and copied"
+  },
+  {
+   "pair": "src/shared/toolCatalog.ts | xcode-select --install # macOS · or: sudo apt install git",
+   "class": "data",
+   "reason": "Shell install command, shown in a code block and copied"
+  },
+  {
+   "pair": "src/shared/triggers.ts | Keep the current task, recent decisions, open questions, and file paths in play. Drop resolved tangents.",
+   "class": "model",
+   "reason": "DEFAULT_COMPACTION_FOCUS, sent with /compact to the agent; no renderer reference"
+  },
+  {
+   "pair": "src/shared/triggers.ts | Short label for the kanban card.",
+   "class": "data",
+   "reason": "default webhook JSON-schema field description: an API contract that external senders read"
+  },
+  {
+   "pair": "src/shared/triggers.ts | What you want the orchestrator to know or do.",
+   "class": "data",
+   "reason": "default webhook JSON-schema field description: an API contract that external senders read"
+  },
+  {
+   "pair": "src/shared/triggers.ts | Who is sending, for the trigger history.",
+   "class": "data",
+   "reason": "default webhook JSON-schema field description: an API contract that external senders read"
+  },
+  {
+   "pair": "src/shared/triggers.ts | directive = asks the hive to act; communication = informational.",
+   "class": "data",
+   "reason": "default webhook JSON-schema field description: an API contract that external senders read"
+  },
+  {
+   "pair": "src/shared/triggers.ts | expected object",
+   "class": "model",
+   "reason": "Schema validation error returned as the HTTP 400 JSON to the external webhook caller"
+  },
+  {
+   "pair": "src/shared/triggers.ts | must be one of …",
+   "class": "model",
+   "reason": "Schema validation error returned as the HTTP 400 JSON to the external webhook caller"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Check again",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Check for updates",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Checking for a newer release…",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Download v…",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Downloading v…",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Freshly updated. This is the latest release.",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Open release page",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Restart Munder Difflin to finish updating from v….",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Restart to update",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | This install can't update itself (…) — download it from the release page.",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | This install can't update itself — download it from the release page.",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Try again",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Update check failed",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | Updates are checked automatically every 6 hours. Check now if you want to be sure.",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | You're already up to date — nothing to install.",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | You're on v…",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | You're on v…. Download it now — you'll be asked to restart once it's ready.",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | v… is available",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | v… is ready to install",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | v… is the latest version",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | … (you're on v…).",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/updateState.ts | …% done. You can keep working; the restart is yours to trigger.",
+   "class": "fallback",
+   "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  }
  ]
 }
