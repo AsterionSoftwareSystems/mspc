@@ -13,6 +13,7 @@ import {
   compactionCommandForProvider,
   remoteControlCommandForProvider,
   terminalReadyToReceive,
+  restartedPromptGate,
   pastePayloadFor
 } from '../../../shared/providerAutomation';
 import { DEFAULT_CONTEXT_TRIGGER, type ContextRule } from '../../../shared/triggers';
@@ -119,14 +120,26 @@ async function waitForTerminalReady(
   timeoutMs = 30_000
 ): Promise<void> {
   const started = Date.now();
+  let frameReadyAt = 0; // t-593h: when the first-frame rule first said ready in this wait
   while (Date.now() - started < timeoutMs) {
     const live = await window.cth.listPtys();
     const pty = live.find((entry) => entry.id === ptyId);
     if (!pty) throw new Error(`PTY exited before becoming ready: ${ptyId}`);
     if (readyPids.get(ptyId) === pty.pid) return;
     if (terminalReadyToReceive(pty.hasOutput, Date.now() - started, provider)) {
-      readyPids.set(ptyId, pty.pid);
-      return;
+      // t-593h: a claude the config-error restarter started AGAIN prints its first frame long
+      // before it takes keystrokes, and an Enter sent then is absorbed (fork #58, t-593f). It
+      // also waits for its input box to be READABLE — bounded, never past this wait's deadline.
+      const now = Date.now();
+      if (!frameReadyAt) frameReadyAt = now;
+      const gate = restartedPromptGate({
+        provider, generation: pty.generation, boxReadable: terminalPromptBlock(ptyId) !== null,
+        frameReadyAt, now, deadline: started + timeoutMs
+      });
+      if (gate === 'go') {
+        readyPids.set(ptyId, pty.pid);
+        return;
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }

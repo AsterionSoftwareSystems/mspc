@@ -277,6 +277,35 @@ export function terminalReadyToReceive(
   return hasOutput !== false && elapsedMs >= terminalReadySettleMs(provider);
 }
 
+/** t-593h: how long a RESTARTED claude may wait for its input box after its first frame. */
+export const RESTARTED_PROMPT_WAIT_MS = 20_000;
+
+/**
+ * t-593h: once the first-frame rule says a terminal is ready, may automation type into it?
+ *
+ * A claude the config-error restarter started AGAIN (generation > 0) prints its first frame
+ * long before it takes keystrokes — a resumed god loading its session — and an Enter sent then
+ * is absorbed (fork #58, t-593f: /remote-control sat typed but unsubmitted). So a restarted
+ * claude is typed into only once its input box is READABLE on screen. Bounded twice so it can
+ * never strand a boot: past RESTARTED_PROMPT_WAIT_MS it goes ahead exactly as before, and it
+ * never runs into the caller's own deadline (a ready-timeout throw would drop god's one-shot
+ * boot prompts). A first spawn and every other provider: 'go', unchanged.
+ */
+export function restartedPromptGate(o: {
+  provider: AgentProvider;
+  generation: number | undefined;
+  boxReadable: boolean;
+  frameReadyAt: number;
+  now: number;
+  deadline: number;
+}): 'wait' | 'go' {
+  if (o.provider !== 'claude' || !(typeof o.generation === 'number' && o.generation > 0)) return 'go';
+  if (o.boxReadable) return 'go';
+  if (o.now - o.frameReadyAt >= RESTARTED_PROMPT_WAIT_MS) return 'go';
+  if (o.now >= o.deadline - 250) return 'go';
+  return 'wait';
+}
+
 /**
  * Whether a SINGLE-LINE automated write to this provider's TUI must be wrapped in
  * bracketed-paste markers (ESC[200~ … ESC[201~).

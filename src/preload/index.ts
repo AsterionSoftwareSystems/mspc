@@ -660,6 +660,8 @@ const api = {
     pid: number;
     lastOutputAt: number;
     hasOutput: boolean;
+    /** t-593h: 0 for a first spawn; +1 each time the config-error restarter starts it again. */
+    generation?: number;
   }>> =>
     ipcRenderer.invoke('pty:list'),
   /** Resolve a Claude session id to the cwd it originally ran in (Add Agent

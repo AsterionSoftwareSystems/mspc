@@ -59,6 +59,9 @@ interface PtySession {
   /** True after the child has emitted at least one frame. Automation waits for
    *  this before typing, so startup prompts cannot outrun the TUI subscription. */
   hasOutput: boolean;
+  /** t-593h: 0 for the first spawn; +1 each time the config-error restarter starts the
+   *  process again. The renderer waits for a RESTARTED claude's input box, not its first frame. */
+  generation: number;
   /** t-591b: the most recent output (SCREEN_TAIL_CHARS), the "screen" the main-process
    *  submit checks read: this process keeps no rendered terminal. */
   tail: string;
@@ -744,6 +747,7 @@ export class PtyManager {
         command: resolved,
         lastOutputAt: Date.now(),
         hasOutput: false,
+        generation: 0,
         tail: '',
         owner
       };
@@ -836,6 +840,7 @@ export class PtyManager {
         // The renderer waits for the NEW claude's first frame before typing (readyPids is per pid).
         session.hasOutput = false;
         session.lastOutputAt = Date.now();
+        session.generation++; // t-593h: a restarted claude — useHive waits for its input box
         this.attachScope(session, proc, opts); // t-597: the same t-531 scope as a first spawn
         this.attachProc(session, proc, opts);
       },
@@ -924,14 +929,15 @@ export class PtyManager {
     return this.sessions.get(id)?.scopeUnit ?? null;
   }
 
-  list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean }> {
+  list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean; generation: number }> {
     return Array.from(this.sessions.values()).map(s => ({
       id: s.id,
       cwd: s.cwd,
       command: s.command,
       pid: s.proc.pid,
       lastOutputAt: s.lastOutputAt,
-      hasOutput: s.hasOutput
+      hasOutput: s.hasOutput,
+      generation: s.generation
     }));
   }
 
