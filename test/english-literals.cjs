@@ -49,8 +49,12 @@ function looksEnglish(raw, jsx) {
   if (toks.every((w) => /^[a-z0-9!:\-\[\]\/.%#()_,=>&*+]+$/.test(w)) && toks.some((w) => /-|:/.test(w))) return false; // class lists
   if (/[;{}]/.test(v) && /:\s*[\w#-]/.test(v)) return false;                                   // css
   const words = toks.filter((w) => /^[A-Za-z][A-Za-z'’]*[.,!?…:]?$/.test(w));
-  if (jsx) return words.length >= 1 && /[a-z]/.test(v);
-  return words.length >= 2 && words.some((w) => /[aeiou]/.test(w) && w.length > 2);
+  // A SHOUTING label is English too: several caps words, or one of 5+ letters. Short
+  // all-caps tokens (IDE, DIFF, PR, USD) are acronyms and pass.
+  const caps = !/[a-z]/.test(v);
+  if (caps) return words.length >= 2 ? words.some((w) => w.length > 2) : words.some((w) => w.replace(/[^A-Z]/g, '').length >= 5);
+  if (jsx) return words.length >= 1;
+  return words.length >= 2 && words.some((w) => /[aeiou]/i.test(w) && w.length > 2);
 }
 
 function scan(root) {
@@ -89,9 +93,11 @@ function scan(root) {
     const visit = (node) => {
       if (ts.isJsxText(node)) {
         // <Trans i18nKey="…">fallback</Trans>: the key renders, the children never do.
-        const el = node.parent;
-        const inTrans = el && ts.isJsxElement(el) && el.openingElement.tagName.getText() === 'Trans' &&
-          el.openingElement.attributes.properties.some((a) => ts.isJsxAttribute(a) && a.name.getText() === 'i18nKey');
+        let inTrans = false;
+        for (let el = node.parent; el && !ts.isFunctionLike(el); el = el.parent) {
+          if (ts.isJsxElement(el) && el.openingElement.tagName.getText() === 'Trans' &&
+              el.openingElement.attributes.properties.some((a) => ts.isJsxAttribute(a) && a.name.getText() === 'i18nKey')) { inTrans = true; break; }
+        }
         if (!inTrans && looksEnglish(node.text, true)) add(node, node.text, 'jsx-text');
       } else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) {
         const p = node.parent;

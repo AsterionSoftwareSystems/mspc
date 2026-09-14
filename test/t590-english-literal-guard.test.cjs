@@ -35,14 +35,14 @@ const BASELINE = {
   'src/renderer/src/components/CommandCenterPanel.tsx': 11,
   'src/renderer/src/components/CreditsSection.tsx': 5,
   'src/renderer/src/components/EditAgentModal.tsx': 1,
-  'src/renderer/src/components/FullscreenTerminal.tsx': 6,
-  'src/renderer/src/components/HivePicker.tsx': 18,
-  'src/renderer/src/components/IntegrationsRegistry.tsx': 2,
+  'src/renderer/src/components/FullscreenTerminal.tsx': 8,
+  'src/renderer/src/components/HivePicker.tsx': 22,
+  'src/renderer/src/components/IntegrationsRegistry.tsx': 3,
   'src/renderer/src/components/MemoryGraphPanel.tsx': 5,
   'src/renderer/src/components/MessageQueueComposer.tsx': 3,
-  'src/renderer/src/components/MichaelBooting.tsx': 1,
+  'src/renderer/src/components/MichaelBooting.tsx': 2,
   'src/renderer/src/components/OfficeThemePicker.tsx': 12,
-  'src/renderer/src/components/OnboardingWizard.tsx': 7,
+  'src/renderer/src/components/OnboardingWizard.tsx': 3,
   'src/renderer/src/components/PtyTerminalView.tsx': 1,
   'src/renderer/src/components/RecoverAgentModal.tsx': 2,
   'src/renderer/src/components/ReleaseDrop.tsx': 1,
@@ -61,7 +61,7 @@ const BASELINE = {
   'src/renderer/src/integrations/registryClient.ts': 3,
   'src/renderer/src/main.tsx': 1,
   'src/renderer/src/scene/office/OfficeFloor.tsx': 10,
-  'src/renderer/src/scene/office/cafeteriaLines.ts': 364,
+  'src/renderer/src/scene/office/cafeteriaLines.ts': 366,
   'src/renderer/src/scene/office/cast.ts': 12,
   'src/renderer/src/scene/office/knightRiderCast.ts': 19,
   'src/renderer/src/stapler/useStaplerInbox.ts': 2,
@@ -70,7 +70,7 @@ const BASELINE = {
   'src/shared/agentRole.ts': 1,
   'src/shared/claudeConfigGuard.ts': 1,
   'src/shared/claudeProfiles.ts': 6,
-  'src/shared/engineAvailability.ts': 3,
+  'src/shared/engineAvailability.ts': 6,
   'src/shared/floorPackage.ts': 57,
   'src/shared/fork.ts': 4,
   'src/shared/heroPayload.ts': 1,
@@ -127,13 +127,16 @@ test('the scanner flags visible English and ignores everything that never reache
             Save changes
             {t('some.key')}
             <Trans i18nKey="k">fallback text that never renders</Trans>
+            <Trans i18nKey="k2">nested text <strong>inside bold</strong> never renders either</Trans>
+            <div title="HIVE LOCKED">CURRENT</div>
+            <span>IDE</span><span>DIFF</span>
             <input placeholder="Search everything" data-x="an internal marker value" />
           </div>
         );
       }
     `);
     const texts = scan(root).map((h) => h.text).sort();
-    assert.deepEqual(texts, ['Close this dialog', 'Save changes', 'Search everything', 'could not save the file', '… files failed to load'].sort());
+    assert.deepEqual(texts, ['CURRENT', 'Close this dialog', 'HIVE LOCKED', 'Save changes', 'Search everything', 'could not save the file', '… files failed to load'].sort());
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
