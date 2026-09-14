@@ -321,6 +321,30 @@ test('when both are held, each card\'s buttons decide ITS OWN row', async () => 
   assert.deepEqual(bridge.decideCalls, [{ id: 'b', decision: 'rejected' }, { id: 'a', decision: 'approved' }]);
 });
 
+test('one click decides once: nothing live is left for a double-click to hit, on either button', async () => {
+  // A second click can only reach decide through a button that is still there
+  // and enabled. Two guards stand in the way: the optimistic verdict takes the
+  // row out of 'pending' (so its buttons unmount), and `busy` disables them while
+  // main answers. main is idempotent too, but a second IPC call is already a bug.
+  for (const [label, verdict] of [[TH.approve, 'approved'], [TH.reject, 'rejected']]) {
+    let answer;
+    const s = await open([row({ id: `once-${verdict}`, decision: 'pending' })], {
+      decide: () => new Promise((r) => { answer = r; }) // main still thinking
+    });
+    buttons(cardTree(cards(s.tree)[0]), label)[0].props.onClick();
+    s.render();
+    const live = (tree) => [TH.approve, TH.reject, TH.oneSec]
+      .flatMap((l) => buttons(cardTree(cards(tree)[0]), l))
+      .filter((b) => !b.props.disabled);
+    assert.equal(live(s.tree).length, 0, `${verdict}: no enabled button for that row while decide is in flight`);
+    answer({ id: `once-${verdict}`, decision: verdict });
+    await tick();
+    s.render();
+    assert.equal(live(s.tree).length, 0, `${verdict}: nor after main answered`);
+    assert.deepEqual(bridge.decideCalls, [{ id: `once-${verdict}`, decision: verdict }], `${verdict}: decide fired exactly once`);
+  }
+});
+
 test('a failed decide shows the es-AR error and re-reads the ledger (the optimistic verdict is not kept)', async () => {
   const s = await open([row({ id: 'held-f', decision: 'pending' })], { decide: async () => { throw new Error('ipc down'); } });
   buttons(cardTree(cards(s.tree)[0]), TH.approve)[0].props.onClick();
