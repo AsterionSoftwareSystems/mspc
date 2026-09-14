@@ -540,7 +540,20 @@ export function useHive(config: HarnessConfig | null): void {
           // Control (or, when fresh, its orientation). Serialized via writeChains as before.
           await submitBootPrompts(
             bootPrompts,
-            (p) => submitToPty(GOD_PTY, p.text, godProvider, p.settleMs),
+            async (p) => {
+              // t-593f: verify the boot prompts (verifyAgentId = GOD_ID). A non-slash boot
+              // prompt (the seed, the orientation) whose Enter is absorbed by a just-restarted
+              // claude is now re-sent (Enter alone) and reported 'submitted'/'unsubmitted'
+              // instead of a blind 'unverified'.
+              const r = await submitToPty(GOD_PTY, p.text, godProvider, p.settleMs, GOD_ID);
+              // t-593f: anything NOT verified-submitted (the slash /remote-control, or an
+              // absorbed Enter) is held as an automation DRAFT — never a time-expiring pending
+              // — so the queue drain can never glue an inbox nudge onto the line it still
+              // occupies. A UserPromptSubmit hook, or the readable-empty screen-settle
+              // (t-591b), clears it once the prompt is actually taken.
+              if (r.outcome !== 'submitted') markAutomationDraft(GOD_PTY);
+              return r;
+            },
             {
               attempts: GOD_BOOT_SUBMIT_ATTEMPTS,
               retryMs: GOD_BOOT_RETRY_MS,

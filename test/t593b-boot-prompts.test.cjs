@@ -26,6 +26,8 @@ const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s
 const { submitBootPrompts, bootSubmitAttempts, BOOT_SUBMIT_MARGIN_MS } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
 const G = loadTs('src/shared/claudeConfigGuard.ts');
 const RS = loadTs('src/main/configErrorRestart.ts');
+// t-593f: the automation-draft lifecycle the boot chain now holds a boot prompt with.
+const AD = loadTs('src/renderer/src/components/automationDraft.ts');
 
 const noSleep = async () => {};
 const opts = (over = {}) => ({ attempts: 25, retryMs: 1, sleep: noSleep, cancelled: () => false, ...over });
@@ -183,8 +185,53 @@ test('t593b wiring: the god boot chain builds the ordered prompt list and drives
   // /remote-control always; the seed and orientation only on a FRESH (non-resumed) god.
   assert.match(hive, /if \(remoteCommand\) bootPrompts\.push\(\{ text: remoteCommand, settleMs: REMOTE_CONTROL_SETTLE_MS \}\);/);
   assert.match(hive, /if \(!resumedGod\) \{\s*if \(res\.seedPrompt\) bootPrompts\.push\(\{ text: res\.seedPrompt \}\);\s*bootPrompts\.push\(\{ text: INITIAL_GOD_PROMPT \}\);/);
-  assert.match(hive, /await submitBootPrompts\(\s*bootPrompts,\s*\(p\) => submitToPty\(GOD_PTY, p\.text, godProvider, p\.settleMs\)/);
+  assert.match(hive, /await submitBootPrompts\(\s*bootPrompts,\s*async \(p\) => \{/);
+  // t-593f: the boot prompts are VERIFIED (GOD_ID), so a non-slash prompt whose Enter is
+  // absorbed is retried rather than reported a blind 'unverified'.
+  assert.match(hive, /submitToPty\(GOD_PTY, p\.text, godProvider, p\.settleMs, GOD_ID\)/);
+  // t-593f: a boot prompt not confirmed submitted is held as an automation DRAFT (never a
+  // time-expiring pending), so the drain can't glue a nudge onto the line it still occupies.
+  assert.match(hive, /if \(r\.outcome !== 'submitted'\) markAutomationDraft\(GOD_PTY\);/);
   assert.match(hive, /cancelled: \(\) => cancelled/);
   // The old fire-and-forget awaits that ignored the 'blocked' outcome are gone.
   assert.doesNotMatch(hive, /await submitToPty\(GOD_PTY, INITIAL_GOD_PROMPT, godProvider\)/);
+});
+
+// ── t-593f: a config-error restart must not leave god's boot prompt corruptible ──
+// The incident (fork #58): dialog up -> config-error restart -> the boot chain re-sends
+// /remote-control, whose Enter the just-restarted claude absorbs (returned 'unverified',
+// a slash command is never hook-verified) -> then the queue drain typed an inbox nudge
+// onto the SAME line, because the boot prompt was only a time-expiring PENDING. The fix
+// holds it as an automation DRAFT (never time-expires), so the drain can't glue onto it.
+
+test('t-593f: the boot chain holds an unverified /remote-control as a DRAFT, so a queued nudge is NOT glued onto it', async () => {
+  const god = { automationDraft: false };            // god's pty automation state
+  // the boot submit callback the drain uses now: a slash command comes back 'unverified'
+  // (its Enter may have been absorbed by the just-restarted claude), and anything not
+  // 'submitted' is held as a draft.
+  const submit = async () => { const r = { outcome: 'unverified' }; if (r.outcome !== 'submitted') AD.markDraft(god); return r; };
+  await submitBootPrompts([{ text: '/remote-control Michael' }], submit, opts());
+  assert.equal(god.automationDraft, true, 'the boot prompt is held as a draft, not left free');
+
+  // The drain gate: it may type the inbox nudge only when NOTHING is held. A DRAFT holds
+  // it regardless of how long the just-restarted screen stays unreadable (unlike pending).
+  const gateOpen = () => !god.automationDraft;
+  assert.equal(gateOpen(), false, 'the nudge is HELD while the draft is unsettled — never glued onto /remote-control');
+
+  // A UserPromptSubmit hook (the agent took a turn) settles the draft; the gate opens.
+  AD.settleDraft(god);
+  assert.equal(gateOpen(), true, 'once /remote-control is settled, the nudge can flow');
+});
+
+test('t-593f: with no hook, a readable-empty box settles the boot draft (the restart cleared the screen and /remote-control was taken)', () => {
+  const god = { automationDraft: false, automationPending: { tail: 'x', at: 0 } };
+  AD.markDraft(god);
+  // our tail has left a READABLE box -> the text was taken; the screen-settle (t-591b) clears it.
+  AD.settleDraftIfScreenTookIt(god, 'a readable empty prompt', false);
+  assert.equal(god.automationDraft, false, 'the readable-empty screen settles the boot draft');
+  // an UNREADABLE box (the claude still booting) does NOT settle it — no premature open.
+  const g2 = { automationDraft: false };
+  AD.markDraft(g2);
+  AD.settleDraftIfScreenTookIt(g2, null, false);
+  assert.equal(g2.automationDraft, true, 'an unreadable booting screen keeps the draft held');
 });
