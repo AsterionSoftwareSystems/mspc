@@ -200,6 +200,16 @@ export function App() {
     syncSkinWithConfig(c);
     syncThemeWithConfig(c);
   }), []);
+  // t-588s (Kelly on 222892c): the trigger mirrors follow a write from ANY window or a voice toggle,
+  // not only this window's first load, or History and the Inbox's Outside row show the wrong state.
+  // A SECOND subscriber, so the skin/theme listener above stays exactly as floor-backup-e2 pins it.
+  // Each mirror is refreshed only when the payload carries its field: a partial payload never wipes one.
+  useEffect(() => window.cth.onConfigChanged((cfg) => {
+    const withTriggers = cfg as HarnessConfig;
+    if (Array.isArray(withTriggers.webhookTriggers)) useStore.getState().setWebhookTriggers(withTriggers.webhookTriggers);
+    if (withTriggers.orgTrigger) useStore.getState().setOrgTrigger(withTriggers.orgTrigger);
+    if (typeof withTriggers.slackEnabled === 'boolean') useStore.getState().setSlackEnabled(withTriggers.slackEnabled);
+  }), []);
 
   // Quit warning subscription
   useEffect(() => window.cth.onCloseRequested((info) => setQuitWarn(info)), []);

@@ -70,7 +70,7 @@ import {
   type TriggerHistoryEntry, type TriggerMode, type WebhookTrigger
 } from '../shared/triggers';
 import {
-  appendTriggerHistory, clearTriggerHistory, listTriggerHistory, updateTriggerHistory
+  appendTriggerHistory, appendTriggerHistoryChecked, clearTriggerHistory, listTriggerHistory, updateTriggerHistory
 } from './triggerHistory';
 import { recordSlackInbound, recordSlackOutbound, slackModeOf, slackReplayOf, type SlackInboundForLedger } from './slackHistory';
 import { decideHeld } from './triggerDecide';
@@ -1840,7 +1840,12 @@ async function startSlackServer(): Promise<{ ok: boolean; url?: string; error?: 
       const inbound: SlackInboundForLedger = { text: m.text, channel: m.channel, ts: m.ts, thread_ts: m.thread_ts };
       if (m.user) inbound.user = m.user;
       if (localFiles.length > 0) inbound.files = localFiles;
-      const { dispatch } = recordSlackInbound(inbound, slackModeOf(readConfig().slackMode), { append: appendTriggerHistory, redact: redactSecrets });
+      const { entry, dispatch } = recordSlackInbound(inbound, slackModeOf(readConfig().slackMode), { append: appendTriggerHistoryChecked, redact: redactSecrets });
+      if (!entry && !dispatch) {
+        // t-588s (Kelly's nit b; god: fail closed + loud): held but not recorded, so it exists nowhere.
+        // Strict promised nothing reaches the hive unapproved, so it is NOT sent on: say so (ids only, never the body).
+        console.error('[slack] a held message could not be written to the trigger history and was NOT delivered: channel', m.channel, 'ts', m.ts);
+      }
       notifyTriggerHistoryUpdated();
       if (dispatch) emitSlackMessage(inbound);
     }

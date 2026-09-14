@@ -29,7 +29,8 @@ export function slackModeOf(v: unknown): TriggerMode {
 }
 
 export interface SlackLedgerDeps {
-  append: (input: TriggerHistoryInput) => TriggerHistoryEntry;
+  /** null = the row did not reach disk (t-588s, Kelly's nit b). */
+  append: (input: TriggerHistoryInput) => TriggerHistoryEntry | null;
   redact: (text: string) => string;
 }
 
@@ -48,12 +49,15 @@ const titleOf = (s: string): string => (s.length > 80 ? `${s.slice(0, 79)}…` :
 /**
  * Record one accepted inbound Slack message and say whether it may go to god now.
  * `dispatch: false` means it was held: the row is `pending` and nothing may be sent on.
+ * `entry: null` means the row did not reach disk. Held AND unrecorded, the message exists nowhere;
+ * it is still never sent on (strict promised nothing reaches the hive unapproved; god on t-588s),
+ * so the caller must say so loudly. Allowed, it goes on as usual: the ledger never drops a live message.
  */
 export function recordSlackInbound(
   msg: SlackInboundForLedger,
   mode: TriggerMode,
   deps: SlackLedgerDeps
-): { entry: TriggerHistoryEntry; dispatch: boolean } {
+): { entry: TriggerHistoryEntry | null; dispatch: boolean } {
   const body = deps.redact(msg.text);
   const kind = classifyInboundKind(body);
   const dispatch = isAutoAllowed(mode, kind);
@@ -78,7 +82,7 @@ export function recordSlackInbound(
 export function recordSlackOutbound(
   post: { channel: string; thread_ts: string; text: string },
   deps: SlackLedgerDeps
-): TriggerHistoryEntry {
+): TriggerHistoryEntry | null {
   return deps.append({
     source: 'slack',
     sourceId: post.channel,

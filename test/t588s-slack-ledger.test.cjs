@@ -212,7 +212,8 @@ test('t588s wiring (main/index.ts): ONE Slack emitter, the gate gets the configu
   const IDX = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
   assert.equal((IDX.match(/\.send\('slack:incomingMessage'/g) || []).length, 1, 'one hand-off to the renderer, for live and approved alike');
   assert.equal((IDX.match(/emitSlackMessage\(/g) || []).length, 3, 'its definition, the live path and the Approve replay');
-  assert.match(IDX, /recordSlackInbound\(inbound, slackModeOf\(readConfig\(\)\.slackMode\), \{ append: appendTriggerHistory, redact: redactSecrets \}\)/);
+  assert.match(IDX, /recordSlackInbound\(inbound, slackModeOf\(readConfig\(\)\.slackMode\), \{ append: appendTriggerHistoryChecked, redact: redactSecrets \}\)/);
+  assert.match(IDX, /if \(!entry && !dispatch\) \{[\s\S]{0,400}console\.error\('\[slack\] a held message could not be written to the trigger history and was NOT delivered/, "Kelly's nit b: an unrecorded hold is loud");
   assert.match(IDX, /if \(dispatch\) emitSlackMessage\(inbound\);/);
   assert.equal((IDX.match(/recordSlackPost\(/g) || []).length, 4, "its definition plus the done-summary, the renderer's ack and the agents' reply server");
   const a = IDX.indexOf("ipcMain.handle('triggerHistory:decide'");
@@ -446,4 +447,53 @@ test('t588s S2: the 5 new words exist in all four locales, translated, with thei
 test("t588u: es-AR's narrowed empty states name the 300-message window, through real i18next", () => {
   assert.equal(t('inboxScreen.teamEmpty', { name: 'Pam', n: 300 }), 'No hay mensajes de o para Pam entre los últimos 300.');
   assert.equal(t('inboxScreen.searchEmpty', { query: 'zzz', n: 300 }), 'Nada en los últimos 300 mensajes coincide con «zzz».');
+});
+
+/* ─────────────── Kelly's nit (b) on 1b98de7: a failed ledger write is reported; an unrecorded hold is never sent on ─────────────── */
+
+test("t588s (Kelly's nit b): a ledger write that fails is REPORTED — the checked append says null, the plain one still returns the row", () => {
+  reset();
+  fs.mkdirSync(FILE); // trigger-history.json is a directory now: every write under that name fails
+  try {
+    const input = { source: 'slack', sourceId: 'C1', sourceName: '#C1', direction: 'inbound', peer: 'U9', body: 'b', kind: 'communication', slack: { channel: 'C1', thread_ts: '1.1' } };
+    assert.equal(TH.appendTriggerHistoryChecked(input), null, 'not on disk: null');
+    assert.equal(TH.appendTriggerHistory(input).body, 'b', 'the plain append keeps its contract (the row, never a throw)');
+  } finally {
+    fs.rmSync(FILE, { recursive: true, force: true });
+  }
+  reset();
+  assert.equal(TH.appendTriggerHistoryChecked({ source: 'webhook', sourceId: 'wh', sourceName: 'S', direction: 'inbound', peer: 'p', body: 'ok', kind: 'directive' }).body, 'ok', 'a write that lands: the row');
+});
+
+test("t588s (Kelly's nit b, god: fail closed + loud): a held message that could not be recorded is never sent on; a live one is never dropped", () => {
+  const unrecorded = { append: () => null, redact: redactSecrets };
+  assert.deepEqual(SH.recordSlackInbound(MSG(), 'strict', unrecorded), { entry: null, dispatch: false });
+  assert.deepEqual(SH.recordSlackInbound(MSG(), 'allow-all', unrecorded), { entry: null, dispatch: true });
+});
+
+/* ─────────────── Kelly on 222892c: config:changed refreshes the trigger mirrors ─────────────── */
+
+test("t588s (Kelly on 222892c): a config:changed from another window or a voice toggle refreshes the trigger mirrors; a payload without a field leaves that mirror alone", () => {
+  const app = fs.readFileSync(path.join(root, 'src/renderer/src/App.tsx'), 'utf8');
+  const open = 'window.cth.onConfigChanged((cfg) => {';
+  const a = app.indexOf(open);
+  assert.ok(a > 0, 'the trigger-mirror config:changed listener (a second subscriber beside the skin/theme one)');
+  const body = app.slice(a + open.length, app.indexOf('\n  }), []);', a));
+  const js = ts.transpileModule(`function onChange(cfg) {${body}\n}`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const state = { webhookTriggers: [{ id: 'w' }], orgTrigger: { apiKey: 'k' }, slackEnabled: false };
+  const store = { getState: () => ({
+    setWebhookTriggers: (l) => { state.webhookTriggers = l; },
+    setOrgTrigger: (o) => { state.orgTrigger = o; },
+    setSlackEnabled: (on) => { state.slackEnabled = on; }
+  }) };
+  const noop = () => {};
+  const onChange = new Function('setConfig', 'syncSkinWithConfig', 'syncThemeWithConfig', 'useStore', 'DEFAULT_ORG_TRIGGER', `${js}\nreturn onChange;`)(noop, noop, noop, store, { apiKey: '' });
+  onChange({ slackEnabled: true });
+  assert.equal(state.slackEnabled, true, 'Slack switched on elsewhere: the history shows here too');
+  assert.deepEqual(state.webhookTriggers, [{ id: 'w' }], 'no webhookTriggers in the payload: the mirror is left alone');
+  assert.deepEqual(state.orgTrigger, { apiKey: 'k' });
+  onChange({ slackEnabled: false, webhookTriggers: [], orgTrigger: { apiKey: '' } });
+  assert.equal(state.slackEnabled, false);
+  assert.deepEqual(state.webhookTriggers, []);
+  assert.deepEqual(state.orgTrigger, { apiKey: '' });
 });

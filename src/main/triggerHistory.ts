@@ -61,12 +61,15 @@ function readAll(): TriggerHistoryEntry[] {
   }
 }
 
-function writeAll(entries: TriggerHistoryEntry[]): void {
+/** t-588s (Kelly's nit b on 1b98de7): says whether the write landed, so a caller whose row is the
+ *  only record of an event (a held Slack message) can tell. Still never throws. */
+function writeAll(entries: TriggerHistoryEntry[]): boolean {
   try {
     const p = historyPath();
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(p, JSON.stringify(entries, null, 2), 'utf8');
-  } catch { /* best-effort; a ledger write must never fail the event it records */ }
+    return true;
+  } catch { return false; /* best-effort; a ledger write must never fail the event it records */ }
 }
 
 /** Structural guard for one persisted row. A hand-edited or partially-written
@@ -112,7 +115,7 @@ function capPerSource(entries: TriggerHistoryEntry[]): TriggerHistoryEntry[] {
  * The returned entry is what went to disk, so callers never have to guess how
  * their input was normalised.
  */
-export function appendTriggerHistory(input: TriggerHistoryInput): TriggerHistoryEntry {
+function appendAndReport(input: TriggerHistoryInput): { entry: TriggerHistoryEntry; persisted: boolean } {
   // Explicit field list — see the SECURITY note at the top of this file.
   const entry: TriggerHistoryEntry = {
     id: input.id ?? randomBytes(8).toString('hex'),
@@ -130,8 +133,18 @@ export function appendTriggerHistory(input: TriggerHistoryInput): TriggerHistory
     at: input.at ?? Date.now()
   };
   if (input.slack) entry.slack = slackRef(input.slack);
-  writeAll(capPerSource([entry, ...readAll()]));
-  return entry;
+  return { entry, persisted: writeAll(capPerSource([entry, ...readAll()])) };
+}
+
+export function appendTriggerHistory(input: TriggerHistoryInput): TriggerHistoryEntry {
+  return appendAndReport(input).entry;
+}
+
+/** t-588s (Kelly's nit b): the same append, but null when the row did NOT reach disk, for a
+ *  caller whose row is the only record of an event (a held Slack message). */
+export function appendTriggerHistoryChecked(input: TriggerHistoryInput): TriggerHistoryEntry | null {
+  const r = appendAndReport(input);
+  return r.persisted ? r.entry : null;
 }
 
 /** The whole ledger, newest first. */
