@@ -2830,6 +2830,29 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // returned to the caller so the renderer records the same absolute path.
   opts.cwd = expandTilde(opts.cwd);
   if (opts.hive) opts.hive = { ...opts.hive, cwd: expandTilde(opts.hive.cwd) };
+  // ── t-562j: REFUSE a hive-registered spawn while the hive lock is refused ──
+  // spawnAgentCore is the single door EVERY agent spawn comes through (see the
+  // cwd-ingestion comment above) — `pty:spawn` IPC (manual hires AND
+  // useRestoreTeam's automatic boot restore) and the realtime/voice god
+  // auto-spawn action (registerRealtimeActionIpc's spawnAgent). None of those
+  // callers check the hive lock themselves. Downstream, `if (opts.hive &&
+  // hive.enabled())` only gates HIVE PROVISIONING (registry/inbox/identity) —
+  // hive.enabled() is deliberately true across a lock refusal (so the
+  // HivePicker's "Try again" retry still works; see its own doc comment) — so
+  // that check alone let a refused lock spawn a real, hive-blind PTY anyway:
+  // a live agent process invisible to the lock but fully counted by
+  // ptyManager.list() (keep-awake, ptys=N at teardown). Gate the ACTUAL spawn
+  // here instead, at the one choke point every caller shares. Scoped to
+  // `opts.hive` truthy so a hive-less spawn (if any) is unaffected — same
+  // condition as the provisioning branch below.
+  const lockGate = hive.lockGate();
+  if (opts.hive && !lockGate.ok) {
+    return {
+      ok: false,
+      error: `refusing spawn: hive lock is refused (${lockGate.reason}) — `
+        + 'this app instance does not own the hive.'
+    };
+  }
   // Which CLI is this? Explicit wins; else inferred from the binary
   // (claude/codex/grok/agy). Non-Claude providers skip every Claude-only spawn step
   // below. Persist the resolved provider onto opts (+ hive meta) so the registry
