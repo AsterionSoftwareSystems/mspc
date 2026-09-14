@@ -270,7 +270,7 @@ test('routedMessagesFeed: subject and body are redacted, same as voiceMessages (
   assert.doesNotMatch(feed[0].body, /sk-ant-abc123/);
 });
 
-test('routedMessagesFeed: a warm poll over 1,000 already-cached messages stays well under Kelly\'s measured 0.86-1.33s (a scaled-down stand-in for the floor\'s 5,501 files)', async (t) => {
+test("routedMessagesFeed: a warm poll over 1,000 already-cached messages re-reads NOTHING (t-588x — Kelly's original 0.86-1.33s measurement on voiceMessages() motivated this fix; a wall-clock threshold on the replacement flaked under machine load, so this checks the actual mechanism a warm poll relies on — zero file reads — deterministically, at the same 1,000-message scale as the original measurement)", async (t) => {
   const home = tmpHome();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const hive = new HiveManager(() => home);
@@ -278,12 +278,11 @@ test('routedMessagesFeed: a warm poll over 1,000 already-cached messages stays w
   for (let i = 0; i < 1000; i++) {
     writeMsg(path.join(kevin, 'inbox', '.done'), MSG(`2026-01-01T00-00-00-${String(i).padStart(4, '0')}Z-m${i}`, 'god', 'kevin'));
   }
-  await hive.routedMessagesFeed(40); // warm the cache — this call's own cost is not what's being measured
-  const t0 = Date.now();
+  await hive.routedMessagesFeed(40); // warm the cache — its own read cost is not what's being measured
+  const calls = countedReads(hive);
   const feed = await hive.routedMessagesFeed(40);
-  const warmMs = Date.now() - t0;
   assert.equal(feed.length, 40, 'still returns the limit, from 1,000 cached messages');
-  assert.ok(warmMs < 200, `a warm poll over 1,000 cached messages took ${warmMs}ms — expected well under voiceMessages()'s measured per-call cost`);
+  assert.equal(calls(), 0, 'a warm poll over 1,000 already-cached messages reads not a single file — the id-cache check, not raw speed, is what keeps this fast at any scale');
 });
 
 test("routedMessagesFeed: a message whose OWNER agent is entirely deleted drops out of the feed on the next poll (Kelly's eviction nit)", async (t) => {
