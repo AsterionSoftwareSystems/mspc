@@ -232,7 +232,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // agentStrip +2), the splitter tip (sidebar +1), main's config-error notices (mainUi +5), Credits' connecting
   // words (credits +4), the heartbeat's display label (schedulesSection +1), the setup summary's singular tail
   // (setupPanel +1), the base-URL placeholders (aiEngines +4) and the browser's 'Default' device (devicePicker +2).
-  assert.equal(EN_KEYS.length, 1917, 'the key count is pinned so a silent gain or loss is visible');
+  // 1917 → 1954 (t-590 slice 10): the cast blurbs (office.cast +15, knightRider.blurbs +9), the floor's
+  // task-board thoughts, GPU give-up note and init failure (office.boardThought +4, office +2), the Slack connect
+  // walkthrough (settings.connections +1) and Settings' raw status notes (settingsNotes +6). No new section.
+  assert.equal(EN_KEYS.length, 1954, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 80, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

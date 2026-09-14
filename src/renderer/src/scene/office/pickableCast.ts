@@ -5,7 +5,7 @@
 import { getTheme, type ThemeId } from './themeRegistry';
 import { resolveCastCharacter, type AgentCharacterName } from './characterNames';
 
-export interface PickableMember { name: AgentCharacterName; displayName: string; blurb: string }
+export interface PickableMember { name: AgentCharacterName; displayName: string; blurbKey: string; blurbVars?: Record<string, string> }
 
 export function pickableCast(theme: ThemeId | undefined): PickableMember[] {
   return Object.values(getTheme(theme ?? 'office').cast.byName) as PickableMember[];

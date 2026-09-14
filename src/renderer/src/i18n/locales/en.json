@@ -406,7 +406,8 @@
       "orgKeyDesc": "How a teammate's install addresses yours.",
       "apiKey": "API key",
       "orgKeyPlaceholder": "paste your organisation key",
-      "orgConfigOnly": "Configuration only for now. The organisation messaging service does not exist yet, so a key here starts no transport — it is saved, shown in the Triggers tab, and waits."
+      "orgConfigOnly": "Configuration only for now. The organisation messaging service does not exist yet, so a key here starts no transport — it is saved, shown in the Triggers tab, and waits.",
+      "slackSteps": "Connect {{app}} to Slack\n\n1. api.slack.com/apps -> Create New App -> From scratch. Name it\n   \"{{app}}\" and pick your workspace.\n2. Basic Information -> Signing Secret -> copy it into the\n   \"Signing secret\" field here.\n3. OAuth & Permissions -> Bot Token Scopes: add\n     chat:write          (office replies in-thread)\n     channels:history    (read public-channel messages)\n     groups:history      (read private-channel messages)\n   Install to workspace, then copy the Bot User OAuth Token\n   (xoxb-...) into the \"Bot token\" field here.\n4. Press Start (below) to launch the webhook and get your\n   Request URL.\n5. Event Subscriptions -> Enable Events -> Request URL: paste the\n   Request URL from here and wait for Slack's green check (Verified).\n6. Event Subscriptions -> \"Subscribe to bot events\": add\n     message.channels\n     message.groups\n7. Event Subscriptions -> \"Subscribe to events on behalf of users\"\n   (add the matching User Token Scope channels:history / groups:history\n   first if Slack asks): add\n     message.channels\n     message.groups\n8. Save Changes, reinstall if Slack prompts, then invite the bot\n   to your channel:  /invite @MunderDifflin"
     },
     "voice": {
       "freeFlow": "Free Flow",
@@ -934,7 +935,32 @@
       "looping": "looping — breaker armed",
       "runningFloor": "running the floor",
       "idle": "idle"
-    }
+    },
+    "cast": {
+      "michael": "World's best boss",
+      "jim": "Salesman, prankster",
+      "pam": "Receptionist, artist",
+      "dwight": "Assistant (to the) RM",
+      "kevin": "Accounting",
+      "angela": "Head of accounting",
+      "oscar": "Accountant",
+      "stanley": "Sales, crossword",
+      "phyllis": "Sales",
+      "andy": "Cornell, a cappella",
+      "kelly": "Customer service",
+      "ryan": "The temp",
+      "toby": "Human resources",
+      "creed": "Quality assurance",
+      "meredith": "Supplier relations"
+    },
+    "boardThought": {
+      "pinNew": "pinning a new task 📌",
+      "take": "grabbing my task",
+      "archive": "filing it as done ✔",
+      "stuck": "this one is stuck 😤"
+    },
+    "gpuInitFailed": "The office floor could not get a GPU context.\n\nThe GPU may still be restarting, or too many terminals are\nusing it at once. Close a few agent terminals, or restart\nthe app, to bring the floor back.",
+    "initFailed": "OfficeFloor failed to start:\n{{error}}"
   },
   "setupPanel": {
     "title": "PREREQUISITES",
@@ -1932,6 +1958,17 @@
       "founder": "Founder",
       "engineerOperative": "Engineer / operative",
       "federalAgent": "Federal agent"
+    },
+    "blurbs": {
+      "devon": "FLAG director — runs the mission from the console",
+      "michaelKnight": "Field agent, partnered with KITT",
+      "bonnie": "KITT's chief technician",
+      "rc3": "\"The Street Avenger\" — mobile unit driver and mechanic",
+      "april": "KITT's technician for a season",
+      "wilton": "FLAG's founder — the voice behind every mission",
+      "elliot": "FLAG engineer, clumsy but brilliant",
+      "chuck": "Federal agent, genuinely capable — thinks he's cooler than he is; KITT can't stand him",
+      "stevie": "Recurring ally, {{partner}}'s on-and-off flame"
     }
   },
   "recoverAgent": {
@@ -2130,7 +2167,13 @@
     "orchSpawnOn": "{{godName}} can hire on his own. Every agent he starts spends tokens you did not approve.",
     "orchSpawnOff": "Only you. {{godName}} can still ask, and his request waits in the queue instead of failing.",
     "meAnd": "me and {{godName}}",
-    "onlyMe": "only me"
+    "onlyMe": "only me",
+    "failed": "failed",
+    "deleted": "deleted",
+    "kgAddedOne": "added 1 document",
+    "kgAddedMany": "added {{count}} documents",
+    "kgFailedOne": ", 1 failed",
+    "kgFailedMany": ", {{count}} failed"
   },
   "themeBlurbs": {
     "office": "Dunder Mifflin — the original floor",

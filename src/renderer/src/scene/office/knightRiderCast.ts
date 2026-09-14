@@ -77,31 +77,31 @@ export type KnightRiderBenchCharacterName = 'stevie';
 export const KNIGHT_RIDER_CAST: ThemeCastMember[] = [
   {
     name: 'devon-miles', displayName: 'Devon Miles', shirt: '#3a4a5c',
-    blurb: 'FLAG director — runs the mission from the console'
+    blurbKey: 'knightRider.blurbs.devon'
   },
   {
     name: 'michael-knight', displayName: 'Michael Knight', shirt: '#1a1a22',
-    blurb: "Field agent, partnered with KITT"
+    blurbKey: 'knightRider.blurbs.michaelKnight'
   },
   {
     name: 'bonnie-barstow', displayName: 'Bonnie Barstow', shirt: '#7a5a3a',
-    blurb: "KITT's chief technician"
+    blurbKey: 'knightRider.blurbs.bonnie'
   },
   {
     name: 'rc3', displayName: 'RC3', shirt: '#8c4a2a',
-    blurb: '"The Street Avenger" — mobile unit driver and mechanic'
+    blurbKey: 'knightRider.blurbs.rc3'
   },
   {
     name: 'april-curtis', displayName: 'April Curtis', shirt: '#5a7a8c',
-    blurb: "KITT's technician for a season"
+    blurbKey: 'knightRider.blurbs.april'
   },
   {
     name: 'wilton-knight', displayName: 'Wilton Knight', shirt: '#4a4a52',
-    blurb: "FLAG's founder — the voice behind every mission"
+    blurbKey: 'knightRider.blurbs.wilton'
   },
   {
     name: 'elliot-sykes', displayName: 'Elliot Sykes', shirt: '#5a6a3a',
-    blurb: 'FLAG engineer, clumsy but brilliant'
+    blurbKey: 'knightRider.blurbs.elliot'
   },
   // Chuck Wallyburton — swapped in for Stevie (Nicolás, t-456): his art-sheet
   // cast lands on these exact 8, Chuck included. Verified: "Knight in
@@ -112,7 +112,7 @@ export const KNIGHT_RIDER_CAST: ThemeCastMember[] = [
   // over-enthusiastic, a comic foil KITT strongly dislikes.
   {
     name: 'chuck-wallyburton', displayName: 'Chuck Wallyburton', shirt: '#9a7a2a',
-    blurb: 'Federal agent, genuinely capable — thinks he\'s cooler than he is; KITT can\'t stand him'
+    blurbKey: 'knightRider.blurbs.chuck'
   }
 ];
 
@@ -126,7 +126,7 @@ export const KNIGHT_RIDER_CAST: ThemeCastMember[] = [
 export const KNIGHT_RIDER_BENCH: ThemeCastMember[] = [
   {
     name: 'stevie', displayName: 'Stevie', shirt: '#8a5a6a',
-    blurb: "Recurring ally, Michael's on-and-off flame"
+    blurbKey: 'knightRider.blurbs.stevie', blurbVars: { partner: 'Michael' }
   }
 ];
 

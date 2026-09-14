@@ -761,7 +761,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                           <button
                             key={c.name}
                             onClick={() => { setCharacter(c.name); setName(c.displayName); }}
-                            title={c.blurb}
+                            title={tr(c.blurbKey, { ...c.blurbVars })}
                             className="cth-hoverable"
                             style={{
                               padding: 4,

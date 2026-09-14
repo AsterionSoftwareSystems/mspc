@@ -134,7 +134,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                         key={c.name}
                         type="button"
                         onClick={() => { setCharacter(c.name); setName(c.displayName); }}
-                        title={c.blurb}
+                        title={t(c.blurbKey, { ...c.blurbVars })}
                         style={{
                           padding: 4,
                           background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',

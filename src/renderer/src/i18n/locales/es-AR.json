@@ -406,7 +406,8 @@
       "orgKeyDesc": "Cómo la instalación de un compañero le habla a la tuya.",
       "apiKey": "Clave de API",
       "orgKeyPlaceholder": "pegá tu clave de organización",
-      "orgConfigOnly": "Por ahora es sólo configuración. El servicio de mensajería entre organizaciones todavía no existe, así que una clave acá no arranca ningún transporte — se guarda, se muestra en la pestaña Disparadores, y espera."
+      "orgConfigOnly": "Por ahora es sólo configuración. El servicio de mensajería entre organizaciones todavía no existe, así que una clave acá no arranca ningún transporte — se guarda, se muestra en la pestaña Disparadores, y espera.",
+      "slackSteps": "Conectá {{app}} a Slack\n\n1. api.slack.com/apps -> Create New App -> From scratch. Ponele\n   \"{{app}}\" de nombre y elegí tu workspace.\n2. Basic Information -> Signing Secret -> copialo en el campo\n   \"Signing secret\" de acá.\n3. OAuth & Permissions -> Bot Token Scopes: agregá\n     chat:write          (la oficina responde en el hilo)\n     channels:history    (leer mensajes de canales públicos)\n     groups:history      (leer mensajes de canales privados)\n   Instalala con Install to workspace y copiá el Bot User OAuth Token\n   (xoxb-...) en el campo \"Bot token\" de acá.\n4. Apretá Arrancar (abajo) para levantar el webhook y obtener tu\n   Request URL.\n5. Event Subscriptions -> Enable Events -> Request URL: pegá la\n   Request URL de acá y esperá el tilde verde de Slack (Verified).\n6. Event Subscriptions -> \"Subscribe to bot events\": agregá\n     message.channels\n     message.groups\n7. Event Subscriptions -> \"Subscribe to events on behalf of users\"\n   (si Slack te lo pide, agregá antes el User Token Scope que\n   corresponde, channels:history / groups:history): agregá\n     message.channels\n     message.groups\n8. Save Changes, reinstalá si Slack te lo pide, y después invitá\n   al bot a tu canal:  /invite @MunderDifflin"
     },
     "voice": {
       "freeFlow": "Free Flow",
@@ -934,7 +935,32 @@
       "looping": "en bucle — disyuntor armado",
       "runningFloor": "manejando el piso",
       "idle": "libre"
-    }
+    },
+    "cast": {
+      "michael": "El mejor jefe del mundo",
+      "jim": "Vendedor, bromista",
+      "pam": "Recepcionista, artista",
+      "dwight": "Asistente (del) gerente regional",
+      "kevin": "Contaduría",
+      "angela": "Jefa de contaduría",
+      "oscar": "Contador",
+      "stanley": "Ventas, crucigramas",
+      "phyllis": "Ventas",
+      "andy": "Cornell, canto a capela",
+      "kelly": "Atención al cliente",
+      "ryan": "El temporario",
+      "toby": "Recursos humanos",
+      "creed": "Control de calidad",
+      "meredith": "Relación con proveedores"
+    },
+    "boardThought": {
+      "pinNew": "pegando una tarea nueva 📌",
+      "take": "agarrando mi tarea",
+      "archive": "archivándola como hecha ✔",
+      "stuck": "esta está trabada 😤"
+    },
+    "gpuInitFailed": "El piso de la oficina no pudo obtener un contexto de GPU.\n\nPuede que la GPU todavía se esté reiniciando, o que haya\ndemasiadas terminales usándola a la vez. Cerrá algunas terminales de agentes,\no reiniciá la app, para que vuelva el piso.",
+    "initFailed": "El piso de la oficina no pudo arrancar:\n{{error}}"
   },
   "setupPanel": {
     "title": "REQUISITOS",
@@ -1932,6 +1958,17 @@
       "founder": "Fundador",
       "engineerOperative": "Ingeniero / operativo",
       "federalAgent": "Agente federal"
+    },
+    "blurbs": {
+      "devon": "Director de FLAG — lleva la misión desde la consola",
+      "michaelKnight": "Agente de campo, compañero de KITT",
+      "bonnie": "Técnica en jefe de KITT",
+      "rc3": "\"The Street Avenger\" — chofer y mecánico de la unidad móvil",
+      "april": "Técnica de KITT durante una temporada",
+      "wilton": "Fundador de FLAG — la voz detrás de cada misión",
+      "elliot": "Ingeniero de FLAG, torpe pero brillante",
+      "chuck": "Agente federal, capaz de verdad — se cree más canchero de lo que es; KITT no lo soporta",
+      "stevie": "Aliada recurrente; con {{partner}}, un amor de idas y vueltas"
     }
   },
   "recoverAgent": {
@@ -2130,7 +2167,13 @@
     "orchSpawnOn": "{{godName}} puede contratar por su cuenta. Cada agente que arranca gasta tokens que no aprobaste.",
     "orchSpawnOff": "Solo vos. {{godName}} igual puede pedirlo, y su pedido espera en la cola en vez de fallar.",
     "meAnd": "yo y {{godName}}",
-    "onlyMe": "solo yo"
+    "onlyMe": "solo yo",
+    "failed": "falló",
+    "deleted": "borrado",
+    "kgAddedOne": "se agregó 1 documento",
+    "kgAddedMany": "se agregaron {{count}} documentos",
+    "kgFailedOne": ", 1 falló",
+    "kgFailedMany": ", {{count}} fallaron"
   },
   "themeBlurbs": {
     "office": "Dunder Mifflin — el piso original",

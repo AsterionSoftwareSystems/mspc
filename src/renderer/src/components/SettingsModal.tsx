@@ -100,35 +100,11 @@ const slackLabelStyle: CSSProperties = {
   textTransform: 'uppercase'
 };
 
-/** The exact connect walkthrough shown behind the i icon. Steps 6 & 7 spell out
- *  the both-lists requirement: subscribe to message.channels / message.groups in
- *  BOTH "Subscribe to bot events" AND "Subscribe to events on behalf of users". */
-const SLACK_CONNECT_STEPS = `Connect ${FORK_NAME} to Slack
-
-1. api.slack.com/apps -> Create New App -> From scratch. Name it
-   "${FORK_NAME}" and pick your workspace.
-2. Basic Information -> Signing Secret -> copy it into the
-   "Signing secret" field here.
-3. OAuth & Permissions -> Bot Token Scopes: add
-     chat:write          (office replies in-thread)
-     channels:history    (read public-channel messages)
-     groups:history      (read private-channel messages)
-   Install to workspace, then copy the Bot User OAuth Token
-   (xoxb-...) into the "Bot token" field here.
-4. Press Start (below) to launch the webhook and get your
-   Request URL.
-5. Event Subscriptions -> Enable Events -> Request URL: paste the
-   Request URL from here and wait for Slack's green check (Verified).
-6. Event Subscriptions -> "Subscribe to bot events": add
-     message.channels
-     message.groups
-7. Event Subscriptions -> "Subscribe to events on behalf of users"
-   (add the matching User Token Scope channels:history / groups:history
-   first if Slack asks): add
-     message.channels
-     message.groups
-8. Save Changes, reinstall if Slack prompts, then invite the bot
-   to your channel:  /invite @MunderDifflin`;
+/* The Slack connect walkthrough behind the i icon is `settings.connections.slackSteps` (t-590 S10), the fork's
+   name its {{app}} var. Steps 6 & 7 spell out the both-lists requirement: subscribe to message.channels /
+   message.groups in BOTH "Subscribe to bot events" AND "Subscribe to events on behalf of users". Every Slack
+   screen name, scope, token prefix and command stays verbatim in every locale: it is what the user reads and
+   types in Slack. */
 
 /** The request/response contract shown behind the webhook i icon. Every webhook
  *  shares one server and one tunnel and is told apart by its id in the path, so
@@ -193,7 +169,6 @@ const sectionHeadFlush = { ...sectionHead, marginBottom: 0 } as const;
 const sectionRule = { height: 2, background: 'var(--cth-ink-300)' } as const;
 
 export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Accounts' | 'Autonomy & Budgets' | 'Connections' | 'Voice' | 'Memory & Knowledge';
-const NAV_SECTIONS: Section[] = ['General', 'Prerequisites', 'Agents & Models', 'Accounts', 'Autonomy & Budgets', 'Connections', 'Voice', 'Memory & Knowledge'];
 /** i18n key for each nav section's label — the Section values themselves stay
  *  as stable identifiers (tab state, deep links). */
 const NAV_SECTION_KEYS: Record<Section, string> = {
@@ -206,6 +181,9 @@ const NAV_SECTION_KEYS: Record<Section, string> = {
   'Voice': 'settings.nav.voice',
   'Memory & Knowledge': 'settings.nav.memoryKnowledge'
 };
+/** The nav, in display order: the key table's own order (t-590 S10). The ids were listed twice, and the plain
+ *  list read as on-screen English to the literal guard; the labels always came from the keys above. */
+const NAV_SECTIONS = Object.keys(NAV_SECTION_KEYS) as Section[];
 
 export function SettingsModal({ config, onClose, initialSection }: SettingsModalProps) {
   const { t, i18n } = useTranslation();
@@ -477,10 +455,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setKgBusy(true); setKgNote('');
     try {
       const res = await window.cth.kgAddFiles();
-      if (!res.ok) { setKgNote(res.error === 'cancelled' ? '' : (res.error ?? 'failed')); return; }
+      if (!res.ok) { setKgNote(res.error === 'cancelled' ? '' : (res.error ?? t('settingsNotes.failed'))); return; }
       const added = res.results.filter((r) => r.ok).length;
       const failed = res.results.length - added;
-      setKgNote(`added ${added} document${added === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}`);
+      // t-590 S10: explicit one/many keys; the failed tail only when something failed.
+      setKgNote((added === 1 ? t('settingsNotes.kgAddedOne') : t('settingsNotes.kgAddedMany', { count: added }))
+        + (failed === 0 ? '' : failed === 1 ? t('settingsNotes.kgFailedOne') : t('settingsNotes.kgFailedMany', { count: failed })));
       await refreshKgStatus();
     } catch (e) { setKgNote(e instanceof Error ? e.message : String(e)); }
     finally { setKgBusy(false); }
@@ -649,7 +629,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setSlackBusy(true); setSlackNote('');
     try {
       await window.cth.slackSetConfig(slackPatch(slackEnabled));
-      setSlackNote('saved');
+      setSlackNote(t('settingsNotes.saved'));
     } catch (e) {
       setSlackNote(e instanceof Error ? e.message : String(e));
     } finally { setSlackBusy(false); }
@@ -680,7 +660,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     // Keep the last Request URL visible (greyed) after Stop.
     // Mirror startSlack: main persists slackEnabled:false, this keeps the pill
     // honest without waiting for a Settings reopen.
-    try { await window.cth.slackStop(); setRunning(false); setSlackEnabled(false); setSlackNote('stopped'); }
+    try { await window.cth.slackStop(); setRunning(false); setSlackEnabled(false); setSlackNote(t('settings.connections.stopped')); }
     catch (e) { setSlackNote(e instanceof Error ? e.message : String(e)); }
     finally { setSlackBusy(false); }
   };
@@ -754,7 +734,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setWebhookBusy(true); setWebhookNote('');
     try {
       await triggersApi().deleteWebhook(id);
-      setWebhookNote('deleted');
+      setWebhookNote(t('settingsNotes.deleted'));
       setTimeout(() => setWebhookNote(''), 1500);
     } catch (e) {
       setWebhookNote(e instanceof Error ? e.message : String(e));
@@ -800,7 +780,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       // Mirror boolean key-presence so the voice button enables/disables live
       // without an app restart (presence only — never the key value).
       setHasGroqKeyStore(!!groqKey.trim());
-      setFreeflowNote('saved');
+      setFreeflowNote(t('settingsNotes.saved'));
     } catch (e) {
       setFreeflowNote(e instanceof Error ? e.message : String(e));
     } finally { setFreeflowBusy(false); }
@@ -1697,7 +1677,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                             fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '16px',
                             color: 'var(--cth-ink-700)'
-                          }}>{SLACK_CONNECT_STEPS}</pre>
+                          }}>{t('settings.connections.slackSteps', { app: FORK_NAME })}</pre>
                         )}
 
                         {slackEnabled && (

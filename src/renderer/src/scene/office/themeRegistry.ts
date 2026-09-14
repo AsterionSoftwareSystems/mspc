@@ -115,7 +115,10 @@ export interface ThemeCastMember {
   name: string;
   displayName: string;
   shirt: string;
-  blurb: string;
+  /** i18n key of the picker blurb (t-590 S10); `blurbVars` fills its {{vars}} — a name the locales must not
+   *  spell out (Knight Rider's Stevie names her partner). */
+  blurbKey: string;
+  blurbVars?: Record<string, string>;
 }
 
 /** Per-theme cast loader — the indirection point so a future show can swap its

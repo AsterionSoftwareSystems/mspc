@@ -406,7 +406,8 @@
       "orgKeyDesc": "كيف تُخاطِب نسخةُ زميلك نسختَك.",
       "apiKey": "مفتاح API",
       "orgKeyPlaceholder": "الصق مفتاح مؤسستك",
-      "orgConfigOnly": "إعداد فقط في الوقت الحالي. خدمة مراسلة المؤسسة غير موجودة بعد، لذا لا يبدأ المفتاح هنا أي نقل — بل يُحفَظ ويُعرَض في تبويب المشغّلات وينتظر."
+      "orgConfigOnly": "إعداد فقط في الوقت الحالي. خدمة مراسلة المؤسسة غير موجودة بعد، لذا لا يبدأ المفتاح هنا أي نقل — بل يُحفَظ ويُعرَض في تبويب المشغّلات وينتظر.",
+      "slackSteps": "اربط {{app}} بـ Slack\n\n1. api.slack.com/apps -> Create New App -> From scratch. سمِّه\n   \"{{app}}\" واختر مساحة عملك.\n2. Basic Information -> Signing Secret -> انسخه إلى الحقل\n   \"سرّ التوقيع\" هنا.\n3. OAuth & Permissions -> Bot Token Scopes: أضف\n     chat:write          (يردّ المكتب داخل السلسلة)\n     channels:history    (قراءة رسائل القنوات العامة)\n     groups:history      (قراءة رسائل القنوات الخاصة)\n   ثبّت التطبيق عبر Install to workspace، ثم انسخ Bot User OAuth Token\n   (xoxb-...) إلى الحقل \"رمز البوت\" هنا.\n4. اضغط ابدأ (في الأسفل) لتشغيل الـ webhook والحصول على\n   Request URL.\n5. Event Subscriptions -> Enable Events -> Request URL: الصق\n   Request URL من هنا وانتظر علامة Slack الخضراء (Verified).\n6. Event Subscriptions -> \"Subscribe to bot events\": أضف\n     message.channels\n     message.groups\n7. Event Subscriptions -> \"Subscribe to events on behalf of users\"\n   (إن طلب Slack ذلك، أضف أولًا User Token Scope المطابق\n   channels:history / groups:history): أضف\n     message.channels\n     message.groups\n8. Save Changes، وأعِد التثبيت إن طلب Slack ذلك، ثم ادعُ البوت\n   إلى قناتك:  /invite @MunderDifflin"
     },
     "voice": {
       "freeFlow": "التدفّق الحر",
@@ -934,7 +935,32 @@
       "looping": "يدور في حلقة — القاطع مسلَّح",
       "runningFloor": "يُدير الأرضية",
       "idle": "خامل"
-    }
+    },
+    "cast": {
+      "michael": "أفضل مدير في العالم",
+      "jim": "بائع ومحبّ للمقالب",
+      "pam": "موظفة استقبال وفنانة",
+      "dwight": "مساعد (لـ) المدير الإقليمي",
+      "kevin": "المحاسبة",
+      "angela": "رئيسة قسم المحاسبة",
+      "oscar": "محاسب",
+      "stanley": "مبيعات وكلمات متقاطعة",
+      "phyllis": "مبيعات",
+      "andy": "Cornell، وغناء بلا مرافقة",
+      "kelly": "خدمة العملاء",
+      "ryan": "الموظف المؤقت",
+      "toby": "الموارد البشرية",
+      "creed": "ضمان الجودة",
+      "meredith": "العلاقات مع الموردين"
+    },
+    "boardThought": {
+      "pinNew": "أثبّت مهمة جديدة 📌",
+      "take": "آخذ مهمتي",
+      "archive": "أحفظها كمنجزة ✔",
+      "stuck": "هذه عالقة 😤"
+    },
+    "gpuInitFailed": "تعذّر على أرضية المكتب الحصول على سياق معالج الرسوميات.\n\nربما لا يزال المعالج الرسومي يُعاد تشغيله، أو أن عددًا كبيرًا جدًا\nمن الطرفيات يستخدمه في آنٍ واحد. أغلق بعض طرفيات الوكلاء، أو أعِد\nتشغيل التطبيق، لاستعادة الأرضية.",
+    "initFailed": "تعذّر تشغيل أرضية المكتب:\n{{error}}"
   },
   "setupPanel": {
     "title": "المتطلّبات",
@@ -1932,6 +1958,17 @@
       "founder": "مؤسس",
       "engineerOperative": "مهندس / عميل",
       "federalAgent": "عميل فيدرالي"
+    },
+    "blurbs": {
+      "devon": "مدير FLAG — يدير المهمة من لوحة التحكم",
+      "michaelKnight": "عميل ميداني، شريك KITT",
+      "bonnie": "كبيرة فنيّي KITT",
+      "rc3": "\"The Street Avenger\" — سائق الوحدة المتنقلة وميكانيكيّها",
+      "april": "فنّية KITT لموسم واحد",
+      "wilton": "مؤسس FLAG — الصوت وراء كل مهمة",
+      "elliot": "مهندس FLAG، أخرق لكنه لامع",
+      "chuck": "عميل فيدرالي كفء فعلًا — يظن نفسه أروع مما هو؛ وKITT لا يطيقه",
+      "stevie": "حليفة متكرّرة، وحبيبة {{partner}} المتقطّعة"
     }
   },
   "recoverAgent": {
@@ -2130,7 +2167,13 @@
     "orchSpawnOn": "يمكن لـ {{godName}} التوظيف بنفسه. كل وكيل يشغّله يستهلك رموزًا لم توافق عليها.",
     "orchSpawnOff": "أنت فقط. لا يزال بإمكان {{godName}} أن يطلب، وينتظر طلبه في قائمة الانتظار بدل أن يفشل.",
     "meAnd": "أنا و{{godName}}",
-    "onlyMe": "أنا فقط"
+    "onlyMe": "أنا فقط",
+    "failed": "فشل",
+    "deleted": "تم الحذف",
+    "kgAddedOne": "أُضيف مستند واحد",
+    "kgAddedMany": "أُضيفت {{count}} مستندات",
+    "kgFailedOne": "، وفشل 1",
+    "kgFailedMany": "، وفشل {{count}}"
   },
   "themeBlurbs": {
     "office": "Dunder Mifflin — الطابق الأصلي",

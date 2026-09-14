@@ -169,9 +169,13 @@ test('Nicolás\'s persona rule is honored: competent, not stupid — the joke is
   assert.match(note, /NOT written as stupid or[\s\S]{0,10}incompetent/,
     'the rule itself must be stated in the source, not just followed implicitly');
   assert.match(note, /competent and legitimately[\s\S]{0,15}qualified/i, 'his competence must be affirmed, not just his incompetence denied');
-  const blurbMatch = block.match(/name: 'chuck-wallyburton'[\s\S]{0,120}?blurb: '([^']*(?:\\'[^']*)*)'/);
-  assert.ok(blurbMatch, 'could not find Chuck\'s blurb field');
-  assert.doesNotMatch(blurbMatch[1], /\b(stupid|incompetent|idiot|dumb)\b/i,
+  // t-590 S10: the blurb's words live in the locales (knightRider.blurbs.*); the source names the key.
+  const keyMatch = block.match(/name: 'chuck-wallyburton'[\s\S]{0,120}?blurbKey: '([\w.]+)'/);
+  assert.ok(keyMatch, 'could not find Chuck\'s blurbKey field');
+  const blurbIn = (c) => keyMatch[1].split('.').reduce((o, k) => o?.[k], require(`../src/renderer/src/i18n/locales/${c}.json`));
+  assert.equal(blurbIn('en'), "Federal agent, genuinely capable — thinks he's cooler than he is; KITT can't stand him");
+  assert.doesNotMatch(blurbIn('es-AR'), /(estúpido|incompetente|idiota|tonto)/i, 'the rule holds in Spanish too');
+  assert.doesNotMatch(blurbIn('en'), /\b(stupid|incompetent|idiot|dumb)\b/i,
     'the player-facing blurb itself must never call Chuck stupid/incompetent — that is the one rule Nicolás was explicit about');
 });
 
@@ -183,7 +187,11 @@ test('Stevie is BENCH now — moved, not deleted (client rule "no quitar nada")'
   assert.doesNotMatch(core, /name: 'stevie'/, 'Stevie must not remain as a core 8 entry — she was swapped out for Chuck');
   const bench = benchBlock();
   assert.match(bench, /name: 'stevie', displayName: 'Stevie'/, 'Stevie must still exist, on the bench');
-  assert.match(bench, /"Recurring ally, Michael's on-and-off flame"/, 'her original blurb must survive the move — moved, not rewritten from scratch');
+  // t-590 S10: her words moved to knightRider.blurbs.stevie; the partner's name stays data (blurbVars), so no
+  // locale spells "Michael" — and the English still reads exactly as before.
+  assert.match(bench, /blurbKey: 'knightRider\.blurbs\.stevie', blurbVars: \{ partner: 'Michael' \}/);
+  const stevie = require('../src/renderer/src/i18n/locales/en.json').knightRider.blurbs.stevie;
+  assert.equal(stevie.replace('{{partner}}', 'Michael'), "Recurring ally, Michael's on-and-off flame", 'her original blurb must survive the move — moved, not rewritten from scratch');
 });
 
 test('control: a core roster still containing a Stevie entry (the pre-swap shape) fails the "Stevie is bench" assertion', () => {

@@ -108,11 +108,16 @@ test('the logo alts, the update toast and the release drop name the fork via FOR
 test('the Slack connect steps name the app after the fork', () => {
   const src = read('src/renderer/src/components/SettingsModal.tsx');
   assert.match(src, /import \{ FORK_NAME \} from '@shared\/fork';/);
-  const steps = src.match(/const SLACK_CONNECT_STEPS = `([\s\S]*?)`;/);
-  assert.ok(steps, 'SLACK_CONNECT_STEPS moved');
-  assert.ok(steps[1].startsWith('Connect ${FORK_NAME} to Slack'), 'the heading must come from FORK_NAME');
-  assert.ok(steps[1].includes('Name it\n   "${FORK_NAME}" and pick your workspace.'), 'the "Name it" step must come from FORK_NAME');
-  assert.doesNotMatch(steps[1], UPSTREAM, 'the Slack steps still name the upstream app');
+  // t-590 S10: the walkthrough is the key settings.connections.slackSteps; the fork's name is its {{app}} var.
+  assert.ok(src.includes("t('settings.connections.slackSteps', { app: FORK_NAME })"), 'the steps must get the name from FORK_NAME');
+  for (const c of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const steps = JSON.parse(read(`src/renderer/src/i18n/locales/${c}.json`)).settings.connections.slackSteps;
+    assert.equal(steps.split('{{app}}').length - 1, 2, `${c}: the heading and the "Name it" step both name {{app}}`);
+    assert.doesNotMatch(steps, UPSTREAM, `${c}: the Slack steps still name the upstream app`);
+  }
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).settings.connections.slackSteps;
+  assert.ok(en.startsWith('Connect {{app}} to Slack'), 'the heading must come from FORK_NAME');
+  assert.ok(en.includes('Name it\n   "{{app}}" and pick your workspace.'), 'the "Name it" step must come from FORK_NAME');
 });
 
 // t-472 follow-up: Settings > Updates' "restart to finish updating" line — the

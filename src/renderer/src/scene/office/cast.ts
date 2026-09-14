@@ -19,27 +19,28 @@ export interface CastMember {
   displayName: string;
   /** Signature accent color (hex) — used for the in-scene selection glow. */
   shirt: string;
-  /** Blurb shown when this character is picked / has no description yet. */
-  blurb: string;
+  /** i18n key of the blurb shown when this character is picked (t-590 S10: `office.cast.<name>`, so the
+   *  pickers' tooltip reads in the UI language). Display only — `displayName` is what gets matched. */
+  blurbKey: string;
 }
 
 /** Selectable roster, in display order. */
 export const OFFICE_CAST: CastMember[] = [
-  { name: 'michael',  displayName: 'Michael',  shirt: '#5a6b8c', blurb: "World's best boss" },
-  { name: 'jim',      displayName: 'Jim',      shirt: '#6fa8dc', blurb: 'Salesman, prankster' },
-  { name: 'pam',      displayName: 'Pam',      shirt: '#9caf88', blurb: 'Receptionist, artist' },
-  { name: 'dwight',   displayName: 'Dwight',   shirt: '#b89b3e', blurb: 'Assistant (to the) RM' },
-  { name: 'kevin',    displayName: 'Kevin',    shirt: '#4a7ab5', blurb: 'Accounting' },
-  { name: 'angela',   displayName: 'Angela',   shirt: '#8a86a6', blurb: 'Head of accounting' },
-  { name: 'oscar',    displayName: 'Oscar',    shirt: '#7a4b6b', blurb: 'Accountant' },
-  { name: 'stanley',  displayName: 'Stanley',  shirt: '#8c5a4b', blurb: 'Sales, crossword' },
-  { name: 'phyllis',  displayName: 'Phyllis',  shirt: '#b08bbf', blurb: 'Sales' },
-  { name: 'andy',     displayName: 'Andy',     shirt: '#6fae6f', blurb: 'Cornell, a cappella' },
-  { name: 'kelly',    displayName: 'Kelly',    shirt: '#d16ba5', blurb: 'Customer service' },
-  { name: 'ryan',     displayName: 'Ryan',     shirt: '#3a3a44', blurb: 'The temp' },
-  { name: 'toby',     displayName: 'Toby',     shirt: '#9a8c5a', blurb: 'Human resources' },
-  { name: 'creed',    displayName: 'Creed',    shirt: '#6b7a4b', blurb: 'Quality assurance' },
-  { name: 'meredith', displayName: 'Meredith', shirt: '#b5544a', blurb: 'Supplier relations' },
+  { name: 'michael',  displayName: 'Michael',  shirt: '#5a6b8c', blurbKey: 'office.cast.michael' },
+  { name: 'jim',      displayName: 'Jim',      shirt: '#6fa8dc', blurbKey: 'office.cast.jim' },
+  { name: 'pam',      displayName: 'Pam',      shirt: '#9caf88', blurbKey: 'office.cast.pam' },
+  { name: 'dwight',   displayName: 'Dwight',   shirt: '#b89b3e', blurbKey: 'office.cast.dwight' },
+  { name: 'kevin',    displayName: 'Kevin',    shirt: '#4a7ab5', blurbKey: 'office.cast.kevin' },
+  { name: 'angela',   displayName: 'Angela',   shirt: '#8a86a6', blurbKey: 'office.cast.angela' },
+  { name: 'oscar',    displayName: 'Oscar',    shirt: '#7a4b6b', blurbKey: 'office.cast.oscar' },
+  { name: 'stanley',  displayName: 'Stanley',  shirt: '#8c5a4b', blurbKey: 'office.cast.stanley' },
+  { name: 'phyllis',  displayName: 'Phyllis',  shirt: '#b08bbf', blurbKey: 'office.cast.phyllis' },
+  { name: 'andy',     displayName: 'Andy',     shirt: '#6fae6f', blurbKey: 'office.cast.andy' },
+  { name: 'kelly',    displayName: 'Kelly',    shirt: '#d16ba5', blurbKey: 'office.cast.kelly' },
+  { name: 'ryan',     displayName: 'Ryan',     shirt: '#3a3a44', blurbKey: 'office.cast.ryan' },
+  { name: 'toby',     displayName: 'Toby',     shirt: '#9a8c5a', blurbKey: 'office.cast.toby' },
+  { name: 'creed',    displayName: 'Creed',    shirt: '#6b7a4b', blurbKey: 'office.cast.creed' },
+  { name: 'meredith', displayName: 'Meredith', shirt: '#b5544a', blurbKey: 'office.cast.meredith' },
 ];
 
 export const CAST_BY_NAME: Record<OfficeCharacterName, CastMember> =

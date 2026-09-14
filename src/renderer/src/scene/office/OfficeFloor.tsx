@@ -1202,7 +1202,8 @@ export function OfficeFloor() {
         after: BoardTask;
         carryColor: number;
         stand: Tile;
-        thought: string;
+        /** What the actor thinks on the way — an `office.boardThought.*` key (t-590 S10). */
+        thoughtKey: string;
       }
       const PIN_STAND: Tile = { x: 8, y: 11 };      // under the blockers board
       const TAKE_STAND: Tile = { x: 9, y: 11 };     // under the todo board
@@ -1251,7 +1252,7 @@ export function OfficeFloor() {
           visualTasks.set(mv.taskId, { status: '__carried__' });
           redrawVisual();
         }
-        c.showThought(mv.thought);
+        c.showThought(t(mv.thoughtKey));
         c.walkToAndThen(mv.stand, () => {
           c.faceDirection('up');
           if (mv.kind === 'take') attachCarriedNote(mv.actorId, mv.carryColor);
@@ -1353,16 +1354,16 @@ export function OfficeFloor() {
             let mv: BoardMove | null = null;
             if (!old && (t.status === 'todo' || t.status === 'blocked')) {
               const actor = actorFor(undefined, true);
-              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS[t.status], stand: t.status === 'blocked' ? PIN_STAND : TAKE_STAND, thought: 'pinning a new task 📌' };
+              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS[t.status], stand: t.status === 'blocked' ? PIN_STAND : TAKE_STAND, thoughtKey: 'office.boardThought.pinNew' };
             } else if (oldS !== 'doing' && t.status === 'doing') {
               const actor = actorFor(t.assignee, false);
-              if (actor && actor === t.assignee) mv = { kind: 'take', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.doing, stand: TAKE_STAND, thought: 'grabbing my task' };
+              if (actor && actor === t.assignee) mv = { kind: 'take', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.doing, stand: TAKE_STAND, thoughtKey: 'office.boardThought.take' };
             } else if (t.status === 'done' && oldS !== 'done') {
               const actor = actorFor(old?.assignee ?? t.assignee, false);
-              if (actor) mv = { kind: 'archive', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.done, stand: ARCHIVE_STAND, thought: 'filing it as done ✔' };
+              if (actor) mv = { kind: 'archive', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.done, stand: ARCHIVE_STAND, thoughtKey: 'office.boardThought.archive' };
             } else if (t.status === 'blocked' && oldS !== 'blocked') {
               const actor = actorFor(old?.assignee ?? t.assignee, false);
-              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.blocked, stand: PIN_STAND, thought: 'this one is stuck 😤' };
+              if (actor) mv = { kind: 'pin', taskId: t.id, actorId: actor, after, carryColor: NOTE_COLORS.blocked, stand: PIN_STAND, thoughtKey: 'office.boardThought.stuck' };
             }
             if (mv && !busyActors.has(mv.actorId) && !moveQueue.some((q) => q.actorId === mv!.actorId)) {
               if (!visualTasks.has(t.id) && mv.kind !== 'pin') visualTasks.set(t.id, { status: oldS ?? 'todo', assignee: old?.assignee });
@@ -1754,17 +1755,12 @@ export function OfficeFloor() {
       // both untrue and unactionable; say what actually helps instead.
       if (plan.action === 'give-up') {
         console.error(`[OfficeFloor] still no WebGL context after ${DEFAULT_MAX_INIT_RETRIES} retries:`, err);
-        host.appendChild(floorNote(
-          'The office floor could not get a GPU context.\n\n' +
-          'The GPU may still be restarting, or too many terminals are\n' +
-          'using it at once. Close a few agent terminals, or restart\n' +
-          'the app, to bring the floor back.'));
+        host.appendChild(floorNote(t('office.gpuInitFailed')));
         return;
       }
 
       console.error('[OfficeFloor] init failed:', err);
-      host.appendChild(floorNote(
-        'OfficeFloor failed to start:\n' + (err?.stack || err?.message || String(err))));
+      host.appendChild(floorNote(t('office.initFailed', { error: err?.stack || err?.message || String(err) })));
     });
 
     return () => {

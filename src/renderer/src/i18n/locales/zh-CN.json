@@ -406,7 +406,8 @@
       "orgKeyDesc": "队友的安装如何找到你的实例。",
       "apiKey": "API 密钥",
       "orgKeyPlaceholder": "粘贴你的组织密钥",
-      "orgConfigOnly": "目前仅限配置。组织消息服务尚不存在，所以这里的密钥不会启动任何传输——它会被保存、显示在触发器标签页中，然后等待。"
+      "orgConfigOnly": "目前仅限配置。组织消息服务尚不存在，所以这里的密钥不会启动任何传输——它会被保存、显示在触发器标签页中，然后等待。",
+      "slackSteps": "将 {{app}} 连接到 Slack\n\n1. api.slack.com/apps -> Create New App -> From scratch。将其命名为\n   \"{{app}}\"，并选择你的工作区。\n2. Basic Information -> Signing Secret -> 复制到这里的\n   \"签名密钥\" 字段。\n3. OAuth & Permissions -> Bot Token Scopes：添加\n     chat:write          （办公室在话题中回复）\n     channels:history    （读取公开频道消息）\n     groups:history      （读取私有频道消息）\n   点击 Install to workspace 安装，然后把 Bot User OAuth Token\n   （xoxb-...）复制到这里的 \"Bot 令牌\" 字段。\n4. 点击下方的「启动」来启动 webhook，并获取你的\n   Request URL。\n5. Event Subscriptions -> Enable Events -> Request URL：粘贴\n   这里的 Request URL，并等待 Slack 显示绿色对勾（Verified）。\n6. Event Subscriptions -> \"Subscribe to bot events\"：添加\n     message.channels\n     message.groups\n7. Event Subscriptions -> \"Subscribe to events on behalf of users\"\n   （如果 Slack 要求，先添加对应的 User Token Scope\n   channels:history / groups:history）：添加\n     message.channels\n     message.groups\n8. Save Changes，如果 Slack 提示就重新安装，然后邀请机器人\n   进入你的频道：  /invite @MunderDifflin"
     },
     "voice": {
       "freeFlow": "自由输入",
@@ -934,7 +935,32 @@
       "looping": "循环中——断路器已启动",
       "runningFloor": "正在管理楼层",
       "idle": "空闲"
-    }
+    },
+    "cast": {
+      "michael": "世界最佳老板",
+      "jim": "销售员，恶作剧高手",
+      "pam": "前台，艺术家",
+      "dwight": "区域经理（的）助理",
+      "kevin": "会计部",
+      "angela": "会计主管",
+      "oscar": "会计",
+      "stanley": "销售，填字游戏",
+      "phyllis": "销售",
+      "andy": "康奈尔，无伴奏合唱",
+      "kelly": "客户服务",
+      "ryan": "临时工",
+      "toby": "人力资源",
+      "creed": "质量保证",
+      "meredith": "供应商关系"
+    },
+    "boardThought": {
+      "pinNew": "钉上一个新任务 📌",
+      "take": "去领我的任务",
+      "archive": "归档为已完成 ✔",
+      "stuck": "这个卡住了 😤"
+    },
+    "gpuInitFailed": "办公楼层无法获取 GPU 上下文。\n\nGPU 可能仍在重启，或者同时使用它的终端太多了。\n关闭几个智能体终端，或重启应用，即可恢复楼层。",
+    "initFailed": "办公楼层启动失败：\n{{error}}"
   },
   "setupPanel": {
     "title": "前置条件",
@@ -1932,6 +1958,17 @@
       "founder": "创始人",
       "engineerOperative": "工程师 / 特工",
       "federalAgent": "联邦探员"
+    },
+    "blurbs": {
+      "devon": "FLAG 主管——在控制台指挥任务",
+      "michaelKnight": "外勤特工，KITT 的搭档",
+      "bonnie": "KITT 的首席技术员",
+      "rc3": "\"The Street Avenger\"——移动指挥车的司机兼机械师",
+      "april": "当过一季 KITT 技术员",
+      "wilton": "FLAG 的创始人——每项任务背后的声音",
+      "elliot": "FLAG 工程师，笨手笨脚却才华横溢",
+      "chuck": "联邦探员，确实能干——自以为比实际更酷；KITT 受不了他",
+      "stevie": "常客盟友，与 {{partner}} 分分合合的恋人"
     }
   },
   "recoverAgent": {
@@ -2130,7 +2167,13 @@
     "orchSpawnOn": "{{godName}} 可以自行招聘。它启动的每个智能体都会消耗你未批准的 token。",
     "orchSpawnOff": "只有你。{{godName}} 仍可提出请求，请求会在队列中等待而不是失败。",
     "meAnd": "我和 {{godName}}",
-    "onlyMe": "只有我"
+    "onlyMe": "只有我",
+    "failed": "失败",
+    "deleted": "已删除",
+    "kgAddedOne": "已添加 1 个文档",
+    "kgAddedMany": "已添加 {{count}} 个文档",
+    "kgFailedOne": "，1 个失败",
+    "kgFailedMany": "，{{count}} 个失败"
   },
   "themeBlurbs": {
     "office": "Dunder Mifflin——最初的楼层",

@@ -50,7 +50,7 @@ const STUBS = {
   './SpritePortrait': { SpritePortrait: () => null },
   './ProviderLogo': { ProviderLogo: () => null },
   '@/store/store': { useStore },
-  '@/scene/office/pickableCast': { pickableCast: () => [{ name: 'jim', displayName: 'Jim', blurb: 'b' }, { name: 'pam', displayName: 'Pam', blurb: 'b' }] },
+  '@/scene/office/pickableCast': { pickableCast: () => [{ name: 'jim', displayName: 'Jim', blurbKey: 'b' }, { name: 'pam', displayName: 'Pam', blurbKey: 'b' }] },
   '@/scene/office/characterNames': {},
   '@/design/tokens': {},
   '@/store/config': {
