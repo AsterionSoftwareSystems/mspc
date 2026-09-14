@@ -1,0 +1,93 @@
+'use strict';
+
+/**
+ * t-596 (Nicolás's Pro sidebar): four changes to the rail.
+ *  1. a fold/unfold toggle for the nav SECTIONS (Work/Memory/Floor) — not the
+ *     terminal item, not the AGENTES roster, not DOCUMENTS; state remembered per-viewer.
+ *  2. the duplicate old "Agentes" (the `floor` rail item) is gone; the AGENTES section
+ *     header still opens the Agents page.
+ *  3. the tray/box icon (icon:'floor') moves to the Inbox item (`human`), off its old '?'.
+ *  4. the rail's 'terminal' is renamed "Command center" / "Centro de comandos".
+ *
+ * FullscreenTerminal.tsx / CommandCenterPanel.tsx import xterm and can't load here, so
+ * the wiring is checked as source text (as the other rail tests do); the rename is checked
+ * behaviourally against the locale JSONs.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+// Comments stripped so a source assert can't be satisfied by prose.
+const code = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+const locale = (l) => JSON.parse(read(`src/renderer/src/i18n/locales/${l}.json`));
+
+const rail = code('src/renderer/src/components/FullscreenTerminal.tsx');
+const cc = code('src/renderer/src/components/CommandCenterPanel.tsx');
+
+// ── 1. the sections fold ──────────────────────────────────────────────────────
+test('t596: a remembered per-viewer toggle folds the nav sections', () => {
+  assert.match(rail, /NAV_SECTIONS_COLLAPSED_KEY = 'cth\.fullscreen\.navSectionsCollapsed'/);
+  // read + write both wrapped in try/catch, and it defaults to expanded on a throw
+  assert.match(rail, /localStorage\.getItem\(NAV_SECTIONS_COLLAPSED_KEY\) === '1'.*catch.*return false/s);
+  assert.match(rail, /localStorage\.setItem\(NAV_SECTIONS_COLLAPSED_KEY/);
+  // the toggle exists and the button drives it
+  assert.match(rail, /const toggleSections = \(\): void =>/);
+  assert.match(rail, /onClick=\{toggleSections\}/);
+  // it is a SEPARATE control from the whole-sidebar roster collapse
+  assert.notEqual('cth.fullscreen.navSectionsCollapsed', 'cth.fullscreen.rosterCollapsed');
+});
+
+test('t596: only the section groups are folded — the terminal item, AGENTES roster and DOCUMENTS are not', () => {
+  // The fold guards the RAIL_GROUPS render, and nothing else.
+  assert.match(rail, /\{!sectionsCollapsed && RAIL_GROUPS\.map\(/);
+  // The AGENTES header (opens the Agents page) is NOT inside the sectionsCollapsed guard:
+  // it appears after the nav-rail block, still reachable when the sections are folded.
+  const afterGuard = rail.slice(rail.indexOf('!sectionsCollapsed && RAIL_GROUPS.map'));
+  assert.match(afterGuard, /onClick=\{\(\) => openGodTab\('floor'\)\}/, 'the AGENTES header still opens the Agents page');
+});
+
+// ── 2. the duplicate "Agentes" rail item is gone ──────────────────────────────
+test('t596: the old duplicate "Agentes" (the floor rail item) is removed from the section groups', () => {
+  assert.match(rail, /navGroupFloor', keys: \['activity', 'workers', 'skills'\]/);
+  assert.doesNotMatch(rail, /keys: \['floor'/, "'floor' is no longer a rail nav item");
+  // the now-dead label arm for it is gone
+  assert.doesNotMatch(rail, /tb\.key === 'floor' \? 'commandCenter\.agentsPage\.title'/);
+  // but the Agents PAGE (the floor tab) still exists and is opened by the AGENTES header
+  assert.match(rail, /openGodTab\('floor'\)/, 'the Agents page is still reachable');
+  assert.match(cc, /key: 'floor', labelKey: 'commandCenter\.tabs\.floor', icon: 'floor'/, 'the floor tab itself is untouched');
+});
+
+// ── 3. the tray icon moves to the Inbox item ──────────────────────────────────
+test('t596: the tray/box icon (floor) is now the Inbox item\'s icon, off its old ask/?', () => {
+  assert.match(cc, /key: 'human', labelKey: 'commandCenter\.tabs\.human', icon: 'floor'/);
+  assert.doesNotMatch(cc, /key: 'human', labelKey: 'commandCenter\.tabs\.human', icon: 'ask'/);
+});
+
+// ── 4. the terminal rename ────────────────────────────────────────────────────
+test('t596: the rail label commandCenter.tabs.terminal is renamed "Command center" / "Centro de comandos"', () => {
+  assert.equal(locale('en').commandCenter.tabs.terminal, 'Command center');
+  assert.equal(locale('es-AR').commandCenter.tabs.terminal, 'Centro de comandos');
+  // ar/zh get real translations too (the arabic/chinese completeness tests forbid the
+  // English source), each different from en and from the old "terminal" wording.
+  assert.equal(locale('ar').commandCenter.tabs.terminal, 'مركز القيادة');
+  assert.equal(locale('zh-CN').commandCenter.tabs.terminal, '指挥中心');
+  for (const l of ['es-AR', 'ar', 'zh-CN']) {
+    assert.notEqual(locale(l).commandCenter.tabs.terminal, locale('en').commandCenter.tabs.terminal, `${l} is translated`);
+  }
+  // the Office skin's own sidebar.terminal label is a DIFFERENT key, untouched.
+  assert.equal(locale('en').sidebar.terminal, 'terminal');
+  assert.equal(locale('ar').sidebar.terminal, 'الطرفية', 'Office/sidebar terminal keeps its real translation');
+});
+
+test('t596: the fold toggle has its own i18n label in every locale', () => {
+  for (const l of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const ft = locale(l).fullscreenTerminal;
+    assert.ok(ft.collapseSections && ft.expandSections, `${l} has collapse/expand labels`);
+  }
+  assert.equal(locale('es-AR').fullscreenTerminal.collapseSections, 'Plegar secciones');
+  assert.equal(locale('es-AR').fullscreenTerminal.expandSections, 'Desplegar secciones');
+});

@@ -183,7 +183,7 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // the translated 'broadcast' word, the 3-bucket relative-time strings, and the
   // non-counted "show more" fallback for a clamp with no real newlines to count
   // (+7: showMore/broadcast/timeJustNow/timeAgo/timeIn/repeatCount/repeatHint, same section).
-  assert.equal(EN_KEYS.length, 1607, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(EN_KEYS.length, 1609, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 59, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
