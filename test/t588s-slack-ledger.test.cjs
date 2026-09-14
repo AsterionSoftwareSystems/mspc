@@ -15,8 +15,8 @@
  *   - main/index.ts wiring, read from source: one Slack emitter, the gate's inputs, the
  *     three post sites, decide through decideHeld;
  *   - the REAL TriggerHistoryTab under Dwight's t-588h harness (copied): null, { ok: false }
- *     or a different verdict each roll the optimistic verdict back, and a Slack row breaks
- *     nothing before S2 gives it a section.
+ *     or a different verdict each roll the optimistic verdict back; Slack is its own section (S2);
+ *   - S2: the visibility rule, Settings' mode picker and the new words in all four locales.
  * NOT PROVEN here: a live Slack workspace, Electron's IPC itself, the S2 UI.
  */
 
@@ -369,11 +369,81 @@ test('t588v CONTROL (the REAL tab): an answer carrying the asked verdict keeps i
   assert.equal(buttons(cardTree(cards(s.tree)[0]), THK.approve).length, 0);
 });
 
-test('t588s (the REAL tab): a Slack row in the ledger breaks nothing before S2 gives it a section', async () => {
+/* ─────────────────────────────── S2: the Slack section ─────────────────────────── */
+
+const sectionButton = (tree, label) => findAll(tree, (el) => el.type === 'button' && html(el).includes(label))[0];
+
+test('t588s S2 (the REAL tab): Slack is its own section — its held count on the tab, only its rows, and Approve on them', async () => {
   const s = await open([
-    row({ id: 'sl', source: 'slack', sourceId: 'C1', sourceName: '#C1', peer: 'U9', decision: 'pending', slack: { channel: 'C1', thread_ts: '1.1' } }),
+    row({ id: 'sl', source: 'slack', sourceId: 'C1', sourceName: '#C1', peer: 'U9', decision: 'pending', correlationId: '1.1', body: 'deploy please', slack: { channel: 'C1', thread_ts: '1.1' } }),
     row({ id: 'w', decision: 'auto-allowed' })
   ]);
-  assert.deepEqual(cards(s.tree).map((c) => c.props.ex.key), ['e:w'], 'the Webhooks section shows only its own rows');
-  assert.doesNotMatch(html(s.tree), new RegExp(THK.heldOne), "the Slack row's hold is not counted as a webhook's");
+  assert.deepEqual(cards(s.tree).map((c) => c.props.ex.key), ['e:w'], 'Webhooks shows only its own rows');
+  assert.doesNotMatch(html(s.tree), new RegExp(THK.heldOne), "the Slack hold is not counted as a webhook's");
+  const slackTab = sectionButton(s.tree, THK.sectionSlack.toUpperCase());
+  assert.ok(slackTab, 'a SLACK section');
+  assert.match(html(slackTab), />1</, 'carrying its held count while closed');
+  slackTab.props.onClick();
+  s.render();
+  assert.deepEqual(cards(s.tree).map((c) => c.props.ex.key), ['c:1.1'], 'Slack shows only Slack rows');
+  assert.match(html(s.tree), new RegExp(THK.heldOne));
+  buttons(cardTree(cards(s.tree)[0]), THK.approve)[0].props.onClick();
+  assert.deepEqual(bridge.decideCalls, [{ id: 'sl', decision: 'approved' }]);
+});
+
+test('t588s S2 (the REAL tab): an empty Slack section has its own es-AR empty state, the god named', async () => {
+  const s = await open([]);
+  sectionButton(s.tree, THK.sectionSlack.toUpperCase()).props.onClick();
+  s.render();
+  const out = html(s.tree);
+  assert.ok(out.includes(THK.emptySlackTitle), out);
+  assert.match(out, /las respuestas de Michael abajo/, 'emptySlackBody, {{godName}} interpolated');
+  assert.ok(!out.includes(THK.emptyWebhookTitle), "never the webhook's empty state");
+});
+
+test('t588s S2: the history shows once Slack is on — the store rule, fed at load and by Settings save/start/stop', () => {
+  const store = fs.readFileSync(path.join(root, 'src/renderer/src/store/store.ts'), 'utf8');
+  const a = store.indexOf('export function triggerHistoryVisible(');
+  const fnSrc = store.slice(a, store.indexOf('\n}\n', a) + 2).replace('export function', 'function');
+  const js = ts.transpileModule(fnSrc + '\nmodule.exports = triggerHistoryVisible;', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const m = { exports: {} };
+  new Function('module', js)(m);
+  const visible = m.exports;
+  const base = { webhookTriggers: [], orgTrigger: { apiKey: '' } };
+  assert.equal(visible({ ...base, slackEnabled: false }), false);
+  assert.equal(visible({ ...base, slackEnabled: true }), true, 'Slack alone is enough');
+  assert.equal(visible({ ...base, webhookTriggers: [{}] }), true, 'webhooks still are');
+  const app = fs.readFileSync(path.join(root, 'src/renderer/src/App.tsx'), 'utf8');
+  assert.match(app, /setSlackEnabled\(withTriggers\.slackEnabled === true\)/, 'fed from the config at load');
+  const settings = fs.readFileSync(path.join(root, 'src/renderer/src/components/SettingsModal.tsx'), 'utf8');
+  assert.equal((settings.match(/useStore\.getState\(\)\.setSlackEnabled\(/g) || []).length, 3, 'save, start and stop keep it honest');
+});
+
+test("t588s S2: Settings → Slack picks the gate's mode (default allow-all), saves it with the rest, and states the redaction trade-off", () => {
+  const settings = fs.readFileSync(path.join(root, 'src/renderer/src/components/SettingsModal.tsx'), 'utf8');
+  assert.match(settings, /useState<TriggerMode>\(\(config as \{ slackMode\?: TriggerMode \}\)\.slackMode \?\? 'allow-all'\)/);
+  assert.match(settings, /proactivePosting: slackProactivePosting,\n\s+mode: slackMode\n/, 'slackPatch carries the mode');
+  assert.match(settings, /data-slack-mode[\s\S]{0,800}TRIGGER_MODES\.map/, 'the same modes a webhook has');
+  assert.match(settings, /t\('settings\.connections\.slackModeHelp'\)/);
+  assert.match(JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/src/i18n/locales/en.json'), 'utf8')).settings.connections.slackModeHelp, /redacted/,
+    "god's condition: the help text says an approved held message arrives redacted");
+});
+
+test('t588s S2: the 5 new words exist in all four locales, translated, with their {{godName}}', () => {
+  const loc = (code) => JSON.parse(fs.readFileSync(path.join(root, `src/renderer/src/i18n/locales/${code}.json`), 'utf8'));
+  const en = loc('en');
+  for (const code of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const d = loc(code);
+    for (const k of ['sectionSlack', 'sectionSlackBlurb', 'emptySlackTitle', 'emptySlackBody']) assert.ok(typeof d.triggerHistory[k] === 'string' && d.triggerHistory[k].trim(), `${code}: triggerHistory.${k}`);
+    assert.ok(typeof d.settings.connections.slackModeHelp === 'string' && d.settings.connections.slackModeHelp.trim(), `${code}: slackModeHelp`);
+    for (const k of ['sectionSlackBlurb', 'emptySlackBody']) assert.match(d.triggerHistory[k], /\{\{godName\}\}/, `${code}: ${k}`);
+    if (code === 'en') continue;
+    for (const k of ['sectionSlackBlurb', 'emptySlackTitle', 'emptySlackBody']) assert.notEqual(d.triggerHistory[k], en.triggerHistory[k], `${code}: ${k} is translated`);
+    assert.notEqual(d.settings.connections.slackModeHelp, en.settings.connections.slackModeHelp, `${code}: slackModeHelp is translated`);
+  }
+});
+
+test("t588u: es-AR's narrowed empty states name the 300-message window, through real i18next", () => {
+  assert.equal(t('inboxScreen.teamEmpty', { name: 'Pam', n: 300 }), 'No hay mensajes de o para Pam entre los últimos 300.');
+  assert.equal(t('inboxScreen.searchEmpty', { query: 'zzz', n: 300 }), 'Nada en los últimos 300 mensajes coincide con «zzz».');
 });

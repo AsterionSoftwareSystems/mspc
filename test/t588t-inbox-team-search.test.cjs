@@ -324,6 +324,8 @@ for (const code of ['en', 'es-AR', 'ar', 'zh-CN']) {
     for (const k of NEW_KEYS) assert.ok(typeof inbox[k] === 'string' && inbox[k].trim(), `${code}: inboxScreen.${k}`);
     for (const k of ['teamSubtitle', 'teamEmpty']) assert.match(inbox[k], /\{\{name\}\}/, `${code}: ${k}`);
     assert.match(inbox.searchEmpty, /\{\{query\}\}/, `${code}: searchEmpty`);
+    // t-588u (Kelly's nit 2): a narrowed empty state names the window it looked at.
+    for (const k of ['teamEmpty', 'searchEmpty']) assert.match(inbox[k], /\{\{n\}\}/, `${code}: ${k} names the window`);
   });
 }
 test("t588t: es-AR says what Nicolás's screenshot says — 'Tu equipo' and 'Buscar mensajes'", () => {

@@ -91,6 +91,7 @@ const ALLOWED_IDENTICAL = new Set([
   'toolWaterfall.barOk',
   'triggerHistory.sectionWebhooks',
   'triggersTab.channelSlack',
+  'triggerHistory.sectionSlack',  // t-588s S2: product name, same convention
   'triggersTab.channelWebhooks',
   'triggersTab.filterWebhooks',
   'triggersTab.webhooks',

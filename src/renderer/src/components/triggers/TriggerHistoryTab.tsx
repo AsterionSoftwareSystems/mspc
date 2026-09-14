@@ -41,7 +41,7 @@ interface TriggerHistoryApi {
     id: string;
     decision: 'approved' | 'rejected';
   }) => Promise<(Partial<TriggerHistoryEntry> & { ok?: boolean; error?: string }) | null | undefined>;
-  clearTriggerHistory?: (source?: 'webhook' | 'org') => Promise<unknown>;
+  clearTriggerHistory?: (source?: 'webhook' | 'org' | 'slack') => Promise<unknown>;
 }
 
 /** Read lazily: `window.cth` is installed by preload, not by module load order. */
@@ -51,7 +51,7 @@ function api(): TriggerHistoryApi {
 
 /* ─────────────────────────────── exchanges ───────────────────────────────── */
 
-type Source = 'webhook' | 'org';
+type Source = 'webhook' | 'org' | 'slack';
 
 interface Exchange {
   key: string;
@@ -365,6 +365,12 @@ const SECTIONS: { key: Source; labelKey: string; blurbKey: string }[] = [
     key: 'org',
     labelKey: 'triggerHistory.sectionOrg',
     blurbKey: 'triggerHistory.sectionOrgBlurb'
+  },
+  {
+    // t-588s S2: Slack messages that reached the hive, held or not, with the thread's replies.
+    key: 'slack',
+    labelKey: 'triggerHistory.sectionSlack',
+    blurbKey: 'triggerHistory.sectionSlackBlurb'
   }
 ];
 
@@ -434,11 +440,11 @@ export function TriggerHistoryTab() {
   const counts = useMemo(() => {
     const c: Record<Source, { total: number; pending: number }> = {
       webhook: { total: 0, pending: 0 },
-      org: { total: 0, pending: 0 }
+      org: { total: 0, pending: 0 },
+      slack: { total: 0, pending: 0 }
     };
     for (const e of entries) {
-      // t-588s: a Slack row has no section here until S2, so it is not counted here yet.
-      const bucket = e.source === 'webhook' || e.source === 'org' ? c[e.source] : undefined;
+      const bucket = c[e.source];
       if (!bucket) continue;
       bucket.total += 1;
       if (e.direction === 'inbound' && e.decision === 'pending') bucket.pending += 1;
@@ -519,7 +525,12 @@ export function TriggerHistoryTab() {
         )}
 
         {exchanges.length === 0 ? (
-          source === 'org' ? (
+          source === 'slack' ? (
+            <EmptyState
+              title={t('triggerHistory.emptySlackTitle')}
+              body={t('triggerHistory.emptySlackBody', { godName })}
+            />
+          ) : source === 'org' ? (
             <EmptyState
               title={t('triggerHistory.emptyOrgTitle')}
               body={t('triggerHistory.emptyOrgBody')}

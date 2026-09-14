@@ -235,7 +235,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1917 → 1954 (t-590 slice 10): the cast blurbs (office.cast +15, knightRider.blurbs +9), the floor's
   // task-board thoughts, GPU give-up note and init failure (office.boardThought +4, office +2), the Slack connect
   // walkthrough (settings.connections +1) and Settings' raw status notes (settingsNotes +6). No new section.
-  assert.equal(EN_KEYS.length, 1954, 'the key count is pinned so a silent gain or loss is visible');
+  // 1954 → 1959 (t-588s S2): Slack in the trigger history and its Settings gate —
+  // `triggerHistory.sectionSlack/sectionSlackBlurb/emptySlackTitle/emptySlackBody` and
+  // `settings.connections.slackModeHelp` (+5, existing sections).
+  assert.equal(EN_KEYS.length, 1959, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 80, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

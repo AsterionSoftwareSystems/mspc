@@ -338,6 +338,7 @@ test('no Arabic string is left as its English source', () => {
     'mcpDefaults.toggleNote',                // "{{id}}: {{state}}" — pure interpolation
     'webhooksSection.summary',               // "{{count}} · {{state}}" — same
     'triggersTab.channelSlack',              // product name, same convention as settings.connections.slack
+    'triggerHistory.sectionSlack',  // t-588s S2: product name, same convention
     'inboxScreen.repeatCount'                 // "{{count}}×" — pure interpolation + symbol, same convention
   ]);
   // PENDING HUMAN TRANSLATION, declared (t-437). The English was fixed at the

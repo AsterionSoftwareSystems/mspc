@@ -396,6 +396,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   // App/voice-initiated proactive posting (the "queued" ack). Default OFF —
   // the Slack-origin done-reply round-trip is unaffected by this toggle.
   const [slackProactivePosting, setSlackProactivePosting] = useState(config.slackProactivePosting ?? false);
+  // t-588s S2: the Slack gate's mode. Default allow-all: every message reaches god, as before.
+  const [slackMode, setSlackMode] = useState<TriggerMode>((config as { slackMode?: TriggerMode }).slackMode ?? 'allow-all');
   const [tunnelUrl, setTunnelUrl] = useState('');
   const [slackBusy, setSlackBusy] = useState(false);
   const [slackNote, setSlackNote] = useState('');
@@ -575,6 +577,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       setSlackChannel(cc.slackChannelId ?? '');
       setSlackPort(String(cc.slackPort ?? 3847));
       setSlackProactivePosting(cc.slackProactivePosting ?? false);
+      setSlackMode((cc as { slackMode?: TriggerMode }).slackMode ?? 'allow-all');
       const kgOn = (cc as { knowledgeGraph?: { enabled?: boolean } }).knowledgeGraph?.enabled === true;
       setKgEnabled(kgOn);
       setFreeflowEnabled(cc.freeflowEnabled !== false);
@@ -622,13 +625,15 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     channelId: slackChannel,
     port: Number(slackPort) || 3847,
     enabled,
-    proactivePosting: slackProactivePosting
+    proactivePosting: slackProactivePosting,
+    mode: slackMode
   });
 
   const saveSlack = async () => {
     setSlackBusy(true); setSlackNote('');
     try {
       await window.cth.slackSetConfig(slackPatch(slackEnabled));
+      useStore.getState().setSlackEnabled(slackEnabled); // t-588s S2: the history follows the saved switch
       setSlackNote(t('settingsNotes.saved'));
     } catch (e) {
       setSlackNote(e instanceof Error ? e.message : String(e));
@@ -641,6 +646,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       // Persist first so the server starts with the latest secret/port/channel.
       await window.cth.slackSetConfig(slackPatch(true));
       setSlackEnabled(true);
+      useStore.getState().setSlackEnabled(true); // t-588s S2
       const res = await window.cth.slackStart();
       if (res.ok) {
         setRunning(true);
@@ -660,7 +666,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     // Keep the last Request URL visible (greyed) after Stop.
     // Mirror startSlack: main persists slackEnabled:false, this keeps the pill
     // honest without waiting for a Settings reopen.
-    try { await window.cth.slackStop(); setRunning(false); setSlackEnabled(false); setSlackNote(t('settings.connections.stopped')); }
+    try { await window.cth.slackStop(); setRunning(false); setSlackEnabled(false); useStore.getState().setSlackEnabled(false); setSlackNote(t('settings.connections.stopped')); }
     catch (e) { setSlackNote(e instanceof Error ? e.message : String(e)); }
     finally { setSlackBusy(false); }
   };
@@ -1732,6 +1738,25 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 />
                               </label>
                             </div>
+
+                            {/* t-588s S2: the Slack gate, the same modes a webhook has. */}
+                            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, width: 200 }}>
+                              <span style={slackLabelStyle}>{t('settings.connections.mode')}</span>
+                              <select
+                                data-slack-mode
+                                value={slackMode}
+                                onChange={(e) => setSlackMode(e.target.value as TriggerMode)}
+                                className="cth-input"
+                                style={slackInputStyle}
+                              >
+                                {TRIGGER_MODES.map((m) => (
+                                  <option key={m.value} value={m.value}>{t(m.labelKey)}</option>
+                                ))}
+                              </select>
+                            </label>
+                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              {(() => { const m = TRIGGER_MODES.find((x) => x.value === slackMode); return m ? t(m.blurbKey) : ''; })()} {t('settings.connections.slackModeHelp')}
+                            </span>
 
                             {/* App/voice-INITIATED proactive posting — OFF by
                                 default ("stop posting into Slack by default").

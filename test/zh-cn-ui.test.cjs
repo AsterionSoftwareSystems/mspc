@@ -162,6 +162,7 @@ test('no Chinese string is left as its English source', () => {
     'webhooksSection.summary',               // "{{count}} · {{state}}" — pure interpolation
     'commandCenter.fleetTokens',             // "Σ {{value}} tok" — same
     'triggersTab.channelSlack',              // product name, same convention as settings.connections.slack
+    'triggerHistory.sectionSlack',  // t-588s S2: product name, same convention
     'inboxScreen.repeatCount'                 // "{{count}}×" — pure interpolation + symbol, same convention
   ]);
   // PENDING HUMAN TRANSLATION, declared (t-437 / t-411). The English was fixed

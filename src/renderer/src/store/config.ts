@@ -112,6 +112,8 @@ export interface HarnessConfig {
   /** Opt-in app/voice-initiated proactive Slack posting (default OFF). Mirrors
    *  src/main/config.ts; the Slack-origin done-reply round-trip is never gated. */
   slackProactivePosting?: boolean;
+  /** t-588s: the Slack gate's mode (mirrors src/main/config.ts; unset = 'allow-all'). */
+  slackMode?: 'strict' | 'allow-all' | 'communication-only';
   /** Free Flow voice dictation (mirrors src/main/config.ts). */
   freeflowEnabled?: boolean;
   groqApiKey?: string;

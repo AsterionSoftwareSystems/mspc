@@ -343,6 +343,10 @@ interface State {
    *  else. Configuration only for now: no transport reads the key yet. */
   orgTrigger: OrgTriggerConfig;
   setOrgTrigger: (cfg: OrgTriggerConfig) => void;
+  /** t-588s S2: mirrors config.slackEnabled. Slack messages land in the same trigger
+   *  ledger, so the history (and the Inbox's Outside row) shows once Slack is on. */
+  slackEnabled: boolean;
+  setSlackEnabled: (on: boolean) => void;
   /** Park a message for an agent. Returns nothing; the flush loop delivers it.
    *  `meta.instruction`, when set, is what gets typed into the PTY instead of
    *  `text` (UI/card surfaces still show `text`). */
@@ -1016,6 +1020,8 @@ export const useStore = create<State>((set, get) => ({
   // one careless mutation rewrites the default for everyone.
   orgTrigger: { ...DEFAULT_ORG_TRIGGER },
   setOrgTrigger: (cfg) => set({ orgTrigger: cfg }),
+  slackEnabled: false,
+  setSlackEnabled: (on) => set({ slackEnabled: on }),
   enqueueMessage: (agentId, text, meta) =>
     set((s) => {
       const trimmed = text.trim();
@@ -1183,5 +1189,6 @@ export function selectedAgent(s: State): Agent | undefined {
  *  the two mirrors rather than stored beside them, so it cannot fall out of step
  *  with the thing it describes. Use as `useStore(triggerHistoryVisible)`. */
 export function triggerHistoryVisible(s: State): boolean {
-  return s.webhookTriggers.length > 0 || s.orgTrigger.apiKey.trim() !== '';
+  // t-588s S2: or Slack is on — its messages land in the same ledger.
+  return s.webhookTriggers.length > 0 || s.orgTrigger.apiKey.trim() !== '' || s.slackEnabled === true;
 }
