@@ -751,18 +751,7 @@ export class PtyManager {
       // t-593: a claude's start is watched for its "Configuration error" screen.
       if (opts.watchConfigError && opts.configPath) session.restarter = this.makeRestarter(session, opts, file, spawnArgs, ptyOpts);
 
-      // t-531 (Linux, best-effort): an OOM boundary of its own and a higher OOM
-      // score, so the kernel's OOM killer takes this agent, never the app.
-      if (process.platform === 'linux') {
-        raiseOomScoreAdj(proc.pid);
-        const scope = this.scopes.attach(opts.id, proc.pid);
-        session.scopeUnit = scope?.unit ?? null;
-        // t-531b: the scope runs with OOMPolicy=continue, so an OOM kill inside it
-        // no longer ends the agent. Follow its memory.events to say so.
-        session.oomWatch = scope ? new OomEventsWatch(scope.eventsPath, () => {
-          if (this.sessions.get(opts.id) === session) this.oomChildHandler?.(opts.id);
-        }) : null;
-      }
+      this.attachScope(session, proc, opts); // t-531
 
       this.attachProc(session, proc, opts);
 
@@ -770,6 +759,26 @@ export class PtyManager {
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
+  }
+
+  /** t-531 (Linux, best-effort): an OOM boundary of its own and a higher OOM score, so
+   *  the kernel's OOM killer takes this agent, never the app. Every process of a
+   *  session gets it: the first one, and a claude the t-593 restarter starts again
+   *  (t-597). Without it, a restarted claude stayed in the app's own unit, its OOM
+   *  kills went unreported, and scopeOf() handed t-524's forced stop the killed
+   *  claude's empty scope. A new pid gets a new scope (agentScopeName is unique per
+   *  call), and the old scope's watch is closed first. */
+  private attachScope(session: PtySession, proc: pty.IPty, opts: SpawnOptions): void {
+    if (process.platform !== 'linux') return;
+    session.oomWatch?.close();
+    raiseOomScoreAdj(proc.pid);
+    const scope = this.scopes.attach(opts.id, proc.pid);
+    session.scopeUnit = scope?.unit ?? null;
+    // t-531b: the scope runs with OOMPolicy=continue, so an OOM kill inside it
+    // no longer ends the agent. Follow its memory.events to say so.
+    session.oomWatch = scope ? new OomEventsWatch(scope.eventsPath, () => {
+      if (this.sessions.get(opts.id) === session) this.oomChildHandler?.(opts.id);
+    }) : null;
   }
 
   /** The PTY's output and exit wiring for one process of a session (t-593: a claude
@@ -827,7 +836,7 @@ export class PtyManager {
         // The renderer waits for the NEW claude's first frame before typing (readyPids is per pid).
         session.hasOutput = false;
         session.lastOutputAt = Date.now();
-        if (process.platform === 'linux') raiseOomScoreAdj(proc.pid);
+        this.attachScope(session, proc, opts); // t-597: the same t-531 scope as a first spawn
         this.attachProc(session, proc, opts);
       },
       // The old dialog must leave both screens the blockers read, or every submit stays blocked.
