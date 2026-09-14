@@ -23,11 +23,14 @@
  * READ ONLY on the config file. No electron / node-pty import: every effect is
  * injected, so the whole ladder runs in tests with a fake process and clock.
  */
-import { ConfigScreenWatch, classifyClaudeConfig, configAllowsStart, retryDelay, type ClaudeConfigState } from '../shared/claudeConfigGuard';
+import {
+  CONFIG_RESTART_MAX_ATTEMPTS, CONFIG_RESTART_WATCH_MS, ConfigScreenWatch, classifyClaudeConfig, configAllowsStart, retryDelay, type ClaudeConfigState
+} from '../shared/claudeConfigGuard';
 
-export const WATCH_MS = 30_000;
-/** ~10 minutes of checks at the 30 s cadence before giving up. */
-export const MAX_ATTEMPTS = 22;
+export const WATCH_MS = CONFIG_RESTART_WATCH_MS;
+/** ~10 minutes of checks at the 30 s cadence before giving up (shared: god's boot loop
+ *  is sized from it, t-593d). */
+export const MAX_ATTEMPTS = CONFIG_RESTART_MAX_ATTEMPTS;
 
 export type RestartEvent = Record<string, unknown> & { kind: string };
 

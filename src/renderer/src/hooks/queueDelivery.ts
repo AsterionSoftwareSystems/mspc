@@ -1,3 +1,5 @@
+import { CONFIG_RESTART_WATCH_MS, configRestartLadderMs } from '../../../shared/claudeConfigGuard';
+
 /** Run one queued delivery and acknowledge it only after the sender resolves.
  * Rejections deliberately leave the queue item untouched for the next retry. */
 export async function deliverWithAcknowledgement(
@@ -132,6 +134,23 @@ export interface BootPrompt { text: string; settleMs?: number }
 
 /** The part of a submit's SubmitResult this helper reacts to. */
 export interface BootSubmitResult { outcome: string; typed?: boolean }
+
+/** t-593d: slack past the restarter's ladder — the restarted claude's boot, the settles,
+ *  a start that hits the screen again. */
+export const BOOT_SUBMIT_MARGIN_MS = 90_000;
+
+/**
+ * t-593d (Kelly's nit on 6234ae1): the tries submitBootPrompts gets at `retryMs`, sized
+ * from the config-error restarter so it outlasts it — the watch of the first start, plus
+ * its whole 3/10/30 s ladder (613 s), plus BOOT_SUBMIT_MARGIN_MS: ~12 min. The sleeps
+ * alone (attempts − 1 of them) cover that, so a restart the ladder can still make always
+ * lands before the loop gives up. The bound is not what keeps it safe: when the restarter
+ * gives up, end() drops the pty and the next submit throws out of the loop.
+ */
+export function bootSubmitAttempts(retryMs: number): number {
+  const budgetMs = CONFIG_RESTART_WATCH_MS + configRestartLadderMs() + BOOT_SUBMIT_MARGIN_MS;
+  return Math.ceil(budgetMs / retryMs) + 1;
+}
 
 /**
  * Send god's ONE-SHOT boot prompts — /remote-control, then (a fresh spawn only) the

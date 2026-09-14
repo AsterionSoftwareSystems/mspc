@@ -33,7 +33,7 @@ import {
   terminalPromptBlock,
   markAutomationPending
 } from '@/components/terminalPool';
-import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, type BootPrompt } from './queueDelivery';
+import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, bootSubmitAttempts, type BootPrompt } from './queueDelivery';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
 import { restoreArchivedLive } from '@/components/restoreArchivedAgent';
 
@@ -59,11 +59,12 @@ const QUIESCE_POLL_MS = 4000;
 // long while the readiness handshake + provider-specific boot sequence runs.
 const BOOT_GRACE_MS = 35_000;
 // t-593b: god's one-shot boot prompts refused by a config-error/menu dialog are re-sent
-// until the pty.ts restarter clears it. The restarter re-reads the config at 3/10/30 s
-// and then restarts, so keep trying past that ladder; bounded so a claude it gives up on
-// (its pty dies, submitToPty then throws) can't loop. ~75 s total.
-const GOD_BOOT_SUBMIT_ATTEMPTS = 25;
+// until the pty.ts restarter clears it. t-593d: the tries are sized from that restarter
+// (its watch + its whole 3/10/30 s ladder, ~10 min, + a margin: ~12 min), so a restart it
+// can still make is never missed; bounded so a claude it gives up on (its pty dies,
+// submitToPty then throws) can't loop.
 const GOD_BOOT_RETRY_MS = 3_000;
+const GOD_BOOT_SUBMIT_ATTEMPTS = bootSubmitAttempts(GOD_BOOT_RETRY_MS);
 // Delay before typing a one-time TUI protocol seed into a fresh worker (3b) —
 // long enough for the TUI to finish painting and surface any permission prompt.
 // submitToPty additionally waits for the terminal's readiness handshake.

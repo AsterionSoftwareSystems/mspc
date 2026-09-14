@@ -23,6 +23,20 @@ export function retryDelay(attempt: number): number {
   return CONFIG_RETRY_DELAYS_MS[Math.min(Math.max(attempt, 0), CONFIG_RETRY_DELAYS_MS.length - 1)];
 }
 
+/** The config-error restarter (main/configErrorRestart.ts): how long a claude's start is
+ *  watched for the screen, and how many checks it makes before giving up (~10 minutes at
+ *  the 30 s cadence). Kept here so the renderer's boot loop can size itself from them (t-593d). */
+export const CONFIG_RESTART_WATCH_MS = 30_000;
+export const CONFIG_RESTART_MAX_ATTEMPTS = 22;
+
+/** The restarter's whole ladder: the waits before each of its checks, the last of which
+ *  gives up — 3 s + 10 s + 20 × 30 s = 613 s. */
+export function configRestartLadderMs(maxAttempts: number = CONFIG_RESTART_MAX_ATTEMPTS): number {
+  let ms = 0;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) ms += retryDelay(attempt);
+  return ms;
+}
+
 export type ClaudeConfigState = 'absent' | 'valid' | 'invalid';
 
 /** `null` = the file does not exist. Anything that is not a JSON document (a 0-byte

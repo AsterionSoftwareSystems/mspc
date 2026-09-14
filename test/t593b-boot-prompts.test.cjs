@@ -23,10 +23,84 @@ const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const code = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-const { submitBootPrompts } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+const { submitBootPrompts, bootSubmitAttempts } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+const G = loadTs('src/shared/claudeConfigGuard.ts');
+const RS = loadTs('src/main/configErrorRestart.ts');
 
 const noSleep = async () => {};
 const opts = (over = {}) => ({ attempts: 25, retryMs: 1, sleep: noSleep, cancelled: () => false, ...over });
+
+// t-593d: the retry wait the god boot chain really uses (read from useHive.ts, a hook).
+const hiveRetryMs = () => {
+  const m = code('src/renderer/src/hooks/useHive.ts').match(/const GOD_BOOT_RETRY_MS = ([\d_]+);/);
+  assert.ok(m, 'GOD_BOOT_RETRY_MS is declared in useHive.ts');
+  return Number(m[1].replace(/_/g, ''));
+};
+
+test('t593d: the boot loop outlasts the restarter — its sleeps alone cover the watch + the whole 3/10/30 s ladder (613 s), and it stays bounded', () => {
+  let ladder = 0;
+  for (let attempt = 0; attempt < RS.MAX_ATTEMPTS; attempt++) ladder += G.retryDelay(attempt);
+  assert.equal(ladder, 613_000, 'the restarter gives up 613 s after it first sees the screen');
+  assert.equal(G.configRestartLadderMs(), ladder);
+  const retryMs = hiveRetryMs();
+  const attempts = bootSubmitAttempts(retryMs);
+  assert.ok((attempts - 1) * retryMs >= RS.WATCH_MS + ladder,
+    `${attempts} tries x ${retryMs} ms must outlast the watch + the ladder (${RS.WATCH_MS + ladder} ms)`);
+  assert.ok((attempts - 1) * retryMs <= 15 * 60_000, 'still bounded: about 12 minutes, not forever');
+});
+
+test('t593d: a config that stays bad until the restarter\'s LAST check still gets god\'s prompt typed, once (the real restarter, a fake clock)', async () => {
+  let time = 0; let timers = [];
+  const setTimer = (fn, ms) => { const h = { at: time + ms, fn }; timers.push(h); return h; };
+  const clearTimer = (h) => { timers = timers.filter((x) => x !== h); };
+  const advance = (ms) => {
+    const end = time + ms;
+    for (;;) {
+      const due = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      timers = timers.filter((x) => x !== due); time = due.at; due.fn();
+    }
+    time = end;
+  };
+  let config = new Uint8Array(0); // the sandbox's 0-byte placeholder
+  let restarted = 0; let ended = 0; const logs = [];
+  const rs = new RS.ConfigErrorRestarter({
+    id: 'pty-god', configPath: '/fake/.claude/.config.json',
+    readConfig: () => config,
+    killProc: () => {}, restart: () => { restarted++; }, clearScreen: () => {}, notice: () => {},
+    log: (e) => logs.push(e), end: () => { ended++; },
+    now: () => time, setTimer, clearTimer
+  });
+  rs.onData('Configuration error\r\n❯ 1. Exit and fix manually (default)\r\n  2. Reset with default configuration\r\n');
+  assert.equal(rs.currentState, 'waiting', 'the restarter saw the screen and is waiting for the file');
+
+  // The file only becomes valid in the last second before the restarter's final check.
+  const lastCheckAt = G.configRestartLadderMs();
+  const typed = [];
+  const submit = async (p) => {
+    if (ended) throw new Error('pty gone');
+    if (!restarted) return { outcome: 'blocked', typed: false }; // the dialog is still on screen
+    typed.push(p.text);
+    return { outcome: 'unverified' };
+  };
+  const retryMs = hiveRetryMs();
+  const sleep = async (ms) => {
+    if (time + ms >= lastCheckAt - 1_000) config = null;
+    advance(ms);
+  };
+  await submitBootPrompts([{ text: '/remote-control Michael' }], submit,
+    { attempts: bootSubmitAttempts(retryMs), retryMs, sleep, cancelled: () => false });
+
+  assert.equal(logs.find((e) => e.kind === 'agent-spawn-config-retry')?.attempt, RS.MAX_ATTEMPTS, 'the restart came at the restarter\'s last check');
+  assert.equal(ended, 0);
+  assert.deepEqual(typed, ['/remote-control Michael'], 'the prompt landed after that late restart, exactly once');
+});
+
+test('t593d wiring: the god boot chain takes its tries from bootSubmitAttempts(GOD_BOOT_RETRY_MS), not a hand-picked number', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(hive, /const GOD_BOOT_SUBMIT_ATTEMPTS = bootSubmitAttempts\(GOD_BOOT_RETRY_MS\);/);
+  assert.match(hive, /attempts: GOD_BOOT_SUBMIT_ATTEMPTS,\s*retryMs: GOD_BOOT_RETRY_MS,/);
+});
 
 test('t593b: the dialog on screen at boot -> NOTHING is typed; once it clears, each prompt is typed EXACTLY ONCE, in order', async () => {
   const prompts = [{ text: '/remote-control Michael', settleMs: 1500 }, { text: 'SEED' }, { text: 'ORIENT' }];
