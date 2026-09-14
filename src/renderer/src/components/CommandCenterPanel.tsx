@@ -814,16 +814,23 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
     const full = suggested
       ? `${body}\n\n${t('commandCenter.dispatchSuggestion', { name: suggested.name, id: suggested.id })}`
       : body;
-    const res = await window.cth.hiveSend(
-      { to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body: full },
-      'human'
-    );
-    setDispatchText('');
-    setDispatchMsg(res.ok
-      ? suggested
-        ? t('commandCenter.sentToWithSuggestion', { godName, name: suggested.name })
-        : t('commandCenter.sentToMichael', { godName })
-      : t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));
+    try {
+      const res = await window.cth.hiveSend(
+        { to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body: full },
+        'human'
+      );
+      setDispatchText('');
+      setDispatchMsg(res.ok
+        ? suggested
+          ? t('commandCenter.sentToWithSuggestion', { godName, name: suggested.name })
+          : t('commandCenter.sentToMichael', { godName })
+        : t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));
+    } catch (e) {
+      // hive:send's own handler can REJECT the message (see hive.ts) — an invoke
+      // rejection here must still surface, not vanish as an unhandled rejection
+      // (Kelly's review on 3603317, same shape as the Inbox composer's own fix).
+      setDispatchMsg(t('commandCenter.dispatchFailed', { error: String(e) }));
+    }
     setTimeout(() => setDispatchMsg(null), 4000);
   };
 
@@ -2373,9 +2380,17 @@ function InboxComposer({ godAgent }: { godAgent: Agent | undefined }) {
     if (!body || !godAgent || sending) return;
     setSending(true);
     setError(null);
-    const res = await window.cth.hiveSend({ to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body }, 'human');
-    setSending(false);
-    if (res.ok) setText(''); else setError(t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));
+    try {
+      const res = await window.cth.hiveSend({ to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body }, 'human');
+      if (res.ok) setText(''); else setError(t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));
+    } catch (e) {
+      // hive:send's own handler can REJECT the message (see hive.ts) — an invoke
+      // rejection here must still clear `sending`, or the composer stays disabled
+      // for good (Kelly's review on 3603317).
+      setError(t('commandCenter.dispatchFailed', { error: String(e) }));
+    } finally {
+      setSending(false);
+    }
   };
   return (
     <div data-inbox-composer style={{ flexShrink: 0, padding: 8, display: 'flex', flexDirection: 'column', gap: 6, boxShadow: 'inset 0 1px 0 var(--cth-ink-100)' }}>

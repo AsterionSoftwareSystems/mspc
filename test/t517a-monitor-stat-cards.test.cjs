@@ -159,6 +159,42 @@ const PRE_T517A_SHA256 = '7c47ae10bd1f633eaf8a30edeb1667c887671d9d6756861543f1f1
 
 function reconstructPreT517a(source) {
   let s = source;
+  // R16 (Kelly's review on 3603317, t-588w, newest of all): FloorTab's dispatch()
+  // goes back to its flat, try/catch-less shape (a rejected hive:send used to be
+  // an unhandled rejection; now caught and surfaced via dispatchMsg).
+  s = s.replace(
+    "    try {\n" +
+    "      const res = await window.cth.hiveSend(\n" +
+    "        { to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body: full },\n" +
+    "        'human'\n" +
+    "      );\n" +
+    "      setDispatchText('');\n" +
+    "      setDispatchMsg(res.ok\n" +
+    "        ? suggested\n" +
+    "          ? t('commandCenter.sentToWithSuggestion', { godName, name: suggested.name })\n" +
+    "          : t('commandCenter.sentToMichael', { godName })\n" +
+    "        : t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));\n" +
+    "    } catch (e) {\n" +
+    "      // hive:send's own handler can REJECT the message (see hive.ts) — an invoke\n" +
+    "      // rejection here must still surface, not vanish as an unhandled rejection\n" +
+    "      // (Kelly's review on 3603317, same shape as the Inbox composer's own fix).\n" +
+    "      setDispatchMsg(t('commandCenter.dispatchFailed', { error: String(e) }));\n" +
+    "    }\n" +
+    "    setTimeout(() => setDispatchMsg(null), 4000);\n" +
+    "  };",
+    "    const res = await window.cth.hiveSend(\n" +
+    "      { to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body: full },\n" +
+    "      'human'\n" +
+    "    );\n" +
+    "    setDispatchText('');\n" +
+    "    setDispatchMsg(res.ok\n" +
+    "      ? suggested\n" +
+    "        ? t('commandCenter.sentToWithSuggestion', { godName, name: suggested.name })\n" +
+    "        : t('commandCenter.sentToMichael', { godName })\n" +
+    "      : t('commandCenter.dispatchFailed', { error: res.error ?? '?' }));\n" +
+    "    setTimeout(() => setDispatchMsg(null), 4000);\n" +
+    "  };"
+  );
   // R15 (t-590 review note on this file, newest of all): the model-select fallback
   // word goes back to its old hardcoded English literal (Oscar's t-590 review found
   // it; this file isn't one t-590 itself touches, so it waited for this commit).

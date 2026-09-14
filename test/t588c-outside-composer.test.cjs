@@ -182,15 +182,7 @@ test('InboxComposer: enabled once a live god exists, and typing + clicking send 
 
   // Simulate typing + clicking Send by calling the component's own onChange/
   // onClick handlers straight off the rendered element tree — no assumption
-  // about hook slot order or indices.
-  const findByType = (node, matchFn, out = []) => {
-    if (!node || typeof node !== 'object') return out;
-    if (matchFn(node)) out.push(node);
-    const kids = node.props && node.props.children;
-    const list = Array.isArray(kids) ? kids : [kids];
-    for (const k of list) findByType(k, matchFn, out);
-    return out;
-  };
+  // about hook slot order or indices (findByType is defined once, below).
   const textarea = findByType(tree, (n) => n.type === 'textarea')[0];
   textarea.props.onChange({ target: { value: 'ship the report' } });
   tree = h.render(COMPOSER, { godAgent });
@@ -207,6 +199,72 @@ test('InboxComposer: enabled once a live god exists, and typing + clicking send 
   assert.equal(LAST_HIVE_SEND.msg.subject, 'commandCenter.taskFromHuman');
   assert.equal(LAST_HIVE_SEND.msg.body, 'ship the report');
   assert.equal(LAST_HIVE_SEND.sender, 'human', "sent as 'human', the same sender FloorTab's own dispatch box uses");
+});
+
+const findByType = (node, matchFn, out = []) => {
+  if (!node || typeof node !== 'object') return out;
+  if (matchFn(node)) out.push(node);
+  const kids = node.props && node.props.children;
+  const list = Array.isArray(kids) ? kids : [kids];
+  for (const k of list) findByType(k, matchFn, out);
+  return out;
+};
+
+test("InboxComposer (Kelly's mutant V4, follow-up on 3603317): the Send BUTTON itself is disabled with no god even once text is typed — not just its label/placeholder", () => {
+  const h = statefulHarness();
+  let tree = h.render(COMPOSER, { godAgent: undefined });
+  const textarea = findByType(tree, (n) => n.type === 'textarea')[0];
+  textarea.props.onChange({ target: { value: 'ship the report' } });
+  tree = h.render(COMPOSER, { godAgent: undefined });
+  const html = renderToStaticMarkup(React.createElement(React.Fragment, null, tree));
+  assert.match(html, /<button[^>]*disabled=""/, 'CONTROL for the V4 mutant (dropping !godAgent from the disabled expression): with text present but no god, Send must still be disabled');
+});
+
+test("InboxComposer (Kelly's mutant V6, follow-up on 3603317): the text box empties after a successful send, but keeps the draft (and shows the error) after a failed one", async () => {
+  const godAgent = { id: 'god1', name: 'Michael', character: 'michael', isGod: true };
+
+  global.window = { cth: { hiveSend: async () => ({ ok: true }) } };
+  let h = statefulHarness();
+  let tree = h.render(COMPOSER, { godAgent });
+  let textarea = findByType(tree, (n) => n.type === 'textarea')[0];
+  textarea.props.onChange({ target: { value: 'ship the report' } });
+  tree = h.render(COMPOSER, { godAgent });
+  let button = findByType(tree, (n) => n.type === 'button' || (n.props && n.props.onClick))[0];
+  await button.props.onClick();
+  await flush();
+  let html = renderToStaticMarkup(React.createElement(React.Fragment, null, h.render(COMPOSER, { godAgent })));
+  assert.match(html, /<textarea[^>]*><\/textarea>/, "CONTROL for the V6 mutant (dropping setText('') on success): the box must be empty after a successful send — a non-empty box invites a second send of the same message");
+
+  global.window = { cth: { hiveSend: async () => ({ ok: false, error: 'no route' }) } };
+  h = statefulHarness();
+  tree = h.render(COMPOSER, { godAgent });
+  textarea = findByType(tree, (n) => n.type === 'textarea')[0];
+  textarea.props.onChange({ target: { value: 'ship the report' } });
+  tree = h.render(COMPOSER, { godAgent });
+  button = findByType(tree, (n) => n.type === 'button' || (n.props && n.props.onClick))[0];
+  await button.props.onClick();
+  await flush();
+  html = renderToStaticMarkup(React.createElement(React.Fragment, null, h.render(COMPOSER, { godAgent })));
+  assert.match(html, /<textarea[^>]*>ship the report<\/textarea>/, 'a failed send keeps the draft — nothing to retype');
+  assert.match(html, /commandCenter\.dispatchFailed:\{&quot;error&quot;:&quot;no route&quot;\}/, 'and shows why');
+});
+
+test("InboxComposer: a REJECTED hive:send (Kelly's review on 3603317 — hive.ts's own handler can reject a message) still clears `sending`, shows an error, and never throws unhandled", async () => {
+  global.window = { cth: { hiveSend: async () => { throw new Error('mailbox full'); } } };
+  const godAgent = { id: 'god1', name: 'Michael', character: 'michael', isGod: true };
+  const h = statefulHarness();
+  let tree = h.render(COMPOSER, { godAgent });
+  const textarea = findByType(tree, (n) => n.type === 'textarea')[0];
+  textarea.props.onChange({ target: { value: 'ship the report' } });
+  tree = h.render(COMPOSER, { godAgent });
+
+  const button = findByType(tree, (n) => n.type === 'button' || (n.props && n.props.onClick))[0];
+  await button.props.onClick(); // must not reject the test itself — proves the try/catch is real
+  await flush();
+
+  const html = renderToStaticMarkup(React.createElement(React.Fragment, null, h.render(COMPOSER, { godAgent })));
+  assert.doesNotMatch(html, /<button[^>]*disabled=""/, "sending cleared back to false — the composer is NOT stuck disabled forever");
+  assert.match(html, /commandCenter\.dispatchFailed:\{&quot;error&quot;:&quot;Error: mailbox full&quot;\}/, 'the rejection reaches the visible error, not a silent swallow');
 });
 
 // ── i18n: every key OUTSIDE/the composer actually calls t() with exists ─────

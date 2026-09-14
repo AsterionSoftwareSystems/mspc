@@ -104,6 +104,11 @@ test('dispatch: only a request to god is sent (no card, no worker) — what disp
   assert.doesNotMatch(fn, /hiveAddTask|enqueueMessage|ptyWrite/, 'dispatch writes no card and types into no worker');
 });
 
+test("dispatch: a REJECTED hive:send (Kelly's review on 3603317, t-588w) is caught and surfaced via dispatchMsg, never an unhandled rejection", () => {
+  const fn = body(read(C + 'CommandCenterPanel.tsx'), 'const dispatch = async () => {');
+  assert.match(fn, /try \{[\s\S]*window\.cth\.hiveSend[\s\S]*\} catch \(e\) \{[\s\S]*setDispatchMsg\(t\('commandCenter\.dispatchFailed', \{ error: String\(e\) \}\)\);[\s\S]*\}/);
+});
+
 test('quit: teardownAndQuit stops every terminal and quits without waiting — what warn.effect says', () => {
   const fn = body(read('src/main/index.ts'), 'function teardownAndQuit(): void {');
   assert.match(fn, /ptyManager\.killAll\(\)/);
