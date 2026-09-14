@@ -4292,15 +4292,19 @@ process.stdin.on('end', () => {
   if (!agentId || !sock) { process.exit(0); }
   let kimi = {};
   try { kimi = JSON.parse(data || '{}'); } catch (_) {}
+  // t-392b: kimi 0.43 sends snake_case (hook_event_name, session_id, tool_name...); 0.41 sent camelCase.
+  // Read snake_case first and fall back to camelCase, so both versions reach the HookServer intact
+  // (a missing event name is what silenced the breaker, the session id and the PreToolUse deny).
+  const pick = (snake, camel) => (kimi[snake] !== undefined ? kimi[snake] : kimi[camel]);
   const payload = {
-    hook_event_name: kimi.hookEventName || 'Unknown',
+    hook_event_name: pick('hook_event_name', 'hookEventName') || 'Unknown',
     agent_id: agentId,
-    session_id: kimi.sessionId,
+    session_id: pick('session_id', 'sessionId'),
     cwd: kimi.cwd,
-    tool_name: kimi.toolName,
-    tool_input: kimi.toolInput,
-    tool_response: kimi.toolResponse,
-    stop_hook_active: kimi.stopHookActive,
+    tool_name: pick('tool_name', 'toolName'),
+    tool_input: pick('tool_input', 'toolInput'),
+    tool_response: pick('tool_response', 'toolResponse'),
+    stop_hook_active: pick('stop_hook_active', 'stopHookActive'),
     prompt: kimi.prompt,
     message: kimi.message
   };
