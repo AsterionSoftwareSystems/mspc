@@ -4,7 +4,8 @@ import { request as httpsRequest } from 'node:https';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readConfig } from './config';
-import { DEFAULT_DROP_HTML } from '../shared/releaseDrop';
+import { defaultDropHtml } from '../shared/releaseDrop';
+import { currentMainLanguage } from './i18n';
 import { reduceStatus, clampPercent, isNewer, installerUrl, shouldShowReleaseDrop, type UpdateStatus } from '../shared/updateState';
 import { UPDATES_DISABLED } from '../shared/buildFlags';
 
@@ -456,7 +457,7 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
     const notes = typeof o.notes === 'string'
       ? o.notes
       : o.drop === true
-        ? `<!-- drop -->\n${DEFAULT_DROP_HTML}\n<!-- /drop -->`
+        ? `<!-- drop -->\n${defaultDropHtml(currentMainLanguage())}\n<!-- /drop -->`
         : SIMULATED_NOTES;
     emit(o.state === 'downloaded'
       ? { state: 'downloaded', version, notes }

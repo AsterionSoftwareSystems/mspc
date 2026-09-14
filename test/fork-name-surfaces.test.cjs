@@ -90,8 +90,9 @@ test('the logo alts, the update toast and the release drop name the fork via FOR
     // t-472 moved the line into i18n; the name still comes from FORK_NAME.
     ['src/renderer/src/components/UpdateToast.tsx', "'@shared/fork'",
       ["t('updates.toast.restartHint', { forkName: FORK_NAME })"]],
+    // t-590 moved the dialog label into i18n; the name still comes from FORK_NAME.
     ['src/renderer/src/components/ReleaseDrop.tsx', "'../../../shared/fork'",
-      ["aria-label={`What's new in ${FORK_NAME} ${version}`}", '{FORK_NAME} <span style={{ color: YELLOW }}>']]
+      ["aria-label={t('releaseDrop.dialogAria', { forkName: FORK_NAME, version })}", '{FORK_NAME} <span style={{ color: YELLOW }}>']]
   ]) {
     const src = code(file);
     assert.ok(src.includes(`import { FORK_NAME } from ${imp};`), `${file} must import FORK_NAME`);

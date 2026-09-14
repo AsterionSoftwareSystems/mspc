@@ -173,7 +173,12 @@
     "foundersWallTitle": "在 Founders' Wall 上吗？",
     "foundersWallBody": "免费获得一个月的 Munder Difflin Pro，此后年度套餐享 5 折。仅限前 100 位上榜用户。",
     "seeTheWall": "查看榜单",
-    "joinDiscord": "加入 Discord"
+    "joinDiscord": "加入 Discord",
+    "versionOut": "v{{version}} 已发布",
+    "downloadVersion": "下载 v{{version}}",
+    "downloadTitle": "下载安装程序并自行替换应用。自动更新在下方的“更新”中。",
+    "localLabel": "本地",
+    "localBlurb": "每个智能体都在你的机器上、你的文件夹里、用你自己的密钥运行。不限席位，不按用量计费。"
   },
   "officeTheme": {
     "title": "办公室主题",
@@ -1756,6 +1761,13 @@
       "linux1": "Make the downloaded .AppImage executable (chmod +x) and move it over the one you run now.",
       "linux2": "Quit this app, launch the new AppImage, and pick the same project."
     }
+  },
+  "releaseDrop": {
+    "dialogAria": "{{forkName}} {{version}} 更新内容",
+    "frameTitle": "{{version}} 更新内容",
+    "closeAria": "关闭发布说明",
+    "closeTitle": "关闭 (Esc)",
+    "loading": "加载中"
   },
   "floorBackup": {
     "title": "Floor backup",

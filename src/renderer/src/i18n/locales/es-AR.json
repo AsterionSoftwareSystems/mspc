@@ -173,7 +173,12 @@
     "foundersWallTitle": "¿Estás en el Muro de Fundadores?",
     "foundersWallBody": "Un mes de Munder Difflin Pro gratis, y después 50% de descuento en el plan anual. Para las primeras 100 personas del muro.",
     "seeTheWall": "ver el muro",
-    "joinDiscord": "sumarse al Discord"
+    "joinDiscord": "sumarse al Discord",
+    "versionOut": "salió la v{{version}}",
+    "downloadVersion": "descargar v{{version}}",
+    "downloadTitle": "Descargá el instalador y reemplazá la app vos. La actualización automática está en Actualizaciones, más abajo.",
+    "localLabel": "Local",
+    "localBlurb": "Cada agente corre en tu máquina, en tus carpetas, con tus propias claves. Sin límite de usuarios y sin cobro por uso."
   },
   "officeTheme": {
     "title": "Tema de la oficina",
@@ -1756,6 +1761,13 @@
       "linux1": "Hacé ejecutable el .AppImage que bajaste (chmod +x) y movelo encima del que usás ahora.",
       "linux2": "Cerrá esta app, abrí el AppImage nuevo y elegí el mismo proyecto."
     }
+  },
+  "releaseDrop": {
+    "dialogAria": "Novedades de {{forkName}} {{version}}",
+    "frameTitle": "Novedades de la {{version}}",
+    "closeAria": "Cerrar las notas de la versión",
+    "closeTitle": "Cerrar (Esc)",
+    "loading": "Cargando"
   },
   "floorBackup": {
     "title": "Respaldo del piso",

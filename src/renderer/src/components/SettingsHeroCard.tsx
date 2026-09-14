@@ -75,6 +75,11 @@ export function SettingsHeroCard() {
   }, []);
 
   const PLAN = hero.plan;
+  // The baked plan copy is English. While the remote payload still carries
+  // exactly that default, show it in the UI language; copy edited upstream is
+  // shown as written (it is authored data, and may not be in any locale).
+  const planLabel = PLAN.label === DEFAULT_HERO.plan.label ? t('settingsHero.localLabel') : PLAN.label;
+  const planBlurb = PLAN.blurb === DEFAULT_HERO.plan.blurb ? t('settingsHero.localBlurb') : PLAN.blurb;
   const SPONSOR = hero.sponsor;
 
   /** Re-show the release notes. UpdateToast owns that surface — it holds the
@@ -109,22 +114,22 @@ export function SettingsHeroCard() {
               fontFamily: MONO, fontSize: 9, letterSpacing: '.12em', textTransform: 'uppercase',
               padding: '2px 7px', background: 'var(--cth-mint-light)',
               boxShadow: 'inset 0 0 0 1px var(--cth-mint)', color: INK
-            }}>{PLAN.label}</span>
+            }}>{planLabel}</span>
             {pending && (
               <>
                 <span style={{ flex: 1 }} />
                 <span style={{ fontFamily: MONO, fontSize: 11, color: 'var(--cth-ink-700)' }}>
-                  v{pending} is out
+                  {t('settingsHero.versionOut', { version: pending })}
                 </span>
                 <PixelButton variant="primary" size="sm" onClick={downloadManually}
-                  title="Download the installer and replace the app yourself. Auto-update is in Updates below.">
-                  download v{pending}
+                  title={t('settingsHero.downloadTitle')}>
+                  {t('settingsHero.downloadVersion', { version: pending })}
                 </PixelButton>
               </>
             )}
           </div>
           <div style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.5, color: 'var(--cth-ink-700)', maxWidth: '64ch' }}>
-            {PLAN.blurb}
+            {planBlurb}
           </div>
         </div>
 

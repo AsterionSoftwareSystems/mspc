@@ -77,9 +77,11 @@ test('fork build: our name in the header, the plan chip and tagline kept, no ad 
   assert.equal(FORK_NAME, 'Michael Scott Paper Company');
   assert.ok(out.includes('>Michael Scott Paper Company</span>'), 'the header names the fork');
   assert.ok(!/MUNDER DIFFLIN/i.test(out), 'no upstream name left anywhere in the card');
-  // Kept exactly as they were.
-  assert.ok(out.includes('>Local</span>'), 'the plan chip stays');
-  assert.ok(out.includes('Every agent runs on your machine, in your folders, under your own keys.'), 'the tagline stays');
+  // Kept exactly as they were. (t-590: the baked plan chip + tagline render through
+  // i18n while the remote payload is the default; this stub's t() returns the key, and
+  // t590-release-drop-i18n pins en.settingsHero.localLabel/localBlurb to DEFAULT_HERO.)
+  assert.ok(out.includes('>settingsHero.localLabel</span>'), 'the plan chip stays');
+  assert.ok(out.includes('settingsHero.localBlurb'), 'the tagline stays');
   for (const p of PROMO) assert.ok(!out.includes(p), `still renders: ${p}`);
   assert.ok(!out.includes('<button'), 'no upstream button survives in the card');
 });

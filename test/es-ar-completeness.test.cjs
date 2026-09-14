@@ -83,6 +83,7 @@ const ALLOWED_IDENTICAL = new Set([
   'settings.connections.url',
   'settings.nav.general',
   'settings.voice.freeFlow',
+  'settingsHero.localLabel',
   'setupPanel.docs',
   'sidebar.git',
   'sidebar.terminal',

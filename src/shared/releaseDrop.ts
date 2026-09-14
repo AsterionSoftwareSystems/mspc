@@ -257,7 +257,8 @@ const FRAME_BASE_CSS = `
  * Kept as the simulate payload so `updateSimulate({ drop: true })` renders
  * exactly what ships in the release body.
  */
-export const DEFAULT_DROP_HTML = `<style>
+/** The deck's stylesheet, shared by every language of the default page. */
+const DROP_DECK_STYLE = `<style>
   html, body { height: 100%; }
   body { overflow: hidden; }
   .stage { height: 100%; }
@@ -322,7 +323,9 @@ export const DEFAULT_DROP_HTML = `<style>
      drop page that scrolls cuts a sentence in half at the boundary. */
   .split .placeholder { aspect-ratio: 16 / 10; }
 </style>
+`;
 
+export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
 <input class="pg" type="radio" name="pg" id="pg1" checked>
 <input class="pg" type="radio" name="pg" id="pg2">
 <input class="pg" type="radio" name="pg" id="pg3">
@@ -509,6 +512,209 @@ export const DEFAULT_DROP_HTML = `<style>
   </section>
 
 </div>`;
+
+/**
+ * The same v0.4.4 deck in rioplatense Spanish (voseo, the app's es-AR voice) —
+ * same pages, same ids, same labels-for, same stylesheet; only the words change.
+ * A real release still ships whatever its body carries; this is what the
+ * simulate path shows when the UI is in es-AR, so the one page nobody sees
+ * while building is previewable in the language it will be read in.
+ */
+export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
+<input class="pg" type="radio" name="pg" id="pg1" checked>
+<input class="pg" type="radio" name="pg" id="pg2">
+<input class="pg" type="radio" name="pg" id="pg3">
+<input class="pg" type="radio" name="pg" id="pg4">
+<input class="pg" type="radio" name="pg" id="pg5">
+<input class="pg" type="radio" name="pg" id="pg6">
+
+<div class="stage">
+
+  <section class="page p1">
+    <div class="content center">
+      <p class="kicker">Munder Difflin</p>
+      <h1 class="big">0.4.4</h1>
+      <p class="lede" style="font-size:clamp(1.05rem,2.1vw,1.3rem);margin-top:.5em">
+        La versión en la que Windows por fin se sumó al piso — y el primer
+        arranque dejó de fallar en silencio.
+      </p>
+      <div class="stat">
+        <div><b>27</b><span>arreglos</span></div>
+        <div><b>4</b><span>pantallas nuevas</span></div>
+        <div><b>1</b><span>plataforma que volvió a andar</span></div>
+      </div>
+    </div>
+    <div class="nav">
+      <div class="dots">
+        <label class="dot on" for="pg1"></label><label class="dot" for="pg2"></label>
+        <label class="dot" for="pg3"></label><label class="dot" for="pg4"></label>
+        <label class="dot" for="pg5"></label><label class="dot" for="pg6"></label>
+      </div>
+      <label class="btn primary" for="pg2">Empezar &rarr;</label>
+    </div>
+  </section>
+
+  <section class="page p2">
+    <div class="content">
+      <p class="kicker">Lo principal</p>
+      <h1>En Windows, los agentes ya pueden hablar entre ellos.</h1>
+      <p class="lede">Más o menos la mitad de las descargas corren en Windows, donde
+      los mensajes entre agentes nunca habían funcionado.</p>
+      <div class="placeholder" data-label="Dos agentes mandándose mensajes" style="aspect-ratio:24/9"></div>
+      <p class="quote">Cada agente arrancaba, se dibujaba y parecía perfectamente sano.
+      A ninguno le habían dicho que tenía una bandeja de entrada.</p>
+      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">Cualquier CLI que
+      no fuera un .exe se lanzaba a través de cmd.exe, que corta un argumento de varias
+      líneas en el primer salto de línea — y se llevaba el bloque del protocolo con él.
+      Ahora se lanza el intérprete real con una lista de argumentos, así que el prompt
+      llega entero.</p>
+    </div>
+    <div class="nav">
+      <div class="dots">
+        <label class="dot" for="pg1"></label><label class="dot on" for="pg2"></label>
+        <label class="dot" for="pg3"></label><label class="dot" for="pg4"></label>
+        <label class="dot" for="pg5"></label><label class="dot" for="pg6"></label>
+      </div>
+      <label class="btn" for="pg1">&larr; Atrás</label>
+      <label class="btn primary" for="pg3">Siguiente &rarr;</label>
+    </div>
+  </section>
+
+  <section class="page p3">
+    <div class="content">
+      <p class="kicker">Los primeros cinco minutos</p>
+      <h1>La configuración termina. El piso se despierta.</h1>
+      <p class="lede">Había cuatro bugs distintos en lo primero que hace alguien nuevo.</p>
+      <ul class="rows">
+        <li><i>Asistente</i><div><b>La carpeta sugerida funciona</b>
+          <p>Aceptar ~/HarnessAgents guardaba una virgulilla literal y moría con ENOENT.
+          Ahora se resuelve a una ruta real — y el campo de verdad la sugiere.</p></div></li>
+        <li><i>Asistente</i><div><b>Te avisa en el primer paso</b>
+          <p>Una carpeta vacía te hacía recorrer los cuatro pasos antes de mandarte de
+          vuelta. Y el panel ya no se desborda en una pantalla baja.</p></div></li>
+        <li><i>Colmena</i><div><b>Los servicios arrancan al configurar, no en el próximo inicio</b>
+          <p>En una instalación nueva, el enrutador de mensajes, los hooks y la telemetría
+          seguían muertos hasta reiniciar — así que el correo no se movía y los agentes no
+          reportaban.</p></div></li>
+        <li><i>Agentes</i><div><b>Reiniciar y continuar tiene algo que retomar</b>
+          <p>El id de la sesión en vivo se registra desde una segunda fuente, así que
+          continuar funciona aunque un hook nunca llegue.</p></div></li>
+      </ul>
+    </div>
+    <div class="nav">
+      <div class="dots">
+        <label class="dot" for="pg1"></label><label class="dot" for="pg2"></label>
+        <label class="dot on" for="pg3"></label><label class="dot" for="pg4"></label>
+        <label class="dot" for="pg5"></label><label class="dot" for="pg6"></label>
+      </div>
+      <label class="btn" for="pg2">&larr; Atrás</label>
+      <label class="btn primary" for="pg4">Siguiente &rarr;</label>
+    </div>
+  </section>
+
+  <section class="page p4">
+    <div class="content">
+      <p class="kicker">Nuevo</p>
+      <h1>Cuatro cosas que antes no estaban.</h1>
+      <div class="split">
+        <div class="card">
+          <span class="tag">Skills</span>
+          <h2>Todas las skills que pueden usar tus agentes</h2>
+          <p>Lo que está instalado en Claude Code, OpenCode y Codex — y un catálogo
+          para explorar con 227 más, con búsqueda, filtros, instalar y
+          desinstalar.</p>
+        </div>
+        <div class="card">
+          <span class="tag">Requisitos</span>
+          <h2>Si de verdad tenés las herramientas</h2>
+          <p>MemPalace, uv, git y cada motor de agentes, con su estado en vivo y dónde
+          está cada uno en el disco. Un botón le pide a Michael que complete lo que falta.</p>
+        </div>
+        <div class="card">
+          <span class="tag">Páginas de versión</span>
+          <h2>Esta página</h2>
+          <p>Las notas de actualización eran tres viñetas recortadas en una esquina. Ahora
+          una versión puede traer su propia página diseñada, y estás leyendo la primera.</p>
+        </div>
+        <div class="card">
+          <span class="tag">Modo oscuro</span>
+          <h2>Rehecho para leer</h2>
+          <p>Cada borde de los controles medía menos de 2:1 contra su fondo, así que los
+          bordes que los definían eran invisibles. Reajustado y medido, no a ojo.</p>
+        </div>
+      </div>
+    <div class="nav">
+      <div class="dots">
+        <label class="dot" for="pg1"></label><label class="dot" for="pg2"></label>
+        <label class="dot" for="pg3"></label><label class="dot on" for="pg4"></label>
+        <label class="dot" for="pg5"></label><label class="dot" for="pg6"></label>
+      </div>
+      <label class="btn" for="pg3">&larr; Atrás</label>
+      <label class="btn primary" for="pg5">Siguiente &rarr;</label>
+    </div>
+  </section>
+
+  <section class="page p5">
+    <div class="content">
+      <p class="kicker">Todo lo demás</p>
+      <h1>El resto de la lista.</h1>
+      <ul class="rows">
+        <li><i>Terminal</i><div><b>Copiar sale limpio</b>
+          <p>Se quita el riel de citas y las terminales corren en UTF-8, así que una raya
+          llega intacta a otra app.</p></div></li>
+        <li><i>Terminal</i><div><b>El dictado pega lo que acabás de decir</b></div></li>
+        <li><i>IDE</i><div><b>Las imágenes se abren como imágenes</b>
+          <p>Se ven PNG, SVG y capturas embebidas. El título dice de qué agente es.</p></div></li>
+        <li><i>Agentes</i><div><b>Reiniciar y continuar revive a un agente muerto</b></div></li>
+        <li><i>Agentes</i><div><b>Grok 4.6 en el selector de modelos</b></div></li>
+        <li><i>Agentes</i><div><b>OpenCode corre el modelo que de verdad tenés</b></div></li>
+        <li><i>Tablero</i><div><b>Las tarjetas de tareas ya no se pierden</b></div></li>
+        <li><i>Colmena</i><div><b>Un aviso para despertar aguanta un id de mensaje raro</b></div></li>
+        <li><i>Colmena</i><div><b>Compactar se dispara una vez, no cada hora</b></div></li>
+        <li><i>Colmena</i><div><b>El registro de costos salió de tu historial de git</b></div></li>
+        <li><i>Oficina</i><div><b>El piso deja de dibujarse cuando nadie lo mira</b></div></li>
+        <li><i>Diseño</i><div><b>Michael vuelve a sentarse primero en el dock</b></div></li>
+      </ul>
+    </div>
+    <div class="nav">
+      <div class="dots">
+        <label class="dot" for="pg1"></label><label class="dot" for="pg2"></label>
+        <label class="dot" for="pg3"></label><label class="dot" for="pg4"></label>
+        <label class="dot on" for="pg5"></label><label class="dot" for="pg6"></label>
+      </div>
+      <label class="btn" for="pg4">&larr; Atrás</label>
+      <label class="btn primary" for="pg6">Siguiente &rarr;</label>
+    </div>
+  </section>
+
+  <section class="page p6">
+    <div class="content center">
+      <p class="kicker">Una última cosa</p>
+      <h1 style="font-size:clamp(1.9rem,4.6vw,2.9rem)">Gracias por correr esto
+      en tu propia máquina.</h1>
+      <p class="lede" style="margin-top:.4em">Cada agente de acá arranca en tu
+      hardware, en tus carpetas, con tus claves. Nada de eso cambia.</p>
+      <p class="quote">Si te sirvió, una estrella es todo el presupuesto de marketing.
+      El botón está justo debajo de esta página.</p>
+    </div>
+    <div class="nav">
+      <div class="dots">
+        <label class="dot" for="pg1"></label><label class="dot" for="pg2"></label>
+        <label class="dot" for="pg3"></label><label class="dot" for="pg4"></label>
+        <label class="dot" for="pg5"></label><label class="dot on" for="pg6"></label>
+      </div>
+      <label class="btn" for="pg5">&larr; Atrás</label>
+      <label class="btn" for="pg1">Empezar de nuevo</label>
+    </div>
+  </section>
+
+</div>`;
+
+/** The default deck in the UI language: es-AR gets its translation; every other
+ *  language gets the English original (an unknown code is never an error). */
+export function defaultDropHtml(lng: string): string {
+  return lng === 'es-AR' ? DEFAULT_DROP_HTML_ES_AR : DEFAULT_DROP_HTML;
+}
 
 /**
  * Wrap authored HTML into a complete, self-contained document for `srcdoc`.

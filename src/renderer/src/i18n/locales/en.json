@@ -173,7 +173,12 @@
     "foundersWallTitle": "On the Founders' Wall?",
     "foundersWallBody": "A month of Munder Difflin Pro free, then 50% off the annual plan. For the first 100 people on the wall.",
     "seeTheWall": "see the wall",
-    "joinDiscord": "join Discord"
+    "joinDiscord": "join Discord",
+    "versionOut": "v{{version}} is out",
+    "downloadVersion": "download v{{version}}",
+    "downloadTitle": "Download the installer and replace the app yourself. Auto-update is in Updates below.",
+    "localLabel": "Local",
+    "localBlurb": "Every agent runs on your machine, in your folders, under your own keys. No seat limit, nothing metered."
   },
   "officeTheme": {
     "title": "Office Theme",
@@ -1756,6 +1761,13 @@
       "linux1": "Make the downloaded .AppImage executable (chmod +x) and move it over the one you run now.",
       "linux2": "Quit this app, launch the new AppImage, and pick the same project."
     }
+  },
+  "releaseDrop": {
+    "dialogAria": "What's new in {{forkName}} {{version}}",
+    "frameTitle": "What's new in {{version}}",
+    "closeAria": "Close release notes",
+    "closeTitle": "Close (Esc)",
+    "loading": "Loading"
   },
   "floorBackup": {
     "title": "Floor backup",

@@ -173,7 +173,12 @@
     "foundersWallTitle": "على حائط المؤسِّسين؟",
     "foundersWallBody": "شهر مجاني من Munder Difflin Pro، ثم خصم 50% على الخطة السنوية. لأول 100 شخص على الحائط.",
     "seeTheWall": "شاهد الحائط",
-    "joinDiscord": "انضم إلى Discord"
+    "joinDiscord": "انضم إلى Discord",
+    "versionOut": "صدر الإصدار v{{version}}",
+    "downloadVersion": "تنزيل v{{version}}",
+    "downloadTitle": "نزّل المثبّت واستبدل التطبيق بنفسك. التحديث التلقائي موجود في قسم التحديثات أدناه.",
+    "localLabel": "محلي",
+    "localBlurb": "يعمل كل وكيل على جهازك، في مجلداتك، وبمفاتيحك الخاصة. بلا حدّ للمقاعد، ولا شيء يُحتسب بالاستهلاك."
   },
   "officeTheme": {
     "title": "سِمة المكتب",
@@ -1756,6 +1761,13 @@
       "linux1": "Make the downloaded .AppImage executable (chmod +x) and move it over the one you run now.",
       "linux2": "Quit this app, launch the new AppImage, and pick the same project."
     }
+  },
+  "releaseDrop": {
+    "dialogAria": "ما الجديد في {{forkName}} {{version}}",
+    "frameTitle": "ما الجديد في {{version}}",
+    "closeAria": "إغلاق ملاحظات الإصدار",
+    "closeTitle": "إغلاق (Esc)",
+    "loading": "جارٍ التحميل"
   },
   "floorBackup": {
     "title": "Floor backup",
