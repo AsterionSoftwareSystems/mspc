@@ -143,8 +143,9 @@ test('AgentCard: accountLabel rides the existing context line, not a new row', (
 
 test('AgentStrip: the label comes from the shared agentAccountLabel helper, not a re-inlined lookup', () => {
   const src = read(STRIP);
-  assert.match(src, /import \{ agentAccountLabel \} from '@shared\/claudeProfiles';/);
-  assert.match(src, /accountLabel=\{agentAccountLabel\(a, config\)\}/);
+  // t-590 S16: the shared lookup, wrapped at the renderer so a default label speaks the UI language
+  assert.match(src, /import \{ shownAgentAccountLabel \} from '@\/i18n\/shownAccountLabel';/);
+  assert.match(src, /accountLabel=\{shownAgentAccountLabel\(a, config, t\)\}/);
 });
 
 // ── t-481 follow-up (god, 2026-09-11T19-22Z): the same subtle label on focus
@@ -155,8 +156,9 @@ const FST = 'src/renderer/src/components/FullscreenTerminal.tsx';
 
 test('FullscreenTerminal: SidebarRow also uses the shared agentAccountLabel helper', () => {
   const src = read(FST);
-  assert.match(src, /import \{ agentAccountLabel \} from '@shared\/claudeProfiles';/);
-  const calls = src.match(/accountLabel=\{agentAccountLabel\(a, config\)\}/g) ?? [];
+  // t-590 S16: the shared lookup, wrapped at the renderer so a default label speaks the UI language
+  assert.match(src, /import \{ shownAgentAccountLabel \} from '@\/i18n\/shownAccountLabel';/);
+  const calls = src.match(/accountLabel=\{shownAgentAccountLabel\(a, config, t\)\}/g) ?? [];
   assert.equal(calls.length, 2, 'both SidebarRow call sites (gods + repo groups) must pass it');
 });
 
@@ -211,8 +213,8 @@ test('ClaudeAccountsSettings: addAccount starts login on the NEWLY created profi
   const src = read(SETTINGS_CMP);
   const i = src.indexOf('const addAccount = async () => {');
   const body = src.slice(i, src.indexOf('\n  };', i));
-  // t-590 S14: the label is the add response's own, worded in the UI language (shownLabel)
-  assert.match(body, /startLogin\(res\.profile\.id, shownLabel\(res\.profile, t\)\)/,
+  // t-590 S14: the label is the add response's own, worded in the UI language (shownAccountLabel, S16)
+  assert.match(body, /startLogin\(res\.profile\.id, shownAccountLabel\(res\.profile, t\)\)/,
     "must use res.profile (the add response), not something stale from before the add");
 });
 

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { keepLegacyWrapper } from '@shared/claudeProfiles';
+import { shownAccountLabel } from '@/i18n/shownAccountLabel';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -1066,7 +1067,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                   opacity: claudeProfiles.length === 0 ? 0.6 : 1
                                 }}
                               >
-                                {p.label}
+                                {shownAccountLabel(p, tr)}
                               </button>
                             );
                           })}

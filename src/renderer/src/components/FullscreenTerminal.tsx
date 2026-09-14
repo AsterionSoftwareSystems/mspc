@@ -31,7 +31,7 @@ import { useAppTheme, toggleAppTheme } from '@/design/theme';
 import type { HarnessConfig } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
 import { FORK_NAME } from '@shared/fork';
-import { agentAccountLabel } from '@shared/claudeProfiles';
+import { shownAgentAccountLabel } from '@/i18n/shownAccountLabel';
 
 /** Roster rail width. A fixed 232px is right on a 14" laptop but reads as a
  *  sliver on a 27" display, where names truncate for no reason — so it tracks
@@ -766,7 +766,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                 onEdit={a.isGod ? undefined : () => setEditAgentId(a.id)}
                 drag={drag}
                 scale={scale}
-                accountLabel={agentAccountLabel(a, config)}
+                accountLabel={shownAgentAccountLabel(a, config, t)}
               />
             ))}
             {groups.map(([repoKey, { label, members }]) => (
@@ -810,7 +810,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                     onEdit={a.isGod ? undefined : () => setEditAgentId(a.id)}
                     drag={drag}
                     scale={scale}
-                    accountLabel={agentAccountLabel(a, config)}
+                    accountLabel={shownAgentAccountLabel(a, config, t)}
                   />
                 ))}
               </div>
@@ -1041,7 +1041,7 @@ function SidebarRow({
   drag: RowDrag;
   scale: ReturnType<typeof rosterScale>;
   /** Claude account (t-481 follow-up), already resolved by the caller via
-   *  agentAccountLabel — undefined for the default/unset account, so this
+   *  shownAgentAccountLabel (in the UI language, t-590 S16) — undefined for the default/unset account, so this
    *  row looks exactly as it did before the feature existed. */
   accountLabel?: string;
 }) {

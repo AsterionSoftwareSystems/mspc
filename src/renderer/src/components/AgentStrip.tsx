@@ -6,7 +6,7 @@ import { Icon } from './Icon';
 import { useStore, type Agent } from '@/store/store';
 import { whenVisible } from '@/hooks/whenVisible';
 import { type HarnessConfig } from '@/store/config';
-import { agentAccountLabel } from '@shared/claudeProfiles';
+import { shownAgentAccountLabel } from '@/i18n/shownAccountLabel';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
 import { useRtl } from '@/i18n/useDirection';
 import { displayCaption } from '@/i18n/captions';
@@ -171,7 +171,7 @@ export function AgentStrip({ config, orientation = 'horizontal' }: AgentStripPro
             // Subtle account badge (t-480): only when this agent is on a
             // NAMED, non-default account — an unset `account` or a config
             // with no claudeProfiles yields undefined here, same as today.
-            accountLabel={agentAccountLabel(a, config)}
+            accountLabel={shownAgentAccountLabel(a, config, t)}
           />
           {/* The note itself lives INSIDE the card (its own row above the gauge).
               This is the transient EDITOR: a fixed popover ABOVE the card —

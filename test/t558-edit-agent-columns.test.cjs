@@ -46,6 +46,7 @@ const STUBS = {
   react: REACT,
   'react-i18next': { useTranslation: () => ({ t: (k) => k }) },
   '@shared/claudeProfiles': { keepLegacyWrapper: (_old, next) => next, accountChangeStartsNewSession: () => false },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label, shownAgentAccountLabel: () => null }, // t-590 S16
   './PixelPanel': { PixelPanel: (p) => React.createElement('section', { 'data-title': p.title }, p.children) },
   './PixelButton': { PixelButton: (p) => React.createElement('button', { onClick: p.onClick, 'data-variant': p.variant }, p.children) },
   './SpritePortrait': { SpritePortrait: () => null },

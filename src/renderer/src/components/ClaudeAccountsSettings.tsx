@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
-import i18n, { LANGUAGES } from '@/i18n';
-import { accountLabel } from '@/i18n/accountLabel';
+import { shownAccountLabel } from '@/i18n/shownAccountLabel';
 import { PixelButton } from './PixelButton';
 import { PtyTerminalView } from './PtyTerminalView';
 import { disposeTerminal } from './terminalPool';
@@ -11,11 +9,6 @@ import { planAccountKey } from '@shared/providerPlans';
 import { PlanSelect, savePlan } from './PlanSelect';
 import type { ClaudeProfilesListing, LoginState } from '../../../preload';
 import { useAppSkin } from '@/design/skin';
-
-/** t-590 S14: a default account label in the UI language (see i18n/accountLabel.ts). */
-function shownLabel(p: { id: string; label: string }, t: TFunction): string {
-  return accountLabel(p, t, (n) => LANGUAGES.map((l) => i18n.getFixedT(l.code)('mainUi.accountN', { n })));
-}
 
 /**
  * Claude accounts (t-480, design t-478 by Jim, decisions approved by Nicolás).
@@ -132,7 +125,7 @@ export function ClaudeAccountsSettings({ config }: { config: HarnessConfig }) {
       const res = await window.cth.claudeProfilesAdd({});
       if (!res.ok) { setError(res.error); return; }
       await refresh();
-      await startLogin(res.profile.id, shownLabel(res.profile, t));
+      await startLogin(res.profile.id, shownAccountLabel(res.profile, t));
     } finally {
       setBusy(false);
     }
@@ -206,13 +199,13 @@ export function ClaudeAccountsSettings({ config }: { config: HarnessConfig }) {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ flex: 1, fontSize: 13, color: 'var(--cth-ink-900)' }}>
-                  {shownLabel(p, t)}{p.isDefault ? ` (${t('settings.claudeAccounts.isDefault')})` : ''}
+                  {shownAccountLabel(p, t)}{p.isDefault ? ` (${t('settings.claudeAccounts.isDefault')})` : ''}
                 </span>
                 <span style={loginBadgeStyle(p.login)}>{t(`settings.claudeAccounts.login.${p.login}`)}</span>
                 <PlanSelect provider="claude" planKey={planAccountKey('claude', p.id)} plans={plans} onChange={(k, id) => void choosePlan(k, id)} />
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(p.id, shownLabel(p, t))}>
+                <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(p.id, shownAccountLabel(p, t))}>
                   {t('settings.claudeAccounts.login.action')}
                 </PixelButton>
                 {!p.isDefault && (

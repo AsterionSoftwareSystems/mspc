@@ -150,6 +150,7 @@ const STUBS = {
   '@shared/imeGuard': { isComposingKey: () => false },
   '@shared/fork': { FORK_NAME: 'MSPC' },
   '@shared/claudeProfiles': { agentAccountLabel: () => null },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label, shownAgentAccountLabel: () => null }, // t-590 S16
   '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character },
   '@/scene/office/portraitArt': { PORTRAIT_W: 16 },
   '@/realtime/CostHud': { CostHud: nothing },

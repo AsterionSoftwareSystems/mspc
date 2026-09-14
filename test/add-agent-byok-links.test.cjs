@@ -57,6 +57,7 @@ const STUBS = {
   '@shared/hireQueue': { hireQueueProgress: () => ({}) },
   // t-480: pure, no side effects — the REAL module, not a stand-in.
   '@shared/claudeProfiles': require('./load-ts.cjs')('src/shared/claudeProfiles.ts'),
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label, shownAgentAccountLabel: () => null }, // t-590 S16
   '@shared/mcpCatalog': { MCP_CATALOG: [] },
   '@shared/ossModels': {
     OSS_LOCAL_PICKS: [], OSS_PROVIDER_PICKS: [], localSlugFor: () => undefined,

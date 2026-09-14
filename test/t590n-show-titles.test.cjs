@@ -19,7 +19,7 @@ const TITLES = {
   "friends": {
     "en": "Friends",
     "es-AR": "Friends",
-    "ar": "أصدقاء",
+    "ar": "فريندز",
     "zh-CN": "老友记"
   },
   "brooklyn99": {
@@ -36,7 +36,7 @@ const TITLES = {
   },
   "got": {
     "en": "Game of Thrones",
-    "es-AR": "El juego de tronos",
+    "es-AR": "Juego de tronos",
     "ar": "صراع العروش",
     "zh-CN": "权力的游戏"
   },

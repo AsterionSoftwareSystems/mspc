@@ -292,6 +292,7 @@ const FT_STUBS = Object.assign({}, COMMON, {
   '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
   '@shared/fork': { FORK_NAME: 'MSPC' },
   '@shared/claudeProfiles': { agentAccountLabel: () => null },
+  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label, shownAgentAccountLabel: () => null }, // t-590 S16
   '@/scene/office/portraitArt': { PORTRAIT_W: 16 },
   '@/realtime/CostHud': { CostHud: nothing },
   './terminalFontSize': { useTerminalFontSize: () => 13 },

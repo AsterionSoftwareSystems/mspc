@@ -46,10 +46,60 @@ test('a label the user typed, or one that does not match its own number, is show
   assert.equal(accountLabel({ id: 'cuenta-5', label: '' }, en, variants), en('mainUi.accountN', { n: 5 }), 'an empty label shows the default');
 });
 
-test('the Accounts list shows every Claude account label through accountLabel', () => {
-  const src = read('src/renderer/src/components/ClaudeAccountsSettings.tsx');
-  assert.equal((src.match(/shownLabel\(/g) ?? []).length, 4, 'the helper and its 3 uses: the row, and the two login starts');
-  assert.doesNotMatch(src, /\{p\.label\}/, 'a row renders the stored label raw');
-  assert.doesNotMatch(src, /startLogin\([^)]*\.label\)/, 'a login starts with the stored label raw');
-  assert.ok(src.includes("i18n.getFixedT(l.code)('mainUi.accountN', { n })"), 'every locale’s default wording is known');
+test('the agent card shows a default account label in the UI language (t-590q)', () => {
+  // The agent card's label is shownAgentAccountLabel(a, config, t) (AgentStrip -> AgentCard's info line).
+  // Run the real module: @/i18n answers with each locale's own wording, the shared lookup and accountLabel are real.
+  const tsc = require('typescript');
+  const js = tsc.transpileModule(read('src/renderer/src/i18n/shownAccountLabel.ts'), {
+    compilerOptions: { module: tsc.ModuleKind.CommonJS, target: tsc.ScriptTarget.ES2022, esModuleInterop: true }
+  }).outputText;
+  const deps = {
+    '@/i18n': { __esModule: true, default: { getFixedT: (c) => tFor(c) }, LANGUAGES: CODES.map((code) => ({ code })) },
+    '@shared/claudeProfiles': loadTs('src/shared/claudeProfiles.ts'),
+    './accountLabel': loadTs('src/renderer/src/i18n/accountLabel.ts')
+  };
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', js)(mod, mod.exports, (r) => {
+    if (!(r in deps)) throw new Error(`unexpected import ${r}`);
+    return deps[r];
+  });
+  const { shownAgentAccountLabel } = mod.exports;
+  const cfg = { claudeProfiles: [
+    { id: 'cuenta-2', label: 'Cuenta 2', configDir: '/home/u/.claude-alt' },
+    { id: 'cuenta-3', label: 'Trabajo', configDir: '/home/u/.claude-3' }
+  ] };
+  assert.notEqual(tFor('en')('mainUi.accountN', { n: 2 }), 'Cuenta 2', 'control: the English default differs from the stored one');
+  for (const ui of CODES) {
+    assert.equal(shownAgentAccountLabel({ account: 'cuenta-2' }, cfg, tFor(ui)), tFor(ui)('mainUi.accountN', { n: 2 }), `UI in ${ui}`);
+  }
+  assert.equal(shownAgentAccountLabel({ account: 'cuenta-3' }, cfg, tFor('en')), 'Trabajo', 'a typed label is shown as written');
+  for (const [agent, c] of [[{}, cfg], [{ account: 'gone' }, cfg], [{ account: 'cuenta-2' }, null]]) {
+    assert.equal(shownAgentAccountLabel(agent, c, tFor('en')), undefined, 'nothing to show stays nothing');
+  }
+});
+
+test('every surface that shows a Claude account label goes through the renderer helper (t-590 S16)', () => {
+  // Kelly's review of S14: the agent cards (AgentStrip -> AgentCard's info line), focus mode's roster
+  // (FullscreenTerminal's SidebarRow, twice) and the Add/Edit Agent pickers showed the frozen stored label too.
+  const helper = read('src/renderer/src/i18n/shownAccountLabel.ts');
+  assert.ok(helper.includes("i18n.getFixedT(l.code)('mainUi.accountN', { n })"), 'every locale’s default wording is known');
+  assert.match(helper, /agentAccountLabel\(agent, cfg\)/, 'the agent surfaces reuse the shared lookup, not a copy of it');
+  assert.doesNotMatch(read('src/shared/claudeProfiles.ts'), /i18n/, 'src/shared stays free of i18n');
+  const C = (f) => read(`src/renderer/src/components/${f}.tsx`);
+  const cas = C('ClaudeAccountsSettings');
+  assert.equal((cas.match(/shownAccountLabel\(/g) ?? []).length, 3, 'the row and the two login starts');
+  assert.doesNotMatch(cas, /\{p\.label\}/, 'a row renders the stored label raw');
+  assert.doesNotMatch(cas, /startLogin\([^)]*\.label\)/, 'a login starts with the stored label raw');
+  for (const [f, n] of [['AgentStrip', 1], ['FullscreenTerminal', 2]]) {
+    assert.equal((C(f).match(/accountLabel=\{shownAgentAccountLabel\(a, config, t\)\}/g) ?? []).length, n, f);
+    assert.doesNotMatch(C(f), /agentAccountLabel\(a, config\)/, `${f} shows the stored label raw`);
+  }
+  for (const [f, tn] of [['AddAgentModal', 'tr'], ['EditAgentModal', 't']]) {
+    const src = C(f);
+    const i = src.indexOf(`${tn}('addAgent.accountDefault')`);
+    assert.ok(i >= 0, f);
+    const row = src.slice(i, src.indexOf('</Row>', i));
+    assert.ok(row.includes(`{shownAccountLabel(p, ${tn})}`), `${f}: the account picker shows the label in the UI language`);
+    assert.ok(!row.includes('{p.label}'), `${f}: the account picker renders a stored label raw`);
+  }
 });
