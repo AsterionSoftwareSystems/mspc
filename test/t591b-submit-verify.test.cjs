@@ -633,3 +633,51 @@ test('t-591b: settleDraft with no draft only clears the pending mark (idempotent
   assert.equal(s.automationPending, undefined, 'a turn was taken: the pending mark drops');
   assert.equal(s.lateSubmittedId, undefined, 'but nothing is queued for a late ack when there was no draft');
 });
+
+// ── t-593f (Kelly's BLOCK on ce181cb): a verified OWN slash retries only while the box
+// still shows it — never a blind Enter onto an empty box or a person's half-typed text ──
+// A verified slash is never hook-verified (submitted() never true), so the retry loop must
+// re-read the box each time and stop the moment our command has left the prompt.
+function slashTui(boxAfter) {
+  const t = { writes: [], enters: 0 };
+  t.io = {
+    write(d) { t.writes.push(d); if (d === '\r') t.enters++; return { ok: true }; },
+    sleep: async () => {},
+    submitted: () => false,                 // a slash command fires no UserPromptSubmit hook
+    screen: () => 'a plain input prompt',   // no menu / dialog
+    // '' before the text is typed (empty prompt, so nothing blocks); `boxAfter` once it is.
+    promptBlock: () => (t.writes.some((w) => w !== '\r') ? boxAfter : '')
+  };
+  return t;
+}
+const SLASH = '/remote-control Michael';
+
+test('t-593f (A): our slash ran and the box is now EMPTY -> no extra Enter, outcome unverified', async () => {
+  const t = slashTui('');
+  const r = await SV.typeAndSubmit(t.io, SLASH);
+  assert.deepEqual(r, { outcome: 'unverified', enters: 1 });
+  assert.deepEqual(t.writes, [SLASH, '\r'], 'the command + ONE Enter — no blind retry onto the empty box');
+});
+
+test('t-593f (B): our slash ran and a PERSON is now typing -> their text is never submitted', async () => {
+  const t = slashTui('can you check the failing build');
+  const r = await SV.typeAndSubmit(t.io, SLASH);
+  assert.equal(r.outcome, 'unverified');
+  assert.equal(r.enters, 1);
+  assert.deepEqual(t.writes, [SLASH, '\r'], "no retry Enter fires onto the person's half-typed line");
+});
+
+test('t-593f (C): the Enter was absorbed and our slash is STILL in the box -> the retry fires (Bug 1 keeps working)', async () => {
+  const t = slashTui(SLASH); // still on the prompt, exactly our command
+  const r = await SV.typeAndSubmit(t.io, SLASH);
+  assert.equal(r.outcome, 'unsubmitted');
+  assert.ok(r.enters > 1, `the retry re-fires the Enter while our slash sits on the prompt (enters=${r.enters})`);
+});
+
+test('t-593f (C2): an UNREADABLE box during a slash retry fails closed -> unverified, no blind Enter', async () => {
+  const t = slashTui(SLASH);
+  t.io.promptBlock = () => (t.writes.some((w) => w !== '\r') ? null : ''); // readable empty, then unreadable
+  const r = await SV.typeAndSubmit(t.io, SLASH);
+  assert.equal(r.outcome, 'unverified');
+  assert.deepEqual(t.writes, [SLASH, '\r'], 'an unreadable box stops the slash retry, never a blind Enter');
+});

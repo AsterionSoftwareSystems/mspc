@@ -218,6 +218,18 @@ export async function typeAndSubmit(
   while (enters <= retries) {
     reason = await beforeEnter();
     if (reason) return { outcome: 'blocked', enters, reason, typed: true };
+    // t-593f (Kelly's BLOCK on ce181cb): OUR OWN slash command is never hook-verified — no
+    // UserPromptSubmit fires for one — so waitForSubmit above always times out and this loop
+    // would otherwise fire BLIND Enters onto whatever is on the prompt now: an empty box after
+    // the command already ran, or text a PERSON has started typing (which the Enter would then
+    // submit to god). Retry ONLY while the box still shows OUR slash — the absorbed-Enter case
+    // this whole path exists for. An empty, different, or UNREADABLE box means the command has
+    // left the prompt: stop and report 'unverified' rather than send an Enter we cannot justify.
+    // (Non-slash text is settled by its hook and never reaches here in that state.)
+    if (ourSlash) {
+      const box = await readBlock();
+      if (box === null || box.trim() !== typedText.trim()) return { outcome: 'unverified', enters };
+    }
     // ONLY the Enter. The text is still on the prompt; typing it again is the pile-up.
     await must('\r');
     enters++;
