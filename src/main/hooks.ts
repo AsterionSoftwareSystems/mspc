@@ -53,6 +53,11 @@ interface HookPayload {
   cache_creation?: number;
 }
 
+/** t-392 (Angela's t-392a gap #6): this many hook events IN A ROW arriving as 'Unknown' means the
+ *  engine's hook bridge can no longer read its CLI's payload (kimi 0.41 -> 0.43 flipped the casing,
+ *  and every event then arrived as 'Unknown' for the life of the session, silently). */
+const UNKNOWN_DEGRADED_AFTER = 3;
+
 export class HookServer {
   private server: Server | null = null;
   /** agentId → the live session's transcript file, learned from hook payloads.
@@ -100,6 +105,11 @@ export class HookServer {
    *  account it resolved to — so registry.json + config.json are read for an agent only
    *  when it reports a dir it hasn't before, not on every tick. */
   private accountByAgent = new Map<string, { dir: string | undefined; account: string; key: string }>();
+
+  /** t-392: per agent, how many hook events in a row arrived as 'Unknown', and whether that run was
+   *  already reported (once per run; the next readable event re-arms it). */
+  private unknownRun = new Map<string, number>();
+  private unknownFlagged = new Set<string>();
 
   /** The usage key an agent's ticks last reported, or undefined before its first. */
   usageKeyFor(agentId: string): string | undefined {
@@ -182,6 +192,7 @@ export class HookServer {
     const agentId = p.agent_id ?? undefined;
     const event = p.hook_event_name ?? 'Unknown';
     this.onEvent?.(agentId, event, p.message);
+    if (agentId) this.noteUnknown(agentId, event); // t-392: a bridge whose events are all 'Unknown' is loud
     if (agentId && typeof p.transcript_path === 'string' && p.transcript_path) {
       this.transcriptPaths.set(agentId, p.transcript_path);
     }
@@ -373,6 +384,27 @@ export class HookServer {
   /** Fire a native desktop notification — gated on the user's `notifications`
    *  setting. Only the OS toast is gated; the hive:hookEvent emit is always sent
    *  so avatars/UI stay live regardless. Best-effort: never throw into the hook. */
+  /** t-392 (Angela's gap #6): the install-time degraded notice, at RUNTIME. A bridge that installed
+   *  fine but whose every event arrives as 'Unknown' (a CLI that changed its hook payload) leaves the
+   *  floor green while the tool gate, the breaker and session resume are dead. After
+   *  UNKNOWN_DEGRADED_AFTER in a row, raise the same degraded surface as a failed install: a
+   *  bridge-degraded log line, hive:degraded and the "running degraded" notification, once per run.
+   *  Engine-agnostic: a readable event (Claude's native payloads always are) resets the run. */
+  private noteUnknown(agentId: string, event: string): void {
+    if (event !== 'Unknown') { this.unknownRun.delete(agentId); this.unknownFlagged.delete(agentId); return; }
+    const n = (this.unknownRun.get(agentId) ?? 0) + 1;
+    this.unknownRun.set(agentId, n);
+    if (n < UNKNOWN_DEGRADED_AFTER || this.unknownFlagged.has(agentId)) return;
+    this.unknownFlagged.add(agentId);
+    try {
+      const name = this.hive.registry().agents[agentId]?.name ?? agentId;
+      const message = mainT('mainUi.degradedUnknownEvents', { name, n });
+      this.hive.appendLog({ kind: 'bridge-degraded', agentId, name, reason: 'hook-payload-unknown', events: n });
+      this.getWebContents()?.send('hive:degraded', { agentId, name, reason: 'hook-payload-unknown', message });
+      this.notify(mainT('mainUi.degradedTitle'), message);
+    } catch { /* the notice must never break the hook path */ }
+  }
+
   private notify(title: string, body: string): void {
     if (!this.getConfig().notifications) return;
     try {

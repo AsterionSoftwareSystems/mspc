@@ -2255,6 +2255,7 @@
     "degradedKimi": "{{name}} is running WITHOUT its hook bridge ({{error}}). Live status and the operator's tool gate will not reach it — a paused agent can still run tools. Mail still arrives through the nudge. Respawn the agent to try again.",
     "degradedProxy": "{{name}} is running without hive events: its proxy bridge did not bind after {{n}} attempts. Live status, cost and inbox wake will not work for this session. Respawn the agent to try again.",
     "degradedNoProtocol": "{{name}} started WITHOUT the hive protocol: {{reason}}. It will not know it has an inbox.",
+    "degradedUnknownEvents": "{{name}}'s hook events arrive unreadable: the last {{n}} were all 'Unknown', so its CLI has probably changed its hook format. The operator's tool gate, the circuit breaker and session resume are OFF for it — a paused agent can still run tools. Mail still arrives through the nudge. Respawning won't fix it: the bridge needs an update for this CLI version.",
     "noTerminalWinTried": "no terminal could be started (tried: {{tried}}). Install Windows Terminal, or make sure cmd.exe is on your PATH.",
     "noTerminalWinNone": "no terminal (Windows Terminal, PowerShell or Command Prompt) was found on PATH.",
     "noTerminalTried": "no terminal emulator could be started (tried: {{tried}}). Set $TERMINAL to the one you use, or install x-terminal-emulator.",

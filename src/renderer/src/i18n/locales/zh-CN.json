@@ -2255,6 +2255,7 @@
     "degradedKimi": "{{name}} 正在没有钩子桥的情况下运行（{{error}}）。实时状态和操作员的工具闸门都无法到达它——暂停的智能体仍可运行工具。邮件仍会通过提醒送达。请重新启动该智能体重试。",
     "degradedProxy": "{{name}} 正在没有蜂巢事件的情况下运行：其代理桥在 {{n}} 次尝试后仍未绑定。本次会话的实时状态、成本和收件提醒都将无法工作。请重新启动该智能体重试。",
     "degradedNoProtocol": "{{name}} 启动时没有蜂巢协议：{{reason}}。它不会知道自己有收件箱。",
+    "degradedUnknownEvents": "{{name}} 的钩子事件无法读取：最近 {{n}} 个全是“Unknown”，它的 CLI 很可能改了钩子格式。操作员的工具闸门、断路器和会话恢复对它都已失效——暂停的智能体仍可运行工具。邮件仍会通过提醒送达。重新启动无法修复：钩子桥需要针对这个 CLI 版本更新。",
     "noTerminalWinTried": "无法启动任何终端（已尝试：{{tried}}）。请安装 Windows Terminal，或确认 cmd.exe 在你的 PATH 中。",
     "noTerminalWinNone": "在 PATH 中找不到任何终端（Windows Terminal、PowerShell 或 Command Prompt）。",
     "noTerminalTried": "无法启动任何终端模拟器（已尝试：{{tried}}）。把 $TERMINAL 设为你使用的那个，或安装 x-terminal-emulator。",
