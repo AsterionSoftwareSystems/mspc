@@ -1145,7 +1145,8 @@
     "saved": "guardado",
     "when": "CUÁNDO",
     "beatCeiling": "El latido se adapta a qué tan tranquilo está el piso, así que esto es el techo, no el intervalo exacto.",
-    "autoCompact": "Compactar las terminales llenas cuando se dispara"
+    "autoCompact": "Compactar las terminales llenas cuando se dispara",
+    "opsStandupLabel": "Reunión operativa cada hora"
   },
   "webhooksSection": {
     "summaryNone": "ninguno",
@@ -1989,5 +1990,42 @@
       "noWindow": "No hay ninguna ventana de la app abierta",
       "unknown": "Algo salió mal"
     }
+  },
+  "mainUi": {
+    "oomTitle": "Sin memoria",
+    "oomBody": "Se cerró un proceso de {{id}} por falta de memoria. El agente sigue corriendo.",
+    "breakerConstrained": "{{name}}, restringido",
+    "breakerStopped": "el disyuntor detuvo a {{name}}",
+    "importHireTitle": "Importar manifiestos de contratación",
+    "hireManifestFilter": "Manifiesto de contratación",
+    "closeFloorBtn": "Cerrar el piso",
+    "cancel": "Cancelar",
+    "closeFloorOne": "¿Cerrar este piso? Se va a detener 1 terminal que está corriendo.",
+    "closeFloorMany": "¿Cerrar este piso? Se van a detener {{n}} terminales que están corriendo.",
+    "closeFloorDetail": "Los otros pisos siguen funcionando.",
+    "menuFile": "Archivo",
+    "menuEdit": "Editar",
+    "menuNewFloor": "Nuevo piso",
+    "degradedTitle": "Agente funcionando a medias",
+    "pickFolderTitle": "Elegí una carpeta",
+    "addDocsTitle": "Agregar documentos al grafo de conocimiento",
+    "attachTitle": "Adjuntar imágenes o archivos",
+    "filterImages": "Imágenes",
+    "filterAllFiles": "Todos los archivos",
+    "restartTitle": "Hay agentes que necesitan reiniciarse",
+    "restartBodyOne": "1 terminal de agente no sobrevivió a la suspensión — volvé a abrirla para seguir.",
+    "restartBodyMany": "{{n}} terminales de agentes no sobrevivieron a la suspensión — volvé a abrirlas para seguir.",
+    "reloadWindow": "Recargar la ventana",
+    "reopenWindow": "Volver a abrir la ventana",
+    "quitStopOne": "Salir y detener 1 agente",
+    "quitStopMany": "Salir y detener {{n}} agentes",
+    "windowLostMessage": "La ventana se sigue cerrando sola.",
+    "windowLostDetail": "Se perdió {{n}} veces en los últimos minutos. Tus agentes siguen corriendo.",
+    "finishedIdle": "terminó — en espera",
+    "needsAttention": "necesita tu atención",
+    "agentFallback": "Agente",
+    "degradedKimi": "{{name}} está corriendo SIN su puente de hooks ({{error}}). El estado en vivo y el control de herramientas del operador no le van a llegar — un agente en pausa igual puede usar herramientas. El correo sigue llegando por el aviso. Volvé a levantar el agente para reintentar.",
+    "degradedProxy": "{{name}} está corriendo sin eventos de la colmena: su puente proxy no se conectó después de {{n}} intentos. El estado en vivo, el costo y el aviso de bandeja no van a funcionar en esta sesión. Volvé a levantar el agente para reintentar.",
+    "degradedNoProtocol": "{{name}} arrancó SIN el protocolo de la colmena: {{reason}}. No va a saber que tiene una bandeja de entrada."
   }
 }

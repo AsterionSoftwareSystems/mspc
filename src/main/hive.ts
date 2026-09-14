@@ -29,6 +29,7 @@ import {
 import { readdir as readdirAsync, readFile as readFileAsync } from 'node:fs/promises';
 import { join, dirname, basename, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
+import { mainT } from './i18n';
 import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { JSONL_ROTATE_BYTES, jsonlArchiveNumbers, jsonlArchivePath, rotateJsonlIfLarge } from './jsonlRotate';
@@ -1088,7 +1089,7 @@ export class HiveManager {
               // Same loudness as the proxy-bind failure below, for the same
               // reason — the operator has to be able to see it from the floor.
               if (kimiHome.error) {
-                degraded = `${meta.name} is running WITHOUT its hook bridge (${kimiHome.error}). Live status and the operator's tool gate will not reach it — a paused agent can still run tools. Mail still arrives through the nudge. Respawn the agent to try again.`;
+                degraded = mainT('mainUi.degradedKimi', { name: meta.name, error: kimiHome.error });
                 this.appendLog({ kind: 'bridge-degraded', agentId: meta.id, name: meta.name, provider: meta.provider, shim: 'kimi', error: kimiHome.error });
                 this.emit?.('hive:degraded', { agentId: meta.id, name: meta.name, reason: 'kimi-hooks', message: degraded });
               }
@@ -1134,7 +1135,7 @@ export class HiveManager {
               }
             }
             else {
-              degraded = `${meta.name} is running without hive events: its proxy bridge did not bind after ${PROXY_BIND_ATTEMPTS} attempts. Live status, cost and inbox wake will not work for this session. Respawn the agent to try again.`;
+              degraded = mainT('mainUi.degradedProxy', { name: meta.name, n: PROXY_BIND_ATTEMPTS });
               console.error(`[hive] proxy bridge for ${meta.id} did not bind — spawning without hive events`);
               this.appendLog({ kind: 'proxy-degraded', agentId: meta.id, name: meta.name, provider: meta.provider, attempts: PROXY_BIND_ATTEMPTS });
               this.emit?.('hive:degraded', { agentId: meta.id, name: meta.name, reason: 'proxy-bind', message: degraded });
@@ -1170,7 +1171,7 @@ export class HiveManager {
           // though it is in log.jsonl.
           degraded: [
             degraded,
-            `${meta.name} started WITHOUT the hive protocol: ${agentFile.reason}. It will not know it has an inbox.`
+            mainT('mainUi.degradedNoProtocol', { name: meta.name, reason: agentFile.reason ?? '' })
           ].filter(Boolean).join(' ')
         };
       }

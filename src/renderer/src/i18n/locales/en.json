@@ -1145,7 +1145,8 @@
     "saved": "saved",
     "when": "WHEN",
     "beatCeiling": "The beat adapts to how quiet the floor is, so this is the ceiling, not the exact gap.",
-    "autoCompact": "Compact full terminals when this fires"
+    "autoCompact": "Compact full terminals when this fires",
+    "opsStandupLabel": "Hourly ops standup"
   },
   "webhooksSection": {
     "summaryNone": "none",
@@ -1989,5 +1990,42 @@
       "noWindow": "No app window is open",
       "unknown": "Something went wrong"
     }
+  },
+  "mainUi": {
+    "oomTitle": "Out of memory",
+    "oomBody": "A process under {{id}} was killed: out of memory. The agent is still running.",
+    "breakerConstrained": "{{name}} constrained",
+    "breakerStopped": "{{name}} stopped by circuit breaker",
+    "importHireTitle": "Import hire manifests",
+    "hireManifestFilter": "Hire manifest",
+    "closeFloorBtn": "Close floor",
+    "cancel": "Cancel",
+    "closeFloorOne": "Close this floor? 1 running terminal on it will be stopped.",
+    "closeFloorMany": "Close this floor? {{n}} running terminals on it will be stopped.",
+    "closeFloorDetail": "Other floors keep running.",
+    "menuFile": "File",
+    "menuEdit": "Edit",
+    "menuNewFloor": "New Floor",
+    "degradedTitle": "Agent running degraded",
+    "pickFolderTitle": "Pick a folder",
+    "addDocsTitle": "Add documents to the Knowledge Graph",
+    "attachTitle": "Attach images or files",
+    "filterImages": "Images",
+    "filterAllFiles": "All Files",
+    "restartTitle": "Agents need a restart",
+    "restartBodyOne": "1 agent terminal didn't survive sleep — re-open it to resume.",
+    "restartBodyMany": "{{n}} agent terminals didn't survive sleep — re-open them to resume.",
+    "reloadWindow": "Reload the window",
+    "reopenWindow": "Reopen the window",
+    "quitStopOne": "Quit and stop 1 agent",
+    "quitStopMany": "Quit and stop {{n}} agents",
+    "windowLostMessage": "The window keeps closing on its own.",
+    "windowLostDetail": "It was lost {{n}} times in the last few minutes. Your agents are still running.",
+    "finishedIdle": "finished — idle",
+    "needsAttention": "needs your attention",
+    "agentFallback": "Agent",
+    "degradedKimi": "{{name}} is running WITHOUT its hook bridge ({{error}}). Live status and the operator's tool gate will not reach it — a paused agent can still run tools. Mail still arrives through the nudge. Respawn the agent to try again.",
+    "degradedProxy": "{{name}} is running without hive events: its proxy bridge did not bind after {{n}} attempts. Live status, cost and inbox wake will not work for this session. Respawn the agent to try again.",
+    "degradedNoProtocol": "{{name}} started WITHOUT the hive protocol: {{reason}}. It will not know it has an inbox."
   }
 }

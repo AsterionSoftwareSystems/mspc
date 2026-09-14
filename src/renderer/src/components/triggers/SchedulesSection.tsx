@@ -287,7 +287,7 @@ export function MissionRowHeader({ mission, targetName, open, onToggleOpen, onPa
             {heartbeat ? t('schedulesSection.beat') : storedWeekly ? formatWeekly(storedWeekly) : fmtInterval(mission.intervalMs)}
           </Chip>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {mission.label}
+            {mission.id === 'ops-standup' && mission.label === 'Hourly ops standup' ? t('schedulesSection.opsStandupLabel') : mission.label}
           </span>
         </span>
       }

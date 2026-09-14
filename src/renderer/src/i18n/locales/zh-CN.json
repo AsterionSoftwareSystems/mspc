@@ -1145,7 +1145,8 @@
     "saved": "已保存",
     "when": "何时",
     "beatCeiling": "心跳频率会根据楼层的繁忙程度调整，因此这是上限，而非精确间隔。",
-    "autoCompact": "Compact full terminals when this fires"
+    "autoCompact": "Compact full terminals when this fires",
+    "opsStandupLabel": "每小时运营站会"
   },
   "webhooksSection": {
     "summaryNone": "无",
@@ -1989,5 +1990,42 @@
       "noWindow": "没有打开的应用窗口",
       "unknown": "出了点问题"
     }
+  },
+  "mainUi": {
+    "oomTitle": "内存不足",
+    "oomBody": "{{id}} 下的一个进程因内存不足被终止。智能体仍在运行。",
+    "breakerConstrained": "{{name}} 已受限",
+    "breakerStopped": "{{name}} 被断路器停止",
+    "importHireTitle": "导入招聘清单",
+    "hireManifestFilter": "招聘清单",
+    "closeFloorBtn": "关闭楼层",
+    "cancel": "取消",
+    "closeFloorOne": "关闭此楼层？其上 1 个正在运行的终端将被停止。",
+    "closeFloorMany": "关闭此楼层？其上 {{n}} 个正在运行的终端将被停止。",
+    "closeFloorDetail": "其他楼层会继续运行。",
+    "menuFile": "文件",
+    "menuEdit": "编辑",
+    "menuNewFloor": "新建楼层",
+    "degradedTitle": "智能体降级运行",
+    "pickFolderTitle": "选择文件夹",
+    "addDocsTitle": "向知识图谱添加文档",
+    "attachTitle": "附加图片或文件",
+    "filterImages": "图片",
+    "filterAllFiles": "所有文件",
+    "restartTitle": "智能体需要重启",
+    "restartBodyOne": "1 个智能体终端未能在休眠后恢复——重新打开即可继续。",
+    "restartBodyMany": "{{n}} 个智能体终端未能在休眠后恢复——重新打开即可继续。",
+    "reloadWindow": "重新加载窗口",
+    "reopenWindow": "重新打开窗口",
+    "quitStopOne": "退出并停止 1 个智能体",
+    "quitStopMany": "退出并停止 {{n}} 个智能体",
+    "windowLostMessage": "窗口一直自行关闭。",
+    "windowLostDetail": "最近几分钟内它丢失了 {{n}} 次。你的智能体仍在运行。",
+    "finishedIdle": "已完成——空闲",
+    "needsAttention": "需要你的关注",
+    "agentFallback": "智能体",
+    "degradedKimi": "{{name}} 正在没有钩子桥的情况下运行（{{error}}）。实时状态和操作员的工具闸门都无法到达它——暂停的智能体仍可运行工具。邮件仍会通过提醒送达。请重新启动该智能体重试。",
+    "degradedProxy": "{{name}} 正在没有蜂巢事件的情况下运行：其代理桥在 {{n}} 次尝试后仍未绑定。本次会话的实时状态、成本和收件提醒都将无法工作。请重新启动该智能体重试。",
+    "degradedNoProtocol": "{{name}} 启动时没有蜂巢协议：{{reason}}。它不会知道自己有收件箱。"
   }
 }

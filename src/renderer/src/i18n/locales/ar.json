@@ -1145,7 +1145,8 @@
     "saved": "حُفِظ",
     "when": "متى",
     "beatCeiling": "تتكيّف النبضة مع هدوء الأرضية، فهذا هو الحدّ الأعلى لا الفاصل الدقيق.",
-    "autoCompact": "Compact full terminals when this fires"
+    "autoCompact": "Compact full terminals when this fires",
+    "opsStandupLabel": "اجتماع العمليات كل ساعة"
   },
   "webhooksSection": {
     "summaryNone": "لا شيء",
@@ -1989,5 +1990,42 @@
       "noWindow": "لا توجد نافذة تطبيق مفتوحة",
       "unknown": "حدث خطأ ما"
     }
+  },
+  "mainUi": {
+    "oomTitle": "نفدت الذاكرة",
+    "oomBody": "أُنهيت عملية تابعة لـ {{id}} لنفاد الذاكرة. الوكيل ما زال يعمل.",
+    "breakerConstrained": "تقييد {{name}}",
+    "breakerStopped": "أوقف قاطع الدائرة {{name}}",
+    "importHireTitle": "استيراد ملفات التوظيف",
+    "hireManifestFilter": "ملف توظيف",
+    "closeFloorBtn": "إغلاق الطابق",
+    "cancel": "إلغاء",
+    "closeFloorOne": "إغلاق هذا الطابق؟ ستتوقف طرفية واحدة تعمل عليه.",
+    "closeFloorMany": "إغلاق هذا الطابق؟ ستتوقف {{n}} طرفيات تعمل عليه.",
+    "closeFloorDetail": "تستمر الطوابق الأخرى في العمل.",
+    "menuFile": "ملف",
+    "menuEdit": "تحرير",
+    "menuNewFloor": "طابق جديد",
+    "degradedTitle": "الوكيل يعمل بشكل منقوص",
+    "pickFolderTitle": "اختر مجلدًا",
+    "addDocsTitle": "إضافة مستندات إلى رسم المعرفة",
+    "attachTitle": "إرفاق صور أو ملفات",
+    "filterImages": "صور",
+    "filterAllFiles": "كل الملفات",
+    "restartTitle": "الوكلاء بحاجة إلى إعادة تشغيل",
+    "restartBodyOne": "لم تنجُ طرفية وكيل واحدة من السكون — أعد فتحها للمتابعة.",
+    "restartBodyMany": "لم تنجُ {{n}} طرفيات وكلاء من السكون — أعد فتحها للمتابعة.",
+    "reloadWindow": "إعادة تحميل النافذة",
+    "reopenWindow": "إعادة فتح النافذة",
+    "quitStopOne": "الخروج وإيقاف وكيل واحد",
+    "quitStopMany": "الخروج وإيقاف {{n}} وكلاء",
+    "windowLostMessage": "النافذة تستمر في الإغلاق من تلقاء نفسها.",
+    "windowLostDetail": "فُقدت {{n}} مرات في الدقائق الأخيرة. ما زال وكلاؤك يعملون.",
+    "finishedIdle": "انتهى — في وضع الخمول",
+    "needsAttention": "يحتاج إلى انتباهك",
+    "agentFallback": "وكيل",
+    "degradedKimi": "{{name}} يعمل بدون جسر الخطافات ({{error}}). لن تصله الحالة المباشرة ولا بوابة أدوات المشغّل — يمكن للوكيل المتوقف مؤقتًا تشغيل الأدوات. ما زال البريد يصل عبر التنبيه. أعد تشغيل الوكيل للمحاولة مجددًا.",
+    "degradedProxy": "{{name}} يعمل بدون أحداث الخلية: لم يرتبط جسر الوكيل بعد {{n}} محاولات. لن تعمل الحالة المباشرة والتكلفة وتنبيه البريد في هذه الجلسة. أعد تشغيل الوكيل للمحاولة مجددًا.",
+    "degradedNoProtocol": "{{name}} بدأ بدون بروتوكول الخلية: {{reason}}. لن يعرف أن لديه صندوق وارد."
   }
 }

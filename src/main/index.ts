@@ -3,7 +3,7 @@ import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
 import { createQuitGuard } from './quitGuard';
 import { resolveAppIdentity, UPSTREAM_APP_NAME } from './appIdentity';
-import { setMainLanguage } from './i18n';
+import { setMainLanguage, currentMainLanguage, mainT } from './i18n';
 import { createConsoleForwarder, isBootEventKind } from './rendererConsole';
 import { probeHive } from './startupHive';
 import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup';
@@ -779,7 +779,7 @@ ptyManager.setExitHandler((id, exitCode, oom, signal) => {
 ptyManager.setOomChildHandler((id) => {
   console.warn(`[pty] the OOM killer killed a process under ${id}; the agent is still running`);
   try { hive.appendLog({ kind: 'agent-oom-child', ptyId: id }); } catch { /* best-effort */ }
-  breakerToast('Out of memory', `A process under ${id} was killed: out of memory. The agent is still running.`);
+  breakerToast(mainT('mainUi.oomTitle'), mainT('mainUi.oomBody', { id }));
 });
 
 /** Keep the system from suspending the harness while agents are running.
@@ -1372,11 +1372,11 @@ function runBreakerBeat(progressWindowMs: number): void {
     } else if (d.action === 'constrain') {
       hive.send({ to: d.state.agentId, act: 'request', subject: 'Circuit breaker: constrain',
         body: `Automated guardrail escalated: ${reason}. Stop active work now: switch to read-only/plan, write a short plan of your next step, and send it to god for sign-off BEFORE running more tools.` }, 'breaker');
-      breakerToast(`${name} constrained`, reason);
+      breakerToast(mainT('mainUi.breakerConstrained', { name }), reason);
     } else if (d.action === 'stop') {
       const ptyId = ptyForAgent(d.state.agentId);
       if (ptyId) { try { ptyManager.kill(ptyId); } catch { /* already gone */ } teardownPty(ptyId); }
-      breakerToast(`${name} stopped by circuit breaker`, reason);
+      breakerToast(mainT('mainUi.breakerStopped', { name }), reason);
     }
   }
 }
@@ -2379,8 +2379,8 @@ ipcMain.handle('hire:drainPending', () => {
 // is validated independently; valid neighbours survive an invalid manifest.
 ipcMain.handle('hire:openFile', async () => {
   const res = await dialog.showOpenDialog({
-    title: 'Import hire manifests',
-    filters: [{ name: 'Hire manifest', extensions: ['json'] }],
+    title: mainT('mainUi.importHireTitle'),
+    filters: [{ name: mainT('mainUi.hireManifestFilter'), extensions: ['json'] }],
     properties: ['openFile', 'multiSelections']
   });
   if (res.canceled || res.filePaths.length === 0) {
@@ -2536,11 +2536,11 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
       if (owned > 0) {
         const choice = dialog.showMessageBoxSync(win, {
           type: 'warning',
-          buttons: ['Close floor', 'Cancel'],
+          buttons: [mainT('mainUi.closeFloorBtn'), mainT('mainUi.cancel')],
           defaultId: 1,
           cancelId: 1,
-          message: `Close this floor? ${owned} running terminal${owned === 1 ? '' : 's'} on it will be stopped.`,
-          detail: 'Other floors keep running.'
+          message: owned === 1 ? mainT('mainUi.closeFloorOne') : mainT('mainUi.closeFloorMany', { n: owned }),
+          detail: mainT('mainUi.closeFloorDetail')
         });
         if (choice === 1) e.preventDefault();
       }
@@ -2632,14 +2632,14 @@ function openFloor(): BrowserWindow | null {
 function installAppMenu(): void {
   const isMac = process.platform === 'darwin';
   const newFloorItem = {
-    label: 'New Floor',
+    label: mainT('mainUi.menuNewFloor'),
     accelerator: 'CmdOrCtrl+Shift+N',
     click: () => { openFloor(); }
   };
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(isMac ? [{ role: 'appMenu' as const }] : []),
     {
-      label: 'File',
+      label: mainT('mainUi.menuFile'),
       submenu: isMac
         ? [newFloorItem, { type: 'separator' as const }, { role: 'close' as const }]
         : [newFloorItem, { type: 'separator' as const }, { role: 'quit' as const }]
@@ -2661,7 +2661,7 @@ function installAppMenu(): void {
     // handler and the textarea's native paste event both read the clipboard
     // synchronously, inside the keystroke, before any restore can land.
     {
-      label: 'Edit',
+      label: mainT('mainUi.menuEdit'),
       submenu: [
         { role: 'undo' as const, registerAccelerator: false },
         { role: 'redo' as const, registerAccelerator: false },
@@ -3003,7 +3003,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // A degraded spawn (proxy bridge never bound) is told to the user the same
       // way breaker escalations are: a native toast, gated on the notifications
       // setting. The hive already logged it and pushed hive:degraded to the floor.
-      if (inj.degraded) breakerToast('Agent running degraded', inj.degraded);
+      if (inj.degraded) breakerToast(mainT('mainUi.degradedTitle'), inj.degraded);
       // Point the agent's mempalace CLI at the shared palace + the `kg` CLI at the
       // enterprise knowledge store (both no-ops / empty when their flags are off).
       opts.env = { ...(opts.env ?? {}), ...inj.env, ...memory.env(), ...knowledge.env() };
@@ -3485,7 +3485,7 @@ ipcMain.handle('dialog:chooseFolder', async (evt) => {
   if (!win) return { ok: false as const, error: 'no window' };
   const res = await dialog.showOpenDialog(win, {
     properties: ['openDirectory', 'createDirectory'],
-    title: 'Pick a folder'
+    title: mainT('mainUi.pickFolderTitle')
   });
   if (res.canceled || res.filePaths.length === 0) return { ok: false as const, error: 'cancelled' };
   noteKnownFolder(res.filePaths[0]); // t-540: floor:cwdCheck may answer for a folder the user picked
@@ -3926,7 +3926,13 @@ ipcMain.on('roster:readSync', (evt) => { evt.returnValue = roster.read(); });
 ipcMain.on('config:homeSync', (evt) => { evt.returnValue = readConfig().harnessHome ?? null; });
 // The UI language lives in the renderer's localStorage, not config — so main is
 // TOLD it (i18n bootstrap on init + on every change) rather than reading it.
-ipcMain.on('app:setLanguage', (_evt, lng) => setMainLanguage(lng));
+ipcMain.on('app:setLanguage', (_evt, lng) => {
+  const before = currentMainLanguage();
+  setMainLanguage(lng);
+  // The app menu is built at startup, before the renderer has told main the
+  // language (so it starts in English); rebuild it whenever the language changes.
+  if (currentMainLanguage() !== before && readConfig().multiWindow) installAppMenu();
+});
 ipcMain.handle('roster:read', () => roster.read());
 ipcMain.handle('roster:write', (_evt, snap: unknown) => roster.write(snap));
 
@@ -4223,7 +4229,7 @@ ipcMain.handle('kg:addFiles', async (evt) => {
   if (!win) return { ok: false as const, error: 'no window' };
   const res = await dialog.showOpenDialog(win, {
     properties: ['openFile', 'multiSelections'],
-    title: 'Add documents to the Knowledge Graph'
+    title: mainT('mainUi.addDocsTitle')
   });
   if (res.canceled || res.filePaths.length === 0) return { ok: false as const, error: 'cancelled' };
   const results = res.filePaths.map((srcPath) => {
@@ -4246,10 +4252,10 @@ ipcMain.handle('dialog:attachFiles', async (evt) => {
   if (!win) return { ok: false as const, error: 'no window' };
   const res = await dialog.showOpenDialog(win, {
     properties: ['openFile', 'multiSelections'],
-    title: 'Attach images or files',
+    title: mainT('mainUi.attachTitle'),
     filters: [
-      { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'tiff', 'avif'] },
-      { name: 'All Files', extensions: ['*'] }
+      { name: mainT('mainUi.filterImages'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic', 'tiff', 'avif'] },
+      { name: mainT('mainUi.filterAllFiles'), extensions: ['*'] }
     ]
   });
   if (res.canceled || res.filePaths.length === 0) return { ok: false as const, error: 'cancelled' };
@@ -5848,7 +5854,7 @@ function healthCheckPtys(reason: string, awayMs: number | null): void {
   const away = awayMs != null ? ` (away ~${Math.round(awayMs / 1000)}s)` : '';
   if (dead.length) {
     console.warn(`[power] ${reason}${away}: ${dead.length}/${ptys.length} PTY(s) look wedged (process gone):`, dead.join(', '));
-    breakerToast('Agents need a restart', `${dead.length} agent terminal(s) didn't survive sleep — re-open them to resume.`);
+    breakerToast(mainT('mainUi.restartTitle'), dead.length === 1 ? mainT('mainUi.restartBodyOne') : mainT('mainUi.restartBodyMany', { n: dead.length }));
   } else {
     console.log(`[power] ${reason}${away}: ${ptys.length} PTY(s) healthy`);
   }
@@ -6066,12 +6072,12 @@ function askAfterRepeatedWindowLoss(win: BrowserWindow | null): void {
   const n = ptyManager.list().length;
   void dialog.showMessageBox({
     type: 'warning',
-    buttons: [win ? 'Reload the window' : 'Reopen the window', `Quit and stop ${n} agent${n === 1 ? '' : 's'}`],
+    buttons: [win ? mainT('mainUi.reloadWindow') : mainT('mainUi.reopenWindow'), n === 1 ? mainT('mainUi.quitStopOne') : mainT('mainUi.quitStopMany', { n })],
     defaultId: 0,
     cancelId: 0,
     noLink: true,
-    message: 'The window keeps closing on its own.',
-    detail: `It was lost ${windowGuard.recentRecoveries()} times in the last few minutes. Your agents are still running.`
+    message: mainT('mainUi.windowLostMessage'),
+    detail: mainT('mainUi.windowLostDetail', { n: windowGuard.recentRecoveries() })
   }).then(({ response }) => {
     if (response === 1) { exitLog.setInitiator('user', 'window-lost-quit'); teardownAndQuit(); return; }
     if (win && !win.isDestroyed()) {

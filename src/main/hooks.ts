@@ -18,6 +18,7 @@ import type { HarnessConfig } from './config';
 import type { ControlRegistry } from './control';
 import type { CircuitBreaker } from './breaker';
 import { estimateCostUsd } from './pricing';
+import { mainT } from './i18n';
 import { validateHookEvent } from '../shared/hookEvents';
 import { claudeAccountIdForDir, planAccountKey, resolvePlan } from '../shared/providerPlans';
 import { isMaterialChange, parseRateLimits, type UsageWindowStore } from './usageWindows';
@@ -284,7 +285,7 @@ export class HookServer {
       // path bypassed terminal-draft/HITL safety and could spend credits while a
       // user was answering a question. Inbox files remain durable; the renderer
       // wakes the agent later through its guarded idle-only delivery path.
-      this.notify(agentId ?? 'Agent', 'finished — idle');
+      this.notify(agentId ?? mainT('mainUi.agentFallback'), mainT('mainUi.finishedIdle'));
       this.emit(agentId, event, p);
       return {};
     }
@@ -361,7 +362,7 @@ export class HookServer {
       (p.notification_type === 'idle' ||
         (p.message ?? '').toLowerCase().includes('waiting for your input'))
     ) {
-      this.notify(agentId ?? 'Agent', p.message ?? 'needs your attention');
+      this.notify(agentId ?? mainT('mainUi.agentFallback'), p.message ?? mainT('mainUi.needsAttention'));
     }
 
     // Forward everything else to the renderer so avatars reflect real activity.
