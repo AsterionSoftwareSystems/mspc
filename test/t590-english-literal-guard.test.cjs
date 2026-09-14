@@ -13,6 +13,8 @@
 //     removed from the fixture — so every slice records exactly what it fixed,
 //     and a file can never trade one English string for another.
 // Regenerate the fixture only after LOOKING at the diff (scratchpad rebaseline).
+// The scanner's rules — what counts as visible English — are in its header; the
+// self-test below pins one case per rule, positive and negative.
 // HARD-FAIL MODE (t-590's last step): the fixture holds only what stays English on
 // purpose, each entry with its reason, reviewed.
 'use strict';
@@ -74,12 +76,42 @@ test('the scanner flags visible English and ignores everything that never reache
           </div>
         );
       }
+      // S4d: plain DOM (the puck's way of writing UI) and one-word UI calls.
+      export function wire(el: HTMLElement, box: HTMLInputElement, { toast, notify, setNote, setMode, useState, shows }: any) {
+        el.title = 'Close';
+        el.textContent = 'Saved';
+        el.innerText = 'Loading';
+        box.placeholder = 'Search';
+        el.ariaLabel = 'Dismiss';
+        (el as any).alt = 'Avatar';
+        el.setAttribute('title', 'Pin');
+        el.setAttribute('aria-label', 'Unpin');
+        el.setAttribute('placeholder', 'Filter');
+        el.setAttribute('alt', 'Logo');
+        toast('Done!');
+        toast.error('Oops');
+        notify('Ready');
+        setNote('synced');
+        window.alert('Careful');
+        confirm('Proceed?');
+        // never counted: a class list, a data-* attribute, a form value, a bare one-word
+        // const, one-word args of calls that are not UI, and the attribute NAME itself
+        el.className = 'foo bar';
+        el.setAttribute('data-x', 'some words');
+        box.value = 'Hello';
+        const st = 'Pending';
+        setMode('compact'); useState('idle'); shows('scheduled');
+        return st;
+      }
     `);
     const texts = scan(root).map((h) => h.text).sort();
     assert.deepEqual(texts, [
       '3 agents waiting', 'CURRENT', 'Close this dialog', 'Delete', 'Every message routed by the hive', 'HIVE LOCKED', 'Nothing is scheduled yet',
       'Running', 'Save changes', 'Search everything', 'Stopped', 'could not save the file', 'current', 'loading',
       '… files failed to load',
+      // S4d
+      'Avatar', 'Careful', 'Close', 'Dismiss', 'Done!', 'Filter', 'Loading', 'Logo', 'Oops', 'Pin', 'Proceed?', 'Ready',
+      'Saved', 'Search', 'Unpin', 'synced',
     ].sort());
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

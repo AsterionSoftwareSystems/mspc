@@ -9,7 +9,16 @@
 //     list (className, style, key, href, variant…). Several words are English in
 //     any such prop; one word only in a text-like prop (title, label, note, …);
 //   - object properties with a text-like name ({ label: 'Delete' }), one word up;
-//   - any other string / template literal that reads as prose (two words or more).
+//   - plain-DOM writes (S4d): `x.title = 'Close'` — also .textContent, .innerText,
+//     .placeholder, .ariaLabel, .alt and any other text-like name — one word up; and
+//     `x.setAttribute(name, '…')`, judged like the JSX attribute `name` (title,
+//     aria-label, placeholder, alt: one word; data-*, class…: never). An assignment
+//     to a NON_VISIBLE property (.className, .value, .id…) never counts;
+//   - an argument of a UI call (S4d) — toast / notify / alert / confirm / prompt,
+//     show / showX, setXError|Note|Msg|Message|Status|Title|Label|Text|Hint —
+//     one word up (toast('Saved!'), setError('Failed'));
+//   - any other string / template literal that reads as prose (two words or more):
+//     a bare one-word `const st = 'Saved'` stays out.
 // What it skips: i18n keys and t()/log/console arguments, type unions, imports,
 // comparisons, class lists, CSS values (a number counts as CSS only with a unit),
 // font stacks, paths and ids, and <Trans i18nKey> fallback text at any depth.
@@ -65,6 +74,11 @@ function isNoise(v) {
   if (/^(underline|transparent|inherit|auto)( |$)/.test(v)) return true;
   return false;
 }
+
+// Plain-DOM properties whose value is on screen (besides the TEXTY names).
+const DOM_TEXT = /^(textContent|innerText|ariaLabel|ariaDescription|ariaValueText|ariaRoleDescription)$/;
+// Calls that put their string arguments in front of the user (window.* stripped first).
+const UI_CALL = /^(toast(\.\w+)?|notify|alert|confirm|prompt|show|show[A-Z]\w*|set\w*(Error|Note|Msg|Message|Status|Title|Label|Text|Hint))$/;
 
 /** `oneWord`: a single English word is enough (JSX text, JSX {…} children, text-like props). */
 function looksEnglish(raw, oneWord) {
@@ -123,6 +137,11 @@ function scan(root) {
           if (['&&', '||', '??'].includes(op)) continue;
           if (/^(===|!==|==|!=|in|instanceof)$/.test(op)) return { kind: 'skip' };
           if (op === '+') continue;
+          if ((op === '=' || op === '+=') && n === p.right && ts.isPropertyAccessExpression(p.left)) {
+            const prop = p.left.name.getText();
+            if (DOM_TEXT.test(prop) || TEXTY.test(prop)) return { kind: 'dom', name: prop };
+            if (NON_VISIBLE.has(prop)) return { kind: 'skip' };
+          }
           return { kind: 'plain' };
         }
         if (ts.isJsxExpression(p)) {
@@ -140,6 +159,12 @@ function scan(root) {
           const callee = (ts.isNewExpression(p) ? 'new ' : '') + p.expression.getText().replace(/\s+/g, '');
           if (DEV_CALL.test(callee) || DEV_CALL.test(p.expression.getText())) return { kind: 'skip' };
           if (ts.isNewExpression(p) && /Error$/.test(p.expression.getText())) return { kind: 'error' };
+          const args = p.arguments || [];
+          if (/(^|\.)setAttribute$/.test(callee) && args.length >= 2 && ts.isStringLiteralLike(args[0])) {
+            if (n === args[0]) return { kind: 'skip' };                                 // the attribute NAME
+            if (n === args[1]) return { kind: 'attr', name: args[0].text };
+          }
+          if (UI_CALL.test(callee.replace(/^(window|globalThis)\./, '')) && args.includes(n)) return { kind: 'ui-call' };
           return { kind: 'plain' };
         }
         if (ts.isImportDeclaration(p) || ts.isExportDeclaration(p) || ts.isLiteralTypeNode(p) ||
@@ -160,6 +185,8 @@ function scan(root) {
         else if (c.kind === 'attr') {
           if (!nonVisibleAttr(c.name) && looksEnglish(text, TEXTY.test(c.name))) add(node, text, `attr:${c.name}`);
         } else if (c.kind === 'texty-prop') { if (looksEnglish(text, true)) add(node, text, 'prop'); }
+        else if (c.kind === 'dom') { if (looksEnglish(text, true)) add(node, text, `dom:${c.name}`); }
+        else if (c.kind === 'ui-call') { if (looksEnglish(text, true)) add(node, text, 'ui-call'); }
         else if (c.kind === 'error') { if (looksEnglish(text, false)) add(node, text, 'error'); }
         else if (c.kind === 'plain') { if (looksEnglish(text, false)) add(node, text, 'string'); }
         if (ts.isTemplateExpression(node)) { node.templateSpans.forEach((s) => visit(s.expression)); return; }
@@ -171,4 +198,4 @@ function scan(root) {
   return hits;
 }
 
-module.exports = { scan, SKIP_FILES, looksEnglish, NON_VISIBLE };
+module.exports = { scan, SKIP_FILES, looksEnglish, NON_VISIBLE, DOM_TEXT, UI_CALL };
