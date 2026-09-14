@@ -2461,7 +2461,23 @@ export class HiveManager {
     if (pending.length > 0) await runLimited(pending, ROUTED_READ_CONCURRENCY);
     for (const id of this.routedMessageCache.keys()) if (!seen.has(id)) this.routedMessageCache.delete(id);
 
-    const out = [...this.routedMessageCache.values()];
+    // Kelly's BLOCK on 3bba53d: the cache above is keyed by FILE NAME (right for
+    // "never re-read a file we've seen" — that's a filesystem fact, not a message
+    // fact), but a message's inner `id` is NOT always its filename. deliver()
+    // writes a recipient's inbox copy as `${msg.id}.json` (id === filename there),
+    // but a SENDER's own outbox copy can be named however that agent's send path
+    // named it — so the SAME message (same inner id, same content) can occupy TWO
+    // cache entries: one from the sender's outbox/.sent, one from the recipient's
+    // inbox/.done. Left ungrouped, this cache would show it as two feed entries
+    // (duplicate React keys, since both share `id`); adjacent in time, the OLD
+    // code let groupRepeats "merge" them into a false "2× — the same message,
+    // repeated" badge, when it is really ONE message counted twice. The cache
+    // itself is correctly keyed by filename (nothing above this line changes);
+    // only the OUTPUT is deduped here, by the message's own id — keeping either
+    // copy is fine, they are byte-identical content.
+    const byId = new Map<string, VoiceMessage>();
+    for (const msg of this.routedMessageCache.values()) byId.set(msg.id, msg);
+    const out = [...byId.values()];
     out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     return out.slice(0, Math.max(1, Math.min(200, Math.round(limit))));
   }

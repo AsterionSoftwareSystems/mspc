@@ -104,7 +104,7 @@ const CARD = (() => {
   );
   const STUBS = {
     react: React,
-    'react-i18next': { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key) }) },
+    'react-i18next': { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }) },
     './SpritePortrait': { SpritePortrait: ({ character }) => React.createElement('canvas', { 'data-avatar-character': character }) }
   };
   const mod = { exports: {} };
@@ -189,7 +189,7 @@ test('RoutedMessageCard: renders the RESOLVED from/to names (not raw ids), and t
 
 test('RoutedMessageCard: an avatar renders only when the resolved who has a character (never for broadcast/unresolvable ids)', () => {
   const withChar = renderToStaticMarkup(React.createElement(CARD, cardProps({ fromWho: { name: 'Kevin', character: 'kevin' } })));
-  assert.match(withChar, /data-stub="SpritePortrait"|canvas/, 'sanity: something rendered for a real character (SpritePortrait is unstubbed here — real component)');
+  assert.match(withChar, /canvas/, 'sanity: something rendered for a real character (SpritePortrait IS stubbed in this harness — a fake canvas — per Kelly\'s review nit d, correcting this comment\'s earlier claim otherwise)');
   const noChar = renderToStaticMarkup(React.createElement(CARD, cardProps()));
   assert.doesNotMatch(noChar, /<canvas/, 'CONTROL: no character, no avatar canvas at all');
 });
@@ -240,6 +240,123 @@ test('RoutedMessageCard: file chips only for backtick-quoted, extension-bearing 
   assert.match(html, /title="inboxScreen\.fileMentionHint"/, "the hint disclosing it's a mention, not an attachment");
   const noFiles = renderToStaticMarkup(React.createElement(CARD, cardProps()));
   assert.doesNotMatch(noFiles, /data-routed-file/);
+});
+
+// ── RoutedMessagesFeed itself, RENDERED — Kelly's follow-up: two mutants (K11
+// dropping groupRepeats, K12 swapping fromWho/toWho) survived every test above
+// because they only exercise the pure pieces in isolation, never the feed's
+// OWN wiring. This loads the REAL RoutedMessagesFeed (+ everything it closes
+// over: ACT_COLOR/ACT_LABEL_KEY/the clamp constants/filesMentionedIn/
+// groupRepeats/relativeTime/inboxWho/RoutedMessageCard, all contiguous in the
+// real source) and renders it through a stateful hook harness so the async
+// fetch effect actually runs and its result actually reaches the DOM. ──────
+
+const feedSrc = sliceBetween("const ACT_COLOR: Record<RoutedMsg['act'], string> = {", '/** t-520 stage 4');
+let FEED_H = null;
+const feedHook = (n) => (...a) => (FEED_H ? FEED_H[n] : React[n])(...a);
+const FEED_REACT = Object.assign({}, React, {
+  useState: feedHook('useState'), useEffect: feedHook('useEffect'), useCallback: feedHook('useCallback')
+});
+FEED_REACT.default = FEED_REACT;
+let FEED_STORE_STATE = { agents: [], restorableAgents: [] };
+/** Build a real RoutedMessagesFeed from `body` (the real source by default, or
+ *  a mutant of it) — used by both the positive render test and the K12 control. */
+function buildFeed(body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1)) {
+  const out = ts.transpileModule(
+    `import { useState, useEffect, useCallback } from 'react';\n` +
+    `import { useTranslation } from 'react-i18next';\n` +
+    `import { useStore } from '@/store/store';\n` +
+    `import { SpritePortrait } from './SpritePortrait';\n` +
+    `import { whenVisible } from '@/hooks/whenVisible';\n` +
+    body +
+    `\nexport { RoutedMessagesFeed };`,
+    { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }
+  );
+  const STUBS = {
+    react: FEED_REACT,
+    'react-i18next': { useTranslation: () => ({ t: (key, opts) => (opts ? `${key}:${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }) },
+    '@/store/store': { useStore: (selector) => selector(FEED_STORE_STATE) },
+    './SpritePortrait': { SpritePortrait: ({ character }) => React.createElement('canvas', { 'data-avatar-character': character }) },
+    '@/hooks/whenVisible': { whenVisible: (f) => f }
+  };
+  const mod = { exports: {} };
+  const localRequire = (r) => (STUBS[r] ? STUBS[r] : require(r));
+  const fn = new Function('module', 'exports', 'require', 'setInterval', 'clearInterval', out.outputText);
+  fn(mod, mod.exports, localRequire, () => 0, () => {});
+  return mod.exports.RoutedMessagesFeed;
+}
+const FEED = buildFeed();
+
+/** A minimal stateful mount: unlike t582's mount() (fresh slots every call, for
+ *  a single synchronous settle), this KEEPS slots across calls so a render
+ *  after an awaited async effect sees the state that effect set. */
+function statefulHarness() {
+  const slots = []; let i = 0;
+  const effects = []; let e = 0;
+  const fake = {
+    useState(init) {
+      const k = i++;
+      if (!(k in slots)) slots[k] = typeof init === 'function' ? init() : init;
+      return [slots[k], (v) => { slots[k] = typeof v === 'function' ? v(slots[k]) : v; }];
+    },
+    useCallback: (f) => f,
+    useEffect(fn, deps) {
+      const k = e++, prev = effects[k];
+      if (!prev || !deps || deps.some((d, j) => !Object.is(d, prev.deps[j]))) effects[k] = { fn, deps };
+    }
+  };
+  return {
+    render(Comp, props) {
+      i = 0; e = 0; FEED_H = fake;
+      let tree;
+      try { tree = Comp(props); } finally { FEED_H = null; }
+      for (const ef of effects) if (ef) { ef.fn(); }
+      return tree;
+    }
+  };
+}
+const flush = () => new Promise((r) => setImmediate(r));
+
+test("RoutedMessagesFeed (rendered): groupRepeats and inboxWho are ACTUALLY wired in — two adjacent identical messages (distinct ids) render as ONE card with '2×', and from/to are never swapped (Kelly's K11/K12 mutant survivors)", async () => {
+  FEED_STORE_STATE = {
+    agents: [{ id: 'kevin', name: 'Kevin', character: 'kevin', isGod: false }],
+    restorableAgents: []
+  };
+  global.window = {
+    cth: {
+      hiveRoutedMessagesFeed: async () => [
+        { id: 'm2', from: 'kevin', to: 'scheduler', act: 'inform', subject: 's', body: 'b', requires_reply: false, created_at: '2026-01-01T00:00:02.000Z' },
+        { id: 'm1', from: 'kevin', to: 'scheduler', act: 'inform', subject: 's', body: 'b', requires_reply: false, created_at: '2026-01-01T00:00:01.000Z' }
+      ]
+    }
+  };
+  const h = statefulHarness();
+  h.render(FEED, {}); // initial mount: fires the effect, which calls the (unresolved) async refresh()
+  await flush(); // let hiveRoutedMessagesFeed's promise resolve and setMessages run
+  const tree = h.render(FEED, {}); // re-render now that state has the fetched messages
+  const html = renderToStaticMarkup(React.createElement(React.Fragment, null, tree));
+
+  assert.equal((html.match(/data-routed-message=/g) || []).length, 1, 'K11: two identical-content messages must render as ONE card, not two — groupRepeats really is called');
+  assert.match(html, /data-routed-count[^>]*>inboxScreen\.repeatCount:\{&quot;count&quot;:2\}</, 'and it carries the real "2×" count');
+  assert.match(html, /data-routed-from[^>]*>Kevin</, "K12: the SENDER's name (Kevin, from resolving m.from) in the from slot");
+  assert.match(html, /data-routed-to[^>]*>→ scheduler</, "K12: the RECIPIENT's id (scheduler, from resolving m.to — falls back to the raw id since it isn't in the roster) in the to slot, never swapped with from");
+});
+
+test('CONTROL (K12): swapping fromWho={inboxWho(m.to, …)} would show the RECIPIENT where the sender belongs — this is the exact mutant Kelly found surviving, now caught', async () => {
+  const body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1);
+  const mutantSrc = "fromWho={inboxWho(m.from, feedAgents, feedRestorable, t)}";
+  assert.equal(body.split(mutantSrc).length, 2, 'control anchor must occur exactly once');
+  const MutatedFeed = buildFeed(body.replace(mutantSrc, "fromWho={inboxWho(m.to, feedAgents, feedRestorable, t)}"));
+
+  FEED_STORE_STATE = { agents: [{ id: 'kevin', name: 'Kevin', character: 'kevin', isGod: false }], restorableAgents: [] };
+  global.window = { cth: { hiveRoutedMessagesFeed: async () => [
+    { id: 'm1', from: 'kevin', to: 'scheduler', act: 'inform', subject: 's', body: 'b', requires_reply: false, created_at: '2026-01-01T00:00:01.000Z' }
+  ] } };
+  const h = statefulHarness();
+  h.render(MutatedFeed, {});
+  await flush();
+  const html = renderToStaticMarkup(React.createElement(React.Fragment, null, h.render(MutatedFeed, {})));
+  assert.match(html, /data-routed-from[^>]*>scheduler</, 'WITHOUT the real wiring, the recipient (scheduler) wrongly shows up as the sender');
 });
 
 // ── the wiring's exact shape, verified against the real source ──────────────

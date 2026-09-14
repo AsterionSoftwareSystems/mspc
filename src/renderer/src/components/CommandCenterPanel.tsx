@@ -2102,7 +2102,12 @@ function RoutedMessageCard({ m, open, onExpand, fromWho, toWho }: {
   m: GroupedRoutedMsg; open: boolean; onExpand: () => void;
   fromWho: { name: string; character: AgentCharacterName | null }; toWho: { name: string; character: AgentCharacterName | null };
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  // t-588 (Kelly's review nit b): the exact-moment tooltip follows the app's own
+  // language, not whatever locale the OS happens to be set to, and reads as
+  // nothing (not "Invalid Date") when created_at is missing — matching
+  // relativeTime's own guard just below.
+  const exactMoment = m.created_at ? new Date(m.created_at).toLocaleString(i18n.language) : '';
   // t-588 (Dwight's QA B7): a real CSS line-clamp (WebkitLineClamp), not a `\n`
   // count — the OLD code sliced by newline, so a single long paragraph with NO
   // newlines at all (lines.length === 1) never clamped no matter how long it
@@ -2137,7 +2142,7 @@ function RoutedMessageCard({ m, open, onExpand, fromWho, toWho }: {
         )}
         <span
           data-routed-time
-          title={new Date(m.created_at).toLocaleString()}
+          title={exactMoment}
           style={{ marginLeft: m.requires_reply ? undefined : 'auto', fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-300)' }}
         >{relativeTime(m.created_at, t)}</span>
         {m.requires_reply && (

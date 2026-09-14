@@ -38,6 +38,16 @@ function writeMsg(dir, msg) {
   fs.writeFileSync(path.join(dir, `${msg.id}.json`), JSON.stringify(msg), 'utf8');
 }
 
+/** Kelly's BLOCK on 3bba53d: a message JSON's filename is NOT always its own
+ *  `id` — only deliver()'s own recipient-inbox copy is guaranteed named
+ *  `${id}.json`; a SENDER's outbox copy can be named however that agent's send
+ *  path named it. Use this (not writeMsg) whenever a fixture needs to reproduce
+ *  that specific mismatch. */
+function writeMsgNamed(dir, filename, msg) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, filename), JSON.stringify(msg), 'utf8');
+}
+
 function makeAgentDirs(home, id) {
   const base = path.join(home, 'hive', 'agents', id);
   for (const d of ['inbox', path.join('inbox', '.done'), 'outbox', path.join('outbox', '.sent')]) {
@@ -62,7 +72,7 @@ function countedReads(hive) {
   return () => calls;
 }
 
-test('routedMessagesFeed: reads every message once, sorted newest-first, deduped by id even when it appears in both mailboxes', async (t) => {
+test('routedMessagesFeed: reads every message once, sorted newest-first, deduped by id even when both copies happen to share the SAME filename', async (t) => {
   const home = tmpHome();
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const hive = new HiveManager(() => home);
@@ -70,11 +80,40 @@ test('routedMessagesFeed: reads every message once, sorted newest-first, deduped
   const god = makeAgentDirs(home, 'god');
 
   writeMsg(path.join(kevin, 'outbox', '.sent'), MSG('2026-01-01T00-00-00-000Z-a', 'kevin', 'god'));
-  writeMsg(path.join(god, 'inbox', '.done'), MSG('2026-01-01T00-00-00-000Z-a', 'kevin', 'god')); // same id, both mailboxes
+  writeMsg(path.join(god, 'inbox', '.done'), MSG('2026-01-01T00-00-00-000Z-a', 'kevin', 'god')); // same id, same filename, both mailboxes
   writeMsg(path.join(god, 'outbox'), MSG('2026-01-02T00-00-00-000Z-b', 'god', 'kevin'));
 
   const feed = await hive.routedMessagesFeed(40);
   assert.deepEqual(feed.map((m) => m.id), ['2026-01-02T00-00-00-000Z-b', '2026-01-01T00-00-00-000Z-a'], 'newest first, and the duplicate id counted once');
+});
+
+test("routedMessagesFeed: the SAME message under TWO DIFFERENT filenames (a sender's freely-named outbox copy + the recipient's ${id}.json inbox copy) still collapses to ONE feed entry (Kelly's BLOCK on 3bba53d — her own repro shape, not the same-filename case above)", async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  const kevin = makeAgentDirs(home, 'kevin');
+  const god = makeAgentDirs(home, 'god');
+  const msg = MSG('2026-01-01T00-00-00-000Z-real-id', 'kevin', 'god');
+  // The sender's own outbox file, named however THAT agent's send path named it —
+  // deliberately NOT `${id}.json`, matching Kelly's exact repro
+  // ("o590-kevin-locales.json", "stanley-t598-dispatch-001.json" on the real floor).
+  writeMsgNamed(path.join(kevin, 'outbox', '.sent'), 'arbitrary-outbox-filename.json', msg);
+  writeMsg(path.join(god, 'inbox', '.done'), msg); // deliver()'s own naming convention: ${id}.json
+
+  const feed = await hive.routedMessagesFeed(40);
+  assert.equal(feed.length, 1, "one message, shown once — the cache correctly held TWO entries (one per filename), but the OUTPUT is deduped by the message's own id");
+  assert.equal(feed[0].id, '2026-01-01T00-00-00-000Z-real-id');
+});
+
+test("CONTROL: two DIFFERENT ids that happen to share identical content are NOT merged by routedMessagesFeed itself — that grouping is groupRepeats' job, one layer up in the renderer, never main's dedup", async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  const kevin = makeAgentDirs(home, 'kevin');
+  writeMsg(path.join(kevin, 'inbox'), MSG('2026-01-01T00-00-01-000Z-x', 'scheduler', 'god', { subject: 's', body: 'b' }));
+  writeMsg(path.join(kevin, 'inbox'), MSG('2026-01-01T00-00-02-000Z-y', 'scheduler', 'god', { subject: 's', body: 'b' }));
+  const feed = await hive.routedMessagesFeed(40);
+  assert.equal(feed.length, 2, 'two real, distinct messages — routedMessagesFeed dedups by id ONLY, never by content, no matter how similar');
 });
 
 test('routedMessagesFeed: the SAME poll, called again with nothing new, reads ZERO files (the actual fix Kelly asked to be pinned)', async (t) => {
