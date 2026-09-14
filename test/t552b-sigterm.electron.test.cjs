@@ -60,16 +60,23 @@ if (process.platform === 'win32') {
   // signal get sent and does phase 2's `budgetMs` hang-detection window start. If READY
   // never arrives, that is reported as `neverReady: true` — a distinct, honestly-labelled
   // environment/launch problem — instead of being silently folded into `hung: true`.
-  // t-588y (evidence: kevin-mtwyqtsq's loaded full-suite runs, 2026-09-14 — both
-  // subtests below timed out at exactly ~25.5s with EMPTY captured output, i.e. a
-  // true launch stall, not a partial boot; Stanley independently measured the same
-  // "fixture never reached READY" failure on 2 of 3 full-suite runs under this
-  // session's peak 3-heavy-slot contention, vs. 3/3 green running this file alone
-  // on the same tree). 25s was generous for a lightly-loaded machine but not for
-  // Electron booting while 3 concurrent heavy jobs (builds/suites) starve it of
-  // CPU — raised to 45s, still one-time launch cost, not part of the signal-
-  // handling claim these tests actually pin.
-  function runFixture({ mode, signal, budgetMs, readyTimeoutMs = 45_000 }) {
+  // t-552c (evidence: kevin-mtwyqtsq's loaded full-suite runs and Stanley's
+  // independent measurement, 2026-09-14 — failing subtests timed out at exactly
+  // ~25.5s with EMPTY captured output, i.e. a true launch stall, not a partial
+  // boot; Kelly saw 0 failures in 5 runs, Stanley 2-of-3, Kevin 2-in-1-pass —
+  // consistent with launch starvation that bites only once this session's 3
+  // heavy build/suite slots are ALL busy, never when the machine is otherwise
+  // idle). 25s was generous for a lightly-loaded machine but not for Electron
+  // booting under 3-way heavy contention. Two independent hardenings, per god's
+  // t-552c dispatch, neither weakening the actual signal-handling claim (both
+  // only affect whether phase 1 — reaching READY — succeeds before phase 2's
+  // hang-detection budget is even allowed to start):
+  //   1. readyTimeoutMs raised to 75s (god's suggested 60-90s range).
+  //   2. ONE relaunch attempt if READY is still never reached — a genuinely
+  //      starved launch is not "reject this run's claim", it is "try booting
+  //      again"; only the neverReady path retries, never the hang/exit-code
+  //      assertions the tests actually pin, so a real hang still fails first try.
+  function attemptFixture({ mode, signal, budgetMs, readyTimeoutMs }) {
     return new Promise((resolve) => {
       const ptyFile = path.join(os.tmpdir(), `t552b-${mode}-${process.pid}-${Math.random().toString(36).slice(2)}.txt`);
       const env = { ...process.env };
@@ -134,6 +141,12 @@ if (process.platform === 'win32') {
         }, 400);
       });
     });
+  }
+
+  async function runFixture({ mode, signal, budgetMs, readyTimeoutMs = 75_000 }) {
+    const first = await attemptFixture({ mode, signal, budgetMs, readyTimeoutMs });
+    if (!first.neverReady) return first; // a real result (hung or exited) — no retry, ever
+    return attemptFixture({ mode, signal, budgetMs, readyTimeoutMs }); // one relaunch, launch-starvation only
   }
 
   test('t552b: SIGTERM with a live PTY runs the orderly teardown — clean exit 0, no prompt, PTY reaped', async () => {
