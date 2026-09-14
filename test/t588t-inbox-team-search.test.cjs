@@ -150,7 +150,10 @@ const feedSrc = sliceBetween("const ACT_COLOR: Record<RoutedMsg['act'], string> 
 const FEED_COMP = compile(
   "import { useState, useEffect, useCallback } from 'react';\nimport { useTranslation } from 'react-i18next';\n" +
   "import { useStore } from '@/store/store';\nimport { SpritePortrait } from './SpritePortrait';\nimport { whenVisible } from '@/hooks/whenVisible';\n" +
-  feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1) + '\nexport { RoutedMessagesFeed };', BASE_STUBS, true
+  "import { PixelButton } from './PixelButton';\nimport { isComposingKey } from '@shared/imeGuard';\n" +
+  feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1) + '\nexport { RoutedMessagesFeed };',
+  { ...BASE_STUBS, './PixelButton': { PixelButton: ({ children, ...rest }) => React.createElement('button', rest, children) }, '@shared/imeGuard': { isComposingKey: () => false } },
+  true
 ).RoutedMessagesFeed;
 
 async function renderFeed(props, feed = FEED) {
@@ -199,18 +202,26 @@ test('RoutedMessagesFeed (rendered): each empty state says what is empty — no 
 const screenSrc = sliceBetween('type InboxSection =', '/** Every hive message this floor has ever routed');
 const teamRowsSrc = sliceBetween('/** t-588t: the YOUR TEAM rows', 'function RoutedMessagesFeed(');
 const SEEN = [];
+let SHOW_OUTSIDE = false;
 const SCREEN = compile(
-  "import { useState } from 'react';\nimport { useTranslation } from 'react-i18next';\nimport { useStore } from '@/store/store';\n" +
-  "import { SpritePortrait } from './SpritePortrait';\nimport { ProPageHeader, Icon, AskMeTab, RoutedMessagesFeed } from './__stubs';\n" +
+  "import { useState, useEffect } from 'react';\nimport { useTranslation } from 'react-i18next';\nimport { useStore, triggerHistoryVisible } from '@/store/store';\n" +
+  "import { SpritePortrait } from './SpritePortrait';\n" +
+  "import { ProPageHeader, Icon, AskMeTab, RoutedMessagesFeed } from './__stubs';\n" +
+  "import { TriggerHistoryTab } from './triggers/TriggerHistoryTab';\n" +
   screenSrc + teamRowsSrc + '\nexport { InboxScreen };',
   {
     ...BASE_STUBS,
+    // t-588 stage 2c: InboxScreen also reads triggerHistoryVisible now — a plain
+    // named export (not a selector picked out of a bigger store module here), so
+    // this stub can be flipped per-test via SHOW_OUTSIDE without re-touching STORE.
+    '@/store/store': { useStore: (selector) => selector(STORE), triggerHistoryVisible: () => SHOW_OUTSIDE },
     './__stubs': {
       ProPageHeader: (p) => React.createElement('header', { 'data-inbox-header': true }, p.title),
       Icon: () => React.createElement('i'),
       AskMeTab: () => React.createElement('div', { 'data-stub': 'AskMeTab' }),
       RoutedMessagesFeed: (p) => { SEEN.push(p); return React.createElement('div', { 'data-stub': 'Feed', 'data-agent': p.agent ? p.agent.id : '', 'data-query': p.query ?? '' }); }
-    }
+    },
+    './triggers/TriggerHistoryTab': { TriggerHistoryTab: () => React.createElement('div', { 'data-stub': 'TriggerHistoryTab' }) }
   },
   true
 ).InboxScreen;

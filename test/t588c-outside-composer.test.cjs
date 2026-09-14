@@ -38,7 +38,7 @@ const src = fs.readFileSync(CC, 'utf8');
 // ── 1. structural: the OUTSIDE row/section exist with the right keys ────────
 
 test('OUTSIDE gains its own section and (conditional) tab entry, reusing the web icon', () => {
-  assert.match(src, /type InboxSection = 'forYou' \| 'everyone' \| 'outside';/);
+  assert.match(src, /type InboxSection = 'forYou' \| 'team' \| 'everyone' \| 'outside';/, "t-588t's team section sits between forYou and everyone; stage 2c's outside is last");
   assert.match(src, /\{ key: 'outside', labelKey: 'inboxScreen\.sectionOutside' \}/, 'INBOX_SECTIONS gains the outside section');
   assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone' \| 'outside';/);
   assert.match(
@@ -78,7 +78,7 @@ test('leaving OUTSIDE while its source disappears snaps the panel back to ask-me
 
 test("the outside body-switch arm mounts the REAL, already-imported TriggerHistoryTab — no new props, no new data plumbing", () => {
   assert.match(src, /import \{ TriggerHistoryTab \} from '\.\/triggers\/TriggerHistoryTab';/);
-  assert.match(src, /\{sub === 'outside' && <TriggerHistoryTab \/>\}/);
+  assert.match(src, /\{!teamAgent && sub === 'outside' && <TriggerHistoryTab \/>\}/, "t-588t's teamAgent guard wraps every sub-based body arm now");
 });
 
 test('the right column header follows OUTSIDE too (activeTab/rowSubtitle read from `tabs`, which now may include OUTSIDE)', () => {

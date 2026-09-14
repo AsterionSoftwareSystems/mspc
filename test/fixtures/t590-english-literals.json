@@ -45,7 +45,6 @@
   "src/renderer/src/components/CommandCenterPanel.tsx | Restart failed.",
   "src/renderer/src/components/CommandCenterPanel.tsx | Resume was refused; no replacement session was accepted.",
   "src/renderer/src/components/CommandCenterPanel.tsx | Session transcript not found; current process was left running.",
-  "src/renderer/src/components/CommandCenterPanel.tsx | current",
   "src/renderer/src/components/CommandCenterPanel.tsx | recreating terminal…",
   "src/renderer/src/components/CommandCenterPanel.tsx | switching to ……",
   "src/renderer/src/components/CommandCenterPanel.tsx | · default",
