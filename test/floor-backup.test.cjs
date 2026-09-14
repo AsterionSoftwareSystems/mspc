@@ -142,7 +142,9 @@ test('cwd remap: a folder that does not exist here stays unassigned (onHold) unt
   // The remap reuses hive's own rule, and the restore flow says why an unassigned agent waits.
   assert.match(read('src/main/index.ts'), /cwdStatus: \(cwd\) => hive\.cwdStatus\(cwd\)/);
   assert.match(read('src/main/hive.ts'), /cwdStatus\(cwd: string \| undefined\)[\s\S]{0,80}?return this\.cwdValidity\(cwd\);/);
-  assert.match(read('src/renderer/src/hooks/useRestoreTeam.ts'), /no folder assigned yet/);
+  // t-590: the words live in i18n now; the hook still says it (agentFlow.noFolderAssigned).
+  assert.match(read('src/renderer/src/hooks/useRestoreTeam.ts'), /i18n\.t\('agentFlow\.noFolderAssigned', \{ name: a\.name \}\)/);
+  assert.match(require('../src/renderer/src/i18n/locales/en.json').agentFlow.noFolderAssigned, /no folder assigned yet/);
 });
 
 test('round-trip merge: export → parse → plan → apply reproduces the portable fields; collisions and god are skipped', () => {

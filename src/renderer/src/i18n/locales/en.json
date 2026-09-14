@@ -708,7 +708,11 @@
     "errFolder": "Pick a folder first",
     "errCommand": "Command is required",
     "hireProgress": "hire {{current}} of {{total}}",
-    "skipHire": "skip hire"
+    "skipHire": "skip hire",
+    "skippedInvalidOne": "Skipped 1 invalid file: {{list}}",
+    "skippedInvalidMany": "Skipped {{n}} invalid files: {{list}}",
+    "removeProjectTitle": "Remove {{name}} from this list. The folder itself is left alone.",
+    "removeProjectAria": "Remove {{name}} from the project list"
   },
   "onboarding": {
     "titles": {
@@ -1919,6 +1923,25 @@
     "continueNoSession": "Nothing was stopped: {{name}} has no recorded session to continue.",
     "continueNoTranscript": "Nothing was stopped: {{name}}'s session transcript was not found.",
     "continueRefused": "the conversation could not be resumed, so nothing new was started"
+  },
+  "agentFlow": {
+    "spawnFailed": "spawn failed",
+    "noSavedCommand": "no saved command",
+    "noFolder": "no folder",
+    "folderNotFound": "folder not found: {{path}}",
+    "cannotCheckSession": "cannot check the session",
+    "couldNotStop": "the agent could not be stopped",
+    "protectedDelete": "the orchestrator and the prep assistant cannot be deleted",
+    "noAnswerTerminal": "no answer from the terminal",
+    "noAnswerHive": "no answer from the hive",
+    "emptyTitle": "empty title",
+    "notSent": "not sent",
+    "cardNotWritten": "card not written",
+    "noFolderAssigned": "{{name}}: no folder assigned yet",
+    "restored": "restored {{n}}",
+    "alreadyLive": "{{n}} already live",
+    "restoreFailed": "{{n}} failed — {{list}}",
+    "nothingToRestore": "nothing to restore"
   },
   "stuckBanner": {
     "label": "⚠ stuck: {{reason}}",

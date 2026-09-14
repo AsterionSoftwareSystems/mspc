@@ -19,6 +19,7 @@
  * folder never turns a stuck-but-alive agent into a dead one; and nothing is
  * respawned unless the stop is verified. Survivors stop the flow and are named.
  */
+import i18n from '@/i18n';
 
 export type RecoverAction = 'restart' | 'folder' | 'clean' | 'continue';
 
@@ -49,18 +50,18 @@ export async function recoverAgentFlow(
   deps: RecoverDeps
 ): Promise<RecoverResult> {
   const cwd = action === 'folder' ? (opts.newCwd ?? '').trim() : (agent.cwd ?? '');
-  if (!cwd) return { ok: false, stage: 'folder', error: 'no folder' };
+  if (!cwd) return { ok: false, stage: 'folder', error: i18n.t('agentFlow.noFolder') };
   // BEFORE any stop: a respawn into a missing folder would leave the agent dead.
-  if (!(await deps.folderExists(cwd))) return { ok: false, stage: 'folder', error: `folder not found: ${cwd}` };
+  if (!(await deps.folderExists(cwd))) return { ok: false, stage: 'folder', error: i18n.t('agentFlow.folderNotFound', { path: cwd }) };
   // t-550: continuing is only worth a stop if there is a conversation to continue.
   if (action === 'continue') {
-    const why = deps.canContinue ? await deps.canContinue() : 'cannot check the session';
+    const why = deps.canContinue ? await deps.canContinue() : i18n.t('agentFlow.cannotCheckSession');
     if (why) return { ok: false, stage: 'continue', error: why };
   }
   if (agent.ptyId) {
     const stopped = await deps.forceStop(agent.ptyId);
     if (!stopped?.ok) {
-      return { ok: false, stage: 'kill', error: stopped?.error || 'the agent could not be stopped', survivors: stopped?.survivors };
+      return { ok: false, stage: 'kill', error: stopped?.error || i18n.t('agentFlow.couldNotStop'), survivors: stopped?.survivors };
     }
     deps.disposeTerminal(agent.ptyId);
   }
@@ -69,6 +70,6 @@ export async function recoverAgentFlow(
   if (action === 'folder' && cwd !== agent.cwd) deps.setCwd(agent.id, cwd);
   if (action === 'clean' && opts.clearQueue === true) deps.clearQueue(agent.id);
   const r = await deps.respawn({ cwd, resume: action !== 'clean', continue: action === 'continue' });
-  if (!r?.ok) return { ok: false, stage: 'spawn', error: r?.error || 'spawn failed' };
+  if (!r?.ok) return { ok: false, stage: 'spawn', error: r?.error || i18n.t('agentFlow.spawnFailed') };
   return { ok: true, resumed: r.resumed === true, cwd };
 }

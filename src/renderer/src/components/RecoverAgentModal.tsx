@@ -104,7 +104,7 @@ export function RecoverAgentModal({ agent, onClose }: { agent: Agent; onClose: (
         const command = cont && cfg
           ? buildSpawnCommand(cfg, agent.model, provider)
           : (agent.command ?? '').trim() || (cfg ? buildSpawnCommand(cfg, agent.model, provider) : '');
-        if (!command) return { ok: false, error: 'no saved command' };
+        if (!command) return { ok: false, error: t('agentFlow.noSavedCommand') };
         const [exe, ...args] = tokenizeCommand(command);
         const ptyId = agent.ptyId ?? `pty-${agent.id}`;
         // t-550: the replacement terminal listens BEFORE the spawn, so whatever the engine

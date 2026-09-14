@@ -422,8 +422,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     const res = await window.cth.importHireFiles();
     if (res.manifests.length > 0) enqueuePendingHires(res.manifests);
     if (res.errors.length > 0) {
-      const noun = res.errors.length === 1 ? 'file' : 'files';
-      setError(`Skipped ${res.errors.length} invalid ${noun}: ${res.errors.join(' · ')}`);
+      const list = res.errors.join(' · ');
+      setError(res.errors.length === 1
+        ? tr('addAgent.skippedInvalidOne', { list })
+        : tr('addAgent.skippedInvalidMany', { n: res.errors.length, list }));
     } else if (!res.ok && res.error && res.error !== 'cancelled') {
       setError(res.error);
     }
@@ -480,7 +482,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     });
     if (!spawnRes.ok) {
       setBusy(false);
-      setError(spawnRes.error ?? 'spawn failed');
+      setError(spawnRes.error ?? tr('agentFlow.spawnFailed'));
       return;
     }
     // #2 — the requested resume session id wasn't found anywhere; main fell back
@@ -860,8 +862,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               </button>
                               <button
                                 onClick={() => unregisterProject(r)}
-                                title={`Remove ${basename(r)} from this list. The folder itself is left alone.`}
-                                aria-label={`Remove ${basename(r)} from the project list`}
+                                title={tr('addAgent.removeProjectTitle', { name: basename(r) })}
+                                aria-label={tr('addAgent.removeProjectAria', { name: basename(r) })}
                                 className="cth-hoverable"
                                 style={{
                                   padding: '3px 6px 1px 2px',

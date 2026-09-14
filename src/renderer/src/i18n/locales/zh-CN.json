@@ -708,7 +708,11 @@
     "errFolder": "请先选择文件夹",
     "errCommand": "必须填写命令",
     "hireProgress": "hire 第 {{current}} / {{total}} 项",
-    "skipHire": "跳过 hire"
+    "skipHire": "跳过 hire",
+    "skippedInvalidOne": "已跳过 1 个无效文件：{{list}}",
+    "skippedInvalidMany": "已跳过 {{n}} 个无效文件：{{list}}",
+    "removeProjectTitle": "从此列表中移除 {{name}}。文件夹本身不受影响。",
+    "removeProjectAria": "从项目列表中移除 {{name}}"
   },
   "onboarding": {
     "titles": {
@@ -1919,6 +1923,25 @@
     "continueNoSession": "Nothing was stopped: {{name}} has no recorded session to continue.",
     "continueNoTranscript": "Nothing was stopped: {{name}}'s session transcript was not found.",
     "continueRefused": "the conversation could not be resumed, so nothing new was started"
+  },
+  "agentFlow": {
+    "spawnFailed": "启动失败",
+    "noSavedCommand": "没有保存的启动命令",
+    "noFolder": "没有文件夹",
+    "folderNotFound": "找不到文件夹：{{path}}",
+    "cannotCheckSession": "无法检查会话",
+    "couldNotStop": "无法停止该智能体",
+    "protectedDelete": "协调者和准备助手不能被删除",
+    "noAnswerTerminal": "终端没有响应",
+    "noAnswerHive": "蜂巢没有响应",
+    "emptyTitle": "标题为空",
+    "notSent": "未发送",
+    "cardNotWritten": "卡片未写入",
+    "noFolderAssigned": "{{name}}：尚未分配文件夹",
+    "restored": "已恢复 {{n}} 个",
+    "alreadyLive": "{{n}} 个已在运行",
+    "restoreFailed": "{{n}} 个失败——{{list}}",
+    "nothingToRestore": "没有可恢复的内容"
   },
   "stuckBanner": {
     "label": "⚠ stuck: {{reason}}",

@@ -708,7 +708,11 @@
     "errFolder": "اختر مجلدًا أولًا",
     "errCommand": "الأمر مطلوب",
     "hireProgress": "التعيين {{current}} من {{total}}",
-    "skipHire": "تخطَّ التعيين"
+    "skipHire": "تخطَّ التعيين",
+    "skippedInvalidOne": "تم تخطي ملف واحد غير صالح: {{list}}",
+    "skippedInvalidMany": "تم تخطي {{n}} ملفات غير صالحة: {{list}}",
+    "removeProjectTitle": "إزالة {{name}} من هذه القائمة. يبقى المجلد نفسه كما هو.",
+    "removeProjectAria": "إزالة {{name}} من قائمة المشاريع"
   },
   "onboarding": {
     "titles": {
@@ -1919,6 +1923,25 @@
     "continueNoSession": "Nothing was stopped: {{name}} has no recorded session to continue.",
     "continueNoTranscript": "Nothing was stopped: {{name}}'s session transcript was not found.",
     "continueRefused": "the conversation could not be resumed, so nothing new was started"
+  },
+  "agentFlow": {
+    "spawnFailed": "فشل التشغيل",
+    "noSavedCommand": "لا يوجد أمر محفوظ",
+    "noFolder": "لا يوجد مجلد",
+    "folderNotFound": "المجلد غير موجود: {{path}}",
+    "cannotCheckSession": "تعذّر التحقق من الجلسة",
+    "couldNotStop": "تعذّر إيقاف الوكيل",
+    "protectedDelete": "لا يمكن حذف المنسّق ومساعد التحضير",
+    "noAnswerTerminal": "لم تستجب الطرفية",
+    "noAnswerHive": "لم تستجب الخلية",
+    "emptyTitle": "العنوان فارغ",
+    "notSent": "لم يُرسَل",
+    "cardNotWritten": "لم تُكتب البطاقة",
+    "noFolderAssigned": "{{name}}: لم يُحدَّد له مجلد بعد",
+    "restored": "استُعيد {{n}}",
+    "alreadyLive": "{{n}} يعمل بالفعل",
+    "restoreFailed": "فشل {{n}} — {{list}}",
+    "nothingToRestore": "لا شيء للاستعادة"
   },
   "stuckBanner": {
     "label": "⚠ stuck: {{reason}}",

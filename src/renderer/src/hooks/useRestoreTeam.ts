@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { useStore, type Agent } from '@/store/store';
 import { buildSpawnCommand, inferAgentProvider, tokenizeCommand, type HarnessConfig } from '@/store/config';
 import { roleForHiveSpawn } from '@shared/agentRole';
+import i18n from '@/i18n';
 
 /** "Restore team" — respawn every worker from the previous session.
  *
@@ -104,14 +105,14 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
           // An imported agent (t-477) whose source folder does not exist here stays
           // restorable with no cwd until one is picked — say THAT, not "no saved command".
           if (!a.cwd) {
-            failures.push(`${a.name}: no folder assigned yet`);
+            failures.push(i18n.t('agentFlow.noFolderAssigned', { name: a.name }));
             return null;
           }
           if (!command || !a.cwd) {
             // No spawn recipe (an old entry persisted before `command`, with no
             // config to rebuild one). Keep it restorable and SAY why rather than
             // silently dropping it — silent removal read as "nothing happened".
-            failures.push(`${a.name}: no saved command`);
+            failures.push(`${a.name}: ${i18n.t('agentFlow.noSavedCommand')}`);
             return null;
           }
           const [exe, ...args] = tokenizeCommand(command);
@@ -188,7 +189,7 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
           } else {
             // Leave it restorable so the user can retry — but record WHY so the
             // outcome is shown on the floor, not buried in the devtools console.
-            failures.push(`${a.name}: ${res.error ?? 'spawn failed'}`);
+            failures.push(`${a.name}: ${res.error ?? i18n.t('agentFlow.spawnFailed')}`);
             console.error('[restore] spawn failed for', a.id, res.error);
           }
         } catch (e) {
@@ -208,10 +209,10 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
       restoring = false;
       // ALWAYS surface a result so the button can never look inert.
       const parts: string[] = [];
-      if (restored) parts.push(`restored ${restored}`);
-      if (alreadyLive) parts.push(`${alreadyLive} already live`);
-      if (failures.length) parts.push(`${failures.length} failed — ${failures.join('; ')}`);
-      note = parts.length ? parts.join(' · ') : 'nothing to restore';
+      if (restored) parts.push(i18n.t('agentFlow.restored', { n: restored }));
+      if (alreadyLive) parts.push(i18n.t('agentFlow.alreadyLive', { n: alreadyLive }));
+      if (failures.length) parts.push(i18n.t('agentFlow.restoreFailed', { n: failures.length, list: failures.join('; ') }));
+      note = parts.length ? parts.join(' · ') : i18n.t('agentFlow.nothingToRestore');
       emit();
     }
   };

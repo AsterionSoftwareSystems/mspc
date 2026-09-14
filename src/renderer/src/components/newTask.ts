@@ -9,6 +9,7 @@
  *    be written, nothing is sent.
  * Pure: the IPC calls, the clock and the id come in as dependencies, so the tests run it as is.
  */
+import i18n from '@/i18n';
 
 export interface NewTaskInput {
   title: string;
@@ -53,12 +54,12 @@ async function settle(call: () => Promise<{ ok: boolean; error?: string }>): Pro
 export async function submitNewTask(input: NewTaskInput, deps: NewTaskDeps): Promise<NewTaskResult> {
   const title = input.title.trim();
   const detail = input.detail.trim();
-  if (!title) return { ok: false, to: input.forAgent ? 'agent' : 'god', error: 'empty title' };
+  if (!title) return { ok: false, to: input.forAgent ? 'agent' : 'god', error: i18n.t('agentFlow.emptyTitle') };
   const body = detail ? `${title}\n\n${detail}` : title;
 
   if (!input.forAgent) {
     const r = await settle(() => deps.send({ to: 'god', act: 'request', subject: deps.subject, body }));
-    return r.ok ? { ok: true, to: 'god' } : { ok: false, to: 'god', error: r.error ?? 'not sent' };
+    return r.ok ? { ok: true, to: 'god' } : { ok: false, to: 'god', error: r.error ?? i18n.t('agentFlow.notSent') };
   }
 
   const id = deps.newId();
@@ -67,13 +68,13 @@ export async function submitNewTask(input: NewTaskInput, deps: NewTaskDeps): Pro
     createdAt: deps.now().toISOString(), ...(detail ? { description: detail } : {})
   };
   const written = await settle(() => deps.addTask(card));
-  if (!written.ok) return { ok: false, to: 'agent', error: written.error ?? 'card not written' }; // nothing sent
+  if (!written.ok) return { ok: false, to: 'agent', error: written.error ?? i18n.t('agentFlow.cardNotWritten') }; // nothing sent
   const to = input.forAgent;
   const sent = await settle(() => deps.send({
     to, act: 'request', subject: deps.subject,
     body: detail ? `${deps.agentBody(id, title)}\n\n${detail}` : deps.agentBody(id, title)
   }));
-  return sent.ok ? { ok: true, to: 'agent', taskId: id } : { ok: false, to: 'agent', error: sent.error ?? 'not sent', taskId: id };
+  return sent.ok ? { ok: true, to: 'agent', taskId: id } : { ok: false, to: 'agent', error: sent.error ?? i18n.t('agentFlow.notSent'), taskId: id };
 }
 
 /** A card id the human can retype: `t-` + base-36 time + two random base-36 chars. */

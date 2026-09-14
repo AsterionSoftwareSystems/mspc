@@ -7,6 +7,7 @@
 import type { Agent } from '@/store/store';
 import { buildSpawnCommand, inferAgentProvider, tokenizeCommand, type HarnessConfig } from '@/store/config';
 import { roleForHiveSpawn } from '@shared/agentRole';
+import i18n from '@/i18n';
 
 export type RestoreArchivedResult =
   | { ok: true; agent: Agent }
@@ -27,7 +28,7 @@ export async function restoreArchivedAgent(a: Agent, d: RestoreArchivedDeps): Pr
   if (!a.cwd || (await d.folderExists(a.cwd).catch(() => undefined)) === false) return { ok: false, folderMissing: true };
   const provider = inferAgentProvider(a.command, a.provider);
   const command = (a.command ?? '').trim() || (d.config ? buildSpawnCommand(d.config, a.model, provider) : '');
-  if (!command) return { ok: false, error: 'no saved command' };
+  if (!command) return { ok: false, error: i18n.t('agentFlow.noSavedCommand') };
   const [exe, ...args] = tokenizeCommand(command);
   const ptyId = a.ptyId ?? `pty-${a.id}`;
   const res = await d.spawnPty({
@@ -45,7 +46,7 @@ export async function restoreArchivedAgent(a: Agent, d: RestoreArchivedDeps): Pr
     account: a.account ?? null,
     hive: { id: a.id, name: a.name, provider, cwd: a.cwd, role: roleForHiveSpawn(a) }
   });
-  if (!res.ok) return { ok: false, error: res.error ?? 'spawn failed' };
+  if (!res.ok) return { ok: false, error: res.error ?? i18n.t('agentFlow.spawnFailed') };
   const agent: Agent = {
     ...a,
     provider,

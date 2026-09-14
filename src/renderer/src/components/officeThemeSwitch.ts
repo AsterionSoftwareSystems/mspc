@@ -8,6 +8,7 @@
  * loop awaited it and moved on, so a PTY that refused to die was archived with
  * the rest and the theme was written anyway.
  */
+import i18n from '@/i18n';
 export interface SwitchVictim { id: string; name: string; ptyId?: string }
 
 export interface SwitchDeps<T extends string> {
@@ -35,7 +36,7 @@ export async function switchOfficeTheme<T extends string>(
     if (!a.ptyId) continue;
     const r = await deps.killPty(a.ptyId);
     if (!r?.ok && !alreadyGone(r?.error)) {
-      return { ok: false, name: a.name, error: r?.error || 'no answer from the terminal' };
+      return { ok: false, name: a.name, error: r?.error || i18n.t('agentFlow.noAnswerTerminal') };
     }
     deps.disposeTerminal(a.ptyId);
   }

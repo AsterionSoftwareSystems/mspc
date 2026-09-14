@@ -80,7 +80,11 @@ test('a folder that is gone, or none, spawns nothing: the caller opens Recover',
 
 test('no saved command and no config: a clear error, nothing spawned; a failed spawn adds nothing', async () => {
   const bare = deps();
-  assert.deepEqual(await M.restoreArchivedAgent({ ...JIM, command: undefined }, bare.d), { ok: false, error: 'no saved command' });
+  // t-590: the error is i18n now, and the renderer i18n starts in the OS language (Node 22 has a
+  // navigator), so compare with what the app says in whatever language it started in — never a literal.
+  const noCommand = require('i18next').t('agentFlow.noSavedCommand');
+  assert.ok(noCommand && noCommand !== 'agentFlow.noSavedCommand', 'the key resolves to real words');
+  assert.deepEqual(await M.restoreArchivedAgent({ ...JIM, command: undefined }, bare.d), { ok: false, error: noCommand });
   assert.equal(bare.spawned.length, 0);
   const failing = deps({ spawnPty: async () => ({ ok: false, error: 'cwd does not exist' }) });
   assert.deepEqual(await M.restoreArchivedAgent(JIM, failing.d), { ok: false, error: 'cwd does not exist' });

@@ -708,7 +708,11 @@
     "errFolder": "Primero elegí una carpeta",
     "errCommand": "Falta el comando",
     "hireProgress": "fichaje {{current}} de {{total}}",
-    "skipHire": "saltear fichaje"
+    "skipHire": "saltear fichaje",
+    "skippedInvalidOne": "Se salteó 1 archivo inválido: {{list}}",
+    "skippedInvalidMany": "Se saltearon {{n}} archivos inválidos: {{list}}",
+    "removeProjectTitle": "Sacar {{name}} de esta lista. La carpeta queda como está.",
+    "removeProjectAria": "Sacar {{name}} de la lista de proyectos"
   },
   "onboarding": {
     "titles": {
@@ -1919,6 +1923,25 @@
     "continueNoSession": "No se frenó nada: {{name}} no tiene una sesión registrada para seguir.",
     "continueNoTranscript": "No se frenó nada: no se encontró la transcripción de la sesión de {{name}}.",
     "continueRefused": "la conversación no se pudo retomar, así que no se arrancó nada nuevo"
+  },
+  "agentFlow": {
+    "spawnFailed": "no se pudo iniciar",
+    "noSavedCommand": "no hay un comando guardado",
+    "noFolder": "sin carpeta",
+    "folderNotFound": "no se encontró la carpeta: {{path}}",
+    "cannotCheckSession": "no se puede verificar la sesión",
+    "couldNotStop": "no se pudo detener al agente",
+    "protectedDelete": "el orquestador y el asistente de preparación no se pueden borrar",
+    "noAnswerTerminal": "la terminal no respondió",
+    "noAnswerHive": "la colmena no respondió",
+    "emptyTitle": "el título está vacío",
+    "notSent": "no se envió",
+    "cardNotWritten": "no se escribió la tarjeta",
+    "noFolderAssigned": "{{name}}: todavía no tiene carpeta asignada",
+    "restored": "{{n}} restaurados",
+    "alreadyLive": "{{n}} ya estaban activos",
+    "restoreFailed": "{{n}} fallaron — {{list}}",
+    "nothingToRestore": "no hay nada para restaurar"
   },
   "stuckBanner": {
     "label": "⚠ trabado: {{reason}}",

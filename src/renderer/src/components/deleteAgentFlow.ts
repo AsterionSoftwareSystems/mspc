@@ -11,6 +11,7 @@
  *   4. only once main says ok does the agent leave the store.
  */
 import { alreadyGone } from './officeThemeSwitch';
+import i18n from '@/i18n';
 
 export interface DeletableAgent { id: string; name: string; ptyId?: string; isGod?: boolean; isAssistant?: boolean }
 
@@ -30,10 +31,10 @@ export async function deleteAgentFlow(
   opts: { deleteFolder: boolean },
   deps: DeleteFlowDeps
 ): Promise<DeleteFlowResult> {
-  if (agent.isGod || agent.isAssistant) return { ok: false, stage: 'protected', error: 'the orchestrator and the prep assistant cannot be deleted' };
+  if (agent.isGod || agent.isAssistant) return { ok: false, stage: 'protected', error: i18n.t('agentFlow.protectedDelete') };
   if (agent.ptyId) {
     const k = await deps.killPty(agent.ptyId);
-    if (!k?.ok && !alreadyGone(k?.error)) return { ok: false, stage: 'kill', error: k?.error || 'no answer from the terminal' };
+    if (!k?.ok && !alreadyGone(k?.error)) return { ok: false, stage: 'kill', error: k?.error || i18n.t('agentFlow.noAnswerTerminal') };
     deps.disposeTerminal(agent.ptyId);
   }
   let r: Awaited<ReturnType<DeleteFlowDeps['deleteRecord']>>;
@@ -42,7 +43,7 @@ export async function deleteAgentFlow(
   } catch (e) {
     return { ok: false, stage: 'record', error: e instanceof Error ? e.message : String(e) };
   }
-  if (!r?.ok) return { ok: false, stage: 'record', error: r?.error || 'no answer from the hive' };
+  if (!r?.ok) return { ok: false, stage: 'record', error: r?.error || i18n.t('agentFlow.noAnswerHive') };
   deps.removeFromStore(agent.id);
   return { ok: true, backup: r.backup, folderRemoved: r.folderRemoved };
 }
