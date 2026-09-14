@@ -40,7 +40,7 @@ interface TriggerHistoryApi {
   decideTriggerHistory?: (input: {
     id: string;
     decision: 'approved' | 'rejected';
-  }) => Promise<{ ok?: boolean; error?: string } | undefined>;
+  }) => Promise<(Partial<TriggerHistoryEntry> & { ok?: boolean; error?: string }) | null | undefined>;
   clearTriggerHistory?: (source?: 'webhook' | 'org') => Promise<unknown>;
 }
 
@@ -409,8 +409,13 @@ export function TriggerHistoryTab() {
     setEntries((rows) => rows.map((r) => (r.id === id ? { ...r, decision } : r)));
     call({ id, decision })
       .then((res) => {
-        if (res && res.ok === false) {
-          setError(res.error || t('triggerHistory.decideFailed'));
+        // t-588v (Dwight): main answers the updated row, or { ok: false, error }. A miss —
+        // null, a failure, or a row whose verdict is not the one asked for (another window
+        // got there first) — rolls the optimistic verdict back from the ledger itself.
+        // No in-flight guard on purpose (Kelly, god on t-588v): main returns early on an already-decided
+        // row (decideHeld), so a double click never dispatches twice; after a FAILED dispatch it is a retry.
+        if (!res || res.ok === false || res.decision !== decision) {
+          setError(t('triggerHistory.decideFailed'));
           load();
         }
       })
@@ -432,7 +437,8 @@ export function TriggerHistoryTab() {
       org: { total: 0, pending: 0 }
     };
     for (const e of entries) {
-      const bucket = c[e.source];
+      // t-588s: a Slack row has no section here until S2, so it is not counted here yet.
+      const bucket = e.source === 'webhook' || e.source === 'org' ? c[e.source] : undefined;
       if (!bucket) continue;
       bucket.total += 1;
       if (e.direction === 'inbound' && e.decision === 'pending') bucket.pending += 1;

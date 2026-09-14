@@ -218,6 +218,16 @@ export const DEFAULT_ORG_TRIGGER: OrgTriggerConfig = {
 
 /* ──────────────────────────── trigger history ────────────────────────────── */
 
+/** t-588s: a Slack row's thread coordinates, plus the LOCAL paths of its downloaded
+ *  attachments: exactly what an Approve needs to replay it. No url_private, no token. */
+export interface SlackEntryRef {
+  channel: string;
+  thread_ts: string;
+  /** The message's own ts (inbound rows only). */
+  ts?: string;
+  files?: { path: string; name: string; mimetype: string }[];
+}
+
 /**
  * One line in the ledger. Both directions are recorded so the operator can read a
  * conversation as a conversation: what they sent us, and what we said back.
@@ -225,8 +235,8 @@ export const DEFAULT_ORG_TRIGGER: OrgTriggerConfig = {
  */
 export interface TriggerHistoryEntry {
   id: string;
-  source: 'webhook' | 'org';
-  /** Which webhook (or which peer) — `WebhookTrigger.id` for webhooks. */
+  source: 'webhook' | 'org' | 'slack';
+  /** Which webhook (or which peer) — `WebhookTrigger.id` for webhooks; the channel id for Slack. */
   sourceId: string;
   /** Display name at the time of the event, so history survives a rename/delete. */
   sourceName: string;
@@ -241,9 +251,12 @@ export interface TriggerHistoryEntry {
   correlationId?: string;
   taskId?: string;
   at: number;
+  /** t-588s: Slack rows only (see SlackEntryRef). */
+  slack?: SlackEntryRef;
 }
 
-/** Ledger cap. Oldest entries are dropped past this so the file can't grow forever. */
+/** Ledger cap, PER SOURCE (t-588s): past it a source's oldest rows are dropped, so the file
+ *  can't grow forever and a busy Slack channel can never push a webhook's held row out. */
 export const TRIGGER_HISTORY_LIMIT = 500;
 
 /* ───────────────────────── minimal schema validation ─────────────────────── */

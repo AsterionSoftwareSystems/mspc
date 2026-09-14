@@ -45,7 +45,7 @@ import {
   addWorktree, removeWorktree, worktreeHasUnintegratedWork, worktreeIsGcSafe,
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
-import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
+import { HiveManager, redactSecrets, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
 import { HookServer } from './hooks';
 import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
 import type { AgentPlanFacts } from './hive';
@@ -72,6 +72,8 @@ import {
 import {
   appendTriggerHistory, clearTriggerHistory, listTriggerHistory, updateTriggerHistory
 } from './triggerHistory';
+import { recordSlackInbound, recordSlackOutbound, slackModeOf, slackReplayOf, type SlackInboundForLedger } from './slackHistory';
+import { decideHeld } from './triggerDecide';
 import { transcribeWithGroq, DEFAULT_GROQ_MODEL } from './freeflow';
 import { initStapler } from './stapler';
 import { gateClaudeConfig } from './claudeConfigGate';
@@ -1747,6 +1749,7 @@ async function pollSlackDoneTasks(): Promise<void> {
       if (res.ok) {
         notified.add(t.id);
         persistSlackDoneNotified(notified); // mark-on-success → exactly one delivered reply
+        recordSlackPost(slack.channel, slack.thread_ts, slackDoneSummary(t));
       } else if (res.error && TERMINAL_SLACK_ERRORS.has(res.error)) {
         // A permanent config/auth error (e.g. the bot token lacks `chat:write`)
         // will NEVER succeed — record the id so we stop hammering every tick, and
@@ -1780,6 +1783,29 @@ function stopSlackDoneObserver(): void {
   slackDoneBaseline = null;
 }
 
+/** t-588s: the ONE hand-off of a Slack message to the renderer's dispatch path
+ *  (useHive's slack:incomingMessage listener → god's queue), for a live message and an
+ *  Approved held one alike. `text` is what god works from; the autonomy preamble is
+ *  built per message with THIS thread's reply command. false = no window took it. */
+function emitSlackMessage(m: SlackInboundForLedger): boolean {
+  const wc = liveWebContents();
+  if (!wc) return false;
+  const ipcMsg: { text: string; channel: string; ts: string; thread_ts: string; autonomyPreamble: string; files?: SlackInboundForLedger['files'] } = {
+    text: m.text, channel: m.channel, ts: m.ts, thread_ts: m.thread_ts,
+    autonomyPreamble: buildAutonomousRequestProtocol(m.channel, m.thread_ts, slackReplyScriptPath())
+  };
+  if (m.files && m.files.length > 0) ipcMsg.files = m.files;
+  try { wc.send('slack:incomingMessage', ipcMsg); return true; }
+  catch { return false; /* window torn down */ }
+}
+
+/** t-588s: a post that REACHED a Slack thread, as an outbound ledger row paired with its
+ *  request by thread_ts. Called only on ok: true, so a failed post never reads as sent. */
+function recordSlackPost(channel: string, thread_ts: string, text: string): void {
+  recordSlackOutbound({ channel, thread_ts, text }, { append: appendTriggerHistory, redact: redactSecrets });
+  notifyTriggerHistoryUpdated();
+}
+
 /** Build a SlackWebhookServer from the current config and start it, replacing
  *  any running instance, and return the start result (incl. the public tunnel
  *  URL the user pastes into Slack). No-op + error result when the integration is
@@ -1809,13 +1835,14 @@ async function startSlackServer(): Promise<{ ok: boolean; url?: string; error?: 
       // PROTOCOL carries THIS request's concrete channel, thread_ts, and the
       // resolved helper path — god hands the worker an exact reply command.
       // Server-side so it applies to every session.
-      const ipcMsg: { text: string; channel: string; ts: string; thread_ts: string; autonomyPreamble: string; files?: typeof localFiles } = {
-        text: m.text, channel: m.channel, ts: m.ts, thread_ts: m.thread_ts,
-        autonomyPreamble: buildAutonomousRequestProtocol(m.channel, m.thread_ts, slackReplyScriptPath())
-      };
-      if (localFiles.length > 0) ipcMsg.files = localFiles;
-      try { liveWebContents()?.send('slack:incomingMessage', ipcMsg); }
-      catch { /* window torn down */ }
+      // t-588s: every accepted message is a ledger row; slackMode (default allow-all)
+      // decides whether it goes to god now or waits, held, for the operator's Approve.
+      const inbound: SlackInboundForLedger = { text: m.text, channel: m.channel, ts: m.ts, thread_ts: m.thread_ts };
+      if (m.user) inbound.user = m.user;
+      if (localFiles.length > 0) inbound.files = localFiles;
+      const { dispatch } = recordSlackInbound(inbound, slackModeOf(readConfig().slackMode), { append: appendTriggerHistory, redact: redactSecrets });
+      notifyTriggerHistoryUpdated();
+      if (dispatch) emitSlackMessage(inbound);
     }
   });
   const res = await slackServer.start();
@@ -1845,7 +1872,10 @@ async function startSlackReplyServer(): Promise<void> {
     getBotToken: () => readConfig().slackBotToken,
     // An agent posted a DIRECT substantive reply into this thread → record it so the
     // done-summary poller skips it (the poller is a fallback, not a duplicator).
-    onReplied: (thread_ts) => { directlyRepliedThreads.add(thread_ts); }
+    onReplied: (thread_ts, post) => {
+      directlyRepliedThreads.add(thread_ts);
+      if (post) recordSlackPost(post.channel, thread_ts, post.text); // t-588s: the agent's reply, in the ledger
+    }
   });
   const r = await slackReplyServer.start();
   if (!r.ok || r.port === undefined) {
@@ -4665,12 +4695,16 @@ ipcMain.handle('slack:reply', (_evt, arg: unknown) => {
   if (!p.channel.trim() || !p.thread_ts.trim()) {
     return { ok: false, error: 'explicit channel + thread_ts required' };
   }
-  return postSlackReply({ botToken, channel: p.channel, thread_ts: p.thread_ts, text: p.text });
+  const post = { channel: p.channel, thread_ts: p.thread_ts, text: p.text };
+  return postSlackReply({ botToken, ...post }).then((r) => {
+    if (r.ok) recordSlackPost(post.channel, post.thread_ts, post.text); // t-588s
+    return r;
+  });
 });
 ipcMain.handle('slack:setConfig', (_evt, patch: unknown) => {
   const p = (patch ?? {}) as {
     signingSecret?: unknown; botToken?: unknown; channelId?: unknown; port?: unknown; enabled?: unknown;
-    proactivePosting?: unknown;
+    proactivePosting?: unknown; mode?: unknown;
   };
   const next: Partial<HarnessConfig> = {};
   // Trim string fields; an emptied field clears back to undefined.
@@ -4680,6 +4714,8 @@ ipcMain.handle('slack:setConfig', (_evt, patch: unknown) => {
   if (typeof p.port === 'number' && Number.isFinite(p.port)) next.slackPort = p.port;
   if (typeof p.enabled === 'boolean') next.slackEnabled = p.enabled;
   if (typeof p.proactivePosting === 'boolean') next.slackProactivePosting = p.proactivePosting;
+  // t-588s: the Slack gate's mode (Settings → Slack); anything unknown is ignored, never saved.
+  if (p.mode === 'strict' || p.mode === 'allow-all' || p.mode === 'communication-only') next.slackMode = p.mode;
   writeConfig(next);
   // Reconcile the running server: disabling (or clearing the secret) stops it. We
   // deliberately do NOT auto-(re)start here — the user presses Start in Settings
@@ -4809,7 +4845,7 @@ ipcMain.handle('org:setTrigger', (_evt, arg: unknown) => {
 // ─── IPC: Triggers — history ledger + the approval gate ─────────────────────
 ipcMain.handle('triggerHistory:list', () => listTriggerHistory());
 ipcMain.handle('triggerHistory:clear', (_evt, arg: unknown) => {
-  const source = arg === 'webhook' || arg === 'org' ? arg : undefined;
+  const source = arg === 'webhook' || arg === 'org' || arg === 'slack' ? arg : undefined;
   clearTriggerHistory(source);
   pruneHeldTokens();
   notifyTriggerHistoryUpdated();
@@ -4825,37 +4861,39 @@ ipcMain.handle('triggerHistory:clear', (_evt, arg: unknown) => {
  * Idempotent by construction: only an entry still sitting at `pending` can be
  * decided, so a double-click (or two windows deciding at once) cannot dispatch
  * the same message twice.
+ *
+ * t-588v: every miss (the id gone, nothing dispatched) answers { ok: false, error } and
+ * notifies, so the tab rolls its optimistic verdict back (main/triggerDecide.ts).
+ * t-588s: a held Slack row is released by replaying it through emitSlackMessage.
  */
 ipcMain.handle('triggerHistory:decide', (_evt, arg: unknown) => {
   const p = (arg ?? {}) as { id?: unknown; decision?: unknown };
   const id = typeof p.id === 'string' ? p.id : '';
   const decision = p.decision === 'approved' ? 'approved' : p.decision === 'rejected' ? 'rejected' : null;
-  if (!id || !decision) return null;
-  const entry: TriggerHistoryEntry | undefined = listTriggerHistory().find((e) => e.id === id);
-  if (!entry) return null;
-  if (entry.decision !== 'pending') return entry; // already decided → no-op, not a re-dispatch
-
-  if (decision === 'rejected') {
-    const next = updateTriggerHistory(id, { decision: 'rejected' });
-    notifyTriggerHistoryUpdated();
-    return next;
-  }
-
-  const taskId = `webhook-${randomBytes(8).toString('hex')}`;
-  const tokenHash = heldTokenHashFor(id);
-  const title = entry.title ?? (entry.body.length > 80 ? `${entry.body.slice(0, 79)}…` : entry.body);
-  if (!dispatchWebhookWork({ taskId, title, message: entry.body, tokenHash, origin: entry.source })) {
-    // The card is what the caller polls and what god works from. Leave the entry
-    // pending so the operator can approve again once the hive is writable.
-    return entry;
-  }
-  // The hash now lives on the card, so the caller's GET resolves through the
-  // normal task lookup from here on.
-  if (tokenHash) { heldTokens().delete(tokenHash); persistHeldTokens(); }
-  const next = updateTriggerHistory(id, { decision: 'approved', taskId });
-  pruneHeldTokens();
-  notifyTriggerHistoryUpdated();
-  return next;
+  if (!id || !decision) return { ok: false, error: 'id and decision required' };
+  return decideHeld(id, decision, {
+    find: (x) => listTriggerHistory().find((e) => e.id === x),
+    update: updateTriggerHistory,
+    notify: notifyTriggerHistoryUpdated,
+    release: (entry) => {
+      // t-588s: a held Slack message goes back through the ONE Slack dispatch path.
+      if (entry.source === 'slack') {
+        const replay = slackReplayOf(entry);
+        return replay && emitSlackMessage(replay) ? {} : false;
+      }
+      const taskId = `webhook-${randomBytes(8).toString('hex')}`;
+      const tokenHash = heldTokenHashFor(entry.id);
+      const title = entry.title ?? (entry.body.length > 80 ? `${entry.body.slice(0, 79)}…` : entry.body);
+      // The card is what the caller polls and what god works from. On failure the entry
+      // stays pending, so the operator can approve again once the hive is writable.
+      if (!dispatchWebhookWork({ taskId, title, message: entry.body, tokenHash, origin: entry.source === 'org' ? 'org' : 'webhook' })) return false;
+      // The hash now lives on the card, so the caller's GET resolves through the
+      // normal task lookup from here on.
+      if (tokenHash) { heldTokens().delete(tokenHash); persistHeldTokens(); }
+      pruneHeldTokens();
+      return { taskId };
+    }
+  });
 });
 
 // ─── IPC: Generic webhook (LEGACY single-endpoint channels) ─────────────────

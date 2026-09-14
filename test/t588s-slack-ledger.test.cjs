@@ -1,0 +1,379 @@
+'use strict';
+
+/**
+ * t-588s S1 (Slack messages in the trigger ledger, gated like a webhook) and t-588v
+ * (Dwight: a failed Approve must never read as approved).
+ *
+ * Held here, each for real:
+ *   - main/triggerHistory.ts on a temp userData dir (electron's `app` stubbed): a 'slack'
+ *     row round-trips with only its ledger fields, a malformed slack row is dropped, and
+ *     the cap is PER SOURCE;
+ *   - main/slackHistory.ts with the REAL redactSecrets: the gate by mode, the default mode
+ *     (allow-all, god's Q1), outbound pairing by thread_ts, the replay an Approve sends;
+ *   - main/triggerDecide.ts: every decide outcome, the t-588v failures included;
+ *   - slack-trigger.cjs: the sender's user id comes through;
+ *   - main/index.ts wiring, read from source: one Slack emitter, the gate's inputs, the
+ *     three post sites, decide through decideHeld;
+ *   - the REAL TriggerHistoryTab under Dwight's t-588h harness (copied): null, { ok: false }
+ *     or a different verdict each roll the optimistic verdict back, and a Slack row breaks
+ *     nothing before S2 gives it a section.
+ * NOT PROVEN here: a live Slack workspace, Electron's IPC itself, the S2 UI.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const i18next = require('i18next');
+const loadTs = require('./load-ts.cjs');
+
+const root = path.join(__dirname, '..');
+const USERDATA = fs.mkdtempSync(path.join(os.tmpdir(), 't588s-'));
+process.on('exit', () => fs.rmSync(USERDATA, { recursive: true, force: true }));
+// triggerHistory.ts keeps its file under app.getPath('userData'): point it at a temp dir.
+require.cache[require.resolve('electron')] = {
+  id: 'electron', filename: require.resolve('electron'), loaded: true,
+  exports: { app: { getPath: () => USERDATA } }
+};
+
+const TH = loadTs('src/main/triggerHistory.ts');
+const SH = loadTs('src/main/slackHistory.ts');
+const TD = loadTs('src/main/triggerDecide.ts');
+const { redactSecrets } = loadTs('src/main/hive.ts');
+const { TRIGGER_HISTORY_LIMIT } = loadTs('src/shared/triggers.ts');
+
+const FILE = path.join(USERDATA, 'trigger-history.json');
+const reset = (rows) => { fs.rmSync(FILE, { force: true }); if (rows) fs.writeFileSync(FILE, JSON.stringify(rows)); };
+const onDisk = () => JSON.parse(fs.readFileSync(FILE, 'utf8'));
+const DEPS = { append: TH.appendTriggerHistory, redact: redactSecrets };
+const MSG = (over = {}) => ({ text: 'please deploy the site', channel: 'C1', ts: '100.2', thread_ts: '100.1', user: 'U9', ...over });
+
+/* ─────────────────────────── the ledger + the gate ─────────────────────────── */
+
+test('t588s: an allowed Slack message is ONE slack row with its thread coordinates, and may go to god now', () => {
+  reset();
+  const { entry, dispatch } = SH.recordSlackInbound(MSG({ files: [{ path: '/tmp/a.png', name: 'a.png', mimetype: 'image/png' }] }), 'allow-all', DEPS);
+  assert.equal(dispatch, true);
+  const rows = TH.listTriggerHistory();
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.equal(row.id, entry.id);
+  assert.deepEqual(
+    { source: row.source, sourceId: row.sourceId, direction: row.direction, peer: row.peer, decision: row.decision, correlationId: row.correlationId, body: row.body },
+    { source: 'slack', sourceId: 'C1', direction: 'inbound', peer: 'U9', decision: 'auto-allowed', correlationId: '100.1', body: 'please deploy the site' }
+  );
+  assert.deepEqual(row.slack, { channel: 'C1', thread_ts: '100.1', ts: '100.2', files: [{ path: '/tmp/a.png', name: 'a.png', mimetype: 'image/png' }] });
+});
+
+test("t588s: the default mode is allow-all (god's Q1: no silent change); anything unknown falls back to it", () => {
+  assert.equal(SH.DEFAULT_SLACK_MODE, 'allow-all');
+  for (const v of [undefined, null, '', 'bogus', 3]) assert.equal(SH.slackModeOf(v), 'allow-all', String(v));
+  for (const v of ['strict', 'allow-all', 'communication-only']) assert.equal(SH.slackModeOf(v), v);
+});
+
+test('t588s: strict holds every message (pending, not dispatched); communication-only holds exactly the directives', () => {
+  reset();
+  const held = SH.recordSlackInbound(MSG(), 'strict', DEPS);
+  assert.equal(held.dispatch, false, 'strict: nothing goes to god');
+  assert.equal(TH.listTriggerHistory()[0].decision, 'pending');
+  for (const text of ['please deploy the site now', 'thanks, all good here', 'what is the status?']) {
+    const r = SH.recordSlackInbound(MSG({ text }), 'communication-only', DEPS);
+    assert.equal(r.dispatch, r.entry.kind === 'communication', text);
+    assert.equal(r.entry.decision, r.dispatch ? 'auto-allowed' : 'pending', text);
+  }
+});
+
+test('t588s: secrets in a Slack message never reach the ledger file — body and title go through the real redactSecrets', () => {
+  reset();
+  const tok = 'xoxb-1234567890-abcdefghijkl';
+  const key = 'sk-ant-abc123def456ghi789jklmno';
+  SH.recordSlackInbound(MSG({ text: `use ${tok} and ${key} please` }), 'strict', DEPS);
+  SH.recordSlackOutbound({ channel: 'C1', thread_ts: '100.1', text: `done with ${key}` }, DEPS);
+  const disk = fs.readFileSync(FILE, 'utf8');
+  assert.ok(!disk.includes(tok) && !disk.includes(key), disk);
+  const [out, inb] = TH.listTriggerHistory();
+  assert.match(inb.body, /\[redacted\]/);
+  assert.match(inb.title, /\[redacted\]/);
+  assert.match(out.body, /\[redacted\]/);
+});
+
+test('t588s: the ledger keeps a well-formed slack row and drops one without its thread (webhook rows untouched)', () => {
+  const base = { sourceId: 'C1', sourceName: '#C1', direction: 'inbound', peer: 'U9', body: 'b', kind: 'communication', at: 1 };
+  reset([
+    { ...base, id: 'ok', source: 'slack', slack: { channel: 'C1', thread_ts: '1.1' } },
+    { ...base, id: 'no-thread', source: 'slack', slack: { channel: 'C1' } },
+    { ...base, id: 'no-ref', source: 'slack' },
+    { ...base, id: 'wh', source: 'webhook' },
+    { ...base, id: 'alien', source: 'email' }
+  ]);
+  assert.deepEqual(TH.listTriggerHistory().map((e) => e.id), ['ok', 'wh']);
+});
+
+test('t588s: a slack row is persisted field by field — nothing the caller attached beyond the ledger fields; webhook rows get no slack key', () => {
+  reset();
+  TH.appendTriggerHistory({
+    source: 'slack', sourceId: 'C1', sourceName: '#C1', direction: 'inbound', peer: 'U9', body: 'b', kind: 'communication',
+    secret: 'S3CRET',
+    slack: { channel: 'C1', thread_ts: '1.1', token: 'T0KEN', files: [{ path: '/p', name: 'n', mimetype: 'm', url_private: 'https://files.slack.com/u' }] }
+  });
+  const disk = fs.readFileSync(FILE, 'utf8');
+  for (const leak of ['S3CRET', 'T0KEN', 'url_private', 'files.slack.com']) assert.ok(!disk.includes(leak), leak);
+  assert.deepEqual(onDisk()[0].slack, { channel: 'C1', thread_ts: '1.1', files: [{ path: '/p', name: 'n', mimetype: 'm' }] });
+  TH.appendTriggerHistory({ source: 'webhook', sourceId: 'wh', sourceName: 'Stripe', direction: 'inbound', peer: 'api', body: 'x', kind: 'directive' });
+  assert.equal('slack' in onDisk()[0], false);
+});
+
+test("t588s: the cap is PER SOURCE — a busy Slack channel cannot push a webhook's held row out of the ledger", () => {
+  const rows = [];
+  for (let i = 0; i < TRIGGER_HISTORY_LIMIT; i++) {
+    rows.push({ id: `s${i}`, source: 'slack', sourceId: 'C1', sourceName: '#C1', direction: 'inbound', peer: 'U9', body: 'x', kind: 'communication', decision: 'auto-allowed', at: 10_000 - i, slack: { channel: 'C1', thread_ts: '1.1' } });
+  }
+  rows.push({ id: 'held', source: 'webhook', sourceId: 'wh', sourceName: 'Stripe', direction: 'inbound', peer: 'api', body: 'y', kind: 'directive', decision: 'pending', at: 1 });
+  reset(rows);
+  const fresh = SH.recordSlackInbound(MSG(), 'allow-all', DEPS).entry;
+  const all = TH.listTriggerHistory();
+  assert.ok(all.some((e) => e.id === 'held'), "the webhook's held row survives");
+  assert.equal(all.filter((e) => e.source === 'slack').length, TRIGGER_HISTORY_LIMIT, 'slack keeps its own cap');
+  assert.equal(all[0].id, fresh.id, 'the new row comes first');
+  assert.ok(!all.some((e) => e.id === `s${TRIGGER_HISTORY_LIMIT - 1}`), "what went is slack's own oldest");
+});
+
+test('t588s: a post into the thread is an outbound row paired by thread_ts; Approve replays the held inbound as it came', () => {
+  reset();
+  const held = SH.recordSlackInbound(MSG({ files: [{ path: '/tmp/a.png', name: 'a.png', mimetype: 'image/png' }] }), 'strict', DEPS).entry;
+  const out = SH.recordSlackOutbound({ channel: 'C1', thread_ts: '100.1', text: 'on it' }, DEPS);
+  assert.equal(out.direction, 'outbound');
+  assert.equal(out.correlationId, held.correlationId, 'the tab groups them into one exchange');
+  assert.equal(out.decision, undefined);
+  assert.deepEqual(SH.slackReplayOf(held), { text: 'please deploy the site', channel: 'C1', thread_ts: '100.1', ts: '100.2', files: [{ path: '/tmp/a.png', name: 'a.png', mimetype: 'image/png' }] });
+  assert.equal(SH.slackReplayOf(out), null, 'an outbound row is never replayed');
+  assert.equal(SH.slackReplayOf({ ...held, source: 'webhook' }), null, 'nor a webhook row');
+});
+
+/* ──────────────────────────────── decide (t-588v) ──────────────────────────── */
+
+function ledger(rows) {
+  const L = { rows: rows.map((r) => ({ ...r })), notified: 0, released: [] };
+  L.deps = (release = () => ({ taskId: 't-1' }), update) => ({
+    find: (id) => L.rows.find((r) => r.id === id),
+    update: update || ((id, patch) => { const r = L.rows.find((x) => x.id === id); if (!r) return null; Object.assign(r, patch); return { ...r }; }),
+    release: (e) => { L.released.push(e.id); return release(e); },
+    notify: () => { L.notified++; }
+  });
+  return L;
+}
+const HELD = { id: 'h', source: 'slack', direction: 'inbound', decision: 'pending', body: 'b', slack: { channel: 'C1', thread_ts: '1.1' } };
+
+test('t588v: decideHeld — the id gone, or nothing dispatched, is an explicit { ok: false } and the tab is told to re-read', () => {
+  const L = ledger([HELD]);
+  assert.deepEqual(TD.decideHeld('nope', 'approved', L.deps()), { ok: false, error: TD.DECIDE_GONE });
+  assert.equal(L.notified, 1);
+  assert.deepEqual(TD.decideHeld('h', 'approved', L.deps(() => false)), { ok: false, error: TD.DECIDE_NOT_DISPATCHED });
+  assert.equal(L.rows[0].decision, 'pending', 'still held, so it can be approved again');
+  assert.equal(L.notified, 2);
+});
+
+test('t588v: decideHeld — approve releases ONCE and answers the approved row; reject releases nothing; a decided row is a no-op', () => {
+  const L = ledger([HELD, { ...HELD, id: 'r' }]);
+  const ok = TD.decideHeld('h', 'approved', L.deps());
+  assert.equal(ok.decision, 'approved');
+  assert.equal(ok.taskId, 't-1');
+  assert.deepEqual(L.released, ['h']);
+  assert.equal(TD.decideHeld('h', 'approved', L.deps()).decision, 'approved');
+  assert.deepEqual(L.released, ['h'], 'a double-click never dispatches twice');
+  assert.equal(TD.decideHeld('r', 'rejected', L.deps()).decision, 'rejected');
+  assert.deepEqual(L.released, ['h'], 'reject dispatches nothing');
+  assert.equal(TD.decideHeld('r', 'approved', L.deps()).decision, 'rejected', 'decided stays decided');
+  const gone = ledger([HELD]);
+  assert.equal(TD.decideHeld('h', 'approved', gone.deps(undefined, () => null)).decision, 'approved', 'dispatched, then aged out of the ledger: it DID go');
+});
+
+/* ─────────────────────────────── slack-trigger.cjs ─────────────────────────── */
+
+test("t588s: shouldTrigger hands on the sender's user id (the ledger's peer), and adds no key when there is none", () => {
+  const ST = require(path.join(root, 'src/main/slack-trigger.cjs'));
+  const ev = { type: 'app_mention', text: '<@B1> deploy', user: 'U9', channel: 'C1', ts: '1.1' };
+  const r = ST.shouldTrigger(ev, 'B1', undefined, new ST.ActivatedThreads());
+  assert.equal(r.trigger, true);
+  assert.equal(r.user, 'U9');
+  const { user, ...noUser } = ev;
+  const r2 = ST.shouldTrigger(noUser, 'B1', undefined, new ST.ActivatedThreads());
+  assert.equal(r2.trigger, true);
+  assert.equal('user' in r2, false);
+});
+
+/* ─────────────────────────────── main/index.ts wiring ──────────────────────── */
+
+test('t588s wiring (main/index.ts): ONE Slack emitter, the gate gets the configured mode and the real redactor, three post sites, decide goes through decideHeld', () => {
+  const IDX = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
+  assert.equal((IDX.match(/\.send\('slack:incomingMessage'/g) || []).length, 1, 'one hand-off to the renderer, for live and approved alike');
+  assert.equal((IDX.match(/emitSlackMessage\(/g) || []).length, 3, 'its definition, the live path and the Approve replay');
+  assert.match(IDX, /recordSlackInbound\(inbound, slackModeOf\(readConfig\(\)\.slackMode\), \{ append: appendTriggerHistory, redact: redactSecrets \}\)/);
+  assert.match(IDX, /if \(dispatch\) emitSlackMessage\(inbound\);/);
+  assert.equal((IDX.match(/recordSlackPost\(/g) || []).length, 4, "its definition plus the done-summary, the renderer's ack and the agents' reply server");
+  const a = IDX.indexOf("ipcMain.handle('triggerHistory:decide'");
+  const decide = IDX.slice(a, IDX.indexOf('\n});\n', a));
+  assert.match(decide, /return decideHeld\(id, decision, \{/);
+  assert.match(decide, /return \{ ok: false, error: 'id and decision required' \}/);
+});
+
+/* ─────────────── the REAL TriggerHistoryTab (Dwight's t-588h harness) ─────────────── */
+
+const ES = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/src/i18n/locales/es-AR.json'), 'utf8'));
+const THK = ES.triggerHistory;
+const i18n = i18next.createInstance();
+i18n.init({ lng: 'es-AR', fallbackLng: false, initImmediate: false, interpolation: { escapeValue: false }, resources: { 'es-AR': { translation: ES } } });
+const t = i18n.t.bind(i18n);
+
+let H = null;
+const hook = (name) => (...a) => (H ? H[name] : React[name])(...a);
+const REACT = Object.assign({}, React, {
+  useState: hook('useState'), useEffect: hook('useEffect'), useLayoutEffect: hook('useEffect'),
+  useCallback: hook('useCallback'), useMemo: hook('useMemo'), useRef: hook('useRef')
+});
+REACT.default = REACT;
+const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }] };
+const useStore = (selector) => (typeof selector === 'function' ? selector(STATE) : STATE);
+const PixelButton = (p) => React.createElement('button', { onClick: p.onClick, disabled: p.disabled, title: p.title, 'data-variant': p.variant }, p.children);
+const STUBS = {
+  react: REACT,
+  'react-i18next': { useTranslation: () => ({ t }) },
+  '@/i18n/useDirection': { useRtl: () => false },
+  '@/store/store': { useStore },
+  '../PixelButton': { PixelButton }
+};
+function loadTsx(relativePath) {
+  const file = path.resolve(root, relativePath);
+  const out = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    fileName: file
+  });
+  const mod = { exports: {} };
+  const localRequire = (request) => {
+    if (STUBS[request]) return STUBS[request];
+    if (request === 'react/jsx-runtime') return require('react/jsx-runtime');
+    return require(request);
+  };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, localRequire);
+  return mod.exports;
+}
+const { TriggerHistoryTab } = loadTsx('src/renderer/src/components/triggers/TriggerHistoryTab.tsx');
+
+function mount(Comp, props = {}) {
+  const slots = [], effects = [];
+  let i = 0, e = 0, dirty = false, tree = null;
+  const fake = {
+    useState(init) {
+      const k = i++;
+      if (!(k in slots)) slots[k] = typeof init === 'function' ? init() : init;
+      return [slots[k], (v) => { const n = typeof v === 'function' ? v(slots[k]) : v; if (!Object.is(n, slots[k])) { slots[k] = n; dirty = true; } }];
+    },
+    useCallback(f, deps) { return fake.useMemo(() => f, deps); },
+    useMemo(f, deps) {
+      const k = i++, prev = slots[k];
+      if (prev && deps && prev.deps && deps.length === prev.deps.length && deps.every((d, j) => Object.is(d, prev.deps[j]))) return prev.value;
+      slots[k] = { value: f(), deps };
+      return slots[k].value;
+    },
+    useRef(v) { const k = i++; if (!(k in slots)) slots[k] = { current: v }; return slots[k]; },
+    useEffect(fn, deps) {
+      const k = e++, prev = effects[k];
+      if (!prev || !deps || deps.some((d, j) => !Object.is(d, prev.deps[j]))) effects[k] = { fn, deps, run: true, cleanup: prev && prev.cleanup };
+    }
+  };
+  const render = () => {
+    for (let n = 0; n < 10; n++) {
+      dirty = false; i = 0; e = 0;
+      H = fake;
+      try { tree = Comp(props); } finally { H = null; }
+      for (const ef of effects) if (ef && ef.run) { ef.run = false; if (ef.cleanup) ef.cleanup(); ef.cleanup = ef.fn() || undefined; }
+      if (!dirty) return tree;
+    }
+    throw new Error('render loop');
+  };
+  render();
+  return { render, get tree() { return tree; } };
+}
+function findAll(node, pred, out = []) {
+  if (Array.isArray(node)) { for (const n of node) findAll(n, pred, out); return out; }
+  if (!node || typeof node !== 'object' || !node.props) return out;
+  if (pred(node)) out.push(node);
+  findAll(node.props.children, pred, out);
+  return out;
+}
+const tick = () => new Promise((r) => setImmediate(r));
+const html = (node) => renderToStaticMarkup(React.createElement(React.Fragment, null, node));
+const cards = (tree) => findAll(tree, (el) => el.props && el.props.ex && Array.isArray(el.props.ex.msgs));
+const cardTree = (card) => card.type(card.props);
+const buttons = (node, label) => findAll(node, (el) => el.type === PixelButton && el.props.children === label);
+
+let bridge;
+function mockCth(rows, { decide } = {}) {
+  bridge = { rows, listCalls: 0, decideCalls: [], updated: null };
+  global.window = {
+    cth: {
+      listTriggerHistory: async () => { bridge.listCalls++; return bridge.rows; },
+      onTriggerHistoryUpdated: (cb) => { bridge.updated = cb; return () => {}; },
+      decideTriggerHistory: async (arg) => { bridge.decideCalls.push(arg); return decide ? decide(arg) : { ...bridge.rows.find((r) => r.id === arg.id), decision: arg.decision }; },
+      clearTriggerHistory: async () => {}
+    }
+  };
+}
+async function open(rows, opts) {
+  mockCth(rows, opts);
+  const s = mount(TriggerHistoryTab);
+  await tick();
+  s.render();
+  return s;
+}
+const NOW = Date.now();
+const row = (over) => ({
+  source: 'webhook', sourceId: 'wh-1', sourceName: 'Stripe', direction: 'inbound', peer: 'api.stripe.com',
+  body: 'body', kind: 'communication', at: NOW - 60_000, ...over
+});
+async function approveFirst(s) {
+  buttons(cardTree(cards(s.tree)[0]), THK.approve)[0].props.onClick();
+  s.render();
+  await tick();
+  await tick();
+  s.render();
+}
+
+test('t588v (the REAL tab): Approve answered with null, { ok: false } or another verdict rolls back — the es-AR error, a re-read, the buttons back', async () => {
+  const answers = {
+    null: () => null,
+    'ok:false': () => ({ ok: false, error: 'not dispatched' }),
+    'another verdict': (arg) => ({ ...bridge.rows.find((r) => r.id === arg.id), decision: 'rejected' }),
+    // Dwight's case: main before t-588v answered a failed dispatch with the row still pending.
+    'the row still pending': (arg) => ({ ...bridge.rows.find((r) => r.id === arg.id), decision: 'pending' })
+  };
+  for (const [label, answer] of Object.entries(answers)) {
+    const s = await open([row({ id: 'held', decision: 'pending' })], { decide: async (arg) => answer(arg) });
+    await approveFirst(s);
+    assert.deepEqual(bridge.decideCalls, [{ id: 'held', decision: 'approved' }], label);
+    assert.match(html(s.tree), new RegExp(THK.decideFailed), label);
+    assert.equal(bridge.listCalls, 2, `${label}: re-read after the miss`);
+    assert.equal(buttons(cardTree(cards(s.tree)[0]), THK.approve).length, 1, `${label}: still held, the buttons are back`);
+  }
+});
+
+test('t588v CONTROL (the REAL tab): an answer carrying the asked verdict keeps it — no error, no extra re-read', async () => {
+  const s = await open([row({ id: 'held', decision: 'pending' })]);
+  await approveFirst(s);
+  assert.doesNotMatch(html(s.tree), new RegExp(THK.decideFailed));
+  assert.equal(bridge.listCalls, 1);
+  assert.equal(buttons(cardTree(cards(s.tree)[0]), THK.approve).length, 0);
+});
+
+test('t588s (the REAL tab): a Slack row in the ledger breaks nothing before S2 gives it a section', async () => {
+  const s = await open([
+    row({ id: 'sl', source: 'slack', sourceId: 'C1', sourceName: '#C1', peer: 'U9', decision: 'pending', slack: { channel: 'C1', thread_ts: '1.1' } }),
+    row({ id: 'w', decision: 'auto-allowed' })
+  ]);
+  assert.deepEqual(cards(s.tree).map((c) => c.props.ex.key), ['e:w'], 'the Webhooks section shows only its own rows');
+  assert.doesNotMatch(html(s.tree), new RegExp(THK.heldOne), "the Slack row's hold is not counted as a webhook's");
+});

@@ -25,6 +25,7 @@ import { randomBytes } from 'node:crypto';
 import {
   TRIGGER_HISTORY_LIMIT,
   type InboundKind,
+  type SlackEntryRef,
   type TriggerHistoryEntry
 } from '../shared/triggers';
 
@@ -74,7 +75,8 @@ function isEntry(v: unknown): v is TriggerHistoryEntry {
   if (!v || typeof v !== 'object') return false;
   const e = v as Partial<TriggerHistoryEntry>;
   return typeof e.id === 'string'
-    && (e.source === 'webhook' || e.source === 'org')
+    && (e.source === 'webhook' || e.source === 'org'
+      || (e.source === 'slack' && !!e.slack && typeof e.slack.channel === 'string' && typeof e.slack.thread_ts === 'string'))
     && (e.direction === 'inbound' || e.direction === 'outbound')
     && typeof e.body === 'string'
     && typeof e.at === 'number';
@@ -82,6 +84,25 @@ function isEntry(v: unknown): v is TriggerHistoryEntry {
 
 function normaliseKind(kind: unknown): InboundKind {
   return kind === 'communication' ? 'communication' : 'directive';
+}
+
+/** t-588s: a Slack row's coordinates, copied field by field (see SECURITY above): no
+ *  url_private, no token, nothing else the caller happened to attach. */
+function slackRef(s: SlackEntryRef): SlackEntryRef {
+  const ref: SlackEntryRef = { channel: String(s.channel), thread_ts: String(s.thread_ts) };
+  if (typeof s.ts === 'string' && s.ts) ref.ts = s.ts;
+  if (Array.isArray(s.files) && s.files.length > 0) {
+    ref.files = s.files.map((f) => ({ path: String(f.path), name: String(f.name), mimetype: String(f.mimetype) }));
+  }
+  return ref;
+}
+
+/** t-588s: TRIGGER_HISTORY_LIMIT applies to each source on its own. Rows are newest
+ *  first, so what a source drops is its own oldest; a busy Slack channel cannot push a
+ *  webhook's held (pending) row out of the ledger. */
+function capPerSource(entries: TriggerHistoryEntry[]): TriggerHistoryEntry[] {
+  const kept: Record<string, number> = {};
+  return entries.filter((e) => (kept[e.source] = (kept[e.source] ?? 0) + 1) <= TRIGGER_HISTORY_LIMIT);
 }
 
 /**
@@ -108,7 +129,8 @@ export function appendTriggerHistory(input: TriggerHistoryInput): TriggerHistory
     taskId: input.taskId,
     at: input.at ?? Date.now()
   };
-  writeAll([entry, ...readAll()].slice(0, TRIGGER_HISTORY_LIMIT));
+  if (input.slack) entry.slack = slackRef(input.slack);
+  writeAll(capPerSource([entry, ...readAll()]));
   return entry;
 }
 
@@ -144,7 +166,7 @@ export function updateTriggerHistory(
 /** Wipe the ledger, or just one source's half of it (clearing webhook noise
  *  should not throw away the org conversation, and vice versa). Removing the file
  *  outright on a full clear keeps a stale-but-unreadable file from lingering. */
-export function clearTriggerHistory(source?: 'webhook' | 'org'): void {
+export function clearTriggerHistory(source?: 'webhook' | 'org' | 'slack'): void {
   if (!source) {
     try { rmSync(historyPath(), { force: true }); } catch { /* best-effort */ }
     return;

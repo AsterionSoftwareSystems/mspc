@@ -39,7 +39,7 @@ const {
       botUserId: string | null,
       channelId: string | undefined,
       activatedThreads: _IActivatedThreads
-    ) => { trigger: boolean; text: string; files: _SlackEventFile[] };
+    ) => { trigger: boolean; text: string; files: _SlackEventFile[]; user?: string };
     ActivatedThreads: new (maxSize?: number) => _IActivatedThreads;
     SeenEvents: new (maxSize?: number) => _ISeenEvents;
     dedupKey: (ev: SlackPayload['event']) => string;
@@ -94,6 +94,8 @@ export interface SlackInboundMessage {
   channel: string;
   ts: string;
   thread_ts: string;
+  /** t-588s: the sender's Slack user id, the trigger ledger's peer (names need users:read; not in v1). */
+  user?: string;
   /** LOCAL paths of downloaded attachments (undefined for text-only messages). */
   files?: { path: string; name: string; mimetype: string }[];
   /** INTERNAL: raw Slack file metadata; consumed + stripped by index.ts onMessage. */
@@ -248,7 +250,7 @@ export class SlackWebhookServer {
       if (authUserId && !this.botUserId) this.botUserId = authUserId;
 
       const ev = payload.event;
-      const { trigger, text: rawText, files: rawFiles } = _shouldTrigger(
+      const { trigger, text: rawText, files: rawFiles, user } = _shouldTrigger(
         ev, this.botUserId, this.channelId, this.activatedThreads
       );
       if (trigger) {
@@ -267,6 +269,7 @@ export class SlackWebhookServer {
           const isDuplicate = dupKey ? this.seenEvents.seen(dupKey) : false;
           if (!isDuplicate) {
             const msg: SlackInboundMessage = { text, channel, ts, thread_ts };
+            if (user) msg.user = user;
             if (rawFiles.length > 0) msg._rawFiles = rawFiles;
             try { void this.onMessage(msg); } catch { /* delivery is best-effort */ }
           }
@@ -405,7 +408,7 @@ export interface SlackReplyServerOptions {
   /** Fired with a thread_ts after an agent's DIRECT reply posts successfully through
    *  this loopback. Lets main record that the thread was already answered so the
    *  done-summary poller can skip it (the poller is a fallback, not a duplicator). */
-  onReplied?: (thread_ts: string) => void;
+  onReplied?: (thread_ts: string, post?: { channel: string; text: string }) => void;
 }
 
 /**
@@ -421,7 +424,7 @@ export class SlackReplyServer {
   private server: Server | null = null;
   private readonly token: string;
   private readonly getBotToken: () => string | undefined;
-  private readonly onReplied?: (thread_ts: string) => void;
+  private readonly onReplied?: (thread_ts: string, post?: { channel: string; text: string }) => void;
 
   constructor(opts: SlackReplyServerOptions) {
     this.token = opts.token;
@@ -482,11 +485,12 @@ export class SlackReplyServer {
         res.writeHead(400); res.end(JSON.stringify({ ok: false, error: 'channel, thread, text required' })); return;
       }
       const thread_ts = parsed.thread_ts;
+      const posted = { channel: parsed.channel, text: parsed.text }; // t-588s: main records what was posted
       postSlackReply({ botToken, channel: parsed.channel, thread_ts, text: parsed.text })
         .then((r) => {
           // A successful DIRECT reply means the agent already answered this thread —
           // tell main so the done-summary poller treats it as a fallback and skips it.
-          if (r.ok) { try { this.onReplied?.(thread_ts); } catch { /* never break the reply */ } }
+          if (r.ok) { try { this.onReplied?.(thread_ts, posted); } catch { /* never break the reply */ } }
           res.writeHead(r.ok ? 200 : 502, { 'content-type': 'application/json' }); res.end(JSON.stringify(r));
         })
         .catch((e) => { res.writeHead(500); res.end(JSON.stringify({ ok: false, error: errMsg(e) })); });

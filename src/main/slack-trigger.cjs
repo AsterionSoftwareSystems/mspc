@@ -157,7 +157,9 @@ function shouldTrigger(ev, botUserId, channelId, activatedThreads) {
       size: typeof f.size === 'number' ? f.size : undefined,
     }));
 
-  return { trigger: true, text, files };
+  // t-588s: the sender's user id (the trigger ledger's peer); absent on odd events.
+  const user = typeof ev.user === 'string' && ev.user ? ev.user : undefined;
+  return user ? { trigger: true, text, files, user } : { trigger: true, text, files };
 }
 
 module.exports = {

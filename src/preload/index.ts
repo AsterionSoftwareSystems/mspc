@@ -1335,7 +1335,7 @@ const api = {
   /** Persist Slack settings (and stop the server if disabled / secret cleared). */
   slackSetConfig: (patch: {
     signingSecret?: string; botToken?: string; channelId?: string; port?: number; enabled?: boolean;
-    proactivePosting?: boolean;
+    proactivePosting?: boolean; mode?: 'strict' | 'allow-all' | 'communication-only';
   }): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('slack:setConfig', patch),
 
@@ -1409,11 +1409,12 @@ const api = {
   /** Answer a held message. 'approved' RELEASES it to the hive (card + god
    *  request, the same path an auto-allowed message takes); 'rejected' only flips
    *  the verdict. Deciding an already-decided entry is a no-op, never a second
-   *  dispatch. Resolves to the updated row, or null when the id is gone. */
-  decideTriggerHistory: (arg: { id: string; decision: 'approved' | 'rejected' }): Promise<TriggerHistoryEntry | null> =>
+   *  dispatch. Resolves to the updated row, or { ok: false, error } when the id is gone
+   *  or nothing was dispatched (t-588v: the tab then rolls its optimistic verdict back). */
+  decideTriggerHistory: (arg: { id: string; decision: 'approved' | 'rejected' }): Promise<TriggerHistoryEntry | { ok: false; error: string }> =>
     ipcRenderer.invoke('triggerHistory:decide', arg),
   /** Wipe the ledger, or just one source's half of it. */
-  clearTriggerHistory: (source?: 'webhook' | 'org'): Promise<void> =>
+  clearTriggerHistory: (source?: 'webhook' | 'org' | 'slack'): Promise<void> =>
     ipcRenderer.invoke('triggerHistory:clear', source),
   /** Fires whenever the ledger changes (an inbound arrived, a verdict landed, a
    *  reply was paired), so the history tab live-refreshes. */

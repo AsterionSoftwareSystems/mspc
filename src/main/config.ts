@@ -22,6 +22,7 @@ import {
   DEFAULT_CONTEXT_TRIGGER,
   DEFAULT_ORG_TRIGGER,
   DEFAULT_TRIGGER_MODE,
+  type TriggerMode,
   DEFAULT_WEBHOOK_SCHEMA,
   type ContextTriggerConfig,
   type OrgTriggerConfig,
@@ -358,6 +359,10 @@ export interface HarnessConfig {
    *  done-reply round-trip (a user @-mention → task → result posted back to that
    *  thread) or an agent's own direct in-thread reply — those always stay on. */
   slackProactivePosting?: boolean;
+  /** t-588s: the Slack gate, as for webhooks: 'strict' holds every message for the
+   *  operator's Approve, 'communication-only' holds directives. Unset = 'allow-all'
+   *  (slackHistory.ts's DEFAULT_SLACK_MODE): today's behaviour, never changed silently. */
+  slackMode?: TriggerMode;
 
   // ─── Free Flow (voice dictation → message queue) ───────────────────────────
   /** Master toggle for Free Flow push-to-talk dictation. Default OFF: with it off
