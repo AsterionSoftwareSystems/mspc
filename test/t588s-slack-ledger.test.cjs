@@ -513,7 +513,7 @@ test('t588s S3c (the REAL tab): a held Slack message main could not record shows
   s.render();
   const out = html(s.tree);
   assert.match(out, /data-slack-held-lost/, 'the Slack section says it');
-  assert.ok(out.includes(t('triggerHistory.slackHeldLost', { n: 2, channel: '#C7' })), out);
+  assert.ok(out.includes(t('triggerHistory.slackHeldLostMany', { count: 2, channel: '#C7' })), out);
   assert.match(out, /NO se entregaron/, 'in es-AR, with the count and the latest channel interpolated');
 });
 
@@ -530,7 +530,7 @@ test('t588s S3c wiring: main keeps the unrecorded holds (ids only) and returns t
   assert.match(IDX, /if \(!entry && !dispatch\) \{[\s\S]{0,700}slackHeldLost\.push\(\{ channel: m\.channel, ts: m\.ts, at: Date\.now\(\) \}\);/, 'recorded on the unrecorded-hold path (never the body)');
   assert.match(IDX, /ipcMain\.handle\('slack:status', \(\) => \(\{ running: slackServer != null, url: lastSlackUrl, heldLost: slackHeldLost\.slice\(\) \}\)\);/);
   const settings = fs.readFileSync(path.join(root, 'src/renderer/src/components/SettingsModal.tsx'), 'utf8');
-  assert.match(settings, /if \(s\.heldLost && s\.heldLost\.length > 0\) \{\n\s+setSlackNote\(t\('triggerHistory\.slackHeldLost'/);
+  assert.match(settings, /if \(s\.heldLost && s\.heldLost\.length > 0\) \{[\s\S]{0,300}t\('triggerHistory\.slackHeldLostOne'[\s\S]{0,200}t\('triggerHistory\.slackHeldLostMany'/);
 });
 
 test('t588s S3c: the two new words and the corrected help text in all four locales', () => {
@@ -540,11 +540,12 @@ test('t588s S3c: the two new words and the corrected help text in all four local
   for (const code of ['en', 'es-AR', 'ar', 'zh-CN']) {
     const th = loc(code).triggerHistory;
     assert.ok(typeof th.decidedElsewhere === 'string' && th.decidedElsewhere.trim(), `${code}: decidedElsewhere`);
-    assert.match(th.slackHeldLost, /\{\{n\}\}/, `${code}: slackHeldLost counts`);
-    assert.match(th.slackHeldLost, /\{\{channel\}\}/, `${code}: slackHeldLost names the channel`);
+    assert.match(th.slackHeldLostMany, /\{\{count\}\}/, `${code}: slackHeldLostMany counts`);
+    for (const k of ['slackHeldLostOne', 'slackHeldLostMany']) assert.match(th[k], /\{\{channel\}\}/, `${code}: ${k} names the channel`);
+    assert.equal(th.slackHeldLost, undefined, `${code}: the old '(s)' key is gone`);
     if (code !== 'en') {
       assert.notEqual(th.decidedElsewhere, en.triggerHistory.decidedElsewhere, `${code}: translated`);
-      assert.notEqual(th.slackHeldLost, en.triggerHistory.slackHeldLost, `${code}: translated`);
+      for (const k of ['slackHeldLostOne', 'slackHeldLostMany']) assert.notEqual(th[k], en.triggerHistory[k], `${code}: ${k} translated`);
     }
   }
 });
@@ -560,4 +561,51 @@ test("t588s S3d (Kelly on 507e86a): a held webhook whose row did not reach disk 
     'the checked append, and null (the caller\'s error reply) before any token points at the row');
   assert.ok(fn.indexOf('if (!entry) return null;') < fn.indexOf('return { token, pending: true };'), 'never pending without a row');
   assert.match(fn, /if \(!dispatchWebhookWork\([\s\S]{0,200}\)\) return null;/, 'null is the same answer a failed dispatch already gives');
+});
+
+/* ─────────────── t-588y (Kelly on 064b69e): the notice can be acknowledged; One/Many ─────────────── */
+
+test('t588y (the REAL tab): one lost hold reads as ONE message; Dismiss acknowledges it once and the notice goes', async () => {
+  mockCth([]);
+  let lost = [{ channel: 'C3', ts: '3.3', at: 3 }];
+  let acks = 0;
+  global.window.cth.slackStatus = async () => ({ running: true, heldLost: lost });
+  global.window.cth.slackAckHeldLost = async () => { acks++; lost = []; return { ok: true }; };
+  const s = mount(TriggerHistoryTab);
+  await tick();
+  s.render();
+  sectionButton(s.tree, THK.sectionSlack.toUpperCase()).props.onClick();
+  s.render();
+  const before = html(s.tree);
+  assert.ok(before.includes(t('triggerHistory.slackHeldLostOne', { channel: '#C3' })), before);
+  assert.doesNotMatch(before, /mensaje\(s\)/, "no '(s)' any more");
+  const notice = findAll(s.tree, (el) => el.props && el.props['data-slack-held-lost'] !== undefined)[0];
+  const [dismiss] = buttons(notice, t('common.dismiss'));
+  assert.ok(dismiss, 'a Dismiss on the notice');
+  dismiss.props.onClick();
+  s.render();
+  await tick();
+  s.render();
+  assert.equal(acks, 1, 'main is told once');
+  assert.doesNotMatch(html(s.tree), /data-slack-held-lost/, 'the notice is gone');
+  bridge.updated();
+  await tick();
+  s.render();
+  assert.doesNotMatch(html(s.tree), /data-slack-held-lost/, 'and stays gone after a re-read (main emptied the list)');
+});
+
+test("t588y (Kelly on 741fb8e): the webhook's 500 tells the sender to retry: 'could not record the message; try again', never 'could not create task' for a held message", () => {
+  const wh = fs.readFileSync(path.join(root, 'src/main/webhook.ts'), 'utf8');
+  assert.equal((wh.match(/json\(res, 500, \{ ok: false, error: 'could not record the message; try again' \}\)/g) || []).length, 2, 'both the throw and the null path');
+  assert.doesNotMatch(wh, /could not create task/);
+});
+
+test('t588y wiring: slack:ackHeldLost empties the list and tells the tab; clearing Slack (or everything) empties it too; preload exposes it', () => {
+  const IDX = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
+  assert.match(IDX, /ipcMain\.handle\('slack:ackHeldLost', \(\) => \{\n\s+slackHeldLost\.length = 0;\n\s+notifyTriggerHistoryUpdated\(\);/);
+  const a = IDX.indexOf("ipcMain.handle('triggerHistory:clear'");
+  const clear = IDX.slice(a, IDX.indexOf('\n});\n', a));
+  assert.match(clear, /if \(source === 'slack' \|\| source === undefined\) slackHeldLost\.length = 0;/);
+  const pre = fs.readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
+  assert.match(pre, /slackAckHeldLost: \(\): Promise<\{ ok: boolean \}> =>\n\s+ipcRenderer\.invoke\('slack:ackHeldLost'\)/);
 });

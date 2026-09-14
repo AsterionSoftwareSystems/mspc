@@ -1324,6 +1324,9 @@ const api = {
    *  "Connected" badge and re-show the persisted tunnel URL on reopen). */
   slackStatus: (): Promise<{ running: boolean; url?: string; heldLost?: { channel: string; ts: string; at: number }[] }> =>
     ipcRenderer.invoke('slack:status'),
+  /** t-588y: acknowledge the held Slack messages main could not record (empties the list). */
+  slackAckHeldLost: (): Promise<{ ok: boolean }> =>
+    ipcRenderer.invoke('slack:ackHeldLost'),
   /** Post a reply into a Slack thread (the bot token stays in main). Used for the
    *  renderer's immediate "queued" ack. */
   slackReply: (m: { channel: string; thread_ts: string; text: string }): Promise<{ ok: boolean; error?: string }> =>

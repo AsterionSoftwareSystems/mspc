@@ -44,6 +44,8 @@ interface TriggerHistoryApi {
   clearTriggerHistory?: (source?: 'webhook' | 'org' | 'slack') => Promise<unknown>;
   /** t-588s: held Slack messages main could not record (never delivered, not listed). */
   slackStatus?: () => Promise<{ heldLost?: { channel: string; ts: string; at: number }[] } | undefined>;
+  /** t-588y: acknowledge them (main empties the list). */
+  slackAckHeldLost?: () => Promise<unknown>;
 }
 
 /** Read lazily: `window.cth` is installed by preload, not by module load order. */
@@ -442,8 +444,16 @@ export function TriggerHistoryTab() {
     setConfirmClear(false);
     if (!call) return;
     setEntries((rows) => rows.filter((r) => r.source !== source));
+    if (source === 'slack') setHeldLost([]); // t-588y: clearing Slack's history acknowledges its lost holds
     call(source).catch(() => { setError(t('triggerHistory.clearFailed')); load(); });
   }, [source, load, t]);
+
+  // t-588y (Kelly on 064b69e): the person saw it (and asked the sender to repost): stop repeating it.
+  const ackHeldLost = useCallback(() => {
+    setHeldLost([]);
+    const ack = api().slackAckHeldLost;
+    if (ack) ack().catch(() => { load(); });
+  }, [load]);
 
   const counts = useMemo(() => {
     const c: Record<Source, { total: number; pending: number }> = {
@@ -535,8 +545,16 @@ export function TriggerHistoryTab() {
         {source === 'slack' && heldLost.length > 0 && (
           <div data-slack-held-lost style={{
             background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)',
-            padding: '6px 8px', ...uiText, fontSize: 11, lineHeight: '16px'
-          }}>{t('triggerHistory.slackHeldLost', { n: heldLost.length, channel: `#${heldLost[heldLost.length - 1].channel}` })}</div>
+            padding: '6px 8px', ...uiText, fontSize: 11, lineHeight: '16px',
+            display: 'flex', alignItems: 'flex-start', gap: 8
+          }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              {heldLost.length === 1
+                ? t('triggerHistory.slackHeldLostOne', { channel: `#${heldLost[0].channel}` })
+                : t('triggerHistory.slackHeldLostMany', { count: heldLost.length, channel: `#${heldLost[heldLost.length - 1].channel}` })}
+            </span>
+            <PixelButton variant="ghost" size="sm" onClick={ackHeldLost}>{t('common.dismiss')}</PixelButton>
+          </div>
         )}
 
         {exchanges.length === 0 ? (

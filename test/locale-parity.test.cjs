@@ -249,7 +249,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // (addAgent.templatesHint.*.description +5), engine labels (addAgent.engineLabels +2), agentDetail +4,
   // commandCenter +8, integrations +3, gitPanes +1, memoryGraph +2, triggersUi +1, queueComposer +7,
   // blockedBanner +4, imagePreview +1, mcpDefaults +3, setupPanel +1, mainUi +1. No new section.
-  assert.equal(EN_KEYS.length, 2464, 'the key count is pinned so a silent gain or loss is visible');
+  // 2464 → 2465 (t-588y, Kelly on 064b69e): `triggerHistory.slackHeldLost` becomes explicit
+  // `slackHeldLostOne` / `slackHeldLostMany` (like heldOne/heldMany) — one key out, two in (+1).
+  assert.equal(EN_KEYS.length, 2465, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 81, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

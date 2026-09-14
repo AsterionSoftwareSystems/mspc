@@ -4710,6 +4710,12 @@ ipcMain.handle('slack:stop', () => {
 /** Current connection state + last Request URL — lets Settings hydrate the
  *  "Connected" badge and re-show the persisted tunnel URL on reopen. */
 ipcMain.handle('slack:status', () => ({ running: slackServer != null, url: lastSlackUrl, heldLost: slackHeldLost.slice() }));
+// t-588y (Kelly on 064b69e): the person saw the notice (and asked the sender to repost): stop repeating it.
+ipcMain.handle('slack:ackHeldLost', () => {
+  slackHeldLost.length = 0;
+  notifyTriggerHistoryUpdated();
+  return { ok: true };
+});
 /** Absolute path to the bundled reply helper, for the prompt the office worker
  *  runs to post its summary back in-thread. No secret crosses this boundary. */
 ipcMain.handle('slack:replyScriptPath', () => slackReplyScriptPath());
@@ -4887,6 +4893,7 @@ ipcMain.handle('triggerHistory:list', () => listTriggerHistory());
 ipcMain.handle('triggerHistory:clear', (_evt, arg: unknown) => {
   const source = arg === 'webhook' || arg === 'org' || arg === 'slack' ? arg : undefined;
   clearTriggerHistory(source);
+  if (source === 'slack' || source === undefined) slackHeldLost.length = 0; // t-588y: clearing Slack's history acknowledges its lost holds
   pruneHeldTokens();
   notifyTriggerHistoryUpdated();
   return { ok: true };

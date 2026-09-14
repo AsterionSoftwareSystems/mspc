@@ -596,7 +596,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       if (s.url) setTunnelUrl(s.url);
       // t-588s: say it when main held a Slack message it could not record (never delivered).
       if (s.heldLost && s.heldLost.length > 0) {
-        setSlackNote(t('triggerHistory.slackHeldLost', { n: s.heldLost.length, channel: `#${s.heldLost[s.heldLost.length - 1].channel}` }));
+        const last = `#${s.heldLost[s.heldLost.length - 1].channel}`;
+        setSlackNote(s.heldLost.length === 1
+          ? t('triggerHistory.slackHeldLostOne', { channel: last })
+          : t('triggerHistory.slackHeldLostMany', { count: s.heldLost.length, channel: last }));
       }
     }).catch(() => { /* status unavailable - assume not running */ });
     // Triggers: re-read main and push the result into the shared mirror. App

@@ -351,8 +351,8 @@ export class WebhookServer {
 
       let out: WebhookDispatch | null = null;
       try { out = this.onMessage(inbound, { id: endpoint.id, name: endpoint.name }); }
-      catch { json(res, 500, { ok: false, error: 'could not create task' }); return; }
-      if (!out) { json(res, 500, { ok: false, error: 'could not create task' }); return; }
+      catch { json(res, 500, { ok: false, error: 'could not record the message; try again' }); return; }
+      if (!out) { json(res, 500, { ok: false, error: 'could not record the message; try again' }); return; }
       // 202, not 200: the message was accepted but no work has started. The caller
       // still gets its token so it can poll the hold, and the GET reports the hold
       // honestly rather than pretending a task is queued.
