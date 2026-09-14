@@ -211,7 +211,8 @@ test('ClaudeAccountsSettings: addAccount starts login on the NEWLY created profi
   const src = read(SETTINGS_CMP);
   const i = src.indexOf('const addAccount = async () => {');
   const body = src.slice(i, src.indexOf('\n  };', i));
-  assert.match(body, /startLogin\(res\.profile\.id, res\.profile\.label\)/,
+  // t-590 S14: the label is the add response's own, worded in the UI language (shownLabel)
+  assert.match(body, /startLogin\(res\.profile\.id, shownLabel\(res\.profile, t\)\)/,
     "must use res.profile (the add response), not something stale from before the add");
 });
 
