@@ -33,7 +33,7 @@ import {
   terminalPromptBlock,
   markAutomationPending
 } from '@/components/terminalPool';
-import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted } from './queueDelivery';
+import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, type BootPrompt } from './queueDelivery';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/cast';
 import { restoreArchivedLive } from '@/components/restoreArchivedAgent';
 
@@ -58,6 +58,12 @@ const QUIESCE_POLL_MS = 4000;
 // After a god/agent spawn, hold off the inbox-wake + queue-drain typers for this
 // long while the readiness handshake + provider-specific boot sequence runs.
 const BOOT_GRACE_MS = 35_000;
+// t-593b: god's one-shot boot prompts refused by a config-error/menu dialog are re-sent
+// until the pty.ts restarter clears it. The restarter re-reads the config at 3/10/30 s
+// and then restarts, so keep trying past that ladder; bounded so a claude it gives up on
+// (its pty dies, submitToPty then throws) can't loop. ~75 s total.
+const GOD_BOOT_SUBMIT_ATTEMPTS = 25;
+const GOD_BOOT_RETRY_MS = 3_000;
 // Delay before typing a one-time TUI protocol seed into a fresh worker (3b) —
 // long enough for the TUI to finish painting and surface any permission prompt.
 // submitToPty additionally waits for the terminal's readiness handshake.
@@ -513,19 +519,34 @@ export function useHive(config: HarnessConfig | null): void {
       bootGraceUntil.current[GOD_ID] = Date.now() + BOOT_GRACE_MS;
       void (async () => {
         try {
+          // The one-shot boot prompts, in order: /remote-control always (so the human
+          // can approve permission prompts from their phone), then — ONLY on a genuinely
+          // fresh spawn — the seed (a type-into-tui god like Crush gets its hive protocol
+          // handed back as seedPrompt, typed FIRST for identity) and the orientation kick.
+          // A resumed Michael already has his full context and must not be re-oriented.
+          // settleMs pauses ~1.5s after /remote-control before the next prompt.
           const remoteCommand = remoteControlCommandForProvider(godProvider, godName);
-          if (remoteCommand) {
-            // settleMs pauses the chain ~1.5s after /remote-control before the
-            // orientation prompt (fresh spawns only) is submitted next.
-            await submitToPty(GOD_PTY, remoteCommand, godProvider, REMOTE_CONTROL_SETTLE_MS);
+          const bootPrompts: BootPrompt[] = [];
+          if (remoteCommand) bootPrompts.push({ text: remoteCommand, settleMs: REMOTE_CONTROL_SETTLE_MS });
+          if (!resumedGod) {
+            if (res.seedPrompt) bootPrompts.push({ text: res.seedPrompt });
+            bootPrompts.push({ text: INITIAL_GOD_PROMPT });
           }
-          if (!cancelled && !resumedGod) {
-            // A type-into-tui god (Crush) can't ride its hive protocol on argv, so the
-            // main process hands it back as seedPrompt — type it FIRST (identity), then
-            // the orientation kick. Serialized via writeChains so they can't jam. (ondev-b)
-            if (res.seedPrompt) await submitToPty(GOD_PTY, res.seedPrompt, godProvider);
-            await submitToPty(GOD_PTY, INITIAL_GOD_PROMPT, godProvider);
-          }
+          // t-593b: submitToPty REFUSES the text (outcome 'blocked', nothing typed) while
+          // a config-error dialog is up, and these prompts are one-shot; submitBootPrompts
+          // re-sends each — in order, once it actually lands — until pty.ts's restarter has
+          // cleared the dialog, so a boot that raced it does not leave god without Remote
+          // Control (or, when fresh, its orientation). Serialized via writeChains as before.
+          await submitBootPrompts(
+            bootPrompts,
+            (p) => submitToPty(GOD_PTY, p.text, godProvider, p.settleMs),
+            {
+              attempts: GOD_BOOT_SUBMIT_ATTEMPTS,
+              retryMs: GOD_BOOT_RETRY_MS,
+              sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+              cancelled: () => cancelled
+            }
+          );
         } catch { /* PTY may have died during startup */ }
         finally { bootGraceUntil.current[GOD_ID] = 0; }
       })();

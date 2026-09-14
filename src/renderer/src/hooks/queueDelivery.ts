@@ -125,3 +125,43 @@ export async function checkPrecondition(
     return 'send';
   }
 }
+
+/** One of god's boot prompts: the text and, optionally, the settle to pass after it
+ *  (the ~1.5 s pause the /remote-control step wants before the next prompt). */
+export interface BootPrompt { text: string; settleMs?: number }
+
+/** The part of a submit's SubmitResult this helper reacts to. */
+export interface BootSubmitResult { outcome: string; typed?: boolean }
+
+/**
+ * Send god's ONE-SHOT boot prompts — /remote-control, then (a fresh spawn only) the
+ * seed and the orientation — in order, each exactly once, the next waiting for the last.
+ *
+ * t-593b: a boot that races Claude Code's "Configuration error" dialog (or any menu)
+ * has its text REFUSED by the submit blocker — outcome 'blocked' with NOTHING typed
+ * (typed:false) — so a plain await would DROP these one-shot prompts, and pty.ts's
+ * config-error restarter brings claude back with none of them (a resumed god without
+ * Remote Control, a fresh god without its orientation). So a prompt the screen refused
+ * with nothing typed is a "not yet": retry the SAME prompt, in order, until the
+ * restarter has cleared the dialog and it goes in. It is BOUNDED, and stops early on
+ * `cancelled()` (teardown) or when `submit` throws (the restarter gave up and the pty
+ * died) — so it can never spin forever.
+ *
+ * A 'blocked' with typed:true (a dialog that appeared AFTER the text went onto a normal
+ * prompt) is NOT retried: retyping would duplicate it, and that rare case is left as-is.
+ * Any other outcome (submitted / unverified / unsubmitted) moves on to the next prompt.
+ */
+export async function submitBootPrompts(
+  prompts: readonly BootPrompt[],
+  submit: (prompt: BootPrompt) => Promise<BootSubmitResult>,
+  opts: { attempts: number; retryMs: number; sleep: (ms: number) => Promise<void>; cancelled?: () => boolean }
+): Promise<void> {
+  for (const prompt of prompts) {
+    for (let attempt = 0; attempt < opts.attempts; attempt++) {
+      if (opts.cancelled?.()) return;
+      const r = await submit(prompt);
+      if (r.outcome !== 'blocked' || r.typed) break; // sent, or left on the prompt — done with this one
+      if (attempt < opts.attempts - 1) await opts.sleep(opts.retryMs);
+    }
+  }
+}
