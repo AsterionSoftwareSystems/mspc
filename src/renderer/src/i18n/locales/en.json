@@ -843,7 +843,13 @@
     },
     "errPickHome": "Pick a harness home folder first.",
     "errCreateHome": "could not create harness home",
-    "errEngineNotInstalled": "{{label}} is not installed. Install it and press \"check again\", or pick another engine."
+    "errEngineNotInstalled": "{{label}} is not installed. Install it and press \"check again\", or pick another engine.",
+    "engineCheck": {
+      "checking": "checking...",
+      "checkAgain": "check again",
+      "installInstructions": "install instructions",
+      "notInstalled": "{{name}} is not installed. Install it and press \"check again\", or pick another engine."
+    }
   },
   "office": {
     "gpuError": "The office floor lost its GPU context.\n\nToo many terminals are using the GPU at once.\nClose a few agent terminals, or restart the app, to bring it back.",
@@ -1412,7 +1418,11 @@
     "legendPropose": "propose",
     "legendAgreeDone": "agree/done",
     "legendRefuse": "refuse",
-    "legendInformTopic": "inform/topic"
+    "legendInformTopic": "inform/topic",
+    "emptyLog": "No messages logged yet — the hive is quiet. Agents shown as roster.",
+    "sharedBy": "shared by {{n}} agents",
+    "humanNode": "escalations to the human",
+    "broadcastNode": "broadcast to everyone"
   },
   "integrations": {
     "errLabel": "Give it a label.",
@@ -2062,5 +2072,29 @@
   },
   "credits": {
     "title": "Credits"
+  },
+  "settingsNotes": {
+    "listening": "listening",
+    "tunnelUnavailable": "started, but tunnel unavailable",
+    "failedToStart": "failed to start",
+    "couldNotSave": "could not save",
+    "saved": "saved",
+    "couldNotGenerateSecret": "could not generate a secret",
+    "newSecret": "new secret — copy it now",
+    "homeChangeFailed": "Could not change the home folder.",
+    "whoCanAdd": "Who can add agents",
+    "orchSpawnOn": "{{godName}} can hire on his own. Every agent he starts spends tokens you did not approve.",
+    "orchSpawnOff": "Only you. {{godName}} can still ask, and his request waits in the queue instead of failing.",
+    "meAnd": "me and {{godName}}",
+    "onlyMe": "only me"
+  },
+  "themeBlurbs": {
+    "office": "Dunder Mifflin — the original floor",
+    "friends": "Central Perk coffee house",
+    "brooklyn99": "The 99th precinct bullpen",
+    "siliconvalley": "The Hacker Hostel",
+    "got": "The Red Keep throne room",
+    "hogwarts": "Hogwarts great hall",
+    "knightrider": "FLAG — placeholder map: the office"
   }
 }

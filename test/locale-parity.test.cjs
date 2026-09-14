@@ -201,8 +201,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1708 → 1737, 64 → 67 sections (t-590 slice 7a): the hive picker (it had no i18n at all),
   // the new `hivePicker` section (+26), the booting card `booting.title/settling` (+2) and the Credits
   // title `credits.title` (+1; the attribution lines stay verbatim).
-  assert.equal(EN_KEYS.length, 1737, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 67, 'top-level sections');
+  // 1737 → 1765, 67 → 69 sections (t-590 slice 7b): Settings' status notes and 'who can add agents'
+  // (new `settingsNotes`, +13), onboarding's engine check (`onboarding.engineCheck`, +4), the memory
+  // graph's empty state + tooltips (+4) and the office-theme blurbs (new `themeBlurbs`, +7).
+  assert.equal(EN_KEYS.length, 1765, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 69, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

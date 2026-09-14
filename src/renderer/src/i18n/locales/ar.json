@@ -843,7 +843,13 @@
     },
     "errPickHome": "اختر مجلد منزل للمنصّة أولًا.",
     "errCreateHome": "تعذّر إنشاء منزل المنصّة",
-    "errEngineNotInstalled": "{{label}} غير مثبَّت. ثبّته واضغط \"تحقّق مجددًا\"، أو اختر محرّكًا آخر."
+    "errEngineNotInstalled": "{{label}} غير مثبَّت. ثبّته واضغط \"تحقّق مجددًا\"، أو اختر محرّكًا آخر.",
+    "engineCheck": {
+      "checking": "جارٍ التحقق...",
+      "checkAgain": "تحقق مجددًا",
+      "installInstructions": "تعليمات التثبيت",
+      "notInstalled": "{{name}} غير مثبّت. ثبّته واضغط «تحقق مجددًا»، أو اختر محركًا آخر."
+    }
   },
   "office": {
     "gpuError": "فقدت أرضية المكتب سياق معالج الرسوميات.\n\nعدد كبير جدًا من الطرفيات يستخدم المعالج الرسومي في آنٍ واحد.\nأغلق بعض طرفيات الوكلاء، أو أعِد تشغيل التطبيق، لاستعادتها.",
@@ -1412,7 +1418,11 @@
     "legendPropose": "اقتراح",
     "legendAgreeDone": "موافقة/إنجاز",
     "legendRefuse": "رفض",
-    "legendInformTopic": "إخبار/موضوع"
+    "legendInformTopic": "إخبار/موضوع",
+    "emptyLog": "لا توجد رسائل مسجلة بعد — الخلية هادئة. يُعرض الوكلاء كقائمة.",
+    "sharedBy": "مشترك بين {{n}} وكلاء",
+    "humanNode": "تصعيدات إلى الإنسان",
+    "broadcastNode": "بث للجميع"
   },
   "integrations": {
     "errLabel": "أعطِه تسمية.",
@@ -2062,5 +2072,29 @@
   },
   "credits": {
     "title": "الاعتمادات"
+  },
+  "settingsNotes": {
+    "listening": "قيد الاستماع",
+    "tunnelUnavailable": "بدأ، لكن النفق غير متاح",
+    "failedToStart": "تعذّر البدء",
+    "couldNotSave": "تعذّر الحفظ",
+    "saved": "تم الحفظ",
+    "couldNotGenerateSecret": "تعذّر إنشاء سرّ",
+    "newSecret": "سرّ جديد — انسخه الآن",
+    "homeChangeFailed": "تعذّر تغيير المجلد الرئيسي.",
+    "whoCanAdd": "من يمكنه إضافة وكلاء",
+    "orchSpawnOn": "يمكن لـ {{godName}} التوظيف بنفسه. كل وكيل يشغّله يستهلك رموزًا لم توافق عليها.",
+    "orchSpawnOff": "أنت فقط. لا يزال بإمكان {{godName}} أن يطلب، وينتظر طلبه في قائمة الانتظار بدل أن يفشل.",
+    "meAnd": "أنا و{{godName}}",
+    "onlyMe": "أنا فقط"
+  },
+  "themeBlurbs": {
+    "office": "Dunder Mifflin — الطابق الأصلي",
+    "friends": "مقهى Central Perk",
+    "brooklyn99": "قاعة المخفر 99",
+    "siliconvalley": "نُزل الهاكرز",
+    "got": "قاعة العرش في القلعة الحمراء",
+    "hogwarts": "القاعة الكبرى في هوغوورتس",
+    "knightrider": "FLAG — خريطة مؤقتة: المكتب"
   }
 }

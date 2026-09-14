@@ -843,7 +843,13 @@
     },
     "errPickHome": "请先选择 harness 主文件夹。",
     "errCreateHome": "无法创建 harness 主文件夹",
-    "errEngineNotInstalled": "{{label}} 尚未安装。请先安装它并点击“重新检查”，或选择其他引擎。"
+    "errEngineNotInstalled": "{{label}} 尚未安装。请先安装它并点击“重新检查”，或选择其他引擎。",
+    "engineCheck": {
+      "checking": "检查中...",
+      "checkAgain": "再次检查",
+      "installInstructions": "安装说明",
+      "notInstalled": "{{name}} 未安装。请安装后点击“再次检查”，或选择其他引擎。"
+    }
   },
   "office": {
     "gpuError": "办公楼层丢失了 GPU 上下文。\n\n同时使用 GPU 的终端太多了。\n关闭几个智能体终端，或重启应用，即可恢复。",
@@ -1412,7 +1418,11 @@
     "legendPropose": "提议",
     "legendAgreeDone": "同意/完成",
     "legendRefuse": "拒绝",
-    "legendInformTopic": "告知/主题"
+    "legendInformTopic": "告知/主题",
+    "emptyLog": "还没有记录任何消息——蜂巢很安静。智能体以名册形式显示。",
+    "sharedBy": "由 {{n}} 个智能体共享",
+    "humanNode": "上报给人类",
+    "broadcastNode": "广播给所有人"
   },
   "integrations": {
     "errLabel": "请给它一个名称。",
@@ -2062,5 +2072,29 @@
   },
   "credits": {
     "title": "致谢"
+  },
+  "settingsNotes": {
+    "listening": "监听中",
+    "tunnelUnavailable": "已启动，但隧道不可用",
+    "failedToStart": "启动失败",
+    "couldNotSave": "无法保存",
+    "saved": "已保存",
+    "couldNotGenerateSecret": "无法生成密钥",
+    "newSecret": "新密钥——请立即复制",
+    "homeChangeFailed": "无法更改主文件夹。",
+    "whoCanAdd": "谁可以添加智能体",
+    "orchSpawnOn": "{{godName}} 可以自行招聘。它启动的每个智能体都会消耗你未批准的 token。",
+    "orchSpawnOff": "只有你。{{godName}} 仍可提出请求，请求会在队列中等待而不是失败。",
+    "meAnd": "我和 {{godName}}",
+    "onlyMe": "只有我"
+  },
+  "themeBlurbs": {
+    "office": "Dunder Mifflin——最初的楼层",
+    "friends": "Central Perk 咖啡馆",
+    "brooklyn99": "第 99 分局办公区",
+    "siliconvalley": "黑客旅馆",
+    "got": "红堡王座厅",
+    "hogwarts": "霍格沃茨大礼堂",
+    "knightrider": "FLAG——临时地图：办公室"
   }
 }

@@ -380,7 +380,7 @@ export function MemoryGraphPanel({
           <div style={{
             position: 'absolute', top: 10, left: 0, right: 0, textAlign: 'center',
             fontSize: 12, color: 'var(--cth-ink-500)', pointerEvents: 'none'
-          }}>No messages logged yet — the hive is quiet. Agents shown as roster.</div>
+          }}>{t('memoryGraph.emptyLog')}</div>
         )}
 
         {/* tooltip */}
@@ -421,14 +421,14 @@ function NodeTip({ node, memories }: { node: GraphNode; memories: Record<string,
     return (
       <>
         <div style={tipTitle}>{node.label}</div>
-        <div style={tipBody}>shared by {node.weight} agents</div>
+        <div style={tipBody}>{t('memoryGraph.sharedBy', { n: node.weight })}</div>
       </>
     );
   }
   return (
     <>
       <div style={tipTitle}>{node.label}</div>
-      <div style={tipBody}>{node.id === 'human' ? 'escalations to the human' : 'broadcast to everyone'}</div>
+      <div style={tipBody}>{node.id === 'human' ? t('memoryGraph.humanNode') : t('memoryGraph.broadcastNode')}</div>
     </>
   );
 }

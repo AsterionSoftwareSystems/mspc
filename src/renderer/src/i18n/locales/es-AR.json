@@ -843,7 +843,13 @@
     },
     "errPickHome": "Elegí primero una carpeta casa del harness.",
     "errCreateHome": "no se pudo crear la casa del harness",
-    "errEngineNotInstalled": "{{label}} no está instalado. Instalalo y apretá «volver a chequear», o elegí otro motor."
+    "errEngineNotInstalled": "{{label}} no está instalado. Instalalo y apretá «volver a chequear», o elegí otro motor.",
+    "engineCheck": {
+      "checking": "revisando...",
+      "checkAgain": "volver a revisar",
+      "installInstructions": "instrucciones de instalación",
+      "notInstalled": "{{name}} no está instalado. Instalalo y tocá «volver a revisar», o elegí otro motor."
+    }
   },
   "office": {
     "gpuError": "El piso de la oficina perdió su contexto de GPU.\n\nHay demasiadas terminales usando la GPU a la vez.\nCerrá algunas terminales de agentes, o reiniciá la app, para que vuelva.",
@@ -1412,7 +1418,11 @@
     "legendPropose": "propuesta",
     "legendAgreeDone": "acuerdo/hecho",
     "legendRefuse": "rechazo",
-    "legendInformTopic": "aviso/tema"
+    "legendInformTopic": "aviso/tema",
+    "emptyLog": "Todavía no hay mensajes registrados — la colmena está tranquila. Los agentes se muestran como lista.",
+    "sharedBy": "compartido por {{n}} agentes",
+    "humanNode": "escalamientos al humano",
+    "broadcastNode": "difusión a todos"
   },
   "integrations": {
     "errLabel": "Ponele una etiqueta.",
@@ -2062,5 +2072,29 @@
   },
   "credits": {
     "title": "Créditos"
+  },
+  "settingsNotes": {
+    "listening": "escuchando",
+    "tunnelUnavailable": "arrancó, pero el túnel no está disponible",
+    "failedToStart": "no se pudo iniciar",
+    "couldNotSave": "no se pudo guardar",
+    "saved": "guardado",
+    "couldNotGenerateSecret": "no se pudo generar un secreto",
+    "newSecret": "secreto nuevo — copialo ahora",
+    "homeChangeFailed": "No se pudo cambiar la carpeta de inicio.",
+    "whoCanAdd": "Quién puede sumar agentes",
+    "orchSpawnOn": "{{godName}} puede contratar por su cuenta. Cada agente que arranca gasta tokens que no aprobaste.",
+    "orchSpawnOff": "Solo vos. {{godName}} igual puede pedirlo, y su pedido espera en la cola en vez de fallar.",
+    "meAnd": "yo y {{godName}}",
+    "onlyMe": "solo yo"
+  },
+  "themeBlurbs": {
+    "office": "Dunder Mifflin — el piso original",
+    "friends": "El café Central Perk",
+    "brooklyn99": "La sala de la comisaría 99",
+    "siliconvalley": "La Hacker Hostel",
+    "got": "La sala del trono de la Fortaleza Roja",
+    "hogwarts": "El Gran Comedor de Hogwarts",
+    "knightrider": "FLAG — mapa provisorio: la oficina"
   }
 }
