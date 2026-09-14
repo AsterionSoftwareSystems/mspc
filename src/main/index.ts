@@ -88,7 +88,8 @@ import { analytics, isRendererMessageSurface } from './analytics';
 import type { SpawnFailReason } from './analytics';
 import { IntegrationBroker } from './integrationBroker';
 import * as integrations from './integrations';
-import { validateBaseUrl, buildAuthHeaders, resolveUpstreamUrl, secretRefFor, INTEGRATION_TEMPLATES } from '../shared/integrations';
+import { validateBaseUrl, buildAuthHeaders, resolveUpstreamUrl, secretRefFor, INTEGRATION_TEMPLATES, INTEGRATION_ERRORS_NS } from '../shared/integrations';
+import { codedText } from '../shared/codedError';
 import { RosterStore, rosterBackupDir } from './roster';
 import { deleteAgentRecord, previewAgentDelete, type AgentDeleteDeps } from './agentDelete';
 import { buildWorkerLaunch } from './workerLaunch';
@@ -3651,7 +3652,7 @@ ipcMain.handle('integrations:test', async (_evt, payload: unknown) => {
   const rec = integrations.getRecord(p.id);
   if (!rec) return { ok: false, error: 'unknown integration' };
   const probe = validateBaseUrl(rec.baseUrl);
-  if (!probe.ok) return { ok: false, error: probe.error };
+  if (!probe.ok) return { ok: false, error: codedText(mainT, INTEGRATION_ERRORS_NS, probe.error) };
   // Confine the probe path through the SAME gate as the worker forward() path, so an
   // absolute URL / backslash-host / traversal in p.path can't override the origin and
   // exfiltrate the secret to an attacker host. Resolve (and reject) BEFORE the secret

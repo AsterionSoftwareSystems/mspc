@@ -34,8 +34,10 @@ import { classifyEngineAvailability } from '@shared/engineAvailability';
 import {
   applyFloorMerge, buildFloorPackage, floorSettingsPatch, parseFloorPackage, planFloorMerge,
   replaceBlockers, runFloorReplace, type FloorMergeRow, type FloorPackage,
-  contentParts, pickFloorContent, planFloorContent, type FloorContent, type FloorContentPart, type FloorContentResult
+  contentParts, pickFloorContent, planFloorContent, type FloorContent, type FloorContentPart, type FloorContentResult,
+  FLOOR_ERRORS_NS
 } from '@shared/floorPackage';
+import { codedText, type CodedT } from '@shared/codedError';
 
 declare const __APP_VERSION__: string;
 
@@ -74,7 +76,7 @@ interface LoadedFloor {
 
 /** Pick → size-gated read (main) → parse → validate → plan. The one path both
  *  entries take. `error` undefined = the user cancelled. */
-async function loadFloorFile(localAccountIds: ReadonlySet<string>): Promise<{ ok: true; loaded: LoadedFloor } | { ok: false; error?: string }> {
+async function loadFloorFile(localAccountIds: ReadonlySet<string>, t: CodedT): Promise<{ ok: true; loaded: LoadedFloor } | { ok: false; error?: string }> {
   const o = await window.cth.floorOpenFile();
   if (!o.ok || o.text === undefined) return { ok: false, error: o.cancelled ? undefined : (o.error ?? '') };
   const cats = {
@@ -82,7 +84,7 @@ async function loadFloorFile(localAccountIds: ReadonlySet<string>): Promise<{ ok
     accents: new Set(Object.keys(accentByName))
   };
   const p = parseFloorPackage(o.text, cats);
-  if (!p.ok) return { ok: false, error: p.error };
+  if (!p.ok) return { ok: false, error: codedText(t, FLOOR_ERRORS_NS, p.error) }; // t-590 S11: a code, rendered here
   const hints = p.pkg.floor.agents.map((a) => a.cwdHint).filter((h): h is string => !!h);
   const [valid, tools] = await Promise.all([
     window.cth.floorCwdCheck(hints),
@@ -229,7 +231,7 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
         return;
       }
       if (picked.tooBig.length) {
-        setMsg(t('floorBackup.exportFailed', { error: t('floorBackup.contentTooBig', { parts: picked.tooBig.join(', ') }) }));
+        setMsg(t('floorBackup.exportFailed', { error: t('floorBackup.contentTooBig', { parts: picked.tooBig.map((x) => codedText(t, FLOOR_ERRORS_NS, x)).join(', ') }) }));
         return;
       }
       content = picked.content;
@@ -242,7 +244,7 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
 
   const importFloor = async () => {
     setMsg(null); setPlan(null); setRemap({}); setMode('merge'); setUse(NO_PARTS);
-    const r = await loadFloorFile(new Set(profiles.map((pr) => pr.id)));
+    const r = await loadFloorFile(new Set(profiles.map((pr) => pr.id)), t);
     if (!r.ok) {
       if (r.error !== undefined) setMsg(t('floorBackup.importFailed', { error: r.error }));
       return;
@@ -300,7 +302,7 @@ export function FloorBackupSection({ config }: { config: HarnessConfig }) {
     setBusy(false); setPlan(null); setRemap({}); setMode('merge'); setUse(NO_PARTS);
     setMsg(r.ok
       ? t('floorBackup.replaced', { count: records.length, path: r.backupPath }) + contentMsg(content)
-      : t('floorBackup.replaceFailed', { error: r.backupPath ? `${r.error} — ${r.backupPath}` : r.error }));
+      : t('floorBackup.replaceFailed', { error: r.backupPath ? `${codedText(t, FLOOR_ERRORS_NS, r.error)} — ${r.backupPath}` : codedText(t, FLOOR_ERRORS_NS, r.error) }));
   };
 
   const settingsCount = Object.keys(plan?.loaded.pkg.settings ?? {}).length;
@@ -388,7 +390,7 @@ export function FloorWizardImport({ value, onChange }: {
   const pick = async () => {
     setErr(null);
     // No accounts exist on a first run, so every account shows as not on this machine.
-    const r = await loadFloorFile(new Set());
+    const r = await loadFloorFile(new Set(), t);
     if (!r.ok) {
       if (r.error !== undefined) setErr(t('floorBackup.importFailed', { error: r.error }));
       return;

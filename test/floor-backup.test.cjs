@@ -28,6 +28,9 @@ const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const F = loadTs('src/shared/floorPackage.ts');
 const MB = loadTs('src/main/floorBackup.ts');
+const { codedText } = loadTs('src/shared/codedError.ts');
+// t-590 S11: a refusal is a code now; `en` renders it through en.json, as main does before it answers.
+const en = (e) => codedText(loadTs('src/main/i18n.ts').mainT, F.FLOOR_ERRORS_NS, e);
 
 const CATS = { characters: new Set(['jim', 'pam', 'dwight', 'michael']), accents: new Set(['sky', 'mint', 'coral']) };
 const src = (over = {}) => ({
@@ -79,7 +82,7 @@ test('secret rejection: a package with a secret-shaped key or value is refused W
     const p = JSON.parse(JSON.stringify(good)); mutate(p);
     const r = F.parseFloorPackage(JSON.stringify(p), CATS);
     assert.equal(r.ok, false, `${name} was accepted`);
-    assert.match(r.error, /REJECTED|secret/i, name);
+    assert.match(en(r.error), /REJECTED|secret/i, name);
   }
   assert.equal(({}).polluted, undefined, 'no prototype pollution');
   // main refuses to WRITE such a package too (defence in depth).
@@ -113,15 +116,15 @@ test('THE TRAP: a hive with agents/<id>/.codex/auth.json never lands in the pack
 test('import gates: size before parse, schema version, id as a folder name, catalogs', () => {
   const ok = JSON.stringify(build([src()]));
   assert.equal(F.parseFloorPackage(ok, CATS).ok, true);
-  assert.match(F.parseFloorPackage(ok, CATS, 100).error, /at most 100/);
+  assert.match(en(F.parseFloorPackage(ok, CATS, 100).error), /at most 100/);
   const bump = (fn) => { const p = JSON.parse(ok); fn(p); return F.parseFloorPackage(JSON.stringify(p), CATS); };
-  assert.match(bump((p) => { p.manifest.schemaVersion = 2; }).error, /Update the app/);
-  assert.match(bump((p) => { delete p.manifest.format; }).error, /not a floor package/);
-  for (const id of ['../../etc', 'a/b', '.hidden', '', 'x..y']) assert.match(bump((p) => { p.floor.agents[0].id = id; }).error, /safe folder name/, id);
-  assert.match(bump((p) => { p.floor.agents[0].character = 'toby-evil'; }).error, /not in this app's cast/);
-  assert.match(bump((p) => { p.floor.agents[0].accent = 'neon'; }).error, /not a known colour/);
-  assert.match(bump((p) => { p.floor.agents[0].provider = 'rm -rf'; }).error, /not one this build knows/);
-  assert.match(bump((p) => { p.floor.agents[0].account = { id: 'c', label: 'C', extra: 1 }; }).error, /exactly \{id, label\}/);
+  assert.match(en(bump((p) => { p.manifest.schemaVersion = 2; }).error), /Update the app/);
+  assert.match(en(bump((p) => { delete p.manifest.format; }).error), /not a floor package/);
+  for (const id of ['../../etc', 'a/b', '.hidden', '', 'x..y']) assert.match(en(bump((p) => { p.floor.agents[0].id = id; }).error), /safe folder name/, id);
+  assert.match(en(bump((p) => { p.floor.agents[0].character = 'toby-evil'; }).error), /not in this app's cast/);
+  assert.match(en(bump((p) => { p.floor.agents[0].accent = 'neon'; }).error), /not a known colour/);
+  assert.match(en(bump((p) => { p.floor.agents[0].provider = 'rm -rf'; }).error), /not one this build knows/);
+  assert.match(en(bump((p) => { p.floor.agents[0].account = { id: 'c', label: 'C', extra: 1 }; }).error), /exactly \{id, label\}/);
   assert.equal(F.parseFloorPackage('{not json', CATS).ok, false);
 });
 

@@ -10,18 +10,22 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { basename } from 'node:path';
 import {
+  HIRE_ERRORS_NS,
   HIRE_MAX_BYTES,
   isAllowedManifestUrl,
   validateHireManifest,
   type HireManifest,
   type HireValidation
 } from '../shared/hire';
+import { codedText } from '../shared/codedError';
+import { mainT } from './i18n';
 
 export type HireResult = { ok: true; manifest: HireManifest } | { ok: false; error: string };
 
 function finish(v: HireValidation): HireResult {
   if (v.ok && v.manifest) return { ok: true, manifest: v.manifest };
-  return { ok: false, error: `invalid hire manifest: ${v.errors.join('; ')}` };
+  // t-590 S11: the refusals are codes; they reach the Add-Agent modal in the UI language.
+  return { ok: false, error: `invalid hire manifest: ${v.errors.map((e) => codedText(mainT, HIRE_ERRORS_NS, e)).join('; ')}` };
 }
 
 /** Address ranges we must never fetch from (SSRF guard): loopback, RFC1918

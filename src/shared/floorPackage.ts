@@ -21,6 +21,11 @@
 // Pure: no fs, no Electron, no DOM. The file dialogs live in main/floorBackup.ts.
 
 import { isAgentProvider, isGodEligible, type AgentProvider } from './agentProvider';
+import { coded, isCoded, type CodedError } from './codedError';
+
+/** The locale namespace of this module's refusals (t-590 S11): `floorBackup.errors.<code>`, rendered by the
+ *  display site with codedText. */
+export const FLOOR_ERRORS_NS = 'floorBackup.errors';
 
 export const FLOOR_FORMAT = 'msp-floor';
 export const FLOOR_SCHEMA_VERSION = 1;
@@ -229,7 +234,7 @@ export function buildFloorPackage(input: {
   let content: FloorContent | undefined;
   if (input.content) {
     const got = contentFrom(input.content, new Set([...agents, ...archived].map((a) => a.id)));
-    if (typeof got === 'string') throw new Error(got);
+    if (isCoded(got)) { const err: Error & { coded?: CodedError } = new Error(got.code); err.coded = got; throw err; }
     if (contentParts(got).length) content = got;
   }
   return {
@@ -288,23 +293,25 @@ export interface FloorCatalogs {
 
 export type FloorParse =
   | { ok: true; pkg: FloorPackage }
-  | { ok: false; error: string };
+  | { ok: false; error: CodedError };
 
-function agentFrom(raw: unknown, i: number, cats: FloorCatalogs): FloorAgent | string {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return `agent #${i + 1} is not an object`;
+function agentFrom(raw: unknown, i: number, cats: FloorCatalogs, archived = false): FloorAgent | CodedError {
+  const n = i + 1;
+  const where = archived ? coded('atArchived', { n }) : coded('atAgent', { n });
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return coded('notAnObject', { at: where });
   const r = raw as Record<string, unknown>;
-  const where = `agent #${i + 1}`;
-  if (typeof r.id !== 'string' || !AGENT_ID_RE.test(r.id) || r.id.includes('..')) return `${where}: its id is not a safe folder name`;
-  if (typeof r.name !== 'string' || !r.name.trim()) return `${where} (${r.id}): no name`;
-  if (typeof r.character !== 'string' || !cats.characters.has(r.character)) return `${where} (${r.id}): character "${String(r.character)}" is not in this app's cast`;
-  if (typeof r.accent !== 'string' || !cats.accents.has(r.accent)) return `${where} (${r.id}): accent "${String(r.accent)}" is not a known colour`;
-  if (r.provider !== undefined && !isAgentProvider(r.provider)) return `${where} (${r.id}): engine "${String(r.provider)}" is not one this build knows`;
-  for (const b of ['isGod', 'isAssistant', 'onHold'] as const) if (r[b] !== undefined && typeof r[b] !== 'boolean') return `${where} (${r.id}): ${b} is not true/false`;
+  if (typeof r.id !== 'string' || !AGENT_ID_RE.test(r.id) || r.id.includes('..')) return coded('unsafeId', { at: where });
+  const at = archived ? coded('atArchivedId', { n, id: r.id }) : coded('atAgentId', { n, id: r.id });
+  if (typeof r.name !== 'string' || !r.name.trim()) return coded('noName', { at });
+  if (typeof r.character !== 'string' || !cats.characters.has(r.character)) return coded('unknownCharacter', { at, value: String(r.character) });
+  if (typeof r.accent !== 'string' || !cats.accents.has(r.accent)) return coded('unknownAccent', { at, value: String(r.accent) });
+  if (r.provider !== undefined && !isAgentProvider(r.provider)) return coded('unknownEngine', { at, value: String(r.provider) });
+  for (const b of ['isGod', 'isAssistant', 'onHold'] as const) if (r[b] !== undefined && typeof r[b] !== 'boolean') return coded('notBoolean', { at, field: b });
   let account: FloorAccount | undefined;
   if (r.account !== undefined) {
     const a = r.account as Record<string, unknown>;
     if (!a || typeof a !== 'object' || typeof a.id !== 'string' || typeof a.label !== 'string'
-      || Object.keys(a).some((k) => k !== 'id' && k !== 'label')) return `${where} (${r.id}): its account must be exactly {id, label}`;
+      || Object.keys(a).some((k) => k !== 'id' && k !== 'label')) return coded('badAccount', { at });
     account = { id: a.id.slice(0, 64), label: a.label.slice(0, CAP.label) };
   }
   // A NEW object from known keys only — never the parsed one.
@@ -321,50 +328,50 @@ function agentFrom(raw: unknown, i: number, cats: FloorCatalogs): FloorAgent | s
 /** Parse and validate an untrusted package. `byteLength` is checked BEFORE
  *  JSON.parse so a huge file is never parsed. */
 export function parseFloorPackage(text: string, cats: FloorCatalogs, maxBytes = MAX_FLOOR_BYTES): FloorParse {
-  if (typeof text !== 'string') return { ok: false, error: 'not a text file' };
+  if (typeof text !== 'string') return { ok: false, error: coded('notText') };
   const bytes = new TextEncoder().encode(text).length;
-  if (bytes > maxBytes) return { ok: false, error: `the file is ${bytes} bytes; a floor package is at most ${maxBytes}` };
+  if (bytes > maxBytes) return { ok: false, error: coded('fileTooBig', { bytes, max: maxBytes }) };
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch { return { ok: false, error: 'not valid JSON' }; }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'not a floor package' };
+  try { raw = JSON.parse(text); } catch { return { ok: false, error: coded('notJson') }; }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: coded('notFloorPackage') };
   const secrets = findSecretShapes(raw);
   if (secrets.length) {
-    return { ok: false, error: `REJECTED: the package contains secret-shaped data at ${secrets.slice(0, 5).join(', ')}${secrets.length > 5 ? ` and ${secrets.length - 5} more` : ''}. A floor package never carries secrets; this one was not made by this app's export, or was edited.` };
+    return { ok: false, error: coded('secretsInPackage', { paths: secrets.slice(0, 5).join(', '), more: secrets.length > 5 ? coded('andMore', { count: secrets.length - 5 }) : '' }) };
   }
   const r = raw as Record<string, unknown>;
   const m = r.manifest as Record<string, unknown> | undefined;
-  if (!m || m.format !== FLOOR_FORMAT) return { ok: false, error: 'not a floor package (no msp-floor manifest)' };
-  if (typeof m.schemaVersion !== 'number' || !Number.isInteger(m.schemaVersion)) return { ok: false, error: 'the package has no schema version' };
-  if (m.schemaVersion > FLOOR_SCHEMA_VERSION) return { ok: false, error: `the package is schema v${m.schemaVersion}; this app reads v${FLOOR_SCHEMA_VERSION}. Update the app to import it.` };
-  if (m.schemaVersion < 1) return { ok: false, error: 'unknown schema version' };
+  if (!m || m.format !== FLOOR_FORMAT) return { ok: false, error: coded('noManifest') };
+  if (typeof m.schemaVersion !== 'number' || !Number.isInteger(m.schemaVersion)) return { ok: false, error: coded('noSchemaVersion') };
+  if (m.schemaVersion > FLOOR_SCHEMA_VERSION) return { ok: false, error: coded('schemaTooNew', { got: m.schemaVersion, max: FLOOR_SCHEMA_VERSION }) };
+  if (m.schemaVersion < 1) return { ok: false, error: coded('unknownSchema') };
   const f = r.floor as Record<string, unknown> | undefined;
-  if (!f || !Array.isArray(f.agents)) return { ok: false, error: 'the package has no agents list' };
+  if (!f || !Array.isArray(f.agents)) return { ok: false, error: coded('noAgentsList') };
   let settings: FloorSettings | undefined;
   if (r.settings !== undefined) {
     const sv = r.settings;
-    if (!sv || typeof sv !== 'object' || Array.isArray(sv)) return { ok: false, error: 'settings is not an object' };
+    if (!sv || typeof sv !== 'object' || Array.isArray(sv)) return { ok: false, error: coded('settingsNotObject') };
     for (const k of Object.keys(sv)) {
       // An unknown key is refused, not skipped: the whitelist is the schema.
-      if (!hasOwn(FLOOR_SETTINGS, k)) return { ok: false, error: `settings.${k} is not a setting a floor package carries` };
-      if (!FLOOR_SETTINGS[k]((sv as Record<string, unknown>)[k])) return { ok: false, error: `settings.${k} has a value this app does not accept` };
+      if (!hasOwn(FLOOR_SETTINGS, k)) return { ok: false, error: coded('settingUnknown', { key: k }) };
+      if (!FLOOR_SETTINGS[k]((sv as Record<string, unknown>)[k])) return { ok: false, error: coded('settingBadValue', { key: k }) };
     }
     settings = pickFloorSettings(sv as Record<string, unknown>);
     if (!Object.keys(settings).length) settings = undefined;
   }
   const archivedRaw = Array.isArray(f.archived) ? f.archived : [];
-  if (f.agents.length + archivedRaw.length > MAX_AGENTS) return { ok: false, error: `more than ${MAX_AGENTS} agents` };
+  if (f.agents.length + archivedRaw.length > MAX_AGENTS) return { ok: false, error: coded('tooManyAgents', { max: MAX_AGENTS }) };
   const agents: FloorAgent[] = [];
   const ids = new Set<string>();
   for (const [i, a] of f.agents.entries()) {
     const got = agentFrom(a, i, cats);
-    if (typeof got === 'string') return { ok: false, error: got };
-    if (ids.has(got.id)) return { ok: false, error: `agent id "${got.id}" appears twice` };
+    if (isCoded(got)) return { ok: false, error: got };
+    if (ids.has(got.id)) return { ok: false, error: coded('agentIdTwice', { id: got.id }) };
     ids.add(got.id); agents.push(got);
   }
   const archived: FloorAgent[] = [];
   for (const [i, a] of archivedRaw.entries()) {
-    const got = agentFrom(a, i, cats);
-    if (typeof got === 'string') return { ok: false, error: `archived ${got}` };
+    const got = agentFrom(a, i, cats, true);
+    if (isCoded(got)) return { ok: false, error: got };
     archived.push(got);
   }
   // Stage 3: content is untrusted like everything else — caps, shape, whitelist,
@@ -372,7 +379,7 @@ export function parseFloorPackage(text: string, cats: FloorCatalogs, maxBytes = 
   let content: FloorContent | undefined;
   if (r.content !== undefined && r.content !== null) {
     const got = contentFrom(r.content, new Set([...agents, ...archived].map((a) => a.id)));
-    if (typeof got === 'string') return { ok: false, error: got };
+    if (isCoded(got)) return { ok: false, error: got };
     if (contentParts(got).length) content = got;
   }
   const godId = typeof f.godId === 'string' && AGENT_ID_RE.test(f.godId) ? f.godId : undefined;
@@ -452,7 +459,7 @@ export interface FloorContentSource {
 
 /** One card, field by field (export). Normalises what the kanban tolerates; a
  *  text over its cap is reported, never cut. */
-function pickTask(r: Record<string, unknown>, tooBig: string[]): FloorTask {
+function pickTask(r: Record<string, unknown>, tooBig: Array<string | CodedError>): FloorTask {
   const id = r.id as string;
   const txt = (v: unknown, cap: number, what: string): string | undefined => {
     if (typeof v !== 'string' || !v.length) return undefined;
@@ -495,8 +502,8 @@ function pickTask(r: Record<string, unknown>, tooBig: string[]): FloorTask {
  *  through its whitelist. A memory only for an agent the package carries. Anything
  *  over its cap lands in `tooBig` and the caller refuses the export — content is
  *  never truncated in silence. `dropped` = cards without a usable id. */
-export function pickFloorContent(src: FloorContentSource, packageIds: ReadonlySet<string>): { content?: FloorContent; tooBig: string[]; dropped: number } {
-  const tooBig: string[] = [];
+export function pickFloorContent(src: FloorContentSource, packageIds: ReadonlySet<string>): { content?: FloorContent; tooBig: Array<string | CodedError>; dropped: number } {
+  const tooBig: Array<string | CodedError> = [];
   let dropped = 0;
   const c: FloorContent = {};
   if (src.memories) {
@@ -505,7 +512,7 @@ export function pickFloorContent(src: FloorContentSource, packageIds: ReadonlySe
     for (const m of src.memories) {
       if (!packageIds.has(m.id) || seen.has(m.id) || typeof m.text !== 'string' || !m.text.trim()) continue;
       seen.add(m.id);
-      if (bytesOf(m.text) > CONTENT_CAP.memory) { tooBig.push(`memory of ${m.id}`); continue; }
+      if (bytesOf(m.text) > CONTENT_CAP.memory) { tooBig.push(coded('tooBigMemory', { id: m.id })); continue; }
       mem.push({ id: m.id, text: m.text });
     }
     if (mem.length) c.memories = mem;
@@ -535,24 +542,24 @@ export function pickFloorContent(src: FloorContentSource, packageIds: ReadonlySe
 
 /** One card from an untrusted package: every field checked, an unknown field is a
  *  refusal (the export is a whitelist, so a package from this app has none). */
-function taskFrom(raw: unknown, i: number): FloorTask | string {
-  const where = `content.tasks #${i + 1}`;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return `${where} is not an object`;
+function taskFrom(raw: unknown, i: number): FloorTask | CodedError {
+  const where = coded('atTask', { n: i + 1 });
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return coded('notAnObject', { at: where });
   const r = raw as Record<string, unknown>;
   const extra = Object.keys(r).find((k) => !(FLOOR_TASK_FIELDS as readonly string[]).includes(k));
-  if (extra !== undefined) return `${where}: ${extra} is not a field a floor package carries`;
-  if (typeof r.id !== 'string' || !isCardId(r.id)) return `${where}: no usable id`;
-  const at = `${where} (${r.id})`;
-  if (typeof r.title !== 'string' || !r.title.trim() || r.title.length > CONTENT_CAP.title) return `${at}: no title, or a title over ${CONTENT_CAP.title} characters`;
-  if (!TASK_STATUS.includes(r.status as string)) return `${at}: status "${String(r.status)}" is not todo/doing/blocked/done`;
+  if (extra !== undefined) return coded('notAField', { at: where, field: extra });
+  if (typeof r.id !== 'string' || !isCardId(r.id)) return coded('noUsableId', { at: where });
+  const at = coded('atTaskId', { n: i + 1, id: r.id });
+  if (typeof r.title !== 'string' || !r.title.trim() || r.title.length > CONTENT_CAP.title) return coded('badTitle', { at, max: CONTENT_CAP.title });
+  if (!TASK_STATUS.includes(r.status as string)) return coded('badStatus', { at, value: String(r.status) });
   if (!Array.isArray(r.dependsOn) || r.dependsOn.length > CONTENT_CAP.deps
-    || !r.dependsOn.every((d) => typeof d === 'string' && isCardId(d))) return `${at}: dependsOn is not a list of card ids`;
-  if (typeof r.priority !== 'number' || !Number.isFinite(r.priority)) return `${at}: priority is not a number`;
-  if (typeof r.createdAt !== 'string' || r.createdAt.length > CONTENT_CAP.stamp) return `${at}: createdAt is not a date`;
+    || !r.dependsOn.every((d) => typeof d === 'string' && isCardId(d))) return coded('badDependsOn', { at });
+  if (typeof r.priority !== 'number' || !Number.isFinite(r.priority)) return coded('badPriority', { at });
+  if (typeof r.createdAt !== 'string' || r.createdAt.length > CONTENT_CAP.stamp) return coded('badCreatedAt', { at });
   for (const k of ['description', 'result'] as const) {
-    if (r[k] !== undefined && (typeof r[k] !== 'string' || (r[k] as string).length > CONTENT_CAP.text)) return `${at}: ${k} is not text, or over ${CONTENT_CAP.text} characters`;
+    if (r[k] !== undefined && (typeof r[k] !== 'string' || (r[k] as string).length > CONTENT_CAP.text)) return coded('badText', { at, field: k, max: CONTENT_CAP.text });
   }
-  if (r.assignee !== undefined && (typeof r.assignee !== 'string' || !AGENT_ID_RE.test(r.assignee))) return `${at}: assignee is not an agent id`;
+  if (r.assignee !== undefined && (typeof r.assignee !== 'string' || !AGENT_ID_RE.test(r.assignee))) return coded('badAssignee', { at });
   const t: FloorTask = {
     id: r.id, title: r.title, status: r.status as FloorTaskStatus,
     dependsOn: (r.dependsOn as string[]).map((d) => d), priority: r.priority, createdAt: r.createdAt
@@ -561,22 +568,22 @@ function taskFrom(raw: unknown, i: number): FloorTask | string {
   if (typeof r.result === 'string' && r.result) t.result = r.result;
   if (typeof r.assignee === 'string') t.assignee = r.assignee;
   if (r.humanQA !== undefined) {
-    if (!Array.isArray(r.humanQA) || r.humanQA.length > CONTENT_CAP.humanQA) return `${at}: humanQA is not a list of at most ${CONTENT_CAP.humanQA}`;
+    if (!Array.isArray(r.humanQA) || r.humanQA.length > CONTENT_CAP.humanQA) return coded('badHumanQA', { at, max: CONTENT_CAP.humanQA });
     const qa: FloorTaskQA[] = [];
     for (const e of r.humanQA) {
-      if (!e || typeof e !== 'object' || Array.isArray(e)) return `${at}: a humanQA entry is not an object`;
+      if (!e || typeof e !== 'object' || Array.isArray(e)) return coded('qaNotObject', { at });
       const q = e as Record<string, unknown>;
       const bad = Object.keys(q).find((k) => !(FLOOR_TASK_QA_FIELDS as readonly string[]).includes(k));
-      if (bad !== undefined) return `${at}: humanQA.${bad} is not a field a floor package carries`;
-      if (typeof q.q !== 'string' || q.q.length > CONTENT_CAP.text) return `${at}: a humanQA question is not text, or too long`;
+      if (bad !== undefined) return coded('notAField', { at, field: `humanQA.${bad}` });
+      if (typeof q.q !== 'string' || q.q.length > CONTENT_CAP.text) return coded('qaBadQuestion', { at });
       const entry: FloorTaskQA = { q: q.q };
       if (q.a !== undefined) {
-        if (typeof q.a !== 'string' || q.a.length > CONTENT_CAP.text) return `${at}: a humanQA answer is not text, or too long`;
+        if (typeof q.a !== 'string' || q.a.length > CONTENT_CAP.text) return coded('qaBadAnswer', { at });
         entry.a = q.a;
       }
       for (const k of ['askedAt', 'answeredAt', 'dismissedAt'] as const) {
         if (q[k] === undefined) continue;
-        if (typeof q[k] !== 'string' || (q[k] as string).length > CONTENT_CAP.stamp) return `${at}: humanQA.${k} is not a date`;
+        if (typeof q[k] !== 'string' || (q[k] as string).length > CONTENT_CAP.stamp) return coded('qaBadDate', { at, field: k });
         entry[k] = q[k] as string;
       }
       qa.push(entry);
@@ -589,45 +596,46 @@ function taskFrom(raw: unknown, i: number): FloorTask | string {
 /** Validate untrusted content and build it again from known keys. `packageIds`:
  *  a memory must belong to an agent the package carries (null = the main process,
  *  which re-checks a plan and has no package — ids are still folder-name safe). */
-export function contentFrom(raw: unknown, packageIds: ReadonlySet<string> | null): FloorContent | string {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'content is not an object';
+export function contentFrom(raw: unknown, packageIds: ReadonlySet<string> | null): FloorContent | CodedError {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return coded('contentNotObject');
   const r = raw as Record<string, unknown>;
   const extra = Object.keys(r).find((k) => !(FLOOR_CONTENT_PARTS as readonly string[]).includes(k));
-  if (extra !== undefined) return `content.${extra} is not a part a floor package carries`;
+  if (extra !== undefined) return coded('contentUnknownPart', { part: extra });
   const out: FloorContent = {};
   if (r.memories !== undefined) {
-    if (!Array.isArray(r.memories) || r.memories.length > MAX_AGENTS) return `content.memories is not a list of at most ${MAX_AGENTS}`;
+    if (!Array.isArray(r.memories) || r.memories.length > MAX_AGENTS) return coded('badMemories', { max: MAX_AGENTS });
     const seen = new Set<string>();
     const mem: FloorMemory[] = [];
     for (const [i, m] of r.memories.entries()) {
-      const where = `content.memories #${i + 1}`;
-      if (!m || typeof m !== 'object' || Array.isArray(m) || Object.keys(m).some((k) => k !== 'id' && k !== 'text')) return `${where} must be exactly {id, text}`;
+      const where = coded('atMemory', { n: i + 1 });
+      if (!m || typeof m !== 'object' || Array.isArray(m) || Object.keys(m).some((k) => k !== 'id' && k !== 'text')) return coded('memoryShape', { at: where });
       const { id, text } = m as { id: unknown; text: unknown };
-      if (typeof id !== 'string' || !AGENT_ID_RE.test(id) || id.includes('..')) return `${where}: its id is not a safe folder name`;
-      if (packageIds && !packageIds.has(id)) return `${where} (${id}): no agent with that id in the package`;
-      if (seen.has(id)) return `${where} (${id}): a second memory for the same agent`;
-      if (typeof text !== 'string') return `${where} (${id}): its text is not text`;
+      if (typeof id !== 'string' || !AGENT_ID_RE.test(id) || id.includes('..')) return coded('unsafeId', { at: where });
+      const at = coded('atMemoryId', { n: i + 1, id });
+      if (packageIds && !packageIds.has(id)) return coded('memoryNotInPackage', { at });
+      if (seen.has(id)) return coded('memoryTwice', { at });
+      if (typeof text !== 'string') return coded('memoryNotText', { at });
       const n = bytesOf(text);
-      if (n > CONTENT_CAP.memory) return `${where} (${id}): ${n} bytes; a memory is at most ${CONTENT_CAP.memory}`;
+      if (n > CONTENT_CAP.memory) return coded('memoryTooBig', { at, bytes: n, max: CONTENT_CAP.memory });
       seen.add(id);
       mem.push({ id, text });
     }
     out.memories = mem;
   }
   if (r.board !== undefined) {
-    if (typeof r.board !== 'string') return 'content.board is not text';
+    if (typeof r.board !== 'string') return coded('boardNotText');
     const n = bytesOf(r.board);
-    if (n > CONTENT_CAP.board) return `content.board is ${n} bytes; a board is at most ${CONTENT_CAP.board}`;
+    if (n > CONTENT_CAP.board) return coded('boardTooBig', { bytes: n, max: CONTENT_CAP.board });
     out.board = r.board;
   }
   if (r.tasks !== undefined) {
-    if (!Array.isArray(r.tasks) || r.tasks.length > CONTENT_CAP.tasks) return `content.tasks is not a list of at most ${CONTENT_CAP.tasks} cards`;
+    if (!Array.isArray(r.tasks) || r.tasks.length > CONTENT_CAP.tasks) return coded('badTasks', { max: CONTENT_CAP.tasks });
     const ids = new Set<string>();
     const tasks: FloorTask[] = [];
     for (const [i, raw] of r.tasks.entries()) {
       const got = taskFrom(raw, i);
-      if (typeof got === 'string') return got;
-      if (ids.has(got.id)) return `content.tasks: card id "${got.id}" appears twice`;
+      if (isCoded(got)) return got;
+      if (ids.has(got.id)) return coded('cardIdTwice', { id: got.id });
       ids.add(got.id);
       tasks.push(got);
     }
@@ -700,15 +708,15 @@ export interface FloorContentResult {
 
 /** The main process re-checks the renderer's plan as untrusted: size, secrets,
  *  shape — the same validators the import uses. */
-export function checkContentPayload(payload: unknown): { ok: true; plan: FloorContentPlan } | { ok: false; error: string } {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { ok: false, error: 'not a content plan' };
+export function checkContentPayload(payload: unknown): { ok: true; plan: FloorContentPlan } | { ok: false; error: CodedError } {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { ok: false, error: coded('notAPlan') };
   let text: string;
-  try { text = JSON.stringify(payload); } catch { return { ok: false, error: 'not a content plan' }; }
-  if (bytesOf(text) > MAX_FLOOR_BYTES) return { ok: false, error: `the plan is over ${MAX_FLOOR_BYTES} bytes` };
+  try { text = JSON.stringify(payload); } catch { return { ok: false, error: coded('notAPlan') }; }
+  if (bytesOf(text) > MAX_FLOOR_BYTES) return { ok: false, error: coded('planTooBig', { max: MAX_FLOOR_BYTES }) };
   const hits = findSecretShapes(payload);
-  if (hits.length) return { ok: false, error: `REJECTED: secret-shaped data at ${hits.slice(0, 3).join(', ')}` };
+  if (hits.length) return { ok: false, error: coded('secretsInPlan', { paths: hits.slice(0, 3).join(', ') }) };
   const c = contentFrom(payload, null);
-  if (typeof c === 'string') return { ok: false, error: c };
+  if (isCoded(c)) return { ok: false, error: c };
   return { ok: true, plan: { memories: c.memories ?? [], ...(c.board !== undefined ? { board: c.board } : {}), tasks: c.tasks ?? [] } };
 }
 
@@ -774,7 +782,7 @@ export function applyFloorMerge(rows: FloorMergeRow[], remap: Readonly<Record<st
       id: a.id, name: a.name, character: a.character, accent: a.accent, description: a.description,
       project: a.project ?? '', tmuxTarget: '', cwd,
       ...(a.goal ? { goal: a.goal } : {}), ...(a.note ? { note: a.note } : {}),
-      status: 'idle', action: cwd ? 'imported' : 'imported — pick a folder', progress: 0,
+      status: 'idle', action: cwd ? 'imported' : 'imported-no-folder', progress: 0,
       ...(a.provider ? { provider: a.provider } : {}), ...(a.model ? { model: a.model } : {}),
       ...(onHold ? { onHold: true } : {}),
       ...(r.account === 'matched' && a.account ? { account: a.account.id } : {})
@@ -815,7 +823,7 @@ export function replaceRosterSlices<T extends { id: string }>(
 
 export type FloorReplaceResult =
   | { ok: true; backupPath: string }
-  | { ok: false; error: string; backupPath?: string };
+  | { ok: false; error: string | CodedError; backupPath?: string };
 
 /** A Replace, in the only safe order: the backup of the CURRENT floor is written
  *  and confirmed first, and nothing changes unless it was. If applying fails after
@@ -826,7 +834,7 @@ export async function runFloorReplace(steps: {
 }): Promise<FloorReplaceResult> {
   let b: { ok: boolean; path?: string; error?: string };
   try { b = await steps.backup(); } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
-  if (!b || !b.ok || !b.path) return { ok: false, error: b?.error || 'the backup of the current floor was not written' };
+  if (!b || !b.ok || !b.path) return { ok: false, error: b?.error || coded('backupNotWritten') };
   try { await steps.apply(); } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e), backupPath: b.path }; }
   return { ok: true, backupPath: b.path };
 }

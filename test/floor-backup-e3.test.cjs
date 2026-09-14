@@ -34,6 +34,9 @@ const code = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*
 const F = loadTs('src/shared/floorPackage.ts');
 const MB = loadTs('src/main/floorBackup.ts');
 const MC = loadTs('src/main/floorContent.ts');
+const { codedText } = loadTs('src/shared/codedError.ts');
+// t-590 S11: a refusal is a code now; `en` renders it through en.json, as main does before it answers.
+const en = (e) => codedText(loadTs('src/main/i18n.ts').mainT, F.FLOOR_ERRORS_NS, e);
 
 const CATS = { characters: new Set(['jim', 'pam']), accents: new Set(['sky', 'mint']) };
 const LEAK = 'sk-ant-api03-LEAKLEAKLEAKLEAKLEAK';
@@ -111,10 +114,10 @@ test('export whitelist — presence and absence: a card keeps its work, never it
   assert.match(r.error, /secret-shaped/);
   // Over its cap: reported, never cut.
   const big = F.pickFloorContent({ memories: [{ id: 'ana-1', text: 'x'.repeat(F.CONTENT_CAP.memory + 1) }], board: 'b'.repeat(F.CONTENT_CAP.board + 1) }, new Set(['ana-1']));
-  assert.deepEqual(big.tooBig, ['memory of ana-1', 'board.md']);
+  assert.deepEqual(big.tooBig.map(en), ['memory of ana-1', 'board.md']);
   assert.equal(big.content, undefined);
   // The builder re-checks whatever it is handed.
-  assert.throws(() => withContent({ memories: [{ id: 'ana-1', text: 'x', path: '/etc' }] }), /exactly \{id, text\}/);
+  assert.throws(() => withContent({ memories: [{ id: 'ana-1', text: 'x', path: '/etc' }] }), (e) => /exactly \{id, text\}/.test(en(e.coded)));
 });
 
 test('import is untrusted: every malformed part rejects the WHOLE package — shape, caps, ids, membership, secrets', () => {
@@ -145,7 +148,7 @@ test('import is untrusted: every malformed part rejects the WHOLE package — sh
   for (const [name, mut, re] of cases) {
     const r = bad(mut);
     assert.equal(r.ok, false, `${name}: accepted`);
-    assert.match(r.error, re, `${name}: ${r.error}`);
+    assert.match(en(r.error), re, `${name}: ${en(r.error)}`);
   }
   assert.equal(parse({ ...good, content: null }).ok, true, 'content: null (Jim §2) means "no content"');
 });
@@ -251,7 +254,7 @@ test('main re-checks the plan as untrusted: a bad id, a secret, an unknown field
   ]) {
     const r = MC.applyFloorContent(f.deps, payload, mode);
     assert.equal(r.ok, false, name);
-    assert.match(r.error, re, `${name}: ${r.error}`);
+    assert.match(en(r.error), re, `${name}: ${en(r.error)}`);
   }
   assert.equal(snapshot(), s0, 'nothing was written');
   assert.deepEqual(f.appended, []);

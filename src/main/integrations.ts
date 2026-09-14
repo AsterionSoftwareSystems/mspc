@@ -23,9 +23,12 @@ import {
   type IntegrationRecord,
   validateIntegrationRecord,
   authTypeNeedsSecret,
-  secretRefFor
+  secretRefFor,
+  INTEGRATION_ERRORS_NS
 } from '../shared/integrations';
+import { codedText } from '../shared/codedError';
 import { readConfig, writeConfig } from './config';
+import { mainT } from './i18n';
 
 // ─── Registry (config-backed) ────────────────────────────────────────────────
 
@@ -52,7 +55,8 @@ export function enabledIds(): string[] {
  *  original createdAt on update. Does NOT touch the secret store. */
 export function upsertRecord(input: unknown): { ok: true; record: IntegrationRecord } | { ok: false; error: string } {
   const v = validateIntegrationRecord(input);
-  if (!v.ok) return v;
+  // t-590 S11: Settings shows the refusal as it arrives — render it in the UI language here.
+  if (!v.ok) return { ok: false, error: codedText(mainT, INTEGRATION_ERRORS_NS, v.error) };
   const now = Date.now();
   const existing = getRecord(v.value.id);
   const record: IntegrationRecord = {

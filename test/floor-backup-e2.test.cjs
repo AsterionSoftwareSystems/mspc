@@ -32,6 +32,9 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const code = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const F = loadTs('src/shared/floorPackage.ts');
 const MB = loadTs('src/main/floorBackup.ts');
+const { codedText } = loadTs('src/shared/codedError.ts');
+// t-590 S11: a refusal is a code now; `en` renders it through en.json, as main does before it answers.
+const en = (e) => codedText(loadTs('src/main/i18n.ts').mainT, F.FLOOR_ERRORS_NS, e);
 const R = loadTs('src/main/roster.ts');
 const { isGodEligible } = loadTs('src/shared/agentProvider.ts');
 
@@ -115,14 +118,14 @@ test('secrets are still rejected — whole package, in settings or anywhere else
     for (const pkg of [withSettings(c), { ...base, ...c }]) {
       const r = parse(pkg);
       assert.equal(r.ok, false, `accepted ${JSON.stringify(c)}`);
-      assert.match(r.error, /REJECTED: the package contains secret-shaped data/, JSON.stringify(c));
+      assert.match(en(r.error), /REJECTED: the package contains secret-shaped data/, JSON.stringify(c));
     }
   }
-  assert.match(parse(withSettings({ harnessHome: '/x' })).error, /settings\.harnessHome is not a setting a floor package carries/);
-  assert.match(parse(withSettings({ defaultCommand: 'rm -rf /' })).error, /settings\.defaultCommand is not a setting/);
-  assert.match(parse(withSettings({ autoMode: 'yes' })).error, /settings\.autoMode has a value this app does not accept/);
-  assert.match(parse(withSettings({ providerDefaultModels: { 'not-an-engine': 'x' } })).error, /providerDefaultModels has a value/);
-  assert.match(parse({ ...base, settings: [1] }).error, /settings is not an object/);
+  assert.match(en(parse(withSettings({ harnessHome: '/x' })).error), /settings\.harnessHome is not a setting a floor package carries/);
+  assert.match(en(parse(withSettings({ defaultCommand: 'rm -rf /' })).error), /settings\.defaultCommand is not a setting/);
+  assert.match(en(parse(withSettings({ autoMode: 'yes' })).error), /settings\.autoMode has a value this app does not accept/);
+  assert.match(en(parse(withSettings({ providerDefaultModels: { 'not-an-engine': 'x' } })).error), /providerDefaultModels has a value/);
+  assert.match(en(parse({ ...base, settings: [1] }).error), /settings is not an object/);
   // The two caps whose NAME says "token" are numbers, not credentials.
   const caps = parse(withSettings({ costCapTokens: 10, defaultWorkerTokenCap: 20 }));
   assert.equal(caps.ok, true, caps.error);

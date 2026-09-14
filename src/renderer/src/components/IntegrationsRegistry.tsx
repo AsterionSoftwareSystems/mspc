@@ -80,9 +80,9 @@ function usable(r: { enabled: boolean; authType: IntegrationAuthType; hasSecret:
   return r.enabled && (!needsSecret(r.authType) || r.hasSecret);
 }
 
-function draftFromTemplate(t: IntegrationTemplate, now: number): Draft {
+function draftFromTemplate(t: IntegrationTemplate, now: number, label: string): Draft {
   return {
-    isNew: true, id: slugify(t.idSuggestion || t.label), label: t.label, kind: t.kind,
+    isNew: true, id: slugify(t.idSuggestion || label), label, kind: t.kind,
     baseUrl: t.baseUrl, authType: t.authType, authHeader: t.authHeader ?? '',
     enabled: true, hasSecret: false, createdAt: now, secret: ''
   };
@@ -106,6 +106,11 @@ function templateText(tr: TFunction, tpl: IntegrationTemplate | undefined, field
   if (!tpl) return '';
   const k = TEMPLATE_KEYS[tpl.idSuggestion];
   return k ? tr(`integrationTemplates.${k}.${field}`) : (tpl[field] ?? '');
+}
+/** A template's name in the gallery, and the draft's first label: a product name as is; a label that is words
+ *  names its key instead (t-590 S11 — the generic REST template). */
+function templateLabel(tr: TFunction, tpl: IntegrationTemplate): string {
+  return tpl.labelKey ? tr(tpl.labelKey) : tpl.label;
 }
 
 export function IntegrationsRegistry() {
@@ -144,7 +149,7 @@ export function IntegrationsRegistry() {
   const continueFromGallery = () => {
     const t = templates.find((x) => x.idSuggestion === picked);
     if (!t) return;
-    setDraft(draftFromTemplate(t, Date.now())); setReplacing(false); setShowSecret(false); setCfgTest(null); setErr(''); setView('configure');
+    setDraft(draftFromTemplate(t, Date.now(), templateLabel(tr, t))); setReplacing(false); setShowSecret(false); setCfgTest(null); setErr(''); setView('configure');
   };
   const startEdit = (r: IntegrationRecordView) => { setDraft(draftFromRecord(r)); setReplacing(false); setShowSecret(false); setCfgTest(null); setErr(''); setView('configure'); };
 
@@ -240,7 +245,7 @@ export function IntegrationsRegistry() {
               }}>
                 <Glyph mono={g.mono} bg={g.bg} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, overflowWrap: 'anywhere' }}>
-                  <span style={{ fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)', fontWeight: 600 }}>{t.label}</span>
+                  <span style={{ fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)', fontWeight: 600 }}>{templateLabel(tr, t)}</span>
                   <span style={hint}>{templateText(tr, t, 'secretHelp') || (t.kind === 'custom-rest' ? tr('integrations.anyHttpApi') : '')}</span>
                 </div>
               </button>

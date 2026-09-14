@@ -38,6 +38,10 @@ const CAPTIONS: Record<string, string> = {
   'recreating terminal…': 'captions.recreatingTerminal',
   'continuing…': 'captions.continuing',
   'revived after sleep': 'captions.revivedAfterSleep',
+  // t-590 S11: an imported agent with no folder yet. floorPackage's applyFloorMerge stores the id; the sentence
+  // it stored before is still in rosters saved then, so it maps to the same key.
+  'imported-no-folder': 'captions.importedNoFolder',
+  'imported — pick a folder': 'captions.importedNoFolder',
 };
 
 /** The stored captions this table knows, for tests and callers that need the list. */

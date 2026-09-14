@@ -22,7 +22,9 @@
 import type { IpcMain } from 'electron';
 import { closeSync, constants as FS, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { AGENT_ID_RE, checkContentPayload, type FloorContentResult, type FloorTask } from '../shared/floorPackage';
+import { AGENT_ID_RE, FLOOR_ERRORS_NS, checkContentPayload, type FloorContentResult, type FloorTask } from '../shared/floorPackage';
+import { codedText } from '../shared/codedError';
+import { mainT } from './i18n';
 
 export interface FloorContentDeps {
   ipcMain: Pick<IpcMain, 'handle'>;
@@ -123,7 +125,7 @@ export function applyFloorContent(d: Omit<FloorContentDeps, 'ipcMain'>, payload:
   const res: FloorContentResult = { ok: false, memories: [], board: false, tasks: 0, kept: [], backups: [], problems: [] };
   if (mode !== 'merge' && mode !== 'replace') return { ...res, error: 'unknown import mode' };
   const checked = checkContentPayload(payload);
-  if (!checked.ok) return { ...res, error: checked.error };
+  if (!checked.ok) return { ...res, error: codedText(mainT, FLOOR_ERRORS_NS, checked.error) }; // t-590 S11
   const root = d.hiveRoot();
   if (!root) return { ...res, error: 'no hive folder is open' };
   let realRoot: string;

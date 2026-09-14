@@ -19,7 +19,8 @@ const { displayCaption, KNOWN_CAPTIONS } = loadTs('src/renderer/src/i18n/caption
 
 test('every known caption reads in the UI language; English reads exactly as it is stored', () => {
   const en = tFor('en'), es = tFor('es-AR');
-  const RENAMED = { 'waiting on god': 'waiting on {{godName}}', 'standby': 'on standby' };
+  // t-590 S11: an imported agent without a folder is stored as an id; it reads as the sentence it replaced.
+  const RENAMED = { 'waiting on god': 'waiting on {{godName}}', 'standby': 'on standby', 'imported-no-folder': 'imported — pick a folder' };
   for (const c of KNOWN_CAPTIONS) {
     assert.equal(displayCaption(c, en), RENAMED[c] ?? c, `en ${c}`);
     assert.notEqual(displayCaption(c, es), displayCaption(c, en), `es-AR ${c} is still English`);

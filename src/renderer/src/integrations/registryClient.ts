@@ -27,9 +27,12 @@ import {
   authTypeNeedsSecret,
   secretRefFor,
   validateIntegrationRecord,
+  INTEGRATION_ERRORS_NS,
   type IntegrationRecord,
   type IntegrationTemplate
 } from '@shared/integrations';
+import { codedText } from '@shared/codedError';
+import i18n from '@/i18n';
 
 export type { IntegrationRecord, IntegrationTemplate } from '@shared/integrations';
 export type { IntegrationKind, IntegrationAuthType } from '@shared/integrations';
@@ -90,7 +93,8 @@ const mockClient: IntegrationsClient = {
   list: () => Promise.resolve(mockRecords.map(redact)),
   save: (record, secret) => {
     const v = validateIntegrationRecord(record);
-    if (!v.ok) return Promise.resolve({ ok: false, error: v.error });
+    // t-590 S11: the wired backend answers in the UI language (mainT); the mock does the same.
+    if (!v.ok) return Promise.resolve({ ok: false, error: codedText((k, o) => i18n.t(k, o), INTEGRATION_ERRORS_NS, v.error) });
     const now = Date.now();
     const prev = mockRecords.find((r) => r.id === v.value.id);
     const full: IntegrationRecord = { ...v.value, createdAt: prev?.createdAt ?? now, updatedAt: now };

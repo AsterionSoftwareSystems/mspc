@@ -242,7 +242,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // section (+363: 410 beats, the 48 identical "that’s what she said." punchlines sharing one key).
   // 2322 → 2324 (t-588s S3c): `triggerHistory.decidedElsewhere` (Kelly's nit c) and
   // `triggerHistory.slackHeldLost`, the notice for a held Slack message that could not be recorded (+2).
-  assert.equal(EN_KEYS.length, 2324, 'the key count is pinned so a silent gain or loss is visible');
+  // 2324 → 2421 (t-590 slice 11): the shared validators' refusals as codes — floorBackup.errors +63,
+  // addAgent.hireErrors +19, integrations.errors +13 — the generic REST template's label
+  // (integrationTemplates.customRest +1) and the imported-without-a-folder caption (captions +1). No new section.
+  assert.equal(EN_KEYS.length, 2421, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 81, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

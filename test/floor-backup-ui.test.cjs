@@ -31,7 +31,10 @@ test('every floorBackup key the section shows exists in all four locales, with t
   for (const k of ['colFolder', 'colEngine', 'colAccount']) used.add(k);
   assert.ok(used.size >= 20, `only ${used.size} keys found — the scan is broken`);
   const en = locale('en').floorBackup;
-  assert.deepEqual([...used].sort(), Object.keys(en).sort(), 'every key used is declared, and every declared key is used');
+  // t-590 S11: floorBackup.errors is the import refusals' catalog — the section reaches it through FLOOR_ERRORS_NS
+  // (codedText), not a t('floorBackup.x') call; t590-s11-i18n checks every code in it.
+  assert.ok(SECTION.includes('codedText(t, FLOOR_ERRORS_NS, '), 'the section renders the refusal codes');
+  assert.deepEqual([...used].sort(), Object.keys(en).filter((k) => k !== 'errors').sort(), 'every key used is declared, and every declared key is used');
   for (const c of ['es-AR', 'ar', 'zh-CN']) {
     const l = locale(c).floorBackup;
     for (const k of used) assert.deepEqual(vars(l[k]), vars(en[k]), `${c} floorBackup.${k}`);

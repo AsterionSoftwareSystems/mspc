@@ -35,7 +35,8 @@ const NEW_KEYS = SECTIONS.flatMap((s) => leaves(LOC('en')[s], s)).concat(MAIN_KE
 const tFor = (c) => { const tree = LOC(c); return (k, v = {}) => get(tree, k).replace(/\{\{(\w+)\}\}/g, (_, n) => v[n]); };
 
 test('every new key exists in all four locales with the same {{vars}}, and none names the orchestrator', () => {
-  assert.equal(NEW_KEYS.length, 76);
+  // t-590 S11: +1 — integrationTemplates.customRest.label (the generic template's name is a key now).
+  assert.equal(NEW_KEYS.length, 77);
   const locales = CODES.map((c) => [c, LOC(c)]);
   const bad = [];
   for (const k of NEW_KEYS) {

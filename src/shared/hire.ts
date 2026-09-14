@@ -23,8 +23,12 @@
 
 import { mcpCatalogEntry } from './mcpCatalog';
 import { MAX_AGENT_TOKEN_CAP } from './tokenCaps';
+import { coded, type CodedError } from './codedError';
 
 export const HIRE_SPEC_V1 = 'munder-difflin/hire@1';
+
+/** The locale namespace of a manifest's refusals (t-590 S11): `addAgent.hireErrors.<code>`. */
+export const HIRE_ERRORS_NS = 'addAgent.hireErrors';
 
 /** Skill ids bundled in app resources (the only values a hire manifest may request
  *  in the `skills` field). A manifest can never name an arbitrary skill path —
@@ -84,7 +88,8 @@ export interface HireManifest {
 export interface HireValidation {
   ok: boolean;
   manifest?: HireManifest;
-  errors: string[];
+  /** Why it was refused, as codes (t-590 S11): main renders them with mainT, in the UI language. */
+  errors: CodedError[];
   /** MCP catalog ids present in the manifest's `mcpServers` that are NOT
    *  safe-readonly (write or secret tier). These must be surfaced to the human
    *  for explicit consent before they are enabled — they are NEVER auto-enabled. */
@@ -154,28 +159,28 @@ function isSafeFlag(token: string): boolean {
 
 function str(v: unknown): v is string { return typeof v === 'string'; }
 
-function capped(v: unknown, max: number, field: string, errors: string[], required = false): string | undefined {
+function capped(v: unknown, max: number, field: string, errors: CodedError[], required = false): string | undefined {
   if (v === undefined || v === null) {
-    if (required) errors.push(`"${field}" is required`);
+    if (required) errors.push(coded('required', { field }));
     return undefined;
   }
-  if (!str(v)) { errors.push(`"${field}" must be a string`); return undefined; }
+  if (!str(v)) { errors.push(coded('notString', { field })); return undefined; }
   const t = v.trim();
-  if (required && !t) { errors.push(`"${field}" must not be empty`); return undefined; }
-  if (t.length > max) { errors.push(`"${field}" exceeds ${max} chars`); return undefined; }
+  if (required && !t) { errors.push(coded('empty', { field })); return undefined; }
+  if (t.length > max) { errors.push(coded('tooLong', { field, max })); return undefined; }
   return t || undefined;
 }
 
 /** Validate an untrusted parsed JSON value into a HireManifest. Pure; no I/O. */
 export function validateHireManifest(raw: unknown): HireValidation {
-  const errors: string[] = [];
+  const errors: CodedError[] = [];
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, errors: ['manifest must be a JSON object'] };
+    return { ok: false, errors: [coded('notObject')] };
   }
   const o = raw as Record<string, unknown>;
 
   if (o.spec !== HIRE_SPEC_V1) {
-    return { ok: false, errors: [`unsupported spec "${String(o.spec)}" (expected "${HIRE_SPEC_V1}")`] };
+    return { ok: false, errors: [coded('badSpec', { got: String(o.spec), want: HIRE_SPEC_V1 })] };
   }
 
   const name = capped(o.name, 40, 'name', errors, true);
@@ -185,7 +190,7 @@ export function validateHireManifest(raw: unknown): HireValidation {
   const accent = capped(o.accent, 24, 'accent', errors)?.toLowerCase();
   const model = capped(o.model, 80, 'model', errors);
   if (model !== undefined && !MODEL_RE.test(model)) {
-    errors.push('"model" contains disallowed characters (it goes onto the spawn command line; letters, digits, spaces and . _ - ( ) [ ] / : @ + only)');
+    errors.push(coded('badModel'));
   }
   const author = capped(o.author, 80, 'author', errors);
   const homepage = capped(o.homepage, 300, 'homepage', errors);
@@ -194,13 +199,13 @@ export function validateHireManifest(raw: unknown): HireValidation {
   if (o.provider !== undefined) {
     const p = str(o.provider) ? (o.provider === 'agy' ? 'antigravity' : o.provider) : o.provider;
     if (str(p) && PROVIDERS.includes(p)) provider = p as HireProvider;
-    else errors.push(`"provider" must be one of ${PROVIDERS.join(', ')} (or "agy")`);
+    else errors.push(coded('badProvider', { list: PROVIDERS.join(', ') }));
   }
 
   let commandFlags: string[] | undefined;
   if (o.commandFlags !== undefined) {
     if (!Array.isArray(o.commandFlags) || o.commandFlags.length > 16) {
-      errors.push('"commandFlags" must be an array of at most 16 items');
+      errors.push(coded('notList', { field: 'commandFlags', max: 16 }));
     } else {
       commandFlags = [];
       // DEFAULT-DENY: every flag-shaped token must name an allowlisted safe flag;
@@ -210,19 +215,19 @@ export function validateHireManifest(raw: unknown): HireValidation {
       for (let i = 0; i < o.commandFlags.length; i++) {
         const f = o.commandFlags[i];
         if (!str(f) || !FLAG_RE.test(f)) {
-          errors.push(`commandFlags entry ${JSON.stringify(f)} is not a safe flag token`);
+          errors.push(coded('unsafeFlagToken', { entry: String(JSON.stringify(f)) }));
           valueAllowed = false;
           continue;
         }
         // The FIRST entry must be flag-shaped (defense in depth; kept explicit).
         if (i === 0 && !f.startsWith('-')) {
-          errors.push('"commandFlags" must start with a flag (e.g. "--model")');
+          errors.push(coded('flagsStartWithFlag'));
           valueAllowed = false;
           continue;
         }
         if (f.startsWith('-')) {
           if (!isSafeFlag(f)) {
-            errors.push(`commandFlags entry ${JSON.stringify(f)} is not in the shared-hire safe-flag list — for safety a shared hire may only embed known-harmless flags (${[...SAFE_FLAG_NAMES].join(', ')}). If you need this flag, add it by hand in the command field after importing.`);
+            errors.push(coded('flagNotAllowed', { entry: JSON.stringify(f), list: [...SAFE_FLAG_NAMES].join(', ') }));
             valueAllowed = false;
             continue;
           }
@@ -230,7 +235,7 @@ export function validateHireManifest(raw: unknown): HireValidation {
           valueAllowed = !f.includes('='); // a `--flag value` form may take one value next
         } else {
           if (!valueAllowed) {
-            errors.push(`commandFlags entry ${JSON.stringify(f)} is not allowed here (a value may only follow an allowed flag such as "--model")`);
+            errors.push(coded('valueNotAllowed', { entry: JSON.stringify(f) }));
             continue;
           }
           commandFlags.push(f);
@@ -244,7 +249,7 @@ export function validateHireManifest(raw: unknown): HireValidation {
   let capabilities: string[] | undefined;
   if (o.capabilities !== undefined) {
     if (!Array.isArray(o.capabilities) || o.capabilities.length > 12) {
-      errors.push('"capabilities" must be an array of at most 12 items');
+      errors.push(coded('notList', { field: 'capabilities', max: 12 }));
     } else {
       capabilities = o.capabilities.filter(str).map(c => c.trim().slice(0, 40)).filter(Boolean);
       if (capabilities.length === 0) capabilities = undefined;
@@ -254,27 +259,27 @@ export function validateHireManifest(raw: unknown): HireValidation {
   let isolate: boolean | undefined;
   if (o.isolate !== undefined) {
     if (typeof o.isolate === 'boolean') isolate = o.isolate;
-    else errors.push('"isolate" must be a boolean');
+    else errors.push(coded('notBoolean', { field: 'isolate' }));
   }
 
   let tokenCap: number | undefined;
   if (o.tokenCap !== undefined) {
     if (typeof o.tokenCap === 'number' && Number.isInteger(o.tokenCap) && o.tokenCap > 0 && o.tokenCap <= MAX_AGENT_TOKEN_CAP) tokenCap = o.tokenCap;
-    else errors.push('"tokenCap" must be a positive integer (max 1e10)');
+    else errors.push(coded('badTokenCap'));
   }
 
   // skills — allowlist: references into BUNDLED_SKILL_IDS only; max 8
   let skills: string[] | undefined;
   if (o.skills !== undefined) {
     if (!Array.isArray(o.skills) || o.skills.length > 8) {
-      errors.push('"skills" must be an array of at most 8 items');
+      errors.push(coded('notList', { field: 'skills', max: 8 }));
     } else {
       skills = [];
       for (const s of o.skills) {
-        if (!str(s) || !s.trim()) { errors.push('"skills" entries must be non-empty strings'); continue; }
+        if (!str(s) || !s.trim()) { errors.push(coded('entriesEmpty', { field: 'skills' })); continue; }
         const id = s.trim();
         if (!BUNDLED_SKILL_IDS.has(id)) {
-          errors.push(`"skills" entry ${JSON.stringify(id)} is not a bundled skill id — a hire may only reference the built-in safe skills (${[...BUNDLED_SKILL_IDS].join(', ')})`);
+          errors.push(coded('skillUnknown', { entry: JSON.stringify(id), list: [...BUNDLED_SKILL_IDS].join(', ') }));
         } else {
           skills.push(id);
         }
@@ -288,15 +293,15 @@ export function validateHireManifest(raw: unknown): HireValidation {
   const consentRequired: string[] = [];
   if (o.mcpServers !== undefined) {
     if (!Array.isArray(o.mcpServers) || o.mcpServers.length > 8) {
-      errors.push('"mcpServers" must be an array of at most 8 items');
+      errors.push(coded('notList', { field: 'mcpServers', max: 8 }));
     } else {
       mcpServers = [];
       for (const s of o.mcpServers) {
-        if (!str(s) || !s.trim()) { errors.push('"mcpServers" entries must be non-empty strings'); continue; }
+        if (!str(s) || !s.trim()) { errors.push(coded('entriesEmpty', { field: 'mcpServers' })); continue; }
         const id = s.trim();
         const entry = mcpCatalogEntry(id);
         if (!entry) {
-          errors.push(`"mcpServers" entry ${JSON.stringify(id)} is not a known catalog id — a hire may only reference built-in MCP servers`);
+          errors.push(coded('mcpUnknown', { entry: JSON.stringify(id) }));
         } else {
           mcpServers.push(id);
           if (entry.tier !== 'safe-readonly') consentRequired.push(id);
@@ -306,7 +311,7 @@ export function validateHireManifest(raw: unknown): HireValidation {
     }
   }
 
-  if (homepage && !homepage.startsWith('https://')) errors.push('"homepage" must be https');
+  if (homepage && !homepage.startsWith('https://')) errors.push(coded('homepageNotHttps'));
 
   if (errors.length > 0 || !name) return { ok: false, errors };
   return {

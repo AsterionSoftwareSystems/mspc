@@ -39,6 +39,9 @@ const code = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*
 const F = loadTs('src/shared/floorPackage.ts');
 const MB = loadTs('src/main/floorBackup.ts');
 const MC = loadTs('src/main/floorContent.ts');
+const { codedText } = loadTs('src/shared/codedError.ts');
+// t-590 S11: a refusal is a code now; `en` renders it through en.json, as main does before it answers.
+const en = (e) => codedText(loadTs('src/main/i18n.ts').mainT, F.FLOOR_ERRORS_NS, e);
 const CATS = { characters: new Set(['jim']), accents: new Set(['sky']) };
 const agent = (id) => ({ id, name: id.toUpperCase(), character: 'jim', accent: 'sky', description: `job of ${id}` });
 
@@ -130,7 +133,7 @@ test('SECRET SCAN, second layer: a JWT, an rt_ refresh token or a refresh-token 
     assert.match(MB.checkPackageText(json) ?? 'WRITTEN', /secret-shaped/, `export: ${name}`);
     const back = F.parseFloorPackage(json, CATS);
     assert.equal(back.ok, false, `import accepted ${name}`);
-    assert.match(back.error, /REJECTED/, name);
+    assert.match(en(back.error), /REJECTED/, name);
     const main = F.checkContentPayload({ memories: [{ id: 'a1', text }], tasks: [] });
     assert.equal(main.ok, false, `main's re-check accepted ${name}`);
   }
@@ -188,7 +191,7 @@ test('IMPORT: a hive whose agents/ folder is a link writes NOTHING outside the h
 });
 
 test('an id with ".." in it is refused even where it would be a harmless name (the ".." check, pinned)', () => {
-  assert.match(String(F.contentFrom({ memories: [{ id: 'a..b', text: 'x' }] }, null)), /not a safe folder name/);
+  assert.match(en(F.contentFrom({ memories: [{ id: 'a..b', text: 'x' }] }, null)), /not a safe folder name/);
 });
 
 test('every open of a target refuses a symlink by itself (O_NOFOLLOW): no lstat-then-write gap', () => {

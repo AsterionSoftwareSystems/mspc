@@ -21,6 +21,11 @@
  * Full contract: hive/docs/integrations-spec.md.
  */
 
+import { coded, type CodedError } from './codedError';
+
+/** The locale namespace of a record's refusals (t-590 S11): `integrations.errors.<code>`. */
+export const INTEGRATION_ERRORS_NS = 'integrations.errors';
+
 export type IntegrationKind = 'github' | 'custom-rest';
 
 /** How the broker injects credentials when forwarding to the integration's baseUrl.
@@ -63,8 +68,10 @@ export interface IntegrationRecord {
  *  to INTEGRATION_TEMPLATES — no broker or registry changes needed. */
 export interface IntegrationTemplate {
   kind: IntegrationKind;
-  /** Default label (user-editable). */
+  /** Default label (user-editable): a product name, shown as is. A template whose label is words, not a
+   *  name, leaves it empty and names `labelKey` instead (t-590 S11), so the gallery reads in the UI language. */
   label: string;
+  labelKey?: string;
   /** Default origin. Empty for custom-rest (the user supplies it). */
   baseUrl: string;
   authType: IntegrationAuthType;
@@ -105,23 +112,23 @@ export function authTypeNeedsSecret(t: IntegrationAuthType): boolean {
  */
 export function validateIntegrationRecord(
   rec: unknown
-): { ok: true; value: Omit<IntegrationRecord, 'createdAt' | 'updatedAt'> } | { ok: false; error: string } {
-  if (!rec || typeof rec !== 'object') return { ok: false, error: 'record must be an object' };
+): { ok: true; value: Omit<IntegrationRecord, 'createdAt' | 'updatedAt'> } | { ok: false; error: CodedError } {
+  if (!rec || typeof rec !== 'object') return { ok: false, error: coded('recordNotObject') };
   const r = rec as Record<string, unknown>;
 
   const id = typeof r.id === 'string' ? r.id.trim() : '';
   if (!INTEGRATION_SLUG_RE.test(id)) {
-    return { ok: false, error: 'id must be a lowercase slug (2–40 chars, a–z 0–9 -, no leading/trailing hyphen)' };
+    return { ok: false, error: coded('badId') };
   }
   const label = typeof r.label === 'string' ? r.label.trim() : '';
-  if (!label || label.length > 60) return { ok: false, error: 'label is required and must be <= 60 chars' };
+  if (!label || label.length > 60) return { ok: false, error: coded('badLabel') };
 
   const kind = r.kind as IntegrationKind;
-  if (!ALL_KINDS.includes(kind)) return { ok: false, error: `kind must be one of ${ALL_KINDS.join(', ')}` };
+  if (!ALL_KINDS.includes(kind)) return { ok: false, error: coded('badKind', { list: ALL_KINDS.join(', ') }) };
 
   const authType = r.authType as IntegrationAuthType;
   if (!ALL_AUTH_TYPES.includes(authType)) {
-    return { ok: false, error: `authType must be one of ${ALL_AUTH_TYPES.join(', ')}` };
+    return { ok: false, error: coded('badAuthType', { list: ALL_AUTH_TYPES.join(', ') }) };
   }
 
   const baseUrl = typeof r.baseUrl === 'string' ? r.baseUrl.trim() : '';
@@ -132,10 +139,10 @@ export function validateIntegrationRecord(
   if (authType === 'header') {
     authHeader = typeof r.authHeader === 'string' ? r.authHeader.trim() : '';
     if (!authHeader || !HEADER_NAME_RE.test(authHeader)) {
-      return { ok: false, error: "authType 'header' requires authHeader matching [A-Za-z0-9-]{1,64}" };
+      return { ok: false, error: coded('headerRequired') };
     }
   } else if (r.authHeader != null && String(r.authHeader).trim() !== '') {
-    return { ok: false, error: "authHeader is only valid when authType === 'header'" };
+    return { ok: false, error: coded('headerNotAllowed') };
   }
 
   const needsSecret = authTypeNeedsSecret(authType);
@@ -148,22 +155,22 @@ export function validateIntegrationRecord(
 /** Validate a baseUrl: https origin (+ optional path), no userinfo, no traversal.
  *  A loopback http origin (127.0.0.1 / [::1] / localhost) is permitted for explicit
  *  local custom-rest targets the user registers. */
-export function validateBaseUrl(baseUrl: string): { ok: true; url: URL } | { ok: false; error: string } {
-  if (!baseUrl) return { ok: false, error: 'baseUrl is required' };
+export function validateBaseUrl(baseUrl: string): { ok: true; url: URL } | { ok: false; error: CodedError } {
+  if (!baseUrl) return { ok: false, error: coded('baseUrlRequired') };
   let u: URL;
   try {
     u = new URL(baseUrl);
   } catch {
-    return { ok: false, error: 'baseUrl must be a valid URL' };
+    return { ok: false, error: coded('baseUrlInvalid') };
   }
-  if (u.username || u.password) return { ok: false, error: 'baseUrl must not contain userinfo' };
-  if (u.search || u.hash) return { ok: false, error: 'baseUrl must not contain a query or fragment' };
-  if (baseUrl.includes('..')) return { ok: false, error: 'baseUrl must not contain ".."' };
+  if (u.username || u.password) return { ok: false, error: coded('baseUrlUserinfo') };
+  if (u.search || u.hash) return { ok: false, error: coded('baseUrlQuery') };
+  if (baseUrl.includes('..')) return { ok: false, error: coded('baseUrlTraversal') };
   const isLoopbackHost =
     u.hostname === '127.0.0.1' || u.hostname === '::1' || u.hostname === '[::1]' || u.hostname === 'localhost';
   if (u.protocol === 'https:') return { ok: true, url: u };
   if (u.protocol === 'http:' && isLoopbackHost) return { ok: true, url: u };
-  return { ok: false, error: 'baseUrl must be https (http allowed only for 127.0.0.1/localhost)' };
+  return { ok: false, error: coded('baseUrlNotHttps') };
 }
 
 /**
@@ -249,7 +256,8 @@ export const INTEGRATION_TEMPLATES: IntegrationTemplate[] = [
   },
   {
     kind: 'custom-rest',
-    label: 'Custom REST API',
+    label: '',
+    labelKey: 'integrationTemplates.customRest.label',
     baseUrl: '',
     authType: 'bearer',
     secretLabel: 'API key / token',
