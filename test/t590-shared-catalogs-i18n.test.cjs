@@ -166,5 +166,5 @@ test('behaviour: formatWeekly and the no-terminal refusal answer in es-AR', () =
 test('the wizard shows the badge by key and the dead end with godName passed in', () => {
   const src = read(C + 'OnboardingWizard.tsx');
   assert.ok(src.includes('}}>{t(badgeKey)}</span>'));
-  assert.match(src, /\{engineBlocked && \([\s\S]{0,400}t\('engineStatus\.notInstallable', \{ name: providerPreset\(godProvider\)\.label, godName \}\)/);
+  assert.match(src, /\{engineBlocked && \([\s\S]{0,400}t\('engineStatus\.notInstallable', \{ name: engineName\(providerPreset\(godProvider\), t\), godName \}\)/);
 });

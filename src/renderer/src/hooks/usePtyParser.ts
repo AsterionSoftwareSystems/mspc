@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useStore, type ToolKind, type StationKind } from '@/store/store';
 import { createAnsiStripper } from '@/components/ansiText';
 
@@ -51,6 +52,10 @@ export function usePtyParser(agentId: string) {
   const updateAgent = useStore(s => s.updateAgent);
   const pushFeed = useStore(s => s.pushFeed);
   const idleTimerRef = useRef<number | null>(null);
+  // t-590 S12: the blocked reason is written in the UI language; a ref so the parser callbacks keep their deps.
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
   // One stripper per agent: it carries an escape split across pty chunks.
   const stripRef = useRef(createAnsiStripper());
 
@@ -173,11 +178,11 @@ export function usePtyParser(agentId: string) {
           action: 'waiting on you',
           currentStation: 'mailbox',
           blockReason: {
-            summary: 'Waiting for your reply',
-            detail: 'Claude is waiting for input. Check the terminal for the exact prompt.',
+            summary: tRef.current('blockedBanner.waitingSummary'),
+            detail: tRef.current('blockedBanner.waitingDetail'),
             actions: [
-              { label: 'Approve', kind: 'approve', send: 'y\r' },
-              { label: 'Deny',    kind: 'deny',    send: 'n\r' }
+              { label: tRef.current('blockedBanner.approve'), kind: 'approve', send: 'y\r' },
+              { label: tRef.current('blockedBanner.deny'), kind: 'deny',    send: 'n\r' }
             ]
           }
         });

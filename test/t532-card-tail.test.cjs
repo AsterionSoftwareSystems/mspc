@@ -73,6 +73,21 @@ function region(s, startMark, endMark) {
   return [a, b + endMark.length];
 }
 function strip(s) {
+  // t-590 S12 (newest of all): the restart/resume/issues errors, the engine-switch caption and the model list's
+  // "default" go back to their English literals, and the engineName helper goes.
+  s = s.replace("<optgroup key={preset.id} label={engineName(preset, t)}>", "<optgroup key={preset.id} label={preset.label}>");
+  s = s.replace("[engineName(providerPreset(godProvider), t), godModelLabel]", "[providerPreset(godProvider).label, godModelLabel]");
+  s = s.replace("{model.label}{isHarnessDefault ? ` \u00b7 ${t('commandCenter.harnessDefault')}` : ''}", "{model.label}{isHarnessDefault ? ' \u00b7 default' : ''}");
+  s = s.replace("setIssuesError(res.error ?? t('commandCenter.fetchIssuesFailed'));", "setIssuesError(res.error ?? 'Failed to fetch issues.');");
+  s = s.replace("if (!repo) { setIssuesError(t('commandCenter.noRepoSelected')); return; }", "if (!repo) { setIssuesError('No repo selected.'); return; }");
+  s = s.replace("action: provider === previousProvider ? t('common.restarting') : t('commandCenter.switchingTo', { engine: engineName(providerPreset(provider), t) })", "action: provider === previousProvider ? 'restarting\u2026' : `switching to ${providerPreset(provider).label}\u2026`");
+  s = s.replace("throw new Error(t('commandCenter.resumeRefused'));", "throw new Error('Resume was refused; no replacement session was accepted.');");
+  s = s.replace("if (!res.ok) throw new Error(res.error ?? t('commandCenter.restartFailed'));", "if (!res.ok) throw new Error(res.error ?? 'Restart failed.');");
+  s = s.replace("throw new Error(killed.error ?? t('commandCenter.couldNotStop'));", "throw new Error(killed.error ?? 'Could not stop the current process.');");
+  s = s.replace("giveUpOnResume(t('commandCenter.transcriptNotFound'));", "giveUpOnResume('Session transcript not found; current process was left running.');");
+  s = s.replace("giveUpOnResume(t('commandCenter.noSessionId'));", "giveUpOnResume('No recorded session ID; current process was left running.');");
+  s = s.replace("throw new Error(t('commandCenter.resumeOtherProvider'));", "throw new Error('Cannot resume a session through a different provider.');");
+  s = s.replace("/** An engine preset's name on screen (t-590 S12): a preset with a `labelKey` (Qwen's \"local available\" note,\n *  the generic \"Custom\") reads in the UI language; product names show as written. */\nfunction engineName(p: { label: string; labelKey?: string }, t: TFunction): string {\n  return p.labelKey ? t(p.labelKey) : p.label;\n}\n\nexport function FloorTab(", "export function FloorTab(");
   // Kelly's review on 3603317 (t-588w, newest of all): FloorTab's dispatch() goes
   // back to its flat, try/catch-less shape.
   s = s.replace(

@@ -255,7 +255,6 @@ export function puckWindowOptions(preload: string, bounds: Rect, where: { placem
   const at = where.placement === 'compositor' ? { width: bounds.width, height: bounds.height } : { ...bounds };
   return {
     ...at,
-    title: 'Stapler',
     transparent: true,
     frame: false,
     resizable: false,

@@ -191,7 +191,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                         key={p.id}
                         type="button"
                         onClick={() => pickProvider(p.id)}
-                        title={p.label}
+                        title={p.labelKey ? t(p.labelKey) : p.label}
                         style={{
                           padding: '3px 8px 1px',
                           background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -204,7 +204,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                         }}
                       >
                         <ProviderLogo provider={p.id} size={14} />
-                        {p.label}
+                        {p.labelKey ? t(p.labelKey) : p.label}
                       </button>
                     );
                   })}

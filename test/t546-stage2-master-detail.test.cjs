@@ -50,7 +50,12 @@ let skin = 'office';
 global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => { saved.push(l); },
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
-const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
+// t-590 S12: the key S12 introduced in these rows, mapped to the literal the pre-S12 source rendered (triggers/ui.tsx's
+// INTERVAL_OPTS `label: 'weekly'`), so the pinned pre-t-546 hashes keep proving Office did not move. The S12 control
+// below turns the map off and shows the plain key echo would not reproduce them.
+const OLD_WORDS = { 'triggersUi.weekly': 'weekly' };
+let oldWords = true;
+const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (oldWords && k in OLD_WORDS ? OLD_WORDS[k] : o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
   '../ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: AutomationsScreen's new local import
   '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => skin },
   './api': { getContextTrigger: async () => CTX, setContextTrigger(c) { calls.push(['setContextTrigger', c]); }, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => l, deleteWebhook: async (id) => { calls.push(['deleteWebhook', id]); return HOOKS; },
@@ -112,6 +117,19 @@ test('Office rows are unchanged OPEN too: the editors moved out of them render e
     assert.equal(sha(html(row.tree)), OFFICE_OPEN_SHA256[name], `${name}: its opened row moved`);
     assert.doesNotMatch(html(row.tree), /schedulesSection\.autoCompact/, 'Office never shows the autoCompact box');
   }
+});
+
+test('t-590 S12 control: without the old-words map the Schedules row does not reproduce its pinned hash', async () => {
+  skin = 'office'; oldWords = false;
+  try {
+    const m = mount(comp('SchedulesSection', 'SchedulesSection'), { onSummary() {} });
+    await settle(m);
+    const rowEl = findAll(m.tree, (el) => typeof el.type === 'function' && el.type.name === 'MissionRow')[0];
+    const row = mount(rowEl.type, rowEl.props);
+    const opener = findAll(row.tree, (el) => typeof el.props.onToggleOpen === 'function' || (typeof el.props.onToggle === 'function' && 'open' in el.props))[0];
+    (opener.props.onToggleOpen || opener.props.onToggle)(); row.render();
+    assert.notEqual(sha(html(row.tree)), OFFICE_OPEN_SHA256.SchedulesSection);
+  } finally { oldWords = true; }
 });
 
 async function pro() {

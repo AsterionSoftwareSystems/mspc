@@ -15,6 +15,7 @@ import type { IpcMain } from 'electron';
 import { existsSync, mkdirSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
+import { mainT } from './i18n';
 import {
   isAbsolutePath, nextProfileIdentity, profileById, profileForDir, sanitizeClaudeProfiles,
   type ClaudeAccountConfig, type ClaudeProfile
@@ -95,7 +96,7 @@ export function addClaudeProfile(
 ): ProfileEdit {
   const profiles = sanitizeClaudeProfiles(cfg.claudeProfiles);
   const ident = nextProfileIdentity(profiles);
-  const label = (input.label ?? '').trim() || ident.label;
+  const label = (input.label ?? '').trim() || mainT('mainUi.accountN', { n: ident.n });
   let configDir = input.configDir?.trim();
   if (configDir) {
     if (!isAbsolutePath(configDir)) return { ok: false, error: 'the folder must be an absolute path' };

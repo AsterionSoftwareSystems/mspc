@@ -34,7 +34,11 @@
     "blockedNote": "Falta que apruebes."
   },
   "blockedBanner": {
-    "needsYou": "te necesita"
+    "needsYou": "te necesita",
+    "waitingSummary": "Esperando tu respuesta",
+    "waitingDetail": "Claude está esperando una respuesta. Fijate en la terminal qué te pregunta exactamente.",
+    "approve": "Aprobar",
+    "deny": "Rechazar"
   },
   "costHud": {
     "spendCap": "Tope de gasto",
@@ -161,7 +165,11 @@
     "terminalTip": "Abrí la terminal de tu sistema en {{cwd}} — una shell normal en la carpeta de este agente, aparte de la terminal propia del agente.",
     "openIde": "Abrir el IDE",
     "ide": "IDE",
-    "openTerminalAria": "Abrir una terminal del sistema en la carpeta de este agente"
+    "openTerminalAria": "Abrir una terminal del sistema en la carpeta de este agente",
+    "editTip": "Editá a {{name}}: su nombre y su cara, en qué motor corre y la consigna que le dice para qué está.",
+    "editAria": "Editar este agente",
+    "edit": "editar",
+    "unknownError": "error desconocido"
   },
   "settingsHero": {
     "sponsoredBy": "Patrocinado por",
@@ -610,7 +618,15 @@
     "restoreArchived": "restaurar",
     "restoreArchivedTip": "Traer de vuelta a {{name}} con su carpeta, modelo y comando, y abrir su terminal",
     "restoreArchivedFailed": "No se pudo restaurar a {{name}}: {{error}}",
-    "archivedHideTip": "Ocultar a {{name}} de esta lista (no lo restaura ni lo borra)"
+    "archivedHideTip": "Ocultar a {{name}} de esta lista (no lo restaura ni lo borra)",
+    "resumeOtherProvider": "No se puede retomar una sesión con otro proveedor.",
+    "noSessionId": "No hay un ID de sesión guardado; el proceso actual quedó corriendo.",
+    "transcriptNotFound": "No se encontró la transcripción de la sesión; el proceso actual quedó corriendo.",
+    "couldNotStop": "No se pudo frenar el proceso actual.",
+    "resumeRefused": "Se rechazó retomar la sesión; no se aceptó ninguna sesión de reemplazo.",
+    "switchingTo": "cambiando a {{engine}}…",
+    "fetchIssuesFailed": "No se pudieron traer los issues.",
+    "harnessDefault": "por defecto"
   },
   "addAgent": {
     "title": "AGREGAR AGENTE",
@@ -680,19 +696,24 @@
     "templates": "Plantillas",
     "templatesHint": {
       "repoJanitor": {
-        "label": "Conserje del repo"
+        "label": "Conserje del repo",
+        "description": "mantiene el código prolijo y sano"
       },
       "docsWriter": {
-        "label": "Redactor de docs"
+        "label": "Redactor de docs",
+        "description": "mantiene la documentación al día con el código"
       },
       "bugTriager": {
-        "label": "Triador de bugs"
+        "label": "Triador de bugs",
+        "description": "investiga los bugs y encuentra su causa raíz"
       },
       "researchAssistant": {
-        "label": "Asistente de investigación"
+        "label": "Asistente de investigación",
+        "description": "junta y resume información"
       },
       "releaseManager": {
-        "label": "Responsable de releases"
+        "label": "Responsable de releases",
+        "description": "prepara y publica las versiones"
       }
     },
     "description": "Descripción",
@@ -739,6 +760,10 @@
       "skillUnknown": "la entrada {{entry}} de \"skills\" no es un id de skill incluida — un fichaje solo puede nombrar las skills seguras que vienen con la app ({{list}})",
       "mcpUnknown": "la entrada {{entry}} de \"mcpServers\" no es un id conocido del catálogo — un fichaje solo puede nombrar servidores MCP incluidos",
       "homepageNotHttps": "\"homepage\" tiene que ser https"
+    },
+    "engineLabels": {
+      "qwen": "Qwen (con opción local)",
+      "custom": "Personalizado"
     }
   },
   "onboarding": {
@@ -1014,7 +1039,8 @@
         "blurb": "Las CLIs sobre las que corren tus agentes. Necesitás las que realmente uses — no todas."
       }
     },
-    "summaryMissingOne": " · falta 1 recomendado"
+    "summaryMissingOne": " · falta 1 recomendado",
+    "mempalaceLabel": "MemPalace — memoria semántica"
   },
   "aiEngines": {
     "providers": "PROVEEDORES DE MOTORES DE IA (BYOK)",
@@ -1049,7 +1075,10 @@
       "safeReadonlyNote": "Estos servidores sólo leen datos, no necesitan secretos y se limitan al espacio de trabajo del agente. Vienen activados para cada agente nuevo.",
       "writeNote": "Estos servidores pueden cambiar cosas fuera del espacio de trabajo. Desactivados por defecto — activalos sólo después de revisarlos.",
       "secretNote": "Estos servidores necesitan una clave de API o credenciales. Desactivados por defecto — agregá tus credenciales y activalos después de dar tu consentimiento."
-    }
+    },
+    "labelDb": "Base de datos",
+    "labelEmailCalendar": "Correo y calendario",
+    "labelWebSearch": "Búsqueda web"
   },
   "devicePicker": {
     "microphone": "Micrófono",
@@ -1266,7 +1295,8 @@
     "at": "a las",
     "weekdays": "días hábiles",
     "everyDay": "todos los días",
-    "pickDayHint": "Elegí por lo menos un día, o esto no va a correr nunca."
+    "pickDayHint": "Elegí por lo menos un día, o esto no va a correr nunca.",
+    "weekly": "semanal"
   },
   "triggerHistory": {
     "justNow": "recién",
@@ -1501,7 +1531,9 @@
     "emptyLog": "Todavía no hay mensajes registrados — la colmena está tranquila. Los agentes se muestran como lista.",
     "sharedBy": "compartido por {{n}} agentes",
     "humanNode": "escalamientos al humano",
-    "broadcastNode": "difusión a todos"
+    "broadcastNode": "difusión a todos",
+    "humanLabel": "humano",
+    "broadcastLabel": "difusión"
   },
   "integrations": {
     "errLabel": "Ponele una etiqueta.",
@@ -1580,7 +1612,10 @@
       "baseUrlNotHttps": "baseUrl tiene que ser https (http solo se permite para 127.0.0.1/localhost)",
       "headerRequired": "authType 'header' necesita un authHeader que cumpla [A-Za-z0-9-]{1,64}",
       "headerNotAllowed": "authHeader solo vale cuando authType === 'header'"
-    }
+    },
+    "authNone": "Ninguna (API pública)",
+    "authBearer": "Token Bearer",
+    "authHeader": "Encabezado personalizado"
   },
   "kanban": {
     "count": "{{count}} tareas",
@@ -1680,7 +1715,14 @@
     "ffHoldHintMac": "Mantenela SOLA un momento para arrancar; soltala para transcribir al compositor, donde podés editar antes de mandar. Sirve cualquiera de las dos Option, y las combinaciones Option+tecla siguen llegando a la terminal sin tocar.",
     "ffHoldHintAlt": "Mantenela SOLA un momento para arrancar; soltala para transcribir al compositor, donde podés editar antes de mandar. La Alt derecha también sirve en distribuciones sin AltGr — una tecla AltGr escribe caracteres y nunca abre el micrófono. Las combinaciones Alt+tecla siguen llegando a la terminal sin tocar.",
     "closePickerTitle": "Cerrá el selector que tiene abierto este agente para que se puedan entregar los mensajes en cola",
-    "recoverPromptTitle": "Pasá a esta caja el texto que quedó en el prompt de este agente, para que se puedan entregar los mensajes en cola"
+    "recoverPromptTitle": "Pasá a esta caja el texto que quedó en el prompt de este agente, para que se puedan entregar los mensajes en cola",
+    "voiceNoAgent": "no hay ningún agente elegido",
+    "voiceNoMic": "no hay micrófono disponible",
+    "voiceMicDenied": "se denegó el permiso del micrófono",
+    "voiceMicFailed": "no se pudo abrir el micrófono",
+    "voiceUnsupported": "no se puede grabar acá",
+    "voiceNothing": "no se grabó nada",
+    "voiceTranscribeFailed": "falló la transcripción"
   },
   "idePanel": {
     "workspace": "espacio de trabajo de {{name}}",
@@ -1771,7 +1813,8 @@
     "literalDifference": "diferencia literal",
     "switchToTitle": "Hacer checkout de «{{head}}»",
     "switchTo": "pasar a {{branch}}",
-    "noDifferences": "sin diferencias"
+    "noDifferences": "sin diferencias",
+    "commitAgo": "hace {{time}}"
   },
   "imagePreview": {
     "fitTitle": "Achicar la imagen para que entre en el panel",
@@ -1780,7 +1823,8 @@
     "viewSourceTitle": "Abrir el marcado SVG en el editor",
     "viewSource": "ver fuente",
     "loading": "cargando imagen…",
-    "decodeFailed": "no se pudo decodificar esta imagen — el archivo puede estar corrupto o mal nombrado"
+    "decodeFailed": "no se pudo decodificar esta imagen — el archivo puede estar corrupto o mal nombrado",
+    "noFile": "no hay archivo"
   },
   "quitWarning": {
     "titleQuit": "¿YA TE VAS?",
@@ -2221,7 +2265,8 @@
     "configGaveUp": "{{path}} siguió {{state}}: claude no se volvió a arrancar. Volvé a arrancar el agente cuando el archivo ya no esté.",
     "configStateAbsent": "ausente",
     "configStateValid": "válido",
-    "configStateInvalid": "inválido"
+    "configStateInvalid": "inválido",
+    "accountN": "Cuenta {{n}}"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

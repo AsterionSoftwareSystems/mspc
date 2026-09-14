@@ -35,6 +35,9 @@ const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+// t-590 S12: main words a new account's default label in the UI language (`mainUi.accountN`); main's language is
+// its fallback, en, in this process. The id (`cuenta-N`) is config data and stays.
+const accountN = (n) => JSON.parse(read('src/renderer/src/i18n/locales/en.json')).mainUi.accountN.replace('{{n}}', String(n));
 const acc = loadTs('src/shared/claudeProfiles.ts');
 const mainAcc = loadTs('src/main/claudeProfiles.ts');
 const { buildPtyEnv } = loadTs('src/main/ptyEnv.ts');
@@ -130,8 +133,8 @@ test('only {id, label, configDir} is ever kept — a token field is dropped', ()
   ]);
   assert.deepEqual(clean, [{ id: 'cuenta-2', label: 'Cuenta 2', configDir: '/x/.claude-alt' }]);
   assert.ok(!JSON.stringify(clean).includes('SECRET'));
-  assert.deepEqual(acc.nextProfileIdentity([]), { id: 'cuenta-2', label: 'Cuenta 2' }, "the CLI's own login is account 1");
-  assert.deepEqual(acc.nextProfileIdentity([P2]), { id: 'cuenta-3', label: 'Cuenta 3' });
+  assert.deepEqual(acc.nextProfileIdentity([]), { id: 'cuenta-2', n: 2 }, "the CLI's own login is account 1");
+  assert.deepEqual(acc.nextProfileIdentity([P2]), { id: 'cuenta-3', n: 3 });
 });
 
 test('changing an account starts a new session — the flag the UI warns with', () => {
@@ -160,7 +163,7 @@ test('main: login state by file existence, ~/.claude-alt offered, add/register/r
 
   const reg = mainAcc.registerLegacyProfile(cfg, legacy);
   assert.equal(reg.ok, true);
-  assert.deepEqual(reg.profile, { id: 'cuenta-2', label: 'Cuenta 2', configDir: legacy });
+  assert.deepEqual(reg.profile, { id: 'cuenta-2', label: accountN(2), configDir: legacy });
   cfg = { claudeProfiles: reg.claudeProfiles };
   list = mainAcc.listClaudeProfiles(cfg, { legacyDir: legacy, builtinDir: builtin, platform: 'linux' });
   assert.deepEqual(list.legacy, { configDir: legacy, registered: true, profileId: 'cuenta-2' });
@@ -168,7 +171,7 @@ test('main: login state by file existence, ~/.claude-alt offered, add/register/r
 
   const added = mainAcc.addClaudeProfile(cfg, {}, tmp);
   assert.equal(added.ok, true);
-  assert.equal(added.profile.label, 'Cuenta 3');
+  assert.equal(added.profile.label, accountN(3));
   assert.equal(added.profile.configDir, path.join(tmp, 'claude-profiles', 'cuenta-3'));
   assert.ok(fs.statSync(added.profile.configDir).isDirectory(), 'an empty dir for the CLI to log into');
   assert.equal(fs.statSync(added.profile.configDir).mode & 0o077, 0, 'private to the user (0700)');

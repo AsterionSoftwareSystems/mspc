@@ -245,7 +245,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2324 → 2421 (t-590 slice 11): the shared validators' refusals as codes — floorBackup.errors +63,
   // addAgent.hireErrors +19, integrations.errors +13 — the generic REST template's label
   // (integrationTemplates.customRest +1) and the imported-without-a-folder caption (captions +1). No new section.
-  assert.equal(EN_KEYS.length, 2421, 'the key count is pinned so a silent gain or loss is visible');
+  // 2421 → 2464 (t-590 S12): the last visible English outside S11's files — template descriptions
+  // (addAgent.templatesHint.*.description +5), engine labels (addAgent.engineLabels +2), agentDetail +4,
+  // commandCenter +8, integrations +3, gitPanes +1, memoryGraph +2, triggersUi +1, queueComposer +7,
+  // blockedBanner +4, imagePreview +1, mcpDefaults +3, setupPanel +1, mainUi +1. No new section.
+  assert.equal(EN_KEYS.length, 2464, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 81, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

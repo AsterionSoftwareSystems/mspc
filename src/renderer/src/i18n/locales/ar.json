@@ -34,7 +34,11 @@
     "blockedNote": "مطلوب موافقة."
   },
   "blockedBanner": {
-    "needsYou": "بحاجة إليك"
+    "needsYou": "بحاجة إليك",
+    "waitingSummary": "بانتظار ردّك",
+    "waitingDetail": "ينتظر Claude إدخالًا. راجع الطرفية لترى الطلب بالضبط.",
+    "approve": "موافقة",
+    "deny": "رفض"
   },
   "costHud": {
     "spendCap": "سقف الإنفاق",
@@ -161,7 +165,11 @@
     "terminalTip": "افتح تطبيق الطرفية في نظامك عند {{cwd}} — صدفة عادية داخل مجلد هذا الوكيل، منفصلة عن طرفيته الخاصة.",
     "openIde": "افتح بيئة التطوير",
     "ide": "بيئة التطوير",
-    "openTerminalAria": "افتح طرفية نظام في مجلد هذا الوكيل"
+    "openTerminalAria": "افتح طرفية نظام في مجلد هذا الوكيل",
+    "editTip": "حرّر {{name}}: اسمه ووجهه، والمحرّك الذي يعمل عليه، والتوجيه الذي يخبره بمهمته.",
+    "editAria": "تحرير هذا الوكيل",
+    "edit": "تحرير",
+    "unknownError": "خطأ غير معروف"
   },
   "settingsHero": {
     "sponsoredBy": "برعاية",
@@ -610,7 +618,15 @@
     "restoreArchived": "restore",
     "restoreArchivedTip": "Bring {{name}} back with its own folder, model and command, and open its terminal",
     "restoreArchivedFailed": "Could not restore {{name}}: {{error}}",
-    "archivedHideTip": "Hide {{name}} from this list (it does not restore or delete it)"
+    "archivedHideTip": "Hide {{name}} from this list (it does not restore or delete it)",
+    "resumeOtherProvider": "لا يمكن استئناف جلسة عبر مزوّد مختلف.",
+    "noSessionId": "لا يوجد معرّف جلسة مسجَّل؛ تُركت العملية الحالية تعمل.",
+    "transcriptNotFound": "لم يُعثر على سجلّ الجلسة؛ تُركت العملية الحالية تعمل.",
+    "couldNotStop": "تعذّر إيقاف العملية الحالية.",
+    "resumeRefused": "رُفض الاستئناف؛ لم تُقبل أي جلسة بديلة.",
+    "switchingTo": "جارٍ التبديل إلى {{engine}}…",
+    "fetchIssuesFailed": "تعذّر جلب المشكلات.",
+    "harnessDefault": "افتراضي"
   },
   "addAgent": {
     "title": "إضافة وكيل",
@@ -680,19 +696,24 @@
     "templates": "القوالب",
     "templatesHint": {
       "repoJanitor": {
-        "label": "مُنظِّف المستودع"
+        "label": "مُنظِّف المستودع",
+        "description": "يحافظ على قاعدة الشيفرة مرتّبة وسليمة"
       },
       "docsWriter": {
-        "label": "كاتب التوثيق"
+        "label": "كاتب التوثيق",
+        "description": "يُبقي التوثيق متوافقًا مع الشيفرة"
       },
       "bugTriager": {
-        "label": "فارز العلل"
+        "label": "فارز العلل",
+        "description": "يتحرّى الأخطاء ويحدّد أسبابها الجذرية"
       },
       "researchAssistant": {
-        "label": "مساعد البحث"
+        "label": "مساعد البحث",
+        "description": "يجمع المعلومات ويلخّصها"
       },
       "releaseManager": {
-        "label": "مدير الإصدارات"
+        "label": "مدير الإصدارات",
+        "description": "يُعِدّ الإصدارات ويطلقها"
       }
     },
     "description": "الوصف",
@@ -739,6 +760,10 @@
       "skillUnknown": "العنصر {{entry}} في \"skills\" ليس معرّف مهارة مضمَّنة — لا يجوز للتعيين أن يشير إلا إلى المهارات الآمنة المدمجة ({{list}})",
       "mcpUnknown": "العنصر {{entry}} في \"mcpServers\" ليس معرّفًا معروفًا في الكتالوج — لا يجوز للتعيين أن يشير إلا إلى خوادم MCP المدمجة",
       "homepageNotHttps": "يجب أن يكون \"homepage\" بروتوكول https"
+    },
+    "engineLabels": {
+      "qwen": "Qwen (متاح محليًا)",
+      "custom": "مخصّص"
     }
   },
   "onboarding": {
@@ -1014,7 +1039,8 @@
         "blurb": "أدوات الـCLI التي يعمل عليها وكلاؤك. تحتاج ما تستخدمه فعلًا منها — لا كلها."
       }
     },
-    "summaryMissingOne": " · أداة موصى بها واحدة ناقصة"
+    "summaryMissingOne": " · أداة موصى بها واحدة ناقصة",
+    "mempalaceLabel": "MemPalace — ذاكرة دلالية"
   },
   "aiEngines": {
     "providers": "مزوّدو محرّكات الذكاء الاصطناعي (بمفتاحك)",
@@ -1049,7 +1075,10 @@
       "safeReadonlyNote": "تقرأ هذه الخوادم البيانات فقط، ولا تحتاج أي أسرار، ونطاقها محصور بمساحة عمل الوكيل. وهي مفعّلة لكل وكيل جديد.",
       "writeNote": "تستطيع هذه الخوادم تغيير الحالة خارج مساحة العمل. معطّلة افتراضيًا — لا تفعّلها إلا بعد المراجعة.",
       "secretNote": "تتطلّب هذه الخوادم مفتاح API أو بيانات اعتماد. معطّلة افتراضيًا — أضف بياناتك ثم فعّلها بعد الموافقة."
-    }
+    },
+    "labelDb": "قاعدة بيانات",
+    "labelEmailCalendar": "البريد والتقويم",
+    "labelWebSearch": "البحث في الويب"
   },
   "devicePicker": {
     "microphone": "الميكروفون",
@@ -1266,7 +1295,8 @@
     "at": "عند",
     "weekdays": "أيام العمل",
     "everyDay": "كل يوم",
-    "pickDayHint": "اختر يومًا واحدًا على الأقل، وإلا فلن يعمل هذا أبدًا."
+    "pickDayHint": "اختر يومًا واحدًا على الأقل، وإلا فلن يعمل هذا أبدًا.",
+    "weekly": "أسبوعيًا"
   },
   "triggerHistory": {
     "justNow": "الآن",
@@ -1501,7 +1531,9 @@
     "emptyLog": "لا توجد رسائل مسجلة بعد — الخلية هادئة. يُعرض الوكلاء كقائمة.",
     "sharedBy": "مشترك بين {{n}} وكلاء",
     "humanNode": "تصعيدات إلى الإنسان",
-    "broadcastNode": "بث للجميع"
+    "broadcastNode": "بث للجميع",
+    "humanLabel": "الإنسان",
+    "broadcastLabel": "البثّ"
   },
   "integrations": {
     "errLabel": "أعطِه تسمية.",
@@ -1580,7 +1612,10 @@
       "baseUrlNotHttps": "يجب أن يكون baseUrl بـ https (يُسمح بـ http فقط لـ 127.0.0.1/localhost)",
       "headerRequired": "يتطلب authType 'header' قيمة authHeader مطابقة لـ [A-Za-z0-9-]{1,64}",
       "headerNotAllowed": "لا يصح authHeader إلا عندما يكون authType === 'header'"
-    }
+    },
+    "authNone": "بلا مصادقة (واجهة API عامة)",
+    "authBearer": "رمز Bearer",
+    "authHeader": "ترويسة مخصّصة"
   },
   "kanban": {
     "count": "{{count}} مهمة",
@@ -1680,7 +1715,14 @@
     "ffHoldHintMac": "اضغط عليه وحده لحظةً للبدء؛ وأفلته ليُفرَّغ النص في المحرّر حيث يمكنك التعديل قبل الإرسال. يعمل أي من مفتاحَي Option، وتصل تركيبات Option+مفتاح إلى الطرفية كما هي.",
     "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched.",
     "closePickerTitle": "أغلق القائمة المفتوحة لدى هذا الوكيل حتى يمكن تسليم الرسائل المنتظرة",
-    "recoverPromptTitle": "انقل النص المتبقي في موجّه هذا الوكيل إلى هذا المربع حتى يمكن تسليم الرسائل المنتظرة"
+    "recoverPromptTitle": "انقل النص المتبقي في موجّه هذا الوكيل إلى هذا المربع حتى يمكن تسليم الرسائل المنتظرة",
+    "voiceNoAgent": "لم يُحدَّد أي وكيل",
+    "voiceNoMic": "الميكروفون غير متاح",
+    "voiceMicDenied": "رُفض إذن الميكروفون",
+    "voiceMicFailed": "تعذّر فتح الميكروفون",
+    "voiceUnsupported": "التسجيل غير مدعوم",
+    "voiceNothing": "لم يُسجَّل شيء",
+    "voiceTranscribeFailed": "فشل تحويل الكلام إلى نص"
   },
   "idePanel": {
     "workspace": "مساحة عمل {{name}}",
@@ -1771,7 +1813,8 @@
     "literalDifference": "الفرق الحرفي",
     "switchToTitle": "اسحب '{{head}}'",
     "switchTo": "بدّل إلى {{branch}}",
-    "noDifferences": "لا فروقات"
+    "noDifferences": "لا فروقات",
+    "commitAgo": "منذ {{time}}"
   },
   "imagePreview": {
     "fitTitle": "تصغير الصورة لتناسب اللوحة",
@@ -1780,7 +1823,8 @@
     "viewSourceTitle": "فتح شيفرة SVG في المحرّر",
     "viewSource": "عرض المصدر",
     "loading": "جارٍ تحميل الصورة…",
-    "decodeFailed": "تعذّر فك ترميز هذه الصورة — قد يكون الملف تالفًا أو امتداده خاطئًا"
+    "decodeFailed": "تعذّر فك ترميز هذه الصورة — قد يكون الملف تالفًا أو امتداده خاطئًا",
+    "noFile": "لا يوجد ملف"
   },
   "quitWarning": {
     "titleQuit": "QUITTING NOW?",
@@ -2221,7 +2265,8 @@
     "configGaveUp": "بقي {{path}} {{state}}: لم يُعَد تشغيل claude. شغّل الوكيل مجددًا بعد أن يختفي الملف.",
     "configStateAbsent": "غير موجود",
     "configStateValid": "صالح",
-    "configStateInvalid": "غير صالح"
+    "configStateInvalid": "غير صالح",
+    "accountN": "الحساب {{n}}"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",

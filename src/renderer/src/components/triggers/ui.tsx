@@ -261,7 +261,8 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const WEEK = 604_800_000;
 
-export const INTERVAL_OPTS: { ms: number; label: string }[] = [
+/** The preset intervals. A word (weekly) is a `labelKey` in the UI language (t-590 S12); the rest are units. */
+export const INTERVAL_OPTS: { ms: number; label?: string; labelKey?: string }[] = [
   { ms: 15 * MINUTE, label: '15m' },
   { ms: 30 * MINUTE, label: '30m' },
   { ms: HOUR, label: '1h' },
@@ -269,7 +270,7 @@ export const INTERVAL_OPTS: { ms: number; label: string }[] = [
   { ms: 6 * HOUR, label: '6h' },
   { ms: 12 * HOUR, label: '12h' },
   { ms: DAY, label: '24h' },
-  { ms: WEEK, label: 'weekly' }
+  { ms: WEEK, labelKey: 'triggersUi.weekly' }
 ];
 
 /** A truthful label for ANY stored interval, preset or not. Arbitrary intervals
@@ -313,7 +314,7 @@ export function IntervalPicker({ value, onChange, minMs = MINUTE, maxMs = Number
         }}
       >
         {!preset && <option value={CUSTOM}>{fmtInterval(value)} ({t('triggersUi.custom')})</option>}
-        {opts.map((o) => <option key={o.ms} value={String(o.ms)}>{o.label}</option>)}
+        {opts.map((o) => <option key={o.ms} value={String(o.ms)}>{o.labelKey ? t(o.labelKey) : o.label}</option>)}
         {preset && <option value={CUSTOM}>{t('triggersUi.customEllipsis')}</option>}
       </Select>
       {showCustom && (

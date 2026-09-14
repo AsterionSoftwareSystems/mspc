@@ -896,7 +896,7 @@ const api = {
    *  login, and ~/.claude-alt when it exists (offer it as an account). */
   claudeProfilesList: (): Promise<ClaudeProfilesListing> => ipcRenderer.invoke('claudeProfiles:list'),
   /** New account. No configDir = the app creates an empty one under userData;
-   *  with one = register an existing folder as-is. Label defaults to 'Cuenta N'. */
+   *  with one = register an existing folder as-is. Label defaults to mainUi.accountN ('Cuenta N' in es-AR). */
   claudeProfilesAdd: (input?: { label?: string; configDir?: string }): Promise<ProfileEdit> => ipcRenderer.invoke('claudeProfiles:add', input),
   /** Adopt ~/.claude-alt (keeps its login; nothing inside is touched). */
   claudeProfilesRegisterLegacy: (): Promise<ProfileEdit> => ipcRenderer.invoke('claudeProfiles:registerLegacy'),

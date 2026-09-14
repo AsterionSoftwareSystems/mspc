@@ -7,6 +7,7 @@ import { SpritePortrait } from './SpritePortrait';
 import { ProviderLogo } from './ProviderLogo';
 import { modelsForProvider, onboardingEngineChoices, type AgentProvider, type HarnessConfig } from '@/store/config';
 import { canReceiveInbox, providerPreset } from '@shared/agentProvider';
+import type { TFunction } from 'i18next';
 import {
   classifyEngineAvailability, engineAvailabilityBadgeKey, engineBlocksOnboarding
 } from '@shared/engineAvailability';
@@ -14,6 +15,12 @@ import type { ToolStatus } from '@shared/toolCatalog';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { FORK_NAME } from '@shared/fork';
 import { FloorWizardImport, applyWizardFloorImport, wizardFloorSettings, type WizardFloorImport } from './FloorBackupSection';
+
+/** An engine preset's name on screen (t-590 S12): a preset with a `labelKey` (Qwen's "local available" note,
+ *  the generic "Custom") reads in the UI language; product names show as written. */
+function engineName(p: { label: string; labelKey?: string }, t: TFunction): string {
+  return p.labelKey ? t(p.labelKey) : p.label;
+}
 
 export interface OnboardingWizardProps {
   onComplete: (config: HarnessConfig) => void;
@@ -232,7 +239,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     // result can change the answer after the user has moved on. Never write a
     // godProvider that is known to be unable to boot.
     if (engineBlocked) {
-      setError(t('onboarding.errEngineNotInstalled', { label: providerPreset(godProvider).label }));
+      setError(t('onboarding.errEngineNotInstalled', { label: engineName(providerPreset(godProvider), t) }));
       setBusy(false); setStep('orchestrator'); return;
     }
     const ensure = await window.cth.ensureHarnessHome(harnessHome);
@@ -583,7 +590,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 2px var(--cth-ink-900)',
                     fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)'
                   }}>
-                    <span>{t('engineStatus.notInstallable', { name: providerPreset(godProvider).label, godName })}</span>
+                    <span>{t('engineStatus.notInstallable', { name: engineName(providerPreset(godProvider), t), godName })}</span>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <PixelButton variant="secondary" size="sm" onClick={() => { void probeEngines(); }} disabled={probing}>
                         {probing ? t('onboarding.engineCheck.checking') : t('onboarding.engineCheck.checkAgain')}
@@ -833,7 +840,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                       // screen, instead of letting a pick that cannot boot through
                       // to a Michael that never starts.
                       if (step === 'orchestrator' && engineBlocked) {
-                        setError(t('onboarding.engineCheck.notInstalled', { name: providerPreset(godProvider).label }));
+                        setError(t('onboarding.engineCheck.notInstalled', { name: engineName(providerPreset(godProvider), t) }));
                         return;
                       }
                       setError(undefined);

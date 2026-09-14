@@ -25,6 +25,8 @@
  * display this way even though their source is executable-looking markup.
  */
 import { useEffect, useState } from 'react';
+// t-590 S12: the app's i18next instance (initialised by @/i18n at startup) words what this module shows.
+import i18n from 'i18next';
 
 export type WorkspaceImageState =
   | { status: 'loading' }
@@ -39,7 +41,7 @@ export function useWorkspaceImage(
 
   useEffect(() => {
     if (!root || !rel) {
-      setState({ status: 'error', error: 'no file' });
+      setState({ status: 'error', error: i18n.t('imagePreview.noFile') });
       return;
     }
     let alive = true;

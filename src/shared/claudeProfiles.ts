@@ -174,13 +174,14 @@ export function accountChangeStartsNewSession(cfg: ClaudeAccountConfig, from: st
   return dir(from) !== dir(to);
 }
 
-/** id/label for the next profile. The CLI's own login is account 1, so the first
- *  added profile is 'Cuenta 2'. */
-export function nextProfileIdentity(profiles: ClaudeProfile[]): { id: string; label: string } {
+/** id and number of the next profile. The CLI's own login is account 1, so the first
+ *  added profile is number 2. The default LABEL is main's to word, in the UI language
+ *  (`mainUi.accountN`, t-590 S12); the id `cuenta-N` is config data and never changes. */
+export function nextProfileIdentity(profiles: ClaudeProfile[]): { id: string; n: number } {
   const ids = new Set(profiles.map((p) => p.id));
   let n = profiles.length + 2;
   while (ids.has(`cuenta-${n}`)) n++;
-  return { id: `cuenta-${n}`, label: `Cuenta ${n}` };
+  return { id: `cuenta-${n}`, n };
 }
 
 /**

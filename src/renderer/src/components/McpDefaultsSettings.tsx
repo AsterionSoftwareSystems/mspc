@@ -27,6 +27,11 @@ const labelStyle: React.CSSProperties = {
   textTransform: 'uppercase'
 };
 
+/** t-590 S12: the entries whose label is a generic word, not a product name, read in the UI language. */
+const MCP_LABEL_KEYS: Record<string, string> = {
+  db: 'mcpDefaults.labelDb', 'email-calendar': 'mcpDefaults.labelEmailCalendar', 'search-with-key': 'mcpDefaults.labelWebSearch'
+};
+
 /** t-590: each catalog entry's one-line description in the UI language, by id. The
  *  catalog keeps the English (hire manifests read it); an id not listed here shows it. */
 const MCP_DESCRIPTION_KEYS: Record<string, string> = {
@@ -102,7 +107,7 @@ export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {
                   >
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 1, flex: 1, minWidth: 0 }}>
                       <span style={{ fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)', fontWeight: 600 }}>
-                        {entry.label}
+                        {MCP_LABEL_KEYS[entry.id] ? t(MCP_LABEL_KEYS[entry.id]) : entry.label}
                         <code style={{
                           marginLeft: 6,
                           fontFamily: 'var(--cth-font-mono)',

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { layoutGraph, LANE_COLORS } from './graph';
 
 /**
@@ -75,6 +76,7 @@ function cleanRefs(refs: string[]): string[] {
 }
 
 export function CommitGraph({ commits, currentBranch, onCommitClick }: CommitGraphProps) {
+  const { t } = useTranslation();
   const { rows, railW, rowIndex } = useMemo(() => {
     const layout = layoutGraph(commits.map((c) => ({ sha: c.sha, parents: c.parents })));
     const idx = new Map<string, number>();
@@ -157,7 +159,7 @@ export function CommitGraph({ commits, currentBranch, onCommitClick }: CommitGra
           <div
             key={c.sha}
             onClick={onCommitClick ? () => onCommitClick(c.sha) : undefined}
-            title={`${c.shortSha} · ${c.subject}\n${c.author} · ${relTime(c.time * 1000)} ago`}
+            title={`${c.shortSha} · ${c.subject}\n${c.author} · ${t('gitPanes.commitAgo', { time: relTime(c.time * 1000) })}`}
             style={{
               height: ROW_H,
               display: 'flex',

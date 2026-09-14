@@ -63,6 +63,9 @@ export type BridgeDescriptor =
 export interface AgentProviderPreset {
   id: AgentProvider;
   label: string;
+  /** i18n key of the name on screen when the label is not just a product name (t-590 S12: the generic "Custom",
+   *  Qwen's "local available" note). Shared code never translates; the renderer shows `t(labelKey)`. */
+  labelKey?: string;
   /** The binary spawned when the user hasn't typed a custom command. */
   defaultCommand: string;
   /** Slash / CLI command reference for this provider. */
@@ -471,6 +474,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // bridge (bridge.kind==='proxy'), with the OpenAI usage/tool-call shape.
     id: 'qwen',
     label: 'Qwen (local available)',
+    labelKey: 'addAgent.engineLabels.qwen',
     defaultCommand: 'qwen',
     commandGroups: [],
     // gemini-cli heritage: --yolo auto-approves all actions. // TODO-verify
@@ -732,6 +736,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
   {
     id: 'custom',
     label: 'Custom',
+    labelKey: 'addAgent.engineLabels.custom',
     defaultCommand: '',
     commandGroups: [],
     autoModeFlag: '',

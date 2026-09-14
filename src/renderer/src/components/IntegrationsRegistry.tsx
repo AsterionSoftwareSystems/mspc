@@ -43,12 +43,15 @@ interface Draft {
   secret: string;     // write-only input buffer
 }
 
-const AUTH_LABEL: Record<IntegrationAuthType, string> = {
-  none: 'None (public API)',
-  bearer: 'Bearer token',
-  header: 'Custom header',
-  github: 'GitHub'
+/** The auth picker's words (t-590 S12): keys for the generic ones; GitHub is a product name. */
+const AUTH_LABEL_KEY: Record<Exclude<IntegrationAuthType, 'github'>, string> = {
+  none: 'integrations.authNone',
+  bearer: 'integrations.authBearer',
+  header: 'integrations.authHeader'
 };
+function authLabel(a: IntegrationAuthType, t: TFunction): string {
+  return a === 'github' ? 'GitHub' : t(AUTH_LABEL_KEY[a]);
+}
 // Auth types a user may pick for a custom-REST integration.
 const CUSTOM_AUTH: IntegrationAuthType[] = ['none', 'bearer', 'header'];
 
@@ -298,13 +301,13 @@ export function IntegrationsRegistry() {
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5, maxWidth: 260 }}>
             <span style={fieldLabel}>{tr('integrations.authentication')}</span>
             <select value={draft.authType} onChange={(e) => patch({ authType: e.target.value as IntegrationAuthType })} style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)' }}>
-              {CUSTOM_AUTH.map((a) => <option key={a} value={a}>{AUTH_LABEL[a]}</option>)}
+              {CUSTOM_AUTH.map((a) => <option key={a} value={a}>{authLabel(a, tr)}</option>)}
             </select>
           </label>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <span style={fieldLabel}>{tr('integrations.authentication')}</span>
-            <span style={hint}>{AUTH_LABEL[draft.authType]} ({tr('integrations.setByTemplate')})</span>
+            <span style={hint}>{authLabel(draft.authType, tr)} ({tr('integrations.setByTemplate')})</span>
           </div>
         )}
 

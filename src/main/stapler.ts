@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readConfig, onConfigWritten } from './config';
 import { transcribeWithGroq } from './freeflow';
-import { currentMainLanguage } from './i18n';
+import { currentMainLanguage, mainT } from './i18n';
 import {
   STAPLER_PUCK_CHANNELS as CH, STAPLER_DELIVER_CHANNEL, STAPLER_DELIVERED_CHANNEL, STAPLER_COPY_CHANNEL, sanitizeCopy, type PuckCopy,
   PUCK_COLLAPSED, allowPuckPermission, clampToArea, defaultPuckBounds, puckDocumentLocale, puckPlacement, puckResize,
@@ -146,6 +146,11 @@ export function initStapler(host: StaplerHost): void {
       win = new BrowserWindow(puckWindowOptions(join(__dirname, '../preload/stapler.js'), initialBounds(), { placement }));
     } finally { creating = false; }
     puck = win;
+    // t-590 S12: the OS window title (task switcher, screen readers) is the puck's own word in the UI language,
+    // set here in main; puck.html's static <title> must not overwrite it when the page loads.
+    // Every load (a language change reloads the puck) re-words it.
+    win.setTitle(mainT('stapler.face'));
+    win.on('page-title-updated', (e) => { e.preventDefault(); win.setTitle(mainT('stapler.face')); });
     expanded = false;
     // Above ordinary windows where the OS lets an app ask for it.
     win.setAlwaysOnTop(true, 'floating');

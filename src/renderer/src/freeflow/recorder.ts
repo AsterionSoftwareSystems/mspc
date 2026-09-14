@@ -19,6 +19,8 @@
  */
 import { useSyncExternalStore } from 'react';
 import { useStore } from '@/store/store';
+// t-590 S12: the app's i18next instance (initialised by @/i18n at startup) words what this module shows.
+import i18n from 'i18next';
 
 export type FreeflowStatus = 'idle' | 'recording' | 'transcribing';
 
@@ -89,9 +91,9 @@ function deliverTranscript(agentId: string, text: string): void {
  *  a friendly error if the mic can't be opened. */
 async function start(agentId: string): Promise<void> {
   if (state.status !== 'idle' || opening) return;
-  if (!agentId) { setState({ error: 'no agent selected' }); return; }
+  if (!agentId) { setState({ error: i18n.t('queueComposer.voiceNoAgent') }); return; }
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-    setState({ error: 'microphone not available' });
+    setState({ error: i18n.t('queueComposer.voiceNoMic') });
     return;
   }
   wantActive = true;
@@ -106,7 +108,7 @@ async function start(agentId: string): Promise<void> {
     const name = e instanceof DOMException ? e.name : '';
     setState({
       status: 'idle',
-      error: name === 'NotAllowedError' ? 'microphone permission denied' : 'could not open microphone'
+      error: name === 'NotAllowedError' ? i18n.t('queueComposer.voiceMicDenied') : i18n.t('queueComposer.voiceMicFailed')
     });
     return;
   }
@@ -124,7 +126,7 @@ async function start(agentId: string): Promise<void> {
   } catch {
     teardownStream();
     wantActive = false;
-    setState({ status: 'idle', error: 'recording not supported' });
+    setState({ status: 'idle', error: i18n.t('queueComposer.voiceUnsupported') });
     return;
   }
   recorder.ondataavailable = (ev: BlobEvent) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
@@ -150,7 +152,7 @@ async function finish(agentId: string): Promise<void> {
   const blob = new Blob(chunks, { type });
   chunks = [];
   if (blob.size === 0) {
-    setState({ status: 'idle', error: 'nothing recorded' });
+    setState({ status: 'idle', error: i18n.t('queueComposer.voiceNothing') });
     return;
   }
   setState({ status: 'transcribing', error: null });
@@ -166,10 +168,10 @@ async function finish(agentId: string): Promise<void> {
       deliverTranscript(agentId, res.text);
       setState({ status: 'idle', error: null });
     } else {
-      setState({ status: 'idle', error: res.error || 'transcription failed' });
+      setState({ status: 'idle', error: res.error || i18n.t('queueComposer.voiceTranscribeFailed') });
     }
   } catch (e) {
-    setState({ status: 'idle', error: e instanceof Error ? e.message : 'transcription failed' });
+    setState({ status: 'idle', error: e instanceof Error ? e.message : i18n.t('queueComposer.voiceTranscribeFailed') });
   }
 }
 

@@ -34,7 +34,11 @@
     "blockedNote": "需要批准。"
   },
   "blockedBanner": {
-    "needsYou": "需要你"
+    "needsYou": "需要你",
+    "waitingSummary": "等待你的回复",
+    "waitingDetail": "Claude 正在等待输入。请在终端中查看具体提示。",
+    "approve": "批准",
+    "deny": "拒绝"
   },
   "costHud": {
     "spendCap": "支出上限",
@@ -161,7 +165,11 @@
     "terminalTip": "在 {{cwd}} 中打开你的系统终端应用 —— 位于该智能体文件夹中的普通 shell，与该智能体自己的终端相互独立。",
     "openIde": "打开 IDE",
     "ide": "IDE",
-    "openTerminalAria": "在该智能体的文件夹中打开系统终端"
+    "openTerminalAria": "在该智能体的文件夹中打开系统终端",
+    "editTip": "编辑 {{name}}：名字和形象、运行的引擎，以及说明其职责的简报。",
+    "editAria": "编辑此智能体",
+    "edit": "编辑",
+    "unknownError": "未知错误"
   },
   "settingsHero": {
     "sponsoredBy": "赞助方",
@@ -610,7 +618,15 @@
     "restoreArchived": "restore",
     "restoreArchivedTip": "Bring {{name}} back with its own folder, model and command, and open its terminal",
     "restoreArchivedFailed": "Could not restore {{name}}: {{error}}",
-    "archivedHideTip": "Hide {{name}} from this list (it does not restore or delete it)"
+    "archivedHideTip": "Hide {{name}} from this list (it does not restore or delete it)",
+    "resumeOtherProvider": "无法通过其他提供方恢复会话。",
+    "noSessionId": "没有记录的会话 ID；当前进程仍在运行。",
+    "transcriptNotFound": "未找到会话记录；当前进程仍在运行。",
+    "couldNotStop": "无法停止当前进程。",
+    "resumeRefused": "恢复被拒绝；没有接受任何替代会话。",
+    "switchingTo": "正在切换到 {{engine}}…",
+    "fetchIssuesFailed": "获取议题失败。",
+    "harnessDefault": "默认"
   },
   "addAgent": {
     "title": "添加智能体",
@@ -680,19 +696,24 @@
     "templates": "模板",
     "templatesHint": {
       "repoJanitor": {
-        "label": "仓库清洁工"
+        "label": "仓库清洁工",
+        "description": "保持代码库整洁健康"
       },
       "docsWriter": {
-        "label": "文档写手"
+        "label": "文档写手",
+        "description": "让文档与代码保持同步"
       },
       "bugTriager": {
-        "label": "缺陷分诊员"
+        "label": "缺陷分诊员",
+        "description": "调查缺陷并找出根本原因"
       },
       "researchAssistant": {
-        "label": "研究助理"
+        "label": "研究助理",
+        "description": "收集并总结信息"
       },
       "releaseManager": {
-        "label": "发布经理"
+        "label": "发布经理",
+        "description": "准备并发布版本"
       }
     },
     "description": "描述",
@@ -739,6 +760,10 @@
       "skillUnknown": "\"skills\" 条目 {{entry}} 不是内置技能 id——招聘只能引用内置的安全技能（{{list}}）",
       "mcpUnknown": "\"mcpServers\" 条目 {{entry}} 不是已知的目录 id——招聘只能引用内置的 MCP 服务器",
       "homepageNotHttps": "\"homepage\" 必须是 https"
+    },
+    "engineLabels": {
+      "qwen": "Qwen（可本地运行）",
+      "custom": "自定义"
     }
   },
   "onboarding": {
@@ -1014,7 +1039,8 @@
         "blurb": "你的智能体所运行的 CLI。你只需要实际使用的那些——不是全部。"
       }
     },
-    "summaryMissingOne": " · 1 个推荐项缺失"
+    "summaryMissingOne": " · 1 个推荐项缺失",
+    "mempalaceLabel": "MemPalace — 语义记忆"
   },
   "aiEngines": {
     "providers": "AI 引擎提供商（BYOK）",
@@ -1049,7 +1075,10 @@
       "safeReadonlyNote": "这些服务器只读取数据，不需要密钥，且限定在智能体工作区内。它们对每个新智能体启用。",
       "writeNote": "这些服务器可以修改工作区之外的状态。默认关闭——审核后再启用。",
       "secretNote": "这些服务器需要 API 密钥或凭据。默认关闭——添加凭据并在同意后启用。"
-    }
+    },
+    "labelDb": "数据库",
+    "labelEmailCalendar": "邮件与日历",
+    "labelWebSearch": "网页搜索"
   },
   "devicePicker": {
     "microphone": "麦克风",
@@ -1266,7 +1295,8 @@
     "at": "在",
     "weekdays": "工作日",
     "everyDay": "每天",
-    "pickDayHint": "至少选择一天，否则它将永远不会运行。"
+    "pickDayHint": "至少选择一天，否则它将永远不会运行。",
+    "weekly": "每周"
   },
   "triggerHistory": {
     "justNow": "刚刚",
@@ -1501,7 +1531,9 @@
     "emptyLog": "还没有记录任何消息——蜂巢很安静。智能体以名册形式显示。",
     "sharedBy": "由 {{n}} 个智能体共享",
     "humanNode": "上报给人类",
-    "broadcastNode": "广播给所有人"
+    "broadcastNode": "广播给所有人",
+    "humanLabel": "人类",
+    "broadcastLabel": "广播"
   },
   "integrations": {
     "errLabel": "请给它一个名称。",
@@ -1580,7 +1612,10 @@
       "baseUrlNotHttps": "baseUrl 必须是 https（仅 127.0.0.1/localhost 允许 http）",
       "headerRequired": "authType 'header' 需要符合 [A-Za-z0-9-]{1,64} 的 authHeader",
       "headerNotAllowed": "只有当 authType === 'header' 时 authHeader 才有效"
-    }
+    },
+    "authNone": "无（公共 API）",
+    "authBearer": "Bearer 令牌",
+    "authHeader": "自定义请求头"
   },
   "kanban": {
     "count": "{{count}} 项任务",
@@ -1680,7 +1715,14 @@
     "ffHoldHintMac": "单独按住一会儿即可开始；松开后转写到编辑器，发送前可修改。两个 Option 键都可以，Option+按键组合仍会原样到达终端。",
     "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched.",
     "closePickerTitle": "关闭此智能体打开的选择器，以便投递排队中的消息",
-    "recoverPromptTitle": "将此智能体提示符上残留的文字移到此框中，以便投递排队中的消息"
+    "recoverPromptTitle": "将此智能体提示符上残留的文字移到此框中，以便投递排队中的消息",
+    "voiceNoAgent": "未选择智能体",
+    "voiceNoMic": "麦克风不可用",
+    "voiceMicDenied": "麦克风权限被拒绝",
+    "voiceMicFailed": "无法打开麦克风",
+    "voiceUnsupported": "不支持录音",
+    "voiceNothing": "没有录到任何内容",
+    "voiceTranscribeFailed": "转写失败"
   },
   "idePanel": {
     "workspace": "{{name}} 的工作区",
@@ -1771,7 +1813,8 @@
     "literalDifference": "字面差异",
     "switchToTitle": "检出 '{{head}}'",
     "switchTo": "切换到 {{branch}}",
-    "noDifferences": "无差异"
+    "noDifferences": "无差异",
+    "commitAgo": "{{time}}前"
   },
   "imagePreview": {
     "fitTitle": "缩小图片以适配面板",
@@ -1780,7 +1823,8 @@
     "viewSourceTitle": "在编辑器中打开 SVG 标记",
     "viewSource": "查看源码",
     "loading": "正在加载图片…",
-    "decodeFailed": "无法解码此图片——文件可能已损坏或扩展名有误"
+    "decodeFailed": "无法解码此图片——文件可能已损坏或扩展名有误",
+    "noFile": "没有文件"
   },
   "quitWarning": {
     "titleQuit": "QUITTING NOW?",
@@ -2221,7 +2265,8 @@
     "configGaveUp": "{{path}} 一直处于{{state}}状态：未再启动 claude。等该文件消失后，请重新启动这个智能体。",
     "configStateAbsent": "不存在",
     "configStateValid": "有效",
-    "configStateInvalid": "无效"
+    "configStateInvalid": "无效",
+    "accountN": "账户 {{n}}"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",

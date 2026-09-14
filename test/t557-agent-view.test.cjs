@@ -40,6 +40,15 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+// t-590 S12: the keys S12 introduced in the panel, mapped to the literals the pre-S12 source rendered, so the Office
+// hash below keeps its old pin. The S12 control turns the map off: a plain key echo does not reproduce it.
+const OLD_WORDS = {
+  'agentDetail.editTip': (o) => `Edit ${o.name}: their name and face, which engine they run on, and the briefing that tells them what they are for.`,
+  'agentDetail.editAria': () => 'Edit this agent',
+  'agentDetail.edit': () => 'edit',
+  'agentDetail.unknownError': () => 'unknown error'
+};
+let oldWords = true;
 
 if (typeof globalThis.localStorage === 'undefined') globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 if (typeof globalThis.window === 'undefined') {
@@ -63,7 +72,7 @@ const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag,
 let skin = 'office';
 
 const STUBS = {
-  'react-i18next': { useTranslation: () => ({ t: (k) => k }) },
+  'react-i18next': { useTranslation: () => ({ t: (k, o) => (oldWords && OLD_WORDS[k] ? OLD_WORDS[k](o || {}) : k) }) },
   'react-dom': { createPortal: () => null },
   '@/store/store': { useStore, triggerHistoryVisible: () => false },
   '@/design/skin': { useAppSkin: () => skin },
@@ -277,4 +286,9 @@ test('Office is BYTE-IDENTICAL: the composer render is pinned (Chill shares this
 test('Office is BYTE-IDENTICAL: the agent panel render is pinned', () => {
   assert.equal(sha(panel('office')), 'a0d7fb69143782bd54b3119876db4521fcb9fb40ce3d0b629f4e546d0b20433d',
     'Office AgentDetailPanel markup changed — t-557 is Pro only');
+});
+
+test('t-590 S12 control: with a plain key echo (no old-words map) the Office panel does not reproduce its pinned hash', () => {
+  oldWords = false;
+  try { assert.notEqual(sha(panel('office')), 'a0d7fb69143782bd54b3119876db4521fcb9fb40ce3d0b629f4e546d0b20433d'); } finally { oldWords = true; }
 });

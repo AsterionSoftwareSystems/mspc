@@ -34,7 +34,11 @@
     "blockedNote": "Approval needed."
   },
   "blockedBanner": {
-    "needsYou": "needs you"
+    "needsYou": "needs you",
+    "waitingSummary": "Waiting for your reply",
+    "waitingDetail": "Claude is waiting for input. Check the terminal for the exact prompt.",
+    "approve": "Approve",
+    "deny": "Deny"
   },
   "costHud": {
     "spendCap": "Spend cap",
@@ -161,7 +165,11 @@
     "terminalTip": "Open your system terminal app in {{cwd}} — a normal shell in this agent's folder, separate from the agent's own terminal.",
     "openIde": "Open the IDE",
     "ide": "IDE",
-    "openTerminalAria": "Open a system terminal in this agent's folder"
+    "openTerminalAria": "Open a system terminal in this agent's folder",
+    "editTip": "Edit {{name}}: their name and face, which engine they run on, and the briefing that tells them what they are for.",
+    "editAria": "Edit this agent",
+    "edit": "edit",
+    "unknownError": "unknown error"
   },
   "settingsHero": {
     "sponsoredBy": "Sponsored by",
@@ -610,7 +618,15 @@
     "restoreArchived": "restore",
     "restoreArchivedTip": "Bring {{name}} back with its own folder, model and command, and open its terminal",
     "restoreArchivedFailed": "Could not restore {{name}}: {{error}}",
-    "archivedHideTip": "Hide {{name}} from this list (it does not restore or delete it)"
+    "archivedHideTip": "Hide {{name}} from this list (it does not restore or delete it)",
+    "resumeOtherProvider": "Cannot resume a session through a different provider.",
+    "noSessionId": "No recorded session ID; current process was left running.",
+    "transcriptNotFound": "Session transcript not found; current process was left running.",
+    "couldNotStop": "Could not stop the current process.",
+    "resumeRefused": "Resume was refused; no replacement session was accepted.",
+    "switchingTo": "switching to {{engine}}…",
+    "fetchIssuesFailed": "Failed to fetch issues.",
+    "harnessDefault": "default"
   },
   "addAgent": {
     "title": "ADD AGENT",
@@ -680,19 +696,24 @@
     "templates": "Templates",
     "templatesHint": {
       "repoJanitor": {
-        "label": "Repo janitor"
+        "label": "Repo janitor",
+        "description": "keeps the codebase tidy and healthy"
       },
       "docsWriter": {
-        "label": "Docs writer"
+        "label": "Docs writer",
+        "description": "keeps docs in sync with the code"
       },
       "bugTriager": {
-        "label": "Bug triager"
+        "label": "Bug triager",
+        "description": "investigates and root-causes bugs"
       },
       "researchAssistant": {
-        "label": "Research assistant"
+        "label": "Research assistant",
+        "description": "gathers and summarizes information"
       },
       "releaseManager": {
-        "label": "Release manager"
+        "label": "Release manager",
+        "description": "prepares and ships releases"
       }
     },
     "description": "Description",
@@ -739,6 +760,10 @@
       "skillUnknown": "\"skills\" entry {{entry}} is not a bundled skill id — a hire may only reference the built-in safe skills ({{list}})",
       "mcpUnknown": "\"mcpServers\" entry {{entry}} is not a known catalog id — a hire may only reference built-in MCP servers",
       "homepageNotHttps": "\"homepage\" must be https"
+    },
+    "engineLabels": {
+      "qwen": "Qwen (local available)",
+      "custom": "Custom"
     }
   },
   "onboarding": {
@@ -1014,7 +1039,8 @@
         "blurb": "The CLIs your agents run on. You need whichever ones you actually use — not all of them."
       }
     },
-    "summaryMissingOne": " · 1 recommended missing"
+    "summaryMissingOne": " · 1 recommended missing",
+    "mempalaceLabel": "MemPalace — semantic memory"
   },
   "aiEngines": {
     "providers": "AI ENGINE PROVIDERS (BYOK)",
@@ -1049,7 +1075,10 @@
       "safeReadonlyNote": "These servers read data only, need no secrets, and are scoped to the agent workspace. They are enabled for every new agent.",
       "writeNote": "These servers can mutate state beyond the workspace. Off by default — enable only after reviewing.",
       "secretNote": "These servers require an API key or credentials. Off by default — add your credentials and enable after consent."
-    }
+    },
+    "labelDb": "Database",
+    "labelEmailCalendar": "Email & Calendar",
+    "labelWebSearch": "Web Search"
   },
   "devicePicker": {
     "microphone": "Microphone",
@@ -1266,7 +1295,8 @@
     "at": "at",
     "weekdays": "weekdays",
     "everyDay": "every day",
-    "pickDayHint": "Pick at least one day, or this will never run."
+    "pickDayHint": "Pick at least one day, or this will never run.",
+    "weekly": "weekly"
   },
   "triggerHistory": {
     "justNow": "just now",
@@ -1501,7 +1531,9 @@
     "emptyLog": "No messages logged yet — the hive is quiet. Agents shown as roster.",
     "sharedBy": "shared by {{n}} agents",
     "humanNode": "escalations to the human",
-    "broadcastNode": "broadcast to everyone"
+    "broadcastNode": "broadcast to everyone",
+    "humanLabel": "human",
+    "broadcastLabel": "broadcast"
   },
   "integrations": {
     "errLabel": "Give it a label.",
@@ -1580,7 +1612,10 @@
       "baseUrlNotHttps": "baseUrl must be https (http allowed only for 127.0.0.1/localhost)",
       "headerRequired": "authType 'header' requires authHeader matching [A-Za-z0-9-]{1,64}",
       "headerNotAllowed": "authHeader is only valid when authType === 'header'"
-    }
+    },
+    "authNone": "None (public API)",
+    "authBearer": "Bearer token",
+    "authHeader": "Custom header"
   },
   "kanban": {
     "count": "{{count}} tasks",
@@ -1680,7 +1715,14 @@
     "ffHoldHintMac": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. Either Option key works, and Option+key combos still reach the terminal untouched.",
     "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched.",
     "closePickerTitle": "Close the picker this agent has open so queued messages can be delivered",
-    "recoverPromptTitle": "Move the leftover text on this agent's prompt into this box so queued messages can be delivered"
+    "recoverPromptTitle": "Move the leftover text on this agent's prompt into this box so queued messages can be delivered",
+    "voiceNoAgent": "no agent selected",
+    "voiceNoMic": "microphone not available",
+    "voiceMicDenied": "microphone permission denied",
+    "voiceMicFailed": "could not open microphone",
+    "voiceUnsupported": "recording not supported",
+    "voiceNothing": "nothing recorded",
+    "voiceTranscribeFailed": "transcription failed"
   },
   "idePanel": {
     "workspace": "{{name}}'s workspace",
@@ -1771,7 +1813,8 @@
     "literalDifference": "literal difference",
     "switchToTitle": "Check out '{{head}}'",
     "switchTo": "switch to {{branch}}",
-    "noDifferences": "no differences"
+    "noDifferences": "no differences",
+    "commitAgo": "{{time}} ago"
   },
   "imagePreview": {
     "fitTitle": "Scale the image down to fit the pane",
@@ -1780,7 +1823,8 @@
     "viewSourceTitle": "Open the SVG markup in the editor",
     "viewSource": "view source",
     "loading": "loading image…",
-    "decodeFailed": "could not decode this image — the file may be corrupt or misnamed"
+    "decodeFailed": "could not decode this image — the file may be corrupt or misnamed",
+    "noFile": "no file"
   },
   "quitWarning": {
     "titleQuit": "QUITTING NOW?",
@@ -2221,7 +2265,8 @@
     "configGaveUp": "{{path}} stayed {{state}}: claude was not started again. Start the agent again once the file is gone.",
     "configStateAbsent": "absent",
     "configStateValid": "valid",
-    "configStateInvalid": "invalid"
+    "configStateInvalid": "invalid",
+    "accountN": "Account {{n}}"
   },
   "hivePicker": {
     "title": "SELECT A HARNESS CONFIG",

@@ -31,6 +31,8 @@ const SECTIONS: { kind: ToolKind; titleKey: string; blurbKey: string }[] = [
 /** t-590: what each tool row SAYS, in the UI language, by row id. The catalog's English
  *  `why`/`note` stay the source — setupPrompt hands `note` to the model — and a row this
  *  table does not know shows it. Every engine row shares one line naming its command. */
+/** t-590 S12: a tool's name on screen, by id, where it says more than a product name (MemPalace's "semantic memory"). */
+const LABEL_KEYS: Record<string, string> = { mempalace: 'setupPanel.mempalaceLabel' };
 const WHY_KEYS: Record<string, string> = {
   uv: 'setupTools.uvWhy', mempalace: 'setupTools.mempalaceWhy', git: 'setupTools.gitWhy', node: 'setupTools.nodeWhy'
 };
@@ -71,7 +73,7 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 11, flex: 1, minWidth: 0 }}>
-          {tool.label.toUpperCase()}
+          {(LABEL_KEYS[tool.id] ? t(LABEL_KEYS[tool.id]) : tool.label).toUpperCase()}
         </span>
         {tool.essential && !tool.found && (
           <span style={{ fontSize: 10, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{t('setupPanel.recommended')}</span>

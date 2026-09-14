@@ -20,6 +20,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+// t-590 S12: main titles the puck window with the puck's own word (stapler.face) in the UI language.
+const FACES = ['en', 'es-AR', 'ar', 'zh-CN'].map((c) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales', c + '.json'), 'utf8')).stapler.face);
 const { execFileSync } = require('node:child_process');
 
 if (process.env.T598B_CHILD) {
@@ -53,6 +55,7 @@ if (process.env.T598B_CHILD) {
     // the ring: size only, and the shape follows
     assert.deepEqual(r.expand, [['setSize', 216, 216], ['setShape', S.puckShape(true, 'compositor').length]]);
     assert.equal(r.initialShape, S.puckShape(false, 'compositor').length, 'shaped from the start');
+    assert.ok(FACES.includes(r.title), `the OS title is the puck's own word (stapler.face), got ${r.title}`);
     assert.deepEqual(r.bringBack, ['hide', 'showInactive', 'moveTop'], 'the tray brings it back without focus');
     assert.deepEqual(r.off, { closed: true, trayDestroyed: true }, 'Stapler off: puck and tray go');
   });
@@ -67,6 +70,7 @@ if (process.env.T598B_CHILD) {
     assert.equal(r.expand[0][0], 'setBounds');
     assert.deepEqual(r.expand[0][1], S.resizeAroundCenter(r.boundsBefore, 216));
     assert.deepEqual(r.expand[1], ['setShape', S.puckShape(true, 'app').length]);
+    assert.ok(FACES.includes(r.title), `the OS title is the puck's own word (stapler.face), got ${r.title}`);
   });
 }
 
@@ -93,6 +97,7 @@ async function runChild(placement) {
     setBounds(b) { this.calls.push(['setBounds', b]); this.bounds = b; }
     setSize(w, h) { this.calls.push(['setSize', w, h]); this.bounds = { ...this.bounds, width: w, height: h }; }
     setShape(r) { this.calls.push(['setShape', r.length]); }
+    setTitle(t) { this.title = t; }
     hide() { this.calls.push(['hide']); } showInactive() { this.calls.push(['showInactive']); } moveTop() { this.calls.push(['moveTop']); }
     close() { this.destroyed = true; this.ev.closed?.(); }
   }
@@ -123,7 +128,7 @@ async function runChild(placement) {
   if (!puck) throw new Error('initStapler made no puck window');
   const fromPuck = { sender: puck.webContents };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const r = { options: puck.o, trays: trays.length, initialShape: (puck.calls.find((c) => c[0] === 'setShape') || [])[1] ?? null, boundsBefore: puck.getBounds() };
+  const r = { options: puck.o, title: puck.title, trays: trays.length, initialShape: (puck.calls.find((c) => c[0] === 'setShape') || [])[1] ?? null, boundsBefore: puck.getBounds() };
   r.hello0 = await handlers['stapler:hello'](fromPuck);
 
   const es = { face: 'Abrochadora', mic: 'Dictale a {{godName}}' };

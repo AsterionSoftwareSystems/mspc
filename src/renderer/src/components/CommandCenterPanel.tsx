@@ -572,6 +572,12 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
 
 // ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
 
+/** An engine preset's name on screen (t-590 S12): a preset with a `labelKey` (Qwen's "local available" note,
+ *  the generic "Custom") reads in the UI language; product names show as written. */
+function engineName(p: { label: string; labelKey?: string }, t: TFunction): string {
+  return p.labelKey ? t(p.labelKey) : p.label;
+}
+
 export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq: number }; tasks: HiveTask[]; agentQuery?: string }) {
   const { t } = useTranslation();
   const rtl = useRtl();
@@ -671,7 +677,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
       const provider = opts.provider ?? previousProvider;
       let resume = opts.resume === true && provider === previousProvider;
       if (opts.resume && !resume && !opts.resumeOptional) {
-        throw new Error('Cannot resume a session through a different provider.');
+        throw new Error(t('commandCenter.resumeOtherProvider'));
       }
       let resumeSessionId: string | undefined;
       if (resume) {
@@ -685,9 +691,9 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
         const registry = await window.cth.hiveRegistry();
         resumeSessionId = registry.agents[a.id]?.sessionId;
         if (!resumeSessionId) {
-          giveUpOnResume('No recorded session ID; current process was left running.');
+          giveUpOnResume(t('commandCenter.noSessionId'));
         } else if (provider === 'claude' && !(await window.cth.resolveSessionCwd(resumeSessionId))) {
-          giveUpOnResume('Session transcript not found; current process was left running.');
+          giveUpOnResume(t('commandCenter.transcriptNotFound'));
         }
       }
       // t-524 stage 4: check the folder BEFORE anything is stopped. A restart into a
@@ -720,7 +726,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
       // `no pty: <id>`. Treating that as fatal aborted before the respawn and
       // turned the one situation the button exists for into a dead end.
       if (!killed.ok && !/^no pty:/.test(killed.error ?? '')) {
-        throw new Error(killed.error ?? 'Could not stop the current process.');
+        throw new Error(killed.error ?? t('commandCenter.couldNotStop'));
       }
       if (resume) {
         // A blank xterm can retain corrupt renderer/DOM/subscription state even
@@ -763,9 +769,9 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
         // The agent's own account (t-480); null = explicitly the default.
         account: a.account ?? null
       });
-      if (!res.ok) throw new Error(res.error ?? 'Restart failed.');
+      if (!res.ok) throw new Error(res.error ?? t('commandCenter.restartFailed'));
       if (resume && res.resumed !== true) {
-        throw new Error('Resume was refused; no replacement session was accepted.');
+        throw new Error(t('commandCenter.resumeRefused'));
       }
       if (res.ok) {
         // Record the model even on a resume. A same-provider model change now
@@ -788,7 +794,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
               provider,
               model,
               status: 'idle' as const,
-              action: provider === previousProvider ? 'restarting…' : `switching to ${providerPreset(provider).label}…`
+              action: provider === previousProvider ? t('common.restarting') : t('commandCenter.switchingTo', { engine: engineName(providerPreset(provider), t) })
             };
         updateAgent(a.id, patch);
       }
@@ -836,7 +842,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
 
   const fetchIssues = async () => {
     const repo = issueRepo || repos[0];
-    if (!repo) { setIssuesError('No repo selected.'); return; }
+    if (!repo) { setIssuesError(t('commandCenter.noRepoSelected')); return; }
     setIssuesLoading(true);
     setIssuesError(null);
     try {
@@ -845,7 +851,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
         setIssues((res.issues ?? []).slice(0, 10));
       } else {
         setIssues([]);
-        setIssuesError(res.error ?? 'Failed to fetch issues.');
+        setIssuesError(res.error ?? t('commandCenter.fetchIssuesFailed'));
       }
     } catch (e) {
       setIssues([]);
@@ -912,7 +918,7 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
   const godModelLabel = god && godProvider
     ? (modelsForProvider(godProvider).find((m) => m.id === god.model)?.label ?? god.model)
     : undefined;
-  const godModelLine = godProvider ? [providerPreset(godProvider).label, godModelLabel].filter(Boolean).join(' · ') : '';
+  const godModelLine = godProvider ? [engineName(providerPreset(godProvider), t), godModelLabel].filter(Boolean).join(' · ') : '';
   const taskRows = Math.min(6, Math.max(1, dispatchText.split('\n').length));
   // t-559 S2: god's engine row (provider, model, apply, restart and continue), built once.
   // Office draws it in god's roster row as before; under Pro it sits behind the card's Edit.
@@ -1588,7 +1594,7 @@ function AgentFloorControls({
             </option>
           )}
           {modelProvidersForAgent(a.isGod).map((preset) => (
-            <optgroup key={preset.id} label={preset.label}>
+            <optgroup key={preset.id} label={engineName(preset, t)}>
               {modelsForProvider(preset.id).map((model) => {
                 // `defaultModel` is a Claude model id, so it can only mark
                 // an entry in the Claude group.
@@ -1599,7 +1605,7 @@ function AgentFloorControls({
                     key={`${preset.id}:${model.id ?? 'cli-default'}`}
                     value={encodeProviderModel(preset.id, model.id)}
                   >
-                    {model.label}{isHarnessDefault ? ' · default' : ''}
+                    {model.label}{isHarnessDefault ? ` · ${t('commandCenter.harnessDefault')}` : ''}
                   </option>
                 );
               })}

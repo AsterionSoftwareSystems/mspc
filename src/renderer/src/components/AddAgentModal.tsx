@@ -53,32 +53,33 @@ const ossLink: CSSProperties = { color: 'var(--cth-ink-900)', textDecoration: 'u
 
 // One-click briefing templates — fill Description + Goal with a sharp, ready-to-run
 // role so a user isn't staring at a blank field (item 7). The template BRIEFINGS
-// stay English (they become agent prompts — see the i18n report); only the
-// picker labels are translated.
-const DESCRIPTION_TEMPLATES: { labelKey: string; description: string; goal: string }[] = [
+// stay English (they become agent prompts — see the i18n report); the picker
+// labels are translated, and so is the description a template seeds (t-590 S12:
+// the user sees and edits it, so it is written in the UI language).
+const DESCRIPTION_TEMPLATES: { labelKey: string; descriptionKey: string; goal: string }[] = [
   {
     labelKey: 'addAgent.templatesHint.repoJanitor.label',
-    description: 'keeps the codebase tidy and healthy',
+    descriptionKey: 'addAgent.templatesHint.repoJanitor.description',
     goal: 'Continuously hunt for dead code, lint errors, flaky tests, and small safe refactors. Fix the safe ones and leave a note for anything risky. Never change behavior without flagging it.'
   },
   {
     labelKey: 'addAgent.templatesHint.docsWriter.label',
-    description: 'keeps docs in sync with the code',
+    descriptionKey: 'addAgent.templatesHint.docsWriter.description',
     goal: 'Watch for code changes that outdate the README and docs, then update them. Write for newcomers and prefer concrete examples over prose.'
   },
   {
     labelKey: 'addAgent.templatesHint.bugTriager.label',
-    description: 'investigates and root-causes bugs',
+    descriptionKey: 'addAgent.templatesHint.bugTriager.description',
     goal: 'For each reported issue: reproduce it, find the root cause, then propose a minimal fix with evidence. No fixes without a confirmed root cause.'
   },
   {
     labelKey: 'addAgent.templatesHint.researchAssistant.label',
-    description: 'gathers and summarizes information',
+    descriptionKey: 'addAgent.templatesHint.researchAssistant.description',
     goal: 'Research the questions you are given across multiple sources, verify the key claims, and return a concise, cited summary.'
   },
   {
     labelKey: 'addAgent.templatesHint.releaseManager.label',
-    description: 'prepares and ships releases',
+    descriptionKey: 'addAgent.templatesHint.releaseManager.description',
     goal: 'Track what has shipped since the last release, update the changelog and version, and draft clear release notes.'
   }
 ];
@@ -993,7 +994,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               }}
                             >
                               <ProviderLogo provider={p.id} size={14} />
-                              {p.label}
+                              {p.labelKey ? tr(p.labelKey) : p.label}
                             </button>
                           );
                         })}
@@ -1177,7 +1178,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         {DESCRIPTION_TEMPLATES.map((t) => (
                           <button
                             key={t.labelKey}
-                            onClick={() => { setDescription(t.description); setGoal(t.goal); }}
+                            onClick={() => { setDescription(tr(t.descriptionKey)); setGoal(t.goal); }}
                             title={t.goal}
                             className="cth-hoverable"
                             style={{

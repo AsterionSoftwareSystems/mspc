@@ -369,7 +369,7 @@ export function MemoryGraphPanel({
                     fontSize: isTopic ? 12 : 11,
                     fill: isTopic ? 'var(--cth-ink-700)' : 'var(--cth-ink-900)'
                   }}
-                >{truncate(n.label, isTopic ? 20 : 16)}</text>
+                >{truncate(nodeName(n, t), isTopic ? 20 : 16)}</text>
               );
             })}
           </g>
@@ -401,6 +401,13 @@ export function MemoryGraphPanel({
 
 // ─── tooltip bodies ──────────────────────────────────────────────────────────
 
+/** A node's name on screen (t-590 S12): the two pseudo nodes read in the UI language (their stored label is just
+ *  the id); agents and topics show as named. */
+function nodeName(n: GraphNode, t: TFunction): string {
+  if (n.kind !== 'pseudo') return n.label;
+  return t(n.id === 'human' ? 'memoryGraph.humanLabel' : 'memoryGraph.broadcastLabel');
+}
+
 function NodeTip({ node, memories }: { node: GraphNode; memories: Record<string, string> }) {
   const { t } = useTranslation();
   if (node.kind === 'agent') {
@@ -427,7 +434,7 @@ function NodeTip({ node, memories }: { node: GraphNode; memories: Record<string,
   }
   return (
     <>
-      <div style={tipTitle}>{node.label}</div>
+      <div style={tipTitle}>{nodeName(node, t)}</div>
       <div style={tipBody}>{node.id === 'human' ? t('memoryGraph.humanNode') : t('memoryGraph.broadcastNode')}</div>
     </>
   );
@@ -435,8 +442,10 @@ function NodeTip({ node, memories }: { node: GraphNode; memories: Record<string,
 
 function EdgeTip({ edge, nodeById }: { edge: GraphEdge; nodeById: Map<string, GraphNode> }) {
   const { t } = useTranslation();
-  const a = nodeById.get(edge.source)?.label ?? edge.source;
-  const b = nodeById.get(edge.target)?.label ?? edge.target;
+  const na = nodeById.get(edge.source);
+  const nb = nodeById.get(edge.target);
+  const a = na ? nodeName(na, t) : edge.source;
+  const b = nb ? nodeName(nb, t) : edge.target;
   if (edge.kind === 'topic') {
     return <div style={tipBody}>{t('memoryGraph.knowsAbout', { a, b })}</div>;
   }
