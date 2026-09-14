@@ -156,11 +156,11 @@ test('S1: the rendered panel nests the terminal stub and the composer stub as si
 
 test('S2: the "live · pty {ptyId}" label + its pulsing dot are gated behind !pro (Office keeps them)', () => {
   assert.match(PTV, /const pro = useAppSkin\(\) === 'professional';/);
-  // Office still has the exact label…
-  assert.ok(PTV.includes('live · pty {ptyId}'), 'the Office label literal must survive');
+  // Office still has the label (t-590: through i18n, `terminal.livePty`)…
+  assert.ok(PTV.includes("{t('terminal.livePty', { id: ptyId })}"), 'the Office label must survive');
   // …but only inside the !pro block.
   const gate = PTV.indexOf('{!pro && (');
-  const label = PTV.indexOf('live · pty {ptyId}');
+  const label = PTV.indexOf("{t('terminal.livePty', { id: ptyId })}");
   const zoomRow = PTV.indexOf("<div style={{ marginLeft: 'auto'");
   assert.ok(gate > 0 && gate < label && label < zoomRow, 'dot+label live inside {!pro && ( … )} before the zoom row');
 });
@@ -182,10 +182,10 @@ test('S2: Pro FULLSCREEN / god command-center keep the − {px} + zoom in the te
 
 test('S2: the zoom control moved INTO the Pro composer control row, before files/voice, and is reachable', () => {
   const pro = composer('professional', { zoomInline: true });
-  assert.ok(pro.includes('title="Zoom out (Cmd -)"') && pro.includes('title="Reset zoom (Cmd 0)"') && pro.includes('title="Zoom in (Cmd +)"'),
+  assert.ok(pro.includes('title="terminal.zoomOut"') && pro.includes('title="terminal.zoomReset"') && pro.includes('title="terminal.zoomIn"'),
     'the −, reset and + controls are present in the composer row');
   assert.match(pro, /13px<\/button>/, 'the reset button shows the live size and is a real clickable button');
-  const zoom = pro.indexOf('title="Zoom out (Cmd -)"');
+  const zoom = pro.indexOf('title="terminal.zoomOut"');
   const files = pro.indexOf('queueComposer.files');
   const voice = pro.indexOf('queueComposer.voice');
   const send = pro.indexOf('commandBar.send');
@@ -202,20 +202,21 @@ test('S2: only AgentDetailPanel (docked worker) passes zoomInline; god command-c
 });
 
 test('S2 NEGATIVE CONTROL: the composer zoom is Pro + zoomInline only — never Office, and never a Pro composer without the flag (fullscreen)', () => {
-  assert.ok(!composer('office', { zoomInline: true }).includes('Zoom out (Cmd -)'), 'Office never shows it, even if asked');
-  assert.ok(!composer('professional').includes('Zoom out (Cmd -)'), 'a Pro composer WITHOUT zoomInline (fullscreen) does not duplicate the toolbar zoom');
+  assert.ok(!composer('office', { zoomInline: true }).includes('terminal.zoomOut'), 'Office never shows it, even if asked');
+  assert.ok(!composer('professional').includes('terminal.zoomOut'), 'a Pro composer WITHOUT zoomInline (fullscreen) does not duplicate the toolbar zoom');
 });
 
 test('S2 NEGATIVE CONTROL: without the !pro gate the label would ship in Pro', () => {
   // Prove the gate is what removes it: strip the gate and the label is no longer conditional.
-  assert.equal((PTV.match(/live · pty \{ptyId\}/g) || []).length, 1, 'exactly one label site, under the gate');
+  assert.equal((PTV.match(/t\('terminal\.livePty', \{ id: ptyId \}\)/g) || []).length, 1, 'exactly one label site, under the gate');
 });
 
 test('S2: the header status pill carries live/dead + pty id in Pro; Office/Chill pill has no such title', () => {
   const pro = panel('professional');
-  assert.ok(pro.includes('title="live · pty p1"'), 'Pro pill tooltip carries the live state and pty id');
+  assert.ok(pro.includes('title="terminal.livePty"'), 'Pro pill tooltip carries the live state');
+  assert.match(PANEL, /t\('terminal\.livePty', \{ id: agent\.ptyId \}\)/, '…and hands it the pty id (t-590: i18n)');
   const office = panel('office');
-  assert.ok(!office.includes('live · pty'), 'Office pill has no live·pty title (byte-identical path)');
+  assert.ok(!office.includes('terminal.livePty'), 'Office pill has no live·pty title (byte-identical path)');
 });
 
 test('S2: PixelBadge takes an optional title, defaulting to undefined so untitled callers are byte-identical', () => {

@@ -18,7 +18,9 @@
     "search": "بحث",
     "tokens": "رموز",
     "restarting": "جارٍ إعادة التشغيل…",
-    "add": "إضافة"
+    "add": "إضافة",
+    "dismiss": "تجاهل",
+    "recent": "الأحدث"
   },
   "commandBar": {
     "free": "حر",
@@ -1245,7 +1247,9 @@
     "previewTitle": "معاينة معروضة (للملف المحفوظ)",
     "openInIde": "فتح في بيئة التطوير",
     "openInIdeTitle": "افتح هذا الملف في بيئة التطوير الكاملة",
-    "closeTitle": "إغلاق (Esc)"
+    "closeTitle": "إغلاق (Esc)",
+    "noFileOpen": "لا يوجد ملف مفتوح",
+    "noFileOpenHint": "اختر ملفًا من الشجرة لعرضه هنا."
   },
   "gitTab": {
     "notARepo": "ليس مستودع git.",
@@ -1563,7 +1567,9 @@
     "ffClickOrHoldMac": "Click voice, or hold either Option key to talk",
     "ffClickOrHoldAlt": "Click voice, or hold the left Alt key to talk",
     "ffHoldHintMac": "اضغط عليه وحده لحظةً للبدء؛ وأفلته ليُفرَّغ النص في المحرّر حيث يمكنك التعديل قبل الإرسال. يعمل أي من مفتاحَي Option، وتصل تركيبات Option+مفتاح إلى الطرفية كما هي.",
-    "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched."
+    "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched.",
+    "closePickerTitle": "أغلق القائمة المفتوحة لدى هذا الوكيل حتى يمكن تسليم الرسائل المنتظرة",
+    "recoverPromptTitle": "انقل النص المتبقي في موجّه هذا الوكيل إلى هذا المربع حتى يمكن تسليم الرسائل المنتظرة"
   },
   "idePanel": {
     "workspace": "مساحة عمل {{name}}",
@@ -1599,7 +1605,38 @@
     "copyPath": "نسخ المسار",
     "saveTitle": "حفظ (Cmd/Ctrl+S)",
     "saved": "حُفِظ",
-    "save": "حفظ"
+    "save": "حفظ",
+    "diffFailed": "فشل عرض الفروقات",
+    "noWorkspaceTitle": "لا توجد مساحة عمل متاحة.",
+    "noWorkspaceHint": "أنشئ وكيلًا أولًا — يفتح الـIDE على مجلد عمله.",
+    "nothingOpen": "لا شيء مفتوح",
+    "nothingOpenHint": "اختر ملفًا من الشجرة لتحريره، أو ملفًا معدّلًا لعرض الفروقات.",
+    "loadingEditor": "جارٍ تحميل المحرر…",
+    "copyPathTitle": "نسخ المسار الكامل",
+    "saveError": "خطأ",
+    "shortcuts": {
+      "find": "بحث في الملف",
+      "replace": "استبدال",
+      "palette": "لوحة الأوامر",
+      "line": "الانتقال إلى سطر",
+      "symbol": "الانتقال إلى رمز"
+    },
+    "godBadge": "الإله"
+  },
+  "terminal": {
+    "livePty": "مباشر · pty {{id}}",
+    "livePipe": "مباشر · pipe-pane",
+    "deadNoSession": "متوقف — لا توجد جلسة حية",
+    "zoomOut": "تصغير (Cmd -)",
+    "zoomReset": "إعادة ضبط التكبير (Cmd 0)",
+    "zoomIn": "تكبير (Cmd +)",
+    "killedOom": "أُنهي: نفدت الذاكرة (الرمز {{code}}{{signal}})",
+    "exited": "انتهت العملية (الرمز {{code}}{{signal}})",
+    "signal": "، الإشارة {{signal}}",
+    "resuming": "استئناف الجلسة الحالية"
+  },
+  "completionToast": {
+    "completed": "اكتمل"
   },
   "gitPanes": {
     "jumpConfirm": "نقل المستودع إلى {{sha}} (\"{{subject}}\")؟\n\nهذا يفصل HEAD. يُمنع تلقائيًا إذا كانت الشجرة غير نظيفة أو كان وكيل في منتصف عمله.",

@@ -356,9 +356,7 @@ export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQue
               const discarded = clearTerminalDraft(agent.ptyId!);
               if (discarded.trim()) setText(text ? `${text}\n${discarded}` : discarded);
             }}
-            title={block === 'picker'
-              ? "Close the picker this agent has open so queued messages can be delivered"
-              : "Move the leftover text on this agent's prompt into this box so queued messages can be delivered"}
+            title={block === 'picker' ? t('queueComposer.closePickerTitle') : t('queueComposer.recoverPromptTitle')}
             className="cth-hoverable"
             style={{
               border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
@@ -505,20 +503,20 @@ export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQue
               <button
                 onClick={() => zoomFont(-1)}
                 disabled={composerFontSize <= MIN_TERMINAL_FONT_SIZE}
-                title="Zoom out (Cmd -)"
+                title={t('terminal.zoomOut')}
                 className="cth-hoverable"
                 style={zoomBtnStyle}
               >−</button>
               <button
                 onClick={resetZoomFont}
-                title="Reset zoom (Cmd 0)"
+                title={t('terminal.zoomReset')}
                 className="cth-hoverable"
                 style={{ ...zoomBtnStyle, width: 'auto', padding: '0 4px', minWidth: 28 }}
               >{composerFontSize}px</button>
               <button
                 onClick={() => zoomFont(1)}
                 disabled={composerFontSize >= MAX_TERMINAL_FONT_SIZE}
-                title="Zoom in (Cmd +)"
+                title={t('terminal.zoomIn')}
                 className="cth-hoverable"
                 style={zoomBtnStyle}
               >+</button>

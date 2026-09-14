@@ -402,7 +402,7 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
                 boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                 animation: 'cth-pulse 1200ms steps(2, end) infinite'
               }} />
-              live · pty {ptyId}
+              {t('terminal.livePty', { id: ptyId })}
             </>
           )}
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -412,20 +412,20 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
             <button
               onClick={() => zoom(-1)}
               disabled={fontSize <= MIN_FONT_SIZE}
-              title="Zoom out (Cmd -)"
+              title={t('terminal.zoomOut')}
               className="cth-hoverable"
               style={zoomBtnStyle}
             >−</button>
             <button
               onClick={resetZoom}
-              title="Reset zoom (Cmd 0)"
+              title={t('terminal.zoomReset')}
               className="cth-hoverable"
               style={{ ...zoomBtnStyle, width: 'auto', padding: '0 4px', minWidth: 28 }}
             >{fontSize}px</button>
             <button
               onClick={() => zoom(1)}
               disabled={fontSize >= MAX_FONT_SIZE}
-              title="Zoom in (Cmd +)"
+              title={t('terminal.zoomIn')}
               className="cth-hoverable"
               style={zoomBtnStyle}
             >+</button>

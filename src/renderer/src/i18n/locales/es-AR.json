@@ -18,7 +18,9 @@
     "search": "buscar",
     "tokens": "tokens",
     "restarting": "reiniciando…",
-    "add": "agregar"
+    "add": "agregar",
+    "dismiss": "Descartar",
+    "recent": "reciente"
   },
   "commandBar": {
     "free": "libre",
@@ -1245,7 +1247,9 @@
     "previewTitle": "Vista renderizada (del archivo guardado)",
     "openInIde": "abrir en el IDE",
     "openInIdeTitle": "Abrir este archivo en el IDE completo",
-    "closeTitle": "Cerrar (Esc)"
+    "closeTitle": "Cerrar (Esc)",
+    "noFileOpen": "Ningún archivo abierto",
+    "noFileOpenHint": "Elegí un archivo del árbol para verlo acá."
   },
   "gitTab": {
     "notARepo": "No es un repo de git.",
@@ -1563,7 +1567,9 @@
     "ffClickOrHoldMac": "Tocá voz, o mantené apretada cualquiera de las dos Option para hablar",
     "ffClickOrHoldAlt": "Tocá voz, o mantené apretada la tecla Alt izquierda para hablar",
     "ffHoldHintMac": "Mantenela SOLA un momento para arrancar; soltala para transcribir al compositor, donde podés editar antes de mandar. Sirve cualquiera de las dos Option, y las combinaciones Option+tecla siguen llegando a la terminal sin tocar.",
-    "ffHoldHintAlt": "Mantenela SOLA un momento para arrancar; soltala para transcribir al compositor, donde podés editar antes de mandar. La Alt derecha también sirve en distribuciones sin AltGr — una tecla AltGr escribe caracteres y nunca abre el micrófono. Las combinaciones Alt+tecla siguen llegando a la terminal sin tocar."
+    "ffHoldHintAlt": "Mantenela SOLA un momento para arrancar; soltala para transcribir al compositor, donde podés editar antes de mandar. La Alt derecha también sirve en distribuciones sin AltGr — una tecla AltGr escribe caracteres y nunca abre el micrófono. Las combinaciones Alt+tecla siguen llegando a la terminal sin tocar.",
+    "closePickerTitle": "Cerrá el selector que tiene abierto este agente para que se puedan entregar los mensajes en cola",
+    "recoverPromptTitle": "Pasá a esta caja el texto que quedó en el prompt de este agente, para que se puedan entregar los mensajes en cola"
   },
   "idePanel": {
     "workspace": "espacio de trabajo de {{name}}",
@@ -1599,7 +1605,38 @@
     "copyPath": "copiar ruta",
     "saveTitle": "Guardar (Cmd/Ctrl+S)",
     "saved": "guardado",
-    "save": "guardar"
+    "save": "guardar",
+    "diffFailed": "falló el diff",
+    "noWorkspaceTitle": "No hay espacio de trabajo disponible.",
+    "noWorkspaceHint": "Primero creá un agente — el IDE se abre en su carpeta de trabajo.",
+    "nothingOpen": "nada abierto",
+    "nothingOpenHint": "Elegí un archivo del árbol para editarlo, o uno modificado para ver el diff.",
+    "loadingEditor": "cargando el editor…",
+    "copyPathTitle": "Copiar la ruta absoluta",
+    "saveError": "error",
+    "shortcuts": {
+      "find": "buscar en el archivo",
+      "replace": "reemplazar",
+      "palette": "paleta de comandos",
+      "line": "ir a la línea",
+      "symbol": "ir al símbolo"
+    },
+    "godBadge": "jefe"
+  },
+  "terminal": {
+    "livePty": "en vivo · pty {{id}}",
+    "livePipe": "en vivo · pipe-pane",
+    "deadNoSession": "caído — sin sesión en vivo",
+    "zoomOut": "Alejar (Cmd -)",
+    "zoomReset": "Restablecer el zoom (Cmd 0)",
+    "zoomIn": "Acercar (Cmd +)",
+    "killedOom": "terminado: sin memoria (código {{code}}{{signal}})",
+    "exited": "el proceso terminó (código {{code}}{{signal}})",
+    "signal": ", señal {{signal}}",
+    "resuming": "retomando la sesión existente"
+  },
+  "completionToast": {
+    "completed": "terminó"
   },
   "gitPanes": {
     "jumpConfirm": "¿Llevar el repo a {{sha}} («{{subject}}»)?\n\nEsto deja HEAD desacoplado. Se bloquea solo si el árbol tiene cambios o si un agente está en plena corrida.",

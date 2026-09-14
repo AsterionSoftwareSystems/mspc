@@ -18,6 +18,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
+import i18n from '@/i18n';
 import { arabicJoinRanges } from '@/terminal/arabicJoiner';
 import { attachArabicSpacingFix } from '@/terminal/arabicSpacingFix';
 import { isArabicTerminalEnabled } from '@/terminal/arabicSetting';
@@ -224,9 +225,11 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
   entry.unsub.push(window.cth.onPtyExit(ptyId, ({ exitCode, signal, oom }) => {
     entry.exited = true;
     // t-531: an OOM kill says so, instead of looking like a silent exit.
+    // t-590: the words go through i18n (the user's language); the ANSI colour stays here.
+    const sig = signal ? i18n.t('terminal.signal', { signal }) : '';
     term.writeln(oom
-      ? `\r\n\x1b[31m─ killed: out of memory (code ${exitCode}${signal ? `, signal ${signal}` : ''}) ─\x1b[0m`
-      : `\r\n\x1b[2m─ process exited (code ${exitCode}${signal ? `, signal ${signal}` : ''}) ─\x1b[0m`);
+      ? `\r\n\x1b[31m─ ${i18n.t('terminal.killedOom', { code: exitCode, signal: sig })} ─\x1b[0m`
+      : `\r\n\x1b[2m─ ${i18n.t('terminal.exited', { code: exitCode, signal: sig })} ─\x1b[0m`);
   }));
   // A first-time engine-CLI install just finished and the agent is auto
   // restart-and-continuing into THIS same pty (main re-ran the spawn). Re-arm the
@@ -994,7 +997,7 @@ export function resetTerminal(
   entry.automationPending = undefined;
   try {
     if (opts.preserveScrollback) {
-      entry.term.writeln('\r\n\x1b[2m─ resuming existing session ─\x1b[0m');
+      entry.term.writeln(`\r\n\x1b[2m─ ${i18n.t('terminal.resuming')} ─\x1b[0m`);
     } else {
       // Fresh sessions need a clean grid; resume keeps the existing scrollback.
       entry.term.reset();

@@ -182,7 +182,7 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
             <PixelBadge
               status={agent.status}
               title={skin === 'professional'
-                ? (isReal ? `live · pty ${agent.ptyId}` : 'dead — no live session')
+                ? (isReal ? t('terminal.livePty', { id: agent.ptyId }) : t('terminal.deadNoSession'))
                 : undefined}
             />
             <span style={{

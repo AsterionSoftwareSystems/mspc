@@ -174,7 +174,7 @@ export function IdePanel() {
     setDiffData((p) => ({ ...p, [rel]: { status: 'loading', head: '', working: '' } }));
     window.cth.gitDiff(root, rel).then((res) => {
       if (!('ok' in res) || res.ok !== true) {
-        const error = 'error' in res && typeof res.error === 'string' ? res.error : 'diff failed';
+        const error = 'error' in res && typeof res.error === 'string' ? res.error : t('idePanel.diffFailed');
         setDiffData((p) => ({ ...p, [rel]: { status: 'error', head: '', working: '', error } }));
         return;
       }
@@ -225,7 +225,7 @@ export function IdePanel() {
       window.cth.gitShowFile(repo, revB, rel)
     ]).then(([a, b]) => {
       if (!a.ok || !b.ok) {
-        const error = (!a.ok ? a.error : !b.ok ? (b as { error: string }).error : 'diff failed');
+        const error = (!a.ok ? a.error : !b.ok ? (b as { error: string }).error : t('idePanel.diffFailed'));
         setDiffData((p) => ({ ...p, [key]: { status: 'error', head: '', working: '', error } }));
         return;
       }
@@ -400,7 +400,7 @@ export function IdePanel() {
               <span style={{
                 fontFamily: 'var(--cth-font-display)', fontSize: 7, padding: '1px 3px',
                 background: 'var(--cth-lilac-light)', color: 'var(--cth-ink-900)'
-              }}>god</span>
+              }}>{t('idePanel.godBadge')}</span>
             )}
             {target.inferred && (
               // Never assert a name we had to guess at. One quiet word is enough
@@ -445,7 +445,7 @@ export function IdePanel() {
           flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
           textAlign: 'center', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)', fontSize: 16
         }}>
-          No workspace available.<br />Spawn an agent first — the IDE opens on its working directory.
+          {t('idePanel.noWorkspaceTitle')}<br />{t('idePanel.noWorkspaceHint')}
         </div>
       ) : (
         <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
@@ -624,9 +624,9 @@ export function IdePanel() {
                   <div style={{
                     fontFamily: 'var(--cth-font-display)', fontSize: 8, textTransform: 'uppercase',
                     letterSpacing: 1, color: 'var(--cth-ink-700)'
-                  }}>nothing open</div>
+                  }}>{t('idePanel.nothingOpen')}</div>
                   <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13 }}>
-                    Pick a file from the tree to edit, or a changed file to diff.
+                    {t('idePanel.nothingOpenHint')}
                   </div>
                   <ShortcutHint />
                 </div>
@@ -646,7 +646,7 @@ export function IdePanel() {
 
               {activeTab?.mode === 'edit' && (() => {
                 const buf = editBuffers[activeTab.rel];
-                if (!buf || buf.status === 'loading') return <Centered>loading…</Centered>;
+                if (!buf || buf.status === 'loading') return <Centered>{t('common.loading')}</Centered>;
                 if (buf.status === 'error') return <Centered tone="error">{buf.error}</Centered>;
                 const md = isMarkdown(activeTab.rel);
                 const view: MdView = md ? (mdViews[activeTab.rel] ?? defaultMdView()) : 'code';
@@ -845,6 +845,7 @@ function MdPane({ rel, root, source, split, onOpenMarkdownLink }: {
  * moment the pane has nothing to say, and it must not compete with an open file.
  */
 function ShortcutHint() {
+  const { t } = useTranslation();
   return (
     <div style={{
       marginTop: 10, display: 'grid', gap: 2, justifyItems: 'center',
@@ -853,7 +854,7 @@ function ShortcutHint() {
       {EDITOR_SHORTCUTS.map(([keys, label]) => (
         <div key={label} style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>
           <span style={{ fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-500)' }}>{keys}</span>
-          <span>{label}</span>
+          <span>{t(`idePanel.shortcuts.${label}`)}</span>
         </div>
       ))}
     </div>
@@ -864,21 +865,22 @@ function ShortcutHint() {
  *  the renderer, and printing ⌘ to a Linux user would be worse than useless. */
 const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.userAgent);
 
-/** Monaco's own default bindings — do not invent entries here. */
+/** Monaco's own default bindings — do not invent entries here. Each label is an
+ *  `idePanel.shortcuts.*` id (t-590); ShortcutHint renders it in the UI language. */
 const EDITOR_SHORTCUTS: ReadonlyArray<readonly [string, string]> = IS_MAC
   ? [
-      ['⌘F', 'find in file'],
+      ['⌘F', 'find'],
       ['⌥⌘F', 'replace'],
-      ['F1', 'command palette'],
-      ['⌃G', 'go to line'],
-      ['⇧⌘O', 'go to symbol']
+      ['F1', 'palette'],
+      ['⌃G', 'line'],
+      ['⇧⌘O', 'symbol']
     ]
   : [
-      ['Ctrl+F', 'find in file'],
+      ['Ctrl+F', 'find'],
       ['Ctrl+H', 'replace'],
-      ['F1', 'command palette'],
-      ['Ctrl+G', 'go to line'],
-      ['Ctrl+Shift+O', 'go to symbol']
+      ['F1', 'palette'],
+      ['Ctrl+G', 'line'],
+      ['Ctrl+Shift+O', 'symbol']
     ];
 
 function Centered({ children, tone }: { children: React.ReactNode; tone?: 'error' }) {

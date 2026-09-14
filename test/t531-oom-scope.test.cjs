@@ -173,7 +173,9 @@ test('the spawn and exit paths are wired: watch after attach, the counter decide
   // t-570 adds node-pty's signal as a 4th argument (the exit log); oom must still be forwarded.
   assert.match(pty, /this\.exitHandler\?\.\(opts\.id, exitCode, oom(?:, signal)?\)/);
   assert.match(src('src/preload/index.ts'), /oom\?: boolean;/);
-  assert.match(src('src/renderer/src/components/terminalPool.ts'), /─ killed: out of memory \(/);
+  // t-590: the line goes through i18n; en.json keeps the wording.
+  assert.match(src('src/renderer/src/components/terminalPool.ts'), /─ \$\{i18n\.t\('terminal\.killedOom', \{ code: exitCode, signal: sig \}\)\} ─/);
+  assert.match(require('../src/renderer/src/i18n/locales/en.json').terminal.killedOom, /^killed: out of memory \(/);
   const index = src('src/main/index.ts');
   assert.match(index, /hive\.appendLog\(\{ kind: 'agent-oom', ptyId: id \}\)/);
   assert.match(index, /ptyManager\.setOomChildHandler\(\(id\) => \{[\s\S]*?kind: 'agent-oom-child'[\s\S]*?breakerToast\(/);

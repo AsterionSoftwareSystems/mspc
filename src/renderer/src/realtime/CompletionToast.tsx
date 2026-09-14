@@ -45,6 +45,9 @@ const MAX_VISIBLE = 4;
 
 export function CompletionToast({ slotted = false }: { slotted?: boolean } = {}): JSX.Element | null {
   const { t } = useTranslation();
+  // The toast list below names each toast `t`, shadowing the translator in there.
+  const completedLabel = t('completionToast.completed');
+  const dismissLabel = t('common.dismiss');
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? t('common.orchestrator');
   const [toasts, setToasts] = useState<ActiveToast[]>([]);
   // Stable across renders so the subscription's closures always see live timers.
@@ -126,11 +129,11 @@ export function CompletionToast({ slotted = false }: { slotted?: boolean } = {})
               textTransform: 'uppercase'
             }}
           >
-            <Icon name="bell" /> {godName} · completed
+            <Icon name="bell" /> {godName} · {completedLabel}
             <button
               type="button"
               onClick={() => dismiss(t.key)}
-              aria-label="Dismiss"
+              aria-label={dismissLabel}
               style={{
                 marginLeft: 'auto',
                 border: 'none',

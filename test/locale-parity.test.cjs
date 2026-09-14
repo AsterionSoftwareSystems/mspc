@@ -188,8 +188,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 1608 → 1618, 59 → 60 sections (t-590 slice 3): the release-notes modal's chrome, the new
   // `releaseDrop` section (+5), and the Settings hero card's update line + baked plan copy,
   // `settingsHero.versionOut/downloadVersion/downloadTitle/localLabel/localBlurb` (+5).
-  assert.equal(EN_KEYS.length, 1618, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 60, 'top-level sections');
+  // 1618 → 1649, 60 → 62 sections (t-590 slice 5): IDE / editor / terminal chrome — the new
+  // `terminal` (9) and `completionToast` (1) sections, `idePanel` (+9 incl. 5 `shortcuts.*` and the
+  // god badge), `fileEditor` (+2), `queueComposer` (+2), `common.dismiss/recent` (+2).
+  assert.equal(EN_KEYS.length, 1649, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 62, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

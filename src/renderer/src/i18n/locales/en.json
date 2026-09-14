@@ -18,7 +18,9 @@
     "search": "search",
     "tokens": "tokens",
     "restarting": "restarting…",
-    "add": "add"
+    "add": "add",
+    "dismiss": "Dismiss",
+    "recent": "recent"
   },
   "commandBar": {
     "free": "free",
@@ -1245,7 +1247,9 @@
     "previewTitle": "Rendered preview (of the saved file)",
     "openInIde": "open in IDE",
     "openInIdeTitle": "Open this file in the full IDE",
-    "closeTitle": "Close (Esc)"
+    "closeTitle": "Close (Esc)",
+    "noFileOpen": "No file open",
+    "noFileOpenHint": "Pick a file from the tree to view it here."
   },
   "gitTab": {
     "notARepo": "Not a git repo.",
@@ -1563,7 +1567,9 @@
     "ffClickOrHoldMac": "Click voice, or hold either Option key to talk",
     "ffClickOrHoldAlt": "Click voice, or hold the left Alt key to talk",
     "ffHoldHintMac": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. Either Option key works, and Option+key combos still reach the terminal untouched.",
-    "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched."
+    "ffHoldHintAlt": "Hold it ALONE for a moment to start; release to transcribe into the composer, where you can edit before sending. The right Alt works too on layouts without AltGr — an AltGr key types characters and never opens the mic. Alt+key combos still reach the terminal untouched.",
+    "closePickerTitle": "Close the picker this agent has open so queued messages can be delivered",
+    "recoverPromptTitle": "Move the leftover text on this agent's prompt into this box so queued messages can be delivered"
   },
   "idePanel": {
     "workspace": "{{name}}'s workspace",
@@ -1599,7 +1605,38 @@
     "copyPath": "copy path",
     "saveTitle": "Save (Cmd/Ctrl+S)",
     "saved": "saved",
-    "save": "save"
+    "save": "save",
+    "diffFailed": "diff failed",
+    "noWorkspaceTitle": "No workspace available.",
+    "noWorkspaceHint": "Spawn an agent first — the IDE opens on its working directory.",
+    "nothingOpen": "nothing open",
+    "nothingOpenHint": "Pick a file from the tree to edit, or a changed file to diff.",
+    "loadingEditor": "loading editor…",
+    "copyPathTitle": "Copy absolute path",
+    "saveError": "err",
+    "shortcuts": {
+      "find": "find in file",
+      "replace": "replace",
+      "palette": "command palette",
+      "line": "go to line",
+      "symbol": "go to symbol"
+    },
+    "godBadge": "god"
+  },
+  "terminal": {
+    "livePty": "live · pty {{id}}",
+    "livePipe": "live · pipe-pane",
+    "deadNoSession": "dead — no live session",
+    "zoomOut": "Zoom out (Cmd -)",
+    "zoomReset": "Reset zoom (Cmd 0)",
+    "zoomIn": "Zoom in (Cmd +)",
+    "killedOom": "killed: out of memory (code {{code}}{{signal}})",
+    "exited": "process exited (code {{code}}{{signal}})",
+    "signal": ", signal {{signal}}",
+    "resuming": "resuming existing session"
+  },
+  "completionToast": {
+    "completed": "completed"
   },
   "gitPanes": {
     "jumpConfirm": "Jump the repo to {{sha}} (\"{{subject}}\")?\n\nThis detaches HEAD. Blocked automatically if the tree is dirty or an agent is mid-run.",
