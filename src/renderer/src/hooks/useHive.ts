@@ -31,6 +31,7 @@ import {
   takeLateSubmitted,
   peekTerminalTail,
   terminalPromptBlock,
+  terminalAutomationBlockFor,
   markAutomationPending
 } from '@/components/terminalPool';
 import { canDeliverToAgent, deliverVerified, checkPrecondition, isLateSubmitted, submitBootPrompts, bootSubmitAttempts, type BootPrompt } from './queueDelivery';
@@ -65,6 +66,10 @@ const BOOT_GRACE_MS = 35_000;
 // submitToPty then throws) can't loop.
 const GOD_BOOT_RETRY_MS = 3_000;
 const GOD_BOOT_SUBMIT_ATTEMPTS = bootSubmitAttempts(GOD_BOOT_RETRY_MS);
+// t-593f: if a boot prompt is STILL held as an unsettled draft this long after the boot
+// chain finished (its Enter was absorbed and its text still sits in a readable box, so the
+// screen never settles it), log 'god-boot-draft-stuck' so a stalled god can't pass for idle.
+const GOD_BOOT_STUCK_MS = 60_000;
 // Delay before typing a one-time TUI protocol seed into a fresh worker (3b) —
 // long enough for the TUI to finish painting and surface any permission prompt.
 // submitToPty additionally waits for the terminal's readiness handshake.
@@ -153,7 +158,7 @@ const lastPromptSubmitAt = new Map<string, number>();
 /** t-591b: a queue delivery event for log.jsonl. Best-effort: logging never blocks
  *  or breaks a delivery. */
 function logDelivery(ev: {
-  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked';
+  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'god-boot-draft-stuck';
   agentId: string;
   messageId?: string;
   nudge?: boolean;
@@ -174,7 +179,15 @@ function submitToPty(
   /** t-591b: the agent whose UserPromptSubmit proves the Enter submitted. Given
    *  (and the text is verifiable, see shouldVerifySubmit): a missing submit is
    *  retried with the Enter alone and reported as 'unsubmitted'. */
-  verifyAgentId?: string
+  verifyAgentId?: string,
+  /** t-593f: verify even a SLASH command — used ONLY for god's own boot /remote-control,
+   *  never for slash commands globally (god's decision A). It rides typeAndSubmit's
+   *  menu-guarded Enter retry: the retry fires only while the box still shows OUR slash,
+   *  and the t-591c blocker refuses the Enter under any menu. A slash fires no
+   *  UserPromptSubmit hook, so a real success is reported 'unsubmitted' — the caller
+   *  logs that as unverifiable-slash, not a failure, and the readable-empty screen
+   *  settles the draft on its own. */
+  verifySlash = false
 ): Promise<SubmitResult> {
   const prev = writeChains.get(ptyId) ?? Promise.resolve();
   const next = prev.catch(() => { /* a failed prior write must not stall the chain */ }).then(async (): Promise<SubmitResult> => {
@@ -197,7 +210,8 @@ function submitToPty(
     // the Enter it waits for this agent's UserPromptSubmit and, without one,
     // re-sends the Enter alone (never the text) before reporting 'unsubmitted'.
     const since = Date.now();
-    const verify = verifyAgentId !== undefined && shouldVerifySubmit(provider, text);
+    const verify = verifyAgentId !== undefined
+      && (shouldVerifySubmit(provider, text) || (verifySlash && provider === 'claude' && text.trim() !== ''));
     const result = await typeAndSubmit({
       write: (data) => window.cth.writePty(ptyId, data),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -442,6 +456,7 @@ export function useHive(config: HarnessConfig | null): void {
   useEffect(() => {
     if (!config?.onboardingComplete || !config.harnessHome) return;
     let cancelled = false;
+    let stuckTimer: ReturnType<typeof setTimeout> | undefined; // t-593f: the god-boot-draft-stuck check
     useStore.getState().setGodStatus('booting');
     const t = setTimeout(async () => {
       if (cancelled) return;
@@ -528,7 +543,11 @@ export function useHive(config: HarnessConfig | null): void {
           // settleMs pauses ~1.5s after /remote-control before the next prompt.
           const remoteCommand = remoteControlCommandForProvider(godProvider, godName);
           const bootPrompts: BootPrompt[] = [];
-          if (remoteCommand) bootPrompts.push({ text: remoteCommand, settleMs: REMOTE_CONTROL_SETTLE_MS });
+          // t-593f (god's decision A): /remote-control is verified even though it is a slash
+          // command — ONLY here, in the boot chain — so an absorbed Enter is retried (the
+          // retry rides typeAndSubmit's menu-guarded loop: it fires only while the box shows
+          // our own slash, and the t-591c blocker refuses under any menu).
+          if (remoteCommand) bootPrompts.push({ text: remoteCommand, settleMs: REMOTE_CONTROL_SETTLE_MS, verifySlash: true });
           if (!resumedGod) {
             if (res.seedPrompt) bootPrompts.push({ text: res.seedPrompt });
             bootPrompts.push({ text: INITIAL_GOD_PROMPT });
@@ -538,20 +557,31 @@ export function useHive(config: HarnessConfig | null): void {
           // re-sends each — in order, once it actually lands — until pty.ts's restarter has
           // cleared the dialog, so a boot that raced it does not leave god without Remote
           // Control (or, when fresh, its orientation). Serialized via writeChains as before.
+          let heldBootText = ''; // t-593f: the last boot prompt left held as a draft, if any
           await submitBootPrompts(
             bootPrompts,
             async (p) => {
-              // t-593f: verify the boot prompts (verifyAgentId = GOD_ID). A non-slash boot
-              // prompt (the seed, the orientation) whose Enter is absorbed by a just-restarted
-              // claude is now re-sent (Enter alone) and reported 'submitted'/'unsubmitted'
-              // instead of a blind 'unverified'.
-              const r = await submitToPty(GOD_PTY, p.text, godProvider, p.settleMs, GOD_ID);
-              // t-593f: anything NOT verified-submitted (the slash /remote-control, or an
-              // absorbed Enter) is held as an automation DRAFT — never a time-expiring pending
-              // — so the queue drain can never glue an inbox nudge onto the line it still
-              // occupies. A UserPromptSubmit hook, or the readable-empty screen-settle
-              // (t-591b), clears it once the prompt is actually taken.
-              if (r.outcome !== 'submitted') markAutomationDraft(GOD_PTY);
+              // t-593f: verify the boot prompts (GOD_ID; /remote-control via verifySlash), so a
+              // prompt whose Enter is absorbed by a just-restarted claude is retried and
+              // reported instead of a blind 'unverified'.
+              const r = await submitToPty(GOD_PTY, p.text, godProvider, p.settleMs, GOD_ID, p.verifySlash);
+              // t-593f: a boot prompt not verified-submitted (and NOT a dialog that refused it
+              // with NOTHING typed — Kelly's nit, mirroring submitToPty's own exclusion) is held
+              // as an automation DRAFT — never a time-expiring pending — so the queue drain can
+              // never glue a nudge onto the line it still occupies. A UserPromptSubmit hook, or
+              // the readable-empty screen-settle (t-591b), clears it once the prompt is taken.
+              if (r.outcome !== 'submitted' && !(r.outcome === 'blocked' && !r.typed)) {
+                markAutomationDraft(GOD_PTY);
+                heldBootText = p.text;
+              } else if (r.outcome === 'submitted') {
+                heldBootText = '';
+              }
+              // t-593f: a VERIFIED slash (our own /remote-control) fires no UserPromptSubmit
+              // hook, so a real success is reported 'unsubmitted'. Log the REASON so nobody
+              // reads it as a failure; the readable-empty screen settles the draft on its own.
+              if (p.verifySlash && r.outcome === 'unsubmitted') {
+                logDelivery({ kind: 'deliver-unsubmitted', agentId: GOD_ID, chars: p.text.length, outcome: 'unsubmitted', reason: 'unverifiable-slash' });
+              }
               return r;
             },
             {
@@ -561,11 +591,26 @@ export function useHive(config: HarnessConfig | null): void {
               cancelled: () => cancelled
             }
           );
+          // t-593f visibility (god + Kelly): if a boot prompt is STILL held as a draft,
+          // schedule a check — GOD_BOOT_STUCK_MS later, if it is still an unsettled draft (its
+          // text never left a readable box, so the screen never settled it), log
+          // 'god-boot-draft-stuck' so a stalled god can never pass for idle. The composer's
+          // draft affordance is already raised by the held draft.
+          if (!cancelled && heldBootText !== '' && terminalAutomationBlockFor(GOD_PTY) === 'draft') {
+            const stuckText = heldBootText;
+            stuckTimer = setTimeout(() => {
+              if (cancelled || terminalAutomationBlockFor(GOD_PTY) !== 'draft') return;
+              logDelivery({
+                kind: 'god-boot-draft-stuck', agentId: GOD_ID, chars: stuckText.length,
+                reason: `${stuckText.slice(0, 60)} (stuck ${Math.round(GOD_BOOT_STUCK_MS / 1000)}s)`
+              });
+            }, GOD_BOOT_STUCK_MS);
+          }
         } catch { /* PTY may have died during startup */ }
         finally { bootGraceUntil.current[GOD_ID] = 0; }
       })();
     }, 1200);
-    return () => { cancelled = true; clearTimeout(t); };
+    return () => { cancelled = true; clearTimeout(t); if (stuckTimer) clearTimeout(stuckTimer); };
   }, [config?.onboardingComplete, config?.harnessHome]);
 
   // t-591b: the main-process watchdog left a nudge on this prompt unsubmitted. Mark

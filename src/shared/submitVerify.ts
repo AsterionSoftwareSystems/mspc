@@ -226,7 +226,7 @@ export async function typeAndSubmit(
   return { outcome: 'unsubmitted', enters };
 }
 
-export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked';
+export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'god-boot-draft-stuck';
 export type DeliveryPath = 'renderer' | 'watchdog';
 
 /** One log.jsonl delivery event. Never the message text: its length and whether it
@@ -246,7 +246,7 @@ export interface DeliveryLogEvent {
   reason?: string;
 }
 
-const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked']);
+const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'god-boot-draft-stuck']);
 const OUTCOMES: ReadonlySet<string> = new Set(['submitted', 'unsubmitted', 'unverified', 'blocked']);
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,120}$/;
 

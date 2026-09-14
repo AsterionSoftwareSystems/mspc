@@ -28,6 +28,7 @@ const G = loadTs('src/shared/claudeConfigGuard.ts');
 const RS = loadTs('src/main/configErrorRestart.ts');
 // t-593f: the automation-draft lifecycle the boot chain now holds a boot prompt with.
 const AD = loadTs('src/renderer/src/components/automationDraft.ts');
+const SV = loadTs('src/shared/submitVerify.ts');
 
 const noSleep = async () => {};
 const opts = (over = {}) => ({ attempts: 25, retryMs: 1, sleep: noSleep, cancelled: () => false, ...over });
@@ -182,16 +183,17 @@ test('t593b: a submit that throws (the restarter gave up and the pty died) propa
 
 test('t593b wiring: the god boot chain builds the ordered prompt list and drives it through submitBootPrompts', () => {
   const hive = code('src/renderer/src/hooks/useHive.ts');
-  // /remote-control always; the seed and orientation only on a FRESH (non-resumed) god.
-  assert.match(hive, /if \(remoteCommand\) bootPrompts\.push\(\{ text: remoteCommand, settleMs: REMOTE_CONTROL_SETTLE_MS \}\);/);
+  // /remote-control always (and, t-593f, verified even though it is a slash: verifySlash);
+  // the seed and orientation only on a FRESH (non-resumed) god.
+  assert.match(hive, /if \(remoteCommand\) bootPrompts\.push\(\{ text: remoteCommand, settleMs: REMOTE_CONTROL_SETTLE_MS, verifySlash: true \}\);/);
   assert.match(hive, /if \(!resumedGod\) \{\s*if \(res\.seedPrompt\) bootPrompts\.push\(\{ text: res\.seedPrompt \}\);\s*bootPrompts\.push\(\{ text: INITIAL_GOD_PROMPT \}\);/);
   assert.match(hive, /await submitBootPrompts\(\s*bootPrompts,\s*async \(p\) => \{/);
-  // t-593f: the boot prompts are VERIFIED (GOD_ID), so a non-slash prompt whose Enter is
-  // absorbed is retried rather than reported a blind 'unverified'.
-  assert.match(hive, /submitToPty\(GOD_PTY, p\.text, godProvider, p\.settleMs, GOD_ID\)/);
-  // t-593f: a boot prompt not confirmed submitted is held as an automation DRAFT (never a
-  // time-expiring pending), so the drain can't glue a nudge onto the line it still occupies.
-  assert.match(hive, /if \(r\.outcome !== 'submitted'\) markAutomationDraft\(GOD_PTY\);/);
+  // t-593f: the boot prompts are VERIFIED (GOD_ID; /remote-control via p.verifySlash), so a
+  // prompt whose Enter is absorbed is retried rather than reported a blind 'unverified'.
+  assert.match(hive, /submitToPty\(GOD_PTY, p\.text, godProvider, p\.settleMs, GOD_ID, p\.verifySlash\)/);
+  // t-593f: a boot prompt not confirmed submitted (and NOT a dialog that refused it with
+  // NOTHING typed — Kelly's nit) is held as an automation DRAFT.
+  assert.match(hive, /if \(r\.outcome !== 'submitted' && !\(r\.outcome === 'blocked' && !r\.typed\)\) \{\s*markAutomationDraft\(GOD_PTY\);/);
   assert.match(hive, /cancelled: \(\) => cancelled/);
   // The old fire-and-forget awaits that ignored the 'blocked' outcome are gone.
   assert.doesNotMatch(hive, /await submitToPty\(GOD_PTY, INITIAL_GOD_PROMPT, godProvider\)/);
@@ -234,4 +236,44 @@ test('t-593f: with no hook, a readable-empty box settles the boot draft (the res
   AD.markDraft(g2);
   AD.settleDraftIfScreenTookIt(g2, null, false);
   assert.equal(g2.automationDraft, true, 'an unreadable booting screen keeps the draft held');
+});
+
+// ── t-593f Bug 1 (god's decision A + Kelly's nit + the visibility signal) ───────
+
+test('t-593f (A): the boot chain verifies /remote-control (verifySlash), but slash is NOT verified globally', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  // submitToPty gains a verifySlash param (default off); the boot chain sets it true only for
+  // /remote-control, and the verify condition ORs it in — scoped to the boot, not slash-wide.
+  assert.match(hive, /verifySlash = false/);
+  assert.match(hive, /verifyAgentId !== undefined\s*&& \(shouldVerifySubmit\(provider, text\) \|\| \(verifySlash && provider === 'claude' && text\.trim\(\) !== ''\)\)/);
+  // GLOBALLY a slash command is still NOT verified — the scoping is real (shouldVerifySubmit
+  // is untouched), so /clear, /compact, etc. keep their measured non-verified path.
+  assert.equal(SV.shouldVerifySubmit('claude', '/remote-control Michael'), false);
+  assert.equal(SV.shouldVerifySubmit('claude', '/clear'), false);
+  assert.equal(SV.shouldVerifySubmit('claude', 'a normal nudge'), true);
+});
+
+test('t-593f (A): a verified slash that comes back unsubmitted is logged as "unverifiable-slash", not a failure', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(hive, /if \(p\.verifySlash && r\.outcome === 'unsubmitted'\) \{[\s\S]*?reason: 'unverifiable-slash'/);
+});
+
+test('t-593f (1): a blocked prompt with NOTHING typed does not mark a draft (Kelly\'s nit)', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(hive, /!\(r\.outcome === 'blocked' && !r\.typed\)/);
+});
+
+test('t-593f (2): a boot draft still held after GOD_BOOT_STUCK_MS logs god-boot-draft-stuck (a stall can never pass for idle)', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(hive, /const GOD_BOOT_STUCK_MS = 60_000;/);
+  // the check only fires while the draft is genuinely still held…
+  assert.match(hive, /terminalAutomationBlockFor\(GOD_PTY\) === 'draft'/);
+  assert.match(hive, /stuckTimer = setTimeout\(\(\) => \{[\s\S]*?kind: 'god-boot-draft-stuck'/);
+  // …and the timer is cleared on unmount, so a re-render can't leak it.
+  assert.match(hive, /if \(stuckTimer\) clearTimeout\(stuckTimer\);/);
+  // the new kind passes sanitizeDeliveryLog through to log.jsonl (agent + text prefix + seconds).
+  const ev = SV.sanitizeDeliveryLog({ kind: 'god-boot-draft-stuck', agentId: 'god', chars: 27, reason: '/remote-control (stuck 60s)' }, 'renderer');
+  assert.ok(ev && ev.kind === 'god-boot-draft-stuck', 'the log kind is accepted');
+  assert.equal(ev.agentId, 'god');
+  assert.equal(ev.reason, '/remote-control (stuck 60s)');
 });

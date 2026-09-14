@@ -130,7 +130,7 @@ export async function checkPrecondition(
 
 /** One of god's boot prompts: the text and, optionally, the settle to pass after it
  *  (the ~1.5 s pause the /remote-control step wants before the next prompt). */
-export interface BootPrompt { text: string; settleMs?: number }
+export interface BootPrompt { text: string; settleMs?: number; verifySlash?: boolean }
 
 /** The part of a submit's SubmitResult this helper reacts to. */
 export interface BootSubmitResult { outcome: string; typed?: boolean }
