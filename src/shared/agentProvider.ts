@@ -231,9 +231,10 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     autoFlag: '--permission-mode bypassPermissions',
     hiveAware: true,
     canReceiveInbox: true,
-    // Longest-context Claude variant — matches the "give Michael a bigger model"
-    // advisory and the Recommended tag on the orchestrator picker.
-    recommendedOrchestratorModel: 'claude-opus-4-8[1m]',
+    // t-454 (Nicolás): Opus 5, the flagship, 1M context (the catalog's 'Opus 5 · 1M') —
+    // matches the "give Michael a bigger model" advisory and the Recommended tag on the
+    // orchestrator picker.
+    recommendedOrchestratorModel: 'claude-opus-5',
     resumeFlag: '--resume',
     // Official Claude Code install (npm global). Used by the missing-CLI auto-install.
     installCommand: 'npm install -g @anthropic-ai/claude-code',
