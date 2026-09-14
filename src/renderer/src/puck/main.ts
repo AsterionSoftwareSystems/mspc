@@ -1,6 +1,7 @@
 /**
  * t-589 — the Stapler puck's renderer. Plain DOM, no framework: a small face you
- * can drag (by its rim) and click (on its face) to open a ring of four actions.
+ * can drag by any part of it but its centre (t-598), and click on that centre to
+ * open a ring of four actions.
  *
  *   mic     click to record, click again (the face or the mic) to send: the bytes go
  *           to main, which transcribes them and queues the text for Michael
@@ -74,8 +75,15 @@ window.addEventListener('keydown', (e) => {
   else if (mode === 'idle') void setOpen(false);
 });
 
-void window.stapler.hello().then((h: { godName: string; copy: PuckCopy | null }) => {
+void window.stapler.hello().then((h: { godName: string; copy: PuckCopy | null; lang?: string; dir?: string; placement?: string }) => {
   tr = makeTr(h.copy, h.godName || 'Michael');
+  // t-598: the page takes the language and direction of its words (ar → rtl). Only the
+  // text follows it: the ring is placed with physical offsets and never mirrors.
+  if (h.lang) document.documentElement.lang = h.lang;
+  if (h.dir === 'rtl' || h.dir === 'ltr') document.documentElement.dir = h.dir;
+  // Where the compositor places the window, it grows from its top-left: puck.css then
+  // keeps the face in that corner and opens the ring toward the bottom-right.
+  if (h.placement === 'compositor') stage.dataset.placement = 'compositor';
   label();
 }).catch(() => { /* keep the English fallback */ });
 

@@ -8,6 +8,9 @@
   --puck-green: #2f8f4e;
 }
 
+/* t-598: the whole window moves it — the rim, the yellow, even the transparent corners —
+   and only the small centre of the face (and the ring's buttons) is a click target.
+   On Wayland a window moves only when the compositor starts the move from a drag area. */
 html, body {
   margin: 0;
   height: 100%;
@@ -15,56 +18,64 @@ html, body {
   overflow: hidden;
   user-select: none;
   font: 12px/1.3 "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  -webkit-app-region: drag;
 }
 
 #stapler, .stage { position: absolute; inset: 0; }
 
-/* The rim moves the window; everything clickable opts out. */
 .body {
   position: absolute;
   left: 50%; top: 50%;
   width: 60px; height: 60px;
   margin: -30px 0 0 -30px;
+  box-sizing: border-box;
+  border: 7px solid var(--puck-rim);
   border-radius: 50%;
-  background: var(--puck-rim);
+  background: var(--puck-yellow);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   -webkit-app-region: drag;
   cursor: grab;
+  animation: breathe 4s ease-in-out infinite;
 }
 
+/* The click target: the eyes and the mouth, 28 px across. */
 .face {
   -webkit-app-region: no-drag;
   position: absolute;
-  inset: 7px;
+  left: 50%; top: 50%;
+  width: 28px; height: 28px;
+  margin: -14px 0 0 -14px;
   border: 0;
   border-radius: 50%;
-  background: var(--puck-yellow);
+  background: transparent;
   cursor: pointer;
   padding: 0;
-  animation: breathe 4s ease-in-out infinite;
 }
-.face:focus-visible { outline: 2px solid var(--puck-paper); outline-offset: 2px; }
+.face:hover { background: rgba(26, 19, 32, 0.1); }
+.face:focus-visible { outline: 2px solid var(--puck-ink); outline-offset: 1px; }
 
 .eye {
-  position: absolute; top: 15px;
-  width: 6px; height: 8px;
+  position: absolute; top: 6px;
+  width: 5px; height: 7px;
   border-radius: 3px;
   background: var(--puck-ink);
   animation: blink 5s infinite;
 }
-.eye.l { left: 13px; }
-.eye.r { right: 13px; }
+.eye.l { left: 7px; }
+.eye.r { right: 7px; }
 .mouth {
-  position: absolute; left: 50%; bottom: 11px;
-  width: 12px; height: 5px; margin-left: -6px;
+  position: absolute; left: 50%; bottom: 5px;
+  width: 11px; height: 5px; margin-left: -5.5px;
+  box-sizing: border-box;
   border-bottom: 2px solid var(--puck-ink);
   border-radius: 0 0 8px 8px;
 }
 
-.stage[data-mode="recording"] .face { background: var(--puck-red); animation: pulse 1s ease-in-out infinite; }
+.stage[data-mode="recording"] .body { background: var(--puck-red); animation: pulse 1s ease-in-out infinite; }
 .stage[data-mode="recording"] .eye { background: var(--puck-paper); }
 .stage[data-mode="recording"] .mouth { border-color: var(--puck-paper); }
-.stage[data-mode="busy"] .face { animation: none; opacity: 0.75; cursor: progress; }
+.stage[data-mode="busy"] .body { animation: none; opacity: 0.75; }
+.stage[data-mode="busy"] .face { cursor: progress; }
 .stage[data-result="ok"] .body { box-shadow: 0 0 0 3px var(--puck-green); }
 .stage[data-result="error"] .body { box-shadow: 0 0 0 3px var(--puck-red); }
 
@@ -105,6 +116,17 @@ html, body {
 .stage.open .act-camera { transform: translate(50px, -50px); }
 .stage.open .act-screen { transform: translate(-50px, 50px); }
 .stage.open .act-eye    { transform: translate(50px, 50px); }
+
+/* t-598: where the compositor places the window (Wayland) it grows from its top-left,
+   so the face stays in the 76 px corner it started in and the ring opens as a quarter
+   arc toward the bottom-right, inside the 216 px window. Physical offsets: an rtl page
+   does not mirror it. */
+.stage[data-placement="compositor"] .body { left: 38px; top: 38px; }
+.stage[data-placement="compositor"] .act { left: 38px; top: 38px; }
+.stage[data-placement="compositor"].open .act-mic    { transform: translate(92px, 0); }
+.stage[data-placement="compositor"].open .act-screen { transform: translate(80px, 46px); }
+.stage[data-placement="compositor"].open .act-camera { transform: translate(46px, 80px); }
+.stage[data-placement="compositor"].open .act-eye    { transform: translate(0, 92px); }
 
 /* A short status line, shown only with the ring open (the closed puck is too small). */
 .note {

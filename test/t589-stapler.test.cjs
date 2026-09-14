@@ -208,7 +208,7 @@ test('t589: the puck\'s preload exposes exactly the four puck calls, on the pinn
 
 // ─── main: the window and its calls ─────────────────────────────────────────
 test('t589: the puck window is transparent, frameless, always on top, sandboxed, in its own session', () => {
-  const o = S.puckWindowOptions('/x/preload/stapler.js', { x: 1, y: 2, width: 76, height: 76 });
+  const o = S.puckWindowOptions('/x/preload/stapler.js', { x: 1, y: 2, width: 76, height: 76 }, { placement: 'app', platform: 'linux' });
   assert.equal(o.transparent, true);
   assert.equal(o.frame, false);
   assert.equal(o.alwaysOnTop, true);
@@ -219,7 +219,7 @@ test('t589: the puck window is transparent, frameless, always on top, sandboxed,
   assert.equal(o.webPreferences.partition, 'stapler', 'not the app\'s session, not persisted');
   assert.equal(o.webPreferences.preload, '/x/preload/stapler.js');
   const main = read('src/main/stapler.ts');
-  assert.match(main, /puckWindowOptions\(join\(__dirname, '\.\.\/preload\/stapler\.js'\)/);
+  assert.match(main, /puckWindowOptions\(join\(__dirname, '\.\.\/preload\/stapler\.js'\), initialBounds\(\), \{ placement, platform: process\.platform \}\)/);
   assert.match(main, /setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/);
   assert.match(main, /on\('will-navigate', \(e\) => e\.preventDefault\(\)\)/);
 });
@@ -310,7 +310,8 @@ test('t589 B: the words reach the puck only from an app window, and only as a sm
   }
   const main = read('src/main/stapler.ts');
   assert.match(main, /host\.appWindows\(\)\.some\(\(w\) => !w\.isDestroyed\(\) && w\.webContents === evt\.sender\)/, 'only an app window may set them');
-  assert.match(main, /fromPuck\(evt\) \? \{ godName: host\.godName\(\), copy \} : \{ godName: '', copy: null \}/, 'and only the puck is given them');
+  assert.match(main, /fromPuck\(evt\) \? helloForPuck\(\) : \{ godName: '', copy: null \}/, 'and only the puck is given them');
+  assert.match(main, /return \{ godName: host\.godName\(\), copy, lang, dir, placement \};/);
   assert.match(read('src/preload/index.ts'), new RegExp(`ipcRenderer\\.send\\('${S.STAPLER_COPY_CHANNEL}'`));
   assert.match(read('src/renderer/src/stapler/useStaplerInbox.ts'), /i18n\.on\('languageChanged', sendCopy\)/, 'a language change re-sends them');
 });

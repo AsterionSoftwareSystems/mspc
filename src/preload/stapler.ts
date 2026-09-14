@@ -14,8 +14,9 @@ export interface PuckResult { ok: boolean; code?: string; error?: string; text?:
 
 const stapler = {
   /** Who the messages go to, and the puck's words in the user's language (null until
-   *  an app window has sent them; the puck then uses its English fallback). */
-  hello: (): Promise<{ godName: string; copy: Record<string, string> | null }> => ipcRenderer.invoke('stapler:hello'),
+   *  an app window has sent them; the puck then uses its English fallback), the page's
+   *  lang/dir for those words, and who places its window (t-598). */
+  hello: (): Promise<{ godName: string; copy: Record<string, string> | null; lang?: string; dir?: 'ltr' | 'rtl'; placement?: 'app' | 'compositor' }> => ipcRenderer.invoke('stapler:hello'),
   /** Dictation bytes → main transcribes them and queues the text for Michael. */
   transcribe: (arg: { audio: ArrayBuffer; mimeType: string }): Promise<PuckResult> => ipcRenderer.invoke('stapler:transcribe', arg),
   /** Main captures the display under the puck and sends it to Michael. */

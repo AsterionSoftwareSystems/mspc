@@ -131,17 +131,95 @@ export function pickMichael<A extends { id: string; isGod?: boolean }>(agents: r
 }
 
 /**
+ * t-598 — who places the puck's window. 'app': the app can put it somewhere and read
+ * where it is (Windows, macOS, X11) — the saved spot is honoured and the ring opens
+ * around the puck's centre. 'compositor': a native Wayland window (KDE Plasma, GNOME…),
+ * whose position only the compositor sets and which the app cannot even read
+ * (screenX/Y are 0 there, t598-puck-diag-dwight.md): nothing is saved or re-centred,
+ * and the ring opens toward the bottom-right, the one way a window grows there (its
+ * top-left stays put). Electron ≥ 38 picks Wayland on its own under a Wayland session
+ * (`--ozone-platform-hint=auto`); a forced `--ozone-platform` / hint wins.
+ */
+export type PuckPlacement = 'app' | 'compositor';
+
+export function puckPlacement(
+  platform: string,
+  env: Record<string, string | undefined>,
+  switches: { ozonePlatform?: string; ozonePlatformHint?: string } = {}
+): PuckPlacement {
+  if (platform !== 'linux') return 'app';
+  const forced = switches.ozonePlatform || '';
+  if (forced) return forced === 'wayland' ? 'compositor' : 'app';
+  const hint = switches.ozonePlatformHint || env.ELECTRON_OZONE_PLATFORM_HINT || 'auto';
+  if (hint === 'wayland') return 'compositor';
+  if (hint !== 'auto') return 'app';
+  return env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === 'wayland' ? 'compositor' : 'app';
+}
+
+/**
+ * t-598 — the size and spot for the ring open or closed. Where the app places windows,
+ * the window grows around the puck's centre (`bounds`). Where the compositor does, no
+ * position is set at all (`bounds: null`, only a size): the window keeps its top-left
+ * and puck.css's compositor layout keeps the face in that corner.
+ */
+export function puckResize(current: Rect, expanded: boolean, placement: PuckPlacement): { size: number; bounds: Rect | null } {
+  const size = expanded ? PUCK_EXPANDED : PUCK_COLLAPSED;
+  return { size, bounds: placement === 'app' ? resizeAroundCenter(current, size) : null };
+}
+
+/** The app's right-to-left languages — the same set as LANGUAGES' `dir: 'rtl'`
+ *  (src/renderer/src/i18n/index.ts; a test pins them equal). */
+export const PUCK_RTL_LANGUAGES: ReadonlySet<string> = new Set(['ar']);
+
+/** t-598 — `lang` and `dir` for the puck's page, from the language its words are in. */
+export function puckDocumentLocale(lng: unknown): { lang: string; dir: 'ltr' | 'rtl' } {
+  const lang = typeof lng === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lng) ? lng : 'en';
+  return { lang, dir: PUCK_RTL_LANGUAGES.has(lang) ? 'rtl' : 'ltr' };
+}
+
+/**
+ * t-598 — the tray icon, drawn here (no image file to ship): the puck's yellow face
+ * with its dark rim on a transparent square, as BGRA pixels for
+ * nativeImage.createFromBitmap.
+ */
+export function puckTrayBitmap(size = 32): Uint8Array {
+  const px = new Uint8Array(size * size * 4);
+  const c = (size - 1) / 2;
+  const outer = size / 2 - 0.5;
+  const rim = Math.max(2, Math.round(size / 9));
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - c, y - c);
+      if (d > outer) continue;
+      const [r, g, b] = d > outer - rim ? [0x3a, 0x2a, 0x12] : [0xf5, 0xc5, 0x42];
+      const i = (y * size + x) * 4;
+      px[i] = b; px[i + 1] = g; px[i + 2] = r; px[i + 3] = 0xff;
+    }
+  }
+  return px;
+}
+
+/**
  * The puck window's options. Plain data (no `electron` import) so the real-Electron
  * test builds its window from the SAME object main does.
+ *
+ * t-598: `focusable: false` — clicking the puck no longer makes it the active window,
+ * so the desktop's shortcuts (maximize…) keep going to the window the user was in.
+ * Except on X11: Electron documents that on Linux a non-focusable window "stops
+ * interacting with the window manager", and on X11 the window manager is what runs an
+ * app-region drag (not checkable on this machine: X11 Electron crashes here), so X11
+ * keeps today's behaviour. Where the compositor places windows, no x/y is passed.
  */
-export function puckWindowOptions(preload: string, bounds: Rect) {
+export function puckWindowOptions(preload: string, bounds: Rect, where: { placement: PuckPlacement; platform: string }) {
+  const at = where.placement === 'compositor' ? { width: bounds.width, height: bounds.height } : { ...bounds };
   return {
-    ...bounds,
+    ...at,
     title: 'Stapler',
     transparent: true,
     frame: false,
     resizable: false,
     movable: true,
+    focusable: where.platform === 'linux' && where.placement === 'app',
     minimizable: false,
     maximizable: false,
     fullscreenable: false,

@@ -12,19 +12,22 @@
  *     app window whose roster holds Michael to enqueue it (useStaplerInbox.ts), so
  *     it is delivered when he is idle, like anything the human types to him.
  *
- * Platform limits (not faked): Wayland compositors decide window placement and
- * stacking, so there the saved position and always-on-top are best-effort, and the
- * screenshot goes through the desktop portal's own picker.
+ * Platform limits (not faked, t-598): Wayland compositors decide window placement and
+ * stacking (puckPlacement → 'compositor'). There the app neither sets nor saves the
+ * puck's position, the ring opens toward the bottom-right instead of around the
+ * centre, always-on-top is not the app's to ask — so a tray icon brings a covered puck
+ * back — and the screenshot goes through the desktop portal's own picker.
  */
-import { app, BrowserWindow, desktopCapturer, ipcMain, screen, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { app, BrowserWindow, desktopCapturer, ipcMain, Menu, nativeImage, screen, Tray, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readConfig, onConfigWritten } from './config';
 import { transcribeWithGroq } from './freeflow';
+import { currentMainLanguage } from './i18n';
 import {
   STAPLER_PUCK_CHANNELS as CH, STAPLER_DELIVER_CHANNEL, STAPLER_DELIVERED_CHANNEL, STAPLER_COPY_CHANNEL, sanitizeCopy, type PuckCopy,
-  PUCK_COLLAPSED, PUCK_EXPANDED, allowPuckPermission, clampToArea, defaultPuckBounds,
-  puckWindowOptions, readSavedBounds, resizeAroundCenter
+  PUCK_COLLAPSED, allowPuckPermission, clampToArea, defaultPuckBounds, puckDocumentLocale, puckPlacement, puckResize,
+  puckTrayBitmap, puckWindowOptions, readSavedBounds, resizeAroundCenter
 } from '../shared/stapler';
 import { dictateToMichael, screenshotToMichael } from './staplerCore';
 
@@ -55,6 +58,12 @@ export function initStapler(host: StaplerHost): void {
   const staplerOn = (): boolean => readConfig().staplerEnabled === true;
   const fromPuck = (evt: IpcMainInvokeEvent): boolean => !!puck && !puck.isDestroyed() && evt.sender === puck.webContents;
   const appWindowOpen = (): boolean => host.appWindows().some((w) => !w.isDestroyed());
+  // t-598: who places the puck's window decides its focus, whether its spot is saved,
+  // and how the ring opens (shared/stapler.ts puckPlacement).
+  const placement = puckPlacement(process.platform, process.env, {
+    ozonePlatform: app.commandLine.getSwitchValue('ozone-platform'),
+    ozonePlatformHint: app.commandLine.getSwitchValue('ozone-platform-hint')
+  });
 
   // ─── Delivery to Michael (through an app window's composer queue) ──────────
   let seq = 0;
@@ -97,6 +106,18 @@ export function initStapler(host: StaplerHost): void {
     if (!next || JSON.stringify(next) === JSON.stringify(copy)) return;
     copy = next;
     if (puck && !puck.isDestroyed()) puck.webContents.reload();
+    refreshTray();
+  });
+
+  // The page's lang/dir follow the language main answers in, which the renderer tells
+  // main over app:setLanguage (index.ts) just before it sends the new words. Should that
+  // order ever flip, this reloads the puck once more — only if its page still has the
+  // old language.
+  let servedLang = '';
+  ipcMain.on('app:setLanguage', () => {
+    setTimeout(() => {
+      if (puck && !puck.isDestroyed() && servedLang && servedLang !== puckDocumentLocale(currentMainLanguage()).lang) puck.webContents.reload();
+    }, 500);
   });
 
   // ─── The puck window ───────────────────────────────────────────────────────
@@ -113,7 +134,7 @@ export function initStapler(host: StaplerHost): void {
     creating = true;
     let win: BrowserWindow;
     try {
-      win = new BrowserWindow(puckWindowOptions(join(__dirname, '../preload/stapler.js'), initialBounds()));
+      win = new BrowserWindow(puckWindowOptions(join(__dirname, '../preload/stapler.js'), initialBounds(), { placement, platform: process.platform }));
     } finally { creating = false; }
     puck = win;
     expanded = false;
@@ -134,8 +155,10 @@ export function initStapler(host: StaplerHost): void {
     win.webContents.on('will-navigate', (e) => e.preventDefault());
 
     // The saved spot is the puck's CENTRE at rest, whether or not the ring is open.
+    // Only where the app places windows: under a compositor the position it reads back
+    // is not where the puck is (0,0 on KDE Wayland), and it would not be honoured anyway.
     let saveTimer: ReturnType<typeof setTimeout> | null = null;
-    win.on('moved', () => {
+    if (placement === 'app') win.on('moved', () => {
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         if (win.isDestroyed()) return;
@@ -149,8 +172,42 @@ export function initStapler(host: StaplerHost): void {
     else void win.loadFile(join(__dirname, '../renderer/puck.html'));
   };
 
+  // ─── The way back (t-598) ─────────────────────────────────────────────────
+  // Where always-on-top is not the app's to ask (Wayland), a window that is raised or
+  // maximised covers the puck, and the puck is in no taskbar or Alt-Tab. A tray icon,
+  // there as long as the puck is wanted, brings it back: hiding and showing it again
+  // (inactive, so no focus is taken) puts it above the other windows; a closed puck is
+  // made again. Without a tray, turning the Stapler off and on in Settings does the same.
+  let tray: Tray | null = null;
+  const trayLabel = (): string => copy?.face || 'Stapler';
+  const bringBack = (): void => {
+    if (!staplerOn() || !appWindowOpen()) return;
+    if (!puck || puck.isDestroyed()) { create(); return; }
+    puck.hide();
+    puck.showInactive();
+    puck.moveTop();
+  };
+  function refreshTray(): void {
+    if (!tray || tray.isDestroyed()) return;
+    tray.setToolTip(trayLabel());
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: trayLabel(), click: bringBack }]));
+  }
+  const syncTray = (want: boolean): void => {
+    if (want && (!tray || tray.isDestroyed())) {
+      try {
+        tray = new Tray(nativeImage.createFromBitmap(Buffer.from(puckTrayBitmap(32)), { width: 32, height: 32 }));
+        tray.on('click', bringBack);
+        refreshTray();
+      } catch { tray = null; /* no tray on this desktop: the Settings toggle remains */ }
+    } else if (!want && tray && !tray.isDestroyed()) {
+      tray.destroy();
+      tray = null;
+    }
+  };
+
   const sync = (): void => {
     const want = staplerOn() && appWindowOpen();
+    syncTray(want);
     if (want && (!puck || puck.isDestroyed())) create();
     else if (!want && puck && !puck.isDestroyed()) puck.close();
   };
@@ -165,7 +222,12 @@ export function initStapler(host: StaplerHost): void {
   });
 
   // ─── The puck's four calls ─────────────────────────────────────────────────
-  ipcMain.handle(CH.hello, (evt) => (fromPuck(evt) ? { godName: host.godName(), copy } : { godName: '', copy: null }));
+  const helloForPuck = () => {
+    const { lang, dir } = puckDocumentLocale(currentMainLanguage());
+    servedLang = lang;
+    return { godName: host.godName(), copy, lang, dir, placement };
+  };
+  ipcMain.handle(CH.hello, (evt) => (fromPuck(evt) ? helloForPuck() : { godName: '', copy: null }));
 
   ipcMain.handle(CH.transcribe, async (evt, arg: unknown) => {
     if (!fromPuck(evt)) return { ok: false, error: 'not the Stapler' };
@@ -188,9 +250,13 @@ export function initStapler(host: StaplerHost): void {
   ipcMain.handle(CH.setExpanded, (evt, value: unknown) => {
     if (!fromPuck(evt) || typeof value !== 'boolean' || !puck || value === expanded) return;
     expanded = value;
+    // Around the puck's centre where the app places windows; under a compositor only the
+    // size changes (no position is set: it would be ignored, t-598).
+    const next = puckResize(puck.getBounds(), value, placement);
     // A non-resizable window refuses a new size on some platforms: lift it for the call.
     puck.setResizable(true);
-    puck.setBounds(resizeAroundCenter(puck.getBounds(), value ? PUCK_EXPANDED : PUCK_COLLAPSED));
+    if (next.bounds) puck.setBounds(next.bounds);
+    else puck.setSize(next.size, next.size);
     puck.setResizable(false);
   });
 
