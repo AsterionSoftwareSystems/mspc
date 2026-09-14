@@ -253,7 +253,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `slackHeldLostOne` / `slackHeldLostMany` (like heldOne/heldMany) — one key out, two in (+1).
   // 2465 → 2472, 81 → 82 sections (t-590n S15): the theme picker's show titles, `themeTitles` (+7).
   // 2472 → 2473 (t-392): mainUi.degradedUnknownEvents, the runtime 'all Unknown' degraded notice (+1).
-  assert.equal(EN_KEYS.length, 2473, 'the key count is pinned so a silent gain or loss is visible');
+  // 2473 → 2475 (t-562m): the locked screen names a hive whose services failed to start, `hivePicker.bootstrapFailedTitle` / `bootstrapFailed`.
+  assert.equal(EN_KEYS.length, 2475, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 82, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

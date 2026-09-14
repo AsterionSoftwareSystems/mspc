@@ -10,6 +10,7 @@ import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup'
 import { installQuitSignals } from './quitSignals';
 import { createExitLog, installExitLog, platformExitHardPath } from './exitLog';
 import { startStallWatch } from './mainStall';
+import { openHiveGuarded } from './hiveOpen';
 import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
@@ -3761,7 +3762,12 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
   if (typeof patch?.orchestratorMaySpawn === 'boolean') hive.setOrchestratorMaySpawn(patch.orchestratorMaySpawn);
   if (!hiveWasEnabled && hive.enabled()) {
     console.log('[hive] harnessHome configured — bootstrapping hive services');
-    try { bootstrapHiveServices(); } catch (e) { console.error('[hive] bootstrap after onboarding:', e); }
+    // t-562m: a refused OR thrown bootstrap used to vanish into the console here. It
+    // still does not block this write (the config is saved either way): the renderer asks
+    // hive:lockStatus right after onboarding and shows the locked screen, and a throw
+    // released any half-taken lock, so its Try again is a real retry.
+    const gate = openHiveServices();
+    if (!gate.ok) console.error('[hive] bootstrap after onboarding refused:', gate.reason === 'error' ? gate.message : gate.reason);
   }
   return next;
 });
@@ -4117,7 +4123,12 @@ ipcMain.handle('hive:startupProbe', () => {
  *  exactly what "Try again" on the locked screen needs, and it is also the FIRST check
  *  the renderer makes (the boot-time attempt at app.whenReady already ran, but this is
  *  what tells the renderer, and what post-relaunch "skip the picker once" waits on). */
-ipcMain.handle('hive:lockStatus', (): HiveOpenGate => bootstrapHiveServices());
+/** t-562m: bootstrapHiveServices, with a THROW turned into a gate the locked screen shows
+ *  (and any half-taken lock released, so its Try again re-runs the whole bootstrap). */
+function openHiveServices(): HiveOpenGate {
+  return openHiveGuarded(bootstrapHiveServices, () => hive.releaseLock(), (e) => console.error('[hive] bootstrap failed:', e));
+}
+ipcMain.handle('hive:lockStatus', (): HiveOpenGate => openHiveServices());
 ipcMain.handle('hive:bootEvent', (_evt, kind: unknown) => {
   if (!isBootEventKind(kind)) return { ok: false };
   try { hive.appendLog({ kind }); } catch { /* hive off */ }

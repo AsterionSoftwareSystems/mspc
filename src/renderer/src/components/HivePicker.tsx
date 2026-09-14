@@ -39,6 +39,8 @@ function holderLine(gate: HiveOpenGate & { ok: false }, t: TFunction): string {
   if (gate.reason === 'legacy-owner') {
     return t('hivePicker.heldLegacy', { app: FORK_NAME, pid: gate.pid });
   }
+  // t-562m: nobody holds it — the hive's services failed to start (the lock was released).
+  if (gate.reason === 'error') return t('hivePicker.bootstrapFailed', { message: gate.message });
   const who = gate.info.isolated ? t('hivePicker.devInstance') : gate.info.appIdentity;
   return t('hivePicker.heldBy', {
     who, version: gate.info.version, pid: gate.info.pid, host: gate.info.hostname,
@@ -133,7 +135,7 @@ export function HivePicker({ config, onOpenCurrent, lockGate, onRetryLock }: Hiv
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Icon name="info" />
                   <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 10, color: 'var(--cth-ink-900)' }}>
-                    {t('hivePicker.lockedTitle')}
+                    {t(locked.reason === 'error' ? 'hivePicker.bootstrapFailedTitle' : 'hivePicker.lockedTitle')}
                   </div>
                 </div>
                 <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>

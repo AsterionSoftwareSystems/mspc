@@ -2276,6 +2276,8 @@
     "introTerm": "configuración de harness",
     "introRest": " es la carpeta donde la app guarda todo lo de un espacio de trabajo: su configuración, tus agentes y su memoria, las tareas, los disparadores y el historial. Cada configuración es independiente, así que podés tener distintos entornos lado a lado. Abrí la que estabas usando, cambiá a otra o empezá una nueva.",
     "lockedTitle": "COLMENA BLOQUEADA",
+    "bootstrapFailedTitle": "LA COLMENA NO ARRANCÓ",
+    "bootstrapFailed": "No se pudieron iniciar los servicios de la colmena: {{message}}. Reintentá o abrí otra colmena.",
     "current": "ACTUAL",
     "recent": "RECIENTES",
     "switchRow": "cambiar →",

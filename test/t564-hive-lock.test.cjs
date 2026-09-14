@@ -451,7 +451,9 @@ test('wiring: bootstrapHiveServices acquires the lock before ensureHive, and is 
 });
 
 test('wiring: hive:lockStatus IPC calls bootstrapHiveServices (not a passive cached read)', () => {
-  assert.match(INDEX, /ipcMain\.handle\('hive:lockStatus', \(\): HiveOpenGate => bootstrapHiveServices\(\)\);/);
+  // t-562m: through openHiveServices, which still calls bootstrapHiveServices every time.
+  assert.match(INDEX, /ipcMain\.handle\('hive:lockStatus', \(\): HiveOpenGate => openHiveServices\(\)\);/);
+  assert.match(INDEX, /return openHiveGuarded\(bootstrapHiveServices, /);
 });
 
 test('wiring: both teardown paths release the lock — normal quit AND changeHome', () => {

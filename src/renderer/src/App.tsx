@@ -397,7 +397,16 @@ export function App() {
 
   if (!config.onboardingComplete) {
     // Just-onboarded users go straight into the hive they set up — skip the picker.
-    return <OnboardingWizard onComplete={(next) => { setConfig(next); setHiveOpened(true); }} />;
+    // t-562m: onboarding bootstraps the hive inside config:update, and a refused or failed
+    // bootstrap was silent. Ask the gate like every other open: not ok → the locked screen
+    // and its Try again; ok → straight into the hive, as before.
+    return <OnboardingWizard onComplete={(next) => {
+      setConfig(next);
+      void window.cth.hiveLockStatus().then((gate) => {
+        if (gate.ok) { setHiveLockGate(null); setHiveOpened(true); }
+        else { setHiveLockGate(gate); setHiveOpened(false); }
+      }).catch(() => setHiveOpened(true));
+    }} />;
   }
 
   // Launch-time hive picker: on reopen, let the user open their current hive,

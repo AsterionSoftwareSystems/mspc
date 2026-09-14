@@ -2276,6 +2276,8 @@
     "introTerm": "harness 配置",
     "introRest": "，就是应用为一个工作区保存一切的文件夹——它的设置、你的智能体及其记忆、任务、触发器和历史。每个配置彼此独立、自成一体，所以你可以并排运行不同的配置。打开你之前在用的那个、切换到另一个，或者新建一个。",
     "lockedTitle": "蜂巢已锁定",
+    "bootstrapFailedTitle": "蜂巢未能启动",
+    "bootstrapFailed": "蜂巢服务未能启动：{{message}}。请重试，或打开另一个蜂巢。",
     "current": "当前",
     "recent": "最近",
     "switchRow": "切换 →",

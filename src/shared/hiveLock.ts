@@ -24,4 +24,6 @@ export interface HiveLockInfo {
 export type HiveOpenGate =
   | { ok: true; reclaimed?: { reason: 'dead' | 'stale-heartbeat' | 'corrupt'; previousPid: number | null } }
   | { ok: false; reason: 'legacy-owner'; pid: number }
-  | { ok: false; reason: 'mspc-owner'; info: HiveLockInfo };
+  | { ok: false; reason: 'mspc-owner'; info: HiveLockInfo }
+  // t-562m: bootstrapping the hive's services THREW (openHiveGuarded); the lock was released.
+  | { ok: false; reason: 'error'; message: string };
