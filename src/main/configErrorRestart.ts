@@ -57,6 +57,9 @@ export interface RestartDeps {
   restart: () => void;
   /** Forget the old screen: the session's output tail and the terminal's rows. */
   clearScreen: () => void;
+  /** t-637: the file stopped claude (its first screen hit), reads OK again (a retry), or the restarter gave up (just
+   *  before the session ends). Main turns these into the floor notice, god's inform and the end state. */
+  onConfigEvent?: (event: 'stuck' | 'ok' | 'gave-up') => void;
   /** A line in the agent's terminal (display only: never written to claude). */
   notice: (text: string) => void;
   log: (e: RestartEvent) => void;
@@ -119,11 +122,13 @@ export class ConfigErrorRestarter {
   private hitScreen(): void {
     this.state = 'waiting';
     this.watch.disarm();
-    if (this.firstKillAt === null) this.firstKillAt = this.now();
+    const first = this.firstKillAt === null;
+    if (first) this.firstKillAt = this.now();
     const config = this.configState();
     this.d.log({ kind: 'agent-spawn-config-error', ptyId: this.d.id, configPath: this.d.configPath, config, attempt: this.attempt });
     const screen = mainT('mainUi.configErrorScreen', { path: this.d.configPath, state: mainT(STATE_KEY[config]), seconds: Math.round(CONFIG_POLL_MS / 1000) });
     this.d.notice(`\r\n\x1b[33m[MSPC] ${screen}\x1b[0m\r\n`);
+    if (first) this.event('stuck'); // t-637
     this.killedPending++;
     try { this.d.killProc(); } catch { /* already gone */ }
     this.timer = this.setTimer(() => this.check(), CONFIG_POLL_MS);
@@ -147,6 +152,7 @@ export class ConfigErrorRestarter {
     if (!configAllowsStart(config)) { this.pollOrGiveUp(config); return; }
     this.d.log({ kind: 'agent-spawn-config-retry', ptyId: this.d.id, configPath: this.d.configPath, config, attempt: this.attempt, waitedMs: this.sinceFirstKill() });
     try { this.d.clearScreen(); } catch { /* best-effort */ }
+    this.event('ok'); // t-637
     this.state = 'watching';
     this.startedAt = this.now();
     this.watch.rearm();
@@ -163,10 +169,15 @@ export class ConfigErrorRestarter {
       const gaveUp = mainT('mainUi.configGaveUp', { path: this.d.configPath, state: mainT(STATE_KEY[config]) });
       this.d.notice(`\r\n\x1b[31m[MSPC] ${gaveUp}\x1b[0m\r\n`);
       this.state = 'done';
+      this.event('gave-up'); // t-637: before the session ends, so main can keep the agent instead of archiving it
       this.d.end();
       return;
     }
     this.timer = this.setTimer(() => this.check(), CONFIG_POLL_MS);
+  }
+
+  private event(e: 'stuck' | 'ok' | 'gave-up'): void {
+    try { this.d.onConfigEvent?.(e); } catch { /* never throw out of the restarter */ }
   }
 
   private sinceFirstKill(): number {

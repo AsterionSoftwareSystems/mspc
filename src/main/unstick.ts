@@ -50,6 +50,9 @@ export interface UnstickDeps {
    *  or null. The forced stop resumes the agent, so a restart would lift it: the restart rung refuses.
    *  The resend rung lifts nothing and stays allowed. */
   operatorHold: (id: string) => string | null;
+  /** t-637: why no claude can start for this agent right now (its config file is invalid), or null. The restart is
+   *  refused then, before any stop: the respawn could not pass the config gate. The resend rung is unaffected. */
+  spawnBlocked: (id: string) => string | null;
   clearAvailability: (id: string) => void;
   notifyGod: (subject: string, body: string) => void;
   log: (event: Record<string, unknown>) => void;
@@ -154,6 +157,8 @@ export class UnstickController {
       if (prev?.rung !== 'resend') return refuse('restart comes only after a resend: send {"rung":"resend"} first, and restart if the agent is still stuck after the cooldown');
       const hold = this.d.operatorHold(agentId);
       if (hold) return refuse(`the human ${hold} it; restarting would lift that, so it stays with the human (the Recover button); the resend rung still works`);
+      const blocked = this.d.spawnBlocked(agentId); // t-637: a refusal, so no stop and no cooldown
+      if (blocked) return refuse(`${blocked}; a respawn could not start, so the restart is refused (the resend rung still works)`);
     }
     // Main's own check, whatever god believed: a healthy agent is never touched.
     const signals = this.d.signals(agentId);

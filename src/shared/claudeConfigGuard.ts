@@ -44,6 +44,10 @@ export function configRestartBudgetMs(): number {
   return CONFIG_RESTART_GIVE_UP_MS + CONFIG_POLL_MS + CONFIG_CONFIRM_MS;
 }
 
+/** t-637: how long the file may keep a claude from starting before the operator and god are told. A live sandbox
+ *  placeholder normally comes and goes in seconds; one that stays a minute is the leaked kind that stops every spawn. */
+export const CONFIG_NOTICE_AFTER_MS = 60_000;
+
 export type ClaudeConfigState = 'absent' | 'valid' | 'invalid';
 
 /** `null` = the file does not exist. Anything that is not a JSON document (a 0-byte
@@ -69,6 +73,37 @@ export function configAllowsStart(s: ClaudeConfigState): boolean {
 export function claudeConfigFilePath(agentEnv: Record<string, string | undefined> | undefined, appEnv: Record<string, string | undefined>, home: string): string {
   const dir = agentEnv?.CLAUDE_CONFIG_DIR || appEnv.CLAUDE_CONFIG_DIR || `${home.replace(/[\\/]+$/, '')}/.claude`;
   return `${dir.replace(/[\\/]+$/, '')}/.config.json`;
+}
+
+/** t-637: what is wrong with a claude config file. 'missing' and 'ok' let claude start; the other three stop it at
+ *  its "Configuration error" screen. */
+export type ClaudeConfigDetail = 'missing' | 'empty' | 'unparsable' | 'unreadable' | 'ok';
+/** READ-ONLY facts main gathers about the file: a stat and a read, nothing else. */
+export interface ClaudeConfigFacts {
+  exists: boolean;
+  size?: number;
+  /** stat's mode; only its permission bits are shown. */
+  mode?: number;
+  /** The file's text, or undefined when it could not be read. */
+  text?: string;
+}
+export interface ClaudeConfigDiagnosis { path: string; detail: ClaudeConfigDetail; size: number | null; mode: string | null }
+
+/** t-637: name the cause. Claude reads this legacy <CLAUDE_CONFIG_DIR or ~/.claude>/.config.json BEFORE its main
+ *  ~/.claude.json whenever it exists, so an empty (a leaked 0-byte sandbox placeholder), unparsable or unreadable
+ *  one stops every new claude session. The mode is the permission bits in octal, e.g. '0444'. */
+export function diagnoseClaudeConfig(path: string, f: ClaudeConfigFacts): ClaudeConfigDiagnosis {
+  const mode = typeof f.mode === 'number' ? '0' + (f.mode & 0o777).toString(8).padStart(3, '0') : null;
+  const size = typeof f.size === 'number' ? f.size : null;
+  if (!f.exists) return { path, detail: 'missing', size: null, mode: null };
+  if (f.text === undefined) return { path, detail: 'unreadable', size, mode };
+  if (f.text.trim() === '') return { path, detail: 'empty', size, mode };
+  return { path, detail: classifyClaudeConfig(f.text) === 'valid' ? 'ok' : 'unparsable', size, mode };
+}
+
+/** A detail that stops claude at its "Configuration error" screen. */
+export function configDetailBlocks(d: ClaudeConfigDetail): boolean {
+  return d === 'empty' || d === 'unparsable' || d === 'unreadable';
 }
 
 /** Terminal output → plain text: CSI and OSC sequences and other escapes removed. */

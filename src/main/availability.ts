@@ -18,7 +18,7 @@
  * Design: hive/research/munder-difflin/t620-roster-availability.md §3. Pure, no electron.
  */
 
-export type AvailabilitySource = 'hold' | 'closing-time' | 'budget' | 'breaker' | 'directive';
+export type AvailabilitySource = 'hold' | 'config' | 'closing-time' | 'budget' | 'breaker' | 'directive';
 
 export interface Unavailability {
   source: AvailabilitySource;
@@ -30,10 +30,12 @@ export interface Unavailability {
 
 /** Which reason wins when several apply: what the human did beats what the harness inferred,
  *  and a named cause beats a generic one. */
-const PRIORITY: AvailabilitySource[] = ['hold', 'closing-time', 'budget', 'breaker', 'directive'];
+// t-637: 'config' (no claude can start at all) comes right after the human's own hold.
+const PRIORITY: AvailabilitySource[] = ['hold', 'config', 'closing-time', 'budget', 'breaker', 'directive'];
 
 const LABEL: Record<AvailabilitySource, string> = {
   hold: 'on hold',
+  config: 'claude config',
   'closing-time': 'closing time',
   budget: 'budget cap',
   breaker: 'circuit breaker',

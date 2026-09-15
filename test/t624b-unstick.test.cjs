@@ -32,7 +32,7 @@ const order = (id, rung, from = 'god', reason = 'still refusing work') =>
 function rig(over = {}) {
   const calls = { resend: [], restart: [], cleared: [], notes: [], log: [] };
   let now = T0;
-  const st = { restartAllowed: true, closingActive: false, stuck: { pam: ['closingSteer'], jim: [] }, restart: { ok: true }, hold: {} };
+  const st = { restartAllowed: true, closingActive: false, stuck: { pam: ['closingSteer'], jim: [] }, restart: { ok: true }, hold: {}, blocked: {} };
   const u = new U.UnstickController({
     godId: () => 'god',
     isAgent: (id) => ['god', 'pam', 'jim'].includes(id),
@@ -42,6 +42,7 @@ function rig(over = {}) {
     restart: async (id) => { calls.restart.push(id); return st.restart; },
     restartAllowed: () => st.restartAllowed,
     operatorHold: (id) => st.hold[id] ?? null,
+    spawnBlocked: (id) => st.blocked[id] ?? null,
     clearAvailability: (id) => calls.cleared.push(id),
     notifyGod: (subject, body) => calls.notes.push({ subject, body }),
     log: (e) => calls.log.push(e),
@@ -208,6 +209,19 @@ function ports(over = {}) {
   return { restart: U.makeRestart(p), c, win };
 }
 
+test('t-637: while the claude config is invalid the restart is refused before any stop; the resend still runs; allowed once it clears', async () => {
+  const { u, st, tick, calls } = rig();
+  st.blocked.pam = 'the claude config is invalid';
+  assert.equal((await u.handle(order('pam', 'resend'))).outcome, 'done', 'a note plus a steer needs no new claude');
+  tick(U.UNSTICK_COOLDOWN_MS);
+  const r = await u.handle(order('pam', 'restart'));
+  assert.equal(r.outcome, 'refused');
+  assert.equal(r.why, 'the claude config is invalid; a respawn could not start, so the restart is refused (the resend rung still works)');
+  assert.deepEqual(calls.restart, [], 'no stop was attempted');
+  st.blocked = {};
+  assert.equal((await u.handle(order('pam', 'restart'))).outcome, 'done', 'the refusal started no cooldown');
+});
+
 test('U5 (Kelly R3): the respawn request goes to the window that OWNS the pty, only after a verified stop', async () => {
   const { restart, c } = ports();
   assert.deepEqual(await restart('pam'), { ok: true });
@@ -343,6 +357,7 @@ test('routing: god\'s UNSTICK to "human" reaches the observer, not god\'s own in
     restart: async () => ({ ok: true }),
     restartAllowed: () => true,
     operatorHold: () => null,
+    spawnBlocked: () => null,
     clearAvailability: (id) => { book.clear(id, 'closing-time'); book.clear(id, 'directive'); },
     notifyGod: (subject, body) => { hive.send({ to: 'god', act: 'inform', subject, body }, 'harness'); },
     log: (e) => hive.appendLog(e),

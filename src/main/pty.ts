@@ -405,6 +405,12 @@ export class PtyManager {
   /** t-593: where the config-error restarter's events go (the hive's log.jsonl). */
   setSpawnEventLog(fn: (e: RestartEvent) => void): void { this.spawnEventLog = fn; }
 
+  /** t-637: a claude PTY's config-error restarter events (the file stopped it, reads OK again, gave up). */
+  private configEventHandler?: (ptyId: string, configPath: string, event: 'stuck' | 'ok' | 'gave-up') => void;
+  setConfigEventHandler(handler: (ptyId: string, configPath: string, event: 'stuck' | 'ok' | 'gave-up') => void): void {
+    this.configEventHandler = handler;
+  }
+
   setExitHandler(handler: (id: string, exitCode?: number, oom?: boolean, signal?: number) => void): void {
     this.exitHandler = handler;
   }
@@ -876,6 +882,7 @@ export class PtyManager {
       clearScreen: () => { session.tail = ''; this.safeSend(`pty:data:${opts.id}`, '\x1b[2J\x1b[3J\x1b[H', session.owner); },
       notice: (text) => this.safeSend(`pty:data:${opts.id}`, text, session.owner),
       log: (e) => { try { this.spawnEventLog?.(e); } catch { /* best-effort */ } },
+      onConfigEvent: (event) => { try { this.configEventHandler?.(opts.id, configPath, event); } catch { /* best-effort */ } },
       end: () => {
         if (this.sessions.get(opts.id) !== session) return;
         session.oomWatch?.close();

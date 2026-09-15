@@ -18,7 +18,7 @@
  * No electron / node-pty import: every effect is injected, so the polling runs in tests.
  */
 import {
-  CONFIG_CONFIRM_MS, CONFIG_GATE_MAX_WAIT_MS, CONFIG_POLL_MS, classifyClaudeConfig, configAllowsStart, type ClaudeConfigState
+  CONFIG_CONFIRM_MS, CONFIG_GATE_MAX_WAIT_MS, CONFIG_NOTICE_AFTER_MS, CONFIG_POLL_MS, classifyClaudeConfig, configAllowsStart, type ClaudeConfigState
 } from '../shared/claudeConfigGuard';
 
 export type GateEvent = Record<string, unknown> & { kind: string };
@@ -32,6 +32,12 @@ export async function gateClaudeConfig(
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
     maxWaitMs?: number;
+    /** t-637: called ONCE when the file has kept claude from starting for `stuckAfterMs` (default
+     *  CONFIG_NOTICE_AFTER_MS), so the operator and god hear of it long before the 5-minute cap. */
+    onStuck?: (state: ClaudeConfigState, waitedMs: number) => void;
+    /** t-637: the file reads OK and claude may start (a stuck agent's notice can be cleared). */
+    onReady?: () => void;
+    stuckAfterMs?: number;
   }
 ): Promise<{ state: ClaudeConfigState; waitedMs: number }> {
   const now = deps.now ?? Date.now;
@@ -46,24 +52,36 @@ export async function gateClaudeConfig(
     return { ok: configAllowsStart(again), state: again };
   };
   const t0 = now();
+  const stuckAfterMs = deps.stuckAfterMs ?? CONFIG_NOTICE_AFTER_MS;
+  let told = false;
+  // t-637: the hooks never throw out of the gate.
+  const stuck = (s: ClaudeConfigState): void => {
+    if (told || now() - t0 < stuckAfterMs) return;
+    told = true;
+    try { deps.onStuck?.(s, now() - t0); } catch { /* best-effort */ }
+  };
+  const ready = (): void => { try { deps.onReady?.(); } catch { /* best-effort */ } };
   let state = read();
   if (configAllowsStart(state)) {
     const c = await confirm();
-    if (c.ok) return { state: c.state, waitedMs: now() - t0 };
+    if (c.ok) { ready(); return { state: c.state, waitedMs: now() - t0 }; }
     state = c.state;
   }
   deps.log({ kind: 'agent-spawn-config-wait', configPath, config: state });
   while (now() - t0 < maxWaitMs) {
     await sleep(CONFIG_POLL_MS);
     state = read();
-    if (!configAllowsStart(state)) continue;
+    if (!configAllowsStart(state)) { stuck(state); continue; }
     const c = await confirm();
     if (c.ok) {
       deps.log({ kind: 'agent-spawn-config-ready', configPath, config: c.state, waitedMs: now() - t0 });
+      ready();
       return { state: c.state, waitedMs: now() - t0 };
     }
     state = c.state;
+    stuck(state);
   }
+  stuck(state);
   deps.log({ kind: 'agent-spawn-config-wait-timeout', configPath, config: state, waitedMs: now() - t0 });
   return { state, waitedMs: now() - t0 };
 }

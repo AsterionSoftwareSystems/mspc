@@ -106,6 +106,7 @@ import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
 import { AvailabilityBook, availabilityFields, breakerBlocksWork, breakerSource, resolveAvailability } from './availability';
+import { ClaudeConfigNotifier, configFloorText, diagnoseConfigPath } from './claudeConfigNotice';
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
 import { UnstickController, makeRestart } from './unstick';
 import {
@@ -632,7 +633,13 @@ function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
       // t-554: a NATURAL exit (no kill of ours caused it) may be the app closing under
       // it: quitGuard archives only if the app is still alive after a short grace, and
       // otherwise marks it disconnected (t-545). Deliberate kills archive at once.
-      if (opts.naturalExit) {
+      // t-637: a claude the config-error restarter gave up on is NOT archived: it stays on the floor DISCONNECTED and
+      // NOT ACCEPTING (config), with the cause on its card, and a respawn brings it back once the file reads OK.
+      // Kelly's gate: torn down any other way (killed, archived, a natural exit), it leaves its config episode.
+      if (!configGaveUp.has(id)) forgetConfigHold(agentId);
+      if (configGaveUp.delete(id)) {
+        try { hive.markDisconnected([agentId]); } catch (e) { console.error('[hive] markDisconnected failed:', e); }
+      } else if (opts.naturalExit) {
         quitGuard.onNaturalExit(agentId, {
           isLive: (a) => [...ptyToAgent.values()].includes(a), // t-554b: respawned within the grace
           archive: (a) => { try { hive.setArchived(a, true); } catch (e) { console.error('[hive] setArchived failed:', e); } },
@@ -1422,6 +1429,51 @@ const costTotals = new CostLedgerTotals();
  *  directive; ON HOLD is folded in from the registry). Feeds fleet.json's `accepting` /
  *  `unavailableReason`, the roster's NOT ACCEPTING, and the router's dispatch bounce. */
 const availability = new AvailabilityBook();
+// t-637: an invalid claude config file is named at once (the agent's badge + a toast + ONE god inform per path per
+// episode), and a config give-up leaves the agent DISCONNECTED and NOT ACCEPTING (config) instead of archiving it.
+// READ ONLY on the file (claudeConfigNotice.ts).
+const configGaveUp = new Set<string>();
+const configNotifier = new ClaudeConfigNotifier({
+  diagnose: diagnoseConfigPath,
+  notifyFloor: (agentId, d) => {
+    const name = hive.registry().agents[agentId]?.name ?? agentId;
+    const message = configFloorText(name, d);
+    hive.markDegraded({ agentId, name, reason: 'claude-config', message });
+    breakerToast(mainT('mainUi.configStuckTitle'), message);
+  },
+  clearFloor: (agentId) => hive.clearDegraded(agentId),
+  informGod: (subject, body) => { hive.send({ to: 'god', act: 'inform', subject, body }, 'harness'); },
+  log: (e) => { try { hive.appendLog(e); } catch { /* best-effort */ } },
+  nameOf: (agentId) => hive.registry().agents[agentId]?.name ?? agentId
+});
+function onClaudeConfigEvent(agentId: string, configPath: string, event: 'stuck' | 'ok' | 'gave-up'): void {
+  if (event === 'ok') {
+    // Kelly's gate: the file reading OK is a fact about the PATH, so it releases every agent the episode held.
+    for (const held of configNotifier.ok(agentId, configPath)) availability.clear(held, 'config');
+    availability.clear(agentId, 'config');
+    return;
+  }
+  const d = configNotifier.stuck(agentId, configPath);
+  if (d) availability.mark(agentId, 'config', `${d.path} is ${d.detail}`);
+}
+/** The pre-spawn gate's hooks for one agent's claude (a spawn without a hive agent has nobody to tell). */
+function configGateHooks(agentId: string | undefined, configPath: string): { onStuck: () => void; onReady: () => void } {
+  return {
+    onStuck: () => { if (agentId) onClaudeConfigEvent(agentId, configPath, 'stuck'); },
+    onReady: () => { if (agentId) onClaudeConfigEvent(agentId, configPath, 'ok'); }
+  };
+}
+/** A held agent torn down any other way than the config give-up (killed, archived, a natural exit) leaves its episode. */
+function forgetConfigHold(agentId: string): void {
+  configNotifier.forget(agentId);
+  availability.clear(agentId, 'config');
+}
+ptyManager.setConfigEventHandler((ptyId, configPath, event) => {
+  const agentId = ptyToAgent.get(ptyId);
+  if (!agentId) return;
+  if (event === 'gave-up') configGaveUp.add(ptyId);
+  onClaudeConfigEvent(agentId, configPath, event);
+});
 
 /** Build + write the live fleet snapshot Michael reads (`<hive>/fleet.json`).
  *  Always-on (independent of the heartbeat) since `claude agents` can't see the
@@ -3367,7 +3419,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     const readConfig = (): Uint8Array | null => {
       try { return readFileSync(configPath); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
     };
-    await gateClaudeConfig(configPath, { readConfig, log: (e) => { try { hive.appendLog({ ...e, ptyId: opts.id }); } catch { /* best-effort */ } } });
+    const configHooks = configGateHooks(opts.hive?.id, configPath); // t-637: told after a minute, cleared when it reads OK
+    await gateClaudeConfig(configPath, { readConfig, log: (e) => { try { hive.appendLog({ ...e, ptyId: opts.id }); } catch { /* best-effort */ } }, ...configHooks });
     opts.watchConfigError = true;
     opts.configPath = configPath;
   }
@@ -4528,6 +4581,8 @@ const unstick = new UnstickController({
   restartAllowed: () => readConfig().unstickRestart !== false,
   // Kelly (§0): forceStopPty resumes the agent, so a restart would lift the human's own pause or halt.
   operatorHold: (id) => { const s = control.snapshot(id); return s.halted ? 'halted' : s.paused ? 'paused' : null; },
+  // t-637: while the claude config is invalid (availability 'config'), a respawn cannot pass the config gate.
+  spawnBlocked: (id) => (availability.marksFor(id).some((m) => m.source === 'config') ? 'the claude config is invalid' : null),
   clearAvailability: (id) => { availability.clear(id, 'closing-time'); availability.clear(id, 'directive'); },
   notifyGod: (subject, body) => { hive.send({ to: 'god', act: 'inform', subject, body }, 'harness'); },
   log: (event) => hive.appendLog(event),

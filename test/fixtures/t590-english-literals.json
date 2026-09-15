@@ -1265,6 +1265,31 @@
    "pair": "src/shared/officialSkills.ts | Create, edit, and manipulate Excel spreadsheets programmatically using openpyxl.",
    "class": "fallback",
    "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/claudeConfigGuard.ts | empty",
+   "class": "data",
+   "reason": "ClaudeConfigDetail value (t-637): an internal state id; main maps it to the mainUi.configDetail*/configFix* text, never shown as it is"
+  },
+  {
+   "pair": "src/shared/claudeConfigGuard.ts | missing",
+   "class": "data",
+   "reason": "ClaudeConfigDetail value (t-637): an internal state id; main maps it to the mainUi.configDetail*/configFix* text, never shown as it is"
+  },
+  {
+   "pair": "src/shared/claudeConfigGuard.ts | ok",
+   "class": "data",
+   "reason": "ClaudeConfigDetail value (t-637): an internal state id; main maps it to the mainUi.configDetail*/configFix* text, never shown as it is"
+  },
+  {
+   "pair": "src/shared/claudeConfigGuard.ts | unparsable",
+   "class": "data",
+   "reason": "ClaudeConfigDetail value (t-637): an internal state id; main maps it to the mainUi.configDetail*/configFix* text, never shown as it is"
+  },
+  {
+   "pair": "src/shared/claudeConfigGuard.ts | unreadable",
+   "class": "data",
+   "reason": "ClaudeConfigDetail value (t-637): an internal state id; main maps it to the mainUi.configDetail*/configFix* text, never shown as it is"
   }
  ]
 }

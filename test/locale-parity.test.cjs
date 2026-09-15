@@ -267,7 +267,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // t() like McpDefaultsSettings does for mcpCatalog.ts, `skillsTab.officialDescriptions.*`
   // (+15), `skillsTab.documentDescriptions.*` (+8), `apache2Badge` + `noteExtractionOnly` (+2).
   // 2513 → 2515 (t-624b): settings.general.unstickRestart + unstickRestartDesc, the restart opt-out.
-  assert.equal(EN_KEYS.length, 2515, 'the key count is pinned so a silent gain or loss is visible');
+  // 2515 → 2523 (t-637): an invalid claude config is named at once, `mainUi.configStuckTitle` / `configStuckNotice`,
+  // `configDetailEmpty` / `Unparsable` / `Unreadable` and `configFixEmpty` / `Unparsable` / `Unreadable` (+8).
+  assert.equal(EN_KEYS.length, 2523, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 82, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
