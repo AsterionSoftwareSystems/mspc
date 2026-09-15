@@ -722,7 +722,7 @@
    "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
   },
   {
-   "pair": "src/shared/mcpCatalog.ts | Read/write GitHub issues, PRs, and repos. Requires a personal access token.",
+   "pair": "src/shared/mcpCatalog.ts | Read/write GitHub issues, PRs, and repos. Requires Docker and a personal access token.",
    "class": "fallback",
    "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
   },

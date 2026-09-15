@@ -760,6 +760,7 @@
       "entriesEmpty": "las entradas de \"{{field}}\" tienen que ser textos no vacíos",
       "skillUnknown": "la entrada {{entry}} de \"skills\" no es un id de skill incluida — un fichaje solo puede nombrar las skills seguras que vienen con la app ({{list}})",
       "mcpUnknown": "la entrada {{entry}} de \"mcpServers\" no es un id conocido del catálogo — un fichaje solo puede nombrar servidores MCP incluidos",
+      "mcpRemoved": "la entrada {{entry}} de \"mcpServers\" se quitó del catálogo (su servidor ya no existe), así que se omitió; el resto del fichaje se carga",
       "homepageNotHttps": "\"homepage\" tiene que ser https"
     },
     "engineLabels": {
@@ -1077,8 +1078,6 @@
       "writeNote": "Estos servidores pueden cambiar cosas fuera del espacio de trabajo. Desactivados por defecto — activalos sólo después de revisarlos.",
       "secretNote": "Estos servidores necesitan una clave de API o credenciales. Desactivados por defecto — agregá tus credenciales y activalos después de dar tu consentimiento."
     },
-    "labelDb": "Base de datos",
-    "labelEmailCalendar": "Correo y calendario",
     "labelWebSearch": "Búsqueda web"
   },
   "devicePicker": {
@@ -2451,9 +2450,7 @@
     "context7": "Consultas de documentación actualizada de librerías y frameworks.",
     "filesystem": "Lee y edita archivos solo dentro del espacio de trabajo del agente (limitado al cwd al arrancar).",
     "git": "Revisa git status/log/diff del repo del espacio de trabajo (limitado al cwd al arrancar).",
-    "githubToken": "Lee y escribe issues, PRs y repos de GitHub. Requiere un token de acceso personal.",
-    "db": "Consulta una base de datos SQL. Requiere una cadena de conexión.",
-    "emailCalendar": "Lee y envía correo, y lee y escribe eventos del calendario. Requiere las credenciales de la cuenta.",
+    "githubToken": "Lee y escribe issues, PRs y repos de GitHub. Requiere Docker y un token de acceso personal.",
     "searchWithKey": "Búsqueda web con clave. Requiere una clave de API del proveedor de búsqueda."
   },
   "integrationTemplates": {

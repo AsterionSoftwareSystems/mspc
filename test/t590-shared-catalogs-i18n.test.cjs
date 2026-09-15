@@ -36,7 +36,8 @@ const tFor = (c) => { const tree = LOC(c); return (k, v = {}) => get(tree, k).re
 
 test('every new key exists in all four locales with the same {{vars}}, and none names the orchestrator', () => {
   // t-590 S11: +1 — integrationTemplates.customRest.label (the generic template's name is a key now).
-  assert.equal(NEW_KEYS.length, 77);
+  // t-615b: -2 — mcpDescriptions.db / emailCalendar went with the removed catalog entries.
+  assert.equal(NEW_KEYS.length, 75);
   const locales = CODES.map((c) => [c, LOC(c)]);
   const bad = [];
   for (const k of NEW_KEYS) {

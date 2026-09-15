@@ -23,7 +23,11 @@ import { mainT } from './i18n';
 export type HireResult = { ok: true; manifest: HireManifest } | { ok: false; error: string };
 
 function finish(v: HireValidation): HireResult {
-  if (v.ok && v.manifest) return { ok: true, manifest: v.manifest };
+  if (v.ok && v.manifest) {
+    // t-615b: an accepted manifest's warnings (a removed MCP id that was dropped) are logged.
+    for (const w of v.warnings ?? []) console.warn(`[hire] ${codedText(mainT, HIRE_ERRORS_NS, w)}`);
+    return { ok: true, manifest: v.manifest };
+  }
   // t-590 S11: the refusals are codes; they reach the Add-Agent modal in the UI language.
   return { ok: false, error: `invalid hire manifest: ${v.errors.map((e) => codedText(mainT, HIRE_ERRORS_NS, e)).join('; ')}` };
 }

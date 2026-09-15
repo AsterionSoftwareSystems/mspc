@@ -48,7 +48,7 @@ i18n.init({
 const t = (k, v) => i18n.t(k, v);
 
 test('every code the three validators hand out has a key in all four locales, same {{vars}}, no orchestrator name', () => {
-  assert.equal(NEW_KEYS.length, 97);
+  assert.equal(NEW_KEYS.length, 98);   // t-615b: +1 hire code, mcpRemoved
   const locales = CODES.map((c) => [c, LOC(c)]);
   const bad = [];
   for (const k of NEW_KEYS) {

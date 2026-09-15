@@ -760,6 +760,7 @@
       "entriesEmpty": "\"{{field}}\" entries must be non-empty strings",
       "skillUnknown": "\"skills\" entry {{entry}} is not a bundled skill id — a hire may only reference the built-in safe skills ({{list}})",
       "mcpUnknown": "\"mcpServers\" entry {{entry}} is not a known catalog id — a hire may only reference built-in MCP servers",
+      "mcpRemoved": "\"mcpServers\" entry {{entry}} was removed from the catalog (its server is gone upstream), so it was skipped; the rest of the hire loads",
       "homepageNotHttps": "\"homepage\" must be https"
     },
     "engineLabels": {
@@ -1077,8 +1078,6 @@
       "writeNote": "These servers can mutate state beyond the workspace. Off by default — enable only after reviewing.",
       "secretNote": "These servers require an API key or credentials. Off by default — add your credentials and enable after consent."
     },
-    "labelDb": "Database",
-    "labelEmailCalendar": "Email & Calendar",
     "labelWebSearch": "Web Search"
   },
   "devicePicker": {
@@ -2451,9 +2450,7 @@
     "context7": "Up-to-date library/framework documentation lookups.",
     "filesystem": "Read/edit files within the agent workspace only (scoped to cwd at spawn).",
     "git": "Inspect git status/log/diff for the workspace repo (scoped to cwd at spawn).",
-    "githubToken": "Read/write GitHub issues, PRs, and repos. Requires a personal access token.",
-    "db": "Query a SQL database. Requires a connection string.",
-    "emailCalendar": "Read/send mail and read/write calendar events. Requires account credentials.",
+    "githubToken": "Read/write GitHub issues, PRs, and repos. Requires Docker and a personal access token.",
     "searchWithKey": "Keyed web search. Requires a search-provider API key."
   },
   "integrationTemplates": {

@@ -257,7 +257,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2475 → 2476 (t-392c): agentCard.degraded, the floor card's degraded badge (+1).
   // 2476 → 2477 (t-611): the pane line for a present-but-not-executable CLI, `mainUi.cliNotExecutable`.
   // 2477 → 2478 (t-611): the npm claude-code stub hint, `mainUi.cliNpmIncomplete`.
-  assert.equal(EN_KEYS.length, 2478, 'the key count is pinned so a silent gain or loss is visible');
+  // 2478 → 2475 (t-615b): the removed db / email-calendar MCP entries' labels and descriptions
+  // (mcpDefaults.labelDb/labelEmailCalendar, mcpDescriptions.db/emailCalendar, -4) and the hire
+  // warning for a removed id, `addAgent.hireErrors.mcpRemoved` (+1).
+  assert.equal(EN_KEYS.length, 2475, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 82, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

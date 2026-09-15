@@ -29,7 +29,7 @@ const labelStyle: React.CSSProperties = {
 
 /** t-590 S12: the entries whose label is a generic word, not a product name, read in the UI language. */
 const MCP_LABEL_KEYS: Record<string, string> = {
-  db: 'mcpDefaults.labelDb', 'email-calendar': 'mcpDefaults.labelEmailCalendar', 'search-with-key': 'mcpDefaults.labelWebSearch'
+  'search-with-key': 'mcpDefaults.labelWebSearch'
 };
 
 /** t-590: each catalog entry's one-line description in the UI language, by id. The
@@ -37,8 +37,7 @@ const MCP_LABEL_KEYS: Record<string, string> = {
 const MCP_DESCRIPTION_KEYS: Record<string, string> = {
   'sequential-thinking': 'mcpDescriptions.sequentialThinking', time: 'mcpDescriptions.time',
   fetch: 'mcpDescriptions.fetch', context7: 'mcpDescriptions.context7', filesystem: 'mcpDescriptions.filesystem',
-  git: 'mcpDescriptions.git', 'github-token': 'mcpDescriptions.githubToken', db: 'mcpDescriptions.db',
-  'email-calendar': 'mcpDescriptions.emailCalendar', 'search-with-key': 'mcpDescriptions.searchWithKey'
+  git: 'mcpDescriptions.git', 'github-token': 'mcpDescriptions.githubToken', 'search-with-key': 'mcpDescriptions.searchWithKey'
 };
 
 export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {

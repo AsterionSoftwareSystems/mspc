@@ -47,7 +47,8 @@ const USES = {
     'queueComposer.voiceMicFailed', 'queueComposer.voiceUnsupported', 'queueComposer.voiceNothing', 'queueComposer.voiceTranscribeFailed'],
   [R + 'hooks/usePtyParser.ts']: ['blockedBanner.waitingSummary', 'blockedBanner.waitingDetail', 'blockedBanner.approve', 'blockedBanner.deny'],
   [R + 'hooks/useWorkspaceImage.ts']: ['imagePreview.noFile'],
-  [C + 'McpDefaultsSettings.tsx']: ['mcpDefaults.labelDb', 'mcpDefaults.labelEmailCalendar', 'mcpDefaults.labelWebSearch'],
+  // t-615b: labelDb / labelEmailCalendar went with the removed db / email-calendar catalog entries.
+  [C + 'McpDefaultsSettings.tsx']: ['mcpDefaults.labelWebSearch'],
   [C + 'SetupPanel.tsx']: ['setupPanel.mempalaceLabel'],
   'src/shared/agentProvider.ts': ['addAgent.engineLabels.qwen', 'addAgent.engineLabels.custom'],
   'src/main/claudeProfiles.ts': ['mainUi.accountN'],
@@ -64,7 +65,7 @@ i18n.init({
 });
 
 test('every key a touched file names exists in all four locales with the same {{vars}}, and none names the orchestrator', () => {
-  assert.equal(NEW_KEYS.length, 43);
+  assert.equal(NEW_KEYS.length, 41);   // t-615b: 43 - labelDb - labelEmailCalendar
   const bad = [];
   for (const [file, keys] of Object.entries(USES)) {
     const src = read(file);

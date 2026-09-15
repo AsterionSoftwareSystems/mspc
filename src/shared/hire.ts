@@ -21,7 +21,7 @@
  *     auto-enabled (consistent with "import only pre-fills; human clicks spawn").
  */
 
-import { mcpCatalogEntry } from './mcpCatalog';
+import { isRemovedMcpId, mcpCatalogEntry } from './mcpCatalog';
 import { MAX_AGENT_TOKEN_CAP } from './tokenCaps';
 import { coded, type CodedError } from './codedError';
 
@@ -94,6 +94,9 @@ export interface HireValidation {
    *  safe-readonly (write or secret tier). These must be surfaced to the human
    *  for explicit consent before they are enabled — they are NEVER auto-enabled. */
   consentRequired?: string[];
+  /** t-615b: non-fatal notes on an accepted manifest, as codes (same namespace as
+   *  `errors`): today, a `mcpServers` id the catalog removed, which was dropped. */
+  warnings?: CodedError[];
 }
 
 const PROVIDERS: readonly string[] = ['claude', 'antigravity', 'codex', 'cursor'];
@@ -291,6 +294,7 @@ export function validateHireManifest(raw: unknown): HireValidation {
   // mcpServers — allowlist: references into MCP_CATALOG only; max 8; write/secret surfaced for consent
   let mcpServers: string[] | undefined;
   const consentRequired: string[] = [];
+  const warnings: CodedError[] = [];
   if (o.mcpServers !== undefined) {
     if (!Array.isArray(o.mcpServers) || o.mcpServers.length > 8) {
       errors.push(coded('notList', { field: 'mcpServers', max: 8 }));
@@ -300,7 +304,10 @@ export function validateHireManifest(raw: unknown): HireValidation {
         if (!str(s) || !s.trim()) { errors.push(coded('entriesEmpty', { field: 'mcpServers' })); continue; }
         const id = s.trim();
         const entry = mcpCatalogEntry(id);
-        if (!entry) {
+        if (!entry && isRemovedMcpId(id)) {
+          // t-615b: the catalog dropped this server (gone upstream); load the rest of the hire.
+          warnings.push(coded('mcpRemoved', { entry: JSON.stringify(id) }));
+        } else if (!entry) {
           errors.push(coded('mcpUnknown', { entry: JSON.stringify(id) }));
         } else {
           mcpServers.push(id);
@@ -318,6 +325,7 @@ export function validateHireManifest(raw: unknown): HireValidation {
     ok: true,
     errors: [],
     consentRequired: consentRequired.length > 0 ? consentRequired : undefined,
+    ...(warnings.length > 0 ? { warnings } : {}),
     manifest: { spec: HIRE_SPEC_V1, name, description, goal, character, accent, provider, model, commandFlags, capabilities, isolate, tokenCap, author, homepage, skills, mcpServers }
   };
 }

@@ -117,7 +117,7 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
   {
     id: 'github-token',
     label: 'GitHub',
-    description: 'Read/write GitHub issues, PRs, and repos. Requires a personal access token.',
+    description: 'Read/write GitHub issues, PRs, and repos. Requires Docker and a personal access token.',
     // t-615: @modelcontextprotocol/server-github is deprecated; GitHub's own server
     // (github/github-mcp-server) ships its stdio route as this Docker image, so this
     // entry needs Docker. `-e NAME` passes the token through from env, never in args.
@@ -139,6 +139,35 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     defaultEnabled: false
   }
 ];
+
+/** t-615b: ids that WERE in the catalog and were removed because their server is gone
+ *  upstream (t-615). A hire manifest that still lists one loads with the id dropped
+ *  and a warning, instead of being refused whole; an id that was never in the catalog
+ *  is still refused. Never re-add an id here that is back in MCP_CATALOG. */
+export const REMOVED_MCP_IDS: readonly string[] = [
+  'db', //             the reference Postgres server: archived upstream, no endorsed successor
+  'email-calendar' //  the Google Workspace server it named never existed on npm
+];
+
+/** Whether an id is one the catalog deliberately removed (see REMOVED_MCP_IDS). */
+export function isRemovedMcpId(id: string): boolean {
+  return REMOVED_MCP_IDS.includes(id);
+}
+
+/** t-615b: the launch spec written into an agent's settings for one entry. The `<cwd>`
+ *  placeholder becomes the agent cwd, and an env var whose catalog value is '' is
+ *  OMITTED rather than written as ''. Claude layers a server's `env` over the
+ *  environment it inherits, so an explicit '' would blank a GITHUB_PERSONAL_ACCESS_TOKEN
+ *  or BRAVE_API_KEY the user already exports; omitted, the inherited value survives
+ *  (and the docker route's bare `-e NAME` forwards it). Secrets still never go in args. */
+export function mcpLaunchSpec(
+  e: McpCatalogEntry,
+  cwd: string
+): { command: string; args: string[]; env?: Record<string, string> } {
+  const args = e.spec.args.map((a) => (a === '<cwd>' ? cwd : a));
+  const env = Object.fromEntries(Object.entries(e.spec.env ?? {}).filter(([, v]) => v !== ''));
+  return { command: e.spec.command, args, ...(Object.keys(env).length ? { env } : {}) };
+}
 
 /** Look up a catalog entry by id. */
 export function mcpCatalogEntry(id: string): McpCatalogEntry | undefined {

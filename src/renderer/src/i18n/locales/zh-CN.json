@@ -760,6 +760,7 @@
       "entriesEmpty": "\"{{field}}\" 的条目必须是非空字符串",
       "skillUnknown": "\"skills\" 条目 {{entry}} 不是内置技能 id——招聘只能引用内置的安全技能（{{list}}）",
       "mcpUnknown": "\"mcpServers\" 条目 {{entry}} 不是已知的目录 id——招聘只能引用内置的 MCP 服务器",
+      "mcpRemoved": "\"mcpServers\" 条目 {{entry}} 已从目录中移除（其服务器已下线），因此已跳过；招聘的其余部分照常加载",
       "homepageNotHttps": "\"homepage\" 必须是 https"
     },
     "engineLabels": {
@@ -1077,8 +1078,6 @@
       "writeNote": "这些服务器可以修改工作区之外的状态。默认关闭——审核后再启用。",
       "secretNote": "这些服务器需要 API 密钥或凭据。默认关闭——添加凭据并在同意后启用。"
     },
-    "labelDb": "数据库",
-    "labelEmailCalendar": "邮件与日历",
     "labelWebSearch": "网页搜索"
   },
   "devicePicker": {
@@ -2451,9 +2450,7 @@
     "context7": "查询最新的库/框架文档。",
     "filesystem": "仅在智能体工作区内读取/编辑文件（启动时限定在 cwd）。",
     "git": "查看工作区仓库的 git status/log/diff（启动时限定在 cwd）。",
-    "githubToken": "读写 GitHub 的 issue、PR 和仓库。需要个人访问令牌。",
-    "db": "查询 SQL 数据库。需要连接字符串。",
-    "emailCalendar": "收发邮件并读写日历事件。需要账户凭据。",
+    "githubToken": "读写 GitHub 的 issue、PR 和仓库。需要 Docker 和个人访问令牌。",
     "searchWithKey": "使用密钥的网页搜索。需要搜索服务商的 API 密钥。"
   },
   "integrationTemplates": {
