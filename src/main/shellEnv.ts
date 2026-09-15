@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { accessSync, constants, existsSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 // These helpers mirror the resolution logic in pty.ts. They exist separately so
@@ -83,6 +83,45 @@ export function isSafeCommandName(command: string): boolean {
   return /^[A-Za-z0-9._+-]+$/.test(command);
 }
 
+/** t-611: whether `path` can be handed to execvp. 'ok' = an executable REGULAR file (symlinks
+ *  followed); 'blocked' = a file that is there but lacks the exec bit (execvp → EACCES, "Permission
+ *  denied"); 'missing' = nothing there, or not a file (a directory named claude is never a binary).
+ *  existsSync alone accepted both of the last two. */
+export function executableState(path: string): 'ok' | 'blocked' | 'missing' {
+  let st: Stats;
+  try { st = statSync(path); } catch { return 'missing'; }
+  if (!st.isFile()) return 'missing';
+  try { accessSync(path, constants.X_OK); return 'ok'; } catch { return 'blocked'; }
+}
+
+/** t-611: the first path that is an executable file; failing that, the first one that is there but
+ *  not executable (so the caller can name it and the fix); or neither. */
+export function firstExecutable(paths: readonly string[]): { path?: string; blocked?: string } {
+  let blocked: string | undefined;
+  for (const p of paths) {
+    const s = executableState(p);
+    if (s === 'ok') return { path: p };
+    if (s === 'blocked' && blocked === undefined) blocked = p;
+  }
+  return blocked === undefined ? {} : { blocked };
+}
+
+/** t-611: the POSIX pane notice for a blocked binary: prints $1 verbatim and exits 1, like the failed
+ *  exec did. The message is an ARGUMENT, never interpolated into the script, so no text in it can
+ *  reach the shell. */
+/** t-611: the @anthropic-ai/claude-code npm package a (blocked) binary resolves into, or null.
+ *  Nicolás's Inspiron: /usr/local/bin/claude → …/node_modules/@anthropic-ai/claude-code/bin/claude.exe,
+ *  a 500-byte NON-executable stub left by an npm install whose postinstall never ran. chmod alone
+ *  cannot fix that; the package's install.cjs (or a reinstall) does, so the pane says so. */
+export function claudeNpmPackageOf(path: string): string | null {
+  let real: string;
+  try { real = realpathSync(path); } catch { return null; }
+  const m = /^(.*[\\/]node_modules[\\/]@anthropic-ai[\\/]claude-code)(?:[\\/]|$)/.exec(real);
+  return m ? m[1] : null;
+}
+
+export const BLOCKED_NOTICE_SCRIPT = 'printf \'%s\\n\' "$1"; exit 1';
+
 export function resolveCommand(command: string): string {
   // Already an absolute/relative path (Unix `/` or Windows `\`) — pass through.
   if (command.includes('/') || command.includes('\\')) return command;
@@ -112,10 +151,7 @@ export function resolveCommand(command: string): string {
     return command;
   }
   const which = captureFromLoginShell(`which ${command}`);
-  if (which) {
-    const path = which.trim().split('\n').map((l) => l.trim()).filter(Boolean).pop();
-    if (path && existsSync(path)) return path;
-  }
+  const whichPath = which ? which.trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() : undefined;
   const candidates = [
     `/opt/homebrew/bin/${command}`,
     `/usr/local/bin/${command}`,
@@ -123,6 +159,6 @@ export function resolveCommand(command: string): string {
     `${process.env.HOME ?? ''}/.claude/local/${command}`,
     `${process.env.HOME ?? ''}/.volta/bin/${command}`
   ];
-  for (const c of candidates) if (existsSync(c)) return c;
-  return command;
+  // t-611: an EXECUTABLE regular file only; a non-executable one or a directory is skipped.
+  return firstExecutable([...(whichPath ? [whichPath] : []), ...candidates]).path ?? command;
 }

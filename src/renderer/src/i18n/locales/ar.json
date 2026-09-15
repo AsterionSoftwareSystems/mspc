@@ -2266,6 +2266,8 @@
     "palaceNotBuilt": "مثبّت — لم يُبنَ القصر بعد",
     "configErrorScreen": "توقّف Claude عند شاشة \"Configuration error\" ({{path}}: {{state}}). لن أجيب عنها: Enter سيختار \"Exit\". سيُعاد تشغيل claude فور أن يختفي الملف أو يصبح صالحًا (يُفحص كل {{seconds}} ث)…",
     "configGaveUp": "بقي {{path}} {{state}}: لم يُعَد تشغيل claude. شغّل الوكيل مجددًا بعد أن يختفي الملف.",
+    "cliNotExecutable": "[MSPC] ‏{{path}} موجود لكنه غير قابل للتنفيذ، لذلك لا يمكن تشغيله. أصلحه في الطرفية: chmod +x {{path}} ثم أعد تشغيل هذا الوكيل.",
+    "cliNpmIncomplete": "يبدو أن تثبيت Claude Code عبر npm غير مكتمل ({{pkg}}): شغّل `node {{pkg}}/install.cjs` أو أعد تثبيته.",
     "configStateAbsent": "غير موجود",
     "configStateValid": "صالح",
     "configStateInvalid": "غير صالح",

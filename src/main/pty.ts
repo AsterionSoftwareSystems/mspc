@@ -7,7 +7,8 @@ import { ensureKilled, hardKillTree } from './procKill';
 import { AgentScopes, OomEventsWatch, isOomExit, raiseOomScoreAdj } from './oomScope';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
-import { captureFromLoginShell, isSafeCommandName, userShellPath } from './shellEnv';
+import { BLOCKED_NOTICE_SCRIPT, captureFromLoginShell, claudeNpmPackageOf, executableState, firstExecutable, isSafeCommandName, userShellPath } from './shellEnv';
+import { mainT } from './i18n';
 import { SCREEN_TAIL_CHARS } from '../shared/submitVerify';
 import { ConfigErrorRestarter, type RestartEvent } from './configErrorRestart';
 
@@ -458,6 +459,12 @@ export class PtyManager {
     return r.found ? r.path : null;
   }
 
+  /** t-611: the path of a present-but-NOT-executable binary this command resolves to (the
+   *  missing-CLI installer is not offered for it; spawn prints the chmod fix instead), or null. */
+  commandBlockedAt(command: string): string | null {
+    return this.resolveCommand(command).blocked ?? null;
+  }
+
   /** Session cache of SUCCESSFUL command resolutions. Each miss costs a full
    *  interactive-shell launch (`$SHELL -ilc which …` sources the user's whole
    *  zshrc — nvm/asdf init is routinely ~1s) run synchronously on the main
@@ -465,7 +472,7 @@ export class PtyManager {
    *  a multi-second all-windows freeze per spawn, ×N on a team restore.
    *  Negatives are deliberately NOT cached: the missing-CLI auto-install path
    *  must see a just-installed binary on its re-check. */
-  private readonly resolvedCommands = new Map<string, { path: string; found: boolean }>();
+  private readonly resolvedCommands = new Map<string, { path: string; found: boolean; blocked?: string }>();
 
   /** Resolve a bare command (e.g. 'claude') against the user's PATH +
    *  common install locations. Needed because Electron's spawn env on
@@ -473,21 +480,26 @@ export class PtyManager {
    *  best path AND whether an existing executable was actually located (`found`):
    *  when nothing is found, `path` falls back to the bare command (spawn would
    *  ENOENT) and `found` is false — the signal the missing-CLI path keys on. */
-  private resolveCommand(command: string): { path: string; found: boolean } {
+  private resolveCommand(command: string): { path: string; found: boolean; blocked?: string } {
     const cached = this.resolvedCommands.get(command);
     // Trust a positive hit only while the binary still exists (uninstall/update
     // between spawns must re-probe rather than hand out a dead path).
-    if (cached && existsSync(cached.path)) return cached;
+    if (cached && (process.platform === 'win32' ? existsSync(cached.path) : executableState(cached.path) === 'ok')) return cached;
     const res = this.resolveCommandUncached(command);
     if (res.found) this.resolvedCommands.set(command, res);
     else this.resolvedCommands.delete(command);
     return res;
   }
 
-  private resolveCommandUncached(command: string): { path: string; found: boolean } {
+  private resolveCommandUncached(command: string): { path: string; found: boolean; blocked?: string } {
     // Already an absolute/relative path (Unix `/` or Windows `\`) — pass through;
     // `found` reflects whether that path actually exists on disk.
-    if (command.includes('/') || command.includes('\\')) return { path: command, found: existsSync(command) };
+    if (command.includes('/') || command.includes('\\')) {
+      const state = executableState(command);
+      // t-611: on POSIX a path counts only as an executable regular file (the exec bit is POSIX).
+      if (process.platform === 'win32') return { path: command, found: existsSync(command) };
+      return state === 'blocked' ? { path: command, found: false, blocked: command } : { path: command, found: state === 'ok' };
+    }
     // Only a plain command name is resolved against PATH. Anything else is
     // refused here so it never reaches `which`/`where`; `found:false` makes the
     // caller treat it as missing.
@@ -534,10 +546,7 @@ export class PtyManager {
     // macOS / Linux — `which` against an interactive shell so we pick up nvm/asdf/brew paths.
     // Fenced capture (shellEnv): rc-file chatter can't poison the which output.
     const which = captureFromLoginShell(`which ${command}`);
-    if (which) {
-      const path = which.trim().split('\n').map((l) => l.trim()).filter(Boolean).pop();
-      if (path && existsSync(path)) return { path, found: true };
-    }
+    const whichPath = which ? which.trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() : undefined;
     // Common explicit locations
     const candidates = [
       `/opt/homebrew/bin/${command}`,
@@ -546,7 +555,11 @@ export class PtyManager {
       `${process.env.HOME ?? ''}/.claude/local/${command}`,
       `${process.env.HOME ?? ''}/.volta/bin/${command}`
     ];
-    for (const c of candidates) if (existsSync(c)) return { path: c, found: true };
+    // t-611: a `which` hit or a candidate counts only as an EXECUTABLE regular file. existsSync
+    // alone let a non-executable file (or a directory) named claude reach execvp → EACCES.
+    const pick = firstExecutable([...(whichPath ? [whichPath] : []), ...candidates]);
+    if (pick.path) return { path: pick.path, found: true };
+    if (pick.blocked) return { path: command, found: false, blocked: pick.blocked };
     // Last resort — let node-pty try; will fail with ENOENT if missing.
     return { path: command, found: false };
   }
@@ -619,7 +632,8 @@ export class PtyManager {
     if (!existsSync(opts.cwd)) {
       return { ok: false, error: `cwd does not exist: ${opts.cwd}` };
     }
-    const resolved = this.resolveCommand(opts.command).path;
+    const resolution = this.resolveCommand(opts.command);
+    const resolved = resolution.path;
     try {
       // Build a user-shell PATH so child can resolve subprocess deps. Cached
       // for the session (shellEnv.userShellPath, fenced against rc-file noise) —
@@ -649,7 +663,17 @@ export class PtyManager {
         : null;
       let file: string;
       let spawnArgs: string[] | string;
-      if (typeof opts.shellScript === 'string') {
+      if (resolution.blocked && typeof opts.shellScript !== 'string') {
+        // t-611: the only match is present but NOT executable. node-pty ended that in a raw
+        // "execvp(3) failed: Permission denied"; print the path and the fix in the pane instead
+        // (the message is $1, never shell text), then exit 1 as the failed exec did.
+        file = '/bin/sh';
+        // An npm claude-code stub (its postinstall never ran) needs the package's install, not chmod.
+        const pkg = claudeNpmPackageOf(resolution.blocked);
+        const notice = mainT('mainUi.cliNotExecutable', { path: resolution.blocked })
+          + (pkg ? `\n${mainT('mainUi.cliNpmIncomplete', { pkg })}` : '');
+        spawnArgs = ['-c', BLOCKED_NOTICE_SCRIPT, 'mspc', notice];
+      } else if (typeof opts.shellScript === 'string') {
         // Missing-CLI auto-install: run a banner + install command through the
         // platform shell so it streams to this same Terminal tab. On Windows we
         // hand cmd.exe a verbatim STRING (`/d /s /c "<script>"`) — node-pty passes

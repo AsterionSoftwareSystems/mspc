@@ -2266,6 +2266,8 @@
     "palaceNotBuilt": "instalado — el palacio todavía no está armado",
     "configErrorScreen": "Claude se frenó en su pantalla \"Configuration error\" ({{path}}: {{state}}). No la contesto: Enter elegiría \"Exit\". Vuelvo a arrancar claude apenas el archivo ya no esté o sea válido (reviso cada {{seconds}} s)…",
     "configGaveUp": "{{path}} siguió {{state}}: claude no se volvió a arrancar. Volvé a arrancar el agente cuando el archivo ya no esté.",
+    "cliNotExecutable": "[MSPC] {{path}} existe pero no es ejecutable, así que no puede arrancar. Arreglalo en una terminal: chmod +x {{path}} — y después reiniciá este agente.",
+    "cliNpmIncomplete": "La instalación npm de Claude Code parece incompleta ({{pkg}}): ejecutá `node {{pkg}}/install.cjs` o reinstalalo.",
     "configStateAbsent": "ausente",
     "configStateValid": "válido",
     "configStateInvalid": "inválido",

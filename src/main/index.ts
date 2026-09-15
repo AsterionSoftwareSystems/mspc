@@ -2964,7 +2964,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           + "Set its engine in the Command Center (or the app's default command in Settings) and try again."
       };
     }
-    if (!opts.noAutoInstall && !ptyManager.isCommandAvailable(bin)) {
+    // t-611: a present-but-NOT-executable engine is installed already; spawn shows the chmod fix.
+    if (!opts.noAutoInstall && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin)) {
       // The installer commands are `npm install -g …`. Probe for npm the same way
       // we probe for the engine CLI, so a no-Node machine gets the node-free rung
       // (or an honest manual hint) instead of watching `npm: not found` scroll by.
