@@ -17,6 +17,7 @@ import { useStore } from '@/store/store';
 import { useAppSkin } from '@/design/skin';
 import { inferAgentProvider } from '@shared/agentProvider';
 import { skillHolders, skillKey } from '@shared/skillHolders';
+import { OFFICIAL_SKILLS, DOCUMENT_SKILLS } from '@shared/officialSkills';
 import type { LocalSkill, CatalogSkill } from '../../../preload';
 
 type Mode = 'installed' | 'browse';
@@ -410,6 +411,123 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                 {t('skillsTab.cachedCopy', { error: catalogMeta.error })}
               </div>
             )}
+            {/* t-616a: "Local / custom" — read-only surfacing of what the Installed
+                scan already found (excluding bundled: that has its own badge there).
+                No publish path; a shadow marker replaces the silent precedence rule. */}
+            {(local ?? []).filter((s) => s.scope !== 'bundled').length > 0 && (
+              <div style={{ marginBottom: 16 }}>
+                <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>
+                  {t('skillsTab.localCustom')}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>
+                  {t('skillsTab.localCustomHint')}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {(local ?? []).filter((s) => s.scope !== 'bundled').map((s) => (
+                    <div key={'local:' + s.id + s.path} style={rowStyle}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 11, flex: 1, minWidth: 0 }}>
+                          {s.name.toUpperCase()}
+                        </span>
+                        <Chip text={t('skillsTab.localBadge')} tone="accent" />
+                        <Chip text={PROVIDER_LABEL[s.provider]} />
+                        <Chip text={s.scope} />
+                        {s.shadows.includes('bundled') && <Chip text={t('skillsTab.shadowsBundled')} />}
+                      </div>
+                      {s.description && (
+                        <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
+                          {s.description.length > 220 ? `${s.description.slice(0, 220)}…` : s.description}
+                        </div>
+                      )}
+                      <div style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('skillsTab.localUnreviewed')}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {/* t-616b: pinned Anthropic-official shelf. The 15 Apache-2.0 example
+                skills install through the SAME installSkill route any catalog row
+                uses. The 4 document skills are source-available, not open source —
+                link only, never installed by this app. */}
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>
+                {t('skillsTab.officialShelf')}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>
+                {t('skillsTab.officialShelfHint')}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {OFFICIAL_SKILLS.map((o) => {
+                  const c: CatalogSkill = { name: o.name, description: o.description, url: o.url, category: 'Official (Anthropic)', owner: 'anthropics' };
+                  return (
+                    <div key={'official:' + o.id} style={rowStyle}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 11, flex: 1, minWidth: 0 }}>
+                          {o.name.toUpperCase()}
+                        </span>
+                        {o.pinned && <Chip text={t('skillsTab.pinned')} tone="accent" />}
+                        <Chip text={t('skillsTab.officialBadge')} tone="accent" />
+                        <Chip text="Apache 2.0" />
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>{o.description}</div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button
+                          onClick={() => void install(c)}
+                          disabled={!!action[o.url]?.busy || !!action[o.url]?.done}
+                          className="cth-hoverable"
+                          style={actionBtn(action[o.url]?.done ? 'quiet' : 'primary')}
+                        >
+                          {action[o.url]?.busy ? t('skillsTab.installing') : action[o.url]?.done ?? t('skillsTab.install')}
+                        </button>
+                        <button onClick={() => void window.cth.openExternal(o.url)} className="cth-hoverable" style={actionBtn('quiet')}>
+                          {t('skillsTab.learnMore')}
+                        </button>
+                        {action[o.url]?.error && (
+                          <span style={{ fontSize: 11, color: 'var(--cth-coral)', flex: 1, minWidth: 0 }}>{action[o.url]?.error}</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--cth-ink-900)', margin: '10px 0 4px' }}>
+                {t('skillsTab.documentSkills')}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>
+                {t('skillsTab.documentSkillsHint')}
+              </div>
+              {/* One group per format; each entry is its own row, so a format
+                  carries BOTH Anthropic's link-only row AND, since t-617, a
+                  vendored/bundled row — 'link' gets Learn more only, 'bundled'
+                  needs no action at all, it already ships with the app. */}
+              {DOCUMENT_SKILLS.map((group) => (
+                <div key={'docfmt:' + group.format} style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
+                  {group.entries.map((o) => (
+                    <div key={'doc:' + o.id} style={rowStyle}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 11, flex: 1, minWidth: 0 }}>
+                          {group.format.toUpperCase()}{o.note ? ` · ${o.note}` : ''} · {o.publisher}
+                        </span>
+                        <Chip text={t('skillsTab.officialBadge')} tone="accent" />
+                        <Chip text={o.license} />
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>{o.description}</div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <button onClick={() => void window.cth.openExternal(o.url)} className="cth-hoverable" style={actionBtn('quiet')}>
+                          {t('skillsTab.learnMore')}
+                        </button>
+                        <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                          {o.kind === 'bundled' ? t('skillsTab.shipsWithApp') : t('skillsTab.notBundled')}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>
+              {t('skillsTab.communityCatalog')}
+            </div>
             <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>
               {totalMatching > shownCatalog.length
                 ? t('skillsTab.matchingFirst', { count: totalMatching, shown: shownCatalog.length })

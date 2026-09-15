@@ -1487,7 +1487,20 @@
     "onThisMachine": "Skills on this machine",
     "viewGrid": "Grid",
     "viewList": "List",
-    "viewLabel": "Installed skills view"
+    "viewLabel": "Installed skills view",
+    "localCustom": "Local / custom",
+    "localCustomHint": "Skills already found on this machine — not part of any catalog. Read-only.",
+    "localBadge": "local",
+    "shadowsBundled": "shadows the bundled copy",
+    "localUnreviewed": "Local, unreviewed — nobody but you wrote or checked this.",
+    "officialShelf": "Official (Anthropic)",
+    "officialShelfHint": "Apache-2.0 example skills from anthropics/skills. skill-creator is pinned first.",
+    "pinned": "pinned",
+    "officialBadge": "official",
+    "documentSkills": "Document skills",
+    "documentSkillsHint": "Source-available, not open source — this app links out instead of installing them.",
+    "notBundled": "not redistributed by this app",
+    "communityCatalog": "Community catalog"
   },
   "workersTab": {
     "stopping": "停止中",

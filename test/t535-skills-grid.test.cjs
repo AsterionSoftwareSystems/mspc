@@ -6,6 +6,12 @@
  * Open folder, behind a Grid | List switch. List is today's rows, untouched, and
  * Office renders exactly what it did: stripping every t-535 edit from
  * SkillsTab.tsx gives the base file byte for byte (sha256 below).
+ *
+ * t-616 later added a "Local / custom" section and a pinned Anthropic-official
+ * shelf to Browse — its own separate region, entirely inside the Browse branch
+ * (behaviour covered by t616-marketplace-shelf.test.cjs). `strip()` now removes
+ * that region too, on the way to the SAME pre-t535 base, so this reconstruction
+ * still proves the Installed grid/list code is the only thing t-535 touched.
  */
 
 const test = require('node:test');
@@ -29,6 +35,14 @@ const STATE_END = '  useEffect(() => { void loadHolders(); }, [loadHolders]);\n'
 const GRID_START = '            <>\n            {/* t-535 (Pro only): "Skills on this machine N"';
 const GRID_END = "            ) : (\n            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>";
 const LIST_TAIL = "            </div>\n            )}\n            </>\n          )\n        ) : catalog === null";
+// t-616: Browse gained a "Local / custom" section + a pinned Anthropic-official
+// shelf, entirely inside the catalog (Browse) render branch — outside every
+// t-535 region above. Stripped the same way: the import is a straight removal,
+// and the two JSX blocks are removed between an exact start marker and the
+// exact start of the untouched, pre-existing content that follows them.
+const T616_IMPORT = "import { OFFICIAL_SKILLS, DOCUMENT_SKILLS } from '@shared/officialSkills';\n";
+const T616_START = '            {/* t-616a: "Local / custom" — read-only surfacing of what the Installed';
+const T616_END = "            <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>\n              {totalMatching > shownCatalog.length";
 
 function cut(s, start, end, keepEnd) {
   const a = s.indexOf(start);
@@ -37,9 +51,22 @@ function cut(s, start, end, keepEnd) {
   assert.ok(b > a, `unterminated: ${end.slice(0, 50)}`);
   return s.slice(0, a) + (keepEnd ? end.slice(keepEnd) : '') + s.slice(b + end.length);
 }
+// Unlike cut()'s keepEnd (a char count to drop off the front of `end`, the rest
+// kept), this removes [start, end) and keeps ALL of `end` onward — end's own
+// text is never touched, so it needs no keepEnd arithmetic.
+function cutExact(s, start, end) {
+  const a = s.indexOf(start);
+  assert.ok(a >= 0, `missing: ${start.slice(0, 50)}`);
+  const b = s.indexOf(end, a);
+  assert.ok(b > a, `unterminated: ${end.slice(0, 50)}`);
+  return s.slice(0, a) + s.slice(b);
+}
 function strip(s) {
   assert.ok(s.includes(IMPORTS), 'imports block');
   let out = s.replace(IMPORTS, '');
+  assert.ok(out.includes(T616_IMPORT), 't-616 import');
+  out = out.replace(T616_IMPORT, '');
+  out = cutExact(out, T616_START, T616_END);
   out = cut(out, STATE_START, STATE_END);
   // the grid block ends right where the untouched list's own <div> begins
   out = cut(out, GRID_START, GRID_END, "            ) : (\n".length);

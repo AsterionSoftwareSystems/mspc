@@ -260,7 +260,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2478 → 2475 (t-615b): the removed db / email-calendar MCP entries' labels and descriptions
   // (mcpDefaults.labelDb/labelEmailCalendar, mcpDescriptions.db/emailCalendar, -4) and the hire
   // warning for a removed id, `addAgent.hireErrors.mcpRemoved` (+1).
-  assert.equal(EN_KEYS.length, 2475, 'the key count is pinned so a silent gain or loss is visible');
+  // 2475 → 2488 (t-616): Skills Browse's "Local / custom" section + the pinned
+  // Anthropic-official shelf + the per-format document-skills group, `skillsTab.*` (+13).
+  // 2488 → 2513 (t-616, t590 fix): the t590 English-literal guard flagged
+  // officialSkills.ts's own description/badge/note literals — routed through
+  // t() like McpDefaultsSettings does for mcpCatalog.ts, `skillsTab.officialDescriptions.*`
+  // (+15), `skillsTab.documentDescriptions.*` (+8), `apache2Badge` + `noteExtractionOnly` (+2).
+  assert.equal(EN_KEYS.length, 2513, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 82, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

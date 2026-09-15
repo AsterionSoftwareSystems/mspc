@@ -1487,7 +1487,20 @@
     "onThisMachine": "Skills en esta máquina",
     "viewGrid": "Grilla",
     "viewList": "Lista",
-    "viewLabel": "Vista de skills instaladas"
+    "viewLabel": "Vista de skills instaladas",
+    "localCustom": "Local / personalizadas",
+    "localCustomHint": "Skills que ya están en esta máquina — no forman parte de ningún catálogo. Solo lectura.",
+    "localBadge": "local",
+    "shadowsBundled": "reemplaza a la que viene con la app",
+    "localUnreviewed": "Local, sin revisar — nadie más que vos la escribió o la chequeó.",
+    "officialShelf": "Oficiales (Anthropic)",
+    "officialShelfHint": "Skills de ejemplo Apache 2.0 de anthropics/skills. skill-creator va primera, fijada.",
+    "pinned": "fijada",
+    "officialBadge": "oficial",
+    "documentSkills": "Skills de documentos",
+    "documentSkillsHint": "Código disponible pero no es open source — la app enlaza en vez de instalarlas.",
+    "notBundled": "esta app no la redistribuye",
+    "communityCatalog": "Catálogo de la comunidad"
   },
   "workersTab": {
     "stopping": "frenando",

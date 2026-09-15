@@ -306,7 +306,14 @@ test('no Chinese string is left as its English source', () => {
     // the 3-bucket relative time, and the non-counted "show more" fallback.
     // es-AR is done; Chinese waits for a human.
     'inboxScreen.showMore', 'inboxScreen.broadcast', 'inboxScreen.timeJustNow',
-    'inboxScreen.timeAgo', 'inboxScreen.timeIn', 'inboxScreen.repeatHint'
+    'inboxScreen.timeAgo', 'inboxScreen.timeIn', 'inboxScreen.repeatHint',
+    // t-616: Browse's "Local / custom" section and the pinned Anthropic-official
+    // + Documents shelf. es-AR is done; Chinese waits for a human.
+    'skillsTab.localCustom', 'skillsTab.localCustomHint', 'skillsTab.localBadge',
+    'skillsTab.shadowsBundled', 'skillsTab.localUnreviewed', 'skillsTab.officialShelf',
+    'skillsTab.officialShelfHint', 'skillsTab.pinned', 'skillsTab.officialBadge',
+    'skillsTab.documentSkills', 'skillsTab.documentSkillsHint', 'skillsTab.notBundled',
+    'skillsTab.communityCatalog'
   ]);
   const e = pathsOf(en), z = pathsOf(zh);
   const untranslated = [];

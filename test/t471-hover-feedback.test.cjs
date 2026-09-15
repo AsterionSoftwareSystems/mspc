@@ -60,7 +60,7 @@ const SITES = [
   ['McpDefaultsSettings', 'src/renderer/src/components/McpDefaultsSettings.tsx', 1],
   ['AddAgentModal', 'src/renderer/src/components/AddAgentModal.tsx', 15], // +1: t-481's Claude account picker
   ['AiEnginesSettings', 'src/renderer/src/components/AiEnginesSettings.tsx', 2],
-  ['SkillsTab', 'src/renderer/src/components/SkillsTab.tsx', 10], // +1 t-535's Grid | List switch (one literal, mapped over 2), +1 the grid card's Open folder
+  ['SkillsTab', 'src/renderer/src/components/SkillsTab.tsx', 13], // +1 t-535's Grid | List switch (one literal, mapped over 2), +1 the grid card's Open folder; t-616 +3: the official shelf's Install + Learn more (2 literals, mapped over 15 skills) and the Documents group's Learn more (1 literal, mapped over 8 rows)
   ['RealtimeMichaelToggle', 'src/renderer/src/components/RealtimeMichaelToggle.tsx', 2],
   ['MemoryPanel', 'src/renderer/src/components/MemoryPanel.tsx', 2],
   ['ReleaseDrop', 'src/renderer/src/components/ReleaseDrop.tsx', 1],
@@ -83,9 +83,9 @@ for (const [name, rel, expected] of SITES) {
   });
 }
 
-test('total: 83 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder + t-596\'s nav-section fold toggle)', () => {
+test('total: 86 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder + t-596\'s nav-section fold toggle + t-616\'s official shelf and Documents group)', () => {
   const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
-  assert.equal(total, 83); // t-559 S5 +1 (the header's way back to the Agents page); t-559 S4 +1 (the agent card's Edit); t-559 S2 +1 (the orchestrator card's Edit);  t-541 removed CC's ⧉ copy (−1); FullscreenTerminal nets 0; t-557 S2 +3 (the composer's relocated font-size control); t-559 S1 +1 (the Pro AGENTS label as the Agents page entry); t-596 +1 (the nav-section fold toggle in FullscreenTerminal)
+  assert.equal(total, 86); // t-559 S5 +1 (the header's way back to the Agents page); t-559 S4 +1 (the agent card's Edit); t-559 S2 +1 (the orchestrator card's Edit);  t-541 removed CC's ⧉ copy (−1); FullscreenTerminal nets 0; t-557 S2 +3 (the composer's relocated font-size control); t-559 S1 +1 (the Pro AGENTS label as the Agents page entry); t-596 +1 (the nav-section fold toggle in FullscreenTerminal); t-616 +3 (the official shelf's Install + Learn more, the Documents group's Learn more)
   let actual = 0;
   for (const [, rel] of SITES) {
     actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;

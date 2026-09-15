@@ -35,6 +35,11 @@ export interface LocalSkill {
   /** 'user' = global for the whole machine, 'project' = one repo, 'bundled' = ships with the app. */
   scope: 'user' | 'project' | 'bundled';
   path: string;
+  /** t-616: scopes of same-(provider,name) entries this one took precedence over
+   *  (project > user > bundled). Empty when nothing else shared its name — most
+   *  skills. Lets the UI say "this shadows the bundled copy" instead of the
+   *  precedence rule silently hiding the other one. */
+  shadows: LocalSkill['scope'][];
 }
 
 export interface CatalogSkill {
@@ -94,7 +99,8 @@ function scanSkillDir(
           description: fm.description || '',
           provider,
           scope,
-          path: skillDir
+          path: skillDir,
+          shadows: []
         });
       } catch { /* one unreadable skill must not hide the rest */ }
     }
@@ -117,7 +123,8 @@ function scanPluginDir(dir: string, provider: LocalSkill['provider'], scope: Loc
         description: `Plugin in ${basename(dirname(dir))}/${basename(dir)}`,
         provider,
         scope,
-        path: join(dir, entry)
+        path: join(dir, entry),
+        shadows: []
       });
     }
   } catch { /* noop */ }
@@ -127,7 +134,9 @@ function scanPluginDir(dir: string, provider: LocalSkill['provider'], scope: Loc
 /**
  * Everything installed, deduped by (provider, name) with the most specific scope
  * winning — a project skill shadows the user's, which shadows the bundled copy,
- * which is the same precedence the CLIs themselves apply.
+ * which is the same precedence the CLIs themselves apply. t-616: the winning
+ * entry carries `shadows`, the scopes of any same-named entries it beat, so the
+ * UI can say so instead of the precedence rule silently hiding them.
  */
 export function listLocalSkills(opts: { cwds: string[]; bundledDir: string | null }): LocalSkill[] {
   const home = homedir();
@@ -143,13 +152,20 @@ export function listLocalSkills(opts: { cwds: string[]; bundledDir: string | nul
     found.push(...scanPluginDir(join(cwd, '.opencode', 'plugin'), 'opencode', 'project'));
   }
   const rank = { project: 3, user: 2, bundled: 1 } as const;
-  const best = new Map<string, LocalSkill>();
+  const byKey = new Map<string, LocalSkill[]>();
   for (const s of found) {
     const key = `${s.provider}:${s.name.toLowerCase()}`;
-    const prev = best.get(key);
-    if (!prev || rank[s.scope] > rank[prev.scope]) best.set(key, s);
+    const entries = byKey.get(key);
+    if (entries) entries.push(s); else byKey.set(key, [s]);
   }
-  return [...best.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const out: LocalSkill[] = [];
+  for (const entries of byKey.values()) {
+    let best = entries[0];
+    for (const s of entries) if (rank[s.scope] > rank[best.scope]) best = s;
+    const shadows = [...new Set(entries.filter((s) => s !== best).map((s) => s.scope))];
+    out.push(shadows.length ? { ...best, shadows } : best);
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** t-535: each cwd's OWN effective skill set: the bundled copy, the user's, and
