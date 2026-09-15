@@ -44,8 +44,9 @@ test('PtyManager.clearStopping drops the mark that markStopping set', () => {
 
 test('a FAILED forced stop clears the mark first thing on its survivors path; a verified one never does', () => {
   const idx = code('src/main/index.ts');
-  const i = idx.indexOf("ipcMain.handle('agent:forceStop'");
-  const body = idx.slice(i, idx.indexOf("ipcMain.handle('pty:list'", i));
+  // t-624b: the stop moved verbatim into forceStopPty (god's UNSTICK restart calls it too); the IPC handler is a wrapper after it.
+  const i = idx.indexOf('async function forceStopPty(');
+  const body = idx.slice(i, idx.indexOf('function agentStuckSignals(', i));
   assert.match(body, /if \(res\.survivors\.length\) \{\s*ptyManager\.clearStopping\(id\);\s*return \{ ok: false,/);
   assert.equal(body.split('clearStopping(').length - 1, 1, 'only on the survivors path');
   assert.ok(body.indexOf('markStopping(id)') < body.indexOf('clearStopping(id)'), 'marked before, cleared after');

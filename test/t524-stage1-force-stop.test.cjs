@@ -135,9 +135,12 @@ test('forced stop, real tree: the WHOLE tree is gone, the setsid grandchild incl
 
 test('agent:forceStop verifies BEFORE any teardown, tears nothing down with survivors, and clears halt/pause', () => {
   const idx = code('src/main/index.ts');
-  const i = idx.indexOf("ipcMain.handle('agent:forceStop'");
-  assert.ok(i >= 0, 'the handler exists');
-  const body = idx.slice(i, idx.indexOf("ipcMain.handle('pty:list'", i));
+  // t-624b: the stop moved verbatim into forceStopPty (god's UNSTICK restart calls it too); the IPC handler is a wrapper after it.
+  const i = idx.indexOf('async function forceStopPty(');
+  assert.ok(i >= 0, 'the stop exists');
+  const body = idx.slice(i, idx.indexOf('function agentStuckSignals(', i));
+  // The handler still takes ONLY a string id and delegates the whole stop.
+  assert.match(body, /ipcMain\.handle\('agent:forceStop', async \(_evt, id: unknown\) => \{\s*if \(typeof id !== 'string'\) return \{ ok: false, error: 'invalid id', survivors: \[\] \};\s*return forceStopPty\(id\);\s*\}\);/);
   const at = (s) => { const k = body.indexOf(s); assert.ok(k >= 0, `missing: ${s}`); return k; };
   assert.ok(at('await killTreeVerified(pid)') < at('if (res.survivors.length) {'));
   // t-524 stage 2: a failed stop clears the app-stopping mark first (Stanley's residual on 85fa5f1).

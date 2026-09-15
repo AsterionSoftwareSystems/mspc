@@ -220,7 +220,8 @@ test("the child-kill notice only ever speaks for the live session, and every end
 
 test("t-524's forced stop marks the session as the app's own stop BEFORE it reads the scope or sends any signal", () => {
   const index = src('src/main/index.ts');
-  const handler = index.slice(index.indexOf("ipcMain.handle('agent:forceStop'"));
+  // t-624b: the stop moved verbatim into forceStopPty (god's UNSTICK restart calls it too); the IPC handler is a wrapper after it.
+  const handler = index.slice(index.indexOf('async function forceStopPty('));
   assert.match(handler, /if \(pid\) ptyManager\.markStopping\(id\);\s*const scopeDir = pid \? scopeCgroupDir\(/);
   assert.ok(handler.indexOf('markStopping(id)') < handler.indexOf('killTreeVerified('), 'marked before the first signal');
 });

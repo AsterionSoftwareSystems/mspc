@@ -46,8 +46,9 @@ test('no scope: the tree survivors as they are, and nothing extra is read', () =
 
 test('agent:forceStop reports the union', () => {
   const idx = code('src/main/index.ts');
-  const i = idx.indexOf("ipcMain.handle('agent:forceStop'");
-  const body = idx.slice(i, idx.indexOf("ipcMain.handle('pty:list'", i));
+  // t-624b: the stop moved verbatim into forceStopPty (god's UNSTICK restart calls it too); the IPC handler is a wrapper after it.
+  const i = idx.indexOf('async function forceStopPty(');
+  const body = idx.slice(i, idx.indexOf('function agentStuckSignals(', i));
   assert.match(body, /survivors: mergeSurvivors\(tree\.survivors, scope \? scope\.survivors : null\)/);
   assert.match(body, /const tree: TreeKillResult =/);
 });

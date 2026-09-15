@@ -92,8 +92,9 @@ test('killScopeVerified: writes cgroup.kill once and verifies cgroup.procs is EM
 
 test('agent:forceStop reads the scope BEFORE any signal, kills the tree, then the scope, and the scope decides the survivors', () => {
   const idx = code('src/main/index.ts');
-  const i = idx.indexOf("ipcMain.handle('agent:forceStop'");
-  const body = idx.slice(i, idx.indexOf("ipcMain.handle('pty:list'", i));
+  // t-624b: the stop moved verbatim into forceStopPty (god's UNSTICK restart calls it too); the IPC handler is a wrapper after it.
+  const i = idx.indexOf('async function forceStopPty(');
+  const body = idx.slice(i, idx.indexOf('function agentStuckSignals(', i));
   const at = (s) => { const k = body.indexOf(s); assert.ok(k >= 0, `missing: ${s}`); return k; };
   assert.ok(at('const scopeDir = pid ? scopeCgroupDir(pid, ptyManager.scopeOf(id)) : null;') < at('await killTreeVerified(pid)'));
   assert.ok(at('await killTreeVerified(pid)') < at('const scope = scopeDir ? await killScopeVerified(scopeDir) : null;'));
