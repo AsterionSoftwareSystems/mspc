@@ -118,3 +118,79 @@ test('cliErrorLine: the explicit signatures, and what stays clean', () => {
   assert.equal(cliErrorLine('', 'UserWarning: loading the hnsw index\n'), null);
   assert.equal(cliErrorLine('', ''), null);
 });
+
+// ── The REAL layouts, from mempalace 3.9.0 ──
+// Captured 2026-09-15 on a throwaway palace (a fake agent whose memory.md quotes the HNSW error and has a line
+// starting "Error:"). Found memory text is indented; "No results found for:" is an indented stdout line (exit 0);
+// wake-up prints its headings flush-left and the memories as indented bullets; mine's notices and the embedding
+// model's download progress go to stderr. None of them is an error, and cliErrorLine must say so.
+const REAL_HIT = [
+  '',
+  '============================================================',
+  '  Results for: "hnsw segment writer"',
+  '============================================================',
+  '',
+  '  [1] w-x / general',
+  '      Source: memory.md',
+  '      Match:  cosine_sim=0.471  bm25=0.863',
+  '',
+  '      # w-x memory',
+  `      - 2026-09-15 incident: mempalace printed "${HNSW}" for a whole session and still exited 0.`,
+  '      Error: this line starts with Error on purpose, to see how a found memory line is printed.',
+  '      - We deploy from main with the ff-only rule.',
+  '',
+  '  --------------------------------------------------------',
+  ''
+].join('\n');
+const REAL_MISS = '\n  No results found for: "zebra quantum banana kaleidoscope"\n';
+const REAL_WAKE = [
+  'Wake-up text (~81 tokens):',
+  '==================================================',
+  '## L0 — IDENTITY',
+  'No identity configured. Create ~/.mempalace/identity.txt',
+  '',
+  '## L1 — ESSENTIAL STORY',
+  '',
+  '[general]',
+  `  - # w-x memory - 2026-09-15 incident: mempalace printed "${HNSW}" for a whole session and still exited 0. Error: this line starts with Error on purpose`,
+  ''
+].join('\n');
+const REAL_MINE_STDERR = "  No mempalace.yaml found in /tmp/t613-real/agents/w-x — using auto-detected defaults (wing='w_x'). "
+  + 'Directories with the same basename will share a wing; add mempalace.yaml to disambiguate.\n'
+  + '/tmp/t613-real/home/.cache/chroma/onnx_models/all-MiniLM-L6-v2/onnx.tar.gz:   0%|          | 0.00/79.3M [00:00<?, ?iB/s]\n';
+
+test('real 3.9.0: a search hit that quotes the error (and a found line starting "Error:") stays ok', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: REAL_HIT });
+  const r = await memory.search('hnsw segment writer');
+  assert.equal(r.ok, true);
+  assert.equal(r.output, REAL_HIT);
+});
+
+test('real 3.9.0: the "No results found for:" answer stays ok', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: REAL_MISS });
+  const r = await memory.search('zebra quantum banana kaleidoscope');
+  assert.equal(r.ok, true);
+  assert.equal(r.output, REAL_MISS);
+});
+
+test('real 3.9.0: a wake-up digest that quotes the error stays ok', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: REAL_WAKE });
+  const r = await memory.wakeUp();
+  assert.equal(r.ok, true);
+});
+
+test('real 3.9.0: mine\'s stderr notices and download progress are not a failure (the agent stays mined)', { skip }, async (t) => {
+  const { memory, home } = withFakeCli(t, { stderr: REAL_MINE_STDERR });
+  const agentDir = fs.mkdtempSync(path.join(home, 'agent-'));
+  memory.lastMined.set('w-x', 123);
+  await memory.mineAgent(agentDir, 'w-x');
+  assert.equal(memory.lastMined.get('w-x'), 123);
+});
+
+test('real 3.9.0: the same hit with the HNSW error on stderr is a failure', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: REAL_HIT, stderr: `${HNSW}\n` });
+  const r = await memory.search('hnsw segment writer');
+  assert.equal(r.ok, false);
+  assert.match(r.error, /^search: Failed to apply logs to the hnsw segment writer/);
+  assert.equal(r.output, REAL_HIT, 'the results are still passed through');
+});
