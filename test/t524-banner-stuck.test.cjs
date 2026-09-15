@@ -132,10 +132,12 @@ test('ControlRegistry.peekSteers reads the queue WITHOUT delivering it', () => {
 
 test('main gathers the facts in ONE read-only IPC; preload exposes it', () => {
   const idx = code('src/main/index.ts');
-  const i = idx.indexOf("ipcMain.handle('agent:stuckSignals'");
-  assert.ok(i >= 0, 'the handler exists');
+  // t-624b: the facts moved into agentStuckSignals(), shared with god's UNSTICK precondition; the
+  // handler is a one-line guard over it, so the slice starts at the function.
+  const i = idx.indexOf('function agentStuckSignals(agentId: string): string[] {');
+  assert.ok(i >= 0, 'the fact gatherer exists');
   const body = idx.slice(i, idx.indexOf("ipcMain.handle('pty:list'", i));
-  assert.match(body, /ipcMain\.handle\('agent:stuckSignals', \(_evt, agentId: unknown\) => \{/, 'the renderer sends ONLY the id');
+  assert.match(body, /ipcMain\.handle\('agent:stuckSignals', \(_evt, agentId: unknown\) => \(typeof agentId === 'string' \? agentStuckSignals\(agentId\) : \[\]\)\);/, 'the renderer sends ONLY the id');
   for (const s of ['stuckFactsFor(agentId', 'registeredCwd: (id) => hive.registry().agents[id]?.cwd', 'expand: expandTilde', 'exists: existsSync',
     'ptyForAgent(id)', 'control.snapshot(id).halted', 'control.haltInfo(id)', 'control.peekSteers(id)', 'closingTime.isActive()',
     'hive.inbox(id)', 'closingTime.readMarker()']) assert.ok(body.includes(s), s);

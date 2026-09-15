@@ -53,6 +53,16 @@ export interface UnstickDeps {
 
 export interface UnstickResult { agentId: string; rung: string | null; outcome: UnstickOutcome; why: string }
 
+/** The order's body: `{"rung": …, "reason": …}`; anything else leaves the rung null. */
+function parseOrder(body: string | undefined): { rung: string | null; reason: string } {
+  try {
+    const b = JSON.parse(body ?? '') as { rung?: unknown; reason?: unknown };
+    return { rung: typeof b?.rung === 'string' ? b.rung : null, reason: typeof b?.reason === 'string' ? b.reason.slice(0, 500) : '' };
+  } catch {
+    return { rung: null, reason: '' };
+  }
+}
+
 export class UnstickController {
   /** The last rung that RAN per agent (a refusal or a no-op is not a rung). In memory: after an
    *  app restart every agent was respawned anyway, so the ladder starts again at resend. */
@@ -75,14 +85,18 @@ export class UnstickController {
     const godId = this.d.godId();
     // God only. A worker's UNSTICK reaches god as ordinary mail (to: human), and god decides.
     if (!godId || msg.from !== godId) return this.finish({ agentId, rung: null, outcome: 'refused', why: 'only god can unstick an agent' }, msg.from, '', false);
-    let rung: string | null = null;
-    let reason = '';
+    const { rung, reason } = parseOrder(msg.body);
     try {
-      const b = JSON.parse(msg.body ?? '') as { rung?: unknown; reason?: unknown };
-      rung = typeof b?.rung === 'string' ? b.rung : null;
-      reason = typeof b?.reason === 'string' ? b.reason.slice(0, 500) : '';
-    } catch { /* rung stays null */ }
-    const refuse = (why: string): UnstickResult => this.finish({ agentId, rung, outcome: 'refused', why }, msg.from, reason);
+      return await this.ladder(agentId, godId, rung, reason, msg.from);
+    } catch (e) {
+      // angela (first pass): a throw (a steer, a read of the agent's files, the stop) still reaches god
+      // as a result, not only the console.
+      return this.finish({ agentId, rung, outcome: 'failed', why: `the harness hit an error: ${e instanceof Error ? e.message : String(e)}` }, msg.from, reason);
+    }
+  }
+
+  private async ladder(agentId: string, godId: string, rung: string | null, reason: string, by: string): Promise<UnstickResult> {
+    const refuse = (why: string): UnstickResult => this.finish({ agentId, rung, outcome: 'refused', why }, by, reason);
     if (rung !== 'resend' && rung !== 'restart') {
       return refuse('the body must be JSON {"rung":"resend"|"restart","reason":"..."}; the clean start stays with the human (the Recover button)');
     }
@@ -101,12 +115,12 @@ export class UnstickController {
     }
     // Main's own check, whatever god believed: a healthy agent is never touched.
     const signals = this.d.signals(agentId);
-    if (!signals.length) return this.finish({ agentId, rung, outcome: 'noop', why: 'it shows no stuck signal now, so nothing was done' }, msg.from, reason);
+    if (!signals.length) return this.finish({ agentId, rung, outcome: 'noop', why: 'it shows no stuck signal now, so nothing was done' }, by, reason);
     const stuck = `stuck signals: ${signals.join(', ')}`;
     if (rung === 'resend') {
-      if (!this.d.resend(agentId)) return this.finish({ agentId, rung, outcome: 'failed', why: `${stuck}; the new-shift note could not be written` }, msg.from, reason);
+      if (!this.d.resend(agentId)) return this.finish({ agentId, rung, outcome: 'failed', why: `${stuck}; the new-shift note could not be written` }, by, reason);
       this.ran(agentId, 'resend', now);
-      return this.finish({ agentId, rung, outcome: 'done', why: `${stuck}; the new shift was sent as an inbox note AND a steer` }, msg.from, reason);
+      return this.finish({ agentId, rung, outcome: 'done', why: `${stuck}; the new shift was sent as an inbox note AND a steer` }, by, reason);
     }
     this.running.add(agentId);
     try {
@@ -114,8 +128,8 @@ export class UnstickController {
       // A restart that got as far as a stop counts against the cooldown even when it failed;
       // one refused before any stop (no terminal, no window, an isolated worktree) does not.
       if (r.ok || r.stopped) this.ran(agentId, 'restart', now);
-      if (!r.ok) return this.finish({ agentId, rung, outcome: 'failed', why: `${stuck}; ${r.error ?? 'the restart failed'}` }, msg.from, reason);
-      return this.finish({ agentId, rung, outcome: 'done', why: `${stuck}; its process tree was stopped and the app is respawning it with the same session` }, msg.from, reason);
+      if (!r.ok) return this.finish({ agentId, rung, outcome: 'failed', why: `${stuck}; ${r.error ?? 'the restart failed'}` }, by, reason);
+      return this.finish({ agentId, rung, outcome: 'done', why: `${stuck}; its process tree was stopped and the app is respawning it with the same session` }, by, reason);
     } finally {
       this.running.delete(agentId);
     }

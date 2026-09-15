@@ -174,6 +174,22 @@ test('U5: two orders for the same agent do not run two restarts at once', async 
   assert.deepEqual(calls.restart, ['pam']);
 });
 
+test('U4 (angela): a dependency that throws still reaches god as a failed result, logged, and frees the agent', async () => {
+  const { u, st, tick, calls } = rig({ restart: async () => { throw new Error('kill tree: EPERM'); } });
+  st.stuck.jim = ['closingSteer'];
+  const boom = rig({ signals: () => { throw new Error('inbox unreadable'); } });
+  const r0 = await boom.u.handle(order('pam', 'resend'));
+  assert.deepEqual([r0.outcome, r0.rung, r0.why], ['failed', 'resend', 'the harness hit an error: inbox unreadable']);
+  assert.equal(boom.calls.notes[0].subject, 'UNSTICK-RESULT pam resend: failed');
+  assert.equal(boom.calls.log[0].outcome, 'failed');
+  await u.handle(order('pam', 'resend'));
+  tick(U.UNSTICK_COOLDOWN_MS);
+  const r = await u.handle(order('pam', 'restart'));
+  assert.deepEqual([r.outcome, r.why], ['failed', 'the harness hit an error: kill tree: EPERM']);
+  assert.equal(calls.notes.at(-1).subject, 'UNSTICK-RESULT pam restart: failed');
+  assert.doesNotMatch((await u.handle(order('pam', 'restart'))).why, /already running/, 'the running guard was released');
+});
+
 // ── the real hive and closing-time controller ──────────────────────────────
 
 async function floor(t) {
