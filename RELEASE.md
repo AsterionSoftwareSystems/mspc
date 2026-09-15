@@ -328,20 +328,15 @@ chaitanyagiri/munder-difflin.
 
 ## First launch
 
-- **macOS** — the build is **signed with a Developer ID** (hardened runtime). If macOS
-  still shows an "unidentified developer" warning on first open, right-click the app →
-  **Open** → **Open** once. After that, the first time agents touch a folder you'll get a
-  single macOS privacy prompt for Documents/Desktop/Downloads — allow it once and the
-  grant sticks (it covers the `claude` agents the app spawns), because the grant is bound
-  to the app's stable signature.
-- **Windows** — not code-signed yet; SmartScreen may show "Windows protected your PC" →
-  **More info** → **Run anyway**.
-- **Linux** — make the AppImage executable: `chmod +x Munder-Difflin-*.AppImage`, then run it.
+- **Windows** — two builds ship (see Downloads): the **setup** installer (x64, recommended)
+  and a **portable** exe (no install). Both are unsigned — SmartScreen warns the first time
+  for either: "Windows protected your PC" → **More info** → **Run anyway**.
+- **Linux** — make the AppImage executable: `chmod +x MSPC-*.AppImage`, then run it.
 
 ---
 
 ## Requirements
-- macOS 12+, Windows 10/11, or a modern Linux desktop
+- Windows 10/11 or a modern Linux desktop
 - [Claude Code](https://claude.com/claude-code) installed and on your `PATH` (and/or the Antigravity `agy` or OpenAI `codex` CLI for those providers)
 - A Claude Code subscription (Munder Difflin drives your existing `claude` CLI — it doesn't replace it)
 - For **Realtime Michael** (voice): your own **OpenAI key with Realtime API access** — without it the **Talk** button stays disabled
