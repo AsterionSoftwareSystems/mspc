@@ -88,6 +88,15 @@ export type MessageAct = 'request' | 'inform' | 'propose' | 'query' | 'agree' | 
 /** t-620a: the subject prefix of a not-accepting bounce; a request carrying it is never bounced. */
 export const UNDELIVERED_PREFIX = 'UNDELIVERED:';
 
+/** t-620a (Kelly's gate): closing time's own traffic must still reach the workers it marked.
+ *  God's nudge to a straggler, or the instruction re-sent after a premature COMPLETE, is
+ *  naturally a `request`; bouncing it would leave the controller waiting for an ACK nobody
+ *  prompted. Only god, only for the closing-time source, only when it names closing time. */
+const CLOSING_PROTOCOL_RE = /closing[- ]time/i;
+function isClosingProtocol(msg: HiveMessage, away: Unavailability, godId: string): boolean {
+  return away.source === 'closing-time' && msg.from === godId && CLOSING_PROTOCOL_RE.test(`${msg.subject}\n${msg.body}`);
+}
+
 export interface HiveMessage {
   id: string;
   conversation: string;
@@ -1964,7 +1973,7 @@ export class HiveManager {
       const away = msg.to !== 'broadcast' && t !== godId && msg.act === 'request' && !msg.in_reply_to
         && !!reg.agents[msg.from] && !msg.subject.startsWith(UNDELIVERED_PREFIX)
         ? this.availabilityOf?.(t) ?? null : null;
-      if (away) { this.bounceUnavailable(msg, t, reg.agents[t]?.name ?? t, away, godId); bounced.push(t); continue; }
+      if (away && !isClosingProtocol(msg, away, godId)) { this.bounceUnavailable(msg, t, reg.agents[t]?.name ?? t, away, godId); bounced.push(t); continue; }
       // The send-only prep assistant must never be a delivery target: it doesn't
       // drain an inbox, so direct mail to it would rot unread (observed live: a
       // task brief plus the follow-up reprimand about the unread inbox, both
@@ -2028,7 +2037,8 @@ export class HiveManager {
     this.emitMessage(msg, targets.filter((t) => !bounced.includes(t)));
     // Main-process observer (e.g. the closing-time controller watching for the
     // team's ACKs and the god's COMPLETE). Best-effort, never breaks routing.
-    try { this.routedObserver?.(msg, targets); } catch { /* observer error */ }
+    // t-620a: a bounced target never saw the message, so observers are not told it did.
+    try { this.routedObserver?.(msg, targets.filter((t) => !bounced.includes(t))); } catch { /* observer error */ }
     return bounced.length > 0 && bounced.length === targets.length;
   }
 

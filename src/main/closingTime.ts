@@ -211,7 +211,7 @@ export class ClosingTimeController {
         '',
         `1. BROADCAST closing time to the team (message with "to":"broadcast"). Current workers: ${names}.`,
         '   Tell each worker to immediately: park or commit any work-in-progress safely, append its current state + concrete next steps to its memory.md, and then reply to you with a message whose subject is exactly "CLOSING-TIME-ACK".',
-        '2. WAIT and keep draining your inbox until EVERY worker above has sent its CLOSING-TIME-ACK. Nudge stragglers once if needed.',
+        '2. WAIT and keep draining your inbox until EVERY worker above has sent its CLOSING-TIME-ACK. Nudge stragglers once if needed, as an act "inform" that names closing time (a worker in closing time does not take new requests).',
         '3. Save your own state: update board.md and append your shift summary to your memory.md.',
         `4. CONCLUDE by sending a message with "to":"human" and the subject exactly "CLOSING-TIME-COMPLETE" — the harness watches for it and closes the app. Do not send it before every worker has acked: the harness independently verifies the ACKs and will reject a premature conclusion.`,
         '',
@@ -302,7 +302,7 @@ export class ClosingTimeController {
           body: [
             `The harness is still missing a CLOSING-TIME-ACK from: ${names}.`,
             'The app stays open until every worker has confirmed its memory is saved.',
-            'Chase the stragglers (re-send the closing-time instruction to each), wait for their ACKs, then send CLOSING-TIME-COMPLETE again.'
+            'Chase the stragglers (re-send the closing-time instruction to each, as an act "inform"), wait for their ACKs, then send CLOSING-TIME-COMPLETE again.'
           ].join('\n')
         }, 'human');
         this.emitState('progress');

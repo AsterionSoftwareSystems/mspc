@@ -183,3 +183,28 @@ test('S2: without a provider (tests, before wiring) nothing bounces', async (t) 
   hive.send({ to: 'jim-1', act: 'request', subject: 'go' }, 'god-1');
   assert.equal(hive.inbox('jim-1').length, 1);
 });
+
+test('S2 (Kelly): closing time\'s own chase reaches a marked worker; ordinary work still bounces', async (t) => {
+  const { hive } = await floor(t);
+  hive.setAvailabilityProvider(away(['jim-1']));
+  const seen = [];
+  hive.setRoutedObserver((m, targets) => seen.push([m.subject, targets]));
+  hive.send({ to: 'jim-1', act: 'request', subject: 'CLOSING TIME: please send your CLOSING-TIME-ACK' }, 'god-1');
+  hive.send({ to: 'jim-1', act: 'request', subject: 'reminder', body: 'the closing-time instruction again: save and ACK' }, 'god-1');
+  hive.send({ to: 'jim-1', act: 'request', subject: 'T9 — build the thing' }, 'god-1');
+  assert.deepEqual(hive.inbox('jim-1').map((m) => m.subject).sort(), ['CLOSING TIME: please send your CLOSING-TIME-ACK', 'reminder']);
+  assert.deepEqual(hive.inbox('god-1').map((m) => m.subject), ['UNDELIVERED: Jim is not accepting work (closing time)'], 'the Phyllis case still bounces');
+  assert.deepEqual(seen.find(([s]) => s === 'T9 — build the thing')[1], [], 'observers are not told a bounced target got it');
+  // The exemption is god-only and closing-time-only.
+  hive.send({ to: 'jim-1', act: 'request', subject: 'closing time: cover for me' }, 'pam-1');
+  hive.setAvailabilityProvider(away(['jim-1'], 'breaker'));
+  hive.send({ to: 'jim-1', act: 'request', subject: 'closing time is near, start T10' }, 'god-1');
+  assert.equal(hive.inbox('jim-1').length, 2);
+  assert.equal(log(hive, 'bounce').length, 3);
+});
+
+test('S2 (Kelly): the closing-time brief and chase tell god to nudge with an inform', () => {
+  const src = read('src/main/closingTime.ts');
+  assert.match(src, /Nudge stragglers once if needed, as an act "inform" that names closing time/);
+  assert.match(src, /re-send the closing-time instruction to each, as an act "inform"/);
+});
