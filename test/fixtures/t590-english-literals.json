@@ -27,11 +27,6 @@
    "reason": "Add Agent template goal: copied into the goal textarea as the new agent's brief; English on purpose (code comment in AddAgentModal), agents are briefed in English"
   },
   {
-   "pair": "src/renderer/src/components/AddAgentModal.tsx | a fresh harness",
-   "class": "fallback",
-   "reason": "Stored English agent caption; every display site maps it to captions.* via displayCaption (test/t590-captions-i18n.test.cjs)"
-  },
-  {
    "pair": "src/renderer/src/components/AddAgentModal.tsx | agy",
    "class": "data",
    "reason": "CLI binary name used as the command placeholder (agy/codex/claude)"

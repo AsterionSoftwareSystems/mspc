@@ -78,7 +78,10 @@ test('the roster line carries the whole floor and its state', async (t) => {
   assert.match(line, /inbox 2/);
   assert.match(line, /breaker warn/);
   assert.match(line, /god-1[^;]*you/, 'god has to be able to spot itself');
-  assert.match(line, /no activity yet/, 'an agent that never ran must not read as "active never"');
+  // t-620 S4: no session activity AND no persisted lastSeen (this fixture sets
+  // neither) reads as "no activity recorded", not a flat "no activity yet"
+  // that looks the same for a brand-new hire and a restarted veteran.
+  assert.match(line, /no activity recorded/, 'an agent with no activity signal at all must say so honestly');
   assert.match(line, /SUPERSEDES/, 'the point is to override what god remembers');
   assert.ok(line.length < 1200, `too long for a 3-agent floor: ${line.length} chars`);
 });
@@ -102,7 +105,7 @@ test('each agent line carries its live context-window occupancy (ctx NN%)', asyn
   assert.match(line, /god-1[^;]*ctx 62%/, 'god line shows its own occupancy');
   assert.match(line, /jim-1[^;]*ctx 99%/, 'a near-full agent is flagged to god');
   // pam-1 never fired a Status tick — its line must NOT get ctx.
-  assert.match(line, /pam-1[^;]*\(agent, no activity yet\)/, 'no ctx for an agent with no Status data');
+  assert.match(line, /pam-1[^;]*\(agent, no activity recorded\)/, 'no ctx for an agent with no Status data');
   assert.ok(!line.includes('\n'), 'still a single compact line');
 });
 

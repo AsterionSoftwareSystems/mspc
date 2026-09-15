@@ -47,7 +47,7 @@ import {
 } from '../shared/agentProvider';
 import { MCP_CATALOG, mcpLaunchSpec } from '../shared/mcpCatalog';
 import { selectBroadcastTargets } from '../shared/broadcast';
-import { preferredAgentRole } from '../shared/agentRole';
+import { preferredAgentRole, isDurableRole } from '../shared/agentRole';
 import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
 import { expandTilde } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
@@ -968,7 +968,12 @@ export class HiveManager {
     const prev = reg.agents[meta.id];
     if (meta.cwd) meta = { ...meta, cwd: expandTilde(meta.cwd) };
     const role = preferredAgentRole(meta.role, prev?.role, !!meta.isGod);
-    meta = { ...meta, role };
+    // t-620 S3 (angela's review nit): an empty role clears the field rather than
+    // persisting '' — JSON.stringify drops an `undefined` value, so registry.json
+    // never carries the empty string (every consumer already treated '' as unset,
+    // this just keeps the file itself clean). Explicit clear, not a conditional
+    // spread, so a STALE non-empty meta.role can't survive an empty result.
+    meta = { ...meta, role: role || undefined };
 
     const identity = join(dir, 'identity.md');
     writeFileSync(identity, this.identityText(meta), 'utf8'); // refresh on each spawn
@@ -1360,6 +1365,30 @@ export class HiveManager {
       this.atomicWriteJson(join(root, 'registry.json'), reg);
       this.appendLog({ kind: 'disconnect', agentIds: marked, count: marked.length });
     } catch { /* best-effort — never crash the boot */ }
+  }
+
+  /** t-620 S3: idempotent boot migration — a persisted `role` that is actually
+   *  a transient/placeholder caption (the hire flow's "a fresh harness"
+   *  default, or a status word like "idle" that leaked in via an old build)
+   *  is cleared, never a real durable job. Safe to run every boot: once a role
+   *  is cleared there is nothing left to re-clear next time. writeFleetSnapshot
+   *  fills the gap with a disk-derived `profile` string instead. */
+  migrateTransientRoles(): string[] {
+    const root = this.root();
+    if (!root) return [];
+    try {
+      const reg = this.registry();
+      const ids = Object.entries(reg.agents)
+        .filter(([, a]) => a.role && !isDurableRole(a.role))
+        .map(([id]) => id);
+      if (ids.length === 0) return ids;
+      for (const id of ids) delete reg.agents[id].role;
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
+      this.appendLog({ kind: 'role-migrated', agentIds: ids, count: ids.length });
+      return ids;
+    } catch {
+      return [];
+    }
   }
 
   /** t-496: forget an agent in the registry, the direct delete. Its folder is
@@ -3298,9 +3327,10 @@ export class HiveManager {
       const snap = JSON.parse(raw) as {
         ts?: number;
         agents?: Array<{
-          id: string; name?: string; role?: string; isGod?: boolean;
+          id: string; name?: string; role?: string; profile?: string; isGod?: boolean;
           breaker?: string; tokens?: number; usd?: number;
-          lastTool?: string | null; lastActiveSecAgo?: number | null; inboxBacklog?: number;
+          lastTool?: string | null; lastActiveSecAgo?: number | null; lastSeen?: number | null;
+          inboxBacklog?: number;
           onHold?: boolean; accepting?: boolean; unavailableReason?: string | null;
         }>;
       };
@@ -3321,8 +3351,19 @@ export class HiveManager {
       let anyHold = false;
       let anyAway = false;
       const rows = shown.map((a) => {
-        const bits = [a.role ?? 'agent',
-          typeof a.lastActiveSecAgo === 'number' ? `active ${ago(a.lastActiveSecAgo)}` : 'no activity yet'];
+        // t-620 S3: an unset role falls to the disk-derived `profile` before
+        // the bare 'agent' filler, so a seasoned agent with no job title
+        // written yet still reads as seasoned, not brand new.
+        const roleBit = a.role ?? a.profile ?? 'agent';
+        // t-620 S4: `lastActiveSecAgo` is per-SESSION telemetry — null after
+        // every restart regardless of history. Fall back to the registry's
+        // persisted `lastSeen` before ever saying "no activity" outright.
+        const activityBit = typeof a.lastActiveSecAgo === 'number'
+          ? `active ${ago(a.lastActiveSecAgo)}`
+          : typeof a.lastSeen === 'number'
+            ? `last seen ${ago(Math.round((Date.now() - a.lastSeen) / 1000))} (before this session)`
+            : 'no activity recorded';
+        const bits = [roleBit, activityBit];
         if (a.tokens) bits.push(`${Math.round(a.tokens / 1000)}k tok`);
         if (a.usd) bits.push(`$${a.usd.toFixed(2)}`);
         if (a.inboxBacklog) bits.push(`inbox ${a.inboxBacklog}`);

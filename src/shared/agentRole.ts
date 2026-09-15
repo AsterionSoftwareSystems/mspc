@@ -29,9 +29,11 @@ export function preferredAgentRole(
   const existing = (fallback ?? '').trim();
   if (isDurableRole(incoming)) return incoming;
   if (isDurableRole(existing)) return existing;
-  if (incoming) return incoming;
-  if (existing) return existing;
-  return isGod ? 'orchestrator (god)' : 'agent';
+  // t-620 S3: neither side is a real, durable role — a transient/placeholder
+  // caption (e.g. "a fresh harness") is never persisted as the role just
+  // because nothing better was offered. Registry keeps it unset instead, so
+  // the roster's disk-derived profile fallback renders in its place.
+  return isGod ? 'orchestrator (god)' : '';
 }
 
 /** Role to send on spawn/restart. Omit a transient roster caption so the hive

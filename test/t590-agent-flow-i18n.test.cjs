@@ -59,8 +59,13 @@ test('the stored status sentinels stay English (agentRole matches them) — this
   const restoreTeam = read('src/renderer/src/hooks/useRestoreTeam.ts');
   assert.ok(restoreTeam.includes("action: worktreeGone ? 'worktree gone — using base repo' : 'starting up',"));
   assert.ok(read('src/renderer/src/components/restoreArchivedAgent.ts').includes("action: 'starting up',"));
+  // t-620 S3: an untouched description field is no longer seeded with the
+  // "a fresh harness" placeholder — it stays empty (the ghost-text
+  // `descriptionPlaceholder` shows the hint instead), so nothing persists a
+  // caption as if it were the durable role.
   const add = read('src/renderer/src/components/AddAgentModal.tsx');
-  assert.ok(add.includes("description: description.trim() || 'a fresh harness',"));
+  assert.ok(add.includes('description: description.trim(),'));
+  assert.ok(!add.includes("'a fresh harness'"));
   const { isDurableRole } = loadTs('src/shared/agentRole.ts');
   for (const s of ['starting up', 'a fresh harness']) assert.equal(isDurableRole(s), false, s);
 });

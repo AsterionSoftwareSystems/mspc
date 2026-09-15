@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, crashReporter, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, screen, shell, Notification } from 'electron';
 import { registerFloorBackupIpc, noteKnownFolder } from './floorBackup';
 import { sweepDisconnectedAtBoot } from './disconnectSweep';
+import { buildAgentProfile } from './agentProfile';
 import { createQuitGuard } from './quitGuard';
 import { resolveAppIdentity, UPSTREAM_APP_NAME } from './appIdentity';
 import { setMainLanguage, currentMainLanguage, mainT } from './i18n';
@@ -1475,6 +1476,19 @@ ptyManager.setConfigEventHandler((ptyId, configPath, event) => {
   onClaudeConfigEvent(agentId, configPath, event);
 });
 
+/** t-620 S3: `profile` is a few filesystem stats away, but writeFleetSnapshot
+ *  fires on an 8s timer — cache each roleless agent's string for ~60s so a
+ *  quiet floor isn't re-statting memory.md/inbox/.done ~7x for nothing. */
+const PROFILE_CACHE_MS = 60_000;
+const profileCache = new Map<string, { ts: number; value: string }>();
+function cachedAgentProfile(id: string, agentDir: string, cwd: string | undefined, now: number): string {
+  const hit = profileCache.get(id);
+  if (hit && now - hit.ts < PROFILE_CACHE_MS) return hit.value;
+  const value = buildAgentProfile(agentDir, cwd, now);
+  profileCache.set(id, { ts: now, value });
+  return value;
+}
+
 /** Build + write the live fleet snapshot Michael reads (`<hive>/fleet.json`).
  *  Always-on (independent of the heartbeat) since `claude agents` can't see the
  *  hive's sibling sessions. PII-free; never throws (called from a timer). */
@@ -1498,10 +1512,15 @@ function writeFleetSnapshot(): void {
         // fall back to the session figure rather than publishing a cold $0.
         const lifetime = costTotals.usdFor(id);
         const sessionUsd = u ? Number(u.usd.toFixed(4)) : 0;
+        // t-620 S3: no more generic 'agent'/"a fresh harness" filler — an
+        // unset role stays unset, and `profile` (disk-derived) fills the gap
+        // for the roster to render instead.
+        const role = a.role || (a.isGod ? 'orchestrator' : undefined);
         return {
           id,
           name: a.name,
-          role: a.role ?? (a.isGod ? 'orchestrator' : 'agent'),
+          role,
+          profile: role || !hiveRoot ? undefined : cachedAgentProfile(id, join(hiveRoot, 'agents', id), a.cwd, now),
           cwd: a.cwd,
           isGod: !!a.isGod,
           breaker: breaker.levelFor(id),
@@ -1510,6 +1529,10 @@ function writeFleetSnapshot(): void {
           sessionUsd,
           lastTool: spans.length ? spans[spans.length - 1].tool : null,
           lastActiveSecAgo: u ? Math.round((now - u.ts) / 1000) : null,
+          // t-620 S4: registry's own persisted lastSeen, so the roster can say
+          // "last seen Xh ago (before this session)" instead of a flat "no
+          // activity yet" whenever the session-scoped telemetry above is null.
+          lastSeen: a.lastSeen ?? null,
           inboxBacklog: hive.inboxBacklog(id),
           onHold: !!a.onHold,
           // t-620a: additive. `accepting:false` + the reason, from the availability book.
@@ -5916,6 +5939,7 @@ function bootstrapHiveServices(): HiveOpenGate {
     platform: process.platform
   });
   control.replaceAutoDeliveryPauses(readConfig().autoDeliveryPausedAgents ?? []);
+  try { hive.migrateTransientRoles(); } catch (e) { console.error('[startup] migrateTransientRoles failed:', e); } // t-620 S3: a placeholder role never persists as the durable job
   disconnectOrphanedAgents(); // #57/#58, t-545: PTY-less entries are marked disconnected, never archived
   // t-524: a closing time from the previous run is over; tell its recipients once (closingTime.ts).
   try { const told = closingTime.settleAfterRestart(); if (told.length) console.log('[closing-time] new-shift note to', told.join(', ')); } catch (e) { console.error('[closing-time] settle:', e); }

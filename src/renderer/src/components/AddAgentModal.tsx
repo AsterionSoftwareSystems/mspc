@@ -237,7 +237,11 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const [command, setCommand] = useState(
     pendingHire ? hireCommand(pendingHire) : buildSpawnCommand(config, initialModel, initialProvider)
   );
-  const [description, setDescription] = useState(pendingHire?.description ?? 'a fresh harness');
+  // t-620 S3: an untouched field stays EMPTY (the `descriptionPlaceholder`
+  // ghost text below shows the hint) instead of seeding a real value with the
+  // "a fresh harness" placeholder, which used to get persisted as the role
+  // itself whenever the hirer never typed over it.
+  const [description, setDescription] = useState(pendingHire?.description ?? '');
   const [hireMeta, setHireMeta] = useState<HireManifest | null>(pendingHire);
   // Claude account (t-480): a profile id from config.claudeProfiles, or undefined
   // for the default (the CLI's own login — "Cuenta 1", never a config entry).
@@ -394,7 +398,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     setProvider(m.provider ?? initialProvider);
     setModel(m.model);
     setCommand(hireCommand(m));
-    setDescription(m.description ?? 'a fresh harness');
+    setDescription(m.description ?? '');
     setGoal(m.goal ?? '');
     setIsolate(m.isolate ?? false);
     setResumeSessionId('');
@@ -519,7 +523,11 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       name: name.trim(),
       character,
       accent,
-      description: description.trim() || 'a fresh harness',
+      // t-620 S3: empty stays empty — AgentStrip/AgentChip's displayCaption
+      // already renders a caption for the ('starting up' / 'idle') `action`
+      // while there is no real description yet, so this no longer needs a
+      // filler string of its own.
+      description: description.trim(),
       project: basename(projectCwd),
       tmuxTarget: '',
       cwd: spawnedCwd,
