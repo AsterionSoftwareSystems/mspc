@@ -32,7 +32,7 @@ const order = (id, rung, from = 'god', reason = 'still refusing work') =>
 function rig(over = {}) {
   const calls = { resend: [], restart: [], cleared: [], notes: [], log: [] };
   let now = T0;
-  const st = { restartAllowed: true, closingActive: false, stuck: { pam: ['closingSteer'], jim: [] }, restart: { ok: true } };
+  const st = { restartAllowed: true, closingActive: false, stuck: { pam: ['closingSteer'], jim: [] }, restart: { ok: true }, hold: {} };
   const u = new U.UnstickController({
     godId: () => 'god',
     isAgent: (id) => ['god', 'pam', 'jim'].includes(id),
@@ -41,6 +41,7 @@ function rig(over = {}) {
     resend: (id) => { calls.resend.push(id); return true; },
     restart: async (id) => { calls.restart.push(id); return st.restart; },
     restartAllowed: () => st.restartAllowed,
+    operatorHold: (id) => st.hold[id] ?? null,
     clearAvailability: (id) => calls.cleared.push(id),
     notifyGod: (subject, body) => calls.notes.push({ subject, body }),
     log: (e) => calls.log.push(e),
@@ -174,6 +175,79 @@ test('U5: two orders for the same agent do not run two restarts at once', async 
   assert.deepEqual(calls.restart, ['pam']);
 });
 
+test('U5 (Kelly §0): the human\'s pause or halt refuses the restart before any stop; the resend still runs', async () => {
+  const { u, st, tick, calls } = rig();
+  st.stuck.jim = ['haltedSilent'];
+  for (const [id, hold] of [['pam', 'paused'], ['jim', 'halted']]) {
+    st.hold[id] = hold;
+    assert.equal((await u.handle(order(id, 'resend'))).outcome, 'done', `${id}: a note plus a steer lifts nothing`);
+  }
+  tick(U.UNSTICK_COOLDOWN_MS);
+  for (const [id, hold] of [['pam', 'paused'], ['jim', 'halted']]) {
+    const r = await u.handle(order(id, 'restart'));
+    assert.equal(r.outcome, 'refused', id);
+    assert.equal(r.why, `the human ${hold} it; restarting would lift that, so it stays with the human (the Recover button); the resend rung still works`);
+  }
+  assert.deepEqual(calls.restart, [], 'no stop was attempted');
+  st.hold = {};
+  assert.equal((await u.handle(order('pam', 'restart'))).outcome, 'done', 'the refusal started no cooldown; once the human lifts it, god may restart');
+});
+
+/** makeRestart over fake ports: which window, and what is refused before any stop. */
+function ports(over = {}) {
+  const c = { stops: [], sent: [] };
+  const win = (name, dead = false) => ({ name, isDestroyed: () => dead, send: (ch, p) => c.sent.push([name, ch, p]) });
+  const p = {
+    ptyFor: (id) => ({ pam: 'pty-pam', kev: 'pty-kev', wt: 'pty-wt' })[id],
+    isWorker: (ptyId) => ptyId === 'pty-kev',
+    hasWorktree: (ptyId) => ptyId === 'pty-wt',
+    ownerOf: () => win('floor-2'),
+    forceStop: async (ptyId) => { c.stops.push(ptyId); return { ok: true }; },
+    ...over
+  };
+  return { restart: U.makeRestart(p), c, win };
+}
+
+test('U5 (Kelly R3): the respawn request goes to the window that OWNS the pty, only after a verified stop', async () => {
+  const { restart, c } = ports();
+  assert.deepEqual(await restart('pam'), { ok: true });
+  assert.deepEqual(c.stops, ['pty-pam']);
+  assert.deepEqual(c.sent, [['floor-2', 'agent:unstickRestart', { ptyId: 'pty-pam', agentId: 'pam' }]]);
+});
+
+test('U5 (Kelly R3): no terminal, a worker, an isolated worktree, or no owning window are refused before any stop', async () => {
+  for (const [id, over, why] of [
+    ['ghost', {}, /no live terminal/],
+    ['kev', {}, /ephemeral worker/],
+    ['wt', {}, /isolated worktree that a stop would remove/],
+    ['pam', { ownerOf: () => null }, /no app window is open to respawn it/]
+  ]) {
+    const { restart, c } = ports(over);
+    const r = await restart(id);
+    assert.equal(r.ok, false, id);
+    assert.ok(!r.stopped, `${id}: no stop, so no cooldown`);
+    assert.match(r.error, why);
+    assert.deepEqual([c.stops, c.sent], [[], []], id);
+  }
+  const closed = ports({ ownerOf: () => ({ isDestroyed: () => true, send: () => assert.fail('sent to a closed window') }) });
+  assert.match((await closed.restart('pam')).error, /no app window/);
+  assert.deepEqual(closed.c.stops, []);
+});
+
+test('U5: a stop that fails or a window that closes during it reports stopped (the cooldown applies) and sends nothing', async () => {
+  const failed = ports({ forceStop: async () => ({ ok: false, error: '2 process(es) of this agent survived SIGKILL' }) });
+  assert.deepEqual(await failed.restart('pam'), { ok: false, stopped: true, error: '2 process(es) of this agent survived SIGKILL' });
+  assert.deepEqual(failed.c.sent, []);
+  // A closed window is checked, not merely caught: the fake records a send instead of throwing.
+  let dead = false;
+  const toClosed = [];
+  const closing = ports({ ownerOf: () => ({ isDestroyed: () => dead, send: (...a) => toClosed.push(a) }), forceStop: async () => { dead = true; return { ok: true }; } });
+  const r = await closing.restart('pam');
+  assert.deepEqual([r.ok, r.stopped], [false, true]);
+  assert.match(r.error, /window went away before the respawn/);
+  assert.deepEqual(toClosed, [], 'nothing is sent to a window that closed during the stop');
+});
+
 test('U4 (angela): a dependency that throws still reaches god as a failed result, logged, and frees the agent', async () => {
   const { u, st, tick, calls } = rig({ restart: async () => { throw new Error('kill tree: EPERM'); } });
   st.stuck.jim = ['closingSteer'];
@@ -250,6 +324,7 @@ test('routing: god\'s UNSTICK to "human" reaches the observer, not god\'s own in
     resend: (id) => ct.resendNewShift(id),
     restart: async () => ({ ok: true }),
     restartAllowed: () => true,
+    operatorHold: () => null,
     clearAvailability: (id) => { book.clear(id, 'closing-time'); book.clear(id, 'directive'); },
     notifyGod: (subject, body) => { hive.send({ to: 'god', act: 'inform', subject, body }, 'harness'); },
     log: (e) => hive.appendLog(e),
@@ -275,13 +350,11 @@ test('index.ts: the observer runs both, the restart rung refuses before any stop
   assert.match(src, /signals: \(id\) => agentStuckSignals\(id\),/);
   assert.match(src, /ipcMain\.handle\('agent:stuckSignals', \(_evt, agentId: unknown\) => \(typeof agentId === 'string' \? agentStuckSignals\(agentId\) : \[\]\)\);/);
   assert.match(src, /return forceStopPty\(id\);/);
-  const body = src.slice(src.indexOf('restart: async (id) => {'), src.indexOf('restartAllowed:'));
-  const stop = body.indexOf('await forceStopPty(ptyId)');
-  for (const guard of ['if (!ptyId)', 'liveWorkers.has(ptyId)', 'worktreePaths.has(ptyId)', 'if (!wc)']) {
-    const at = body.indexOf(guard);
-    assert.ok(at > 0 && at < stop, `${guard} is checked before the stop`);
-  }
-  assert.ok(body.indexOf("wc.send('agent:unstickRestart'") > stop, 'the respawn is asked for only after a verified stop');
+  // The restart's guards and order live in makeRestart (unit-tested below); main feeds it its real state.
+  assert.match(src, /restart: makeRestart\(\{\n\s+ptyFor: ptyForAgent,\n\s+isWorker: \(ptyId\) => liveWorkers\.has\(ptyId\),\n\s+hasWorktree: \(ptyId\) => worktreePaths\.has\(ptyId\),/);
+  assert.match(src, /ownerOf: \(ptyId\) => \{ const o = ptyManager\.ownerOf\(ptyId\); return o \? \(o\.isDestroyed\(\) \? null : o\) : liveWebContents\(\); \},\n\s+forceStop: forceStopPty\n\s+\}\),/);
+  assert.match(src, /operatorHold: \(id\) => \{ const s = control\.snapshot\(id\); return s\.halted \? 'halted' : s\.paused \? 'paused' : null; \},/);
+  assert.match(read('src/main/pty.ts'), /ownerOf\(id: string\): WebContents \| null \{\n\s+return this\.sessions\.get\(id\)\?\.owner \?\? null;/);
   const hook = read('src/renderer/src/hooks/useHive.ts');
   assert.match(hook, /window\.cth\.onUnstickRestart\?\.\(\(e\) => \{\n\s+if \(typeof e\?\.ptyId === 'string'\) void revive\(e\.ptyId, /);
   assert.match(read('src/preload/index.ts'), /ipcRenderer\.on\('agent:unstickRestart', listener\);/);

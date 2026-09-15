@@ -957,6 +957,12 @@ export class PtyManager {
     return this.sessions.get(id)?.scopeUnit ?? null;
   }
 
+  /** t-624b (Kelly R3): the window that owns this session (null = none recorded: the default sink).
+   *  God's UNSTICK restart reads it BEFORE its stop releases the session. */
+  ownerOf(id: string): WebContents | null {
+    return this.sessions.get(id)?.owner ?? null;
+  }
+
   list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean; generation: number }> {
     return Array.from(this.sessions.values()).map(s => ({
       id: s.id,

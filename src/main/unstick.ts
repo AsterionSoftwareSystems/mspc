@@ -10,8 +10,9 @@
  *   resend   the new shift again, on BOTH rails (inbox note + steer, closingTime.resendNewShift).
  *            The gentle, lossless default.
  *   restart  a forced stop of the agent's process tree, then a respawn that RESUMES the same
- *            session (the Recover modal's "forced restart"). Only after a resend, and only while
- *            the human's Settings toggle allows it (default ON).
+ *            session (the Recover modal's "forced restart"). Only after a resend, only while the
+ *            human's Settings toggle allows it (default ON), and never over the human's own pause
+ *            or halt (the stop resumes the agent, so it would lift them).
  * The clean start (no resume) was not approved: it stays the human's, on the Recover button.
  *
  * Gates (Jim's design, t620-roster-availability.md "## t-624"): god only; every outcome logged
@@ -41,10 +42,14 @@ export interface UnstickDeps {
   /** The resend rung: note + steer. False when the note could not be written. */
   resend: (id: string) => boolean;
   /** The restart rung: stop the tree (verified) and ask for a resumed respawn. `stopped` = a stop was
-   *  attempted (so the cooldown applies even when it failed). */
+   *  attempted (so the cooldown applies even when it failed). See makeRestart. */
   restart: (id: string) => Promise<{ ok: boolean; error?: string; stopped?: boolean }>;
   /** The human's Settings toggle (config `unstickRestart`, default ON). */
   restartAllowed: () => boolean;
+  /** Kelly (§0, operator authority is final): what the HUMAN holds this agent in ('paused' / 'halted'),
+   *  or null. The forced stop resumes the agent, so a restart would lift it: the restart rung refuses.
+   *  The resend rung lifts nothing and stays allowed. */
+  operatorHold: (id: string) => string | null;
   clearAvailability: (id: string) => void;
   notifyGod: (subject: string, body: string) => void;
   log: (event: Record<string, unknown>) => void;
@@ -61,6 +66,41 @@ function parseOrder(body: string | undefined): { rung: string | null; reason: st
   } catch {
     return { rung: null, reason: '' };
   }
+}
+
+/** The window a respawn request goes to. */
+export interface RestartWindow { isDestroyed(): boolean; send(channel: string, payload: unknown): void }
+export interface RestartPorts {
+  ptyFor: (agentId: string) => string | undefined;
+  isWorker: (ptyId: string) => boolean;
+  hasWorktree: (ptyId: string) => boolean;
+  /** Kelly (R3, multi-window floors): the window that OWNS the pty, read BEFORE the stop drops the
+   *  session. Each floor has its own store, so another window would not know the pty. Null = gone. */
+  ownerOf: (ptyId: string) => RestartWindow | null;
+  forceStop: (ptyId: string) => Promise<{ ok: boolean; error?: string }>;
+}
+
+/** The restart rung's effect: refuse BEFORE any stop whatever would make the respawn impossible or the
+ *  stop harmful (no terminal, an ephemeral worker, an isolated worktree teardownPty would remove, no owning
+ *  window); then stop the tree (verified) and ask the owning window to respawn it resuming the session. */
+export function makeRestart(p: RestartPorts): UnstickDeps['restart'] {
+  return async (agentId) => {
+    const ptyId = p.ptyFor(agentId);
+    if (!ptyId) return { ok: false, error: 'it has no live terminal to restart; the human can use its recover button' };
+    if (p.isWorker(ptyId)) return { ok: false, error: 'it is an ephemeral worker, which is never restarted in place' };
+    if (p.hasWorktree(ptyId)) return { ok: false, error: 'its terminal runs in an isolated worktree that a stop would remove; the human can use its recover button' };
+    const owner = p.ownerOf(ptyId);
+    if (!owner || owner.isDestroyed()) return { ok: false, error: 'no app window is open to respawn it' };
+    const stopped = await p.forceStop(ptyId);
+    if (!stopped.ok) return { ok: false, stopped: true, error: stopped.error ?? 'the stop failed' };
+    try {
+      if (owner.isDestroyed()) throw new Error('window closed');
+      owner.send('agent:unstickRestart', { ptyId, agentId });
+    } catch {
+      return { ok: false, stopped: true, error: 'it was stopped, but the app window went away before the respawn; the human can use its recover button' };
+    }
+    return { ok: true };
+  };
 }
 
 export class UnstickController {
@@ -112,6 +152,8 @@ export class UnstickController {
     if (rung === 'restart') {
       if (!this.d.restartAllowed()) return refuse('the human turned OFF "Michael can restart a stuck agent" in Settings; the resend rung still works');
       if (prev?.rung !== 'resend') return refuse('restart comes only after a resend: send {"rung":"resend"} first, and restart if the agent is still stuck after the cooldown');
+      const hold = this.d.operatorHold(agentId);
+      if (hold) return refuse(`the human ${hold} it; restarting would lift that, so it stays with the human (the Recover button); the resend rung still works`);
     }
     // Main's own check, whatever god believed: a healthy agent is never touched.
     const signals = this.d.signals(agentId);
@@ -129,7 +171,8 @@ export class UnstickController {
       // one refused before any stop (no terminal, no window, an isolated worktree) does not.
       if (r.ok || r.stopped) this.ran(agentId, 'restart', now);
       if (!r.ok) return this.finish({ agentId, rung, outcome: 'failed', why: `${stuck}; ${r.error ?? 'the restart failed'}` }, by, reason);
-      return this.finish({ agentId, rung, outcome: 'done', why: `${stuck}; its process tree was stopped and the app is respawning it with the same session` }, by, reason);
+      // Kelly (n1): main hears no acknowledgement from the renderer, so it says what it did: asked.
+      return this.finish({ agentId, rung, outcome: 'done', why: `${stuck}; its process tree was stopped and a respawn resuming the same session was requested from the window that owns it` }, by, reason);
     } finally {
       this.running.delete(agentId);
     }

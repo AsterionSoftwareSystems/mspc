@@ -107,7 +107,7 @@ import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
 import { AvailabilityBook, availabilityFields, breakerBlocksWork, breakerSource, resolveAvailability } from './availability';
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
-import { UnstickController } from './unstick';
+import { UnstickController, makeRestart } from './unstick';
 import {
   argsWithAutoModeFlag,
   stripExcludedAutoMode,
@@ -4513,24 +4513,21 @@ const unstick = new UnstickController({
   signals: (id) => agentStuckSignals(id),
   closingActive: () => closingTime.isActive(),
   resend: (id) => closingTime.resendNewShift(id),
-  // Stop the tree (verified, steers cleared) and let the renderer respawn it RESUMING the session, the
+  // Stop the tree (verified, steers cleared) and let the OWNING window respawn it RESUMING the session, the
   // same path as the sleep auto-revive. Refused BEFORE any stop when the respawn could not happen, or when
   // the stop would take something with it (teardownPty removes an isolated worktree; a worker is ephemeral).
-  restart: async (id) => {
-    const ptyId = ptyForAgent(id);
-    if (!ptyId) return { ok: false, error: 'it has no live terminal to restart; the human can use its recover button' };
-    if (liveWorkers.has(ptyId)) return { ok: false, error: 'it is an ephemeral worker, which is never restarted in place' };
-    if (worktreePaths.has(ptyId)) return { ok: false, error: 'its terminal runs in an isolated worktree that a stop would remove; the human can use its recover button' };
-    const wc = liveWebContents();
-    if (!wc) return { ok: false, error: 'no app window is open to respawn it' };
-    const stopped = await forceStopPty(ptyId);
-    if (!stopped.ok) return { ok: false, stopped: true, error: stopped.error ?? 'the stop failed' };
-    try { wc.send('agent:unstickRestart', { ptyId, agentId: id }); } catch {
-      return { ok: false, stopped: true, error: 'it was stopped, but the app window went away before the respawn; the human can use its recover button' };
-    }
-    return { ok: true };
-  },
+  restart: makeRestart({
+    ptyFor: ptyForAgent,
+    isWorker: (ptyId) => liveWorkers.has(ptyId),
+    hasWorktree: (ptyId) => worktreePaths.has(ptyId),
+    // Kelly (R3): the pty's owner window, read before the stop drops the session. No recorded owner = the
+    // default sink, the primary window, the same place its output goes; a destroyed owner = none.
+    ownerOf: (ptyId) => { const o = ptyManager.ownerOf(ptyId); return o ? (o.isDestroyed() ? null : o) : liveWebContents(); },
+    forceStop: forceStopPty
+  }),
   restartAllowed: () => readConfig().unstickRestart !== false,
+  // Kelly (§0): forceStopPty resumes the agent, so a restart would lift the human's own pause or halt.
+  operatorHold: (id) => { const s = control.snapshot(id); return s.halted ? 'halted' : s.paused ? 'paused' : null; },
   clearAvailability: (id) => { availability.clear(id, 'closing-time'); availability.clear(id, 'directive'); },
   notifyGod: (subject, body) => { hive.send({ to: 'god', act: 'inform', subject, body }, 'harness'); },
   log: (event) => hive.appendLog(event),
