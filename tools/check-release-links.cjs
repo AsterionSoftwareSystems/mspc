@@ -77,6 +77,17 @@ if (fs.existsSync(llms)) {
   }
 }
 
+// — 5. no unversioned legacy-brand references —
+// Section 1's pattern can only see Munder-Difflin names that carry a version;
+// a WILDCARD legacy name sails right through it — that is exactly how
+// 'Munder-Difflin-*.AppImage' survived in First launch until t-632's review
+// (angela, kelly). Strip every versioned name first, then flag any remaining
+// Munder-Difflin- prefix. Versioned legacy names stay accepted on purpose.
+const withoutVersioned = releaseMd.replace(assetRe, '');
+for (const m of withoutVersioned.matchAll(/Munder-Difflin-\S*/g)) {
+  problems.push(`RELEASE.md still references the legacy name '${m[0]}' — this fork ships MSPC artifacts; rename or drop it (t-636)`);
+}
+
 async function checkLive() {
   const base = 'https://github.com/chaitanyagiri/munder-difflin/releases/latest/download/';
   for (const name of [...assets, 'SHA256SUMS.txt']) {
