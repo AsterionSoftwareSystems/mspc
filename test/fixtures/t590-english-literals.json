@@ -682,16 +682,6 @@
    "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
   },
   {
-   "pair": "src/shared/mcpCatalog.ts | Database",
-   "class": "fallback",
-   "reason": "shared English label kept as the fallback; every display site shows it by key (engine presets: labelKey; MCP / setup labels: looked up by id), pinned by t590-s12-i18n (S12)"
-  },
-  {
-   "pair": "src/shared/mcpCatalog.ts | Email & Calendar",
-   "class": "fallback",
-   "reason": "shared English label kept as the fallback; every display site shows it by key (engine presets: labelKey; MCP / setup labels: looked up by id), pinned by t590-s12-i18n (S12)"
-  },
-  {
    "pair": "src/shared/mcpCatalog.ts | Fetch",
    "class": "data",
    "reason": "MCP server product name, kept English by the test (\"product labels\"). UNSURE for Time/Fetch (also generic words)"
@@ -727,17 +717,7 @@
    "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
   },
   {
-   "pair": "src/shared/mcpCatalog.ts | Query a SQL database. Requires a connection string.",
-   "class": "fallback",
-   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
-  },
-  {
    "pair": "src/shared/mcpCatalog.ts | Read/edit files within the agent workspace only (scoped to cwd at spawn).",
-   "class": "fallback",
-   "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
-  },
-  {
-   "pair": "src/shared/mcpCatalog.ts | Read/send mail and read/write calendar events. Requires account credentials.",
    "class": "fallback",
    "reason": "MCP description; McpDefaultsSettings maps id to mcpDescriptions.* (test/t590-shared-catalogs-i18n.test.cjs asserts a key per MCP_CATALOG id)"
   },
