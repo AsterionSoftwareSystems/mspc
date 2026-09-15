@@ -179,6 +179,26 @@ win:
       arch: [x64]
     - target: portable
       arch: [x64]
+  # t-605 (mirrors t573's Linux exclusion): a win32-x64 package never loads the
+  # other platforms' native prebuilds (kevin's t-601 build carried all of them
+  # unpacked — better-sqlite3's darwin/linux/linuxmusl .node files and node-pty's
+  # darwin/win32-arm64 prebuild dirs — pure bloat on top of the ~112 MB portable).
+  # A platform `files` REPLACES the top-level list for the app content, so this
+  # starts with the top-level `files`, VERBATIM (the first five lines; keep them
+  # in sync — test/t605-windows-prebuilds.test.cjs fails if not). Excludes only
+  # the compiled .node/prebuild-dir binaries, never the tiny per-platform lib/*.js
+  # loaders (better-sqlite3's binding.js requires whichever one matches at
+  # runtime; excluding a loader for one platform would just as well break it
+  # everywhere it's still needed, for zero size savings worth the risk).
+  files:
+    - out/**
+    - package.json
+    - CHANGELOG.md
+    - "!**/*.{md,map,ts,tsx}"
+    - "!**/{.eslintrc,.prettierrc,tsconfig*.json,electron.vite.config.*}"
+    - "!**/node_modules/better-sqlite3/prebuilds/{darwin-x64,darwin-arm64,linux-x64,linux-arm64,linuxmusl-x64,linuxmusl-arm64,win32-arm64}.node"
+    - "!**/node_modules/node-pty/prebuilds/{darwin-x64,darwin-arm64,win32-arm64}{,/**/*}"
+    - "!**/node_modules/node-pty/third_party/conpty/*/win10-arm64{,/**/*}"
 
 nsis:
   oneClick: false

@@ -10,8 +10,11 @@
  *  - A platform `files` REPLACES the top-level list for the app content. An exclusions-only linux.files made
  *    electron-builder fall back to **\/* and pack the whole repo (measured in t-573: app.asar 38 MB → 132 MB,
  *    +2694 entries: docs, blog, src, test fixtures…). So linux.files starts with the top-level list, verbatim.
- *  - LINUX ONLY: the Windows build (t-563) needs the win32 prebuilds, so the top-level `files` and the win
- *    and mac sections exclude none.
+ *  - LINUX ONLY at the time of t-573: the Windows build (t-563) needed the win32 prebuilds, so the
+ *    top-level `files` excluded none, and neither did win/mac. t-605 later gave Windows its OWN
+ *    exclusion list (win32-x64 needs none of the others either) — see t605-windows-prebuilds.test.cjs
+ *    for that side; this file's own top-level/mac assertion below is unchanged (mac still excludes
+ *    nothing, still universal).
  * The patterns are checked with minimatch, as electron-builder's FileMatcher does.
  * Controls (mut492): no filter → red; linux-x64 dropped too → red; the filter made global → red;
  * exclusions only (the 132 MB asar) → red.
@@ -71,10 +74,9 @@ test('linux keeps what it loads: better-sqlite3 linux-x64, node-pty build/Releas
   for (const f of KEEP) assert.ok(!excludes(LINUX, f), `kept on linux: ${f}`);
 });
 
-test('LINUX ONLY: the top-level files and the win/mac sections drop no prebuild; t-563 needs win32 (control: the filter made global → red)', () => {
+test('the top-level files and mac drop no prebuild (control: the filter made global → red); win has its OWN list since t-605', () => {
   for (const f of [...WIN_NEEDS, ...DROP]) {
     assert.ok(!excludes(CFG.files, f), `top-level files keeps ${f}`);
-    assert.ok(!excludes(CFG.win?.files, f), `win keeps ${f}`);
     assert.ok(!excludes(CFG.mac?.files, f), `mac keeps ${f}`);
   }
 });
