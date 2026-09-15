@@ -105,6 +105,7 @@ import { resolveGodName } from '../shared/godIdentity';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
+import { AvailabilityBook, availabilityFields, breakerBlocksWork, breakerSource, resolveAvailability } from './availability';
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
 import {
   argsWithAutoModeFlag,
@@ -1382,6 +1383,17 @@ function runBreakerBeat(progressWindowMs: number): void {
   }
   for (const d of breaker.tick(inputs, now)) {
     try { liveWebContents()?.send('control:breakerState', d.state); } catch { /* window gone */ }
+    // t-620a: constrained / stopped tells the agent to stop active work, so it is not accepting
+    // new work until it recovers. Budget trips ride the same ladder; the reason tells them apart.
+    const aid = d.state.agentId;
+    if (breakerBlocksWork(d.state.level)) {
+      const src = breakerSource(d.state.reason);
+      availability.clear(aid, src === 'budget' ? 'breaker' : 'budget');
+      availability.mark(aid, src, `${d.state.level}: ${d.state.reason}`, now);
+    } else {
+      availability.clear(aid, 'breaker');
+      availability.clear(aid, 'budget');
+    }
     if (d.action === 'none') continue;
     const name = reg.agents[d.state.agentId]?.name ?? d.state.agentId;
     const reason = d.state.reason;
@@ -1404,6 +1416,11 @@ function runBreakerBeat(progressWindowMs: number): void {
  *  cumulative-since-process-start and restarts at ~0 on every app restart, so
  *  it cannot answer "what has this agent cost us". See costLifetime.ts. */
 const costTotals = new CostLedgerTotals();
+
+/** t-620a: why an agent is not accepting work right now (closing time, breaker, budget,
+ *  directive; ON HOLD is folded in from the registry). Feeds fleet.json's `accepting` /
+ *  `unavailableReason`, the roster's NOT ACCEPTING, and the router's dispatch bounce. */
+const availability = new AvailabilityBook();
 
 /** Build + write the live fleet snapshot Michael reads (`<hive>/fleet.json`).
  *  Always-on (independent of the heartbeat) since `claude agents` can't see the
@@ -1441,7 +1458,9 @@ function writeFleetSnapshot(): void {
           lastTool: spans.length ? spans[spans.length - 1].tool : null,
           lastActiveSecAgo: u ? Math.round((now - u.ts) / 1000) : null,
           inboxBacklog: hive.inboxBacklog(id),
-          onHold: !!a.onHold
+          onHold: !!a.onHold,
+          // t-620a: additive. `accepting:false` + the reason, from the availability book.
+          ...availabilityFields(resolveAvailability(availability.marksFor(id), !!a.onHold))
         };
       });
     hive.writeFleetSnapshot({ ts: now, agents });
@@ -4476,9 +4495,12 @@ const closingTime = new ClosingTimeController(
   () => { exitLog.setInitiator('closing-time'); teardownAndQuit(); },
   // #7C.2 steering — the graceful interrupt that reaches deeply busy agents
   // at their next hook boundary instead of waiting for a Stop.
-  control
+  control,
+  availability // t-620a: steered workers read NOT ACCEPTING until the protocol ends
 );
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
+// t-620a: the router bounces a dispatch to an agent that is not accepting work.
+hive.setAvailabilityProvider((id) => resolveAvailability(availability.marksFor(id), !!hive.registry().agents[id]?.onHold));
 ipcMain.handle('app:startClosingTime', () => closingTime.start());
 ipcMain.handle('app:cancelClosingTime', () => closingTime.cancel());
 

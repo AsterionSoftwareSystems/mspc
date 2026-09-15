@@ -18,6 +18,7 @@
  *
  * Everything here runs in the Electron main process.
  */
+import { unavailableText, type Unavailability } from './availability';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, readSync, closeSync,
   readdirSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
@@ -83,6 +84,9 @@ type McpDefaultsMap = { [id: string]: { enabled: boolean } } | undefined;
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export type MessageAct = 'request' | 'inform' | 'propose' | 'query' | 'agree' | 'refuse' | 'done';
+
+/** t-620a: the subject prefix of a not-accepting bounce; a request carrying it is never bounced. */
+export const UNDELIVERED_PREFIX = 'UNDELIVERED:';
 
 export interface HiveMessage {
   id: string;
@@ -1923,12 +1927,14 @@ export class HiveManager {
     return msg;
   }
 
-  private routeMessage(msg: HiveMessage): void {
+  /** Routes one message. Returns true when every target bounced it as not accepting
+   *  work (t-620a), so routeOnce archives the original as `bounced-*`. */
+  private routeMessage(msg: HiveMessage): boolean {
     if (msg.hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
       // There's no human queue to fall back on; the god agent owns conflicts.
       this.appendLog({ kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id });
-      return;
+      return false;
     }
     const reg = this.registry();
     const godId = reg.godId ?? 'god';
@@ -1948,7 +1954,17 @@ export class HiveManager {
     // Targets that actually took delivery. The log below reports these instead of
     // intent, so a bounced or dropped message can never read as delivered.
     const delivered: string[] = [];
+    const bounced: string[] = [];
     for (const t of targets) {
+      // t-620a: a DISPATCH to an agent that cannot accept work (closing time, breaker, budget,
+      // hold, directive) is bounced to the sender here in main, so it costs no turn. Only an
+      // agent's own `request` that is not a reply: god, informs, replies, broadcasts and the
+      // harness's own senders (breaker, human, system) always deliver, so ACKs, status and the
+      // guardrail messages keep flowing. The bounce is an inform, so it is never bounced again.
+      const away = msg.to !== 'broadcast' && t !== godId && msg.act === 'request' && !msg.in_reply_to
+        && !!reg.agents[msg.from] && !msg.subject.startsWith(UNDELIVERED_PREFIX)
+        ? this.availabilityOf?.(t) ?? null : null;
+      if (away) { this.bounceUnavailable(msg, t, reg.agents[t]?.name ?? t, away, godId); bounced.push(t); continue; }
       // The send-only prep assistant must never be a delivery target: it doesn't
       // drain an inbox, so direct mail to it would rot unread (observed live: a
       // task brief plus the follow-up reprimand about the unread inbox, both
@@ -2008,11 +2024,36 @@ export class HiveManager {
         }, godId);
       }
     }
-    this.appendLog({ kind: 'message', from: msg.from, to: msg.to, act: msg.act, subject: msg.subject, id: msg.id, delivered });
-    this.emitMessage(msg, targets);
+    this.appendLog({ kind: 'message', from: msg.from, to: msg.to, act: msg.act, subject: msg.subject, id: msg.id, delivered, ...(bounced.length ? { bounced } : {}) });
+    this.emitMessage(msg, targets.filter((t) => !bounced.includes(t)));
     // Main-process observer (e.g. the closing-time controller watching for the
     // team's ACKs and the god's COMPLETE). Best-effort, never breaks routing.
     try { this.routedObserver?.(msg, targets); } catch { /* observer error */ }
+    return bounced.length > 0 && bounced.length === targets.length;
+  }
+
+  /** t-620a: who is not accepting work right now, resolved in main (index.ts wires the
+   *  AvailabilityBook plus the registry's ON HOLD). Null in tests / before wiring. */
+  private availabilityOf: ((agentId: string) => Unavailability | null) | null = null;
+  setAvailabilityProvider(cb: ((agentId: string) => Unavailability | null) | null): void {
+    this.availabilityOf = cb;
+  }
+
+  /** t-620a: tell the sender its dispatch was not delivered, and why. Falls back to god when
+   *  the sender has no inbox. The original body rides along so nothing is lost. */
+  private bounceUnavailable(msg: HiveMessage, to: string, name: string, away: Unavailability, godId: string): void {
+    const why = unavailableText(away);
+    const since = away.since === null ? 'an unknown time' : new Date(away.since).toISOString();
+    const bounce = this.normalize({
+      to: msg.from,
+      act: 'inform',
+      in_reply_to: msg.id,
+      conversation: msg.conversation,
+      subject: `${UNDELIVERED_PREFIX} ${name} is not accepting work (${why})`,
+      body: `Your request "${msg.subject}" to ${to} was NOT delivered: ${name} has not been accepting work since ${since} (source: ${away.source}). No turn was spent on it. Re-send after the condition clears, or pick another agent.\n\n--- original body ---\n${msg.body}`
+    }, 'harness');
+    if (!this.deliver(bounce, msg.from)) this.deliver(bounce, godId);
+    this.appendLog({ kind: 'bounce', reason: 'not-accepting', source: away.source, from: msg.from, to, id: msg.id });
   }
 
   /** Observer invoked for EVERY routed message with its resolved targets.
@@ -2092,8 +2133,9 @@ export class HiveManager {
           const partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>;
           const msg = this.normalize(partial, id);
           msg.from = id; // sender is authoritative — the owning directory
-          this.routeMessage(msg);
-          renameSync(full, join(outbox, '.sent', f)); // archive, don't reprocess
+          const bouncedAll = this.routeMessage(msg);
+          // archive, don't reprocess; t-620a: a dispatch nobody could accept is kept as bounced-*
+          renameSync(full, join(outbox, '.sent', bouncedAll ? `bounced-${f}` : f));
           routed++;
         } catch {
           // malformed file — quarantine so we don't spin on it
@@ -3249,7 +3291,7 @@ export class HiveManager {
           id: string; name?: string; role?: string; isGod?: boolean;
           breaker?: string; tokens?: number; usd?: number;
           lastTool?: string | null; lastActiveSecAgo?: number | null; inboxBacklog?: number;
-          onHold?: boolean;
+          onHold?: boolean; accepting?: boolean; unavailableReason?: string | null;
         }>;
       };
       const agents = Array.isArray(snap.agents) ? snap.agents : [];
@@ -3267,18 +3309,26 @@ export class HiveManager {
       const shown = agents.slice(0, MAX);
       let anyCtx = false;
       let anyHold = false;
+      let anyAway = false;
       const rows = shown.map((a) => {
         const bits = [a.role ?? 'agent',
           typeof a.lastActiveSecAgo === 'number' ? `active ${ago(a.lastActiveSecAgo)}` : 'no activity yet'];
         if (a.tokens) bits.push(`${Math.round(a.tokens / 1000)}k tok`);
         if (a.usd) bits.push(`$${a.usd.toFixed(2)}`);
         if (a.inboxBacklog) bits.push(`inbox ${a.inboxBacklog}`);
-        if (a.breaker && a.breaker !== 'ok' && a.breaker !== 'none') bits.push(`breaker ${a.breaker}`);
+        // t-620a: the breaker's quiet level is 'healthy' (breaker.ts); 'ok'/'none' are older snapshots.
+        if (a.breaker && a.breaker !== 'healthy' && a.breaker !== 'ok' && a.breaker !== 'none') bits.push(`breaker ${a.breaker}`);
         if (a.isGod) bits.push('you');
         // First in the row after the role would be louder, but this reads in
         // the same scan as `breaker` and `inbox`, and god already treats those
         // as routing signals.
         if (a.onHold) { bits.push('ON HOLD — 1:1 with the human'); anyHold = true; }
+        // t-620a: as loud as ON HOLD. A hold already says it, so it is not said twice.
+        else if (a.accepting === false) {
+          const why = (a.unavailableReason ?? 'unknown reason').slice(0, 80);
+          bits.push(`NOT ACCEPTING (${why})`);
+          anyAway = true;
+        }
         // Live context-window occupancy from the statusLine shim — lets god see
         // which agents are near-full when routing, instead of guessing from the
         // cumulative token count. Clamp to 0-100; a fresh meter can briefly
@@ -3307,6 +3357,12 @@ export class HiveManager {
             + 'them when picking an owner. Route to someone else, or say the work is waiting. They '
             + 'are still running and their terminal is alive, so this is not a reason to archive '
             + 'them or spawn a replacement. The human flips it off when they are done. '
+          : '')
+        + (anyAway
+          ? 'An agent marked `NOT ACCEPTING (…)` cannot take new work right now (closing time, a '
+            + 'circuit breaker, a budget cap or a directive). Do NOT dispatch to it: a request to it '
+            + 'is bounced back to you undelivered. Replies and informs still reach it. Route to '
+            + 'someone else, or say the work is waiting. '
           : '')
         + 'Route work to someone on this list before spawning anyone new.';
     } catch { return null; }

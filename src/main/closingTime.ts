@@ -23,6 +23,7 @@
  *
  * Runs in the Electron main process.
  */
+import type { AvailabilityBook } from './availability';
 import type { WebContents } from 'electron';
 import type { HiveManager, HiveMessage } from './hive';
 import type { ControlRegistry } from './control';
@@ -101,7 +102,11 @@ export class ClosingTimeController {
     /** Mid-run steering (#7C.2): lets closing time reach DEEPLY BUSY agents at
      *  their next hook boundary instead of waiting for the Stop-hook inbox
      *  drain — the graceful interrupt. Optional so tests can omit it. */
-    private control?: ControlRegistry
+    private control?: ControlRegistry,
+    /** t-620a: the in-main "not accepting work" record. Every worker told to stop taking
+     *  work is marked here, so the roster says NOT ACCEPTING and a dispatch to it bounces
+     *  instead of burning a turn. Optional so tests can omit it. */
+    private availability?: AvailabilityBook
   ) {}
 
   isActive(): boolean {
@@ -226,6 +231,7 @@ export class ClosingTimeController {
     this.control?.steer(this.godId, CLOSING_STEER_GOD);
     for (const id of this.workers) {
       this.control?.steer(id, CLOSING_STEER_WORKER);
+      this.availability?.mark(id, 'closing-time', '');
     }
 
     this.armTimeout();
@@ -324,6 +330,8 @@ export class ClosingTimeController {
     if (this.timeoutTimer) { clearTimeout(this.timeoutTimer); this.timeoutTimer = null; }
     if (this.teardownTimer) { clearTimeout(this.teardownTimer); this.teardownTimer = null; }
     this.active = false;
+    // t-620a: cancel and completion both end here; either way the workers may take work again.
+    this.availability?.clearSource('closing-time');
   }
 
   private emitState(phase: ClosingTimePhase): void {
