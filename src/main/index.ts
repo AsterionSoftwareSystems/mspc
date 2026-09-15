@@ -3277,6 +3277,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // Worker inbox-wake watchdog (#151): boot grace starts at spawn so the
     // initial orientation prompt is never mistaken for an idle agent.
     workerWake.noteSpawn(opts.id);
+    // t-624a (G2/G5): every spawn settles a closing time this agent may still carry (closingTime.ts).
+    try { if (closingTime.settleAgent(opts.hive.id)) console.log('[closing-time] new shift for', opts.hive.id); } catch (e) { console.error('[closing-time] settle agent:', e); }
   }
   // Pre-accept Claude Code's bypass-mode warning + folder-trust dialog so the
   // agent (spawned with --permission-mode bypassPermissions) doesn't stall on an

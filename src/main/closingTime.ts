@@ -70,6 +70,9 @@ export interface ClosingMarker {
   /** t-524 fix (Kelly, 44671d5): who has been told it is over. A send that throws
    *  stays out of this list and is retried on the next start. */
   notified?: string[];
+  /** t-624a (G1): who has been sent the new shift as a STEER, on a spawn (settleAgent). Kept apart from
+   *  `notified`, so an agent an older build told by inbox note only is still steered once. */
+  steered?: string[];
 }
 export const NEW_SHIFT_SUBJECT = 'CLOSING TIME IS OVER — new shift';
 /** t-524 (fb502f8 review): the closing-time ORDERS as fixed texts, so the stuck banner
@@ -77,7 +80,14 @@ export const NEW_SHIFT_SUBJECT = 'CLOSING TIME IS OVER — new shift';
 export const CLOSING_BRIEF_SUBJECT = 'CLOSING TIME — run the shutdown protocol now';
 export const CLOSING_STEER_GOD = 'CLOSING TIME was pressed by the human: pause your current work at the next sensible point and drain your inbox NOW — a shutdown brief is waiting there. Coordinate the floor shutdown before anything else.';
 export const CLOSING_STEER_WORKER = 'CLOSING TIME — the office is shutting down. Finish your current step but do NOT start new work. Park or commit your work-in-progress safely, append your current state + concrete next steps to your memory.md, then reply to god with a message whose subject is exactly "CLOSING-TIME-ACK".';
-const NEW_SHIFT_BODY = 'The closing time you were told about has ended (it completed, or the app stopped before it could finish). This is a new shift: disregard any earlier "closing time: do not start new work" instruction and resume normal work, new tasks included.';
+export const NEW_SHIFT_BODY = 'The closing time you were told about has ended (it completed, or the app stopped before it could finish). This is a new shift: disregard any earlier "closing time: do not start new work" instruction and resume normal work, new tasks included.';
+
+/** t-624a: the closing-time ORDERS, matched exactly as stuckAgent.isClosingOrder matches them. That module
+ *  imports these constants from here at load, so importing it back would be a load-order cycle. */
+function isClosingOrderText(text: string): boolean {
+  const t = text.trim();
+  return t === CLOSING_BRIEF_SUBJECT || t === CLOSING_STEER_GOD || t === CLOSING_STEER_WORKER;
+}
 
 export class ClosingTimeController {
   private active = false;
@@ -146,7 +156,7 @@ export class ClosingTimeController {
   settleAfterRestart(): string[] {
     if (this.active) return [];
     const m = this.readMarker();
-    if (!m || m.notifiedAt) return [];
+    if (!m) return []; // t-624a (G2/G5): no global short-circuit; the per-recipient `notified` set decides
     const told: string[] = [];
     const notified = new Set(m.notified ?? []);
     let pending = 0;
@@ -161,9 +171,59 @@ export class ClosingTimeController {
       if (!a || notified.has(id)) continue;
       try { this.hive.send({ to: id, act: 'inform', subject: NEW_SHIFT_SUBJECT, body: NEW_SHIFT_BODY }, 'human'); told.push(id); notified.add(id); } catch { pending++; }
     }
+    // t-624a: a settled marker with nobody new to tell is left exactly as it is (notifiedAt keeps its time).
+    if (!told.length && !pending && m.state === 'ended' && m.notifiedAt) return told;
     const now = new Date().toISOString();
-    this.writeMarker({ ...m, state: 'ended', endedAt: m.endedAt ?? now, reason: m.reason ?? 'restart', notified: [...notified], ...(pending ? {} : { notifiedAt: now }) });
+    this.writeMarker({ ...m, state: 'ended', endedAt: m.endedAt ?? now, reason: m.reason ?? 'restart', notified: [...notified], ...(pending ? {} : { notifiedAt: m.notifiedAt ?? now }) });
     return told;
+  }
+
+  /** t-624a (G2/G5): the per-agent settle, run on every spawn of a hive agent: a restore, a respawn, a
+   *  reconnect, or the first start of another build on the same hive. The boot pass above runs once, before
+   *  the team is back, and only mails a note; this one reaches the agent the moment it has a terminal again.
+   *  G1: the new shift also goes as a STEER, the rail and rank of the CLOSING_STEER_WORKER it revokes (an
+   *  inbox note lost to that steer in a resumed transcript), once per agent (marker.steered).
+   *  G3/G4: an agent that is not a marker recipient, or a hive with no marker at all, is told too when a
+   *  closing-time order is still pending for it (in its steers or its inbox) with no new shift after it.
+   *  A note that throws leaves the agent untold and unsteered, for its next spawn or the next start.
+   *  Returns whether it told the agent anything. */
+  settleAgent(id: string): boolean {
+    if (this.active) return false; // a closing time running now: its order is current
+    if (!this.hive.registry().agents[id]) return false;
+    const m = this.readMarker();
+    const recipient = !!m && m.recipients.includes(id);
+    const notified = new Set(m?.notified ?? []);
+    const steered = new Set(m?.steered ?? []);
+    const steerLeg = this.steerOrderPending(id);
+    const inboxLeg = this.inboxOrderPending(id);
+    const lingering = steerLeg || inboxLeg;
+    // A non-recipient gets a note when an order sits in its inbox after its last new-shift note, or when only a
+    // steer carries the order and it has no note at all.
+    const note = recipient ? !notified.has(id) : inboxLeg || (steerLeg && !this.inboxSubjects(id).includes(NEW_SHIFT_SUBJECT));
+    const steer = recipient ? !steered.has(id) || lingering : lingering;
+    if (!note && !steer) return false;
+    if (note) {
+      try { this.hive.send({ to: id, act: 'inform', subject: NEW_SHIFT_SUBJECT, body: NEW_SHIFT_BODY }, 'human'); } catch { return false; }
+    }
+    this.control?.steer(id, NEW_SHIFT_BODY);
+    if (this.control) steered.add(id); // Angela (first pass): recorded only when a steer actually went out
+    if (m) this.writeMarker({ ...m, notified: [...notified.add(id)], steered: [...steered] });
+    return true;
+  }
+
+  /** t-624a (G3/G4): a closing-time order still pending for this agent with no new shift after it. Both legs
+   *  are position-aware (Angela's first pass): the steers are a queue, and the inbox is oldest first (message
+   *  files sort by their timestamped ids), so an order that arrives AFTER a new-shift note is pending again. */
+  private steerOrderPending(id: string): boolean {
+    const steers = this.control?.peekSteers(id) ?? [];
+    return steers.map(isClosingOrderText).lastIndexOf(true) > steers.lastIndexOf(NEW_SHIFT_BODY);
+  }
+  private inboxOrderPending(id: string): boolean {
+    const inbox = this.inboxSubjects(id);
+    return inbox.map(isClosingOrderText).lastIndexOf(true) > inbox.lastIndexOf(NEW_SHIFT_SUBJECT);
+  }
+  private inboxSubjects(id: string): string[] {
+    try { return this.hive.inbox(id).map((msg) => String(msg.subject ?? '')); } catch { return []; }
   }
 
   /** Kick off the protocol. Returns an error string when the floor cannot run
