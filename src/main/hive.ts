@@ -429,6 +429,14 @@ function fileStamp(p: string): string {
   } catch { return 'missing'; }
 }
 
+/** t-392d: one agent's degraded notice, as hive:degraded carries it and hive:degradedAgents returns it. */
+export interface DegradedNotice {
+  agentId: string;
+  name?: string;
+  reason: string;
+  message: string;
+}
+
 export class HiveManager {
   /** t-530: size at which log.jsonl and cost-ledger.jsonl roll into a numbered
    *  archive (jsonlRotate.ts). A field so a test can use a small one. */
@@ -456,6 +464,34 @@ export class HiveManager {
     private getHome: () => string | null,
     private emit?: (channel: string, payload: unknown) => boolean | void
   ) {}
+
+  /** t-392d: the agents running degraded right now (hook bridge not installed, proxy not bound, or every
+   *  hook event arriving 'Unknown'). It used to live only in the renderer, so a reload or a second window
+   *  lost a still-degraded agent's badge; main keeps it and the renderer asks on load. Set by every
+   *  hive:degraded, cleared by the agent's first readable hook event (the renderer's own rule) and on delete.
+   *  Live only: never written to disk. */
+  private degraded = new Map<string, DegradedNotice>();
+
+  /** Record a degraded agent and tell the window (the spawn-time notices). */
+  markDegraded(n: DegradedNotice): void {
+    this.recordDegraded(n);
+    this.emit?.('hive:degraded', n);
+  }
+
+  /** Record a degraded agent whose notice was already sent (the hook server sends its own). */
+  recordDegraded(n: DegradedNotice): void {
+    this.degraded.set(n.agentId, { agentId: n.agentId, name: n.name, reason: n.reason, message: n.message });
+  }
+
+  /** A readable hook event, or a delete: the agent is no longer degraded. */
+  clearDegraded(agentId: string): void {
+    this.degraded.delete(agentId);
+  }
+
+  /** What a renderer shows on load: every agent still degraded (copies, so a caller cannot edit the state). */
+  degradedAgents(): DegradedNotice[] {
+    return [...this.degraded.values()].map((n) => ({ ...n }));
+  }
 
   private routerTimer: NodeJS.Timeout | null = null;
 
@@ -1103,7 +1139,7 @@ export class HiveManager {
               if (kimiHome.error) {
                 degraded = mainT('mainUi.degradedKimi', { name: meta.name, error: kimiHome.error });
                 this.appendLog({ kind: 'bridge-degraded', agentId: meta.id, name: meta.name, provider: meta.provider, shim: 'kimi', error: kimiHome.error });
-                this.emit?.('hive:degraded', { agentId: meta.id, name: meta.name, reason: 'kimi-hooks', message: degraded });
+                this.markDegraded({ agentId: meta.id, name: meta.name, reason: 'kimi-hooks', message: degraded });
               }
             }
           } else if (desc.kind === 'proxy') {
@@ -1150,7 +1186,7 @@ export class HiveManager {
               degraded = mainT('mainUi.degradedProxy', { name: meta.name, n: PROXY_BIND_ATTEMPTS });
               console.error(`[hive] proxy bridge for ${meta.id} did not bind — spawning without hive events`);
               this.appendLog({ kind: 'proxy-degraded', agentId: meta.id, name: meta.name, provider: meta.provider, attempts: PROXY_BIND_ATTEMPTS });
-              this.emit?.('hive:degraded', { agentId: meta.id, name: meta.name, reason: 'proxy-bind', message: degraded });
+              this.markDegraded({ agentId: meta.id, name: meta.name, reason: 'proxy-bind', message: degraded });
             }
           }
         } catch (e) { console.error(`[hive] install ${desc.kind} bridge failed:`, e); }
@@ -1316,6 +1352,7 @@ export class HiveManager {
   /** t-496: forget an agent in the registry, the direct delete. Its folder is
    *  not touched here; main/agentDelete.ts decides that, after the roster backup. */
   removeAgentRecord(id: string): void {
+    this.clearDegraded(id); // t-392d: a deleted agent is not degraded anymore
     const root = this.root();
     if (!root) return;
     const reg = this.registry();

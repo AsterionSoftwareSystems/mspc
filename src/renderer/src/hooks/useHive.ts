@@ -778,6 +778,20 @@ export function useHive(config: HarnessConfig | null): void {
     });
   }, []);
 
+  // t-392d: those live events only reach a window that was open when they fired. A reloaded renderer (or a
+  // second window) asks main for the agents still degraded, so their badges survive the reload.
+  useEffect(() => {
+    let alive = true;
+    void window.cth.hiveDegradedAgents?.().then((list) => {
+      if (!alive || !Array.isArray(list)) return;
+      for (const p of list) {
+        const d = degradedFromPayload(p);
+        if (d) useStore.getState().updateAgent(d.agentId, { degraded: d.degraded });
+      }
+    }).catch(() => { /* a main without the query, or a torn-down window: the live events still work */ });
+    return () => { alive = false; };
+  }, []);
+
   // 2e) Non-Claude providers cannot drain hive inbox. Direct hive mail to them
   //     arrives here as a terminal work order and is queued through the same
   //     idle-only PTY drain as human-composed messages.

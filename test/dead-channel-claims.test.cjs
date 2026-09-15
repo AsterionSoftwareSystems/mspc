@@ -122,7 +122,8 @@ test('drainForStop has NO callers — the whole Stop→drain family of claims re
 const collaborators = () => ({
   hive: {
     recordSession: () => {}, lastSession: () => undefined, appendLog: () => {},
-    noteHookSeen: () => {}, isGod: () => false, standingGoal: () => null
+    noteHookSeen: () => {}, isGod: () => false, standingGoal: () => null,
+    clearDegraded: () => {} // t-392d: a readable hook event clears the agent's degraded notice
   },
   // `deny: true` on every tool: this is the CONTROL, not the subject. It gives
   // the dispatch one event it must answer with content.

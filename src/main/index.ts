@@ -4157,6 +4157,8 @@ ipcMain.handle('hive:deleteAgent', (_evt, id: unknown, deleteFolder: unknown) =>
   if (r.ok && typeof id === 'string') hookServer.forgetAgent(id); // t-392c: drop its 'Unknown' run
   return r;
 });
+// t-392d: the agents still degraded, for a renderer that loads after their hive:degraded fired.
+ipcMain.handle('hive:degradedAgents', () => hive.degradedAgents());
 ipcMain.handle('hive:patchAgentRole', (_evt, id: unknown, role: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id' };
   if (typeof role !== 'string') return { ok: false, error: 'invalid role' };

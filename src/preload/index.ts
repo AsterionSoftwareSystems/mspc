@@ -1016,6 +1016,10 @@ const api = {
     ipcRenderer.on('hive:degraded', listener);
     return () => ipcRenderer.removeListener('hive:degraded', listener);
   },
+  /** t-392d: the agents running degraded right now, kept in main, so a reloaded renderer (or a second
+   *  window) shows the badges the live hive:degraded events set before it existed. */
+  hiveDegradedAgents: (): Promise<Array<{ agentId: string; name?: string; reason: string; message: string }>> =>
+    ipcRenderer.invoke('hive:degradedAgents'),
   onHiveMessage: (cb: (e: HiveRouteEvent) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, payload: HiveRouteEvent) => cb(payload);
     ipcRenderer.on('hive:message', listener);

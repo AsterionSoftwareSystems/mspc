@@ -388,6 +388,8 @@ export class HookServer {
    *  bridge-degraded log line, hive:degraded and the "running degraded" notification, once per run.
    *  Engine-agnostic: a readable event (Claude's native payloads always are) resets the run. */
   private noteUnknown(agentId: string, event: string): void {
+    // t-392d: a readable event proves the bridge works again (the renderer's rule): drop main's notice too.
+    if (event !== 'Unknown') this.hive.clearDegraded(agentId);
     if (event !== 'Unknown') { this.unknownRun.delete(agentId); this.unknownFlagged.delete(agentId); return; }
     const n = (this.unknownRun.get(agentId) ?? 0) + 1;
     this.unknownRun.set(agentId, n);
@@ -397,7 +399,9 @@ export class HookServer {
       const name = this.hive.registry().agents[agentId]?.name ?? agentId;
       const message = mainT('mainUi.degradedUnknownEvents', { name, n });
       this.hive.appendLog({ kind: 'bridge-degraded', agentId, name, reason: 'hook-payload-unknown', events: n });
-      this.getWebContents()?.send('hive:degraded', { agentId, name, reason: 'hook-payload-unknown', message });
+      const notice = { agentId, name, reason: 'hook-payload-unknown', message };
+      this.hive.recordDegraded(notice); // t-392d: kept in main, so a reloaded renderer still shows it
+      this.getWebContents()?.send('hive:degraded', notice);
       this.notify(mainT('mainUi.degradedTitle'), message);
     } catch { /* the notice must never break the hook path */ }
   }
@@ -406,6 +410,7 @@ export class HookServer {
   forgetAgent(agentId: string): void {
     this.unknownRun.delete(agentId);
     this.unknownFlagged.delete(agentId);
+    this.hive.clearDegraded(agentId); // t-392d
   }
 
   /** Fire a native desktop notification — gated on the user's `notifications`
