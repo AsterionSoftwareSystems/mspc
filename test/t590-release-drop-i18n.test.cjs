@@ -45,8 +45,8 @@ test('the es-AR deck is the same deck: identical stylesheet and tag skeleton', (
 test('the es-AR deck carries no English sentence from the original', () => {
   const es = new Set(texts(drop.DEFAULT_DROP_HTML_ES_AR));
   // Runs that are the same in both languages on purpose: the product name,
-  // numbers, and product/technical names es-AR keeps (Skills, Terminal, IDE, …).
-  const SAME = new Set(['Munder Difflin', '0.4.4', '27', '4', '1', 'Skills', 'Terminal', 'IDE', '&rarr;', '&larr;']);
+  // numbers, and product/technical names es-AR keeps (Slack, Webhooks, Windows, …).
+  const SAME = new Set(['&larr;', '&rarr;', '0.4.647', '1', '3', '4', 'App', 'Michael Scott Paper Company', 'Slack', 'Webhooks', 'Windows']); // t-607: the 0.4.647 deck
   const leftovers = texts(drop.DEFAULT_DROP_HTML).filter((t) => es.has(t) && !SAME.has(t));
   assert.deepEqual(leftovers, [], 'English text runs copied unchanged into the es-AR deck');
   assert.match(drop.DEFAULT_DROP_HTML_ES_AR, /Empezar &rarr;/);
@@ -55,7 +55,7 @@ test('the es-AR deck carries no English sentence from the original', () => {
 
 test('the English deck is untouched (it is also what a real release body ships)', () => {
   assert.ok(drop.DEFAULT_DROP_HTML.startsWith('<style>\n'));
-  assert.match(drop.DEFAULT_DROP_HTML, /The release where Windows finally joined the floor/);
+  assert.match(drop.DEFAULT_DROP_HTML, /The release that speaks your language everywhere/);
   assert.match(drop.DEFAULT_DROP_HTML, /<label class="btn" for="pg1">Start over<\/label>/);
 });
 

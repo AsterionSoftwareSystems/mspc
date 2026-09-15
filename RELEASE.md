@@ -300,18 +300,18 @@ exact filenames each target produces at the current version:
 ### 🍎 macOS
 | Build | File (`npm run dist:mac`) |
 |---|---|
-| Universal (Apple Silicon + Intel) | `Munder-Difflin-0.4.646-mac-universal.dmg` |
+| Universal (Apple Silicon + Intel) | `Munder-Difflin-0.4.647-mac-universal.dmg` |
 
 ### 🪟 Windows
 | Build | File (`npm run dist:win`) |
 |---|---|
-| Installer (x64), *recommended* | `Munder-Difflin-0.4.646-win-x64-setup.exe` |
-| Portable (x64, no install) | `Munder-Difflin-0.4.646-win-x64-portable.exe` |
+| Installer (x64), *recommended* | `Munder-Difflin-0.4.647-win-x64-setup.exe` |
+| Portable (x64, no install) | `Munder-Difflin-0.4.647-win-x64-portable.exe` |
 
 ### 🐧 Linux
 | Build | File (`npm run dist:linux`) |
 |---|---|
-| AppImage (x86_64) | `Munder-Difflin-0.4.646-linux-x86_64.AppImage` |
+| AppImage (x86_64) | `Munder-Difflin-0.4.647-linux-x86_64.AppImage` |
 
 ### 📦 Source
 The source is this private repository itself — clone it; there is no public tarball. The

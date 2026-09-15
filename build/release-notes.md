@@ -1,5 +1,5 @@
-- **The interface speaks Chinese and Arabic.** Set it in Settings.
-- **Updates install themselves.** Download, restart, done.
-- **Fonts ship inside the app.** No Google Fonts fetch on launch.
-- **Hardened how engine commands launch.**
-- **Settings has one Save button.** Connections get their own tab.
+- **Account names follow your language.**
+- **A deaf agent now shows a DEGRADED badge.**
+- **Kimi 0.43 agents are gated again.**
+- **New orchestrators default to Opus 5.**
+- **No agent starts without the hive lock.**

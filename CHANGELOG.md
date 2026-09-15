@@ -6,6 +6,156 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.647] — 2026-09-15
+
+**Español.** Todo lo que llegó desde la 0.4.646 instalada (e917f2e). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Un agente que no escucha a su motor ahora se hace notar.** Kimi 0.43 cambió la forma de sus eventos de
+  hooks y todos llegaban ilegibles: el piso seguía en verde mientras el control de herramientas del
+  operador, el disyuntor y la opción de retomar la sesión estaban apagados. El puente ahora lee las dos
+  formas, y cualquier agente cuyos eventos lleguen ilegibles (o cuyo puente nunca arrancó) queda marcado:
+  una línea en el registro, una notificación y una insignia A MEDIAS en su tarjeta que se queda hasta que se
+  recupera, con las notificaciones prendidas o apagadas. Un agente Kimi que ya estaba corriendo tiene que
+  reiniciarse después de actualizar para que tome el arreglo.
+- **Los nombres de cuenta de Claude siguen el idioma de la interfaz** en Ajustes › Cuentas, en las tarjetas
+  de agente, en la lista del modo foco y en los selectores de Agregar y Editar agente. Un nombre que
+  escribiste queda tal cual.
+- **El selector de temas muestra el título oficial de cada serie** en cada idioma.
+- **Un orquestador nuevo arranca con Opus 5** en Claude Code; en Codex sigue GPT-6 Astra con su esfuerzo
+  por defecto. Solo aplica a una incorporación nueva: una instalación existente conserva el modelo guardado
+  de su orquestador, y los agentes que ya tenés no cambian.
+- **Ningún agente de la colmena arranca sin el candado de la colmena**, y **una colmena que no arranca durante
+  la configuración** muestra la pantalla bloqueada con Reintentar en vez de quedarse en silencio.
+- **Si el compositor cierra la app de golpe**, primero se cierran los agentes y después se libera el
+  candado, así la próxima apertura arranca limpia. Los trabones del hilo principal quedan registrados
+  (`main-stall` en `log.jsonl`).
+- **Un orquestador reiniciado después de un error de configuración** espera a que el Claude reiniciado esté
+  listo antes de su primer mensaje.
+- **Slack:** el aviso de un mensaje retenido que no se pudo registrar se puede descartar y dice un mensaje o
+  varios; el error del webhook para un mensaje retenido nombra el problema correcto.
+- **Los modelos de Claude sugeridos (BYOK) son la familia actual**, y las pausas de la cafetería se ven
+  como «...».
+- **Windows:** las compilaciones mantienen la protección contra el cierre de la terminal (conpty), y una
+  compilación que no la pudo aplicar falla en vez de salir rota.
+- **Windows:** el paquete ya no lleva archivos nativos de otras plataformas (más liviano, mismo comportamiento).
+- **Un claude que no se puede ejecutar ya no se elige.** Los resolvedores de motores aceptan solo un archivo
+  ejecutable; un CLI presente pero sin permiso de ejecución muestra en el panel del agente cómo arreglarlo
+  (`chmod +x`, o completar una instalación de npm incompleta) en vez de un «Permiso denegado» crudo.
+- **Windows:** la 0.4.647 sale también para Windows, desde el mismo commit: una versión portable y un
+  instalador, los dos sin firmar (SmartScreen avisa la primera vez: «Más información» → «Ejecutar de todas
+  formas»).
+
+**English.** Everything that landed since the installed 0.4.646 (e917f2e). How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **An agent that cannot hear its engine is now loud.** Kimi 0.43 changed the shape of its hook events and
+  every one arrived unreadable: the floor stayed green while the operator's tool gate, the circuit breaker
+  and session resume were off. The bridge now reads both shapes, and any agent whose events arrive
+  unreadable (or whose bridge never started) is flagged: a log line, a notification, and a DEGRADED badge
+  on its card that stays until it recovers, with notifications on or off. A Kimi agent that was already
+  running needs a respawn after the update for the fix to take.
+- **Claude account names follow the interface language** in Settings › Accounts, on the agent cards, in
+  focus mode's roster and in the Add and Edit Agent pickers. A name you typed stays as written.
+- **The theme picker shows each show's official title** in every language.
+- **A new orchestrator starts on Opus 5** with Claude Code; on Codex it stays GPT-6 Astra at its default
+  effort. Only a new onboarding gets it: an existing install keeps its orchestrator's stored model, and your
+  existing agents don't change.
+- **No hive agent starts without the hive lock**, and **a hive that fails to start during setup** shows the
+  locked screen with Try again instead of silence.
+- **If the compositor kills the app**, the agents are closed first and the hive lock is freed after, so the
+  next launch starts clean. Main-thread stalls are logged (`main-stall` in `log.jsonl`).
+- **An orchestrator restarted after a config error** waits for the restarted Claude to be ready before its
+  first message.
+- **Slack:** the notice about a held message that could not be recorded can be dismissed and says one
+  message or several; the webhook's error for a held message names the right problem.
+- **The curated Claude (BYOK) picks are the current family**, and the cafeteria's pause beats show as "...".
+- **Windows:** builds keep the terminal crash guard (conpty), and a build that could not apply it fails
+  instead of shipping broken.
+- **Windows:** the package no longer carries other platforms' native files (smaller, same behaviour).
+- **A claude that cannot run is no longer picked.** The engine resolvers accept only an executable file; a CLI
+  that is present but not executable prints how to fix it in the agent's pane (`chmod +x`, or finish an
+  incomplete npm install) instead of a raw "Permission denied".
+- **Windows:** 0.4.647 ships for Windows too, from the same commit: a portable build and an installer, both
+  unsigned (SmartScreen warns the first time: "More info" → "Run anyway").
+
+## [0.4.646] — 2026-09-14
+
+**Español.** La 0.4.646 se instaló sin sección propia; esto es lo que cambió desde la 0.4.6 (161acba..e917f2e).
+
+- **La app empaquetada actualiza en el lugar a la 0.4.6 instalada** y usa su misma carpeta de configuración; la
+  versión de Linux lleva el nombre MSPC, corre sobre Electron 43.7.0 y el AppImage ya no carga archivos
+  nativos de otras plataformas (unos 16 MB menos).
+- **La interfaz habla tu idioma en muchos más lugares:** menús, diálogos nativos y notificaciones del
+  proceso principal, Ajustes, el IDE, el editor y las terminales, el selector de colmena, las leyendas de
+  estado de los agentes, los errores de los flujos de agentes y la ventana de novedades.
+- **Inbox (Pro):** PREGUNTAME es su primera pestaña; se suman TU EQUIPO (un hilo por agente), TODOS (todos los
+  mensajes ruteados), AFUERA (webhooks y organización, con Aprobar y Rechazar), «Buscar mensajes» y un
+  compositor.
+- **Los mensajes de Slack entran al registro de disparadores, retenidos como un webhook:** un mensaje que no
+  se pudo registrar nunca se reenvía; Slack tiene su sección en el historial y un modo en Ajustes.
+- **La apariencia Pro se parece a la 0.5.2:** la página Agentes es una grilla de tarjetas con una tarjeta del
+  orquestador; Tareas tiene Tablero, Lista y Tarjetas, búsqueda y «+ Nueva tarea»; Automatizaciones es una
+  lista con detalle; Memoria y Grafo son una sola pantalla; las skills se ven en grilla; la barra lateral
+  pliega sus secciones. La apariencia Office no cambia.
+- **Recuperar:** reinicio forzado (el árbol entero de procesos, verificado), cambiar de carpeta, arranque
+  limpio y «reiniciar y continuar»; un agente trabado lo dice en su encabezado; los agentes archivados se
+  pueden restaurar, y un reinicio marca DESCONECTADO a un agente sin terminal en vez de archivarlo.
+- **Candado de colmena:** dos apps ya no pueden abrir la misma colmena; al arrancar se abre la última colmena
+  sin el selector (se elige en Ajustes).
+- **Ventana de uso:** cada agente conoce su plan y la ventana de uso real de su cuenta, y el disyuntor frena a
+  un agente de Claude cuando su ventana de 5 horas llega al 85% (editable).
+- **Claude Code:** un claude nunca arranca mientras su archivo de configuración es un marcador del sandbox, y
+  uno trabado en «Configuration error» se reinicia solo; un envío automático nunca contesta un menú de
+  Claude Code ni escribe encima de lo que estás tipeando; /remote-control vuelve a dispararse tras un
+  reinicio.
+- **Nada se pierde en silencio:** config.json y tasks.json no se reinician solos, `log.jsonl` y el registro de
+  costos rotan a los 50 MB en archivos que se conservan, y una señal de cierre del sistema ejecuta el
+  apagado ordenado. Perder la ventana ya no mata el piso, y en Linux el OOM mata solo al agente afectado.
+- **Seguridad:** el proceso principal decide qué carpetas puede tocar la interfaz y las credenciales quedan
+  afuera; permisos denegados por defecto; instalar, quitar y mostrar skills no puede escaparse por un
+  symlink.
+- **Además:** una pastilla flotante (apagada por defecto) dicta a Michael y le manda capturas de pantalla;
+  «abrir una terminal en esta carpeta» funciona en Windows; un comando de Kimi con `-p` y `--auto` pierde
+  `--auto` para que Kimi arranque; sin barra de menú nativa en Linux y Windows (el menú y sus atajos
+  siguen).
+
+**English.** 0.4.646 was installed without a section of its own; this is what changed since 0.4.6
+(161acba..e917f2e).
+
+- **The packaged app updates the installed 0.4.6 in place** and uses its config folder; the Linux build
+  carries the MSPC name, runs on Electron 43.7.0, and the AppImage no longer ships other platforms' native
+  files (about 16 MB smaller).
+- **The interface speaks your language in far more places:** the main process's menus, native dialogs and
+  notifications, Settings, the IDE, the file editor and the terminals, the hive picker, the agents' status
+  captions, the agent flows' errors and the release-notes window.
+- **Inbox (Pro):** ASK ME is its first tab; YOUR TEAM (one thread per agent), EVERYONE (every routed message),
+  OUTSIDE (webhooks and org, with Approve and Reject), "Search messages" and a composer join it.
+- **Slack messages join the trigger ledger, held like a webhook:** a message that could not be recorded is
+  never sent on; Slack gets its own section in the history and a mode in Settings.
+- **The Pro skin looks like 0.5.2:** the Agents page is a grid of cards with an orchestrator card; Tasks has
+  Board, List and Cards, search and "+ New task"; Automations is a list with a detail pane; Memory and Graph
+  are one screen; skills show as a grid; the sidebar folds its sections. The Office skin is unchanged.
+- **Recover:** a forced restart (the whole process tree, verified gone), change folder, clean start and
+  "restart and continue"; a stuck agent says so in its header; archived agents can be restored, and a
+  restart marks an agent with no terminal DISCONNECTED instead of archiving it.
+- **Hive lock:** two apps can no longer open the same hive; at startup the last hive opens without the picker
+  (the choice is in Settings).
+- **Usage window:** each agent knows its plan and its account's real usage window, and the circuit breaker
+  stops a Claude agent when its 5-hour window reaches 85% (editable).
+- **Claude Code:** a claude never starts while its config file is a sandbox placeholder, and one stuck at
+  "Configuration error" is restarted; an automated submit never answers a Claude Code menu or types over
+  what you are typing; /remote-control fires again after a restart.
+- **Nothing is lost silently:** config.json and tasks.json never reset on their own, `log.jsonl` and the cost
+  ledger roll over at 50 MB into archives that are kept, and an OS quit signal runs the orderly teardown.
+  Losing the window no longer kills the floor, and on Linux the OOM killer takes only the affected agent.
+- **Security:** the main process decides which folders the interface may touch and credentials stay out of
+  them; permissions are denied by default; installing, removing and revealing skills cannot escape through
+  a symlink.
+- **Also:** a floating puck (off by default) dictates to Michael and sends him screenshots; "open a terminal at
+  this folder" works on Windows; a Kimi command with both `-p` and `--auto` loses `--auto` so Kimi starts; no
+  native menu bar on Linux and Windows (the menu and its shortcuts stay).
+
 ## [0.4.6] — 2026-08-27
 
 **The release that speaks your language and updates itself.** The interface runs in Chinese and
