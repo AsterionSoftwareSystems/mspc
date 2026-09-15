@@ -78,6 +78,37 @@ const MINE_INTERVAL_MS = 600_000;
 // so there is nothing here worth making recall half an hour stale for.
 const MINE_BACKOFF_MAX_MS = 1_800_000;
 const MINE_TIMEOUT_MS = 10 * 60_000; // hard cap per mine (first run downloads the embedding model)
+
+/** t-613: MemPalace can fail and still exit 0. On Nicolás's other machine `mempalace search` printed
+ *  `Failed to apply logs to the hnsw segment writer` (a ChromaDB HNSW index error) for a whole session with
+ *  exit code 0, and the app and the agents read that as "search ok, 0 results". So a run whose output carries
+ *  one of these signatures is a failure whatever its exit code. The list is small and explicit on purpose.
+ *  On stderr a signature counts on any line. On stdout only on a line that is not indented: `search` prints the
+ *  text of the memories it found, and a memory written about this very error must stay a hit, not a failure. */
+const CLI_ERROR_SIGNATURES: RegExp[] = [
+  /Failed to apply logs/,
+  /^Traceback \(most recent call last\)/,
+  /^Error:/,
+  /\bhnsw\b.*\b(error|failed|failure|exception)\b|\b(error|failed|failure|exception)\b.*\bhnsw\b/i
+];
+
+/** The error line a MemPalace run printed, or null. For a Traceback, its last line (the exception itself). */
+export function cliErrorLine(stdout: string, stderr: string): string | null {
+  const scan = (text: string, indentedIsContent: boolean): string | null => {
+    const lines = text.split(/\r?\n/);
+    for (const raw of lines) {
+      if (indentedIsContent && /^\s/.test(raw)) continue;
+      const line = indentedIsContent ? raw : raw.trim();
+      if (!CLI_ERROR_SIGNATURES.some((re) => re.test(line))) continue;
+      if (/^Traceback \(most recent call last\)/.test(line)) {
+        return lines.map((l) => l.trim()).filter(Boolean).pop() ?? line.trim();
+      }
+      return line.trim();
+    }
+    return null;
+  };
+  return scan(stderr, false) ?? scan(stdout, true);
+}
 /** mempalace's device "auto" picks the CoreML execution provider on Apple
  *  Silicon, and CoreML runs the quantized embeddinggemma ONNX graph partially
  *  (330/1647 nodes) with fp16 partitions that overflow → EVERY vector comes
@@ -381,8 +412,12 @@ export class MemoryManager {
       timer.unref?.();
       proc.on('close', (code) => {
         clearTimeout(timer);
-        if (code !== 0) {
-          console.error(`[memory] mine ${id} exited ${code}: ${err.slice(-300)}`);
+        // t-613: an error signature on stderr is a failed mine even with exit 0, and is retried the same way.
+        const failure = code === 0 ? cliErrorLine('', err) : null;
+        if (code !== 0 || failure) {
+          console.error(code !== 0
+            ? `[memory] mine ${id} exited ${code}: ${err.slice(-300)}`
+            : `[memory] mine ${id} exited 0 but printed an error: ${failure}`);
           this.lastMined.delete(id); // let the next tick retry
         }
         resolve();
@@ -424,7 +459,10 @@ export class MemoryManager {
       }, 120_000);
       timer.unref?.();
       proc.on('close', (code) => {
-        if (code !== 0) settle({ ok: false, output: out, error: (err || `${label} failed`).trim() });
+        if (code !== 0) { settle({ ok: false, output: out, error: (err || `${label} failed`).trim() }); return; }
+        // t-613: exit 0 is not enough: MemPalace can print a Chroma/index error and still exit 0.
+        const failure = cliErrorLine(out, err);
+        if (failure) settle({ ok: false, output: out, error: `${label}: ${failure}` });
         else settle({ ok: true, output: out });
       });
       proc.on('error', (e) => settle({ ok: false, output: '', error: e.message }));

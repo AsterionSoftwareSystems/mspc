@@ -1,0 +1,120 @@
+'use strict';
+/**
+ * t-613: MemPalace can print an error and still exit 0. On Nicolás's other machine `mempalace search` printed
+ * "Failed to apply logs to the hnsw segment writer" (a ChromaDB HNSW index error) for a whole session with exit
+ * code 0, and the app and the agents read that as "search ok, 0 results". memory.ts must settle such a run
+ * ok:false with the error text, for search, wake-up and mine; a clean run, and a real "no results" answer, stay ok.
+ *
+ * The CLI here is a fake executable that prints canned text: never the real mempalace, never a palace.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+
+const { MemoryManager, cliErrorLine } = loadTs('src/main/memory.ts');
+const HNSW = 'Failed to apply logs to the hnsw segment writer';
+const skip = process.platform === 'win32' && 'the fake CLI is a POSIX shell script';
+
+/** A manager whose CLI prints `stdout` / `stderr` and exits `code`. */
+function withFakeCli(t, { stdout = '', stderr = '', code = 0 } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't613-'));
+  fs.writeFileSync(path.join(home, 'out.txt'), stdout);
+  fs.writeFileSync(path.join(home, 'err.txt'), stderr);
+  const bin = path.join(home, 'fake-mempalace');
+  fs.writeFileSync(bin, `#!/bin/sh\ncat '${home}/out.txt'\ncat '${home}/err.txt' >&2\nexit ${code}\n`, { mode: 0o755 });
+  const memory = new MemoryManager(() => home, () => ({ enabled: true, model: 'minilm' }));
+  memory.bin = () => bin; // the real one looks mempalace up on PATH
+  t.after(() => { memory.stop(); fs.rmSync(home, { recursive: true, force: true }); });
+  return { memory, home };
+}
+
+test('search: exit 0 with the HNSW error on stderr is a failure carrying that text', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stderr: `${HNSW}\n` });
+  const r = await memory.search('deploy');
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Failed to apply logs to the hnsw segment writer/);
+});
+
+test('search: exit 0 with "Error:" at the start of a stdout line is a failure', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: `Error: ${HNSW}\n` });
+  const r = await memory.search('deploy');
+  assert.equal(r.ok, false);
+  assert.match(r.error, /^search: Error: Failed to apply logs/);
+});
+
+test('wake-up: exit 0 with a Python Traceback is a failure reporting the exception line', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, {
+    stderr: 'Traceback (most recent call last):\n  File "/x/cli.py", line 9, in main\n'
+      + `chromadb.errors.InternalError: ${HNSW}\n`
+  });
+  const r = await memory.wakeUp();
+  assert.equal(r.ok, false);
+  assert.match(r.error, /^wake-up: chromadb\.errors\.InternalError: Failed to apply logs/);
+});
+
+test('search: exit 0 with clean results stays ok, and the output is passed through', { skip }, async (t) => {
+  const stdout = 'Results for "deploy":\n\n  [1] wing: god / room: memory\n      We deploy from main.\n';
+  const { memory } = withFakeCli(t, { stdout });
+  const r = await memory.search('deploy');
+  assert.equal(r.ok, true);
+  assert.equal(r.output, stdout);
+  assert.equal(r.error, undefined);
+});
+
+test('search: a real "no results" answer stays ok', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: 'No results found for "zzz".\n' });
+  const r = await memory.search('zzz');
+  assert.equal(r.ok, true);
+});
+
+test('search: a FOUND memory that quotes the error (indented, on stdout) is a hit, not a failure', { skip }, async (t) => {
+  const stdout = '  [1] wing: oscar / room: memory\n'
+    + `      2026-09-15 mempalace printed "${HNSW}" and still exited 0\n`
+    + '      Error: that was the whole session\n';
+  const { memory } = withFakeCli(t, { stdout });
+  const r = await memory.search('hnsw');
+  assert.equal(r.ok, true);
+});
+
+test('a benign stderr line (a warning naming hnsw, no error word) does not fail the run', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: 'No results found.\n', stderr: 'UserWarning: loading the hnsw index from disk\n' });
+  const r = await memory.search('x');
+  assert.equal(r.ok, true);
+});
+
+test('a non-zero exit is still a failure, as before', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stderr: 'boom\n', code: 1 });
+  const r = await memory.search('x');
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'boom');
+});
+
+test('mine: exit 0 with the error on stderr re-queues the agent, exactly like a non-zero exit', { skip }, async (t) => {
+  const { memory, home } = withFakeCli(t, { stderr: `${HNSW}\n` });
+  const agentDir = fs.mkdtempSync(path.join(home, 'agent-'));
+  memory.lastMined.set('w-x', 123);
+  await memory.mineAgent(agentDir, 'w-x');
+  assert.equal(memory.lastMined.has('w-x'), false, 'the next tick must mine it again');
+});
+
+test('mine: exit 0 with a clean stderr keeps the agent marked as mined', { skip }, async (t) => {
+  const { memory, home } = withFakeCli(t, { stderr: '' });
+  const agentDir = fs.mkdtempSync(path.join(home, 'agent-'));
+  memory.lastMined.set('w-x', 123);
+  await memory.mineAgent(agentDir, 'w-x');
+  assert.equal(memory.lastMined.get('w-x'), 123);
+});
+
+test('cliErrorLine: the explicit signatures, and what stays clean', () => {
+  assert.equal(cliErrorLine('', `${HNSW}\n`), HNSW);
+  assert.equal(cliErrorLine('', `[chroma] ERROR hnsw segment writer failed\n`), '[chroma] ERROR hnsw segment writer failed');
+  assert.equal(cliErrorLine('Error: palace locked\n', ''), 'Error: palace locked');
+  assert.equal(cliErrorLine('Traceback (most recent call last):\nValueError: bad\n', ''), 'ValueError: bad');
+  assert.equal(cliErrorLine('  Error: quoted inside a found memory\n', ''), null);
+  assert.equal(cliErrorLine('No results found.\n', ''), null);
+  assert.equal(cliErrorLine('', 'UserWarning: loading the hnsw index\n'), null);
+  assert.equal(cliErrorLine('', ''), null);
+});

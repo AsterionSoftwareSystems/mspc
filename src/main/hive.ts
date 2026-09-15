@@ -1779,7 +1779,7 @@ export class HiveManager {
       // The palace location is named, not spelled as `$MEMPALACE_PALACE_PATH`:
       // `mempalace` reads that env var itself, and the POSIX `$` form was noise
       // (or an empty expansion) for a Windows agent that tried to use it literally.
-      ? 'Semantic memory: the whole hive shares a searchable MemPalace at the path in your MEMPALACE_PALACE_PATH environment variable. To recall relevant past knowledge across the team, run `mempalace search "<query>"`; run `mempalace wake-up` at the start of a task for a memory digest. Your notes in memory.md are mined into the palace automatically — write durable facts there.'
+      ? 'Semantic memory: the whole hive shares a searchable MemPalace at the path in your MEMPALACE_PALACE_PATH environment variable. To recall relevant past knowledge across the team, run `mempalace search "<query>"`; run `mempalace wake-up` at the start of a task for a memory digest. Your notes in memory.md are mined into the palace automatically — write durable facts there. An empty result is only trustworthy if no error line is printed: when mempalace prints an error (such as "Failed to apply logs", a Traceback, or a line starting "Error:"), treat the search as failed, not as "nothing found".'
       : '';
     // Enterprise Knowledge Graph (opt-in). Volatile-free: the bundled-node launcher
     // and the KG CLI are both fixed absolute paths for an install, so baking them
@@ -3691,6 +3691,9 @@ searchable MemPalace and you have the \`mempalace\` CLI:
   team by meaning (not just keywords). Add \`--wing <agent-id>\` to scope to one
   agent, \`--results N\` to widen.
 - \`mempalace wake-up\` — a short digest of what matters, good at the start of a task.
+- An empty result is only trustworthy if no error line is printed: \`mempalace\` can print one
+  (\`Failed to apply logs\`, a Traceback, a line starting \`Error:\`) and still exit 0, so treat that as a
+  failed search, not "nothing found".
 
 Your \`memory.md\` is mined into the palace automatically, so the durable facts you
 write there become searchable by every agent. You don't run \`mine\` yourself.
