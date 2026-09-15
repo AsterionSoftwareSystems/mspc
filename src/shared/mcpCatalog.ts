@@ -17,9 +17,16 @@
  * job — this module only declares the entries, their tiers, and the seed defaults.
  *
  * NOTE: several reference servers ship as Python (uvx) rather than npm (npx). The
- * commands below reflect each server's real transport; entries that couldn't be
- * verified against an installed server are flagged `// TODO-verify`. Workstream 3
- * makes a server that fails to resolve non-fatal to the agent.
+ * commands below reflect each server's real transport. Workstream 3 makes a server
+ * that fails to resolve non-fatal to the agent.
+ *
+ * t-615: every package/image below was checked against its registry on 2026-09-15
+ * (npm view / PyPI / ghcr, read-only) and is pinned by test/t615-mcp-catalog-verified
+ * .test.cjs against test/fixtures/t615-mcp-verified-packages.json. A change here that
+ * names a package the fixture doesn't list fails that test until someone verifies it.
+ * Removed then: `db` (@modelcontextprotocol/server-postgres, archived upstream with no
+ * endorsed successor) and `email-calendar` (@modelcontextprotocol/server-gsuite, which
+ * never existed on npm — a consent installed a dead server).
  */
 
 export type McpTier = 'safe-readonly' | 'write' | 'secret';
@@ -63,7 +70,7 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     id: 'time',
     label: 'Time',
     description: 'Current time and timezone conversions.',
-    // Reference time server ships as Python. // TODO-verify transport (uvx vs an npm port)
+    // Reference time server ships as Python (PyPI `mcp-server-time`).
     spec: { command: 'uvx', args: ['mcp-server-time'] },
     tier: 'safe-readonly',
     defaultEnabled: true
@@ -72,7 +79,7 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     id: 'fetch',
     label: 'Fetch',
     description: 'Fetch a URL and return its content as markdown (read-only HTTP GET).',
-    // Reference fetch server ships as Python. // TODO-verify transport (uvx vs an npm port)
+    // Reference fetch server ships as Python (PyPI `mcp-server-fetch`).
     spec: { command: 'uvx', args: ['mcp-server-fetch'] },
     tier: 'safe-readonly',
     defaultEnabled: true
@@ -99,8 +106,8 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     id: 'git',
     label: 'Git (cwd)',
     description: 'Inspect git status/log/diff for the workspace repo (scoped to cwd at spawn).',
-    // Reference git server ships as Python; `--repository <cwd>` is set at merge time.
-    // TODO-verify transport (uvx vs an npm port).
+    // Reference git server ships as Python (PyPI `mcp-server-git`); `--repository <cwd>`
+    // is set at merge time.
     spec: { command: 'uvx', args: ['mcp-server-git', '--repository', '<cwd>'] },
     tier: 'safe-readonly',
     defaultEnabled: true
@@ -111,33 +118,14 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     id: 'github-token',
     label: 'GitHub',
     description: 'Read/write GitHub issues, PRs, and repos. Requires a personal access token.',
+    // t-615: @modelcontextprotocol/server-github is deprecated; GitHub's own server
+    // (github/github-mcp-server) ships its stdio route as this Docker image, so this
+    // entry needs Docker. `-e NAME` passes the token through from env, never in args.
     spec: {
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-github'],
+      command: 'docker',
+      args: ['run', '-i', '--rm', '-e', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'ghcr.io/github/github-mcp-server'],
       env: { GITHUB_PERSONAL_ACCESS_TOKEN: '' }
     },
-    tier: 'secret',
-    defaultEnabled: false
-  },
-  {
-    id: 'db',
-    label: 'Database',
-    description: 'Query a SQL database. Requires a connection string.',
-    // TODO-verify exact server package for the user's DB engine (Postgres assumed).
-    spec: {
-      command: 'npx',
-      args: ['-y', '@modelcontextprotocol/server-postgres'],
-      env: { DATABASE_URL: '' }
-    },
-    tier: 'secret',
-    defaultEnabled: false
-  },
-  {
-    id: 'email-calendar',
-    label: 'Email & Calendar',
-    description: 'Read/send mail and read/write calendar events. Requires account credentials.',
-    // TODO-verify provider package (Gmail/Google Calendar assumed).
-    spec: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-gsuite'], env: { GOOGLE_OAUTH_TOKEN: '' } },
     tier: 'secret',
     defaultEnabled: false
   },
@@ -145,8 +133,8 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     id: 'search-with-key',
     label: 'Web Search',
     description: 'Keyed web search. Requires a search-provider API key.',
-    // TODO-verify provider package (Brave Search assumed).
-    spec: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-brave-search'], env: { BRAVE_API_KEY: '' } },
+    // t-615: Brave's own server replaced the deprecated @modelcontextprotocol/server-brave-search.
+    spec: { command: 'npx', args: ['-y', '@brave/brave-search-mcp-server', '--transport', 'stdio'], env: { BRAVE_API_KEY: '' } },
     tier: 'secret',
     defaultEnabled: false
   }

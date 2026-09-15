@@ -1,0 +1,24 @@
+{
+  "_comment": "t-615: every package/image MCP_CATALOG launches, as checked read-only against its registry. Add a row here only after checking the registry yourself (npm view <pkg> / https://pypi.org/pypi/<pkg>/json / the ghcr manifest), and never install anything to check.",
+  "verifiedAt": "2026-09-15",
+  "npm": {
+    "@modelcontextprotocol/server-sequential-thinking": "2026.8.31",
+    "@upstash/context7-mcp": "4.1.1",
+    "@modelcontextprotocol/server-filesystem": "2026.8.31",
+    "@brave/brave-search-mcp-server": "2.1.3"
+  },
+  "pypi": {
+    "mcp-server-time": "2026.8.18",
+    "mcp-server-fetch": "2026.8.18",
+    "mcp-server-git": "2026.8.18"
+  },
+  "oci": {
+    "ghcr.io/github/github-mcp-server": "latest"
+  },
+  "dead": {
+    "@modelcontextprotocol/server-gsuite": "npm 404: never existed",
+    "@modelcontextprotocol/server-github": "npm deprecated (2025.4.8); successor github/github-mcp-server",
+    "@modelcontextprotocol/server-postgres": "npm deprecated (0.6.2); archived, no endorsed successor",
+    "@modelcontextprotocol/server-brave-search": "npm deprecated (0.6.2); successor @brave/brave-search-mcp-server"
+  }
+}
