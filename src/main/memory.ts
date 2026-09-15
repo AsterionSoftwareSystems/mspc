@@ -83,27 +83,40 @@ const MINE_TIMEOUT_MS = 10 * 60_000; // hard cap per mine (first run downloads t
  *  `Failed to apply logs to the hnsw segment writer` (a ChromaDB HNSW index error) for a whole session with
  *  exit code 0, and the app and the agents read that as "search ok, 0 results". So a run whose output carries
  *  one of these signatures is a failure whatever its exit code. The list is small and explicit on purpose.
- *  On stderr a signature counts on any line. On stdout only on a line that is not indented: `search` prints the
- *  text of the memories it found, and a memory written about this very error must stay a hit, not a failure. */
-const CLI_ERROR_SIGNATURES: RegExp[] = [
-  /Failed to apply logs/,
+ *
+ *  stderr: a signature counts on any line. stdout, checked against the real mempalace 3.9.0 printer (Kelly's
+ *  gate): every line it prints is indented. Its own voice is at 2 spaces (`  Search error: …`, `  No results
+ *  found for: …`, a bare `  {exception}`), found memory text at 6 (search drawers, recall snippets), and wake-up
+ *  lists memories as 2-space `  - …` bullets. So on stdout a line indented 4+ spaces (or a tab) is memory
+ *  content and never an error, and any other line counts only when it STARTS with a signature: a memory that
+ *  quotes this very error, in a search result or a wake-up bullet, stays a hit. */
+const CLI_ERROR_START: RegExp[] = [
+  /^Failed to apply logs/,
   /^Traceback \(most recent call last\)/,
   /^Error:/,
+  /^Search error:/,    // mempalace 3.9.0 searcher: `  Search error: {e}`, on stdout
+  /^Retrieval error:/  // mempalace 3.9.0 layers (recall)
+];
+/** On stderr only (a log line, not an answer): the error anywhere, or the HNSW index next to an error word. */
+const CLI_ERROR_STDERR: RegExp[] = [
+  /Failed to apply logs/,
   /\bhnsw\b.*\b(error|failed|failure|exception)\b|\b(error|failed|failure|exception)\b.*\bhnsw\b/i
 ];
 
 /** The error line a MemPalace run printed, or null. For a Traceback, its last line (the exception itself). */
 export function cliErrorLine(stdout: string, stderr: string): string | null {
-  const scan = (text: string, indentedIsContent: boolean): string | null => {
+  const scan = (text: string, isStdout: boolean): string | null => {
     const lines = text.split(/\r?\n/);
     for (const raw of lines) {
-      if (indentedIsContent && /^\s/.test(raw)) continue;
-      const line = indentedIsContent ? raw : raw.trim();
-      if (!CLI_ERROR_SIGNATURES.some((re) => re.test(line))) continue;
+      if (isStdout && /^(?: {4,}|\t)/.test(raw)) continue; // memory content, never the run's own error
+      const line = raw.trim();
+      const hit = CLI_ERROR_START.some((re) => re.test(line))
+        || (!isStdout && CLI_ERROR_STDERR.some((re) => re.test(line)));
+      if (!hit) continue;
       if (/^Traceback \(most recent call last\)/.test(line)) {
-        return lines.map((l) => l.trim()).filter(Boolean).pop() ?? line.trim();
+        return lines.map((l) => l.trim()).filter(Boolean).pop() ?? line;
       }
-      return line.trim();
+      return line;
     }
     return null;
   };
@@ -459,7 +472,14 @@ export class MemoryManager {
       }, 120_000);
       timer.unref?.();
       proc.on('close', (code) => {
-        if (code !== 0) { settle({ ok: false, output: out, error: (err || `${label} failed`).trim() }); return; }
+        if (code !== 0) {
+          // mempalace 3.9.0 prints its own failure on stdout (`  Search error: …`), so an empty stderr is not the
+          // whole reason (Kelly, t-613 gate).
+          const why = err.trim() || cliErrorLine(out, '')
+            || out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() || `${label} failed`;
+          settle({ ok: false, output: out, error: why });
+          return;
+        }
         // t-613: exit 0 is not enough: MemPalace can print a Chroma/index error and still exit 0.
         const failure = cliErrorLine(out, err);
         if (failure) settle({ ok: false, output: out, error: `${label}: ${failure}` });

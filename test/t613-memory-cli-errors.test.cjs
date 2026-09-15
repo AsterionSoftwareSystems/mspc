@@ -56,7 +56,9 @@ test('wake-up: exit 0 with a Python Traceback is a failure reporting the excepti
 });
 
 test('search: exit 0 with clean results stays ok, and the output is passed through', { skip }, async (t) => {
-  const stdout = 'Results for "deploy":\n\n  [1] wing: god / room: memory\n      We deploy from main.\n';
+  const stdout = `\n${'='.repeat(60)}\n  Results for: "deploy"\n${'='.repeat(60)}\n\n  [1] god / memory\n`
+    + '      Source: memory.md\n      Match:  cosine_sim=0.512  bm25=1.02\n\n      We deploy from main.\n\n'
+    + `  ${'-'.repeat(56)}\n\n`;
   const { memory } = withFakeCli(t, { stdout });
   const r = await memory.search('deploy');
   assert.equal(r.ok, true);
@@ -65,13 +67,14 @@ test('search: exit 0 with clean results stays ok, and the output is passed throu
 });
 
 test('search: a real "no results" answer stays ok', { skip }, async (t) => {
-  const { memory } = withFakeCli(t, { stdout: 'No results found for "zzz".\n' });
+  const { memory } = withFakeCli(t, { stdout: '\n  No results found for: "zzz"\n' });
   const r = await memory.search('zzz');
   assert.equal(r.ok, true);
 });
 
 test('search: a FOUND memory that quotes the error (indented, on stdout) is a hit, not a failure', { skip }, async (t) => {
-  const stdout = '  [1] wing: oscar / room: memory\n'
+  const stdout = '  [1] oscar / memory\n      Source: memory.md\n      Match:  cosine_sim=0.4  bm25=0.8\n\n'
+    + '      Search error: quoted in a note, not printed by mempalace\n'
     + `      2026-09-15 mempalace printed "${HNSW}" and still exited 0\n`
     + '      Error: that was the whole session\n';
   const { memory } = withFakeCli(t, { stdout });
@@ -80,7 +83,7 @@ test('search: a FOUND memory that quotes the error (indented, on stdout) is a hi
 });
 
 test('a benign stderr line (a warning naming hnsw, no error word) does not fail the run', { skip }, async (t) => {
-  const { memory } = withFakeCli(t, { stdout: 'No results found.\n', stderr: 'UserWarning: loading the hnsw index from disk\n' });
+  const { memory } = withFakeCli(t, { stdout: '\n  No results found for: "x"\n', stderr: 'UserWarning: loading the hnsw index from disk\n' });
   const r = await memory.search('x');
   assert.equal(r.ok, true);
 });
@@ -113,7 +116,13 @@ test('cliErrorLine: the explicit signatures, and what stays clean', () => {
   assert.equal(cliErrorLine('', `[chroma] ERROR hnsw segment writer failed\n`), '[chroma] ERROR hnsw segment writer failed');
   assert.equal(cliErrorLine('Error: palace locked\n', ''), 'Error: palace locked');
   assert.equal(cliErrorLine('Traceback (most recent call last):\nValueError: bad\n', ''), 'ValueError: bad');
-  assert.equal(cliErrorLine('  Error: quoted inside a found memory\n', ''), null);
+  assert.equal(cliErrorLine('      Error: quoted inside a found memory (6 spaces: content)\n', ''), null);
+  assert.equal(cliErrorLine('\tError: tab-indented content\n', ''), null);
+  assert.equal(cliErrorLine('  Error: palace locked\n', ''), 'Error: palace locked');
+  assert.equal(cliErrorLine('\n  Search error: boom\n', ''), 'Search error: boom');
+  assert.equal(cliErrorLine('Retrieval error: collection gone\n', ''), 'Retrieval error: collection gone');
+  assert.equal(cliErrorLine(`  - # note: "${HNSW}" and Error: x\n`, ''), null, 'a wake-up bullet that quotes the error');
+  assert.equal(cliErrorLine('', 'ERROR:chromadb.telemetry.product.posthog:Failed to send telemetry event\n'), null);
   assert.equal(cliErrorLine('No results found.\n', ''), null);
   assert.equal(cliErrorLine('', 'UserWarning: loading the hnsw index\n'), null);
   assert.equal(cliErrorLine('', ''), null);
@@ -193,4 +202,40 @@ test('real 3.9.0: the same hit with the HNSW error on stderr is a failure', { sk
   assert.equal(r.ok, false);
   assert.match(r.error, /^search: Failed to apply logs to the hnsw segment writer/);
   assert.equal(r.output, REAL_HIT, 'the results are still passed through');
+});
+
+// ── The real 3.9.0 ERROR shapes (Kelly's gate: mempalace speaks at 2 spaces on stdout) ──
+test('real 3.9.0: exit 0 with "  Search error: <the HNSW error>" on stdout is a failure carrying that text', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: `\n  Search error: ${HNSW}\n` });
+  const r = await memory.search('deploy');
+  assert.equal(r.ok, false);
+  assert.equal(r.error, `search: Search error: ${HNSW}`);
+});
+
+test('real 3.9.0: exit 0 with "  Search error: <any other error>" is a failure too', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: '\n  Search error: Collection [x] does not exist\n' });
+  const r = await memory.search('deploy');
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'search: Search error: Collection [x] does not exist');
+});
+
+test('real 3.9.0: exit 0 with the bare exception "  <the HNSW error>" (searcher.py:688) is a failure', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: `\n  ${HNSW}\n` });
+  const r = await memory.search('deploy');
+  assert.equal(r.ok, false);
+  assert.equal(r.error, `search: ${HNSW}`);
+});
+
+test('real 3.9.0: wake-up exit 0 with "Retrieval error: …" is a failure', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: `Retrieval error: ${HNSW}\n` });
+  const r = await memory.wakeUp();
+  assert.equal(r.ok, false);
+  assert.equal(r.error, `wake-up: Retrieval error: ${HNSW}`);
+});
+
+test('a non-zero exit with an empty stderr reports mempalace\'s own stdout reason', { skip }, async (t) => {
+  const { memory } = withFakeCli(t, { stdout: `\n  Search error: ${HNSW}\n`, code: 1 });
+  const r = await memory.search('deploy');
+  assert.equal(r.ok, false);
+  assert.equal(r.error, `Search error: ${HNSW}`);
 });
