@@ -1,0 +1,136 @@
+/**
+ * t-624b: god's UNSTICK action, the t-524 recovery as a lever Michael can pull himself
+ * (Nicolás, t-624: "si, ambos suave y completo, pero que haya un toggle … (opt out)").
+ *
+ * God writes an ordinary outbox message:
+ *   { act: 'request', to: 'human', subject: 'UNSTICK <agentId>', body: '{"rung":"resend|restart","reason":"…"}' }
+ * The router hands every routed message to main's observer; this recognises the subject and
+ * runs ONE rung of an escalating ladder. Nothing types into a terminal.
+ *
+ *   resend   the new shift again, on BOTH rails (inbox note + steer, closingTime.resendNewShift).
+ *            The gentle, lossless default.
+ *   restart  a forced stop of the agent's process tree, then a respawn that RESUMES the same
+ *            session (the Recover modal's "forced restart"). Only after a resend, and only while
+ *            the human's Settings toggle allows it (default ON).
+ * The clean start (no resume) was not approved: it stays the human's, on the Recover button.
+ *
+ * Gates (Jim's design, t620-roster-availability.md "## t-624"): god only; every outcome logged
+ * (`kind: 'unstick'`); one rung per agent per cooldown; main re-checks the agent's stuck signals
+ * first, so a stale UNSTICK never restarts a healthy agent (a no-op plus a note to god). No rung
+ * deletes memory, inbox, worktree or registry record. After a rung runs, the agent's closing-time /
+ * directive "not accepting" marks (t-620a) are cleared. Pure: every effect is a dependency.
+ */
+
+export const UNSTICK_COOLDOWN_MS = 5 * 60_000;
+/** `UNSTICK <agentId>` exactly. The harness's own result notes use `UNSTICK-RESULT`, which this
+ *  never matches, so a result can never be read back as a new order. */
+const UNSTICK_RE = /^UNSTICK\s+(\S+)\s*$/;
+export const UNSTICK_RESULT_PREFIX = 'UNSTICK-RESULT';
+
+export type UnstickRung = 'resend' | 'restart';
+export type UnstickOutcome = 'done' | 'noop' | 'refused' | 'failed';
+
+export interface UnstickMessage { from: string; subject: string; body?: string }
+
+export interface UnstickDeps {
+  godId: () => string | null;
+  isAgent: (id: string) => boolean;
+  /** main's stuckSignals for this agent ([] = not stuck). */
+  signals: (id: string) => string[];
+  closingActive: () => boolean;
+  /** The resend rung: note + steer. False when the note could not be written. */
+  resend: (id: string) => boolean;
+  /** The restart rung: stop the tree (verified) and ask for a resumed respawn. `stopped` = a stop was
+   *  attempted (so the cooldown applies even when it failed). */
+  restart: (id: string) => Promise<{ ok: boolean; error?: string; stopped?: boolean }>;
+  /** The human's Settings toggle (config `unstickRestart`, default ON). */
+  restartAllowed: () => boolean;
+  clearAvailability: (id: string) => void;
+  notifyGod: (subject: string, body: string) => void;
+  log: (event: Record<string, unknown>) => void;
+  now: () => number;
+}
+
+export interface UnstickResult { agentId: string; rung: string | null; outcome: UnstickOutcome; why: string }
+
+export class UnstickController {
+  /** The last rung that RAN per agent (a refusal or a no-op is not a rung). In memory: after an
+   *  app restart every agent was respawned anyway, so the ladder starts again at resend. */
+  private last = new Map<string, { rung: UnstickRung; at: number }>();
+  private running = new Set<string>();
+
+  constructor(private d: UnstickDeps) {}
+
+  /** Router observer. Fire and forget: the restart rung is async, routing is not. */
+  onRouted(msg: UnstickMessage): void {
+    if (!UNSTICK_RE.test(msg.subject.trim())) return;
+    void this.handle(msg).catch((e) => console.error('[unstick]', e));
+  }
+
+  /** Runs one UNSTICK order. Returns null when the message is not one. */
+  async handle(msg: UnstickMessage): Promise<UnstickResult | null> {
+    const m = UNSTICK_RE.exec(msg.subject.trim());
+    if (!m) return null;
+    const agentId = m[1];
+    const godId = this.d.godId();
+    // God only. A worker's UNSTICK reaches god as ordinary mail (to: human), and god decides.
+    if (!godId || msg.from !== godId) return this.finish({ agentId, rung: null, outcome: 'refused', why: 'only god can unstick an agent' }, msg.from, '', false);
+    let rung: string | null = null;
+    let reason = '';
+    try {
+      const b = JSON.parse(msg.body ?? '') as { rung?: unknown; reason?: unknown };
+      rung = typeof b?.rung === 'string' ? b.rung : null;
+      reason = typeof b?.reason === 'string' ? b.reason.slice(0, 500) : '';
+    } catch { /* rung stays null */ }
+    const refuse = (why: string): UnstickResult => this.finish({ agentId, rung, outcome: 'refused', why }, msg.from, reason);
+    if (rung !== 'resend' && rung !== 'restart') {
+      return refuse('the body must be JSON {"rung":"resend"|"restart","reason":"..."}; the clean start stays with the human (the Recover button)');
+    }
+    if (!this.d.isAgent(agentId)) return refuse(`no agent "${agentId}" on this floor`);
+    if (agentId === godId) return refuse('god cannot unstick itself');
+    if (this.d.closingActive()) return refuse('a closing time is running now, so its order is current');
+    if (this.running.has(agentId)) return refuse('a rung is already running for this agent');
+    const prev = this.last.get(agentId);
+    const now = this.d.now();
+    if (prev && now - prev.at < UNSTICK_COOLDOWN_MS) {
+      return refuse(`cooldown: the last rung (${prev.rung}) ran at ${new Date(prev.at).toISOString()}; the next is allowed from ${new Date(prev.at + UNSTICK_COOLDOWN_MS).toISOString()}`);
+    }
+    if (rung === 'restart') {
+      if (!this.d.restartAllowed()) return refuse('the human turned OFF "Michael can restart a stuck agent" in Settings; the resend rung still works');
+      if (prev?.rung !== 'resend') return refuse('restart comes only after a resend: send {"rung":"resend"} first, and restart if the agent is still stuck after the cooldown');
+    }
+    // Main's own check, whatever god believed: a healthy agent is never touched.
+    const signals = this.d.signals(agentId);
+    if (!signals.length) return this.finish({ agentId, rung, outcome: 'noop', why: 'it shows no stuck signal now, so nothing was done' }, msg.from, reason);
+    const stuck = `stuck signals: ${signals.join(', ')}`;
+    if (rung === 'resend') {
+      if (!this.d.resend(agentId)) return this.finish({ agentId, rung, outcome: 'failed', why: `${stuck}; the new-shift note could not be written` }, msg.from, reason);
+      this.ran(agentId, 'resend', now);
+      return this.finish({ agentId, rung, outcome: 'done', why: `${stuck}; the new shift was sent as an inbox note AND a steer` }, msg.from, reason);
+    }
+    this.running.add(agentId);
+    try {
+      const r = await this.d.restart(agentId);
+      // A restart that got as far as a stop counts against the cooldown even when it failed;
+      // one refused before any stop (no terminal, no window, an isolated worktree) does not.
+      if (r.ok || r.stopped) this.ran(agentId, 'restart', now);
+      if (!r.ok) return this.finish({ agentId, rung, outcome: 'failed', why: `${stuck}; ${r.error ?? 'the restart failed'}` }, msg.from, reason);
+      return this.finish({ agentId, rung, outcome: 'done', why: `${stuck}; its process tree was stopped and the app is respawning it with the same session` }, msg.from, reason);
+    } finally {
+      this.running.delete(agentId);
+    }
+  }
+
+  private ran(agentId: string, rung: UnstickRung, at: number): void {
+    this.last.set(agentId, { rung, at });
+    try { this.d.clearAvailability(agentId); } catch { /* best-effort */ }
+  }
+
+  private finish(r: UnstickResult, by: string, reason: string, tell = true): UnstickResult {
+    try { this.d.log({ kind: 'unstick', agentId: r.agentId, rung: r.rung, by, outcome: r.outcome, why: r.why, ...(reason ? { reason } : {}) }); } catch { /* best-effort */ }
+    if (tell) {
+      try { this.d.notifyGod(`${UNSTICK_RESULT_PREFIX} ${r.agentId} ${r.rung ?? '?'}: ${r.outcome}`, `UNSTICK ${r.agentId} (${r.rung ?? 'no rung'}): ${r.outcome}. ${r.why}.`); } catch { /* best-effort */ }
+    }
+    return r;
+  }
+}

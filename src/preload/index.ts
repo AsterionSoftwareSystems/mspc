@@ -310,6 +310,8 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** Auto-update from GitHub releases (default ON; Settings → General). */
   autoUpdate?: boolean;
+  /** t-624b: god's UNSTICK may restart a stuck agent's session (default ON; Settings → General). */
+  unstickRestart?: boolean;
   /** Anonymous product analytics (default ON, opt-out; see TELEMETRY.md).
    *  Mirrors main + renderer HarnessConfig. */
   telemetryEnabled?: boolean;
@@ -509,6 +511,13 @@ export interface PowerResumeEvent {
   awayMs: number | null;
   dead: string[];
   total: number;
+}
+
+/** t-624b: main stopped this agent for god's UNSTICK restart rung (src/main/unstick.ts); the
+ *  renderer respawns `ptyId` resuming its session, like the sleep auto-revive. */
+export interface UnstickRestartEvent {
+  ptyId: string;
+  agentId: string;
 }
 
 /** Closing-time progress event (mirrors src/main/closingTime.ts). */
@@ -1141,6 +1150,12 @@ const api = {
     const listener = (_e: IpcRendererEvent, payload: PowerResumeEvent) => cb(payload);
     ipcRenderer.on('power:resume', listener);
     return () => ipcRenderer.removeListener('power:resume', listener);
+  },
+  /** t-624b: god's UNSTICK restart rung stopped this agent; respawn it resuming its session. */
+  onUnstickRestart: (cb: (e: UnstickRestartEvent) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, payload: UnstickRestartEvent) => cb(payload);
+    ipcRenderer.on('agent:unstickRestart', listener);
+    return () => ipcRenderer.removeListener('agent:unstickRestart', listener);
   },
 
   // ─── Multi-window floors ───────────────────────────────────────────────────

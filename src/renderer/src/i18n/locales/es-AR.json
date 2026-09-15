@@ -267,6 +267,8 @@
       "autoCompactDesc": "Encola /compact para cada agente con un horario (por hora, por defecto; el intervalo está en la pestaña Disparadores). Apagado por defecto — sin esto, los agentes de larga duración pueden desbordar su contexto.",
       "autoUpdate": "Actualización automática",
       "autoUpdateDesc": "Chequea las releases de GitHub y baja las actualizaciones en segundo plano; vos elegís cuándo reiniciar. Nunca reinicia solo.",
+      "unstickRestart": "{{godName}} puede reiniciar un agente trabado",
+      "unstickRestartDesc": "Deja que {{godName}} reinicie a la fuerza la sesión de un agente trabado (retoma la misma conversación, y solo después de reenviarle el aviso de nuevo turno). Apagado: igual puede reenviar el aviso; reiniciar queda en tus manos, con el botón recuperar del agente.",
       "telemetry": "Estadísticas de uso anónimas",
       "telemetryDesc": "Un puñado de eventos anónimos (app abierta, agente creado, función usada) — nunca prompts, código, rutas ni salida de los agentes. La lista completa está en TELEMETRY.md.",
       "defaultView": "Vista por defecto",

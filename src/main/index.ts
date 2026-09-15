@@ -107,6 +107,7 @@ import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
 import { AvailabilityBook, availabilityFields, breakerBlocksWork, breakerSource, resolveAvailability } from './availability';
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
+import { UnstickController } from './unstick';
 import {
   argsWithAutoModeFlag,
   stripExcludedAutoMode,
@@ -3429,8 +3430,8 @@ ipcMain.handle('pty:kill', (_evt, id: string) => {
 // flags AND any queued steer (a closing-time order still waiting for a hook
 // must never reach the respawned session), so a respawn starts clean. If
 // anything survives, it tears nothing down and says so.
-ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
-  if (typeof id !== 'string') return { ok: false, error: 'invalid id', survivors: [] };
+// t-624b: the same stop, callable from main (god's UNSTICK restart rung, unstick.ts).
+async function forceStopPty(id: string): Promise<{ ok: boolean; error?: string; targeted?: number; forced?: number; survivors: number[] }> {
   const pid = ptyManager.list().find((p) => p.id === id)?.pid;
   // The agent's OWN scope (Linux, t-531), read BEFORE any signal while the leader lives.
   // t-531c: this is the app's own stop, so its exit is never labelled 'killed: out
@@ -3456,12 +3457,16 @@ ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
   if (agentId) { control.resume(agentId); control.clearSteers(agentId); }
   teardownPty(id);
   return { ok: true, targeted: res.targeted, forced: res.forced, survivors: [] };
+}
+ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
+  if (typeof id !== 'string') return { ok: false, error: 'invalid id', survivors: [] };
+  return forceStopPty(id);
 });
 // t-524 banner: the measurable signs that an agent is stuck (stuckAgent.ts), read here and
 // only read. The renderer sends ONLY the agent's id: its folder is the REGISTERED one, so
 // no renderer-supplied path is ever probed (fb502f8 review).
-ipcMain.handle('agent:stuckSignals', (_evt, agentId: unknown) => {
-  if (typeof agentId !== 'string') return [];
+// t-624b: also god's UNSTICK precondition (unstick.ts), so both read the same signals.
+function agentStuckSignals(agentId: string): string[] {
   return stuckSignals(stuckFactsFor(agentId, {
     now: Date.now,
     registeredCwd: (id) => hive.registry().agents[id]?.cwd,
@@ -3479,7 +3484,8 @@ ipcMain.handle('agent:stuckSignals', (_evt, agentId: unknown) => {
     inboxSubjects: (id) => hive.inbox(id).map((m) => String(m.subject ?? '')),
     marker: () => closingTime.readMarker()
   }));
-});
+}
+ipcMain.handle('agent:stuckSignals', (_evt, agentId: unknown) => (typeof agentId === 'string' ? agentStuckSignals(agentId) : []));
 ipcMain.handle('pty:list', () => ptyManager.list());
 
 // Floor backup/restore, stage 1 (t-477): save / open a package through a dialog
@@ -4500,7 +4506,37 @@ const closingTime = new ClosingTimeController(
   control,
   availability // t-620a: steered workers read NOT ACCEPTING until the protocol ends
 );
-hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
+// t-624b: god's UNSTICK action (unstick.ts): resend the new shift, or restart the session.
+const unstick = new UnstickController({
+  godId: () => hive.registry().godId,
+  isAgent: (id) => !!hive.registry().agents[id],
+  signals: (id) => agentStuckSignals(id),
+  closingActive: () => closingTime.isActive(),
+  resend: (id) => closingTime.resendNewShift(id),
+  // Stop the tree (verified, steers cleared) and let the renderer respawn it RESUMING the session, the
+  // same path as the sleep auto-revive. Refused BEFORE any stop when the respawn could not happen, or when
+  // the stop would take something with it (teardownPty removes an isolated worktree; a worker is ephemeral).
+  restart: async (id) => {
+    const ptyId = ptyForAgent(id);
+    if (!ptyId) return { ok: false, error: 'it has no live terminal to restart; the human can use its recover button' };
+    if (liveWorkers.has(ptyId)) return { ok: false, error: 'it is an ephemeral worker, which is never restarted in place' };
+    if (worktreePaths.has(ptyId)) return { ok: false, error: 'its terminal runs in an isolated worktree that a stop would remove; the human can use its recover button' };
+    const wc = liveWebContents();
+    if (!wc) return { ok: false, error: 'no app window is open to respawn it' };
+    const stopped = await forceStopPty(ptyId);
+    if (!stopped.ok) return { ok: false, stopped: true, error: stopped.error ?? 'the stop failed' };
+    try { wc.send('agent:unstickRestart', { ptyId, agentId: id }); } catch {
+      return { ok: false, stopped: true, error: 'it was stopped, but the app window went away before the respawn; the human can use its recover button' };
+    }
+    return { ok: true };
+  },
+  restartAllowed: () => readConfig().unstickRestart !== false,
+  clearAvailability: (id) => { availability.clear(id, 'closing-time'); availability.clear(id, 'directive'); },
+  notifyGod: (subject, body) => { hive.send({ to: 'god', act: 'inform', subject, body }, 'harness'); },
+  log: (event) => hive.appendLog(event),
+  now: Date.now
+});
+hive.setRoutedObserver((msg, targets) => { closingTime.onRouted(msg, targets); unstick.onRouted(msg); });
 // t-620a: the router bounces a dispatch to an agent that is not accepting work.
 hive.setAvailabilityProvider((id) => resolveAvailability(availability.marksFor(id), !!hive.registry().agents[id]?.onHold));
 ipcMain.handle('app:startClosingTime', () => closingTime.start());

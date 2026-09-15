@@ -101,6 +101,8 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** Auto-update from GitHub releases (default ON; Settings → General). */
   autoUpdate?: boolean;
+  /** t-624b: god's UNSTICK may restart a stuck agent's session (default ON; Settings → General). */
+  unstickRestart?: boolean;
   /** Anonymous product analytics (default ON, opt-out; see TELEMETRY.md).
    *  Mirrors the main-process field (src/main/config.ts). */
   telemetryEnabled?: boolean;

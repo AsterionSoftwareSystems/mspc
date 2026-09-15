@@ -211,6 +211,24 @@ export class ClosingTimeController {
     return true;
   }
 
+  /** t-624b: god's UNSTICK resend rung (unstick.ts). The new shift again on BOTH rails, the inbox note and a
+   *  steer, whatever the marker says: god asked, and main already re-checked that the agent is stuck. The agent
+   *  is added to the marker's `notified` / `steered` when there is a marker. False when the note could not be
+   *  written (nothing was steered then either), or while a closing time is running (its order is current). */
+  resendNewShift(id: string): boolean {
+    if (this.active || !this.hive.registry().agents[id]) return false;
+    try { this.hive.send({ to: id, act: 'inform', subject: NEW_SHIFT_SUBJECT, body: NEW_SHIFT_BODY }, 'human'); } catch { return false; }
+    this.control?.steer(id, NEW_SHIFT_BODY);
+    const m = this.readMarker();
+    if (m) {
+      const notified = new Set(m.notified ?? []).add(id);
+      const steered = new Set(m.steered ?? []);
+      if (this.control) steered.add(id);
+      this.writeMarker({ ...m, notified: [...notified], steered: [...steered] });
+    }
+    return true;
+  }
+
   /** t-624a (G3/G4): a closing-time order still pending for this agent with no new shift after it. Both legs
    *  are position-aware (Angela's first pass): the steers are a queue, and the inbox is oldest first (message
    *  files sort by their timestamped ids), so an order that arrives AFTER a new-shift note is pending again. */

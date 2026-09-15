@@ -304,6 +304,10 @@ export interface HarnessConfig {
    *  "restart to update" toast — installation is always user-initiated. OFF
    *  disables checking entirely. (Mirrored in preload + renderer config.) */
   autoUpdate?: boolean;
+  /** t-624b: god's UNSTICK may use its restart rung (a forced restart that resumes the agent's
+   *  session). Default ON; OFF refuses the restart with a readable reason and keeps the resend rung.
+   *  The human's opt-out (Nicolás, t-624). (Mirrored in preload + renderer config.) */
+  unstickRestart?: boolean;
   /** Multi-window "floors": expose a New Floor action that opens additional
    *  windows, each an independent office with isolated renderer state (its own
    *  session partition) and per-window PTY routing. ON by default (v0.3.4: code
@@ -501,6 +505,7 @@ const DEFAULTS: HarnessConfig = {
   // If the fork ever restores updates, this goes back to `true` together with
   // UPDATES_DISABLED and electron-builder's `publish:` — on purpose, in one change.
   autoUpdate: false,
+  unstickRestart: true,
   telemetryEnabled: true,
   multiWindow: true,
   tvShowOffices: false,

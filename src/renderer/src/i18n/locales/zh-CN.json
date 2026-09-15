@@ -267,6 +267,8 @@
       "autoCompactDesc": "按计划为每个智能体排队执行 /compact（默认每小时；间隔在触发器标签页设置）。默认关闭——长期运行的智能体不开启可能会撑爆上下文。",
       "autoUpdate": "自动更新",
       "autoUpdateDesc": "后台检查 GitHub 发布并下载更新；由你选择何时重启。绝不会自行重启。",
+      "unstickRestart": "{{godName}} 可以重启卡住的智能体",
+      "unstickRestartDesc": "允许 {{godName}} 强制重启卡住的智能体的会话（恢复同一对话，且仅在重新发送新班次通知之后）。关闭时：仍可重新发送通知；重启由你通过该智能体的恢复按钮完成。",
       "telemetry": "匿名使用统计",
       "telemetryDesc": "少量匿名事件（打开应用、生成智能体、使用功能）——绝不包含提示词、代码、路径或智能体输出。完整清单见 TELEMETRY.md。",
       "defaultView": "默认视图",

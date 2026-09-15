@@ -503,6 +503,16 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     catch { setAutoUpdateOn(!next); }
   };
 
+  // t-624b: the human's opt-out of god's UNSTICK restart rung (default ON). OFF: god can still
+  // re-send the new-shift notice; restarting stays with the human (the recover button).
+  const [unstickRestartOn, setUnstickRestartOn] = useState<boolean>(config.unstickRestart !== false);
+  const toggleUnstickRestart = () => {
+    const next = !unstickRestartOn;
+    setUnstickRestartOn(next);
+    try { stage({ unstickRestart: next }); }
+    catch { setUnstickRestartOn(!next); }
+  };
+
   // ─── Anonymous usage stats (default ON = opt-out; contract in TELEMETRY.md) ─
   // The fork's BUILD sends nothing (ANALYTICS_DISABLED, shared/buildFlags.ts), so
   // this toggle shows the effective state and refuses input, like auto-update
@@ -1333,6 +1343,24 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             disabled={UPDATES_DISABLED}
                           >
                             {autoUpdateEffective ? t('common.on') : t('common.off')}
+                          </PixelButton>
+                        </div>
+                        <div style={{ height: 10 }} />
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                              {t('settings.general.unstickRestart')}
+                            </span>
+                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              {t('settings.general.unstickRestartDesc')}
+                            </span>
+                          </div>
+                          <PixelButton
+                            variant={unstickRestartOn ? 'primary' : 'secondary'}
+                            size="sm"
+                            onClick={toggleUnstickRestart}
+                          >
+                            {unstickRestartOn ? t('common.on') : t('common.off')}
                           </PixelButton>
                         </div>
                         <div style={{ height: 10 }} />

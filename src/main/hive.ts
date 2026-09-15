@@ -3616,7 +3616,9 @@ function renderCommandsMd(provider: AgentProvider): string {
   const lines: string[] = [`# ${preset.label} commands`, ''];
 
   // Every engine gets this: fleet.json is the hive's own surface, not Claude's.
-  const monitor = 'To MONITOR the other agents in this hive, read `fleet.json` in the hive root (live per-agent tokens, cost, status, last tool, breaker level, inbox backlog) plus `registry.json`.';
+  const monitor = 'To MONITOR the other agents in this hive, read `fleet.json` in the hive root (live per-agent tokens, cost, status, last tool, breaker level, inbox backlog) plus `registry.json`.'
+    // t-624b: the hive's own lever, also the hive's and not the engine's.
+    + ' To UNSTICK an agent that still obeys an old order, send an outbox request to "human" with subject `UNSTICK <agentId>` (see "Unsticking an agent" in `PROTOCOL.md`).';
   // …and this tail is true only for Claude Code, so only Claude is told it.
   const claudeTail = ' `claude agents` does NOT list your hive siblings. Use `claude -p "..." --output-format json` for a one-off headless query.';
 
@@ -3736,6 +3738,21 @@ repeating, summarize what you've tried, and do exactly what the message says (co
 and get god's sign-off before more tool calls). Be **token-frugal**: the floor has a token budget and
 each agent can have its own token limit; crossing it trips the breaker. Prefer references over pasted
 content, and \`/compact\` your own session when context gets heavy.
+
+## Unsticking an agent (orchestrator only)
+When an agent still obeys an old order (it keeps refusing work after a closing time, or sits halted
+and silent), god can ask the harness to unstick it. Write ONE outbox message:
+
+\`\`\`json
+{ "act": "request", "to": "human", "subject": "UNSTICK <agentId>", "body": "{\\"rung\\":\\"resend\\",\\"reason\\":\\"why\\"}" }
+\`\`\`
+
+- \`resend\` re-sends the new-shift notice as an inbox note AND a steer. Always try it first.
+- \`restart\` stops the agent's process tree and respawns it resuming the SAME session. Only after a
+  resend, at most one rung per agent every 5 minutes, and only while the human allows it in Settings.
+- The harness re-checks that the agent is really stuck (a healthy one is left alone), logs every
+  attempt, never deletes memory, inbox, worktree or registry records, and replies with an inform
+  whose subject starts \`UNSTICK-RESULT\`. A clean start (no resume) stays with the human.
 
 ## Fleet monitoring (orchestrator)
 You (god) are responsible for situational awareness. To see the live state of every agent, read

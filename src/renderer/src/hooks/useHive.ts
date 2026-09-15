@@ -1443,7 +1443,8 @@ export function useHive(config: HarnessConfig | null): void {
     // a resume + unlock that arrive back-to-back (main also coalesces on its side).
     const REVIVE_DEBOUNCE_MS = 8000;
 
-    const revive = async (deadId: string): Promise<void> => {
+    // t-624b: god's UNSTICK restart rung reuses this respawn (main already stopped the tree).
+    const revive = async (deadId: string, action = 'revived after sleep'): Promise<void> => {
       const now = Date.now();
       if (now - (reviving.current[deadId] ?? 0) < REVIVE_DEBOUNCE_MS) return;
       reviving.current[deadId] = now; // claim BEFORE any await so re-entry can't double-spawn
@@ -1494,7 +1495,7 @@ export function useHive(config: HarnessConfig | null): void {
         });
         if (res.ok) {
           reviving.current[deadId] = Date.now(); // re-stamp so the debounce covers the spawn
-          useStore.getState().updateAgent(a.id, { status: 'idle', action: 'revived after sleep' });
+          useStore.getState().updateAgent(a.id, { status: 'idle', action });
         } else {
           delete reviving.current[deadId]; // let a later power:resume retry it
           console.error('[autorevive] respawn failed for', a.id, res.error);
@@ -1505,10 +1506,14 @@ export function useHive(config: HarnessConfig | null): void {
       }
     };
 
-    return window.cth.onPowerResume?.((e) => {
+    const offPower = window.cth.onPowerResume?.((e) => {
       const dead = Array.isArray(e?.dead) ? e.dead : [];
       if (!dead.length) return; // healthy wake — nothing wedged, no-op
       for (const id of dead) void revive(id);
     });
+    const offUnstick = window.cth.onUnstickRestart?.((e) => {
+      if (typeof e?.ptyId === 'string') void revive(e.ptyId, 'restarted by the orchestrator (unstick)');
+    });
+    return () => { offPower?.(); offUnstick?.(); };
   }, [config?.onboardingComplete]);
 }

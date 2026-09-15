@@ -266,7 +266,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // officialSkills.ts's own description/badge/note literals — routed through
   // t() like McpDefaultsSettings does for mcpCatalog.ts, `skillsTab.officialDescriptions.*`
   // (+15), `skillsTab.documentDescriptions.*` (+8), `apache2Badge` + `noteExtractionOnly` (+2).
-  assert.equal(EN_KEYS.length, 2513, 'the key count is pinned so a silent gain or loss is visible');
+  // 2513 → 2515 (t-624b): settings.general.unstickRestart + unstickRestartDesc, the restart opt-out.
+  assert.equal(EN_KEYS.length, 2515, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 82, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
