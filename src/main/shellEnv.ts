@@ -54,6 +54,52 @@ function captureFromLoginShellUncached(script: string): string | null {
   }
 }
 
+/** t-619: an env var NAME the capture below may read. Names are interpolated into the shell script, so only a
+ *  plain identifier ever gets there; anything else is dropped. */
+const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
+
+/** t-619 (Kelly's gate): userShellEnvVars' outcome per name set, for the session, a failure's {} included. */
+const shellEnvVarsMemo = new Map<string, Record<string, string>>();
+
+/** t-619: the user's login-shell values for an explicit ALLOWLIST of env var names (the MCP catalog's token
+ *  names, mcpCatalog.mcpEnvNames), never the whole environment. A packaged app started from the desktop menu
+ *  inherits the session env, not what ~/.bashrc exports, so without this a token the user set there never
+ *  reaches an agent. One fenced capture whose OUTCOME is memoised for the session, a failure's {} included:
+ *  a shell that fails, cannot parse `${NAME-}` (fish) or outlives the 3 s timeout would otherwise block the main
+ *  process again on every agent spawn (Kelly's gate). The trade-off is userShellPath's: a token exported later,
+ *  or a transient failure, needs an app restart;
+ *  each value is NUL-terminated, so spaces and newlines survive; unset or empty values are omitted; a shell
+ *  failure or an unexpected count returns {} (fail closed). Values are never logged. Windows: {} (no gap). */
+export function userShellEnvVars(names: readonly string[]): Record<string, string> {
+  if (process.platform === 'win32') return {};
+  const safe = [...new Set(names)].filter((n) => ENV_NAME_RE.test(n)).sort();
+  if (!safe.length) return {};
+  const key = safe.join(',');
+  let vars = shellEnvVarsMemo.get(key);
+  if (!vars) {
+    vars = parseShellEnvVars(safe, captureFromLoginShell(safe.map((n) => 'printf \'%s\\0\' "${' + n + '-}"').join('; ')));
+    shellEnvVarsMemo.set(key, vars);
+  }
+  return { ...vars };
+}
+
+/** The captured NUL-terminated values, or {} when the shell failed or the count does not match the names. */
+function parseShellEnvVars(safe: string[], out: string | null): Record<string, string> {
+  if (out === null) return {};
+  const values = out.split('\0');
+  if (values.length !== safe.length + 1 || values[safe.length] !== '') return {};
+  const vars: Record<string, string> = {};
+  safe.forEach((n, i) => { if (values[i]) vars[n] = values[i]; });
+  return vars;
+}
+
+/** Tests only: forget userShellEnvVars' memoised outcomes AND the login-shell captures, so a test's fake $SHELL
+ *  really runs (captureFromLoginShell caches a successful script too). Production never calls it. */
+export function resetShellEnvVarsMemoForTests(): void {
+  shellEnvVarsMemo.clear();
+  shellCapture.clear();
+}
+
 /** The user's interactive-shell PATH, queried once and cached for the session. */
 export function userShellPath(): string {
   if (cachedPath !== null) return cachedPath;

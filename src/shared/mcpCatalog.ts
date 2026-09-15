@@ -169,6 +169,14 @@ export function mcpLaunchSpec(
   return { command: e.spec.command, args, ...(Object.keys(env).length ? { env } : {}) };
 }
 
+/** t-619: every env var name a catalog server reads (its spec.env keys), sorted and unique. A packaged app
+ *  started from the desktop menu does not inherit what ~/.bashrc exports, so main re-captures exactly these
+ *  names from the user's login shell (shellEnv.userShellEnvVars) and a token set there still reaches the
+ *  agents, and through them the MCP servers they launch. A new catalog entry is covered automatically. */
+export function mcpEnvNames(): string[] {
+  return [...new Set(MCP_CATALOG.flatMap((e) => Object.keys(e.spec.env ?? {})))].sort();
+}
+
 /** Look up a catalog entry by id. */
 export function mcpCatalogEntry(id: string): McpCatalogEntry | undefined {
   return MCP_CATALOG.find((e) => e.id === id);

@@ -7,7 +7,8 @@ import { ensureKilled, hardKillTree } from './procKill';
 import { AgentScopes, OomEventsWatch, isOomExit, raiseOomScoreAdj } from './oomScope';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
-import { BLOCKED_NOTICE_SCRIPT, captureFromLoginShell, claudeNpmPackageOf, executableState, firstExecutable, isSafeCommandName, userShellPath } from './shellEnv';
+import { mcpEnvNames } from '../shared/mcpCatalog';
+import { BLOCKED_NOTICE_SCRIPT, captureFromLoginShell, claudeNpmPackageOf, executableState, firstExecutable, isSafeCommandName, userShellEnvVars, userShellPath } from './shellEnv';
 import { mainT } from './i18n';
 import { SCREEN_TAIL_CHARS } from '../shared/submitVerify';
 import { ConfigErrorRestarter, type RestartEvent } from './configErrorRestart';
@@ -643,6 +644,9 @@ export class PtyManager {
         process.platform === 'win32' ? (process.env.PATH || '') : userShellPath(),
         opts.env?.HIVE_ROOT
       );
+      // t-619: a menu-launched app does not inherit ~/.bashrc exports, so the MCP catalog's token names are
+      // re-read from the login shell (cached, never logged). They only fill what the app's own env lacks.
+      const shellVars = userShellEnvVars(mcpEnvNames());
 
       // On Windows, .cmd/.bat files (and extensionless shims) cannot be executed
       // directly by CreateProcess — only .exe/.com can. Two ways out, in order of
@@ -752,7 +756,7 @@ export class PtyManager {
         // Inherited env minus the parent Claude session's identity markers,
         // then the app's defaults and locale, then per-agent values — see
         // ptyEnv.ts for why the strip exists and why it is prefix-based.
-        env: buildPtyEnv(process.env, userPath, opts.env)
+        env: buildPtyEnv({ ...shellVars, ...process.env }, userPath, opts.env)
       };
       const proc = pty.spawn(file, spawnArgs, ptyOpts);
 
