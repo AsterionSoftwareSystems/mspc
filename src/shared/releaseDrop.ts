@@ -238,7 +238,7 @@ const FRAME_BASE_CSS = `
 
 
 /**
- * The 0.4.647 release page (t-607) — and the reference for what a drop can be.
+ * The 0.4.648 release page (t-632) — and the reference for what a drop can be.
  *
  * Six pages with working Back/Next, built WITHOUT a line of JavaScript, because
  * the frame runs under `sandbox=""` and nothing in it will ever execute. The deck
@@ -257,6 +257,10 @@ const FRAME_BASE_CSS = `
  * Kept as the simulate payload so `updateSimulate({ drop: true })` renders
  * exactly what ships in the release body.
  */
+/** The ONE place the release version lives: both language decks interpolate
+ *  it into their cover page, so the next bump is a one-line change here. */
+export const DROP_VERSION = '0.4.648';
+
 /** The deck's stylesheet, shared by every language of the default page. */
 const DROP_DECK_STYLE = `<style>
   html, body { height: 100%; }
@@ -338,14 +342,14 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
   <section class="page p1">
     <div class="content center">
       <p class="kicker">Michael Scott Paper Company</p>
-      <h1 class="big">0.4.647</h1>
+      <h1 class="big">${DROP_VERSION}</h1>
       <p class="lede" style="font-size:clamp(1.05rem,2.1vw,1.3rem);margin-top:.5em">
-        The release that speaks your language everywhere — and makes an agent that cannot hear its engine impossible to miss.
+        The release that makes an agent that cannot hear its engine impossible to miss — and brings the whole floor to Windows.
       </p>
       <div class="stat">
         <div><b>4</b><span>languages, all of it</span></div>
-        <div><b>3</b><span>new ways a broken agent warns you</span></div>
-        <div><b>1</b><span>safety gate back for Kimi</span></div>
+        <div><b>3</b><span>ways a broken agent warns you</span></div>
+        <div><b>2</b><span>Windows builds, portable and installer</span></div>
       </div>
     </div>
     <div class="nav">
@@ -365,7 +369,7 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
       <p class="lede">Kimi 0.43 changed the shape of its hook events, and every one of them arrived unreadable.</p>
       <div class="placeholder" data-label="An agent card with its degraded badge" style="aspect-ratio:24/9"></div>
       <p class="quote">The floor stayed green while the operator's tool gate, the circuit breaker and session resume were all off.</p>
-      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">The bridge now reads both shapes. And any agent whose events arrive unreadable, or whose bridge never started, is flagged: a line in the log, a notification, and a DEGRADED badge on its card that stays until it recovers, with notifications on or off.</p>
+      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">The bridge now reads both shapes. And any agent whose events arrive unreadable, or whose bridge never started, is flagged: a line in the log, a notification, and a DEGRADED badge on its card that stays until it recovers, with notifications on or off. A Kimi agent that was already running needs a respawn after the update for the fix to take.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -458,6 +462,8 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
         <li><i>Office</i><div><b>Cafeteria pauses read as a pause</b></div></li>
         <li><i>Windows</i><div><b>Builds keep the terminal crash guard</b></div></li>
         <li><i>Windows</i><div><b>The package no longer carries other platforms' native files</b></div></li>
+        <li><i>Windows</i><div><b>The line ships for Windows</b>
+          <p>A portable build and an installer, both unsigned — SmartScreen warns the first time: "More info" → "Run anyway".</p></div></li>
       </ul>
     </div>
     <div class="nav">
@@ -492,7 +498,7 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
 </div>`;
 
 /**
- * The same 0.4.647 deck in rioplatense Spanish (voseo, the app's es-AR voice) —
+ * The same 0.4.648 deck in rioplatense Spanish (voseo, the app's es-AR voice) —
  * same pages, same ids, same labels-for, same stylesheet; only the words change.
  * A real release still ships whatever its body carries; this is what the
  * simulate path shows when the UI is in es-AR, so the one page nobody sees
@@ -511,14 +517,14 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
   <section class="page p1">
     <div class="content center">
       <p class="kicker">Michael Scott Paper Company</p>
-      <h1 class="big">0.4.647</h1>
+      <h1 class="big">${DROP_VERSION}</h1>
       <p class="lede" style="font-size:clamp(1.05rem,2.1vw,1.3rem);margin-top:.5em">
-        La versión que habla tu idioma en todas partes — y hace imposible no ver a un agente que no escucha a su motor.
+        La versión que hace imposible no ver a un agente que no escucha a su motor — y lleva todo el piso a Windows.
       </p>
       <div class="stat">
         <div><b>4</b><span>idiomas, en todo</span></div>
-        <div><b>3</b><span>formas nuevas en que un agente roto te avisa</span></div>
-        <div><b>1</b><span>control de seguridad de vuelta para Kimi</span></div>
+        <div><b>3</b><span>formas en que un agente roto te avisa</span></div>
+        <div><b>2</b><span>compilaciones para Windows</span></div>
       </div>
     </div>
     <div class="nav">
@@ -538,7 +544,7 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
       <p class="lede">Kimi 0.43 cambió la forma de sus eventos de hooks, y todos llegaban ilegibles.</p>
       <div class="placeholder" data-label="La tarjeta de un agente con su insignia de funcionamiento a medias" style="aspect-ratio:24/9"></div>
       <p class="quote">El piso seguía en verde mientras el control de herramientas del operador, el disyuntor y la opción de retomar la sesión estaban apagados.</p>
-      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">El puente ahora lee las dos formas. Y cualquier agente cuyos eventos lleguen ilegibles, o cuyo puente nunca arrancó, queda marcado: una línea en el registro, una notificación y una insignia A MEDIAS en su tarjeta que se queda hasta que se recupera, con las notificaciones prendidas o apagadas.</p>
+      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">El puente ahora lee las dos formas. Y cualquier agente cuyos eventos lleguen ilegibles, o cuyo puente nunca arrancó, queda marcado: una línea en el registro, una notificación y una insignia A MEDIAS en su tarjeta que se queda hasta que se recupera, con las notificaciones prendidas o apagadas. Un agente Kimi que ya estaba corriendo necesita un respawn después de la actualización para que el arreglo tome.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -631,6 +637,8 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
         <li><i>Oficina</i><div><b>Las pausas de la cafetería se leen como una pausa</b></div></li>
         <li><i>Windows</i><div><b>Las compilaciones mantienen la protección de la terminal</b></div></li>
         <li><i>Windows</i><div><b>El paquete ya no lleva archivos nativos de otras plataformas</b></div></li>
+        <li><i>Windows</i><div><b>La línea llega a Windows</b>
+          <p>Una compilación portable y un instalador, ambos sin firmar — SmartScreen avisa la primera vez: «Más información» → «Ejecutar de todos modos».</p></div></li>
       </ul>
     </div>
     <div class="nav">

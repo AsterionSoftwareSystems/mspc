@@ -295,23 +295,20 @@ pull request or filed the bug that led to one.
 that used to sit here pointed at upstream's `releases/latest`, which would hand you
 *upstream's* app, not this fork (and 404 besides, since upstream never ships this fork's
 version numbers). Every artifact is **built locally** with electron-builder; these are the
-exact filenames each target produces at the current version:
-
-### 🍎 macOS
-| Build | File (`npm run dist:mac`) |
-|---|---|
-| Universal (Apple Silicon + Intel) | `Munder-Difflin-0.4.648-mac-universal.dmg` |
+exact filenames each target produces at the current version. Fork builds carry the MSPC
+name and the short hash of the commit they were built from — `MSPC-<version>-<hash>-…`
+(see [`docs/UPDATING.md`](docs/UPDATING.md)) — and there is no macOS build.
 
 ### 🪟 Windows
 | Build | File (`npm run dist:win`) |
 |---|---|
-| Installer (x64), *recommended* | `Munder-Difflin-0.4.648-win-x64-setup.exe` |
-| Portable (x64, no install) | `Munder-Difflin-0.4.648-win-x64-portable.exe` |
+| Installer (x64), *recommended* | `MSPC-0.4.648-<hash>-win-x64-setup.exe` |
+| Portable (x64, no install) | `MSPC-0.4.648-<hash>-win-x64-portable.exe` |
 
 ### 🐧 Linux
 | Build | File (`npm run dist:linux`) |
 |---|---|
-| AppImage (x86_64) | `Munder-Difflin-0.4.648-linux-x86_64.AppImage` |
+| AppImage (x86_64) | `MSPC-0.4.648-<hash>-linux-x86_64.AppImage` |
 
 ### 📦 Source
 The source is this private repository itself — clone it; there is no public tarball. The
@@ -323,9 +320,9 @@ chaitanyagiri/munder-difflin.
 > its sha512 — compare that against `shasum -a 512` (macOS/Linux) or `Get-FileHash` (Windows)
 > of the file you are about to install.
 
-> The filenames above carry the version number from `package.json`, and
-> `npm run check:links` fails the build whenever this section drifts from it — the same gate
-> upstream added after its download table sat three releases stale.
+> The version in the filenames above comes from `package.json` (each `<hash>` is the
+> build commit's short sha), and `npm run check:links` fails the build whenever this section
+> drifts from it — the same gate upstream added after its download table sat three releases stale.
 
 ---
 

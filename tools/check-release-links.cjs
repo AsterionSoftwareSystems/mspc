@@ -35,13 +35,17 @@ const releaseMd = fs.readFileSync(path.join(root, 'RELEASE.md'), 'utf8');
 const problems = [];
 
 // — 1. every pinned artifact name must carry the current version —
-const assetRe = /Munder-Difflin-(\d+\.\d+\.\d+)-([^\s`)]+)/g;
+// This fork's real builds are named MSPC-<version>-<hash>-<target> (built
+// locally; <hash> is the build commit's short sha, shown in RELEASE.md as the
+// literal `<hash>` placeholder). Legacy Munder-Difflin-<version>-<target>
+// names are still accepted so the gate holds on either side of the rename.
+const assetRe = /(?:MSPC|Munder-Difflin)-(\d+\.\d+\.\d+)-(?:<hash>|[0-9a-f]{6,40}-)?([^\s`)]+)/g;
 const assets = new Set();
 for (const m of releaseMd.matchAll(assetRe)) {
   if (m[1] !== version) {
-    problems.push(`RELEASE.md advertises Munder-Difflin-${m[1]}-${m[2]} but package.json says ${version}`);
+    problems.push(`RELEASE.md advertises ${m[0]} but package.json says ${version}`);
   }
-  assets.add(`Munder-Difflin-${m[1]}-${m[2]}`);
+  assets.add(m[0]);
 }
 if (assets.size === 0) problems.push('RELEASE.md advertises no download assets at all — did the table move?');
 
