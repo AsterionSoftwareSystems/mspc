@@ -30,7 +30,7 @@ import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { request as httpsRequest } from 'node:https';
 import { PtyManager, type SpawnOptions } from './pty';
-import { resolveCommand as resolveCliCommand, isSafeCommandName } from './shellEnv';
+import { resolveCommand as resolveCliCommand, isSafeCommandName, claudeNpmPackageOf } from './shellEnv';
 import { initAutoUpdater, abortPendingRestart } from './updater';
 import { RealtimeFloorWatcher } from './realtimeFloorWatcher';
 import {
@@ -5404,7 +5404,19 @@ async function processSpawnRequest(filePath: string): Promise<void> {
   }
   // Missing-CLI → FAIL FAST. A headless worker has no human to watch an installer,
   // so we never run the cc49e1e install banner here — we reject and tell god.
-  if (!ptyManager.isCommandAvailable(bin)) { fail(`engine CLI "${bin}" is not installed`); return; }
+  if (!ptyManager.isCommandAvailable(bin)) {
+    // t-611b (Kelly on c98a739): a present-but-NOT-executable engine IS installed. Say so, with
+    // the fix, so god never tries to "install" it (an npm claude-code stub gets the npm fix too).
+    const blockedAt = ptyManager.commandBlockedAt(bin);
+    if (blockedAt) {
+      const pkg = claudeNpmPackageOf(blockedAt);
+      fail(`engine CLI "${bin}" is present but not executable at ${blockedAt}: chmod +x ${blockedAt}`
+        + (pkg ? ` (the Claude Code npm install looks incomplete: run \`node ${pkg}/install.cjs\` or reinstall it)` : ''));
+    } else {
+      fail(`engine CLI "${bin}" is not installed`);
+    }
+    return;
+  }
 
   const isolate = raw.isolate !== false; // default true
   // Base branch the worktree will be cut from (for the ahead-of-base safety check).

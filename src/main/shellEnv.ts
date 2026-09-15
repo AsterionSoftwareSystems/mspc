@@ -106,9 +106,6 @@ export function firstExecutable(paths: readonly string[]): { path?: string; bloc
   return blocked === undefined ? {} : { blocked };
 }
 
-/** t-611: the POSIX pane notice for a blocked binary: prints $1 verbatim and exits 1, like the failed
- *  exec did. The message is an ARGUMENT, never interpolated into the script, so no text in it can
- *  reach the shell. */
 /** t-611: the @anthropic-ai/claude-code npm package a (blocked) binary resolves into, or null.
  *  Nicolás's Inspiron: /usr/local/bin/claude → …/node_modules/@anthropic-ai/claude-code/bin/claude.exe,
  *  a 500-byte NON-executable stub left by an npm install whose postinstall never ran. chmod alone
@@ -120,6 +117,9 @@ export function claudeNpmPackageOf(path: string): string | null {
   return m ? m[1] : null;
 }
 
+/** t-611: the POSIX pane notice for a blocked binary: prints $1 verbatim and exits 1, like the failed
+ *  exec did. The message is an ARGUMENT, never interpolated into the script, so no text in it can
+ *  reach the shell. */
 export const BLOCKED_NOTICE_SCRIPT = 'printf \'%s\\n\' "$1"; exit 1';
 
 export function resolveCommand(command: string): string {
