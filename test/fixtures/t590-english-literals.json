@@ -1150,6 +1150,121 @@
    "pair": "src/shared/updateState.ts | …% done. You can keep working; the restart is yours to trigger.",
    "class": "fallback",
    "reason": "describeUpdateSettings prose; UpdatesSection replaces headline/detail/button with i18n (test/update-state-i18n.test.cjs); only tone/action are used from shared"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Create a new skill, improve an existing one, or benchmark how well a skill triggers.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Build a well-designed MCP server (Python FastMCP or Node/TypeScript) that exposes an external API to an agent.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Guidance for a distinctive, intentional visual design instead of templated defaults.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Test a local web app with Playwright — screenshots, browser logs, UI behaviour checks.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | A structured, iterative workflow for co-authoring docs, proposals and specs with the user.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Create an original poster, piece of art or static design as a PNG or PDF.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Generative art with p5.js — seeded randomness, flow fields, particle systems.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Apply Anthropic's own brand colors and typography to an artifact.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Reference for the Claude API and Anthropic SDK: models, pricing, tool use, MCP, caching.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Recommends Claude Academy courses and tutorials for \"how do I use Claude\" questions.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Appends a few follow-up questions after a substantive answer, so the user double-checks it.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Templates for internal communications: status reports, leadership updates, FAQs, incident reports.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Build animated GIFs sized and validated for Slack.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Apply one of ten preset color/font themes to an artifact, or generate a new one.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Scaffolds a multi-file React/Tailwind/shadcn artifact, bundled down to one HTML file.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Create, read and edit Word documents (.docx, .dotx).",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Create, edit, and manipulate Word documents programmatically using python-docx.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Read, create, merge, split and fill PDF files.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Extract text, tables, and metadata from PDFs using pdfplumber.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Create and edit PowerPoint slide decks (.pptx, .potx).",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Create, edit, and manipulate PowerPoint presentations programmatically using python-pptx.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Create and edit spreadsheets (.xlsx, .csv) with formulas and formatting.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
+  },
+  {
+   "pair": "src/shared/officialSkills.ts | Create, edit, and manipulate Excel spreadsheets programmatically using openpyxl.",
+   "class": "fallback",
+   "reason": "Official/document skill description; SkillsTab maps id to skillsTab.officialDescriptions.*/documentDescriptions.* via SKILL_DESCRIPTION_KEYS (test/t616-marketplace-shelf.test.cjs asserts a key per OFFICIAL_SKILLS/DOCUMENT_SKILLS id)"
   }
  ]
 }

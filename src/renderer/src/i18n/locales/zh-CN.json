@@ -1500,7 +1500,36 @@
     "documentSkills": "Document skills",
     "documentSkillsHint": "Source-available, not open source — this app links out instead of installing them.",
     "notBundled": "not redistributed by this app",
-    "communityCatalog": "Community catalog"
+    "communityCatalog": "Community catalog",
+    "apache2Badge": "Apache 2.0",
+    "noteExtractionOnly": "仅提取",
+    "officialDescriptions": {
+      "skillCreator": "创建新技能、改进现有技能，或衡量某个技能的触发效果。",
+      "mcpBuilder": "构建设计良好的 MCP 服务器（Python FastMCP 或 Node/TypeScript），让代理能使用外部 API。",
+      "frontendDesign": "指导做出独特、有意图的视觉设计，而不是千篇一律的模板效果。",
+      "webappTesting": "用 Playwright 测试本地网页应用——截图、浏览器日志、界面行为检查。",
+      "docCoauthoring": "与用户共同撰写文档、提案和规格说明的结构化迭代工作流。",
+      "canvasDesign": "创建原创的海报、艺术作品或静态设计，输出 PNG 或 PDF。",
+      "algorithmicArt": "使用 p5.js 制作生成式艺术——带种子的随机性、流场、粒子系统。",
+      "brandGuidelines": "把 Anthropic 自己的品牌色彩和字体应用到作品上。",
+      "claudeApi": "Claude API 与 Anthropic SDK 参考：模型、定价、工具调用、MCP、缓存。",
+      "academyGuide": "针对「如何使用 Claude」类问题，推荐 Claude Academy 的课程和教程。",
+      "discernmentNudge": "在给出实质性回答后追加几个后续问题，帮助用户自行核实。",
+      "internalComms": "内部沟通模板：状态报告、管理层通报、常见问题、事故报告。",
+      "slackGifCreator": "制作符合 Slack 尺寸和校验要求的动图 GIF。",
+      "themeFactory": "为作品应用十种预设配色/字体主题之一，或生成新主题。",
+      "webArtifactsBuilder": "搭建多文件的 React/Tailwind/shadcn 作品，打包成单个 HTML 文件。"
+    },
+    "documentDescriptions": {
+      "docxAnthropic": "创建、读取和编辑 Word 文档（.docx、.dotx）。",
+      "docxManipulation": "使用 python-docx 以编程方式创建、编辑和处理 Word 文档。",
+      "pdfAnthropic": "读取、创建、合并、拆分和填写 PDF 文件。",
+      "pdfExtraction": "使用 pdfplumber 从 PDF 中提取文本、表格和元数据。",
+      "pptxAnthropic": "创建和编辑 PowerPoint 幻灯片（.pptx、.potx）。",
+      "pptxManipulation": "使用 python-pptx 以编程方式创建、编辑和处理 PowerPoint 演示文稿。",
+      "xlsxAnthropic": "创建和编辑带公式和格式的电子表格（.xlsx、.csv）。",
+      "xlsxManipulation": "使用 openpyxl 以编程方式创建、编辑和处理 Excel 电子表格。"
+    }
   },
   "workersTab": {
     "stopping": "停止中",

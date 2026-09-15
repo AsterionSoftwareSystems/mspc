@@ -1500,7 +1500,36 @@
     "documentSkills": "Skills de documentos",
     "documentSkillsHint": "Código disponible pero no es open source — la app enlaza en vez de instalarlas.",
     "notBundled": "esta app no la redistribuye",
-    "communityCatalog": "Catálogo de la comunidad"
+    "communityCatalog": "Catálogo de la comunidad",
+    "apache2Badge": "Apache 2.0",
+    "noteExtractionOnly": "solo extracción",
+    "officialDescriptions": {
+      "skillCreator": "Crear una skill nueva, mejorar una existente o medir qué tan bien dispara una skill.",
+      "mcpBuilder": "Armar un servidor MCP bien diseñado (Python FastMCP o Node/TypeScript) que le da a un agente acceso a una API externa.",
+      "frontendDesign": "Guía para un diseño visual distintivo e intencional, en vez de lo genérico de plantilla.",
+      "webappTesting": "Probar una app web local con Playwright — capturas, logs del navegador, chequeos de comportamiento de la interfaz.",
+      "docCoauthoring": "Un flujo estructurado e iterativo para coescribir docs, propuestas y specs junto con el usuario.",
+      "canvasDesign": "Crear un póster, una pieza de arte o un diseño estático original como PNG o PDF.",
+      "algorithmicArt": "Arte generativo con p5.js — aleatoriedad con semilla, flow fields, sistemas de partículas.",
+      "brandGuidelines": "Aplicar los colores de marca y la tipografía propios de Anthropic a un artifact.",
+      "claudeApi": "Referencia de la API de Claude y el SDK de Anthropic: modelos, precios, uso de herramientas, MCP, caching.",
+      "academyGuide": "Recomienda cursos y tutoriales de Claude Academy para preguntas del tipo \"cómo uso Claude\".",
+      "discernmentNudge": "Agrega un par de preguntas de seguimiento después de una respuesta sustancial, para que el usuario la chequee.",
+      "internalComms": "Plantillas para comunicaciones internas: reportes de estado, novedades de liderazgo, FAQs, reportes de incidentes.",
+      "slackGifCreator": "Armar GIFs animados con el tamaño y la validación que pide Slack.",
+      "themeFactory": "Aplicar uno de diez temas de color/tipografía predefinidos a un artifact, o generar uno nuevo.",
+      "webArtifactsBuilder": "Arma un artifact de varios archivos con React/Tailwind/shadcn, empaquetado en un solo HTML."
+    },
+    "documentDescriptions": {
+      "docxAnthropic": "Crear, leer y editar documentos de Word (.docx, .dotx).",
+      "docxManipulation": "Crear, editar y manipular documentos de Word por programa usando python-docx.",
+      "pdfAnthropic": "Leer, crear, combinar, dividir y completar archivos PDF.",
+      "pdfExtraction": "Extraer texto, tablas y metadatos de PDFs usando pdfplumber.",
+      "pptxAnthropic": "Crear y editar presentaciones de PowerPoint (.pptx, .potx).",
+      "pptxManipulation": "Crear, editar y manipular presentaciones de PowerPoint por programa usando python-pptx.",
+      "xlsxAnthropic": "Crear y editar planillas (.xlsx, .csv) con fórmulas y formato.",
+      "xlsxManipulation": "Crear, editar y manipular planillas de Excel por programa usando openpyxl."
+    }
   },
   "workersTab": {
     "stopping": "frenando",

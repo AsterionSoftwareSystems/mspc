@@ -1500,7 +1500,36 @@
     "documentSkills": "Document skills",
     "documentSkillsHint": "Source-available, not open source — this app links out instead of installing them.",
     "notBundled": "not redistributed by this app",
-    "communityCatalog": "Community catalog"
+    "communityCatalog": "Community catalog",
+    "apache2Badge": "Apache 2.0",
+    "noteExtractionOnly": "استخراج فقط",
+    "officialDescriptions": {
+      "skillCreator": "إنشاء مهارة جديدة، تحسين مهارة موجودة، أو قياس مدى جودة تفعيلها.",
+      "mcpBuilder": "بناء خادم MCP جيد التصميم (Python FastMCP أو Node/TypeScript) يتيح لوكيل استخدام واجهة برمجة خارجية.",
+      "frontendDesign": "إرشادات لتصميم بصري مميز ومقصود بدلاً من الشكل العام الجاهز.",
+      "webappTesting": "اختبار تطبيق ويب محلي باستخدام Playwright — لقطات شاشة، سجلات المتصفح، فحوصات سلوك الواجهة.",
+      "docCoauthoring": "مسار عمل منظم وتكراري للمشاركة في كتابة المستندات والمقترحات والمواصفات مع المستخدم.",
+      "canvasDesign": "إنشاء ملصق أو عمل فني أو تصميم ثابت أصلي بصيغة PNG أو PDF.",
+      "algorithmicArt": "فن توليدي باستخدام p5.js — عشوائية بذرة، حقول تدفق، أنظمة جسيمات.",
+      "brandGuidelines": "تطبيق ألوان وخطوط علامة Anthropic التجارية على العمل الفني.",
+      "claudeApi": "مرجع واجهة برمجة Claude وحزمة Anthropic: النماذج، الأسعار، استخدام الأدوات، MCP، التخزين المؤقت.",
+      "academyGuide": "يوصي بدورات ودروس من Claude Academy لأسئلة \"كيف أستخدم Claude\".",
+      "discernmentNudge": "يضيف بضعة أسئلة متابعة بعد إجابة جوهرية، ليتحقق منها المستخدم.",
+      "internalComms": "قوالب للتواصل الداخلي: تقارير الحالة، تحديثات القيادة، الأسئلة الشائعة، تقارير الحوادث.",
+      "slackGifCreator": "إنشاء صور GIF متحركة بالحجم والتحقق المطلوبَين لـ Slack.",
+      "themeFactory": "تطبيق أحد عشرة سمات ألوان/خطوط جاهزة على العمل الفني، أو توليد سمة جديدة.",
+      "webArtifactsBuilder": "يجهّز عملاً فنيًا متعدد الملفات بـ React/Tailwind/shadcn، مجمّعًا في ملف HTML واحد."
+    },
+    "documentDescriptions": {
+      "docxAnthropic": "إنشاء وقراءة وتحرير مستندات Word (.docx، .dotx).",
+      "docxManipulation": "إنشاء وتحرير ومعالجة مستندات Word برمجيًا باستخدام python-docx.",
+      "pdfAnthropic": "قراءة وإنشاء ودمج وتقسيم وتعبئة ملفات PDF.",
+      "pdfExtraction": "استخراج النص والجداول والبيانات الوصفية من ملفات PDF باستخدام pdfplumber.",
+      "pptxAnthropic": "إنشاء وتحرير عروض PowerPoint (.pptx، .potx).",
+      "pptxManipulation": "إنشاء وتحرير ومعالجة عروض PowerPoint برمجيًا باستخدام python-pptx.",
+      "xlsxAnthropic": "إنشاء وتحرير جداول بيانات (.xlsx، .csv) بالصيغ والتنسيق.",
+      "xlsxManipulation": "إنشاء وتحرير ومعالجة جداول بيانات Excel برمجيًا باستخدام openpyxl."
+    }
   },
   "workersTab": {
     "stopping": "يتوقّف",

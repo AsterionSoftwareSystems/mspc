@@ -156,6 +156,7 @@ test('no Chinese string is left as its English source', () => {
     'cafeteria.exchange.26.1',
     'floorBackup.accountMatched',            // "{{label}}" — pure interpolation (t-477)
     'settings.connections.slack',            // product name
+    'skillsTab.apache2Badge',                // t-616: a license name, kept the same in every locale
     'onboarding.providerBlurb.claude',       // "Claude Code — Anthropic": two product names
     'onboarding.providerBlurb.codex',
     'onboarding.providerBlurb.antigravity',

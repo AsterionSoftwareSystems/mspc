@@ -41,6 +41,10 @@ const LIST_TAIL = "            </div>\n            )}\n            </>\n        
 // and the two JSX blocks are removed between an exact start marker and the
 // exact start of the untouched, pre-existing content that follows them.
 const T616_IMPORT = "import { OFFICIAL_SKILLS, DOCUMENT_SKILLS } from '@shared/officialSkills';\n";
+// t590 fix: the description/note lookup maps, a top-level block between
+// PROVIDER_LABEL and Chip() — outside the JSX region below, stripped separately.
+const T616_MAPS_START = '\n/** t-616: each official/document skill\'s one-line description in the UI';
+const T616_MAPS_END = '\nfunction Chip({ text, tone = \'quiet\' }: { text: string; tone?: \'quiet\' | \'accent\' }) {';
 const T616_START = '            {/* t-616a: "Local / custom" — read-only surfacing of what the Installed';
 const T616_END = "            <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>\n              {totalMatching > shownCatalog.length";
 
@@ -66,6 +70,7 @@ function strip(s) {
   let out = s.replace(IMPORTS, '');
   assert.ok(out.includes(T616_IMPORT), 't-616 import');
   out = out.replace(T616_IMPORT, '');
+  out = cutExact(out, T616_MAPS_START, T616_MAPS_END);
   out = cutExact(out, T616_START, T616_END);
   out = cut(out, STATE_START, STATE_END);
   // the grid block ends right where the untouched list's own <div> begins

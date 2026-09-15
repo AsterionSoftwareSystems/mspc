@@ -1500,7 +1500,36 @@
     "documentSkills": "Document skills",
     "documentSkillsHint": "Source-available, not open source — this app links out instead of installing them.",
     "notBundled": "not redistributed by this app",
-    "communityCatalog": "Community catalog"
+    "communityCatalog": "Community catalog",
+    "apache2Badge": "Apache 2.0",
+    "noteExtractionOnly": "extraction only",
+    "officialDescriptions": {
+      "skillCreator": "Create a new skill, improve an existing one, or benchmark how well a skill triggers.",
+      "mcpBuilder": "Build a well-designed MCP server (Python FastMCP or Node/TypeScript) that exposes an external API to an agent.",
+      "frontendDesign": "Guidance for a distinctive, intentional visual design instead of templated defaults.",
+      "webappTesting": "Test a local web app with Playwright — screenshots, browser logs, UI behaviour checks.",
+      "docCoauthoring": "A structured, iterative workflow for co-authoring docs, proposals and specs with the user.",
+      "canvasDesign": "Create an original poster, piece of art or static design as a PNG or PDF.",
+      "algorithmicArt": "Generative art with p5.js — seeded randomness, flow fields, particle systems.",
+      "brandGuidelines": "Apply Anthropic's own brand colors and typography to an artifact.",
+      "claudeApi": "Reference for the Claude API and Anthropic SDK: models, pricing, tool use, MCP, caching.",
+      "academyGuide": "Recommends Claude Academy courses and tutorials for \"how do I use Claude\" questions.",
+      "discernmentNudge": "Appends a few follow-up questions after a substantive answer, so the user double-checks it.",
+      "internalComms": "Templates for internal communications: status reports, leadership updates, FAQs, incident reports.",
+      "slackGifCreator": "Build animated GIFs sized and validated for Slack.",
+      "themeFactory": "Apply one of ten preset color/font themes to an artifact, or generate a new one.",
+      "webArtifactsBuilder": "Scaffolds a multi-file React/Tailwind/shadcn artifact, bundled down to one HTML file."
+    },
+    "documentDescriptions": {
+      "docxAnthropic": "Create, read and edit Word documents (.docx, .dotx).",
+      "docxManipulation": "Create, edit, and manipulate Word documents programmatically using python-docx.",
+      "pdfAnthropic": "Read, create, merge, split and fill PDF files.",
+      "pdfExtraction": "Extract text, tables, and metadata from PDFs using pdfplumber.",
+      "pptxAnthropic": "Create and edit PowerPoint slide decks (.pptx, .potx).",
+      "pptxManipulation": "Create, edit, and manipulate PowerPoint presentations programmatically using python-pptx.",
+      "xlsxAnthropic": "Create and edit spreadsheets (.xlsx, .csv) with formulas and formatting.",
+      "xlsxManipulation": "Create, edit, and manipulate Excel spreadsheets programmatically using openpyxl."
+    }
   },
   "workersTab": {
     "stopping": "stopping",

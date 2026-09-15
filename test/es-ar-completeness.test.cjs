@@ -95,6 +95,7 @@ const ALLOWED_IDENTICAL = new Set([
   'sidebar.terminal',
   'skillsTab.badgeSkill',
   'skillsTab.localBadge', // t-616: 'local' is the same word in Spanish
+  'skillsTab.apache2Badge', // t-616: a license name, not translated (like MIT elsewhere)
   'toolWaterfall.barOk',
   'triggerHistory.sectionWebhooks',
   'triggersTab.channelSlack',

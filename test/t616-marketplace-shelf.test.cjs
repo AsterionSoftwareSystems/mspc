@@ -73,7 +73,7 @@ test('t616: 4 document-format groups (docx/pdf/pptx/xlsx), each with exactly Ant
     assert.ok(VENDORED_IDS.includes(bundled.id), `${g.format}: bundled id matches a resources/skills folder`);
     assert.ok(bundled.url.includes(T617_SHA), `${g.format}: bundled row pins the exact commit`);
   }
-  assert.equal(DOCUMENT_SKILLS.find((g) => g.format === 'pdf').entries.find((e) => e.kind === 'bundled').note, 'extraction only');
+  assert.equal(DOCUMENT_SKILLS.find((g) => g.format === 'pdf').entries.find((e) => e.kind === 'bundled').note, 'extractionOnly');
   const officialIds = new Set(OFFICIAL_SKILLS.map((o) => o.id));
   for (const e of docEntries()) assert.ok(!officialIds.has(e.id), `${e.id} must not also be on the Apache-2.0 shelf`);
 });
@@ -249,7 +249,7 @@ test('t616: a document row never gets an Install button — a "link" row says no
   assert.match(docBlock, /void window\.cth\.openExternal\(o\.url\)/);
   assert.match(docBlock, /o\.kind === 'bundled' \? t\('skillsTab\.shipsWithApp'\) : t\('skillsTab\.notBundled'\)/);
   assert.match(docBlock, /<Chip text=\{o\.license\} \/>/, 'license badge is per-row, not a hardcoded source-available label');
-  assert.match(docBlock, /o\.note \? ` · \$\{o\.note\}` : ''/, 'a note like "extraction only" renders next to the format name');
+  assert.match(docBlock, /o\.note && SKILL_NOTE_KEYS\[o\.note\] \? ` · \$\{t\(SKILL_NOTE_KEYS\[o\.note\]\)\}` : ''/, 'a note like "extraction only" renders next to the format name, via a translated lookup (not raw prose)');
 });
 
 test('t616/t617: the vendored ids used by the data (officialSkills.ts) exactly match the 4 folders actually vendored on disk', () => {
@@ -279,4 +279,39 @@ test('t616: the new keys exist in every locale; es-AR is translated', () => {
   // 'local' is the same word in Spanish (a loanword, like 'skills' elsewhere in
   // this locale — see es-ar-completeness.test.cjs's ALLOWED_IDENTICAL).
   for (const k of keys.filter((k) => k !== 'localBadge')) assert.notEqual(es[k], en[k], `es-AR.${k} must be Spanish`);
+});
+
+// t590-english-literal-guard.test.cjs's fixture keeps officialSkills.ts's own
+// description strings as class 'fallback' — its reason cites THIS test, the
+// same shape as mcpCatalog.ts's fallback entries citing t-590-shared-catalogs-i18n.
+test('t616/t590: every OFFICIAL_SKILLS/DOCUMENT_SKILLS id has a description key in SkillsTab, and that key resolves (non-empty, es-AR translated) in every locale', () => {
+  const skillsTabSrc = read('src/renderer/src/components/SkillsTab.tsx');
+  const mapStart = skillsTabSrc.indexOf('const SKILL_DESCRIPTION_KEYS');
+  const mapBody = skillsTabSrc.slice(mapStart, skillsTabSrc.indexOf('\n};', mapStart) + 3);
+  const allIds = [...OFFICIAL_SKILLS.map((o) => o.id), ...docEntries().map((e) => e.id)];
+  const loc = (l) => JSON.parse(read(`src/renderer/src/i18n/locales/${l}.json`)).skillsTab;
+  const en = loc('en'), es = loc('es-AR');
+  for (const id of allIds) {
+    const m = mapBody.match(new RegExp(`'${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}': '(skillsTab\\.[\\w.]+)'`));
+    assert.ok(m, `SkillsTab has no description key for ${id}`);
+    const [section, leaf] = m[1].replace('skillsTab.', '').split('.');
+    for (const l of ['en', 'es-AR', 'ar', 'zh-CN']) {
+      const v = loc(l)[section]?.[leaf];
+      assert.equal(typeof v, 'string', `${l}: ${m[1]} (${id})`);
+      assert.ok(v.length > 5, `${l}: ${m[1]} (${id}) too short`);
+    }
+    assert.notEqual(es[section]?.[leaf], en[section]?.[leaf], `es-AR: ${m[1]} (${id}) must be Spanish`);
+  }
+});
+
+test('t616: the Apache 2.0 license badge and the extraction-only note render through t(), not as hardcoded literals', () => {
+  const skillsTabSrc = read('src/renderer/src/components/SkillsTab.tsx');
+  assert.doesNotMatch(skillsTabSrc, /<Chip text="Apache 2\.0" \/>/, 'must be t(\'skillsTab.apache2Badge\'), not a literal');
+  assert.match(skillsTabSrc, /t\('skillsTab\.apache2Badge'\)/);
+  assert.match(skillsTabSrc, /SKILL_NOTE_KEYS\[o\.note\]/, 'the note is looked up, not string-concatenated into a key or left as prose');
+  for (const l of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const s = JSON.parse(read(`src/renderer/src/i18n/locales/${l}.json`)).skillsTab;
+    assert.equal(typeof s.apache2Badge, 'string');
+    assert.equal(typeof s.noteExtractionOnly, 'string');
+  }
 });

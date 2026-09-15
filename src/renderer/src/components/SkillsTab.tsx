@@ -28,6 +28,42 @@ const PROVIDER_LABEL: Record<LocalSkill['provider'], string> = {
   codex: 'Codex'
 };
 
+/** t-616: each official/document skill's one-line description in the UI
+ *  language, by id — same pattern as McpDefaultsSettings' MCP_DESCRIPTION_KEYS.
+ *  officialSkills.ts keeps the English (it is the fallback, and the "Learn
+ *  more" target's own words); an id not listed here would show it verbatim. */
+const SKILL_DESCRIPTION_KEYS: Record<string, string> = {
+  'skill-creator': 'skillsTab.officialDescriptions.skillCreator',
+  'mcp-builder': 'skillsTab.officialDescriptions.mcpBuilder',
+  'frontend-design': 'skillsTab.officialDescriptions.frontendDesign',
+  'webapp-testing': 'skillsTab.officialDescriptions.webappTesting',
+  'doc-coauthoring': 'skillsTab.officialDescriptions.docCoauthoring',
+  'canvas-design': 'skillsTab.officialDescriptions.canvasDesign',
+  'algorithmic-art': 'skillsTab.officialDescriptions.algorithmicArt',
+  'brand-guidelines': 'skillsTab.officialDescriptions.brandGuidelines',
+  'claude-api': 'skillsTab.officialDescriptions.claudeApi',
+  'academy-guide': 'skillsTab.officialDescriptions.academyGuide',
+  'discernment-nudge': 'skillsTab.officialDescriptions.discernmentNudge',
+  'internal-comms': 'skillsTab.officialDescriptions.internalComms',
+  'slack-gif-creator': 'skillsTab.officialDescriptions.slackGifCreator',
+  'theme-factory': 'skillsTab.officialDescriptions.themeFactory',
+  'web-artifacts-builder': 'skillsTab.officialDescriptions.webArtifactsBuilder',
+  'docx-anthropic': 'skillsTab.documentDescriptions.docxAnthropic',
+  'docx-manipulation': 'skillsTab.documentDescriptions.docxManipulation',
+  'pdf-anthropic': 'skillsTab.documentDescriptions.pdfAnthropic',
+  'pdf-extraction': 'skillsTab.documentDescriptions.pdfExtraction',
+  'pptx-anthropic': 'skillsTab.documentDescriptions.pptxAnthropic',
+  'pptx-manipulation': 'skillsTab.documentDescriptions.pptxManipulation',
+  'xlsx-anthropic': 'skillsTab.documentDescriptions.xlsxAnthropic',
+  'xlsx-manipulation': 'skillsTab.documentDescriptions.xlsxManipulation'
+};
+
+/** t-616: DocumentSkillEntry.note is an id (e.g. 'extractionOnly'), not prose —
+ *  looked up here rather than built by string concatenation. */
+const SKILL_NOTE_KEYS: Record<string, string> = {
+  extractionOnly: 'skillsTab.noteExtractionOnly'
+};
+
 function Chip({ text, tone = 'quiet' }: { text: string; tone?: 'quiet' | 'accent' }) {
   return (
     <span style={{
@@ -467,9 +503,11 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                         </span>
                         {o.pinned && <Chip text={t('skillsTab.pinned')} tone="accent" />}
                         <Chip text={t('skillsTab.officialBadge')} tone="accent" />
-                        <Chip text="Apache 2.0" />
+                        <Chip text={t('skillsTab.apache2Badge')} />
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>{o.description}</div>
+                      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
+                        {SKILL_DESCRIPTION_KEYS[o.id] ? t(SKILL_DESCRIPTION_KEYS[o.id]) : o.description}
+                      </div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                         <button
                           onClick={() => void install(c)}
@@ -506,12 +544,14 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                     <div key={'doc:' + o.id} style={rowStyle}>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                         <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 11, flex: 1, minWidth: 0 }}>
-                          {group.format.toUpperCase()}{o.note ? ` · ${o.note}` : ''} · {o.publisher}
+                          {group.format.toUpperCase()}{o.note && SKILL_NOTE_KEYS[o.note] ? ` · ${t(SKILL_NOTE_KEYS[o.note])}` : ''} · {o.publisher}
                         </span>
                         <Chip text={t('skillsTab.officialBadge')} tone="accent" />
                         <Chip text={o.license} />
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>{o.description}</div>
+                      <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
+                        {SKILL_DESCRIPTION_KEYS[o.id] ? t(SKILL_DESCRIPTION_KEYS[o.id]) : o.description}
+                      </div>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                         <button onClick={() => void window.cth.openExternal(o.url)} className="cth-hoverable" style={actionBtn('quiet')}>
                           {t('skillsTab.learnMore')}

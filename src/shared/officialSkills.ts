@@ -156,8 +156,11 @@ export interface DocumentSkillEntry {
    *  with the app already, exactly like any other bundled skill — no install
    *  action, just the license badge and a "ships with the app" note. */
   kind: 'link' | 'bundled';
-  /** A short qualifier next to the format name, e.g. "extraction only" for the
-   *  vendored pdf skill — it reads a PDF, it does not create or edit one. */
+  /** A key suffix (t('skillsTab.note' + Note)) for a short qualifier next to
+   *  the format name — 'extractionOnly' for the vendored pdf skill, since it
+   *  reads a PDF and does not create or edit one. Not prose: the scanner in
+   *  test/t590-english-literal-guard.test.cjs would flag literal English text
+   *  here, so this is an identifier, translated at the render site. */
   note?: string;
 }
 
@@ -212,7 +215,7 @@ export const DOCUMENT_SKILLS: DocumentFormatGroup[] = [
     format: 'pdf',
     entries: [
       anthropicDoc('pdf', 'Read, create, merge, split and fill PDF files.'),
-      vendoredDoc('pdf', 'pdf-extraction', 'Extract text, tables, and metadata from PDFs using pdfplumber.', 'extraction only')
+      vendoredDoc('pdf', 'pdf-extraction', 'Extract text, tables, and metadata from PDFs using pdfplumber.', 'extractionOnly')
     ]
   },
   {
