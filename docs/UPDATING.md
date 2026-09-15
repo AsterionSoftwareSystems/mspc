@@ -1,19 +1,19 @@
-# Actualizar Munder Difflin a 0.4.647 · Updating Munder Difflin to 0.4.647
+# Actualizar Munder Difflin a 0.4.648 · Updating Munder Difflin to 0.4.648
 
 > Este archivo se publica en el repositorio como `docs/UPDATING.md` y viaja con la release.
 > Español primero; English below.
 
-> **Versión:** esta release **sube el número a 0.4.647** (Linux). Podés verificar la actualización
-> por el **número de versión** que muestra la app (0.4.647) y, además, por el **nombre del archivo**
-> (lleva el hash del commit, `MSPC-0.4.647-<hash>-…`) y su **sha256**.
-> **Windows** también es **0.4.647** en esta tanda (mismo cut tip, sin desfasaje): viene un
+> **Versión:** esta release **sube el número a 0.4.648** (Linux). Podés verificar la actualización
+> por el **número de versión** que muestra la app (0.4.648) y, además, por el **nombre del archivo**
+> (lleva el hash del commit, `MSPC-0.4.648-<hash>-…`) y su **sha256**.
+> **Windows** también es **0.4.648** en esta tanda (mismo cut tip, sin desfasaje): viene un
 > **portable** y un **instalador NSIS**, ambos **sin firmar** — ver el Escenario C.
 
 ---
 
 # Español
 
-Munder Difflin 0.4.647 es una **actualización en el mismo lugar** de tu instalación existente. Usa la
+Munder Difflin 0.4.648 es una **actualización en el mismo lugar** de tu instalación existente. Usa la
 **misma carpeta de configuración, la misma base de datos y los mismos secretos** que la versión
 anterior: no migra ni copia nada, solo reemplaza el ejecutable. La app nueva y la vieja comparten
 identidad, así que **nunca deben correr las dos a la vez**.
@@ -50,19 +50,19 @@ con dos botones.
    con el `.sha256` publicado):
    ```bash
    cd ~/Descargas
-   sha256sum -c MSPC-0.4.647-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
+   sha256sum -c MSPC-0.4.648-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
    ```
    Recién ahí instalá:
    ```bash
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage             # respaldo del viejo
-   cp -f ~/Descargas/MSPC-0.4.647-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage     # el build nuevo
+   cp -f ~/Descargas/MSPC-0.4.648-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage     # el build nuevo
    chmod +x Munder-Difflin.AppImage
    ```
    Al reemplazar **en el mismo path**, tu lanzador y el handler `munderdifflin://` siguen igual.
 4. **Primer arranque**: abrí la app desde el mismo lanzador/ícono de siempre.
 5. **Verificá**:
-   - La app muestra la versión **0.4.647** (Ajustes / Acerca de).
+   - La app muestra la versión **0.4.648** (Ajustes / Acerca de).
    - Tus agentes vuelven **reanudados** (retoman su sesión, no empiezan de cero).
 6. **Rollback** (si algo salió mal):
    ```bash
@@ -72,35 +72,35 @@ con dos botones.
    # reabrí la app
    ```
 
-## Escenario B — Desde MSPC 0.4.646 en Linux
+## Escenario B — Desde MSPC 0.4.646 o 0.4.647 en Linux
 
-Es una actualización de versión normal (**0.4.646 → 0.4.647**). MSPC ya usa `~/.config/munder-difflin`,
+Es una actualización de versión normal (**0.4.646 o 0.4.647 → 0.4.648**). MSPC ya usa `~/.config/munder-difflin`,
 así que solo reemplazás el AppImage en el mismo path.
 
 1. **Respaldo de la config** (igual comando que en A).
-2. **Cerrá 0.4.646** con **«closing time»**.
+2. **Cerrá la versión instalada (0.4.646 o 0.4.647)** con **«closing time»**.
 3. **Verificá la descarga, guardá el viejo (con fecha) y poné el nuevo en el mismo path**:
    ```bash
-   cd ~/Descargas && sha256sum -c MSPC-0.4.647-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
+   cd ~/Descargas && sha256sum -c MSPC-0.4.648-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage
-   cp -f ~/Descargas/MSPC-0.4.647-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage
+   cp -f ~/Descargas/MSPC-0.4.648-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage
    chmod +x Munder-Difflin.AppImage
    ```
-4. **Arrancá y verificá**: la app muestra **0.4.647** y los **agentes se reanudan**. El **rollback** es
+4. **Arrancá y verificá**: la app muestra **0.4.648** y los **agentes se reanudan**. El **rollback** es
    idéntico a A.
 
 ## Escenario C — Windows (portable o instalador NSIS)
 
-> ⚠️ **Windows es 0.4.647, mismo cut tip que Linux.** Vienen **dos** artefactos, ambos **sin firmar**
+> ⚠️ **Windows es 0.4.648, mismo cut tip que Linux.** Vienen **dos** artefactos, ambos **sin firmar**
 > (SmartScreen te va a advertir → **«More info» → «Run anyway»**): un **portable**
-> `MSPC-0.4.647-<hash>-win-x64-portable.exe` y un **instalador NSIS**
-> `MSPC-0.4.647-<hash>-win-x64-setup.exe`. **NO lo probamos en Windows real** (construido/verificado en
+> `MSPC-0.4.648-<hash>-win-x64-portable.exe` y un **instalador NSIS**
+> `MSPC-0.4.648-<hash>-win-x64-setup.exe`. **NO lo probamos en Windows real** (construido/verificado en
 > Linux). Elegí uno.
 
 1. **Descargá y verificá** el artefacto contra su checksum, en PowerShell:
    ```powershell
-   Get-FileHash MSPC-0.4.647-<hash>-win-x64-setup.exe -Algorithm SHA256    # o …-portable.exe
+   Get-FileHash MSPC-0.4.648-<hash>-win-x64-setup.exe -Algorithm SHA256    # o …-portable.exe
    # comparalo con el hash dentro del .sha256 publicado
    ```
 2. **Respaldo de la config**:
@@ -112,7 +112,7 @@ así que solo reemplazás el AppImage en el mismo path.
    anyway»**). Guardá el ejecutable/instalador anterior por si necesitás revertir.
    - **Instalador NSIS** (`…-setup.exe`): ejecutalo; actualiza en el mismo lugar.
    - **Portable** (`…-portable.exe`): renombrá el viejo y poné el nuevo en su lugar; no instala nada.
-5. **Arrancá y verificá**: la app muestra la versión **0.4.647** y los agentes se reanudan.
+5. **Arrancá y verificá**: la app muestra la versión **0.4.648** y los agentes se reanudan.
 6. **Rollback**: reinstalá/reemplazá con el ejecutable anterior y restaurá `%APPDATA%\munder-difflin`
    desde el respaldo.
 
@@ -125,7 +125,7 @@ traba bajo carga pesada (se vio **justo después de restaurar un equipo grande**
 0.4.6). **Síntoma: la ventana desaparece.**
 
 - **Solución**: **volvé a abrir la app desde el menú/lanzador**; los agentes se reanudan solos.
-- 0.4.647 **registra estos trabones** (`main-stall` en `log.jsonl`) para encontrar la causa.
+- Desde la 0.4.647, la app **registra estos trabones** (`main-stall` en `log.jsonl`) para encontrar la causa.
 - **Workaround opcional**: agregá `--ozone-platform=x11` a la línea `Exec=` del lanzador (corre bajo
   XWayland). **Costo**: se pierde el HiDPI/escalado fraccional nativo.
 
@@ -152,12 +152,12 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 
 # English
 
-> **Version:** this release **bumps the number to 0.4.647** on **both** Linux and Windows (same cut
-> tip, no skew). Verify the update by the **version** the app shows (0.4.647) and also by the **file
-> name** (it carries the commit hash, `MSPC-0.4.647-<hash>-…`) and its **sha256**. Windows ships a
+> **Version:** this release **bumps the number to 0.4.648** on **both** Linux and Windows (same cut
+> tip, no skew). Verify the update by the **version** the app shows (0.4.648) and also by the **file
+> name** (it carries the commit hash, `MSPC-0.4.648-<hash>-…`) and its **sha256**. Windows ships a
 > portable and an NSIS installer, both unsigned — see Scenario C.
 
-Munder Difflin 0.4.647 is an **in-place update** of your existing install. It uses the **same config
+Munder Difflin 0.4.648 is an **in-place update** of your existing install. It uses the **same config
 folder, database and secrets** as the previous version — it migrates and copies nothing, it only
 replaces the executable. The new and old apps share one identity, so **they must never run at once**.
 
@@ -193,19 +193,19 @@ buttons.
    `.sha256`):
    ```bash
    cd ~/Downloads
-   sha256sum -c MSPC-0.4.647-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
+   sha256sum -c MSPC-0.4.648-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
    ```
    Only then install:
    ```bash
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage          # back up the old one
-   cp -f ~/Downloads/MSPC-0.4.647-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage  # the new build
+   cp -f ~/Downloads/MSPC-0.4.648-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage  # the new build
    chmod +x Munder-Difflin.AppImage
    ```
    Replacing **at the same path** keeps your launcher and the `munderdifflin://` handler intact.
 4. **First launch**: open the app from your usual launcher/icon.
 5. **Verify**:
-   - The app shows version **0.4.647** (Settings / About).
+   - The app shows version **0.4.648** (Settings / About).
    - Your agents come back **resumed** (they pick up their session, not a fresh one).
 6. **Roll back** (if something went wrong):
    ```bash
@@ -215,35 +215,35 @@ buttons.
    # reopen the app
    ```
 
-## Scenario B — From MSPC 0.4.646 on Linux
+## Scenario B — From MSPC 0.4.646 or 0.4.647 on Linux
 
-A normal version update (**0.4.646 → 0.4.647**). MSPC already uses `~/.config/munder-difflin`, so you
+A normal version update (**0.4.646 or 0.4.647 → 0.4.648**). MSPC already uses `~/.config/munder-difflin`, so you
 just replace the AppImage at the same path.
 
 1. **Back up the config** (same command as A).
-2. **Close 0.4.646** with **"closing time"**.
+2. **Close the installed version (0.4.646 or 0.4.647)** with **"closing time"**.
 3. **Verify the download, keep the old (dated), put the new at the same path**:
    ```bash
-   cd ~/Downloads && sha256sum -c MSPC-0.4.647-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
+   cd ~/Downloads && sha256sum -c MSPC-0.4.648-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage
-   cp -f ~/Downloads/MSPC-0.4.647-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage
+   cp -f ~/Downloads/MSPC-0.4.648-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage
    chmod +x Munder-Difflin.AppImage
    ```
-4. **Launch and verify**: the app shows **0.4.647** and the **agents resume**. **Roll back** exactly as
+4. **Launch and verify**: the app shows **0.4.648** and the **agents resume**. **Roll back** exactly as
    in A.
 
 ## Scenario C — Windows (portable or NSIS installer)
 
-> ⚠️ **Windows is 0.4.647, the same cut tip as Linux.** Two artifacts ship, both **unsigned**
+> ⚠️ **Windows is 0.4.648, the same cut tip as Linux.** Two artifacts ship, both **unsigned**
 > (SmartScreen will warn → **"More info" → "Run anyway"**): a **portable**
-> `MSPC-0.4.647-<hash>-win-x64-portable.exe` and an **NSIS installer**
-> `MSPC-0.4.647-<hash>-win-x64-setup.exe`. **We have not tested it on real Windows** (built/verified on
+> `MSPC-0.4.648-<hash>-win-x64-portable.exe` and an **NSIS installer**
+> `MSPC-0.4.648-<hash>-win-x64-setup.exe`. **We have not tested it on real Windows** (built/verified on
 > Linux). Pick one.
 
 1. **Download and verify** the artifact against its checksum, in PowerShell:
    ```powershell
-   Get-FileHash MSPC-0.4.647-<hash>-win-x64-setup.exe -Algorithm SHA256    # or …-portable.exe
+   Get-FileHash MSPC-0.4.648-<hash>-win-x64-setup.exe -Algorithm SHA256    # or …-portable.exe
    # compare it to the hash inside the published .sha256
    ```
 2. **Back up the config**:
@@ -256,7 +256,7 @@ just replace the AppImage at the same path.
    - **NSIS installer** (`…-setup.exe`): run it; it updates in place.
    - **Portable** (`…-portable.exe`): rename the old one and drop the new one in its place; nothing is
      installed.
-5. **Launch and verify**: the app shows version **0.4.647** and the agents resume.
+5. **Launch and verify**: the app shows version **0.4.648** and the agents resume.
 6. **Roll back**: reinstall/replace with the previous executable and restore `%APPDATA%\munder-difflin`
    from the backup.
 
@@ -269,7 +269,7 @@ load (seen **right after a big team restore**; it happened to 0.4.6 too). **Symp
 vanishes.**
 
 - **Fix**: **open the app again from the menu/launcher**; the agents resume on their own.
-- 0.4.647 **logs these stalls** (`main-stall` in `log.jsonl`) to find the cause.
+- Since 0.4.647, the app **logs these stalls** (`main-stall` in `log.jsonl`) to find the cause.
 - **Optional workaround**: add `--ozone-platform=x11` to the launcher's `Exec=` line (runs under
   XWayland). **Cost**: you lose native HiDPI / fractional scaling.
 

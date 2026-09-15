@@ -6,6 +6,53 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.648] — 2026-09-15
+
+**Español.** Todo lo que llegó desde la 0.4.647 (a8a3873). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Un error de MemPalace ya no parece «sin resultados».** Una búsqueda, el resumen de arranque (wake-up) o
+  la minería de la memoria que imprime un error ahora cuenta como falla y muestra ese error, aunque
+  MemPalace termine con código 0. Antes se veía igual que una búsqueda vacía.
+- **El catálogo de MCP ofrece solo conectores que existen.** Se van Google Workspace (su paquete nunca
+  existió) y Postgres (archivado); GitHub y Brave pasan a sus servidores oficiales. GitHub necesita Docker,
+  y su descripción ahora lo dice. Un valor vacío del catálogo ya no borra un token de GitHub o de Brave que
+  ya exportás. Un archivo de contratación que nombra un conector quitado carga con un aviso en vez de
+  rechazarse.
+- **Skills › Explorar suma Local/personalizadas, un estante fijo con las skills oficiales de Anthropic y un
+  grupo Documentos.** Documentos trae cuatro skills con licencia MIT que vienen incluidas y llegan a todos
+  los agentes: docx, pptx y xlsx (leer y editar) y pdf (extraer). Las skills de documentos de Anthropic no
+  tienen licencia abierta: se enlazan, nunca se incluyen.
+- **La insignia A MEDIAS sobrevive a una recarga.** Un agente que sigue a medias conserva su insignia
+  cuando la ventana se recarga o en una segunda ventana.
+- **Un claude presente pero sin permiso de ejecución, en otra máquina:** un trabajador sin interfaz ahora le
+  dice al orquestador que corra `chmod +x` en esa ruta (o que complete la instalación de npm) en vez de
+  decirle que claude no está instalado.
+- **Nota de proceso:** t-616 llegó a main antes de su revisión, incluido un commit titulado «wip:»; una corrida completa posterior, sin
+  sandbox, dio 2843/2843 (ver board.md).
+
+**English.** Everything that landed since 0.4.647 (a8a3873). How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **A MemPalace error no longer looks like "no results".** A search, the startup digest (wake-up) or memory
+  mining that prints an error now counts as a failure and shows that error, even when MemPalace exits 0.
+  It used to look just like an empty search.
+- **The MCP catalog only offers connectors that exist.** Google Workspace (its package never existed)
+  and Postgres (archived) are gone; GitHub and Brave move to their official servers. GitHub needs Docker,
+  and its description now says so. An empty catalog value no longer blanks a GitHub or Brave token you
+  already export. A hire file that names a removed connector loads with a warning instead of being refused.
+- **Skills › Browse adds Local/custom, a pinned shelf of Anthropic's official skills, and a Documents
+  group.** Documents brings four MIT-licensed skills that ship with the app and reach every agent: docx,
+  pptx and xlsx (read and edit) and pdf (extraction). Anthropic's own document skills are not openly
+  licensed: they are linked, never bundled.
+- **The DEGRADED badge survives a reload.** An agent that is still degraded keeps its badge when the window
+  reloads or in a second window.
+- **A claude that is present but not executable, on another machine:** a headless worker now tells the
+  orchestrator to run `chmod +x` on that path (or finish the npm install) instead of saying claude is not
+  installed.
+- **Process note:** t-616 landed on main before its review, including a commit titled "wip:"; a later full unsandboxed run gave 2843/2843
+  (see board.md).
+
 ## [0.4.647] — 2026-09-15
 
 **Español.** Todo lo que llegó desde la 0.4.646 instalada (e917f2e). Cómo actualizar otra instalación:

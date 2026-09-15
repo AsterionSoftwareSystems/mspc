@@ -1,5 +1,5 @@
-- **Account names follow your language.**
-- **A deaf agent now shows a DEGRADED badge.**
-- **Kimi 0.43 agents are gated again.**
-- **New orchestrators default to Opus 5.**
-- **No agent starts without the hive lock.**
+- **MemPalace errors no longer look like no results.**
+- **The MCP catalog only offers connectors that exist.**
+- **Skills Browse: Local, Anthropic official, Documents.**
+- **The DEGRADED badge survives a reload.**
+- **A claude that cannot run says chmod +x.**
