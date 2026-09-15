@@ -264,6 +264,24 @@ test('U4 (angela): a dependency that throws still reaches god as a failed result
   assert.doesNotMatch((await u.handle(order('pam', 'restart'))).why, /already running/, 'the running guard was released');
 });
 
+test('t-638: a forced stop that THROWS still starts the cooldown: no second rung inside 5 min, then the ladder starts again at resend', async () => {
+  const { u, tick, calls } = rig({ restart: async (id) => { calls.restart.push(id); throw new Error('forceStopPty: EPERM on the scope'); } });
+  await u.handle(order('pam', 'resend'));
+  tick(U.UNSTICK_COOLDOWN_MS);
+  const r = await u.handle(order('pam', 'restart'));
+  assert.deepEqual([r.outcome, r.why], ['failed', 'the harness hit an error: forceStopPty: EPERM on the scope']);
+  tick(U.UNSTICK_COOLDOWN_MS - 1);
+  for (const rung of ['restart', 'resend']) {
+    const again = await u.handle(order('pam', rung));
+    assert.equal(again.outcome, 'refused', rung);
+    assert.match(again.why, /^cooldown: the last rung \(restart\) ran at 2026-09-15T22:05:00\.000Z; the next is allowed from 2026-09-15T22:10:00\.000Z$/, rung);
+  }
+  assert.deepEqual(calls.restart, ['pam'], 'no second stop was attempted');
+  assert.deepEqual(calls.cleared, ['pam', 'pam'], 'the throw counted as a rung that ran, like a failed stop');
+  tick(1);
+  assert.match((await u.handle(order('pam', 'restart'))).why, /restart comes only after a resend/, 'after the cooldown the ladder restarts at resend');
+});
+
 // ── the real hive and closing-time controller ──────────────────────────────
 
 async function floor(t) {

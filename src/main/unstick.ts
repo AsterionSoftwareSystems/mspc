@@ -166,7 +166,15 @@ export class UnstickController {
     }
     this.running.add(agentId);
     try {
-      const r = await this.d.restart(agentId);
+      let r: { ok: boolean; error?: string; stopped?: boolean };
+      try {
+        r = await this.d.restart(agentId);
+      } catch (e) {
+        // t-638 (Kelly's residual on t-624b): a stop that THROWS may already have signalled the tree, so it
+        // counts against the cooldown like a failed stop, with no immediate retry; handle() reports it as 'failed'.
+        this.ran(agentId, 'restart', now);
+        throw e;
+      }
       // A restart that got as far as a stop counts against the cooldown even when it failed;
       // one refused before any stop (no terminal, no window, an isolated worktree) does not.
       if (r.ok || r.stopped) this.ran(agentId, 'restart', now);
