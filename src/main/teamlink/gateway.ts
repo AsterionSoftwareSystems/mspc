@@ -12,11 +12,12 @@
  * nothing the multicast announce doesn't already broadcast — so a random prober learns nothing
  * new by connecting.
  *
- * Deliberately NOT built here: how the full post-trust record is exchanged once BOTH operators
- * confirm the same fingerprint pair (D5's both-screen ritual). That depends on real per-peer
- * confirmation state that only exists once the UI does — t-651 designs and wires it together
- * with that state, rather than this card inventing a second wire message now and hoping the
- * UI's actual consent model fits it later.
+ * t-651 adds the second message this file's own comment deferred: PairingConfirm. The rule that
+ * kept R1 closed carries over unchanged — a side only ever SENDS its own post-trust disclosure
+ * after ITS OWN operator has clicked Confirm (pairing.ts's `confirmedByMe`), never in reaction to
+ * what a peer claims. Receiving a peer's disclosure does not pin them as trusted by itself either
+ * (pairing.ts holds it until the local operator also confirms) — this file only carries bytes; it
+ * never decides trust.
  */
 
 import { createServer, connect, type Server, type Socket } from 'node:net';
@@ -64,12 +65,60 @@ export interface PairingServerDeps {
    *  auto-trusted (D5: "no auto-accept, ever") and never answered with anything beyond another
    *  handshake. */
   onCandidate: (handshake: PairingHandshake, remoteAddress: string) => void;
+  /** A verified PairingConfirm from a peer whose OWN operator already clicked Confirm on their
+   *  end (that is the only reason they ever sent it — see this file's header). Surfacing it does
+   *  NOT pin anything; pairing.ts decides, and only once THIS side's operator has also confirmed. */
+  onConfirm: (record: PairingConfirmRecord, remoteAddress: string) => void;
+  /** Returns our own signed confirm record IF this operator has already clicked Confirm for that
+   *  team_id, else null. Called only after `onConfirm` already ran, so replying with it here
+   *  never front-runs our own confirm gate — it can only ever repeat a decision already made. */
+  ownConfirmIfReady: (team_id: string) => PairingConfirmRecord | null;
 }
 
-/** Newline-delimited JSON, one handshake per connection: the client sends its signed handshake,
- *  the server replies with its own signed handshake, then both sides close. Anything malformed,
- *  oversize, or badly signed gets the socket destroyed with no reply — refuse, don't explain (a
- *  handshake that fails should not learn WHY it failed over the wire). */
+/** Everything BEFORE pairing (D3/D5): the post-trust identity fields plus the caller's listen
+ *  `port` (already public — the multicast announce broadcasts it, D4) so the receiving side can
+ *  call back without depending on discovery having seen the same address. */
+export interface PairingConfirmRecord {
+  kind: 'confirm';
+  team_id: string;
+  team_name?: string;
+  host_name: string;
+  mspc_version: string;
+  team_protocol: number;
+  capabilities: string[];
+  role: 'normal' | 'orchestrator';
+  pubkey: string;
+  fingerprint: string;
+  port: number;
+  sig: string;
+}
+
+export type UnsignedPairingConfirm = Omit<PairingConfirmRecord, 'sig'>;
+
+export function canonicalizeConfirm(unsigned: UnsignedPairingConfirm): string {
+  return JSON.stringify(unsigned, Object.keys(unsigned).sort());
+}
+
+export function signPairingConfirm(sign: (canonical: string) => string, unsigned: UnsignedPairingConfirm): PairingConfirmRecord {
+  return { ...unsigned, sig: sign(canonicalizeConfirm(unsigned)) };
+}
+
+/** Same fail-closed shape as verifyHandshake (R2): the claimed fingerprint must match the
+ *  claimed key, AND the signature must verify over exactly those bytes. */
+export function verifyPairingConfirm(msg: PairingConfirmRecord): boolean {
+  if (msg.kind !== 'confirm') return false;
+  if (fingerprintOf(msg.pubkey) !== msg.fingerprint) return false;
+  const { sig, ...rest } = msg;
+  return verifyCanonical(msg.pubkey, canonicalizeConfirm(rest), sig);
+}
+
+export type PendingReply = PairingConfirmRecord | { kind: 'pending' };
+
+/** Newline-delimited JSON, one message per connection. Two message shapes share the port,
+ *  told apart by `kind` (a handshake frame has none — its shape is fixed and pre-dates this
+ *  discriminant, so it is never touched): a bare handshake (unchanged from t-629c) and a
+ *  PairingConfirm. Anything malformed, oversize, or badly signed gets the socket destroyed with
+ *  no reply — refuse, don't explain. */
 export function startPairingServer(deps: PairingServerDeps): { server: Server; close(): void } {
   const server = createServer((socket: Socket) => {
     let buf = '';
@@ -83,11 +132,26 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
       const nl = buf.indexOf('\n');
       if (nl === -1) return;
       const line = buf.slice(0, nl);
-      let handshake: PairingHandshake;
-      try { handshake = JSON.parse(line); } catch { finish(); return; }
-      if (!handshake || typeof handshake !== 'object' || !verifyHandshake(handshake)) { finish(); return; }
+      let parsed: unknown;
+      try { parsed = JSON.parse(line); } catch { finish(); return; }
+      if (!parsed || typeof parsed !== 'object') { finish(); return; }
+      const remoteAddress = socket.remoteAddress ?? '';
+
+      if ((parsed as { kind?: unknown }).kind === 'confirm') {
+        const record = parsed as PairingConfirmRecord;
+        if (!verifyPairingConfirm(record)) { finish(); return; }
+        done = true;
+        deps.onConfirm(record, remoteAddress);
+        const ownReady = deps.ownConfirmIfReady(record.team_id);
+        const reply: PendingReply = ownReady ?? { kind: 'pending' };
+        socket.end(JSON.stringify(reply) + '\n');
+        return;
+      }
+
+      const handshake = parsed as PairingHandshake;
+      if (!verifyHandshake(handshake)) { finish(); return; }
       done = true;
-      deps.onCandidate(handshake, socket.remoteAddress ?? '');
+      deps.onCandidate(handshake, remoteAddress);
       const reply = signHandshake(deps.sign, deps.buildOwnHandshake());
       socket.end(JSON.stringify(reply) + '\n');
     });
@@ -121,6 +185,40 @@ export function requestHandshake(host: string, port: number, own: PairingHandsha
         return;
       }
       resolve(handshake);
+    });
+    socket.on('error', reject);
+  });
+}
+
+/** Client half of the confirm exchange. Sends OUR signed disclosure — which the caller must
+ *  only construct after its own operator clicked Confirm (this function has no opinion on that;
+ *  it only ever sends what it is given) — and reads back either the peer's own confirm record
+ *  (if THEIR operator had already confirmed too) or `{kind:'pending'}` (they haven't yet; the
+ *  caller keeps `own` around and this same request can be retried later, e.g. on the next
+ *  announce-driven retry tick, without re-asking the operator to confirm again). */
+export function requestPairingConfirm(host: string, port: number, own: PairingConfirmRecord): Promise<PendingReply> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, host, () => {
+      socket.end(JSON.stringify(own) + '\n');
+    });
+    let buf = '';
+    socket.setTimeout(10_000, () => { socket.destroy(); reject(new Error('confirm request timed out')); });
+    socket.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      if (buf.length > MAX_FRAME_BYTES) { socket.destroy(); reject(new Error('confirm reply oversize')); }
+    });
+    socket.on('end', () => {
+      const line = buf.split('\n')[0] ?? '';
+      let reply: unknown;
+      try { reply = JSON.parse(line); } catch { reject(new Error('confirm reply malformed')); return; }
+      if (!reply || typeof reply !== 'object') { reject(new Error('confirm reply malformed')); return; }
+      const r = reply as { kind?: unknown };
+      if (r.kind === 'pending') { resolve({ kind: 'pending' }); return; }
+      if (r.kind === 'confirm' && verifyPairingConfirm(reply as PairingConfirmRecord)) {
+        resolve(reply as PairingConfirmRecord);
+        return;
+      }
+      reject(new Error('confirm reply failed verification'));
     });
     socket.on('error', reject);
   });

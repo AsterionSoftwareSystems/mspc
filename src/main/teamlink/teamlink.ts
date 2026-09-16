@@ -145,6 +145,35 @@ export class TeamLink {
     return this.patchSelf((self) => ({ ...self, team_name: next.trim() }));
   }
 
+  /** Trusted peers (D3, keyed by team_id). Mirrors ensureSelf()'s "no root ⇒ nothing persists"
+   *  contract — without a hive root there is nowhere to read a peer list back from, so a
+   *  locked-out hive simply shows none rather than a stale in-memory guess. */
+  listPeers(): Record<string, TeamRecord> {
+    const root = this.deps.hiveRoot();
+    const store = root ? readTeamsStore(root) : null;
+    return store?.peers ?? {};
+  }
+
+  /** t-651: pairing.ts's finalizeTrust() is the ONLY caller — this method itself decides nothing
+   *  about trust, it only persists a decision already made (D5's both-screens confirm). */
+  pinPeer(record: TeamRecord): void {
+    const root = this.deps.hiveRoot();
+    if (!root) return;
+    const store = readTeamsStore(root) ?? { self: this.ensureSelf(), peers: {} };
+    writeTeamsStore(root, { ...store, peers: { ...store.peers, [record.team_id]: record } });
+  }
+
+  /** Revocation (D5): "unpair = delete the record." Queues are Phase 2+ and don't exist yet, so
+   *  there is nothing else to preserve-then-mark-dead in Phase 1 — this is the whole operation. */
+  unpinPeer(team_id: string): void {
+    const root = this.deps.hiveRoot();
+    if (!root) return;
+    const store = readTeamsStore(root);
+    if (!store) return;
+    const { [team_id]: _drop, ...rest } = store.peers;
+    writeTeamsStore(root, { ...store, peers: rest });
+  }
+
   private patchSelf(patch: (self: TeamRecord) => TeamRecord): TeamRecord {
     const root = this.deps.hiveRoot();
     const self = this.ensureSelf();

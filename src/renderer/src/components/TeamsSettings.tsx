@@ -1,0 +1,163 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { PixelButton } from './PixelButton';
+import { useStore } from '@/store/store';
+import { type HarnessConfig, type TeamsConfig } from '@/store/config';
+import { shortFingerprint } from '@/teams/teamsFormat';
+
+/**
+ * Settings → Teams (t-651, D12): every §0.1 toggle (each labeled with what it stops), this
+ * installation's identity (codename Rename/Reset, team name), network (port, static peers), and
+ * the Stop Distributed Work switch. All toggles/port/staticPeers are plain `teams.*`
+ * HarnessConfig fields written through the existing single-writer `updateConfig` — no new IPC
+ * for any of that, mirroring every other Settings section.
+ *
+ * Only `enabled` and `discovery` do anything in this version (D14 Phase 1) — the rest exist now
+ * so a later phase never needs a config migration to add them (advancedHint says so on screen
+ * too), and are rendered disabled so nobody reads "off" as "broken."
+ */
+export function TeamsSettings({ config }: { config: HarnessConfig }) {
+  const { t } = useTranslation();
+  const snapshot = useStore((s) => s.teamsSnapshot);
+  const setTeamsSnapshot = useStore((s) => s.setTeamsSnapshot);
+  const [codenameDraft, setCodenameDraft] = useState('');
+  const [teamNameDraft, setTeamNameDraft] = useState('');
+  const [staticName, setStaticName] = useState('');
+  const [staticHost, setStaticHost] = useState('');
+  const [staticPort, setStaticPort] = useState('53318');
+  const [busy, setBusy] = useState(false);
+
+  const teams = config.teams;
+  const patchTeams = (patch: Partial<TeamsConfig>) => { void window.cth.updateConfig({ teams: { ...teams, ...patch } as TeamsConfig }); };
+  const refresh = async () => setTeamsSnapshot(await window.cth.teamsSnapshot());
+
+  const advancedToggles: (keyof TeamsConfig)[] = [
+    'peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoReturn', 'artifactTransfer',
+    'codeTransfer', 'crossTeamAudit', 'sharedCodeValidation', 'orchestrator',
+    'selfDevelopment', 'autoUpdateCycles'
+  ];
+
+  const label = { fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' } as const;
+  const hint = { fontSize: 12, color: 'var(--cth-ink-500)', marginTop: 2 } as const;
+  const row = { display: 'flex', flexDirection: 'column' as const, gap: 4, padding: '10px 0', borderBottom: '1px solid var(--cth-ink-200)' };
+  const toggleRow = { display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0' };
+  const mono = { fontFamily: 'var(--cth-font-mono)', fontSize: 13 } as const;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <p style={hint}>{t('teams.intro')}</p>
+
+      <label style={toggleRow}>
+        <input type="checkbox" checked={!!teams?.enabled} onChange={(e) => patchTeams({ enabled: e.target.checked })} />
+        <div><div style={label}>{t('teams.enableLabel')}</div><div style={hint}>{t('teams.enableHint')}</div></div>
+      </label>
+      <label style={toggleRow}>
+        <input type="checkbox" checked={!!teams?.discovery} disabled={!teams?.enabled} onChange={(e) => patchTeams({ discovery: e.target.checked })} />
+        <div><div style={label}>{t('teams.discoveryLabel')}</div><div style={hint}>{t('teams.discoveryHint')}</div></div>
+      </label>
+
+      {teams?.enabled && snapshot?.enabled && snapshot.self && (
+        <>
+          <div style={row}>
+            <div style={label}>{t('teams.identityTitle')}</div>
+            <div style={mono}>{snapshot.self.codename}</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+              <input
+                type="text" placeholder={t('teams.renamePlaceholder')} value={codenameDraft}
+                onChange={(e) => setCodenameDraft(e.target.value)}
+                style={{ flex: 1, fontSize: 12, padding: '4px 6px' }}
+              />
+              <PixelButton
+                variant="secondary" size="sm" disabled={busy || !codenameDraft.trim()}
+                onClick={async () => { setBusy(true); await window.cth.teamsRenameCodename(codenameDraft.trim()); setCodenameDraft(''); await refresh(); setBusy(false); }}
+              >{t('teams.renameButton')}</PixelButton>
+              <PixelButton
+                variant="secondary" size="sm" disabled={busy}
+                onClick={async () => { setBusy(true); await window.cth.teamsResetCodename(); await refresh(); setBusy(false); }}
+              >{t('teams.resetButton')}</PixelButton>
+            </div>
+            <div style={hint}>{t('teams.codenameHint')}</div>
+
+            <div style={{ ...label, marginTop: 10 }}>{t('teams.teamNameLabel')}</div>
+            <div style={mono}>{snapshot.self.team_name ?? '—'}</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+              <input
+                type="text" placeholder={t('teams.teamNamePlaceholder')} value={teamNameDraft}
+                onChange={(e) => setTeamNameDraft(e.target.value)}
+                style={{ flex: 1, fontSize: 12, padding: '4px 6px' }}
+              />
+              <PixelButton
+                variant="secondary" size="sm" disabled={busy || !teamNameDraft.trim()}
+                onClick={async () => { setBusy(true); await window.cth.teamsRenameTeam(teamNameDraft.trim()); setTeamNameDraft(''); await refresh(); setBusy(false); }}
+              >{t('teams.renameButton')}</PixelButton>
+            </div>
+            <div style={hint}>{t('teams.teamNameHint')}</div>
+
+            <div style={{ ...label, marginTop: 10 }}>{t('teams.fingerprintLabel')}</div>
+            <div style={mono}>{shortFingerprint(snapshot.self.fingerprint)}</div>
+          </div>
+
+          <div style={row}>
+            <div style={label}>{t('teams.networkTitle')}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+              <span style={{ fontSize: 12 }}>{t('teams.portLabel')}</span>
+              <input
+                type="number" value={teams?.port ?? 53318} style={{ width: 90, fontSize: 12, padding: '4px 6px' }}
+                onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n) && n > 0) patchTeams({ port: n }); }}
+              />
+            </div>
+            <div style={hint}>{t('teams.portHint')}</div>
+
+            <div style={{ ...label, marginTop: 10 }}>{t('teams.staticPeersTitle')}</div>
+            <div style={hint}>{t('teams.staticPeersHint')}</div>
+            {(teams?.staticPeers ?? []).length === 0 && <div style={hint}>{t('teams.staticPeersEmpty')}</div>}
+            {(teams?.staticPeers ?? []).map((p, i) => (
+              <div key={`${p.name}-${p.host}-${p.port}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, padding: '4px 0' }}>
+                <span style={{ flex: 1 }}>{p.name} — {p.host}:{p.port}</span>
+                <PixelButton
+                  variant="secondary" size="sm"
+                  onClick={() => patchTeams({ staticPeers: (teams?.staticPeers ?? []).filter((_, idx) => idx !== i) })}
+                >{t('teams.staticPeersRemove')}</PixelButton>
+              </div>
+            ))}
+            <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+              <input type="text" placeholder={t('teams.staticPeersNamePlaceholder')} value={staticName} onChange={(e) => setStaticName(e.target.value)} style={{ width: 100, fontSize: 12, padding: '4px 6px' }} />
+              <input type="text" placeholder={t('teams.staticPeersHostPlaceholder')} value={staticHost} onChange={(e) => setStaticHost(e.target.value)} style={{ flex: 1, fontSize: 12, padding: '4px 6px' }} />
+              <input type="number" value={staticPort} onChange={(e) => setStaticPort(e.target.value)} style={{ width: 70, fontSize: 12, padding: '4px 6px' }} />
+              <PixelButton
+                variant="secondary" size="sm" disabled={!staticName.trim() || !staticHost.trim()}
+                onClick={() => {
+                  const port = Number(staticPort) || 53318;
+                  patchTeams({ staticPeers: [...(teams?.staticPeers ?? []), { name: staticName.trim(), host: staticHost.trim(), port }] });
+                  setStaticName(''); setStaticHost(''); setStaticPort('53318');
+                }}
+              >{t('teams.staticPeersAdd')}</PixelButton>
+            </div>
+          </div>
+        </>
+      )}
+
+      <div style={row}>
+        <div style={label}>{t('teams.advancedTitle')}</div>
+        <div style={hint}>{t('teams.advancedHint')}</div>
+        {advancedToggles.map((key) => (
+          <label key={key} style={toggleRow}>
+            <input type="checkbox" checked={!!teams?.[key]} disabled title={t('teams.advancedHint')} onChange={() => {}} />
+            <div style={label}>{t(`teams.toggle.${key}`)}</div>
+          </label>
+        ))}
+      </div>
+
+      <div style={row}>
+        <div style={label}>{t('teams.stopTitle')}</div>
+        <div style={hint}>{t('teams.stopHint')}</div>
+        <div style={{ marginTop: 6 }}>
+          <PixelButton
+            variant={teams?.emergencyStop ? 'primary' : 'destructive'} size="sm"
+            onClick={() => patchTeams({ emergencyStop: !teams?.emergencyStop })}
+          >{t('teams.stopButton')}</PixelButton>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -270,8 +270,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2515 → 2523 (t-637): an invalid claude config is named at once, `mainUi.configStuckTitle` / `configStuckNotice`,
   // `configDetailEmpty` / `Unparsable` / `Unreadable` and `configFixEmpty` / `Unparsable` / `Unreadable` (+8).
   // 2523 → 2524 (t-653): stuckBanner.terminalBlocked, the wedged-terminal signal.
-  assert.equal(EN_KEYS.length, 2524, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 82, 'top-level sections');
+  // 2524 → 2600 (t-651): two new top-level namespaces, `teams` and `pairingConfirm`, for the
+  // LAN Teams Settings panel, sidebar section, and pairing confirmation dialog.
+  // 2600 → 2602 (t-651 follow-up): `pairingConfirm.osLinux`/`osWindows` — the OS family name
+  // now routes through t() too (t590-english-literal-guard), even though its value never varies
+  // by locale.
+  assert.equal(EN_KEYS.length, 2602, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });

@@ -342,7 +342,9 @@ test('no Arabic string is left as its English source', () => {
     'webhooksSection.summary',               // "{{count}} · {{state}}" — same
     'triggersTab.channelSlack',              // product name, same convention as settings.connections.slack
     'triggerHistory.sectionSlack',  // t-588s S2: product name, same convention
-    'inboxScreen.repeatCount'                 // "{{count}}×" — pure interpolation + symbol, same convention
+    'inboxScreen.repeatCount',                // "{{count}}×" — pure interpolation + symbol, same convention
+    'pairingConfirm.osLinux',                 // t-651: an OS product name, never translated
+    'pairingConfirm.osWindows'                // t-651: same as osLinux
   ]);
   // PENDING HUMAN TRANSLATION, declared (t-437). The English was fixed at the
   // source for all four locales at once — per-platform splits and rewrites of

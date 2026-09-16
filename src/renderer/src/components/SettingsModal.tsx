@@ -24,6 +24,7 @@ import { McpDefaultsSettings } from './McpDefaultsSettings';
 import { IntegrationsRegistry } from './IntegrationsRegistry';
 import { AiEnginesSettings } from './AiEnginesSettings';
 import { AccountsSettings } from './AccountsSettings';
+import { TeamsSettings } from './TeamsSettings';
 import { FloorBackupSection } from './FloorBackupSection';
 import { REALTIME_MODEL } from '@shared/realtimePricing';
 import { UPDATES_DISABLED, ANALYTICS_DISABLED } from '@shared/buildFlags';
@@ -168,7 +169,7 @@ const sectionHeadFlush = { ...sectionHead, marginBottom: 0 } as const;
 /** The 2px rule between Settings sections. */
 const sectionRule = { height: 2, background: 'var(--cth-ink-300)' } as const;
 
-export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Accounts' | 'Autonomy & Budgets' | 'Connections' | 'Voice' | 'Memory & Knowledge';
+export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Accounts' | 'Autonomy & Budgets' | 'Connections' | 'Voice' | 'Memory & Knowledge' | 'Teams';
 /** i18n key for each nav section's label — the Section values themselves stay
  *  as stable identifiers (tab state, deep links). */
 const NAV_SECTION_KEYS: Record<Section, string> = {
@@ -179,7 +180,10 @@ const NAV_SECTION_KEYS: Record<Section, string> = {
   'Autonomy & Budgets': 'settings.nav.autonomyBudgets',
   'Connections': 'settings.nav.connections',
   'Voice': 'settings.nav.voice',
-  'Memory & Knowledge': 'settings.nav.memoryKnowledge'
+  'Memory & Knowledge': 'settings.nav.memoryKnowledge',
+  // t-651: this key lives at `teams.navTitle`, not `settings.nav.teams` — it's shared with the
+  // sidebar's own "Teams" framing rather than duplicated under settings.nav for one entry.
+  'Teams': 'teams.navTitle'
 };
 /** The nav, in display order: the key table's own order (t-590 S10). The ids were listed twice, and the plain
  *  list read as on-screen English to the literal guard; the labels always came from the keys above. */
@@ -1452,6 +1456,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                   {/* ACCOUNTS (t-480/481/484) — Claude's named CLAUDE_CONFIG_DIR profiles
                       (unchanged flow) plus a state row for every other CLI provider. */}
                   {activeSection === 'Accounts' && <AccountsSettings config={config} />}
+
+                  {/* TEAMS (t-651) — LAN Teams Phase 1: identity/naming/discovery/pairing
+                      toggles, this team's identity, network settings. */}
+                  {activeSection === 'Teams' && <TeamsSettings config={config} />}
 
                   {/* AUTONOMY & BUDGETS — the safety tab */}
                   {activeSection === 'Autonomy & Budgets' && (

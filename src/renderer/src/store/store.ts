@@ -13,6 +13,7 @@ import {
   type HireReviewQueue
 } from '@shared/hireQueue';
 import { DEFAULT_ORG_TRIGGER, type OrgTriggerConfig, type WebhookTrigger } from '@shared/triggers';
+import type { TeamsSnapshot } from '@shared/teamsIpc';
 import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
@@ -196,6 +197,12 @@ interface State {
   selectedId: string | null;
   feeds: Record<string, string[]>;
   addAgentOpen: boolean;
+  /** t-651: null until the first `teamsSnapshot()`/`teams:changed` arrives, or when
+   *  `teams.enabled` is off — the sidebar/Settings panel render nothing in either case. */
+  teamsSnapshot: TeamsSnapshot | null;
+  /** The team_id whose PairingConfirmDialog is open (Trust clicked, or an inbound pairing
+   *  request selected), or null when no dialog is open. */
+  pairingDialogTeamId: string | null;
   fullscreenAgentId: string | null;
   /** Does the user work in focus mode by default? Persisted as a boolean, and
    *  written ONLY by an explicit toggle. Kept in the store rather than read once
@@ -372,6 +379,8 @@ interface State {
   /** Clear an agent's entire pending queue. */
   clearQueue: (agentId: string) => void;
   setAddAgentOpen: (open: boolean) => void;
+  setTeamsSnapshot: (snapshot: TeamsSnapshot | null) => void;
+  setPairingDialogTeamId: (teamId: string | null) => void;
   /** Validated manifests waiting for one-at-a-time human review. */
   hireQueue: HireReviewQueue;
   enqueuePendingHires: (manifests: readonly HireManifest[]) => void;
@@ -751,6 +760,8 @@ export const useStore = create<State>((set, get) => ({
   selectedId: initialSelectedId,
   feeds: {},
   addAgentOpen: false,
+  teamsSnapshot: null,
+  pairingDialogTeamId: null,
   ccTabRequest: null,
   requestCommandCenterTab: (tab) =>
     set((s) => ({ ccTabRequest: { tab, seq: (s.ccTabRequest?.seq ?? 0) + 1 } })),
@@ -1153,6 +1164,8 @@ export const useStore = create<State>((set, get) => ({
       return { agents, feeds, selectedId, restorableAgents, fullscreenAgentId };
     }),
   setAddAgentOpen: (open) => set({ addAgentOpen: open }),
+  setTeamsSnapshot: (snapshot) => set({ teamsSnapshot: snapshot }),
+  setPairingDialogTeamId: (teamId) => set({ pairingDialogTeamId: teamId }),
   hireQueue: EMPTY_HIRE_QUEUE,
   enqueuePendingHires: (manifests) => set((s) => ({
     hireQueue: enqueueHires(s.hireQueue, manifests)

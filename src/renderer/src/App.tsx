@@ -13,6 +13,8 @@ import { MemoryPanel } from '@/components/MemoryPanel';
 import { AgentDetailPanel } from '@/components/AgentDetailPanel';
 import { AgentStrip } from '@/components/AgentStrip';
 import { AddAgentModal } from '@/components/AddAgentModal';
+import { PairingConfirmDialog } from '@/components/PairingConfirmDialog';
+import { TeamsSidebarSection } from '@/components/TeamsSidebarSection';
 import { MichaelBooting } from '@/components/MichaelBooting';
 import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { HivePicker } from '@/components/HivePicker';
@@ -83,6 +85,9 @@ export function App() {
   const bootingGodName = useResolvedGodName();
   const addAgentOpen = useStore(s => s.addAgentOpen);
   const setAddAgentOpen = useStore(s => s.setAddAgentOpen);
+  const pairingDialogTeamId = useStore(s => s.pairingDialogTeamId);
+  const setPairingDialogTeamId = useStore(s => s.setPairingDialogTeamId);
+  const setTeamsSnapshot = useStore(s => s.setTeamsSnapshot);
   const clearPendingHires = useStore(s => s.clearPendingHires);
   const godStatus = useStore(s => s.godStatus);
   const fullscreenAgentId = useStore(s => s.fullscreenAgentId);
@@ -200,6 +205,13 @@ export function App() {
     syncSkinWithConfig(c);
     syncThemeWithConfig(c);
   }), []);
+  // t-651: LAN Teams — one initial fetch, then live pushes on every discovery/pairing/rename
+  // step (same idiom as config:changed above). `enabled:false` while the layer is off, so the
+  // sidebar/Settings panel simply render nothing until the operator turns it on.
+  useEffect(() => {
+    window.cth.teamsSnapshot().then(setTeamsSnapshot).catch(() => {});
+    return window.cth.onTeamsChanged(setTeamsSnapshot);
+  }, [setTeamsSnapshot]);
   // t-588s (Kelly on 222892c): the trigger mirrors follow a write from ANY window or a voice toggle,
   // not only this window's first load, or History and the Inbox's Outside row show the wrong state.
   // A SECOND subscriber, so the skin/theme listener above stays exactly as floor-backup-e2 pins it.
@@ -578,8 +590,9 @@ export function App() {
             props, only the container's flex axis differs — see AgentStrip's
             `orientation` prop. */}
         {prefersFocusMode && skin === 'professional' && (
-          <div style={{ flexShrink: 0, minHeight: 0, marginRight: 16 }}>
+          <div style={{ flexShrink: 0, minHeight: 0, marginRight: 16, overflowY: 'auto' }}>
             <AgentStrip config={config} orientation="vertical" />
+            <TeamsSidebarSection />
           </div>
         )}
         <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative' }}>
@@ -675,6 +688,12 @@ export function App() {
           left column. Gated on the VIEW as well as the skin because the skin catches up
           with the view in an effect, one painted frame late. */}
       {(skin !== 'professional' || !prefersFocusMode) && <AgentStrip config={config} />}
+      {/* t-651: a separate expression, deliberately NOT wrapped around the AgentStrip mount
+          above — test/t493-stage1-vertical-roster.test.cjs and test/chill-mode.test.cjs both
+          source-match that exact literal line to pin Office's render site byte-for-byte. */}
+      {(skin !== 'professional' || !prefersFocusMode) && (
+        <div style={{ padding: '0 16px 12px' }}><TeamsSidebarSection /></div>
+      )}
 
       {/* t-579 (G6): `onCloseRequested` (main asking to quit) can fire at ANY
           time, including while Settings or Add-agent is already open — nothing
@@ -714,6 +733,12 @@ export function App() {
             node: <AddAgentModal onClose={closeAddAgentReview} config={config} onConfigChange={setConfig} />
           });
         }
+        if (pairingDialogTeamId) {
+          candidates.push({
+            id: 'pairingConfirm', priority: 2,
+            node: <PairingConfirmDialog teamId={pairingDialogTeamId} onClose={() => setPairingDialogTeamId(null)} />
+          });
+        }
         if (settingsOpen) {
           candidates.push({
             id: 'settings', priority: 1,
@@ -745,6 +770,9 @@ export function App() {
               config={config}
               onConfigChange={setConfig}
             />
+          )}
+          {pairingDialogTeamId && (
+            <PairingConfirmDialog teamId={pairingDialogTeamId} onClose={() => setPairingDialogTeamId(null)} />
           )}
 
           {settingsOpen && (

@@ -1,0 +1,174 @@
+/**
+ * t-651 — the Phase-1 pairing/trust state machine (D5). Pure: every decision here is a plain
+ * class/function over in-memory data — no socket, no fs, no electron. discovery.ts and gateway.ts
+ * feed it already-verified facts; index.ts wires it to the real transport and IPC; the renderer
+ * only ever sees the read-only snapshot this module produces.
+ *
+ * The "both screens confirm" rule (D5) is enforced HERE, not in gateway.ts: a peer's disclosure
+ * is stored the moment it verifies, but `readyToTrust` — the only place a peer is EVER promoted
+ * to a pinned TeamRecord — requires BOTH `confirmedByMe` (this operator clicked Confirm) AND a
+ * verified peer disclosure whose fingerprint matches the one this operator was actually shown.
+ * Neither side's claim is enough alone, and the order they arrive in never matters — whichever
+ * artifact shows up first just waits for the other.
+ */
+
+import type { OsFamily, Announce } from './discovery';
+import type { PairingHandshake, PairingConfirmRecord } from './gateway';
+import type { TeamRecord, TeamAddress } from './store';
+
+/** 3 missed 30s announce beats (discovery.ts's OFFLINE_AFTER_MS) — a candidate that stops
+ *  announcing ages out of the list the same way a paired peer would go offline. */
+const CANDIDATE_STALE_MS = 90_000;
+
+export interface CandidateRow {
+  team_id: string;
+  codename: string;
+  os: OsFamily;
+  fingerprint: string;
+  host: string;
+  port: number;
+  team_protocol: number;
+  lastSeen: number;
+}
+
+export interface PendingPairing {
+  team_id: string;
+  /** The fingerprint THIS side saw at handshake time — what the confirm dialog shows, and what
+   *  every later check (a received disclosure, a stale re-announce) is cross-checked against, so
+   *  a mid-flight key swap can never ride in on an already-set `confirmedByMe`. */
+  fingerprint: string;
+  codename?: string;
+  os?: OsFamily;
+  host: string;
+  port: number;
+  confirmedByMe: boolean;
+  peerRecord?: PairingConfirmRecord;
+}
+
+export class PairingState {
+  private candidates = new Map<string, CandidateRow>();
+  private pending = new Map<string, PendingPairing>();
+  private ignored = new Set<string>();
+
+  /** Discovery feeds every verified, non-self announce here (D4). */
+  onAnnounce(a: Announce, host: string): void {
+    if (this.ignored.has(a.team_id)) return;
+    this.candidates.set(a.team_id, {
+      team_id: a.team_id,
+      codename: a.codename,
+      os: a.os,
+      fingerprint: a.fingerprint,
+      host,
+      port: a.port,
+      team_protocol: a.team_protocol,
+      lastSeen: Date.now()
+    });
+  }
+
+  /** Candidates for the UI, aged out like a peer's online/offline status (D4). */
+  listCandidates(now = Date.now()): CandidateRow[] {
+    return [...this.candidates.values()].filter((c) => now - c.lastSeen <= CANDIDATE_STALE_MS);
+  }
+
+  /** Operator clicks Ignore. Phase 1 has no block list in teams.json to persist against (D3) —
+   *  this is a session-scoped dismissal; the team can be Trusted again if it re-announces after
+   *  a restart. Documented here so a reviewer sees this is a conscious Phase-1 scope line, not a
+   *  missing feature. */
+  ignore(team_id: string): void {
+    this.ignored.add(team_id);
+    this.candidates.delete(team_id);
+    this.pending.delete(team_id);
+  }
+
+  /** Either half of a handshake — we called out, or someone called in — lands here identically.
+   *  A handshake is only ever proof of key ownership (gateway.ts's R1 fix), never a trust
+   *  decision, so recording one never sets `confirmedByMe`. */
+  recordHandshake(h: PairingHandshake, host: string, port: number, codename?: string, os?: OsFamily): PendingPairing {
+    if (this.ignored.has(h.team_id)) this.ignored.delete(h.team_id); // an explicit new handshake supersedes a stale Ignore
+    const existing = this.pending.get(h.team_id);
+    const row: PendingPairing = {
+      team_id: h.team_id,
+      fingerprint: h.fingerprint,
+      codename: codename ?? existing?.codename,
+      os: os ?? existing?.os,
+      host,
+      port,
+      confirmedByMe: existing?.fingerprint === h.fingerprint ? (existing?.confirmedByMe ?? false) : false,
+      peerRecord: existing?.fingerprint === h.fingerprint ? existing?.peerRecord : undefined
+    };
+    this.pending.set(h.team_id, row);
+    return row;
+  }
+
+  listPending(): PendingPairing[] {
+    return [...this.pending.values()];
+  }
+
+  /** Operator clicks Cancel on an in-flight pairing (before or after their own Confirm). Unlike
+   *  `ignore()`, this does NOT block the team_id from resurfacing as a candidate — cancelling a
+   *  pairing attempt is not the same operator decision as dismissing a discovery row. */
+  cancelPending(team_id: string): void {
+    this.pending.delete(team_id);
+  }
+
+  getPending(team_id: string): PendingPairing | undefined {
+    return this.pending.get(team_id);
+  }
+
+  /** The operator's own Confirm click (D5's "both screens" ritual) — the ONLY place this flag is
+   *  ever set. Everything downstream (sending our own disclosure, accepting the peer's) is gated
+   *  on it; nothing here infers consent from network activity alone. */
+  confirmLocally(team_id: string): PendingPairing | null {
+    const row = this.pending.get(team_id);
+    if (!row) return null;
+    row.confirmedByMe = true;
+    return row;
+  }
+
+  /** A verified PairingConfirm from the peer (gateway.ts already checked its signature and its
+   *  fingerprint/pubkey match). Stored so it is on file the moment THIS side's operator also
+   *  confirms, whichever order the two clicks happen in. Refused — not accepted as an update —
+   *  if there is no matching pending entry, or its fingerprint doesn't match the one this
+   *  operator was actually shown at handshake time. */
+  recordPeerConfirm(record: PairingConfirmRecord): boolean {
+    const row = this.pending.get(record.team_id);
+    if (!row || row.fingerprint !== record.fingerprint) return false;
+    row.peerRecord = record;
+    return true;
+  }
+
+  /** True only once BOTH artifacts exist locally for the SAME fingerprint: our own operator
+   *  confirmed, and a verified peer disclosure is on file. This is the one gate that ever
+   *  promotes a candidate into a trusted TeamRecord. */
+  readyToTrust(team_id: string): boolean {
+    const row = this.pending.get(team_id);
+    return !!row?.confirmedByMe && !!row.peerRecord && row.peerRecord.fingerprint === row.fingerprint;
+  }
+
+  /** Builds the TeamRecord to pin (the caller writes it to teams.json) and clears the pending
+   *  entry — pairing is a one-time ritual, not an ongoing state once it succeeds. Returns null
+   *  if `readyToTrust` isn't true yet; never partially pins. */
+  finalizeTrust(team_id: string, learned: 'discovery' | 'static'): TeamRecord | null {
+    if (!this.readyToTrust(team_id)) return null;
+    const row = this.pending.get(team_id)!;
+    const record = row.peerRecord!;
+    const address: TeamAddress = { host: row.host, port: record.port, learned, ts: Date.now() };
+    const trusted: TeamRecord = {
+      team_id: record.team_id,
+      team_name: record.team_name,
+      codename: row.codename,
+      host_name: record.host_name,
+      mspc_version: record.mspc_version,
+      team_protocol: record.team_protocol,
+      capabilities: record.capabilities,
+      role: record.role,
+      pubkey: record.pubkey,
+      fingerprint: record.fingerprint,
+      addresses: [address],
+      pairedAt: Date.now(),
+      last_seen: Date.now()
+    };
+    this.pending.delete(team_id);
+    return trusted;
+  }
+}

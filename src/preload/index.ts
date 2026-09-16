@@ -22,6 +22,7 @@ import type { HookEvent } from '../shared/hookEvents';
 export type { HookEvent } from '../shared/hookEvents';
 import type { LocalSkill, CatalogSkill } from '../main/skills';
 import type { HiveOpenGate } from '../shared/hiveLock';
+import type { TeamsSnapshot, TeamsActionResult } from '../shared/teamsIpc';
 export type { LocalSkill, CatalogSkill } from '../main/skills';
 import type {
   ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger
@@ -278,6 +279,26 @@ export interface CircuitBreakerConfig {
   windowTripPercent?: number;
 }
 
+/** LAN Teams (t-651). Mirrors src/main/config.ts's TeamsConfig exactly. */
+export interface TeamsConfig {
+  enabled: boolean;
+  discovery: boolean;
+  peerComm: boolean;
+  remoteTaskOut: boolean;
+  remoteTaskIn: boolean;
+  autoReturn: boolean;
+  artifactTransfer: boolean;
+  codeTransfer: boolean;
+  crossTeamAudit: boolean;
+  sharedCodeValidation: boolean;
+  orchestrator: boolean;
+  selfDevelopment: boolean;
+  autoUpdateCycles: boolean;
+  emergencyStop: boolean;
+  port?: number;
+  staticPeers?: { name: string; host: string; port: number }[];
+}
+
 export interface HarnessConfig {
   onboardingComplete: boolean;
   /** Onboarding audience ('technical' | 'non-technical'); drives onboarding copy.
@@ -367,6 +388,8 @@ export interface HarnessConfig {
   defaultClaudeProfileId?: string;
   /** Plan per provider account (t-583). Mirrors main. */
   providerPlans?: Record<string, string>;
+  /** LAN Teams (t-651). Mirrors src/main/config.ts's TeamsConfig exactly. */
+  teams?: TeamsConfig;
 }
 
 export interface MemoryStatus {
@@ -1125,6 +1148,37 @@ const api = {
     const listener = (_e: IpcRendererEvent, config: HarnessConfig) => cb(config);
     ipcRenderer.on('config:changed', listener);
     return () => ipcRenderer.removeListener('config:changed', listener);
+  },
+
+  // ─── LAN Teams (t-651) ───────────────────────────────────────────────────
+  // hive/research/munder-difflin/t631-lan-teams-architecture.md, D12. Toggles/port/staticPeers
+  // are plain `teams.*` HarnessConfig fields — write them through updateConfig above, same as
+  // any other setting; these channels are only the read-only snapshot and the pairing actions.
+  teamsSnapshot: (): Promise<TeamsSnapshot> => ipcRenderer.invoke('teams:snapshot'),
+  /** Trust click: either `{ team_id }` for a discovered candidate, or `{ host, port }` for a
+   *  manual/static address. Performs the handshake only — never a trust decision by itself. */
+  teamsBeginPairing: (target: { team_id: string } | { host: string; port: number }): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:beginPairing', target),
+  /** The operator's Confirm click in the pairing dialog (D5's both-screens ritual). */
+  teamsConfirmPairing: (teamId: string): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:confirmPairing', teamId),
+  teamsCancelPairing: (teamId: string): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:cancelPairing', teamId),
+  teamsIgnoreCandidate: (teamId: string): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:ignoreCandidate', teamId),
+  teamsUnpair: (teamId: string): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:unpair', teamId),
+  teamsRenameCodename: (next: string): Promise<{ ok: boolean; codename?: string; error?: string }> =>
+    ipcRenderer.invoke('teams:renameCodename', next),
+  teamsResetCodename: (): Promise<{ ok: boolean; codename?: string; error?: string }> =>
+    ipcRenderer.invoke('teams:resetCodename'),
+  teamsRenameTeam: (next: string): Promise<{ ok: boolean; team_name?: string; error?: string }> =>
+    ipcRenderer.invoke('teams:renameTeam', next),
+  /** Fired after any snapshot-affecting change (discovery tick, pairing step, rename, unpair). */
+  onTeamsChanged: (cb: (snapshot: TeamsSnapshot) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, snapshot: TeamsSnapshot) => cb(snapshot);
+    ipcRenderer.on('teams:changed', listener);
+    return () => ipcRenderer.removeListener('teams:changed', listener);
   },
 
   // ─── Quit confirmation ───────────────────────────────────────────────────

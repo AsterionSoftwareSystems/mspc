@@ -41,7 +41,13 @@ import {
 } from './config';
 import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlink';
 import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, type Announce as TeamAnnounce } from './teamlink/discovery';
-import { startPairingServer, type PairingHandshake as TeamHandshake } from './teamlink/gateway';
+import {
+  startPairingServer, requestHandshake, requestPairingConfirm, signHandshake, signPairingConfirm,
+  type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
+} from './teamlink/gateway';
+import { PairingState } from './teamlink/pairing';
+import type { TeamRecord } from './teamlink/store';
+import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
 import { setCredentialRefusalLog } from './fs';
@@ -4655,13 +4661,87 @@ ipcMain.handle('app:cancelClosingTime', () => closingTime.cancel());
 // below this line executes: no key is generated, no teams.json is written, no socket opens
 // (the "layer OFF ⇒ zero listeners, zero files written" contract, D13 tier 1).
 let teamLink: TeamLink | null = null;
+let teamPairing: PairingState | null = null;
 let teamDiscovery: Discovery | null = null;
 let teamPairingServer: { close(): void } | null = null;
+let currentTeamPort = TEAM_DEFAULT_PORT;
 
 function stopTeamLink(): void {
   teamDiscovery?.stop(); teamDiscovery = null;
   teamPairingServer?.close(); teamPairingServer = null;
   teamLink = null;
+  teamPairing = null;
+}
+
+/** Renderer snapshot (t-651): every window loads this once and gets `teams:changed` pushes
+ *  after, same idiom as `config:changed`. `enabled:false` when the layer is off — the sidebar/
+ *  Settings panel render nothing else in that case, matching the "layer off ⇒ zero UI too"
+ *  spirit `teams.enabled` already gives the backend. */
+function teamsSnapshot(): TeamsSnapshot {
+  if (!teamLink || !teamPairing) return { enabled: false };
+  const self = teamLink.ensureSelf();
+  return {
+    enabled: true,
+    self: { team_id: self.team_id, codename: teamLink.currentCodename(), team_name: self.team_name, fingerprint: self.fingerprint, host_name: self.host_name },
+    // Narrow views only (src/shared/teamsIpc.ts's own header explains why): a candidate/pending
+    // row NEVER crosses this boundary carrying more than the pre-trust announce already has, and
+    // `hasPeerRecord` is a boolean, never the peer's actual disclosed fields.
+    candidates: teamPairing.listCandidates().map((c) => ({ team_id: c.team_id, codename: c.codename, os: c.os, fingerprint: c.fingerprint })),
+    pending: teamPairing.listPending().map((p) => ({
+      team_id: p.team_id, fingerprint: p.fingerprint, codename: p.codename, os: p.os,
+      confirmedByMe: p.confirmedByMe, hasPeerRecord: !!p.peerRecord
+    })),
+    peers: Object.values(teamLink.listPeers()).map((p: TeamRecord) => ({
+      team_id: p.team_id, team_name: p.team_name, codename: p.codename, host_name: p.host_name,
+      fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen
+    }))
+  };
+}
+
+function broadcastTeamsChanged(): void {
+  const snapshot = teamsSnapshot();
+  for (const w of allWindows) {
+    if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
+    w.webContents.send('teams:changed', snapshot);
+  }
+}
+
+function signOwnHandshake(self: TeamRecord): TeamHandshake {
+  return signHandshake(
+    (canonical) => { const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData')); return signCanonical(privateKeyPem, canonical); },
+    { team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint }
+  );
+}
+
+/** t-651: the post-trust disclosure this side is willing to send. Every caller of this function
+ *  is itself gated on `confirmedByMe` already being true for that peer (pairing.ts) — this
+ *  function has no gate of its own, by design, so there is exactly ONE place in the whole
+ *  feature that decides whether to disclose, not two copies that could drift apart. */
+function signOwnConfirm(self: TeamRecord, ownPort: number): PairingConfirmRecord {
+  const unsigned: UnsignedPairingConfirm = {
+    kind: 'confirm', team_id: self.team_id, team_name: self.team_name, host_name: self.host_name,
+    mspc_version: self.mspc_version, team_protocol: self.team_protocol, capabilities: self.capabilities,
+    role: self.role, pubkey: self.pubkey, fingerprint: self.fingerprint, port: ownPort
+  };
+  const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
+  return signPairingConfirm((canonical) => signCanonical(privateKeyPem, canonical), unsigned);
+}
+
+/** The ONLY path that ever pins a peer as trusted (D5) — called after EITHER side of the confirm
+ *  exchange completes, from whichever direction (our outbound request got a reply, or an inbound
+ *  onConfirm arrived) makes `readyToTrust` true. Idempotent: finalizeTrust() itself no-ops once
+ *  the pending entry is already gone. */
+function finalizeAndPinIfReady(team_id: string): void {
+  if (!teamLink || !teamPairing) return;
+  if (!teamPairing.readyToTrust(team_id)) return;
+  const pending = teamPairing.getPending(team_id);
+  const staticPeers = readConfig().teams?.staticPeers ?? [];
+  const learned: 'discovery' | 'static' = pending && staticPeers.some((p) => p.host === pending.host && p.port === pending.port) ? 'static' : 'discovery';
+  const trusted = teamPairing.finalizeTrust(team_id, learned);
+  if (trusted) {
+    teamLink.pinPeer(trusted);
+    hive.appendLog({ kind: 'team-paired', team_id, team_name: trusted.team_name ?? null });
+  }
 }
 
 function startTeamLink(teams: TeamsConfig | undefined): void {
@@ -4676,8 +4756,11 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     capabilities: []
   });
   teamLink = link;
+  const pairing = new PairingState();
+  teamPairing = pairing;
   const self = link.ensureSelf(); // generates the ed25519 key + team_id on first run only
-  const port = teams.port ?? TEAM_DEFAULT_PORT;
+  const teamPort = teams.port ?? TEAM_DEFAULT_PORT;
+  currentTeamPort = teamPort;
   const os: 'linux' | 'win' = process.platform === 'win32' ? 'win' : 'linux';
 
   if (teams.discovery) {
@@ -4685,12 +4768,14 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       selfFacts: () => ({ team_id: self.team_id, fingerprint: self.fingerprint, team_protocol: self.team_protocol }),
       currentCodename: () => link.currentCodename(),
       os,
-      port,
+      port: teamPort,
       staticPeers: (teams.staticPeers ?? []).map((p) => ({ host: p.host, port: p.port })),
       onCandidate: (a: TeamAnnounce, addr: string) => {
-        // Phase 1: discovery surfaces candidates for the (Phase-1) TEAMS UI to list with
-        // [Trust]/[Ignore]; nothing here trusts or persists anything on its own (D4/D5).
+        // Phase 1: discovery surfaces candidates for the TEAMS UI to list with [Trust]/[Ignore];
+        // nothing here trusts or persists anything on its own (D4/D5).
+        pairing.onAnnounce(a, addr);
         hive.appendLog({ kind: 'team-candidate', team_id: a.team_id, codename: a.codename, addr });
+        broadcastTeamsChanged();
       },
       onSpoofWarning: (a: TeamAnnounce, addr: string, knownFingerprint: string) => {
         console.error('[teamlink] spoofed announce refused (known address, different fingerprint):', addr, 'expected', knownFingerprint, 'got', a.fingerprint);
@@ -4702,26 +4787,138 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   }
 
   // Pairing (server half) is part of the base layer, not a separate toggle — a static-address
-  // pairing needs no discovery running at all (D4). Handshake only (angela's t-629c review,
-  // R1): proves key ownership, discloses nothing beyond team_id/pubkey/fingerprint — the same
-  // fields the announce already broadcasts. Never pins trust by itself (D5).
+  // pairing needs no discovery running at all (D4).
   teamPairingServer = startPairingServer({
-    port,
+    port: teamPort,
     buildOwnHandshake: () => ({ team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint }),
     sign: (canonical) => {
       const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
       return signCanonical(privateKeyPem, canonical);
     },
     onCandidate: (handshake: TeamHandshake, addr: string) => {
-      // Surfaced for the operator's both-screens confirmation (D5) — the (Phase-1) UI holds
-      // this as PENDING; only an explicit Settings IPC confirm pins it into teams.json.
+      // A verified handshake proves key ownership only (angela's t-629c R1) — never trust, never
+      // a disclosure. Surfaced as a PENDING row; only an explicit local Confirm click can ever
+      // move it further.
+      pairing.recordHandshake(handshake, addr, teamPort);
       hive.appendLog({ kind: 'team-pairing-request', team_id: handshake.team_id, addr });
+      broadcastTeamsChanged();
+    },
+    onConfirm: (record: PairingConfirmRecord, addr: string) => {
+      // This message only exists because the SENDER's own operator already clicked Confirm
+      // (index.ts's teams:confirmPairing / gateway.ts's header comment) — but that says nothing
+      // about whether OUR OWN operator has. recordPeerConfirm only stores it; finalizeAndPinIfReady
+      // only proceeds if `readyToTrust` — i.e. our own confirmedByMe is ALSO already true.
+      pairing.recordPeerConfirm(record);
+      finalizeAndPinIfReady(record.team_id);
+      hive.appendLog({ kind: 'team-confirm-received', team_id: record.team_id, addr });
+      broadcastTeamsChanged();
+    },
+    ownConfirmIfReady: (team_id: string) => {
+      const pending = pairing.getPending(team_id);
+      if (!pending?.confirmedByMe) return null; // never disclose before OUR OWN operator confirmed
+      return signOwnConfirm(link.ensureSelf(), teamPort);
     }
   });
 }
 
 onConfigWritten((next) => startTeamLink(next.teams));
 startTeamLink(readConfig().teams);
+
+// ─── IPC: LAN Teams (t-651) ──────────────────────────────────────────────────
+// Read-only snapshot + the operator actions from D12's UI (candidates Trust/Ignore, the
+// both-screens Confirm/Cancel, unpair, codename Rename/Reset, team Rename). Every toggle/
+// port/staticPeers write reuses the existing single-writer `config:update` — teams.* is just
+// another HarnessConfig field, already merged correctly by writeConfig's `teams` special case.
+ipcMain.handle('teams:snapshot', () => teamsSnapshot());
+
+ipcMain.handle('teams:beginPairing', async (_evt, arg: unknown) => {
+  if (!teamLink || !teamPairing) return { ok: false, error: 'teams is not enabled' };
+  let host: string, port: number, codename: string | undefined, os: 'linux' | 'win' | undefined;
+  if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string') {
+    const candidate = teamPairing.listCandidates().find((c) => c.team_id === (arg as { team_id: string }).team_id);
+    if (!candidate) return { ok: false, error: 'that candidate is no longer visible (it may have gone offline)' };
+    ({ host, port, codename, os } = candidate);
+  } else if (arg && typeof arg === 'object' && typeof (arg as { host?: unknown }).host === 'string' && typeof (arg as { port?: unknown }).port === 'number') {
+    ({ host, port } = arg as { host: string; port: number });
+  } else {
+    return { ok: false, error: 'invalid pairing target' };
+  }
+  try {
+    const self = teamLink.ensureSelf();
+    const reply = await requestHandshake(host, port, signOwnHandshake(self));
+    teamPairing.recordHandshake(reply, host, port, codename, os);
+    broadcastTeamsChanged();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+
+ipcMain.handle('teams:confirmPairing', async (_evt, teamId: unknown) => {
+  if (!teamLink || !teamPairing || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };
+  const pending = teamPairing.confirmLocally(teamId);
+  if (!pending) return { ok: false, error: 'no pending pairing for that team' };
+  broadcastTeamsChanged();
+  try {
+    const own = signOwnConfirm(teamLink.ensureSelf(), currentTeamPort);
+    const reply = await requestPairingConfirm(pending.host, pending.port, own);
+    if (reply.kind === 'confirm') {
+      teamPairing.recordPeerConfirm(reply);
+      finalizeAndPinIfReady(teamId);
+    }
+    // reply.kind === 'pending': the peer hasn't confirmed yet. Our own confirmedByMe stays true —
+    // their eventual outbound confirm to OUR server's onConfirm finishes the pairing from there.
+    broadcastTeamsChanged();
+    return { ok: true };
+  } catch (e) {
+    // The local Confirm itself already succeeded (confirmedByMe is set); only the immediate
+    // round trip failed. Leave the pending entry as-is — the peer's own confirm click, once it
+    // reaches our server, can still complete this without the operator confirming twice.
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+
+ipcMain.handle('teams:cancelPairing', (_evt, teamId: unknown) => {
+  if (!teamPairing || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };
+  teamPairing.cancelPending(teamId);
+  broadcastTeamsChanged();
+  return { ok: true };
+});
+
+ipcMain.handle('teams:ignoreCandidate', (_evt, teamId: unknown) => {
+  if (!teamPairing || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };
+  teamPairing.ignore(teamId);
+  broadcastTeamsChanged();
+  return { ok: true };
+});
+
+ipcMain.handle('teams:unpair', (_evt, teamId: unknown) => {
+  if (!teamLink || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };
+  teamLink.unpinPeer(teamId);
+  broadcastTeamsChanged();
+  return { ok: true };
+});
+
+ipcMain.handle('teams:renameCodename', (_evt, next: unknown) => {
+  if (!teamLink || typeof next !== 'string' || !next.trim()) return { ok: false, error: 'invalid name' };
+  const record = teamLink.renameCodename(next);
+  broadcastTeamsChanged();
+  return { ok: true, codename: record.codename };
+});
+
+ipcMain.handle('teams:resetCodename', () => {
+  if (!teamLink) return { ok: false, error: 'teams is not enabled' };
+  teamLink.resetCodename();
+  broadcastTeamsChanged();
+  return { ok: true, codename: teamLink.currentCodename() };
+});
+
+ipcMain.handle('teams:renameTeam', (_evt, next: unknown) => {
+  if (!teamLink || typeof next !== 'string' || !next.trim()) return { ok: false, error: 'invalid name' };
+  const record = teamLink.renameTeam(next);
+  broadcastTeamsChanged();
+  return { ok: true, team_name: record.team_name };
+});
 
 // ─── IPC: full reset (wipe data + config, relaunch into onboarding) ──────────
 ipcMain.handle('app:resetAll', () => {

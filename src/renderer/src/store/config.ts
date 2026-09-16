@@ -61,6 +61,27 @@ export interface KnowledgeGraphConfig {
   rootPath?: string;
 }
 
+/** LAN Teams (t-651, mirrors src/main/config.ts's TeamsConfig exactly — see that file for the
+ *  §0.1 per-feature-toggle rationale). Only `enabled`/`discovery` do anything in Phase 1. */
+export interface TeamsConfig {
+  enabled: boolean;
+  discovery: boolean;
+  peerComm: boolean;
+  remoteTaskOut: boolean;
+  remoteTaskIn: boolean;
+  autoReturn: boolean;
+  artifactTransfer: boolean;
+  codeTransfer: boolean;
+  crossTeamAudit: boolean;
+  sharedCodeValidation: boolean;
+  orchestrator: boolean;
+  selfDevelopment: boolean;
+  autoUpdateCycles: boolean;
+  emergencyStop: boolean;
+  port?: number;
+  staticPeers?: { name: string; host: string; port: number }[];
+}
+
 export interface HarnessConfig {
   onboardingComplete: boolean;
   /** Self-identified audience from the first onboarding screen ('technical' vs
@@ -159,6 +180,8 @@ export interface HarnessConfig {
   defaultClaudeProfileId?: string;
   /** Plan per provider account (t-583), keyed `claude:<profileId|default>` or the provider id. Mirrors main. */
   providerPlans?: Record<string, string>;
+  /** LAN Teams (t-651). Mirrors src/main/config.ts's TeamsConfig exactly. */
+  teams?: TeamsConfig;
   /** Legacy single-webhook fields (mirrors src/main/config.ts, where they are
    *  deprecated in favour of `webhookTriggers` but still read until the server is
    *  rewired). Declared here so the surfaces that show them can stop widening this

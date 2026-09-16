@@ -1,0 +1,149 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { useStore } from '@/store/store';
+import { withDuplicateSuffix, shortFingerprint } from '@/teams/teamsFormat';
+
+/** Mirrors discovery.ts's OFFLINE_AFTER_MS (3 missed 30s announce beats, D4) — duplicated here
+ *  rather than imported for the same process-boundary reason as teamsFormat.ts's own header. */
+const PEER_OFFLINE_AFTER_MS = 90_000;
+
+/** Same relative-time convention as HivePicker.tsx's own `relativeTime` (reuses its already-
+ *  translated `hivePicker.*Ago` keys rather than re-translating "3m ago" a second time), just
+ *  keyed off an epoch-ms `last_seen` instead of an ISO string. */
+function relativeTimeMs(lastSeenMs: number, t: TFunction, now = Date.now()): string {
+  const ms = now - lastSeenMs;
+  if (!Number.isFinite(ms) || ms < 0) return t('hivePicker.momentAgo');
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return t('hivePicker.justNow');
+  const m = Math.floor(s / 60);
+  if (m < 60) return t('hivePicker.minutesAgo', { n: m });
+  const h = Math.floor(m / 60);
+  if (h < 24) return t('hivePicker.hoursAgo', { n: h });
+  return t('hivePicker.daysAgo', { n: Math.floor(h / 24) });
+}
+
+/**
+ * t-651 — the floor sidebar's TEAMS section (D12). Renders nothing at all while
+ * `teams.enabled` is off (`snapshot.enabled === false` or no snapshot yet) — the same "layer
+ * off ⇒ zero UI" contract the backend already gives for sockets/files.
+ *
+ * R1-for-UI guarantee: `TeamCandidateView`/`TeamPendingView` (src/shared/teamsIpc.ts) are the
+ * ONLY types this component reads for anything not yet trusted, and neither has a
+ * team_name/host_name/mspc_version/capabilities/role field to render — the type itself is the
+ * guardrail. Only `TeamPeerView` (the `peers` array, i.e. already-finalized trust) carries those
+ * fields, and this file only reads them for rows in THAT array.
+ */
+export function TeamsSidebarSection() {
+  const { t } = useTranslation();
+  const snapshot = useStore((s) => s.teamsSnapshot);
+  const setPairingDialogTeamId = useStore((s) => s.setPairingDialogTeamId);
+  const [expandedPeerId, setExpandedPeerId] = useState<string | null>(null);
+
+  if (!snapshot?.enabled) return null;
+
+  const candidates = withDuplicateSuffix(snapshot.candidates ?? []);
+  const peers = withDuplicateSuffix(
+    (snapshot.peers ?? []).map((p) => ({ ...p, codename: p.codename ?? p.team_name ?? p.team_id }))
+  );
+  const pending = snapshot.pending ?? [];
+
+  const beginTrust = async (team_id: string) => {
+    const r = await window.cth.teamsBeginPairing({ team_id });
+    if (r.ok) setPairingDialogTeamId(team_id);
+  };
+  const ignore = (team_id: string) => { void window.cth.teamsIgnoreCandidate(team_id); };
+  const unpair = (team_id: string) => { void window.cth.teamsUnpair(team_id); };
+  const cancelPending = (team_id: string) => { void window.cth.teamsCancelPairing(team_id); };
+
+  const label = { fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--cth-ink-500)', marginBottom: 4 } as const;
+  const row = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '3px 0', color: 'var(--cth-ink-700)' } as const;
+  const dot = (color: string) => ({ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }) as const;
+  const btn = { fontSize: 11, padding: '2px 6px', border: '1px solid var(--cth-ink-300)', borderRadius: 3, background: 'var(--cth-paper-100)', cursor: 'pointer' } as const;
+
+  return (
+    <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--cth-ink-200)' }}>
+      <div style={label}>{t('teams.sidebarSectionTitle')}</div>
+
+      {snapshot.self && (
+        <div style={row}>
+          <span style={dot('var(--cth-status-success, #4caf50)')} />
+          {/* The codename is display-only and never translated (Addendum §6) — rendered
+           *  verbatim, not through t(). */}
+          <strong>{snapshot.self.codename}</strong>
+          <span style={{ color: 'var(--cth-ink-500)' }}>— {t('teams.thisTeam')}</span>
+        </div>
+      )}
+
+      {peers.map((p) => {
+        const online = !!p.last_seen && Date.now() - p.last_seen < PEER_OFFLINE_AFTER_MS;
+        const expanded = expandedPeerId === p.team_id;
+        return (
+          <div key={p.team_id}>
+            <div
+              style={{ ...row, cursor: 'pointer' }}
+              onClick={() => setExpandedPeerId(expanded ? null : p.team_id)}
+            >
+              <span style={dot(online ? 'var(--cth-status-success, #4caf50)' : 'var(--cth-ink-400)')} />
+              <span>{p.team_name ? `${p.team_name} — ` : ''}{p.display}</span>
+              {p.role === 'orchestrator' && <span style={{ color: 'var(--cth-ink-500)' }}>· {t('teams.roleOrchestrator')}</span>}
+              <span style={{ color: 'var(--cth-ink-500)' }}>
+                · {online ? t('teams.statusOnline') : t('teams.statusOffline')}
+                {!online && p.last_seen && ` · ${t('teams.lastSeen', { time: relativeTimeMs(p.last_seen, t) })}`}
+              </span>
+              <button
+                type="button" style={{ ...btn, marginLeft: 'auto' }}
+                onClick={(e) => { e.stopPropagation(); unpair(p.team_id); }}
+              >{t('teams.unpairButton')}</button>
+            </div>
+            {expanded && (
+              <div style={{ ...row, flexDirection: 'column', alignItems: 'flex-start', gap: 2, paddingLeft: 13, color: 'var(--cth-ink-500)' }}>
+                <div style={label}>{t('teams.detailTitle')}</div>
+                <div>{t('teams.detailTeamId')}: <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{p.team_id}</span></div>
+                <div>{t('teams.detailHost')}: {p.host_name}</div>
+                {p.pairedAt && <div>{t('teams.detailPairedAt')}: {relativeTimeMs(p.pairedAt, t)}</div>}
+                <div style={{ fontStyle: 'italic' }}>{t('teams.detailMoreLater')}</div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {peers.length === 0 && <div style={{ ...row, color: 'var(--cth-ink-500)' }}>{t('teams.trustedEmpty')}</div>}
+
+      {pending.length > 0 && (
+        <div style={{ marginTop: 6 }}>
+          {pending.map((p) => (
+            <div key={p.team_id} style={row}>
+              <span style={dot('var(--cth-status-waiting, #f0ad4e)')} />
+              <strong>{p.codename ?? '—'}</strong>
+              <span style={{ color: 'var(--cth-ink-500)' }}>
+                {p.confirmedByMe ? t('teams.pending.waitingForPeer') : t('teams.pending.waitingForYou')}
+              </span>
+              {!p.confirmedByMe && (
+                <button type="button" style={{ ...btn, marginLeft: 'auto' }} onClick={() => setPairingDialogTeamId(p.team_id)}>
+                  {t('teams.trustButton')}
+                </button>
+              )}
+              <button type="button" style={btn} onClick={() => cancelPending(p.team_id)}>{t('teams.pending.cancelButton')}</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {candidates.length > 0 && (
+        <div style={{ marginTop: 6 }}>
+          <div style={label}>{t('teams.candidatesTitle')}</div>
+          {candidates.map((c) => (
+            <div key={c.team_id} style={row}>
+              <span style={dot('var(--cth-ink-400)')} />
+              <strong>{c.display}</strong>
+              <span style={{ color: 'var(--cth-ink-500)' }}>· {c.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')} · {shortFingerprint(c.fingerprint)}</span>
+              <button type="button" style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void beginTrust(c.team_id); }}>{t('teams.trustButton')}</button>
+              <button type="button" style={btn} onClick={() => ignore(c.team_id)}>{t('teams.ignoreButton')}</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

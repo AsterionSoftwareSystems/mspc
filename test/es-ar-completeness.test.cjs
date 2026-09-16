@@ -96,6 +96,10 @@ const ALLOWED_IDENTICAL = new Set([
   'skillsTab.badgeSkill',
   'skillsTab.localBadge', // t-616: 'local' is the same word in Spanish
   'skillsTab.apache2Badge', // t-616: a license name, not translated (like MIT elsewhere)
+  'teams.roleNormal', // t-651: 'Normal' is spelled and means the same in Spanish (see officeTheme.experimental above)
+  'teams.detailHost', // t-651: networking 'host' is kept as-is in Argentine tech usage, same convention as settings.connections.url
+  'pairingConfirm.osLinux', // t-651: an OS product name, never translated (t590-english-literal-guard requires it route through t() anyway)
+  'pairingConfirm.osWindows', // t-651: same as osLinux
   'toolWaterfall.barOk',
   'triggerHistory.sectionWebhooks',
   'triggersTab.channelSlack',
