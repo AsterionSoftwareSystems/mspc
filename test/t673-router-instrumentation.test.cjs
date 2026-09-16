@@ -106,24 +106,64 @@ test('D2a hop-cap: sender is told (was: clean .sent name, drop log only)', (t) =
   assert.equal(inboxOf('other').length, 0, 'victim never got it');
 });
 
-test('D2a delivered-to-nobody: self-mail is surfaced, not silently archived', (t) => {
-  const { hiveRoot, hive, logs, inboxOf } = makeHive(t);
-  hive.post('self.json', { to: 'sender', act: 'inform', subject: 'to myself', body: 'self probe' });
+test('D2a does not fire on designed empty targets: god→"human" self-filters to [] and is observer-served (t-673 F2, Kelly gate)', (t) => {
+  const { hive, logs, inboxOf } = makeHive(t);
+  hive.post('unstick.json', { to: 'human', act: 'request', subject: 'UNSTICK pam', body: 'observer path' }, 'god');
   hive.routeOnce();
-  assert.ok(logs().some((l) => l.kind === 'delivered-to-nobody'), 'delivered-to-nobody logged');
-  const senderMail = inboxOf('sender').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'sender', 'inbox', f), 'utf8')));
-  assert.ok(senderMail.some((m) => /delivered to nobody/.test(m.subject)), 'sender told');
+  assert.ok(!logs().some((l) => l.kind === 'delivered-to-nobody'), 'no delivered-to-nobody on the designed-empty route');
+  assert.equal(inboxOf('god').length, 0, 'god gets no bounce-to-self about it');
 });
 
-test('T-B archived recipient: bounced to sender, logged, nothing delivered to the dead inbox', (t) => {
-  const { hiveRoot, hive, logs, inboxOf, sentOf } = makeHive(t);
+/* t-673 F3 (Kelly gate): the D4c guard must count TERMINAL-HANDOFF deliveries.
+ * Without the increment, a broadcast that hands off to a hookless/proxy target
+ * and then fails a later target retries — and the handoff target receives the
+ * SAME work order twice (an IPC emission has no ${msg.id}.json overwrite
+ * protection). Reachable via broadcast-from-god. */
+test('F3: handoff delivery counts for the guard — retry suppressed, exactly one work order', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't673-f3-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hiveRoot = path.join(home, 'hive');
+  const agents = {
+    god: { id: 'god', name: 'god', provider: 'claude' },
+    hookless: { id: 'hookless', name: 'Hookless', provider: 'custom' },
+    victim: { id: 'victim', name: 'Victim', provider: 'claude' }
+  };
+  for (const id of Object.keys(agents)) {
+    fs.mkdirSync(path.join(hiveRoot, 'agents', id, 'outbox', '.sent'), { recursive: true });
+    fs.mkdirSync(path.join(hiveRoot, 'agents', id, 'inbox', '.done'), { recursive: true });
+  }
+  fs.writeFileSync(path.join(hiveRoot, 'registry.json'), JSON.stringify({ godId: 'god', agents }));
+  const handoffs = [];
+  const hive = new HiveManager(() => home, (channel, payload) => {
+    if (channel === 'hive:terminalHandoff') handoffs.push(payload.id);
+    return true; // renderer accepted the work order
+  });
+  fs.writeFileSync(path.join(hiveRoot, 'agents', 'god', 'outbox', 'bc.json'), JSON.stringify({
+    to: 'broadcast', act: 'inform', subject: 'F3 probe', body: 'handoff then failure'
+  }));
+  const orig = hive.deliver.bind(hive);
+  let victimAttempts = 0;
+  hive.deliver = (m, to) => {
+    if (to === 'victim') { victimAttempts++; if (victimAttempts === 1) { const e = new Error('pretend EMFILE'); e.code = 'EMFILE'; throw e; } }
+    return orig(m, to);
+  };
+  hive.routeOnce();
+  assert.equal(handoffs.length, 1, `exactly ONE work order handed off, got ${handoffs.length} — a retry would duplicate the IPC emission`);
+  const logPath = path.join(hiveRoot, 'log.jsonl');
+  const ql = fs.readFileSync(logPath, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((l) => l.kind === 'quarantine');
+  assert.ok(ql && ql.delivered === true, 'quarantine records delivered:true — a handoff DID happen');
+  assert.ok(!fs.existsSync(path.join(hiveRoot, 'agents', 'victim', 'inbox')) || fs.readdirSync(path.join(hiveRoot, 'agents', 'victim', 'inbox')).filter((f) => f.endsWith('.json')).length === 0, 'victim got nothing on the failed attempt');
+});
+
+test('T-B archived recipient: note delivered for come-back AND sender told (t-673 F1, Kelly gate)', (t) => {
+  const { hiveRoot, hive, logs, inboxOf } = makeHive(t);
   hive.post('toOld.json', { to: 'old', act: 'inform', subject: 'hello ghost', body: 'anyone there?' });
   hive.routeOnce();
-  assert.equal(inboxOf('old').length, 0, 'archived inbox stays empty');
-  assert.ok(logs().some((l) => l.kind === 'drop' && l.reason === 'archived-recipient'), 'archived-recipient drop logged');
-  assert.ok(sentOf('sender').some((f) => f.startsWith('bounced-toOld')), 'archived as bounced-* (sender-visible)');
+  const oldMail = inboxOf('old').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'old', 'inbox', f), 'utf8')));
+  assert.equal(oldMail.length, 1, 'note IS in the archived inbox — boot-settle relies on come-back reads (t545b)');
+  assert.ok(logs().some((l) => l.kind === 'archived-delivery' && l.to === 'old'), 'archived-delivery logged');
   const senderMail = inboxOf('sender').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'sender', 'inbox', f), 'utf8')));
-  assert.ok(senderMail.some((m) => /recipient archived/.test(m.subject) && m.body.includes('anyone there?')), 'sender bounced with the body');
+  assert.ok(senderMail.some((m) => /recipient archived/.test(m.subject) && m.body.includes('anyone there?')), 'sender still told — nothing silent');
 });
 
 test('D3a collective alias: to:"all" fans out as broadcast', (t) => {

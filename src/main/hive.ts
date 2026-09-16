@@ -2047,13 +2047,18 @@ export class HiveManager {
     const bounced: string[] = [];
     for (const t of targets) {
       // t-673 (T-B): direct mail to an ARCHIVED agent id used to deliver silently
-      // into an inbox nobody will ever read (two measured instances, t-666 §6.2).
-      // The archived check existed only for broadcasts; extend it to direct mail.
-      // Counting it as a bounce also gives the sender the bounced-* archive name.
+      // into an inbox nobody reads — the sender never learned (two measured
+      // instances, t-666 §6.2). Kelly's gate (t-673 F1) corrected the premise:
+      // an archived inbox CAN be read on purpose — boot-settle leaves the
+      // new-shift note there for a worker's return (t545b), and the marker must
+      // not lie about it. So: the note IS delivered (preserved for come-back)
+      // AND the sender is told it went to an archived agent. Nothing is silent
+      // in either direction.
       if (t !== godId && reg.agents[t]?.archived) {
-        this.appendLog({ kind: 'drop', reason: 'archived-recipient', from: msg.from, to: t, id: msg.id });
-        this.notifySender(msg, `recipient archived — "${t}" is off the floor`, `Your message to ${t} was NOT delivered: that agent is archived (closed tab) and no one reads its inbox. The original body is preserved here; route to a live agent or to god.\n\n--- original body ---\n${msg.body}`);
-        bounced.push(t);
+        this.appendLog({ kind: 'archived-delivery', from: msg.from, to: t, id: msg.id });
+        this.notifySender(msg, `recipient archived — "${t}" is off the floor`, `Your message to ${t} was delivered into the inbox of an ARCHIVED agent (closed tab). It is preserved there — archived agents can return and read it (boot-settle relies on exactly that) — but no one is processing mail right now. If you need action, route to a live agent or to god.\n\n--- original body ---\n${msg.body}`);
+        if (this.deliver(msg, t)) { delivered.push(t); this.routeProgress.delivered++; }
+        else bounced.push(t); // dead dir — the quarantine/no-inbox paths below cannot run; count as bounced so the sender's archive name says so
         continue;
       }
       // t-620a: a DISPATCH to an agent that cannot accept work (closing time, breaker, budget,
@@ -2093,7 +2098,7 @@ export class HiveManager {
             subject: `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a hookless CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`
           }, godId);
           senderNotified = true; // t-673
-        } else delivered.push(t);
+        } else { delivered.push(t); this.routeProgress.delivered++; } // t-673 F3: the D4c guard must see handoff deliveries, or a retry re-hands the SAME work order (no ${msg.id}.json overwrite protection on IPC)
         continue;
       }
       // 1d — proxy-tier providers (qwen) CAN receive inbox, but only via a
@@ -2110,7 +2115,7 @@ export class HiveManager {
             subject: `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a proxy-tier CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`
           }, godId);
           senderNotified = true; // t-673
-        } else delivered.push(t);
+        } else { delivered.push(t); this.routeProgress.delivered++; } // t-673 F3: same guard, proxy-tier handoff site
         continue;
       }
       if (this.deliver(msg, t)) { delivered.push(t); this.routeProgress.delivered++; continue; }
@@ -2128,12 +2133,13 @@ export class HiveManager {
         senderNotified = true; // t-673: preserves the t-620 contract (one bounce, to god)
       }
     }
-    // t-673 (D2a): a non-broadcast that reached nobody and was never bounced is
-    // the "marked sent, never delivered" shape (Kevin's land request sat 11h47m
-    // in god's inbox while reading as handled). Only an empty TARGETS list gets
-    // here without per-target handling (e.g. self-mail filtered at :2021), and a
-    // self-addressed message is precisely worth surfacing.
-    if (msg.to !== 'broadcast' && delivered.length === 0 && bounced.length === 0 && !senderNotified) {
+    // t-673 (D2a): a non-broadcast that HAD targets, reached none, and was never
+    // bounced is the "marked sent, never delivered" shape (Kevin's land request
+    // sat 11h47m in god's inbox while reading as handled). EMPTY targets are
+    // excluded on purpose: god → "human" resolves to godId and self-filters to
+    // [] by design, served via routedObserver (t624b) — nothing suspicious about
+    // a route that was designed to have no inbox target (Kelly's gate, t-673 F2).
+    if (msg.to !== 'broadcast' && targets.length > 0 && delivered.length === 0 && bounced.length === 0 && !senderNotified) {
       this.appendLog({ kind: 'delivered-to-nobody', from: msg.from, to: msg.to, id: msg.id, subject: msg.subject });
       this.notifySender(msg, 'delivered to nobody', `Your message to ${msg.to} was routed but NO recipient took it and no bounce explains why. It is recorded in log.jsonl as delivered-to-nobody. Check the recipient id against the roster.\n\n--- original body ---\n${msg.body}`);
     }
