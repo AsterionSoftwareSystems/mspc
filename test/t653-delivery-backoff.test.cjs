@@ -162,6 +162,24 @@ test('b2: main marks it on the SHARED wedge rule, dated from the first refusal, 
   assert.match(src, /terminalBlocked: \(id\) => workerWake\.blockedState\(id\), \/\/ t-653: UNSTICK reads the wedge too/);
 });
 
+test('b6 (angela R1): a respawn un-parks a given-up queue head — otherwise everything behind it starves', () => {
+  // The mechanism the renderer uses: give up on the HEAD, then clear that agent's keys on respawn.
+  const b = new B.BlockedBackoff();
+  const head = 'pam|src:q-head', behind = 'pam|src:q-2';
+  let now = T0;
+  for (let i = 0; i < B.BLOCKED_GIVE_UP_AFTER; i++) { b.blocked(head, now); now = b.state(head).until; }
+  assert.equal(b.ready(head, now + 60 * 60_000), false, 'given up: no attempt, so no success, so it can never clear itself');
+  b.clearPrefix('pam|');
+  assert.equal(b.ready(head, now), true, 'the respawn makes the head retryable again');
+  assert.equal(b.ready(behind, now), true);
+  // …and the renderer really does it, at both points: a delivery to that agent, and its respawn.
+  const src = read('src/renderer/src/hooks/useHive.ts');
+  const revive = src.slice(src.indexOf('const revive = async (deadId'), src.indexOf('return window.cth.onPowerResume') + 1 || undefined);
+  assert.match(revive, /blockedBackoff\.current\.clearPrefix\(`\$\{a\.id\}\|`\);/, 'cleared on a successful respawn');
+  const ok = revive.indexOf('if (res.ok) {');
+  assert.ok(ok > 0 && ok < revive.indexOf('clearPrefix(`${a.id}|`)'), 'only after the spawn actually succeeded');
+});
+
 // ── (b) god's correction: ALL THREE consumers read the one signal ────────────
 
 const wedged = (over = {}) => ({ attempts: 2, firstAt: T0, until: T0 + 60_000, gaveUp: false, ...over });
@@ -231,13 +249,14 @@ test('b5: UNSTICK stops answering "no stuck signal" about a wedged agent (god\'s
 test('b3: the renderer drain waits, records and gives up instead of re-typing every flush', () => {
   const src = read('src/renderer/src/hooks/useHive.ts');
   assert.match(src, /import \{ BlockedBackoff \} from '\.\.\/\.\.\/\.\.\/shared\/deliveryBackoff';/);
-  assert.match(src, /const blockedBackoff = new BlockedBackoff\(\);/);
+  assert.match(src, /const blockedBackoff = useRef\(new BlockedBackoff\(\)\);/, 'hook level, so the respawn path can reach it');
   const drain = src.slice(src.indexOf('const flightKey ='), src.indexOf('// Failed write'));
-  const gate = drain.indexOf('if (!blockedBackoff.ready(flightKey, now)) return { sent: false };');
+  const gate = drain.indexOf('if (!blockedBackoff.current.ready(blockedKey, now)) return { sent: false };');
   const typed = drain.indexOf('const typed = withStandingGoal(');
   assert.ok(gate > 0 && gate < typed, 'the back-off is checked BEFORE anything is typed or logged');
-  assert.match(drain, /blockedBackoff\.clear\(flightKey\); \/\/ the screen takes input again/);
-  assert.match(drain, /const st = blockedBackoff\.blocked\(flightKey, now\);/);
+  assert.match(drain, /const blockedKey = `\$\{target\.id\}\|\$\{flightKey\}`;/, 'the key carries the target');
+  assert.match(drain, /blockedBackoff\.current\.clearPrefix\(`\$\{target\.id\}\|`\);/);
+  assert.match(drain, /const st = blockedBackoff\.current\.blocked\(blockedKey, now\);/);
   assert.match(drain, /if \(lastBlocked\[target\.id\] !== key \|\| st\.gaveUp\) \{/, 'the give-up is logged even when the reason repeats');
   assert.match(drain, /given up after \$\{st\.attempts\} blocked attempts/);
 });

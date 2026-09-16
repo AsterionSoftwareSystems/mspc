@@ -416,6 +416,10 @@ export function useHive(config: HarnessConfig | null): void {
   // must leave the agent alone — set while its boot sequence is typing so nothing
   // collides with /remote-control + the orientation prompt.
   const bootGraceUntil = useRef<Record<string, number>>({});
+  /** t-653 (angela R1): the delivery back-off lives at hook level, not inside the drain effect,
+   *  because the thing that CLEARS it — a respawn — happens in another effect. Keyed
+   *  `<agentId>|<source>:<messageId>` so one agent's keys can be dropped together. */
+  const blockedBackoff = useRef(new BlockedBackoff());
   // Agents whose one-time TUI protocol seed (Crush, seedDelivery:'type-into-tui')
   // has already been typed — guards effect #3b against re-seeding. (ondev-b)
   const seeded = useRef<Set<string>>(new Set());
@@ -996,10 +1000,6 @@ export function useHive(config: HarnessConfig | null): void {
     // t-591b: the last 'blocked' reason logged per agent, so a dialog that stays up
     // across flushes is logged once, not every cooldown.
     const lastBlocked: Record<string, string> = {};
-    // t-653: a screen that REFUSES delivery (a dialog, not a prompt) is not a transient. Each
-    // refusal doubles the wait before this item is tried again, and after the give-up count it
-    // stops being tried at all. Measured cause: one message id re-typed 1,277 times in 2h07m.
-    const blockedBackoff = new BlockedBackoff();
 
 
     // Send the front of `srcId`'s queue into `target`'s pty (verbatim or wrapped),
@@ -1049,8 +1049,10 @@ export function useHive(config: HarnessConfig | null): void {
       const flightKey = `${srcId}:${next.id}`;
       if (inFlight.has(flightKey)) return { sent: false };
       // t-653: its last attempts were refused by the screen — wait out the back-off instead of
-      // re-typing it on every flush, and once given up leave it alone entirely.
-      if (!blockedBackoff.ready(flightKey, now)) return { sent: false };
+      // re-typing it on every flush, and once given up leave it alone entirely. The key carries the
+      // TARGET so a respawn of that agent can drop all of its keys at once (angela R1).
+      const blockedKey = `${target.id}|${flightKey}`;
+      if (!blockedBackoff.current.ready(blockedKey, now)) return { sent: false };
       inFlight.add(flightKey);
       lastFlush.current[target.id] = now;
       try {
@@ -1094,7 +1096,9 @@ export function useHive(config: HarnessConfig | null): void {
         if (verdict === 'delivered') {
           delete sendFailures[next.id];
           delete lastBlocked[target.id];
-          blockedBackoff.clear(flightKey); // the screen takes input again
+          // Its screen just took input, so nothing queued for it is still refused: clear the whole
+          // agent, not only this message (angela R1: a given-up head can never clear itself).
+          blockedBackoff.current.clearPrefix(`${target.id}|`);
           logDelivery({
             kind: 'deliver', agentId: target.id, messageId: next.id, nudge,
             outcome: result?.outcome, enters: result?.enters, chars: typed.length
@@ -1122,7 +1126,7 @@ export function useHive(config: HarnessConfig | null): void {
           // already gone in, that prompt is automation-owned from now on (no stacking).
           if (result?.typed) markAutomationDraft(target.ptyId, next.id);
           // t-653: count the refusal, so the next attempt waits and the run eventually stops.
-          const st = blockedBackoff.blocked(flightKey, now);
+          const st = blockedBackoff.current.blocked(blockedKey, now);
           const key = `${result?.reason}|${result?.typed}`;
           if (lastBlocked[target.id] !== key || st.gaveUp) {
             lastBlocked[target.id] = key;
@@ -1524,6 +1528,10 @@ export function useHive(config: HarnessConfig | null): void {
           account: a.account ?? null
         });
         if (res.ok) {
+          // t-653 (angela R1): a new session is a new screen. Without this the queue head that the
+          // back-off gave up on is never retried again, and everything behind it starves — exactly
+          // the case an operator UNSTICK is supposed to end.
+          blockedBackoff.current.clearPrefix(`${a.id}|`);
           reviving.current[deadId] = Date.now(); // re-stamp so the debounce covers the spawn
           useStore.getState().updateAgent(a.id, { status: 'idle', action });
         } else {

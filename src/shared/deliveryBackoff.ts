@@ -1,11 +1,12 @@
 /**
  * t-653: back-off and give-up for a delivery the terminal keeps refusing.
  *
- * Measured on this hive's log.jsonl (Jim's t-652 audit, re-verified): of 2,425 `nudge` events,
- * 1,422 went to one agent, and ONE message id (`q-1789515604851-172`) accounts for 1,277 of them
- * — 127 minutes at a median gap of 6 s, every attempt refused with "an interactive menu is open
- * (an Enter would choose an option)". A Codex approval dialog had wedged that PTY, so the screen
- * was structurally incapable of accepting the text, and both wake paths kept re-typing it.
+ * Measured on this hive's log.jsonl (Jim's t-652 audit, re-verified): of 2,430 `nudge` events,
+ * 1,422 went to one agent, and ONE message id (`q-1789515604851-172`) accounts for 1,275 of those
+ * nudges — 127 minutes at a median gap of 6 s, every attempt refused with "an interactive menu is
+ * open (an Enter would choose an option)". (1,275 is the attempt count and is Jim's figure exactly;
+ * the same id also appears on 2 non-nudge delivery events.) A Codex approval dialog had wedged that
+ * PTY, so the screen could not accept the text, and both wake paths kept re-typing it.
  *
  * Retrying a delivery the screen REFUSES is not resilience: the blocker is a dialog waiting for a
  * human, not a transient. So a blocked attempt now costs the next one a wait that doubles, and
