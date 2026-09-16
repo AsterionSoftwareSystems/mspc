@@ -1,0 +1,180 @@
+'use strict';
+/* t-673 — router instrumentation: the six t-666/t-666turning detectors, each
+ * reproduced against a tmp hive with the real HiveManager (load-ts), following
+ * the doc's standard: research/munder-difflin/t666-message-bus-delivery.md §8.
+ * Every test asserts the LOG LINE (the record) and the SENDER-VISIBLE outcome
+ * (the bounce), not just the side effect. */
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const loadTs = require('./load-ts.cjs');
+
+const { HiveManager } = loadTs('src/main/hive.ts');
+
+/** A tmp hive with a god, two live agents, and one archived agent. */
+function makeHive(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't673-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hiveRoot = path.join(home, 'hive');
+  const agents = {
+    god: { id: 'god', name: 'god', provider: 'claude' },
+    sender: { id: 'sender', name: 'Sender', provider: 'claude' },
+    other: { id: 'other', name: 'Other', provider: 'kimi' },
+    old: { id: 'old', name: 'Old', provider: 'kimi', archived: true }
+  };
+  for (const id of Object.keys(agents)) {
+    fs.mkdirSync(path.join(hiveRoot, 'agents', id, 'outbox', '.sent'), { recursive: true });
+    fs.mkdirSync(path.join(hiveRoot, 'agents', id, 'inbox', '.done'), { recursive: true });
+  }
+  fs.writeFileSync(path.join(hiveRoot, 'registry.json'), JSON.stringify({ godId: 'god', agents }));
+  const hive = new HiveManager(() => home);
+  const logPath = path.join(hiveRoot, 'log.jsonl');
+  const logs = () => fs.existsSync(logPath)
+    ? fs.readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    : [];
+  const inboxOf = (id) => fs.readdirSync(path.join(hiveRoot, 'agents', id, 'inbox')).filter((f) => f.endsWith('.json'));
+  const sentOf = (id) => fs.readdirSync(path.join(hiveRoot, 'agents', id, 'outbox', '.sent'));
+  const post = (file, msg, agent = 'sender') =>
+    fs.writeFileSync(path.join(hiveRoot, 'agents', agent, 'outbox', file), JSON.stringify(msg));
+  hive.post = post; // convenience alias for the tests below
+  return { home, hiveRoot, hive, logs, inboxOf, sentOf, post };
+}
+
+test('D1 stray: a message loose in agents/ is logged, bounced to god, quarantined — not ignored', (t) => {
+  const { hiveRoot, hive, logs, inboxOf } = makeHive(t);
+  fs.writeFileSync(path.join(hiveRoot, 'agents', 'loose-t673.json'), JSON.stringify({
+    to: 'god', act: 'inform', subject: 'stray probe', body: 'lost in the agents dir'
+  }));
+  hive.routeOnce();
+  assert.ok(logs().some((l) => l.kind === 'stray' && l.file === 'loose-t673.json'), 'stray log line');
+  const bounce = inboxOf('god').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'god', 'inbox', f), 'utf8')));
+  assert.ok(bounce.some((m) => /stray/.test(m.subject) && m.body.includes('lost in the agents dir')), 'bounce to god carries the body');
+  assert.ok(fs.existsSync(path.join(hiveRoot, 'agents', '.stray', 'loose-t673.json')), 'quarantined under agents/.stray/, not deleted');
+  assert.ok(!fs.existsSync(path.join(hiveRoot, 'agents', 'loose-t673.json')), 'removed from agents/ top level');
+});
+
+test('D4 malformed outbox file: quarantine log + bad-* name (was: zero record)', (t) => {
+  const { hiveRoot, hive, logs, sentOf } = makeHive(t);
+  fs.writeFileSync(path.join(hiveRoot, 'agents', 'sender', 'outbox', 'garbage.json'), '{ not json');
+  hive.routeOnce();
+  assert.ok(sentOf('sender').includes('bad-garbage.json'), 'renamed bad-*');
+  const q = logs().find((l) => l.kind === 'quarantine');
+  assert.ok(q && q.file === 'garbage.json' && /JSON|Unexpected|token/i.test(q.error), 'quarantine logged WITH the error bound');
+});
+
+test('D4c transient failure retries ONLY when nobody was delivered to (no duplicate mail)', (t) => {
+  const { hiveRoot, hive, logs, inboxOf } = makeHive(t);
+  hive.post('m1.json', { to: 'other', act: 'inform', subject: 'retry me', body: 'transient hiccup incoming' });
+  const orig = hive.deliver.bind(hive);
+  let attempts = 0;
+  hive.deliver = (m, to) => {
+    attempts++;
+    if (attempts === 1) { const e = new Error('pretend EMFILE'); e.code = 'EMFILE'; throw e; }
+    return orig(m, to);
+  };
+  hive.routeOnce();
+  const delivered = inboxOf('other').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'other', 'inbox', f), 'utf8')));
+  assert.equal(delivered.filter((m) => m.subject === 'retry me').length, 1, 'exactly one copy delivered');
+  assert.equal(attempts, 2, 'deliver attempted twice (original + retry)');
+  assert.ok(logs().some((l) => l.kind === 'route-retry-ok'), 'retry success logged');
+  assert.ok(!logs().some((l) => l.kind === 'quarantine'), 'no quarantine on a successful retry');
+});
+
+test('D4 non-transient failure: quarantine + sender learns in one turn, nothing delivered', (t) => {
+  const { hiveRoot, hive, logs, inboxOf, sentOf } = makeHive(t);
+  hive.post('m2.json', { to: 'other', act: 'inform', subject: 'doomed', body: 'boom incoming' });
+  const orig2 = hive.deliver.bind(hive);
+  hive.deliver = (m, to) => { if (to === 'other') throw new Error('boom'); return orig2(m, to); };
+  hive.routeOnce();
+  assert.equal(inboxOf('other').length, 0, 'nothing delivered');
+  assert.ok(sentOf('sender').includes('bad-m2.json'), 'quarantined bad-*');
+  assert.ok(logs().some((l) => l.kind === 'quarantine' && /boom/.test(l.error)), 'quarantine logged with reason');
+  const senderMail = inboxOf('sender').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'sender', 'inbox', f), 'utf8')));
+  assert.ok(senderMail.some((m) => /quarantined/.test(m.subject) && m.body.includes('boom incoming')), 'sender bounced with the original body');
+});
+
+test('D2a hop-cap: sender is told (was: clean .sent name, drop log only)', (t) => {
+  const { hiveRoot, hive, logs, inboxOf } = makeHive(t);
+  hive.post('loop.json', { to: 'other', act: 'inform', subject: 'runaway', body: 'too many hops', hops: 99 });
+  hive.routeOnce();
+  const senderMail = inboxOf('sender').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'sender', 'inbox', f), 'utf8')));
+  assert.ok(senderMail.some((m) => /hop-cap/.test(m.subject)), 'sender notified about the hop-cap drop');
+  assert.ok(logs().some((l) => l.kind === 'drop' && l.reason === 'hop-cap'), 'drop still logged');
+  assert.equal(inboxOf('other').length, 0, 'victim never got it');
+});
+
+test('D2a delivered-to-nobody: self-mail is surfaced, not silently archived', (t) => {
+  const { hiveRoot, hive, logs, inboxOf } = makeHive(t);
+  hive.post('self.json', { to: 'sender', act: 'inform', subject: 'to myself', body: 'self probe' });
+  hive.routeOnce();
+  assert.ok(logs().some((l) => l.kind === 'delivered-to-nobody'), 'delivered-to-nobody logged');
+  const senderMail = inboxOf('sender').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'sender', 'inbox', f), 'utf8')));
+  assert.ok(senderMail.some((m) => /delivered to nobody/.test(m.subject)), 'sender told');
+});
+
+test('T-B archived recipient: bounced to sender, logged, nothing delivered to the dead inbox', (t) => {
+  const { hiveRoot, hive, logs, inboxOf, sentOf } = makeHive(t);
+  hive.post('toOld.json', { to: 'old', act: 'inform', subject: 'hello ghost', body: 'anyone there?' });
+  hive.routeOnce();
+  assert.equal(inboxOf('old').length, 0, 'archived inbox stays empty');
+  assert.ok(logs().some((l) => l.kind === 'drop' && l.reason === 'archived-recipient'), 'archived-recipient drop logged');
+  assert.ok(sentOf('sender').some((f) => f.startsWith('bounced-toOld')), 'archived as bounced-* (sender-visible)');
+  const senderMail = inboxOf('sender').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'sender', 'inbox', f), 'utf8')));
+  assert.ok(senderMail.some((m) => /recipient archived/.test(m.subject) && m.body.includes('anyone there?')), 'sender bounced with the body');
+});
+
+test('D3a collective alias: to:"all" fans out as broadcast', (t) => {
+  const { hive, logs, inboxOf } = makeHive(t);
+  hive.post('all.json', { to: 'all', act: 'inform', subject: 'floor-wide', body: 'everyone should get this' });
+  hive.routeOnce();
+  assert.equal(inboxOf('other').length, 1, 'live non-sender agent received it');
+  assert.ok(logs().some((l) => l.kind === 'message' && l.to === 'broadcast'), 'routed as broadcast');
+});
+
+test('T-A poisoned cursor: detected, logged, reset to null (self-heal)', (t) => {
+  const { hiveRoot, hive, logs } = makeHive(t);
+  fs.writeFileSync(path.join(hiveRoot, 'agents', 'other', 'cursor.json'), JSON.stringify({ lastProcessed: 'god-broadcast-selftest-ban' }));
+  hive.routeOnce();
+  assert.ok(logs().some((l) => l.kind === 'cursor-poisoned' && l.agentId === 'other'), 'cursor-poisoned logged');
+  const after = JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'other', 'cursor.json'), 'utf8'));
+  assert.equal(after.lastProcessed, null, 'cursor reset');
+});
+
+test('T2-D shown-unhandled: a message at/below the cursor is logged once', (t) => {
+  const { hiveRoot, hive, logs } = makeHive(t);
+  fs.writeFileSync(path.join(hiveRoot, 'agents', 'god', 'cursor.json'), JSON.stringify({ lastProcessed: '2026-09-16T12-00-00.000Z-z' }));
+  fs.writeFileSync(path.join(hiveRoot, 'agents', 'god', 'inbox', '2026-09-16T10-00-00.000Z-old.json'), JSON.stringify({
+    id: '2026-09-16T10-00-00.000Z-old', from: 'sender', to: 'god', act: 'inform', subject: 'shown then abandoned'
+  }));
+  hive.routeOnce();
+  assert.ok(logs().some((l) => l.kind === 'shown-unhandled' && l.file === '2026-09-16T10-00-00.000Z-old.json'), 'shown-unhandled logged');
+});
+
+test('D2b inbox-stale: age of the oldest unprocessed file, in minutes, in the log', (t) => {
+  const { hiveRoot, hive, logs } = makeHive(t);
+  hive.inboxStaleMs = 0; // shrink the window so anything qualifies
+  const stale = path.join(hiveRoot, 'agents', 'other', 'inbox', '2026-09-12T10-00-00.000Z-ancient.json');
+  fs.writeFileSync(stale, JSON.stringify({ id: '2026-09-12T10-00-00.000Z-ancient', from: 'sender', to: 'other', act: 'inform', subject: 'four days old' }));
+  fs.utimesSync(stale, new Date('2026-09-12T10:00:00Z'), new Date('2026-09-12T10:00:00Z'));
+  hive.routeOnce();
+  assert.ok(logs().some((l) => l.kind === 'inbox-stale' && l.agentId === 'other' && l.ageMin >= 1000), 'staleness logged with age');
+});
+
+test('router heartbeat: a tick line exists even when nothing routed', (t) => {
+  const { hive, logs } = makeHive(t);
+  hive.routerHeartbeatMs = 0;
+  hive.routeOnce();
+  assert.ok(logs().some((l) => l.kind === 'router-tick'), 'router-tick logged');
+});
+
+test('no regression: unknown recipient still bounces to god loudly', (t) => {
+  const { hiveRoot, hive, logs, inboxOf } = makeHive(t);
+  hive.post('ghost.json', { to: 'nobody', act: 'inform', subject: 'to a ghost', body: 'is anyone home?' });
+  hive.routeOnce();
+  assert.ok(logs().some((l) => l.kind === 'drop' && l.reason === 'no-inbox'), 'no-inbox drop logged');
+  const godMail = inboxOf('god').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'god', 'inbox', f), 'utf8')));
+  assert.ok(godMail.some((m) => /no agent "nobody"/.test(m.subject)), 'bounce to god preserved');
+});

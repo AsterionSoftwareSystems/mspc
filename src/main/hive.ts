@@ -466,6 +466,28 @@ export class HiveManager {
    *  message — never the reverse.
    *  Cleared only by `clearRoutedMessageCache()` (tests). */
   private routedMessageCache = new Map<string, { msg: VoiceMessage; kind: 'inbox' | 'outbox' }>();
+  // — t-673: router instrumentation. Every detector below emits to log.jsonl and,
+  //  for failures, also bounces to the sender. Fields (not constants) so tests can
+  //  shrink the windows. See research/munder-difflin/t666-message-bus-delivery.md. —
+  /** t-673 (D2b): an inbox file older than this is 'stale' — surfaced, never handled. */
+  inboxStaleMs = 30 * 60_000;
+  /** t-673 (router heartbeat): cadence of the kind:'router-tick' log line. */
+  routerHeartbeatMs = 5 * 60_000;
+  /** t-673 (D4c): error codes worth one retry before quarantine. Chosen to be
+   *  genuinely transient; permission errors (EACCES/EPERM) are NOT here — a retry
+   *  cannot fix them and would only delay the (now logged) quarantine. */
+  transientErrorCodes = new Set(['EBUSY', 'EMFILE', 'ENOSPC', 'ETIMEDOUT', 'EAGAIN']);
+  /** t-673 (D4c): delivery progress of the routeMessage currently on the stack.
+   *  A retry may re-run routeMessage ONLY when nothing was delivered yet —
+   *  re-running after a partial delivery would duplicate mail. */
+  private routeProgress = { delivered: 0, bounced: 0 };
+  /** t-673: one log line per stranded file, not one per 1.5s tick (session-scoped;
+   *  the log lines themselves persist). */
+  private staleLogged = new Set<string>();
+  private shownUnhandledLogged = new Set<string>();
+  private quarantineLogged = new Set<string>();
+  private routerStats = { routed: 0, stale: 0 };
+  private lastRouterTickAt = 0;
 
   /**
    * @param getHome  Lazily resolve harnessHome so the hive follows config changes.
@@ -1928,15 +1950,23 @@ export class HiveManager {
 
   // — messaging —
 
-  /** Normalize a partial message into a full HiveMessage. */
+  /** Normalize a partial message into a full HiveMessage.
+   *  t-673 (D3a): collective nouns for the roster alias to 'broadcast' — the
+   *  unfreeze650 incident addressed `to: "all"`, which routed to nobody while
+   *  reading like a fan-out. Unknown ids are deliberately NOT refused here: the
+   *  no-inbox path in routeMessage already bounces them to the sender with a
+   *  loud reason, and a hard refusal would break flows that probe ids. */
   private normalize(partial: Partial<HiveMessage>, from: string): HiveMessage {
     const act = (partial.act ?? 'inform') as MessageAct;
+    const COLLECTIVE_ALIASES = new Set(['all', 'everyone', 'floor', 'team', 'agents']);
+    const rawTo = partial.to ?? 'god';
+    const to = COLLECTIVE_ALIASES.has(rawTo.trim().toLowerCase()) ? 'broadcast' : rawTo;
     return {
       id: partial.id ?? `${stamp()}-${shortRand()}`,
       conversation: partial.conversation ?? `conv-${shortRand()}`,
       in_reply_to: partial.in_reply_to ?? null,
       from: partial.from ?? from,
-      to: partial.to ?? 'god',
+      to,
       act,
       subject: partial.subject ?? '',
       body: partial.body ?? '',
@@ -1968,10 +1998,15 @@ export class HiveManager {
   /** Routes one message. Returns true when every target bounced it as not accepting
    *  work (t-620a), so routeOnce archives the original as `bounced-*`. */
   private routeMessage(msg: HiveMessage): boolean {
+    this.routeProgress = { delivered: 0, bounced: 0 }; // t-673: per-message, read by routeOnce's retry
     if (msg.hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
       // There's no human queue to fall back on; the god agent owns conflicts.
       this.appendLog({ kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id });
+      // t-673 (D2a): the drop alone left the sender blind — routeOnce archives a
+      // hop-capped message under a CLEAN .sent name, so nothing said "nobody got
+      // this". Tell the sender, with the original body riding along.
+      this.notifySender(msg, 'dropped — hop-cap exceeded', `Your message crossed the hop cap (${HOP_CAP}) and was dropped rather than allowed to ping-pong. It reached nobody. Re-send fresh if it is still needed.\n\n--- original body ---\n${msg.body}`);
       return false;
     }
     const reg = this.registry();
@@ -1989,11 +2024,25 @@ export class HiveManager {
       ? selectBroadcastTargets(reg.agents, msg.from)
       // Never deliver to self — guards a god → "human" message looping back to god.
       : [resolveTo(msg.to)].filter((t) => t !== msg.from);
+    // t-673 (D2a): set wherever a per-target handler already emitted a bounce for
+    // THIS message (to god or to the sender). The delivered-to-nobody net below
+    // must not double-notify when a loud explanation already exists.
+    let senderNotified = false;
     // Targets that actually took delivery. The log below reports these instead of
     // intent, so a bounced or dropped message can never read as delivered.
     const delivered: string[] = [];
     const bounced: string[] = [];
     for (const t of targets) {
+      // t-673 (T-B): direct mail to an ARCHIVED agent id used to deliver silently
+      // into an inbox nobody will ever read (two measured instances, t-666 §6.2).
+      // The archived check existed only for broadcasts; extend it to direct mail.
+      // Counting it as a bounce also gives the sender the bounced-* archive name.
+      if (t !== godId && reg.agents[t]?.archived) {
+        this.appendLog({ kind: 'drop', reason: 'archived-recipient', from: msg.from, to: t, id: msg.id });
+        this.notifySender(msg, `recipient archived — "${t}" is off the floor`, `Your message to ${t} was NOT delivered: that agent is archived (closed tab) and no one reads its inbox. The original body is preserved here; route to a live agent or to god.\n\n--- original body ---\n${msg.body}`);
+        bounced.push(t);
+        continue;
+      }
       // t-620a: a DISPATCH to an agent that cannot accept work (closing time, breaker, budget,
       // hold, directive) is bounced to the sender here in main, so it costs no turn. Only an
       // agent's own `request` that is not a reply: god, informs, replies, broadcasts and the
@@ -2014,6 +2063,7 @@ export class HiveManager {
           to: godId,
           subject: `[bounced — "${t}" is the send-only prep assistant; route work to a real agent] ${msg.subject}`
         }, godId);
+        senderNotified = true; // t-673: a loud bounce exists — D2a must not double-notify
         continue;
       }
       // A provider without safe-idle lifecycle state (a hookless custom command)
@@ -2029,6 +2079,7 @@ export class HiveManager {
             to: godId,
             subject: `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a hookless CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`
           }, godId);
+          senderNotified = true; // t-673
         } else delivered.push(t);
         continue;
       }
@@ -2045,10 +2096,11 @@ export class HiveManager {
             to: godId,
             subject: `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a proxy-tier CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`
           }, godId);
+          senderNotified = true; // t-673
         } else delivered.push(t);
         continue;
       }
-      if (this.deliver(msg, t)) { delivered.push(t); continue; }
+      if (this.deliver(msg, t)) { delivered.push(t); this.routeProgress.delivered++; continue; }
       // No agents/<t>/inbox — an id that isn't on the floor. This was the one
       // delivery failure with neither bounce nor log, so the sender saw a routed
       // message and the mail simply ceased to exist. Record the drop beside the
@@ -2060,7 +2112,17 @@ export class HiveManager {
           to: godId,
           subject: `[undeliverable — no agent "${t}" on this floor; check the id against the roster] ${msg.subject}`
         }, godId);
+        senderNotified = true; // t-673: preserves the t-620 contract (one bounce, to god)
       }
+    }
+    // t-673 (D2a): a non-broadcast that reached nobody and was never bounced is
+    // the "marked sent, never delivered" shape (Kevin's land request sat 11h47m
+    // in god's inbox while reading as handled). Only an empty TARGETS list gets
+    // here without per-target handling (e.g. self-mail filtered at :2021), and a
+    // self-addressed message is precisely worth surfacing.
+    if (msg.to !== 'broadcast' && delivered.length === 0 && bounced.length === 0 && !senderNotified) {
+      this.appendLog({ kind: 'delivered-to-nobody', from: msg.from, to: msg.to, id: msg.id, subject: msg.subject });
+      this.notifySender(msg, 'delivered to nobody', `Your message to ${msg.to} was routed but NO recipient took it and no bounce explains why. It is recorded in log.jsonl as delivered-to-nobody. Check the recipient id against the roster.\n\n--- original body ---\n${msg.body}`);
     }
     this.appendLog({ kind: 'message', from: msg.from, to: msg.to, act: msg.act, subject: msg.subject, id: msg.id, delivered, ...(bounced.length ? { bounced } : {}) });
     this.emitMessage(msg, targets.filter((t) => !bounced.includes(t)));
@@ -2068,7 +2130,29 @@ export class HiveManager {
     // team's ACKs and the god's COMPLETE). Best-effort, never breaks routing.
     // t-620a: a bounced target never saw the message, so observers are not told it did.
     try { this.routedObserver?.(msg, targets.filter((t) => !bounced.includes(t))); } catch { /* observer error */ }
+    this.routeProgress.bounced = bounced.length;
     return bounced.length > 0 && bounced.length === targets.length;
+  }
+
+  /** t-673 (D2a/D4): tell a message's sender it did not arrive, with the original
+   *  body preserved. Falls back to god when the sender has no inbox (mirrors
+   *  bounceUnavailable's fallback). Never throws — a failed notification must not
+   *  mask the failure that triggered it. */
+  private notifySender(msg: HiveMessage, reason: string, body: string): void {
+    try {
+      const reg = this.registry();
+      const godId = reg.godId ?? 'god';
+      const bounce = this.normalize({
+        to: msg.from,
+        act: 'inform',
+        in_reply_to: msg.id,
+        conversation: msg.conversation,
+        subject: `[undelivered — ${reason}] ${msg.subject}`,
+        body
+      }, 'harness');
+      if (!this.deliver(bounce, msg.from)) this.deliver(bounce, godId);
+      this.appendLog({ kind: 'sender-notified', reason, from: msg.from, id: msg.id });
+    } catch { /* the drop log already records the failure; notification is best-effort */ }
   }
 
   /** t-620a: who is not accepting work right now, resolved in main (index.ts wires the
@@ -2168,22 +2252,170 @@ export class HiveManager {
       for (const f of readdirSync(outbox)) {
         if (!f.endsWith('.json')) continue;
         const full = join(outbox, f);
+        this.routeProgress = { delivered: 0, bounced: 0 }; // t-673: this file's progress, read in catch
+        let msg: HiveMessage | null = null;
         try {
           const partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>;
-          const msg = this.normalize(partial, id);
+          msg = this.normalize(partial, id);
           msg.from = id; // sender is authoritative — the owning directory
           const bouncedAll = this.routeMessage(msg);
           // archive, don't reprocess; t-620a: a dispatch nobody could accept is kept as bounced-*
           renameSync(full, join(outbox, '.sent', bouncedAll ? `bounced-${f}` : f));
           routed++;
-        } catch {
-          // malformed file — quarantine so we don't spin on it
-          try { renameSync(full, join(outbox, '.sent', `bad-${f}`)); } catch { /* noop */ }
+        } catch (e) {
+          // t-673 (D4): the old bare catch renamed the file to bad-* with NO record —
+          // the only delivery failure that left no trace anywhere (t-666 §5: a
+          // transient fs hiccup inside deliver() vanished an innocent message).
+          // Now: bind the error, log it, tell the sender, and retry the transient
+          // class ONCE — but only when nobody has been delivered to yet, so a
+          // retry can never duplicate mail (god's t-673 reservation).
+          const code = (e as NodeJS.ErrnoException | null)?.code ?? '';
+          const nothingDelivered = this.routeProgress.delivered === 0;
+          const transient = this.transientErrorCodes.has(code);
+          if (msg && transient && nothingDelivered) {
+            try {
+              this.routeMessage(msg); // re-run: progress was reset at its top
+              renameSync(full, join(outbox, '.sent', f));
+              routed++;
+              this.appendLog({ kind: 'route-retry-ok', file: f, agentId: id, id: msg.id, code });
+              continue;
+            } catch (e2) {
+              this.logQuarantine(f, id, e2, msg, false);
+              this.quarantineFile(full, outbox, f);
+              continue;
+            }
+          }
+          this.logQuarantine(f, id, e, msg, !nothingDelivered);
+          if (msg && nothingDelivered) {
+            // The sender — not just the log — learns in one turn instead of never.
+            this.notifySender(msg, 'quarantined — routing failed', `Your message to ${msg.to} could NOT be routed (${String((e as Error)?.message ?? e)}). It is preserved at ${join(outbox, '.sent', `bad-${f}`)} — nothing was lost. Re-send after the error is understood.\n\n--- original body ---\n${msg.body}`);
+          }
+          this.quarantineFile(full, outbox, f);
         }
       }
     }
-    if (routed > 0) this.commit(`hive: routed ${routed} message(s)`);
+    if (routed > 0) { this.routerStats.routed += routed; this.commit(`hive: routed ${routed} message(s)`); }
+    this.scanInboxes(agentsDir); // t-673 (D2b/T-A/T2-D): staleness, cursor poison, shown-unhandled
+    this.sweepStrays(agentsDir); // t-673 (D1): messages loose in agents/, outside any outbox
+    this.routerTick();           // t-673: heartbeat — log silence IS the alarm
     return routed;
+  }
+
+  /** t-673 (D4): one quarantine line per file (the failure that used to write
+   *  nothing now writes something, throttled so a wedged file cannot spam). */
+  private logQuarantine(file: string, agentId: string, e: unknown, msg: HiveMessage | null, delivered: boolean): void {
+    if (this.quarantineLogged.has(file)) return;
+    this.quarantineLogged.add(file);
+    this.appendLog({
+      kind: 'quarantine', file, agentId, delivered,
+      to: msg?.to ?? null, id: msg?.id ?? null,
+      error: String((e as Error)?.message ?? e)
+    });
+  }
+
+  /** t-673 (D4): move the failed file to bad-* so the next tick cannot reprocess
+   *  (and possibly re-deliver) it. Evidence is never deleted. */
+  private quarantineFile(full: string, outbox: string, f: string): void {
+    try { renameSync(full, join(outbox, '.sent', `bad-${f}`)); } catch { /* next tick retries the move; delivered>0 guards duplication */ }
+  }
+
+  /** t-673 (D1): a message written loose into agents/ (wrong path, crashed tool,
+   *  null `from`) is outside every outbox, so routeOnce never saw it — the t-634
+   *  correction sat undeivered for a day. Find, log, bounce to god, quarantine
+   *  (never delete). */
+  private sweepStrays(agentsDir: string): void {
+    try {
+      const root = this.root()!;
+      const godId = this.registry().godId ?? 'god';
+      const strays = readdirSync(agentsDir).filter((f) => f.endsWith('.json'));
+      if (!strays.length) return;
+      mkdirSync(join(agentsDir, '.stray'), { recursive: true });
+      for (const f of strays) {
+        const full = join(agentsDir, f);
+        let partial: Partial<HiveMessage> | null = null;
+        try { partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>; } catch { /* unparseable stray — still quarantine + log */ }
+        this.appendLog({ kind: 'stray', file: f, to: partial?.to ?? null, subject: partial?.subject ?? null });
+        if (partial) {
+          const recovered = this.normalize(partial, 'unknown-sender');
+          this.deliver({
+            ...recovered,
+            to: godId,
+            subject: `[stray — message found loose in agents/, not in any outbox; quarantined to agents/.stray/] ${recovered.subject}`
+          }, godId);
+        }
+        const dest = join(agentsDir, '.stray', f);
+        try { renameSync(full, dest); } catch { try { renameSync(full, join(agentsDir, '.stray', `${stamp()}-${f}`)); } catch { /* leave in place; next tick retries */ } }
+      }
+    } catch { /* the next tick retries; routing proper is unaffected */ }
+  }
+
+  /** t-673 (D2b/T-A/T2-D): one cheap pass over every agent dir, piggybacked on the
+   *  router tick that already runs every 1.5s. Emits a log line per finding; every
+   *  finding is re-derivable by hand (ls + cat against cursor.json), so the scans
+   *  are self-auditing — a finding they miss is visible to anyone who looks. */
+  private scanInboxes(agentsDir: string): void {
+    try {
+      const reg = this.registry();
+      const now = Date.now();
+      for (const id of readdirSync(agentsDir)) {
+        const dir = join(agentsDir, id);
+        if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
+        const meta = reg.agents[id];
+        if (meta?.archived) continue; // archived inboxes are dead by definition; T-B guards the send side
+        // T-A: a poisoned cursor (non-timestamp lastProcessed) silently blinds the
+        // Stop-drain filter's string comparison forever (angela's
+        // "god-broadcast-selftest-ban", t-666 §6.1). Reset it — messages are not
+        // discarded by a reset; they remain in inbox/.
+        try {
+          const cursorPath = join(dir, 'cursor.json');
+          if (existsSync(cursorPath)) {
+            const cursor = this.readJson<{ lastProcessed: string | null }>(cursorPath, { lastProcessed: null });
+            const lp = cursor.lastProcessed;
+            if (lp !== null && !/^\d{4}-\d{2}-\d{2}T/.test(lp)) {
+              this.appendLog({ kind: 'cursor-poisoned', agentId: id, lastProcessed: lp });
+              this.atomicWriteJson(cursorPath, { lastProcessed: null });
+            }
+          }
+        } catch { /* next tick */ }
+        // D2b: age of the oldest unprocessed inbox file. A count (fleet.json's
+        // inboxBacklog) cannot distinguish 30 seconds from 12 hours — the exact
+        // failure that hid Kevin's land request for 11h47m. Age can.
+        let inboxFiles: string[] = [];
+        try { inboxFiles = readdirSync(join(dir, 'inbox')).filter((f) => f.endsWith('.json')); } catch { continue; }
+        if (!inboxFiles.length) continue;
+        let oldest: { f: string; mtime: number } | null = null;
+        for (const f of inboxFiles) {
+          const m = statSync(join(dir, 'inbox', f), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+          if (!oldest || m < oldest.mtime) oldest = { f, mtime: m };
+          // T2-D: a file at or below the cursor was SHOWN to the agent once and
+          // never handled — the cursor advanced on show, not on act, so it will
+          // never be shown again (t-666 §6.3 T2, reproduced in a tmp hive).
+          try {
+            const cursor = this.readJson<{ lastProcessed: string | null }>(join(dir, 'cursor.json'), { lastProcessed: null });
+            const lp = cursor.lastProcessed;
+            if (lp && f.replace(/\.json$/, '') <= lp && !this.shownUnhandledLogged.has(`${id}/${f}`)) {
+              this.shownUnhandledLogged.add(`${id}/${f}`);
+              this.appendLog({ kind: 'shown-unhandled', agentId: id, file: f, lastProcessed: lp });
+            }
+          } catch { /* next tick */ }
+        }
+        if (oldest && now - oldest.mtime > this.inboxStaleMs && !this.staleLogged.has(`${id}/${oldest.f}`)) {
+          this.staleLogged.add(`${id}/${oldest.f}`);
+          this.routerStats.stale++;
+          this.appendLog({ kind: 'inbox-stale', agentId: id, file: oldest.f, ageMin: Math.round((now - oldest.mtime) / 60000) });
+        }
+      }
+    } catch { /* the next tick retries */ }
+  }
+
+  /** t-673: the bus's own liveness, as a first-class log citizen. A router that
+   *  dies also kills every detector above; this line turns that into the one
+   *  thing a standup can see by tailing log.jsonl: silence. */
+  private routerTick(): void {
+    const now = Date.now();
+    if (this.lastRouterTickAt !== 0 && now - this.lastRouterTickAt < this.routerHeartbeatMs) return;
+    this.lastRouterTickAt = now;
+    this.appendLog({ kind: 'router-tick', ...this.routerStats });
   }
 
   // — read helpers (for IPC / UI) —
