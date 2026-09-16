@@ -343,6 +343,33 @@ test('b2: one agent\'s failure must not gate a DIFFERENT agent', async () => {
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
+test('b4: a RESTART re-attempts exactly ONCE per agent, then re-gates (stanley probe P1)', async () => {
+  // lastAbort lives on the instance, so a new MemoryReflector has no memory of the failure.
+  // I justified that by analogy to t-637's notifier; the analogy is WEAKER here, because a
+  // config file can be fixed while the app is down and a memory.md cannot — the extra call
+  // mostly re-buys an identical failure. Stanley measured the cost as bounded (one call per
+  // agent per restart) and the log carries 36 app-start events, so it is a recurring cost
+  // rather than a theoretical one. Pinned so the bound is a property, not a hope.
+  const { home } = setupHome();
+  try {
+    let calls = 0;
+    const Reflect = loadReflect(async () => { calls++; throw new Error('no parseable JSON'); });
+    const mk = () => new Reflect.MemoryReflector(() => home, () => 'claude', () => ({}), () => settings(), () => {});
+
+    const first = mk();
+    await first.reflectNow();
+    await first.reflectNow();
+    assert.equal(calls, 1, 'within one process, the failure is bought once');
+
+    const afterRestart = mk();                 // a fresh instance = an app restart
+    await afterRestart.reflectNow();
+    assert.equal(calls, 2, 'a restart re-attempts once — fail-open, by design');
+    await afterRestart.reflectNow();
+    await afterRestart.reflectNow();
+    assert.equal(calls, 2, 'and then re-gates: ONE extra call per restart, never a storm');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
 // ── NEGATIVE CONTROL: prove these tests can fail ─────────────────────────────
 
 test('a9 NEGATIVE CONTROL: with the gate line deleted, the unchanged file IS re-attempted', async () => {
