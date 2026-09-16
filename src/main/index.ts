@@ -28,7 +28,7 @@ import {
 } from 'node:fs';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { request as httpsRequest } from 'node:https';
 import { PtyManager, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, isSafeCommandName, claudeNpmPackageOf } from './shellEnv';
@@ -36,8 +36,12 @@ import { initAutoUpdater, abortPendingRestart } from './updater';
 import { RealtimeFloorWatcher } from './realtimeFloorWatcher';
 import {
   readConfig, writeConfig, setAgentTokenCap, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted,
-  modelForRole, OPS_STANDUP_MISSION, HEARTBEAT_MISSION, COMPACT_MAINTENANCE_MISSION, type HarnessConfig, type ScheduledMission
+  modelForRole, OPS_STANDUP_MISSION, HEARTBEAT_MISSION, COMPACT_MAINTENANCE_MISSION, type HarnessConfig, type ScheduledMission,
+  type TeamsConfig
 } from './config';
+import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlink';
+import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, type Announce as TeamAnnounce } from './teamlink/discovery';
+import { startPairingServer, type PairingRecord as TeamPairingRecord } from './teamlink/gateway';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
 import { setCredentialRefusalLog } from './fs';
@@ -4636,6 +4640,83 @@ hive.setRoutedObserver((msg, targets) => { closingTime.onRouted(msg, targets); u
 hive.setAvailabilityProvider((id) => resolveAvailability(availability.marksFor(id), !!hive.registry().agents[id]?.onHold));
 ipcMain.handle('app:startClosingTime', () => closingTime.start());
 ipcMain.handle('app:cancelClosingTime', () => closingTime.cancel());
+
+// ─── LAN Teams (t-629c, Phase 1) ─────────────────────────────────────────────
+// hive/research/munder-difflin/t631-lan-teams-architecture.md. §0.11: CORE never imports this
+// tree's discovery/gateway wiring on its own initiative — this block is the one place that
+// decides whether any of it runs, gated on `teams.enabled` alone. When it is false nothing
+// below this line executes: no key is generated, no teams.json is written, no socket opens
+// (the "layer OFF ⇒ zero listeners, zero files written" contract, D13 tier 1).
+let teamLink: TeamLink | null = null;
+let teamDiscovery: Discovery | null = null;
+let teamPairingServer: { close(): void } | null = null;
+
+function stopTeamLink(): void {
+  teamDiscovery?.stop(); teamDiscovery = null;
+  teamPairingServer?.close(); teamPairingServer = null;
+  teamLink = null;
+}
+
+function startTeamLink(teams: TeamsConfig | undefined): void {
+  stopTeamLink(); // idempotent: a config re-save re-derives from scratch, never layers state
+  if (!teams?.enabled) return;
+
+  const link = new TeamLink({
+    hiveRoot: () => hive.root(),
+    userDataDir: () => app.getPath('userData'),
+    hostName: hostname(),
+    mspcVersion: app.getVersion(),
+    capabilities: []
+  });
+  teamLink = link;
+  const self = link.ensureSelf(); // generates the ed25519 key + team_id on first run only
+  const port = teams.port ?? TEAM_DEFAULT_PORT;
+  const os: 'linux' | 'win' = process.platform === 'win32' ? 'win' : 'linux';
+
+  if (teams.discovery) {
+    const discovery = new Discovery({
+      selfFacts: () => ({ team_id: self.team_id, fingerprint: self.fingerprint, team_protocol: self.team_protocol }),
+      currentCodename: () => link.currentCodename(),
+      os,
+      port,
+      staticPeers: (teams.staticPeers ?? []).map((p) => ({ host: p.host, port: p.port })),
+      onCandidate: (a: TeamAnnounce, addr: string) => {
+        // Phase 1: discovery surfaces candidates for the (Phase-1) TEAMS UI to list with
+        // [Trust]/[Ignore]; nothing here trusts or persists anything on its own (D4/D5).
+        hive.appendLog({ kind: 'team-candidate', team_id: a.team_id, codename: a.codename, addr });
+      },
+      onSpoofWarning: (a: TeamAnnounce, addr: string, knownFingerprint: string) => {
+        console.error('[teamlink] spoofed announce refused (known address, different fingerprint):', addr, 'expected', knownFingerprint, 'got', a.fingerprint);
+        hive.appendLog({ kind: 'team-spoof-refused', team_id: a.team_id, addr, knownFingerprint });
+      }
+    });
+    discovery.start();
+    teamDiscovery = discovery;
+  }
+
+  // Pairing (server half) is part of the base layer, not a separate toggle — a static-address
+  // pairing needs no discovery running at all (D4). Never pins trust by itself (D5).
+  teamPairingServer = startPairingServer({
+    port,
+    buildOwnRecord: () => ({
+      team_id: self.team_id, team_name: self.team_name, host_name: self.host_name,
+      mspc_version: self.mspc_version, team_protocol: self.team_protocol,
+      capabilities: self.capabilities, role: self.role, pubkey: self.pubkey, fingerprint: self.fingerprint
+    }),
+    sign: (canonical) => {
+      const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
+      return signCanonical(privateKeyPem, canonical);
+    },
+    onCandidate: (record: TeamPairingRecord, addr: string) => {
+      // Surfaced for the operator's both-screens confirmation (D5) — the (Phase-1) UI holds
+      // this as PENDING; only an explicit Settings IPC confirm pins it into teams.json.
+      hive.appendLog({ kind: 'team-pairing-request', team_id: record.team_id, addr });
+    }
+  });
+}
+
+onConfigWritten((next) => startTeamLink(next.teams));
+startTeamLink(readConfig().teams);
 
 // ─── IPC: full reset (wipe data + config, relaunch into onboarding) ──────────
 ipcMain.handle('app:resetAll', () => {

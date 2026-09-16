@@ -1,0 +1,146 @@
+/**
+ * t-629c Phase 1 — team identity core (D2, D3, D5). Pure in the availability.ts sense: no
+ * electron import, so it is unit-testable without a running app — every fs/crypto touch is a
+ * plain node builtin, and every external fact (hive root, userData dir, host name, app version)
+ * arrives through TeamLinkDeps rather than a direct `app.getPath(...)` call.
+ *
+ * Identity is the ed25519 keypair + the persistent `team_id` UUID (D3/D5) — never the IP or
+ * hostname, which are only ever hints (D3 "identity ≠ network"). The key never leaves
+ * `<userData>/team-key` and is never written into the hive or any payload (D2).
+ */
+
+import { generateKeyPairSync, createHash, sign as cryptoSign, verify as cryptoVerify, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { readTeamsStore, writeTeamsStore, type TeamRecord } from './store';
+import { effectiveCodename } from './naming';
+
+/** `v` in the announce/pairing schema (D4/D6) — bumps only on a breaking wire change. */
+export const TEAM_PROTOCOL = 1;
+
+export interface TeamKeyPaths { priv: string; pub: string; }
+
+export function teamKeyPaths(userDataDir: string): TeamKeyPaths {
+  return { priv: join(userDataDir, 'team-key'), pub: join(userDataDir, 'team-key.pub') };
+}
+
+/** ed25519 team identity key, generated once and reused forever after (D3/D5). Node's own
+ *  `crypto.generateKeyPairSync` — no ssh-keygen shell-out, no OpenSSL dependency, and it works
+ *  identically on the Linux and Windows targets (the announce's `os` field covers both). */
+export function loadOrCreateTeamKey(userDataDir: string): { privateKeyPem: string; publicKeyPem: string } {
+  const { priv, pub } = teamKeyPaths(userDataDir);
+  if (existsSync(priv) && existsSync(pub)) {
+    return { privateKeyPem: readFileSync(priv, 'utf8'), publicKeyPem: readFileSync(pub, 'utf8') };
+  }
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+  const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }) as string;
+  mkdirSync(userDataDir, { recursive: true });
+  writeFileSync(priv, privateKeyPem, { mode: 0o600 });
+  try { chmodSync(priv, 0o600); } catch { /* best effort on platforms without POSIX modes */ }
+  writeFileSync(pub, publicKeyPem, 'utf8');
+  return { privateKeyPem, publicKeyPem };
+}
+
+function publicKeyPemToDer(pem: string): Buffer {
+  const body = pem.replace(/-----BEGIN PUBLIC KEY-----/, '').replace(/-----END PUBLIC KEY-----/, '').replace(/\s+/g, '');
+  return Buffer.from(body, 'base64');
+}
+
+/** SHA-256 of the raw SPKI DER, hex — the team's fingerprint (D3), stable regardless of the
+ *  PEM's own line-wrapping/whitespace. */
+export function fingerprintOf(publicKeyPem: string): string {
+  return createHash('sha256').update(publicKeyPemToDer(publicKeyPem)).digest('hex');
+}
+
+/** ed25519 is PureEdDSA — Node requires `null` as the digest algorithm for it (it hashes
+ *  internally); passing anything else throws. */
+export function signCanonical(privateKeyPem: string, canonical: string): string {
+  return cryptoSign(null, Buffer.from(canonical, 'utf8'), privateKeyPem).toString('base64');
+}
+
+export function verifyCanonical(publicKeyPem: string, canonical: string, sigB64: string): boolean {
+  try {
+    return cryptoVerify(null, Buffer.from(canonical, 'utf8'), publicKeyPem, Buffer.from(sigB64, 'base64'));
+  } catch {
+    return false;
+  }
+}
+
+export interface TeamLinkDeps {
+  /** null when the hive is locked out (hive.ts's root()) — identity still generates and
+   *  lives in memory, but nothing persists until a root exists. */
+  hiveRoot: () => string | null;
+  userDataDir: () => string;
+  hostName: string;
+  mspcVersion: string;
+  capabilities: string[];
+}
+
+/** The team identity + self-record core. One instance per running app. */
+export class TeamLink {
+  constructor(private deps: TeamLinkDeps) {}
+
+  /** Idempotent: the first call generates the key + team_id and persists them (when a hive
+   *  root exists); every later call — this run or a future restart — returns the SAME record
+   *  (identity stable across restarts, D13 tier 1). */
+  ensureSelf(): TeamRecord {
+    const root = this.deps.hiveRoot();
+    const existing = root ? readTeamsStore(root) : null;
+    if (existing?.self) return existing.self;
+
+    const { publicKeyPem } = loadOrCreateTeamKey(this.deps.userDataDir());
+    const self: TeamRecord = {
+      team_id: randomUUID(),
+      host_name: this.deps.hostName,
+      mspc_version: this.deps.mspcVersion,
+      team_protocol: TEAM_PROTOCOL,
+      capabilities: this.deps.capabilities,
+      role: 'normal',
+      pubkey: publicKeyPem,
+      fingerprint: fingerprintOf(publicKeyPem),
+      addresses: []
+    };
+    if (root) writeTeamsStore(root, { self, peers: existing?.peers ?? {} });
+    return self;
+  }
+
+  /** The codename actually shown/announced right now (Addendum §3: "derive at read time"). */
+  currentCodename(): string {
+    const self = this.ensureSelf();
+    return effectiveCodename(self.team_id, self.codename);
+  }
+
+  /** Rename (Settings → Teams, single-writer IPC): writes ONLY `codename`. team_id, fingerprint,
+   *  pubkey and every peer's trust state are untouched (Addendum §3) — a rename cannot re-pair
+   *  or un-pair anything, it just changes a display label. */
+  renameCodename(next: string): TeamRecord {
+    return this.patchSelf((self) => ({ ...self, codename: next.trim() }));
+  }
+
+  /** "Reset to default" (Addendum §3): clears the stored override so the derived name (naming.ts)
+   *  returns on the next read. Identity stays byte-identical. */
+  resetCodename(): TeamRecord {
+    return this.patchSelf((self) => {
+      const { codename: _drop, ...rest } = self;
+      return rest;
+    });
+  }
+
+  /** Operator-chosen team/office name (D3) — disclosed to peers only after pairing, never in
+   *  the pre-trust announce (Addendum §1). */
+  renameTeam(next: string): TeamRecord {
+    return this.patchSelf((self) => ({ ...self, team_name: next.trim() }));
+  }
+
+  private patchSelf(patch: (self: TeamRecord) => TeamRecord): TeamRecord {
+    const root = this.deps.hiveRoot();
+    const self = this.ensureSelf();
+    const updated = patch(self);
+    if (root) {
+      const store = readTeamsStore(root) ?? { self: updated, peers: {} };
+      writeTeamsStore(root, { ...store, self: updated });
+    }
+    return updated;
+  }
+}

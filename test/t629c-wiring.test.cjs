@@ -1,0 +1,97 @@
+// t-629c Phase 1: config defaults (every teams.* capability OFF, §0.1) and a source-pin proving
+// index.ts's startTeamLink() checks `teams.enabled` BEFORE any key generation, socket, or
+// server call — the "layer OFF ⇒ zero listeners, zero files written" contract (D13 tier 1,
+// §0.11). index.ts itself can't run under node:test (it's a full Electron entry point with
+// app-level side effects at module load), so this is a source-text assertion, the same pattern
+// t-620b used for disconnectOrphanedAgents/migrateTransientRoles ordering.
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+
+test('DEFAULT_TEAMS_CONFIG: every capability starts OFF (§0.1)', () => {
+  const loadTs = require('./load-ts.cjs');
+  const C = loadTs('src/main/config.ts');
+  const d = C.DEFAULT_TEAMS_CONFIG;
+  for (const key of [
+    'enabled', 'discovery', 'peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoReturn',
+    'artifactTransfer', 'codeTransfer', 'crossTeamAudit', 'sharedCodeValidation', 'orchestrator',
+    'selfDevelopment', 'autoUpdateCycles', 'emergencyStop'
+  ]) {
+    assert.equal(d[key], false, `teams.${key} must default to false`);
+  }
+});
+
+test('readConfig deep-fills a partially-persisted teams object (a patch that only touched `enabled`)', () => {
+  const os = require('node:os');
+  const loadTs = require('./load-ts.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-t629c-cfg-'));
+  const before = process.env.CTH_TEST_CONFIG_DIR;
+  process.env.CTH_TEST_CONFIG_DIR = dir;
+  try {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ teams: { enabled: true } }), 'utf8');
+    const C = loadTs('src/main/config.ts');
+    const cfg = C.readConfig();
+    assert.equal(cfg.teams.enabled, true);
+    assert.equal(cfg.teams.discovery, false, 'an absent sibling toggle must read as false, not undefined');
+    assert.equal(cfg.teams.peerComm, false);
+  } finally {
+    if (before === undefined) delete process.env.CTH_TEST_CONFIG_DIR; else process.env.CTH_TEST_CONFIG_DIR = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeConfig: a patch touching only ONE teams toggle never drops its siblings from the persisted file', () => {
+  const os = require('node:os');
+  const loadTs = require('./load-ts.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-t629c-cfg2-'));
+  const before = process.env.CTH_TEST_CONFIG_DIR;
+  process.env.CTH_TEST_CONFIG_DIR = dir;
+  try {
+    const C = loadTs('src/main/config.ts');
+    C.writeConfig({ teams: { ...C.DEFAULT_TEAMS_CONFIG, enabled: true, discovery: true } });
+    C.writeConfig({ teams: { enabled: false } }); // a patch that only names ONE toggle
+    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+    assert.equal(onDisk.teams.enabled, false);
+    assert.equal(onDisk.teams.discovery, true, 'discovery must survive an unrelated patch to enabled');
+  } finally {
+    if (before === undefined) delete process.env.CTH_TEST_CONFIG_DIR; else process.env.CTH_TEST_CONFIG_DIR = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('index.ts: startTeamLink checks teams.enabled before ensureSelf/Discovery/startPairingServer', () => {
+  const src = read('src/main/index.ts');
+  const fnStart = src.indexOf('function startTeamLink(');
+  assert.ok(fnStart !== -1, 'startTeamLink must exist in index.ts');
+  const fnEnd = src.indexOf('\nfunction ', fnStart + 1);
+  const body = src.slice(fnStart, fnEnd === -1 ? undefined : fnEnd);
+
+  const guardIdx = body.indexOf('if (!teams?.enabled) return;');
+  assert.ok(guardIdx !== -1, 'the enabled guard must be present, worded exactly (a looser check risks a silent gap)');
+
+  for (const call of ['ensureSelf(', 'new Discovery(', 'startPairingServer(']) {
+    const callIdx = body.indexOf(call);
+    assert.ok(callIdx !== -1, `${call} must be called somewhere in startTeamLink`);
+    assert.ok(guardIdx < callIdx, `${call} must come AFTER the enabled guard, not before`);
+  }
+});
+
+test('index.ts: startTeamLink is wired to onConfigWritten (live toggle, no restart required) and called once at boot', () => {
+  const src = read('src/main/index.ts');
+  assert.match(src, /onConfigWritten\(\(next\) => startTeamLink\(next\.teams\)\);/);
+  assert.match(src, /startTeamLink\(readConfig\(\)\.teams\);/);
+});
+
+test('index.ts: stopTeamLink tears down discovery and the pairing server (idempotent restart-from-scratch on every config save)', () => {
+  const src = read('src/main/index.ts');
+  const fnStart = src.indexOf('function stopTeamLink(');
+  const fnEnd = src.indexOf('\nfunction ', fnStart + 1);
+  const body = src.slice(fnStart, fnEnd);
+  assert.match(body, /teamDiscovery\?\.stop\(\)/);
+  assert.match(body, /teamPairingServer\?\.close\(\)/);
+});

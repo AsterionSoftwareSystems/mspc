@@ -461,7 +461,55 @@ export interface HarnessConfig {
    *  key falls back to DEFAULT_PROVIDER_PLANS (Nicolás's plans). Plan ids only —
    *  writeConfig drops anything else. */
   providerPlans?: Record<string, string>;
+
+  // ─── LAN Teams (t-629c, Phase 1) ────────────────────────────────────────────
+  /** hive/research/munder-difflin/t631-lan-teams-architecture.md. One optional module tree
+   *  behind `teams.enabled` (default OFF, §0.11) — the app never writes any of these fields
+   *  itself; only the Settings IPC does (§0.1's single-writer rule). */
+  teams?: TeamsConfig;
 }
+
+/** §0.1: one toggle per capability, each gating its own entry point before any side effect.
+ *  Phase 1 only wires `enabled` and `discovery`; the rest exist now so a later phase never
+ *  needs a config migration to add them — an operator who never touches Settings → Teams
+ *  gets every one of them OFF via DEFAULTS below. */
+export interface TeamsConfig {
+  enabled: boolean;
+  discovery: boolean;
+  peerComm: boolean;
+  remoteTaskOut: boolean;
+  remoteTaskIn: boolean;
+  autoReturn: boolean;
+  artifactTransfer: boolean;
+  codeTransfer: boolean;
+  crossTeamAudit: boolean;
+  sharedCodeValidation: boolean;
+  orchestrator: boolean;
+  selfDevelopment: boolean;
+  autoUpdateCycles: boolean;
+  emergencyStop: boolean;
+  /** UDP+TCP port for multicast announce and the pairing server (D4). Default 53318. */
+  port?: number;
+  /** Operator-pinned `name + host + port` entries, used when multicast is filtered (D4). */
+  staticPeers?: { name: string; host: string; port: number }[];
+}
+
+export const DEFAULT_TEAMS_CONFIG: TeamsConfig = {
+  enabled: false,
+  discovery: false,
+  peerComm: false,
+  remoteTaskOut: false,
+  remoteTaskIn: false,
+  autoReturn: false,
+  artifactTransfer: false,
+  codeTransfer: false,
+  crossTeamAudit: false,
+  sharedCodeValidation: false,
+  orchestrator: false,
+  selfDevelopment: false,
+  autoUpdateCycles: false,
+  emergencyStop: false
+};
 
 const DEFAULTS: HarnessConfig = {
   onboardingComplete: false,
@@ -545,7 +593,10 @@ const DEFAULTS: HarnessConfig = {
   // v0.3.4 fix: default OFF, matching the field's own documentation ("Default
   // OFF / dark until enabled") — the true default contradicted it. Existing
   // installs keep their persisted value.
-  knowledgeGraph: { enabled: false }
+  knowledgeGraph: { enabled: false },
+  // LAN Teams (t-629c) — every capability starts OFF; enabling the master switch alone still
+  // leaves every other capability dark (§0.1: each gate is independent, none implies another).
+  teams: DEFAULT_TEAMS_CONFIG
 };
 
 function configPath(): string {
@@ -611,7 +662,11 @@ function withTriggerDefaults(cfg: HarnessConfig): HarnessConfig {
     orgTrigger: { ...DEFAULT_ORG_TRIGGER, ...cfg.orgTrigger },
     webhookTriggers: Array.isArray(cfg.webhookTriggers)
       ? cfg.webhookTriggers.map((t) => ({ ...t }))
-      : []
+      : [],
+    // t-629c: same one-level-merge problem — a persisted `teams` object missing a toggle
+    // (an older build, or a patch that only touched `enabled`) must not read that toggle as
+    // `undefined`; every capability gate needs a real boolean to compare against (§0.1).
+    teams: { ...DEFAULT_TEAMS_CONFIG, ...cfg.teams }
   };
 }
 
@@ -821,6 +876,11 @@ export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
   if (patch.circuitBreaker && 'windowTripPercent' in patch.circuitBreaker) {
     next.circuitBreaker = { ...patch.circuitBreaker, windowTripPercent: clampWindowTripPercent(patch.circuitBreaker.windowTripPercent) };
   }
+  // t-629c: `{...current, ...patch}` above is one level deep, so a patch that only flips ONE
+  // toggle (`{teams: {enabled: true}}`) would otherwise REPLACE the whole teams object and
+  // silently drop every sibling toggle from the persisted file (readConfig's deep-fill masks
+  // this on the next read, but the file on disk would still lie about what was explicitly set).
+  if (patch.teams) next.teams = { ...DEFAULT_TEAMS_CONFIG, ...current.teams, ...patch.teams };
   // GOD ELIGIBILITY, at the boundary — not in the pickers, which is where it was.
   // `isGodEligible` used to have exactly one consumer (modelProvidersForAgent, the
   // per-agent MODEL dropdown) while all three places that actually CHOOSE a god
