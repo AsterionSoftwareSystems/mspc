@@ -174,15 +174,18 @@ test('S2: the "live · pty {ptyId}" label + its pulsing dot are gated behind !pr
   assert.ok(gate > 0 && gate < label && label < zoomRow, 'dot+label live inside {!pro && ( … )} before the zoom row');
 });
 
-test('S2/S1: the docked WORKER terminal hides its toolbar entirely (embedded && pro && !fullscreen && !toolbarAtFoot → null), so it runs flush to the composer', () => {
-  assert.match(PTV, /const toolbar = \(embedded && pro && !fullscreen && !toolbarAtFoot\) \? null : \(/);
+test('S2/S1 + t-644: every DOCKED Pro terminal hides its toolbar entirely (embedded && pro && !fullscreen → null), so it runs flush to the composer', () => {
+  // t-644 dropped `&& !toolbarAtFoot`: the god command-center used to be excluded from this hide so it
+  // could keep the − {px} + at its foot, but that zoom now lives on the page’s own header row, and under
+  // Pro the bar held nothing else (the live·pty label is Office/Chill only). So the page loses the row.
+  assert.match(PTV, /const toolbar = \(embedded && pro && !fullscreen\) \? null : \(/);
   // NEGATIVE CONTROL: the dashed-border bar (with the live·pty strip) still
   // exists for the OTHER contexts — Office, god command-center, Pro fullscreen.
   assert.ok(PTV.includes("borderBottom: '1px dashed var(--cth-ink-300)'"), 'the toolbar still exists for non-docked-worker contexts');
 });
 
-test('S2: Pro FULLSCREEN / god command-center keep the − {px} + zoom in the terminal toolbar (toolbarAtFoot excluded from the hide), and the 4 hover buttons stay', () => {
-  assert.match(PTV, /\(embedded && pro && !fullscreen && !toolbarAtFoot\)/);
+test('S2 + t-644: Pro FULLSCREEN and Office keep the − {px} + zoom in the terminal toolbar (the god command-center’s moved to its header row), and the 4 hover buttons stay', () => {
+  assert.match(PTV, /\(embedded && pro && !fullscreen\)/);
   for (const h of ['onClick={() => zoom(-1)}', 'onClick={resetZoom}', 'onClick={() => zoom(1)}']) {
     assert.ok(PTV.includes(h), `terminal-toolbar zoom present: ${h}`);
   }
@@ -205,7 +208,7 @@ test('S2: the zoom control moved INTO the Pro composer control row, before files
 test('S2: only AgentDetailPanel (docked worker) passes zoomInline; god command-center and FullscreenTerminal keep the toolbar zoom (no duplicate)', () => {
   assert.match(PANEL, /zoomInline=\{skin === 'professional'\}/);
   assert.ok(!read('src/renderer/src/components/CommandCenterPanel.tsx').includes('zoomInline'),
-    'god keeps its foot-toolbar zoom (toolbarAtFoot), so its composer must not add one');
+    't-644: god’s zoom is on its own header row now, so its composer still must not add one');
   assert.ok(!read('src/renderer/src/components/FullscreenTerminal.tsx').includes('zoomInline'),
     'fullscreen keeps its terminal-toolbar zoom, so its composer must not add one');
 });

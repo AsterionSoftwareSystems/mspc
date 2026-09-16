@@ -368,7 +368,7 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
   // this off the god command-center and Pro fullscreen (both request a foot
   // toolbar and keep the − {px} + there); Office (its head bar) keeps it too — so
   // zoom stays reachable in every context and no duplicate ever renders.
-  const toolbar = (embedded && pro && !fullscreen && !toolbarAtFoot) ? null : (
+  const toolbar = (embedded && pro && !fullscreen) ? null : (
         <div style={toolbarAtFoot ? {
           display: 'flex', alignItems: 'center', gap: 6,
           fontFamily: 'var(--cth-font-ui)',

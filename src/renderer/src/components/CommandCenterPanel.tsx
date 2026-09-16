@@ -54,6 +54,17 @@ import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
 import { useAppSkin } from '@/design/skin';
 import { osVariant } from '@/i18n/platformCopy';
+// t-644: the terminal’s zoom now lives on this page’s header row, so the panel reads and writes the
+// same font size the terminal itself does (one source of truth: composer, terminal and this control
+// all scale together). Plain .ts module, no xterm pulled in.
+import {
+  DEFAULT_TERMINAL_FONT_SIZE,
+  MAX_TERMINAL_FONT_SIZE,
+  MIN_TERMINAL_FONT_SIZE,
+  getTerminalFontSize,
+  setTerminalFontSize,
+  useTerminalFontSize
+} from './terminalFontSize';
 
 /** Michael's control surface. Shown instead of the plain terminal/files panel
  *  when the god agent is selected: terminal + queue, the floor roster (with
@@ -247,6 +258,80 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // joined the flowing set in t-582b (its own t-566 header is a ProPageHeader now, cohesive with the rest).
   const pageFlows = skin === 'professional' && (tab === 'triggers' || tab === 'tasks' || NON_AGENT_TABS.includes(tab));
 
+  // t-644 (Nicolás): the Inbox/Terminal pair is defined ONCE here and mounted TWICE - on the terminal
+  // view's header row (where t-641 put it) and, through ProPageHeader's own children slot, on the Inbox
+  // screen's existing header. The Inbox tab sets noAgentStrip, so the header row below is not rendered
+  // there at all; without this the sidebar rail was the only way back from Inbox, which was half of what
+  // he asked for. NEITHER mount adds a row: both ride a row that already exists, and ProPageHeader puts
+  // its children inline beside the title, so t-582/t-582b's pinned padding is untouched.
+  // THE HOVER, done the way t-471 asks: only the INACTIVE tab carries the shared hover class. That audit
+  // excludes accent-filled tabs because its rule beats inline background with !important and would blank
+  // the agent's accent on whichever of the pair is active; the inactive one is transparent, which is
+  // exactly where the feedback reads. t-471's counter was taught to see this expression in the same card
+  // (its static-attribute regex could not), so this strip is COUNTED, never slipped past the audit.
+  // t-644 (Nicolás): the terminal’s − {px} + moves OFF the bar under the terminal and onto this
+  // header row. Under Pro that bar carried nothing else (its live·pty label is Office/Chill only), so
+  // PtyTerminalView now hides it on this page entirely and Michael’s view LOSES a row instead of
+  // gaining one. Pro fullscreen and Office keep their own toolbar copy, so no context loses the
+  // control and none shows it twice.
+  const ccFontSize = useTerminalFontSize();
+  const ccZoomStep = (delta: number): void => { setTerminalFontSize(getTerminalFontSize() + delta); };
+  const ccZoomBtnStyle: React.CSSProperties = {
+    width: 18, height: 18, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+    fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px', border: 'none',
+    background: 'transparent', color: 'var(--cth-ink-900)', cursor: 'pointer'
+  };
+  const ccZoom = skin === 'professional' ? (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+      <button
+        onClick={() => ccZoomStep(-1)}
+        disabled={ccFontSize <= MIN_TERMINAL_FONT_SIZE}
+        title={t('terminal.zoomOut')}
+        className="cth-hoverable"
+        style={ccZoomBtnStyle}
+      >−</button>
+      <button
+        onClick={() => setTerminalFontSize(DEFAULT_TERMINAL_FONT_SIZE)}
+        title={t('terminal.zoomReset')}
+        className="cth-hoverable"
+        style={{ ...ccZoomBtnStyle, width: 'auto', padding: '0 4px', minWidth: 28 }}
+      >{ccFontSize}px</button>
+      <button
+        onClick={() => ccZoomStep(1)}
+        disabled={ccFontSize >= MAX_TERMINAL_FONT_SIZE}
+        title={t('terminal.zoomIn')}
+        className="cth-hoverable"
+        style={ccZoomBtnStyle}
+      >+</button>
+    </div>
+  ) : null;
+
+  const ccNav = skin === 'professional' ? (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+      {([
+        { key: 'human', labelKey: 'inboxScreen.title', icon: 'floor' },
+        { key: 'terminal', labelKey: 'commandCenter.tabs.terminal', icon: 'terminal' }
+      ] as { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['name'] }[]).map((b) => (
+        <button
+          key={b.key}
+          onClick={() => setTab(b.key)}
+          aria-current={tab === b.key ? 'page' : undefined}
+          className={tab === b.key ? undefined : 'cth-hoverable'}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 4,
+            padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
+            background: tab === b.key ? `var(--cth-${agent.accent})` : 'transparent',
+            color: tab === b.key ? 'var(--cth-on-accent)' : 'var(--cth-ink-900)',
+            boxShadow: tab === b.key ? 'inset 0 0 0 1px var(--cth-ink-300)' : 'none',
+            fontFamily: 'var(--cth-font-ui)', fontSize: 12
+          }}
+        >
+          <Icon name={b.icon} /> {t(b.labelKey)}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
   return (
     <PixelPanel
       variant="default"
@@ -306,43 +391,10 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
             </div>
           </>
         )}
-        {/* t-641 #3 (Nicolás): Inbox and Terminal ride the header row that ALREADY exists.
-            He drew them on the bar under the terminal, but that bar keeps the zoom (its move is
-            t-644), and a second row under the header would ADD vertical space — the opposite of
-            what he asked for. Same tab ids the rail uses: 'human' (the rail has called it Inbox
-            since t-588) and 'terminal'; the active one is filled in the agent's accent, the way
-            the Office tab strip marks its selected tab. The sidebar rail is untouched and stays
-            the way back — on the Inbox tab this header row is not rendered at all (automationsView
-            → noAgentStrip), so the pair shows on Michael's terminal view.
-            NO shared hover class on these two, deliberately: t-471's audit excludes accent-filled
-            tabs, because its hover rule beats inline background with !important and would blank the
-            agent's accent on whichever of the pair is active. The inactive one is transparent, where
-            the feedback would actually read — that per-element refinement belongs to t-644, which
-            already owns this strip. */}
-        {skin === 'professional' && tab === 'terminal' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-            {([
-              { key: 'human', labelKey: 'inboxScreen.title', icon: 'floor' },
-              { key: 'terminal', labelKey: 'commandCenter.tabs.terminal', icon: 'terminal' }
-            ] as { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['name'] }[]).map((b) => (
-              <button
-                key={b.key}
-                onClick={() => setTab(b.key)}
-                aria-current={tab === b.key ? 'page' : undefined}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 4,
-                  padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
-                  background: tab === b.key ? `var(--cth-${agent.accent})` : 'transparent',
-                  color: tab === b.key ? 'var(--cth-on-accent)' : 'var(--cth-ink-900)',
-                  boxShadow: tab === b.key ? 'inset 0 0 0 1px var(--cth-ink-300)' : 'none',
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 12
-                }}
-              >
-                <Icon name={b.icon} /> {t(b.labelKey)}
-              </button>
-            ))}
-          </div>
-        )}
+        {/* t-644: the pair is defined ONCE above (ccNav) and mounted twice; here it rides the
+            header row that already exists on Michael's terminal view, exactly as t-641 left it. */}
+        {tab === 'terminal' && ccNav}
+        {tab === 'terminal' && ccZoom}
         {/* v0.3.4: floor-wide auto-delivery lives HERE (one switch for every
             agent's queue), and the IDE opens from agent level, not the toolbar.
             Short labels — the tooltips carry the full explanation. */}
@@ -573,6 +625,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
             subtitle={screenSubtitle()}
             godName={headerAgents.find((a) => a.isGod)?.name ?? t('common.orchestrator')}
             askMeWaitingCount={headerWaitingCount}
+            nav={ccNav}
           />
         )}
         {tab === 'triggers' && <TriggersTab />}
@@ -1994,7 +2047,7 @@ const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string; section: I
 const OUTSIDE_TAB: { key: InboxSubTab; labelKey: string; section: InboxSection; icon: Parameters<typeof Icon>[0]['name'] } =
   { key: 'outside', labelKey: 'inboxScreen.outside', section: 'outside', icon: 'web' };
 
-function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: string; godName: string; askMeWaitingCount: number }) {
+function InboxScreen({ subtitle, godName, askMeWaitingCount, nav }: { subtitle: string; godName: string; askMeWaitingCount: number; nav?: React.ReactNode }) {
   const { t } = useTranslation();
   const [sub, setSub] = useState<InboxSubTab>('ask-me');
   // t-588t: a YOUR TEAM row (an agent id) or null for an INBOX_TABS row; and the
@@ -2037,7 +2090,9 @@ function InboxScreen({ subtitle, godName, askMeWaitingCount }: { subtitle: strin
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* t-582 markup reused (Automatizaciones' bold title). Page-level status only —
           the segmented tab bar that used to live here is now the left queue list below. */}
-      <ProPageHeader pad data-inbox-header title={t('inboxScreen.title')} subtitle={subtitle} />
+      {/* t-644: the Inbox/Terminal pair rides this header's own children slot - the row already
+          exists, so the Inbox screen gains the way back to the terminal without gaining a row. */}
+      <ProPageHeader pad data-inbox-header title={t('inboxScreen.title')} subtitle={subtitle}>{nav}</ProPageHeader>
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <div data-inbox-queue-list style={{
           width: 220, flexShrink: 0, minHeight: 0, overflowY: 'auto', padding: '8px 0',

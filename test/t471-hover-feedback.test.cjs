@@ -25,6 +25,16 @@
  *     AGENT'S accent color; the inactive fill already equals cream-200, so
  *     the "fix" would be invisible there and would blank the accent on the
  *     active tab)
+ *
+ * t-644 adds the one strip that is IN despite looking like that exclusion:
+ * CommandCenterPanel's Inbox/Terminal pair (ccNav). Its ACTIVE tab is the same
+ * agent-accent fill, so it carries the class ONLY while inactive - and its
+ * inactive tab is TRANSPARENT, not cream-200, which is the one case the older
+ * strip could not offer: the hover is actually visible there. The class is
+ * therefore a conditional expression, and the counter below was widened to SEE
+ * expressions. It was a static-attribute regex, so the honest fix would have
+ * gone uncounted and this file would have reported 86 while 87 shipped - the
+ * audit lying about its own scope, which is worse than not auditing.
  *   - CommandCenterPanel's token-limit chip (lemon means "a limit is set")
  *   - CommandCenterPanel's mint checkmark commit button (a state color, not
  *     a neutral chip) and its sibling native <select> (hovering a native
@@ -40,6 +50,16 @@ const path = require('node:path');
 function read(rel) {
   return fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 }
+
+/**
+ * t-644: every hover SITE, whether the class is a static attribute or chosen by an
+ * expression (className={active ? undefined : 'cth-hoverable'}). One className attribute
+ * counts once, however many elements it is mapped over - the same rule the static form
+ * always followed (SkillsTab's Grid|List switch: one literal, two buttons).
+ * A fresh regex per call: /g carries lastIndex, and a shared one would miscount.
+ */
+const hoverRe = () => /className=(?:"cth-hoverable(?:-dark)?"|\{[^{}]*'cth-hoverable(?:-dark)?'[^{}]*\})/g;
+const hoverSites = (src) => (src.match(hoverRe()) ?? []).length;
 
 // ── the shared class itself ─────────────────────────────────────────────
 
@@ -69,7 +89,7 @@ const SITES = [
   ['FullscreenTerminal', 'src/renderer/src/components/FullscreenTerminal.tsx', 14], // t-559 S5 +1: the worker header's '‹ Agents' way back; t-559 S1 +1: the Pro AGENTS label, now the Agents page's entry button; +1 stage A's chevron, +1 stage B's nav rail (one literal className, mapped over 10 tabs at runtime), +1 t-508's Pro roster "+", +1 t-528's 'terminal' rail item, +1 t-528's roster-toggle copy in the non-god Header (t-541 took that copy out and added the collapsed rail edge's chevron instead: net 0); +1 t-596's nav-section fold toggle (the ▾/▸ chevron pinned to the right of the terminal item)
   ['SetupPanel', 'src/renderer/src/components/SetupPanel.tsx', 1],
   ['CreditsSection', 'src/renderer/src/components/CreditsSection.tsx', 2],
-  ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 6], // t-559 S4 +1: each Pro agent card's Edit toggle; t-559 S2 +1: the Pro orchestrator card's Edit toggle; t-528's roster-toggle copy after auto/IDE was +1; t-541 (Nicolás's markup #2, R1) removed it again
+  ['CommandCenterPanel', 'src/renderer/src/components/CommandCenterPanel.tsx', 10], // t-644 +3: the − {px} + terminal zoom, moved onto this page’s header row (PtyTerminalView keeps its own 4 for Office and Pro fullscreen, which still render a toolbar). t-644 +1: the Inbox/Terminal pair (ccNav), hoverable only while INACTIVE - one conditional className, mounted on two rows (the terminal header and the Inbox page header) and mapped over 2 tabs. t-559 S4 +1: each Pro agent card's Edit toggle; t-559 S2 +1: the Pro orchestrator card's Edit toggle; t-528's roster-toggle copy after auto/IDE was +1; t-541 (Nicolás's markup #2, R1) removed it again
   ['UpdateToast', 'src/renderer/src/components/UpdateToast.tsx', 5],
   ['PtyTerminalView', 'src/renderer/src/components/PtyTerminalView.tsx', 4],
   ['AgentStrip', 'src/renderer/src/components/AgentStrip.tsx', 2]
@@ -78,17 +98,17 @@ const SITES = [
 for (const [name, rel, expected] of SITES) {
   test(`${name}: exactly ${expected} clickable element(s) carry the hover class`, () => {
     const src = read(rel);
-    const matches = src.match(/className="cth-hoverable(?:-dark)?"/g) ?? [];
-    assert.equal(matches.length, expected, `${rel}: expected ${expected}, found ${matches.length}`);
+    const found = hoverSites(src);
+    assert.equal(found, expected, `${rel}: expected ${expected}, found ${found}`);
   });
 }
 
-test('total: 86 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder + t-596\'s nav-section fold toggle + t-616\'s official shelf and Documents group)', () => {
+test('total: 90 hover sites across the 19 live files (the audit\'s 67 + t-481\'s account picker + t-493\'s roster chevron + nav rail + t-508\'s Pro roster "+" + t-528\'s terminal rail item + roster-toggle copies + t-535\'s grid switch and Open folder + t-596\'s nav-section fold toggle + t-616\'s official shelf and Documents group)', () => {
   const total = SITES.reduce((sum, [, , n]) => sum + n, 0);
-  assert.equal(total, 86); // t-559 S5 +1 (the header's way back to the Agents page); t-559 S4 +1 (the agent card's Edit); t-559 S2 +1 (the orchestrator card's Edit);  t-541 removed CC's ⧉ copy (−1); FullscreenTerminal nets 0; t-557 S2 +3 (the composer's relocated font-size control); t-559 S1 +1 (the Pro AGENTS label as the Agents page entry); t-596 +1 (the nav-section fold toggle in FullscreenTerminal); t-616 +3 (the official shelf's Install + Learn more, the Documents group's Learn more)
+  assert.equal(total, 90); // t-644 +3 (the terminal zoom relocated onto the Command Center header row; PtyTerminalView keeps its copy for the contexts that still show a toolbar) and +1 (CommandCenterPanel's Inbox/Terminal pair, counted through the new expression-aware matcher); t-559 S5 +1 (the header's way back to the Agents page); t-559 S4 +1 (the agent card's Edit); t-559 S2 +1 (the orchestrator card's Edit);  t-541 removed CC's ⧉ copy (−1); FullscreenTerminal nets 0; t-557 S2 +3 (the composer's relocated font-size control); t-559 S1 +1 (the Pro AGENTS label as the Agents page entry); t-596 +1 (the nav-section fold toggle in FullscreenTerminal); t-616 +3 (the official shelf's Install + Learn more, the Documents group's Learn more)
   let actual = 0;
   for (const [, rel] of SITES) {
-    actual += (read(rel).match(/className="cth-hoverable(?:-dark)?"/g) ?? []).length;
+    actual += hoverSites(read(rel));
   }
   assert.equal(actual, total, 'the per-file counts above must sum to what is actually in the files');
 });

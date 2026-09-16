@@ -149,6 +149,7 @@ const CC_STUBS = Object.assign({}, COMMON, {
   '@/hooks/useTelemetry': { useFleetTelemetry: () => ({ breakers: {}, samples: {}, spark: {}, rate: {}, lastTool: {} }), isBreakerArmed: () => false, totalTokens: () => 0, fleetTokenTotal: () => 0 },
   '@/hooks/useTerminalTails': { useTerminalTails: () => ({}) },
   './terminalPool': { acquireTerminal: () => {}, disposeTerminal: () => {}, resetTerminal: () => {} },
+  './terminalFontSize': { DEFAULT_TERMINAL_FONT_SIZE: 12, MAX_TERMINAL_FONT_SIZE: 40, MIN_TERMINAL_FONT_SIZE: 8, getTerminalFontSize: () => 12, setTerminalFontSize: () => {}, useTerminalFontSize: () => 12 }, // t-644: the header row's zoom
   './PixelPanel': { PixelPanel: passthrough('div') },
   './ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: CommandCenterPanel's new local import
   './AgentChip': { AgentChip: marker('AgentChip') },
@@ -297,6 +298,7 @@ const FT_STUBS = Object.assign({}, COMMON, {
   '@/realtime/CostHud': { CostHud: nothing },
   './terminalFontSize': { useTerminalFontSize: () => 13 },
   './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
+  './terminalFontSize': { DEFAULT_TERMINAL_FONT_SIZE: 12, MAX_TERMINAL_FONT_SIZE: 40, MIN_TERMINAL_FONT_SIZE: 8, getTerminalFontSize: () => 12, setTerminalFontSize: () => {}, useTerminalFontSize: () => 12 }, // t-644: the header row's zoom
     clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },
   './AgentControlStrip': { AgentControlStrip: nothing },
   './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'floor', labelKey: 'commandCenter.tabs.floor' }, { key: 'tasks', icon: 'check', labelKey: 'commandCenter.tabs.tasks' }, { key: 'human', icon: 'ask', labelKey: 'commandCenter.tabs.human' }, { key: 'triggers', icon: 'clock', labelKey: 'commandCenter.tabs.triggers' }] }, // t-576: + triggers; t-588: + human
