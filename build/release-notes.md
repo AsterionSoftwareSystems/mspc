@@ -1,5 +1,5 @@
-- **MemPalace errors no longer look like no results.**
-- **The MCP catalog only offers connectors that exist.**
-- **Skills Browse: Local, Anthropic official, Documents.**
-- **The DEGRADED badge survives a reload.**
-- **A claude that cannot run says chmod +x.**
+- **Unstick a stuck agent: resend the shift, or restart it.**
+- **NOT ACCEPTING on the roster, and dispatches that bounce.**
+- **A resumed agent is always told the new shift.**
+- **An invalid Claude config names its cause and its fix.**
+- **MCP tokens from ~/.bashrc reach your agents.**

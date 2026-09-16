@@ -238,7 +238,7 @@ const FRAME_BASE_CSS = `
 
 
 /**
- * The 0.4.648 release page (t-632) — and the reference for what a drop can be.
+ * The 0.4.649 release page (t-645) — and the reference for what a drop can be.
  *
  * Six pages with working Back/Next, built WITHOUT a line of JavaScript, because
  * the frame runs under `sandbox=""` and nothing in it will ever execute. The deck
@@ -259,7 +259,7 @@ const FRAME_BASE_CSS = `
  */
 /** The ONE place the release version lives: both language decks interpolate
  *  it into their cover page, so the next bump is a one-line change here. */
-export const DROP_VERSION = '0.4.648';
+export const DROP_VERSION = '0.4.649';
 
 /** The deck's stylesheet, shared by every language of the default page. */
 const DROP_DECK_STYLE = `<style>
@@ -344,12 +344,12 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
       <p class="kicker">Michael Scott Paper Company</p>
       <h1 class="big">${DROP_VERSION}</h1>
       <p class="lede" style="font-size:clamp(1.05rem,2.1vw,1.3rem);margin-top:.5em">
-        The release that makes an agent that cannot hear its engine impossible to miss — and brings the whole floor to Windows.
+        The release that gets a stuck agent moving again in one move — and makes the roster say when it cannot take work.
       </p>
       <div class="stat">
-        <div><b>4</b><span>languages, all of it</span></div>
-        <div><b>3</b><span>ways a broken agent warns you</span></div>
-        <div><b>2</b><span>Windows builds, portable and installer</span></div>
+        <div><b>15</b><span>commits, one cut</span></div>
+        <div><b>2</b><span>ways to unstick an agent</span></div>
+        <div><b>6</b><span>things the roster says plainly</span></div>
       </div>
     </div>
     <div class="nav">
@@ -365,11 +365,11 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
   <section class="page p2">
     <div class="content">
       <p class="kicker">The headline</p>
-      <h1>An agent that cannot hear its engine is now loud.</h1>
-      <p class="lede">Kimi 0.43 changed the shape of its hook events, and every one of them arrived unreadable.</p>
-      <div class="placeholder" data-label="An agent card with its degraded badge" style="aspect-ratio:24/9"></div>
-      <p class="quote">The floor stayed green while the operator's tool gate, the circuit breaker and session resume were all off.</p>
-      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">The bridge now reads both shapes. And any agent whose events arrive unreadable, or whose bridge never started, is flagged: a line in the log, a notification, and a DEGRADED badge on its card that stays until it recovers, with notifications on or off. A Kimi agent that was already running needs a respawn after the update for the fix to take.</p>
+      <h1>A stuck agent is one move from moving again.</h1>
+      <p class="lede">A message swallowed, a pane that answers nothing — every floor stalls eventually.</p>
+      <div class="placeholder" data-label="The roster with a stuck agent and the unstick choice" style="aspect-ratio:24/9"></div>
+      <p class="quote">The orchestrator can resend the new shift or restart the session — god-only, logged, and rate-limited — and a Settings toggle, on by default, opts out of the restart.</p>
+      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">The restart never lifts a pause or a halt you set, and it lands on the window that owns the pane. A forced stop that throws still starts the cooldown, so nothing can hammer the retry.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -384,22 +384,22 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
 
   <section class="page p3">
     <div class="content">
-      <p class="kicker">Steadier</p>
-      <h1>Fewer ways to lose an agent.</h1>
-      <p class="lede">Six fixes for the moments the app or the hive goes wrong.</p>
+      <p class="kicker">The roster</p>
+      <h1>Six things the roster now says plainly.</h1>
+      <p class="lede">No more reading a silent card.</p>
       <ul class="rows">
-        <li><i>Hive</i><div><b>No agent starts without the hive lock</b>
-          <p>When the lock was refused, or never taken, the spawn is refused instead of launching an agent the hive cannot see.</p></div></li>
-        <li><i>Hive</i><div><b>A hive that fails to start says so</b>
-          <p>During setup it now shows the locked screen with Try again, instead of silence.</p></div></li>
-        <li><i>App</i><div><b>A killed app leaves no orphans</b>
-          <p>When the compositor ends the app, it closes the agents first and then frees the hive lock, so the next launch starts clean.</p></div></li>
-        <li><i>App</i><div><b>Main-thread stalls are logged</b>
-          <p>Each one leaves a main-stall line in the log, to find why the window sometimes disappears.</p></div></li>
-        <li><i>Orchestrator</i><div><b>A restarted orchestrator boots properly</b>
-          <p>After a config error it waits for the restarted Claude to be ready before its first message.</p></div></li>
-        <li><i>Agents</i><div><b>A claude that cannot run is no longer picked</b>
-          <p>A CLI file that was not executable used to be accepted, and the pane died on "Permission denied". Now the pane says how to fix it: chmod +x, or finish an incomplete npm install.</p></div></li>
+        <li><i>Roster</i><div><b>An agent that cannot take work says so</b>
+          <p>NOT ACCEPTING on the roster, with its reason — and a dispatch to an unavailable agent bounces in main instead of burning a turn on a worker that never answers.</p></div></li>
+        <li><i>Roster</i><div><b>Closing time's straggler chase reaches the worker it marked</b>
+          <p>And when a bounced target got the message anyway, observers are told — no more silent double-sends.</p></div></li>
+        <li><i>Roster</i><div><b>"A fresh harness" is never persisted as a role</b>
+          <p>A one-time migration clears the placeholder from saved rosters on load.</p></div></li>
+        <li><i>Roster</i><div><b>No written role? The card shows what the disk says</b>
+          <p>Memory lines, whether a worktree exists, and the last handled message — read live, and rendered in italics.</p></div></li>
+        <li><i>Roster</i><div><b>Activity reads honestly</b>
+          <p>Last seen three hours ago, before this session — and only when nothing was ever recorded does the card say so.</p></div></li>
+        <li><i>Roster</i><div><b>The new shift reaches a resumed worker at the rank of the order</b>
+          <p>On every spawn, not just the first — a restarted agent never works a stale instruction.</p></div></li>
       </ul>
     </div>
     <div class="nav">
@@ -416,27 +416,27 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
   <section class="page p4">
     <div class="content">
       <p class="kicker">New</p>
-      <h1>Four things that changed on the floor.</h1>
+      <h1>Four things that changed.</h1>
       <div class="split">
         <div class="card">
-          <span class="tag">Language</span>
-          <h2>Account names follow your language</h2>
-          <p>A Claude account with its default name reads in the interface language on every card and picker. A name you typed stays as written.</p>
+          <span class="tag">Config</span>
+          <h2>A broken config says why</h2>
+          <p>An invalid claude config names its cause and its fix at once, instead of archiving the agent in silence. Giving up no longer archives at all.</p>
         </div>
         <div class="card">
-          <span class="tag">Themes</span>
-          <h2>Every show under its real title</h2>
-          <p>The theme picker uses each market's official title for the show, in all four languages.</p>
+          <span class="tag">Launch</span>
+          <h2>Menu launches carry your MCP tokens</h2>
+          <p>An app started from the desktop menu passes the MCP tokens exported in ~/.bashrc to its agents, exactly as a shell launch does.</p>
         </div>
         <div class="card">
-          <span class="tag">Orchestrator</span>
-          <h2>New orchestrators start on Opus 5</h2>
-          <p>On Codex it stays GPT-6 Astra at its default effort. Agents you already have do not change.</p>
+          <span class="tag">Install</span>
+          <h2>First launch matches what ships</h2>
+          <p>chmod +x the AppImage on Linux; on Windows, setup and portable, both unsigned with the SmartScreen note. Requirements list Windows and Linux only — there is no macOS build.</p>
         </div>
         <div class="card">
-          <span class="tag">Slack</span>
-          <h2>Held messages you can dismiss</h2>
-          <p>The notice about a held message that could not be recorded now goes away when you are done with it.</p>
+          <span class="tag">Release</span>
+          <h2>The download page cannot drift</h2>
+          <p>The release gates pin the download page to the shipped version; a stale page fails the build instead of shipping.</p>
         </div>
       </div>
     </div>
@@ -456,14 +456,12 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
       <p class="kicker">Everything else</p>
       <h1>The rest of the list.</h1>
       <ul class="rows">
-        <li><i>Slack</i><div><b>The notice says one message or several, properly</b></div></li>
-        <li><i>Webhooks</i><div><b>A failed held message names the right problem</b></div></li>
-        <li><i>Models</i><div><b>The curated Claude picks are the current family</b></div></li>
-        <li><i>Office</i><div><b>Cafeteria pauses read as a pause</b></div></li>
-        <li><i>Windows</i><div><b>Builds keep the terminal crash guard</b></div></li>
-        <li><i>Windows</i><div><b>The package no longer carries other platforms' native files</b></div></li>
-        <li><i>Windows</i><div><b>The line ships for Windows</b>
-          <p>A portable build and an installer, both unsigned — SmartScreen warns the first time: "More info" → "Run anyway".</p></div></li>
+        <li><i>Suite</i><div><b>The full suite refuses to run outside its lock</b>
+          <p>One suite at a time, so builds and tests stop colliding on the machine.</p></div></li>
+        <li><i>Tests</i><div><b>The forced-stop checks are re-pinned to the real stop path</b>
+          <p>They follow the extracted stuck-signals helper, so the unstick cooldown cannot silently unpin them.</p></div></li>
+        <li><i>Docs</i><div><b>The download tables name the real MSPC artifacts</b>
+          <p>What the table says is what the build produces.</p></div></li>
       </ul>
     </div>
     <div class="nav">
@@ -498,7 +496,7 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
 </div>`;
 
 /**
- * The same 0.4.648 deck in rioplatense Spanish (voseo, the app's es-AR voice) —
+ * The same 0.4.649 deck in rioplatense Spanish (voseo, the app's es-AR voice) —
  * same pages, same ids, same labels-for, same stylesheet; only the words change.
  * A real release still ships whatever its body carries; this is what the
  * simulate path shows when the UI is in es-AR, so the one page nobody sees
@@ -519,12 +517,12 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
       <p class="kicker">Michael Scott Paper Company</p>
       <h1 class="big">${DROP_VERSION}</h1>
       <p class="lede" style="font-size:clamp(1.05rem,2.1vw,1.3rem);margin-top:.5em">
-        La versión que hace imposible no ver a un agente que no escucha a su motor — y lleva todo el piso a Windows.
+        La versión que vuelve a poner en marcha a un agente trabado en un solo movimiento — y hace que la lista diga cuando no puede trabajar.
       </p>
       <div class="stat">
-        <div><b>4</b><span>idiomas, en todo</span></div>
-        <div><b>3</b><span>formas en que un agente roto te avisa</span></div>
-        <div><b>2</b><span>compilaciones para Windows</span></div>
+        <div><b>15</b><span>commits, un corte</span></div>
+        <div><b>2</b><span>formas de destrabar un agente</span></div>
+        <div><b>6</b><span>cosas que la lista dice sin vueltas</span></div>
       </div>
     </div>
     <div class="nav">
@@ -540,11 +538,11 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
   <section class="page p2">
     <div class="content">
       <p class="kicker">Lo principal</p>
-      <h1>Un agente que no escucha a su motor ahora se hace notar.</h1>
-      <p class="lede">Kimi 0.43 cambió la forma de sus eventos de hooks, y todos llegaban ilegibles.</p>
-      <div class="placeholder" data-label="La tarjeta de un agente con su insignia de funcionamiento a medias" style="aspect-ratio:24/9"></div>
-      <p class="quote">El piso seguía en verde mientras el control de herramientas del operador, el disyuntor y la opción de retomar la sesión estaban apagados.</p>
-      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">El puente ahora lee las dos formas. Y cualquier agente cuyos eventos lleguen ilegibles, o cuyo puente nunca arrancó, queda marcado: una línea en el registro, una notificación y una insignia A MEDIAS en su tarjeta que se queda hasta que se recupera, con las notificaciones prendidas o apagadas. Un agente Kimi que ya estaba corriendo necesita un respawn después de la actualización para que el arreglo tome.</p>
+      <h1>Un agente trabado queda a un movimiento de volver a andar.</h1>
+      <p class="lede">Un mensaje tragado, un panel que no responde — todo piso se traba a veces.</p>
+      <div class="placeholder" data-label="La lista con un agente trabado y la opción de destrabarlo" style="aspect-ratio:24/9"></div>
+      <p class="quote">El orquestador puede reenviar la orden nueva o reiniciar la sesión — solo dios, registrado y con límite de ritmo — y una opción de Configuración, prendida por defecto, desactiva el reinicio.</p>
+      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">El reinicio nunca levanta una pausa o un alto que hayas puesto, y cae en la ventana que es dueña del panel. Una parada forzada que falla igual arranca el tiempo de espera, así que nada puede martillear el reintento.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -559,22 +557,22 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
 
   <section class="page p3">
     <div class="content">
-      <p class="kicker">Más firme</p>
-      <h1>Menos formas de perder un agente.</h1>
-      <p class="lede">Seis arreglos para cuando la app o la colmena fallan.</p>
+      <p class="kicker">La lista</p>
+      <h1>Seis cosas que la lista ahora dice sin vueltas.</h1>
+      <p class="lede">Se acabó leer una tarjeta en silencio.</p>
       <ul class="rows">
-        <li><i>Colmena</i><div><b>Ningún agente arranca sin el candado de la colmena</b>
-          <p>Si el candado se rechazó o nunca se tomó, el arranque se niega en vez de lanzar un agente que la colmena no ve.</p></div></li>
-        <li><i>Colmena</i><div><b>Una colmena que no arranca lo dice</b>
-          <p>Durante la configuración ahora muestra la pantalla bloqueada con Reintentar, en vez de quedarse en silencio.</p></div></li>
-        <li><i>App</i><div><b>Una app cerrada de golpe no deja huérfanos</b>
-          <p>Cuando el compositor corta la app, primero cierra los agentes y después libera el candado, así la próxima apertura arranca limpia.</p></div></li>
-        <li><i>App</i><div><b>Los trabones del hilo principal quedan registrados</b>
-          <p>Cada uno deja una línea main-stall en el registro, para encontrar por qué a veces desaparece la ventana.</p></div></li>
-        <li><i>Orquestador</i><div><b>Un orquestador reiniciado arranca bien</b>
-          <p>Después de un error de configuración espera a que el Claude reiniciado esté listo antes de su primer mensaje.</p></div></li>
-        <li><i>Agentes</i><div><b>Un claude que no se puede ejecutar ya no se elige</b>
-          <p>Antes se aceptaba un archivo de CLI sin permiso de ejecución y el panel moría con «Permiso denegado». Ahora el panel dice cómo arreglarlo: chmod +x, o completar una instalación de npm incompleta.</p></div></li>
+        <li><i>Lista</i><div><b>Un agente que no puede trabajar lo dice</b>
+          <p>NO ACEPTA en la lista, con su motivo — y un envío a un agente no disponible rebota en main en vez de quemar un turno en un trabajador que jamás responde.</p></div></li>
+        <li><i>Lista</i><div><b>La persecución de rezagados del cierre llega al trabajador que marcó</b>
+          <p>Y cuando un objetivo que rebotó igual recibió el mensaje, se avisa — no más envíos dobles en silencio.</p></div></li>
+        <li><i>Lista</i><div><b>«Un arnés nuevo» nunca se guarda como rol</b>
+          <p>Una migración de una vez limpia el texto de relleno de las listas guardadas al cargar.</p></div></li>
+        <li><i>Lista</i><div><b>¿Sin rol escrito? La tarjeta dice lo que está en el disco</b>
+          <p>Líneas de memoria, si hay carpeta de trabajo y el último mensaje manejado — leídos en vivo y en cursiva.</p></div></li>
+        <li><i>Lista</i><div><b>La actividad se lee con honestidad</b>
+          <p>Última vez hace tres horas, antes de esta sesión — y solo cuando no hay nada registrado la tarjeta lo dice.</p></div></li>
+        <li><i>Lista</i><div><b>La orden nueva llega a un trabajador que vuelve en el rango del pedido</b>
+          <p>En cada arranque, no solo el primero — un agente reiniciado jamás trabaja sobre una orden vieja.</p></div></li>
       </ul>
     </div>
     <div class="nav">
@@ -591,27 +589,27 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
   <section class="page p4">
     <div class="content">
       <p class="kicker">Novedades</p>
-      <h1>Cuatro cosas que cambiaron en el piso.</h1>
+      <h1>Cuatro cosas que cambiaron.</h1>
       <div class="split">
         <div class="card">
-          <span class="tag">Idioma</span>
-          <h2>Los nombres de cuenta siguen tu idioma</h2>
-          <p>Una cuenta de Claude con su nombre por defecto se lee en el idioma de la interfaz en cada tarjeta y selector. Un nombre que escribiste queda tal cual.</p>
+          <span class="tag">Configuración</span>
+          <h2>Una config rota dice por qué</h2>
+          <p>Una config de claude inválida nombra su causa y su arreglo de una vez, en vez de archivar al agente en silencio. Rendirse ya no archiva más.</p>
         </div>
         <div class="card">
-          <span class="tag">Temas</span>
-          <h2>Cada serie con su título real</h2>
-          <p>El selector de temas usa el título oficial de cada serie en cada mercado, en los cuatro idiomas.</p>
+          <span class="tag">Arranque</span>
+          <h2>El menú lleva tus tokens MCP</h2>
+          <p>La app abierta desde el menú del escritorio pasa los tokens MCP que exporta ~/.bashrc a sus agentes, exactamente como un arranque desde la terminal.</p>
         </div>
         <div class="card">
-          <span class="tag">Orquestador</span>
-          <h2>Los orquestadores nuevos arrancan con Opus 5</h2>
-          <p>En Codex sigue GPT-6 Astra con su esfuerzo por defecto. Los agentes que ya tenés no cambian.</p>
+          <span class="tag">Instalación</span>
+          <h2>El primer arranque coincide con lo que se compila</h2>
+          <p>chmod +x al AppImage en Linux; en Windows, instalador y portable, ambos sin firmar con el aviso de SmartScreen. Los requisitos listan solo Windows y Linux — no hay compilación para macOS.</p>
         </div>
         <div class="card">
-          <span class="tag">Slack</span>
-          <h2>Mensajes retenidos que podés descartar</h2>
-          <p>El aviso de un mensaje retenido que no se pudo registrar ahora se va cuando terminás con él.</p>
+          <span class="tag">Versión</span>
+          <h2>La página de descarga no puede desfasarse</h2>
+          <p>Las compuertas de versión anclan la página de descarga a la versión que se compila; una página vieja hace fallar la compilación en vez de salir en el release.</p>
         </div>
       </div>
     </div>
@@ -631,14 +629,12 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
       <p class="kicker">Todo lo demás</p>
       <h1>El resto de la lista.</h1>
       <ul class="rows">
-        <li><i>Slack</i><div><b>El aviso dice un mensaje o varios, como corresponde</b></div></li>
-        <li><i>Webhooks</i><div><b>Un mensaje retenido que falla nombra el problema correcto</b></div></li>
-        <li><i>Modelos</i><div><b>Los modelos de Claude sugeridos son la familia actual</b></div></li>
-        <li><i>Oficina</i><div><b>Las pausas de la cafetería se leen como una pausa</b></div></li>
-        <li><i>Windows</i><div><b>Las compilaciones mantienen la protección de la terminal</b></div></li>
-        <li><i>Windows</i><div><b>El paquete ya no lleva archivos nativos de otras plataformas</b></div></li>
-        <li><i>Windows</i><div><b>La línea llega a Windows</b>
-          <p>Una compilación portable y un instalador, ambos sin firmar — SmartScreen avisa la primera vez: «Más información» → «Ejecutar de todos modos».</p></div></li>
+        <li><i>Pruebas</i><div><b>La suite completa se niega a correr fuera de su candado</b>
+          <p>Una suite a la vez, así la compilación y las pruebas dejan de pisarse en la máquina.</p></div></li>
+        <li><i>Pruebas</i><div><b>Los chequeos de parada forzada vuelven a anclarse al camino real de parada</b>
+          <p>Siguen al ayudante de señales de trabado extraído, así que el tiempo de espera del UNSTICK no puede desanclarlos en silencio.</p></div></li>
+        <li><i>Documentación</i><div><b>Las tablas de descarga nombran los artefactos MSPC reales</b>
+          <p>Lo que dice la tabla es lo que la compilación produce.</p></div></li>
       </ul>
     </div>
     <div class="nav">

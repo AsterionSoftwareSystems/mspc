@@ -6,6 +6,84 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.649] — 2026-09-16
+
+**Español.** Todo lo que llegó desde la 0.4.648 (1b16fcb). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Un agente que no puede aceptar trabajo lo dice en la lista.** La lista muestra **NO ACEPTA (motivo)**
+  —pausa, cierre de turno, presupuesto, cortacircuitos o una orden— tan fuerte como ON HOLD, y un pedido
+  dirigido a él rebota en la app: quien lo mandó recibe un aviso con el motivo y desde cuándo, en vez de
+  gastar el turno del otro. Los mensajes dirigidos al orquestador, las respuestas y los avisos siempre entran.
+- **La nueva jornada le llega a un agente que se reanuda.** El aviso de cierre de turno ahora va por los dos
+  rieles (una nota en la bandeja y un steer, con el mismo rango de la orden que revoca) y se vuelve a
+  evaluar en cada arranque: restaurado, reiniciado, reconectado o en otra build sobre el mismo hive. Un
+  agente que quedó con una orden vieja ya no se niega a trabajar.
+- **Los tokens de MCP que exportás en `~/.bashrc` llegan a los agentes.** Una app abierta desde el menú del
+  escritorio hereda el entorno de la sesión, no lo que exporta tu shell, así que `GITHUB_PERSONAL_ACCESS_TOKEN`
+  o `BRAVE_API_KEY` nunca llegaban a claude ni a sus servidores MCP. Ahora se leen del shell de login, solo
+  los nombres que el catálogo declara, una vez por sesión, y sin registrarlos en ningún lado.
+- **El orquestador puede destrabar un agente.** Dos escalones: reenviar la nueva jornada, o reiniciar la
+  sesión reanudándola. Es solo del orquestador, queda registrado, va uno cada cinco minutos y el reinicio
+  llega recién después de un reenvío. En Configuración hay un interruptor para apagar el reinicio; el
+  reenvío sigue andando. Nunca levanta una pausa ni un alto puestos por vos, y una detención que falla —o
+  que lanza un error— igual arranca la espera, así que no se puede reintentar al toque.
+- **Un archivo de configuración de Claude inválido dice su causa y su arreglo.** Si `~/.claude/.config.json`
+  quedó vacío, ilegible o roto, el agente muestra la insignia A MEDIAS y un aviso que nombra el archivo, su
+  tamaño y sus permisos, explica que claude lee ese archivo antes que `~/.claude.json` y da el arreglo exacto;
+  el orquestador recibe un solo mensaje por archivo. La app nunca toca, edita ni borra nada ahí. Y si después
+  de los reintentos no hay caso, el agente queda DESCONECTADO y NO ACEPTA trabajo en vez de archivado y
+  perdido de vista.
+- **La lista ya no inventa un rol.** El texto de ejemplo «a fresh harness» dejó de guardarse como rol (y se
+  limpia de los que ya lo tenían); en su lugar aparece un perfil derivado del disco —líneas de memoria,
+  si tiene worktree, qué tan reciente es su bandeja— y, si no hubo actividad en esta sesión, un «visto por
+  última vez» en lugar de «sin actividad registrada». En el piso, la tarjeta del agente
+  muestra ese perfil en itálica, y un rol que escribiste vos se muestra derecho: la tarjeta dice QUIÉN es
+  el agente, no solo en qué carpeta trabaja.
+- **La página de novedades y la tabla de descargas dicen la verdad.** La página que se abre con cada versión
+  se armó para la 0.4.648, y la tabla de descargas nombra los archivos reales
+  `MSPC-<versión>-<hash>-…` (Windows instalador y portable, Linux AppImage); se fue el texto de macOS, que
+  esta bifurcación no compila.
+- **Nota de proceso.** La suite completa ahora falla ruidosamente si corre fuera de `hive/bin/heavy`, que la serializa,
+  y el chequeo de enlaces exige que la versión de la página de novedades sea la del `package.json`.
+
+**English.** Everything that landed since 0.4.648 (1b16fcb). How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **An agent that cannot accept work says so on the roster.** The roster shows **NOT ACCEPTING (reason)** —
+  a hold, closing time, budget, the breaker or a directive — as loudly as ON HOLD, and a request aimed at it
+  bounces inside the app: the sender gets a notice with the reason and since when, instead of burning the
+  other agent's turn. Messages to the orchestrator, replies and informs always get through.
+- **A resumed agent is told the new shift.** The closing-time notice now goes on both rails (an inbox note
+  and a steer, at the rank of the order it revokes) and is re-evaluated on every spawn: restored, respawned,
+  reconnected, or another build on the same hive. An agent left under an old order no longer refuses work.
+- **The MCP tokens you export in `~/.bashrc` reach your agents.** An app launched from the desktop menu
+  inherits the session environment, not what your shell exports, so `GITHUB_PERSONAL_ACCESS_TOKEN` or
+  `BRAVE_API_KEY` never reached claude or the MCP servers it starts. They are now read from the login shell —
+  only the names the catalog declares, once per session, and never logged.
+- **The orchestrator can unstick an agent.** Two rungs: resend the new shift, or restart the session by
+  resuming it. Orchestrator only, always logged, one rung per agent every five minutes, and the restart comes
+  only after a resend. Settings has a switch to turn the restart off; the resend still works. It never lifts
+  a pause or a halt you set, and a stop that fails — or throws — still starts the cooldown, so it cannot be
+  retried immediately.
+- **An invalid Claude config file names its cause and its fix.** If `~/.claude/.config.json` is empty,
+  unreadable or malformed, the agent shows the DEGRADED badge and a notice naming the file, its size and its
+  mode, explaining that claude reads that legacy file before `~/.claude.json`, and giving the exact fix; the
+  orchestrator gets one message per file. The app never touches, edits or deletes anything there. And when
+  the retries run out, the agent is left DISCONNECTED and NOT ACCEPTING work instead of archived and out of
+  sight.
+- **The roster no longer invents a role.** The placeholder text "a fresh harness" is no longer saved as a role
+  (and is cleared from those that already had it); in its place comes a profile derived from disk — memory
+  lines, whether it has a worktree, how recent its inbox is — and, with no activity this session, a "last
+  seen" caption instead of "no activity recorded". On the floor, the agent's card shows that
+  profile in italics, and a role you wrote yourself shows plain: the card says WHO the agent is, not just
+  which folder it works in.
+- **The release page and the download table tell the truth.** The page that opens with each version was
+  written for 0.4.648, and the download table names the real files `MSPC-<version>-<hash>-…` (Windows
+  installer and portable, Linux AppImage); the macOS text is gone, since this fork builds no macOS artifact.
+- **Process note.** The full suite now fails loudly if it runs outside `hive/bin/heavy`, which serializes it, and the
+  link check requires the release page's version to match `package.json`.
+
 ## [0.4.648] — 2026-09-15
 
 **Español.** Todo lo que llegó desde la 0.4.647 (a8a3873). Cómo actualizar otra instalación:
