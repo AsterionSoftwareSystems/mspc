@@ -157,29 +157,36 @@ const T582B = require('./t582b-source-edits.cjs'); // t-582b: extended pageFlows
 const T580 = require('./t580-source-edits.cjs'); // t-580: the bar's two lines it changed
 const T644 = require('./t644-source-edits.cjs'); // t-644: the pair became ONE ccNav mounted twice, plus the header-row zoom
 const T641 = require('./t641-source-edits.cjs'); // t-641: the Inbox/Terminal pair added to the header row
+const { makeReplaceOnce } = require('./replace-once.cjs'); // t-660: the shared reconstruction guard
 const PRE_T517A_SHA256 = '7c47ae10bd1f633eaf8a30edeb1667c887671d9d6756861543f1f1a3d271e62d'; // sha256 of reconstructPreT517a(CommandCenterPanel.tsx): 242834d plus the later units' own lines, re-pinned by repinCC
+
+// t-660: the guard lives in ONE place (test/replace-once.cjs), not a copy per harness. These files
+// reconstruct THE SAME source, so they share the literals themselves - one edit to
+// CommandCenterPanel.tsx can invalidate a literal in both at once. angela asked for the shared
+// module on the t-656 pass; this is it, and t532 adopts it once t-656 lands.
+const replaceOnce = makeReplaceOnce('t-517a reconstructPreT517a()');
 
 function reconstructPreT517a(source) {
   let s = source;
   // t-590 S12 (newest of all): the restart/resume/issues errors, the engine-switch caption and the model list's
   // "default" go back to their English literals, and the engineName helper goes.
-  s = s.replace("<optgroup key={preset.id} label={engineName(preset, t)}>", "<optgroup key={preset.id} label={preset.label}>");
-  s = s.replace("[engineName(providerPreset(godProvider), t), godModelLabel]", "[providerPreset(godProvider).label, godModelLabel]");
-  s = s.replace("{model.label}{isHarnessDefault ? ` \u00b7 ${t('commandCenter.harnessDefault')}` : ''}", "{model.label}{isHarnessDefault ? ' \u00b7 default' : ''}");
-  s = s.replace("setIssuesError(res.error ?? t('commandCenter.fetchIssuesFailed'));", "setIssuesError(res.error ?? 'Failed to fetch issues.');");
-  s = s.replace("if (!repo) { setIssuesError(t('commandCenter.noRepoSelected')); return; }", "if (!repo) { setIssuesError('No repo selected.'); return; }");
-  s = s.replace("action: provider === previousProvider ? t('common.restarting') : t('commandCenter.switchingTo', { engine: engineName(providerPreset(provider), t) })", "action: provider === previousProvider ? 'restarting\u2026' : `switching to ${providerPreset(provider).label}\u2026`");
-  s = s.replace("throw new Error(t('commandCenter.resumeRefused'));", "throw new Error('Resume was refused; no replacement session was accepted.');");
-  s = s.replace("if (!res.ok) throw new Error(res.error ?? t('commandCenter.restartFailed'));", "if (!res.ok) throw new Error(res.error ?? 'Restart failed.');");
-  s = s.replace("throw new Error(killed.error ?? t('commandCenter.couldNotStop'));", "throw new Error(killed.error ?? 'Could not stop the current process.');");
-  s = s.replace("giveUpOnResume(t('commandCenter.transcriptNotFound'));", "giveUpOnResume('Session transcript not found; current process was left running.');");
-  s = s.replace("giveUpOnResume(t('commandCenter.noSessionId'));", "giveUpOnResume('No recorded session ID; current process was left running.');");
-  s = s.replace("throw new Error(t('commandCenter.resumeOtherProvider'));", "throw new Error('Cannot resume a session through a different provider.');");
-  s = s.replace("/** An engine preset's name on screen (t-590 S12): a preset with a `labelKey` (Qwen's \"local available\" note,\n *  the generic \"Custom\") reads in the UI language; product names show as written. */\nfunction engineName(p: { label: string; labelKey?: string }, t: TFunction): string {\n  return p.labelKey ? t(p.labelKey) : p.label;\n}\n\nexport function FloorTab(", "export function FloorTab(");
+  s = replaceOnce(s, "<optgroup key={preset.id} label={engineName(preset, t)}>", "<optgroup key={preset.id} label={preset.label}>");
+  s = replaceOnce(s, "[engineName(providerPreset(godProvider), t), godModelLabel]", "[providerPreset(godProvider).label, godModelLabel]");
+  s = replaceOnce(s, "{model.label}{isHarnessDefault ? ` \u00b7 ${t('commandCenter.harnessDefault')}` : ''}", "{model.label}{isHarnessDefault ? ' \u00b7 default' : ''}");
+  s = replaceOnce(s, "setIssuesError(res.error ?? t('commandCenter.fetchIssuesFailed'));", "setIssuesError(res.error ?? 'Failed to fetch issues.');");
+  s = replaceOnce(s, "if (!repo) { setIssuesError(t('commandCenter.noRepoSelected')); return; }", "if (!repo) { setIssuesError('No repo selected.'); return; }");
+  s = replaceOnce(s, "action: provider === previousProvider ? t('common.restarting') : t('commandCenter.switchingTo', { engine: engineName(providerPreset(provider), t) })", "action: provider === previousProvider ? 'restarting\u2026' : `switching to ${providerPreset(provider).label}\u2026`");
+  s = replaceOnce(s, "throw new Error(t('commandCenter.resumeRefused'));", "throw new Error('Resume was refused; no replacement session was accepted.');");
+  s = replaceOnce(s, "if (!res.ok) throw new Error(res.error ?? t('commandCenter.restartFailed'));", "if (!res.ok) throw new Error(res.error ?? 'Restart failed.');");
+  s = replaceOnce(s, "throw new Error(killed.error ?? t('commandCenter.couldNotStop'));", "throw new Error(killed.error ?? 'Could not stop the current process.');");
+  s = replaceOnce(s, "giveUpOnResume(t('commandCenter.transcriptNotFound'));", "giveUpOnResume('Session transcript not found; current process was left running.');");
+  s = replaceOnce(s, "giveUpOnResume(t('commandCenter.noSessionId'));", "giveUpOnResume('No recorded session ID; current process was left running.');");
+  s = replaceOnce(s, "throw new Error(t('commandCenter.resumeOtherProvider'));", "throw new Error('Cannot resume a session through a different provider.');");
+  s = replaceOnce(s, "/** An engine preset's name on screen (t-590 S12): a preset with a `labelKey` (Qwen's \"local available\" note,\n *  the generic \"Custom\") reads in the UI language; product names show as written. */\nfunction engineName(p: { label: string; labelKey?: string }, t: TFunction): string {\n  return p.labelKey ? t(p.labelKey) : p.label;\n}\n\nexport function FloorTab(", "export function FloorTab(");
   // R16 (Kelly's review on 3603317, t-588w, newest of all): FloorTab's dispatch()
   // goes back to its flat, try/catch-less shape (a rejected hive:send used to be
   // an unhandled rejection; now caught and surfaced via dispatchMsg).
-  s = s.replace(
+  s = replaceOnce(s, 
     "    try {\n" +
     "      const res = await window.cth.hiveSend(\n" +
     "        { to: 'god', act: 'request', subject: t('commandCenter.taskFromHuman'), body: full },\n" +
@@ -215,17 +222,17 @@ function reconstructPreT517a(source) {
   // R15 (t-590 review note on this file, newest of all): the model-select fallback
   // word goes back to its old hardcoded English literal (Oscar's t-590 review found
   // it; this file isn't one t-590 itself touches, so it waited for this commit).
-  s = s.replace("a.model ?? t('commandCenter.current')", "a.model ?? 'current'");
+  s = replaceOnce(s, "a.model ?? t('commandCenter.current')", "a.model ?? 'current'");
   // t-392c: the degraded badge on the floor cards goes back out.
-  s = s.replace("              {a.degraded && <span data-degraded title={a.degraded.message} style={{ fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px', background: 'var(--cth-coral)', color: 'var(--cth-ink-900)', padding: '1px 4px 0', flexShrink: 0 }}>{t('agentCard.degraded')}</span>}\n", '');
+  s = replaceOnce(s, "              {a.degraded && <span data-degraded title={a.degraded.message} style={{ fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px', background: 'var(--cth-coral)', color: 'var(--cth-ink-900)', padding: '1px 4px 0', flexShrink: 0 }}>{t('agentCard.degraded')}</span>}\n", '');
   // R14 (t-588, Dwight's QA B4/B5/B7/B12, newest of all): the two new top-of-file
   // type-only imports (TFunction for relativeTime/inboxWho, AgentCharacterName for
   // the avatar) go back out — they didn't exist before this round of fixes.
-  s = s.replace("import type { TFunction } from 'i18next';\n", '').replace("import type { AgentCharacterName } from '@/scene/office/characterNames';\n", '');
+  s = replaceOnce(replaceOnce(s, "import type { TFunction } from 'i18next';\n", ''), "import type { AgentCharacterName } from '@/scene/office/characterNames';\n", '');
   // R13 (t-588 stage 2a, Kelly's QA note, newest of all): FloorTab's godName fallback
   // goes back to its old hardcoded English literal (t-590 slice 1 translated the other
   // 9 sites; this one, in a file t-590 doesn't own, waited for t-588's own next commit).
-  s = s.replace("agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');", "agents.find((a) => a.isGod)?.name ?? 'the orchestrator';");
+  s = replaceOnce(s, "agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');", "agents.find((a) => a.isGod)?.name ?? 'the orchestrator';");
   // R12 (t-582b, newest first): tasks leaves the pageFlows set (and its comment reverts to t-582's).
   s = T644.undo(s); // t-644 FIRST (newest): the header-row zoom goes, and the pair returns to its t-641 shape
   s = T641.undo(s); // then t-641: the Inbox/Terminal pair leaves the header row
@@ -235,18 +242,18 @@ function reconstructPreT517a(source) {
   // R10 (t-580, newest first): the bar's token count goes back to its inline sum.
   s = T580.revert(s);
   // R9 (t-574): the non-agent strip gate goes back out.
-  s = s.replace('\n' + T574.NEW_TABS, '').replace(T574.NEW_CONST, '').replace('{!noAgentStrip && (', '{!automationsView && (');
+  s = replaceOnce(replaceOnce(replaceOnce(s, '\n' + T574.NEW_TABS, ''), T574.NEW_CONST, ''), '{!noAgentStrip && (', '{!automationsView && (');
 
   // R1: FloorTab's signature gained a `tasks` param. (t-559 S1 later added its own
   // `agentQuery` param after it; only t-517a's `tasks` is stripped here, so the
   // reconstruction keeps t-559's addition and the pin below covers it.)
-  s = s.replace(
+  s = replaceOnce(s, 
     "function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: string; seq: number }; tasks: HiveTask[]; agentQuery?: string }) {",
     "function FloorTab({ seed, agentQuery = '' }: { seed: { text: string; seq: number }; agentQuery?: string }) {"
   );
 
   // R2: FloorTab gained its own `const skin = useAppSkin();`.
-  s = s.replace(
+  s = replaceOnce(s, 
     "const rtl = useRtl();\n  const skin = useAppSkin();\n  const agents = useStore((s) => s.agents);\n  const godName",
     "const rtl = useRtl();\n  const agents = useStore((s) => s.agents);\n  const godName"
   );
@@ -273,7 +280,7 @@ function reconstructPreT517a(source) {
 
   // R5: the FloorTab call site gained the `tasks` prop, plus an explanatory
   // comment above it. (t-559 S1's `agentQuery` prop after it is kept, as in R1.)
-  s = s.replace(
+  s = replaceOnce(s, 
     "        {/* t-517a: the same tasks array the header's own live subtitles read\n" +
     "            from (one poll, not a second one inside FloorTab — see t-516's\n" +
     "            C1 note about not re-quadrupling the hiveTasks poller). FloorTab\n" +
@@ -297,7 +304,7 @@ function reconstructPreT517a(source) {
   // block after each agent's cwd line. Stripped here (same markers as
   // t532-card-tail.test.cjs) rather than re-pinning, so this pin still proves
   // that nothing else in the file moved.
-  s = s.replace("import { useTerminalTails } from '@/hooks/useTerminalTails';\n", '');
+  s = replaceOnce(s, "import { useTerminalTails } from '@/hooks/useTerminalTails';\n", '');
   {
     const start = s.indexOf('  // t-532: the live terminal tail of every agent card, Pro only (see\n');
     const endMark = "skin === 'professional');\n";
@@ -314,7 +321,7 @@ function reconstructPreT517a(source) {
   }
 
   // R8 (t-566 S1, t-588): the panel's own-header set goes back to t-551's line (Automations only).
-  s = s.replace(
+  s = replaceOnce(s, 
     "  // t-566 S1: the Pro Tasks page is the same kind of screen: TasksKanban's own row is its header.\n" +
     "  // t-588: 'human' joins them — under Pro it is the Inbox screen (InboxScreen, own header + ASK ME\n" +
     "  // as its first inner tab), not the generic non-agent header below. Office keeps the plain 'ask me' tab.\n" +
@@ -324,7 +331,7 @@ function reconstructPreT517a(source) {
 
   // R9 (t-588, extended by stage 2a's perf fix + B11): the body switch for 'human'
   // goes back to its one unconditional line (Office's own AskMeTab, no InboxScreen yet).
-  s = s.replace(
+  s = replaceOnce(s, 
     "        {/* t-588: under Pro, ASK ME lives inside the Inbox screen (its own header + inner-tab\n" +
     "            switcher); Office keeps the plain tab, unchanged. */}\n" +
     "        {tab === 'human' && skin !== 'professional' && <AskMeTab />}\n" +
@@ -355,6 +362,17 @@ function reconstructPreT517a(source) {
 
   return s;
 }
+
+test('t-660: reconstructPreT517a() cannot drift silently - a literal that stops matching THROWS and names itself', () => {
+  // Same guard, same reason as t-656 put on t532: String.replace with a non-matching literal returns
+  // the input unchanged and says nothing, so the reconstruction drifts and only the sha complains,
+  // about nothing in particular. Pinned both ways so it cannot rot into a decoration.
+  assert.equal(replaceOnce('abc', 'b', 'B'), 'aBc', 'the normal case still replaces');
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), /matched 0 times/, 'a literal that stopped matching is LOUD');
+  assert.throws(() => replaceOnce('aa', 'a', 'x'), /matched 2 times/, 'an ambiguous literal is LOUD too');
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), /newest undo must come first/, 'and it says what usually caused it');
+  assert.equal(replaceOnce('a-b', '-', '\$&'), 'a\$&b', 'the replacement is literal, not a $-pattern (function form)');
+});
 
 test('t517a: stripping every t-517a edit reconstructs 242834d byte-for-byte (Office/chill untouched)', () => {
   const reconstructed = reconstructPreT517a(src);
