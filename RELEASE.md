@@ -316,9 +316,13 @@ upstream base this fork grew from is tag
 [`v0.4.6`](https://github.com/chaitanyagiri/munder-difflin/tree/v0.4.6) of
 chaitanyagiri/munder-difflin.
 
-> **Verify your build:** electron-builder writes a `latest-*.yml` beside each artifact with
-> its sha512 — compare that against `shasum -a 512` (macOS/Linux) or `Get-FileHash` (Windows)
-> of the file you are about to install.
+> **Verify your build:** each artifact ships a `.sha256` sidecar — the same filename with
+> `.sha256` appended, holding that file's SHA-256. Keep the two together and run
+> `sha256sum -c <artifact>.sha256` (Linux), or `Get-FileHash <artifact> -Algorithm SHA256`
+> (Windows PowerShell) and compare with the hash inside the sidecar — the same check as
+> [`docs/UPDATING.md`](docs/UPDATING.md). There is no `latest-*.yml` and no `SHA256SUMS.txt`
+> to download: auto-update is off by design (`publish: null` in `electron-builder.yml`), so
+> electron-builder writes no channel file.
 
 > The version in the filenames above comes from `package.json` (each `<hash>` is the
 > build commit's short sha), and `npm run check:links` fails the build whenever this section
