@@ -41,7 +41,7 @@ import {
 } from './config';
 import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlink';
 import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, type Announce as TeamAnnounce } from './teamlink/discovery';
-import { startPairingServer, type PairingRecord as TeamPairingRecord } from './teamlink/gateway';
+import { startPairingServer, type PairingHandshake as TeamHandshake } from './teamlink/gateway';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
 import { setCredentialRefusalLog } from './fs';
@@ -4695,22 +4695,20 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   }
 
   // Pairing (server half) is part of the base layer, not a separate toggle — a static-address
-  // pairing needs no discovery running at all (D4). Never pins trust by itself (D5).
+  // pairing needs no discovery running at all (D4). Handshake only (angela's t-629c review,
+  // R1): proves key ownership, discloses nothing beyond team_id/pubkey/fingerprint — the same
+  // fields the announce already broadcasts. Never pins trust by itself (D5).
   teamPairingServer = startPairingServer({
     port,
-    buildOwnRecord: () => ({
-      team_id: self.team_id, team_name: self.team_name, host_name: self.host_name,
-      mspc_version: self.mspc_version, team_protocol: self.team_protocol,
-      capabilities: self.capabilities, role: self.role, pubkey: self.pubkey, fingerprint: self.fingerprint
-    }),
+    buildOwnHandshake: () => ({ team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint }),
     sign: (canonical) => {
       const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
       return signCanonical(privateKeyPem, canonical);
     },
-    onCandidate: (record: TeamPairingRecord, addr: string) => {
+    onCandidate: (handshake: TeamHandshake, addr: string) => {
       // Surfaced for the operator's both-screens confirmation (D5) — the (Phase-1) UI holds
       // this as PENDING; only an explicit Settings IPC confirm pins it into teams.json.
-      hive.appendLog({ kind: 'team-pairing-request', team_id: record.team_id, addr });
+      hive.appendLog({ kind: 'team-pairing-request', team_id: handshake.team_id, addr });
     }
   });
 }

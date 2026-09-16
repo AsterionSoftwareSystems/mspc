@@ -79,15 +79,26 @@ export interface TeamLinkDeps {
 
 /** The team identity + self-record core. One instance per running app. */
 export class TeamLink {
+  /** angela's t-629c review (nit 1): without this cache, a locked-out hive root (hiveRoot()
+   *  returning null — no store to read back) made ensureSelf() mint a FRESH team_id on every
+   *  call, and since Discovery re-reads the codename every 30s announce tick, that team_id
+   *  churn made the announced identity flap every interval — not the "lives in memory" identity
+   *  a caller would reasonably expect from a class instance. Caching makes it genuinely stable
+   *  for the lifetime of this instance regardless of whether a root exists; a root additionally
+   *  makes it stable ACROSS restarts (a fresh instance re-reads the persisted record first). */
+  private cachedSelf: TeamRecord | null = null;
+
   constructor(private deps: TeamLinkDeps) {}
 
   /** Idempotent: the first call generates the key + team_id and persists them (when a hive
-   *  root exists); every later call — this run or a future restart — returns the SAME record
-   *  (identity stable across restarts, D13 tier 1). */
+   *  root exists); every later call — this instance, or a future restart's fresh instance —
+   *  returns the SAME record (identity stable across restarts, D13 tier 1). */
   ensureSelf(): TeamRecord {
+    if (this.cachedSelf) return this.cachedSelf;
+
     const root = this.deps.hiveRoot();
     const existing = root ? readTeamsStore(root) : null;
-    if (existing?.self) return existing.self;
+    if (existing?.self) { this.cachedSelf = existing.self; return existing.self; }
 
     const { publicKeyPem } = loadOrCreateTeamKey(this.deps.userDataDir());
     const self: TeamRecord = {
@@ -102,6 +113,7 @@ export class TeamLink {
       addresses: []
     };
     if (root) writeTeamsStore(root, { self, peers: existing?.peers ?? {} });
+    this.cachedSelf = self;
     return self;
   }
 
@@ -141,6 +153,7 @@ export class TeamLink {
       const store = readTeamsStore(root) ?? { self: updated, peers: {} };
       writeTeamsStore(root, { ...store, self: updated });
     }
+    this.cachedSelf = updated; // keep the cache in step, or the next ensureSelf() would revert it
     return updated;
   }
 }

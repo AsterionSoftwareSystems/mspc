@@ -100,6 +100,19 @@ test('renameTeam sets team_name without touching identity', () => {
   assert.equal(after.team_id, before.team_id);
 });
 
+test('with no hive root, repeated ensureSelf() calls on the SAME instance are stable (angela nit 1: no per-call team_id churn)', () => {
+  const dirs = tmpDirs(test);
+  const link = new TL.TeamLink({ hiveRoot: () => null, userDataDir: () => dirs.userData, hostName: 'Escritorio', mspcVersion: '0.4.649', capabilities: [] });
+  const a = link.ensureSelf();
+  const b = link.ensureSelf();
+  const c = link.ensureSelf();
+  assert.equal(a.team_id, b.team_id);
+  assert.equal(b.team_id, c.team_id);
+  // The exact scenario the bug hit: Discovery re-derives the codename every announce tick via
+  // currentCodename(), which calls ensureSelf() internally — this must not flap the codename.
+  assert.equal(link.currentCodename(), link.currentCodename());
+});
+
 test('with no hive root, identity still works in-memory but nothing persists to disk', () => {
   const dirs = tmpDirs(test);
   const link = new TL.TeamLink({

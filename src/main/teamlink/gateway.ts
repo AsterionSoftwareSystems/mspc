@@ -1,68 +1,75 @@
 /**
- * t-629c Phase 1 — pairing exchange over TCP 53318 (D5, D14: "server half only; no envelopes
+ * t-629c Phase 1 — pairing handshake over TCP 53318 (D5, D14: "server half only; no envelopes
  * yet"). This is NOT the §0.7 message gateway (that ships in Phase 2 alongside team/inbox); it
- * only carries the signed pairing record exchange, and it never pins a peer as trusted by
- * itself. Trust pinning happens in teams.json ONLY after the operator explicitly confirms both
- * fingerprints on both screens (D5's both-screen ritual) — that confirmation is a UI/IPC action
- * outside this module, deliberately: a network module must never be the thing that decides who
- * to trust.
+ * only proves key ownership, and it never pins a peer as trusted by itself.
+ *
+ * angela's t-629c review (R1): an earlier draft of this file replied to ANY self-consistent
+ * incoming record with our full post-trust identity (team_name, host_name, mspc_version,
+ * capabilities, role) — the exact disclosure F11/the naming Addendum §1 deliberately keeps out
+ * of the pre-trust announce. Presenting a validly self-signed keypair proves nothing but "this
+ * caller owns SOME key"; it is not an operator confirmation, so it must never unlock that
+ * disclosure. This file therefore carries ONLY the handshake — team_id, pubkey, fingerprint,
+ * nothing the multicast announce doesn't already broadcast — so a random prober learns nothing
+ * new by connecting.
+ *
+ * Deliberately NOT built here: how the full post-trust record is exchanged once BOTH operators
+ * confirm the same fingerprint pair (D5's both-screen ritual). That depends on real per-peer
+ * confirmation state that only exists once the UI does — t-651 designs and wires it together
+ * with that state, rather than this card inventing a second wire message now and hoping the
+ * UI's actual consent model fits it later.
  */
 
 import { createServer, connect, type Server, type Socket } from 'node:net';
 import { fingerprintOf, verifyCanonical } from './teamlink';
 
 /** RECEIVE is size-capped (D6's pipeline precedent, applied here even though the full §0.7
- *  pipeline doesn't exist until Phase 2) — a pairing record is a few hundred bytes; anything
+ *  pipeline doesn't exist until Phase 2) — a handshake is a few hundred bytes; anything
  *  approaching this is malformed or hostile, either way refused. */
 export const MAX_FRAME_BYTES = 64 * 1024;
 
-export interface PairingRecord {
+export interface PairingHandshake {
   team_id: string;
-  team_name?: string;
-  host_name: string;
-  mspc_version: string;
-  team_protocol: number;
-  capabilities: string[];
-  role: 'normal' | 'orchestrator';
   pubkey: string;
   fingerprint: string;
   sig: string;
 }
 
-export type UnsignedPairingRecord = Omit<PairingRecord, 'sig'>;
+export type UnsignedHandshake = Omit<PairingHandshake, 'sig'>;
 
 /** Deterministic (sorted keys, no whitespace) so both sides sign/verify the identical bytes. */
-export function canonicalizeForSig(record: UnsignedPairingRecord): string {
-  return JSON.stringify(record, Object.keys(record).sort());
+export function canonicalizeForSig(unsigned: UnsignedHandshake): string {
+  return JSON.stringify(unsigned, Object.keys(unsigned).sort());
 }
 
-export function signPairingRecord(sign: (canonical: string) => string, record: UnsignedPairingRecord): PairingRecord {
-  return { ...record, sig: sign(canonicalizeForSig(record)) };
+export function signHandshake(sign: (canonical: string) => string, unsigned: UnsignedHandshake): PairingHandshake {
+  return { ...unsigned, sig: sign(canonicalizeForSig(unsigned)) };
 }
 
 /** Fail-closed (D5): the claimed fingerprint must actually match the claimed key, AND the
- *  signature must verify against that same key — either check alone is not enough (a record
- *  could carry someone else's fingerprint string next to its own key). */
-export function verifyPairingRecord(record: PairingRecord): boolean {
-  if (fingerprintOf(record.pubkey) !== record.fingerprint) return false;
-  const { sig, ...rest } = record;
-  return verifyCanonical(record.pubkey, canonicalizeForSig(rest), sig);
+ *  signature must verify against that same key. Neither check alone is enough — a FRESH,
+ *  validly self-signed message can still carry someone ELSE's fingerprint string next to the
+ *  sender's own key (angela's R2); only the fingerprint/pubkey cross-check catches that one. */
+export function verifyHandshake(msg: PairingHandshake): boolean {
+  if (fingerprintOf(msg.pubkey) !== msg.fingerprint) return false;
+  const { sig, ...rest } = msg;
+  return verifyCanonical(msg.pubkey, canonicalizeForSig(rest), sig);
 }
 
 export interface PairingServerDeps {
   port: number;
   bindHost?: string;
-  buildOwnRecord: () => UnsignedPairingRecord;
+  buildOwnHandshake: () => UnsignedHandshake;
   sign: (canonical: string) => string;
-  /** A verified candidate record, surfaced for the operator's both-screens confirmation —
-   *  NEVER auto-trusted (D5: "no auto-accept, ever"). */
-  onCandidate: (record: PairingRecord, remoteAddress: string) => void;
+  /** A verified handshake, surfaced for the operator's both-screens confirmation — NEVER
+   *  auto-trusted (D5: "no auto-accept, ever") and never answered with anything beyond another
+   *  handshake. */
+  onCandidate: (handshake: PairingHandshake, remoteAddress: string) => void;
 }
 
-/** Newline-delimited JSON, one record per connection: the client sends its signed record, the
- *  server replies with its own signed record, then both sides close. Anything malformed,
- *  oversize, or badly signed gets the socket destroyed with no reply — refuse, don't explain
- *  (a pairing attempt that fails should not learn WHY it failed over the wire). */
+/** Newline-delimited JSON, one handshake per connection: the client sends its signed handshake,
+ *  the server replies with its own signed handshake, then both sides close. Anything malformed,
+ *  oversize, or badly signed gets the socket destroyed with no reply — refuse, don't explain (a
+ *  handshake that fails should not learn WHY it failed over the wire). */
 export function startPairingServer(deps: PairingServerDeps): { server: Server; close(): void } {
   const server = createServer((socket: Socket) => {
     let buf = '';
@@ -76,47 +83,44 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
       const nl = buf.indexOf('\n');
       if (nl === -1) return;
       const line = buf.slice(0, nl);
-      let record: PairingRecord;
-      try { record = JSON.parse(line); } catch { finish(); return; }
-      if (!record || typeof record !== 'object' || !verifyPairingRecord(record)) { finish(); return; }
+      let handshake: PairingHandshake;
+      try { handshake = JSON.parse(line); } catch { finish(); return; }
+      if (!handshake || typeof handshake !== 'object' || !verifyHandshake(handshake)) { finish(); return; }
       done = true;
-      deps.onCandidate(record, socket.remoteAddress ?? '');
-      const reply = signPairingRecord(deps.sign, deps.buildOwnRecord());
+      deps.onCandidate(handshake, socket.remoteAddress ?? '');
+      const reply = signHandshake(deps.sign, deps.buildOwnHandshake());
       socket.end(JSON.stringify(reply) + '\n');
     });
-    socket.on('error', () => { /* a dropped/reset connection mid-pairing is not an app error */ });
+    socket.on('error', () => { /* a dropped/reset connection mid-handshake is not an app error */ });
   });
   server.on('error', (e) => console.error('[teamlink] pairing server error:', e));
   server.listen(deps.port, deps.bindHost);
   return { server, close: () => server.close() };
 }
 
-/** Client half of one pairing attempt: connect, send our signed record, read the peer's signed
- *  reply, verify it, and hand it back — again, never pinning trust by itself. */
-export function requestPairing(
-  host: string,
-  port: number,
-  own: PairingRecord
-): Promise<PairingRecord> {
+/** Client half of the handshake: connect, send our signed handshake, read the peer's signed
+ *  reply, verify it, and hand it back. Discloses and learns nothing beyond team_id/pubkey/
+ *  fingerprint on either side — the same information both parties already had from discovery. */
+export function requestHandshake(host: string, port: number, own: PairingHandshake): Promise<PairingHandshake> {
   return new Promise((resolve, reject) => {
     const socket = connect(port, host, () => {
       socket.end(JSON.stringify(own) + '\n');
     });
     let buf = '';
-    socket.setTimeout(10_000, () => { socket.destroy(); reject(new Error('pairing request timed out')); });
+    socket.setTimeout(10_000, () => { socket.destroy(); reject(new Error('handshake request timed out')); });
     socket.on('data', (chunk) => {
       buf += chunk.toString('utf8');
-      if (buf.length > MAX_FRAME_BYTES) { socket.destroy(); reject(new Error('pairing reply oversize')); }
+      if (buf.length > MAX_FRAME_BYTES) { socket.destroy(); reject(new Error('handshake reply oversize')); }
     });
     socket.on('end', () => {
       const line = buf.split('\n')[0] ?? '';
-      let record: PairingRecord;
-      try { record = JSON.parse(line); } catch { reject(new Error('pairing reply malformed')); return; }
-      if (!record || typeof record !== 'object' || !verifyPairingRecord(record)) {
-        reject(new Error('pairing reply failed verification'));
+      let handshake: PairingHandshake;
+      try { handshake = JSON.parse(line); } catch { reject(new Error('handshake reply malformed')); return; }
+      if (!handshake || typeof handshake !== 'object' || !verifyHandshake(handshake)) {
+        reject(new Error('handshake reply failed verification'));
         return;
       }
-      resolve(record);
+      resolve(handshake);
     });
     socket.on('error', reject);
   });
