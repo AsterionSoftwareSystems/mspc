@@ -168,6 +168,7 @@ function rawSend(port, rawLine) {
 test('pairing server: a malformed CONFIRM frame ({"kind":"confirm"}, missing every other field) does not crash the process and is refused with no reply', async (t) => {
   const server = keypair();
   let onConfirmCalled = false;
+  let sawConnection = false;
   let uncaught = null;
   const onUncaught = (e) => { uncaught = e; };
   process.on('uncaughtException', onUncaught);
@@ -182,10 +183,18 @@ test('pairing server: a malformed CONFIRM frame ({"kind":"confirm"}, missing eve
     onConfirm: () => { onConfirmCalled = true; },
     ownConfirmIfReady: () => null
   });
+  // Kelly's t-651 gate observation: the three negative assertions below (no throw, no callback,
+  // no reply) are ALSO exactly what a socket that never connected would produce — they prove the
+  // fix is safe, but not that these bytes reached the server at all. `connection` fires the
+  // moment the TCP handshake completes, independent of anything sent afterward, so THIS is the
+  // assertion that makes the test self-sufficient without depending on someone re-running the
+  // mutation to stay honest.
+  srv.on('connection', () => { sawConnection = true; });
   t.after(() => close());
   await new Promise((resolve) => (srv.listening ? resolve() : srv.once('listening', resolve)));
 
   const result = await rawSend(port, JSON.stringify({ kind: 'confirm' }));
+  assert.equal(sawConnection, true, 'the raw bytes must actually have reached the server for this test to mean anything');
   assert.equal(uncaught, null, 'a malformed confirm frame must never throw out of the socket handler');
   assert.equal(onConfirmCalled, false, 'a structurally incomplete frame must never reach onConfirm');
   assert.equal(result.buf, '', 'no reply — refuse, do not explain');
@@ -194,6 +203,7 @@ test('pairing server: a malformed CONFIRM frame ({"kind":"confirm"}, missing eve
 test('pairing server: a bare {} takes the (unchanged) handshake path and is refused the same way — no crash', async (t) => {
   const server = keypair();
   let onCandidateCalled = false;
+  let sawConnection = false;
   let uncaught = null;
   const onUncaught = (e) => { uncaught = e; };
   process.on('uncaughtException', onUncaught);
@@ -208,10 +218,12 @@ test('pairing server: a bare {} takes the (unchanged) handshake path and is refu
     onConfirm: () => {},
     ownConfirmIfReady: () => null
   });
+  srv.on('connection', () => { sawConnection = true; });
   t.after(() => close());
   await new Promise((resolve) => (srv.listening ? resolve() : srv.once('listening', resolve)));
 
   const result = await rawSend(port, '{}');
+  assert.equal(sawConnection, true, 'the raw bytes must actually have reached the server for this test to mean anything');
   assert.equal(uncaught, null, 'an empty-object frame must never throw out of the socket handler');
   assert.equal(onCandidateCalled, false);
   assert.equal(result.buf, '');
@@ -219,8 +231,9 @@ test('pairing server: a bare {} takes the (unchanged) handshake path and is refu
 
 test('client side: requestPairingConfirm rejects (not throws/crashes) when the peer replies with a malformed frame', async (t) => {
   const port = await ephemeralPort();
+  let sawData = false;
   const srv = net.createServer((socket) => {
-    socket.on('data', () => { socket.end(JSON.stringify({ kind: 'confirm' }) + '\n'); });
+    socket.on('data', () => { sawData = true; socket.end(JSON.stringify({ kind: 'confirm' }) + '\n'); });
   });
   srv.listen(port, '127.0.0.1');
   t.after(() => srv.close());
@@ -234,13 +247,17 @@ test('client side: requestPairingConfirm rejects (not throws/crashes) when the p
   const client = keypair();
   const own = G.signPairingConfirm((c) => TL.signCanonical(client.priv, c), unsignedConfirm(client, { team_id: 'team-client' }));
   await assert.rejects(() => G.requestPairingConfirm('127.0.0.1', port, own));
+  // Same self-sufficiency point as the server-side tests, mirrored for the client direction:
+  // without this, a client that failed to connect at all would reject identically.
+  assert.equal(sawData, true, 'the client must actually have sent its request for this test to mean anything');
   assert.equal(uncaught, null, 'a malformed reply must reject the promise, never crash the initiating side');
 });
 
 test('client side: requestHandshake rejects (not throws/crashes) when the peer replies with a bare {}', async (t) => {
   const port = await ephemeralPort();
+  let sawData = false;
   const srv = net.createServer((socket) => {
-    socket.on('data', () => { socket.end('{}\n'); });
+    socket.on('data', () => { sawData = true; socket.end('{}\n'); });
   });
   srv.listen(port, '127.0.0.1');
   t.after(() => srv.close());
@@ -254,6 +271,7 @@ test('client side: requestHandshake rejects (not throws/crashes) when the peer r
   const client = keypair();
   const own = G.signHandshake((c) => TL.signCanonical(client.priv, c), { team_id: 'team-client', pubkey: client.pub, fingerprint: TL.fingerprintOf(client.pub) });
   await assert.rejects(() => G.requestHandshake('127.0.0.1', port, own));
+  assert.equal(sawData, true, 'the client must actually have sent its request for this test to mean anything');
   assert.equal(uncaught, null, 'a malformed reply must reject the promise, never crash the initiating side');
 });
 
