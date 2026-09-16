@@ -50,6 +50,11 @@ export interface Agent {
   /** persistent job / hire one-liner — same string as hive registry `role`.
    *  Live status belongs on `status` / `action`, never here. */
   description: string;
+  /** t-634: the disk-derived role caption (fleet.json `profile`, t-620b) for an
+   *  agent with no written role — "no written role — 934-line memory, …". Shown
+   *  in the role caption's place, in italic, so it never reads as written. LIVE
+   *  only, never persisted: main recomputes it from disk every snapshot. */
+  profile?: string;
   project: string;
   /** legacy field — populated only for the seeded mock agents */
   tmuxTarget: string;
@@ -232,6 +237,11 @@ interface State {
   /** Copy durable hive roles onto roster descriptions (and the reverse is a
    *  no-op when the roster already has a real job string). */
   syncDescriptionsFromRoles: (roles: Record<string, string>) => void;
+  /** t-634: fold the fleet.json disk-derived profile captions onto the live
+   *  roster (agents only — the snapshot is live-only). An agent absent from
+   *  `rows` (it gained a written role, or left the live fleet) has its profile
+   *  cleared. No-op when nothing changed, so a slow poll costs no re-renders. */
+  syncProfilesFromFleet: (rows: Array<{ id: string; profile?: string }>) => void;
   /** Persist a display-name change to both the hive registry and renderer roster.
    *  The agent id and all id-derived paths remain unchanged. */
   renameAgent: (id: string, name: string) => Promise<{ ok: boolean; error?: string }>;
@@ -413,7 +423,9 @@ const LS_FOCUS_MODE = 'cth.prefersFocusMode';
 // Fields that are large or transient — not worth persisting across reloads.
 // contextTokens/contextLimit describe a LIVE session; persisting them showed a
 // dead session's context gauge after a restart until the poll caught up.
-type PersistedAgent = Omit<Agent, 'recentAssistantText' | 'recentTextTs' | 'blockReason' | 'contextTokens' | 'contextLimit' | 'seedPrompt' | 'degraded'>;
+// t-634: profile is main's disk-derived caption, recomputed every fleet snapshot
+// — a persisted copy would go stale within the hour.
+type PersistedAgent = Omit<Agent, 'profile' | 'recentAssistantText' | 'recentTextTs' | 'blockReason' | 'contextTokens' | 'contextLimit' | 'seedPrompt' | 'degraded'>;
 
 // ─── The roster mirror ──────────────────────────────────────────────────────
 //
@@ -500,8 +512,8 @@ try {
 } catch { /* not a browser context (unit tests) */ }
 
 function slimAgents(agents: Agent[]): PersistedAgent[] {
-  return agents.map(({ recentAssistantText, recentTextTs, blockReason, contextTokens, contextLimit, seedPrompt, degraded, ...rest }) => {
-    void recentAssistantText; void recentTextTs; void blockReason; void contextTokens; void contextLimit; void seedPrompt; void degraded;
+  return agents.map(({ profile, recentAssistantText, recentTextTs, blockReason, contextTokens, contextLimit, seedPrompt, degraded, ...rest }) => {
+    void profile; void recentAssistantText; void recentTextTs; void blockReason; void contextTokens; void contextLimit; void seedPrompt; void degraded;
     return rest;
   });
 }
@@ -808,6 +820,24 @@ export const useStore = create<State>((set, get) => ({
       if (archivedAgents !== s.archivedAgents) persistArchived(archivedAgents);
       if (restorableAgents !== s.restorableAgents) persistRestorable(restorableAgents);
       return { agents, archivedAgents, restorableAgents };
+    }),
+  syncProfilesFromFleet: (rows) =>
+    set((s) => {
+      const byId = new Map<string, string | undefined>();
+      for (const r of rows) {
+        if (r && typeof r.id === 'string') {
+          byId.set(r.id, typeof r.profile === 'string' && r.profile ? r.profile : undefined);
+        }
+      }
+      let changed = false;
+      const agents = s.agents.map((a) => {
+        const profile = byId.get(a.id);
+        if (profile === (a.profile ?? undefined)) return a;
+        changed = true;
+        return { ...a, profile };
+      });
+      // LIVE only, never persisted (profile is recomputed from disk every snapshot).
+      return changed ? { agents } : s;
     }),
   renameAgent: async (id, name) => {
     try {

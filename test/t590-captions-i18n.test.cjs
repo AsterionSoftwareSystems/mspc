@@ -66,7 +66,8 @@ test('every status caption the renderer STORES is one the table knows (a new one
 
 test('the places that SHOW a caption go through displayCaption', () => {
   const C = 'src/renderer/src/components/';
-  assert.match(read(C + 'AgentCard.tsx'), /\? displayCaption\(action, t\) : project\)/);
+  assert.match(read(C + 'AgentCard.tsx'), /\? displayCaption\(action, t\) : idleText\)/);
+  assert.match(read(C + 'AgentCard.tsx'), /isDerivedProfileCaption\(idleCaption, profile\)/, 't-634: the idle line styles the disk-derived profile via the captions seam');
   assert.match(read(C + 'AgentChip.tsx'), /“\{displayCaption\(agent\.description, t\)\}”/);
   assert.match(read(C + 'AgentStrip.tsx'), /\{displayCaption\(a\.description, t\)\}/);
   const floor = read('src/renderer/src/scene/office/OfficeFloor.tsx');

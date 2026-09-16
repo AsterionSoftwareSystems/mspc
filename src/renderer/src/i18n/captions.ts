@@ -58,3 +58,14 @@ export function displayCaption(text: string | null | undefined, t: TFunction): s
   if (using) return t('captions.using', { tool: using[1] });
   return raw;
 }
+
+/** t-634: is the caption about to be shown the agent's DISK-DERIVED profile
+ *  (the fleet.json `profile` string t-620b computes for an agent with no
+ *  written role)? Callers render that caption in italic/caption style so a
+ *  derived role never reads as a written one; a written role, a stored
+ *  caption and a repo basename all render as written. The profile is
+ *  server-generated English and never a stored caption, so identity against
+ *  the `profile` field is the whole test. */
+export function isDerivedProfileCaption(shown: string | null | undefined, profile: string | null | undefined): boolean {
+  return typeof shown === 'string' && shown.length > 0 && shown === profile;
+}

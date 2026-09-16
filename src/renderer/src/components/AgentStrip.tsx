@@ -153,6 +153,10 @@ export function AgentStrip({ config, orientation = 'horizontal' }: AgentStripPro
             status={a.status}
             ptyId={a.ptyId}
             project={a.project}
+            description={a.description}
+            // t-634: the disk-derived role caption (fleet.json `profile`) — the
+            // card italicizes it so a derived role reads apart from a written one.
+            profile={a.profile}
             action={a.action}
             progress={a.progress}
             contextTokens={a.contextTokens}

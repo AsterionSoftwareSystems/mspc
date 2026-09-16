@@ -10,7 +10,8 @@ import { AccentColorName } from '@/design/tokens';
 import type { AgentCharacterName } from '@/scene/office/characterNames';
 import { AgentNameEditor } from './AgentNameEditor';
 import { useAppSkin } from '@/design/skin';
-import { displayCaption } from '@/i18n/captions';
+import { displayCaption, isDerivedProfileCaption } from '@/i18n/captions';
+import { isDurableRole } from '@shared/agentRole';
 
 export interface AgentCardProps {
   name: string;
@@ -22,6 +23,15 @@ export interface AgentCardProps {
    *  looks identical to an idle agent with nothing to do. */
   ptyId?: string;
   project: string;
+  /** The agent's written role — the hire one-liner, same string as the hive
+   *  registry `role`. Drives the idle context line: a durable role reads as
+   *  itself (non-italic); a transient/empty one yields to `profile`. */
+  description: string;
+  /** t-634: the disk-derived role caption (fleet.json `profile`, t-620b) for an
+   *  agent with no written role — e.g. "no written role — 934-line memory, …".
+   *  Shown in the idle context line in italic so a derived role never reads as
+   *  a written one. */
+  profile?: string;
   action?: string;
   /** Context gauge: 0..8 segments filled (session context ÷ context limit). */
   progress?: number;
@@ -60,11 +70,12 @@ const fmtK = (n: number): string => `${Math.round(n / 1000)}k`;
 
 /**
  * v0.3.4 compact redesign: one identity row (name + status), one context line
- * (action while working, repo while idle — both in the tooltip), one note row,
- * and a slim gauge pinned to the bottom edge. Nothing overlaps anything.
+ * (action while working, role while idle — the disk-derived profile in italic
+ * when there is no written role, else the repo; both in the tooltip), one note
+ * row, and a slim gauge pinned to the bottom edge. Nothing overlaps anything.
  */
 export function AgentCard({
-  name, character, accent, status, ptyId, project, action, progress = 0,
+  name, character, accent, status, ptyId, project, description, profile, action, progress = 0,
   contextTokens, contextLimit, selected, isGod, onClick, onRename,
   doingCount = 0, onTaskNoteClick, draggable, note, onEditNote, accountLabel, degraded
 }: AgentCardProps) {
@@ -147,10 +158,20 @@ export function AgentCard({
     ? { borderRadius: 'var(--cth-radius-sm)', ...(isGod ? {} : { background: 'var(--cth-surface-card)', boxShadow: 'inset 0 0 0 1px var(--cth-border-hairline)' }) }
     : {};
 
-  // One context line: what it's DOING while working, WHERE it lives while idle.
-  // The account label, when the agent isn't on the default one, rides the SAME
-  // line rather than adding a new row — "subtly" per the card's own ask.
-  const infoLine = ((status !== 'idle' && action) ? displayCaption(action, t) : project) + (accountLabel ? ` · ${accountLabel}` : '');
+  // One context line: what it's DOING while working, WHO it is while idle.
+  // t-634: a written role (a durable `description`) reads as itself; with none,
+  // the disk-derived `profile` caption (t-620b) fills the slot — italic, so a
+  // derived role is never mistaken for a written one. Only when there is
+  // neither does the line fall back to the repo it lives in (`project`), the
+  // exact pre-t-634 idle look. The account label, when the agent isn't on the
+  // default one, rides the SAME line rather than adding a new row — "subtly"
+  // per the card's own ask.
+  const working = status !== 'idle' && !!action;
+  const writtenRole = isDurableRole(description) ? description.trim() : '';
+  const idleCaption = writtenRole || profile || '';
+  const idleText = idleCaption ? displayCaption(idleCaption, t) : project;
+  const derivedCaption = !working && isDerivedProfileCaption(idleCaption, profile);
+  const infoLine = (working ? displayCaption(action, t) : idleText) + (accountLabel ? ` · ${accountLabel}` : '');
   const noteFirstLine = (note ?? '').split('\n').find((l) => l.trim()) ?? '';
 
   return (
@@ -262,7 +283,9 @@ export function AgentCard({
               <PixelBadge status={typing ? 'typing' : status} style={{ flexShrink: 0 }} />
             </div>
 
-            {/* Context line: action while working, repo while idle. */}
+            {/* Context line: action while working; while idle, the role — the
+                disk-derived profile in italic when there is no written one —
+                else the repo it lives in. */}
             <div
               title={`${project}${action && status !== 'idle' ? ` — ${displayCaption(action, t)}` : ''}`}
               style={{
@@ -270,7 +293,7 @@ export function AgentCard({
                 color: 'var(--cth-ink-500)',
                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
               }}
-            >{infoLine}</div>
+            >{derivedCaption ? <span style={{ fontStyle: 'italic' }}>{infoLine}</span> : infoLine}</div>
 
             {/* God: voice on its own compact row. Workers: the private note row.
                 Both sit ABOVE the gauge, so it is never covered. */}

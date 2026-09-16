@@ -832,6 +832,11 @@ const api = {
 
   // ─── Hive (multi-agent coordination) ─────────────────────────────────────
   hiveRegistry: (): Promise<HiveRegistry> => ipcRenderer.invoke('hive:registry'),
+  /** t-634: the disk-derived profile caption per roleless live agent (fleet.json's
+   *  `profile` field, t-620b) — [] before the first snapshot write. Poll slowly;
+   *  main rewrites the file every 8s. */
+  hiveFleet: (): Promise<Array<{ id: string; profile?: string }>> =>
+    ipcRenderer.invoke('hive:fleet'),
   /** Persist a hire/job role to hive registry.json + identity.md (no respawn). */
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:patchAgentRole', id, role),

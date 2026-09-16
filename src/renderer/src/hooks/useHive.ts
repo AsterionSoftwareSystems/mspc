@@ -466,6 +466,24 @@ export function useHive(config: HarnessConfig | null): void {
     }).catch(() => { /* hive not ready yet */ });
   }, [config?.onboardingComplete]);
 
+  // 0b) t-634: fold the fleet snapshot's disk-derived profile captions (roleless
+  //     agents only) onto the roster. The profile changes slowly — memory lines,
+  //     handled messages — so a 60s poll is plenty; syncProfilesFromFleet no-ops
+  //     when nothing changed, so the tick costs no re-renders.
+  useEffect(() => {
+    if (!config?.onboardingComplete) return;
+    let alive = true;
+    const sync = () => {
+      void window.cth.hiveFleet?.().then((rows) => {
+        if (!alive || !Array.isArray(rows)) return;
+        useStore.getState().syncProfilesFromFleet(rows);
+      }).catch(() => { /* snapshot not written yet — the next tick catches it */ });
+    };
+    sync();
+    const iv = setInterval(sync, 60_000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [config?.onboardingComplete]);
+
   // 1) Bootstrap the god agent (source of truth = live PTYs, to dodge restarts).
   useEffect(() => {
     if (!config?.onboardingComplete || !config.harnessHome) return;

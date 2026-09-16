@@ -4149,6 +4149,26 @@ ipcMain.handle('roster:write', (_evt, snap: unknown) => roster.write(snap));
 
 // ─── IPC: hive (multi-agent coordination) ───────────────────────────────────
 ipcMain.handle('hive:registry', () => hive.registry());
+// t-634: the renderer's read of the disk-derived profile caption (fleet.json's
+// `profile` field, t-620b — roleless live agents only). Main rewrites the file
+// every 8s; the renderer polls on a slow cadence, so this is a plain read of
+// the latest snapshot. Read-only and never throws — the file may not exist yet
+// before the first snapshot write.
+ipcMain.handle('hive:fleet', () => {
+  try {
+    const root = hive.root();
+    if (!root) return [];
+    const snap = JSON.parse(readFileSync(join(root, 'fleet.json'), 'utf8')) as {
+      agents?: Array<{ id?: unknown; profile?: unknown }>;
+    };
+    if (!Array.isArray(snap.agents)) return [];
+    return snap.agents
+      .filter((a) => a && typeof a.id === 'string' && typeof a.profile === 'string' && a.profile)
+      .map((a) => ({ id: a.id as string, profile: a.profile as string }));
+  } catch {
+    return [];
+  }
+});
 ipcMain.handle('hive:renameAgent', (_evt, id: unknown, name: unknown) => {
   if (typeof id !== 'string' || typeof name !== 'string') {
     return { ok: false, error: 'Invalid rename request' };

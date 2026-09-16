@@ -17,7 +17,10 @@ const SRC = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/compone
 
 /** The whole <span>…</span> that renders the description (its title attr comes first). */
 function descriptionSpan(src) {
-  const at = src.indexOf('a.description');
+  // t-634: anchor on the render (`a.description ? …`), not the bare id — the
+  // AgentCard prop pass `description={a.description}` now appears earlier in
+  // the file and would hijack a plain `indexOf('a.description')`.
+  const at = src.indexOf('a.description ?');
   assert.ok(at >= 0, 'the description render moved — this test\'s anchor is stale');
   const open = src.lastIndexOf('<span', at);
   return src.slice(open, src.indexOf('</span>', open));
