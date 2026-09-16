@@ -6123,6 +6123,9 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
     ...(verify ? { submitted: () => workerWake.lastPromptSubmit(agentId!) >= since } : {})
   }, pastePayloadFor(provider, text)).then((r) => {
     if (r.outcome === 'blocked') {
+      // t-653 (a)+(b): a refusing screen backs the watchdog off and, once the wedge has lasted,
+      // says so on the roster: this agent cannot RECEIVE work, whatever its breaker says.
+      if (agentId) noteBlockedDelivery(agentId, r.reason);
       // Not an input prompt (a dialog): no Enter was sent, so nothing was answered.
       // If the text went in, hold further nudges and tell the renderer (no stacking).
       if (r.typed && agentId) {
@@ -6137,11 +6140,29 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
       console.warn(`[worker-wake] ${agentId}: Enter did not submit after ${r.enters} tries; nudge left on the prompt`);
       log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
     } else {
+      // t-653: it took the text, so the screen is a prompt again: drop the back-off and the mark.
+      if (agentId) { workerWake.noteDelivered(agentId); availability.clear(agentId, 'terminal'); }
       log('deliver', { outcome: r.outcome, enters: r.enters });
     }
   }, (e: unknown) => {
     console.warn(`[worker-wake] write failed for ${ptyId}: ${e instanceof Error ? e.message : String(e)}`);
   });
+}
+
+/** t-653 (b): how long an agent's screen must have been refusing delivery before the roster calls
+ *  it unavailable. Two refusals AND this long, so a dialog that the agent dismisses within a beat
+ *  or two never flips it — the case this exists for ran for 2h07m. */
+const TERMINAL_BLOCKED_MARK_MS = 120_000;
+
+/** t-653: record a refused delivery. The back-off (shared/deliveryBackoff.ts) slows and then stops
+ *  the nudger; a wedge that outlives TERMINAL_BLOCKED_MARK_MS also marks the agent NOT ACCEPTING
+ *  (t-620a's field, one layer lower: not "declines work" but "cannot receive it"), dated from the
+ *  first refusal so the roster shows how long it has been wedged. */
+function noteBlockedDelivery(agentId: string, reason: string | undefined): void {
+  const st = workerWake.noteBlocked(agentId);
+  if (st.attempts >= 2 && Date.now() - st.firstAt >= TERMINAL_BLOCKED_MARK_MS) {
+    availability.mark(agentId, 'terminal', reason ?? 'its terminal is not at a prompt', st.firstAt);
+  }
 }
 
 /** Main-process inbox-wake beat (issue #151, fix A): the renderer's idle nudge

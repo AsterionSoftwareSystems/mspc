@@ -30,6 +30,7 @@
  * No electron import — unit-testable (mirrors ControlRegistry).
  */
 import { SUBMIT_EVIDENCE_EVENTS } from '../shared/submitVerify';
+import { BlockedBackoff, type BlockedState } from '../shared/deliveryBackoff';
 
 /** The exact nudge the renderer's inbox-wake loop would have typed. */
 export const WORKER_WAKE_NUDGE =
@@ -96,6 +97,11 @@ export class WorkerWakeWatchdog {
   /** t-591b: agentId → when a nudge was left on its prompt unsubmitted. Holds further
    *  nudges (no stacking) until a hook shows the agent took a turn. */
   private unsubmittedAt = new Map<string, number>();
+  /** t-653: agentId → how long its screen has been REFUSING delivery (a dialog, not a prompt).
+   *  Each refusal doubles the wait before the next attempt, and after the give-up count this
+   *  watchdog stops nudging it at all: 1,277 re-nudges of one message id taught us that a screen
+   *  that cannot take input does not start taking it because we typed again. */
+  private blocked = new BlockedBackoff();
 
   /** Record a PTY spawn so its boot sequence is left alone. */
   noteSpawn(ptyId: string, at = Date.now()): void {
@@ -121,11 +127,27 @@ export class WorkerWakeWatchdog {
     this.unsubmittedAt.set(agentId, at);
   }
 
+  /** t-653: this agent's screen refused the delivery (a dialog). Returns the new back-off state. */
+  noteBlocked(agentId: string, at = Date.now()): BlockedState {
+    return this.blocked.blocked(agentId, at);
+  }
+
+  /** t-653: something reached the agent, so the screen takes input again: drop the back-off. */
+  noteDelivered(agentId: string): void {
+    this.blocked.clear(agentId);
+  }
+
+  /** t-653: how long this agent has been refusing delivery (null = it is not). */
+  blockedState(agentId: string): BlockedState | null {
+    return this.blocked.state(agentId);
+  }
+
   /** Forget per-agent state (e.g. the agent's PTY was closed). */
   forget(agentId: string, ptyId?: string): void {
     this.lastNudgeAt.delete(agentId);
     this.lastHumanNeedsAt.delete(agentId);
     this.unsubmittedAt.delete(agentId);
+    this.blocked.clear(agentId); // a new PTY is a new screen
     if (ptyId) this.spawnedAt.delete(ptyId);
   }
 
@@ -144,6 +166,8 @@ export class WorkerWakeWatchdog {
       if (lastHuman > 0 && now - lastHuman < WORKER_WAKE_HITL_REARM_MS) continue;
       // t-591b: our last nudge is still on its prompt, unsent: never type on top of it.
       if (this.unsubmittedAt.has(f.agentId)) continue;
+      // t-653: its screen is refusing delivery — wait out the back-off, and once given up, stop.
+      if (!this.blocked.ready(f.agentId, now)) continue;
       const lastNudge = this.lastNudgeAt.get(f.agentId) ?? 0;
       if (lastNudge > 0 && now - lastNudge < WORKER_WAKE_COOLDOWN_MS) continue;
       this.lastNudgeAt.set(f.agentId, now);

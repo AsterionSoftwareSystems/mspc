@@ -22,6 +22,7 @@ import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
 import { typeAndSubmit, shouldVerifySubmit, SUBMIT_EVIDENCE_EVENTS, type SubmitResult } from '../../../shared/submitVerify';
+import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
 import {
   acquireTerminal,
@@ -995,6 +996,10 @@ export function useHive(config: HarnessConfig | null): void {
     // t-591b: the last 'blocked' reason logged per agent, so a dialog that stays up
     // across flushes is logged once, not every cooldown.
     const lastBlocked: Record<string, string> = {};
+    // t-653: a screen that REFUSES delivery (a dialog, not a prompt) is not a transient. Each
+    // refusal doubles the wait before this item is tried again, and after the give-up count it
+    // stops being tried at all. Measured cause: one message id re-typed 1,277 times in 2h07m.
+    const blockedBackoff = new BlockedBackoff();
 
 
     // Send the front of `srcId`'s queue into `target`'s pty (verbatim or wrapped),
@@ -1043,6 +1048,9 @@ export function useHive(config: HarnessConfig | null): void {
       }
       const flightKey = `${srcId}:${next.id}`;
       if (inFlight.has(flightKey)) return { sent: false };
+      // t-653: its last attempts were refused by the screen — wait out the back-off instead of
+      // re-typing it on every flush, and once given up leave it alone entirely.
+      if (!blockedBackoff.ready(flightKey, now)) return { sent: false };
       inFlight.add(flightKey);
       lastFlush.current[target.id] = now;
       try {
@@ -1086,6 +1094,7 @@ export function useHive(config: HarnessConfig | null): void {
         if (verdict === 'delivered') {
           delete sendFailures[next.id];
           delete lastBlocked[target.id];
+          blockedBackoff.clear(flightKey); // the screen takes input again
           logDelivery({
             kind: 'deliver', agentId: target.id, messageId: next.id, nudge,
             outcome: result?.outcome, enters: result?.enters, chars: typed.length
@@ -1112,12 +1121,15 @@ export function useHive(config: HarnessConfig | null): void {
           // not a write failure; the item waits for a later flush. If its text had
           // already gone in, that prompt is automation-owned from now on (no stacking).
           if (result?.typed) markAutomationDraft(target.ptyId, next.id);
+          // t-653: count the refusal, so the next attempt waits and the run eventually stops.
+          const st = blockedBackoff.blocked(flightKey, now);
           const key = `${result?.reason}|${result?.typed}`;
-          if (lastBlocked[target.id] !== key) {
+          if (lastBlocked[target.id] !== key || st.gaveUp) {
             lastBlocked[target.id] = key;
             logDelivery({
               kind: 'deliver-blocked', agentId: target.id, messageId: next.id, nudge,
-              outcome: 'blocked', enters: result?.enters, chars: typed.length, reason: result?.reason
+              outcome: 'blocked', enters: result?.enters, chars: typed.length,
+              reason: st.gaveUp ? `${result?.reason} — given up after ${st.attempts} blocked attempts` : result?.reason
             });
           }
           return { sent: false };

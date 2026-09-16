@@ -18,7 +18,7 @@
  * Design: hive/research/munder-difflin/t620-roster-availability.md §3. Pure, no electron.
  */
 
-export type AvailabilitySource = 'hold' | 'config' | 'closing-time' | 'budget' | 'breaker' | 'directive';
+export type AvailabilitySource = 'hold' | 'config' | 'terminal' | 'closing-time' | 'budget' | 'breaker' | 'directive';
 
 export interface Unavailability {
   source: AvailabilitySource;
@@ -31,11 +31,14 @@ export interface Unavailability {
 /** Which reason wins when several apply: what the human did beats what the harness inferred,
  *  and a named cause beats a generic one. */
 // t-637: 'config' (no claude can start at all) comes right after the human's own hold.
-const PRIORITY: AvailabilitySource[] = ['hold', 'config', 'closing-time', 'budget', 'breaker', 'directive'];
+// t-653: then 'terminal' — the agent's screen is a dialog, so it cannot RECEIVE work at all. t-620a
+// covered an agent that declines work; this one is a layer lower and just as final from outside.
+const PRIORITY: AvailabilitySource[] = ['hold', 'config', 'terminal', 'closing-time', 'budget', 'breaker', 'directive'];
 
 const LABEL: Record<AvailabilitySource, string> = {
   hold: 'on hold',
   config: 'claude config',
+  terminal: 'terminal menu open',
   'closing-time': 'closing time',
   budget: 'budget cap',
   breaker: 'circuit breaker',
