@@ -178,3 +178,34 @@ test('no regression: unknown recipient still bounces to god loudly', (t) => {
   const godMail = inboxOf('god').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'god', 'inbox', f), 'utf8')));
   assert.ok(godMail.some((m) => /no agent "nobody"/.test(m.subject)), 'bounce to god preserved');
 });
+
+/* t-673 ruling pins (angela, conv-a673): ONE owner for routeProgress, and the
+ * record must not depend on its leftover value. Both tests go RED if someone
+ * deletes routeMessage's top reset (B would read A's stale delivered=1 and the
+ * retry/record silently change) — the exact failure god's t-668 finding named. */
+test('PIN one-owner: A delivers, then B transient-fails — B retries and recovers', (t) => {
+  const { hiveRoot, hive, logs, inboxOf } = makeHive(t);
+  hive.post('a-deliver.json', { to: 'other', act: 'inform', subject: 'A', body: 'delivers fine' });
+  hive.post('b-fail.json', { to: 'other', act: 'inform', subject: 'B', body: 'first attempt dies' });
+  const orig = hive.deliver.bind(hive);
+  let bAttempts = 0;
+  hive.deliver = (m, to) => {
+    if (m.subject === 'B') { bAttempts++; if (bAttempts === 1) { const e = new Error('pretend EMFILE'); e.code = 'EMFILE'; throw e; } }
+    return orig(m, to);
+  };
+  hive.routeOnce();
+  const got = inboxOf('other').map((f) => JSON.parse(fs.readFileSync(path.join(hiveRoot, 'agents', 'other', 'inbox', f), 'utf8')));
+  assert.ok(got.some((m) => m.subject === 'A'), 'A delivered');
+  assert.equal(got.filter((m) => m.subject === 'B').length, 1, 'B delivered exactly once (via retry)');
+  assert.ok(logs().some((l) => l.kind === 'route-retry-ok'), 'B was retried, not quarantined');
+});
+
+test('PIN record honesty: A delivers, then C is unparseable — the quarantine record says delivered:false', (t) => {
+  const { hiveRoot, hive, logs } = makeHive(t);
+  hive.post('a-deliver.json', { to: 'other', act: 'inform', subject: 'A', body: 'delivers fine' });
+  fs.writeFileSync(path.join(hiveRoot, 'agents', 'sender', 'outbox', 'c-bad.json'), '{ not json');
+  hive.routeOnce();
+  const q = logs().find((l) => l.kind === 'quarantine' && l.file === 'c-bad.json');
+  assert.ok(q, 'quarantine logged for the unparseable file');
+  assert.equal(q.delivered, false, 'nothing was delivered for C — the record must not inherit A');
+});

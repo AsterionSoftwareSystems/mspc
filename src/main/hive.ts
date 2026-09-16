@@ -478,8 +478,21 @@ export class HiveManager {
    *  cannot fix them and would only delay the (now logged) quarantine. */
   transientErrorCodes = new Set(['EBUSY', 'EMFILE', 'ENOSPC', 'ETIMEDOUT', 'EAGAIN']);
   /** t-673 (D4c): delivery progress of the routeMessage currently on the stack.
-   *  A retry may re-run routeMessage ONLY when nothing was delivered yet —
-   *  re-running after a partial delivery would duplicate mail. */
+   *  ONE OWNER (god's t-668 finding, angela's t-673 ruling): this is written ONLY
+   *  at the top of routeMessage. The single reset is sufficient because the retry
+   *  guard in routeOnce requires `msg` non-null, and `msg` exists only after
+   *  normalize returned — i.e. only for throws that passed through this reset.
+   *  Throws before routeMessage entry (readFileSync / JSON.parse / normalize)
+   *  reach the catch with msg === null, where the catch treats delivered as
+   *  false by definition — stated there so this field's leftover value never
+   *  leaks into a record. A per-file reset in routeOnce LOOKED load-bearing and
+   *  was inert; inert state that looks load-bearing is worse than one owner.
+   *  INVARIANT (angela's ruling, item 2): routeOnce is synchronous end-to-end;
+   *  this field and the throttle sets below are only meaningful because router
+   *  ticks cannot interleave. ANY await introduced on the routeOnce path must
+   *  first add a reentrancy guard or make progress file-local — otherwise the
+   *  retry would read ANOTHER file's progress. Only DELIVERED is tracked — the
+   *  guard never reads bounced counts. */
   private routeProgress = { delivered: 0 };
   /** t-673: one log line per stranded file, not one per 1.5s tick (session-scoped;
    *  the log lines themselves persist). */
@@ -1998,7 +2011,7 @@ export class HiveManager {
   /** Routes one message. Returns true when every target bounced it as not accepting
    *  work (t-620a), so routeOnce archives the original as `bounced-*`. */
   private routeMessage(msg: HiveMessage): boolean {
-    this.routeProgress = { delivered: 0 }; // t-673: per-message, read by routeOnce's retry
+    this.routeProgress = { delivered: 0 }; // t-673: THE owner reset — the only place this is zeroed (see the field's comment)
     if (msg.hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
       // There's no human queue to fall back on; the god agent owns conflicts.
@@ -2239,6 +2252,11 @@ export class HiveManager {
     if (this.routerTimer) { clearInterval(this.routerTimer); this.routerTimer = null; }
   }
 
+  /** INVARIANT (t-673, angela's ruling): routeOnce is SYNCHRONOUS end-to-end —
+   *  every fs call on this path is sync, so router ticks cannot interleave and
+   *  instance state (routeProgress, the throttle sets) is safe. The day any step
+   *  here becomes async, this method must first gain a reentrancy guard or keep
+   *  progress file-local — otherwise a retry would read another file's progress. */
   routeOnce(): number {
     const root = this.root();
     if (!root) return 0;
@@ -2251,7 +2269,6 @@ export class HiveManager {
       for (const f of readdirSync(outbox)) {
         if (!f.endsWith('.json')) continue;
         const full = join(outbox, f);
-        this.routeProgress = { delivered: 0 }; // t-673: this file's progress, read in catch
         let msg: HiveMessage | null = null;
         try {
           const partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>;
@@ -2269,7 +2286,11 @@ export class HiveManager {
           // class ONCE — but only when nobody has been delivered to yet, so a
           // retry can never duplicate mail (god's t-673 reservation).
           const code = (e as NodeJS.ErrnoException | null)?.code ?? '';
-          const nothingDelivered = this.routeProgress.delivered === 0;
+          // msg === null (readFileSync / parse / normalize threw): nothing could
+          // have been delivered for this file — deliver() runs only with a parsed
+          // message inside routeMessage. Stated explicitly so this record never
+          // depends on routeProgress's leftover value (one-owner ruling above).
+          const nothingDelivered = msg ? this.routeProgress.delivered === 0 : true;
           const transient = this.transientErrorCodes.has(code);
           if (msg && transient && nothingDelivered) {
             try {
