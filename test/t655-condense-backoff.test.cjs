@@ -253,6 +253,43 @@ test('a8: summarize-failed now carries oldBytes — 41% of aborts were previousl
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
+// ── angela's nits: the two load-bearing judgements nothing was holding ───────
+
+test('a6b: an operator-forced failure DOES then gate the autonomous path (angela nit)', async () => {
+  // a6 proved the manual path bypasses the gate; it ended there. recordOutcome runs on the
+  // manual path too, deliberately — a forced failure must not re-open the schedule. That
+  // half was true by construction (one code path) and pinned by nothing.
+  const { home } = setupHome();
+  try {
+    let calls = 0;
+    const Reflect = loadReflect(async () => { calls++; throw new Error('no parseable JSON'); });
+    const { instance } = reflector(Reflect, home, settings());
+    await instance.reflectNow('testy-1');          // manual: bypasses the gate, still records
+    assert.equal(calls, 1);
+    await instance.reflectNow();                   // autonomous: must now be gated by that record
+    assert.equal(calls, 1, 'a forced failure must not re-open the autonomous schedule');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('b3: the PRODUCTION defaults are 4 KB / 6 h — the shipped value, not just the mechanism (angela observation)', () => {
+  // b1 pins the mechanism's boundary at a value the test supplies. The value users actually
+  // get lives in config.ts DEFAULTS and the index.ts fallback, and was read by no test at
+  // all — so 4 KB could silently become 1 KB there with the whole suite green. Same gap
+  // class as the one b1 closed, one layer down.
+  const cfg = fs.readFileSync(path.join(root, 'src/main/config.ts'), 'utf8');
+  const idx = fs.readFileSync(path.join(root, 'src/main/index.ts'), 'utf8');
+  // exact strings, not regexes: a regex here has to survive two levels of escaping and a
+  // mangled one silently matches nothing, which is the failure mode this whole card is about.
+  for (const [file, text, needle, what] of [
+    ['config.ts', cfg, 'reflectRetryGrowthBytes: 4_096,', 'the 4 KB default'],
+    ['config.ts', cfg, 'reflectRetryCooldownMs: 21_600_000,', 'the 6 h default'],
+    ['index.ts', idx, 'retryGrowthBytes: c.reflectRetryGrowthBytes ?? 4_096,', 'the 4 KB fallback'],
+    ['index.ts', idx, 'retryCooldownMs: c.reflectRetryCooldownMs ?? 21_600_000', 'the 6 h fallback']
+  ]) {
+    assert.ok(text.includes(needle), file + ' must still carry ' + what + ': ' + needle);
+  }
+});
+
 // ── the THRESHOLD VALUE itself, pinned at the byte ───────────────────────────
 
 test('b1: the gate opens at EXACTLY retryGrowthBytes, not before — the 4 KB is pinned, not decorative', async () => {
