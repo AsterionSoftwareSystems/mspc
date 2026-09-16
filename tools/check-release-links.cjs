@@ -34,7 +34,14 @@ const root = path.join(__dirname, '..');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const releaseMd = fs.readFileSync(path.join(root, 'RELEASE.md'), 'utf8');
 
+// Two kinds of problem, kept apart because they are fixed in OPPOSITE places.
+// `problems` is documentation drift: a version string left behind. `artifactProblems`
+// is the build output itself: a file that is not there, or a digest that does not
+// match. Telling someone to edit RELEASE.md because an artifact is missing is
+// wrong-direction advice, which is the same defect this card exists to remove
+// (angela, t-659 review).
 const problems = [];
+const artifactProblems = [];
 
 // — 1. every pinned artifact name must carry the current version —
 // This fork's real builds are named MSPC-<version>-<hash>-<target> (built
@@ -111,7 +118,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function checkArtifacts(dir) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-    problems.push(`--artifacts ${dir} is not a directory — point it at the build output (dist/, or wherever the release was copied)`);
+    artifactProblems.push(`--artifacts ${dir} is not a directory — point it at the build output (dist/, or wherever the release was copied)`);
     return;
   }
   const names = fs.readdirSync(dir);
@@ -119,18 +126,18 @@ function checkArtifacts(dir) {
     const re = new RegExp(`^${advertised.split('<hash>').map(escapeRe).join('[0-9a-f]{7,40}')}$`);
     const found = names.filter((n) => re.test(n));
     if (found.length === 0) {
-      problems.push(`${advertised} — advertised in RELEASE.md, but no file matching it in ${dir}`);
+      artifactProblems.push(`${advertised} — advertised in RELEASE.md, but no file matching it in ${dir}`);
       continue;
     }
     for (const f of found) {
       const sidecar = path.join(dir, `${f}.sha256`);
       if (!fs.existsSync(sidecar)) {
-        problems.push(`${f} — no .sha256 sidecar beside it in ${dir}, and RELEASE.md tells users to verify against one`);
+        artifactProblems.push(`${f} — no .sha256 sidecar beside it in ${dir}, and RELEASE.md tells users to verify against one`);
         continue;
       }
       const want = (fs.readFileSync(sidecar, 'utf8').trim().split(/\s+/)[0] || '').toLowerCase();
       const got = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, f))).digest('hex');
-      if (want !== got) problems.push(`${f} — its sidecar says ${want || '(empty)'}, the file hashes to ${got}`);
+      if (want !== got) artifactProblems.push(`${f} — its sidecar says ${want || '(empty)'}, the file hashes to ${got}`);
       else console.log(`  ok  ${f} (sha256 verified against its sidecar)`);
     }
   }
@@ -153,10 +160,16 @@ function checkArtifacts(dir) {
     console.log(`Checking the artifacts RELEASE.md advertises for v${version} in ${dir}…`);
     checkArtifacts(path.resolve(root, dir));
   }
-  if (problems.length) {
-    console.error(`\n✗ release links are wrong (${problems.length}):`);
-    for (const p of problems) console.error(`  - ${p}`);
-    console.error('\nFix RELEASE.md / docs/index.html / docs/llms.txt to match package.json before releasing.');
+  const all = [...problems, ...artifactProblems];
+  if (all.length) {
+    console.error(`\n✗ ${all.length} problem(s): ${problems.length} in the docs, ${artifactProblems.length} in the build output`);
+    for (const p of all) console.error(`  - ${p}`);
+    if (problems.length) {
+      console.error('\nFix RELEASE.md / docs/index.html / docs/llms.txt to match package.json before releasing.');
+    }
+    if (artifactProblems.length) {
+      console.error('\nThe build-output problems are NOT fixed by editing RELEASE.md: rebuild, or point --artifacts at the directory that actually holds the release and its .sha256 sidecars.');
+    }
     process.exit(1);
   }
   console.log(`✓ release links consistent at v${version}`);
