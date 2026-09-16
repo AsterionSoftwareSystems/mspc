@@ -148,6 +148,115 @@ test('pairing server refuses a badly signed confirm: socket destroyed, onConfirm
   assert.equal(surfaced, false);
 });
 
+// angela's t-651 R1: a structurally-valid-but-incomplete frame (parses as JSON, is an object,
+// but is missing the string fields verify* touches) sails between the parse guard and the
+// signature guard straight into fingerprintOf(undefined) -> pem.replace on undefined -> a
+// TypeError that used to escape the socket handler to process level. These tests send the raw
+// bytes directly (bypassing every helper that would build a well-formed object) and prove BOTH
+// that nothing crashes AND that the connection is refused exactly like a badly-signed frame.
+function rawSend(port, rawLine) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1', () => socket.end(rawLine + '\n'));
+    let buf = '';
+    const timer = setTimeout(() => { socket.destroy(); resolve({ buf, closed: false, timedOut: true }); }, 2000);
+    socket.on('data', (chunk) => { buf += chunk.toString('utf8'); });
+    socket.on('close', () => { clearTimeout(timer); resolve({ buf, closed: true, timedOut: false }); });
+    socket.on('error', () => { clearTimeout(timer); resolve({ buf, closed: true, timedOut: false }); });
+  });
+}
+
+test('pairing server: a malformed CONFIRM frame ({"kind":"confirm"}, missing every other field) does not crash the process and is refused with no reply', async (t) => {
+  const server = keypair();
+  let onConfirmCalled = false;
+  let uncaught = null;
+  const onUncaught = (e) => { uncaught = e; };
+  process.on('uncaughtException', onUncaught);
+  t.after(() => process.removeListener('uncaughtException', onUncaught));
+
+  const port = await ephemeralPort();
+  const { server: srv, close } = G.startPairingServer({
+    port, bindHost: '127.0.0.1',
+    buildOwnHandshake: () => ({ team_id: 'team-server', pubkey: server.pub, fingerprint: TL.fingerprintOf(server.pub) }),
+    sign: (c) => TL.signCanonical(server.priv, c),
+    onCandidate: () => {},
+    onConfirm: () => { onConfirmCalled = true; },
+    ownConfirmIfReady: () => null
+  });
+  t.after(() => close());
+  await new Promise((resolve) => (srv.listening ? resolve() : srv.once('listening', resolve)));
+
+  const result = await rawSend(port, JSON.stringify({ kind: 'confirm' }));
+  assert.equal(uncaught, null, 'a malformed confirm frame must never throw out of the socket handler');
+  assert.equal(onConfirmCalled, false, 'a structurally incomplete frame must never reach onConfirm');
+  assert.equal(result.buf, '', 'no reply — refuse, do not explain');
+});
+
+test('pairing server: a bare {} takes the (unchanged) handshake path and is refused the same way — no crash', async (t) => {
+  const server = keypair();
+  let onCandidateCalled = false;
+  let uncaught = null;
+  const onUncaught = (e) => { uncaught = e; };
+  process.on('uncaughtException', onUncaught);
+  t.after(() => process.removeListener('uncaughtException', onUncaught));
+
+  const port = await ephemeralPort();
+  const { server: srv, close } = G.startPairingServer({
+    port, bindHost: '127.0.0.1',
+    buildOwnHandshake: () => ({ team_id: 'team-server', pubkey: server.pub, fingerprint: TL.fingerprintOf(server.pub) }),
+    sign: (c) => TL.signCanonical(server.priv, c),
+    onCandidate: () => { onCandidateCalled = true; },
+    onConfirm: () => {},
+    ownConfirmIfReady: () => null
+  });
+  t.after(() => close());
+  await new Promise((resolve) => (srv.listening ? resolve() : srv.once('listening', resolve)));
+
+  const result = await rawSend(port, '{}');
+  assert.equal(uncaught, null, 'an empty-object frame must never throw out of the socket handler');
+  assert.equal(onCandidateCalled, false);
+  assert.equal(result.buf, '');
+});
+
+test('client side: requestPairingConfirm rejects (not throws/crashes) when the peer replies with a malformed frame', async (t) => {
+  const port = await ephemeralPort();
+  const srv = net.createServer((socket) => {
+    socket.on('data', () => { socket.end(JSON.stringify({ kind: 'confirm' }) + '\n'); });
+  });
+  srv.listen(port, '127.0.0.1');
+  t.after(() => srv.close());
+  await new Promise((resolve) => (srv.listening ? resolve() : srv.once('listening', resolve)));
+
+  let uncaught = null;
+  const onUncaught = (e) => { uncaught = e; };
+  process.on('uncaughtException', onUncaught);
+  t.after(() => process.removeListener('uncaughtException', onUncaught));
+
+  const client = keypair();
+  const own = G.signPairingConfirm((c) => TL.signCanonical(client.priv, c), unsignedConfirm(client, { team_id: 'team-client' }));
+  await assert.rejects(() => G.requestPairingConfirm('127.0.0.1', port, own));
+  assert.equal(uncaught, null, 'a malformed reply must reject the promise, never crash the initiating side');
+});
+
+test('client side: requestHandshake rejects (not throws/crashes) when the peer replies with a bare {}', async (t) => {
+  const port = await ephemeralPort();
+  const srv = net.createServer((socket) => {
+    socket.on('data', () => { socket.end('{}\n'); });
+  });
+  srv.listen(port, '127.0.0.1');
+  t.after(() => srv.close());
+  await new Promise((resolve) => (srv.listening ? resolve() : srv.once('listening', resolve)));
+
+  let uncaught = null;
+  const onUncaught = (e) => { uncaught = e; };
+  process.on('uncaughtException', onUncaught);
+  t.after(() => process.removeListener('uncaughtException', onUncaught));
+
+  const client = keypair();
+  const own = G.signHandshake((c) => TL.signCanonical(client.priv, c), { team_id: 'team-client', pubkey: client.pub, fingerprint: TL.fingerprintOf(client.pub) });
+  await assert.rejects(() => G.requestHandshake('127.0.0.1', port, own));
+  assert.equal(uncaught, null, 'a malformed reply must reject the promise, never crash the initiating side');
+});
+
 test('handshake and confirm share one port without cross-contamination (a bare handshake never triggers onConfirm, and vice versa)', async (t) => {
   const server = keypair();
   const client = keypair();

@@ -3258,6 +3258,7 @@
     "pending": {
       "waitingForYou": "Waiting for your confirmation",
       "waitingForPeer": "Waiting for the other side to confirm",
+      "peerAlreadyConfirmed": "The other side has already confirmed",
       "cancelButton": "Cancel"
     }
   },

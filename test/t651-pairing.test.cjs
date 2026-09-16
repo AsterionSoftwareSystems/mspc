@@ -77,6 +77,32 @@ test('a handshake carrying a DIFFERENT fingerprint for the same team_id resets c
   assert.equal(after.confirmedByMe, false, 'a fingerprint change must clear any prior local confirm');
 });
 
+test('an INBOUND pending row (no codename yet) is hydrated from a matching announce (angela nit 1)', () => {
+  const state = new P.PairingState();
+  // Inbound handshake carries no codename/os at all (the wire shape can't) — simulates the
+  // peer having called US first, before we ever saw their announce.
+  state.recordHandshake(handshake({ fingerprint: 'fp-a' }), '192.168.1.10', 53318);
+  assert.equal(state.getPending('team-a').codename, undefined);
+  state.onAnnounce(announce({ fingerprint: 'fp-a', codename: 'Brave Calculator', os: 'linux' }), '192.168.1.10');
+  const row = state.getPending('team-a');
+  assert.equal(row.codename, 'Brave Calculator');
+  assert.equal(row.os, 'linux');
+});
+
+test('an announce with a DIFFERENT fingerprint never hydrates a pending row (cosmetic hydration, not a trust decision)', () => {
+  const state = new P.PairingState();
+  state.recordHandshake(handshake({ fingerprint: 'fp-a' }), '192.168.1.10', 53318);
+  state.onAnnounce(announce({ team_id: 'team-a', fingerprint: 'fp-DIFFERENT', codename: 'Quiet Printer' }), '192.168.1.10');
+  assert.equal(state.getPending('team-a').codename, undefined);
+});
+
+test('hydration never overwrites a codename the outbound path already supplied', () => {
+  const state = new P.PairingState();
+  state.recordHandshake(handshake({ fingerprint: 'fp-a' }), '192.168.1.10', 53318, 'Outbound Name', 'linux');
+  state.onAnnounce(announce({ fingerprint: 'fp-a', codename: 'Different Announce Name' }), '192.168.1.10');
+  assert.equal(state.getPending('team-a').codename, 'Outbound Name');
+});
+
 test('confirmLocally on an unknown team_id returns null and creates nothing', () => {
   const state = new P.PairingState();
   assert.equal(state.confirmLocally('team-ghost'), null);

@@ -42,6 +42,14 @@ test('negative control: no file ever passes a codename-derived value into t(...)
     // Matches t(<anything containing 'codename' or '.display'>) — covers t(codename),
     // t(`...${codename}...`), t(row.display), etc. `t(\`teams.toggle.${key}\`)` and similar
     // i18n-key template calls elsewhere in these files do NOT contain the word 'codename'.
+    //
+    // KNOWN BLIND SPOT (angela's t-651 nit 3, same class as the one she flagged in t-471): the
+    // `[^)]*` character class stops at the FIRST `)`, so a call with its own nested parens —
+    // e.g. `t(\`x ${fn(codename)}\`)` — closes the match early on `fn(codename)`'s own `)` and
+    // the outer `t(...)` is never seen as containing 'codename' at all. This scan is a real,
+    // mutation-tested proof against the SHAPE of violation actually written today (a bare
+    // identifier or a template literal with no nested call), not a guarantee against every
+    // syntactically possible way to smuggle the value through a nested expression.
     const violations = [...src.matchAll(/\bt\(\s*[^)]*\b(codename|\.display)\b[^)]*\)/g)];
     assert.deepEqual(violations.map((m) => m[0]), [], `${f}: a codename/display value must never be passed to t()`);
   }

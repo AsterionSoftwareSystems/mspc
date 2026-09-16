@@ -118,6 +118,9 @@ export function TeamsSidebarSection() {
               <strong>{p.codename ?? '—'}</strong>
               <span style={{ color: 'var(--cth-ink-500)' }}>
                 {p.confirmedByMe ? t('teams.pending.waitingForPeer') : t('teams.pending.waitingForYou')}
+                {/* angela's t-651 nit 2: hasPeerRecord was delivered but rendered nowhere — the
+                    "they've already confirmed" ritual feedback this field exists for. */}
+                {!p.confirmedByMe && p.hasPeerRecord && ` · ${t('teams.pending.peerAlreadyConfirmed')}`}
               </span>
               {!p.confirmedByMe && (
                 <button type="button" style={{ ...btn, marginLeft: 'auto' }} onClick={() => setPairingDialogTeamId(p.team_id)}>

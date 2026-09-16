@@ -275,7 +275,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2600 → 2602 (t-651 follow-up): `pairingConfirm.osLinux`/`osWindows` — the OS family name
   // now routes through t() too (t590-english-literal-guard), even though its value never varies
   // by locale.
-  assert.equal(EN_KEYS.length, 2602, 'the key count is pinned so a silent gain or loss is visible');
+  // 2602 → 2603 (t-651, angela nit 2): `teams.pending.peerAlreadyConfirmed` — the "other side
+  // already confirmed" ritual feedback for `hasPeerRecord`.
+  assert.equal(EN_KEYS.length, 2603, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

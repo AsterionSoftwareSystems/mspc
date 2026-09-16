@@ -80,6 +80,8 @@ export function PairingConfirmDialog({ teamId, onClose }: { teamId: string; onCl
               <div style={mono}>{shortFingerprint(ownFingerprint)}</div>
             </div>
             {pending.confirmedByMe && <div style={quiet}>{t('pairingConfirm.confirmedWaiting')}</div>}
+            {/* angela's t-651 nit 2: the ritual feedback hasPeerRecord exists for. */}
+            {!pending.confirmedByMe && pending.hasPeerRecord && <div style={quiet}>{t('teams.pending.peerAlreadyConfirmed')}</div>}
             {error && <div style={{ fontSize: 12, color: 'var(--cth-coral)', wordBreak: 'break-word' }}>{error}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
               <PixelButton variant="secondary" size="md" onClick={() => { void cancel(); }} disabled={busy}>{t('pairingConfirm.cancelButton')}</PixelButton>

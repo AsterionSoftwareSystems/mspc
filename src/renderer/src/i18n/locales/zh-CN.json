@@ -3258,6 +3258,7 @@
     "pending": {
       "waitingForYou": "等待你确认",
       "waitingForPeer": "等待对方确认",
+      "peerAlreadyConfirmed": "对方已确认",
       "cancelButton": "取消"
     }
   },

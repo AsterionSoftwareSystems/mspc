@@ -49,8 +49,16 @@ export function signHandshake(sign: (canonical: string) => string, unsigned: Uns
 /** Fail-closed (D5): the claimed fingerprint must actually match the claimed key, AND the
  *  signature must verify against that same key. Neither check alone is enough — a FRESH,
  *  validly self-signed message can still carry someone ELSE's fingerprint string next to the
- *  sender's own key (angela's R2); only the fingerprint/pubkey cross-check catches that one. */
+ *  sender's own key (angela's R2); only the fingerprint/pubkey cross-check catches that one.
+ *
+ *  angela's t-651 R1: a structurally-valid-but-incomplete frame (`{}`, `{"kind":"confirm"}`) is
+ *  neither a parse failure nor a bad signature — it sails between both existing guards straight
+ *  into `fingerprintOf(undefined)`, which throws (`pem.replace` on `undefined`) OUTSIDE any
+ *  try/catch and crashes the whole process. The type guard below is the actual fail-closed gate:
+ *  anything not shaped like a real handshake returns false here, before fingerprintOf ever runs. */
 export function verifyHandshake(msg: PairingHandshake): boolean {
+  if (!msg || typeof msg !== 'object') return false;
+  if (typeof msg.team_id !== 'string' || typeof msg.pubkey !== 'string' || typeof msg.fingerprint !== 'string' || typeof msg.sig !== 'string') return false;
   if (fingerprintOf(msg.pubkey) !== msg.fingerprint) return false;
   const { sig, ...rest } = msg;
   return verifyCanonical(msg.pubkey, canonicalizeForSig(rest), sig);
@@ -103,10 +111,18 @@ export function signPairingConfirm(sign: (canonical: string) => string, unsigned
   return { ...unsigned, sig: sign(canonicalizeConfirm(unsigned)) };
 }
 
-/** Same fail-closed shape as verifyHandshake (R2): the claimed fingerprint must match the
- *  claimed key, AND the signature must verify over exactly those bytes. */
+/** Same fail-closed shape as verifyHandshake (R2 AND t-651 R1 — the type guard below is what
+ *  actually makes that shape identical, not just the comment): the claimed fingerprint must
+ *  match the claimed key, AND the signature must verify over exactly those bytes, AND every
+ *  field the rest of this function touches is checked to be the right primitive type first, so
+ *  a structurally-incomplete frame (`{"kind":"confirm"}`) returns false instead of throwing out
+ *  of `fingerprintOf`. */
 export function verifyPairingConfirm(msg: PairingConfirmRecord): boolean {
+  if (!msg || typeof msg !== 'object') return false;
   if (msg.kind !== 'confirm') return false;
+  if (typeof msg.team_id !== 'string' || typeof msg.pubkey !== 'string' || typeof msg.fingerprint !== 'string' || typeof msg.sig !== 'string') return false;
+  if (typeof msg.host_name !== 'string' || typeof msg.mspc_version !== 'string' || typeof msg.team_protocol !== 'number' || typeof msg.port !== 'number') return false;
+  if ((msg.role !== 'normal' && msg.role !== 'orchestrator') || !Array.isArray(msg.capabilities)) return false;
   if (fingerprintOf(msg.pubkey) !== msg.fingerprint) return false;
   const { sig, ...rest } = msg;
   return verifyCanonical(msg.pubkey, canonicalizeConfirm(rest), sig);

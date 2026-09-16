@@ -50,7 +50,13 @@ export class PairingState {
   private pending = new Map<string, PendingPairing>();
   private ignored = new Set<string>();
 
-  /** Discovery feeds every verified, non-self announce here (D4). */
+  /** Discovery feeds every verified, non-self announce here (D4). angela's t-651 nit 1: an
+   *  INBOUND-initiated pending row (the peer called us first) has no codename/os of its own —
+   *  the bare handshake wire shape doesn't carry them — so the confirm dialog showed "—" where
+   *  the other screen showed a real name. If this same team_id is ALSO independently visible on
+   *  the LAN with a matching fingerprint, hydrate the pending row from the announce; a
+   *  fingerprint mismatch is left alone (recordPeerConfirm's cross-check is the security
+   *  boundary, not this cosmetic hydration — this never touches trust state). */
   onAnnounce(a: Announce, host: string): void {
     if (this.ignored.has(a.team_id)) return;
     this.candidates.set(a.team_id, {
@@ -63,6 +69,11 @@ export class PairingState {
       team_protocol: a.team_protocol,
       lastSeen: Date.now()
     });
+    const pendingRow = this.pending.get(a.team_id);
+    if (pendingRow && pendingRow.fingerprint === a.fingerprint && !pendingRow.codename) {
+      pendingRow.codename = a.codename;
+      pendingRow.os = a.os;
+    }
   }
 
   /** Candidates for the UI, aged out like a peer's online/offline status (D4). */
