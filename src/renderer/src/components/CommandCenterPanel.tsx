@@ -313,7 +313,12 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
             since t-588) and 'terminal'; the active one is filled in the agent's accent, the way
             the Office tab strip marks its selected tab. The sidebar rail is untouched and stays
             the way back — on the Inbox tab this header row is not rendered at all (automationsView
-            → noAgentStrip), so the pair shows on Michael's terminal view. */}
+            → noAgentStrip), so the pair shows on Michael's terminal view.
+            NO shared hover class on these two, deliberately: t-471's audit excludes accent-filled
+            tabs, because its hover rule beats inline background with !important and would blank the
+            agent's accent on whichever of the pair is active. The inactive one is transparent, where
+            the feedback would actually read — that per-element refinement belongs to t-644, which
+            already owns this strip. */}
         {skin === 'professional' && tab === 'terminal' && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
             {([
@@ -324,7 +329,6 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
                 key={b.key}
                 onClick={() => setTab(b.key)}
                 aria-current={tab === b.key ? 'page' : undefined}
-                className="cth-hoverable"
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 4,
                   padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
