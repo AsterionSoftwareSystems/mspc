@@ -320,9 +320,9 @@ chaitanyagiri/munder-difflin.
 > `.sha256` appended, holding that file's SHA-256. Keep the two together and run
 > `sha256sum -c <artifact>.sha256` (Linux), or `Get-FileHash <artifact> -Algorithm SHA256`
 > (Windows PowerShell) and compare with the hash inside the sidecar — the same check as
-> [`docs/UPDATING.md`](docs/UPDATING.md). There is no `latest-*.yml` and no `SHA256SUMS.txt`
-> to download: auto-update is off by design (`publish: null` in `electron-builder.yml`), so
-> electron-builder writes no channel file.
+> [`docs/UPDATING.md`](docs/UPDATING.md). Those sidecars are the only digests we publish —
+> auto-update is off by design, so there is no updater channel file and no combined checksum
+> file to go looking for.
 
 > The version in the filenames above comes from `package.json` (each `<hash>` is the
 > build commit's short sha), and `npm run check:links` fails the build whenever this section

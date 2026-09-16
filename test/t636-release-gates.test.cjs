@@ -14,6 +14,18 @@
  *      The gate runs here end-to-end against throwaway trees: the tool reads
  *      paths relative to its own location, so each case gets a tmp dir with a
  *      copy of the real tool plus a fixture RELEASE.md / package.json.
+ *  (c) t-648: RELEASE.md must not send a reader to a digest file we do not
+ *      ship. Its "Verify your build" note claimed electron-builder writes a
+ *      latest-*.yml beside each artifact carrying its sha512, and told the user
+ *      to compare with `shasum -a 512`. We ship neither that file nor a
+ *      SHA256SUMS.txt, and every digest we publish is sha256: the only ones are
+ *      the three .sha256 sidecars the release kit generates and verifies. An
+ *      instruction nobody can follow is a check that can never fail, and
+ *      nothing was watching for it — Kelly found it by hand during the t-639
+ *      gate, outside her checker's scope. It cannot be fixed by shipping the
+ *      file either: `publish: null` in electron-builder.yml is layer 3 of the
+ *      no-auto-update invariant, and with no publish target electron-builder
+ *      writes no channel file at all.
  */
 
 const test = require('node:test');
@@ -89,4 +101,29 @@ test('(b) the MSPC wildcard in First launch (the t-632 :339 fix) stays green', (
     releaseMd: `## Downloads\n\n${MSPC_ASSET}\n\n## First launch\n\n- make it executable: \`chmod +x MSPC-*.AppImage\`\n`,
   });
   assert.equal(r.code, 0, r.stderr);
+});
+
+// Every digest file RELEASE.md must NOT name, with the reason, so a failure
+// explains itself instead of just pointing at a string.
+//
+// NB FOR THE NEXT CUT: do not add a VERSIONED filename to RELEASE.md's prose.
+// The cut script asserts EXACTLY 3 occurrences of `MSPC-<OLD>-` — the three
+// rows of the download tables — and a fourth one in a sentence breaks the bump.
+// That is why the verify note says `<artifact>` and carries no version.
+const UNSHIPPED = [
+  [/latest-[a-z0-9*.-]*\.yml/i, 'electron-builder writes no channel file under `publish: null` (no-auto-update, layer 3)'],
+  [/SHA256SUMS(\.txt)?/i, 'we publish a .sha256 sidecar per artifact, never a combined sums file'],
+  [/sha-?512/i, 'every digest we publish is sha256, never sha512'],
+];
+
+test('(c) RELEASE.md names no digest file we do not ship (t-648)', () => {
+  const md = fs.readFileSync(path.join(ROOT, 'RELEASE.md'), 'utf8');
+  for (const [re, why] of UNSHIPPED) {
+    const m = re.exec(md);
+    assert.equal(
+      m,
+      null,
+      m && `RELEASE.md tells the reader about '${m[0]}', which we do not ship — ${why}. Verification points at the .sha256 sidecars (see docs/UPDATING.md).`
+    );
+  }
 });
