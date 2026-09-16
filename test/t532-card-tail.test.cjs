@@ -60,6 +60,7 @@ const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPane
 const T582 = require('./t582-source-edits.cjs'); // t-582: the CommandCenterPanel text it put in
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: extended pageFlows with `tasks`
 const T580 = require('./t580-source-edits.cjs'); // t-580: the bar's two lines it changed
+const T641 = require('./t641-source-edits.cjs'); // t-641: the Inbox/Terminal pair added to the header row
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';
 const BLOCK_START = '            {/* t-532 (Pro only): the agent\'s ticket in mono';
@@ -172,6 +173,7 @@ function strip(s) {
     assert.ok(start !== -1 && end !== -1 && start < end, 't-588 InboxScreen markers must be found');
     s = s.slice(0, start) + s.slice(end);
   }
+  s = T641.undo(s); // t-641 first (newest): the Inbox/Terminal pair leaves the header row
   s = T582B.undo(s); // t-582b first (newest): tasks leaves the pageFlows set, comment reverts to t-582's
   s = T582.undo(s); // then t-582, then t-580's revert, then t-574's
   s = T580.revert(s); // t-580 first (newest): the bar's token count back to its inline sum

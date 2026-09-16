@@ -86,10 +86,24 @@ test('each line sits next to the action it describes', () => {
 
 test('the composer hint is on the Pro card only, inside it, and Office has no fixed hint to begin with', () => {
   const src = read(C + 'MessageQueueComposer.tsx');
-  const hint = "{pro && <span style={{ fontSize: 11, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('queueComposer.deliveryHint', { name: agent.name })}</span>}";
-  assert.equal(src.split(hint).length - 1, 1, 'mounted once, behind `pro &&`');
+  // t-641 #1 (Nicolás): the hint left its own line at the foot of the card — the system
+  // taskbar clipped it there — and is now INLINE in the control row, between voice and Send,
+  // resolved through a single `deliveryHint` const. Same card, same `pro &&` gate, same key:
+  // only the markup moved, so the shape pinned here moves with it.
+  const decl = "const deliveryHint = t('queueComposer.deliveryHint', { name: agent.name });";
+  assert.equal(src.split(decl).length - 1, 1, 'resolved once, into a const');
+  const hint = '>{deliveryHint}</span>';
+  assert.equal(src.split(hint).length - 1, 1, 'mounted once');
   const at = src.indexOf(hint);
   assert.ok(at > src.indexOf('<ComposerCard pro={pro}>') && at < src.indexOf('</ComposerCard>'), 'inside the card (sec-19)');
+  assert.match(src.slice(Math.max(0, at - 420), at), /\{pro && \(/, 'behind `pro &&`');
+  // Inline, but it must NOT grow: t-508 pins the card's edges by the empty flex spacer
+  // (files, voice, spacer, send), so the hint sits BEFORE that spacer and is capped, and a
+  // long locale ellipsizes instead of squeezing Send in a narrow window.
+  assert.match(src.slice(Math.max(0, at - 460), at), /textOverflow: 'ellipsis'/, 'shrinks, never pushes Send out');
+  assert.match(src.slice(Math.max(0, at - 460), at), /maxWidth: '60%'/, 'capped, so Send keeps its room');
+  assert.ok(src.indexOf("{pro && <span style={{ flex: 1 }} />}", at) > at,
+    "the t-508 spacer still follows the hint (files, voice, hint, spacer, send)");
   assert.equal(src.split("'queueComposer.deliveryHint'").length - 1, 1, 'no ungated use');
   assert.match(src, /const statusHint = queue\.length === 0\s*\?\s*null/,
     'the existing status hint only shows with a non-empty queue: nothing fixed existed in Office, so Pro-only is right');

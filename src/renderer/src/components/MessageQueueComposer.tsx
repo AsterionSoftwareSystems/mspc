@@ -63,7 +63,11 @@ function ComposerCard({ pro, children }: { pro: boolean; children: ReactNode }) 
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}
       style={{
         display: 'flex', flexDirection: 'column', gap: 6,
-        padding: '8px 10px',
+        // t-641 #2 (Nicolás): the composer box must line up with the terminal above it.
+        // The terminal's xterm host sits at '0 8px' (PtyTerminalView) and this composer's
+        // own wrapper already adds 8px, so the card's extra 10px pushed the field's edge
+        // to 18px — the mismatch he marked. Vertical padding is unchanged.
+        padding: '8px 0',
         background: 'var(--cth-surface-card)',
         // The field inside drops its own ring, so focus shows on the card: the
         // same 2px ink-700 that .cth-input:focus draws.
@@ -281,6 +285,11 @@ export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQue
     : deliveryPaused && !queue[0]?.manual
     ? t('queueComposer.heldFloor')
     : t('queueComposer.sendingOneByOne', { name: agent.name });
+
+  // t-641 #1: resolved ONCE. The inline hint both shows this text and repeats it as its own
+  // title (the control row may ellipsize it), and t-521's guard requires the key to appear
+  // exactly once in this file — two t() calls would be a real duplicate, not a stale literal.
+  const deliveryHint = t('queueComposer.deliveryHint', { name: agent.name });
 
   return (
     <div
@@ -529,6 +538,23 @@ export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQue
             </span>
           </PixelButton>
           {freeflowEnabled && <FreeFlowButton agentId={agent.id} hasGroqKey={hasGroqKey} />}
+          {/* t-641 #1 (Nicolás): the delivery hint used to sit on its own line under the card,
+              where the system taskbar clipped it. It is INLINE now, between voice and Send.
+              It deliberately does NOT grow: t-508 pins this card's edges by the empty flex
+              spacer that follows (files, voice, spacer, send), and that layout invariant is
+              not mine to move — so the hint sits BEFORE the spacer and is capped. nowrap +
+              ellipsis + minWidth 0 + maxWidth so a long locale shrinks the hint instead of
+              squeezing Send in a narrow window; the full text stays in the title. */}
+          {pro && (
+            <span
+              title={deliveryHint}
+              style={{
+                minWidth: 0, maxWidth: '60%',
+                fontSize: 11, lineHeight: '16px', color: 'var(--cth-ink-500)',
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+              }}
+            >{deliveryHint}</span>
+          )}
           {pro && <span style={{ flex: 1 }} />}
           {trailing}
           <PixelButton variant="primary" size="sm" onClick={queueIt} disabled={!canSend}>
@@ -539,8 +565,9 @@ export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQue
         </div>
       </div>
       {/* t-521 (sec-19): the card says the queue's rule, Pro only (Office has no fixed hint).
-          TRUE of canDeliverToAgent: idle (or a quiet loop) delivers; mid-turn and an open prompt hold. */}
-      {pro && <span style={{ fontSize: 11, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('queueComposer.deliveryHint', { name: agent.name })}</span>}
+          TRUE of canDeliverToAgent: idle (or a quiet loop) delivers; mid-turn and an open prompt hold.
+          t-641 #1: it moved INTO the control row above (inline between voice and Send) — its own
+          line here was the last thing on the card, which the system taskbar clipped. */}
       </ComposerCard>
     </div>
   );

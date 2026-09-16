@@ -920,7 +920,11 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
         <div style={{
           flex: 1, minWidth: 0, minHeight: 0,
           display: 'flex', flexDirection: 'column',
-          padding: 12, gap: 10
+          // t-641 #4 (Nicolás): "use the width" — 12px of side gutter on top of every inner
+          // element's own padding was dead space on both edges. GOD ONLY: this container also
+          // wraps the worker branch below, and t-641 is the god page alone, so a worker's
+          // fullscreen keeps its 12. The vertical rhythm (12) and gap (10) are kept either way.
+          padding: agent.isGod ? '12px 4px' : 12, gap: 10
         }}>
           {agent.isGod ? (
             // Michael runs the floor from the command center — its tabs (tasks,

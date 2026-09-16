@@ -306,6 +306,39 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
             </div>
           </>
         )}
+        {/* t-641 #3 (Nicolás): Inbox and Terminal ride the header row that ALREADY exists.
+            He drew them on the bar under the terminal, but that bar keeps the zoom (its move is
+            t-644), and a second row under the header would ADD vertical space — the opposite of
+            what he asked for. Same tab ids the rail uses: 'human' (the rail has called it Inbox
+            since t-588) and 'terminal'; the active one is filled in the agent's accent, the way
+            the Office tab strip marks its selected tab. The sidebar rail is untouched and stays
+            the way back — on the Inbox tab this header row is not rendered at all (automationsView
+            → noAgentStrip), so the pair shows on Michael's terminal view. */}
+        {skin === 'professional' && tab === 'terminal' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            {([
+              { key: 'human', labelKey: 'inboxScreen.title', icon: 'floor' },
+              { key: 'terminal', labelKey: 'commandCenter.tabs.terminal', icon: 'terminal' }
+            ] as { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['name'] }[]).map((b) => (
+              <button
+                key={b.key}
+                onClick={() => setTab(b.key)}
+                aria-current={tab === b.key ? 'page' : undefined}
+                className="cth-hoverable"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                  padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
+                  background: tab === b.key ? `var(--cth-${agent.accent})` : 'transparent',
+                  color: tab === b.key ? 'var(--cth-on-accent)' : 'var(--cth-ink-900)',
+                  boxShadow: tab === b.key ? 'inset 0 0 0 1px var(--cth-ink-300)' : 'none',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 12
+                }}
+              >
+                <Icon name={b.icon} /> {t(b.labelKey)}
+              </button>
+            ))}
+          </div>
+        )}
         {/* v0.3.4: floor-wide auto-delivery lives HERE (one switch for every
             agent's queue), and the IDE opens from agent level, not the toolbar.
             Short labels — the tooltips carry the full explanation. */}
