@@ -180,7 +180,8 @@ test('S2/S1 + t-644: every DOCKED Pro terminal hides its toolbar entirely (embed
   // Pro the bar held nothing else (the live·pty label is Office/Chill only). So the page loses the row.
   assert.match(PTV, /const toolbar = \(embedded && pro && !fullscreen\) \? null : \(/);
   // NEGATIVE CONTROL: the dashed-border bar (with the live·pty strip) still
-  // exists for the OTHER contexts — Office, god command-center, Pro fullscreen.
+  // exists for the OTHER contexts — Office and Pro fullscreen. (t-644 took the god
+  // command-center out of that list: its zoom moved to the page header and the bar is gone there.)
   assert.ok(PTV.includes("borderBottom: '1px dashed var(--cth-ink-300)'"), 'the toolbar still exists for non-docked-worker contexts');
 });
 
@@ -205,12 +206,21 @@ test('S2: the zoom control moved INTO the Pro composer control row, before files
   assert.ok(files < voice && voice < send, 'and the files/voice/send row order is unchanged');
 });
 
-test('S2: only AgentDetailPanel (docked worker) passes zoomInline; god command-center and FullscreenTerminal keep the toolbar zoom (no duplicate)', () => {
+test('S2 + t-644: only AgentDetailPanel (docked worker) passes zoomInline; the god command-center’s zoom is its own header row and FullscreenTerminal keeps the toolbar zoom (no duplicate)', () => {
   assert.match(PANEL, /zoomInline=\{skin === 'professional'\}/);
   assert.ok(!read('src/renderer/src/components/CommandCenterPanel.tsx').includes('zoomInline'),
     't-644: god’s zoom is on its own header row now, so its composer still must not add one');
   assert.ok(!read('src/renderer/src/components/FullscreenTerminal.tsx').includes('zoomInline'),
     'fullscreen keeps its terminal-toolbar zoom, so its composer must not add one');
+  // t-644 R1 (angela's first pass): the god's Pro FULLSCREEN overlay mounts a SECOND
+  // CommandCenterPanel (FullscreenTerminal.tsx: <CommandCenterPanel agent fullscreen />). It defaults
+  // to tab='terminal', so the page header renders; and its PtyTerminalView gets
+  // embedded={!fullscreen}=false, so the docked hide does NOT fire and the foot toolbar keeps the
+  // zoom. Gating the header-row zoom on skin ALONE therefore drew TWO live zoom controls for one
+  // pty on one screen. This is the pin that stops it coming back silently.
+  assert.match(read('src/renderer/src/components/CommandCenterPanel.tsx'),
+    /const ccZoom = skin === 'professional' && !fullscreen \? \(/,
+    "the header-row zoom is DOCKED-only; the fullscreen overlay keeps the terminal toolbar's copy");
 });
 
 test('S2 NEGATIVE CONTROL: the composer zoom is Pro + zoomInline only — never Office, and never a Pro composer without the flag (fullscreen)', () => {

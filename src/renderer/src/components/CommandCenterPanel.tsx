@@ -274,6 +274,12 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // PtyTerminalView now hides it on this page entirely and Michael’s view LOSES a row instead of
   // gaining one. Pro fullscreen and Office keep their own toolbar copy, so no context loses the
   // control and none shows it twice.
+  // R1 (angela, first pass on 228addf): `&& !fullscreen` is load-bearing, not decoration. The god's
+  // Pro fullscreen OVERLAY mounts a SECOND CommandCenterPanel (FullscreenTerminal.tsx), which
+  // defaults to tab='terminal' so this header row renders - and that instance's PtyTerminalView gets
+  // embedded={!fullscreen}=false, so the hide above does NOT fire and the foot toolbar keeps its own
+  // zoom. Gating on skin alone put TWO live zoom controls for one pty on one screen. Docked only:
+  // fullscreen keeps the terminal toolbar's copy, which is what this card promised all along.
   const ccFontSize = useTerminalFontSize();
   const ccZoomStep = (delta: number): void => { setTerminalFontSize(getTerminalFontSize() + delta); };
   const ccZoomBtnStyle: React.CSSProperties = {
@@ -281,7 +287,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
     fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px', border: 'none',
     background: 'transparent', color: 'var(--cth-ink-900)', cursor: 'pointer'
   };
-  const ccZoom = skin === 'professional' ? (
+  const ccZoom = skin === 'professional' && !fullscreen ? (
     <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
       <button
         onClick={() => ccZoomStep(-1)}

@@ -364,10 +364,13 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
   // not fullscreen, and NOT asking for a foot toolbar) hides its toolbar entirely.
   // The live·pty strip is gone (S2) and the zoom control moves into the composer's
   // control row (MessageQueueComposer, `zoomInline`), so the terminal runs FLUSH
-  // into the composer with nothing between them. The `!toolbarAtFoot` guard keeps
-  // this off the god command-center and Pro fullscreen (both request a foot
-  // toolbar and keep the − {px} + there); Office (its head bar) keeps it too — so
-  // zoom stays reachable in every context and no duplicate ever renders.
+  // into the composer with nothing between them.
+  // t-644: the `!toolbarAtFoot` guard that used to sit here is GONE, so EVERY docked Pro terminal
+  // hides this toolbar now, the god command-center included - its − {px} + moved onto that page's
+  // own header row, and under Pro this bar had nothing else left to show (the live·pty strip is
+  // Office/Chill only), so the page lost the row rather than keeping an empty one. Pro FULLSCREEN
+  // (not embedded) and Office (not pro) still render this toolbar and keep the zoom here - so zoom
+  // stays reachable in every context and no duplicate ever renders.
   const toolbar = (embedded && pro && !fullscreen) ? null : (
         <div style={toolbarAtFoot ? {
           display: 'flex', alignItems: 'center', gap: 6,

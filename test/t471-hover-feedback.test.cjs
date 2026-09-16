@@ -57,6 +57,13 @@ function read(rel) {
  * counts once, however many elements it is mapped over - the same rule the static form
  * always followed (SkillsTab's Grid|List switch: one literal, two buttons).
  * A fresh regex per call: /g carries lastIndex, and a shared one would miscount.
+ *
+ * WHAT IT STILL CANNOT SEE (angela, t-644 first pass), so the next conditional does not slip
+ * through the way the static form let this one: an expression containing NESTED braces (a
+ * template literal with ${...}), double quotes inside the braces, a class list built in a
+ * variable and passed in, and anything added at runtime via classList.add. If you reach for one
+ * of those, widen this matcher IN THE SAME CARD - an uncounted hover site makes the total below
+ * a false statement about the files, which is the one thing this audit must never be.
  */
 const hoverRe = () => /className=(?:"cth-hoverable(?:-dark)?"|\{[^{}]*'cth-hoverable(?:-dark)?'[^{}]*\})/g;
 const hoverSites = (src) => (src.match(hoverRe()) ?? []).length;
