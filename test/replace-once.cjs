@@ -29,6 +29,16 @@
  */
 
 /**
+ * THE `where` CONTRACT (t-661, when the second consumer arrived): every caller passes a label that
+ * names ITS OWN harness, and every caller pins that label in its own teeth test - asserting both that
+ * the throw names itself AND that it never names the other consumer. Once two harnesses share one
+ * implementation, this argument is the only thing that says who is speaking, and a guard that
+ * misattributes is worse than none: on t-660 a mutation gave a textbook 11/11 -> 9/11 that proved
+ * nothing, because the throw came from a different module than the one under test. Right number,
+ * wrong reason. Neither half of that teeth pair is sufficient alone - collapse both labels onto one
+ * value and ONLY the other file notices - so a third consumer adds its label and its half together,
+ * in the same card.
+ *
  * Build a replaceOnce bound to a harness name (used in the error so the failure says WHERE).
  * The returned function replaces `before` with `after` exactly once, and throws otherwise —
  * naming the literal that moved, and the usual cause.

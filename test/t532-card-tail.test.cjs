@@ -62,6 +62,7 @@ const T582B = require('./t582b-source-edits.cjs'); // t-582b: extended pageFlows
 const T580 = require('./t580-source-edits.cjs'); // t-580: the bar's two lines it changed
 const T644 = require('./t644-source-edits.cjs'); // t-644: the pair became ONE ccNav mounted twice, plus the header-row zoom
 const T641 = require('./t641-source-edits.cjs'); // t-641: the Inbox/Terminal pair added to the header row
+const { makeReplaceOnce } = require('./replace-once.cjs'); // t-660/t-661: the shared reconstruction guard
 const IMPORT = "import { useTerminalTails } from '@/hooks/useTerminalTails';\n";
 const HOOK_START = '  // t-532: the live terminal tail of every agent card, Pro only (see\n';
 const BLOCK_START = '            {/* t-532 (Pro only): the agent\'s ticket in mono';
@@ -75,27 +76,27 @@ function region(s, startMark, endMark) {
   return [a, b + endMark.length];
 }
 /**
- * t-656 (the defect this file taught the floor): every replacement below matches a whole block of
- * CommandCenterPanel.tsx BY LITERAL TEXT. A String.replace whose literal stops matching is a SILENT
- * NO-OP - no throw, no warning - so the reconstruction simply drifts and the only symptom is a
+ * t-656 (the defect this file taught the floor), now t-661: every replacement below matches a whole
+ * block of CommandCenterPanel.tsx BY LITERAL TEXT. A String.replace whose literal stops matching is a
+ * SILENT NO-OP - no throw, no warning - so the reconstruction simply drifts and the only symptom is a
  * sha mismatch at the bottom of the file, pointing nowhere. That is how t-644 broke this: it edited
  * the Pro InboxScreen call site, one of these literals stopped matching, and the failure named
  * nothing. replaceOnce() turns that whole class LOUD, and it names the literal that moved.
  *
- * The usual cause, and the rule it enforces: a NEWER card edited this block and its undo has not run
- * yet. In these harnesses the newest card's undo must run BEFORE any step that matches literal text.
+ * The guard's body used to be COPIED here. It now comes from test/replace-once.cjs, which t517a also
+ * consumes - the two harnesses reconstruct the SAME source file and therefore share the literals
+ * themselves, so one edit to CommandCenterPanel.tsx can invalidate a literal in both at once. Read
+ * that module for the full reasoning and for the rule the message states when it throws.
+ *
+ * THE ARGUMENT BELOW IS LOAD-BEARING, not a caption: it is the ONLY thing that keeps the two callers
+ * distinguishable once they share one implementation, and it is pinned by the teeth test at the
+ * bottom of both files. A shared guard that cannot say which harness is speaking is an instrument
+ * that can lie about who is speaking - which is exactly how a mutation on t-660 produced a perfect
+ * 11/11 -> 9/11 and proved nothing, because the throw came from a DIFFERENT module than the one
+ * under test. Right number, wrong reason. If you add a third consumer, give it its own label and add
+ * its own half of that teeth test in the SAME card.
  */
-function replaceOnce(src, before, after) {
-  const hits = src.split(before).length - 1;
-  if (hits !== 1) {
-    throw new Error(
-      `t-532 strip(): a verbatim literal matched ${hits} times, expected exactly 1. The source it was ` +
-        'written against has changed - most often a NEWER card edited this block and its undo() has not ' +
-        'run yet (the newest undo must come first). Literal: ' + JSON.stringify(String(before).slice(0, 90))
-    );
-  }
-  return src.replace(before, () => after);
-}
+const replaceOnce = makeReplaceOnce('t-532 strip()');
 
 function strip(s) {
   // t-644 runs FIRST, before the verbatim replacements below, and not with the other undo()s
@@ -228,10 +229,19 @@ test('t532 NEGATIVE CONTROL: the reconstruction notices an edit outside the t-53
   assert.notEqual(sha256(strip(touched)), PRE_T532_SHA256);
 });
 
-test('t-656: strip() cannot drift silently - a literal that stops matching THROWS and names itself', () => {
+test('t-656/t-661: strip() cannot drift silently - a literal that stops matching THROWS, and the throw names THIS harness', () => {
   // The defect this replaces: String.replace with a non-matching literal returns the input unchanged
   // and says nothing, so the reconstruction drifts and only the sha at the end complains, about
   // nothing in particular. Proven both ways here so the guard cannot rot into a decoration.
+  //
+  // t-661 adds the half the shared module made necessary: the message must name THIS harness.
+  // t517a's copy of this test asserts the mirror image, so the pair fails if the two labels are ever
+  // swapped, dropped, or collapsed into one - which no single-file test can detect, and which is the
+  // seam that let a mutation on t-660 look like proof while the throw came from t-582's undo().
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), /t-532 strip\(\)/,
+    'the shared guard says WHICH harness drifted - this one');
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), (e) => !/t-517a/.test(e.message),
+    "and never attributes this file's drift to the other consumer");
   assert.equal(replaceOnce('abc', 'b', 'B'), 'aBc', 'the normal case still replaces');
   assert.throws(() => replaceOnce('abc', 'zzz', 'x'), /matched 0 times/, 'a literal that stopped matching is LOUD');
   assert.throws(() => replaceOnce('aa', 'a', 'x'), /matched 2 times/, 'an ambiguous literal is LOUD too');

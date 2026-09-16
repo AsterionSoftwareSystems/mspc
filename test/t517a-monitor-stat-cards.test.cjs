@@ -163,7 +163,9 @@ const PRE_T517A_SHA256 = '7c47ae10bd1f633eaf8a30edeb1667c887671d9d6756861543f1f1
 // t-660: the guard lives in ONE place (test/replace-once.cjs), not a copy per harness. These files
 // reconstruct THE SAME source, so they share the literals themselves - one edit to
 // CommandCenterPanel.tsx can invalidate a literal in both at once. angela asked for the shared
-// module on the t-656 pass; this is it, and t532 adopts it once t-656 lands.
+// module on the t-656 pass; this is it. t-661: t532 now consumes it too, so the `where` argument
+// below is the ONLY thing that keeps the two callers distinguishable - pinned by the teeth test at
+// the bottom of this file and by its mirror image in t532-card-tail.
 const replaceOnce = makeReplaceOnce('t-517a reconstructPreT517a()');
 
 function reconstructPreT517a(source) {
@@ -363,7 +365,16 @@ function reconstructPreT517a(source) {
   return s;
 }
 
-test('t-660: reconstructPreT517a() cannot drift silently - a literal that stops matching THROWS and names itself', () => {
+test('t-660/t-661: reconstructPreT517a() cannot drift silently - a literal that stops matching THROWS, and the throw names THIS harness', () => {
+  // t-661, the mirror of t532-card-tail's half: now that both harnesses share ONE implementation,
+  // the `where` argument is all that distinguishes them, and a label that is wrong (or absent) makes
+  // every mutation proof in these files unreadable - the failure would name the wrong harness and
+  // still look like a result of the right shape. That is not hypothetical: it is precisely how a
+  // t-660 mutation produced a textbook 11/11 -> 9/11 while the throw came from t-582's undo().
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), /t-517a reconstructPreT517a\(\)/,
+    'the shared guard says WHICH harness drifted - this one');
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), (e) => !/t-532 strip/.test(e.message),
+    "and never attributes this file's drift to the other consumer");
   // Same guard, same reason as t-656 put on t532: String.replace with a non-matching literal returns
   // the input unchanged and says nothing, so the reconstruction drifts and only the sha complains,
   // about nothing in particular. Pinned both ways so it cannot rot into a decoration.
