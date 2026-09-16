@@ -116,14 +116,24 @@ const UNSHIPPED = [
   [/sha-?512/i, 'every digest we publish is sha256, never sha512'],
 ];
 
-test('(c) RELEASE.md names no digest file we do not ship (t-648)', () => {
-  const md = fs.readFileSync(path.join(ROOT, 'RELEASE.md'), 'utf8');
-  for (const [re, why] of UNSHIPPED) {
-    const m = re.exec(md);
-    assert.equal(
-      m,
-      null,
-      m && `RELEASE.md tells the reader about '${m[0]}', which we do not ship — ${why}. Verification points at the .sha256 sidecars (see docs/UPDATING.md).`
-    );
+// t-659 widened the guard from RELEASE.md to every release-time file that can
+// send someone after an artifact we do not produce. The checker itself was one:
+// its --live mode asked upstream's releases/latest for a combined sums file we
+// never ship, and the checklist hard-gated a macOS channel file for a fork with
+// no macOS build. A guard that watches only the page, and not the tooling that
+// is supposed to police the page, is watching the smaller half.
+const NO_UNSHIPPED = ['RELEASE.md', 'RELEASE-CHECKLIST.md', 'tools/check-release-links.cjs'];
+
+test('(c) no release-time file names a digest or channel file we do not ship (t-648, widened t-659)', () => {
+  for (const rel of NO_UNSHIPPED) {
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const [re, why] of UNSHIPPED) {
+      const m = re.exec(text);
+      assert.equal(
+        m,
+        null,
+        m && `${rel} sends the reader after '${m[0]}', which we do not ship — ${why}. Verification points at the .sha256 sidecars (see docs/UPDATING.md).`
+      );
+    }
   }
 });

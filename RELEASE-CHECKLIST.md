@@ -6,14 +6,24 @@ build after it lands, not by the build itself. This checklist is how a release
 runner confirms it, because the paths that matter most are the ones a clean,
 successful release never touches.
 
+> **Where this fork stands today (t-659).** Auto-update is off on purpose — `publish: null` in
+> `electron-builder.yml`, which is layer 3 of that invariant, and `UPDATES_DISABLED` in the app — and
+> there is no macOS build. So most of what follows does not run today: it is the procedure for the day
+> updates are restored on the FORK's own feed, which `electron-builder.yml`'s comment describes as a
+> deliberate decision to be taken on purpose. A 0.4.x release today is built locally and verified from
+> its `.sha256` sidecars — see [`RELEASE.md`](RELEASE.md) and [`docs/UPDATING.md`](docs/UPDATING.md).
+> The section that DOES apply now is **Before the tag**, immediately below.
+
 ## Before the tag: mechanical gates (run these first)
 
 - [ ] **`npm run check:links` passes.** Every download link in `RELEASE.md` and every advertised
   version in `docs/index.html` / `docs/llms.txt` must match `package.json`. electron-builder bakes
   the version into each artifact name, so a version left behind here turns the release page's
-  download buttons into 404s the moment the tag ships. This is also enforced in CI on `release/**`,
-  but run it locally before you tag. After publishing, `npm run check:links -- --live` HEADs every
-  URL and requires 200.
+  download buttons into 404s the moment the tag ships. This is also enforced in CI on `main` and
+  `release/**`, but run it locally before you tag. After the build,
+  `npm run check:links -- --artifacts dist` (or the directory the release was copied into) additionally
+  requires every artifact `RELEASE.md` advertises to EXIST there, each with a `.sha256` sidecar whose
+  digest is the file's — the same check `RELEASE.md` tells a user to run.
 - [ ] **`package.json` version is the real release version** (not an `-rc` string), and `RELEASE.md`,
   `build/release-notes.md` and `CHANGELOG.md` all name that same version.
 
@@ -45,10 +55,12 @@ the version from package.json, not the tag), nothing else. Any CODE change
 between the rehearsal and the release means re-rehearse.
 
 **Release gate (hard): each rc (and the real release) must be a COMPLETE signed,
-notarized, stapled run of the real pipeline, not a `git tag` and not a version bump.** macOS updates
-through Squirrel.Mac, which needs `mac-universal.zip` + its `.blockmap` +
-`latest-mac.yml` (whose `path:` must point at the zip, not the dmg). A release
-missing those silently falls back to manual and proves nothing.
+notarized, stapled run of the real pipeline, not a `git tag` and not a version bump.** A release
+missing that silently falls back to manual and proves nothing. If a macOS target is ever added,
+Squirrel.Mac additionally needs the universal zip, its `.blockmap`, and the channel file
+electron-builder writes for that platform, with that file's `path:` pointing at the zip and not at the
+dmg. This fork ships no macOS build, so that half of the gate is DORMANT — not satisfied, and not
+something a release can quietly claim.
 
 ## What a clean 0.4.7 proves on its own (the happy path)
 

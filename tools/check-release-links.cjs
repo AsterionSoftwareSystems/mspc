@@ -19,12 +19,14 @@
  * page even claimed the opposite ("stays correct across versions").
  *
  * Two modes:
- *   (default) offline — every advertised version string matches package.json.
- *             Run this BEFORE tagging, when the assets do not exist yet.
- *   --live    also HEADs each URL and requires 200. Run this AFTER publishing
- *             the release, which is the only moment the answer is meaningful.
+ *   (default)     offline — every advertised version string matches package.json.
+ *                 Run this BEFORE building, when the artifacts do not exist yet.
+ *   --artifacts D also checks that every name RELEASE.md advertises EXISTS in D
+ *                 with a sidecar whose digest is the file's. Run it AFTER the
+ *                 build, against dist/ or wherever the release was copied.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -88,26 +90,68 @@ for (const m of withoutVersioned.matchAll(/Munder-Difflin-\S*/g)) {
   problems.push(`RELEASE.md still references the legacy name '${m[0]}' — this fork ships MSPC artifacts; rename or drop it (t-636)`);
 }
 
-async function checkLive() {
-  const base = 'https://github.com/chaitanyagiri/munder-difflin/releases/latest/download/';
-  for (const name of [...assets, 'SHA256SUMS.txt']) {
-    let status = 0;
-    try {
-      // GitHub 302s asset downloads to a CDN, so follow it; HEAD is enough.
-      status = (await fetch(base + name, { method: 'HEAD', redirect: 'follow' })).status;
-    } catch (e) {
-      problems.push(`${name} — request failed: ${e.message}`);
+// — --artifacts <dir>: what we advertise must exist where we actually ship it —
+//
+// This replaced a --live mode that HEADed every advertised name, plus a combined
+// sums file, against upstream's releases/latest. Two faults, and they compounded.
+// The fork ships no combined sums file, so the checker built to catch
+// advertised-but-undownloadable files advertised one itself (t-659). And the base
+// URL was UPSTREAM's repository: this fork publishes no GitHub release and
+// upstream never carries this fork's version numbers, so every request was either
+// a 404 or — worse — a 200 for somebody ELSE's artifact, which is the exact defect
+// RELEASE.md's Downloads section was rewritten to remove. A check that cannot pass
+// honestly is not a check; it is a step people learn to skip.
+//
+// What this fork can actually verify is what it actually produces. Each advertised
+// name carries a literal `<hash>` placeholder, so it is matched as a pattern; every
+// match must have a `.sha256` sidecar beside it whose digest is the file's. That is
+// the same verification RELEASE.md tells a user to run (t-648), so the gate and the
+// published instruction now check the same thing.
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function checkArtifacts(dir) {
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+    problems.push(`--artifacts ${dir} is not a directory — point it at the build output (dist/, or wherever the release was copied)`);
+    return;
+  }
+  const names = fs.readdirSync(dir);
+  for (const advertised of assets) {
+    const re = new RegExp(`^${advertised.split('<hash>').map(escapeRe).join('[0-9a-f]{7,40}')}$`);
+    const found = names.filter((n) => re.test(n));
+    if (found.length === 0) {
+      problems.push(`${advertised} — advertised in RELEASE.md, but no file matching it in ${dir}`);
       continue;
     }
-    if (status !== 200) problems.push(`${name} — HTTP ${status} (advertised but not downloadable)`);
-    else console.log(`  ok  ${name}`);
+    for (const f of found) {
+      const sidecar = path.join(dir, `${f}.sha256`);
+      if (!fs.existsSync(sidecar)) {
+        problems.push(`${f} — no .sha256 sidecar beside it in ${dir}, and RELEASE.md tells users to verify against one`);
+        continue;
+      }
+      const want = (fs.readFileSync(sidecar, 'utf8').trim().split(/\s+/)[0] || '').toLowerCase();
+      const got = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, f))).digest('hex');
+      if (want !== got) problems.push(`${f} — its sidecar says ${want || '(empty)'}, the file hashes to ${got}`);
+      else console.log(`  ok  ${f} (sha256 verified against its sidecar)`);
+    }
   }
 }
 
-(async () => {
-  if (process.argv.includes('--live')) {
-    console.log(`Checking advertised downloads for v${version} against the live latest release…`);
-    await checkLive();
+(() => {
+  const argv = process.argv.slice(2);
+  if (argv.includes('--live')) {
+    console.error(
+      '✗ --live is gone (t-659). It asked upstream\'s releases/latest for this fork\'s filenames, which it\n' +
+      '  never carries, and for a combined checksum file we do not ship — so it could not pass honestly.\n' +
+      '  Use:  npm run check:links -- --artifacts <dir>   (dist/, or wherever the build was copied)'
+    );
+    process.exit(2);
+  }
+  const i = argv.indexOf('--artifacts');
+  if (i !== -1) {
+    const arg = argv[i + 1];
+    const dir = arg && !arg.startsWith('--') ? arg : 'dist';
+    console.log(`Checking the artifacts RELEASE.md advertises for v${version} in ${dir}…`);
+    checkArtifacts(path.resolve(root, dir));
   }
   if (problems.length) {
     console.error(`\n✗ release links are wrong (${problems.length}):`);
