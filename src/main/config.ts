@@ -446,6 +446,15 @@ export interface HarnessConfig {
   /** Never condense a file smaller than this; also the section-trigger byte floor.
    *  DECIDED: 16 KB. */
   reflectMinBytes?: number;
+  /** t-655: after a FAILED condense, do not re-attempt until the file has grown by
+   *  this many bytes — retrying unchanged content re-buys the identical failure.
+   *  DECIDED: 4 KB, between p75 (2,239 B) and p90 (6,617 B) of the measured
+   *  growth-between-aborts distribution. */
+  reflectRetryGrowthBytes?: number;
+  /** t-655: ...unless this long has passed since that failure — the escape hatch so
+   *  a TRANSIENT failure (timeout, no assistant response) on a file that then stops
+   *  growing is not starved forever. DECIDED: 6 h. */
+  reflectRetryCooldownMs?: number;
 
   // ─── Claude accounts (t-480, design t-478) ─────────────────────────────────
   /** Named Claude config dirs, each with its own CLI login. PATHS AND LABELS ONLY
@@ -589,6 +598,8 @@ const DEFAULTS: HarnessConfig = {
   reflectSectionTrigger: 50,
   reflectRecentKeep: 12,
   reflectMinBytes: 16_384,
+  reflectRetryGrowthBytes: 4_096,
+  reflectRetryCooldownMs: 21_600_000,
   // Enterprise Knowledge Graph — opt-in; dark until the user enables it.
   // v0.3.4 fix: default OFF, matching the field's own documentation ("Default
   // OFF / dark until enabled") — the true default contradicted it. Existing

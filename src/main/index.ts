@@ -487,7 +487,12 @@ function reflectSettings(): ReflectSettings {
     byteTriggerPct: c.reflectByteTriggerPct ?? 50,
     sectionTrigger: c.reflectSectionTrigger ?? 50,
     recentKeep: c.reflectRecentKeep ?? 12,
-    minBytes: c.reflectMinBytes ?? 16_384
+    minBytes: c.reflectMinBytes ?? 16_384,
+    // t-655: 4 KB sits between p75 (2,239 B) and p90 (6,617 B) of the real
+    // growth-between-aborts distribution, so it suppresses the re-buys without
+    // starving a file that genuinely grew. 6 h is the transient-failure escape.
+    retryGrowthBytes: c.reflectRetryGrowthBytes ?? 4_096,
+    retryCooldownMs: c.reflectRetryCooldownMs ?? 21_600_000
   };
 }
 // Finishes the janitor's missing condense half: bounds each agent's memory.md

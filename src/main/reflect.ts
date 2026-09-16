@@ -69,6 +69,16 @@ export interface ReflectSettings {
   /** Never condense a file smaller than this — both a "don't waste an LLM call"
    *  guard and the byte floor for the section-count trigger. */
   minBytes: number;
+  /** After a FAILED attempt, do not re-attempt until the file has GROWN by this
+   *  many bytes. Retrying unchanged content re-buys the identical failure: in
+   *  log.jsonl, 178 of 276 consecutive aborts fired on a file that had not grown
+   *  by one byte (median growth between consecutive aborts: 0). */
+  retryGrowthBytes: number;
+  /** ...UNLESS this long has passed since that failure. The growth gate alone
+   *  would starve a file whose failure was TRANSIENT (timeout / no assistant
+   *  response — 48 of 194 summarize-failures) and which then stopped growing:
+   *  that would be fixing one starvation with another. */
+  retryCooldownMs: number;
 }
 
 /** A `## ` section: its heading line and the body text beneath it. */
@@ -98,6 +108,12 @@ export class MemoryReflector {
   /** True while a reflectNow() pass is in flight — serializes the loop (a slow
    *  LLM pass must not overlap the next interval tick), mirroring MemoryManager. */
   private reflecting = false;
+  /** Per-agent memory of the LAST failed attempt — the size it failed at, why, and
+   *  when. The trigger reads it, so a failure is not re-bought on the next tick
+   *  against identical content. IN-MEMORY ON PURPOSE (mirrors t-637's notifier):
+   *  a restart re-attempts once, which is right for a condition that may have been
+   *  fixed while the app was down. */
+  private lastAbort = new Map<string, { bytes: number; reason: string; at: number; skipLogged: boolean }>();
 
   /**
    * @param getHome      Lazily resolve harnessHome so reflection follows config.
@@ -160,10 +176,12 @@ export class MemoryReflector {
           bytes = statSync(mem).size;
           // A manual single-agent call condenses on demand (skips the trigger);
           // the autonomous loop honors the threshold.
-          if (!onlyId && !this.shouldCondense(bytes, mem, settings)) continue;
+          if (!onlyId && !this.shouldCondense(id, bytes, mem, settings, Date.now())) continue;
           text = readFileSync(mem, 'utf8');
         } catch { continue; }
-        results.push(await this.condense(home, id, mem, text, settings));
+        const result = await this.condense(home, id, mem, text, settings);
+        this.recordOutcome(id, result, bytes, Date.now());
+        results.push(result);
       }
     } finally {
       this.reflecting = false;
@@ -174,12 +192,58 @@ export class MemoryReflector {
   /** The dual trigger (DECIDED): bytes > pct% of budget, OR many-section sprawl
    *  above the byte floor. The floor doubles as the "never burn an LLM call on a
    *  tiny file" guard, so it gates BOTH paths. */
-  private shouldCondense(bytes: number, mem: string, s: ReflectSettings): boolean {
+  private shouldCondense(id: string, bytes: number, mem: string, s: ReflectSettings, now: number): boolean {
     if (bytes < s.minBytes) return false;
+    if (!this.pastLastFailure(id, bytes, s, now)) return false;
     if (bytes > (BUDGET_BYTES * s.byteTriggerPct) / 100) return true;
     let sections = 0;
     try { sections = countSections(readFileSync(mem, 'utf8')); } catch { return false; }
     return sections > s.sectionTrigger;
+  }
+
+  /** OUTCOME-AWARE gate (t-655). The old trigger read bytes and section count ALONE,
+   *  so it could not know the previous attempt had failed — and re-bought the same
+   *  failure every tick against identical content. Re-attempt only once the file has
+   *  grown materially, or the cooldown has expired (the escape hatch for a transient
+   *  failure on a file that then stops growing). Fails OPEN: a zero threshold
+   *  disables the gate, the safe direction for a guard that could otherwise starve
+   *  condensation entirely. */
+  private pastLastFailure(id: string, bytes: number, s: ReflectSettings, now: number): boolean {
+    const last = this.lastAbort.get(id);
+    if (!last) return true;
+    const grown = bytes - last.bytes >= (s.retryGrowthBytes ?? 0);
+    const cooled = now - last.at >= (s.retryCooldownMs ?? 0);
+    if (grown || cooled) return true;
+    // Log the suppression ONCE per failure, not once per tick: the saving has to be
+    // measurable without replacing an LLM-call storm with a log storm.
+    if (!last.skipLogged) {
+      last.skipLogged = true;
+      this.logSkip(id, bytes, last, s);
+    }
+    return false;
+  }
+
+  private logSkip(
+    id: string, bytes: number,
+    last: { bytes: number; reason: string; at: number }, s: ReflectSettings
+  ): void {
+    try {
+      this.appendLog({
+        kind: 'condense-skip', agentId: id, reason: 'awaiting-growth',
+        bytes, sinceBytes: last.bytes, grewBy: bytes - last.bytes,
+        needBytes: s.retryGrowthBytes, lastReason: last.reason
+      });
+    } catch { /* best-effort */ }
+  }
+
+  /** Remember a failure so the trigger can gate the next tick; forget it on success.
+   *  A manual on-demand run bypasses the GATE by design but still records here, so an
+   *  operator-forced failure does not re-open the schedule. */
+  private recordOutcome(id: string, r: ReflectResult, observedBytes: number, now: number): void {
+    if (r.condensed) { this.lastAbort.delete(id); return; }
+    this.lastAbort.set(id, {
+      bytes: r.oldBytes ?? observedBytes, reason: r.reason, at: now, skipLogged: false
+    });
   }
 
   // — condense one file —
@@ -204,7 +268,7 @@ export class MemoryReflector {
       mkdirSync(dirname(backup), { recursive: true });
       copyFileSync(mem, backup);
     } catch (e) {
-      this.logAbort(id, 'backup-failed', String(e));
+      this.logAbort(id, 'backup-failed', String(e), { oldBytes });
       return { id, condensed: false, reason: 'backup-failed', oldBytes };
     }
 
@@ -213,7 +277,7 @@ export class MemoryReflector {
     try {
       summary = await this.summarize(home, parsed.condensed, evict, parsed.pinned);
     } catch (e) {
-      this.logAbort(id, 'summarize-failed', String(e));
+      this.logAbort(id, 'summarize-failed', String(e), { oldBytes });
       return { id, condensed: false, reason: 'summarize-failed', oldBytes };
     }
 
