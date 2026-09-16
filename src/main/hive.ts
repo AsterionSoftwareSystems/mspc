@@ -480,7 +480,7 @@ export class HiveManager {
   /** t-673 (D4c): delivery progress of the routeMessage currently on the stack.
    *  A retry may re-run routeMessage ONLY when nothing was delivered yet —
    *  re-running after a partial delivery would duplicate mail. */
-  private routeProgress = { delivered: 0, bounced: 0 };
+  private routeProgress = { delivered: 0 };
   /** t-673: one log line per stranded file, not one per 1.5s tick (session-scoped;
    *  the log lines themselves persist). */
   private staleLogged = new Set<string>();
@@ -1998,7 +1998,7 @@ export class HiveManager {
   /** Routes one message. Returns true when every target bounced it as not accepting
    *  work (t-620a), so routeOnce archives the original as `bounced-*`. */
   private routeMessage(msg: HiveMessage): boolean {
-    this.routeProgress = { delivered: 0, bounced: 0 }; // t-673: per-message, read by routeOnce's retry
+    this.routeProgress = { delivered: 0 }; // t-673: per-message, read by routeOnce's retry
     if (msg.hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
       // There's no human queue to fall back on; the god agent owns conflicts.
@@ -2130,7 +2130,6 @@ export class HiveManager {
     // team's ACKs and the god's COMPLETE). Best-effort, never breaks routing.
     // t-620a: a bounced target never saw the message, so observers are not told it did.
     try { this.routedObserver?.(msg, targets.filter((t) => !bounced.includes(t))); } catch { /* observer error */ }
-    this.routeProgress.bounced = bounced.length;
     return bounced.length > 0 && bounced.length === targets.length;
   }
 
@@ -2252,7 +2251,7 @@ export class HiveManager {
       for (const f of readdirSync(outbox)) {
         if (!f.endsWith('.json')) continue;
         const full = join(outbox, f);
-        this.routeProgress = { delivered: 0, bounced: 0 }; // t-673: this file's progress, read in catch
+        this.routeProgress = { delivered: 0 }; // t-673: this file's progress, read in catch
         let msg: HiveMessage | null = null;
         try {
           const partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>;
@@ -2280,7 +2279,11 @@ export class HiveManager {
               this.appendLog({ kind: 'route-retry-ok', file: f, agentId: id, id: msg.id, code });
               continue;
             } catch (e2) {
-              this.logQuarantine(f, id, e2, msg, false);
+              // The retry's routeMessage reset progress at its top and counts any
+              // delivery it made — read that, not a literal: if the retry delivered
+              // and only the success-rename threw, a copy exists and the record
+              // must say so (review obs 1, record honesty).
+              this.logQuarantine(f, id, e2, msg, this.routeProgress.delivered > 0);
               this.quarantineFile(full, outbox, f);
               continue;
             }
@@ -2366,14 +2369,18 @@ export class HiveManager {
         // Stop-drain filter's string comparison forever (angela's
         // "god-broadcast-selftest-ban", t-666 §6.1). Reset it — messages are not
         // discarded by a reset; they remain in inbox/.
+        // One cursor read per agent per tick (review obs 2); the T2-D compare reuses
+        // it rather than re-reading per inbox file.
+        let cursorLp: string | null = null;
         try {
           const cursorPath = join(dir, 'cursor.json');
           if (existsSync(cursorPath)) {
             const cursor = this.readJson<{ lastProcessed: string | null }>(cursorPath, { lastProcessed: null });
-            const lp = cursor.lastProcessed;
-            if (lp !== null && !/^\d{4}-\d{2}-\d{2}T/.test(lp)) {
-              this.appendLog({ kind: 'cursor-poisoned', agentId: id, lastProcessed: lp });
+            cursorLp = cursor.lastProcessed;
+            if (cursorLp !== null && !/^\d{4}-\d{2}-\d{2}T/.test(cursorLp)) {
+              this.appendLog({ kind: 'cursor-poisoned', agentId: id, lastProcessed: cursorLp });
               this.atomicWriteJson(cursorPath, { lastProcessed: null });
+              cursorLp = null; // the post-reset value is what this tick's compare must use
             }
           }
         } catch { /* next tick */ }
@@ -2390,14 +2397,10 @@ export class HiveManager {
           // T2-D: a file at or below the cursor was SHOWN to the agent once and
           // never handled — the cursor advanced on show, not on act, so it will
           // never be shown again (t-666 §6.3 T2, reproduced in a tmp hive).
-          try {
-            const cursor = this.readJson<{ lastProcessed: string | null }>(join(dir, 'cursor.json'), { lastProcessed: null });
-            const lp = cursor.lastProcessed;
-            if (lp && f.replace(/\.json$/, '') <= lp && !this.shownUnhandledLogged.has(`${id}/${f}`)) {
-              this.shownUnhandledLogged.add(`${id}/${f}`);
-              this.appendLog({ kind: 'shown-unhandled', agentId: id, file: f, lastProcessed: lp });
-            }
-          } catch { /* next tick */ }
+          if (cursorLp && f.replace(/\.json$/, '') <= cursorLp && !this.shownUnhandledLogged.has(`${id}/${f}`)) {
+            this.shownUnhandledLogged.add(`${id}/${f}`);
+            this.appendLog({ kind: 'shown-unhandled', agentId: id, file: f, lastProcessed: cursorLp });
+          }
         }
         if (oldest && now - oldest.mtime > this.inboxStaleMs && !this.staleLogged.has(`${id}/${oldest.f}`)) {
           this.staleLogged.add(`${id}/${oldest.f}`);
