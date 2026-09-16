@@ -92,6 +92,16 @@ function grow(mem, n) {
   fs.appendFileSync(mem, '\n## Grown\n' + 'x'.repeat(n) + '\n');
 }
 
+/** Append EXACTLY `n` bytes, so a boundary can be pinned to the byte. */
+function growExact(mem, n) {
+  const head = '\n## G\n';
+  if (n <= head.length) throw new Error('growExact needs n > ' + head.length);
+  const before = fs.statSync(mem).size;
+  fs.appendFileSync(mem, head + 'x'.repeat(n - head.length));
+  const after = fs.statSync(mem).size;
+  if (after - before !== n) throw new Error('growExact grew by ' + (after - before) + ', wanted ' + n);
+}
+
 /** Grow by `n` bytes spread over several sections, so the bulk lands in sections that
  *  will be EVICTED rather than in the single newest one that recentKeep holds verbatim.
  *  With all the weight in the kept section a condense shrinks by ~2%, and verify's
@@ -240,6 +250,59 @@ test('a8: summarize-failed now carries oldBytes — 41% of aborts were previousl
     assert.ok(abort, 'the abort was logged');
     assert.equal(typeof abort.oldBytes, 'number', 'summarize-failed must carry oldBytes or no byte-based before/after can see it');
     assert.ok(abort.oldBytes > 0);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// ── the THRESHOLD VALUE itself, pinned at the byte ───────────────────────────
+
+test('b1: the gate opens at EXACTLY retryGrowthBytes, not before — the 4 KB is pinned, not decorative', async () => {
+  // a2 (100 B) and a3 (5,000 B) sit either side of the threshold, so they would both
+  // stay green if it silently became 1 KB or 3 KB. The number argued hardest for — 4 KB,
+  // from p75/p90 of the measured growth distribution — deserves a pin at the boundary.
+  const { home, mem } = setupHome();
+  try {
+    let calls = 0;
+    const Reflect = loadReflect(async () => { calls++; throw new Error('no parseable JSON'); });
+    const TH = 4096;
+    const { instance } = reflector(Reflect, home, settings({ retryGrowthBytes: TH }));
+
+    await instance.reflectNow();
+    assert.equal(calls, 1, 'the first attempt happens');
+
+    growExact(mem, TH - 1);
+    await instance.reflectNow();
+    assert.equal(calls, 1, 'one byte SHORT of the threshold must still be gated');
+
+    // the final byte goes into the existing section body — growExact needs room for a
+    // heading, and what is being pinned here is the BYTE COUNT, not another section.
+    fs.appendFileSync(mem, 'x');
+    await instance.reflectNow();
+    assert.equal(calls, 2, 'exactly at the threshold the gate opens');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// ── the seam, not the threshold: where this class of change actually leaks ───
+
+test('b2: one agent\'s failure must not gate a DIFFERENT agent', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't655-'));
+  try {
+    for (const id of ['agent-one', 'agent-two']) {
+      const dir = path.join(home, 'hive', 'agents', id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'memory.md'), fixture(), 'utf8');
+    }
+    const seen = [];
+    const Reflect = loadReflect(async () => { throw new Error('no parseable JSON'); });
+    const log = [];
+    const instance = new Reflect.MemoryReflector(
+      () => home, () => 'claude', () => ({}), () => settings(), (e) => { log.push(e); if (e.kind === 'condense-abort') seen.push(e.agentId); }
+    );
+    await instance.reflectNow();
+    assert.deepEqual(seen.sort(), ['agent-one', 'agent-two'], 'both agents are attempted on the first pass');
+    await instance.reflectNow();
+    assert.equal(seen.length, 2, 'and BOTH are then gated — neither re-buys, and neither gates the other');
+    const skips = log.filter((e) => e.kind === 'condense-skip').map((e) => e.agentId).sort();
+    assert.deepEqual(skips, ['agent-one', 'agent-two'], 'each agent is gated on its OWN record');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
