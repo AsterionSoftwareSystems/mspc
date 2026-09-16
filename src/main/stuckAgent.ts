@@ -3,11 +3,12 @@
  *  scanned. A spawn that failed with `cwd does not exist` shows up as cwdMissing: the
  *  folder is checked live, so no spawn error has to be stored. */
 import { CLOSING_BRIEF_SUBJECT, CLOSING_STEER_GOD, CLOSING_STEER_WORKER, type ClosingMarker } from './closingTime';
+import { isWedged, type BlockedState } from '../shared/deliveryBackoff';
 
 /** Halted and silent for longer than this = the stop never finished. */
 export const STUCK_SILENT_MS = 60_000;
 
-export type StuckSignal = 'haltedSilent' | 'cwdMissing' | 'closingSteer' | 'closingInbox' | 'closingNoNewShift';
+export type StuckSignal = 'haltedSilent' | 'cwdMissing' | 'terminalBlocked' | 'closingSteer' | 'closingInbox' | 'closingNoNewShift';
 
 export interface StuckFacts {
   agentId: string;
@@ -20,6 +21,8 @@ export interface StuckFacts {
   lastOutputAt: number | null;
   /** null = unknown (no folder recorded). */
   cwdExists: boolean | null;
+  /** t-653: the agent's screen has been REFUSING delivery (a dialog, not a prompt), or null. */
+  terminalBlocked: BlockedState | null;
   closingActive: boolean;
   steers: string[];
   inboxSubjects: string[];
@@ -43,6 +46,10 @@ export function stuckSignals(f: StuckFacts): StuckSignal[] {
   if (f.halted && !f.haltEnforced && f.haltedAt !== null && f.now - f.haltedAt > STUCK_SILENT_MS
     && f.lastOutputAt !== null && f.now - f.lastOutputAt > STUCK_SILENT_MS) out.push('haltedSilent');
   if (f.cwdExists === false) out.push('cwdMissing');
+  // t-653: a PTY that cannot RECEIVE input is stuck, whatever it last said. UNSTICK re-checks these
+  // signals before acting, so without this its resend answered "no stuck signal" about the one
+  // genuinely wedged agent on the floor.
+  if (isWedged(f.terminalBlocked, f.now)) out.push('terminalBlocked');
   // While a closing time IS active its order is current, not old.
   if (!f.closingActive) {
     if (f.steers.some(isClosingOrder)) out.push('closingSteer');
@@ -69,6 +76,8 @@ export interface StuckDeps {
   closingActive: () => boolean;
   steers: (agentId: string) => string[];
   inboxSubjects: (agentId: string) => string[];
+  /** t-653: the agent's delivery back-off state (main's watchdog owns it). */
+  terminalBlocked: (agentId: string) => BlockedState | null;
   marker: () => ClosingMarker | null;
 }
 export function stuckFactsFor(agentId: string, d: StuckDeps): StuckFacts {
@@ -82,6 +91,7 @@ export function stuckFactsFor(agentId: string, d: StuckDeps): StuckFacts {
     haltEnforced: h.enforced,
     lastOutputAt: d.lastOutputAt(agentId),
     cwdExists: cwd ? d.exists(d.expand(cwd)) : null,
+    terminalBlocked: d.terminalBlocked(agentId),
     closingActive: d.closingActive(),
     steers: d.steers(agentId),
     inboxSubjects: d.inboxSubjects(agentId),

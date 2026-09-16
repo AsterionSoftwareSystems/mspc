@@ -2226,7 +2226,8 @@
     "cwdMissing": "su carpeta ya no existe",
     "closingSteer": "todavía tiene en cola una orden vieja de cierre",
     "closingInbox": "todavía tiene un mensaje de cierre en su bandeja",
-    "closingNoNewShift": "recibió un cierre y nunca el aviso de turno nuevo"
+    "closingNoNewShift": "recibió un cierre y nunca el aviso de turno nuevo",
+    "terminalBlocked": "su terminal está mostrando un menú y no puede recibir texto"
   },
   "stapler": {
     "face": "Abrochadora",

@@ -151,16 +151,81 @@ test('b1: "terminal" is its own reason, ranked under the human and the config ga
   assert.deepEqual(book.marksFor('pam'), []);
 });
 
-test('b2: main marks it only after a sustained wedge, dated from the first refusal, and clears it on delivery', () => {
+test('b2: main marks it on the SHARED wedge rule, dated from the first refusal, and clears it on delivery', () => {
   const src = read('src/main/index.ts');
-  assert.match(src, /const TERMINAL_BLOCKED_MARK_MS = 120_000;/);
   const fn = src.slice(src.indexOf('function noteBlockedDelivery('), src.indexOf('/** Main-process inbox-wake beat'));
   assert.match(fn, /const st = workerWake\.noteBlocked\(agentId\);/);
-  assert.match(fn, /if \(st\.attempts >= 2 && Date\.now\(\) - st\.firstAt >= TERMINAL_BLOCKED_MARK_MS\) \{/,
-    'one refusal is not a wedge, and the elapsed time is measured from the first');
+  assert.match(fn, /if \(isWedged\(st, Date\.now\(\)\)\) \{/, 'the same predicate the stuck-detector uses, not a second copy');
   assert.match(fn, /availability\.mark\(agentId, 'terminal', reason \?\? '[^']+', st\.firstAt\);/, 'dated from the first refusal');
   assert.match(src, /if \(agentId\) noteBlockedDelivery\(agentId, r\.reason\);/);
   assert.match(src, /if \(agentId\) \{ workerWake\.noteDelivered\(agentId\); availability\.clear\(agentId, 'terminal'\); \}/);
+  assert.match(src, /terminalBlocked: \(id\) => workerWake\.blockedState\(id\), \/\/ t-653: UNSTICK reads the wedge too/);
+});
+
+// ── (b) god's correction: ALL THREE consumers read the one signal ────────────
+
+const wedged = (over = {}) => ({ attempts: 2, firstAt: T0, until: T0 + 60_000, gaveUp: false, ...over });
+const stuckFacts = (over = {}) => ({
+  agentId: 'pam', now: T0 + B.TERMINAL_WEDGE_MS, halted: false, haltedAt: null, haltEnforced: false,
+  lastOutputAt: T0, cwdExists: true, terminalBlocked: null, closingActive: false, steers: [], inboxSubjects: [], marker: null, ...over
+});
+
+test('b4: the wedge is ONE rule: a single refusal, or one too recent, is not stuck', () => {
+  const S = loadTs('src/main/stuckAgent.ts');
+  assert.deepEqual(S.stuckSignals(stuckFacts()), [], 'a screen that takes input');
+  assert.deepEqual(S.stuckSignals(stuckFacts({ terminalBlocked: wedged({ attempts: 1 }) })), [], 'one refusal is not a wedge');
+  assert.deepEqual(S.stuckSignals(stuckFacts({ now: T0 + B.TERMINAL_WEDGE_MS - 1, terminalBlocked: wedged() })), [], 'not long enough yet');
+  assert.deepEqual(S.stuckSignals(stuckFacts({ terminalBlocked: wedged() })), ['terminalBlocked']);
+  assert.equal(B.isWedged(wedged(), T0 + B.TERMINAL_WEDGE_MS), true);
+  assert.equal(B.isWedged(null, T0 + 10 * B.TERMINAL_WEDGE_MS), false);
+});
+
+test('b4b: stuckFactsFor actually READS the wedge from main\'s state (a spy, not a shape)', () => {
+  const S = loadTs('src/main/stuckAgent.ts');
+  const asked = [];
+  const deps = {
+    now: () => T0 + B.TERMINAL_WEDGE_MS,
+    registeredCwd: () => '/w', expand: (x) => x, exists: () => true,
+    halted: () => false, haltInfo: () => ({ haltedAt: null, enforced: false }), lastOutputAt: () => T0,
+    closingActive: () => false, steers: () => [], inboxSubjects: () => [], marker: () => null,
+    terminalBlocked: (id) => { asked.push(id); return wedged(); }
+  };
+  const facts = S.stuckFactsFor('pam', deps);
+  assert.deepEqual(asked, ['pam'], 'the gatherer asks for THIS agent');
+  assert.deepEqual(facts.terminalBlocked, wedged(), 'and carries the state through, not a placeholder');
+  assert.deepEqual(S.stuckSignals(facts), ['terminalBlocked']);
+});
+
+test('b5: UNSTICK stops answering "no stuck signal" about a wedged agent (god\'s correction)', async () => {
+  const S = loadTs('src/main/stuckAgent.ts');
+  const U = loadTs('src/main/unstick.ts');
+  const calls = { resend: [], notes: [] };
+  let blocked = null;
+  const u = new U.UnstickController({
+    godId: () => 'god',
+    isAgent: (id) => id === 'pam',
+    // main's own wiring: the detector reads the watchdog's back-off state.
+    signals: (id) => S.stuckSignals(stuckFacts({ agentId: id, terminalBlocked: blocked })),
+    closingActive: () => false,
+    resend: (id) => { calls.resend.push(id); return true; },
+    restart: async () => ({ ok: true }),
+    restartAllowed: () => true,
+    operatorHold: () => null,
+    spawnBlocked: () => null,
+    clearAvailability: () => {},
+    notifyGod: (subject, body) => calls.notes.push(body),
+    log: () => {},
+    now: () => T0
+  });
+  const order = { from: 'god', subject: 'UNSTICK pam', body: '{"rung":"resend","reason":"wedged behind a menu"}' };
+  const before = await u.handle(order);
+  assert.equal(before.outcome, 'noop', 'this is exactly what god got: a rescue tool blind to the wedge');
+  assert.deepEqual(calls.resend, []);
+  blocked = wedged();
+  const after = await u.handle(order);
+  assert.equal(after.outcome, 'done');
+  assert.match(after.why, /stuck signals: terminalBlocked/);
+  assert.deepEqual(calls.resend, ['pam']);
 });
 
 test('b3: the renderer drain waits, records and gives up instead of re-typing every flush', () => {

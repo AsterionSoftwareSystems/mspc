@@ -34,6 +34,19 @@ export interface BlockedState {
   gaveUp: boolean;
 }
 
+/** t-653 (god's correction): how long a screen must have been refusing before every consumer calls
+ *  the agent wedged. ONE definition, because three separate layers asked this question their own way
+ *  and all three answered "fine" about an agent that had produced nothing for 28 hours: the roster
+ *  (fleet.json), t-620a availability, and UNSTICK's own stuck-detector — the rescue tool shared the
+ *  blindness of the thing it rescues. Two refusals AND this long: a dialog the agent clears within a
+ *  beat is not a wedge. */
+export const TERMINAL_WEDGE_MS = 120_000;
+
+/** Is this agent's terminal wedged (refusing input), by the one rule all consumers read? */
+export function isWedged(st: BlockedState | null | undefined, now: number): boolean {
+  return !!st && st.attempts >= 2 && now - st.firstAt >= TERMINAL_WEDGE_MS;
+}
+
 export class BlockedBackoff {
   private states = new Map<string, BlockedState>();
 

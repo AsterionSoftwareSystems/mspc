@@ -2226,7 +2226,8 @@
     "cwdMissing": "its folder no longer exists",
     "closingSteer": "an old closing-time order is still queued for it",
     "closingInbox": "a closing-time message is still in its inbox",
-    "closingNoNewShift": "it got a closing time and never the new-shift note"
+    "closingNoNewShift": "it got a closing time and never the new-shift note",
+    "terminalBlocked": "its terminal is showing a menu and cannot take input"
   },
   "stapler": {
     "face": "Stapler",

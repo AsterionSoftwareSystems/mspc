@@ -113,6 +113,7 @@ import { ClosingTimeController } from './closingTime';
 import { AvailabilityBook, availabilityFields, breakerBlocksWork, breakerSource, resolveAvailability } from './availability';
 import { ClaudeConfigNotifier, configFloorText, diagnoseConfigPath } from './claudeConfigNotice';
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
+import { isWedged } from '../shared/deliveryBackoff';
 import { UnstickController, makeRestart } from './unstick';
 import {
   argsWithAutoModeFlag,
@@ -3559,6 +3560,7 @@ function agentStuckSignals(agentId: string): string[] {
       const pty = ptyId ? ptyManager.list().find((p) => p.id === ptyId) : undefined;
       return pty ? pty.lastOutputAt : null;
     },
+    terminalBlocked: (id) => workerWake.blockedState(id), // t-653: UNSTICK reads the wedge too
     closingActive: () => closingTime.isActive(),
     steers: (id) => control.peekSteers(id),
     inboxSubjects: (id) => hive.inbox(id).map((m) => String(m.subject ?? '')),
@@ -6149,18 +6151,15 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
   });
 }
 
-/** t-653 (b): how long an agent's screen must have been refusing delivery before the roster calls
- *  it unavailable. Two refusals AND this long, so a dialog that the agent dismisses within a beat
- *  or two never flips it — the case this exists for ran for 2h07m. */
-const TERMINAL_BLOCKED_MARK_MS = 120_000;
-
 /** t-653: record a refused delivery. The back-off (shared/deliveryBackoff.ts) slows and then stops
  *  the nudger; a wedge that outlives TERMINAL_BLOCKED_MARK_MS also marks the agent NOT ACCEPTING
  *  (t-620a's field, one layer lower: not "declines work" but "cannot receive it"), dated from the
  *  first refusal so the roster shows how long it has been wedged. */
 function noteBlockedDelivery(agentId: string, reason: string | undefined): void {
   const st = workerWake.noteBlocked(agentId);
-  if (st.attempts >= 2 && Date.now() - st.firstAt >= TERMINAL_BLOCKED_MARK_MS) {
+  // isWedged is the SAME predicate stuckAgent uses, so the roster, t-620a and UNSTICK's detector
+  // cannot disagree about whether this agent is wedged (god's correction on t-653).
+  if (isWedged(st, Date.now())) {
     availability.mark(agentId, 'terminal', reason ?? 'its terminal is not at a prompt', st.firstAt);
   }
 }

@@ -77,7 +77,8 @@ test('the folder probed is the REGISTERED one: a renderer path can never reach e
     now: () => NOW, registeredCwd: (id) => ({ pam: '~/work/pam' })[id], expand: (p) => p.replace(/^~/, '/home/u'),
     exists: (p) => { probed.push(p); return false; },
     halted: () => false, haltInfo: () => ({ haltedAt: null, enforced: false }), lastOutputAt: () => NOW,
-    closingActive: () => false, steers: () => [], inboxSubjects: () => [], marker: () => null
+    closingActive: () => false, steers: () => [], inboxSubjects: () => [], marker: () => null,
+    terminalBlocked: () => null // t-653: this agent's screen is taking input
   };
   assert.deepEqual(S.stuckSignals(S.stuckFactsFor('pam', deps)), ['cwdMissing']);
   assert.deepEqual(probed, ['/home/u/work/pam'], 'only the registered folder, tilde-expanded');
@@ -155,10 +156,10 @@ test('StuckBanner polls while visible, renders nothing when not stuck, and opens
   }
 });
 
-test('the 8 stuckBanner strings exist in all four locales, one for every signal; es-AR is translated, ar and zh-CN carry English', () => {
+test('the 9 stuckBanner strings exist in all four locales, one for every signal; es-AR is translated, ar and zh-CN carry English', () => {
   const L = (c) => JSON.parse(fs.readFileSync(path.join(ROOT, `src/renderer/src/i18n/locales/${c}.json`), 'utf8')).stuckBanner;
   const en = L('en'), es = L('es-AR'), ar = L('ar'), zh = L('zh-CN');
-  const KEYS = ['label', 'more', 'tip', 'haltedSilent', 'cwdMissing', 'closingSteer', 'closingInbox', 'closingNoNewShift'];
+  const KEYS = ['label', 'more', 'tip', 'haltedSilent', 'cwdMissing', 'closingSteer', 'closingInbox', 'closingNoNewShift', 'terminalBlocked'];
   assert.deepEqual(Object.keys(en).sort(), [...KEYS].sort());
   for (const k of KEYS) {
     assert.ok(es[k] && es[k] !== en[k], `es-AR ${k}`);

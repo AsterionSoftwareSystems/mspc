@@ -269,7 +269,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2513 → 2515 (t-624b): settings.general.unstickRestart + unstickRestartDesc, the restart opt-out.
   // 2515 → 2523 (t-637): an invalid claude config is named at once, `mainUi.configStuckTitle` / `configStuckNotice`,
   // `configDetailEmpty` / `Unparsable` / `Unreadable` and `configFixEmpty` / `Unparsable` / `Unreadable` (+8).
-  assert.equal(EN_KEYS.length, 2523, 'the key count is pinned so a silent gain or loss is visible');
+  // 2523 → 2524 (t-653): stuckBanner.terminalBlocked, the wedged-terminal signal.
+  assert.equal(EN_KEYS.length, 2524, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 82, 'top-level sections');
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
