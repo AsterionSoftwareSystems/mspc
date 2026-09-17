@@ -4,6 +4,7 @@ import { PixelButton } from './PixelButton';
 import { PtyTerminalView } from './PtyTerminalView';
 import { disposeTerminal } from './terminalPool';
 import { ClaudeAccountsSettings, loginBadgeStyle } from './ClaudeAccountsSettings';
+import { CodexAccountsSettings } from './CodexAccountsSettings';
 import { PlanSelect, savePlan } from './PlanSelect';
 import { planAccountKey } from '@shared/providerPlans';
 import { AGENT_PROVIDER_PRESETS, type HarnessConfig } from '@/store/config';
@@ -21,15 +22,17 @@ import { useAppSkin } from '@/design/skin';
  *
  * Claude Code keeps its EXACT existing flow (list/add/login/default/remove) —
  * <ClaudeAccountsSettings> is mounted unchanged, "the Claude flow stays as it
- * is." Every other provider gets ONE row: not-installed shows the install
- * hint already computed for onboarding (classifyEngineAvailability, the same
- * function OnboardingWizard/FloorBackupSection use); installed shows a login
- * state detected by file EXISTENCE only (shared/providerAccounts.ts, main/
- * providerAccounts.ts) — 'unknown' whenever there is no verified signal for
- * that CLI anywhere in this codebase (most of them: see the report), never a
- * guess. A login action exists ONLY for a provider with a verified CLI
- * subcommand — everyone else shows the state with no action, which is
- * honest given what is actually known versus assumed.
+ * is." Codex got the same multi-account treatment in t-676 and is mounted as
+ * its own block (<CodexAccountsSettings>) right below, so the generic rows
+ * below exclude it. Every other provider gets ONE row: not-installed shows the
+ * install hint already computed for onboarding (classifyEngineAvailability,
+ * the same function OnboardingWizard/FloorBackupSection use); installed shows
+ * a login state detected by file EXISTENCE only (shared/providerAccounts.ts,
+ * main/providerAccounts.ts) — 'unknown' whenever there is no verified signal
+ * for that CLI anywhere in this codebase (most of them: see the report), never
+ * a guess. A login action exists ONLY for a provider with a verified CLI
+ * subcommand — everyone else shows the state with no action, which is honest
+ * given what is actually known versus assumed.
  *
  * t-486/487 extended the signal table (grok/opencode/copilot/gemini) and the
  * login commands (grok/opencode/cursor, plus copilot's TUI-internal /login
@@ -102,11 +105,18 @@ export function AccountsSettings({ config }: { config: HarnessConfig }) {
     setLoginFor({ provider, label, ptyId: res.ptyId, hintKey });
   };
 
-  const otherProviders = AGENT_PROVIDER_PRESETS.filter((p) => p.id !== 'claude' && p.id !== 'custom');
+  const otherProviders = AGENT_PROVIDER_PRESETS.filter((p) => p.id !== 'claude' && p.id !== 'custom' && p.id !== 'codex');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <ClaudeAccountsSettings config={config} />
+
+      <div style={{ height: 2, background: 'var(--cth-ink-300)' }} />
+
+      {/* Codex accounts (t-676): promoted out of the generic rows below — it is
+          a multi-account provider now, with its own block (same model as the
+          Claude one). The generic codex row would only duplicate its default. */}
+      <CodexAccountsSettings plans={plans} onPlanChange={(k, id) => void choosePlan(k, id)} />
 
       <div style={{ height: 2, background: 'var(--cth-ink-300)' }} />
 

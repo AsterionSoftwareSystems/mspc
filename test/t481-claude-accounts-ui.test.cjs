@@ -29,31 +29,37 @@ const STRIP = 'src/renderer/src/components/AgentStrip.tsx';
 const SETTINGS_CMP = 'src/renderer/src/components/ClaudeAccountsSettings.tsx';
 const SETTINGS_MODAL = 'src/renderer/src/components/SettingsModal.tsx';
 
-// ── AddAgentModal: the picker exists, claude-only, disabled with one account ──
+// ── AddAgentModal: the picker exists, claude + codex (t-676 generalized the
+//    t-480 claude-only gate into an account-family gate), disabled with one ──
+//    account in that family ─────────────────────────────────────────────────
 
-test('AddAgentModal: the account picker is gated on isClaudeProvider(provider)', () => {
+test('AddAgentModal: the account picker is gated on the account family (claude or codex), not rendered for every provider', () => {
   const src = read(ADD);
-  const i = src.indexOf("t-480) — claude-only");
+  const i = src.indexOf('Account (t-480 claude / t-676 codex)');
   assert.ok(i >= 0, 'the account picker block must exist with its own comment');
   const block = src.slice(i, src.indexOf('</Row>', i));
-  assert.match(block, /isClaudeProvider\(provider\)/);
+  assert.match(block, /accountFamily\(provider\) !== null/);
   assert.match(block, /tr\('addAgent\.account'\)/);
+  // accountFamily itself must put claude providers in the 'claude' family —
+  // the t-480 regression this gate exists for (a claude agent with no picker).
+  assert.match(src, /const accountFamily = \(p: AgentProvider\).*isClaudeProvider\(p\) \? 'claude'/s);
 });
 
-test('AddAgentModal: a single (zero-profile) account list disables the chips', () => {
+test('AddAgentModal: a single (zero-account) family disables the chips', () => {
   const src = read(ADD);
-  const i = src.indexOf("t-480) — claude-only");
+  const i = src.indexOf('Account (t-480 claude / t-676 codex)');
   const block = src.slice(i, src.indexOf('</Row>', i));
-  assert.match(block, /disabled=\{claudeProfiles\.length === 0\}/,
-    'with no registered profiles there is nothing to pick between — the row must render disabled, not hidden');
+  assert.match(block, /disabled=\{accountPickerDisabled\}/,
+    'with no accounts in the family there is nothing to pick between — the row must render disabled, not hidden');
+  assert.match(src, /const accountPickerDisabled = provider === 'codex' \? codexAccountNames\.length === 0 : claudeProfiles\.length === 0;/,
+    'claude must still derive its disabled state from config.claudeProfiles');
 });
 
 test('control: the picker really does check claudeProfiles.length, not some other always-false/always-true guard', () => {
   const src = read(ADD);
-  const i = src.indexOf("t-480) — claude-only");
-  const block = src.slice(i, src.indexOf('</Row>', i));
-  // Non-vacuous: claudeProfiles must be DERIVED from config, not a stray local.
-  assert.match(src.slice(0, i), /const claudeProfiles = config\.claudeProfiles \?\? \[\];/);
+  assert.match(src, /const claudeProfiles = config\.claudeProfiles \?\? \[\];/,
+    'claudeProfiles must be DERIVED from config, not a stray local');
+  assert.match(src, /window\.cth\.codexAccountsList\(\)/, 't-676: the codex options load from the fs-backed IPC');
 });
 
 // ── AddAgentModal: pickModel/pickProvider never touch the account state ──────
@@ -69,12 +75,20 @@ test('AddAgentModal: pickModel does not call setAccount — the account survives
   assert.match(body, /setModel\(id\)/);
 });
 
-test('AddAgentModal: pickProvider does not call setAccount — the account survives a provider change', () => {
+test('AddAgentModal: pickProvider resets the account ONLY across account families (t-676) — a same-family switch keeps it', (t) => {
   const src = read(ADD);
   const i = src.indexOf('const pickProvider = (id: AgentProvider) => {');
   assert.ok(i >= 0);
   const body = src.slice(i, src.indexOf('\n  };', i));
-  assert.doesNotMatch(body, /setAccount/, 'pickProvider must leave `account` state alone');
+  // t-676 changed the t-481 rule on purpose: account ids live in per-provider
+  // namespaces (claude profile ids vs codex dir names), so a selection must
+  // survive a WITHIN-family switch (claude → another claude variant) but reset
+  // across families (claude → codex), where the old id would be meaningless.
+  // The reset must be the family-guarded setAccount and nothing else.
+  const resets = body.match(/setAccount/g) ?? [];
+  assert.equal(resets.length, 1, 'exactly one setAccount, the family-guarded reset');
+  assert.match(body, /if \(accountFamily\(id\) !== accountFamily\(provider\)\) setAccount\(undefined\);/,
+    'the reset is gated on the account family changing — an unconditional setAccount would re-introduce the t-478 §1.3.1 drop');
 });
 
 test('control: pickModel/pickProvider bodies are non-empty and really do exist (the assertions above are not vacuous)', () => {

@@ -20,6 +20,7 @@ import { resolveClaudeAccount } from '../shared/claudeProfiles';
 import { usageTokens } from '../shared/usageTokens';
 import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
+import { registerCodexAccountIpc } from './codexAccounts';
 import { spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
@@ -2916,8 +2917,9 @@ function findCodexHomeForSession(sessionId: string, siblingsRoot: string): strin
 /** Spawn options shared by the `pty:spawn` IPC handler and the god-triggered
  *  ephemeral-worker watcher. */
 type AgentSpawnOptions = SpawnOptions & { hive?: AgentMeta; isolate?: boolean; resume?: boolean; requireResume?: boolean; resumeSessionId?: string; provider?: AgentProvider; noAutoInstall?: boolean;
-  /** Claude account (profile id, t-480). null = explicitly the default account;
-   *  omitted = what the hive registry recorded for this agent, else the default. */
+  /** The agent's account (Claude profile id, t-480; Codex account name, t-676).
+   *  null = explicitly the default account; omitted = what the hive registry
+   *  recorded for this agent, else the default. */
   account?: string | null };
 
 /** Map a `ptyManager.spawn` failure string to the closed `agent_spawn_failed.reason`
@@ -3040,6 +3042,14 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       console.warn(`[account] ${opts.hive?.id ?? opts.id}: ${claudeAccount.warning}`);
       if (opts.hive?.id) hive.appendLog({ kind: 'account-fallback', agentId: opts.hive.id, requested: requestedAccount ?? null, warning: claudeAccount.warning });
     }
+  }
+  // Codex account (t-676). No env rewrite and no command change: the account only
+  // moves the auth.json LINK the isolated CODEX_HOME gets (installCodexHooks, via
+  // codexAuthLinkPlan), and a fallback there is loud, never silent. So all that
+  // happens HERE is recording what was asked for — same registry rule as Claude,
+  // including keeping the requested name through a fallback so the warning repeats.
+  else if (provider === 'codex' && opts.hive) {
+    opts.hive = { ...opts.hive, account: requestedAccount };
   }
   // Activation-funnel entry (v0.4.6): every spawn REQUEST, so (attempted − spawned)
   // measures the fallout the whole rebuild exists to see. Gated on !noAutoInstall so
@@ -3648,6 +3658,23 @@ registerProviderAccountIpc({
     const owner = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender)?.webContents ?? null;
     const ptyId = `${p.provider}-login-${Date.now()}`;
     const r = ptyManager.spawn({ id: ptyId, cwd: homedir(), command: p.command, args: p.args }, owner);
+    return r.ok ? { ok: true, ptyId } : { ok: false, error: r.error };
+  }
+});
+
+// Codex accounts (t-676): one folder under ~/.codex-accounts per account, the
+// registry IS the filesystem. Login state by file EXISTENCE only; the login is
+// the CLI's own `codex login` (PROVIDER_LOGIN_COMMANDS) in an ephemeral PTY
+// whose ONLY difference is CODEX_HOME — the app never sees the token. A login
+// for a not-yet-created account dir mkdirs an EMPTY 0700 dir first (the
+// addClaudeProfile move); nothing here ever deletes or rewrites an account dir.
+registerCodexAccountIpc({
+  ipcMain,
+  homeDir: () => homedir(),
+  spawnLogin: (evt, p) => {
+    const owner = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender)?.webContents ?? null;
+    const ptyId = `codex-login-${p.account}-${Date.now()}`;
+    const r = ptyManager.spawn({ id: ptyId, cwd: homedir(), command: p.command, args: p.args, env: { CODEX_HOME: p.dir } }, owner);
     return r.ok ? { ok: true, ptyId } : { ok: false, error: r.error };
   }
 });

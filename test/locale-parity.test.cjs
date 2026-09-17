@@ -277,7 +277,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // by locale.
   // 2602 → 2603 (t-651, angela nit 2): `teams.pending.peerAlreadyConfirmed` — the "other side
   // already confirmed" ritual feedback for `hasPeerRecord`.
-  assert.equal(EN_KEYS.length, 2603, 'the key count is pinned so a silent gain or loss is visible');
+  // 2603 → 2610 (t-676): Codex accounts — the new `settings.codexAccounts`
+  // block (heading/explainer/default + a 3-state `login`), and the codex
+  // picker's default option in Add/Edit Agent, `addAgent.accountDefaultCodex`
+  // (+7, no new top-level section — nested in the existing `settings` and
+  // `addAgent` ones; the login overlay reuses settings.accounts.* strings).
+  assert.equal(EN_KEYS.length, 2610, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

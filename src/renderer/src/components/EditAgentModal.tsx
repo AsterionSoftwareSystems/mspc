@@ -50,6 +50,14 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   );
   const [model, setModel] = useState<string | undefined>(agent.model);
   const [account, setAccount] = useState<string | undefined>(agent.account);
+  // Codex accounts (t-676): picker options are account dir names from the
+  // filesystem (the registry IS the fs), loaded once.
+  const [codexAccountNames, setCodexAccountNames] = useState<string[]>([]);
+  useEffect(() => {
+    window.cth.codexAccountsList()
+      .then((list) => setCodexAccountNames(list.filter((a) => a.name !== 'default').map((a) => a.name)))
+      .catch(() => setCodexAccountNames([]));
+  }, []);
   const [description, setDescription] = useState(agent.description);
   const [goal, setGoal] = useState(agent.goal ?? '');
 
@@ -71,6 +79,12 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
   const pickProvider = (id: AgentProvider) => {
     setProvider(id);
+    // t-676: account ids live in per-provider namespaces (Claude profile ids vs
+    // codex account dir names) — a selection from one family is meaningless in
+    // the other, so a family switch resets the picker.
+    const family = (p: AgentProvider): 'claude' | 'codex' | null =>
+      (isClaudeProvider(p) ? 'claude' : p === 'codex' ? 'codex' : null);
+    if (family(id) !== family(provider)) setAccount(undefined);
     if (!config) {
       setModel(undefined);
       return;
@@ -82,12 +96,16 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const preset = providerPreset(provider);
 
   const save = () => {
-    // Changing the account starts a NEW session: transcripts live inside the
-    // config dir, so --resume cannot cross accounts (t-480). Ask before
-    // committing anything — the same "this can't be undone" gate other
-    // engine-affecting changes get elsewhere (CommandCenterPanel's live
-    // restart), just at the point where THIS modal can still say no.
-    if (config && accountChangeStartsNewSession(config, agent.account, account)) {
+    // Claude-only (t-480): changing the account starts a NEW session —
+    // transcripts live inside the config dir, so --resume cannot cross
+    // accounts. Ask before committing anything — the same "this can't be
+    // undone" gate other engine-affecting changes get elsewhere
+    // (CommandCenterPanel's live restart), just at the point where THIS modal
+    // can still say no. Codex (t-676) needs no confirm: an account change
+    // takes effect at the NEXT SPAWN (the isolated CODEX_HOME's auth.json link
+    // is re-made per spawn), so the running session is untouched until it
+    // restarts.
+    if (config && isClaudeProvider(provider) && accountChangeStartsNewSession(config, agent.account, account)) {
       if (!window.confirm(t('editAgent.confirmAccountChange', { name: agent.name }))) return;
     }
 
@@ -245,17 +263,25 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                   </div>
                 </Row>
   );
-  const accountRow = isClaudeProvider(provider) && (
+  // Account picker's disabled state (t-480 claude / t-676 codex): zero accounts
+  // in the family — render the row disabled, not hidden. Options live inline in
+  // the row: the CLI's own login first ("Cuenta 1" for Claude, the global
+  // ~/.codex for Codex), then the named accounts (profiles from config, codex
+  // dirs from the fs).
+  const accountPickerDisabled = provider === 'codex' ? codexAccountNames.length === 0 : (config?.claudeProfiles ?? []).length === 0;
+  const accountRow = (isClaudeProvider(provider) || provider === 'codex') && (
                 <Row label={t('addAgent.account')}>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {[{ id: undefined, label: t('addAgent.accountDefault') }, ...(config?.claudeProfiles ?? [])].map((p) => {
+                    {(provider === 'codex'
+                      ? [{ id: undefined, label: t('addAgent.accountDefaultCodex') }, ...codexAccountNames.map((n) => ({ id: n, label: n }))]
+                      : [{ id: undefined, label: t('addAgent.accountDefault') }, ...(config?.claudeProfiles ?? [])]
+                    ).map((p) => {
                       const active = (account ?? '') === (p.id ?? '');
-                      const disabled = (config?.claudeProfiles ?? []).length === 0;
                       return (
                         <button
                           key={p.id ?? '__default__'}
                           type="button"
-                          disabled={disabled}
+                          disabled={accountPickerDisabled}
                           onClick={() => setAccount(p.id)}
                           className="cth-hoverable"
                           style={{
@@ -265,10 +291,10 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                               ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
                               : 'inset 0 0 0 1px var(--cth-ink-100)',
                             fontFamily: 'var(--cth-font-ui)', fontSize: 12,
-                            color: disabled ? 'var(--cth-ink-300)' : 'var(--cth-ink-900)',
-                            cursor: disabled ? 'default' : 'pointer',
+                            color: accountPickerDisabled ? 'var(--cth-ink-300)' : 'var(--cth-ink-900)',
+                            cursor: accountPickerDisabled ? 'default' : 'pointer',
                             border: 'none',
-                            opacity: disabled ? 0.6 : 1
+                            opacity: accountPickerDisabled ? 0.6 : 1
                           }}
                         >
                           {shownAccountLabel(p, t)}

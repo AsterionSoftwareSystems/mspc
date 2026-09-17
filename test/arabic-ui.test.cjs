@@ -413,6 +413,13 @@ test('no Arabic string is left as its English source', () => {
     // distinct no-login state + Copilot's TUI-internal /login hint.
     'settings.accounts.login.api-key', 'settings.accounts.login.copilotHint',
     'settings.accounts.machineWideNote',
+    // t-676: Codex accounts — the new Settings block + the codex picker's
+    // default option in Add/Edit Agent. es-AR is done; Arabic waits for a human.
+    'settings.codexAccounts.heading', 'settings.codexAccounts.explainer',
+    'settings.codexAccounts.default',
+    'settings.codexAccounts.login.logged-in', 'settings.codexAccounts.login.logged-out',
+    'settings.codexAccounts.login.missing-dir',
+    'addAgent.accountDefaultCodex',
     // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Arabic waits for a human.
     'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent',
     // t-496: the direct agent delete (its confirm and buttons). es-AR is done; Arabic waits for a human.

@@ -318,6 +318,16 @@
       "loginFailed": "could not start login",
       "setDefaultFailed": "could not set default"
     },
+    "codexAccounts": {
+      "heading": "Codex accounts",
+      "explainer": "Each account is a folder under ~/.codex-accounts with its own Codex login — create the folder (any name) and it appears here. Assign one per Codex agent in Add/Edit Agent; the app never sees, stores or copies a token, it only links the login file by its name.",
+      "default": "Default — the global ~/.codex login",
+      "login": {
+        "logged-in": "logged in",
+        "logged-out": "not logged in",
+        "missing-dir": "no folder"
+      }
+    },
     "accounts": {
       "otherProviders": "Other engines",
       "otherProvidersExplainer": "Detected by checking for that CLI's own login file — never opened, never copied. \"Unknown\" means there is no reliable file signal for that engine (or it may use macOS Keychain), not that it is logged out.",
@@ -686,6 +696,7 @@
     "fromHire": "{{model}}（来自 hire）",
     "account": "Account",
     "accountDefault": "Default (Account 1)",
+    "accountDefaultCodex": "Default (global ~/.codex)",
     "ossModels": "开源模型",
     "ossLocal": "本地 · 无需密钥（Ollama / LM Studio）",
     "ossByok": "通过 OSS 提供商 · BYOK",

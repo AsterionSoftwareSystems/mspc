@@ -57,6 +57,7 @@ import {
 import type { HiveOpenGate } from '../shared/hiveLock';
 import { USAGE_LINE_PREFIX } from './usageWindows';
 import { atomicWrite } from './reflect';
+import { codexAuthLinkPlan } from '../shared/codexAccounts';
 
 export type { HiveOpenGate };
 
@@ -1137,7 +1138,7 @@ export class HiveManager {
           if (desc.kind === 'hooks') {
             if (desc.shim === 'agy') this.installAgyHooks();
             else if (desc.shim === 'codex') {
-              env.CODEX_HOME = this.installCodexHooks(dir, meta.id);
+              env.CODEX_HOME = this.installCodexHooks(dir, meta.id, meta.account);
               // Codex refuses to run hooks from a config dir without persisted
               // "hook trust" (normally an interactive gate). Our hooks.json is
               // hive-authored inside an isolated CODEX_HOME, so we bypass that gate
@@ -3008,23 +3009,41 @@ export class HiveManager {
    *  with `[hooks]` tables — so the hooks fire ONLY for hive workers and a personal
    *  `codex` run is untouched. Rollout directories are linked into that isolated
    *  home from namespaced paths under the standard global scan roots. The user's
-   *  ~/.codex/auth.json is linked in and their config.toml is copied + extended
+   *  auth.json is linked in and their config.toml is copied + extended
    *  (login + model/provider/trust settings still apply).
+   *
+   *  ACCOUNT (t-676): the auth.json link TARGET is account-aware. The decision is
+   *  codexAuthLinkPlan()'s (shared/codexAccounts.ts — the full decision table);
+   *  this method only executes it: link the named account's auth.json when it
+   *  exists, link NOTHING when the account dir exists but has no auth.json yet
+   *  (an honest logged-out state — never a silent fallback), and on a missing dir
+   *  or invalid name link the global default instead WITH an account-fallback log
+   *  line (same shape as the Claude one, index.ts). Everything else in here —
+   *  packages symlink, config.toml seeding, rollout exposure — stays sourced from
+   *  the GLOBAL ~/.codex unchanged.
    *  Returns the CODEX_HOME path for the caller to put in the worker's env. */
-  private installCodexHooks(dir: string, agentId: string): string {
+  private installCodexHooks(dir: string, agentId: string, account?: string): string {
     const home = join(dir, '.codex');
     try {
       mkdirSync(home, { recursive: true });
       const userHome = join(homedir(), '.codex');
-      // Symlink the user's login so the isolated home authenticates as them.
-      // (config.toml is NOT symlinked — we write our own below, seeded from theirs,
-      // because it must carry our [hooks] tables.) Fall back to copy where symlinks
-      // need privilege (Windows). Idempotent — skip if already linked.
-      const authSrc = join(userHome, 'auth.json');
+      // Symlink the login (the account's, or the global default's) so the
+      // isolated home authenticates as them. (config.toml is NOT symlinked —
+      // we write our own below, seeded from theirs, because it must carry our
+      // [hooks] tables.) Fall back to copy where symlinks need privilege
+      // (Windows). Idempotent — skip if already linked.
+      const plan = codexAuthLinkPlan(account, homedir());
       const authDest = join(home, 'auth.json');
-      if (existsSync(authSrc) && !existsSync(authDest)) {
-        try { symlinkSync(authSrc, authDest); }
-        catch { try { copyFileSync(authSrc, authDest); } catch { /* best-effort */ } }
+      if (plan.action === 'fallback-default') {
+        console.warn(`[account] ${agentId}: ${plan.warning}`);
+        this.appendLog({ kind: 'account-fallback', agentId, requested: plan.requested, warning: plan.warning });
+      }
+      if (plan.action !== 'skip') {
+        const authSrc = plan.src;
+        if (existsSync(authSrc) && !existsSync(authDest)) {
+          try { symlinkSync(authSrc, authDest); }
+          catch { try { copyFileSync(authSrc, authDest); } catch { /* best-effort */ } }
+        }
       }
       // The managed app-server daemon used by Codex Remote Control is launched
       // from the standalone install rooted at $CODEX_HOME/packages. Share the

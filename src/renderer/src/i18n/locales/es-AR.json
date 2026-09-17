@@ -318,6 +318,16 @@
       "loginFailed": "no se pudo iniciar sesión",
       "setDefaultFailed": "no se pudo cambiar la cuenta por defecto"
     },
+    "codexAccounts": {
+      "heading": "Cuentas de Codex",
+      "explainer": "Cada cuenta es una carpeta dentro de ~/.codex-accounts con su propio login de Codex — creá la carpeta (con el nombre que quieras) y aparece acá. Asignale una a cada agente Codex en Agregar/Editar agente; la app nunca ve, guarda ni copia un token, solo enlaza el archivo de login por su nombre.",
+      "default": "Por defecto — el login global de ~/.codex",
+      "login": {
+        "logged-in": "con sesión iniciada",
+        "logged-out": "sin sesión",
+        "missing-dir": "sin carpeta"
+      }
+    },
     "accounts": {
       "otherProviders": "Otros motores",
       "otherProvidersExplainer": "Detectado revisando si existe el archivo de login propio de cada CLI — nunca se abre, nunca se copia. \"Desconocido\" significa que no hay una señal de archivo confiable para ese motor (o puede usar el Keychain de macOS), no que esté sin sesión.",
@@ -686,6 +696,7 @@
     "fromHire": "{{model}} (del fichaje)",
     "account": "Cuenta",
     "accountDefault": "Por defecto (Cuenta 1)",
+    "accountDefaultCodex": "Por defecto (~/.codex global)",
     "ossModels": "Modelos OSS",
     "ossLocal": "Local · sin clave (Ollama / LM Studio)",
     "ossByok": "Vía proveedor OSS · BYOK",

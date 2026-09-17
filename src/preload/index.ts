@@ -7,6 +7,8 @@ export type { ClaudeProfile } from '../shared/claudeProfiles';
 export type { ClaudeProfilesListing, ProfileEdit, LoginState } from '../main/claudeProfiles';
 import type { ProviderAccountStatus } from '../main/providerAccounts';
 export type { ProviderAccountStatus } from '../main/providerAccounts';
+import type { CodexAccountEntry } from '../shared/codexAccounts';
+export type { CodexAccountEntry, CodexLoginState } from '../shared/codexAccounts';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { HireManifest } from '../shared/hire';
 export type { HireManifest } from '../shared/hire';
@@ -954,6 +956,15 @@ const api = {
   /** Ephemeral PTY running that provider's OWN login subcommand — only for a
    *  provider with a known one (canLogin on its status row); errors otherwise. */
   accountsLogin: (provider: AgentProvider): Promise<{ ok: boolean; ptyId?: string; error?: string }> => ipcRenderer.invoke('accounts:login', provider),
+
+  // ─── Codex accounts (t-676) ───────────────────────────────────────────────
+  /** Every account dir under ~/.codex-accounts plus a synthetic 'default' entry
+   *  for ~/.codex — login state by file EXISTENCE only, never a token read. */
+  codexAccountsList: (): Promise<CodexAccountEntry[]> => ipcRenderer.invoke('accounts:codexList'),
+  /** Ephemeral PTY running `codex login` with CODEX_HOME=<account dir>. A
+   *  missing account dir is created EMPTY (0700) first — the CLI writes
+   *  auth.json itself; the app never touches the credential. */
+  codexAccountsLogin: (account: string): Promise<{ ok: boolean; ptyId?: string; error?: string }> => ipcRenderer.invoke('accounts:codexLogin', account),
 
   heroPayload: (force?: boolean): Promise<{ hero: HeroPayload; fetchedAt: number; stale: boolean }> =>
     ipcRenderer.invoke('hero:payload', force),

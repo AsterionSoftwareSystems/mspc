@@ -33,7 +33,7 @@ const REACT = Object.assign({}, React, { useState: hook('useState'), useEffect: 
 REACT.default = REACT;
 
 const CONFIG = { defaultModel: 'fable', providerDefaultModels: {}, claudeProfiles: [{ id: 'acct2', label: 'Account 2' }] };
-global.window = { innerWidth: 1280, addEventListener() {}, removeEventListener() {}, confirm: () => true, cth: { getConfig: async () => CONFIG } };
+global.window = { innerWidth: 1280, addEventListener() {}, removeEventListener() {}, confirm: () => true, cth: { getConfig: async () => CONFIG, codexAccountsList: async () => [{ name: "default", dir: "/tmp/.codex", login: "missing-dir" }] } };
 
 let SKIN = 'office';
 const updates = [];

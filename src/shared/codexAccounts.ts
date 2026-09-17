@@ -1,0 +1,144 @@
+// Codex accounts — multi-account for the Codex provider (t-676), the codex
+// counterpart of shared/claudeProfiles.ts (t-480, design t-478).
+//
+// An account is a DIRECTORY under ~/.codex-accounts/<name>/ with its own
+// `codex login`; ~/.codex stays the default account. The registry IS the
+// filesystem — there is no app-side list of codex accounts: a dir appearing
+// is an account appearing (v1 has no remove/rename; operators manage the dirs).
+//
+// Same hard doctrine as the Claude model, enforced by construction:
+//  - auth.json is NEVER opened, read, printed or copied by this module. Login
+//    state is decided by existsSync() on the file NAME; the only writes anywhere
+//    near this feature are (a) mkdir of an EMPTY 0700 account dir for the CLI
+//    to log into (main/codexAccounts.ts, same move as addClaudeProfile) and
+//    (b) hive.ts symlinking auth.json by path, exactly as it already did for
+//    the global ~/.codex login.
+//  - Nothing here ever deletes or rewrites an account dir.
+//
+// `homeDir` is a parameter with a homedir() default so tests run against
+// synthetic homes; unlike shared/claudeProfiles.ts this module DOES touch the
+// disk (readdir of the accounts root + existsSync probes) — the decisions it
+// makes are only about paths and link plans, never about file contents.
+
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+/** The accounts root: every directory directly under it is an account. */
+export const CODEX_ACCOUNTS_DIR_NAME = '.codex-accounts';
+
+/** The ONLY file whose existence means "logged in" — never opened. */
+export const CODEX_AUTH_FILE = 'auth.json';
+
+/** The synthetic account id of the global default (~/.codex). */
+export const CODEX_DEFAULT_ACCOUNT = 'default';
+
+export function codexAccountsRoot(homeDir: string = homedir()): string {
+  return join(homeDir, CODEX_ACCOUNTS_DIR_NAME);
+}
+
+/** Lowercase slug `[a-z0-9][a-z0-9_-]*`; anything else (.., slashes, empty,
+ *  uppercase-only-by-typo) → null. Because the account id IS the directory
+ *  name, accepting only this alphabet makes path traversal impossible by
+ *  construction: a returned name can never contain a separator or leave the
+ *  accounts root. Uppercase input is lowercased (an operator's "Work" folder
+ *  is the "work" account). */
+export function sanitizeCodexAccountName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const name = raw.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9_-]*$/.test(name) ? name : null;
+}
+
+export type CodexAccountResolution =
+  /** dir = the account's CODEX_HOME; dir null = the global default ~/.codex. */
+  | { ok: true; dir: string | null }
+  | { ok: false; reason: string };
+
+/** Where an account name points. undefined / null / 'default' → the global
+ *  ~/.codex (today's behavior, dir null); a valid slug → its dir under the
+ *  accounts root; anything else → not ok, with the reason for the refusal. */
+export function resolveCodexAccountDir(account: string | undefined | null, homeDir: string = homedir()): CodexAccountResolution {
+  if (account === undefined || account === null || account === CODEX_DEFAULT_ACCOUNT) {
+    return { ok: true, dir: null };
+  }
+  const name = sanitizeCodexAccountName(account);
+  if (name === null) return { ok: false, reason: `"${account}" is not a valid account name (lowercase letters, digits, _ and -)` };
+  return { ok: true, dir: join(codexAccountsRoot(homeDir), name) };
+}
+
+export type CodexLoginState = 'logged-in' | 'logged-out' | 'missing-dir';
+
+export interface CodexAccountEntry {
+  /** The directory name — what an agent's `account` field names. */
+  name: string;
+  dir: string;
+  /** By existsSync(join(dir, 'auth.json')) ONLY — the file is never opened. */
+  login: CodexLoginState;
+}
+
+/** Every account dir under the root, plus a synthetic 'default' entry for
+ *  ~/.codex (first). Directories whose names fail sanitize are skipped: the
+ *  account id IS the dir name and only a valid slug can be assigned or linked,
+ *  so an invalidly named dir is not an account this app can act on. Existence
+ *  only, never contents. */
+export function listCodexAccounts(homeDir: string = homedir()): CodexAccountEntry[] {
+  const entries: CodexAccountEntry[] = [];
+  const globalDir = join(homeDir, '.codex');
+  entries.push({ name: CODEX_DEFAULT_ACCOUNT, dir: globalDir, login: probeCodexLogin(globalDir) });
+  const root = codexAccountsRoot(homeDir);
+  if (!existsSync(root)) return entries;
+  for (const entry of readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!entry.isDirectory()) continue; // a loose file in the root is not an account
+    if (sanitizeCodexAccountName(entry.name) === null) continue;
+    const dir = join(root, entry.name);
+    entries.push({ name: entry.name, dir, login: probeCodexLogin(dir) });
+  }
+  return entries;
+}
+
+function probeCodexLogin(dir: string): CodexLoginState {
+  if (!existsSync(dir)) return 'missing-dir';
+  return existsSync(join(dir, CODEX_AUTH_FILE)) ? 'logged-in' : 'logged-out';
+}
+
+export type CodexAuthLinkPlan =
+  /** Link the isolated CODEX_HOME's auth.json at `src`. */
+  | { action: 'link'; src: string }
+  /** The account dir exists but has no auth.json yet: NO link, NO fallback —
+   *  an honest logged-out state; the user logs in via the Cuentas PTY. */
+  | { action: 'skip' }
+  /** The named account is unusable (dir gone, or name invalid): link the
+   *  global default login instead, and the caller MUST surface `warning`
+   *  (console + an account-fallback log line), never a silent switch. */
+  | { action: 'fallback-default'; src: string; warning: string; requested: string };
+
+/** The t-676 link decision table (LOCKED DESIGN 4), computed by the same
+ *  shared code the tests drive, so installCodexHooks cannot drift from the
+ *  rule. `src` is a PATH: hive.ts links it with a symlink (copy-fallback on
+ *  Windows) and only when it exists — this module never opens it. */
+export function codexAuthLinkPlan(account: string | undefined | null, homeDir: string = homedir()): CodexAuthLinkPlan {
+  const globalAuth = join(homeDir, '.codex', CODEX_AUTH_FILE);
+  const resolution = resolveCodexAccountDir(account, homeDir);
+  if (!resolution.ok) {
+    return {
+      action: 'fallback-default',
+      src: globalAuth,
+      requested: String(account),
+      warning: `The Codex account "${account}" this agent was assigned is not a valid account name; `
+        + 'it is running on the default Codex login instead.'
+    };
+  }
+  if (resolution.dir === null) return { action: 'link', src: globalAuth };
+  const name = sanitizeCodexAccountName(account)!;
+  if (!existsSync(resolution.dir)) {
+    return {
+      action: 'fallback-default',
+      src: globalAuth,
+      requested: name,
+      warning: `The Codex account "${name}" this agent was assigned no longer exists (~/.codex-accounts/${name} is gone); `
+        + 'it is running on the default Codex login instead.'
+    };
+  }
+  if (!existsSync(join(resolution.dir, CODEX_AUTH_FILE))) return { action: 'skip' };
+  return { action: 'link', src: join(resolution.dir, CODEX_AUTH_FILE) };
+}

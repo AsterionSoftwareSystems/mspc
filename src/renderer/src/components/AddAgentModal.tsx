@@ -38,6 +38,12 @@ import { useAppSkin } from '@/design/skin';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
 
+// t-676: which account namespace a provider's picker uses. The Claude variants
+// share the claudeProfiles namespace; codex uses its account dir names; every
+// other provider has no account picker at all.
+const accountFamily = (p: AgentProvider): 'claude' | 'codex' | null =>
+  (isClaudeProvider(p) ? 'claude' : p === 'codex' ? 'codex' : null);
+
 // OSS quick-pick chip styling (ondev-c) — mirrors the model-picker chips.
 const ossChip = (active: boolean, accent: AccentColorName): CSSProperties => ({
   padding: '3px 8px 1px',
@@ -248,6 +254,15 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   // Preselects the configured default so a fresh agent lands where Nicolás put it.
   const [account, setAccount] = useState<string | undefined>(config.defaultClaudeProfileId);
   const claudeProfiles = config.claudeProfiles ?? [];
+  // Codex accounts (t-676): the picker options are account dir NAMES straight
+  // from the filesystem (listCodexAccounts via IPC — the registry IS the fs),
+  // not config entries. Loaded once; the picker only needs the names.
+  const [codexAccountNames, setCodexAccountNames] = useState<string[]>([]);
+  useEffect(() => {
+    window.cth.codexAccountsList()
+      .then((list) => setCodexAccountNames(list.filter((a) => a.name !== 'default').map((a) => a.name)))
+      .catch(() => setCodexAccountNames([]));
+  }, []);
 
   // Picking a model rebuilds the command; the command field stays editable for
   // power users (it's the source of truth for the actual spawn).
@@ -263,6 +278,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   // user's typed command rather than blanking it.
   const pickProvider = (id: AgentProvider) => {
     setProvider(id);
+    // t-676: account ids live in per-provider namespaces, so a selection made
+    // under one family is meaningless (and would spawn a loud fallback) under
+    // another — reset the picker on a family switch.
+    if (accountFamily(id) !== accountFamily(provider)) setAccount(undefined);
     // Seed the model: Claude from the global defaultModel; other engines from the
     // per-engine default set in Settings → AI Engines (providerDefaultModels), else
     // the CLI default. This is what makes that Settings field live (Dwight NIT-1).
@@ -580,6 +599,11 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       onClose();
     }
   };
+
+  // Account picker's disabled state (t-480 claude / t-676 codex): nothing to
+  // pick between in a family with zero accounts — the row renders disabled,
+  // not hidden (Nicolás's spec). The options themselves live inline in the row.
+  const accountPickerDisabled = provider === 'codex' ? codexAccountNames.length === 0 : claudeProfiles.length === 0;
 
   return (
     <div
@@ -1046,20 +1070,22 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                       </div>
                     </Row>}
 
-                    {/* Claude account (t-480) — claude-only; shown but disabled+greyed
+                    {/* Account (t-480 claude / t-676 codex) — shown but disabled+greyed
                         with a single account, since there is nothing to pick between
-                        (Nicolás's spec). Options: the CLI's own login ("Cuenta 1", never
-                        a config entry) + every registered profile. */}
-                    {isClaudeProvider(provider) && (
+                        (Nicolás's spec). */}
+                    {accountFamily(provider) !== null && (
                       <Row label={tr('addAgent.account')}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          {[{ id: undefined, label: tr('addAgent.accountDefault') }, ...claudeProfiles].map((p) => {
+                          {(provider === 'codex'
+                            ? [{ id: undefined, label: tr('addAgent.accountDefaultCodex') }, ...codexAccountNames.map((n) => ({ id: n, label: n }))]
+                            : [{ id: undefined, label: tr('addAgent.accountDefault') }, ...claudeProfiles]
+                          ).map((p) => {
                             const active = (account ?? '') === (p.id ?? '');
                             return (
                               <button
                                 key={p.id ?? '__default__'}
                                 type="button"
-                                disabled={claudeProfiles.length === 0}
+                                disabled={accountPickerDisabled}
                                 onClick={() => setAccount(p.id)}
                                 className="cth-hoverable"
                                 style={{
@@ -1069,10 +1095,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                     ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
                                     : 'inset 0 0 0 1px var(--cth-ink-100)',
                                   fontFamily: 'var(--cth-font-ui)', fontSize: 12,
-                                  color: claudeProfiles.length === 0 ? 'var(--cth-ink-300)' : 'var(--cth-ink-900)',
-                                  cursor: claudeProfiles.length === 0 ? 'default' : 'pointer',
+                                  color: accountPickerDisabled ? 'var(--cth-ink-300)' : 'var(--cth-ink-900)',
+                                  cursor: accountPickerDisabled ? 'default' : 'pointer',
                                   border: 'none',
-                                  opacity: claudeProfiles.length === 0 ? 0.6 : 1
+                                  opacity: accountPickerDisabled ? 0.6 : 1
                                 }}
                               >
                                 {shownAccountLabel(p, tr)}
