@@ -149,6 +149,72 @@ test('shape: carries direction + owner + archived for briefing context', () => {
   assert.strictEqual(r[0].archived, true);
 });
 
+// ===== THE REAL WRAPPER (angela's follow-up on the first-pass review) =======
+// Everything above exercises selectVoiceMessages() directly against an
+// in-memory `tagged` array — real production logic, but not the I/O half.
+// voiceMessages() itself (the folder walk + tag, hive.ts) had NO test before
+// this card and still had none after the extraction, even though it's the
+// card's only production behavior touch besides the pure functions. This is
+// that test: a fixture hive on disk, two agents, an archived folder, and an
+// id delivered to both a sender's outbox/.sent and a recipient's inbox/.done
+// — the real dedup-across-mailboxes case voiceMessages()'s own doc comment
+// describes. Same withRealLogTail-style fixture pattern as the activity tests
+// above.
+function withRealVoiceMessages(fn) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-voice-wrapper-'));
+  const write = (agentId, sub, name, body) => {
+    const dir = path.join(home, 'hive', 'agents', agentId, sub);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify(body));
+  };
+  // 'a' delivered kevin(outbox/.sent) -> god(inbox/.done): same message, two
+  // mailboxes, must dedup to one. 'b' live in kevin's inbox. 'c' archived in
+  // god's inbox, no counterpart.
+  write('kevin', 'outbox/.sent', 'a', A);
+  write('kevin', 'inbox', 'b', B);
+  write('god', 'inbox/.done', 'a', A);
+  write('god', 'inbox/.done', 'c', C);
+  const hive = new HiveManager(() => home);
+  try {
+    fn(hive);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+test('wrapper: real voiceMessages() dedups across a sender outbox and a recipient inbox on disk', () => {
+  withRealVoiceMessages((hive) => {
+    const r = hive.voiceMessages({});
+    assert.strictEqual(r.length, 3, 'a/b/c, with a deduped despite two files on disk');
+    assert.strictEqual(new Set(r.map((m) => m.id)).size, 3);
+  });
+});
+test('wrapper: real voiceMessages() sorts newest-first across agents', () => {
+  withRealVoiceMessages((hive) => {
+    assert.deepStrictEqual(hive.voiceMessages({}).map((m) => m.id), ['b', 'a', 'c']);
+  });
+});
+test('wrapper: real voiceMessages() tags owner/direction/archived from the real folder walk', () => {
+  withRealVoiceMessages((hive) => {
+    const a = hive.voiceMessages({ id: 'a' })[0];
+    // Two files exist for 'a' (kevin's outbox/.sent, god's inbox/.done) — the
+    // survivor is whichever the folder walk (owners readdir, then this
+    // agent's own folder order) reaches first; asserting it's ONE of the two
+    // real tagged shapes, not a value selectVoiceMessages invented.
+    assert.ok(
+      (a.owner === 'kevin' && a.direction === 'outbox') || (a.owner === 'god' && a.direction === 'inbox'),
+      `unexpected tagging: owner=${a.owner} direction=${a.direction}`
+    );
+    assert.strictEqual(a.archived, true, 'both copies on disk are archived (.sent / .done)');
+  });
+});
+test('wrapper: real voiceMessages() respects agentId scoping (onlyAgent)', () => {
+  withRealVoiceMessages((hive) => {
+    const r = hive.voiceMessages({ agentId: 'kevin' });
+    assert.deepStrictEqual(r.map((m) => m.id).sort(), ['a', 'b']);
+  });
+});
+
 // ===== TAGGING CANNOT FAIL (t-680, point (3)'s (b) pin) ======================
 // voiceMessages() used to skip a non-matching message BEFORE constructing
 // anything; the extraction above tags every message first, then filters. That
