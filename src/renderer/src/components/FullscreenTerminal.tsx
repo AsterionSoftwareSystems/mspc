@@ -165,7 +165,13 @@ const PRO_MICRO_LABEL: CSSProperties = {
  *  (WorkersTab/SkillsTab manage the same roster), not in-progress work. */
 const RAIL_GROUPS: { labelKey: string; keys: string[] }[] = [
   { labelKey: 'fullscreenTerminal.navGroupWork', keys: ['tasks', 'human', 'triggers', 'trigger-history'] },
-  { labelKey: 'fullscreenTerminal.navGroupMemory', keys: ['memory', 'graph'] },
+  // t-708 (Nicolás's markup, red cross): MEMORY holds ONE rail item now. Under Pro,
+  // memory and graph were always the SAME screen with a view switcher (t-520 stage 1,
+  // FusedMemoryScreen), so two rail items opened one page twice. The surviving item is
+  // named for both views (navMemoryGraph) and the graph view is reached by that screen's
+  // own switcher. 'graph' is still a tab in GLOBAL_NAV_TABS — Office keeps its own graph
+  // tab, untouched — it is just INTENTIONALLY in no rail group, like t-596's 'floor'.
+  { labelKey: 'fullscreenTerminal.navGroupMemory', keys: ['memory'] },
   // t-596: 'floor' (the old "Agentes" rail item) removed — it duplicated the Agents page
   // that clicking the AGENTES section header already opens (openGodTab('floor') below).
   { labelKey: 'fullscreenTerminal.navGroupFloor', keys: ['activity', 'workers', 'skills'] }
@@ -658,10 +664,14 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                             the shared commandCenter.tabs.triggers keeps naming Office's tab. Same tab id, same click.
                             t-588: 'human' gets the same treatment — the rail says "Inbox" (inboxScreen.title) while
                             commandCenter.tabs.human keeps naming Office's plain 'ask me' tab. Same tab id, same click. */}
+                        {/* t-708 (Nicolás): the memory rail item is named for BOTH views it opens
+                            ("memory & graph"). A RAIL-ONLY override, same as the two above: the shared
+                            commandCenter.tabs.memory keeps naming Office's own memory tab. Same tab id,
+                            same click — the graph view lives one level in, on that screen's switcher. */}
                         {/* t-596 (Nicolás): the Inbox rail item takes the old Agentes tray/box
                             icon ('floor'), off its default 'ask'/? — a RAIL-ONLY override, so the
                             shared TABS icon and the Office skin's own tab row are untouched. */}
-                        <Icon name={tb.key === 'human' ? 'floor' : tb.icon} /> {t(tb.key === 'triggers' ? 'triggersTab.automations' : tb.key === 'human' ? 'inboxScreen.title' : tb.labelKey)}
+                        <Icon name={tb.key === 'human' ? 'floor' : tb.icon} /> {t(tb.key === 'triggers' ? 'triggersTab.automations' : tb.key === 'human' ? 'inboxScreen.title' : tb.key === 'memory' ? 'fullscreenTerminal.navMemoryGraph' : tb.labelKey)}
                         {/* t-533: the ask-me rail item's own count badge — sec-04's "Ask me · N" pattern.
                             t-588: the item itself is now named Inbox (see the rename above); the badge counts
                             the same waiting asks, now shown one level in as Inbox's first (ASK ME) tab. */}

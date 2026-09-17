@@ -292,7 +292,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2616 → 2618 (t-696, trash ruling): settings.codexAccounts.removeConfirm (the
   // confirm click says TRASH) and mainUi.codexAccountUnsafePath (the symlink /
   // not-a-direct-child refusal), +1 each, both in sections that already exist.
-  assert.equal(EN_KEYS.length, 2618, 'the key count is pinned so a silent gain or loss is visible');
+  // 2618 → 2619 (t-708, Nicolás's sidebar markup): fullscreenTerminal.navMemoryGraph, the
+  // name of the ONE surviving MEMORY rail item now that it opens both views (+1, in a
+  // section that already exists — the rail's other labels live right beside it).
+  assert.equal(EN_KEYS.length, 2619, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

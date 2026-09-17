@@ -265,6 +265,8 @@ test('no Chinese string is left as its English source', () => {
     'fullscreenTerminal.noGodForNav',
     // t-509: the rail's 3 micro-labeled groups (O2).
     'fullscreenTerminal.navGroupWork', 'fullscreenTerminal.navGroupMemory', 'fullscreenTerminal.navGroupFloor',
+    // t-708: the MEMORY group's single rail item, named for both views it opens.
+    'fullscreenTerminal.navMemoryGraph',
     // t-511 stage 1 (O3): the per-screen static subtitle, one per GLOBAL_NAV_TABS key.
     'commandCenter.screenSubtitle.floor', 'commandCenter.screenSubtitle.tasks',
     'commandCenter.screenSubtitle.human', 'commandCenter.screenSubtitle.triggers',

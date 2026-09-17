@@ -80,10 +80,14 @@ test('Stanley #1 / B1 fix: the union of the SOURCE-PARSED groups equals GLOBAL_N
   const allKeys = [...ccp.slice(tabsIdx, tabsEnd).matchAll(/key: '([a-z-]+)'/g)].map((m) => m[1]);
   // t-596: 'floor' left the rail groups — it duplicated the Agents page that clicking the
   // AGENTES section header already opens (openGodTab('floor')). It is still a tab in
-  // GLOBAL_NAV_TABS, but is INTENTIONALLY in no rail group now, so the rail-group union
-  // equals GLOBAL_NAV_TABS MINUS 'floor'. Everything else must still be grouped exactly
-  // once (no duplicates, nothing else missing, nothing extra).
-  const globalNavKeys = allKeys.filter((k) => k !== 'terminal' && k !== 'floor'); // mirrors GLOBAL_NAV_TABS's own filter, minus t-596's rail-hidden 'floor'
+  // GLOBAL_NAV_TABS, but is INTENTIONALLY in no rail group now.
+  // t-708: 'graph' left them the same way — under Pro it is the SAME screen as 'memory'
+  // (FusedMemoryScreen, t-520 stage 1), reached by that screen's own view switcher, so the
+  // rail shows one item for both. Still a tab (Office keeps its graph tab), still in no group.
+  // So the rail-group union equals GLOBAL_NAV_TABS MINUS 'floor' and 'graph'. Everything
+  // else must still be grouped exactly once (no duplicates, nothing else missing, nothing extra).
+  const RAIL_HIDDEN = ['floor', 'graph']; // t-596 / t-708: tabs that exist but are deliberately not rail items
+  const globalNavKeys = allKeys.filter((k) => k !== 'terminal' && !RAIL_HIDDEN.includes(k)); // mirrors GLOBAL_NAV_TABS's own filter, minus the rail-hidden ones
 
   const grouped = parseRailGroups(groupMapBlock).flatMap((g) => g.keys);
   const dupes = grouped.filter((k, i) => grouped.indexOf(k) !== i);
@@ -108,8 +112,8 @@ test('NEGATIVE CONTROL (Stanley\'s P2): duplicating \'memory\' into WORK on an i
 
 test('NEGATIVE CONTROL (Stanley\'s P3): a fabricated key on an in-memory copy of the source must go red', () => {
   const fabricatedSrc = groupMapBlock.replace(
-    "keys: ['memory', 'graph']",
-    "keys: ['memory', 'graph', 'workerz']"
+    "keys: ['memory']",
+    "keys: ['memory', 'workerz']"
   );
   assert.notEqual(fabricatedSrc, groupMapBlock, 'sanity: the substitution must find something to change');
   const ccp = read('src/renderer/src/components/CommandCenterPanel.tsx');
