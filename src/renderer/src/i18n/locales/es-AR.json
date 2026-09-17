@@ -329,7 +329,8 @@
       },
       "add": "agregar cuenta",
       "addPrompt": "nombre de la cuenta (letras minúsculas, números, _ y -)",
-      "addCreate": "crear cuenta"
+      "addCreate": "crear cuenta",
+      "removeConfirm": "¿mover a la papelera?"
     },
     "accounts": {
       "otherProviders": "Otros motores",
@@ -2340,7 +2341,8 @@
     "accountN": "Cuenta {{n}}",
     "codexAccountInvalidName": "\"{{name}}\" no es un nombre de cuenta válido (letras minúsculas, números, _ y -)",
     "codexAccountDuplicate": "\"{{name}}\" ya existe",
-    "codexAccountNotFound": "\"{{name}}\" no existe"
+    "codexAccountNotFound": "\"{{name}}\" no existe",
+    "codexAccountUnsafePath": "\"{{name}}\" no es una carpeta común directamente dentro de ~/.codex-accounts (¿un enlace simbólico?) — no se movió"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

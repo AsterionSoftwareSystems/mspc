@@ -5,11 +5,12 @@
 // the CLI's own (`codex login`), run in an ephemeral PTY whose ONLY difference
 // is CODEX_HOME — the app never sees the credential. The writes near this
 // feature are (a) mkdir of an EMPTY 0700 account dir for the CLI to log into
-// (the same move as addClaudeProfile) and, since t-696, (b) the recursive
-// delete of an account DIR on the app's own remove action — the registry IS
-// the filesystem, so removing an account means deleting its dir; auth.json
+// (the same move as addClaudeProfile) and, since t-696, (b) MOVING an account
+// DIR into ~/.codex-accounts/.trash/<name>-<ts> on the app's own remove action.
+// god's ruling: rename, NOT rm — this module imports no delete primitive at
+// all, so a remove is always undoable by moving the folder back. auth.json
 // inside it is never opened, and ~/.codex (the default account) is refused by
-// sanitize before any fs call, so the global login can never be deleted.
+// sanitize before any fs call, so the global login can never be moved.
 //
 // IPC and the spawn are injected (`registerCodexAccountIpc`) so this module
 // imports no Electron and the tests drive it directly, same pattern as
@@ -19,13 +20,15 @@ import { mainT } from './i18n';
 // untouched — the account list lives in shared/codexAccounts.ts.
 
 import type { IpcMain } from 'electron';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { AGENT_PROVIDER_PRESETS } from '../shared/agentProvider';
 import { PROVIDER_LOGIN_COMMANDS } from '../shared/providerAccounts';
 import {
   addCodexAccount,
+  CODEX_TRASH_DIR_NAME,
   codexAccountsRoot,
+  codexTrashTarget,
   listCodexAccounts,
   removeCodexAccount,
   resolveCodexAccountDir
@@ -43,7 +46,7 @@ export interface CodexAccountIpcDeps {
 /** The t-676 IPC: one list channel (accounts + the synthetic default, login by
  *  file existence) and one login channel per account. t-696 adds the add/remove
  *  pair (the registry IS the filesystem: add = mkdir the EMPTY 0700 account
- *  dir, remove = rm it recursively; the renderer chains the login after a
+ *  dir, remove = move it into .trash; the renderer chains the login after a
  *  successful add, exactly like ClaudeAccountsSettings). */
 export function registerCodexAccountIpc(d: CodexAccountIpcDeps): void {
   const h = d.ipcMain.handle.bind(d.ipcMain);
@@ -79,17 +82,34 @@ export function registerCodexAccountIpc(d: CodexAccountIpcDeps): void {
           : 'mainUi.codexAccountInvalidName', { name: String(raw).trim() })
       };
     }
-    // Defense in depth: sanitize already guarantees the dir is a bare slug
-    // directly under the root, but the delete is recursive — assert the
-    // resolved path is strictly inside the accounts root before rmSync, so a
-    // future refactor can never widen this into a broader delete.
+    // t-696 (god's ruling): the dir must be a REAL directory whose realpath is a
+    // DIRECT child of the root's realpath. sanitize makes the NAME safe, but a
+    // name is not a path on disk: ~/.codex-accounts/work can be a symlink to
+    // anywhere, and a lexical startsWith(root) check passes it. So the check is
+    // made on the filesystem, immediately before the move, and a symlink is
+    // refused outright rather than followed. Anything that fails it is left
+    // exactly where it is.
+    const unsafe = { ok: false, error: mainT('mainUi.codexAccountUnsafePath', { name: decision.name }) };
     const root = codexAccountsRoot(d.homeDir());
-    if (!decision.dir.startsWith(root + sep)) {
-      return { ok: false, error: mainT('mainUi.codexAccountInvalidName', { name: decision.name }) };
+    const trashRoot = join(root, CODEX_TRASH_DIR_NAME);
+    try {
+      const st = lstatSync(decision.dir);
+      if (st.isSymbolicLink() || !st.isDirectory()) return unsafe;
+      const realRoot = realpathSync(root);
+      const realDir = realpathSync(decision.dir);
+      if (dirname(realDir) !== realRoot || basename(realDir) !== decision.name) return unsafe;
+      // The trash is held to the same standard: a .trash that is a symlink would
+      // carry the account out of the root on the rename.
+      mkdirSync(trashRoot, { recursive: true, mode: 0o700 });
+      const tst = lstatSync(trashRoot);
+      if (tst.isSymbolicLink() || !tst.isDirectory() || dirname(realpathSync(trashRoot)) !== realRoot) return unsafe;
+    } catch (e) {
+      return { ok: false, error: `could not check ${decision.dir}: ${e instanceof Error ? e.message : String(e)}` };
     }
-    try { rmSync(decision.dir, { recursive: true, force: false }); }
-    catch (e) { return { ok: false, error: `could not remove ${decision.dir}: ${e instanceof Error ? e.message : String(e)}` }; }
-    return { ok: true, name: decision.name };
+    const target = codexTrashTarget(decision.name, new Date(), d.homeDir());
+    try { renameSync(decision.dir, target); }
+    catch (e) { return { ok: false, error: `could not move ${decision.dir} to the trash: ${e instanceof Error ? e.message : String(e)}` }; }
+    return { ok: true, name: decision.name, trashedTo: target };
   });
   h('accounts:codexLogin', (evt, account: unknown) => {
     if (typeof account !== 'string' || !account.trim()) return { ok: false, error: 'unknown account' };

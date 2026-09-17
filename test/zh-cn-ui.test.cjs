@@ -242,6 +242,15 @@ test('no Chinese string is left as its English source', () => {
     'settings.codexAccounts.default',
     'settings.codexAccounts.login.logged-in', 'settings.codexAccounts.login.logged-out',
     'settings.codexAccounts.login.missing-dir',
+    // t-696: the add/remove strings carry the English until a native speaker translates them (t-437 rule —
+    // an agent does not invent this locale's copy; the changed explainer stays English on the line above too).
+    'settings.codexAccounts.add',
+    'settings.codexAccounts.addPrompt',
+    'settings.codexAccounts.addCreate',
+    'settings.codexAccounts.removeConfirm',
+    'mainUi.codexAccountDuplicate',
+    'mainUi.codexAccountNotFound',
+    'mainUi.codexAccountUnsafePath',
     'addAgent.accountDefaultCodex',
     'addAgent.account', 'addAgent.accountDefault', 'editAgent.confirmAccountChange',
     // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Chinese waits for a human.

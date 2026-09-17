@@ -966,10 +966,10 @@ const api = {
    *  on success so the caller can chain the login with the name the list shows. */
   codexAccountsAdd: (name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
     ipcRenderer.invoke('accounts:codexAdd', name),
-  /** t-696: delete the account's dir recursively (the registry IS the
-   *  filesystem — remove means the dir is gone). 'default' is refused; the
-   *  global ~/.codex is never touched. */
-  codexAccountsRemove: (name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
+  /** t-696: MOVE the account's dir into ~/.codex-accounts/.trash/<name>-<ts>
+   *  (never a delete — undo is moving it back). 'default' is refused; the global
+   *  ~/.codex is never touched; a symlinked or non-direct-child dir is refused. */
+  codexAccountsRemove: (name: string): Promise<{ ok: boolean; name?: string; trashedTo?: string; error?: string }> =>
     ipcRenderer.invoke('accounts:codexRemove', name),
   /** Ephemeral PTY running `codex login` with CODEX_HOME=<account dir>. A
    *  missing account dir is created EMPTY (0700) first — the CLI writes

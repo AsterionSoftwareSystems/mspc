@@ -1,14 +1,15 @@
 // Codex accounts — multi-account for the Codex provider (t-676), the codex
 // counterpart of shared/claudeProfiles.ts (t-480, design t-478). t-696 adds the
 // app-managed add/remove the Claude block already had (the registry IS the
-// filesystem, so "add" is mkdir of the account dir and "remove" is deleting it
-// — there is still no rename).
+// filesystem, so "add" is mkdir of the account dir and "remove" MOVES it into
+// ~/.codex-accounts/.trash — never a delete; there is still no rename).
 //
 // An account is a DIRECTORY under ~/.codex-accounts/<name>/ with its own
 // `codex login`; ~/.codex stays the default account. The registry IS the
 // filesystem — there is no app-side list of codex accounts: a dir appearing
-// is an account appearing, and (since t-696) a dir the app deleted is an
-// account gone.
+// is an account appearing, and (since t-696) a dir the app moved to .trash is
+// an account gone. Dot-dirs under the root (.trash first of all) are NOT
+// accounts and are never listed.
 //
 // Same hard doctrine as the Claude model, enforced by construction:
 //  - auth.json is NEVER opened, read, printed or copied by this module. (The
@@ -19,14 +20,16 @@
 //    near this feature are (a) mkdir of an EMPTY 0700 account dir for the CLI
 //    to log into (main/codexAccounts.ts, same move as addClaudeProfile) and
 //    (b) hive.ts symlinking auth.json by path, exactly as it already did for
-//    the global ~/.codex login, and (c) main/codexAccounts.ts rmSync-ing an
-//    account DIR — whole-dir recursive delete on the app's own remove action,
-//    never a file inside it, and never ~/.codex (the default account is refused
-//    before any fs call).
-//  - Nothing here ever reads, rewrites or partially deletes an account dir:
-//    addCodexAccount/removeCodexAccount below are DECISION functions (sanitize
-//    + existsSync probes, codes out) — the mkdir/rmSync mutations live in
-//    main/codexAccounts.ts, the only place a channel handler may act on them.
+//    the global ~/.codex login, and (c) main/codexAccounts.ts RENAMING an
+//    account DIR into ~/.codex-accounts/.trash/<name>-<ts> on the app's own
+//    remove action (t-696, god's ruling: rename, NOT rm). The whole dir moves
+//    unopened; nothing inside it is read, and nothing is ever deleted — undoing
+//    a remove is moving the folder back. ~/.codex (the default account) is
+//    refused before any fs call.
+//  - Nothing here ever reads, rewrites, moves or deletes an account dir:
+//    addCodexAccount/removeCodexAccount/codexTrashTarget below are DECISION
+//    functions (sanitize + existsSync probes, codes and paths out) — the
+//    mkdir/rename mutations live in main/codexAccounts.ts.
 //
 // `homeDir` is a parameter with a homedir() default so tests run against
 // synthetic homes; unlike shared/claudeProfiles.ts this module DOES touch the
@@ -42,6 +45,11 @@ export const CODEX_ACCOUNTS_DIR_NAME = '.codex-accounts';
 
 /** The ONLY file whose existence means "logged in" — never opened. */
 export const CODEX_AUTH_FILE = 'auth.json';
+
+/** t-696: where a removed account dir is MOVED (never deleted). A dot-dir, so
+ *  it can never collide with an account: sanitize rejects a leading '.', and
+ *  listCodexAccounts skips every dot-dir explicitly. */
+export const CODEX_TRASH_DIR_NAME = '.trash';
 
 /** The synthetic account id of the global default (~/.codex). */
 export const CODEX_DEFAULT_ACCOUNT = 'default';
@@ -112,6 +120,11 @@ export function listCodexAccounts(homeDir: string = homedir()): CodexAccountEntr
   if (!existsSync(root)) return entries;
   for (const entry of readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory()) continue; // a loose file in the root is not an account
+    // t-696: dot-dirs are never accounts — .trash holds REMOVED accounts, and
+    // listing it (or anything inside a hidden dir) would resurrect them. This is
+    // stated here on purpose even though sanitize already rejects a leading '.':
+    // the trash must stay hidden even if that slug rule is ever relaxed.
+    if (entry.name.startsWith('.')) continue;
     if (sanitizeCodexAccountName(entry.name) === null) continue;
     const dir = join(root, entry.name);
     entries.push({ name: entry.name, dir, login: probeCodexLogin(dir) });
@@ -184,12 +197,12 @@ export function addCodexAccount(raw: unknown, homeDir: string = homedir()): Code
   return { ok: true, name, dir };
 }
 
-/** The t-696 remove decision (LOCKED DESIGN 3): may main delete this account
- *  dir? DECISION ONLY — the handler in main/codexAccounts.ts does the
- *  rmSync(dir, {recursive: true, force: false}) when ok, with a
- *  dir.startsWith(root + sep) defense-in-depth assert on top of the sanitize
- *  guarantee. sanitize rejects 'default' (and every traversal), so the global
- *  ~/.codex can never reach the delete branch. Codes, never English sentences. */
+/** The t-696 remove decision: may main move this account dir to the trash?
+ *  DECISION ONLY — the handler in main/codexAccounts.ts performs the move, and
+ *  only after checking on disk that the dir is a REAL directory (not a symlink)
+ *  whose realpath is a DIRECT child of the accounts root's realpath (god's
+ *  ruling). sanitize rejects 'default' (and every traversal), so the global
+ *  ~/.codex can never reach the move. Codes, never English sentences. */
 export type CodexAccountRemoveOutcome =
   | { ok: true; name: string; dir: string }
   | { ok: false; code: 'invalid-name' | 'not-found' };
@@ -200,4 +213,20 @@ export function removeCodexAccount(raw: unknown, homeDir: string = homedir()): C
   const dir = join(codexAccountsRoot(homeDir), name);
   if (!existsSync(dir)) return { ok: false, code: 'not-found' };
   return { ok: true, name, dir };
+}
+
+/** The t-696 trash destination for a removed account: ROOT/.trash/<name>-<ts>,
+ *  ts = UTC yyyymmddThhmmssZ (sortable, no ':' so it is a valid name on every
+ *  OS). DECISION ONLY (existsSync probes). If that path is already taken — the
+ *  same account removed twice within one second — a -2, -3... suffix is added:
+ *  renaming onto an existing EMPTY dir succeeds silently on POSIX and would
+ *  REPLACE the earlier trashed copy, so the target must never pre-exist. */
+export function codexTrashTarget(name: string, now: Date, homeDir: string = homedir()): string {
+  const ts = now.toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]/g, '');
+  const base = join(codexAccountsRoot(homeDir), CODEX_TRASH_DIR_NAME, `${name}-${ts}`);
+  if (!existsSync(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base}-${n}`;
+    if (!existsSync(candidate)) return candidate;
+  }
 }

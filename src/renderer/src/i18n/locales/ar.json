@@ -320,16 +320,17 @@
     },
     "codexAccounts": {
       "heading": "Codex accounts",
-      "explainer": "كل حساب هو تسجيل دخول منفصل لـ Codex CLI: أضِفه هنا، وأكمل تسجيل الدخول في الطرفية، ثم اربطه بوكيل Codex في «إضافة/تعديل الوكيل». التطبيق لا يرى ولا يخزّن ولا ينسخ أي رمز مطلقًا — بل يتذكّر فقط مكان تسجيل دخول كل حساب.",
+      "explainer": "Each account is a separate Codex CLI login: add it here, finish the login in the terminal, and assign it to a Codex agent in Add/Edit Agent. The app never sees, stores or copies a token — it only remembers where each account's login lives.",
       "default": "Default — the global ~/.codex login",
       "login": {
         "logged-in": "logged in",
         "logged-out": "not logged in",
         "missing-dir": "no folder"
       },
-      "add": "إضافة حساب",
-      "addPrompt": "اسم الحساب (أحرف صغيرة وأرقام و _ و -)",
-      "addCreate": "إنشاء الحساب"
+      "add": "add account",
+      "addPrompt": "account name (lowercase letters, digits, _ and -)",
+      "addCreate": "create account",
+      "removeConfirm": "move to trash?"
     },
     "accounts": {
       "otherProviders": "Other engines",
@@ -2339,8 +2340,9 @@
     "configStateInvalid": "غير صالح",
     "accountN": "الحساب {{n}}",
     "codexAccountInvalidName": "\"{{name}}\" is not a valid account name (lowercase letters, digits, _ and -)",
-    "codexAccountDuplicate": "\"{{name}}\" موجود بالفعل",
-    "codexAccountNotFound": "\"{{name}}\" غير موجود"
+    "codexAccountDuplicate": "\"{{name}}\" already exists",
+    "codexAccountNotFound": "\"{{name}}\" does not exist",
+    "codexAccountUnsafePath": "\"{{name}}\" is not a plain folder directly inside ~/.codex-accounts (a symlink?) — it was not moved"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",

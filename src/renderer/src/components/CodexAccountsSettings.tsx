@@ -14,8 +14,9 @@ import { useAppSkin } from '@/design/skin';
  * ClaudeAccountsSettings (t-480). An account is a DIRECTORY under
  * ~/.codex-accounts/<name>/ holding its own `codex login`; ~/.codex stays the
  * default account. The registry IS the filesystem, so the app-managed add
- * (t-696) creates the EMPTY 0700 account dir and the remove deletes it
- * recursively — no folder hand-made on disk, no rename (still v1). Each row
+ * (t-696) creates the EMPTY 0700 account dir and the remove MOVES it into
+ * ~/.codex-accounts/.trash (never a delete) — no folder hand-made on disk, no
+ * rename (still v1). Each row
  * shows its login state, probed by file EXISTENCE only (shared/codexAccounts.ts),
  * and a login button that runs the CLI's own `codex login` in an ephemeral PTY
  * with CODEX_HOME pointed at the account dir — the app never sees a token. Add
@@ -116,9 +117,9 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
     }
   };
 
-  // t-696: delete the account dir recursively in main (the registry IS the
-  // filesystem — remove means the dir is gone; the default account is refused
-  // server-side and never offered a button here).
+  // t-696: move the account dir into ~/.codex-accounts/.trash in main (never a
+  // delete; the default account is refused server-side and never offered a
+  // button here). The confirm click SAYS trash, so nobody reads it as a wipe.
   const remove = async (name: string) => {
     const res = await window.cth.codexAccountsRemove(name);
     setPendingRemove(null);
@@ -169,7 +170,7 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {accounts.map((entry) => entry.name === 'default'
           ? row(entry, t('settings.codexAccounts.default'),
-              <PlanSelect provider="codex" planKey={planAccountKey('codex')} plans={plans} onPlanChange={onPlanChange} />)
+              <PlanSelect provider="codex" planKey={planAccountKey('codex')} plans={plans} onChange={onPlanChange} />)
           // t-696: named accounts carry the per-row remove — two-click confirm,
           // and withheld while that account's login PTY is live (loginFor).
           : row(entry, entry.name, undefined,
@@ -179,9 +180,9 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
                   size="sm"
                   onClick={() => (pendingRemove === entry.name ? void remove(entry.name) : setPendingRemove(entry.name))}
                 >
-                  {pendingRemove === entry.name ? t('settings.connections.sure') : t('common.delete')}
+                  {pendingRemove === entry.name ? t('settings.codexAccounts.removeConfirm') : t('common.delete')}
                 </PixelButton>
-              ))}
+              )))}
       </div>
 
       {/* t-696 add: an inline row (not a modal). The sanitizer lowercases the

@@ -9,8 +9,8 @@
  * EXISTENCE. An account IS a directory under ~/.codex-accounts/<name>/;
  * ~/.codex stays the default account. The registry IS the filesystem — there
  * is no app-side list; v1 had no remove, t-696 added the app-managed add/remove
- * (add = mkdir the EMPTY dir, remove = rm it recursively; rename is still not
- * built).
+ * (add = mkdir the EMPTY dir, remove = move it into ~/.codex-accounts/.trash;
+ * rename is still not built).
  *
  * WHAT THIS PROVES (all against synthetic tmp homes, load-ts like t-484/t-673):
  *  - the sanitize → resolve → list → link-plan chain in shared/codexAccounts.ts,
@@ -194,13 +194,14 @@ test('shared/codexAccounts.ts opens no file: existence + readdir only, no read/w
     'nothing here may read, write, copy, move or delete — existsSync/readdirSync only');
 });
 
-// t-696: main now also rmSyncs an account DIR on the app's own remove action
-// (the registry IS the filesystem) — the static guard keeps forbidding every
-// read/write/copy primitive; mkdir + rmSync are the only mutations.
-test('main/codexAccounts.ts only mkdirs EMPTY account dirs and rmSyncs one on remove — no read, no write, no copy', () => {
+// t-696: main now also MOVES an account DIR into .trash on the app's own remove
+// action (god's ruling: rename, never rm). The static guard keeps forbidding
+// every read/write/copy primitive AND every delete primitive; mkdir + rename are
+// the only mutations, and lstat/realpath are metadata-only (the symlink check).
+test('main/codexAccounts.ts only mkdirs EMPTY account dirs and renames one into .trash — no read, no write, no copy, no delete', () => {
   const src = read('src/main/codexAccounts.ts');
-  assert.match(src, /import \{ existsSync, mkdirSync, rmSync \} from 'node:fs';/);
-  assert.doesNotMatch(src, /readFile|createReadStream|openSync|readdir|unlink|rmdir|writeFile|copyFile/);
+  assert.match(src, /import \{ existsSync, lstatSync, mkdirSync, realpathSync, renameSync \} from 'node:fs';/);
+  assert.doesNotMatch(src, /readFile|createReadStream|openSync|readdir|unlink|rmdir|rmSync|writeFile|copyFile/);
 });
 
 // ── the IPC surface: fake ipcMain, same recorder pattern as t-484 ───────────

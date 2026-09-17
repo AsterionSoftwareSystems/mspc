@@ -289,7 +289,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // common.* and settings.connections.sure) and mainUi gains the duplicate /
   // not-found refusals, `codexAccountDuplicate`/`codexAccountNotFound` (+2,
   // same section — the invalid-name refusal they sit beside was the t-676 gate).
-  assert.equal(EN_KEYS.length, 2616, 'the key count is pinned so a silent gain or loss is visible');
+  // 2616 → 2618 (t-696, trash ruling): settings.codexAccounts.removeConfirm (the
+  // confirm click says TRASH) and mainUi.codexAccountUnsafePath (the symlink /
+  // not-a-direct-child refusal), +1 each, both in sections that already exist.
+  assert.equal(EN_KEYS.length, 2618, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
