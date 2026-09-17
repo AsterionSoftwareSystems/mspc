@@ -280,6 +280,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // embedded={!fullscreen}=false, so the hide above does NOT fire and the foot toolbar keeps its own
   // zoom. Gating on skin alone put TWO live zoom controls for one pty on one screen. Docked only:
   // fullscreen keeps the terminal toolbar's copy, which is what this card promised all along.
+  // t-697 (Nicolás): fullscreen gets the same move, and R1's invariant is kept by MOVING the control,
+  // never adding one — this instance now renders the zoom here AND passes `hideToolbar` to its
+  // PtyTerminalView below, so the foot toolbar is gone and exactly one zoom exists on the screen. The
+  // toolbar's exit-fullscreen button came with it (he asked for both): it sits after the + here, in
+  // fullscreen only, because a docked page has nothing to exit.
   const ccFontSize = useTerminalFontSize();
   const ccZoomStep = (delta: number): void => { setTerminalFontSize(getTerminalFontSize() + delta); };
   const ccZoomBtnStyle: React.CSSProperties = {
@@ -287,7 +292,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
     fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px', border: 'none',
     background: 'transparent', color: 'var(--cth-ink-900)', cursor: 'pointer'
   };
-  const ccZoom = skin === 'professional' && !fullscreen ? (
+  const ccZoom = skin === 'professional' ? (
     <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
       <button
         onClick={() => ccZoomStep(-1)}
@@ -309,6 +314,17 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
         className="cth-hoverable"
         style={ccZoomBtnStyle}
       >+</button>
+      {fullscreen && (
+        <button
+          onClick={() => setFullscreen(null)}
+          title={t('fullscreenTerminal.exitFullscreen')}
+          aria-label={t('fullscreenTerminal.exitFullscreen')}
+          className="cth-hoverable"
+          style={{ ...ccZoomBtnStyle, width: 22, height: 22, marginLeft: 4 }}
+        >
+          <Icon name="minimize" />
+        </button>
+      )}
     </div>
   ) : null;
 
@@ -601,6 +617,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
                   toolbarAtFoot={skin === 'professional'} // t-541 (G3): the live·pty row at the terminal's foot under Pro
                   fullscreen={fullscreen}
                   embedded={!fullscreen}
+                  hideToolbar={skin === 'professional' && fullscreen} // t-697: this page's header row hosts the zoom + exit
                 />
               </div>
               <MessageQueueComposer agent={agent} />

@@ -60,6 +60,7 @@ const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPane
 const T582 = require('./t582-source-edits.cjs'); // t-582: the CommandCenterPanel text it put in
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: extended pageFlows with `tasks`
 const T580 = require('./t580-source-edits.cjs'); // t-580: the bar's two lines it changed
+const T697 = require('./t697-source-edits.cjs'); // t-697: the fullscreen command center's zoom + exit moved to its header row
 const T644 = require('./t644-source-edits.cjs'); // t-644: the pair became ONE ccNav mounted twice, plus the header-row zoom
 const T641 = require('./t641-source-edits.cjs'); // t-641: the Inbox/Terminal pair added to the header row
 const { makeReplaceOnce } = require('./replace-once.cjs'); // t-660/t-661: the shared reconstruction guard
@@ -105,6 +106,9 @@ function strip(s) {
   // in as `nav`). A String.replace whose literal no longer matches is a SILENT no-op, so leaving
   // t-644 in the chain below made this reconstruction drift with nothing to show for it. Undoing
   // the newest card first hands every older literal exactly the text it was written against.
+  // t-697 is newer still, and edits text t-644 recorded (the ccZoom gate), so it is undone FIRST: t-644's
+  // undo would otherwise look for a literal that no longer exists, and replaceOnce says so loudly.
+  s = T697.undo(s);
   s = T644.undo(s);
   // t-590 S12 (newest of all): the restart/resume/issues errors, the engine-switch caption and the model list's
   // "default" go back to their English literals, and the engineName helper goes.

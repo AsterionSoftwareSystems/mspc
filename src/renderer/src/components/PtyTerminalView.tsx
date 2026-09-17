@@ -127,9 +127,14 @@ export interface PtyTerminalViewProps {
   /** t-541 (Pro, Nicolás's markup #2, G3): draw the live·pty toolbar at the
    *  terminal's FOOT, just above the composer, instead of at its head. */
   toolbarAtFoot?: boolean;
+  /** t-697 (Nicolás): the caller draws this terminal's − {px} + AND its exit-fullscreen on a header
+   *  row of its own, so this toolbar must not render at all. Rendering both would put two live zoom
+   *  controls for one pty on one screen — the exact failure angela's t-644 R1 caught. Only
+   *  CommandCenterPanel passes it, and only as the Pro fullscreen overlay. */
+  hideToolbar?: boolean;
 }
 
-export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded, toolbarAtFoot }: PtyTerminalViewProps) {
+export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded, toolbarAtFoot, hideToolbar }: PtyTerminalViewProps) {
   const { t } = useTranslation();
   // t-557 S2 (Pro): drop the live·pty label from the foot toolbar (its live/dead
   // state moves onto AgentDetailPanel's header pill). The zoom control stays, so
@@ -371,7 +376,11 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
   // Office/Chill only), so the page lost the row rather than keeping an empty one. Pro FULLSCREEN
   // (not embedded) and Office (not pro) still render this toolbar and keep the zoom here - so zoom
   // stays reachable in every context and no duplicate ever renders.
-  const toolbar = (embedded && pro && !fullscreen) ? null : (
+  // t-697 (Nicolás): the god's Pro FULLSCREEN command center now does what t-644 did for the docked one —
+  // its − {px} + and its exit-fullscreen ride that page's header row, so it asks for `hideToolbar` and this
+  // bar is gone there too. A WORKER in Pro fullscreen does not ask, and Office never does: both keep
+  // this toolbar exactly as before.
+  const toolbar = (hideToolbar || (embedded && pro && !fullscreen)) ? null : (
         <div style={toolbarAtFoot ? {
           display: 'flex', alignItems: 'center', gap: 6,
           fontFamily: 'var(--cth-font-ui)',

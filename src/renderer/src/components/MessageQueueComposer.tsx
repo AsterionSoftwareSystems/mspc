@@ -67,7 +67,13 @@ function ComposerCard({ pro, children }: { pro: boolean; children: ReactNode }) 
         // The terminal's xterm host sits at '0 8px' (PtyTerminalView) and this composer's
         // own wrapper already adds 8px, so the card's extra 10px pushed the field's edge
         // to 18px — the mismatch he marked. Vertical padding is unchanged.
-        padding: '8px 0',
+        // t-697 (Nicolás): but ZERO side padding put the field's text and the outermost controls
+        // (files, Send) exactly ON this card's 1px ring — measured in the real app, inset 0px at both
+        // edges, with nothing actually overflowing — which reads as the composer being cut off. Both
+        // asks hold at once only by SPLITTING the 8px: the wrapper gives 4 (see MessageQueueComposer's
+        // own padding) and the card 4, so the text still starts 8px in, level with the terminal's, and
+        // every control sits 4px inside the ring. Keep the two halves summing to the terminal's inset.
+        padding: '8px 4px',
         background: 'var(--cth-surface-card)',
         // The field inside drops its own ring, so focus shows on the card: the
         // same 2px ink-700 that .cth-input:focus draws.
@@ -310,7 +316,10 @@ export function MessageQueueComposer({ agent, trailing, zoomInline }: MessageQue
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
-        padding: 8,
+        // t-697: under Pro the side 8px is split with ComposerCard (4 here + 4 there) so the card's ring
+        // clears the field and its controls while the text stays level with the terminal. Office has no
+        // card, so it keeps the whole 8 — its markup does not change.
+        padding: pro ? '8px 4px' : 8,
         boxShadow: dragOver ? 'inset 0 0 0 2px var(--cth-lilac)' : undefined
       }}>
       <ComposerCard pro={pro}>

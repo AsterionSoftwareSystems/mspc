@@ -178,7 +178,9 @@ test('S2/S1 + t-644: every DOCKED Pro terminal hides its toolbar entirely (embed
   // t-644 dropped `&& !toolbarAtFoot`: the god command-center used to be excluded from this hide so it
   // could keep the − {px} + at its foot, but that zoom now lives on the page’s own header row, and under
   // Pro the bar held nothing else (the live·pty label is Office/Chill only). So the page loses the row.
-  assert.match(PTV, /const toolbar = \(embedded && pro && !fullscreen\) \? null : \(/);
+  // t-697: one more caller hides it — the god's Pro FULLSCREEN command center, which asks explicitly
+  // (hideToolbar) because its header row now hosts the zoom. The docked rule is unchanged inside it.
+  assert.match(PTV, /const toolbar = \(hideToolbar \|\| \(embedded && pro && !fullscreen\)\) \? null : \(/);
   // NEGATIVE CONTROL: the dashed-border bar (with the live·pty strip) still
   // exists for the OTHER contexts — Office and Pro fullscreen. (t-644 took the god
   // command-center out of that list: its zoom moved to the page header and the bar is gone there.)
@@ -218,9 +220,58 @@ test('S2 + t-644: only AgentDetailPanel (docked worker) passes zoomInline; the g
   // embedded={!fullscreen}=false, so the docked hide does NOT fire and the foot toolbar keeps the
   // zoom. Gating the header-row zoom on skin ALONE therefore drew TWO live zoom controls for one
   // pty on one screen. This is the pin that stops it coming back silently.
-  assert.match(read('src/renderer/src/components/CommandCenterPanel.tsx'),
-    /const ccZoom = skin === 'professional' && !fullscreen \? \(/,
-    "the header-row zoom is DOCKED-only; the fullscreen overlay keeps the terminal toolbar's copy");
+  // t-697 (Nicolás) REMOVES the docked-only gate on purpose: the fullscreen overlay's zoom moves onto its
+  // header row too. R1's invariant was never "docked-only" — it was EXACTLY ONE ZOOM PER SCREEN, and
+  // docked-only was how t-644 kept it. It is now kept by a PAIR that only works together, so this pin
+  // asserts both halves at once: the header-row zoom renders in fullscreen AND that same instance tells
+  // its terminal to drop the toolbar that carries the other copy. Removing either half alone is the R1
+  // regression — the header zoom without hideToolbar draws two, hideToolbar without it draws none.
+  const CCP = read('src/renderer/src/components/CommandCenterPanel.tsx');
+  assert.match(CCP, /const ccZoom = skin === 'professional' \? \(/,
+    't-697: the header-row zoom renders docked AND fullscreen');
+  assert.match(CCP, /hideToolbar=\{skin === 'professional' && fullscreen\}/,
+    "R1 (t-644), kept by t-697: the fullscreen instance MUST hide its terminal toolbar, or its zoom renders twice");
+  assert.match(PTV, /hideToolbar \|\| \(embedded && pro && !fullscreen\)/,
+    'R1: PtyTerminalView must honour hideToolbar, or the pin above guards a prop nothing reads');
+  // Exactly one caller asks: a WORKER in Pro fullscreen (FullscreenTerminal) and Office keep the toolbar.
+  assert.ok(!read('src/renderer/src/components/FullscreenTerminal.tsx').includes('hideToolbar'),
+    "a worker's fullscreen terminal keeps its own toolbar zoom — nothing on that screen replaces it");
+});
+
+// ══ t-697 (Nicolás): the composer is not cut off, and its text still lines up with the terminal ══
+// Measured in the real app before this card: nothing overflowed — the field's text and the outermost
+// controls (files, Send) sat EXACTLY on the Pro card's 1px ring (inset 0px both edges), because t-641 #2
+// had zeroed the card's side padding to line the text up with the terminal. That alignment had NO guard,
+// so the fix could have silently undone it. These pin BOTH of Nicolás's asks on the RENDERED markup.
+const sidePad = (style) => {
+  const m = /padding:([^;"]+)/.exec(style);
+  assert.ok(m, 'an element that must carry padding carries none: ' + style.slice(0, 120));
+  const v = m[1].trim().split(/\s+/).map((x) => parseFloat(x));
+  return v.length === 1 ? v[0] : v[1];          // "8px" -> 8, "8px 4px" -> 4
+};
+const rootStyle = (html) => /^<div[^>]*style="([^"]*)"/.exec(html)[1];
+const cardStyle = (html) => { const m = /<div[^>]*style="([^"]*border-radius:var\(--cth-radius-sm\)[^"]*)"/.exec(html); return m && m[1]; };
+// The terminal's own text inset, read from PtyTerminalView rather than retyped: the embedded xterm host
+// sits at '0 8px' and the non-embedded (fullscreen) root pads 8 — the composer text must match it.
+const TERMINAL_INSET = 8;
+test('t-697: under Pro the composer text still starts level with the terminal (wrapper + card side padding == the terminal inset)', () => {
+  assert.match(PTV, /padding: embedded \? '0 8px' : 0/, 'the embedded terminal host is inset 8px (the number this pin is measured against)');
+  assert.match(PTV, /padding: embedded \? 0 : 8,/, 'the fullscreen terminal root is inset 8px too');
+  const html = composer('professional');
+  const card = cardStyle(html);
+  assert.ok(card, 'the Pro composer renders its card');
+  assert.equal(sidePad(rootStyle(html)) + sidePad(card), TERMINAL_INSET,
+    "t-641 #2: the field's text must stay level with the terminal's — split the side padding, never add to it");
+});
+test('t-697: under Pro the card keeps real side padding, so no control sits on its ring', () => {
+  const card = cardStyle(composer('professional'));
+  assert.ok(sidePad(card) > 0,
+    "t-697: zero side padding puts files/Send and the text exactly on the card's 1px ring, which reads as the composer being cut off");
+});
+test('t-697 NEGATIVE CONTROL: Office has no card and keeps the whole 8px wrapper padding (its markup does not move)', () => {
+  const html = composer('office');
+  assert.equal(cardStyle(html), null, 'Office renders no Pro card');
+  assert.equal(sidePad(rootStyle(html)), 8);
 });
 
 test('S2 NEGATIVE CONTROL: the composer zoom is Pro + zoomInline only — never Office, and never a Pro composer without the flag (fullscreen)', () => {

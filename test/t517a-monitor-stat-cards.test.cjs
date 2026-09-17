@@ -155,6 +155,7 @@ const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPane
 const T582 = require('./t582-source-edits.cjs'); // t-582: the CommandCenterPanel text it put in
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: extended pageFlows with `tasks`
 const T580 = require('./t580-source-edits.cjs'); // t-580: the bar's two lines it changed
+const T697 = require('./t697-source-edits.cjs'); // t-697: the fullscreen command center's zoom + exit moved to its header row
 const T644 = require('./t644-source-edits.cjs'); // t-644: the pair became ONE ccNav mounted twice, plus the header-row zoom
 const T641 = require('./t641-source-edits.cjs'); // t-641: the Inbox/Terminal pair added to the header row
 const { makeReplaceOnce } = require('./replace-once.cjs'); // t-660: the shared reconstruction guard
@@ -236,7 +237,8 @@ function reconstructPreT517a(source) {
   // 9 sites; this one, in a file t-590 doesn't own, waited for t-588's own next commit).
   s = replaceOnce(s, "agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');", "agents.find((a) => a.isGod)?.name ?? 'the orchestrator';");
   // R12 (t-582b, newest first): tasks leaves the pageFlows set (and its comment reverts to t-582's).
-  s = T644.undo(s); // t-644 FIRST (newest): the header-row zoom goes, and the pair returns to its t-641 shape
+  s = T697.undo(s); // t-697 FIRST (newest): the fullscreen zoom + exit leave the header row, the toolbar returns
+  s = T644.undo(s); // then t-644: the header-row zoom goes, and the pair returns to its t-641 shape
   s = T641.undo(s); // then t-641: the Inbox/Terminal pair leaves the header row
   s = T582B.undo(s);
   // R11 (t-582): the shared Pro page header and the frame line go back out.
