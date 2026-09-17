@@ -2474,6 +2474,13 @@ function RoutedMessagesFeed({ agent = null, query = '' }: { agent?: { id: string
     const el = scrollRef.current;
     const prev = prevMetricsRef.current;
     if (!el || !prev) return; // first mount, or the ref wasn't attached yet — nothing to anchor against
+    // t-669 N1 (angela): `prev` is snapshotted before the poll's await, so this effect fires on
+    // EVERY poll (setMessages always mints a new array). If the height didn't change, there is
+    // nothing to compensate for — assigning scrollTop here would snap a reader who scrolled WHILE
+    // the poll was in flight back to wherever they were when refresh() took the snapshot, which is
+    // the same class of jerk this fix exists to prevent, just narrower (only during the in-flight
+    // window). Leave scrollTop alone whenever the content didn't actually grow or shrink.
+    if (el.scrollHeight === prev.scrollHeight) return;
     el.scrollTop = nextFeedScrollTop(prev.scrollTop, prev.scrollHeight, el.scrollHeight);
   }, [messages]);
   const shown = messages && filterRoutedFeed(messages, { agent, query, nameOf: (id) => inboxWho(id, feedAgents, feedRestorable, t).name });
