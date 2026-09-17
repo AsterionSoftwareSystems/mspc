@@ -110,4 +110,6 @@ test('t711: index invalidates generation before teardown and rechecks async cont
   assert.match(source, /requestHandshake\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
   assert.match(source, /requestPairingConfirm\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
   assert.match(source, /ownConfirmIfReady:[\s\S]+if \(!layerIsCurrent\(\)\) return null/);
+  assert.match(source, /onCandidate: \(a: TeamAnnounce[\s\S]+if \(!layerIsCurrent\(\)\) return;[\s\S]+const conflict = pinnedIdentityConflict\(a\);/,
+    'a stale generation must return before pinned-identity conflict handling or candidate admission');
 });
