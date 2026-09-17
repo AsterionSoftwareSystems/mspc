@@ -431,6 +431,37 @@ test('sanitize: "default" is rejected (reserved — resolve maps it to the globa
 
 // ── wiring: main / preload / renderer (static, same convention as t-484) ────
 
+// t-676 R2 (angela's re-verification): existsSync FOLLOWS symlinks, so a
+// DANGLING dest (the account dir deleted — the documented v1 remove flow)
+// defeated the R1 reconcile and made the fallback warning lie.
+test('installCodexHooks R2 a: deleting the assigned account dir — the DANGLING link is re-pointed at the global default AND the warning is TRUE', (t) => {
+  const { osHome, agentDir, hive, logs } = makeHive(t);
+  const workAuth = path.join(osHome, '.codex-accounts', 'work', 'auth.json');
+  const globalAuth = path.join(osHome, '.codex', 'auth.json');
+  touchAuth(path.dirname(workAuth));
+  touchAuth(path.dirname(globalAuth));
+  hive.installCodexHooks(agentDir, 'a1', 'work');
+  assert.equal(authLinkOf(agentDir), workAuth);
+  fs.rmSync(path.join(osHome, '.codex-accounts', 'work'), { recursive: true, force: true }); // operator removes the account
+  hive.installCodexHooks(agentDir, 'a1', 'work');
+  assert.equal(authLinkOf(agentDir), globalAuth, 'dangling link re-pointed at the default — the warning can now be true');
+  assert.ok(logs().some((l) => l.kind === 'account-fallback' && /work/.test(l.requested)), 'fallback logged with the requested account');
+});
+
+test('installCodexHooks R2 b: skip with a DANGLING dest — the stale NAME is removed (no EEXIST, no phantom auth)', (t) => {
+  const { osHome, agentDir, hive } = makeHive(t);
+  const workAuth = path.join(osHome, '.codex-accounts', 'work', 'auth.json');
+  touchAuth(path.dirname(workAuth));
+  fs.mkdirSync(path.join(osHome, '.codex-accounts', 'idle'), { recursive: true }); // dir, NO auth.json
+  hive.installCodexHooks(agentDir, 'a1', 'work');
+  assert.equal(authLinkOf(agentDir), workAuth);
+  fs.rmSync(path.join(osHome, '.codex-accounts', 'work'), { recursive: true, force: true });
+  hive.installCodexHooks(agentDir, 'a1', 'idle');
+  let nameGone = false;
+  try { fs.lstatSync(path.join(agentDir, '.codex', 'auth.json')); } catch { nameGone = true; }
+  assert.ok(nameGone, 'dangling NAME removed — lstat presence, not existsSync (existsSync is false for a dangling link even while the name stays)');
+});
+
 test('main/index.ts registers the codex account IPC next to the provider one, CODEX_HOME on the spawn', () => {
   const src = read('src/main/index.ts');
   assert.match(src, /import \{ registerCodexAccountIpc \} from '\.\/codexAccounts';/);

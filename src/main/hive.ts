@@ -3045,15 +3045,31 @@ export class HiveManager {
       // symlink the app itself created: a regular file at authDest (a Windows
       // copy-fallback product, or something the CLI wrote directly) is NEVER
       // deleted — it may be credential material; it is left and logged.
+      // NAME presence, never target existence: existsSync FOLLOWS symlinks, so a
+      // DANGLING dest (the account dir was deleted out from under us — the
+      // documented v1 remove flow) would read as 'no link', the create would
+      // throw EEXIST on the occupied name, and the fallback warning would lie
+      // about where the worker is authenticated (t-676 R2).
+      // This guard asks NAME OCCUPANCY, not credential usability — ON PURPOSE.
+      // shared/codexAccounts.ts asks the other question (is there a usable
+      // login?) and FOLLOWS links there; a dangling auth.json must keep
+      // planning 'skip' there. Kelly measured all five of its sites (t-676 R2
+      // guidance): do NOT unify the two modules' answers.
+      const nameExists = (p: string): boolean => { try { lstatSync(p); return true; } catch { return false; } };
       if (plan.action !== 'skip') {
         const authSrc = plan.src;
-        if (existsSync(authDest) && lstatSync(authDest).isSymbolicLink()) {
-          const same = existsSync(authSrc) && realpathSync(authDest) === realpathSync(authSrc);
+        if (nameExists(authDest) && lstatSync(authDest).isSymbolicLink()) {
+          let same = false;
+          if (existsSync(authSrc)) {
+            // realpathSync THROWS on a dangling link — that is 'not same', and
+            // the catch keeps the throw from aborting the rest of this method.
+            try { same = realpathSync(authDest) === realpathSync(authSrc); } catch { same = false; }
+          }
           if (!same) {
             try { unlinkSync(authDest); } catch { /* leave the stale link; best-effort */ }
           }
         }
-        if (!existsSync(authDest)) {
+        if (!nameExists(authDest)) {
           if (existsSync(authSrc)) {
             try { symlinkSync(authSrc, authDest); }
             // The copy fallback predates t-676 (Windows symlink privilege): it
@@ -3067,9 +3083,10 @@ export class HiveManager {
         } else if (!lstatSync(authDest).isSymbolicLink()) {
           this.appendLog({ kind: 'account-reconcile-skipped', agentId, account: account ?? null, reason: 'existing auth.json is not an app-managed symlink — left untouched' });
         }
-      } else if (existsSync(authDest)) {
-        // skip = the account has no login: a stale link would keep the worker
-        // authenticated as a PREVIOUSLY assigned account — remove ours.
+      } else if (nameExists(authDest)) {
+        // skip = the account has no login: a stale (incl. DANGLING) link would
+        // keep the worker authenticated as a PREVIOUSLY assigned account —
+        // remove ours.
         if (lstatSync(authDest).isSymbolicLink()) {
           try { unlinkSync(authDest); } catch { /* best-effort */ }
         } else {
