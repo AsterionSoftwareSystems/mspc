@@ -50,6 +50,9 @@ test('the es-AR deck carries no English sentence from the original', () => {
     'Michael Scott Paper Company']); // t-677: the 0.4.650 deck. Rebuilt, not widened: the
   // product name, the version, the three stat numbers, a person's name, and 'Bus' (the same
   // word in Spanish, and no competing UI translation exists). Nothing else.
+  // 'Teams' is deliberately NOT here: the feature's LABEL is translated (es-AR teams.navTitle =
+  // 'Equipos'), so the es-AR deck says Equipos. Not to be confused with a team's CODENAME, which
+  // never passes through t() — test/t651-codename-not-translated.test.cjs. Label: UI. Codename: data.
   const leftovers = texts(drop.DEFAULT_DROP_HTML).filter((t) => es.has(t) && !SAME.has(t));
   assert.deepEqual(leftovers, [], 'English text runs copied unchanged into the es-AR deck');
   assert.match(drop.DEFAULT_DROP_HTML_ES_AR, /Siguiente &rarr;/);

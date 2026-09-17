@@ -4,6 +4,15 @@
 // the description): every component that renders a codename must (a) actually render it via a
 // plain JSX expression somewhere (positive control — this test isn't vacuous), and (b) never
 // hand that same value to t(...) anywhere in the file (negative control).
+//
+// SCOPE — said out loud because this feature carries two rules that look contradictory, and until
+// now the difference could only be INFERRED (t-677 R1; Kelly's own reading of this file, and she
+// opened it rather than recalling it). This guard pins the CODENAME: the user-chosen value, e.g.
+// "Determined Stapler". That never passes through t(). The feature's LABEL is a different thing
+// and IS translated on purpose — teams.navTitle is 'Teams' in en, 'Equipos' in es-AR, 'الفرق' in
+// ar and '团队' in zh-CN. Translating the label touches nothing here: this file mentions navTitle
+// zero times. Do NOT unify the two rules. A name someone chose is data; a label the product chose
+// is UI.
 'use strict';
 
 const test = require('node:test');
