@@ -54,7 +54,15 @@ test('t511 stage2: header branches on skin+tab, AgentChip on the true side', () 
 // sha256 of fa15c1d's own avatar+title block (the "false-branch" content, as
 // it existed right after stage 1, dedented so re-indentation inside the new
 // ternary doesn't count as a change) — computed once, hardcoded here.
-const PRE_STAGE2_FALSE_BRANCH_DEDENT_SHA256 = '083b78fdb2613186fb93272a182cbcc1981146c1c8cf3f89f6aeb9eb620ef369';
+// t-697: re-pinned, deliberately. The previous value was 083b78fd…; this slice now differs from it by EXACTLY
+// +7/-1 lines, all t-697's: one JSX comment and the title column's style gaining
+// `overflow: skin === 'professional' ? 'hidden' : undefined`. Checked, not asserted: main's slice and the first
+// t-697 commit's slice both hash to 083b78fd…, and running test/t697-source-edits.cjs's undo() over this file
+// restores that exact hash. The change is PLANNED for Pro only (the zoom and exit on this row squeezed the title
+// column past its status pill, which painted 20px over the Inbox button at ~900px). For Office the rendered
+// markup is unchanged because React omits a style value of `undefined`, so what this pin protects —
+// that nothing UNPLANNED lands in this branch — still holds.
+const PRE_STAGE2_FALSE_BRANCH_DEDENT_SHA256 = 'cd42998a19cb95fb783f1946fd5a31f64aa79a3920ac3164d4c31b58a24ea1f3';
 
 function dedent(s) {
   return s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
