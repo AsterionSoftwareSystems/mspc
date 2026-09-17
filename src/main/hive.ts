@@ -2064,10 +2064,22 @@ export class HiveManager {
       // AND the sender is told it went to an archived agent. Nothing is silent
       // in either direction.
       if (t !== godId && reg.agents[t]?.archived) {
-        this.appendLog({ kind: 'archived-delivery', from: msg.from, to: t, id: msg.id });
-        this.notifySender(msg, `recipient archived — "${t}" is off the floor`, `Your message to ${t} was delivered into the inbox of an ARCHIVED agent (closed tab). It is preserved there — archived agents can return and read it (boot-settle relies on exactly that) — but no one is processing mail right now. If you need action, route to a live agent or to god.\n\n--- original body ---\n${msg.body}`);
-        if (this.deliver(msg, t)) { delivered.push(t); this.routeProgress.delivered++; }
-        else bounced.push(t); // dead dir — the quarantine/no-inbox paths below cannot run; count as bounced so the sender's archive name says so
+        // t-674: deliver() FIRST, then record/notify by outcome. The old order
+        // logged 'archived-delivery' and told the sender "It is preserved there"
+        // BEFORE the write attempt, so an archived agent whose agents/<t>/inbox
+        // dir no longer existed left two records contradicting each other: the
+        // sender was told the note was preserved while nothing was written and
+        // the outbox archive name says bounced-* (Kelly's probe: t673-f1corner
+        // -probe.cjs, t-673 F1 corner). Same class of lie F1 came to fix.
+        if (this.deliver(msg, t)) {
+          this.appendLog({ kind: 'archived-delivery', from: msg.from, to: t, id: msg.id });
+          this.notifySender(msg, `recipient archived — "${t}" is off the floor`, `Your message to ${t} was delivered into the inbox of an ARCHIVED agent (closed tab). It is preserved there — archived agents can return and read it (boot-settle relies on exactly that) — but no one is processing mail right now. If you need action, route to a live agent or to god.\n\n--- original body ---\n${msg.body}`);
+          delivered.push(t); this.routeProgress.delivered++;
+        } else {
+          bounced.push(t); // dead dir — the quarantine/no-inbox paths below cannot run; count as bounced so the sender's archive name says so
+          this.notifySender(msg, `recipient archived — "${t}" is off the floor and its inbox is gone`, `Your message to ${t} was NOT delivered: the agent is archived (closed tab) and its inbox directory does not exist, so the note could not be preserved anywhere. If you need action, re-send to a live agent or to god.\n\n--- original body ---\n${msg.body}`);
+          senderNotified = true; // a loud truthful bounce exists — the D2a net below must not double-notify
+        }
         continue;
       }
       // t-620a: a DISPATCH to an agent that cannot accept work (closing time, breaker, budget,
