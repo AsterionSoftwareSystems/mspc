@@ -11,11 +11,11 @@ All notable changes to this project are documented here. The format is based on
 **Español.** Todo lo que llegó desde la 0.4.649 (d96cb00), 32 commits. Cómo actualizar otra
 instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
 
-- **LAN Teams, fase 1: dos instalaciones en la misma red se encuentran y se emparejan.** Cada equipo
+- **Equipos en la red local, fase 1: dos instalaciones en la misma red se encuentran y se emparejan.** Cada equipo
   tiene identidad propia y un nombre clave legible (Determined Stapler, Steady Copier), descubrimiento
-  por red local y un apretón de manos de emparejamiento. **Apagado por defecto: con Teams en off no se
+  por red local y un apretón de manos de emparejamiento. **Apagado por defecto: con Equipos en off no se
   abre ningún puerto ni se escribe ningún archivo.** Nada del otro equipo se muestra antes de que
-  confirmes, y nada tuyo se revela. Panel de Ajustes, sección TEAMS en la barra y diálogo de
+  confirmes, y nada tuyo se revela. Panel de Ajustes, sección EQUIPOS en la barra y diálogo de
   confirmación, en los cuatro idiomas. Una trama malformada ya no tumba el proceso.
 - **Un agente trabado deja de ser invisible.** Figura *no disponible* con el motivo y desde cuándo; las
   tres capas que antes se contradecían leen una sola señal, así la herramienta de rescate ve lo que

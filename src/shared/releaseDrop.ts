@@ -535,10 +535,10 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
     <div class="content">
       <p class="kicker">Lo principal</p>
       <h1>Tu otra máquina ya está en el mismo piso.</h1>
-      <p class="lede">LAN Teams, fase 1: dos instalaciones en la misma red se encuentran, te muestran quién es cada una y se emparejan cuando vos lo decís.</p>
-      <div class="placeholder" data-label="La sección TEAMS de la barra lateral, un par descubierto y la confirmación de emparejamiento" style="aspect-ratio:24/9"></div>
+      <p class="lede">Equipos en la red local, fase 1: dos instalaciones en la misma red se encuentran, te muestran quién es cada una y se emparejan cuando vos lo decís.</p>
+      <div class="placeholder" data-label="La sección EQUIPOS de la barra lateral, un par descubierto y la confirmación de emparejamiento" style="aspect-ratio:24/9"></div>
       <p class="quote">Cada equipo tiene una identidad que dura y un nombre clave que podés leer en voz alta — Determined Stapler, Steady Copier — así confirmar un emparejamiento es comparar dos palabras y no dos huellas.</p>
-      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">Está apagado hasta que vos lo prendas: con Teams en off el app no abre ningún puerto ni escribe ningún archivo para esto. No se te muestra nada del otro equipo antes de que aprietes Confiar, y no se le revela nada tuyo. El panel de Ajustes, la sección de la barra y el diálogo de emparejamiento hablan inglés, español, árabe y chino.</p>
+      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">Está apagado hasta que vos lo prendas: con Equipos en off el app no abre ningún puerto ni escribe ningún archivo para esto. No se te muestra nada del otro equipo antes de que aprietes Confiar, y no se le revela nada tuyo. El panel de Ajustes, la sección de la barra y el diálogo de emparejamiento hablan inglés, español, árabe y chino.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -619,7 +619,7 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
       <p class="kicker">Todo lo demás</p>
       <h1>El resto de la lista.</h1>
       <ul class="rows">
-        <li><i>Teams</i><div><b>Una trama malformada ya no se lleva puesto el proceso</b>
+        <li><i>Equipos</i><div><b>Una trama malformada ya no se lleva puesto el proceso</b>
           <p>El servidor de emparejamiento sobrevive a basura en la red, y las pruebas demuestran que los bytes llegaron al otro lado, no que nada explotó.</p></div></li>
         <li><i>Memoria</i><div><b>El umbral de 4 KB queda fijado al valor que se compila</b>
           <p>Antes sólo se podía demostrar con un número inyectado, así que el valor real podía cambiar con todas las pruebas en verde.</p></div></li>
@@ -644,7 +644,7 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
     <div class="content center">
       <p class="kicker">Una última cosa</p>
       <h1 style="font-size:clamp(1.9rem,4.6vw,2.9rem)">Gracias por correr esto en tu propia máquina.</h1>
-      <p class="lede" style="margin-top:.4em">Cada agente arranca en tu hardware, en tus carpetas, con tus llaves. Teams no cambia nada de eso: la segunda máquina también es tuya, y recién escucha a esta cuando vos lo decís.</p>
+      <p class="lede" style="margin-top:.4em">Cada agente arranca en tu hardware, en tus carpetas, con tus llaves. Nada de eso cambia con Equipos: la segunda máquina también es tuya, y recién escucha a esta cuando vos lo decís.</p>
       <p class="quote">Si algo del piso se ve mal, decíselo al orquestador. Así se hizo esta versión — un agente que llevaba un día muerto es la razón de la mitad de ella.</p>
     </div>
     <div class="nav">

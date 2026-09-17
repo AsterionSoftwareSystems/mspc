@@ -47,9 +47,9 @@ test('the es-AR deck carries no English sentence from the original', () => {
   // Runs that are the same in both languages on purpose: the product name,
   // numbers, and product/technical names es-AR keeps (Slack, Webhooks, Windows, …).
   const SAME = new Set(['&larr;', '&rarr;', '0.4.650', '2', '6', '32', 'Bus', 'Michael',
-    'Michael Scott Paper Company', 'Teams']); // t-677: the 0.4.650 deck. Rebuilt, not widened:
-  // the product name, the version, the three stat numbers, a person's name, the feature name
-  // Teams (English in all four locales) and 'Bus' (the same word in Spanish). Nothing else.
+    'Michael Scott Paper Company']); // t-677: the 0.4.650 deck. Rebuilt, not widened: the
+  // product name, the version, the three stat numbers, a person's name, and 'Bus' (the same
+  // word in Spanish, and no competing UI translation exists). Nothing else.
   const leftovers = texts(drop.DEFAULT_DROP_HTML).filter((t) => es.has(t) && !SAME.has(t));
   assert.deepEqual(leftovers, [], 'English text runs copied unchanged into the es-AR deck');
   assert.match(drop.DEFAULT_DROP_HTML_ES_AR, /Siguiente &rarr;/);
