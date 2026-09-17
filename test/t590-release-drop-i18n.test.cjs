@@ -46,16 +46,19 @@ test('the es-AR deck carries no English sentence from the original', () => {
   const es = new Set(texts(drop.DEFAULT_DROP_HTML_ES_AR));
   // Runs that are the same in both languages on purpose: the product name,
   // numbers, and product/technical names es-AR keeps (Slack, Webhooks, Windows, …).
-  const SAME = new Set(['&larr;', '&rarr;', '0.4.649', '2', '3', '4', '6', '15', 'App', 'Michael Scott Paper Company', 'Slack', 'Webhooks', 'Windows']); // t-645: the 0.4.649 deck
+  const SAME = new Set(['&larr;', '&rarr;', '0.4.650', '2', '6', '32', 'Bus', 'Michael',
+    'Michael Scott Paper Company', 'Teams']); // t-677: the 0.4.650 deck. Rebuilt, not widened:
+  // the product name, the version, the three stat numbers, a person's name, the feature name
+  // Teams (English in all four locales) and 'Bus' (the same word in Spanish). Nothing else.
   const leftovers = texts(drop.DEFAULT_DROP_HTML).filter((t) => es.has(t) && !SAME.has(t));
   assert.deepEqual(leftovers, [], 'English text runs copied unchanged into the es-AR deck');
-  assert.match(drop.DEFAULT_DROP_HTML_ES_AR, /Empezar &rarr;/);
+  assert.match(drop.DEFAULT_DROP_HTML_ES_AR, /Siguiente &rarr;/);
   assert.match(drop.DEFAULT_DROP_HTML_ES_AR, /&larr; Atrás/);
 });
 
-test('the English deck carries the 0.4.649 page (it is also what a real release body ships)', () => {
+test('the English deck carries the 0.4.650 page (it is also what a real release body ships)', () => {
   assert.ok(drop.DEFAULT_DROP_HTML.startsWith('<style>\n'));
-  assert.match(drop.DEFAULT_DROP_HTML, /one move from moving again/);
+  assert.match(drop.DEFAULT_DROP_HTML, /two machines find each other/);
   assert.match(drop.DEFAULT_DROP_HTML, /<label class="btn" for="pg1">Start over<\/label>/);
 });
 

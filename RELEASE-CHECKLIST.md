@@ -56,11 +56,16 @@ between the rehearsal and the release means re-rehearse.
 
 **Release gate (hard): each rc (and the real release) must be a COMPLETE signed,
 notarized, stapled run of the real pipeline, not a `git tag` and not a version bump.** A release
-missing that silently falls back to manual and proves nothing. If a macOS target is ever added,
-Squirrel.Mac additionally needs the universal zip, its `.blockmap`, and the channel file
-electron-builder writes for that platform, with that file's `path:` pointing at the zip and not at the
-dmg. This fork ships no macOS build, so that half of the gate is DORMANT — not satisfied, and not
-something a release can quietly claim.
+missing that silently falls back to manual and proves nothing. macOS is CONFIGURED but not cut.
+`electron-builder.yml` already declares the `dmg` and `zip` targets, the icon, the entitlements and the
+hardened runtime, and `build/notarize.cjs` skips notarization and leaves the build unsigned when no
+`APPLE_*` credentials are in the environment. What is missing is an artifact: no release has produced
+one. An **Intel, unsigned** dmg is approved in principle and not scheduled. So this half of the gate is
+**DORMANT UNTIL AN INTEL DMG IS CUT** — not satisfied, not unreachable, and not something a release can
+quietly claim. When one is cut, two things follow: Squirrel.Mac additionally needs the universal zip,
+its `.blockmap` and the channel file electron-builder writes for that platform, with that file's
+`path:` pointing at the zip and not at the dmg; and the declared arch is `universal`, so an Intel-only
+dmg is an explicit `x64` build rather than the default.
 
 ## What a clean 0.4.7 proves on its own (the happy path)
 

@@ -1,5 +1,5 @@
-- **Unstick a stuck agent: resend the shift, or restart it.**
-- **NOT ACCEPTING on the roster, and dispatches that bounce.**
-- **A resumed agent is always told the new shift.**
-- **An invalid Claude config names its cause and its fix.**
-- **MCP tokens from ~/.bashrc reach your agents.**
+- **Two machines on the same network can find each other and pair.**
+- **A wedged agent says so, and one move gets it going again.**
+- **The message bus reports its own delivery failures.**
+- **Michael's page gains a row and the zoom moves up.**
+- **Two Codex accounts, one per agent, like Claude.**

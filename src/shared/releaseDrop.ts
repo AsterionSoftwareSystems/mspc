@@ -238,7 +238,7 @@ const FRAME_BASE_CSS = `
 
 
 /**
- * The 0.4.649 release page (t-645) — and the reference for what a drop can be.
+ * The 0.4.650 release page (t-645 format) — and the reference for what a drop can be.
  *
  * Six pages with working Back/Next, built WITHOUT a line of JavaScript, because
  * the frame runs under `sandbox=""` and nothing in it will ever execute. The deck
@@ -259,7 +259,7 @@ const FRAME_BASE_CSS = `
  */
 /** The ONE place the release version lives: both language decks interpolate
  *  it into their cover page, so the next bump is a one-line change here. */
-export const DROP_VERSION = '0.4.649';
+export const DROP_VERSION = '0.4.650';
 
 /** The deck's stylesheet, shared by every language of the default page. */
 const DROP_DECK_STYLE = `<style>
@@ -338,18 +338,17 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
 <input class="pg" type="radio" name="pg" id="pg6">
 
 <div class="stage">
-
   <section class="page p1">
     <div class="content center">
       <p class="kicker">Michael Scott Paper Company</p>
       <h1 class="big">${DROP_VERSION}</h1>
       <p class="lede" style="font-size:clamp(1.05rem,2.1vw,1.3rem);margin-top:.5em">
-        The release that gets a stuck agent moving again in one move — and makes the roster say when it cannot take work.
+        The release where two machines find each other — and where a floor that stalls finally says so out loud.
       </p>
       <div class="stat">
-        <div><b>15</b><span>commits, one cut</span></div>
-        <div><b>2</b><span>ways to unstick an agent</span></div>
-        <div><b>6</b><span>things the roster says plainly</span></div>
+        <div><b>32</b><span>commits, one cut</span></div>
+        <div><b>2</b><span>machines, one team</span></div>
+        <div><b>6</b><span>detectors inside the bus</span></div>
       </div>
     </div>
     <div class="nav">
@@ -358,18 +357,19 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
         <label class="dot" for="pg3"></label><label class="dot" for="pg4"></label>
         <label class="dot" for="pg5"></label><label class="dot" for="pg6"></label>
       </div>
-      <label class="btn primary" for="pg2">Start &rarr;</label>
+      <label class="btn" for="pg6">&larr; Back</label>
+      <label class="btn primary" for="pg2">Next &rarr;</label>
     </div>
   </section>
 
   <section class="page p2">
     <div class="content">
       <p class="kicker">The headline</p>
-      <h1>A stuck agent is one move from moving again.</h1>
-      <p class="lede">A message swallowed, a pane that answers nothing — every floor stalls eventually.</p>
-      <div class="placeholder" data-label="The roster with a stuck agent and the unstick choice" style="aspect-ratio:24/9"></div>
-      <p class="quote">The orchestrator can resend the new shift or restart the session — god-only, logged, and rate-limited — and a Settings toggle, on by default, opts out of the restart.</p>
-      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">The restart never lifts a pause or a halt you set, and it lands on the window that owns the pane. A forced stop that throws still starts the cooldown, so nothing can hammer the retry.</p>
+      <h1>Your other machine is on the same floor now.</h1>
+      <p class="lede">LAN Teams, Phase 1: two installs on the same network find each other, show you who they are, and pair on your say-so.</p>
+      <div class="placeholder" data-label="The TEAMS section of the sidebar, a discovered peer, and the pairing confirmation" style="aspect-ratio:24/9"></div>
+      <p class="quote">Every team gets a lasting identity and a key name you can read out loud — Determined Stapler, Steady Copier — so confirming a pairing is comparing two words, not two fingerprints.</p>
+      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">It is off until you turn it on: with Teams off the app opens no port and writes no file for it. Nothing about a peer is shown to you before you press Trust, and nothing about you is disclosed to it. The Settings panel, the sidebar section and the pairing dialog all speak English, Spanish, Arabic and Chinese.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -384,22 +384,16 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
 
   <section class="page p3">
     <div class="content">
-      <p class="kicker">The roster</p>
-      <h1>Six things the roster now says plainly.</h1>
-      <p class="lede">No more reading a silent card.</p>
+      <p class="kicker">Honesty</p>
+      <h1>A floor that can talk about itself.</h1>
+      <p class="lede">An agent went twenty-eight hours dead behind a menu it had opened, while three separate systems reported it healthy. That is fixed, and so is the reason it was invisible.</p>
       <ul class="rows">
-        <li><i>Roster</i><div><b>An agent that cannot take work says so</b>
-          <p>NOT ACCEPTING on the roster, with its reason — and a dispatch to an unavailable agent bounces in main instead of burning a turn on a worker that never answers.</p></div></li>
-        <li><i>Roster</i><div><b>Closing time's straggler chase reaches the worker it marked</b>
-          <p>And when a bounced target got the message anyway, observers are told — no more silent double-sends.</p></div></li>
-        <li><i>Roster</i><div><b>"A fresh harness" is never persisted as a role</b>
-          <p>A one-time migration clears the placeholder from saved rosters on load.</p></div></li>
-        <li><i>Roster</i><div><b>No written role? The card shows what the disk says</b>
-          <p>Memory lines, whether a worktree exists, and the last handled message — read live, and rendered in italics.</p></div></li>
-        <li><i>Roster</i><div><b>Activity reads honestly</b>
-          <p>Last seen three hours ago, before this session — and only when nothing was ever recorded does the card say so.</p></div></li>
-        <li><i>Roster</i><div><b>The new shift reaches a resumed worker at the rank of the order</b>
-          <p>On every spawn, not just the first — a restarted agent never works a stale instruction.</p></div></li>
+        <li><i>Roster</i><div><b>A wedged agent reads NOT ACCEPTING</b>
+          <p>With the reason, and since when. The three layers that used to disagree now read one signal, so the rescue tool finally sees what it is meant to rescue.</p></div></li>
+        <li><i>Nudges</i><div><b>A bounced delivery gives up instead of retrying forever</b>
+          <p>It waits longer each time and stops after six attempts. On the real log that turns 1,402 retries into 12, and one agent's share of the floor's nudges from 58% into 1.2%.</p></div></li>
+        <li><i>Bus</i><div><b>The sender learns what happened to the message</b>
+          <p>Six detectors inside the router report delivery state and bus health as first-class log lines — a message that cannot be routed comes back marked instead of disappearing.</p></div></li>
       </ul>
     </div>
     <div class="nav">
@@ -419,24 +413,24 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
       <h1>Four things that changed.</h1>
       <div class="split">
         <div class="card">
-          <span class="tag">Config</span>
-          <h2>A broken config says why</h2>
-          <p>An invalid claude config names its cause and its fix at once, instead of archiving the agent in silence. Giving up no longer archives at all.</p>
+          <span class="tag">Michael</span>
+          <h2>The page gets a row back</h2>
+          <p>The terminal zoom moves up into the header bar, and the row it used to sit on is gone entirely. The Inbox/Terminal pair now reaches the Inbox tab too, without adding a row back.</p>
         </div>
         <div class="card">
-          <span class="tag">Launch</span>
-          <h2>Menu launches carry your MCP tokens</h2>
-          <p>An app started from the desktop menu passes the MCP tokens exported in ~/.bashrc to its agents, exactly as a shell launch does.</p>
+          <span class="tag">Memory</span>
+          <h2>A failed condense is not bought twice</h2>
+          <p>Condensation used to fail far more often than it succeeded and pay for a summarize call each time, on a schedule. The same unchanged content is no longer re-attempted next tick.</p>
         </div>
         <div class="card">
-          <span class="tag">Install</span>
-          <h2>First launch matches what ships</h2>
-          <p>chmod +x the AppImage on Linux; on Windows, setup and portable, both unsigned with the SmartScreen note. Requirements list Windows and Linux only — there is no macOS build.</p>
+          <span class="tag">Accounts</span>
+          <h2>Two Codex accounts, one per agent</h2>
+          <p>Each agent already had its own Codex home; now its sign-in can point at the account you choose instead of the single global one, the way the Claude accounts already work.</p>
         </div>
         <div class="card">
-          <span class="tag">Release</span>
-          <h2>The download page cannot drift</h2>
-          <p>The release gates pin the download page to the shipped version; a stale page fails the build instead of shipping.</p>
+          <span class="tag">Docs</span>
+          <h2>The verify step can be followed</h2>
+          <p>The release page told you to check a signature file this fork does not publish. It now names the .sha256 sidecars that actually ship, and a test fails if that instruction ever drifts back.</p>
         </div>
       </div>
     </div>
@@ -456,12 +450,14 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
       <p class="kicker">Everything else</p>
       <h1>The rest of the list.</h1>
       <ul class="rows">
-        <li><i>Suite</i><div><b>The full suite refuses to run outside its lock</b>
-          <p>One suite at a time, so builds and tests stop colliding on the machine.</p></div></li>
-        <li><i>Tests</i><div><b>The forced-stop checks are re-pinned to the real stop path</b>
-          <p>They follow the extracted stuck-signals helper, so the unstick cooldown cannot silently unpin them.</p></div></li>
-        <li><i>Docs</i><div><b>The download tables name the real MSPC artifacts</b>
-          <p>What the table says is what the build produces.</p></div></li>
+        <li><i>Teams</i><div><b>A malformed frame no longer takes the process down</b>
+          <p>The pairing server survives garbage on the wire, and the tests prove the bytes actually reached the peer rather than that nothing threw.</p></div></li>
+        <li><i>Memory</i><div><b>The 4 KB retry threshold is pinned to the value that ships</b>
+          <p>It used to be provable only through an injected number, so the real default could have changed with every test still green.</p></div></li>
+        <li><i>Tests</i><div><b>A verbatim replacement that stops matching now says so by name</b>
+          <p>Silent no-ops in the test harness turn into loud, self-naming failures, through one shared helper instead of a copy per file.</p></div></li>
+        <li><i>Locales</i><div><b>The Arabic and Chinese guards know which strings are English on purpose</b>
+          <p>Deliberate English stays deliberate instead of reading as a missing translation.</p></div></li>
       </ul>
     </div>
     <div class="nav">
@@ -479,8 +475,8 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
     <div class="content center">
       <p class="kicker">One last thing</p>
       <h1 style="font-size:clamp(1.9rem,4.6vw,2.9rem)">Thank you for running this on your own machine.</h1>
-      <p class="lede" style="margin-top:.4em">Every agent here starts on your hardware, in your folders, under your keys. Nothing about that changes.</p>
-      <p class="quote">If something on the floor looks wrong, tell the orchestrator. That is how this release was made.</p>
+      <p class="lede" style="margin-top:.4em">Every agent here starts on your hardware, in your folders, under your keys. Teams changes none of that: the second machine is yours too, and it only ever hears from this one after you say so.</p>
+      <p class="quote">If something on the floor looks wrong, tell the orchestrator. That is how this release was made — an agent that had been dead for a day is why half of it exists.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -496,7 +492,7 @@ export const DEFAULT_DROP_HTML = DROP_DECK_STYLE + `
 </div>`;
 
 /**
- * The same 0.4.649 deck in rioplatense Spanish (voseo, the app's es-AR voice) —
+ * The same 0.4.650 deck in rioplatense Spanish (voseo, the app's es-AR voice) —
  * same pages, same ids, same labels-for, same stylesheet; only the words change.
  * A real release still ships whatever its body carries; this is what the
  * simulate path shows when the UI is in es-AR, so the one page nobody sees
@@ -511,18 +507,17 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
 <input class="pg" type="radio" name="pg" id="pg6">
 
 <div class="stage">
-
   <section class="page p1">
     <div class="content center">
       <p class="kicker">Michael Scott Paper Company</p>
       <h1 class="big">${DROP_VERSION}</h1>
       <p class="lede" style="font-size:clamp(1.05rem,2.1vw,1.3rem);margin-top:.5em">
-        La versión que vuelve a poner en marcha a un agente trabado en un solo movimiento — y hace que la lista diga cuando no puede trabajar.
+        La versión en la que dos máquinas se encuentran — y en la que un piso trabado por fin lo dice en voz alta.
       </p>
       <div class="stat">
-        <div><b>15</b><span>commits, un corte</span></div>
-        <div><b>2</b><span>formas de destrabar un agente</span></div>
-        <div><b>6</b><span>cosas que la lista dice sin vueltas</span></div>
+        <div><b>32</b><span>commits, un corte</span></div>
+        <div><b>2</b><span>máquinas, un equipo</span></div>
+        <div><b>6</b><span>detectores dentro del bus</span></div>
       </div>
     </div>
     <div class="nav">
@@ -531,18 +526,19 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
         <label class="dot" for="pg3"></label><label class="dot" for="pg4"></label>
         <label class="dot" for="pg5"></label><label class="dot" for="pg6"></label>
       </div>
-      <label class="btn primary" for="pg2">Empezar &rarr;</label>
+      <label class="btn" for="pg6">&larr; Atrás</label>
+      <label class="btn primary" for="pg2">Siguiente &rarr;</label>
     </div>
   </section>
 
   <section class="page p2">
     <div class="content">
       <p class="kicker">Lo principal</p>
-      <h1>Un agente trabado queda a un movimiento de volver a andar.</h1>
-      <p class="lede">Un mensaje tragado, un panel que no responde — todo piso se traba a veces.</p>
-      <div class="placeholder" data-label="La lista con un agente trabado y la opción de destrabarlo" style="aspect-ratio:24/9"></div>
-      <p class="quote">El orquestador puede reenviar la orden nueva o reiniciar la sesión — solo dios, registrado y con límite de ritmo — y una opción de Configuración, prendida por defecto, desactiva el reinicio.</p>
-      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">El reinicio nunca levanta una pausa o un alto que hayas puesto, y cae en la ventana que es dueña del panel. Una parada forzada que falla igual arranca el tiempo de espera, así que nada puede martillear el reintento.</p>
+      <h1>Tu otra máquina ya está en el mismo piso.</h1>
+      <p class="lede">LAN Teams, fase 1: dos instalaciones en la misma red se encuentran, te muestran quién es cada una y se emparejan cuando vos lo decís.</p>
+      <div class="placeholder" data-label="La sección TEAMS de la barra lateral, un par descubierto y la confirmación de emparejamiento" style="aspect-ratio:24/9"></div>
+      <p class="quote">Cada equipo tiene una identidad que dura y un nombre clave que podés leer en voz alta — Determined Stapler, Steady Copier — así confirmar un emparejamiento es comparar dos palabras y no dos huellas.</p>
+      <p style="margin-top:16px;color:var(--ink-soft);font-size:14px">Está apagado hasta que vos lo prendas: con Teams en off el app no abre ningún puerto ni escribe ningún archivo para esto. No se te muestra nada del otro equipo antes de que aprietes Confiar, y no se le revela nada tuyo. El panel de Ajustes, la sección de la barra y el diálogo de emparejamiento hablan inglés, español, árabe y chino.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -557,22 +553,16 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
 
   <section class="page p3">
     <div class="content">
-      <p class="kicker">La lista</p>
-      <h1>Seis cosas que la lista ahora dice sin vueltas.</h1>
-      <p class="lede">Se acabó leer una tarjeta en silencio.</p>
+      <p class="kicker">Honestidad</p>
+      <h1>Un piso que puede hablar de sí mismo.</h1>
+      <p class="lede">Un agente estuvo veintiocho horas muerto detrás de un menú que él mismo había abierto, mientras tres sistemas distintos lo reportaban sano. Eso está arreglado, y también la razón por la que era invisible.</p>
       <ul class="rows">
-        <li><i>Lista</i><div><b>Un agente que no puede trabajar lo dice</b>
-          <p>NO ACEPTA en la lista, con su motivo — y un envío a un agente no disponible rebota en main en vez de quemar un turno en un trabajador que jamás responde.</p></div></li>
-        <li><i>Lista</i><div><b>La persecución de rezagados del cierre llega al trabajador que marcó</b>
-          <p>Y cuando un objetivo que rebotó igual recibió el mensaje, se avisa — no más envíos dobles en silencio.</p></div></li>
-        <li><i>Lista</i><div><b>«Un arnés nuevo» nunca se guarda como rol</b>
-          <p>Una migración de una vez limpia el texto de relleno de las listas guardadas al cargar.</p></div></li>
-        <li><i>Lista</i><div><b>¿Sin rol escrito? La tarjeta dice lo que está en el disco</b>
-          <p>Líneas de memoria, si hay carpeta de trabajo y el último mensaje manejado — leídos en vivo y en cursiva.</p></div></li>
-        <li><i>Lista</i><div><b>La actividad se lee con honestidad</b>
-          <p>Última vez hace tres horas, antes de esta sesión — y solo cuando no hay nada registrado la tarjeta lo dice.</p></div></li>
-        <li><i>Lista</i><div><b>La orden nueva llega a un trabajador que vuelve en el rango del pedido</b>
-          <p>En cada arranque, no solo el primero — un agente reiniciado jamás trabaja sobre una orden vieja.</p></div></li>
+        <li><i>Lista</i><div><b>Un agente trabado figura NO DISPONIBLE</b>
+          <p>Con el motivo y desde cuándo. Las tres capas que antes se contradecían ahora leen una sola señal, así la herramienta de rescate por fin ve lo que tiene que rescatar.</p></div></li>
+        <li><i>Avisos</i><div><b>Un aviso que rebota se rinde en vez de reintentar para siempre</b>
+          <p>Espera cada vez más y para a los seis intentos. Medido sobre el registro real, eso convierte 1.402 reintentos en 12, y el consumo de un solo agente del 58% de los avisos del piso al 1,2%.</p></div></li>
+        <li><i>Bus</i><div><b>Quien envía se entera de qué pasó con el mensaje</b>
+          <p>Seis detectores dentro del ruteador reportan el estado de entrega y la salud del bus como líneas de registro de primera. Un mensaje que no se puede rutear vuelve marcado en vez de desaparecer.</p></div></li>
       </ul>
     </div>
     <div class="nav">
@@ -588,28 +578,28 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
 
   <section class="page p4">
     <div class="content">
-      <p class="kicker">Novedades</p>
+      <p class="kicker">Nuevo</p>
       <h1>Cuatro cosas que cambiaron.</h1>
       <div class="split">
         <div class="card">
-          <span class="tag">Configuración</span>
-          <h2>Una config rota dice por qué</h2>
-          <p>Una config de claude inválida nombra su causa y su arreglo de una vez, en vez de archivar al agente en silencio. Rendirse ya no archiva más.</p>
+          <span class="tag">Michael</span>
+          <h2>La página recupera una fila</h2>
+          <p>El zoom de la terminal sube a la barra de arriba y la fila donde estaba desaparece entera. El par Inbox/Terminal ahora también llega a la pestaña Inbox, sin volver a agregar una fila.</p>
         </div>
         <div class="card">
-          <span class="tag">Arranque</span>
-          <h2>El menú lleva tus tokens MCP</h2>
-          <p>La app abierta desde el menú del escritorio pasa los tokens MCP que exporta ~/.bashrc a sus agentes, exactamente como un arranque desde la terminal.</p>
+          <span class="tag">Memoria</span>
+          <h2>Una condensación fallida no se paga dos veces</h2>
+          <p>La condensación fallaba bastante más seguido de lo que salía bien y pagaba una llamada cada vez, por reloj. El mismo contenido sin cambios ya no se reintenta en el tick siguiente.</p>
         </div>
         <div class="card">
-          <span class="tag">Instalación</span>
-          <h2>El primer arranque coincide con lo que se compila</h2>
-          <p>chmod +x al AppImage en Linux; en Windows, instalador y portable, ambos sin firmar con el aviso de SmartScreen. Los requisitos listan solo Windows y Linux — no hay compilación para macOS.</p>
+          <span class="tag">Cuentas</span>
+          <h2>Dos cuentas de Codex, una por agente</h2>
+          <p>Cada agente ya tenía su propia carpeta de Codex; ahora su sesión puede apuntar a la cuenta que vos elijas en vez de a la única global, como ya funcionan las cuentas de Claude.</p>
         </div>
         <div class="card">
-          <span class="tag">Versión</span>
-          <h2>La página de descarga no puede desfasarse</h2>
-          <p>Las compuertas de versión anclan la página de descarga a la versión que se compila; una página vieja hace fallar la compilación en vez de salir en el release.</p>
+          <span class="tag">Documentos</span>
+          <h2>El paso de verificación se puede seguir</h2>
+          <p>La página de release te mandaba a comparar contra un archivo de firma que este fork no publica. Ahora nombra los .sha256 que sí se publican, y una prueba falla si esa instrucción vuelve a desfasarse.</p>
         </div>
       </div>
     </div>
@@ -629,12 +619,14 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
       <p class="kicker">Todo lo demás</p>
       <h1>El resto de la lista.</h1>
       <ul class="rows">
-        <li><i>Pruebas</i><div><b>La suite completa se niega a correr fuera de su candado</b>
-          <p>Una suite a la vez, así la compilación y las pruebas dejan de pisarse en la máquina.</p></div></li>
-        <li><i>Pruebas</i><div><b>Los chequeos de parada forzada vuelven a anclarse al camino real de parada</b>
-          <p>Siguen al ayudante de señales de trabado extraído, así que el tiempo de espera del UNSTICK no puede desanclarlos en silencio.</p></div></li>
-        <li><i>Documentación</i><div><b>Las tablas de descarga nombran los artefactos MSPC reales</b>
-          <p>Lo que dice la tabla es lo que la compilación produce.</p></div></li>
+        <li><i>Teams</i><div><b>Una trama malformada ya no se lleva puesto el proceso</b>
+          <p>El servidor de emparejamiento sobrevive a basura en la red, y las pruebas demuestran que los bytes llegaron al otro lado, no que nada explotó.</p></div></li>
+        <li><i>Memoria</i><div><b>El umbral de 4 KB queda fijado al valor que se compila</b>
+          <p>Antes sólo se podía demostrar con un número inyectado, así que el valor real podía cambiar con todas las pruebas en verde.</p></div></li>
+        <li><i>Pruebas</i><div><b>Un reemplazo textual que deja de coincidir ahora lo dice por su nombre</b>
+          <p>Los no-ops silenciosos del andamiaje de pruebas pasan a ser fallas ruidosas que se nombran solas, con un único helper compartido en vez de una copia por archivo.</p></div></li>
+        <li><i>Idiomas</i><div><b>Las guardas de árabe y chino saben qué textos están en inglés a propósito</b>
+          <p>El inglés deliberado queda como deliberado en vez de leerse como una traducción faltante.</p></div></li>
       </ul>
     </div>
     <div class="nav">
@@ -652,8 +644,8 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
     <div class="content center">
       <p class="kicker">Una última cosa</p>
       <h1 style="font-size:clamp(1.9rem,4.6vw,2.9rem)">Gracias por correr esto en tu propia máquina.</h1>
-      <p class="lede" style="margin-top:.4em">Cada agente acá arranca en tu hardware, en tus carpetas, con tus claves. Eso no cambia.</p>
-      <p class="quote">Si algo en el piso se ve mal, decíselo al orquestador. Así se hizo esta versión.</p>
+      <p class="lede" style="margin-top:.4em">Cada agente arranca en tu hardware, en tus carpetas, con tus llaves. Teams no cambia nada de eso: la segunda máquina también es tuya, y recién escucha a esta cuando vos lo decís.</p>
+      <p class="quote">Si algo del piso se ve mal, decíselo al orquestador. Así se hizo esta versión — un agente que llevaba un día muerto es la razón de la mitad de ella.</p>
     </div>
     <div class="nav">
       <div class="dots">
@@ -662,7 +654,7 @@ export const DEFAULT_DROP_HTML_ES_AR = DROP_DECK_STYLE + `
         <label class="dot" for="pg5"></label><label class="dot on" for="pg6"></label>
       </div>
       <label class="btn" for="pg5">&larr; Atrás</label>
-      <label class="btn" for="pg1">Volver a empezar</label>
+      <label class="btn" for="pg1">Empezar de nuevo</label>
     </div>
   </section>
 

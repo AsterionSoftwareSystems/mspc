@@ -6,6 +6,80 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.650] — 2026-09-17
+
+**Español.** Todo lo que llegó desde la 0.4.649 (d96cb00), 32 commits. Cómo actualizar otra
+instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **LAN Teams, fase 1: dos instalaciones en la misma red se encuentran y se emparejan.** Cada equipo
+  tiene identidad propia y un nombre clave legible (Determined Stapler, Steady Copier), descubrimiento
+  por red local y un apretón de manos de emparejamiento. **Apagado por defecto: con Teams en off no se
+  abre ningún puerto ni se escribe ningún archivo.** Nada del otro equipo se muestra antes de que
+  confirmes, y nada tuyo se revela. Panel de Ajustes, sección TEAMS en la barra y diálogo de
+  confirmación, en los cuatro idiomas. Una trama malformada ya no tumba el proceso.
+- **Un agente trabado deja de ser invisible.** Figura *no disponible* con el motivo y desde cuándo; las
+  tres capas que antes se contradecían leen una sola señal, así la herramienta de rescate ve lo que
+  tiene que rescatar. Los avisos que rebotan esperan cada vez más y **paran a los seis intentos**:
+  medido sobre el registro real, 1.402 reintentos se vuelven 12, y el 58% de los avisos del piso que
+  consumía un solo agente se vuelve 1,2%.
+- **El bus de mensajes reporta sus propias fallas.** Seis detectores dentro del ruteador ponen el estado
+  terminal de entrega y la salud del bus en el registro, y se lo devuelven a quien envió: un mensaje que
+  no se puede rutear vuelve marcado en vez de desaparecer.
+- **La página de Michael recupera una fila.** El zoom de la terminal sube a la barra de arriba y la fila
+  que ocupaba desaparece; el par Inbox/Terminal llega también a la pestaña Inbox sin agregar otra fila;
+  el texto de mensajes en espera queda entre voz y enviar, y la caja de entrada se alinea con la terminal.
+- **Una condensación de memoria que falla ya no se paga dos veces.** El mismo contenido sin cambios no se
+  reintenta en el tick siguiente, y el umbral de 4 KB quedó fijado al valor que realmente se compila.
+- **Dos cuentas de Codex, una por agente.** La sesión de cada agente puede apuntar a la cuenta que elijas
+  en vez de a la única global, como ya funcionan las de Claude.
+- **Los documentos de release dicen lo que se publica.** El paso de verificación nombra los `.sha256` que
+  sí existen; el verificador de enlaces comprueba los artefactos que este fork produce en vez de pedirle
+  a un repositorio ajeno un archivo que nadie publica; y hay pruebas que fallan si cualquiera de las dos
+  cosas vuelve a desfasarse.
+- **Andamiaje de pruebas:** un reemplazo textual que deja de coincidir ahora falla nombrando el literal
+  que se movió, con un único helper compartido; y las guardas de árabe y chino saben qué textos están en
+  inglés a propósito.
+- **Nota de proceso: aterrizado no es corriendo.** Los arreglos de arriba están en el código desde que
+  aterrizaron, pero la app instalada seguía siendo la 0.4.649 empaquetada, así que no estaban actuando en
+  ninguna máquina. La noche del corte se perdieron cuatro mensajes en silencio —el bus todavía no reportaba
+  sus propias fallas porque el arreglo que lo hace no estaba corriendo—. Recién empiezan a servir cuando
+  esta versión está instalada y andando: ese es el motivo del corte, no un pendiente que quede abierto.
+
+**English.** Everything that landed since 0.4.649 (d96cb00), 32 commits. How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **LAN Teams, Phase 1: two installs on the same network find each other and pair.** Each team gets a
+  lasting identity and a readable key name (Determined Stapler, Steady Copier), local-network discovery
+  and a pairing handshake. **Off by default: with Teams off no port is opened and no file is written.**
+  Nothing about a peer is shown before you confirm, and nothing about you is disclosed. Settings panel,
+  sidebar TEAMS section and confirmation dialog, in all four languages. A malformed frame no longer
+  takes the process down.
+- **A wedged agent stops being invisible.** It reads *not accepting*, with the reason and since when;
+  the three layers that used to disagree now read one signal, so the rescue tool sees what it is meant
+  to rescue. Bounced deliveries back off and **stop after six attempts**: measured against the real log,
+  1,402 retries become 12, and one agent's 58% share of the floor's nudges becomes 1.2%.
+- **The message bus reports its own failures.** Six detectors inside the router put terminal delivery
+  state and bus health into the log and hand them back to the sender: a message that cannot be routed
+  comes back marked instead of disappearing.
+- **Michael's page gets a row back.** The terminal zoom moves into the header bar and the row it sat on
+  is gone; the Inbox/Terminal pair reaches the Inbox tab without adding a row back; the waiting-messages
+  hint sits between voice and send, and the composer lines up with the terminal.
+- **A failed memory condense is no longer bought twice.** The same unchanged content is not re-attempted
+  next tick, and the 4 KB threshold is now pinned to the value that actually ships.
+- **Two Codex accounts, one per agent.** Each agent's sign-in can point at the account you choose instead
+  of the single global one, the way the Claude accounts already work.
+- **The release docs describe what we publish.** The verify step names the `.sha256` sidecars that exist;
+  the link checker verifies the artifacts this fork produces instead of asking an upstream repository for
+  a file nobody ships; and tests fail if either drifts back.
+- **Test harness:** a verbatim replacement that stops matching now fails by naming the literal that
+  moved, through one shared helper; and the Arabic and Chinese guards know which strings are English on
+  purpose.
+- **Process note: landed is not running.** The fixes above have been in the code since they landed, but
+  the installed app was still packaged 0.4.649, so none of them were acting on any machine. On the night
+  of the cut four messages were lost silently — the bus was not yet reporting its own failures, because
+  the fix that makes it do so was not running. They start helping only once this version is installed and
+  running: that is the argument for cutting it, not an item left open.
+
 ## [0.4.649] — 2026-09-16
 
 **Español.** Todo lo que llegó desde la 0.4.648 (1b16fcb). Cómo actualizar otra instalación:
