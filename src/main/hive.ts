@@ -3038,11 +3038,42 @@ export class HiveManager {
         console.warn(`[account] ${agentId}: ${plan.warning}`);
         this.appendLog({ kind: 'account-fallback', agentId, requested: plan.requested, warning: plan.warning });
       }
+      // t-676 R1 (angela's first pass): the per-agent .codex dir PERSISTS across
+      // spawns, so the link must RECONCILE with the plan every spawn. Creating
+      // only when absent made an account switch silently keep the OLD credential
+      // (and made the fallback warning false). We only ever replace or remove a
+      // symlink the app itself created: a regular file at authDest (a Windows
+      // copy-fallback product, or something the CLI wrote directly) is NEVER
+      // deleted — it may be credential material; it is left and logged.
       if (plan.action !== 'skip') {
         const authSrc = plan.src;
-        if (existsSync(authSrc) && !existsSync(authDest)) {
-          try { symlinkSync(authSrc, authDest); }
-          catch { try { copyFileSync(authSrc, authDest); } catch { /* best-effort */ } }
+        if (existsSync(authDest) && lstatSync(authDest).isSymbolicLink()) {
+          const same = existsSync(authSrc) && realpathSync(authDest) === realpathSync(authSrc);
+          if (!same) {
+            try { unlinkSync(authDest); } catch { /* leave the stale link; best-effort */ }
+          }
+        }
+        if (!existsSync(authDest)) {
+          if (existsSync(authSrc)) {
+            try { symlinkSync(authSrc, authDest); }
+            // The copy fallback predates t-676 (Windows symlink privilege): it
+            // copies the credential, so a later reconcile treats the result as
+            // an untouchable regular file (logged, never deleted).
+            catch { try { copyFileSync(authSrc, authDest); } catch { /* best-effort */ } }
+          }
+          // else: the source login vanished since the last spawn — no link is
+          // the honest state (same as a logged-out account), nothing to remove
+          // because the guard above already dropped any stale symlink.
+        } else if (!lstatSync(authDest).isSymbolicLink()) {
+          this.appendLog({ kind: 'account-reconcile-skipped', agentId, account: account ?? null, reason: 'existing auth.json is not an app-managed symlink — left untouched' });
+        }
+      } else if (existsSync(authDest)) {
+        // skip = the account has no login: a stale link would keep the worker
+        // authenticated as a PREVIOUSLY assigned account — remove ours.
+        if (lstatSync(authDest).isSymbolicLink()) {
+          try { unlinkSync(authDest); } catch { /* best-effort */ }
+        } else {
+          this.appendLog({ kind: 'account-reconcile-skipped', agentId, account: account ?? null, reason: 'existing auth.json is not an app-managed symlink — left untouched' });
         }
       }
       // The managed app-server daemon used by Codex Remote Control is launched

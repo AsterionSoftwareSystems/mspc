@@ -7,7 +7,10 @@
 // is an account appearing (v1 has no remove/rename; operators manage the dirs).
 //
 // Same hard doctrine as the Claude model, enforced by construction:
-//  - auth.json is NEVER opened, read, printed or copied by this module. Login
+//  - auth.json is NEVER opened, read, printed or copied by this module. (The
+//    legacy Windows copy-fallback in hive.ts's link step predates t-676 and is
+//    the ONE place a copy can still happen; reconciliation below never deletes
+//    its product — a regular-file authDest is left in place and logged.) Login
 //    state is decided by existsSync() on the file NAME; the only writes anywhere
 //    near this feature are (a) mkdir of an EMPTY 0700 account dir for the CLI
 //    to log into (main/codexAccounts.ts, same move as addClaudeProfile) and
@@ -46,6 +49,12 @@ export function codexAccountsRoot(homeDir: string = homedir()): string {
 export function sanitizeCodexAccountName(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const name = raw.trim().toLowerCase();
+  // 'default' is RESERVED: resolveCodexAccountDir special-cases it to the global
+  // ~/.codex BEFORE sanitize runs, so an account dir literally named 'default'
+  // could never be assigned or linked — listing it would dangle an unusable
+  // entry. Rejecting the name here keeps list and resolve consistent (a
+  // 'default' dir under the root is skipped, same as any invalid name).
+  if (name === CODEX_DEFAULT_ACCOUNT) return null;
   return /^[a-z0-9][a-z0-9_-]*$/.test(name) ? name : null;
 }
 

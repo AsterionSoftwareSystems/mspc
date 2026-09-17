@@ -37,6 +37,7 @@ const loadTs = require('./load-ts.cjs');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const shared = loadTs('src/shared/codexAccounts.ts');
+const { sanitizeCodexAccountName: sanitize, listCodexAccounts } = shared;
 const main = loadTs('src/main/codexAccounts.ts');
 const { HiveManager } = loadTs('src/main/hive.ts');
 
@@ -349,16 +350,83 @@ test('installCodexHooks: no account links the global login — byte-for-byte tod
   assert.ok(!logs().some((l) => l.kind === 'account-fallback'), 'the default path is not a fallback');
 });
 
-test('installCodexHooks: never replaces an existing auth.json link (idempotent), and the link is a symlink', (t) => {
+test('installCodexHooks: same account twice is idempotent — same link, no flicker (t-676 R1 re-pin)', (t) => {
   const { osHome, agentDir, hive } = makeHive(t);
   const accountAuth = path.join(osHome, '.codex-accounts', 'work', 'auth.json');
   touchAuth(path.dirname(accountAuth));
   hive.installCodexHooks(agentDir, 'a1', 'work');
   const first = fs.readlinkSync(path.join(agentDir, '.codex', 'auth.json'));
-  // Second run with a DIFFERENT account: the existing link must survive untouched.
-  hive.installCodexHooks(agentDir, 'a1', 'other');
-  assert.equal(fs.readlinkSync(path.join(agentDir, '.codex', 'auth.json')), first, 'existing link not replaced');
-  assert.equal(authLinkOf(agentDir), accountAuth);
+  const firstCtime = fs.lstatSync(path.join(agentDir, '.codex', 'auth.json')).ctimeMs;
+  hive.installCodexHooks(agentDir, 'a1', 'work');
+  assert.equal(fs.readlinkSync(path.join(agentDir, '.codex', 'auth.json')), first, 'same account: the link is not re-made');
+  assert.equal(fs.lstatSync(path.join(agentDir, '.codex', 'auth.json')).ctimeMs, firstCtime, 'same inode — no unlink/relink flicker');
+});
+
+// t-676 R1 (angela's first pass): the per-agent .codex dir persists across
+// spawns, so an account SWITCH must reconcile the link — the original
+// create-only-if-absent behavior silently kept the OLD credential.
+test('installCodexHooks R1 S1: switch work -> play RE-POINTS the link at spawn (no silence, no stale auth)', (t) => {
+  const { osHome, agentDir, hive, logs } = makeHive(t);
+  const workAuth = path.join(osHome, '.codex-accounts', 'work', 'auth.json');
+  const playAuth = path.join(osHome, '.codex-accounts', 'play', 'auth.json');
+  touchAuth(path.dirname(workAuth));
+  touchAuth(path.dirname(playAuth));
+  hive.installCodexHooks(agentDir, 'a1', 'work');
+  assert.equal(authLinkOf(agentDir), workAuth);
+  hive.installCodexHooks(agentDir, 'a1', 'play');
+  assert.equal(authLinkOf(agentDir), playAuth, 'the link follows the account switch');
+  assert.ok(!logs().some((l) => l.kind === 'account-fallback'), 'a successful switch is not a fallback');
+});
+
+test('installCodexHooks R1 S2: switch to a logged-out account REMOVES the stale link — the worker must not stay authenticated as the old account', (t) => {
+  const { osHome, agentDir, hive } = makeHive(t);
+  const workAuth = path.join(osHome, '.codex-accounts', 'work', 'auth.json');
+  touchAuth(path.dirname(workAuth));
+  fs.mkdirSync(path.join(osHome, '.codex-accounts', 'idle'), { recursive: true }); // dir, NO auth.json
+  hive.installCodexHooks(agentDir, 'a1', 'work');
+  assert.equal(authLinkOf(agentDir), workAuth);
+  hive.installCodexHooks(agentDir, 'a1', 'idle');
+  assert.equal(authLinkOf(agentDir), null, 'stale link removed — honest logged-out, doctrine not inverted');
+});
+
+test('installCodexHooks R1 S3: switch to a MISSING account falls back to the global link AND the warning is TRUE', (t) => {
+  const { osHome, agentDir, hive, logs } = makeHive(t);
+  const workAuth = path.join(osHome, '.codex-accounts', 'work', 'auth.json');
+  const globalAuth = path.join(osHome, '.codex', 'auth.json');
+  touchAuth(path.dirname(workAuth));
+  touchAuth(path.dirname(globalAuth));
+  hive.installCodexHooks(agentDir, 'a1', 'work');
+  hive.installCodexHooks(agentDir, 'a1', 'ghost');
+  assert.equal(authLinkOf(agentDir), globalAuth, 'the warning says default — the link must BE default');
+  const fb = logs().find((l) => l.kind === 'account-fallback');
+  assert.ok(fb && /ghost/.test(fb.requested), 'fallback logged with the requested account');
+});
+
+test('installCodexHooks R1: a regular file at authDest is NEVER deleted (credential safety) — left in place and logged', (t) => {
+  const { osHome, agentDir, hive, logs } = makeHive(t);
+  const playAuth = path.join(osHome, '.codex-accounts', 'play', 'auth.json');
+  touchAuth(path.dirname(playAuth));
+  const dest = path.join(agentDir, '.codex', 'auth.json');
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, 'not-a-symlink-stands-in-for-cli-written-material');
+  hive.installCodexHooks(agentDir, 'a1', 'play');
+  assert.equal(fs.readFileSync(dest, 'utf8'), 'not-a-symlink-stands-in-for-cli-written-material', 'the file is untouched');
+  assert.ok(!fs.lstatSync(dest).isSymbolicLink(), 'still not a symlink');
+  assert.ok(logs().some((l) => l.kind === 'account-reconcile-skipped'), 'the corner is logged, not papered over');
+});
+
+// N1 (angela nit, taken as a fix): 'default' is a reserved account name.
+test('sanitize: "default" is rejected (reserved — resolve maps it to the global ~/.codex) and a dir literally named default is skipped by the listing', () => {
+  assert.equal(sanitize('default'), null);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't676-def-'));
+  try {
+    fs.mkdirSync(path.join(home, '.codex-accounts', 'default'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.codex-accounts', 'default', 'auth.json'), 'x');
+    fs.mkdirSync(path.join(home, '.codex-accounts', 'work'), { recursive: true });
+    const list = listCodexAccounts(home);
+    assert.ok(!list.some((a) => a.dir === path.join(home, '.codex-accounts', 'default')), 'the reserved-name dir is not listed as an assignable account');
+    assert.ok(list.some((a) => a.name === 'work'));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 // ── wiring: main / preload / renderer (static, same convention as t-484) ────
