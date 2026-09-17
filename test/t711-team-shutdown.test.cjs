@@ -110,6 +110,10 @@ test('t711: index invalidates generation before teardown and rechecks async cont
   assert.match(source, /requestHandshake\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
   assert.match(source, /requestPairingConfirm\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
   assert.match(source, /ownConfirmIfReady:[\s\S]+if \(!layerIsCurrent\(\)\) return null/);
+});
+
+test('t711: discovery rejects a stale generation before identity checks or candidate admission', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   assert.match(source, /onCandidate: \(a: TeamAnnounce[\s\S]+if \(!layerIsCurrent\(\)\) return;[\s\S]+const conflict = pinnedIdentityConflict\(a\);/,
     'a stale generation must return before pinned-identity conflict handling or candidate admission');
 });
