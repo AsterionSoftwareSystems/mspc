@@ -56,6 +56,7 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // setFullscreen selector replaced by openAgentFromAgentsPage, and the card's Prompt onClick calling it.
 const PRE_T532_SHA256 = '69fe44996da40cec1f27782a9826e0074a2b39f721fcdda735ed5d3f120b5c24';
 
+const T669 = require('./t669-source-edits.cjs'); // t-669: the RoutedMessagesFeed scroll-anchor it added (newest, undone first)
 const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPanel text it added
 const T582 = require('./t582-source-edits.cjs'); // t-582: the CommandCenterPanel text it put in
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: extended pageFlows with `tasks`
@@ -100,14 +101,16 @@ function region(s, startMark, endMark) {
 const replaceOnce = makeReplaceOnce('t-532 strip()');
 
 function strip(s) {
-  // t-644 runs FIRST, before the verbatim replacements below, and not with the other undo()s
-  // further down. Those replacements match whole blocks of this file BY LITERAL TEXT, and one of
-  // them is the Pro InboxScreen call site, which t-644 edited (it passes the Inbox/Terminal pair
-  // in as `nav`). A String.replace whose literal no longer matches is a SILENT no-op, so leaving
-  // t-644 in the chain below made this reconstruction drift with nothing to show for it. Undoing
-  // the newest card first hands every older literal exactly the text it was written against.
-  // t-697 is newer still, and edits text t-644 recorded (the ccZoom gate), so it is undone FIRST: t-644's
-  // undo would otherwise look for a literal that no longer exists, and replaceOnce says so loudly.
+  // Undo the newest card first, so every older literal gets exactly the text it was written
+  // against; a String.replace whose literal no longer matches is a SILENT no-op, which is why
+  // this order matters. t-669 rebases ON TOP of t-697 (t-697 landed on main first), so in the
+  // real file t-669's edits are the newest and are undone first. t-697 is undone next: it edits
+  // text t-644 recorded (the ccZoom gate), so it must go before t-644's undo, or t-644's undo
+  // would look for a literal that no longer exists. Then t-644, before the verbatim replacements
+  // below, one of which is the Pro InboxScreen call site that t-644 edited (it passes the
+  // Inbox/Terminal pair in as `nav`) — leaving t-644 in that chain made this reconstruction drift
+  // with nothing to show for it.
+  s = T669.undo(s);
   s = T697.undo(s);
   s = T644.undo(s);
   // t-590 S12 (newest of all): the restart/resume/issues errors, the engine-switch caption and the model list's
