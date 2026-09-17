@@ -23,7 +23,7 @@ const peer = {
   host_name: 'fixture', fingerprint: announce.fingerprint, role: 'normal'
 };
 
-function snapshotFor(pairing) {
+function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
   const source = read('src/main/index.ts');
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
   const node = ast.statements.find((entry) => ts.isFunctionDeclaration(entry) && entry.name?.text === 'teamsSnapshot');
@@ -33,7 +33,7 @@ function snapshotFor(pairing) {
     teamLink: {
       ensureSelf: () => ({ team_id: 'self', fingerprint: 'self-fp', host_name: 'fixture' }),
       currentCodename: () => 'Self',
-      listPeers: () => ({ [peer.team_id]: peer })
+      listPeers: () => peers
     }
   });
   vm.runInContext(transpile(node.getText(ast)), context);
@@ -69,4 +69,31 @@ test('t706: unknown ids remain candidates and fingerprint conflicts remain warni
     evaluateAgainstKnownAddress('192.0.2.1', 'hostile-fingerprint', [{ host: '192.0.2.1', fingerprint: peer.fingerprint }]),
     { spoofed: true, matchedFingerprint: peer.fingerprint }
   );
+});
+
+test('t706: after unpair, the next announce makes that identity a candidate again', () => {
+  const { PairingState } = loadTs('src/main/teamlink/pairing.ts');
+  const pairing = new PairingState();
+  pairing.onAnnounce(announce, '192.0.2.1');
+  const snapshot = snapshotFor(pairing, {}); // unpair = the pin no longer exists
+  assert.equal(snapshot.peers.length, 0);
+  assert.equal(snapshot.candidates.length, 1);
+  assert.equal(snapshot.candidates[0].team_id, announce.team_id);
+});
+
+test('t706: a pinned id with a changed fingerprint is surfaced and refused before candidate admission', () => {
+  const source = read('src/main/index.ts');
+  const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
+  const node = ast.statements.find((entry) => ts.isFunctionDeclaration(entry) && entry.name?.text === 'pinnedIdentityConflict');
+  assert.ok(node);
+  const context = vm.createContext({ teamLink: { listPeers: () => ({ [peer.team_id]: peer }) } });
+  vm.runInContext(transpile(node.getText(ast)), context);
+  const conflict = vm.runInContext(`pinnedIdentityConflict(${JSON.stringify({ ...announce, fingerprint: 'changed-fingerprint' })})`, context);
+  assert.equal(conflict.team_id, peer.team_id);
+  assert.equal(vm.runInContext(`pinnedIdentityConflict(${JSON.stringify(announce)})`, context), null);
+
+  const onCandidate = source.slice(source.indexOf('onCandidate: (a: TeamAnnounce'), source.indexOf('onSpoofWarning:'));
+  assert.match(onCandidate, /pinnedIdentityConflict\(a\)/);
+  assert.match(onCandidate, /kind: 'team-identity-conflict'/);
+  assert.ok(onCandidate.indexOf('if (conflict)') < onCandidate.indexOf('pairing.onAnnounce(a, addr)'));
 });

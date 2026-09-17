@@ -4778,6 +4778,16 @@ function finalizeAndPinIfReady(team_id: string): void {
   }
 }
 
+/** A pinned team_id changing keys is an identity conflict even when it arrives from a new
+ *  address (where Discovery's address-level spoof check correctly has no prior host match).
+ *  Keep this check at the wiring boundary: PairingState remains a pre-trust candidate store,
+ *  while the pinned trust store remains the authority for an already-known identity. */
+function pinnedIdentityConflict(a: TeamAnnounce): TeamRecord | null {
+  if (!teamLink) return null;
+  const pinned = teamLink.listPeers()[a.team_id];
+  return pinned && pinned.fingerprint !== a.fingerprint ? pinned : null;
+}
+
 function startTeamLink(teams: TeamsConfig | undefined): void {
   stopTeamLink(); // idempotent: a config re-save re-derives from scratch, never layers state
   if (!teams?.enabled) {
@@ -4810,6 +4820,12 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       port: teamPort,
       staticPeers: (teams.staticPeers ?? []).map((p) => ({ host: p.host, port: p.port })),
       onCandidate: (a: TeamAnnounce, addr: string) => {
+        const conflict = pinnedIdentityConflict(a);
+        if (conflict) {
+          console.error('[teamlink] announce refused (pinned team_id, different fingerprint):', a.team_id, addr, 'expected', conflict.fingerprint, 'got', a.fingerprint);
+          hive.appendLog({ kind: 'team-identity-conflict', team_id: a.team_id, addr, expectedFingerprint: conflict.fingerprint, receivedFingerprint: a.fingerprint });
+          return;
+        }
         // Phase 1: discovery surfaces candidates for the TEAMS UI to list with [Trust]/[Ignore];
         // nothing here trusts or persists anything on its own (D4/D5).
         pairing.onAnnounce(a, addr);
