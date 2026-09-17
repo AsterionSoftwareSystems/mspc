@@ -80,7 +80,12 @@ test('t711: a late confirm after close cannot call or re-emit disclosure', () =>
   const socket = new FakeSocket();
   accepted(socket);
   running.close();
-  socket.emit('data', Buffer.from('{"kind":"confirm"}\n'));
+  const confirm = gateway.signPairingConfirm(signer, {
+    kind: 'confirm', team_id: 'peer', team_name: 'Fixture team', host_name: 'fixture',
+    mspc_version: '0.4.651', team_protocol: 1, capabilities: [], role: 'normal',
+    pubkey: publicKeyPem, fingerprint, port: 53318
+  });
+  socket.emit('data', Buffer.from(JSON.stringify(confirm) + '\n'));
   assert.equal(confirms, 0);
   assert.equal(disclosures, 0);
   assert.deepEqual(socket.replies, []);
