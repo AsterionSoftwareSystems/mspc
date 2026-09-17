@@ -306,7 +306,8 @@ const FT_STUBS = Object.assign({}, COMMON, {
   './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false },
   './EditAgentModal': { EditAgentModal: nothing },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
-  './UpdateBadge': { UpdateBadge: nothing }
+  './UpdateBadge': { UpdateBadge: nothing },
+  './TeamsSidebarSection': { TeamsSidebarSection: nothing }
 });
 function sidebar(skin, source = fs.readFileSync(FT, 'utf8')) {
   SKIN = skin;

@@ -32,6 +32,7 @@ import type { HarnessConfig } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
 import { FORK_NAME } from '@shared/fork';
 import { shownAgentAccountLabel } from '@/i18n/shownAccountLabel';
+import { TeamsSidebarSection } from './TeamsSidebarSection';
 
 /** Roster rail width. A fixed 232px is right on a 14" laptop but reads as a
  *  sliver on a 27" display, where names truncate for no reason — so it tracks
@@ -815,6 +816,13 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                 ))}
               </div>
             ))}
+            {/* The fullscreen overlay covers App's roster mounts, so its own rail
+                must expose the same store-backed Teams section. Keep it inside
+                this existing scroll region: long rosters and long candidate
+                lists share one scrollbar instead of creating nested state/UI. */}
+            {skin === 'professional' && (
+              <div style={{ padding: '0 10px 6px' }}><TeamsSidebarSection /></div>
+            )}
           </div>
 
           {/* Last session's team, same as the floor strip — pinned to the bottom

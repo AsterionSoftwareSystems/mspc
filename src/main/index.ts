@@ -4773,7 +4773,12 @@ function finalizeAndPinIfReady(team_id: string): void {
 
 function startTeamLink(teams: TeamsConfig | undefined): void {
   stopTeamLink(); // idempotent: a config re-save re-derives from scratch, never layers state
-  if (!teams?.enabled) return;
+  if (!teams?.enabled) {
+    // A subscribed renderer may still hold the last enabled snapshot. Publish
+    // the completed stop immediately so every open window removes Teams UI.
+    broadcastTeamsChanged();
+    return;
+  }
 
   const link = new TeamLink({
     hiveRoot: () => hive.root(),
@@ -4846,6 +4851,9 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       return signOwnConfirm(link.ensureSelf(), teamPort);
     }
   });
+  // Do not make an already-open window wait for the first candidate or pairing
+  // event before it learns that the layer is enabled.
+  broadcastTeamsChanged();
 }
 
 onConfigWritten((next) => startTeamLink(next.teams));

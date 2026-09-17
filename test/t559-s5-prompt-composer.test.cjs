@@ -174,7 +174,8 @@ const STUBS = {
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
-  './UpdateBadge': { UpdateBadge: nothing }
+  './UpdateBadge': { UpdateBadge: nothing },
+  './TeamsSidebarSection': { TeamsSidebarSection: nothing }
 };
 function load(file, source) {
   const out = ts.transpileModule(source ?? fs.readFileSync(file, 'utf8'), {

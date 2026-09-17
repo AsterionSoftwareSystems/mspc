@@ -91,7 +91,8 @@ const STUBS = {
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
-  './UpdateBadge': { UpdateBadge: nothing }
+  './UpdateBadge': { UpdateBadge: nothing },
+  './TeamsSidebarSection': { TeamsSidebarSection: nothing }
 };
 
 function loadTsx(rel) {
