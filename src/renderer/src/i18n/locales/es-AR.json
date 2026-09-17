@@ -2334,7 +2334,8 @@
     "configStateAbsent": "ausente",
     "configStateValid": "válido",
     "configStateInvalid": "inválido",
-    "accountN": "Cuenta {{n}}"
+    "accountN": "Cuenta {{n}}",
+    "codexAccountInvalidName": "\"{{name}}\" no es un nombre de cuenta válido (letras minúsculas, números, _ y -)"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

@@ -2334,7 +2334,8 @@
     "configStateAbsent": "不存在",
     "configStateValid": "有效",
     "configStateInvalid": "无效",
-    "accountN": "账户 {{n}}"
+    "accountN": "账户 {{n}}",
+    "codexAccountInvalidName": "\"{{name}}\" is not a valid account name (lowercase letters, digits, _ and -)"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",

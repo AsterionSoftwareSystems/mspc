@@ -282,7 +282,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // picker's default option in Add/Edit Agent, `addAgent.accountDefaultCodex`
   // (+7, no new top-level section — nested in the existing `settings` and
   // `addAgent` ones; the login overlay reuses settings.accounts.* strings).
-  assert.equal(EN_KEYS.length, 2610, 'the key count is pinned so a silent gain or loss is visible');
+  // 2610 → 2611 (t-676 gate): the login error is now composed via mainT at the
+  // consumption point — one key in every locale, enforced here.
+  assert.equal(EN_KEYS.length, 2611, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

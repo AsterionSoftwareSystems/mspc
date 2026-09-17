@@ -237,7 +237,8 @@ test('no Chinese string is left as its English source', () => {
     'settings.accounts.machineWideNote',
     // t-676: Codex accounts — the new Settings block + the codex picker's
     // default option in Add/Edit Agent. es-AR is done; Chinese waits for a human.
-    'settings.codexAccounts.heading', 'settings.codexAccounts.explainer',
+    'settings.codexAccounts.heading',
+  'mainUi.codexAccountInvalidName', 'settings.codexAccounts.explainer',
     'settings.codexAccounts.default',
     'settings.codexAccounts.login.logged-in', 'settings.codexAccounts.login.logged-out',
     'settings.codexAccounts.login.missing-dir',

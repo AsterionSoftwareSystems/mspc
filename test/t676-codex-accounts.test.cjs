@@ -96,7 +96,7 @@ test('resolve: a named account resolves to its dir under the accounts root', () 
 test('resolve: an invalid name is not ok, with the reason, and never a path', () => {
   const r = shared.resolveCodexAccountDir('../escape', '/fake/home');
   assert.equal(r.ok, false);
-  assert.match(r.reason, /not a valid account name/);
+  assert.equal(r.code, 'invalid-name', 'the refusal is a machine-readable CODE, never an English sentence in shared — the human text is composed at the user-facing consumption point via mainT');
 });
 
 // ── listCodexAccounts ───────────────────────────────────────────────────────

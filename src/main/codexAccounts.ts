@@ -10,6 +10,7 @@
 //
 // IPC and the spawn are injected (`registerCodexAccountIpc`) so this module
 // imports no Electron and the tests drive it directly, same pattern as
+import { mainT } from './i18n';
 // main/providerAccounts.ts. Split into its own file (rather than extending
 // providerAccounts.ts) to keep that file's existsSync-only static guard
 // untouched — the account list lives in shared/codexAccounts.ts.
@@ -42,7 +43,11 @@ export function registerCodexAccountIpc(d: CodexAccountIpcDeps): void {
     if (!spec || !preset?.defaultCommand) return { ok: false, error: 'no known login command for codex' };
     const requested = account.trim();
     const resolution = resolveCodexAccountDir(requested, d.homeDir());
-    if (!resolution.ok) return { ok: false, error: resolution.reason };
+    // The refusal is a CODE from shared (never an English sentence there); the
+    // human text is composed HERE, where the error is user-facing (rendered by
+    // CodexAccountsSettings on login failure) — and it goes through mainT, the
+    // same path claudeProfiles uses for accountN (t-676 gate, Kelly).
+    if (!resolution.ok) return { ok: false, error: mainT('mainUi.codexAccountInvalidName', { name: requested }) };
     const dir = resolution.dir ?? join(d.homeDir(), '.codex');
     if (!existsSync(dir)) {
       // The dir is missing (e.g. the operator named an account before creating

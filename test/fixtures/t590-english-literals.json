@@ -1290,6 +1290,21 @@
    "pair": "src/shared/claudeConfigGuard.ts | unreadable",
    "class": "data",
    "reason": "ClaudeConfigDetail value (t-637): an internal state id; main maps it to the mainUi.configDetail*/configFix* text, never shown as it is"
+  },
+  {
+   "pair": "src/shared/codexAccounts.ts | The Codex account \"…\" this agent was assigned is not a valid account name;",
+   "class": "model",
+   "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
+  },
+  {
+   "pair": "src/shared/codexAccounts.ts | it is running on the default Codex login instead.",
+   "class": "model",
+   "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
+  },
+  {
+   "pair": "src/shared/codexAccounts.ts | The Codex account \"…\" this agent was assigned no longer exists (~/.codex-accounts/… is gone);",
+   "class": "model",
+   "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
   }
  ]
 }

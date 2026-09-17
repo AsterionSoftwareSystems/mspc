@@ -2334,7 +2334,8 @@
     "configStateAbsent": "غير موجود",
     "configStateValid": "صالح",
     "configStateInvalid": "غير صالح",
-    "accountN": "الحساب {{n}}"
+    "accountN": "الحساب {{n}}",
+    "codexAccountInvalidName": "\"{{name}}\" is not a valid account name (lowercase letters, digits, _ and -)"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",

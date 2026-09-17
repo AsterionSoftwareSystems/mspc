@@ -61,7 +61,11 @@ export function sanitizeCodexAccountName(raw: unknown): string | null {
 export type CodexAccountResolution =
   /** dir = the account's CODEX_HOME; dir null = the global default ~/.codex. */
   | { ok: true; dir: string | null }
-  | { ok: false; reason: string };
+  /** Machine-readable refusal — NEVER an English sentence here: the renderer
+   *  renders the login error, so the human text is composed at the consumption
+   *  point via mainT() (t-676 gate: the guard routes every user-facing string
+   *  through t(); a shared-module literal would bypass it). */
+  | { ok: false; code: 'invalid-name' };
 
 /** Where an account name points. undefined / null / 'default' → the global
  *  ~/.codex (today's behavior, dir null); a valid slug → its dir under the
@@ -71,7 +75,7 @@ export function resolveCodexAccountDir(account: string | undefined | null, homeD
     return { ok: true, dir: null };
   }
   const name = sanitizeCodexAccountName(account);
-  if (name === null) return { ok: false, reason: `"${account}" is not a valid account name (lowercase letters, digits, _ and -)` };
+  if (name === null) return { ok: false, code: 'invalid-name' };
   return { ok: true, dir: join(codexAccountsRoot(homeDir), name) };
 }
 
