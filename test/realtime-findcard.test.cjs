@@ -3,17 +3,19 @@
 /*
  * Unit test for the realtime findCard matcher (src/main/realtimeActions.ts).
  *
- * realtimeActions.ts is TypeScript and the matcher (normMatch / scoreCard /
- * findCard) is module-local, so it cannot be required directly from a plain
- * .cjs test. The functions below are a CHARACTER-IDENTICAL copy of that matcher
- * (minus TS type annotations) — the same algorithm is also independently
- * validated by `node bin/find-task.cjs --selftest` (8/8) in the hive repo. Keep
- * the two in lockstep: if you change scoreCard/findCard in realtimeActions.ts,
- * mirror it here.
+ * t-680: this used to carry a CHARACTER-IDENTICAL hand-fork of findCard/
+ * scoreCard because realtimeActions.ts is TypeScript and both functions were
+ * module-private. Neither is true anymore — load-ts.cjs (already used by 40+
+ * tests) transpiles a .ts file for a plain node test, and both functions are
+ * now exported (still `export function`, no signature change: findCard still
+ * takes `(deps, ref)`). This test imports the REAL functions and builds a
+ * one-line deps shim rather than changing production to suit the test — the
+ * same algorithm is also independently validated by
+ * `node bin/find-task.cjs --selftest` (8/8) in the hive repo.
  *
- * WHY this fix exists: the old findCard lowercased the title only (never
- * normalized hyphens/punctuation), matched by contiguous substring, and took
- * the first hit — so spoken "message visibility" never matched the stored
+ * WHY the fix under test exists: the old findCard lowercased the title only
+ * (never normalized hyphens/punctuation), matched by contiguous substring, and
+ * took the first hit — so spoken "message visibility" never matched the stored
  * "message-visibility", truncations/word-order changes missed, and ambiguous
  * refs silently mutated the wrong card (assign/update are immediate writes).
  *
@@ -21,44 +23,8 @@
  */
 
 const assert = require('assert');
-
-// ── matcher under test (mirror of realtimeActions.ts findCard) ───────────────
-const normMatch = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
-const toksMatch = (s) => normMatch(s).split(' ').filter(Boolean);
-const AMBIGUOUS_MARGIN = 0.08;
-
-function scoreCard(refNorm, refToks, c) {
-  if (!refNorm) return 0;
-  const titleN = normMatch(c.title);
-  const idN = normMatch(c.id);
-  if (idN === refNorm || titleN === refNorm) return 1;
-  if (titleN && (titleN.startsWith(refNorm) || refNorm.startsWith(titleN))) return 0.92;
-  if (idN && idN.startsWith(refNorm)) return 0.9;
-  const hay = new Set(toksMatch(c.title).concat(toksMatch(c.id)));
-  const coverage = refToks.length ? refToks.filter((w) => hay.has(w)).length / refToks.length : 0;
-  const hayArr = [...hay];
-  const prefixCov = refToks.length
-    ? refToks.filter((w) => hayArr.some((h) => h.startsWith(w) || w.startsWith(h))).length / refToks.length
-    : 0;
-  if (coverage === 1) return 0.85;
-  if (titleN.includes(refNorm) || idN.includes(refNorm)) return Math.max(0.7, coverage);
-  if (prefixCov === 1) return 0.78;
-  return Math.max(coverage, prefixCov) * 0.7;
-}
-
-function findCard(tasks, ref) {
-  const refNorm = normMatch(ref);
-  const refToks = toksMatch(ref);
-  const scored = tasks
-    .map((c) => ({ c, s: scoreCard(refNorm, refToks, c) }))
-    .filter((x) => x.s >= 0.45)
-    .sort((a, b) => b.s - a.s);
-  if (!scored.length) return { card: null };
-  const top = scored[0];
-  const close = scored.filter((x) => x.s >= top.s - AMBIGUOUS_MARGIN);
-  if (close.length > 1) return { card: null, ambiguous: close.slice(0, 3).map((x) => x.c) };
-  return { card: top.c };
-}
+const loadTs = require('./load-ts.cjs');
+const { findCard } = loadTs('src/main/realtimeActions.ts');
 
 // ── fixtures (same synthetic cards as bin/find-task.cjs --selftest) ──────────
 const TASKS = [
@@ -68,7 +34,11 @@ const TASKS = [
   { id: 'test-3-playwright-e2e', title: 'Test harness 3: Playwright _electron E2E config + launch fixture', status: 'todo' },
   { id: 'ondev-d-oss-model-catalog', title: 'On-device D: research the open-source model catalog', status: 'done' },
 ];
-const find = (q) => findCard(TASKS, q);
+// The real findCard(deps, ref) resolves its task list via deps.hiveTasks() —
+// a one-line shim through the real seam, not a production signature bent to
+// fit the test (t-680, god's ruling on the matching voice-messages shim).
+const DEPS = { hiveTasks: () => ({ tasks: TASKS }) };
+const find = (q) => findCard(DEPS, q);
 
 // ── harness (mirrors test/slack.test.cjs) ────────────────────────────────────
 let failures = 0;

@@ -388,8 +388,11 @@ const AMBIGUOUS_MARGIN = 0.08; // top two within this => ask which one, don't gu
 
 /** Score how well a spoken/typed ref matches one card. 0..1. Tiered,
  *  order-independent, truncation- and punctuation-tolerant. Mirrors
- *  bin/find-task.cjs scoreTask (validated by its --selftest, 8/8). */
-function scoreCard(refNorm: string, refToks: string[], c: HiveTask): number {
+ *  bin/find-task.cjs scoreTask (validated by its --selftest, 8/8).
+ *  Exported (t-680): test/realtime-findcard.test.cjs used to hand-fork this —
+ *  it now imports the real function via test/load-ts.cjs, so a change here is
+ *  what the test actually exercises. */
+export function scoreCard(refNorm: string, refToks: string[], c: HiveTask): number {
   if (!refNorm) return 0;
   const titleN = normMatch(c.title);
   const idN = normMatch(c.id);
@@ -410,8 +413,11 @@ function scoreCard(refNorm: string, refToks: string[], c: HiveTask): number {
 
 /** Find the card a spoken/typed ref refers to. Returns the best scored match,
  *  or `ambiguous` (the close candidates) when the top two are within
- *  AMBIGUOUS_MARGIN — callers ask which rather than mutate the wrong card. */
-function findCard(
+ *  AMBIGUOUS_MARGIN — callers ask which rather than mutate the wrong card.
+ *  Exported (t-680), signature UNCHANGED (still `(deps, ref)`) — the test
+ *  builds a one-line deps shim rather than production growing a second,
+ *  test-shaped entry point. */
+export function findCard(
   deps: RealtimeActionDeps,
   ref: string
 ): { tasks: HiveTask[]; card: HiveTask | null; ambiguous?: HiveTask[] } {
