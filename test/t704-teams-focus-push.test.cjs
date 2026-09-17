@@ -37,6 +37,7 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     PairingState: class { listCandidates() { return []; } listPending() { return []; } },
     Discovery: class { start() {} stop() {} },
     startPairingServer: () => ({ close() {} }),
+    AbortController,
     app: { getVersion: () => 'fixture', getPath: () => '/NOT-ACCESSED' },
     hostname: () => 'fixture',
     process: { platform: 'linux' },
@@ -49,7 +50,7 @@ test('t704: start and stop push their completed Teams snapshots', () => {
   });
 
   vm.runInContext(transpile(
-    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null; let currentTeamPort=53318;\n' + bodies
+    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null; let currentTeamPort=53318, teamLinkGeneration=0;\n' + bodies
   ), context);
 
   vm.runInContext('startTeamLink({enabled:true, discovery:false})', context);
