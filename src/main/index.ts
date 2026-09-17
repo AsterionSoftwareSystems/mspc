@@ -4692,8 +4692,14 @@ let teamPairing: PairingState | null = null;
 let teamDiscovery: Discovery | null = null;
 let teamPairingServer: { close(): void } | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
+let teamLinkGeneration = 0;
+let teamLinkAbort: AbortController | null = null;
 
 function stopTeamLink(): void {
+  // Invalidate callbacks/await continuations before closing transports. OFF→ON
+  // must never let work from the previous layer generation affect the new one.
+  teamLinkGeneration += 1;
+  teamLinkAbort?.abort(); teamLinkAbort = null;
   teamDiscovery?.stop(); teamDiscovery = null;
   teamPairingServer?.close(); teamPairingServer = null;
   teamLink = null;
@@ -4805,6 +4811,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     capabilities: []
   });
   teamLink = link;
+  const generation = teamLinkGeneration;
+  const abort = new AbortController();
+  teamLinkAbort = abort;
+  const layerIsCurrent = () => teamLinkGeneration === generation && teamLink === link && !abort.signal.aborted;
   const pairing = new PairingState();
   teamPairing = pairing;
   const self = link.ensureSelf(); // generates the ed25519 key + team_id on first run only
@@ -4820,6 +4830,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       port: teamPort,
       staticPeers: (teams.staticPeers ?? []).map((p) => ({ host: p.host, port: p.port })),
       onCandidate: (a: TeamAnnounce, addr: string) => {
+        if (!layerIsCurrent()) return;
         const conflict = pinnedIdentityConflict(a);
         if (conflict) {
           console.error('[teamlink] announce refused (pinned team_id, different fingerprint):', a.team_id, addr, 'expected', conflict.fingerprint, 'got', a.fingerprint);
@@ -4833,6 +4844,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         broadcastTeamsChanged();
       },
       onSpoofWarning: (a: TeamAnnounce, addr: string, knownFingerprint: string) => {
+        if (!layerIsCurrent()) return;
         console.error('[teamlink] spoofed announce refused (known address, different fingerprint):', addr, 'expected', knownFingerprint, 'got', a.fingerprint);
         hive.appendLog({ kind: 'team-spoof-refused', team_id: a.team_id, addr, knownFingerprint });
       }
@@ -4851,6 +4863,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       return signCanonical(privateKeyPem, canonical);
     },
     onCandidate: (handshake: TeamHandshake, addr: string) => {
+      if (!layerIsCurrent()) return;
       // A verified handshake proves key ownership only (angela's t-629c R1) — never trust, never
       // a disclosure. Surfaced as a PENDING row; only an explicit local Confirm click can ever
       // move it further.
@@ -4859,6 +4872,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       broadcastTeamsChanged();
     },
     onConfirm: (record: PairingConfirmRecord, addr: string) => {
+      if (!layerIsCurrent()) return;
       // This message only exists because the SENDER's own operator already clicked Confirm
       // (index.ts's teams:confirmPairing / gateway.ts's header comment) — but that says nothing
       // about whether OUR OWN operator has. recordPeerConfirm only stores it; finalizeAndPinIfReady
@@ -4869,6 +4883,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       broadcastTeamsChanged();
     },
     ownConfirmIfReady: (team_id: string) => {
+      if (!layerIsCurrent()) return null;
       const pending = pairing.getPending(team_id);
       if (!pending?.confirmedByMe) return null; // never disclose before OUR OWN operator confirmed
       return signOwnConfirm(link.ensureSelf(), teamPort);
@@ -4902,9 +4917,15 @@ ipcMain.handle('teams:beginPairing', async (_evt, arg: unknown) => {
     return { ok: false, error: 'invalid pairing target' };
   }
   try {
-    const self = teamLink.ensureSelf();
-    const reply = await requestHandshake(host, port, signOwnHandshake(self));
-    teamPairing.recordHandshake(reply, host, port, codename, os);
+    const link = teamLink;
+    const pairing = teamPairing;
+    const generation = teamLinkGeneration;
+    const signal = teamLinkAbort?.signal;
+    if (!signal) return { ok: false, error: 'teams is not enabled' };
+    const self = link.ensureSelf();
+    const reply = await requestHandshake(host, port, signOwnHandshake(self), signal);
+    if (signal.aborted || generation !== teamLinkGeneration || link !== teamLink || pairing !== teamPairing) return { ok: false, error: 'teams was disabled' };
+    pairing.recordHandshake(reply, host, port, codename, os);
     broadcastTeamsChanged();
     return { ok: true };
   } catch (e) {
@@ -4918,10 +4939,16 @@ ipcMain.handle('teams:confirmPairing', async (_evt, teamId: unknown) => {
   if (!pending) return { ok: false, error: 'no pending pairing for that team' };
   broadcastTeamsChanged();
   try {
-    const own = signOwnConfirm(teamLink.ensureSelf(), currentTeamPort);
-    const reply = await requestPairingConfirm(pending.host, pending.port, own);
+    const link = teamLink;
+    const pairing = teamPairing;
+    const generation = teamLinkGeneration;
+    const signal = teamLinkAbort?.signal;
+    if (!signal) return { ok: false, error: 'teams is not enabled' };
+    const own = signOwnConfirm(link.ensureSelf(), currentTeamPort);
+    const reply = await requestPairingConfirm(pending.host, pending.port, own, signal);
+    if (signal.aborted || generation !== teamLinkGeneration || link !== teamLink || pairing !== teamPairing) return { ok: false, error: 'teams was disabled' };
     if (reply.kind === 'confirm') {
-      teamPairing.recordPeerConfirm(reply);
+      pairing.recordPeerConfirm(reply);
       finalizeAndPinIfReady(teamId);
     }
     // reply.kind === 'pending': the peer hasn't confirmed yet. Our own confirmedByMe stays true —

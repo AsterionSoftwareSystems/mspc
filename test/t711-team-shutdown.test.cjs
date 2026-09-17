@@ -1,0 +1,108 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { generateKeyPairSync } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const ts = require('typescript');
+const loadTs = require('./load-ts.cjs');
+
+const ROOT = path.resolve(__dirname, '..');
+const teamlink = loadTs('src/main/teamlink/teamlink.ts');
+
+class FakeSocket extends EventEmitter {
+  constructor() { super(); this.destroyed = false; this.replies = []; this.remoteAddress = 'fixture'; }
+  setTimeout() {}
+  end(value) { this.replies.push(value); }
+  destroy() { if (this.destroyed) return; this.destroyed = true; this.emit('close'); }
+}
+
+function loadGateway() {
+  let accept;
+  let outbound;
+  const server = Object.assign(new EventEmitter(), {
+    listen() {}, closeCalls: 0, close() { this.closeCalls += 1; }
+  });
+  const net = {
+    createServer(callback) { accept = callback; return server; },
+    connect(_port, _host, _connected) { outbound = new FakeSocket(); return outbound; }
+  };
+  const file = path.join(ROOT, 'src/main/teamlink/gateway.ts');
+  const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
+  }}).outputText;
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', output)(mod, mod.exports, (id) => {
+    if (id === 'node:net') return net;
+    if (id === './teamlink') return teamlink;
+    return require(id);
+  });
+  return { gateway: mod.exports, server, accepted: (socket) => accept(socket), outbound: () => outbound };
+}
+
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
+const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+const fingerprint = teamlink.fingerprintOf(publicKeyPem);
+const signer = (canonical) => teamlink.signCanonical(privateKeyPem, canonical);
+
+test('t711: close destroys accepted sockets and an in-flight handshake cannot reply', () => {
+  const { gateway, server, accepted } = loadGateway();
+  let candidates = 0;
+  const running = gateway.startPairingServer({
+    port: 53318,
+    buildOwnHandshake: () => ({ team_id: 'self', pubkey: publicKeyPem, fingerprint }),
+    sign: signer, onCandidate: () => { candidates += 1; }, onConfirm() {}, ownConfirmIfReady: () => null
+  });
+  const socket = new FakeSocket();
+  accepted(socket);
+  running.close();
+  assert.equal(socket.destroyed, true);
+  assert.equal(server.closeCalls, 1);
+  const handshake = gateway.signHandshake(signer, { team_id: 'peer', pubkey: publicKeyPem, fingerprint });
+  socket.emit('data', Buffer.from(JSON.stringify(handshake) + '\n'));
+  assert.equal(candidates, 0);
+  assert.deepEqual(socket.replies, []);
+});
+
+test('t711: a late confirm after close cannot call or re-emit disclosure', () => {
+  const { gateway, accepted } = loadGateway();
+  let confirms = 0;
+  let disclosures = 0;
+  const running = gateway.startPairingServer({
+    port: 53318,
+    buildOwnHandshake: () => ({ team_id: 'self', pubkey: publicKeyPem, fingerprint }),
+    sign: signer, onCandidate() {}, onConfirm: () => { confirms += 1; },
+    ownConfirmIfReady: () => { disclosures += 1; return null; }
+  });
+  const socket = new FakeSocket();
+  accepted(socket);
+  running.close();
+  socket.emit('data', Buffer.from('{"kind":"confirm"}\n'));
+  assert.equal(confirms, 0);
+  assert.equal(disclosures, 0);
+  assert.deepEqual(socket.replies, []);
+});
+
+test('t711: aborting an outbound handshake destroys it and ignores a late reply', async () => {
+  const { gateway, outbound } = loadGateway();
+  const controller = new AbortController();
+  const own = gateway.signHandshake(signer, { team_id: 'self', pubkey: publicKeyPem, fingerprint });
+  const pending = gateway.requestHandshake('fixture', 53318, own, controller.signal);
+  const socket = outbound();
+  controller.abort();
+  await assert.rejects(pending, /aborted/);
+  assert.equal(socket.destroyed, true);
+  socket.emit('end');
+});
+
+test('t711: index invalidates generation before teardown and rechecks async continuations', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  const stop = source.slice(source.indexOf('function stopTeamLink'), source.indexOf('function teamsSnapshot'));
+  assert.ok(stop.indexOf('teamLinkGeneration += 1') < stop.indexOf('teamPairingServer?.close()'));
+  assert.match(source, /requestHandshake\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
+  assert.match(source, /requestPairingConfirm\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
+  assert.match(source, /ownConfirmIfReady:[\s\S]+if \(!layerIsCurrent\(\)\) return null/);
+});

@@ -136,13 +136,18 @@ export type PendingReply = PairingConfirmRecord | { kind: 'pending' };
  *  PairingConfirm. Anything malformed, oversize, or badly signed gets the socket destroyed with
  *  no reply — refuse, don't explain. */
 export function startPairingServer(deps: PairingServerDeps): { server: Server; close(): void } {
+  let closed = false;
+  const sockets = new Set<Socket>();
   const server = createServer((socket: Socket) => {
+    if (closed) { socket.destroy(); return; }
+    sockets.add(socket);
     let buf = '';
     let done = false;
     const finish = () => { if (!done) { done = true; socket.destroy(); } };
     socket.setTimeout(10_000, finish);
+    socket.on('close', () => sockets.delete(socket));
     socket.on('data', (chunk) => {
-      if (done) return;
+      if (done || closed) { finish(); return; }
       buf += chunk.toString('utf8');
       if (buf.length > MAX_FRAME_BYTES) { finish(); return; }
       const nl = buf.indexOf('\n');
@@ -156,9 +161,12 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
       if ((parsed as { kind?: unknown }).kind === 'confirm') {
         const record = parsed as PairingConfirmRecord;
         if (!verifyPairingConfirm(record)) { finish(); return; }
+        if (closed) { finish(); return; }
         done = true;
         deps.onConfirm(record, remoteAddress);
+        if (closed) { socket.destroy(); return; }
         const ownReady = deps.ownConfirmIfReady(record.team_id);
+        if (closed) { socket.destroy(); return; }
         const reply: PendingReply = ownReady ?? { kind: 'pending' };
         socket.end(JSON.stringify(reply) + '\n');
         return;
@@ -166,26 +174,40 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
 
       const handshake = parsed as PairingHandshake;
       if (!verifyHandshake(handshake)) { finish(); return; }
+      if (closed) { finish(); return; }
       done = true;
       deps.onCandidate(handshake, remoteAddress);
+      if (closed) { socket.destroy(); return; }
       const reply = signHandshake(deps.sign, deps.buildOwnHandshake());
+      if (closed) { socket.destroy(); return; }
       socket.end(JSON.stringify(reply) + '\n');
     });
     socket.on('error', () => { /* a dropped/reset connection mid-handshake is not an app error */ });
   });
   server.on('error', (e) => console.error('[teamlink] pairing server error:', e));
   server.listen(deps.port, deps.bindHost);
-  return { server, close: () => server.close() };
+  return { server, close: () => {
+    if (closed) return;
+    closed = true;
+    for (const socket of sockets) socket.destroy();
+    sockets.clear();
+    server.close();
+  } };
 }
 
 /** Client half of the handshake: connect, send our signed handshake, read the peer's signed
  *  reply, verify it, and hand it back. Discloses and learns nothing beyond team_id/pubkey/
  *  fingerprint on either side — the same information both parties already had from discovery. */
-export function requestHandshake(host: string, port: number, own: PairingHandshake): Promise<PairingHandshake> {
+export function requestHandshake(host: string, port: number, own: PairingHandshake, signal?: AbortSignal): Promise<PairingHandshake> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error('handshake request aborted')); return; }
     const socket = connect(port, host, () => {
+      if (signal?.aborted) { socket.destroy(); return; }
       socket.end(JSON.stringify(own) + '\n');
     });
+    const abort = () => { socket.destroy(); reject(new Error('handshake request aborted')); };
+    signal?.addEventListener('abort', abort, { once: true });
+    socket.on('close', () => signal?.removeEventListener('abort', abort));
     let buf = '';
     socket.setTimeout(10_000, () => { socket.destroy(); reject(new Error('handshake request timed out')); });
     socket.on('data', (chunk) => {
@@ -212,11 +234,16 @@ export function requestHandshake(host: string, port: number, own: PairingHandsha
  *  (if THEIR operator had already confirmed too) or `{kind:'pending'}` (they haven't yet; the
  *  caller keeps `own` around and this same request can be retried later, e.g. on the next
  *  announce-driven retry tick, without re-asking the operator to confirm again). */
-export function requestPairingConfirm(host: string, port: number, own: PairingConfirmRecord): Promise<PendingReply> {
+export function requestPairingConfirm(host: string, port: number, own: PairingConfirmRecord, signal?: AbortSignal): Promise<PendingReply> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error('confirm request aborted')); return; }
     const socket = connect(port, host, () => {
+      if (signal?.aborted) { socket.destroy(); return; }
       socket.end(JSON.stringify(own) + '\n');
     });
+    const abort = () => { socket.destroy(); reject(new Error('confirm request aborted')); };
+    signal?.addEventListener('abort', abort, { once: true });
+    socket.on('close', () => signal?.removeEventListener('abort', abort));
     let buf = '';
     socket.setTimeout(10_000, () => { socket.destroy(); reject(new Error('confirm request timed out')); });
     socket.on('data', (chunk) => {
