@@ -4707,18 +4707,25 @@ function stopTeamLink(): void {
 function teamsSnapshot(): TeamsSnapshot {
   if (!teamLink || !teamPairing) return { enabled: false };
   const self = teamLink.ensureSelf();
+  // Discovery is intentionally stateless with respect to the trust store, so a
+  // paired team can announce again after pairing or after this layer restarts.
+  // Reconcile at the single snapshot boundary used by every renderer: identity
+  // is the pinned team_id, never its mutable display name or network address.
+  const peers = teamLink.listPeers();
   return {
     enabled: true,
     self: { team_id: self.team_id, codename: teamLink.currentCodename(), team_name: self.team_name, fingerprint: self.fingerprint, host_name: self.host_name },
     // Narrow views only (src/shared/teamsIpc.ts's own header explains why): a candidate/pending
     // row NEVER crosses this boundary carrying more than the pre-trust announce already has, and
     // `hasPeerRecord` is a boolean, never the peer's actual disclosed fields.
-    candidates: teamPairing.listCandidates().map((c) => ({ team_id: c.team_id, codename: c.codename, os: c.os, fingerprint: c.fingerprint })),
+    candidates: teamPairing.listCandidates()
+      .filter((c) => !peers[c.team_id])
+      .map((c) => ({ team_id: c.team_id, codename: c.codename, os: c.os, fingerprint: c.fingerprint })),
     pending: teamPairing.listPending().map((p) => ({
       team_id: p.team_id, fingerprint: p.fingerprint, codename: p.codename, os: p.os,
       confirmedByMe: p.confirmedByMe, hasPeerRecord: !!p.peerRecord
     })),
-    peers: Object.values(teamLink.listPeers()).map((p: TeamRecord) => ({
+    peers: Object.values(peers).map((p: TeamRecord) => ({
       team_id: p.team_id, team_name: p.team_name, codename: p.codename, host_name: p.host_name,
       fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen
     }))
