@@ -455,7 +455,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     hookBridge: 'agy', // installAgyHooks() → ~/.gemini/.../hooks.json (translating shim)
     // `true` is right — mail does reach an agy worker — but NOT by the mechanism
     // this used to name. It said "via the agy-hook bridge (Stop→drain)". Measured
-    // in t-429: `drainForStop` (hive.ts:1118) has ZERO callers — one mention in
+    // in t-429: `drainForStop` (hive.ts:1812) has ZERO callers — one mention in
     // the whole tree with comments stripped, its own definition — and hooks.ts:220
     // answers Stop and SubagentStop with `{}` on both paths. No hook returns a
     // continuation for any provider.
@@ -524,7 +524,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // semantics as codex's hooks". Both halves were wrong, and in the same way.
     // Measured (t-429): the plugin posts `{hook_event_name:'Stop'}` on session.idle
     // (hive.ts, OPENCODE_PLUGIN), that lands on hooks.ts:220, and that arm returns
-    // `{}` — `drainForStop` (hive.ts:1118) has ZERO callers anywhere. So it is not
+    // `{}` — `drainForStop` (hive.ts:1812) has ZERO callers in src/. So it is not
     // the same semantics as codex's hooks, and codex's hooks do not have those
     // semantics either: the continuation was removed for everyone, on purpose.
     // What the Stop post really buys is status → idle, which arms the renderer's
@@ -586,7 +586,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // then drains the inbox. Measured (t-429): the sidecar emits
     // `{hook_event_name:'Stop'}` (hive.ts:3295, PROXY_BRIDGE_SHIM) into the same
     // socket every other bridge uses, hooks.ts:220 answers it with `{}`, and
-    // `drainForStop` (hive.ts:1118) has ZERO callers. The synthetic Stop earns
+    // `drainForStop` (hive.ts:1812) has ZERO callers. The synthetic Stop earns
     // status → idle, and idle is what arms the renderer's guarded inbox-wake —
     // which is how mail actually arrives. Worth keeping and worth naming right:
     // a CLI with no turn-end event gets one, and that is the whole point.

@@ -1800,6 +1800,14 @@ export class HiveManager {
    * Drain an agent's inbox for the Stop hook. Returns whether to block-to-continue
    * and the message text to feed back. Uses the per-agent cursor so a message is
    * surfaced exactly once (no infinite loop).
+   *
+   * t-684: NOT WIRED. Nothing in src/ calls this — the Stop hook that would have called it
+   * was never built. It is UNFINISHED, not dead, and the distinction decides the repair:
+   * `test/hive-windows-prompt.test.cjs:102` calls it and pins real behaviour (block===true,
+   * and `reason` carrying native-separator inbox paths). Deleting it would delete a tested
+   * mechanism, so the dead-code answer is the wrong one here. Whoever wires the Stop hook
+   * gets a drain that already works and is already pinned; until then this docstring is the
+   * only thing that says so, because the signature reads exactly like a live method.
    */
   drainForStop(agentId: string): { block: boolean; reason?: string } {
     const dir = this.agentDir(agentId);
@@ -4756,7 +4764,7 @@ process.stdin.on('end', () => {
  *
  * WHAT THIS SHIM ACTUALLY BUYS US TODAY - do not overstate it. In THIS tree the
  * Stop path never blocks: HookServer's Stop/SubagentStop handler returns `{}`
- * unconditionally (hooks.ts:220-230) and `drainForStop` (hive.ts:1330) has ZERO
+ * unconditionally (hooks.ts:220-230) and `drainForStop` (hive.ts:1812) has ZERO
  * callers - upstream deliberately removed the Stop-time drain. So:
  *   - Mail delivery rides ENTIRELY on the renderer nudge + pty-quiescence path.
  *     The `decision:'block'` and `continue:false` branches below have no producer

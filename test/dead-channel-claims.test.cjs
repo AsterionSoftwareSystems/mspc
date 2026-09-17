@@ -87,6 +87,19 @@ test('the dead receiver itself is KEPT — this is about the comment, not a dele
 });
 
 /** Call sites of a name, comments stripped, excluding its own definition line. */
+/** Like sources(), but with comments INTACT: the t-684 pin reads prose, not code. */
+function sourcesRaw() {
+  const out = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) walk(rel);
+      else if (/\.(ts|tsx)$/.test(e.name)) out.push([rel, fs.readFileSync(path.join(root, rel), 'utf8')]);
+    }
+  })('src');
+  return out;
+}
+
 function callersOf(name) {
   const re = new RegExp(`\\b${name}\\s*\\(`);
   const decl = new RegExp(`(function|private|public|async)\\s+${name}\\s*\\(|\\b${name}\\s*\\([^)]*\\)\\s*:`);
@@ -114,6 +127,28 @@ test('drainForStop has NO callers — the whole Stop→drain family of claims re
 
   assert.deepEqual(callersOf('drainForStop'), [],
     'drainForStop is wired again — the preset comments saying Stop→drain is gone must change with it');
+});
+
+test('t-684: every prose reference that cites drainForStop BY LINE points at the real line', () => {
+  // The defect this replaces, found by measuring instead of trusting: four comments cited
+  // `hive.ts:1118` (x3) and `hive.ts:1330` (x1) for a function that was at 1804. A line number
+  // in prose is a fact about the TREE, so every edit above it invalidates it SILENTLY - nothing
+  // read those numbers, so nothing could notice. They did not drift by neglect either: this very
+  // card re-staled all four inside its own commit, by adding eleven docstring lines ABOVE the
+  // definition and moving it 1804 -> 1812. Corrected numbers are not a fix; a number nothing
+  // checks rots again on the next edit. This is the check.
+  const hive = fs.readFileSync(path.join(root, 'src/main/hive.ts'), 'utf8').split('\n');
+  const cited = [];
+  for (const [rel, code] of sourcesRaw()) {
+    for (const m of code.matchAll(/\bdrainForStop\b[^\n]*?\bhive\.ts:(\d+)/g)) cited.push([rel, Number(m[1])]);
+  }
+  // POSITIVE CONTROL: an all-pass is only a measurement if the scan found citations at all.
+  assert.ok(cited.length >= 4,
+    `the scanner found ${cited.length} line citations of drainForStop; it used to find 4, so it is measuring its own blindness`);
+  for (const [rel, line] of cited) {
+    assert.match(hive[line - 1] || '', /drainForStop\s*\(/,
+      `${rel} cites hive.ts:${line} for drainForStop, but that line is: ${JSON.stringify(hive[line - 1] || '<past end of file>')}`);
+  }
 });
 
 /** A HookServer wired with the smallest collaborators its own constructor
