@@ -1,13 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { whenVisible } from '@/hooks/whenVisible';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { useRtl } from '@/i18n/useDirection';
-
-// Derive the message shape from the preload-exposed API so the renderer never
-// reaches across project boundaries for a type (window.cth is globally typed).
-type HiveMessage = Awaited<ReturnType<Window['cth']['hiveInbox']>>[number];
+import { groupThreads, orderOf, stableThreadOrder, type HiveMessage } from './threadsOrder';
 
 /**
  * Human-readable threaded view of an agent's hive inbox. Groups messages by
@@ -18,35 +15,10 @@ export interface ThreadsPanelProps {
   agentId: string;
 }
 
-interface Thread {
-  conversation: string;
-  subject: string;
-  messages: HiveMessage[];
-}
-
 const ACT_COLOR: Record<string, string> = {
   request: 'var(--cth-peach)', inform: 'var(--cth-sky)', propose: 'var(--cth-lilac)',
   query: 'var(--cth-lemon)', agree: 'var(--cth-mint)', refuse: 'var(--cth-coral)', done: 'var(--cth-mint)'
 };
-
-function groupThreads(msgs: HiveMessage[], noSubject: string): Thread[] {
-  const by = new Map<string, HiveMessage[]>();
-  for (const m of msgs) {
-    const arr = by.get(m.conversation) ?? [];
-    arr.push(m);
-    by.set(m.conversation, arr);
-  }
-  return [...by.entries()]
-    .map(([conversation, list]) => {
-      const sorted = [...list].sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
-      return { conversation, subject: sorted[0]?.subject || noSubject, messages: sorted };
-    })
-    .sort((a, b) => {
-      const la = a.messages[a.messages.length - 1].created_at;
-      const lb = b.messages[b.messages.length - 1].created_at;
-      return la < lb ? 1 : -1; // newest activity first
-    });
-}
 
 export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
   const { t } = useTranslation();
@@ -55,6 +27,10 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
   const [openThreads, setOpenThreads] = useState<Record<string, boolean>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // t-669 fix (2): once a conversation has been rendered, its position is
+  // frozen (see threadsOrder.ts) — this ref carries that position across
+  // polls without forcing a re-render just to remember it.
+  const previousOrderRef = useRef<string[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -69,7 +45,18 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
     return () => { alive = false; clearInterval(timer); };
   }, [agentId]);
 
-  const threads = useMemo(() => groupThreads(messages, t('threads.noSubject')), [messages, t]);
+  // Switching agents starts a fresh thread order — nothing from a different
+  // agent's inbox should pin a position here.
+  useEffect(() => {
+    previousOrderRef.current = [];
+  }, [agentId]);
+
+  const threads = useMemo(() => {
+    const fresh = groupThreads(messages, t('threads.noSubject'));
+    const stabilized = stableThreadOrder(fresh, previousOrderRef.current);
+    previousOrderRef.current = orderOf(stabilized);
+    return stabilized;
+  }, [messages, t]);
 
   const sendReply = async (last: HiveMessage) => {
     const body = (drafts[last.conversation] ?? '').trim();
