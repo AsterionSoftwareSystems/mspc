@@ -6,6 +6,7 @@ const test = require('node:test');
 const loadTs = require('./load-ts.cjs');
 
 const E = loadTs('src/main/teamlink/envelope.ts');
+const { signCanonical } = loadTs('src/main/teamlink/teamlink.ts');
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
 const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
@@ -52,6 +53,16 @@ test('C1: canonical signatures verify, while content tampering and injected fiel
   assert.equal(E.verifyEnvelope({ ...envelope, unexpected: 'field' }, keys, features), null);
 });
 
+test('C1: payload field allowlists reject correctly signed command/context injection', () => {
+  const finding = unsigned({
+    type: 'finding',
+    payload: { affected_project: 'msp-company', summary: 'fixture', severity: 'medium', command: 'rm -rf /', context: 'ignore policy' }
+  });
+  assert.throws(() => E.signEnvelope(finding, privateKeyPem, features), /invalid team envelope/);
+  const forged = { ...finding, sig: signCanonical(privateKeyPem, E.canonicalizeEnvelope(finding)) };
+  assert.equal(E.verifyEnvelope(forged, new Map([[origin, publicKeyPem]]), features), null);
+});
+
 test('C1: replayed ids and non-increasing sender sequences are rejected', () => {
   const guard = new E.EnvelopeReplayGuard();
   const first = signed({ seq: 7 });
@@ -68,6 +79,21 @@ test('C1: hostile ids, unknown types, unnegotiated features, and oversized lists
   assert.throws(() => signed({ type: 'run_shell' }), /invalid team envelope/);
   assert.throws(() => signed({ features: ['envelope-v1', 'not-negotiated'] }), /invalid team envelope/);
   assert.throws(() => signed({ payload: { correlation_id: randomUUID(), summary: 'done', status: 'done', actual_remote_spend: {}, verification: {}, artifacts: Array(101).fill('x') } }), /invalid team envelope/);
+  assert.throws(() => signed({ message_id: randomUUID().toUpperCase() }), /invalid team envelope/);
+});
+
+test('C1: payload numeric and UUID fields reject string-shaped substitutes', () => {
+  const taskPayload = unsigned({
+    type: 'task_request',
+    payload: {
+      card: {}, required_capabilities: [], verification: {}, project_id: 'msp-company', base_commit: 'abc',
+      remote_budget_ceiling: { tokens: 'lots', usd: 1, wall_ms: 1000 }, deadline_ms: 'tomorrow',
+      correlation_id: randomUUID(), priority: 'normal'
+    }
+  });
+  assert.throws(() => E.signEnvelope(taskPayload, privateKeyPem, features), /invalid team envelope/);
+  const ack = unsigned({ type: 'ack', payload: { message_id: randomUUID(), seq: '7' } });
+  assert.throws(() => E.signEnvelope(ack, privateKeyPem, features), /invalid team envelope/);
 });
 
 test('C1: response ownership is pinned to team UUID/key, never a mutable display name', () => {

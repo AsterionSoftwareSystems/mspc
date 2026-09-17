@@ -14,14 +14,16 @@ export const ENVELOPE_TYPES = [
 export type EnvelopeType = typeof ENVELOPE_TYPES[number];
 
 const TYPE_SET = new Set<string>(ENVELOPE_TYPES);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Lowercase is canonical on the wire. Accepting multiple spellings would make
+// the replay key disagree with UUID identity even though UUIDs are case-blind.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const FEATURE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 const PAYLOAD_KEYS: Record<EnvelopeType, readonly string[]> = {
   task_request: ['card', 'required_capabilities', 'verification', 'project_id', 'base_commit', 'remote_budget_ceiling', 'deadline_ms', 'correlation_id', 'priority'],
   task_response: ['correlation_id', 'summary', 'status', 'actual_remote_spend', 'verification', 'artifacts'],
-  finding: ['summary', 'severity', 'repro', 'evidence_refs'],
+  finding: ['affected_project', 'summary', 'severity', 'repro', 'evidence_refs'],
   audit_request: ['objective', 'scope', 'acceptance_criteria'],
   audit_result: ['summary', 'outcome', 'evidence_refs'],
   dependency_notice: ['dependency_id', 'status', 'summary'],
@@ -81,6 +83,68 @@ function safeValue(value: unknown, depth = 0): boolean {
   return Object.keys(object).length <= MAX_LIST_ITEMS && Object.values(object).every((entry) => safeValue(entry, depth + 1));
 }
 
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function text(value: unknown): value is string {
+  return typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= MAX_STRING_BYTES;
+}
+
+function textList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= MAX_LIST_ITEMS && value.every(text);
+}
+
+function count(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+function amount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function uuid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
+
+/** Structural value contract for every field whose downstream consumer depends on a type.
+ *  Deeper policy/semantic checks (base ancestry, budgets available, deadlines still live) are
+ *  CLASSIFY/POLICY work in C3+, but malformed signed data never crosses this C1 boundary. */
+function validPayload(type: EnvelopeType, payload: Record<string, unknown>): boolean {
+  const spend = (value: unknown) => {
+    const v = record(value);
+    return !!v && ['tokens', 'usd', 'wall_ms'].every((key) => amount(v[key]));
+  };
+  switch (type) {
+    case 'task_request': {
+      const ceiling = record(payload.remote_budget_ceiling);
+      return !!record(payload.card) && textList(payload.required_capabilities) && !!record(payload.verification)
+        && text(payload.project_id) && text(payload.base_commit)
+        && !!ceiling && ['tokens', 'usd', 'wall_ms'].every((key) => amount(ceiling[key]))
+        && count(payload.deadline_ms) && uuid(payload.correlation_id) && text(payload.priority);
+    }
+    case 'task_response':
+      return uuid(payload.correlation_id) && text(payload.summary)
+        && ['done', 'failed', 'partial'].includes(String(payload.status))
+        && spend(payload.actual_remote_spend) && !!record(payload.verification) && textList(payload.artifacts);
+    case 'finding':
+      return (payload.affected_project === undefined || text(payload.affected_project))
+        && text(payload.summary) && text(payload.severity)
+        && (payload.repro === undefined || text(payload.repro))
+        && (payload.evidence_refs === undefined || textList(payload.evidence_refs));
+    case 'audit_request': return text(payload.objective) && safeValue(payload.scope) && safeValue(payload.acceptance_criteria);
+    case 'audit_result': return text(payload.summary) && text(payload.outcome) && textList(payload.evidence_refs);
+    case 'dependency_notice': return text(payload.dependency_id) && text(payload.status) && text(payload.summary);
+    case 'code_change_notice': return text(payload.summary) && text(payload.project_id) && text(payload.base_commit) && text(payload.candidate_commit);
+    case 'artifact_offer': return uuid(payload.transfer_id) && text(payload.content_type) && text(payload.project_id) && text(payload.digest) && count(payload.size) && count(payload.ttl_ms);
+    case 'artifact_request': return uuid(payload.transfer_id);
+    case 'autoreturn': return uuid(payload.finding_id) && text(payload.summary) && count(payload.generation) && textList(payload.evidence_refs);
+    case 'status': return count(payload.snapshot_seq) && count(payload.measured_at) && !!record(payload.inventory) && Array.isArray(payload.projects);
+    case 'heartbeat': return text(payload.status);
+    case 'cancellation': return uuid(payload.correlation_id) && text(payload.reason);
+    case 'ack': return uuid(payload.message_id) && count(payload.seq);
+    case 'bounce': return uuid(payload.message_id) && text(payload.reason);
+  }
+}
+
 function canonicalValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalValue);
   if (value && typeof value === 'object') {
@@ -116,7 +180,7 @@ export function validateUnsignedEnvelope(value: unknown, negotiatedFeatures: Rea
 
   if (!e.payload || typeof e.payload !== 'object' || Array.isArray(e.payload)) return false;
   const payload = e.payload as Record<string, unknown>;
-  if (!exactKeys(payload, PAYLOAD_KEYS[e.type as EnvelopeType]) || !safeValue(payload)) return false;
+  if (!exactKeys(payload, PAYLOAD_KEYS[e.type as EnvelopeType]) || !safeValue(payload) || !validPayload(e.type as EnvelopeType, payload)) return false;
   return Buffer.byteLength(JSON.stringify(value), 'utf8') <= MAX_ENVELOPE_BYTES;
 }
 
@@ -139,6 +203,10 @@ export function verifyEnvelope(value: unknown, pinnedKeys: ReadonlyMap<string, s
   return signed as unknown as TeamEnvelope;
 }
 
+/** In-memory C1 primitive only. C2 MUST allocate `seq` from persistent monotonic per-sender
+ *  state and drain each peer queue in ascending sequence order; it must also persist the seen
+ *  `(origin_team,message_id)` set. Without those three C2 guarantees this strict replay guard
+ *  must not be wired into delivery, because an emitter restart at seq=1 would freeze a channel. */
 export class EnvelopeReplayGuard {
   private readonly seen = new Set<string>();
   private readonly lastSeq = new Map<string, number>();
