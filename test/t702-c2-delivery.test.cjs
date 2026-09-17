@@ -151,3 +151,58 @@ test('C2: state swaps atomically and runtime state is gitignored in its own dire
   assert.equal(recovered.snapshot().nextSeq, 1);
   assert.equal(fs.readdirSync(dir).some((name) => name === 'delivery-state.json.corrupt-456'), true);
 });
+
+test('C2: startup removes a crash-orphaned writer temp before future saves', (t) => {
+  const root = tempRoot(t);
+  const dir = path.join(root, 'team');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'delivery-state.json.tmp-999999'), '{incomplete', 'utf8');
+
+  const store = new D.TeamDeliveryStore(root, () => 0);
+  assert.equal(store.nextSequence(), 1);
+  assert.equal(fs.readdirSync(dir).some((name) => name.startsWith('delivery-state.json.tmp-')), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'delivery-state.json'), 'utf8')).nextSeq, 2);
+});
+
+test('C2: a reentrant drain never resends an in-flight FIFO head', async (t) => {
+  const root = tempRoot(t);
+  const store = new D.TeamDeliveryStore(root, () => 0);
+  store.enqueue(envelope(store.nextSequence()));
+  store.enqueue(envelope(store.nextSequence()));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let sends = 0;
+  const first = store.drainPeer(peer, true, async () => {
+    sends += 1;
+    await held;
+    return { kind: 'acked' };
+  });
+  await Promise.resolve();
+  assert.equal(store.snapshot().outbox[0].status, 'sending');
+  await store.drainPeer(peer, true, async () => { sends += 1; return { kind: 'acked' }; });
+  assert.equal(sends, 1, 'second drain must neither resend the head nor overtake it with the tail');
+  release();
+  await first;
+  assert.equal(store.snapshot().outbox[0].status, 'acked');
+});
+
+test('C2: restart repairs a crash-mid-send item for same-envelope retry', async (t) => {
+  const root = tempRoot(t);
+  let store = new D.TeamDeliveryStore(root, () => 10);
+  const message = envelope(store.nextSequence());
+  store.enqueue(message);
+  const statePath = path.join(root, 'team', 'delivery-state.json');
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  state.outbox[0].status = 'sending';
+  state.outbox[0].attempts = 1;
+  fs.writeFileSync(statePath, JSON.stringify(state), 'utf8');
+
+  store = new D.TeamDeliveryStore(root, () => 20);
+  const repaired = store.snapshot().outbox[0];
+  assert.equal(repaired.status, 'queued');
+  assert.equal(repaired.nextAttemptAt, 20);
+  let retriedId;
+  await store.drainPeer(peer, true, async (wire) => { retriedId = wire.message_id; return { kind: 'acked' }; });
+  assert.equal(retriedId, message.message_id);
+  assert.equal(store.snapshot().outbox[0].status, 'acked');
+});

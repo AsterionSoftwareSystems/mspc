@@ -3,7 +3,7 @@
  * renderer imports. A later wiring card supplies connectivity and calls drainPeer; this module
  * owns the crash/restart contract before any transport is activated.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TeamEnvelope } from './envelope';
 
@@ -53,6 +53,11 @@ export class TeamDeliveryStore {
     mkdirSync(this.dir, { recursive: true });
     const ignore = join(this.dir, '.gitignore');
     if (!existsSync(ignore)) writeFileSync(ignore, '*\n!.gitignore\n', 'utf8');
+    // A crash before the atomic rename can leave an incomplete writer temp behind. It is never a
+    // valid recovery source, and must not poison every later successful save.
+    for (const name of readdirSync(this.dir)) {
+      if (name.startsWith('delivery-state.json.tmp-')) unlinkSync(join(this.dir, name));
+    }
     this.state = this.read();
     // A process can die after persisting `sending` but before receiving/persisting the ack.
     // Restore it as the SAME queued envelope; receiver-side durable dedupe absorbs a resend.
@@ -120,8 +125,14 @@ export class TeamDeliveryStore {
   /** Drain strictly by sender sequence. One unacked head blocks later items for that peer. */
   async drainPeer(peerId: string, online: boolean, send: (envelope: TeamEnvelope) => Promise<SendResult>): Promise<void> {
     if (this.state.stopped) return;
+    // Another drain owns this peer's FIFO head. Returning for the whole peer also prevents a
+    // reentrant drain from skipping that head and sending a queued tail item out of order.
+    if (this.state.outbox.some((item) => item.peerId === peerId && item.status === 'sending')) return;
     const queue = this.state.outbox
-      .filter((item) => item.peerId === peerId && !TERMINAL.has(item.status))
+      // `sending` means another drain currently owns this head. Restart repair above converts only
+      // crash-orphaned sends back to queued, so admitting sending here would duplicate an in-flight
+      // transmission and burn the retry ladder twice.
+      .filter((item) => item.peerId === peerId && item.status !== 'sending' && !TERMINAL.has(item.status))
       .sort((a, b) => a.envelope.seq - b.envelope.seq);
     for (const item of queue) {
       if (!online) {
