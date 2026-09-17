@@ -25,6 +25,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { makeReplaceOnce } = require('./replace-once.cjs'); // t-681: the shared reconstruction guard
 
 const root = path.join(__dirname, '..');
 function read(rel) { return fs.readFileSync(path.join(root, rel), 'utf8'); }
@@ -137,6 +138,21 @@ test('t517b (contract changed by t-566 S1): TasksKanban() reads skin ONCE, only 
 
 const PRE_T517B_SHA256 = 'f9b197232b8422b272772bf3ef8126e9a1d329f330b2440554d47ea25672e86a';
 
+/**
+ * t-681 (THIRD consumer of test/replace-once.cjs, after t532's strip() and t517a's
+ * reconstructPreT517a()): every verbatim replacement below matches a block of TasksKanban.tsx BY
+ * LITERAL TEXT, and a String.replace whose literal stops matching is a SILENT NO-OP - the
+ * reconstruction drifts and the only symptom is the sha mismatch at the bottom of this file,
+ * pointing nowhere.
+ *
+ * THE LABEL BELOW IS LOAD-BEARING, not a caption. With three harnesses sharing one implementation,
+ * `where` is the only thing that says WHICH reconstruction drifted - and the only witness to a wrong
+ * label is one of the OTHER consumers, because a collapse onto this file's own label is invisible to
+ * this file. That is why the module's contract requires a new consumer to add its label AND its half
+ * of the teeth test in the SAME change, and why the teeth test at the bottom asserts both halves.
+ */
+const replaceOnce = makeReplaceOnce('t-517b reconstructPreT517b()');
+
 function reconstructPreT517b(source) {
   let s = source;
 
@@ -170,7 +186,7 @@ function reconstructPreT517b(source) {
     assert.ok(start !== -1 && end !== -1 && start < end, 'R2 markers must be found');
     s = s.slice(0, start) + s.slice(end);
   }
-  s = s.replace(
+  s = replaceOnce(s, 
     '  // filters that happen to agree today. Fed the FILTERED set, so a chip\'s\n' +
     '  // per-column counters and empty-states move together with its cards.\n' +
     '  const counts = taskCounts(visibleTasks);',
@@ -187,7 +203,7 @@ function reconstructPreT517b(source) {
   }
 
   // R4: cards reverts to reading the raw ledger.
-  s = s.replace(
+  s = replaceOnce(s, 
     '          const cards = visibleTasks.filter((t) => t.status === col.key);',
     '          const cards = tasks.filter((t) => t.status === col.key);'
   );
@@ -209,17 +225,36 @@ function reconstructPreT517b(source) {
     "  const skin = useAppSkin(); // t-566 S1: Pro swaps the toolbar + chip row for one header row\n",
     "      {skin !== 'professional' && (<>\n"
   ]) {
-    assert.ok(s.includes(line), `R6 line must be found: ${line.trim()}`);
-    s = s.replace(line, '');
+    // t-681: the `assert.ok(s.includes(line))` that used to sit here checked PRESENCE but not
+    // COUNT - a line appearing twice passed it, and .replace then silently changed only the first.
+    // replaceOnce subsumes it: it throws on 0 matches AND on 2+, and names the literal either way.
+    s = replaceOnce(s, line, '');
   }
 
   // R7 (t-566 S2): the Pro board's import and the Office columns' wrapper closing.
-  s = s.replace("import { TasksBoardPro, TasksListPro, TasksCardsPro } from './TasksBoardPro';\n", ''); // t-566 S4: + List/Cards
-  s = s.replace("import { readTasksView, writeTasksView, browserStorage, type TasksView } from './tasksView';\n", ''); // t-566 S4
-  s = s.replace("        })}\n      </div>\n      </>)}\n    </div>\n  );\n}\n", "        })}\n      </div>\n    </div>\n  );\n}\n");
+  s = replaceOnce(s, "import { TasksBoardPro, TasksListPro, TasksCardsPro } from './TasksBoardPro';\n", ''); // t-566 S4: + List/Cards
+  s = replaceOnce(s, "import { readTasksView, writeTasksView, browserStorage, type TasksView } from './tasksView';\n", ''); // t-566 S4
+  s = replaceOnce(s, "        })}\n      </div>\n      </>)}\n    </div>\n  );\n}\n", "        })}\n      </div>\n    </div>\n  );\n}\n");
 
   return s;
 }
+
+test('t-681: reconstructPreT517b() cannot drift silently - a literal that stops matching THROWS, and the throw names THIS harness', () => {
+  // The third half of a three-way pin. The guard itself is proven both ways (0 matches and 2+), and
+  // then the part that only a SECOND consumer could ever test: the message must name THIS harness and
+  // neither of the other two. Measured on t-660/t-661: collapsing every consumer onto one label is
+  // INVISIBLE to the file wearing that label - the only witness is another consumer - so each file
+  // carries its own half or the seam is open again.
+  assert.equal(replaceOnce('abc', 'b', 'B'), 'aBc', 'the normal case still replaces');
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), /matched 0 times/, 'a literal that stopped matching is LOUD');
+  assert.throws(() => replaceOnce('aa', 'a', 'x'), /matched 2 times/, 'an ambiguous literal is LOUD too - the case the old presence-only assert let through');
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), /newest undo must come first/, 'and it says what usually caused it');
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), /t-517b reconstructPreT517b\(\)/,
+    'the shared guard says WHICH harness drifted - this one');
+  assert.throws(() => replaceOnce('abc', 'zzz', 'x'), (e) => !/t-532 strip|t-517a/.test(e.message),
+    "and never attributes this file's drift to either of the other two consumers");
+  assert.equal(replaceOnce('a-b', '-', '$&'), 'a$&b', 'the replacement is literal, not a $-pattern (function form)');
+});
 
 test('t517b: stripping every t-517b edit reconstructs HEAD byte-for-byte (Office/chill untouched)', () => {
   const reconstructed = reconstructPreT517b(src);
