@@ -116,7 +116,13 @@ const STUBS = {
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
-  './UpdateBadge': { UpdateBadge: nothing }
+  './UpdateBadge': { UpdateBadge: nothing },
+  // t-704 (landed after this file was written) gave FullscreenTerminal a new LOCAL import.
+  // Every STUBS map that loads that file needs it or the harness dies with
+  // `unstubbed import ./TeamsSidebarSection` — the same line t-704 added to the four
+  // harnesses that existed then. Stubbed to nothing: the rail assertions below are about
+  // the nav SECTIONS, and the Teams section renders outside them.
+  './TeamsSidebarSection': { TeamsSidebarSection: nothing }
 };
 
 function loadTsx(rel) {
