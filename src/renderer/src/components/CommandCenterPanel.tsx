@@ -398,7 +398,13 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
                 sidebar width the old header wrapped its 24-char display-font title
                 onto three lines and "runs the floor" word-per-line under the two
                 wide buttons — everything here is single-line by construction. */}
-            <div style={{ flex: 1, minWidth: 0 }}>
+            {/* t-697: under Pro this row also carries the terminal zoom (and, in fullscreen, its exit), so
+                below ~980px of viewport the column is squeezed past its status pill — measured, the pill
+                PAINTED 20px over the Inbox button (min-width 0 lets the column shrink, but not the pill
+                inside it). Clip the column instead: a clipped status pill is cosmetic, a covered button is
+                not. Office's row carries none of that, and `undefined` is omitted from its markup, so its
+                header stays byte-identical. */}
+            <div style={{ flex: 1, minWidth: 0, overflow: skin === 'professional' ? 'hidden' : undefined }}>
               <div style={{
                 fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)',
                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'

@@ -28,6 +28,11 @@ const CCP_EDITS = [
   false
  ],
  [
+  "                wide buttons \u2014 everything here is single-line by construction. */}\n            <div style={{ flex: 1, minWidth: 0 }}>\n",
+  "                wide buttons \u2014 everything here is single-line by construction. */}\n            {/* t-697: under Pro this row also carries the terminal zoom (and, in fullscreen, its exit), so\n                below ~980px of viewport the column is squeezed past its status pill \u2014 measured, the pill\n                PAINTED 20px over the Inbox button (min-width 0 lets the column shrink, but not the pill\n                inside it). Clip the column instead: a clipped status pill is cosmetic, a covered button is\n                not. Office's row carries none of that, and `undefined` is omitted from its markup, so its\n                header stays byte-identical. */}\n            <div style={{ flex: 1, minWidth: 0, overflow: skin === 'professional' ? 'hidden' : undefined }}>\n",
+  false
+ ],
+ [
   "                  embedded={!fullscreen}\n",
   "                  embedded={!fullscreen}\n                  hideToolbar={skin === 'professional' && fullscreen} // t-697: this page's header row hosts the zoom + exit\n",
   false
