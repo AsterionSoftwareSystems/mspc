@@ -72,6 +72,7 @@ const STUBS = {
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
   './ProPageHeader': PPH_REAL, './AgentChip': { AgentChip: marker('AgentChip') },
+  './feedScrollAnchor': { AT_TOP_THRESHOLD_PX: 4, wasAtTop: () => true, nextFeedScrollTop: () => 0 }, // t-669: pure scroll-anchor math, never invoked under SSR
   '@/scene/office/pickableCast': { drawnCharacterFor: (_theme, a) => a.character },
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },

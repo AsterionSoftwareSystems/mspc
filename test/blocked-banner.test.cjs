@@ -74,6 +74,7 @@ const STUBS = {
   // t-511 stage 2: the Pro tool-tab header chip — office-skin stub above means
   // it's never actually rendered here, but the import is still eager at load time.
   './ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: CommandCenterPanel's new local import
+  './feedScrollAnchor': { AT_TOP_THRESHOLD_PX: 4, wasAtTop: () => true, nextFeedScrollTop: () => 0 }, // t-669: pure scroll-anchor math, never invoked under SSR
   './AgentChip': { AgentChip: nothing },
   '@/scene/office/pickableCast': { drawnCharacterFor: (_theme, a) => a.character },
   './PtyTerminalView': { PtyTerminalView: nothing },
