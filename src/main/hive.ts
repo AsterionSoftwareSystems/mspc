@@ -2078,7 +2078,7 @@ export class HiveManager {
         } else {
           bounced.push(t); // dead dir — the quarantine/no-inbox paths below cannot run; count as bounced so the sender's archive name says so
           this.notifySender(msg, `recipient archived — "${t}" is off the floor and its inbox is gone`, `Your message to ${t} was NOT delivered: the agent is archived (closed tab) and its inbox directory does not exist, so the note could not be preserved anywhere. If you need action, re-send to a live agent or to god.\n\n--- original body ---\n${msg.body}`);
-          senderNotified = true; // a loud truthful bounce exists — the D2a net below must not double-notify
+          senderNotified = true; // t-674 R1 (angela): the bounced.push above ALREADY silences the D2a net (it requires bounced.length === 0) — measured: deleting this line still passes the corner test. This is the SECOND guard, kept for consistency with the t-673 sibling branches (no-inbox, hookless, proxy), where the same line IS the only guard because those paths notify without pushing to bounced.
         }
         continue;
       }
