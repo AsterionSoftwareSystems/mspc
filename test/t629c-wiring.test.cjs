@@ -71,13 +71,18 @@ test('index.ts: startTeamLink checks teams.enabled before ensureSelf/Discovery/s
   const fnEnd = src.indexOf('\nfunction ', fnStart + 1);
   const body = src.slice(fnStart, fnEnd === -1 ? undefined : fnEnd);
 
-  const guardIdx = body.indexOf('if (!teams?.enabled) return;');
-  assert.ok(guardIdx !== -1, 'the enabled guard must be present, worded exactly (a looser check risks a silent gap)');
+  const guardIdx = body.indexOf('if (!teams?.enabled) {');
+  assert.ok(guardIdx !== -1, 'the enabled guard must be an explicit block');
+  const guardEndIdx = body.indexOf('\n  }', guardIdx);
+  const returnIdx = body.indexOf('return;', guardIdx);
+  assert.ok(guardEndIdx !== -1, 'the enabled guard block must close');
+  assert.ok(returnIdx > guardIdx && returnIdx < guardEndIdx,
+    'disabled Teams must return from inside its guard block before any layer side effect');
 
   for (const call of ['ensureSelf(', 'new Discovery(', 'startPairingServer(']) {
     const callIdx = body.indexOf(call);
     assert.ok(callIdx !== -1, `${call} must be called somewhere in startTeamLink`);
-    assert.ok(guardIdx < callIdx, `${call} must come AFTER the enabled guard, not before`);
+    assert.ok(guardEndIdx < callIdx, `${call} must come AFTER the complete enabled guard block, not inside/before it`);
   }
 });
 
