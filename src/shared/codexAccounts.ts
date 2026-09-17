@@ -1,10 +1,14 @@
 // Codex accounts — multi-account for the Codex provider (t-676), the codex
-// counterpart of shared/claudeProfiles.ts (t-480, design t-478).
+// counterpart of shared/claudeProfiles.ts (t-480, design t-478). t-696 adds the
+// app-managed add/remove the Claude block already had (the registry IS the
+// filesystem, so "add" is mkdir of the account dir and "remove" is deleting it
+// — there is still no rename).
 //
 // An account is a DIRECTORY under ~/.codex-accounts/<name>/ with its own
 // `codex login`; ~/.codex stays the default account. The registry IS the
 // filesystem — there is no app-side list of codex accounts: a dir appearing
-// is an account appearing (v1 has no remove/rename; operators manage the dirs).
+// is an account appearing, and (since t-696) a dir the app deleted is an
+// account gone.
 //
 // Same hard doctrine as the Claude model, enforced by construction:
 //  - auth.json is NEVER opened, read, printed or copied by this module. (The
@@ -15,8 +19,14 @@
 //    near this feature are (a) mkdir of an EMPTY 0700 account dir for the CLI
 //    to log into (main/codexAccounts.ts, same move as addClaudeProfile) and
 //    (b) hive.ts symlinking auth.json by path, exactly as it already did for
-//    the global ~/.codex login.
-//  - Nothing here ever deletes or rewrites an account dir.
+//    the global ~/.codex login, and (c) main/codexAccounts.ts rmSync-ing an
+//    account DIR — whole-dir recursive delete on the app's own remove action,
+//    never a file inside it, and never ~/.codex (the default account is refused
+//    before any fs call).
+//  - Nothing here ever reads, rewrites or partially deletes an account dir:
+//    addCodexAccount/removeCodexAccount below are DECISION functions (sanitize
+//    + existsSync probes, codes out) — the mkdir/rmSync mutations live in
+//    main/codexAccounts.ts, the only place a channel handler may act on them.
 //
 // `homeDir` is a parameter with a homedir() default so tests run against
 // synthetic homes; unlike shared/claudeProfiles.ts this module DOES touch the
@@ -154,4 +164,40 @@ export function codexAuthLinkPlan(account: string | undefined | null, homeDir: s
   }
   if (!existsSync(join(resolution.dir, CODEX_AUTH_FILE))) return { action: 'skip' };
   return { action: 'link', src: join(resolution.dir, CODEX_AUTH_FILE) };
+}
+
+/** The t-696 add decision (LOCKED DESIGN 2): may main mkdir this account dir?
+ *  DECISION ONLY — this module never mutates; the handler in
+ *  main/codexAccounts.ts does the mkdir (recursive, mode 0700) when ok. Codes,
+ *  never English sentences: the human text is composed at the user-facing
+ *  consumption point via mainT(). A duplicate is refused BEFORE any write, so
+ *  an existing dir (and whatever the CLI wrote inside it) is never touched. */
+export type CodexAccountAddOutcome =
+  | { ok: true; name: string; dir: string }
+  | { ok: false; code: 'invalid-name' | 'duplicate' };
+
+export function addCodexAccount(raw: unknown, homeDir: string = homedir()): CodexAccountAddOutcome {
+  const name = sanitizeCodexAccountName(raw);
+  if (name === null) return { ok: false, code: 'invalid-name' };
+  const dir = join(codexAccountsRoot(homeDir), name);
+  if (existsSync(dir)) return { ok: false, code: 'duplicate' };
+  return { ok: true, name, dir };
+}
+
+/** The t-696 remove decision (LOCKED DESIGN 3): may main delete this account
+ *  dir? DECISION ONLY — the handler in main/codexAccounts.ts does the
+ *  rmSync(dir, {recursive: true, force: false}) when ok, with a
+ *  dir.startsWith(root + sep) defense-in-depth assert on top of the sanitize
+ *  guarantee. sanitize rejects 'default' (and every traversal), so the global
+ *  ~/.codex can never reach the delete branch. Codes, never English sentences. */
+export type CodexAccountRemoveOutcome =
+  | { ok: true; name: string; dir: string }
+  | { ok: false; code: 'invalid-name' | 'not-found' };
+
+export function removeCodexAccount(raw: unknown, homeDir: string = homedir()): CodexAccountRemoveOutcome {
+  const name = sanitizeCodexAccountName(raw);
+  if (name === null) return { ok: false, code: 'invalid-name' };
+  const dir = join(codexAccountsRoot(homeDir), name);
+  if (!existsSync(dir)) return { ok: false, code: 'not-found' };
+  return { ok: true, name, dir };
 }

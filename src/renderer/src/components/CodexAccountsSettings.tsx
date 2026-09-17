@@ -10,19 +10,32 @@ import type { CodexAccountEntry } from '../../../preload';
 import { useAppSkin } from '@/design/skin';
 
 /**
- * Codex accounts (t-676) — the codex counterpart of ClaudeAccountsSettings
- * (t-480). An account is a DIRECTORY under ~/.codex-accounts/<name>/ holding its
- * own `codex login`; ~/.codex stays the default account. The registry IS the
- * filesystem: there is no "add" here — an account appears when its folder
- * appears (operators manage the dirs; v1 has no remove/rename either). Each row
+ * Codex accounts (t-676; add/remove t-696) — the codex counterpart of
+ * ClaudeAccountsSettings (t-480). An account is a DIRECTORY under
+ * ~/.codex-accounts/<name>/ holding its own `codex login`; ~/.codex stays the
+ * default account. The registry IS the filesystem, so the app-managed add
+ * (t-696) creates the EMPTY 0700 account dir and the remove deletes it
+ * recursively — no folder hand-made on disk, no rename (still v1). Each row
  * shows its login state, probed by file EXISTENCE only (shared/codexAccounts.ts),
  * and a login button that runs the CLI's own `codex login` in an ephemeral PTY
- * with CODEX_HOME pointed at the account dir — the app never sees a token.
+ * with CODEX_HOME pointed at the account dir — the app never sees a token. Add
+ * chains straight into the login, exactly like ClaudeAccountsSettings.
  *
  * Deliberately NOT built here (same discipline as ClaudeAccountsSettings):
- * rename/remove, and any path input. Nothing here forecloses a future card.
+ * rename, and any path input. Nothing here forecloses a future card.
  */
 
+const inputStyle: CSSProperties = {
+  width: '100%',
+  padding: '6px 8px 4px',
+  background: 'var(--cth-paper-100)',
+  border: 'none',
+  fontFamily: 'var(--cth-font-mono)',
+  fontSize: 13,
+  color: 'var(--cth-ink-900)',
+  outline: 'none',
+  borderRadius: 'var(--cth-radius-control)'
+};
 const headStyle: CSSProperties = {
   fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
   color: 'var(--cth-ink-500)', textTransform: 'uppercase', marginBottom: 2
@@ -32,7 +45,16 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
   const { t } = useTranslation();
   const skin = useAppSkin();
   const [accounts, setAccounts] = useState<CodexAccountEntry[] | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // t-696 add: the inline row (no modal — same surface as the rows) where the
+  // operator types a name; the shared sanitizer lowercases it into the slug the
+  // list then shows.
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState('');
+  // t-696 remove: two-click confirm, keyed by account name, same shape as
+  // ClaudeAccountsSettings' pendingRemove.
+  const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   // The account currently mid-login: its ephemeral `codex login` PTY is shown
   // inline until it exits, then this closes itself and the list re-probes.
   const [loginFor, setLoginFor] = useState<{ name: string; ptyId: string } | null>(null);
@@ -76,11 +98,39 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
     setLoginFor({ name, ptyId: res.ptyId });
   };
 
+  // t-696: create the account dir in main (the registry IS the filesystem), then
+  // chain straight into the CLI's own login — the same add→login shape as
+  // ClaudeAccountsSettings.addAccount, and exactly what Nicolás expected.
+  const addAccount = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      const res = await window.cth.codexAccountsAdd(newName);
+      if (!res.ok) { if (res.error) setError(res.error); return; }
+      setAdding(false);
+      setNewName('');
+      await refresh();
+      if (res.name) await startLogin(res.name);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // t-696: delete the account dir recursively in main (the registry IS the
+  // filesystem — remove means the dir is gone; the default account is refused
+  // server-side and never offered a button here).
+  const remove = async (name: string) => {
+    const res = await window.cth.codexAccountsRemove(name);
+    setPendingRemove(null);
+    if (!res.ok) { if (res.error) setError(res.error); return; }
+    await refresh();
+  };
+
   if (!accounts) {
     return <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('common.loading')}</div>;
   }
 
-  const row = (entry: CodexAccountEntry, label: string, extra?: ReactNode) => (
+  const row = (entry: CodexAccountEntry, label: string, extra?: ReactNode, actions?: ReactNode) => (
     <div
       key={entry.name}
       style={{
@@ -95,11 +145,15 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
         <span style={loginBadgeStyle(entry.login)}>{t(`settings.codexAccounts.login.${entry.login}`)}</span>
         {extra}
       </div>
-      {entry.login !== 'logged-in' && (
-        <div>
-          <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(entry.name)}>
-            {t('settings.accounts.login.action')}
-          </PixelButton>
+      {(entry.login !== 'logged-in' || actions) && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {entry.login !== 'logged-in' && (
+            <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(entry.name)}>
+              {t('settings.accounts.login.action')}
+            </PixelButton>
+          )}
+          <div style={{ flex: 1 }} />
+          {actions}
         </div>
       )}
     </div>
@@ -115,9 +169,55 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {accounts.map((entry) => entry.name === 'default'
           ? row(entry, t('settings.codexAccounts.default'),
-              <PlanSelect provider="codex" planKey={planAccountKey('codex')} plans={plans} onChange={onPlanChange} />)
-          : row(entry, entry.name))}
+              <PlanSelect provider="codex" planKey={planAccountKey('codex')} plans={plans} onPlanChange={onPlanChange} />)
+          // t-696: named accounts carry the per-row remove — two-click confirm,
+          // and withheld while that account's login PTY is live (loginFor).
+          : row(entry, entry.name, undefined,
+              loginFor?.name === entry.name ? undefined : (
+                <PixelButton
+                  variant={pendingRemove === entry.name ? 'destructive' : 'ghost'}
+                  size="sm"
+                  onClick={() => (pendingRemove === entry.name ? void remove(entry.name) : setPendingRemove(entry.name))}
+                >
+                  {pendingRemove === entry.name ? t('settings.connections.sure') : t('common.delete')}
+                </PixelButton>
+              ))}
       </div>
+
+      {/* t-696 add: an inline row (not a modal). The sanitizer lowercases the
+          typed name; the refusal errors (invalid / duplicate) render in the
+          shared error span below. A successful add chains into the login. */}
+      {adding ? (
+        <div style={{
+          display: 'flex', flexDirection: 'column', gap: 6,
+          padding: '10px 12px',
+          background: 'var(--cth-cream-100)',
+          boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
+        }}>
+          <input
+            autoFocus
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && newName.trim() && !busy) void addAccount(); }}
+            placeholder={t('settings.codexAccounts.addPrompt')}
+            style={inputStyle}
+          />
+          <div style={{ display: 'flex', gap: 6 }}>
+            <PixelButton variant="primary" size="sm" disabled={busy || !newName.trim()} onClick={() => void addAccount()}>
+              {t('settings.codexAccounts.addCreate')}
+            </PixelButton>
+            <PixelButton variant="ghost" size="sm" disabled={busy} onClick={() => { setAdding(false); setNewName(''); }}>
+              {t('common.cancel')}
+            </PixelButton>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => { setError(''); setAdding(true); }}>
+            {t('settings.codexAccounts.add')}
+          </PixelButton>
+        </div>
+      )}
 
       {error && <span style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{error}</span>}
 

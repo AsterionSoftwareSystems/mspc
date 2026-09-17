@@ -320,13 +320,16 @@
     },
     "codexAccounts": {
       "heading": "Cuentas de Codex",
-      "explainer": "Cada cuenta es una carpeta dentro de ~/.codex-accounts con su propio login de Codex — creá la carpeta (con el nombre que quieras) y aparece acá. Asignale una a cada agente Codex en Agregar/Editar agente; la app nunca ve, guarda ni copia un token, solo enlaza el archivo de login por su nombre.",
+      "explainer": "Cada cuenta es un login aparte del CLI de Codex: agregala acá, completá el login en la terminal y asignala a un agente Codex en Agregar/Editar agente. La app nunca ve, guarda ni copia un token — solo recuerda dónde vive el login de cada cuenta.",
       "default": "Por defecto — el login global de ~/.codex",
       "login": {
         "logged-in": "con sesión iniciada",
         "logged-out": "sin sesión",
         "missing-dir": "sin carpeta"
-      }
+      },
+      "add": "agregar cuenta",
+      "addPrompt": "nombre de la cuenta (letras minúsculas, números, _ y -)",
+      "addCreate": "crear cuenta"
     },
     "accounts": {
       "otherProviders": "Otros motores",
@@ -2335,7 +2338,9 @@
     "configStateValid": "válido",
     "configStateInvalid": "inválido",
     "accountN": "Cuenta {{n}}",
-    "codexAccountInvalidName": "\"{{name}}\" no es un nombre de cuenta válido (letras minúsculas, números, _ y -)"
+    "codexAccountInvalidName": "\"{{name}}\" no es un nombre de cuenta válido (letras minúsculas, números, _ y -)",
+    "codexAccountDuplicate": "\"{{name}}\" ya existe",
+    "codexAccountNotFound": "\"{{name}}\" no existe"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

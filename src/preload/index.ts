@@ -961,6 +961,16 @@ const api = {
   /** Every account dir under ~/.codex-accounts plus a synthetic 'default' entry
    *  for ~/.codex — login state by file EXISTENCE only, never a token read. */
   codexAccountsList: (): Promise<CodexAccountEntry[]> => ipcRenderer.invoke('accounts:codexList'),
+  /** t-696: create the account's EMPTY dir under ~/.codex-accounts (the app-side
+   *  "add" — the registry IS the filesystem). Resolves with the SANITIZED name
+   *  on success so the caller can chain the login with the name the list shows. */
+  codexAccountsAdd: (name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
+    ipcRenderer.invoke('accounts:codexAdd', name),
+  /** t-696: delete the account's dir recursively (the registry IS the
+   *  filesystem — remove means the dir is gone). 'default' is refused; the
+   *  global ~/.codex is never touched. */
+  codexAccountsRemove: (name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
+    ipcRenderer.invoke('accounts:codexRemove', name),
   /** Ephemeral PTY running `codex login` with CODEX_HOME=<account dir>. A
    *  missing account dir is created EMPTY (0700) first — the CLI writes
    *  auth.json itself; the app never touches the credential. */

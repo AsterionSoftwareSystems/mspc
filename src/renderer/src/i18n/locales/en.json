@@ -320,13 +320,16 @@
     },
     "codexAccounts": {
       "heading": "Codex accounts",
-      "explainer": "Each account is a folder under ~/.codex-accounts with its own Codex login — create the folder (any name) and it appears here. Assign one per Codex agent in Add/Edit Agent; the app never sees, stores or copies a token, it only links the login file by its name.",
+      "explainer": "Each account is a separate Codex CLI login: add it here, finish the login in the terminal, and assign it to a Codex agent in Add/Edit Agent. The app never sees, stores or copies a token — it only remembers where each account's login lives.",
       "default": "Default — the global ~/.codex login",
       "login": {
         "logged-in": "logged in",
         "logged-out": "not logged in",
         "missing-dir": "no folder"
-      }
+      },
+      "add": "add account",
+      "addPrompt": "account name (lowercase letters, digits, _ and -)",
+      "addCreate": "create account"
     },
     "accounts": {
       "otherProviders": "Other engines",
@@ -2335,7 +2338,9 @@
     "configStateValid": "valid",
     "configStateInvalid": "invalid",
     "accountN": "Account {{n}}",
-    "codexAccountInvalidName": "\"{{name}}\" is not a valid account name (lowercase letters, digits, _ and -)"
+    "codexAccountInvalidName": "\"{{name}}\" is not a valid account name (lowercase letters, digits, _ and -)",
+    "codexAccountDuplicate": "\"{{name}}\" already exists",
+    "codexAccountNotFound": "\"{{name}}\" does not exist"
   },
   "hivePicker": {
     "title": "SELECT A HARNESS CONFIG",

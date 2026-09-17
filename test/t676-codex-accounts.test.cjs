@@ -8,7 +8,9 @@
  * auth.json at the account's auth.json) and probes login state by file
  * EXISTENCE. An account IS a directory under ~/.codex-accounts/<name>/;
  * ~/.codex stays the default account. The registry IS the filesystem — there
- * is no app-side list, and no remove/rename in v1.
+ * is no app-side list; v1 had no remove, t-696 added the app-managed add/remove
+ * (add = mkdir the EMPTY dir, remove = rm it recursively; rename is still not
+ * built).
  *
  * WHAT THIS PROVES (all against synthetic tmp homes, load-ts like t-484/t-673):
  *  - the sanitize → resolve → list → link-plan chain in shared/codexAccounts.ts,
@@ -192,10 +194,13 @@ test('shared/codexAccounts.ts opens no file: existence + readdir only, no read/w
     'nothing here may read, write, copy, move or delete — existsSync/readdirSync only');
 });
 
-test('main/codexAccounts.ts only mkdirs an EMPTY account dir — no read, no write, no delete', () => {
+// t-696: main now also rmSyncs an account DIR on the app's own remove action
+// (the registry IS the filesystem) — the static guard keeps forbidding every
+// read/write/copy primitive; mkdir + rmSync are the only mutations.
+test('main/codexAccounts.ts only mkdirs EMPTY account dirs and rmSyncs one on remove — no read, no write, no copy', () => {
   const src = read('src/main/codexAccounts.ts');
-  assert.match(src, /import \{ existsSync, mkdirSync \} from 'node:fs';/);
-  assert.doesNotMatch(src, /readFile|createReadStream|openSync|readdir|rmSync|unlink|rmdir|writeFile|copyFile/);
+  assert.match(src, /import \{ existsSync, mkdirSync, rmSync \} from 'node:fs';/);
+  assert.doesNotMatch(src, /readFile|createReadStream|openSync|readdir|unlink|rmdir|writeFile|copyFile/);
 });
 
 // ── the IPC surface: fake ipcMain, same recorder pattern as t-484 ───────────
@@ -209,7 +214,7 @@ test('registerCodexAccountIpc: the two channels, and the login argv is codex\'s 
     homeDir: () => home,
     spawnLogin: (_evt, p) => { captured = p; return { ok: true, ptyId: 'codex-login-1' }; }
   });
-  assert.deepEqual(Object.keys(handlers).sort(), ['accounts:codexList', 'accounts:codexLogin']);
+  assert.deepEqual(Object.keys(handlers).sort(), ['accounts:codexAdd', 'accounts:codexList', 'accounts:codexLogin', 'accounts:codexRemove']);
 
   fs.mkdirSync(path.join(home, '.codex-accounts', 'work'), { recursive: true });
   const res = handlers['accounts:codexLogin']({}, 'work');

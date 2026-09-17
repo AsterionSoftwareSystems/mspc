@@ -1,12 +1,15 @@
-// The main-process half of Codex accounts (t-676): the IPC surface the
-// Settings → Cuentas Codex block and the Add/Edit Agent picker build on.
-// Same doctrine as main/claudeProfiles.ts and main/providerAccounts.ts:
+// The main-process half of Codex accounts (t-676; add/remove IPC t-696): the
+// IPC surface the Settings → Cuentas Codex block and the Add/Edit Agent picker
+// build on. Same doctrine as main/claudeProfiles.ts and main/providerAccounts.ts:
 // login state by file EXISTENCE only, never a token read; the login itself is
 // the CLI's own (`codex login`), run in an ephemeral PTY whose ONLY difference
-// is CODEX_HOME — the app never sees the credential. The one write near this
-// feature is mkdir of an EMPTY 0700 account dir for the CLI to log into (the
-// same move as addClaudeProfile); nothing here deletes or rewrites an account
-// dir, and no account is ever removed or renamed from the app (v1).
+// is CODEX_HOME — the app never sees the credential. The writes near this
+// feature are (a) mkdir of an EMPTY 0700 account dir for the CLI to log into
+// (the same move as addClaudeProfile) and, since t-696, (b) the recursive
+// delete of an account DIR on the app's own remove action — the registry IS
+// the filesystem, so removing an account means deleting its dir; auth.json
+// inside it is never opened, and ~/.codex (the default account) is refused by
+// sanitize before any fs call, so the global login can never be deleted.
 //
 // IPC and the spawn are injected (`registerCodexAccountIpc`) so this module
 // imports no Electron and the tests drive it directly, same pattern as
@@ -16,11 +19,17 @@ import { mainT } from './i18n';
 // untouched — the account list lives in shared/codexAccounts.ts.
 
 import type { IpcMain } from 'electron';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { AGENT_PROVIDER_PRESETS } from '../shared/agentProvider';
 import { PROVIDER_LOGIN_COMMANDS } from '../shared/providerAccounts';
-import { listCodexAccounts, resolveCodexAccountDir } from '../shared/codexAccounts';
+import {
+  addCodexAccount,
+  codexAccountsRoot,
+  listCodexAccounts,
+  removeCodexAccount,
+  resolveCodexAccountDir
+} from '../shared/codexAccounts';
 
 export interface CodexAccountIpcDeps {
   ipcMain: Pick<IpcMain, 'handle'>;
@@ -32,10 +41,56 @@ export interface CodexAccountIpcDeps {
 }
 
 /** The t-676 IPC: one list channel (accounts + the synthetic default, login by
- *  file existence) and one login channel per account. */
+ *  file existence) and one login channel per account. t-696 adds the add/remove
+ *  pair (the registry IS the filesystem: add = mkdir the EMPTY 0700 account
+ *  dir, remove = rm it recursively; the renderer chains the login after a
+ *  successful add, exactly like ClaudeAccountsSettings). */
 export function registerCodexAccountIpc(d: CodexAccountIpcDeps): void {
   const h = d.ipcMain.handle.bind(d.ipcMain);
   h('accounts:codexList', () => listCodexAccounts(d.homeDir()));
+  h('accounts:codexAdd', (_evt, raw: unknown) => {
+    // t-696: the shared decision is a CODE (never an English sentence there);
+    // the human refusal text is composed HERE via mainT, same gate as the
+    // t-676 login refusal below.
+    const decision = addCodexAccount(raw, d.homeDir());
+    if (!decision.ok) {
+      return {
+        ok: false,
+        error: mainT(decision.code === 'duplicate'
+          ? 'mainUi.codexAccountDuplicate'
+          : 'mainUi.codexAccountInvalidName', { name: String(raw).trim() })
+      };
+    }
+    // An empty dir is not a credential; the CLI writes auth.json itself, inside
+    // its own PTY session (started by the renderer right after this resolves).
+    try { mkdirSync(decision.dir, { recursive: true, mode: 0o700 }); }
+    catch (e) { return { ok: false, error: `could not create ${decision.dir}: ${e instanceof Error ? e.message : String(e)}` }; }
+    // The SANITIZED name comes back so the renderer chains startLogin with the
+    // exact name the list will show (an operator's "Work" is the work account).
+    return { ok: true, name: decision.name };
+  });
+  h('accounts:codexRemove', (_evt, raw: unknown) => {
+    const decision = removeCodexAccount(raw, d.homeDir());
+    if (!decision.ok) {
+      return {
+        ok: false,
+        error: mainT(decision.code === 'not-found'
+          ? 'mainUi.codexAccountNotFound'
+          : 'mainUi.codexAccountInvalidName', { name: String(raw).trim() })
+      };
+    }
+    // Defense in depth: sanitize already guarantees the dir is a bare slug
+    // directly under the root, but the delete is recursive — assert the
+    // resolved path is strictly inside the accounts root before rmSync, so a
+    // future refactor can never widen this into a broader delete.
+    const root = codexAccountsRoot(d.homeDir());
+    if (!decision.dir.startsWith(root + sep)) {
+      return { ok: false, error: mainT('mainUi.codexAccountInvalidName', { name: decision.name }) };
+    }
+    try { rmSync(decision.dir, { recursive: true, force: false }); }
+    catch (e) { return { ok: false, error: `could not remove ${decision.dir}: ${e instanceof Error ? e.message : String(e)}` }; }
+    return { ok: true, name: decision.name };
+  });
   h('accounts:codexLogin', (evt, account: unknown) => {
     if (typeof account !== 'string' || !account.trim()) return { ok: false, error: 'unknown account' };
     const spec = PROVIDER_LOGIN_COMMANDS.codex;

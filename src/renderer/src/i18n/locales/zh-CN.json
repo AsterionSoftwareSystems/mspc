@@ -320,13 +320,16 @@
     },
     "codexAccounts": {
       "heading": "Codex accounts",
-      "explainer": "Each account is a folder under ~/.codex-accounts with its own Codex login — create the folder (any name) and it appears here. Assign one per Codex agent in Add/Edit Agent; the app never sees, stores or copies a token, it only links the login file by its name.",
+      "explainer": "每个账户都是 Codex CLI 的一个独立登录：在这里添加账户，在终端里完成登录，然后在「添加/编辑代理」中把它分配给 Codex 代理。应用永远看不到、不保存、不复制任何令牌——它只记录每个账户的登录存放在哪里。",
       "default": "Default — the global ~/.codex login",
       "login": {
         "logged-in": "logged in",
         "logged-out": "not logged in",
         "missing-dir": "no folder"
-      }
+      },
+      "add": "添加账户",
+      "addPrompt": "账户名称（小写字母、数字、_ 和 -）",
+      "addCreate": "创建账户"
     },
     "accounts": {
       "otherProviders": "Other engines",
@@ -2335,7 +2338,9 @@
     "configStateValid": "有效",
     "configStateInvalid": "无效",
     "accountN": "账户 {{n}}",
-    "codexAccountInvalidName": "\"{{name}}\" is not a valid account name (lowercase letters, digits, _ and -)"
+    "codexAccountInvalidName": "\"{{name}}\" is not a valid account name (lowercase letters, digits, _ and -)",
+    "codexAccountDuplicate": "\"{{name}}\" 已存在",
+    "codexAccountNotFound": "\"{{name}}\" 不存在"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",
