@@ -444,6 +444,8 @@ test('no Arabic string is left as its English source', () => {
     'fullscreenTerminal.navGroupWork', 'fullscreenTerminal.navGroupMemory', 'fullscreenTerminal.navGroupFloor',
     // t-708: the MEMORY group's single rail item, named for both views it opens.
     'fullscreenTerminal.navMemoryGraph',
+    // t-709: the FLOOR rail item renamed to "Equipo" (Nicolás's markup).
+    'fullscreenTerminal.navTeam',
     // t-511 stage 1 (O3): the per-screen static subtitle, one per GLOBAL_NAV_TABS key.
     'commandCenter.screenSubtitle.floor', 'commandCenter.screenSubtitle.tasks',
     'commandCenter.screenSubtitle.human', 'commandCenter.screenSubtitle.triggers',

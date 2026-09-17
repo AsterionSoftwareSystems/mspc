@@ -1423,6 +1423,7 @@
     "navGroupMemory": "Memory",
     "navGroupFloor": "Floor",
     "navMemoryGraph": "memory & graph",
+    "navTeam": "Team",
     "respawnTitle": "Respawn from last session: {{names}} — same ids, memory and inboxes reattach automatically",
     "contextTitle": "Context: {{used}} / {{limit}} tokens ({{pct}}%)",
     "modelTitle": "Model: {{model}}",

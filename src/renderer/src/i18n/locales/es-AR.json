@@ -1423,6 +1423,7 @@
     "navGroupMemory": "Memoria",
     "navGroupFloor": "Piso",
     "navMemoryGraph": "memoria y grafo",
+    "navTeam": "Equipo",
     "respawnTitle": "Reabrir desde la última sesión: {{names}} — mismos ids; la memoria y las bandejas se reenganchan solas",
     "contextTitle": "Contexto: {{used}} / {{limit}} tokens ({{pct}}%)",
     "modelTitle": "Modelo: {{model}}",

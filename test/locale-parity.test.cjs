@@ -295,7 +295,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2618 → 2619 (t-708, Nicolás's sidebar markup): fullscreenTerminal.navMemoryGraph, the
   // name of the ONE surviving MEMORY rail item now that it opens both views (+1, in a
   // section that already exists — the rail's other labels live right beside it).
-  assert.equal(EN_KEYS.length, 2619, 'the key count is pinned so a silent gain or loss is visible');
+  // 2619 -> 2620 (t-709, Nicolás's sidebar markup): fullscreenTerminal.navTeam, the FLOOR rail item's
+  // new name (+1, same section as the other rail labels).
+  assert.equal(EN_KEYS.length, 2620, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

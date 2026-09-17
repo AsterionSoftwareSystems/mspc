@@ -664,6 +664,14 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                             the shared commandCenter.tabs.triggers keeps naming Office's tab. Same tab id, same click.
                             t-588: 'human' gets the same treatment — the rail says "Inbox" (inboxScreen.title) while
                             commandCenter.tabs.human keeps naming Office's plain 'ask me' tab. Same tab id, same click. */}
+                        {/* t-709 (Nicolás's markup, green): the FLOOR rail item reads "Equipo" — he
+                            struck out "trabajadores" and wrote the new name beside it. RAIL-ONLY, the same
+                            way the three overrides below are: commandCenter.tabs.workers keeps naming
+                            Office's own tab, and the page this opens is unchanged by THIS commit.
+                            Measured and declared, not silently resolved: the app already names this
+                            feature `teams.navTitle` = "Teams" / "Equipos" (plural). His markup says the
+                            singular "Equipo", and his markup is the specification, so that is what ships
+                            here — one word for him to flip if he meant the app's existing plural. */}
                         {/* t-708 (Nicolás): the memory rail item is named for BOTH views it opens
                             ("memory & graph"). A RAIL-ONLY override, same as the two above: the shared
                             commandCenter.tabs.memory keeps naming Office's own memory tab. Same tab id,
@@ -671,7 +679,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                         {/* t-596 (Nicolás): the Inbox rail item takes the old Agentes tray/box
                             icon ('floor'), off its default 'ask'/? — a RAIL-ONLY override, so the
                             shared TABS icon and the Office skin's own tab row are untouched. */}
-                        <Icon name={tb.key === 'human' ? 'floor' : tb.icon} /> {t(tb.key === 'triggers' ? 'triggersTab.automations' : tb.key === 'human' ? 'inboxScreen.title' : tb.key === 'memory' ? 'fullscreenTerminal.navMemoryGraph' : tb.labelKey)}
+                        <Icon name={tb.key === 'human' ? 'floor' : tb.icon} /> {t(tb.key === 'triggers' ? 'triggersTab.automations' : tb.key === 'human' ? 'inboxScreen.title' : tb.key === 'memory' ? 'fullscreenTerminal.navMemoryGraph' : tb.key === 'workers' ? 'fullscreenTerminal.navTeam' : tb.labelKey)}
                         {/* t-533: the ask-me rail item's own count badge — sec-04's "Ask me · N" pattern.
                             t-588: the item itself is now named Inbox (see the rename above); the badge counts
                             the same waiting asks, now shown one level in as Inbox's first (ASK ME) tab. */}

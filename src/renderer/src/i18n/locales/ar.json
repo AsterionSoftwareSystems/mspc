@@ -1423,6 +1423,7 @@
     "navGroupMemory": "Memory",
     "navGroupFloor": "Floor",
     "navMemoryGraph": "memory & graph",
+    "navTeam": "Team",
     "respawnTitle": "إعادة الإنشاء من الجلسة الماضية: {{names}} — بالمعرّفات نفسها، وتعود الذاكرة وصناديق الوارد تلقائيًا",
     "contextTitle": "السياق: {{used}} / {{limit}} رمز ({{pct}}%)",
     "modelTitle": "النموذج: {{model}}",
