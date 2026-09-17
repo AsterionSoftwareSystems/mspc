@@ -255,7 +255,9 @@ const feedSrc = sliceBetween("const ACT_COLOR: Record<RoutedMsg['act'], string> 
 let FEED_H = null;
 const feedHook = (n) => (...a) => (FEED_H ? FEED_H[n] : React[n])(...a);
 const FEED_REACT = Object.assign({}, React, {
-  useState: feedHook('useState'), useEffect: feedHook('useEffect'), useCallback: feedHook('useCallback')
+  useState: feedHook('useState'), useEffect: feedHook('useEffect'), useCallback: feedHook('useCallback'),
+  // t-669: RoutedMessagesFeed grew a scroll-anchor ref + layout effect.
+  useRef: feedHook('useRef'), useLayoutEffect: feedHook('useLayoutEffect')
 });
 FEED_REACT.default = FEED_REACT;
 let FEED_STORE_STATE = { agents: [], restorableAgents: [] };
@@ -263,7 +265,7 @@ let FEED_STORE_STATE = { agents: [], restorableAgents: [] };
  *  a mutant of it) — used by both the positive render test and the K12 control. */
 function buildFeed(body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1)) {
   const out = ts.transpileModule(
-    `import { useState, useEffect, useCallback } from 'react';\n` +
+    `import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';\n` +
     `import { useTranslation } from 'react-i18next';\n` +
     `import { useStore } from '@/store/store';\n` +
     `import { SpritePortrait } from './SpritePortrait';\n` +
@@ -293,7 +295,7 @@ function buildFeed(body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1)) {
  *  tests that want to render just the composer without the feed around it. */
 function buildComposer(body = feedSrc.slice(0, feedSrc.lastIndexOf('}\n') + 1)) {
   const out = ts.transpileModule(
-    `import { useState, useEffect, useCallback } from 'react';\n` +
+    `import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';\n` +
     `import { useTranslation } from 'react-i18next';\n` +
     `import { useStore } from '@/store/store';\n` +
     `import { SpritePortrait } from './SpritePortrait';\n` +
@@ -328,6 +330,8 @@ const COMPOSER = buildComposer();
 function statefulHarness() {
   const slots = []; let i = 0;
   const effects = []; let e = 0;
+  const layoutEffects = []; let le = 0;
+  const refs = []; let r = 0;
   const fake = {
     useState(init) {
       const k = i++;
@@ -338,13 +342,28 @@ function statefulHarness() {
     useEffect(fn, deps) {
       const k = e++, prev = effects[k];
       if (!prev || !deps || deps.some((d, j) => !Object.is(d, prev.deps[j]))) effects[k] = { fn, deps };
+    },
+    // t-669: layout effects flush right after render, same as regular
+    // effects in this simulation (no real paint timing to distinguish).
+    useLayoutEffect(fn, deps) {
+      const k = le++, prev = layoutEffects[k];
+      if (!prev || !deps || deps.some((d, j) => !Object.is(d, prev.deps[j]))) layoutEffects[k] = { fn, deps };
+    },
+    // A stable object across renders — no real DOM to attach to here, so
+    // `.current` stays whatever the initial value was (null for the scroll
+    // ref), which is exactly what a component sees before a ref attaches.
+    useRef(init) {
+      const k = r++;
+      if (!(k in refs)) refs[k] = { current: init };
+      return refs[k];
     }
   };
   return {
     render(Comp, props) {
-      i = 0; e = 0; FEED_H = fake;
+      i = 0; e = 0; le = 0; r = 0; FEED_H = fake;
       let tree;
       try { tree = Comp(props); } finally { FEED_H = null; }
+      for (const ef of layoutEffects) if (ef) { ef.fn(); }
       for (const ef of effects) if (ef) { ef.fn(); }
       return tree;
     }

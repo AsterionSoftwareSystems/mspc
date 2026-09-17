@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { AgentCharacterName } from '@/scene/office/characterNames';
@@ -28,6 +28,7 @@ import { MemoryGraphPanel, topicTotalOf, topicsOf } from './MemoryGraphPanel';
 import type { MessageLogEntry } from './memoryGraph/buildGraph';
 import { BlockedBanner } from './BlockedBanner';
 import { DeleteAgentModal } from './DeleteAgentModal';
+import { nextFeedScrollTop } from './feedScrollAnchor';
 import { RecoverAgentModal } from './RecoverAgentModal';
 import { restoreArchivedLive } from './restoreArchivedAgent';
 import { StuckBanner } from './StuckBanner';
@@ -2451,7 +2452,17 @@ function RoutedMessagesFeed({ agent = null, query = '' }: { agent?: { id: string
   // t-588t: one agent's thread or a search reads further back, then filters.
   const narrowed = agent !== null || query.trim() !== '';
   const limit = narrowed ? FEED_NARROW_LIMIT : 40;
+  // t-669 fix (1): the feed sorts newest-first and inserts at the top, so a
+  // reader scrolled away from the top must not be shifted when new traffic
+  // lands — see feedScrollAnchor.ts. `scrollRef` is the actual scroll
+  // container below; `prevMetricsRef` snapshots its scrollTop/scrollHeight
+  // right before a refresh replaces `messages`, and the layout effect below
+  // restores the reader's position right after React re-renders the new rows.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const prevMetricsRef = useRef<{ scrollTop: number; scrollHeight: number } | null>(null);
   const refresh = useCallback(async () => {
+    const el = scrollRef.current;
+    prevMetricsRef.current = el ? { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight } : null;
     try { setMessages(await window.cth.hiveRoutedMessagesFeed(limit)); } catch { /* keep the last feed */ }
   }, [limit]);
   useEffect(() => {
@@ -2459,6 +2470,12 @@ function RoutedMessagesFeed({ agent = null, query = '' }: { agent?: { id: string
     const timer = setInterval(whenVisible(refresh), 5000);
     return () => clearInterval(timer);
   }, [refresh]);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const prev = prevMetricsRef.current;
+    if (!el || !prev) return; // first mount, or the ref wasn't attached yet — nothing to anchor against
+    el.scrollTop = nextFeedScrollTop(prev.scrollTop, prev.scrollHeight, el.scrollHeight);
+  }, [messages]);
   const shown = messages && filterRoutedFeed(messages, { agent, query, nameOf: (id) => inboxWho(id, feedAgents, feedRestorable, t).name });
   const emptyText = !narrowed
     ? t('inboxScreen.empty')
@@ -2467,7 +2484,7 @@ function RoutedMessagesFeed({ agent = null, query = '' }: { agent?: { id: string
       : t('inboxScreen.teamEmpty', { name: agent?.name ?? '', n: FEED_NARROW_LIMIT });
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
+      <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
         {shown && shown.length === 0 && (
           <div data-routed-empty style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
             {emptyText}
