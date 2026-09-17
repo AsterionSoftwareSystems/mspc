@@ -34,7 +34,6 @@ const inputStyle: CSSProperties = {
   fontFamily: 'var(--cth-font-mono)',
   fontSize: 13,
   color: 'var(--cth-ink-900)',
-  outline: 'none',
   borderRadius: 'var(--cth-radius-control)'
 };
 const headStyle: CSSProperties = {
