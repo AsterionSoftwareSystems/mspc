@@ -178,8 +178,16 @@ test("t-708: the graph's own rail item is GONE from the whole rail — not moved
 test('t-708: the surviving item still opens the memory tab (the same click it always was)', () => {
   assert.match(ftSrc, /onClick=\{\(\) => openGodTab\(tb\.key\)\}/,
     'the rail item still dispatches by tab key — no special-cased memory handler');
-  const label = ftSrc.match(/tb\.key === 'memory' \? 'fullscreenTerminal\.navMemoryGraph' : tb\.labelKey/);
-  assert.ok(label, 'the new name must be a RAIL-ONLY label override, like triggers/human above it');
+  // t-709 re-wording (Oscar): this used to pin `… navMemoryGraph' : tb.labelKey`, i.e. the memory
+  // override AND whatever came after it. t-709 legitimately inserted its own override between the
+  // two and turned this red — the same brittleness I gated t-704 on (t629c pinned the exact wording
+  // of a guard that a later card had to reshape). So it now asserts the two things that are actually
+  // the rule: the memory override exists, and the chain still ENDS in the shared labelKey fallback,
+  // which is what makes every override rail-only. What sits between them is not this test's business.
+  assert.match(ftSrc, /tb\.key === 'memory' \? 'fullscreenTerminal\.navMemoryGraph' :/,
+    'the new name must be a RAIL-ONLY label override, like triggers/human above it');
+  assert.match(ftSrc, /: tb\.labelKey\)\}/,
+    'the override chain must still fall back to the shared TABS label — that fallback is what keeps Office untouched');
 });
 
 test('t-708: the shared TABS label is untouched — Office keeps its own memory and graph tabs', () => {
