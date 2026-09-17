@@ -1,5 +1,4 @@
-- **Two machines on the same network can find each other and pair.**
-- **A wedged agent says so, and one move gets it going again.**
-- **The message bus reports its own delivery failures.**
-- **Michael's page gains a row and the zoom moves up.**
-- **Two Codex accounts, one per agent, like Claude.**
+- **Codex accounts can be added and removed from Settings.**
+- **A removed Codex account goes to a trash folder, not away.**
+- **The Command Center composer is no longer cut off.**
+- **The message feed and threads stop jumping while you read.**

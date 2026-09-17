@@ -6,6 +6,53 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.651] — 2026-09-17
+
+**Español.** Todo lo que llegó desde la 0.4.650 (f19ff4b), 19 commits. Cómo actualizar otra
+instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Las cuentas de Codex se agregan y se quitan desde Ajustes.** Quitar una cuenta **no la borra**: la
+  mueve a `~/.codex-accounts/.trash`, con fecha en el nombre, y deshacerlo es volver a mover la carpeta
+  (la sesión vuelve con ella). Antes de moverla se verifica en disco que sea una carpeta real dentro de
+  `~/.codex-accounts`: un enlace simbólico se rechaza y no se sigue.
+- **El cuadro de mensajes del Centro de Comando ya no se corta en los bordes** y sigue
+  alineado con la terminal. En pantalla completa (Pro), el zoom de la terminal y el botón para
+  contraer suben a la fila de cabecera; sigue habiendo un solo control de zoom por pantalla. A anchos
+  chicos el título de la cabecera se recorta en vez de pisar el botón de Bandeja de entrada.
+- **El feed y los hilos dejan de saltar mientras leés.** Si bajaste en el feed del Centro de Comando, un
+  mensaje nuevo arriba ya no mueve lo que estás leyendo; y en el panel de hilos de un agente, la
+  conversación que leés no cambia de lugar cuando llega actividad a otra.
+- **Un mensaje a un agente archivado cuya bandeja ya no existe rebota con la verdad.** Antes quedaba
+  registrado como entregado y se le avisaba a quien lo mandó que estaba guardado, sin haberse escrito
+  nada.
+- **Andamiaje de pruebas:** dos pruebas que llevaban una copia a mano del código que verifican ahora
+  importan el código real, y las citas por número de línea a `drainForStop` se comprueban.
+- **Pendiente, declarado:** agregar y quitar cuentas de Codex no se probó todavía en la app real; el
+  arreglo del panel de hilos y el recorte de la cabecera a ancho chico tampoco se verificaron en la app
+  real; y el caso del agente archivado se mide en el piso recién cuando esta versión esté instalada.
+
+**English.** Everything that landed since 0.4.650 (f19ff4b), 19 commits. How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Codex accounts can be added and removed from Settings.** Removing an account **does not delete it**:
+  it moves to `~/.codex-accounts/.trash` with a timestamp in the name, and undoing it is moving the
+  folder back (the sign-in comes back with it). Before the move, the disk is checked for a real folder
+  inside `~/.codex-accounts`: a symlink is refused, never followed.
+- **The Command Center composer is no longer cut off at the edges** and still lines up with the
+  terminal. In Pro fullscreen, the terminal zoom and the collapse button move up to the header
+  row; there is still exactly one zoom control per screen. At narrow widths the header title clips
+  instead of painting over the Inbox button.
+- **The feed and threads stop jumping while you read.** Scrolled down in the Command Center feed, a new
+  message at the top no longer moves what you are reading; and in an agent's threads panel, the
+  conversation you are reading keeps its place when another one gets activity.
+- **A message to an archived agent whose inbox is gone bounces truthfully.** It used to be logged as
+  delivered, and the sender was told it was preserved, while nothing had been written.
+- **Test harness:** two tests that carried a hand copy of the code they check now import the real
+  code, and the by-line citations of `drainForStop` are checked.
+- **Pending, declared:** adding and removing Codex accounts has not yet been tried in the real app; the
+  threads-panel fix and the narrow-width header clip have not been verified in the real app either; and
+  the archived-agent case is measured on the floor only once this version is installed.
+
 ## [0.4.650] — 2026-09-17
 
 **Español.** Todo lo que llegó desde la 0.4.649 (d96cb00), 32 commits. Cómo actualizar otra

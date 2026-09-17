@@ -238,7 +238,8 @@ const FRAME_BASE_CSS = `
 
 
 /**
- * The 0.4.650 release page (t-645 format) — and the reference for what a drop can be.
+ * The release page (t-645 format; its six pages are the 0.4.650 deck, the cover shows
+ * DROP_VERSION) — and the reference for what a drop can be.
  *
  * Six pages with working Back/Next, built WITHOUT a line of JavaScript, because
  * the frame runs under `sandbox=""` and nothing in it will ever execute. The deck
@@ -259,7 +260,7 @@ const FRAME_BASE_CSS = `
  */
 /** The ONE place the release version lives: both language decks interpolate
  *  it into their cover page, so the next bump is a one-line change here. */
-export const DROP_VERSION = '0.4.650';
+export const DROP_VERSION = '0.4.651';
 
 /** The deck's stylesheet, shared by every language of the default page. */
 const DROP_DECK_STYLE = `<style>
