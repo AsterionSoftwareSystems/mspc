@@ -4,87 +4,32 @@
  * Unit tests for the voice read-layer's MESSAGE-CONTENT + RECENT-ACTIVITY path
  * (card enable-voice-agent-acces-cnzlfs).
  *
- * The logic under test lives in src/main/hive.ts — redactSecrets() (the
- * main-side privacy gate) and voiceMessages() (dedup + sort + slice over an
- * agent's inbox/outbox). hive.ts is TypeScript and these are not importable from
- * a plain .cjs test, so the redaction battery and the selection core below are a
- * CHARACTER-IDENTICAL copy (minus TS type annotations). Same convention as
- * test/realtime-findcard.test.cjs. KEEP IN LOCKSTEP: if you change redactSecrets
- * or voiceMessages in hive.ts, mirror the change here — these tests are what
- * PROVE a secret-shaped value is stripped and that retrieval behaves.
+ * t-680: this used to carry CHARACTER-IDENTICAL hand-forks of redactSecrets(),
+ * voiceMessages()'s selection core, and logTail()'s "recent activity" pairing
+ * — because hive.ts is TypeScript and none of it was importable from a plain
+ * .cjs test. That stopped being true once load-ts.cjs landed (already used by
+ * 40+ tests): redactSecrets was already exported; the selection core is now
+ * its own exported pure function, selectVoiceMessages() (hive.ts, right before
+ * the HiveManager class); and the two array-op "activity" tests below now
+ * exercise the REAL logTail() against a small fixture log.jsonl instead of a
+ * fork, with the newest-first reversal inlined (a bare `.reverse()` has no
+ * production owner to import — see t-680's own review thread on why that one
+ * is NOT extracted into a fabricated export).
+ *
+ * The third activity test ("no message body") never asserted anything about
+ * hive.ts — it checked a property of this file's OWN hardcoded LOG fixture,
+ * which passes by construction regardless of what hive.ts does. Renamed
+ * (below) to say exactly that: a fixture-shape check, not a coverage claim.
  *
  * Run: node test/voice-messages.test.cjs   (exit 0 = all pass)
  */
 
 const assert = require('assert');
-
-// ── redactSecrets — MIRROR of src/main/hive.ts redactSecrets() ───────────────
-function redactSecrets(text) {
-  if (typeof text !== 'string' || !text) return typeof text === 'string' ? text : '';
-  let s = text;
-  // 1. PEM private-key blocks (RSA/EC/OPENSSH/PGP — header through footer).
-  s = s.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[redacted]');
-  // 2. JSON Web Tokens — three base64url segments separated by dots.
-  s = s.replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/g, '[redacted]');
-  // 3. Known credential prefixes: OpenAI/Anthropic (sk-, sk-ant-), Slack
-  //    (xoxb/xoxp/xoxa/xoxr/xoxs-, xapp-), GitHub (ghp_/gho_/ghu_/ghs_/ghr_,
-  //    github_pat_), AWS access-key ids (AKIA…), Google API keys (AIza…).
-  s = s.replace(
-    /(?:sk-(?:ant-)?[A-Za-z0-9_-]{16,}|xox[bpaors]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|gh[posru]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{20,})/g,
-    '[redacted]'
-  );
-  // 4. Bearer tokens — keep the label, drop the credential.
-  s = s.replace(/\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]');
-  // 5. Sensitive key = value / key: value — keep the key name, drop the value.
-  //    An optional namespace prefix (aws_, gcp_, …) is folded into the captured
-  //    key so a LABELED secret survives the \b boundary: `aws_secret_access_key`
-  //    is all word chars, so a bare `\b(secret)\b` never sees it. Listing
-  //    secret_access_key / private_key alone is not enough — the prefix run is
-  //    what lets `aws_secret_access_key=…` (no AKIA shape on the value) redact.
-  s = s.replace(
-    /\b((?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?access[_-]?key|secret|token|password|passwd|pwd|access[_-]?token|refresh[_-]?token|client[_-]?secret|signing[_-]?secret|webhook[_-]?secret|auth[_-]?token|bot[_-]?token|private[_-]?key))(\s*[:=]\s*)(["']?)[^\s"',}]{6,}\3/gi,
-    (_m, k) => `${k}=[redacted]`
-  );
-  return s;
-}
-
-// ── selection core — MIRROR of src/main/hive.ts voiceMessages() inner logic ──
-// `tagged` is the folder-traversal order: [{ msg, owner, direction, archived }].
-function toVoice(m, owner, direction, archived) {
-  return {
-    id: m.id, conversation: m.conversation, from: m.from, to: m.to, act: m.act,
-    subject: redactSecrets(m.subject), body: redactSecrets(m.body),
-    requires_reply: !!m.requires_reply, direction, owner, archived, created_at: m.created_at
-  };
-}
-function selectMessages(tagged, opts = {}) {
-  const wantId = typeof opts.id === 'string' ? opts.id.trim() : '';
-  const seen = new Set();
-  const out = [];
-  for (const t of tagged) {
-    const m = t.msg;
-    if (!m || typeof m.id !== 'string' || seen.has(m.id)) continue;
-    seen.add(m.id);
-    if (wantId && m.id !== wantId) continue;
-    out.push(toVoice(m, t.owner, t.direction, t.archived));
-  }
-  out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-  if (wantId) return out.slice(0, 1);
-  const lim = typeof opts.limit === 'number' && isFinite(opts.limit)
-    ? Math.max(1, Math.min(40, Math.round(opts.limit)))
-    : 12;
-  return out.slice(0, lim);
-}
-
-// ── recent-activity selection — MIRROR of hive.ts logTail() + tools.ts ───────
-// logTail returns the last n log lines (oldest→newest); get_activity reverses
-// for newest-first. Activity is METADATA-ONLY by design (no message bodies).
-function logTailSelect(lines, n) {
-  return lines.slice(-n);
-}
-function activityNewestFirst(lines, n) {
-  return lines.slice(-n).reverse();
-}
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const loadTs = require('./load-ts.cjs');
+const { redactSecrets, selectVoiceMessages, HiveManager } = loadTs('src/main/hive.ts');
 
 // ── harness (mirrors test/realtime-findcard.test.cjs) ────────────────────────
 let failures = 0;
@@ -108,7 +53,13 @@ const mk = (over) => ({
 
 console.log('voice read-layer: recent-activity + message-content + redaction');
 
-// ===== RECENT ACTIVITY (metadata-only) =======================================
+// ===== RECENT ACTIVITY =======================================================
+// Real logTail() against a small fixture log.jsonl — the two array-op tests
+// below used to run against a hand-forked slice/reverse; now they exercise the
+// actual method (t-680). The newest-first reversal stays a bare `.reverse()`
+// inline: there is no production function for it to import (tools.ts's
+// consumer inlines the same expression), and manufacturing one just to have
+// something to import would be a fork in the other direction.
 const LOG = [
   { ts: 1, kind: 'spawn', agentId: 'meredith' },
   { ts: 2, kind: 'message', from: 'kevin', agentId: 'kevin' },
@@ -117,17 +68,41 @@ const LOG = [
   { ts: 5, kind: 'voice_action', actor: 'michael-voice' }
 ];
 
-test('activity: last-N selection returns the N most recent', () => {
-  const sel = logTailSelect(LOG, 3);
-  assert.strictEqual(sel.length, 3);
-  assert.deepStrictEqual(sel.map((e) => e.kind), ['tasks', 'archive', 'voice_action']);
+function withRealLogTail(fn) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-voice-messages-'));
+  fs.mkdirSync(path.join(home, 'hive'), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, 'hive', 'log.jsonl'),
+    LOG.map((e) => JSON.stringify(e)).join('\n') + '\n'
+  );
+  const hive = new HiveManager(() => home);
+  try {
+    fn(hive);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}
+
+test('activity: real logTail() returns the N most recent, oldest-of-the-N first', () => {
+  withRealLogTail((hive) => {
+    const sel = hive.logTail(3);
+    assert.strictEqual(sel.length, 3);
+    assert.deepStrictEqual(sel.map((e) => e.kind), ['tasks', 'archive', 'voice_action']);
+  });
 });
-test('activity: newest-first ordering', () => {
-  const sel = activityNewestFirst(LOG, 3);
-  assert.deepStrictEqual(sel.map((e) => e.kind), ['voice_action', 'archive', 'tasks']);
+test('activity: newest-first ordering (bare .reverse() over real logTail() output)', () => {
+  withRealLogTail((hive) => {
+    const sel = hive.logTail(3).reverse();
+    assert.deepStrictEqual(sel.map((e) => e.kind), ['voice_action', 'archive', 'tasks']);
+  });
 });
-test('activity: log entries carry NO message body (metadata-only source)', () => {
-  for (const e of LOG) assert.ok(!('body' in e), 'activity log must not expose message bodies');
+// t-680: this asserts a property of THIS FILE's OWN fixture, not of hive.ts —
+// there is no code path that strips a message body from a log line, because
+// nothing ever puts one there. Renamed from "activity: log entries carry NO
+// message body (metadata-only source)" so the runner's own output doesn't
+// claim coverage this test never had.
+test('fixture shape: the LOG sample above has no message-body key (documents real appendLog() shape, asserts nothing about hive.ts)', () => {
+  for (const e of LOG) assert.ok(!('body' in e), 'this fixture is meant to model a body-less activity entry');
 });
 
 // ===== MESSAGE RETRIEVAL =====================================================
@@ -145,33 +120,68 @@ const TAGGED = [
 ];
 
 test('retrieval: by id returns exactly that one message', () => {
-  const r = selectMessages(TAGGED, { id: 'a' });
+  const r = selectVoiceMessages(TAGGED, { id: 'a' });
   assert.strictEqual(r.length, 1);
   assert.strictEqual(r[0].id, 'a');
   assert.strictEqual(r[0].body, 'shipped');
 });
 test('retrieval: missing id returns empty', () => {
-  assert.strictEqual(selectMessages(TAGGED, { id: 'zzz' }).length, 0);
+  assert.strictEqual(selectVoiceMessages(TAGGED, { id: 'zzz' }).length, 0);
 });
 test('recent: dedups a message seen in two mailboxes', () => {
-  const r = selectMessages(TAGGED, {});
+  const r = selectVoiceMessages(TAGGED, {});
   assert.strictEqual(r.length, 3, 'A appears once despite two copies');
   assert.strictEqual(new Set(r.map((m) => m.id)).size, 3);
 });
 test('recent: sorted newest-first by created_at', () => {
-  const r = selectMessages(TAGGED, {});
+  const r = selectVoiceMessages(TAGGED, {});
   assert.deepStrictEqual(r.map((m) => m.id), ['b', 'a', 'c']);
 });
 test('recent: limit caps the list', () => {
-  const r = selectMessages(TAGGED, { limit: 2 });
+  const r = selectVoiceMessages(TAGGED, { limit: 2 });
   assert.strictEqual(r.length, 2);
   assert.deepStrictEqual(r.map((m) => m.id), ['b', 'a']);
 });
 test('shape: carries direction + owner + archived for briefing context', () => {
-  const r = selectMessages(TAGGED, { id: 'a' });
+  const r = selectVoiceMessages(TAGGED, { id: 'a' });
   assert.strictEqual(r[0].owner, 'kevin');
   assert.strictEqual(r[0].direction, 'outbox');
   assert.strictEqual(r[0].archived, true);
+});
+
+// ===== TAGGING CANNOT FAIL (t-680, point (3)'s (b) pin) ======================
+// voiceMessages() used to skip a non-matching message BEFORE constructing
+// anything; the extraction above tags every message first, then filters. That
+// widens what reaches selectVoiceMessages() — so this pins the claim that
+// tagging (a bare `{ msg, owner, direction, archived }` object literal) cannot
+// throw for any `msg` shape that can survive listMessages()'s own
+// JSON.parse+catch, including a primitive or a wrongly-shaped object. This
+// replaces a scratchpad probe run during design (not committed, so not cited
+// here — see hive/research history for the design thread) with an executable
+// version of the same eight shapes.
+const WEIRD_SHAPES = [
+  ['bare number', 42],
+  ['bare string', 'just a string'],
+  ['bare array', [1, 2, 3]],
+  ['object missing id', { subject: 'hi' }],
+  ['id wrong type', { id: 123, subject: 'hi' }],
+  ['subject is an object', { id: 'x1', subject: { nested: true }, body: ['a', 'b'] }],
+  ['subject is a huge string', { id: 'x2', subject: 'a'.repeat(200000), body: 'b' }],
+  ['well-formed control', { id: 'x3', subject: 'fine', body: 'fine', created_at: '2026-01-01T00:00:00.000Z' }]
+];
+
+for (const [label, msg] of WEIRD_SHAPES) {
+  test(`tagging cannot fail: ${label}`, () => {
+    const tagged = [{ msg, owner: 'kevin', direction: 'inbox', archived: false }];
+    assert.doesNotThrow(() => selectVoiceMessages(tagged, { id: 'zzz-does-not-exist' }));
+    assert.doesNotThrow(() => selectVoiceMessages(tagged, {}));
+  });
+}
+test('tagging cannot fail: the well-formed control is still selected when its id IS the wantId', () => {
+  const tagged = WEIRD_SHAPES.map(([, msg]) => ({ msg, owner: 'kevin', direction: 'inbox', archived: false }));
+  const r = selectVoiceMessages(tagged, { id: 'x3' });
+  assert.strictEqual(r.length, 1, 'the garbage entries must not swallow or crowd out a real match');
+  assert.strictEqual(r[0].id, 'x3');
 });
 
 // ===== REDACTION (the security crux) =========================================

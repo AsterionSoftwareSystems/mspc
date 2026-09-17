@@ -379,6 +379,69 @@ export function redactSecrets(text: unknown): string {
   return s;
 }
 
+/** One message as voiceMessages() walks it off disk, before selection: the raw
+ *  parsed record plus the folder-walk context selectVoiceMessages() needs
+ *  (owner/direction/archived) but does not itself compute. */
+export interface TaggedMessage {
+  msg: HiveMessage;
+  owner: string;
+  direction: 'inbox' | 'outbox';
+  archived: boolean;
+}
+
+/**
+ * Pure selection core of voiceMessages() (t-680): dedup by id (first
+ * occurrence wins, in folder-walk order), redact, sort newest-first, apply the
+ * wantId/limit clamp. Exported so a test exercises the REAL selection logic
+ * against a synthetic `tagged` array instead of forking it.
+ *
+ * Building a `tagged` entry (`{ msg, owner, direction, archived }`, done by
+ * voiceMessages() below) cannot fail for any value of `msg`, including a
+ * primitive or a wrongly-shaped object that survived listMessages()'s own
+ * JSON.parse+catch — it is four field references into an object literal, and
+ * JS cannot throw constructing that. The one part of this function that COULD
+ * choke on a bad shape (redactSecrets, inside toVoice below) still only runs
+ * AFTER the wantId filter, exactly as it did before this was split out — a
+ * message that isn't the one being searched for is never redacted or built
+ * into a VoiceMessage, same as today. See test/voice-messages.test.cjs's
+ * "tagging cannot fail" block for the pinned proof over that shape set.
+ */
+export function selectVoiceMessages(
+  tagged: TaggedMessage[],
+  opts: { id?: string; limit?: number } = {}
+): VoiceMessage[] {
+  const wantId = typeof opts.id === 'string' ? opts.id.trim() : '';
+  const seen = new Set<string>();
+  const out: VoiceMessage[] = [];
+  for (const t of tagged) {
+    const m = t.msg;
+    if (!m || typeof m.id !== 'string' || seen.has(m.id)) continue;
+    seen.add(m.id);
+    if (wantId && m.id !== wantId) continue;
+    out.push({
+      id: m.id,
+      conversation: m.conversation,
+      from: m.from,
+      to: m.to,
+      act: m.act,
+      subject: redactSecrets(m.subject),
+      body: redactSecrets(m.body),
+      requires_reply: !!m.requires_reply,
+      direction: t.direction,
+      owner: t.owner,
+      archived: t.archived,
+      created_at: m.created_at
+    });
+  }
+  // Newest first by ISO created_at (lexicographic == chronological for ISO-8601).
+  out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  if (wantId) return out.slice(0, 1);
+  const lim = typeof opts.limit === 'number' && isFinite(opts.limit)
+    ? Math.max(1, Math.min(40, Math.round(opts.limit)))
+    : 12;
+  return out.slice(0, lim);
+}
+
 // ─── HiveManager ────────────────────────────────────────────────────────────
 
 /** t-514 F4: the last n non-empty lines of a file, reading only its TAIL. logTail
@@ -2710,6 +2773,11 @@ export class HiveManager {
    * main, so no secret and no raw body ever crosses IPC. Delivered messages exist
    * in both the sender's outbox/.sent and the recipient's inbox/.done; we dedup
    * by message id so each appears once.
+   *
+   * t-680: the dedup/redact/sort/limit logic below the file walk is
+   * selectVoiceMessages() above — a pure function a test can exercise directly
+   * against a synthetic `tagged` array, instead of hand-forking it. This method
+   * is now only the I/O half: walk the folders, tag each raw record, delegate.
    */
   voiceMessages(opts: { agentId?: string; id?: string; limit?: number; includeArchived?: boolean } = {}): VoiceMessage[] {
     const root = this.root();
@@ -2717,7 +2785,6 @@ export class HiveManager {
     const agentsDir = join(root, 'agents');
     if (!existsSync(agentsDir)) return [];
 
-    const wantId = typeof opts.id === 'string' ? opts.id.trim() : '';
     const onlyAgent = typeof opts.agentId === 'string' ? opts.agentId.trim() : '';
     const includeArchived = opts.includeArchived !== false; // default true
 
@@ -2730,8 +2797,7 @@ export class HiveManager {
       return [];
     }
 
-    const seen = new Set<string>();
-    const out: VoiceMessage[] = [];
+    const tagged: TaggedMessage[] = [];
     for (const owner of owners) {
       const base = this.agentDir(owner);
       const folders: Array<{ dir: string; direction: 'inbox' | 'outbox'; archived: boolean }> = [
@@ -2743,35 +2809,12 @@ export class HiveManager {
         folders.push({ dir: join(base, 'outbox', '.sent'), direction: 'outbox', archived: true });
       }
       for (const f of folders) {
-        for (const m of this.listMessages(f.dir)) {
-          if (!m || typeof m.id !== 'string' || seen.has(m.id)) continue;
-          seen.add(m.id);
-          if (wantId && m.id !== wantId) continue;
-          out.push({
-            id: m.id,
-            conversation: m.conversation,
-            from: m.from,
-            to: m.to,
-            act: m.act,
-            subject: redactSecrets(m.subject),
-            body: redactSecrets(m.body),
-            requires_reply: !!m.requires_reply,
-            direction: f.direction,
-            owner,
-            archived: f.archived,
-            created_at: m.created_at
-          });
+        for (const msg of this.listMessages(f.dir)) {
+          tagged.push({ msg, owner, direction: f.direction, archived: f.archived });
         }
       }
     }
-
-    // Newest first by ISO created_at (lexicographic == chronological for ISO-8601).
-    out.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-    if (wantId) return out.slice(0, 1);
-    const lim = typeof opts.limit === 'number' && isFinite(opts.limit)
-      ? Math.max(1, Math.min(40, Math.round(opts.limit)))
-      : 12;
-    return out.slice(0, lim);
+    return selectVoiceMessages(tagged, opts);
   }
 
   /** t-588 (Kelly's BLOCK on the Inbox EVERYONE feed, 8e551fc): read+parse+redact
