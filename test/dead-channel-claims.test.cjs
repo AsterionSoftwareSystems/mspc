@@ -87,15 +87,39 @@ test('the dead receiver itself is KEPT — this is about the comment, not a dele
 });
 
 /** Call sites of a name, comments stripped, excluding its own definition line. */
-/** The file whose `class <cls>` also declares `<member>(`, or null.
+/** Does THIS code declare `<member>(` inside `class <cls>`? Pure, so the control test below can
+ *  feed it a two-class string instead of needing a fixture file.
  *
- *  Reads sources() and NOT sourcesRaw() on purpose: a citation has to be answered by CODE.
- *  With comments intact, a comment that merely writes `drainForStop(` would satisfy its own
- *  citation, and the check would confirm prose with prose. */
+ *  Ownership is the NEAREST CLASS DECLARED BEFORE the member, not the file. angela found the
+ *  difference by mutation (t-716 M3): with a file-wide `classRe.test(code) && memberRe.test(code)`,
+ *  appending `class NotHiveManager { drainForStop(): void {} }` to hive.ts made a FALSE
+ *  `HiveManager.drainForStop` citation pass green - the check promised "really declared" and
+ *  delivered "declared somewhere in the same file".
+ *
+ *  Brace balance was the obvious way to get the class BODY and it does NOT survive this tree:
+ *  counting `{`/`}` over hive.ts never returns to depth 0, because string and regex literals carry
+ *  unbalanced braces and stripping comments does not strip those. Measured, not guessed - it turned
+ *  tests 4 and 5 red. Nearest-preceding-class needs no lexer and no brace inside a string can fool it. */
+function declaresIn(code, cls, member) {
+  const memberRe = new RegExp(`^[ \\t]*(?:(?:private|public|protected|static|async|readonly)\\s+)*${member}\\s*\\(`, 'gm');
+  for (const m of code.matchAll(memberRe)) {
+    let owner = null;
+    for (const c of code.slice(0, m.index).matchAll(/\bclass\s+(\w+)/g)) owner = c[1];
+    if (owner === cls) return true;
+  }
+  return false;
+}
+
+/** The file whose `class <cls>` declares `<member>(`, or null.
+ *
+ *  Reads sources() and NOT sourcesRaw(), so a DECLARATION must be code. angela measured how much of
+ *  that is load-bearing (t-716 M7) and the honest answer is: less than the first draft of this
+ *  comment claimed. `memberRe` is anchored at the start of a line, so a comment writing
+ *  `drainForStop(` mid-sentence never satisfied it anyway. The unanchored half is the class scan:
+ *  with prose included, a comment naming `class HiveManager` would be taken for an owner. Stripping
+ *  comments keeps both halves honest - a guard, not the load-bearing wall. */
 function declares(cls, member) {
-  const classRe = new RegExp(`\\bclass\\s+${cls}\\b`);
-  const memberRe = new RegExp(`^\\s*(?:(?:private|public|protected|static|async|readonly)\\s+)*${member}\\s*\\(`, 'm');
-  for (const [rel, code] of sources()) if (classRe.test(code) && memberRe.test(code)) return rel;
+  for (const [rel, code] of sources()) if (declaresIn(code, cls, member)) return rel;
   return null;
 }
 
@@ -191,6 +215,21 @@ test('t-716 CONTROL: the symbol resolver discriminates, so the pin above can act
     'the resolver answered for a fabricated MEMBER - a citation naming nothing would pass');
   assert.equal(declares('NoSuchClassExistsAnywhere', 'drainForStop'), null,
     'the resolver answered for a fabricated CLASS - a citation naming nothing would pass');
+
+  // angela's M3 and Andy's variant B, kept as PERMANENT cases rather than mutations someone has to
+  // remember to redo: a member of ANOTHER class in the same file must not answer for this one.
+  // Shaped like real source, because memberRe is anchored at the start of a line - that anchor is
+  // what stops a member name matching mid-sentence in prose, and it is also why the inline form
+  // `class Other { beta() {} }` goes red for the WRONG reason (Andy, t-716): the member never sits
+  // at the start of a line, so nothing is being tested. Members get their own line here on purpose.
+  const twoClasses = [
+    'class Real {', '  alpha() {}', '}',
+    'class Other {', '  beta() {}', '}', ''
+  ].join('\n');
+  assert.ok(declaresIn(twoClasses, 'Real', 'alpha'),
+    'the resolver cannot see a member that IS in the named class');
+  assert.equal(declaresIn(twoClasses, 'Real', 'beta'), false,
+    'a member of a DIFFERENT class in the same file resolved - the resolver is file-scoped again (t-716 M3)');
 });
 
 /** A HookServer wired with the smallest collaborators its own constructor
