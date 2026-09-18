@@ -113,6 +113,17 @@ export interface HiveMessage {
   created_at: string;
 }
 
+/**
+ * Optional one-way seam for a removable routing layer (t-702 C4 / J-F6).
+ * Core owns address recognition but knows nothing about teamlink, envelopes, sockets or peers.
+ * The layer registers this hook only while enabled and returns true only after it has durably
+ * accepted the outbound DATA. Null/false preserves the ordinary unknown-recipient path exactly.
+ */
+export type HiveRouteExtension = (route: {
+  team: string;
+  message: Readonly<HiveMessage>;
+}) => boolean;
+
 /** One hive message reshaped for the voice read-layer (`hive:messages`): the
  *  operator-briefing view of an inbox/outbox message. `subject` and `body` are
  *  REDACTED main-side (see {@link redactSecrets}) before this ever leaves the
@@ -565,6 +576,7 @@ export class HiveManager {
   private quarantineLogged = new Set<string>();
   private routerStats = { routed: 0, stale: 0 };
   private lastRouterTickAt = 0;
+  private routeExtension: HiveRouteExtension | null = null;
 
   /**
    * @param getHome  Lazily resolve harnessHome so the hive follows config changes.
@@ -576,6 +588,11 @@ export class HiveManager {
     private getHome: () => string | null,
     private emit?: (channel: string, payload: unknown) => boolean | void
   ) {}
+
+  /** Inject or remove the optional distributed routing layer. Default null keeps core standalone. */
+  setRouteExtension(extension: HiveRouteExtension | null): void {
+    this.routeExtension = extension;
+  }
 
   /** t-392d: the agents running degraded right now (hook bridge not installed, proxy not bound, or every
    *  hook event arriving 'Unknown'). It used to live only in the renderer, so a reload or a second window
@@ -2118,6 +2135,15 @@ export class HiveManager {
     const delivered: string[] = [];
     const bounced: string[] = [];
     for (const t of targets) {
+      // t-702 C4 / J-F6: this is the ONLY core touch point for distributed routing.
+      // There is deliberately no teamlink import: disabling/unregistering (or physically deleting)
+      // that layer leaves the existing unknown-recipient behavior unchanged. The hook receives a
+      // frozen data copy, never an instruction/tool/spawn surface (J-F1). A false result falls through.
+      const remoteMichael = msg.to !== 'broadcast' ? /^michael@(.+)$/i.exec(t) : null;
+      if (remoteMichael && this.routeExtension) {
+        const routed = this.routeExtension({ team: remoteMichael[1], message: Object.freeze({ ...msg }) });
+        if (routed) { delivered.push(t); this.routeProgress.delivered++; continue; }
+      }
       // t-673 (T-B): direct mail to an ARCHIVED agent id used to deliver silently
       // into an inbox nobody reads — the sender never learned (two measured
       // instances, t-666 §6.2). Kelly's gate (t-673 F1) corrected the premise:
