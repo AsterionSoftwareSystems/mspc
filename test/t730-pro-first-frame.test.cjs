@@ -57,6 +57,15 @@ function stripComments(source, fileName) {
 }
 const code = (p) => stripComments(read(p), path.basename(p));
 
+/** The single `materializeViewPreference(...)` argument, as compiled source.
+ *  Non-greedy to the statement's `);`, so a wrapped form such as
+ *  `Boolean(config?.onboardingComplete)` is captured whole rather than clipped. */
+function callArg(compiled) {
+  const m = compiled.match(/materializeViewPreference\((.*?)\);/);
+  assert.ok(m, 'no materializeViewPreference(...) call found at all');
+  return m[1];
+}
+
 // --- 1. the first frame's skin --------------------------------------------
 
 const loadTs = require('./load-ts.cjs');
@@ -130,26 +139,24 @@ test('t730: only the boolean true writes — a truthy STRING must not pass for c
   assert.equal(viewPreferenceToPersist(null, true, true), '1', 'and the real boolean still writes');
 });
 
-test('t730: the real call site is unaffected by the stricter guard', () => {
-  // App.tsx already passes `config?.onboardingComplete === true`, a real boolean,
-  // so tightening the rule changes nothing for the shipped path. Measured rather
-  // than reasoned: the same expression is still what the single caller passes.
-  assert.match(code('src/renderer/src/App.tsx'),
-    /materializeViewPreference\(config\?\.onboardingComplete === true\)/);
-});
-
 test('t730: the write is gated on onboarding, which is the only fresh-install signal', () => {
   const APPC = code('src/renderer/src/App.tsx');
   const STOREC = code('src/renderer/src/store/store.ts');
   assert.match(STOREC, /materializeViewPreference: \(onboardingComplete\) => \{/,
     'the store no longer owns the write, or it stopped taking the onboarding fact as an argument');
   assert.match(STOREC, /viewPreferenceToPersist\(\s*window\.localStorage\.getItem\(LS_FOCUS_MODE\),\s*get\(\)\.prefersFocusMode,\s*onboardingComplete\)/);
-  // Whitespace-tolerant on purpose: these pins read COMPILED output, and the
-  // compiler picks its own formatting (it puts this `return;` on its own line).
-  // A pin written against the source's layout would fail for a reason that has
-  // nothing to do with the behaviour it guards.
-  assert.match(APPC, /materializeViewPreference\(config\?\.onboardingComplete === true\)/,
-    'the call stopped reporting the real onboarding state — a literal here re-opens the hole');
+  // t-733: what this guards is that the caller REPORTS the real onboarding state
+  // rather than asserting one, so it pins what the argument MENTIONS, not how it
+  // is spelled. The literal text was pinned twice (here and in a test of its own),
+  // and rewriting the caller to the exactly-equivalent `!!config?.onboardingComplete`
+  // turned both red — a pin failing for something unrelated to what it guards,
+  // which is the thing this file criticises elsewhere. Worse doubled: loosening
+  // one copy still leaves the other's red, so the fix reads as not having worked.
+  // One copy, and the only spelling actually rejected is the dangerous one.
+  assert.match(callArg(APPC), /onboardingComplete/,
+    'the call stopped reporting the real onboarding state');
+  assert.doesNotMatch(callArg(APPC), /^\s*(?:true|false|1|0)\s*$/,
+    'a literal here re-opens the hole: the compiler asks the question, it does not validate the answer');
   // UNIQUENESS, not just presence. The previous version asserted that the gated
   // call EXISTED and never that it was the only one, so a second ungated call
   // added elsewhere in the file left the suite green while a fresh install
@@ -246,5 +253,39 @@ test("t730: POSITIVE CONTROL — a second, ungated caller must not stay green", 
   assert.equal(calls.length, 2, 'the mutation did not land where this control expects it');
   assert.notEqual(calls.length, 1,
     'a second ungated caller satisfies the pin again — assert uniqueness, not presence');
+});
+
+test('t733: an EQUIVALENT rewrite of the caller stays green, a LITERAL does not', () => {
+  // The defect this replaces: the assertion matched the argument's exact text, so
+  // `!!config?.onboardingComplete` — the same value, the same type, the same
+  // behaviour — read as a regression. It errs safe (false red, never false green),
+  // which is why it did not block, but a pin that cries over an equivalent
+  // refactor teaches people to ignore it, and an ignored pin guards nothing.
+  const raw = read('src/renderer/src/App.tsx');
+  // Substitute whatever argument is there NOW rather than a literal snippet: this
+  // control must not itself break when the caller is legitimately respelled, which
+  // is the defect it exists to prevent.
+  const CALL = /materializeViewPreference\([^;]*\);/;
+  assert.match(raw, CALL, 'the mutation target moved; this control tests nothing');
+
+  const accepts = (arg) => {
+    const compiled = stripComments(
+      raw.replace(CALL, `materializeViewPreference(${arg});`), 'App.tsx');
+    const a = callArg(compiled);
+    return /onboardingComplete/.test(a) && !/^\s*(?:true|false|1|0)\s*$/.test(a);
+  };
+
+  // Equivalent spellings: all report the real state, all must pass.
+  for (const arg of [
+    'config?.onboardingComplete === true',
+    '!!config?.onboardingComplete',
+    'Boolean(config?.onboardingComplete)',
+    'config?.onboardingComplete ?? false'
+  ]) assert.equal(accepts(arg), true, `an equivalent caller went red: ${arg}`);
+
+  // Asserted, not reported: the commission case the rule cannot catch by itself.
+  for (const arg of ['true', '1']) {
+    assert.equal(accepts(arg), false, `a literal was accepted as the onboarding fact: ${arg}`);
+  }
 });
 
