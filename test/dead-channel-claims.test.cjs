@@ -212,6 +212,34 @@ test('t-716: prose cites drainForStop by SYMBOL, and the symbol it names is real
   }
 });
 
+test('t-718: no prose under src/ cites a line number - an anchor has to travel with the code', () => {
+  // t-684 pinned four `hive.ts:<line>` citations and t-716 replaced their anchor with a symbol.
+  // This is the same rule at tree scale, and it is a rule about the FORM: a line number is the one
+  // anchor that does not move with the code, so every edit above it invalidates it in silence.
+  //
+  // It is not hypothetical. Measured while clearing them (t-718): of the 21 citations in src/, eight
+  // were already wrong - ensureHive by 365 lines, ensureAgent by 337 (its number had come to land on
+  // holdsLock), emitTerminalHandoff by 666, OPENCODE_CONFIG_DIR by 452 - and one was worse than stale:
+  // it named the wrong FILE, sending a reader to hooks.ts for a transition that lives in the renderer.
+  // A stale number announces itself on arrival; a wrong address makes you doubt yourself first.
+  const CITATION = /\b[\w.-]+\.tsx?:\d+/g;
+
+  // POSITIVE CONTROL: this asserts an ABSENCE, so it is worth nothing unless the scanner can be shown
+  // to find one. A detector that matches nothing would pass this test on an empty tree and on a rotten
+  // one alike.
+  const probe = 'see hooks.ts:220 for the Stop arm';
+  assert.equal(probe.match(CITATION)?.length, 1,
+    'the scanner cannot see a citation it is meant to reject - the empty result below proves nothing');
+
+  const offenders = [];
+  for (const [rel, code] of sourcesRaw()) {
+    for (const m of code.matchAll(CITATION)) offenders.push(`${rel}: ${m[0]}`);
+  }
+  assert.deepEqual(offenders, [],
+    `prose under src/ cites line numbers again: ${offenders.join(', ')} - cite something that travels ` +
+    'with the code instead (a declared symbol, or a literal that occurs once in the file named)');
+});
+
 test('t-716 CONTROL: the symbol resolver discriminates, so the pin above can actually fail', () => {
   // The check above is only worth its green if `declares` can say no. Verified here in BOTH
   // directions and permanently, rather than once by hand at authoring time: that is the whole

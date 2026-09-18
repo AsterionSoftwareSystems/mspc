@@ -511,7 +511,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
 
           IT MOUNTS HERE AND NOT ON AgentDetailPanel, which is measured rather
           than assumed: the parser writes blockReason ONLY for the god agent
-          (usePtyParser.ts:155, `if (isGod)`), and AgentDetailPanel returns
+          (usePtyParser.ts, `if (isGod)`), and AgentDetailPanel returns
           <CommandCenterPanel/> for god before it renders anything of its own.
           Mounting it there would have put the banner where the data can never
           arrive.

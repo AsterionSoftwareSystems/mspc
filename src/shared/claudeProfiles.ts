@@ -187,7 +187,7 @@ export function nextProfileIdentity(profiles: ClaudeProfile[]): { id: string; n:
 /**
  * Rebuilding a command from the preset (the model picker, the provider picker,
  * Edit Agent's save) used to turn `claude-alt …` into `claude …` — the agent
- * silently fell to account 1 (AddAgentModal.tsx:236-239, t-478 §1.3.1). Keep the
+ * silently fell to account 1 (AddAgentModal.tsx, t-478 §1.3.1). Keep the
  * wrapper when the previous command had it and the rebuilt one runs plain
  * `claude`; the spawn then moves the account onto CLAUDE_CONFIG_DIR once the
  * wrapper's dir is a registered profile (resolveClaudeAccount).

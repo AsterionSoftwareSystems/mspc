@@ -50,7 +50,7 @@ const NO_CONTEXT_COMMANDS: ProviderContextCommands = {
  * outranks web docs because it cannot lag the installed version.
  */
 const CONTEXT_COMMANDS: Record<AgentProvider, ProviderContextCommands> = {
-  // claudeCommands.ts:34,37 (this repo's own catalog): `/compact` takes a focus
+  // claudeCommands.ts (this repo's own catalog): `/compact` takes a focus
   // ("usage: /compact keep the auth decisions"), `/clear` starts a fresh
   // conversation and reclaims the window.
   claude: { compact: '/compact', clear: '/clear', compactTakesFocus: true },
@@ -70,7 +70,7 @@ const CONTEXT_COMMANDS: Record<AgentProvider, ProviderContextCommands> = {
   //    what to preserve", example `/compact keep the auth implementation details`
   //   "/new — Start a new session, clearing the current conversation.
   //    Aliases: /clear"
-  // `/new` is the documented spelling (and what grokCommands.ts:13 already
+  // `/new` is the documented spelling (and what grokCommands.ts already
   // records), so prefer it over the alias.
   grok: { compact: '/compact', clear: '/new', compactTakesFocus: true },
 

@@ -4852,13 +4852,13 @@ process.stdin.on('end', () => {
  *
  * WHAT THIS SHIM ACTUALLY BUYS US TODAY - do not overstate it. In THIS tree the
  * Stop path never blocks: HookServer's Stop/SubagentStop handler returns `{}`
- * unconditionally (hooks.ts:220-230) and `HiveManager.drainForStop` has ZERO
+ * unconditionally (hooks.ts, `event === 'Stop'`) and `HiveManager.drainForStop` has ZERO
  * callers - upstream deliberately removed the Stop-time drain. So:
  *   - Mail delivery rides ENTIRELY on the renderer nudge + pty-quiescence path.
  *     The `decision:'block'` and `continue:false` branches below have no producer
  *     on the server side; they are the forward-compatible half.
  *   - The one blocking reply production DOES emit is the PreToolUse HITL deny
- *     (hooks.ts:236-247, `permissionDecision:'deny'`), and that is real safety
+ *     (hooks.ts, `permissionDecision: 'deny'`), and that is real safety
  *     surface: it is the third branch, and it is why installKimiHooks failing is
  *     not cosmetic.
  *   - Lifecycle events (SessionStart/Stop/PreToolUse/...) still reach HookServer,

@@ -3457,7 +3457,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   }
   // The agent's Claude account, as its LAST env write, so nothing merged above can
   // move it. buildPtyEnv's layer 3 then wins over any CLAUDE_CONFIG_DIR inherited
-  // from the shell that launched the app (ptyEnv.ts:52-55) — the launcher never
+  // from the shell that launched the app (`buildPtyEnv`, ptyEnv.ts) — the launcher never
   // picks an agent's account by accident. The command string is not touched here.
   if (claudeAccount?.profile) opts.env = { ...(opts.env ?? {}), CLAUDE_CONFIG_DIR: claudeAccount.profile.configDir };
   // t-593: never start claude while its config file is a sandbox placeholder (it would stop at

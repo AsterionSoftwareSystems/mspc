@@ -276,17 +276,17 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     hiveAware: false,
     // …but Codex DOES expose a Claude-style hooks system (hooks.json / config.toml
     // [hooks]; PreToolUse/PostToolUse/Stop/…), and it gets that bridge: a per-agent
-    // CODEX_HOME wired to the cth-hook shim, written by hive.installCodexHooks
-    // (hive.ts:2033, called from :797). That half is real.
+    // CODEX_HOME wired to the cth-hook shim, written by `HiveManager.installCodexHooks`.
+    // That half is real.
     //
     // WHAT IS NOT REAL IN THIS TREE IS Stop→drain. This used to promise that a
     // Stop hook returns {decision:'block',reason} to continue with the unread
-    // mail, "exactly like Claude". Measured: hooks.ts:220 handles Stop and
+    // mail, "exactly like Claude". Measured: hooks.ts (`event === 'Stop'`) handles Stop and
     // SubagentStop and returns `{}` UNCONDITIONALLY, on both of its paths, and the
     // comment beside it says that continuation was removed deliberately — it
     // bypassed terminal-draft/HITL safety and could spend credits while a user was
-    // mid-answer. hive.ts:3625 says the same from the other end: the
-    // `decision:'block'` branches in the translation layer "have no producer".
+    // mid-answer. hive.ts says the same from the other end (`have no producer`): the
+    // `decision:'block'` branches in the translation layer have no server-side producer.
     // So this is not missing for Codex, it is gone for everyone, on purpose.
     // Inbox files stay durable and the renderer's guarded idle-only path is what
     // wakes the agent.
@@ -383,7 +383,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     bridge: { kind: 'hooks', shim: 'kimi' },
     // Mail is DELIVERED as files into agents/<id>/inbox/, and the renderer nudge +
     // the pty-quiescence idle fallback are the WHOLE drain. NOT the Stop hook: this
-    // tree's Stop handler returns `{}` unconditionally (hooks.ts:220-230 — upstream
+    // tree's Stop handler returns `{}` unconditionally (hooks.ts, `event === 'Stop'` — upstream
     // removed the Stop-time drain on purpose, "never turn unread hive mail into a
     // forced continuation at Stop", and drainForStop has ZERO callers). Nothing here
     // rides on it. This flag and installKimiHooks ship in the SAME commit,
@@ -456,12 +456,16 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // `true` is right — mail does reach an agy worker — but NOT by the mechanism
     // this used to name. It said "via the agy-hook bridge (Stop→drain)". Measured
     // in t-429: `HiveManager.drainForStop` has ZERO callers — one mention in
-    // the whole tree with comments stripped, its own definition — and hooks.ts:220
+    // the whole tree with comments stripped, its own definition — and hooks.ts (`event === 'Stop'`)
     // answers Stop and SubagentStop with `{}` on both paths. No hook returns a
     // continuation for any provider.
-    // What the Stop event still does is real and is the actual chain: it drives
-    // status → idle (hooks.ts:227-228), and idle is what arms the renderer's
-    // guarded inbox-wake. So it is Stop → idle → renderer nudge, not Stop → drain.
+    // What the Stop event still does is real and is the actual chain, and it spans two
+    // processes: main only EMITS the event (hooks.ts, `event === 'Stop' || event ===
+    // 'SubagentStop'`), and the RENDERER is what turns it into idle (useHive.ts,
+    // `e.event === 'Stop' || e.event === 'SubagentStop'` → `status: 'idle'`). Idle is then
+    // what arms the renderer's guarded inbox-wake. So it is Stop → idle → renderer nudge,
+    // not Stop → drain. The transition is NOT in main: anyone changing how idle is decided
+    // has to change useHive.ts, and this comment used to send them to hooks.ts instead.
     // The second half stands as written: agy honours hook decisions, which is why
     // the translating shim is worth having at all.
     canReceiveInbox: true,
@@ -523,7 +527,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // This used to say the plugin "drains the inbox on idle — the same Stop→drain
     // semantics as codex's hooks". Both halves were wrong, and in the same way.
     // Measured (t-429): the plugin posts `{hook_event_name:'Stop'}` on session.idle
-    // (hive.ts, OPENCODE_PLUGIN), that lands on hooks.ts:220, and that arm returns
+    // (hive.ts, OPENCODE_PLUGIN), that lands on hooks.ts's `event === 'Stop'` arm, which returns
     // `{}` — `HiveManager.drainForStop` has ZERO callers in src/. So it is not
     // the same semantics as codex's hooks, and codex's hooks do not have those
     // semantics either: the continuation was removed for everyone, on purpose.
@@ -584,8 +588,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // The synthesis is real; what it used to be called was not. This said the
     // sidecar "SYNTHESIZES the Stop→drain", which reads as if the synthetic event
     // then drains the inbox. Measured (t-429): the sidecar emits
-    // `{hook_event_name:'Stop'}` (hive.ts:3295, PROXY_BRIDGE_SHIM) into the same
-    // socket every other bridge uses, hooks.ts:220 answers it with `{}`, and
+    // `{hook_event_name:'Stop'}` (hive.ts, `const PROXY_BRIDGE_SHIM`) into the same
+    // socket every other bridge uses, hooks.ts's `event === 'Stop'` arm answers it with `{}`, and
     // `HiveManager.drainForStop` has ZERO callers. The synthetic Stop earns
     // status → idle, and idle is what arms the renderer's guarded inbox-wake —
     // which is how mail actually arrives. Worth keeping and worth naming right:

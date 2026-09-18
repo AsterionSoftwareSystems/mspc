@@ -223,7 +223,7 @@ export class Analytics {
       // Nothing is removed — flip the constant and this runs exactly as before.
       // `require` rather than `await import` because init() is synchronous and
       // its callers depend on that; main is bundled as CJS and this is the same
-      // idiom knowledge.ts:20 already uses.
+      // idiom knowledge.ts already uses (`require('./kg-core.cjs')`).
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { PostHog: PostHogClient } = require('posthog-node') as typeof import('posthog-node');
       this.client = new PostHogClient(__POSTHOG_KEY__, {
