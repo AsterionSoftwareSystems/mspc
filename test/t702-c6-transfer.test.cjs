@@ -129,6 +129,48 @@ test('C6: offer TTL is visible, survives restart, and expiry discards partial ch
   assert.equal(store.view(declared.transfer_id).received_bytes, 0);
 });
 
+test('t-717: a partial transfer resumes from metadata and bounded chunk files after restart', (t) => {
+  const root = tempRoot(t), first = Buffer.from('first half'), second = Buffer.from('second half');
+  const all = Buffer.concat([first, second]), declared = offer(all);
+  let store = new T.ArtifactTransferStore(root, () => 0);
+  store.offer(declared, open); store.request(declared.transfer_id, open);
+  assert.deepEqual(store.receiveChunk(chunk(declared.transfer_id, 0, 0, first), open),
+    { accepted: true, complete: false, retry: false });
+
+  const state = JSON.parse(fs.readFileSync(path.join(root, 'team', 'transfers', 'state.json'), 'utf8'));
+  const persisted = state.transfers[declared.transfer_id];
+  assert.equal(persisted.chunk_count, 1);
+  assert.equal(Object.hasOwn(persisted, 'chunks'), false, 'state.json contains metadata, never encoded chunk payloads');
+  assert.equal(JSON.stringify(state).includes(first.toString('base64')), false);
+  const chunkFile = path.join(root, 'team', 'transfers', 'chunks', declared.transfer_id, '0.chunk');
+  assert.deepEqual(fs.readFileSync(chunkFile), first);
+  assert.ok(fs.statSync(chunkFile).size <= T.MAX_CHUNK_BYTES);
+
+  store = new T.ArtifactTransferStore(root, () => 0);
+  assert.equal(store.view(declared.transfer_id).received_bytes, first.length);
+  assert.deepEqual(store.receiveChunk(chunk(declared.transfer_id, 1, first.length, second), open),
+    { accepted: true, complete: true, retry: false });
+  assert.deepEqual(store.readCompleted(declared.transfer_id), all);
+});
+
+test('t-717: completion and abort leave no per-transfer chunk garbage', (t) => {
+  const root = tempRoot(t), chunksRoot = path.join(root, 'team', 'transfers', 'chunks');
+  const completeBytes = Buffer.from('complete'), completeOffer = offer(completeBytes);
+  const store = new T.ArtifactTransferStore(root, () => 0);
+  store.offer(completeOffer, open); store.request(completeOffer.transfer_id, open);
+  assert.equal(store.receiveChunk(chunk(completeOffer.transfer_id, 0, 0, completeBytes), open).complete, true);
+  assert.equal(fs.existsSync(path.join(chunksRoot, completeOffer.transfer_id)), false);
+
+  const a = Buffer.from('partial '), b = Buffer.from('transfer'), abortOffer = offer(Buffer.concat([a, b]));
+  store.offer(abortOffer, open); store.request(abortOffer.transfer_id, open);
+  store.receiveChunk(chunk(abortOffer.transfer_id, 0, 0, a), open);
+  assert.equal(fs.existsSync(path.join(chunksRoot, abortOffer.transfer_id, '0.chunk')), true);
+  assert.equal(store.abort(abortOffer.transfer_id), true);
+  assert.equal(fs.existsSync(path.join(chunksRoot, abortOffer.transfer_id)), false);
+  assert.equal(store.view(abortOffer.transfer_id).status, 'failed');
+  assert.equal(store.view(abortOffer.transfer_id).failure, 'transfer-aborted');
+});
+
 test('C6: finding, AutoReturn and audit messages retain one correlation, generations and fingerprint', () => {
   const registry = new A.AutoReturnRegistry();
   const finding = envelope('finding', 0, { affected_project: 'msp-company', summary: 'Disk error 123', severity: 'high', repro: '/tmp/run-1', evidence_refs: [] });

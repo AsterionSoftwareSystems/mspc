@@ -4,7 +4,7 @@
  * C7 owns inspection/authorization and the first-run sandbox; a completed transfer is data only.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const DEFAULT_TRANSFER_TTL_MS = 60 * 60 * 1000;
@@ -51,7 +51,7 @@ export interface TransferView {
   failure?: string;
 }
 
-interface TransferRecord extends TransferView { chunks: string[] }
+interface TransferRecord extends TransferView { chunk_count: number }
 interface TransferState { version: 1; transfers: Record<string, TransferRecord> }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -60,6 +60,7 @@ const PROJECT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const CODE_TYPES = new Set<TransferContentType>(['patch', 'bundle', 'repro']);
 const OFFER_KEYS = ['transfer_id', 'origin', 'destination', 'content_type', 'project', 'sha256', 'size', 'correlation_id', 'ttl_ms', 'files'] as const;
 const CHUNK_KEYS = ['transfer_id', 'index', 'offset', 'data', 'sha256'] as const;
+const RECORD_KEYS = ['offer', 'status', 'expires_at', 'received_bytes', 'corrupt_attempts', 'chunk_count', 'failure'] as const;
 
 const exact = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).every((key) => keys.includes(key));
 const object = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -104,12 +105,15 @@ export class ArtifactTransferStore {
   private readonly dir: string;
   private readonly stateFile: string;
   private readonly blobDir: string;
+  private readonly chunkRoot: string;
 
   constructor(private readonly hiveRoot: string, private readonly now: () => number = Date.now) {
     this.dir = join(hiveRoot, 'team', 'transfers');
     this.stateFile = join(this.dir, 'state.json');
     this.blobDir = join(this.dir, 'blobs');
+    this.chunkRoot = join(this.dir, 'chunks');
     mkdirSync(this.blobDir, { recursive: true });
+    mkdirSync(this.chunkRoot, { recursive: true });
     const ignore = join(hiveRoot, 'team', '.gitignore');
     mkdirSync(join(hiveRoot, 'team'), { recursive: true });
     if (!existsSync(ignore)) writeFileSync(ignore, '*\n!.gitignore\n', 'utf8');
@@ -119,9 +123,11 @@ export class ArtifactTransferStore {
       if (parsed.version !== 1 || !object(parsed.transfers)
         || !Object.values(parsed.transfers).every((record) => this.validRecord(record))) throw new Error('invalid transfer state');
       this.state = parsed;
+      for (const record of Object.values(this.state.transfers)) this.reconcileChunks(record);
       this.sweepExpired();
     } catch {
       try { renameSync(this.stateFile, `${this.stateFile}.corrupt-${this.now()}-${randomBytes(3).toString('hex')}`); } catch { /* best effort */ }
+      try { rmSync(this.chunkRoot, { recursive: true, force: true }); mkdirSync(this.chunkRoot, { recursive: true }); } catch { /* best effort */ }
       this.state = { version: 1, transfers: {} };
     }
   }
@@ -134,7 +140,7 @@ export class ArtifactTransferStore {
       : { accepted: false, reason: 'transfer-id-conflict' };
     const reason = transferGateReason(value.content_type, gates);
     const record: TransferRecord = { offer: structuredClone(value), status: reason ? 'refused' : 'offered',
-      expires_at: this.now() + value.ttl_ms, received_bytes: 0, corrupt_attempts: 0, chunks: [], ...(reason ? { failure: reason } : {}) };
+      expires_at: this.now() + value.ttl_ms, received_bytes: 0, corrupt_attempts: 0, chunk_count: 0, ...(reason ? { failure: reason } : {}) };
     this.state.transfers[value.transfer_id] = record;
     this.save();
     return reason ? { accepted: false, reason } : { accepted: true };
@@ -159,14 +165,15 @@ export class ArtifactTransferStore {
     const gateReason = transferGateReason(record.offer.content_type, gates);
     if (gateReason) return { accepted: false, complete: false, retry: false, reason: gateReason };
     const bytes = Buffer.from(chunk.data, 'base64');
-    if (chunk.index !== record.chunks.length || chunk.offset !== record.received_bytes || record.received_bytes + bytes.length > record.offer.size) {
+    if (chunk.index !== record.chunk_count || chunk.offset !== record.received_bytes || record.received_bytes + bytes.length > record.offer.size) {
       return this.corrupt(record, 'chunk-order-or-size');
     }
     if (sha256(bytes) !== chunk.sha256) return this.corrupt(record, 'chunk-checksum');
-    record.chunks.push(chunk.data);
+    this.writeChunk(record.offer.transfer_id, chunk.index, bytes);
+    record.chunk_count += 1;
     record.received_bytes += bytes.length;
     if (record.received_bytes < record.offer.size) { this.save(); return { accepted: true, complete: false, retry: false }; }
-    const all = Buffer.concat(record.chunks.map((encoded) => Buffer.from(encoded, 'base64')));
+    const all = Buffer.concat(Array.from({ length: record.chunk_count }, (_, index) => readFileSync(this.chunkPath(record.offer.transfer_id, index))));
     if (all.length !== record.offer.size || sha256(all) !== record.offer.sha256) return this.corrupt(record, 'final-checksum');
     // Inert bytes only. C7 may later inspect a blob by transfer id through its own gate.
     const blob = this.blobPath(record.offer.transfer_id);
@@ -174,8 +181,9 @@ export class ArtifactTransferStore {
       if (!readFileSync(blob).equals(all)) return this.corrupt(record, 'blob-conflict');
     } else writeFileSync(blob, all, { flag: 'wx' });
     record.status = 'complete';
-    record.chunks = [];
+    record.chunk_count = 0;
     this.save();
+    this.cleanupChunks(record.offer.transfer_id);
     return { accepted: true, complete: true, retry: false };
   }
 
@@ -183,8 +191,18 @@ export class ArtifactTransferStore {
     this.sweepExpired();
     const record = this.state.transfers[transferId];
     if (!record) return undefined;
-    const { chunks: _chunks, ...view } = record;
+    const { chunk_count: _chunkCount, ...view } = record;
     return structuredClone(view);
+  }
+
+  /** Explicitly abandons a requested transfer and removes every partial chunk. */
+  abort(transferId: string): boolean {
+    const record = this.state.transfers[transferId];
+    if (!record || record.status !== 'requested') return false;
+    record.status = 'failed'; record.failure = 'transfer-aborted'; record.chunk_count = 0; record.received_bytes = 0;
+    this.save();
+    this.cleanupChunks(transferId);
+    return true;
   }
 
   /** Returns inert bytes only; deliberately no filename/content-type dispatch or execution. */
@@ -198,12 +216,15 @@ export class ArtifactTransferStore {
     const expired: string[] = [];
     for (const [id, record] of Object.entries(this.state.transfers)) {
       if ((record.status === 'offered' || record.status === 'requested') && this.now() >= record.expires_at) {
-        record.status = 'expired'; record.failure = 'offer-expired'; record.chunks = []; record.received_bytes = 0;
+        record.status = 'expired'; record.failure = 'offer-expired'; record.chunk_count = 0; record.received_bytes = 0;
         try { unlinkSync(this.blobPath(id)); } catch { /* absent is normal */ }
         expired.push(id);
       }
     }
-    if (expired.length) this.save();
+    if (expired.length) {
+      this.save();
+      for (const id of expired) this.cleanupChunks(id);
+    }
     return expired;
   }
 
@@ -214,10 +235,11 @@ export class ArtifactTransferStore {
 
   private corrupt(record: TransferRecord, reason: string): { accepted: false; complete: false; retry: boolean; reason: string } {
     record.corrupt_attempts += 1;
-    record.chunks = []; record.received_bytes = 0; record.failure = reason;
+    record.chunk_count = 0; record.received_bytes = 0; record.failure = reason;
     const retry = record.corrupt_attempts < MAX_CORRUPT_RETRIES;
     record.status = retry ? 'requested' : 'failed';
     this.save();
+    this.cleanupChunks(record.offer.transfer_id);
     return { accepted: false, complete: false, retry, reason };
   }
 
@@ -231,14 +253,44 @@ export class ArtifactTransferStore {
   }
 
   private validRecord(value: unknown): value is TransferRecord {
-    const record = object(value) as unknown as TransferRecord | null;
-    return !!record && validateTransferOffer(record.offer) && ['offered', 'requested', 'complete', 'expired', 'failed', 'refused'].includes(record.status)
+    const raw = object(value);
+    const record = raw as unknown as TransferRecord | null;
+    return !!raw && exact(raw, RECORD_KEYS) && !!record && validateTransferOffer(record.offer)
+      && ['offered', 'requested', 'complete', 'expired', 'failed', 'refused'].includes(record.status)
       && Number.isSafeInteger(record.expires_at) && record.expires_at >= 0 && Number.isSafeInteger(record.received_bytes) && record.received_bytes >= 0
+      && record.received_bytes <= record.offer.size && (record.failure === undefined || typeof record.failure === 'string')
       && Number.isSafeInteger(record.corrupt_attempts) && record.corrupt_attempts >= 0 && record.corrupt_attempts <= MAX_CORRUPT_RETRIES
-      && Array.isArray(record.chunks) && record.chunks.every((chunk) => typeof chunk === 'string');
+      && Number.isSafeInteger(record.chunk_count) && record.chunk_count >= 0;
   }
 
   private blobPath(transferId: string): string { return join(this.blobDir, `${transferId}.blob`); }
+  private chunkDir(transferId: string): string { return join(this.chunkRoot, transferId); }
+  private chunkPath(transferId: string, index: number): string { return join(this.chunkDir(transferId), `${index}.chunk`); }
+  private writeChunk(transferId: string, index: number, bytes: Buffer): void {
+    const dir = this.chunkDir(transferId);
+    mkdirSync(dir, { recursive: true });
+    const destination = this.chunkPath(transferId, index);
+    const tmp = `${destination}.tmp-${process.pid}-${randomBytes(3).toString('hex')}`;
+    writeFileSync(tmp, bytes, { flag: 'wx' });
+    renameSync(tmp, destination);
+  }
+  private cleanupChunks(transferId: string): void {
+    try { rmSync(this.chunkDir(transferId), { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+  private reconcileChunks(record: TransferRecord): void {
+    const dir = this.chunkDir(record.offer.transfer_id);
+    if (record.status !== 'requested') { this.cleanupChunks(record.offer.transfer_id); return; }
+    let total = 0;
+    for (let index = 0; index < record.chunk_count; index += 1) {
+      const size = statSync(this.chunkPath(record.offer.transfer_id, index)).size;
+      if (size <= 0 || size > MAX_CHUNK_BYTES) throw new Error('invalid persisted chunk');
+      total += size;
+    }
+    if (total !== record.received_bytes) throw new Error('invalid persisted chunk total');
+    if (!existsSync(dir)) return;
+    const expected = new Set(Array.from({ length: record.chunk_count }, (_, index) => `${index}.chunk`));
+    for (const file of readdirSync(dir)) if (!expected.has(file)) unlinkSync(join(dir, file));
+  }
   private save(): void {
     const tmp = `${this.stateFile}.tmp-${process.pid}-${randomBytes(3).toString('hex')}`;
     writeFileSync(tmp, JSON.stringify(this.state, null, 2) + '\n', 'utf8');
