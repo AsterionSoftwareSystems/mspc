@@ -102,5 +102,5 @@ test('C7: production bwrap recipe explicitly unshares all namespaces, clears env
   const source = fs.readFileSync(path.join(__dirname, '..', 'src/main/teamlink/quarantine.ts'), 'utf8');
   const recipe = source.slice(source.indexOf('export class BubblewrapBackend'));
   for (const required of ["'--die-with-parent'", "'--new-session'", "'--unshare-all'", "'--clearenv'", "'--tmpfs', '/tmp'", "'--dir', '/home/runner'", "'--rlimit-nofile'", "'--rlimit-nproc'"]) assert.match(recipe, new RegExp(required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  for (const forbidden of ["'--share-net'", "process.env", "'--ro-bind', '/home'", "'--bind', '/home'", "'/home/neindev8'", "'auth.json'", "'SSH_AUTH_SOCK'", "'--ro-bind', '/', '/'"]) assert.equal(recipe.includes(forbidden), false, forbidden);
+  for (const forbidden of ["'--share-net'", "process.env", "'/home'", "'/'", "'/root'", "'/home/neindev8'", "'auth.json'", "'SSH_AUTH_SOCK'"]) assert.equal(recipe.includes(forbidden), false, forbidden);
 });
