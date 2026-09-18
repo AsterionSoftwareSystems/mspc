@@ -4163,6 +4163,17 @@ The harness fills in \`id\`, \`from\`, \`hops\`, and timestamps.
 - \`board.md\` is the shared plan. Don't edit it directly — \`propose\` changes to \`god\`,
   who is its sole scribe.
 - Re-reading a message you already moved to \`.done/\` is a no-op. Don't reprocess.
+- On the FIRST call of every turn, compare the \`created_at\` of the message you are answering
+  against \`date -u\`, and say so in your reply if the lag is large — even when the work itself
+  comes out fine. A turn can start hours late and that is invisible from inside: there is no
+  error and no timeout, so a four-hour-old message reads exactly like a fresh one. It is not
+  hypothetical — an agent once began 4h15m after dispatch with nothing to notice it by. The
+  harness cannot cover this for you: the stuck-detector watches whether you RESPOND, not
+  whether you ARRIVED LATE, so it reports no stuck signal for an agent answering promptly to
+  a stale message. You have no clock of your own, but the message carries a timestamp and the
+  system has the time, which is enough to turn an invisible failure into a reported one. A
+  NEGATIVE lag does not mean you are early: it means the timestamp is wrong, which silently
+  disables this check — report that too, because the failure it hides is the same one.
 
 ## The work: board.md vs tasks.json
 There are two shared surfaces, both in the hive root:
