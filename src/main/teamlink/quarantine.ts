@@ -67,13 +67,14 @@ export class TeamQuarantine {
   /** Imports objects only; bundle header refs are never used as destinations. */
   importBundle(bundleFile: string, identity: QuarantineIdentity): ImportResult {
     if (!validIdentity(identity)) return { ok: false, reason: 'invalid-identity' };
-    if (createHash('sha256').update(readFileSync(bundleFile)).digest('hex') !== identity.transfer_digest) return { ok: false, reason: 'transfer-digest-mismatch' };
     const ref = this.calculatedRef(identity);
     try {
+      if (createHash('sha256').update(readFileSync(bundleFile)).digest('hex') !== identity.transfer_digest) return { ok: false, reason: 'transfer-digest-mismatch' };
       this.git(['bundle', 'verify', bundleFile]);
       this.git(['bundle', 'unbundle', bundleFile]);
       this.git(['cat-file', '-e', `${identity.base_oid}^{commit}`]);
       this.git(['cat-file', '-e', `${identity.candidate_oid}^{commit}`]);
+      this.candidateEntries(identity.candidate_oid); // Reject links, gitlinks and unsafe paths before review/ref readiness.
       const old = this.git(['rev-parse', '--verify', '-q', ref], true).stdout.trim();
       if (old && old !== identity.candidate_oid) return { ok: false, reason: 'correlation-conflict' };
       if (!old) this.git(['update-ref', ref, identity.candidate_oid, '0'.repeat(40)]);
@@ -113,21 +114,30 @@ export class TeamQuarantine {
     const workspace = mkdtempSync(join(this.root, 'run-'));
     try {
       this.materialize(binding.candidate_oid, workspace);
-      const result = backend.run(workspace, binding.execution_surface);
+      let result: RunResult;
+      try { result = backend.run(workspace, binding.execution_surface); }
+      catch { return { ok: false, reason: 'sandbox-failed' }; }
       this.state.events.push({ kind: 'run', correlation_id: binding.correlation_id, at: this.now() }); this.save();
       return result;
-    } finally { rmSync(workspace, { recursive: true, force: true }); }
+    } catch { return { ok: false, reason: 'candidate-invalid' }; }
+    finally { rmSync(workspace, { recursive: true, force: true }); }
   }
 
-  private materialize(oid: string, workspace: string): void {
+  private candidateEntries(oid: string): Array<{ mode: number; object: string; relative: string }> {
     const raw = this.git(['ls-tree', '-rz', '--full-tree', oid]).stdout;
-    for (const item of raw.split('\0').filter(Boolean)) {
+    return raw.split('\0').filter(Boolean).map((item) => {
       const match = /^(100644|100755) blob ([0-9a-f]{40})\t([^\0]+)$/.exec(item);
       if (!match) throw new Error('unsupported candidate entry');
       const relative = match[3];
       if (relative.startsWith('/') || relative.split('/').some((part) => !part || part === '.' || part === '..')) throw new Error('unsafe candidate path');
-      const output = join(workspace, relative); mkdirSync(join(output, '..'), { recursive: true });
-      writeFileSync(output, this.gitBuffer(['cat-file', 'blob', match[2]]), { mode: match[1] === '100755' ? 0o700 : 0o600 });
+      return { mode: match[1] === '100755' ? 0o700 : 0o600, object: match[2], relative };
+    });
+  }
+
+  private materialize(oid: string, workspace: string): void {
+    for (const entry of this.candidateEntries(oid)) {
+      const output = join(workspace, entry.relative); mkdirSync(join(output, '..'), { recursive: true });
+      writeFileSync(output, this.gitBuffer(['cat-file', 'blob', entry.object]), { mode: entry.mode });
     }
   }
 

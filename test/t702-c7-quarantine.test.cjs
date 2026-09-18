@@ -38,6 +38,7 @@ test('C7: invalid ids, wildcard-like inputs, digest changes, and candidate confl
   const f = fixture(t), q = new Q.TeamQuarantine(f.root);
   for (const bad of ['../main', '*', 'refs/heads/main', f.identity.team_id.toUpperCase()]) assert.equal(q.importBundle(f.bundle, { ...f.identity, team_id: bad }).reason, 'invalid-identity');
   assert.equal(q.importBundle(f.bundle, { ...f.identity, transfer_digest: 'f'.repeat(64) }).reason, 'transfer-digest-mismatch');
+  assert.equal(q.importBundle(path.join(f.root, 'absent.bundle'), f.identity).reason, 'bundle-invalid', 'missing package stays inside the Result contract');
   assert.equal(q.importBundle(f.bundle, f.identity).ok, true);
   assert.equal(q.importBundle(f.bundle, { ...f.identity, candidate_oid: f.identity.base_oid }).reason, 'correlation-conflict');
 });
@@ -100,6 +101,6 @@ test('C7: corrupt package policy is correlation-scoped and preserves unrelated r
 test('C7: production bwrap recipe explicitly unshares all namespaces, clears env, and exposes no home, run, hive, or productive repo', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'src/main/teamlink/quarantine.ts'), 'utf8');
   const recipe = source.slice(source.indexOf('export class BubblewrapBackend'));
-  for (const required of ["'--unshare-all'", "'--clearenv'", "'--tmpfs', '/tmp'", "'--dir', '/home/runner'", "'--rlimit-nofile'", "'--rlimit-nproc'"]) assert.match(recipe, new RegExp(required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  for (const forbidden of ["'--share-net'", "process.env", "'/home/neindev8'", "'auth.json'", "'SSH_AUTH_SOCK'", "'--ro-bind', '/', '/'"]) assert.equal(recipe.includes(forbidden), false, forbidden);
+  for (const required of ["'--die-with-parent'", "'--new-session'", "'--unshare-all'", "'--clearenv'", "'--tmpfs', '/tmp'", "'--dir', '/home/runner'", "'--rlimit-nofile'", "'--rlimit-nproc'"]) assert.match(recipe, new RegExp(required.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  for (const forbidden of ["'--share-net'", "process.env", "'--ro-bind', '/home'", "'--bind', '/home'", "'/home/neindev8'", "'auth.json'", "'SSH_AUTH_SOCK'", "'--ro-bind', '/', '/'"]) assert.equal(recipe.includes(forbidden), false, forbidden);
 });
