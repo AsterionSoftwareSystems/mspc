@@ -38,9 +38,9 @@ const src = fs.readFileSync(CC, 'utf8');
 // ── 1. structural: the OUTSIDE row/section exist with the right keys ────────
 
 test('OUTSIDE gains its own section and (conditional) tab entry, reusing the web icon', () => {
-  assert.match(src, /type InboxSection = 'forYou' \| 'team' \| 'everyone' \| 'outside';/, "t-588t's team section sits between forYou and everyone; stage 2c's outside is last");
+  assert.match(src, /type InboxSection = 'forYou' \| 'team' \| 'everyone' \| 'outside' \| 'workers';/, "t-588t's team section sits between forYou and everyone; stage 2c's outside follows, and t-709 S2's workers is last");
   assert.match(src, /\{ key: 'outside', labelKey: 'inboxScreen\.sectionOutside' \}/, 'INBOX_SECTIONS gains the outside section');
-  assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone' \| 'outside';/);
+  assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone' \| 'outside' \| 'workers';/);
   assert.match(
     src,
     /const OUTSIDE_TAB: \{[^}]*\} =\s*\{ key: 'outside', labelKey: 'inboxScreen\.outside', section: 'outside', icon: 'web' \};/,
@@ -82,7 +82,12 @@ test("the outside body-switch arm mounts the REAL, already-imported TriggerHisto
 });
 
 test('the right column header follows OUTSIDE too (activeTab/rowSubtitle read from `tabs`, which now may include OUTSIDE)', () => {
-  assert.match(src, /key === 'outside' \? t\('inboxScreen\.outsideSubtitle'\) : subtitle/);
+  // t-709 S2: the chain gained a third arm (workers) between OUTSIDE's and the fallback, so the pin
+  // now names OUTSIDE's own arm and, separately, that the chain still ENDS in the page subtitle —
+  // the rule this test is about — instead of pinning OUTSIDE together with whatever follows it.
+  // (Same fix as the t-708 label-chain assertion t-709 S1 had to re-word, for the same reason.)
+  assert.match(src, /key === 'outside' \? t\('inboxScreen\.outsideSubtitle'\)/);
+  assert.match(src, /: subtitle;/, 'the rowSubtitle chain still falls back to the page subtitle');
 });
 
 // ── 4. the composer: rendered for real ───────────────────────────────────────

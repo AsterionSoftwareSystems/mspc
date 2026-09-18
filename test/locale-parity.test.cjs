@@ -297,7 +297,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // section that already exists — the rail's other labels live right beside it).
   // 2619 -> 2620 (t-709, Nicolás's sidebar markup): fullscreenTerminal.navTeam, the FLOOR rail item's
   // new name (+1, same section as the other rail labels).
-  assert.equal(EN_KEYS.length, 2620, 'the key count is pinned so a silent gain or loss is visible');
+  // 2620 -> 2623 (t-709 S2): the workers console moved into the Inbox page and needs its row, its
+  // section label and its subtitle — inboxScreen.tabs.workers / sectionWorkers / workersSubtitle (+3,
+  // all in a section that already exists). +1 more: teams.pageInventoryPending, the Equipo page's own
+  // line naming what it does NOT show yet. 2620 -> 2624 in total.
+  assert.equal(EN_KEYS.length, 2624, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

@@ -157,7 +157,14 @@ test('t511 stage1: the new block sits as a sibling AFTER the header div closes, 
 // t-582: re-pinned deliberately. The generic title branch (the original two divs: a display-font title and
 // the subtitle under it) is now ONE line, <ProPageHeader pad capitalize title={…TABS…} subtitle={screenSubtitle()} />,
 // Automatizaciones' shared header, plus its comment. Same guard, same TABS title, same screenSubtitle().
-const STAGE1_BLOCK_SHA256 = 'd4f2cc83ea81d165afae461ef5f665cddfb4129d1d5684d67ed51c73527ae062';
+// t-709 S2: re-pinned deliberately. The 'workers' tab id now opens the EQUIPO page (its content
+// changed in this card; the id did not), so the generic title branch reads that page's own name
+// instead of the shared TABS label for that one tab. The block differs from the previous pin ONLY
+// by that conditional and its 4 comment lines: replacing
+//   title={t(tab === 'workers' ? 'fullscreenTerminal.navTeam' : TABS.find(...)?.labelKey ?? '')}
+// with the original title={t(TABS.find(...)?.labelKey ?? '')} and dropping the comment gives back
+// the old bytes exactly. Same guard, same screenSubtitle(), every other tab's title untouched.
+const STAGE1_BLOCK_SHA256 = '860538578eef7da4e84484f1450ec786f475bf14dfb5a567fd1acb72a4cd9ab0';
 
 test('t511 stage1: the block itself has not silently drifted from what was committed', () => {
   assert.equal(sha256(block), STAGE1_BLOCK_SHA256,

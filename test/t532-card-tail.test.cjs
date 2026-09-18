@@ -56,7 +56,8 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // setFullscreen selector replaced by openAgentFromAgentsPage, and the card's Prompt onClick calling it.
 const PRE_T532_SHA256 = '69fe44996da40cec1f27782a9826e0074a2b39f721fcdda735ed5d3f120b5c24';
 
-const T669 = require('./t669-source-edits.cjs'); // t-669: the RoutedMessagesFeed scroll-anchor it added (newest, undone first)
+const T709B = require('./t709b-source-edits.cjs'); // t-709 S2 (NEWEST, undone first): the Equipo page + the workers console's move into the Inbox
+const T669 = require('./t669-source-edits.cjs'); // t-669: the RoutedMessagesFeed scroll-anchor it added
 const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPanel text it added
 const T582 = require('./t582-source-edits.cjs'); // t-582: the CommandCenterPanel text it put in
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: extended pageFlows with `tasks`
@@ -110,6 +111,7 @@ function strip(s) {
   // below, one of which is the Pro InboxScreen call site that t-644 edited (it passes the
   // Inbox/Terminal pair in as `nav`) — leaving t-644 in that chain made this reconstruction drift
   // with nothing to show for it.
+  s = T709B.undo(s); // t-709 S2 FIRST: its title edit sits inside the line t-582 owns
   s = T669.undo(s);
   s = T697.undo(s);
   s = T644.undo(s);

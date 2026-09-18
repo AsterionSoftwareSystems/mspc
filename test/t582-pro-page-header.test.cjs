@@ -89,6 +89,10 @@ const STUBS = {
   './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) },
   './RecoverAgentModal': { RecoverAgentModal: nothing },
   './StuckBanner': { StuckBanner: marker('StuckBanner') },
+  // t-709 S2: CommandCenterPanel now imports it (the Equipo page shows the Teams UI that
+  // already exists instead of a second copy of it). Stubbed to nothing: no assertion in this
+  // file is about Teams, and without the stub the harness dies on the unresolved import.
+  './TeamsSidebarSection': { TeamsSidebarSection: () => null },
   './ProEffectNote': { ProEffectNote: nothing },
   './Icon': { Icon: nothing },
   './BlockedBanner': { BlockedBanner: nothing },
@@ -160,6 +164,7 @@ const has = {
 // ── t-582 ────────────────────────────────────────────────────────────────────
 const T582 = require('./t582-source-edits.cjs');
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: tasks joined the pageFlows set
+const T709B = require('./t709b-source-edits.cjs'); // t-709 S2: undone FIRST — its title edit lives inside the very line t-582 owns
 const REAL = fs.readFileSync(CC, 'utf8');
 const AUTOMATIONS = fs.readFileSync(path.join(root, 'src/renderer/src/components/triggers/AutomationsScreen.tsx'), 'utf8');
 // t-588: 'human' left PAGES — under Pro it is now the Inbox screen (InboxScreen, its
@@ -167,7 +172,10 @@ const AUTOMATIONS = fs.readFileSync(path.join(root, 'src/renderer/src/components
 // here. It stays covered explicitly wherever the underlying behaviour (frame line,
 // Office parity) is unchanged for it.
 const PAGES = ['memory', 'graph', 'floor', 'activity', 'skills', 'workers', 'trigger-history'];
-const titleKey = (tab) => (tab === 'floor' ? 'commandCenter.agentsPage.title' : tab === 'trigger-history' ? 'commandCenter.tabs.history' : `commandCenter.tabs.${tab}`);
+// t-709 S2: the 'workers' tab id now opens the EQUIPO page, so its header reads that page's own name
+// (the same key the rail says) instead of the shared tabs label. The id did not change — only what
+// the page is — and commandCenter.tabs.workers still names Office's own tab.
+const titleKey = (tab) => (tab === 'floor' ? 'commandCenter.agentsPage.title' : tab === 'trigger-history' ? 'commandCenter.tabs.history' : tab === 'workers' ? 'fullscreenTerminal.navTeam' : `commandCenter.tabs.${tab}`);
 /** The panel's root element (the PixelPanel) on `tab`, for its style. */
 function treeOf(skin, tab, Panel = loadPanel()) {
   SKIN = skin; HISTORY = tab === 'trigger-history';
@@ -286,7 +294,7 @@ test('CONTROL (Kelly\'s item 3): a hardcoded English literal in place of t(label
 });
 
 test('Office is byte-identical and keeps its frame (renders equal the source without t-582) (control: no skin gate → red)', () => {
-  const Before = loadPanel(T582.undo(T582B.undo(REAL)));
+  const Before = loadPanel(T582.undo(T582B.undo(T709B.undo(REAL))));
   for (const tab of [...PAGES, null, 'tasks', 'triggers', 'human']) {
     assert.equal(sha(renderTab('office', tab)), sha(renderTab('office', tab, Before)), `Office ${tab ?? 'terminal'}: byte-identical`);
     assert.equal(treeOf('office', tab).props.style.boxShadow, undefined, `Office ${tab ?? 'terminal'}: its frame stays`);

@@ -416,14 +416,16 @@ test('CONTROL (K12): swapping fromWho={inboxWho(m.to, …)} would show the RECIP
 // ── the wiring's exact shape, verified against the real source ──────────────
 
 test('the Inbox queue list gained EVERYONE as its second entry, labelled inboxScreen.everyone (ASK ME reading its own inboxScreen.tabs.askMe key, per Kelly\'s A3)', () => {
+  // t-709 S2: a third static row (the workers console) follows EVERYONE, with its own comment between
+  // them — so the two pinned rows stay adjacent-in-order but no longer adjacent-in-text.
   assert.match(src, /\{ key: 'ask-me', labelKey: 'inboxScreen\.tabs\.askMe', section: 'forYou', icon: 'ask' \},\s*\{ key: 'everyone', labelKey: 'inboxScreen\.everyone', section: 'everyone', icon: 'ledger' \}/);
-  assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone' \| 'outside';/, 'stage 2c widened this to add outside — see test/t588c-outside-composer.test.cjs');
+  assert.match(src, /type InboxSubTab = 'ask-me' \| 'everyone' \| 'outside' \| 'workers';/, 'stage 2c widened this to add outside; t-709 S2 added workers — see t588c-outside-composer and t709b-teams-page');
   assert.match(src, /\{!teamAgent && sub === 'everyone' && <RoutedMessagesFeed query=\{query\} \/>\}/); // t-588t: the search narrows it; a team row replaces it
 });
 
 test('the left column groups rows by section, and a section with nothing in it draws nothing (rows now come from `tabs`, stage 2c\'s conditional OUTSIDE-augmented list, not the static INBOX_TABS — see test/t588c-outside-composer.test.cjs)', () => {
   assert.match(src, /const rows = tabs\.filter\(\(tb\) => tb\.section === section\.key\);\s*if \(rows\.length === 0\) return null;/);
-  assert.match(src, /\{ key: 'forYou', labelKey: 'inboxScreen\.sectionForYou' \},\s*\{ key: 'team', labelKey: 'inboxScreen\.sectionTeam' \}, \/\/ [^\n]*\n\s*\{ key: 'everyone', labelKey: 'inboxScreen\.sectionEveryone' \},\s*\{ key: 'outside', labelKey: 'inboxScreen\.sectionOutside' \}/); // t-588t's team between forYou/everyone, stage 2c's outside last
+  assert.match(src, /\{ key: 'forYou', labelKey: 'inboxScreen\.sectionForYou' \},\s*\{ key: 'team', labelKey: 'inboxScreen\.sectionTeam' \}, \/\/ [^\n]*\n\s*\{ key: 'everyone', labelKey: 'inboxScreen\.sectionEveryone' \},\s*\{ key: 'outside', labelKey: 'inboxScreen\.sectionOutside' \},/); // t-588t's team between forYou/everyone, stage 2c's outside — and t-709 S2's workers after it (the trailing comma is what pins outside as NOT last any more)
 });
 
 test("the ask-me row's own count badge is gated on askMeWaitingCount > 0 (never a confident 0)", () => {

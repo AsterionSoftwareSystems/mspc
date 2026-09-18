@@ -519,7 +519,7 @@
       "graph": "How memory connects across the floor",
       "activity": "Live floor activity",
       "skills": "What each agent can reach",
-      "workers": "Every worker on the floor"
+      "workers": "Teams on this network: discovered, paired and trusted"
     },
     "terminalFullscreen": "The terminal is open in Pro mode. Press Esc to bring it back.",
     "noTerminal": "{{name}} ليس لديه طرفية حيّة.",
@@ -1176,15 +1176,18 @@
   "inboxScreen": {
     "title": "Inbox",
     "tabs": {
-      "askMe": "Ask me"
+      "askMe": "Ask me",
+      "workers": "Slack workers"
     },
     "sectionForYou": "For you",
     "sectionEveryone": "Everyone",
     "sectionOutside": "Outside",
+    "sectionWorkers": "Workers",
     "everyone": "All routed messages",
     "everyoneSubtitle": "Every message between every agent, routed by {{god}}",
     "outside": "Webhooks & organisation",
     "outsideSubtitle": "Inbound, held or auto-allowed",
+    "workersSubtitle": "Ephemeral workers spawned from Slack",
     "composerSend": "To: {{name}} (routes it)",
     "composerPlaceholder": "Write a message… ({{name}} routes it)",
     "needsReply": "needs a reply",
@@ -3215,6 +3218,7 @@
     "navTitle": "الفرق",
     "title": "فرق الشبكة المحلية",
     "intro": "تزاوج مع تثبيت آخر لتطبيق MSPC على شبكتك المحلية. معطّل افتراضيًا — لا شيء في هذه الصفحة يعمل حتى تُفعّله.",
+    "pageInventoryPending": "Which agents each team runs, and work shared across teams, are not shown yet: no team publishes that inventory until the capabilities exchange ships.",
     "enableLabel": "تفعيل فرق الشبكة المحلية",
     "enableHint": "المفتاح الرئيسي. عند الإيقاف: لا يُولَّد أي مفتاح تشفير، ولا يُعلن عن شيء، ولا يُفتح أي منفذ شبكة.",
     "discoveryLabel": "اكتشاف الفرق على هذه الشبكة",

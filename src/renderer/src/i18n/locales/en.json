@@ -519,7 +519,7 @@
       "graph": "How memory connects across the floor",
       "activity": "Live floor activity",
       "skills": "What each agent can reach",
-      "workers": "Every worker on the floor"
+      "workers": "Teams on this network: discovered, paired and trusted"
     },
     "terminalFullscreen": "The terminal is open in Pro mode. Press Esc to bring it back.",
     "noTerminal": "{{name}} has no live terminal.",
@@ -1176,15 +1176,18 @@
   "inboxScreen": {
     "title": "Inbox",
     "tabs": {
-      "askMe": "Ask me"
+      "askMe": "Ask me",
+      "workers": "Slack workers"
     },
     "sectionForYou": "For you",
     "sectionEveryone": "Everyone",
     "sectionOutside": "Outside",
+    "sectionWorkers": "Workers",
     "everyone": "All routed messages",
     "everyoneSubtitle": "Every message between every agent, routed by {{god}}",
     "outside": "Webhooks & organisation",
     "outsideSubtitle": "Inbound, held or auto-allowed",
+    "workersSubtitle": "Ephemeral workers spawned from Slack",
     "composerSend": "To: {{name}} (routes it)",
     "composerPlaceholder": "Write a message… ({{name}} routes it)",
     "needsReply": "needs a reply",
@@ -3215,6 +3218,7 @@
     "navTitle": "Teams",
     "title": "LAN Teams",
     "intro": "Pair with another MSPC installation on your local network. Off by default — nothing on this page runs until you turn it on.",
+    "pageInventoryPending": "Which agents each team runs, and work shared across teams, are not shown yet: no team publishes that inventory until the capabilities exchange ships.",
     "enableLabel": "Enable LAN Teams",
     "enableHint": "Master switch. Off: no key is generated, nothing is announced, no socket opens.",
     "discoveryLabel": "Discover teams on this network",

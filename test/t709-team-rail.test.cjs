@@ -189,11 +189,18 @@ test('t-709: the rename is RAIL-ONLY and the click is untouched — same tab id,
     "the shared TABS row is untouched — Office's own tab keeps its name");
 });
 
-test('t-709 (the boundary of this stage): the PAGE is unchanged — the workers tab still renders WorkersTab', () => {
-  assert.match(ccSrc, /\{tab === 'workers' && <WorkersTab \/>\}/,
-    'this commit renames the rail item and nothing else; the page swap is a separate, undecided stage');
+test('t-709 S2: the workers console MOVED, it was not thrown away — it lives in the Inbox page now', () => {
+  // S1 pinned this at its old address: `{tab === 'workers' && <WorkersTab />}`. S2 moved it, so the pin
+  // follows it to its new home instead of being deleted — god's instruction, and the point of the guard:
+  // it is what goes red if anyone ever drops the only manual STOP a running Slack worker has.
   assert.match(ccSrc, /import \{ WorkersTab \} from '\.\/WorkersTab';/,
-    'WorkersTab is still imported — the Slack ephemeral-worker control is not deleted here');
+    'WorkersTab is still imported — the Slack ephemeral-worker control is not deleted');
+  assert.match(ccSrc, /\{!teamAgent && sub === 'workers' && <WorkersTab \/>\}/,
+    "under Pro the console is a row in the Inbox page's own queue list");
+  assert.match(ccSrc, /\{ key: 'workers', labelKey: 'inboxScreen\.tabs\.workers', section: 'workers', icon: 'workers' \}/,
+    'and that row is a real entry in INBOX_TABS, not a hidden branch nothing can reach');
+  assert.match(ccSrc, /\{tab === 'workers' && \(skin === 'professional' \? <TeamsPage \/> : <WorkersTab \/>\)\}/,
+    "Office has no Inbox page, so ITS workers tab keeps the console exactly where it always was");
 });
 
 test('t-709: Office draws no rail at all, so this card cannot have changed it', () => {

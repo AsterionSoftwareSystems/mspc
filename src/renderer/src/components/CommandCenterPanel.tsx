@@ -32,6 +32,11 @@ import { nextFeedScrollTop } from './feedScrollAnchor';
 import { RecoverAgentModal } from './RecoverAgentModal';
 import { restoreArchivedLive } from './restoreArchivedAgent';
 import { StuckBanner } from './StuckBanner';
+// t-709 S2: the Equipo page shows the Teams UI that already exists, rather than a second
+// implementation of it. This is a NEW local import into this file, so every harness that
+// transpiles CommandCenterPanel.tsx needs the stub — the same move t-704 made in
+// FullscreenTerminal.tsx, and the reason its four harnesses gained a line that day.
+import { TeamsSidebarSection } from './TeamsSidebarSection';
 import { useFleetTelemetry, isBreakerArmed, fleetTokenTotal, totalTokens } from '@/hooks/useTelemetry';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
@@ -491,7 +496,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
           <AgentsPageHeader subtitle={screenSubtitle()} query={agentQuery} onQuery={setAgentQuery} onAdd={() => setAddAgentOpen(true)} />
         ) : (
         // t-582 (Nicolás): Automatizaciones' page header, shared (ProPageHeader): the bold title, the subtitle beside it.
-        <ProPageHeader pad capitalize title={t(TABS.find((tb) => tb.key === tab)?.labelKey ?? '')} subtitle={screenSubtitle()} />
+        // t-709 S2: the 'workers' tab id now opens the EQUIPO page (its content changed; the id
+        // did not, so nothing downstream had to be renamed). Its header reads the same name the
+        // rail says — S1 made that a rail-only override, and now the page it opens carries it too.
+        // commandCenter.tabs.workers still names Office's own tab, which is untouched.
+        <ProPageHeader pad capitalize title={t(tab === 'workers' ? 'fullscreenTerminal.navTeam' : TABS.find((tb) => tb.key === tab)?.labelKey ?? '')} subtitle={screenSubtitle()} />
         )
       )}
 
@@ -684,7 +693,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
         )}
         {tab === 'activity' && <ActivityTab />}
         {tab === 'skills' && <SkillsTab agentCwd={agent.cwd} />}
-        {tab === 'workers' && <WorkersTab />}
+        {/* t-709 S2: PRO ONLY, like every other page move in this file. Under Pro the item is named
+            Equipo and opens the Teams page, and the workers console moved to the Inbox screen above.
+            Office has no Inbox screen, so ITS tab keeps the console exactly where it was — this skin
+            gate is what keeps Office byte-identical, which its own render pins already measure. */}
+        {tab === 'workers' && (skin === 'professional' ? <TeamsPage /> : <WorkersTab />)}
       </div>
     </PixelPanel>
   );
@@ -2052,17 +2065,25 @@ export function FusedMemoryScreen({ godId, view: tabView, onView: onTabView, who
  *  t-588 stage 2c: OUTSIDE (webhooks + organisation, Approve/Reject) joins as
  *  the 4th and last section, matching 0.5.2's own FOR YOU/YOUR TEAM/EVERYONE/
  *  OUTSIDE order. */
-type InboxSection = 'forYou' | 'team' | 'everyone' | 'outside';
+type InboxSection = 'forYou' | 'team' | 'everyone' | 'outside' | 'workers';
 const INBOX_SECTIONS: ReadonlyArray<{ key: InboxSection; labelKey: string }> = [
   { key: 'forYou', labelKey: 'inboxScreen.sectionForYou' },
   { key: 'team', labelKey: 'inboxScreen.sectionTeam' }, // t-588t: its rows are the live agents (teamRows), not INBOX_TABS
   { key: 'everyone', labelKey: 'inboxScreen.sectionEveryone' },
-  { key: 'outside', labelKey: 'inboxScreen.sectionOutside' }
+  { key: 'outside', labelKey: 'inboxScreen.sectionOutside' },
+  /* t-709 S2 (Nicolás): the Slack ephemeral-worker console moved here from its own page.
+     APPENDED LAST on purpose — FOR YOU/YOUR TEAM/EVERYONE/OUTSIDE is 0.5.2's own order, cited
+     by t-588, and this must not reshuffle it. Unlike OUTSIDE it is NOT conditional: the STOP
+     button for a running Slack worker is the only one there is, so its row is always reachable. */
+  { key: 'workers', labelKey: 'inboxScreen.sectionWorkers' }
 ];
-type InboxSubTab = 'ask-me' | 'everyone' | 'outside';
+type InboxSubTab = 'ask-me' | 'everyone' | 'outside' | 'workers';
 const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string; section: InboxSection; icon: Parameters<typeof Icon>[0]['name'] }> = [
   { key: 'ask-me', labelKey: 'inboxScreen.tabs.askMe', section: 'forYou', icon: 'ask' },
-  { key: 'everyone', labelKey: 'inboxScreen.everyone', section: 'everyone', icon: 'ledger' }
+  { key: 'everyone', labelKey: 'inboxScreen.everyone', section: 'everyone', icon: 'ledger' },
+  // t-709 S2: the workers console's row. It reuses the SAME 'workers' Icon the old page's rail
+  // item used, so the thing keeps its face while it changes address.
+  { key: 'workers', labelKey: 'inboxScreen.tabs.workers', section: 'workers', icon: 'workers' }
 ];
 /** t-588 stage 2c: OUTSIDE (webhooks + organisation peers, Approve/Reject) is its
  *  own array entry, not baked into INBOX_TABS, because unlike ASK ME/EVERYONE it
@@ -2076,6 +2097,52 @@ const INBOX_TABS: ReadonlyArray<{ key: InboxSubTab; labelKey: string; section: I
  *  rather than built as a placeholder or silently dropped. */
 const OUTSIDE_TAB: { key: InboxSubTab; labelKey: string; section: InboxSection; icon: Parameters<typeof Icon>[0]['name'] } =
   { key: 'outside', labelKey: 'inboxScreen.outside', section: 'outside', icon: 'web' };
+
+/** t-709 S2 (Nicolás) — the EQUIPO page. The rail item was renamed in S1; this is the page it
+ *  opens now. It shows the Teams management UI that ALREADY EXISTS (TeamsSidebarSection:
+ *  discovered candidates with trust/ignore, pairings in flight with cancel, trusted peers with
+ *  role, online/last-seen and unpair) rather than a second implementation of the same rows that
+ *  could drift from it — t-704 and t-706 hardened that component, and this page inherits both.
+ *
+ *  WHAT IT DELIBERATELY DOES NOT SHOW: the per-team organigrama of who-is-who, and cross-team
+ *  work. Measured in research/munder-difflin/t709-s2-que-puede-mostrar-la-pagina-oscar.md: the
+ *  only shape the renderer can read is TeamsSnapshot, whose post-trust TeamPeerView carries
+ *  team_id/team_name/codename/host_name/fingerprint/role/pairedAt/last_seen — which team and what
+ *  role, never WHICH AGENTS are on it. The per-agent inventory lives only as an allowlist in C1's
+ *  envelope.ts, which nothing imports yet. god's ruling (2026-09-18): that half waits for C5, and
+ *  no invented data or lying placeholder stands in for it meanwhile. The one line at the bottom
+ *  states the absence; it does not draw an empty organigram pretending to be one. */
+function TeamsPage() {
+  const { t } = useTranslation();
+  const snapshot = useStore((s) => s.teamsSnapshot);
+  const enabled = !!snapshot?.enabled;
+  const hint = { fontSize: 12, color: 'var(--cth-ink-500)', marginTop: 2 } as const;
+  return (
+    <div data-teams-page style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 12px' }}>
+      <p style={hint}>{t('teams.intro')}</p>
+      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0' }}>
+        {/* A ONE-KEY patch is safe here and does not need the whole config object: writeConfig
+            (src/main/config.ts, t-629c) merges `teams` as {...DEFAULT_TEAMS_CONFIG, ...current.teams,
+            ...patch.teams}, precisely so flipping one toggle cannot drop its siblings. The cast says
+            that out loud — the IPC type wants a whole TeamsConfig, the writer accepts a patch. */}
+        <input
+          type="checkbox"
+          data-teams-page-enable
+          checked={enabled}
+          onChange={(e) => { void window.cth.updateConfig({ teams: { enabled: e.target.checked } } as Parameters<typeof window.cth.updateConfig>[0]); }}
+        />
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t('teams.enableLabel')}</div>
+          <div style={hint}>{t('teams.enableHint')}</div>
+        </div>
+      </label>
+      {/* Renders nothing at all while the layer is off (its own `snapshot?.enabled` gate), which is
+          why the toggle above is outside it: a page whose whole body vanished would look broken. */}
+      <TeamsSidebarSection />
+      <p style={{ ...hint, marginTop: 14 }}>{t('teams.pageInventoryPending')}</p>
+    </div>
+  );
+}
 
 function InboxScreen({ subtitle, godName, askMeWaitingCount, nav }: { subtitle: string; godName: string; askMeWaitingCount: number; nav?: React.ReactNode }) {
   const { t } = useTranslation();
@@ -2096,7 +2163,10 @@ function InboxScreen({ subtitle, godName, askMeWaitingCount, nav }: { subtitle: 
   }, [showOutside, sub]);
   const everyoneSubtitle = t('inboxScreen.everyoneSubtitle', { god: godName });
   const rowSubtitle = (key: InboxSubTab): string =>
-    key === 'everyone' ? everyoneSubtitle : key === 'outside' ? t('inboxScreen.outsideSubtitle') : subtitle;
+    key === 'everyone' ? everyoneSubtitle
+      : key === 'outside' ? t('inboxScreen.outsideSubtitle')
+      : key === 'workers' ? t('inboxScreen.workersSubtitle')
+      : subtitle;
   const activeTab = tabs.find((tb) => tb.key === sub)!;
   const onSearch = (value: string): void => {
     setQuery(value);
@@ -2215,6 +2285,10 @@ function InboxScreen({ subtitle, godName, askMeWaitingCount, nav }: { subtitle: 
               verbatim — it already groups by conversation, shows a decision badge,
               and wires Approve/Reject to decideTriggerHistory. No new data layer. */}
           {!teamAgent && sub === 'outside' && <TriggerHistoryTab />}
+          {/* t-709 S2: the SAME WorkersTab component, whole and live — the per-worker STOP, base
+              branch, uptime, idle, tokens/cap and the worktrees preserved at teardown. It is the
+              existing import, already in this file, so no harness gains a stub for this move. */}
+          {!teamAgent && sub === 'workers' && <WorkersTab />}
         </div>
       </div>
     </div>

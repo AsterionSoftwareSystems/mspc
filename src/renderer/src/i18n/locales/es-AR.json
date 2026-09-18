@@ -519,7 +519,7 @@
       "graph": "Cómo se conecta la memoria en todo el piso",
       "activity": "Actividad del piso en vivo",
       "skills": "A qué puede llegar cada agente",
-      "workers": "Cada trabajador del piso"
+      "workers": "Equipos en esta red: descubiertos, emparejados y de confianza"
     },
     "terminalFullscreen": "La terminal está abierta en modo Pro. Apretá Esc para traerla de vuelta.",
     "noTerminal": "{{name}} no tiene una terminal activa.",
@@ -1176,15 +1176,18 @@
   "inboxScreen": {
     "title": "Bandeja de entrada",
     "tabs": {
-      "askMe": "Preguntame"
+      "askMe": "Preguntame",
+      "workers": "Trabajadores de Slack"
     },
     "sectionForYou": "Para vos",
     "sectionEveryone": "Todos",
     "sectionOutside": "Afuera",
+    "sectionWorkers": "Trabajadores",
     "everyone": "Todos los mensajes enrutados",
     "everyoneSubtitle": "Todos los mensajes entre agentes, enrutados por {{god}}",
     "outside": "Webhooks y organización",
     "outsideSubtitle": "Entrante, retenido o auto-permitido",
+    "workersSubtitle": "Trabajadores efímeros lanzados desde Slack",
     "composerSend": "Para: {{name}} (lo enruta)",
     "composerPlaceholder": "Escribí un mensaje… ({{name}} lo enruta)",
     "needsReply": "necesita respuesta",
@@ -3215,6 +3218,7 @@
     "navTitle": "Equipos",
     "title": "Equipos en la red local",
     "intro": "Emparejate con otra instalación de MSPC en tu red local. Desactivado por defecto — nada de esta página corre hasta que lo actives.",
+    "pageInventoryPending": "Qué agentes tiene cada equipo, y el trabajo compartido entre equipos, todavía no se muestran: ningún equipo publica ese inventario hasta que exista el intercambio de capabilities.",
     "enableLabel": "Activar Equipos en la red local",
     "enableHint": "Interruptor general. Apagado: no se genera ninguna clave, no se anuncia nada, no se abre ningún socket.",
     "discoveryLabel": "Descubrir equipos en esta red",

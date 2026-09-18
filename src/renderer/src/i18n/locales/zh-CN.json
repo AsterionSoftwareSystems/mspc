@@ -519,7 +519,7 @@
       "graph": "How memory connects across the floor",
       "activity": "Live floor activity",
       "skills": "What each agent can reach",
-      "workers": "Every worker on the floor"
+      "workers": "Teams on this network: discovered, paired and trusted"
     },
     "terminalFullscreen": "The terminal is open in Pro mode. Press Esc to bring it back.",
     "noTerminal": "{{name}} 没有实时终端。",
@@ -1176,15 +1176,18 @@
   "inboxScreen": {
     "title": "Inbox",
     "tabs": {
-      "askMe": "Ask me"
+      "askMe": "Ask me",
+      "workers": "Slack workers"
     },
     "sectionForYou": "For you",
     "sectionEveryone": "Everyone",
     "sectionOutside": "Outside",
+    "sectionWorkers": "Workers",
     "everyone": "All routed messages",
     "everyoneSubtitle": "Every message between every agent, routed by {{god}}",
     "outside": "Webhooks & organisation",
     "outsideSubtitle": "Inbound, held or auto-allowed",
+    "workersSubtitle": "Ephemeral workers spawned from Slack",
     "composerSend": "To: {{name}} (routes it)",
     "composerPlaceholder": "Write a message… ({{name}} routes it)",
     "needsReply": "needs a reply",
@@ -3215,6 +3218,7 @@
     "navTitle": "团队",
     "title": "局域网团队",
     "intro": "与本地网络上的另一个 MSPC 安装配对。默认关闭 — 在你开启之前，本页面的任何功能都不会运行。",
+    "pageInventoryPending": "Which agents each team runs, and work shared across teams, are not shown yet: no team publishes that inventory until the capabilities exchange ships.",
     "enableLabel": "启用局域网团队",
     "enableHint": "总开关。关闭时：不生成密钥，不发布任何公告，不打开任何网络端口。",
     "discoveryLabel": "发现此网络上的团队",

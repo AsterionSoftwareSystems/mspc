@@ -159,6 +159,10 @@ const CC_STUBS = Object.assign({}, COMMON, {
   './triggers/TriggersTab': { TriggersTab: marker('TriggersTab') },
   './triggers/TriggerHistoryTab': { TriggerHistoryTab: nothing },
   './WorkersTab': { WorkersTab: marker('WorkersTab') },
+  // t-709 S2: CommandCenterPanel imports it now (the Equipo page shows the Teams UI that already
+  // exists). FT_STUBS below has had it since t-704; this is the CC map's own copy — two loaders,
+  // two maps, and only the one whose component gained the import needed the line.
+  './TeamsSidebarSection': { TeamsSidebarSection: () => null },
   './SkillsTab': { SkillsTab: nothing },
   './MemoryGraphPanel': { MemoryGraphPanel: nothing, topicTotalOf: () => 0, topicsOf: () => [] },
   './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) },

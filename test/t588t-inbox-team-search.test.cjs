@@ -293,7 +293,9 @@ test('InboxScreen (rendered): a search box heads the left column, then FOR YOU, 
   const out = s.html();
   assert.match(out, /<input type="search" data-inbox-search="true"[^>]*placeholder="inboxScreen\.search"[^>]*aria-label="inboxScreen\.search"/);
   const order = [...out.matchAll(/data-inbox-section="([^"]+)"/g)].map((x) => x[1]);
-  assert.deepEqual(order, ['forYou', 'team', 'everyone']);
+  // t-709 S2: WORKERS is appended LAST (the Slack ephemeral-worker console moved into this page).
+  // The first three keep their order — that order is 0.5.2's own and this card must not reshuffle it.
+  assert.deepEqual(order, ['forYou', 'team', 'everyone', 'workers']);
   assert.ok(out.indexOf('data-inbox-search') < out.indexOf('data-inbox-section="forYou"'), 'the search box is at the top');
   assert.deepEqual(teamIds(out), ['god-mt1', 'kevin']);
   assert.match(out, /data-inbox-team="god-mt1"[\s\S]*?data-avatar-character="michael"[\s\S]*?>Michael<[\s\S]*?>common\.orchestrator</, "the orchestrator's avatar, name and role");
@@ -334,7 +336,9 @@ test('InboxScreen (rendered): a search typed from ASK ME moves to the EVERYONE f
 test('InboxScreen (rendered): with no live agent there is no YOUR TEAM section at all (never a bare label)', () => {
   const out = screen([{ id: 'old', name: 'Toby', character: 'toby', archived: true }]).html();
   assert.doesNotMatch(out, /data-inbox-section="team"/);
-  assert.deepEqual([...out.matchAll(/data-inbox-section="([^"]+)"/g)].map((x) => x[1]), ['forYou', 'everyone']);
+  // t-709 S2: WORKERS is unconditional — unlike YOUR TEAM (empty roster) and OUTSIDE (no source),
+  // its row never disappears, because the STOP it carries is the only one a hung Slack worker has.
+  assert.deepEqual([...out.matchAll(/data-inbox-section="([^"]+)"/g)].map((x) => x[1]), ['forYou', 'everyone', 'workers']);
 });
 
 // ── i18n ────────────────────────────────────────────────────────────────────

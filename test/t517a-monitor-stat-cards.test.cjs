@@ -151,7 +151,8 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-559 S5 (Prompt opens the agent with its composer focused): re-pinned. The reconstructions of
 // cc284e0's file and of this one differ by exactly two hunks: FloorTab's setFullscreen selector replaced
 // by openAgentFromAgentsPage (+ a comment), and the card's Prompt onClick calling it (checked with a line diff).
-const T669 = require('./t669-source-edits.cjs'); // t-669: the RoutedMessagesFeed scroll-anchor it added (newest, undone first)
+const T709B = require('./t709b-source-edits.cjs'); // t-709 S2 (NEWEST, undone first): the Equipo page + the workers console's move into the Inbox
+const T669 = require('./t669-source-edits.cjs'); // t-669: the RoutedMessagesFeed scroll-anchor it added
 const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPanel text it added
 const T582 = require('./t582-source-edits.cjs'); // t-582: the CommandCenterPanel text it put in
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: extended pageFlows with `tasks`
@@ -175,6 +176,7 @@ function reconstructPreT517a(source) {
   // t-669 (newest edit to this file as of this card): its own module's header explains why its
   // undo runs first, ahead of every literal replacement below (its own new lines, not present
   // when any of these older literals were written).
+  s = T709B.undo(s); // t-709 S2 FIRST: its title edit sits inside the line t-582 owns, so it has to go before t-582's undo
   s = T669.undo(s);
   // t-590 S12 (newest of all): the restart/resume/issues errors, the engine-switch caption and the model list's
   // "default" go back to their English literals, and the engineName helper goes.

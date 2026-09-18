@@ -446,6 +446,10 @@ test('no Arabic string is left as its English source', () => {
     'fullscreenTerminal.navMemoryGraph',
     // t-709: the FLOOR rail item renamed to "Equipo" (Nicolás's markup).
     'fullscreenTerminal.navTeam',
+    // t-709 S2: the workers console's new home in the Inbox page (row, section label and subtitle).
+    'inboxScreen.tabs.workers', 'inboxScreen.sectionWorkers', 'inboxScreen.workersSubtitle',
+    // t-709 S2: the Equipo page's declared gap (no per-agent inventory until the capabilities exchange).
+    'teams.pageInventoryPending',
     // t-511 stage 1 (O3): the per-screen static subtitle, one per GLOBAL_NAV_TABS key.
     'commandCenter.screenSubtitle.floor', 'commandCenter.screenSubtitle.tasks',
     'commandCenter.screenSubtitle.human', 'commandCenter.screenSubtitle.triggers',

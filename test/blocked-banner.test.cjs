@@ -101,6 +101,10 @@ const STUBS = {
   './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) }, // t-549: the ARCHIVED list's restore
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524: god's recover…
   './StuckBanner': { StuckBanner: nothing }, // t-524 banner
+  // t-709 S2: CommandCenterPanel now imports it (the Equipo page shows the Teams UI that
+  // already exists instead of a second copy of it). Stubbed to nothing: no assertion in this
+  // file is about Teams, and without the stub the harness dies on the unresolved import.
+  './TeamsSidebarSection': { TeamsSidebarSection: () => null },
   './ProEffectNote': { ProEffectNote: nothing }, // t-521: renders nothing in the office skin this suite stubs
   './Icon': { Icon: nothing }
 };
