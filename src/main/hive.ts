@@ -3958,7 +3958,8 @@ export class HiveManager {
   // — git (single committer, retry + stale-lock recovery) —
   private git(args: string[], cwd: string): { ok: boolean; out: string; err: string } {
     const res = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], {
-      cwd, encoding: 'utf8', timeout: 8000
+      // LC_ALL=C: commit() reads git's "nothing to commit"; under es_AR it says "nada para hacer commit" and never matched.
+      cwd, encoding: 'utf8', timeout: 8000, env: { ...process.env, LC_ALL: 'C' }
     });
     return { ok: res.status === 0, out: res.stdout ?? '', err: res.stderr ?? '' };
   }
@@ -4023,14 +4024,14 @@ export class HiveManager {
     console.warn('[hive] untracked previously-committed Codex homes from the hive repo');
   }
 
-  /** Commit all hive changes. No-op if there is nothing staged. t-731 S0: every call that reaches git is
-   *  timed and logged as { kind: 'commit', ms, ok, attempts, msg } — this blocks the main thread and nothing measured it. */
+  /** Commit all hive changes. No-op if there is nothing staged. t-731 S0: every call that reaches git is timed and logged as
+   *  { kind: 'commit', ms, result, ok, attempts, msg }; `result` keeps a real commit apart from a no-op, which would dilute the tail. */
   commit(message: string): void {
     const root = this.root();
     if (!root || !existsSync(join(root, '.git'))) return;
     const t0 = performance.now();
     let attempts = 0;
-    let ok = false;
+    let result: 'committed' | 'nothing' | 'gave-up' = 'gave-up';
     try {
       this.untrackCostLedger(root);
       this.untrackCodexHomes(root);
@@ -4039,13 +4040,13 @@ export class HiveManager {
         this.clearStaleLock(root);
         const add = this.git(['add', '-A'], root);
         const commit = this.git(['commit', '-q', '-m', message], root);
-        if (commit.ok) { ok = true; return; }
-        if (/nothing to commit/i.test(commit.out + commit.err)) { ok = true; return; }
+        if (commit.ok) { result = 'committed'; return; }
+        if (/nothing to commit/i.test(commit.out + commit.err)) { result = 'nothing'; return; }
         if (!add.ok || /index\.lock/i.test(commit.err)) { sleepSync(50 * (attempt + 1)); continue; }
         return; // a non-lock failure — give up quietly, the next mutation retries
       }
     } finally {
-      this.appendLog({ kind: 'commit', ms: Math.round(performance.now() - t0), ok, attempts, msg: message.slice(0, 60) });
+      this.appendLog({ kind: 'commit', ms: Math.round(performance.now() - t0), result, ok: result !== 'gave-up', attempts, msg: message.slice(0, 60) });
     }
   }
 
