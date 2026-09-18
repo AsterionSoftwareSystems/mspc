@@ -4,7 +4,7 @@
  * runtime data, and computes freshness exclusively from the receiver's monotonic clock.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { TeamStatusView } from '../../shared/teamsIpc';
 
@@ -127,7 +127,9 @@ export function buildLocalStatusPayload(
   const publicAgents = agents.map((agent) => {
     let slot = slots.get(agent.accountKey);
     if (!slot) {
-      slot = `slot-${(slots.size + 1).toString(36)}`;
+      // Stable across roster reorder/restart, while the private account key itself never leaves.
+      // 64 bits makes an accidental slot collision negligible for the <=100-account contract.
+      slot = `slot-${createHash('sha256').update(agent.accountKey).digest('hex').slice(0, 16)}`;
       slots.set(agent.accountKey, slot);
       accounts.push({ account_slot: slot, provider: agent.provider, plan_tier: agent.plan_tier, quota: structuredClone(agent.quota) });
     }
@@ -157,7 +159,9 @@ export class TeamStatusStore {
         if (UUID.test(teamId) && validateStatusPayload(stored?.payload)) this.state.peers[teamId] = { payload: stored.payload, receivedAtMonotonic: null };
       }
     } catch {
-      // Status is a hint, never trust. A corrupt runtime cache fails closed to UNKNOWN.
+      // Status is a hint, never trust. Preserve corrupt evidence like C2/C3, while failing
+      // closed to UNKNOWN; a later save starts from an empty in-memory cache.
+      try { renameSync(this.file, `${this.file}.corrupt-${Date.now()}-${randomBytes(3).toString('hex')}`); } catch { /* best effort */ }
       this.state = { version: 1, peers: {} };
     }
   }

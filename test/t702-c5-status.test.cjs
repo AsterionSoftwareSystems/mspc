@@ -53,17 +53,22 @@ test('C5: inventory distinguishes accounts from agents sharing one opaque slot',
 });
 
 test('C5: local private account keys collapse to opaque slots and accepting is caller-derived', () => {
-  const built = S.buildLocalStatusPayload(1, 100, [
+  const facts = [
     { accountKey: 'private-profile@example.com', agent_label: 'Angela', skills: ['review'], provider: 'claude', plan_tier: 'Max 20x', accepting: true, quota: { kind: 'measured', five_hour_used_pct: 10 } },
     { accountKey: 'private-profile@example.com', agent_label: 'Dwight', skills: ['test'], provider: 'claude', plan_tier: 'Max 20x', accepting: false, quota: { kind: 'measured', five_hour_used_pct: 10 } },
     { accountKey: '/home/user/.codex', agent_label: 'Toby', skills: ['code'], provider: 'codex', plan_tier: 'Plus', accepting: true, quota: { kind: 'unavailable' } }
-  ]);
+  ];
+  const built = S.buildLocalStatusPayload(1, 100, facts);
   assert.ok(built);
   assert.equal(built.inventory.accounts.length, 2);
   assert.equal(built.inventory.agents[0].account_slot, built.inventory.agents[1].account_slot);
   assert.notEqual(built.inventory.agents[0].account_slot, built.inventory.agents[2].account_slot);
   assert.deepEqual(built.inventory.agents.map((agent) => agent.accepting), [true, false, true]);
   assert.doesNotMatch(JSON.stringify(built), /private-profile|example\.com|\/home\/user/);
+  const reversed = S.buildLocalStatusPayload(2, 101, [...facts].reverse());
+  const slotOf = (snapshot, label) => snapshot.inventory.agents.find((agent) => agent.agent_label === label).account_slot;
+  assert.equal(slotOf(reversed, 'Angela'), slotOf(built, 'Angela'), 'account slots survive roster reorder');
+  assert.equal(slotOf(reversed, 'Toby'), slotOf(built, 'Toby'));
 });
 
 test('C5: exact allowlists make private ids, paths, emails and absolute resources unrepresentable', () => {
@@ -149,6 +154,21 @@ test('C5: a dead quota tick compares producer times and degrades unchanged usage
   assert.equal(store.accept(team, payload({ snapshot_seq: 2, measured_at: 2_001 })), true);
   assert.equal(store.view(team).inventory.accounts[0].quota.kind, 'unavailable');
   assert.equal(store.canAutoRoute(team, 'review'), false, 'incoherent reset is unknown, never free headroom');
+
+  const reordered = S.buildLocalStatusPayload(3, 3_000, [
+    { accountKey: 'account-y', agent_label: 'Toby', skills: ['code'], provider: 'codex', plan_tier: 'Plus', accepting: true, quota: { kind: 'measured', five_hour_used_pct: 80, resets_at: 9_000 } },
+    { accountKey: 'account-x', agent_label: 'Angela', skills: ['review'], provider: 'claude', plan_tier: 'Max 20x', accepting: true, quota: { kind: 'measured', five_hour_used_pct: 25, weekly_used_pct: 40, resets_at: 2_000 } }
+  ]);
+  const original = S.buildLocalStatusPayload(1, 1_000, [
+    { accountKey: 'account-x', agent_label: 'Angela', skills: ['review'], provider: 'claude', plan_tier: 'Max 20x', accepting: true, quota: { kind: 'measured', five_hour_used_pct: 25, weekly_used_pct: 40, resets_at: 2_000 } },
+    { accountKey: 'account-y', agent_label: 'Toby', skills: ['code'], provider: 'codex', plan_tier: 'Plus', accepting: true, quota: { kind: 'measured', five_hour_used_pct: 80, resets_at: 9_000 } }
+  ]);
+  const reorderRoot = tempRoot(t), reorderedStore = new S.TeamStatusStore(reorderRoot, () => 5);
+  assert.equal(reorderedStore.accept(team, original), true);
+  assert.equal(reorderedStore.accept(team, reordered), true);
+  const angelaSlot = reordered.inventory.agents.find((agent) => agent.agent_label === 'Angela').account_slot;
+  assert.equal(reorderedStore.view(team).inventory.accounts.find((account) => account.account_slot === angelaSlot).quota.kind, 'unavailable',
+    'dead-tick follows the same account after roster order flips');
 });
 
 test('C5: only the TeamLink permission mutation persists trust settings; runtime snapshots stay ignored', (t) => {
@@ -167,7 +187,17 @@ test('C5: only the TeamLink permission mutation persists trust settings; runtime
   assert.deepEqual(link.peerSharing('peer'), { shareCapabilities: true, shareResources: false });
 
   const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
-  assert.match(index, /ipcMain\.handle\('teams:setPeerSharing'/);
+  assert.equal((index.match(/ipcMain\.handle\('teams:setPeerSharing'/g) ?? []).length, 1);
+  const mainFiles = [];
+  (function walk(dir) { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const at = path.join(dir, entry.name); if (entry.isDirectory()) walk(at); else if (entry.name.endsWith('.ts')) mainFiles.push(at);
+  }})(path.join(ROOT, 'src/main'));
+  const writers = mainFiles.flatMap((file) => [...fs.readFileSync(file, 'utf8').matchAll(/\.share(?:Capabilities|Resources)\s*=\s*/g)].map(() => file));
+  assert.deepEqual([...new Set(writers)], [path.join(ROOT, 'src/main/teamlink/teamlink.ts')], 'TeamLink is the unique permission writer');
   new S.TeamStatusStore(root, () => 0);
   assert.equal(fs.readFileSync(path.join(root, 'team', '.gitignore'), 'utf8'), '*\n!.gitignore\n');
+  fs.writeFileSync(path.join(root, 'team', 'status-snapshots.json'), '{broken', 'utf8');
+  new S.TeamStatusStore(root, () => 0);
+  assert.ok(fs.readdirSync(path.join(root, 'team')).some((name) => name.startsWith('status-snapshots.json.corrupt-')),
+    'corrupt runtime hints are quarantined for evidence instead of silently overwritten');
 });

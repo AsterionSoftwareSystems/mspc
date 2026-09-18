@@ -29,6 +29,7 @@ function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
   const node = ast.statements.find((entry) => ts.isFunctionDeclaration(entry) && entry.name?.text === 'teamsSnapshot');
   assert.ok(node);
   const context = vm.createContext({
+    teamStatus: null,
     teamPairing: pairing,
     teamLink: {
       ensureSelf: () => ({ team_id: 'self', fingerprint: 'self-fp', host_name: 'fixture' }),
