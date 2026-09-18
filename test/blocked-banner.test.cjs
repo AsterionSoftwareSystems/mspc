@@ -7,7 +7,7 @@
  * human announced that only inside the terminal scrollback.
  *
  * WHERE IT MOUNTS WAS MEASURED, NOT GUESSED, and the obvious answer was wrong.
- * The parser writes blockReason ONLY for the god agent (usePtyParser.ts:155,
+ * The parser writes blockReason ONLY for the god agent (usePtyParser.ts,
  * `if (isGod)`; the sub-agent arm writes `blockReason: undefined` explicitly).
  * And AgentDetailPanel — the panel that shows one agent — returns
  * <CommandCenterPanel/> for god before rendering anything of its own. Mounting

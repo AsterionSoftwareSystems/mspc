@@ -43,7 +43,8 @@ test('F1: an unchanged updateAgent patch notifies NOBODY and keeps the same agen
   const before = useStore.getState().agents;
   let notified = 0;
   const unsub = useStore.subscribe(() => { notified += 1; });
-  // usePtyParser.ts:159's exact per-chunk patch, while the agent is already working.
+  // usePtyParser.ts's `updateAgent(agentId, { status: 'working', blockReason: undefined })`
+  // patch, while the agent is already working.
   for (let i = 0; i < 1000; i++) useStore.getState().updateAgent('a1', { status: 'working', blockReason: undefined });
   useStore.getState().updateAgent('nobody', { status: 'idle' });
   assert.equal(notified, 0, 'nothing changed, so nobody is told');

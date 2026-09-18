@@ -24,7 +24,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const ts = require('typescript');
 
 const root = path.join(__dirname, '..');
 
@@ -142,6 +144,40 @@ function sourcesRaw() {
   return out;
 }
 
+function commentsIn(raw) {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, raw);
+  const comments = [];
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+    if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) {
+      comments.push(scanner.getTokenText());
+    }
+  }
+  return comments.join('\n');
+}
+
+/** Comments under test/, excluding executable string/template/regex literals.
+ *
+ * Reconstruction harnesses have to preserve historical source bytes inside string literals. The
+ * t-718 repair itself added a paired `replaceOnce(from, to)` whose `to` contains the old forbidden
+ * citation. That is data, not this test file's prose. TypeScript's scanner gives us the lexical
+ * boundary directly without parsing or trying to guess from quote characters. */
+function commentsRawUnder(base, start) {
+  const out = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(path.join(base, dir), { withFileTypes: true })) {
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(rel);
+      else if (e.name.endsWith('.cjs')) {
+        const raw = fs.readFileSync(path.join(base, rel), 'utf8');
+        out.push([rel, commentsIn(raw)]);
+      }
+    }
+  })(start);
+  return out;
+}
+
+const testCommentsRaw = () => commentsRawUnder(root, 'test');
+
 function callersOf(name) {
   const re = new RegExp(`\\b${name}\\s*\\(`);
   const decl = new RegExp(`(function|private|public|async)\\s+${name}\\s*\\(|\\b${name}\\s*\\([^)]*\\)\\s*:`);
@@ -212,7 +248,7 @@ test('t-716: prose cites drainForStop by SYMBOL, and the symbol it names is real
   }
 });
 
-test('t-718: no prose under src/ cites a line number - an anchor has to travel with the code', () => {
+test('t-718/t-719: no prose under src/ or test/ cites a line number - an anchor has to travel with the code', (t) => {
   // t-684 pinned four `hive.ts:<line>` citations and t-716 replaced their anchor with a symbol.
   // This is the same rule at tree scale, and it is a rule about the FORM: a line number is the one
   // anchor that does not move with the code, so every edit above it invalidates it in silence.
@@ -237,17 +273,32 @@ test('t-718: no prose under src/ cites a line number - an anchor has to travel w
   // stayed 8/8. Worse, that blind spot is the exact one my own audit grep had before this pin existed
   // - it matched `.ts:` only, missed a `.tsx:` citation, and I reported the tree clean when it was
   // not. The control was written after that happened and still did not cover it.
-  for (const probe of ['see hooks.ts:220 for the Stop arm', 'see AddAgentModal.tsx:236 for the rebuild']) {
-    assert.equal(probe.match(CITATION)?.length, 1,
-      `the scanner cannot see the citation in ${JSON.stringify(probe)} - the empty result below proves nothing`);
+  const probeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 't719-citation-probe-'));
+  t.after(() => fs.rmSync(probeRoot, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(probeRoot, 'probe.cjs'),
+    "// see hooks.ts:220 for the Stop arm\n" +
+    "/* see AddAgentModal.tsx:236 for the rebuild */\n" +
+    "replaceOnce(s, 'usePtyParser.ts', 'usePtyParser.ts:155');\n", 'utf8');
+  const probeComments = commentsRawUnder(probeRoot, '').map(([, comments]) => comments).join('\n');
+  assert.deepEqual([...probeComments.matchAll(CITATION)].map((m) => m[0]), ['hooks.ts:220', 'AddAgentModal.tsx:236'],
+    'the test/ walker must see every rejected extension while excluding historical string data');
+  for (const rel of ['test/t517a-monitor-stat-cards.test.cjs', 'test/t532-card-tail.test.cjs']) {
+    const raw = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.equal((raw.match(/'          \(usePtyParser\.ts:155, `if \(isGod\)`\), and AgentDetailPanel returns\\n'/g) || []).length, 1,
+      `${rel} must retain the one historical reconstruction literal that cannot be rewritten`);
+    assert.doesNotMatch(commentsIn(raw), /usePtyParser\.ts:155/,
+      `${rel}'s historical literal leaked into the prose scan`);
   }
 
   const offenders = [];
   for (const [rel, code] of sourcesRaw()) {
     for (const m of code.matchAll(CITATION)) offenders.push(`${rel}: ${m[0]}`);
   }
+  for (const [rel, comments] of testCommentsRaw()) {
+    for (const m of comments.matchAll(CITATION)) offenders.push(`${rel}: ${m[0]}`);
+  }
   assert.deepEqual(offenders, [],
-    `prose under src/ cites line numbers again: ${offenders.join(', ')} - cite something that travels ` +
+    `prose under src/ or test/ cites line numbers again: ${offenders.join(', ')} - cite something that travels ` +
     'with the code instead (a declared symbol, or a literal that occurs once in the file named)');
 });
 

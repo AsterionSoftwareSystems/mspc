@@ -5,7 +5,7 @@
  *
  * Root cause (stage 0, hive/research/munder-difflin/t524-stage0-stuck-agent-oscar.md):
  * the old kill SIGHUPs the pty leader and, 4 s later, SIGKILLs the leader's PROCESS
- * GROUP (procKill.ts:40). A descendant that left the group (setsid, a detached MCP
+ * GROUP (procKill.ts, `process.kill(-pid, 'SIGKILL')`). A descendant that left the group (setsid, a detached MCP
  * server) survives. The first real-tree test below SHOWS that with the old kill;
  * the second shows the new one reaping it.
  *

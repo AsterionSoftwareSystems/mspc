@@ -26,7 +26,7 @@
  *
  * AND THE FILE MUST FAIL, NOT HANG. With UPDATES_DISABLED flipped the assertions
  * below go red and the updater really starts, leaving two un-unref'd timers
- * (updater.ts:586 `setTimeout(tick, 30_000)` and :587 `setInterval(tick, 6h)`)
+ * (updater.ts, `setTimeout(tick, 30_000)` and `setInterval(tick, CHECK_INTERVAL_MS)`)
  * that keep the process alive forever. `npm run test:focused` is a single
  * `node --test test/*.test.cjs`, so the child that never finishes takes the
  * WHOLE suite with it: measured, `timeout 45` exits 124 with the four subtests
@@ -164,7 +164,7 @@ test('layer 1: initAutoUpdater returns before starting anything, and says so on 
 test('layer 1, by its EFFECT: no poll timer is left running', async () => {
   // This replaces a word blacklist that could not fail. It forbade "update
   // available" / "update downloaded", but those are written from
-  // `autoUpdater.on(...)` handlers (updater.ts:551, :559) that only fire when a
+  // `autoUpdater.on(...)` handlers in updater.ts that only fire when a
   // real feed answers — unreachable in this harness, so the assertion passed
   // whether the invariant held or not. What layer 1 actually promises is in the
   // code's own words: "no polling timer, no native updater setup, no feed

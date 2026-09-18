@@ -178,7 +178,7 @@ function reconstructPreT517a(source) {
   // when any of these older literals were written).
   // t-718 is the NEWEST edit to this file, so its undo runs before every literal below. Same one
   // comment line, same reason, as t532-card-tail's copy of this step: t-718 re-anchored a citation
-  // from `usePtyParser.ts:155` to the code it points at. This harness also pins the WHOLE
+  // from its old line-number anchor to the code it points at. This harness also pins the WHOLE
   // reconstructed file by sha, so any byte in the file breaks it, comment included. Exact reverse
   // replacement to rebuild the historical bytes - never a skip, which would blind the harness to
   // this line permanently. replaceOnce THROWS on 0 or 2 matches, so it cannot drift in silence.

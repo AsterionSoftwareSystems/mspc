@@ -112,7 +112,7 @@ function strip(s) {
   // Inbox/Terminal pair in as `nav`) — leaving t-644 in that chain made this reconstruction drift
   // with nothing to show for it.
   // t-718 is the NEWEST edit to this file, so its undo runs before every literal below.
-  // It is one comment line: t-718 re-anchored a citation from `usePtyParser.ts:155` to the code it
+  // It is one comment line: t-718 replaced the old line-number anchor with the code it
   // points at, because a line number does not travel with the code. This harness pins the WHOLE
   // reconstructed file by sha, not just the t-532 regions, so ANY byte anywhere in the file breaks
   // it - a comment exactly as much as code. That is the real lesson here: this assertion reads as
