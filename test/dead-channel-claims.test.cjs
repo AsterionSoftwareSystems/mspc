@@ -217,19 +217,25 @@ test('t-718: no prose under src/ cites a line number - an anchor has to travel w
   // This is the same rule at tree scale, and it is a rule about the FORM: a line number is the one
   // anchor that does not move with the code, so every edit above it invalidates it in silence.
   //
-  // It is not hypothetical. Measured while clearing them (t-718): of the 21 citations in src/, eight
-  // were already wrong - ensureHive by 365 lines, ensureAgent by 337 (its number had come to land on
-  // holdsLock), emitTerminalHandoff by 666, OPENCODE_CONFIG_DIR by 452 - and one was worse than stale:
-  // it named the wrong FILE, sending a reader to hooks.ts for a transition that lives in the renderer.
-  // A stale number announces itself on arrival; a wrong address makes you doubt yourself first.
+  // It is not hypothetical. Clearing them (t-718) found citations that had drifted far enough to land
+  // on an unrelated method - ensureAgent's number had come to point at holdsLock - and one that was
+  // worse than stale: it named the wrong FILE, sending a reader to hooks.ts for a transition that
+  // lives in the renderer. A stale number announces itself on arrival; a wrong address makes you
+  // doubt yourself first. The count of how many were broken lives in the card, not here: a tally in
+  // prose is the same kind of claim this pin exists to distrust, and this one had already drifted
+  // between two tellings before anyone read it.
   const CITATION = /\b[\w.-]+\.tsx?:\d+/g;
 
   // POSITIVE CONTROL: this asserts an ABSENCE, so it is worth nothing unless the scanner can be shown
   // to find one. A detector that matches nothing would pass this test on an empty tree and on a rotten
   // one alike.
-  const probe = 'see hooks.ts:220 for the Stop arm';
-  assert.equal(probe.match(CITATION)?.length, 1,
-    'the scanner cannot see a citation it is meant to reject - the empty result below proves nothing');
+  // BOTH forms, not one: angela's M-D showed that deleting the `x?` leaves a scanner that still
+  // passes a `.ts:` probe while going blind to every `.tsx:` citation - and that is not hypothetical,
+  // it is the exact hole my own audit grep had before this pin existed.
+  for (const probe of ['see hooks.ts:220 for the Stop arm', 'see AddAgentModal.tsx:236 for the rebuild']) {
+    assert.equal(probe.match(CITATION)?.length, 1,
+      `the scanner cannot see the citation in ${JSON.stringify(probe)} - the empty result below proves nothing`);
+  }
 
   const offenders = [];
   for (const [rel, code] of sourcesRaw()) {
