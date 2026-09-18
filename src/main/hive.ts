@@ -2139,9 +2139,16 @@ export class HiveManager {
       // There is deliberately no teamlink import: disabling/unregistering (or physically deleting)
       // that layer leaves the existing unknown-recipient behavior unchanged. The hook receives a
       // frozen data copy, never an instruction/tool/spawn surface (J-F1). A false result falls through.
+      // `michael@*` is the reserved remote-Michael namespace; local agent ids must not use it.
       const remoteMichael = msg.to !== 'broadcast' ? /^michael@(.+)$/i.exec(t) : null;
       if (remoteMichael && this.routeExtension) {
-        const routed = this.routeExtension({ team: remoteMichael[1], message: Object.freeze({ ...msg }) });
+        let routed = false;
+        try {
+          routed = this.routeExtension({ team: remoteMichael[1], message: Object.freeze({ ...msg }) });
+        } catch (e) {
+          this.appendLog({ kind: 'route-extension-error', from: msg.from, to: t, id: msg.id,
+            error: e instanceof Error ? e.message : String(e) });
+        }
         if (routed) { delivered.push(t); this.routeProgress.delivered++; continue; }
       }
       // t-673 (T-B): direct mail to an ARCHIVED agent id used to deliver silently

@@ -74,6 +74,20 @@ test('C4: unregistering or declining the hook restores unknown-recipient behavio
   }
 });
 
+test('C4: a throwing optional hook cannot break core and falls back to unknown-recipient behavior', async (t) => {
+  const { hive } = await floor(t);
+  registerTeamRoutingExtension(hive, true, () => { throw new Error('broken optional layer'); });
+
+  assert.doesNotThrow(() => hive.send({ to: 'michael@x', act: 'inform', subject: 'survive', body: 'local core stays live' }, 'god-1'));
+  const evidence = normalizedEvidence(hive);
+  assert.deepEqual(evidence.drops, [{ kind: 'drop', reason: 'no-inbox', from: 'god-1', to: 'michael@x' }]);
+  assert.deepEqual(evidence.messages, [{ kind: 'message', from: 'god-1', to: 'michael@x', delivered: [] }]);
+  assert.match(evidence.inbox[0].subject, /^\[undeliverable — no agent "michael@x"/);
+  assert.deepEqual(hive.logTail(500).filter((entry) => entry.kind === 'route-extension-error')
+    .map(({ from, to, error }) => ({ from, to, error })),
+  [{ from: 'god-1', to: 'michael@x', error: 'broken optional layer' }]);
+});
+
 test('C4: the extension is direct Michael-to-Michael only and core has zero teamlink imports', async (t) => {
   const { hive } = await floor(t);
   const seen = [];
