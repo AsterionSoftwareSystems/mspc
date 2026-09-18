@@ -171,6 +171,7 @@ const has = {
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const ccSrc = fs.readFileSync(CC, 'utf8');
 
+
 // ── the two moves, rendered ──────────────────────────────────────────────────
 
 test('t-709 S2: under Pro the EQUIPO page shows the Teams UI, and the workers console is NOT on it any more', () => {
@@ -272,11 +273,14 @@ test('NEGATIVE CONTROL: dropping the skin gate would take the console away from 
     'this is exactly the regression the gate prevents: Office would lose the console with nowhere else to reach it');
 });
 
-test("NEGATIVE CONTROL: dropping the Inbox row would leave the console unreachable under Pro", () => {
+test("NEGATIVE CONTROL: dropping the Inbox row's body takes the console off the Equipo page's side too", () => {
   const broken = ccSrc.replace("          {!teamAgent && sub === 'workers' && <WorkersTab />}\n", '');
   assert.notEqual(broken, ccSrc, 'sanity: the substitution must find something to change');
-  const h = renderTab('professional', 'human', loadPanel(broken));
-  assert.ok(!h.includes('data-stub="WorkersTab"'), 'no console in the Inbox');
   const page = renderTab('professional', 'workers', loadPanel(broken));
-  assert.ok(!page.includes('data-stub="WorkersTab"'), 'and none on the Equipo page either — the STOP would be gone from Pro entirely');
+  assert.ok(!page.includes('data-stub="WorkersTab"'), 'the Equipo page does not quietly get it back — the STOP would be gone from Pro entirely');
+  // WHAT THIS CONTROL DOES NOT MEASURE, said plainly (angela's R1 LOW, which I reproduced): on the Inbox
+  // page this harness renders with ask-me selected, so "no console here" is true in BOTH builds and proves
+  // nothing on its own. The discriminating version — select the row, then look — needs a harness that can
+  // click, and lives where that harness already is: test/t588t-inbox-team-search.test.cjs, "clicking the
+  // WORKERS row mounts the console behind it" and its own negative control.
 });

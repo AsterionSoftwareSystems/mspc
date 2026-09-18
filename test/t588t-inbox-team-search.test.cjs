@@ -240,13 +240,10 @@ const screenSrc = sliceBetween('type InboxSection =', '/** Every hive message th
 const teamRowsSrc = sliceBetween('/** t-588t: the YOUR TEAM rows', 'function RoutedMessagesFeed(');
 const SEEN = [];
 let SHOW_OUTSIDE = false;
-const SCREEN = compile(
-  "import { useState, useEffect } from 'react';\nimport { useTranslation } from 'react-i18next';\nimport { useStore, triggerHistoryVisible } from '@/store/store';\n" +
-  "import { SpritePortrait } from './SpritePortrait';\n" +
-  "import { ProPageHeader, Icon, AskMeTab, RoutedMessagesFeed } from './__stubs';\n" +
-  "import { TriggerHistoryTab } from './triggers/TriggerHistoryTab';\n" +
-  screenSrc + teamRowsSrc + '\nexport { InboxScreen };',
-  {
+// t-709 S2: the stub map is a named const now, because the negative control below compiles a SECOND,
+// deliberately broken InboxScreen and must give it exactly the same stubs — a hand-copied second map
+// is precisely how a control ends up testing something other than what it claims.
+const SCREEN_STUBS = {
     ...BASE_STUBS,
     // t-588 stage 2c: InboxScreen also reads triggerHistoryVisible now — a plain
     // named export (not a selector picked out of a bigger store module here), so
@@ -256,10 +253,23 @@ const SCREEN = compile(
       ProPageHeader: (p) => React.createElement('header', { 'data-inbox-header': true }, p.title),
       Icon: () => React.createElement('i'),
       AskMeTab: () => React.createElement('div', { 'data-stub': 'AskMeTab' }),
-      RoutedMessagesFeed: (p) => { SEEN.push(p); return React.createElement('div', { 'data-stub': 'Feed', 'data-agent': p.agent ? p.agent.id : '', 'data-query': p.query ?? '' }); }
+      RoutedMessagesFeed: (p) => { SEEN.push(p); return React.createElement('div', { 'data-stub': 'Feed', 'data-agent': p.agent ? p.agent.id : '', 'data-query': p.query ?? '' }); },
+      // t-709 S2: the Slack ephemeral-worker console is a row of this screen now. Stubbed like the
+      // others so the tests below can SELECT that row and see whether anything actually mounts behind
+      // it — without this, the compiled slice references an undefined WorkersTab and only blows up on
+      // the first test that clicks it.
+      WorkersTab: () => React.createElement('div', { 'data-stub': 'WorkersTab' })
     },
     './triggers/TriggerHistoryTab': { TriggerHistoryTab: () => React.createElement('div', { 'data-stub': 'TriggerHistoryTab' }) }
-  },
+};
+
+const SCREEN = compile(
+  "import { useState, useEffect } from 'react';\nimport { useTranslation } from 'react-i18next';\nimport { useStore, triggerHistoryVisible } from '@/store/store';\n" +
+  "import { SpritePortrait } from './SpritePortrait';\n" +
+  "import { ProPageHeader, Icon, AskMeTab, RoutedMessagesFeed, WorkersTab } from './__stubs';\n" +
+  "import { TriggerHistoryTab } from './triggers/TriggerHistoryTab';\n" +
+  screenSrc + teamRowsSrc + '\nexport { InboxScreen };',
+  SCREEN_STUBS,
   true
 ).InboxScreen;
 
@@ -339,6 +349,55 @@ test('InboxScreen (rendered): with no live agent there is no YOUR TEAM section a
   // t-709 S2: WORKERS is unconditional — unlike YOUR TEAM (empty roster) and OUTSIDE (no source),
   // its row never disappears, because the STOP it carries is the only one a hung Slack worker has.
   assert.deepEqual([...out.matchAll(/data-inbox-section="([^"]+)"/g)].map((x) => x[1]), ['forYou', 'everyone', 'workers']);
+});
+
+// ── t-709 S2: the workers console's row, SELECTED ───────────────────────────
+// angela's R1 LOW on t-709 S2 was right and I measured it: on this screen the console only mounts once
+// its row is selected, and ask-me is selected by default — so a render taken WITHOUT selecting it shows
+// no console in either build and cannot tell a working one from a broken one. These two live here, in the
+// file that already knows how to click a row, rather than rebuilding that machinery next to the card.
+
+test('t-709 S2 (rendered): clicking the WORKERS row mounts the console behind it', () => {
+  const s = screen();
+  assert.ok(!s.html().includes('data-stub="WorkersTab"'), 'not mounted while ask-me is the selected row');
+  s.click((n) => n.props['data-inbox-tab'] === 'workers');
+  const out = s.html();
+  assert.ok(out.includes('data-stub="WorkersTab"'), 'the row is not a label with nothing behind it');
+  assert.match(out, /aria-selected="true" data-inbox-tab="workers"/, 'and it reads as the selected row');
+  assert.match(out, /data-inbox-active-header[\s\S]*?>inboxScreen\.tabs\.workers<[\s\S]*?>inboxScreen\.workersSubtitle</,
+    "the right column's header follows it, through i18n keys, never a hardcoded literal");
+  assert.ok(!out.includes('data-stub="AskMeTab"'), 'and ASK ME is no longer the mounted queue');
+});
+
+test('NEGATIVE CONTROL (t-709 S2): with the row\'s body dropped, selecting it mounts NOTHING — the control now discriminates', () => {
+  const broken = src.replace("          {!teamAgent && sub === 'workers' && <WorkersTab />}\n", '');
+  assert.notEqual(broken, src, 'sanity: the substitution must find something to change');
+  // The SAME slice boundaries the real SCREEN uses ('type InboxSection =' … the RoutedMessagesFeed
+  // comment) — a narrower slice would leave INBOX_SECTIONS/INBOX_TABS out and the control would fail
+  // with a ReferenceError that has nothing to do with the regression it is meant to catch.
+  const screenSrcBroken = (() => {
+    const a = broken.indexOf('type InboxSection =');
+    const b = broken.indexOf('/** Every hive message this floor has ever routed', a);
+    assert.ok(a !== -1 && b > a, 'the InboxScreen slice must still be findable in the mutated source');
+    return broken.slice(a, b);
+  })();
+  const BrokenScreen = compile(
+    "import { useState, useEffect } from 'react';\nimport { useTranslation } from 'react-i18next';\nimport { useStore, triggerHistoryVisible } from '@/store/store';\n" +
+    "import { SpritePortrait } from './SpritePortrait';\n" +
+    "import { ProPageHeader, Icon, AskMeTab, RoutedMessagesFeed, WorkersTab } from './__stubs';\n" +
+    "import { TriggerHistoryTab } from './triggers/TriggerHistoryTab';\n" +
+    screenSrcBroken + teamRowsSrc + '\nexport { InboxScreen };',
+    SCREEN_STUBS, true
+  ).InboxScreen;
+  STORE = { agents: ROSTER, restorableAgents: [] };
+  const h = statefulHarness();
+  const props = { subtitle: '2 waiting', godName: 'Michael', askMeWaitingCount: 2 };
+  let tree = h.render(BrokenScreen, props);
+  find(tree, (n) => n.props['data-inbox-tab'] === 'workers').props.onClick();
+  tree = h.render(BrokenScreen, props);
+  const out = html(tree);
+  assert.match(out, /aria-selected="true" data-inbox-tab="workers"/, 'the row is still there and still selectable');
+  assert.ok(!out.includes('data-stub="WorkersTab"'), 'but nothing mounts behind it — which is exactly the regression');
 });
 
 // ── i18n ────────────────────────────────────────────────────────────────────
