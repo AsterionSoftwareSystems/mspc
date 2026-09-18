@@ -176,6 +176,16 @@ function reconstructPreT517a(source) {
   // t-669 (newest edit to this file as of this card): its own module's header explains why its
   // undo runs first, ahead of every literal replacement below (its own new lines, not present
   // when any of these older literals were written).
+  // t-718 is the NEWEST edit to this file, so its undo runs before every literal below. Same one
+  // comment line, same reason, as t532-card-tail's copy of this step: t-718 re-anchored a citation
+  // from `usePtyParser.ts:155` to the code it points at. This harness also pins the WHOLE
+  // reconstructed file by sha, so any byte in the file breaks it, comment included. Exact reverse
+  // replacement to rebuild the historical bytes - never a skip, which would blind the harness to
+  // this line permanently. replaceOnce THROWS on 0 or 2 matches, so it cannot drift in silence.
+  s = replaceOnce(s,
+    '          (usePtyParser.ts, `if (isGod)`), and AgentDetailPanel returns\n',
+    '          (usePtyParser.ts:155, `if (isGod)`), and AgentDetailPanel returns\n'
+  );
   s = T709B.undo(s); // t-709 S2 FIRST: its title edit sits inside the line t-582 owns, so it has to go before t-582's undo
   s = T669.undo(s);
   // t-590 S12 (newest of all): the restart/resume/issues errors, the engine-switch caption and the model list's

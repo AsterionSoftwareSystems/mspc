@@ -111,6 +111,21 @@ function strip(s) {
   // below, one of which is the Pro InboxScreen call site that t-644 edited (it passes the
   // Inbox/Terminal pair in as `nav`) — leaving t-644 in that chain made this reconstruction drift
   // with nothing to show for it.
+  // t-718 is the NEWEST edit to this file, so its undo runs before every literal below.
+  // It is one comment line: t-718 re-anchored a citation from `usePtyParser.ts:155` to the code it
+  // points at, because a line number does not travel with the code. This harness pins the WHOLE
+  // reconstructed file by sha, not just the t-532 regions, so ANY byte anywhere in the file breaks
+  // it - a comment exactly as much as code. That is the real lesson here: this assertion reads as
+  // "removing t-532's edits rebuilds fac2fc7", but it can only stay true while NO other card ever
+  // touches the file; it silently conflates "t-532's edits" with "every edit since fac2fc7".
+  // Registering t-718's line does not weaken the pin, it makes it true again.
+  // Exact reverse replacement, never a skip: a skip would stop the harness from looking at this
+  // line forever, which is the lax direction, and it would be papering over a red rather than
+  // reconstructing the bytes. replaceOnce THROWS on 0 or 2 matches, so this cannot rot silently.
+  s = replaceOnce(s,
+    '          (usePtyParser.ts, `if (isGod)`), and AgentDetailPanel returns\n',
+    '          (usePtyParser.ts:155, `if (isGod)`), and AgentDetailPanel returns\n'
+  );
   s = T709B.undo(s); // t-709 S2 FIRST: its title edit sits inside the line t-582 owns
   s = T669.undo(s);
   s = T697.undo(s);
