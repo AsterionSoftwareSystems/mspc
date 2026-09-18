@@ -223,12 +223,14 @@ test('t-709 S2: NO organigrama is drawn — the page states the gap in words ins
   const h = renderTab('professional', 'workers');
   assert.ok(h.includes('teams.pageInventoryPending'),
     'the page says which agents each team runs is not shown yet, and why');
-  // The renderer cannot know a peer's agents: TeamsSnapshot carries no such field. Pinned at the type,
-  // so a future card that adds one has to come past this test on purpose.
+  // C5 deliberately crossed the pin Oscar left here: main can now carry the exact typed status
+  // contract, while this renderer card still draws no invented organigram until its UI half lands.
   const ipc = read('src/shared/teamsIpc.ts');
   const peer = ipc.slice(ipc.indexOf('export interface TeamPeerView'), ipc.indexOf('export interface TeamsSnapshot'));
-  for (const absent of ['agents', 'skills', 'inventory', 'plan_tier', 'account_slot']) {
-    assert.ok(!peer.includes(absent), `TeamPeerView still has no ${absent} — that is WHY the organigrama waits for C5`);
+  assert.match(peer, /status\?: TeamStatusView/, 'TeamPeerView now exposes C5 status after trust');
+  const status = ipc.slice(ipc.indexOf('export interface TeamCapabilityAgentView'), ipc.indexOf('export interface TeamSelfView'));
+  for (const required of ['agent_label', 'skills', 'provider', 'plan_tier', 'account_slot', 'accepting']) {
+    assert.ok(status.includes(required), `C5 per-agent inventory keeps mandatory field ${required}`);
   }
 });
 

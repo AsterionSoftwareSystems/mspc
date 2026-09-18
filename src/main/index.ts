@@ -48,6 +48,7 @@ import {
 } from './teamlink/gateway';
 import { PairingState } from './teamlink/pairing';
 import type { TeamRecord } from './teamlink/store';
+import { TeamStatusStore } from './teamlink/status';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
@@ -4691,6 +4692,7 @@ let teamLink: TeamLink | null = null;
 let teamPairing: PairingState | null = null;
 let teamDiscovery: Discovery | null = null;
 let teamPairingServer: { close(): void } | null = null;
+let teamStatus: TeamStatusStore | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
@@ -4702,6 +4704,7 @@ function stopTeamLink(): void {
   teamLinkAbort?.abort(); teamLinkAbort = null;
   teamDiscovery?.stop(); teamDiscovery = null;
   teamPairingServer?.close(); teamPairingServer = null;
+  teamStatus = null;
   teamLink = null;
   teamPairing = null;
 }
@@ -4733,7 +4736,8 @@ function teamsSnapshot(): TeamsSnapshot {
     })),
     peers: Object.values(peers).map((p: TeamRecord) => ({
       team_id: p.team_id, team_name: p.team_name, codename: p.codename, host_name: p.host_name,
-      fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen
+      fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen,
+      status: teamStatus?.view(p.team_id)
     }))
   };
 }
@@ -4811,6 +4815,8 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     capabilities: []
   });
   teamLink = link;
+  const statusRoot = hive.root();
+  teamStatus = statusRoot ? new TeamStatusStore(statusRoot) : null;
   const generation = teamLinkGeneration;
   const abort = new AbortController();
   teamLinkAbort = abort;
@@ -4903,6 +4909,21 @@ startTeamLink(readConfig().teams);
 // port/staticPeers write reuses the existing single-writer `config:update` — teams.* is just
 // another HarnessConfig field, already merged correctly by writeConfig's `teams` special case.
 ipcMain.handle('teams:snapshot', () => teamsSnapshot());
+
+// C5: the operator Settings surface is the sole writer of peer disclosure permissions.
+// Transport/status input cannot elevate these booleans, and role/pairing never implies them.
+ipcMain.handle('teams:setPeerSharing', (_evt, arg: unknown) => {
+  if (!teamLink || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
+  const value = arg as { team_id?: unknown; shareCapabilities?: unknown; shareResources?: unknown };
+  if (typeof value.team_id !== 'string' || typeof value.shareCapabilities !== 'boolean' || typeof value.shareResources !== 'boolean') {
+    return { ok: false, error: 'invalid request' };
+  }
+  if (!teamLink.setPeerSharing(value.team_id, { shareCapabilities: value.shareCapabilities, shareResources: value.shareResources })) {
+    return { ok: false, error: 'trusted peer not found' };
+  }
+  broadcastTeamsChanged();
+  return { ok: true };
+});
 
 ipcMain.handle('teams:beginPairing', async (_evt, arg: unknown) => {
   if (!teamLink || !teamPairing) return { ok: false, error: 'teams is not enabled' };

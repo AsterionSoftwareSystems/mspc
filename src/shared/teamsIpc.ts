@@ -18,6 +18,39 @@
 export type TeamOsFamily = 'linux' | 'win';
 export type TeamRole = 'normal' | 'orchestrator';
 
+export interface TeamCapabilityAgentView {
+  agent_label: string;
+  skills: string[];
+  provider: string;
+  plan_tier: string;
+  account_slot: string;
+  accepting: boolean;
+}
+
+export interface TeamQuotaView {
+  kind: 'measured' | 'unavailable';
+  five_hour_used_pct?: number;
+  weekly_used_pct?: number;
+  resets_at?: number;
+}
+
+export interface TeamCapabilityAccountView {
+  account_slot: string;
+  provider: string;
+  plan_tier: string;
+  quota: TeamQuotaView;
+}
+
+export interface TeamStatusView {
+  snapshot_seq: number;
+  measured_at: number;
+  inventory: { agents: TeamCapabilityAgentView[]; accounts: TeamCapabilityAccountView[] };
+  resources?: { ram_free_pct?: number; disk_free_pct?: number; cpu_used_pct?: number };
+  projects: Array<{ project_id: string; advertised_head?: string }>;
+  freshness: 'fresh' | 'stale' | 'unknown';
+  received_age_ms?: number;
+}
+
 export interface TeamSelfView {
   team_id: string;
   codename: string;
@@ -55,6 +88,8 @@ export interface TeamPeerView {
   role: TeamRole;
   pairedAt?: number;
   last_seen?: number;
+  /** C5 post-trust status. Optional until a new-sequence snapshot arrives in this process. */
+  status?: TeamStatusView;
 }
 
 export interface TeamsSnapshot {

@@ -168,6 +168,7 @@ export function validateUnsignedEnvelope(value: unknown, negotiatedFeatures: Rea
   if (!Number.isSafeInteger(e.seq) || (e.seq as number) < 1 || !Number.isSafeInteger(e.timestamp) || (e.timestamp as number) < 0) return false;
   if (!Array.isArray(e.features) || e.features.length > MAX_FEATURES || !e.features.every((feature) => typeof feature === 'string' && FEATURE.test(feature) && negotiatedFeatures.has(feature))) return false;
   if (!e.features.includes('envelope-v1')) return false;
+  if (e.type === 'status' && !e.features.includes('agent-capabilities-v1')) return false;
 
   if (!e.provenance || typeof e.provenance !== 'object' || Array.isArray(e.provenance)) return false;
   const provenance = e.provenance as Record<string, unknown>;

@@ -90,6 +90,26 @@ export class TeamLink {
 
   constructor(private deps: TeamLinkDeps) {}
 
+  /** The main-process Settings IPC is the only production caller. Keeping this mutation on
+   *  TeamLink means no renderer or transport can write teams.json directly. */
+  setPeerSharing(teamId: string, permissions: { shareCapabilities: boolean; shareResources: boolean }): boolean {
+    const root = this.deps.hiveRoot();
+    if (!root) return false;
+    const store = readTeamsStore(root);
+    const peer = store?.peers[teamId];
+    if (!store || !peer) return false;
+    peer.shareCapabilities = permissions.shareCapabilities;
+    peer.shareResources = permissions.shareResources;
+    writeTeamsStore(root, store);
+    return true;
+  }
+
+  peerSharing(teamId: string): { shareCapabilities: boolean; shareResources: boolean } {
+    const root = this.deps.hiveRoot();
+    const peer = root ? readTeamsStore(root)?.peers[teamId] : undefined;
+    return { shareCapabilities: peer?.shareCapabilities === true, shareResources: peer?.shareResources === true };
+  }
+
   /** Idempotent: the first call generates the key + team_id and persists them (when a hive
    *  root exists); every later call — this instance, or a future restart's fresh instance —
    *  returns the SAME record (identity stable across restarts, D13 tier 1). */
