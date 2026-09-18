@@ -24,7 +24,7 @@ export interface ProviderAccountStatus {
  *
  *  IMPORTANT CAVEAT (t-486 §2.3): this fork injects PER-AGENT config homes
  *  for several of these CLIs (CODEX_HOME, KIMI_CODE_HOME, PI_CODING_AGENT_DIR,
- *  OPENCODE_CONFIG_DIR — main/hive.ts:803-850), so an individual agent can be
+ *  OPENCODE_CONFIG_DIR — main/hive.ts), so an individual agent can be
  *  logged in inside its own private home even when the machine-wide state
  *  probed here says logged out, or vice versa. This function only ever reads
  *  the process's OWN home/env, never an agent's — the renderer surfaces that

@@ -1089,7 +1089,7 @@ const api = {
    *  false, and false since before v0.4.6.
    *
    *  The live equivalent is `onHiveTerminalHandoff` below, on
-   *  'hive:terminalHandoff', which main really does emit (hive.ts:1676). Anyone
+   *  'hive:terminalHandoff', which main really does emit. Anyone
    *  following this listener looking for its sender will not find one — that is
    *  the measurement, not a suspicion. */
   onHiveEnqueue: (cb: (e: { targetId: string; text: string }) => void): (() => void) => {

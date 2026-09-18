@@ -38,8 +38,8 @@ export interface FloorContentDeps {
   commit?: (message: string) => void;
 }
 
-/** The seeds hive.ts writes: board.md in ensureHive (hive.ts:572) and memory.md in
- *  ensureAgent (hive.ts:698, "# Memory — <name> (<id>)" + this tail). A target that
+/** The seeds hive.ts writes: board.md in ensureHive and memory.md in
+ *  ensureAgent ("# Memory — <name> (<id>)" + this tail). A target that
  *  is empty or byte-equal to its seed holds nothing real; ANYTHING else does, however
  *  short. The old "200 characters or fewer is trivial" line let a merge overwrite a
  *  75-character hand-written board. */

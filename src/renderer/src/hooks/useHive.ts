@@ -1266,7 +1266,7 @@ export function useHive(config: HarnessConfig | null): void {
   //     `send('hive:enqueueToAgent')` anywhere, in any build since v0.4.6.
   //
   //     The live path is `hive:terminalHandoff`, emitted by
-  //     `emitTerminalHandoff` (main/hive.ts:1676) and listened for by
+  //     `emitTerminalHandoff` (main/hive.ts) and listened for by
   //     `onHiveTerminalHandoff` (preload). Upstream replaced the sender and left
   //     the receiver; the comment that used to sit here described the sender as
   //     if it were still there, which is how t-404 lost an afternoon chasing a
