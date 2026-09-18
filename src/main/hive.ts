@@ -4023,20 +4023,29 @@ export class HiveManager {
     console.warn('[hive] untracked previously-committed Codex homes from the hive repo');
   }
 
-  /** Commit all hive changes. No-op if there is nothing staged. */
+  /** Commit all hive changes. No-op if there is nothing staged. t-731 S0: every call that reaches git is
+   *  timed and logged as { kind: 'commit', ms, ok, attempts, msg } — this blocks the main thread and nothing measured it. */
   commit(message: string): void {
     const root = this.root();
     if (!root || !existsSync(join(root, '.git'))) return;
-    this.untrackCostLedger(root);
-    this.untrackCodexHomes(root);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      this.clearStaleLock(root);
-      const add = this.git(['add', '-A'], root);
-      const commit = this.git(['commit', '-q', '-m', message], root);
-      if (commit.ok) return;
-      if (/nothing to commit/i.test(commit.out + commit.err)) return;
-      if (!add.ok || /index\.lock/i.test(commit.err)) { sleepSync(50 * (attempt + 1)); continue; }
-      return; // a non-lock failure — give up quietly, the next mutation retries
+    const t0 = performance.now();
+    let attempts = 0;
+    let ok = false;
+    try {
+      this.untrackCostLedger(root);
+      this.untrackCodexHomes(root);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        attempts = attempt + 1;
+        this.clearStaleLock(root);
+        const add = this.git(['add', '-A'], root);
+        const commit = this.git(['commit', '-q', '-m', message], root);
+        if (commit.ok) { ok = true; return; }
+        if (/nothing to commit/i.test(commit.out + commit.err)) { ok = true; return; }
+        if (!add.ok || /index\.lock/i.test(commit.err)) { sleepSync(50 * (attempt + 1)); continue; }
+        return; // a non-lock failure — give up quietly, the next mutation retries
+      }
+    } finally {
+      this.appendLog({ kind: 'commit', ms: Math.round(performance.now() - t0), ok, attempts, msg: message.slice(0, 60) });
     }
   }
 
