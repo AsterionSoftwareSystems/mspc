@@ -96,14 +96,11 @@ test('the dead receiver itself is KEPT — this is about the comment, not a dele
  *  `HiveManager.drainForStop` citation pass green - the check promised "really declared" and
  *  delivered "declared somewhere in the same file".
  *
- *  The class scan is anchored to the start of a line, which is not cosmetic. Unanchored, `\bclass\s+`
- *  also matches prose and string literals: over src/main/hive.ts it finds SEVEN `class <word>` and only
- *  ONE is real - human(171), drops(492), in(2013), of(2169), ONCE(2409), log(2558) all come from
- *  sentences and template literals. angela found the first of those (t-716 LOW 1); measuring the file
- *  found the other five. They were harmless only by luck of ordering: drainForStop sits at 1892 and the
- *  four dangerous ones are all BELOW it. The failure they would cause is a FALSE RED, which is the exact
- *  churn this card exists to remove - so they are removed rather than noted. Anchored, the same file
- *  returns exactly one match.
+ *  The class scan is anchored to the start of a line, which is not cosmetic. Unanchored, it also
+ *  matches prose and string literals. Over this file as `sources()` delivers it - comments already
+ *  stripped - it finds 2 where anchored finds 1; the survivor is a string, and it happens to sit below
+ *  the member. Anchored, exactly one. angela found that string case (t-716 LOW 1). The failure it would
+ *  cause is a FALSE RED, the exact churn this card exists to remove, so it is removed rather than noted.
  *
  *  Brace balance was the obvious way to get the class BODY and it does NOT survive this tree:
  *  counting `{`/`}` over hive.ts never returns to depth 0, because string and regex literals carry
@@ -178,8 +175,9 @@ test('t-716: prose cites drainForStop by SYMBOL, and the symbol it names is real
   // t-684 pinned this same invariant - that prose about drainForStop does not lie about the code -
   // but anchored it to a LINE NUMBER, and a line number is a fact about the tree that every
   // insertion ABOVE the method invalidates silently. It worked exactly as built: on 2026-09-18
-  // C4 added 33 lines above the definition, moved it 1875 -> 1892, and this went red on four
-  // citations that by then pointed at stopAllProxyBridges. The red was right and the fix was four
+  // C4 added 33 lines above the definition, moving it from 1875 to 1892 as the file stood that
+  // day, and this went red on four citations that by then pointed at stopAllProxyBridges. Those two
+  // numbers are the anecdote, not a claim about where the method is now - which is the whole point. The red was right and the fix was four
   // numbers - which is the problem, not the proof. Five Teams cuts remain and several touch this
   // file, so the ANCHOR is replaced rather than the numbers corrected again.
   //
