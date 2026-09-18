@@ -192,13 +192,28 @@ export function restoreFocus(
  * state something false. It is the same boundary t-723's scope note draws: the
  * rule holds unless a caller lies about the fact it is given.
  *
- * It DOES fail closed, and the order of the two guards below is what makes that
- * true rather than lucky: `!onboardingComplete` is checked BEFORE the stored
- * value, so anything that bypasses the type — an `as any`, an untyped JS caller,
- * a `?.` that yields undefined — arrives falsy and returns null instead of
- * writing. Measured: `(null, true, undefined)` returns null. The one gap in that
- * is a truthy non-boolean (`(null, true, 1)` writes), which is the same lie in
- * another syntax, not a second hole.
+ * There are THREE ways a caller can get this wrong, not two, and they need
+ * different answers:
+ *   - OMISSION — forgetting the argument. Closed: the parameter is required, so
+ *     it does not compile, and an untyped bypass arrives undefined and returns
+ *     null anyway.
+ *   - COMMISSION — passing a literal `true` while onboarding is unfinished. NOT
+ *     closed, and it cannot be: the compiler asks the question, it does not
+ *     validate the answer. Same boundary t-723's scope note draws.
+ *   - COERCION — an honest value of the wrong type. This one used to be open in
+ *     the worst possible direction: the guard was `!onboardingComplete`, so the
+ *     STRING `"false"` — which is truthy — wrote '1'. A caller saying "false"
+ *     is DENYING the fact, and the rule read it as consent. That needs no bad
+ *     faith at all; it is what comes off an untyped edge such as IPC, an old
+ *     JSON, or a setting that used to be a string.
+ *
+ * Hence `!== true` rather than `!`: ONLY the boolean true writes, so `"false"`,
+ * `"no"`, `1`, `{}` and `[]` all land on the safe side. It also makes a
+ * paragraph unnecessary, which is the better outcome — the old one explained why
+ * a truthy non-boolean was tolerable, and it was wrong to tolerate it.
+ *
+ * The order still matters and is deliberate: this check runs BEFORE the stored
+ * value, so a bypass returns null instead of writing.
  *
  * LIMIT, and it is real: the launch that performs this write has already painted
  * its first frame, so an existing profile still jumps ONE last time, on the
@@ -218,7 +233,7 @@ export function viewPreferenceToPersist(
   prefersFocusMode: boolean,
   onboardingComplete: boolean
 ): '0' | '1' | null {
-  if (!onboardingComplete) return null;
+  if (onboardingComplete !== true) return null;
   if (stored !== null) return null;
   return prefersFocusMode ? '1' : '0';
 }

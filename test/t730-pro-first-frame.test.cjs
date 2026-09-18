@@ -114,6 +114,30 @@ test('t730: mid-onboarding the rule itself refuses, whatever the caller thinks',
   assert.equal(viewPreferenceToPersist(null, false, false), null);
 });
 
+test('t730: only the boolean true writes — a truthy STRING must not pass for consent', () => {
+  // The guard was `!onboardingComplete`, so the string "false" — truthy in JS —
+  // wrote '1'. That is not a caller lying: "false" DENIES the fact and the rule
+  // read it as consent, which is the opposite of what it says. It needs no bad
+  // faith either; it is what comes off an untyped edge (IPC, an old JSON, a
+  // setting that used to be a string). `!== true` closes the whole category.
+  for (const truthy of ['false', 'no', 1, {}, [], 'true']) {
+    assert.equal(viewPreferenceToPersist(null, true, truthy), null,
+      `${JSON.stringify(truthy)} was accepted as onboarding-complete`);
+  }
+  for (const falsy of [undefined, null, false, 0, '', NaN]) {
+    assert.equal(viewPreferenceToPersist(null, true, falsy), null, `${String(falsy)} must stay closed`);
+  }
+  assert.equal(viewPreferenceToPersist(null, true, true), '1', 'and the real boolean still writes');
+});
+
+test('t730: the real call site is unaffected by the stricter guard', () => {
+  // App.tsx already passes `config?.onboardingComplete === true`, a real boolean,
+  // so tightening the rule changes nothing for the shipped path. Measured rather
+  // than reasoned: the same expression is still what the single caller passes.
+  assert.match(code('src/renderer/src/App.tsx'),
+    /materializeViewPreference\(config\?\.onboardingComplete === true\)/);
+});
+
 test('t730: the write is gated on onboarding, which is the only fresh-install signal', () => {
   const APPC = code('src/renderer/src/App.tsx');
   const STOREC = code('src/renderer/src/store/store.ts');
