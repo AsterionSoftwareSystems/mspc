@@ -78,11 +78,15 @@ test('C6: ordered chunk checksums and final sha256 persist only inert complete b
 });
 
 test('C6: corruption discards partial bytes and hard-stops after three retries', (t) => {
-  const orderStore = new T.ArtifactTransferStore(tempRoot(t), () => 0), orderBytes = Buffer.from('ordered');
+  const orderRoot = tempRoot(t), orderStore = new T.ArtifactTransferStore(orderRoot, () => 0), orderBytes = Buffer.from('ordered');
   const orderOffer = offer(orderBytes);
   orderStore.offer(orderOffer, open); orderStore.request(orderOffer.transfer_id, open);
-  assert.equal(orderStore.receiveChunk(chunk(orderOffer.transfer_id, 1, 0, orderBytes), open).reason, 'chunk-order-or-size');
+  const orderFirst = orderBytes.subarray(0, 3), orderRest = orderBytes.subarray(3);
+  orderStore.receiveChunk(chunk(orderOffer.transfer_id, 0, 0, orderFirst), open);
+  assert.equal(orderStore.receiveChunk(chunk(orderOffer.transfer_id, 2, orderFirst.length, orderRest), open).reason, 'chunk-order-or-size');
   assert.equal(orderStore.view(orderOffer.transfer_id).received_bytes, 0, 'wrong index/offset is rejected before buffering');
+  assert.equal(fs.existsSync(path.join(orderRoot, 'team', 'transfers', 'chunks', orderOffer.transfer_id)), false,
+    'corruption removes every partial chunk file');
 
   const store = new T.ArtifactTransferStore(tempRoot(t), () => 0), bytes = Buffer.from('payload'), declared = offer(bytes);
   store.offer(declared, open); store.request(declared.transfer_id, open);
@@ -127,6 +131,8 @@ test('C6: offer TTL is visible, survives restart, and expiry discards partial ch
   assert.equal(store.view(declared.transfer_id).status, 'expired');
   assert.equal(store.view(declared.transfer_id).failure, 'offer-expired');
   assert.equal(store.view(declared.transfer_id).received_bytes, 0);
+  assert.equal(fs.existsSync(path.join(root, 'team', 'transfers', 'chunks', declared.transfer_id)), false,
+    'expiry removes every partial chunk file');
 });
 
 test('t-717: a partial transfer resumes from metadata and bounded chunk files after restart', (t) => {
