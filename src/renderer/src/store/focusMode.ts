@@ -180,8 +180,25 @@ export function restoreFocus(
  * regression an existing test had already caught once. A guard that depends on
  * every future caller remembering is not a guard. Making it an argument means
  * the compiler asks the next caller the question instead of silently answering
- * it (same reason `nudgeWorker` demands its `provider`), and the answer is
- * enforced here, where it cannot be skipped.
+ * it (same reason `nudgeWorker` demands its `provider`).
+ *
+ * WHAT THAT DOES AND DOES NOT BUY, measured rather than assumed. The parameter
+ * is a DECLARATION BY THE CALLER: the compiler asks the question, it does not
+ * validate the answer. A caller that passes a literal `true` — say a well-meant
+ * "record the view when the wizard finishes" inside OnboardingWizard.tsx, which
+ * is the one component running mid-onboarding — compiles clean and writes '1'
+ * (measured: it does, and the suite stays green). So this moves the failure from
+ * OMISSION, where forgetting is enough, to COMMISSION, where someone has to
+ * state something false. It is the same boundary t-723's scope note draws: the
+ * rule holds unless a caller lies about the fact it is given.
+ *
+ * It DOES fail closed, and the order of the two guards below is what makes that
+ * true rather than lucky: `!onboardingComplete` is checked BEFORE the stored
+ * value, so anything that bypasses the type — an `as any`, an untyped JS caller,
+ * a `?.` that yields undefined — arrives falsy and returns null instead of
+ * writing. Measured: `(null, true, undefined)` returns null. The one gap in that
+ * is a truthy non-boolean (`(null, true, 1)` writes), which is the same lie in
+ * another syntax, not a second hole.
  *
  * LIMIT, and it is real: the launch that performs this write has already painted
  * its first frame, so an existing profile still jumps ONE last time, on the
