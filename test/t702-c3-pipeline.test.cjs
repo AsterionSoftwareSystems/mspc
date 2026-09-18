@@ -139,6 +139,11 @@ test('C3: equivalent findings stop after three despite case, punctuation and whi
 test('C3: rotating UUIDs cannot evade the three-equivalent-findings limit', (t) => {
   const { pipeline } = harness(t);
   const workflow = randomUUID();
+  const findingWithSummary = (summary) => envelope('finding', { payload: {
+    affected_project: 'msp-company', summary, severity: 'high', repro: 'same repro', evidence_refs: []
+  }});
+  assert.equal(P.normalizedFindingFingerprint(findingWithSummary('disk error 12345')),
+    P.normalizedFindingFingerprint(findingWithSummary('disk error 67890')), 'bare counters are stripped independently of UUID/path handling');
   for (let i = 0; i < 3; i += 1) {
     const base = envelope();
     const result = pipeline.receive(envelope('finding', { provenance: { ...base.provenance, workflow_id: workflow }, payload: {
