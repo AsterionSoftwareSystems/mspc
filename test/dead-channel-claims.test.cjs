@@ -87,6 +87,18 @@ test('the dead receiver itself is KEPT — this is about the comment, not a dele
 });
 
 /** Call sites of a name, comments stripped, excluding its own definition line. */
+/** The file whose `class <cls>` also declares `<member>(`, or null.
+ *
+ *  Reads sources() and NOT sourcesRaw() on purpose: a citation has to be answered by CODE.
+ *  With comments intact, a comment that merely writes `drainForStop(` would satisfy its own
+ *  citation, and the check would confirm prose with prose. */
+function declares(cls, member) {
+  const classRe = new RegExp(`\\bclass\\s+${cls}\\b`);
+  const memberRe = new RegExp(`^\\s*(?:(?:private|public|protected|static|async|readonly)\\s+)*${member}\\s*\\(`, 'm');
+  for (const [rel, code] of sources()) if (classRe.test(code) && memberRe.test(code)) return rel;
+  return null;
+}
+
 /** Like sources(), but with comments INTACT: the t-684 pin reads prose, not code. */
 function sourcesRaw() {
   const out = [];
@@ -129,26 +141,50 @@ test('drainForStop has NO callers — the whole Stop→drain family of claims re
     'drainForStop is wired again — the preset comments saying Stop→drain is gone must change with it');
 });
 
-test('t-684: every prose reference that cites drainForStop BY LINE points at the real line', () => {
-  // The defect this replaces, found by measuring instead of trusting: four comments cited
-  // `hive.ts:1118` (x3) and `hive.ts:1330` (x1) for a function that was at 1804. A line number
-  // in prose is a fact about the TREE, so every edit above it invalidates it SILENTLY - nothing
-  // read those numbers, so nothing could notice. They did not drift by neglect either: this very
-  // card re-staled all four inside its own commit, by adding eleven docstring lines ABOVE the
-  // definition and moving it 1804 -> 1812. Corrected numbers are not a fix; a number nothing
-  // checks rots again on the next edit. This is the check.
-  const hive = fs.readFileSync(path.join(root, 'src/main/hive.ts'), 'utf8').split('\n');
-  const cited = [];
+test('t-716: prose cites drainForStop by SYMBOL, and the symbol it names is really declared', () => {
+  // t-684 pinned this same invariant - that prose about drainForStop does not lie about the code -
+  // but anchored it to a LINE NUMBER, and a line number is a fact about the tree that every
+  // insertion ABOVE the method invalidates silently. It worked exactly as built: on 2026-09-18
+  // C4 added 33 lines above the definition, moved it 1875 -> 1892, and this went red on four
+  // citations that by then pointed at stopAllProxyBridges. The red was right and the fix was four
+  // numbers - which is the problem, not the proof. Five Teams cuts remain and several touch this
+  // file, so the ANCHOR is replaced rather than the numbers corrected again.
+  //
+  // A symbol anchor follows the code for free. What must not soften is the teeth: naming a symbol
+  // that does not exist has to be as red as citing a line that moved.
+  const bySymbol = [];
+  const byLine = [];
   for (const [rel, code] of sourcesRaw()) {
-    for (const m of code.matchAll(/\bdrainForStop\b[^\n]*?\bhive\.ts:(\d+)/g)) cited.push([rel, Number(m[1])]);
+    for (const m of code.matchAll(/\bdrainForStop\b[^\n]*?\bhive\.ts:(\d+)/g)) byLine.push([rel, Number(m[1])]);
+    for (const m of code.matchAll(/\b([A-Z]\w*)\.(drainForStop)\b/g)) bySymbol.push([rel, m[1], m[2]]);
   }
+
   // POSITIVE CONTROL: an all-pass is only a measurement if the scan found citations at all.
-  assert.ok(cited.length >= 4,
-    `the scanner found ${cited.length} line citations of drainForStop; it used to find 4, so it is measuring its own blindness`);
-  for (const [rel, line] of cited) {
-    assert.match(hive[line - 1] || '', /drainForStop\s*\(/,
-      `${rel} cites hive.ts:${line} for drainForStop, but that line is: ${JSON.stringify(hive[line - 1] || '<past end of file>')}`);
+  assert.ok(bySymbol.length >= 4,
+    `the scanner found ${bySymbol.length} symbol citations of drainForStop; it used to find 4, so it is measuring its own blindness`);
+
+  // (a) The FORM is refused, not merely wrong values: a correct number today rots on the next edit
+  // above it, and nothing reads it in between.
+  assert.deepEqual(byLine, [],
+    `prose cites drainForStop by line again (${byLine.map(([r, l]) => `${r} -> hive.ts:${l}`).join(', ')}) - cite HiveManager.drainForStop instead`);
+
+  // (b) The anchor has to resolve, or this trades a pin that churns for one that never speaks.
+  for (const [rel, cls, member] of bySymbol) {
+    assert.ok(declares(cls, member),
+      `${rel} cites ${cls}.${member}, but no class ${cls} under src/ declares ${member}(`);
   }
+});
+
+test('t-716 CONTROL: the symbol resolver discriminates, so the pin above can actually fail', () => {
+  // The check above is only worth its green if `declares` can say no. Verified here in BOTH
+  // directions and permanently, rather than once by hand at authoring time: that is the whole
+  // difference between a guard and a decoration.
+  assert.ok(declares('HiveManager', 'drainForStop'),
+    'the resolver cannot find a member that IS declared - it would wave through any citation');
+  assert.equal(declares('HiveManager', 'drainForStopNothingDeclaresThis'), null,
+    'the resolver answered for a fabricated MEMBER - a citation naming nothing would pass');
+  assert.equal(declares('NoSuchClassExistsAnywhere', 'drainForStop'), null,
+    'the resolver answered for a fabricated CLASS - a citation naming nothing would pass');
 });
 
 /** A HookServer wired with the smallest collaborators its own constructor
