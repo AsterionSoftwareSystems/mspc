@@ -57,6 +57,7 @@ test('t723: zero-assertion exits and unreachable assertions are not evidence', l
     const cases = [
       ['empty', 'process.exit(0);', false],
       ['unreachable', 'const a=require("node:assert"); process.exit(0); a.ok(true);', false],
+      ['bound-only', 'const a=require("node:assert"); a.ok.bind(null);', false],
       ['custom', 'const a=require("node:assert/strict"); function test(f){f()} test(()=>a.equal(1,1));', true],
       ['skip', 'require("node:test")("not applicable",{skip:"platform"},()=>{});', true],
       ['empty-registered', 'require("node:test")("empty",()=>{});', false]

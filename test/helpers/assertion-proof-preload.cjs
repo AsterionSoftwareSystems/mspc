@@ -12,7 +12,10 @@ function assertionProxy(value, name = '') {
   const proxy = new Proxy(value, {
     apply(target, receiver, args) { proof.assertions++; return Reflect.apply(target, receiver, args); },
     get(target, key, receiver) {
-      return assertionProxy(Reflect.get(target, key, receiver), String(key));
+      const result = Reflect.get(target, key, receiver);
+      // Merely binding an assertion is not executing it. Leave inherited
+      // Function.prototype.bind/call/apply alone; invoking the proxy still counts.
+      return Object.hasOwn(target, key) ? assertionProxy(result, String(key)) : result;
     }
   });
   cache.set(value, proxy);
