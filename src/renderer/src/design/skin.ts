@@ -18,18 +18,27 @@
  * rather than two.
  */
 import { useSyncExternalStore } from 'react';
+import { firstFrameSkin } from '@/store/focusMode';
 
 export type AppSkin = 'office' | 'professional';
 
 const LS_KEY = 'cth.skin';
+/** t-730: read directly rather than imported from the store, which would pull
+ *  zustand (and the whole roster) into the module that paints the first frame. */
+const LS_FOCUS_MODE = 'cth.prefersFocusMode';
 
 function load(): AppSkin {
   try {
-    const v = window.localStorage.getItem(LS_KEY);
-    if (v === 'office' || v === 'professional') return v;
+    // t-730: an EXPLICIT stored skin still wins; only the fallback changed. With
+    // no stored skin the first frame follows the stored VIEW instead of assuming
+    // the classic floor, so a Pro profile no longer opens in Chill and jumps.
+    // Office is still the default for a profile whose view is Chill: the fork
+    // adds a skin, it does not replace the one that exists.
+    return firstFrameSkin(
+      window.localStorage.getItem(LS_KEY),
+      window.localStorage.getItem(LS_FOCUS_MODE)
+    );
   } catch { /* noop */ }
-  // Office is the default and stays the default: the fork adds a skin, it does
-  // not replace the one that exists.
   return 'office';
 }
 

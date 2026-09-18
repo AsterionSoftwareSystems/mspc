@@ -156,7 +156,14 @@ test('App.tsx: Pro builds the modal queue with quit > addAgent > settings (today
 });
 
 test('App.tsx: Pro lists CompletionToast before UpdateToast in the transient column (completion is more urgent)', () => {
-  const i = APP.indexOf("skin === 'professional' ? (() => {");
+  // t-730 widened this gate from the SKIN to `proView` (the view AND the skin).
+  // Nothing here changes meaning: Pro still routes through the slot and Office
+  // still does not. What the old literal could not express is the window where
+  // the two disagree — the skin catches up with the view an effect late — and in
+  // that window dialogs were mounting through the Office branch while the shell
+  // was already Pro. The locator follows the predicate; the assertions below are
+  // the t-579 ones, untouched.
+  const i = APP.indexOf('proView ? (() => {');
   assert.ok(i > -1, 'the Pro overlay-slot branch must exist');
   const iCompletion = APP.indexOf('<CompletionToast key="completion" slotted />', i);
   const iUpdate = APP.indexOf('<UpdateToast key="update" slotted />', i);
@@ -164,7 +171,10 @@ test('App.tsx: Pro lists CompletionToast before UpdateToast in the transient col
 });
 
 test('App.tsx: Office still mounts all three modals AND both toasts independently, unconditionally — unchanged', () => {
-  const officeToasts = APP.match(/skin !== 'professional' && \(([\s\S]*?)\)\}/);
+  // t-730: same widening as the modal gate above — `!proView` is `skin !== 'professional'`
+  // OR the view is Chill. Office keeps both toasts; what changed is that the Pro half and
+  // the Office half can no longer both be false at once.
+  const officeToasts = APP.match(/!proView && \(([\s\S]*?)\)\}/);
   assert.ok(officeToasts, 'the Office-only toast branch must exist');
   assert.match(officeToasts[1], /<CompletionToast \/>/);
   assert.match(officeToasts[1], /<UpdateToast \/>/);

@@ -40,6 +40,38 @@ export function skinForView(prefersFocusMode: boolean): 'professional' | 'office
 }
 
 /**
+ * t-730: which skin paints the FIRST frame, before `config` has arrived from main.
+ *
+ * The stored skin wins when there is one. When there is not, the old fallback was
+ * a hardcoded 'office', which is the classic floor — so a profile that works in
+ * Pro opened in Chill and jumped to Pro seconds later, once a terminal existed
+ * and the effect in App.tsx caught the skin up. The view preference is readable
+ * SYNCHRONOUSLY at construction (it is one localStorage key), so the first frame
+ * can already obey the rule the effect enforces later: the skin follows the view.
+ *
+ * It needs BOTH values to be absent-safe, and they are not symmetric:
+ *
+ *   - an explicit skin always wins; this only ever replaces the FALLBACK.
+ *   - the view is honoured only when it was explicitly STORED. A profile that
+ *     never chose keeps Office, deliberately. `prefersFocusModeFrom(null)` is
+ *     focus mode, so following it here would paint a FRESH INSTALL professional
+ *     — including the onboarding wizard, which App.tsx keeps on Office on
+ *     purpose (its skin effect returns early until onboarding completes). This
+ *     card is about a profile whose preference exists and is being contradicted
+ *     for the first seconds; it is not a licence to change what a new install
+ *     looks like. Office remains the default, exactly as skin-office-default
+ *     pins it.
+ */
+export function firstFrameSkin(
+  storedSkin: string | null,
+  storedFocusMode: string | null
+): 'professional' | 'office' {
+  if (storedSkin === 'office' || storedSkin === 'professional') return storedSkin;
+  if (storedFocusMode === null) return 'office';
+  return skinForView(prefersFocusModeFrom(storedFocusMode));
+}
+
+/**
  * Keep focus mode pointed at an agent that still exists.
  *
  * Every path that removes an agent already re-homes `selectedId`, but none of

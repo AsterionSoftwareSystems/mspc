@@ -16,6 +16,7 @@ import { AddAgentModal } from '@/components/AddAgentModal';
 import { PairingConfirmDialog } from '@/components/PairingConfirmDialog';
 import { TeamsSidebarSection } from '@/components/TeamsSidebarSection';
 import { MichaelBooting } from '@/components/MichaelBooting';
+import { ProStarting } from '@/components/ProStarting';
 import { OnboardingWizard } from '@/components/OnboardingWizard';
 import { HivePicker } from '@/components/HivePicker';
 import { runStartupHive, checkHiveLockOnly } from '@shared/hiveAtStartup';
@@ -98,6 +99,15 @@ export function App() {
   // the "cousin" layout's zone A. Office's <AgentStrip> render below is
   // untouched; this only decides WHICH of the two render sites is used.
   const skin = useAppSkin();
+
+  // t-730: ONE predicate for "the app is in Pro", so every layer agrees about it.
+  // The shell already gated on the view AND the skin (the AgentStrip lines below
+  // say why: the skin catches up with the view an effect late). The MODAL layer
+  // gated on the skin alone, so in that same window dialogs mounted through the
+  // Office branch while the shell was Pro — which is how the Teams pairing dialog
+  // turned up "in Chill" for someone working in Pro. Two layers keyed on two
+  // different predicates is the defect; naming it once is the fix.
+  const proView = prefersFocusMode && skin === 'professional';
   const sidebarWidth = useStore(s => s.sidebarWidth);
   const setSidebarWidth = useStore(s => s.setSidebarWidth);
   const ideOpen = useStore(s => s.ideOpen);
@@ -455,7 +465,13 @@ export function App() {
           takes the whole slot and hides the transient column, the same rule
           0.5.2 documents for its own AppOverlaySlot. Office is unchanged:
           both toasts keep self-positioning exactly as before, right here. */}
-      {skin !== 'professional' && (
+      {/* t-730: `!proView`, not `skin !== 'professional'`. These toasts are the
+          Office-side half of a pair whose Pro half lives in the overlay slot
+          below, so the two gates have to be the SAME predicate or a state exists
+          with neither: professional skin + Chill view would hide these AND route
+          the modal layer down the Office branch, which renders no transients.
+          One predicate, one place — see `proView`. */}
+      {!proView && (
         <>
           {/* rt-12: global fixed-overlay toast for voice-Michael completions ("Oscar
               finished X"). Self-positions bottom-right; renders null until one arrives. */}
@@ -596,6 +612,16 @@ export function App() {
           </div>
         )}
         <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative' }}>
+          {/* t-730: in Pro, before a terminal is live, show the Pro shell's own
+              waiting state — never the classic floor, which is the other view.
+              `agentCount === 0 && !booting` is left OUT on purpose: an empty
+              floor still needs its "add an agent" call to action, and hiding it
+              behind a wait that will never end would be a worse bug than the one
+              this fixes. OfficeFloor is not mounted here at all (it is lazy, and
+              mounting it is what paints Chill). */}
+          {proView && !fullscreenAgentId && (godStatus === 'booting' || agentCount > 0) ? (
+            <ProStarting />
+          ) : (<>
           <Suspense
             fallback={
               <div style={{
@@ -631,6 +657,7 @@ export function App() {
               </div>
             </div>
           )}
+          </>)}
         </div>
 
         <SidebarSplitter
@@ -707,7 +734,7 @@ export function App() {
           every other modal; AddAgentModal's existing 500 already outranks
           SettingsModal's 300). Office is unchanged: all three still render
           independently, exactly as before. */}
-      {skin === 'professional' ? (() => {
+      {proView ? (() => {
         const candidates: OverlayCandidate[] = [];
         if (quitWarn) {
           candidates.push({
