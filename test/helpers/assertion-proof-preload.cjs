@@ -42,6 +42,27 @@ Module._load = function(request, parent, isMain) {
   if (request === 'node:test') return testProxy(value);
   return value;
 };
+// THE FORGE DEFENSE IS ORDER, NOT THE TOKEN -- AND IT COVERS A FORGE WRITTEN
+// WHILE THE SCRIPT RUNS, NOT ONE WRITTEN FROM A LATER EXIT LISTENER.
+// Exit listeners run in REGISTRATION order, and this one is registered at
+// --require time, so it runs BEFORE any handler the probed file registers.
+// What it therefore defeats is a forge written during module load or test
+// execution: this handler runs after that write and overwrites it with the
+// true counts (measured: forging with the real token from the script body
+// exits red). What it does NOT defeat is a child that writes proof.json from
+// its own process.on('exit') -- that handler runs after this one and wins
+// (measured: assertions=999, green).
+// Ordering cannot fix this, and the reason is structural rather than measured:
+// nothing can register last against a file that registers later. A real fix
+// needs a channel the child cannot rewrite -- counting over an inherited fd as
+// it happens, instead of one file written at exit -- which is a redesign, not
+// a comment. This is the SAME boundary the scope note in the test file states,
+// seen from the other side: a forging exit listener IS the probed file
+// sabotaging the instrumentation, not a second, unrelated hole.
+// The token sits in the child's env and stops nothing by itself -- it only
+// rules out a proof file left by a different run. Making this write earlier or
+// conditional, or "hardening" the token, breaks what protection there is while
+// looking like an improvement.
 process.on('exit', code => {
   fs.writeFileSync(process.env.T723_PROOF_PATH, JSON.stringify({ ...proof, code, token: process.env.T723_PROOF_TOKEN }));
 });
