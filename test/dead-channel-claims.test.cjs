@@ -96,6 +96,15 @@ test('the dead receiver itself is KEPT — this is about the comment, not a dele
  *  `HiveManager.drainForStop` citation pass green - the check promised "really declared" and
  *  delivered "declared somewhere in the same file".
  *
+ *  The class scan is anchored to the start of a line, which is not cosmetic. Unanchored, `\bclass\s+`
+ *  also matches prose and string literals: over src/main/hive.ts it finds SEVEN `class <word>` and only
+ *  ONE is real - human(171), drops(492), in(2013), of(2169), ONCE(2409), log(2558) all come from
+ *  sentences and template literals. angela found the first of those (t-716 LOW 1); measuring the file
+ *  found the other five. They were harmless only by luck of ordering: drainForStop sits at 1892 and the
+ *  four dangerous ones are all BELOW it. The failure they would cause is a FALSE RED, which is the exact
+ *  churn this card exists to remove - so they are removed rather than noted. Anchored, the same file
+ *  returns exactly one match.
+ *
  *  Brace balance was the obvious way to get the class BODY and it does NOT survive this tree:
  *  counting `{`/`}` over hive.ts never returns to depth 0, because string and regex literals carry
  *  unbalanced braces and stripping comments does not strip those. Measured, not guessed - it turned
@@ -104,7 +113,7 @@ function declaresIn(code, cls, member) {
   const memberRe = new RegExp(`^[ \\t]*(?:(?:private|public|protected|static|async|readonly)\\s+)*${member}\\s*\\(`, 'gm');
   for (const m of code.matchAll(memberRe)) {
     let owner = null;
-    for (const c of code.slice(0, m.index).matchAll(/\bclass\s+(\w+)/g)) owner = c[1];
+    for (const c of code.slice(0, m.index).matchAll(/^[ \t]*(?:export\s+)?class\s+(\w+)/gm)) owner = c[1];
     if (owner === cls) return true;
   }
   return false;
@@ -230,6 +239,18 @@ test('t-716 CONTROL: the symbol resolver discriminates, so the pin above can act
     'the resolver cannot see a member that IS in the named class');
   assert.equal(declaresIn(twoClasses, 'Real', 'beta'), false,
     'a member of a DIFFERENT class in the same file resolved - the resolver is file-scoped again (t-716 M3)');
+
+  // angela's LOW 1, also permanent: a `class X` written inside a STRING must not become an owner.
+  // hive.ts really does contain six of these in prose and template literals; unanchored, the nearest
+  // one before a member wins and the member is disowned - a false red, on a line nobody edited.
+  const stringPoison = [
+    'class Real {',
+    '  msg = `see the class Fake below`;',
+    '  alpha() {}',
+    '}', ''
+  ].join('\n');
+  assert.ok(declaresIn(stringPoison, 'Real', 'alpha'),
+    'a `class X` inside a string stole ownership - the class scan lost its line anchor (t-716 LOW 1)');
 });
 
 /** A HookServer wired with the smallest collaborators its own constructor
