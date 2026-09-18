@@ -4148,7 +4148,13 @@ Write one JSON file into \`outbox/\` (any filename ending in \`.json\`):
 }
 \`\`\`
 
-The harness fills in \`id\`, \`from\`, \`hops\`, and timestamps.
+The harness fills in \`id\`, \`from\` and \`hops\`. It does NOT fill in the timestamp: a \`created_at\`
+you write is delivered exactly as you wrote it. That is measured rather than assumed — t-725 sent a
+message stamped \`2020-01-01\` and it arrived intact, off by nearly seven years. So \`created_at\` is the
+SENDER's claim about when a message was written, not a record of when it was sent, and a wrong one
+disables the lag check below just by being a number — silently, because a stamp in the future reads as
+fresh. The arrival time you can trust is the \`mtime\` of the file in the receiver's inbox, which the
+harness writes on delivery.
 
 ## Rules of the road
 - Only \`request\`, \`query\`, and \`propose\` expect a reply. \`inform\` and \`done\` are terminal —
