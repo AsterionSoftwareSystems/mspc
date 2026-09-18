@@ -17,7 +17,7 @@ import type { TeamsSnapshot } from '@shared/teamsIpc';
 import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
-import { refocusAfterRemoval, focusOnLoad, restoreFocus, prefersFocusModeFrom } from './focusMode';
+import { refocusAfterRemoval, focusOnLoad, restoreFocus, prefersFocusModeFrom, viewPreferenceToPersist } from './focusMode';
 import { chooseRosterSource } from './rosterSource';
 import { replaceRosterSlices } from '@shared/floorPackage';
 import i18n from '@/i18n';
@@ -393,6 +393,11 @@ interface State {
   refocusFullscreen: (id: string | null) => void;
   /** Re-apply the persisted preference now that the roster has changed. */
   restoreFocusMode: () => void;
+  /** t-730: write down the view preference a profile has only implicitly, once
+   *  `config` proves onboarding is done. Pro is the default, so "never chose" and
+   *  "works in Pro" are one state stored as nothing — and the first frame cannot
+   *  tell that apart from a fresh install. No-op when a choice already exists. */
+  materializeViewPreference: () => void;
   /** t-498: choose the VIEW — 'pro' (focus mode) or 'chill' (the classic floor) —
    *  from a control that has no agent in hand (Settings → Default view). Goes
    *  through `setFullscreen`, the explicit toggle; the skin follows (App.tsx). */
@@ -1190,6 +1195,15 @@ export const useStore = create<State>((set, get) => ({
       const id = restoreFocus(s.prefersFocusMode, s.fullscreenAgentId, s.agents, s.selectedId);
       return id === s.fullscreenAgentId ? s : { fullscreenAgentId: id };
     }),
+  materializeViewPreference: () => {
+    try {
+      const value = viewPreferenceToPersist(
+        window.localStorage.getItem(LS_FOCUS_MODE),
+        get().prefersFocusMode
+      );
+      if (value !== null) window.localStorage.setItem(LS_FOCUS_MODE, value);
+    } catch { /* noop */ }
+  },
   setViewMode: (mode) => {
     const s = get();
     if (mode === 'chill') { s.setFullscreen(null); return; }

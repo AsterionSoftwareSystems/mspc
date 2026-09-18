@@ -406,6 +406,17 @@ export function App() {
     if (skin !== want) setAppSkin(want);
   }, [config?.onboardingComplete, prefersFocusMode, skin]);
 
+  // t-730: the same gate, for the same reason, one step further. The effect above
+  // MOVES an onboarded profile to Pro a frame after Office was painted; this one
+  // writes that choice down so the next launch never paints Office at all. It has
+  // to live behind `onboardingComplete` because that is the only thing that tells
+  // a returning user from a fresh install — the distinction the first frame lacks.
+  // No-op once a choice exists, so an explicit Chill is never overwritten.
+  useEffect(() => {
+    if (!config?.onboardingComplete) return;
+    useStore.getState().materializeViewPreference();
+  }, [config?.onboardingComplete, prefersFocusMode]);
+
   // Track viewport width for splitter clamping
   useEffect(() => {
     const onResize = () => setVpWidth(window.innerWidth);

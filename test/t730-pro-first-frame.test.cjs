@@ -9,50 +9,63 @@
  * depend on each other at all, and the answer is that they should not: the wait
  * for a terminal is legitimate, showing Chill during it is not.
  *
- * Two independent rules are pinned here, because the bug needed BOTH to be wrong:
- *   1. the SKIN of the first frame (this file's behaviour half). It came from a
- *      hardcoded 'office' fallback, so a Pro profile painted the classic floor
- *      before `config` arrived from main and the effect caught it up.
- *   2. the LAYERS that key on it (the source half). The shell gated on the view
- *      AND the skin; the modal layer gated on the skin alone, so dialogs — the
- *      Teams pairing confirm among them — mounted through the Office branch while
- *      the shell was already Pro.
+ * THREE rules are pinned, because the bug needed all three to be wrong:
+ *   1. the SKIN of the first frame. It fell back to a hardcoded 'office', so a
+ *      Pro profile painted the classic floor until `config` arrived from main.
+ *   2. the STORED VIEW. Pro is the default, so "never touched the toggle" and
+ *      "works in Pro" are one state held as an EMPTY KEY — and an empty key also
+ *      means "fresh install, keep the wizard on Office". Rule 1 alone therefore
+ *      does nothing for the profile that never chose, which may well be Nicolás's
+ *      (he said he works in Pro, not that he clicked a button). It is closed by
+ *      writing the de-facto choice down once `config` proves onboarding is done.
+ *   3. the LAYERS that key on the skin. The shell gated on the view AND the skin;
+ *      the modal layer gated on the skin alone, so dialogs — the Teams pairing
+ *      confirm among them — mounted through the Office branch while the shell was
+ *      already Pro.
+ *
+ * THE SOURCE PINS READ COMPILED CODE, NOT TEXT. The first version matched raw
+ * source, and Oscar defeated it by COMMENTING OUT the real line and writing the
+ * defect underneath: 9/9 green with the bug live. Same defect as the t-719
+ * scanner that read prose as code. Every pin below runs the source through
+ * `ts.transpileModule({ removeComments: true })` first, and Oscar's mutation is
+ * kept as a POSITIVE CONTROL that must fail to match.
  *
  * NOT COVERED, and it needs the app: that the Pro starting state LOOKS right, and
- * how long it is actually on screen. Both are measurements for a running build,
- * and t-699 keeps this suite out of one.
+ * how long it is on screen. Both are measurements for a running build (t-699).
  */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const ts = require('typescript');
 
 const root = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
-// --- 1. the pure rule ------------------------------------------------------
+/** Source with every comment removed, so a pin cannot be satisfied by prose. */
+function stripComments(source, fileName) {
+  return ts.transpileModule(source, {
+    compilerOptions: {
+      removeComments: true,
+      target: ts.ScriptTarget.ESNext,
+      module: ts.ModuleKind.ESNext,
+      jsx: ts.JsxEmit.Preserve
+    },
+    fileName
+  }).outputText;
+}
+const code = (p) => stripComments(read(p), path.basename(p));
+
+// --- 1. the first frame's skin --------------------------------------------
 
 const loadTs = require('./load-ts.cjs');
-const { firstFrameSkin, skinForView, prefersFocusModeFrom } =
+const { firstFrameSkin, viewPreferenceToPersist, skinForView, prefersFocusModeFrom } =
   loadTs('src/renderer/src/store/focusMode.ts');
 
 test('t730: with no stored skin, the first frame follows the stored VIEW', () => {
   assert.equal(firstFrameSkin(null, '1'), 'professional', 'a Pro profile opens Pro');
   assert.equal(firstFrameSkin(null, '0'), 'office', 'a Chill profile still opens Chill');
-});
-
-test('t730: a profile that never chose keeps Office — a fresh install is NOT touched', () => {
-  // The asymmetry is deliberate and it is the whole scope of this card. The VIEW
-  // defaults to focus mode, so following it unconditionally would paint a fresh
-  // install — and the onboarding wizard with it — professional. App.tsx keeps the
-  // wizard on Office on purpose (its skin effect returns early until onboarding
-  // completes), and skin-office-default.test.cjs pins the same promise. This card
-  // fixes a STORED preference being contradicted, not what a new install looks like.
-  assert.equal(prefersFocusModeFrom(null), true, 'the view default is still focus mode');
-  assert.equal(firstFrameSkin(null, null), 'office', 'a fresh install must still open Office');
-  assert.equal(skinForView(prefersFocusModeFrom(null)), 'professional',
-    'and that is NOT because the view rule changed — it is that the view is not consulted here');
 });
 
 test('t730: an EXPLICIT stored skin still wins over the view', () => {
@@ -66,12 +79,47 @@ test('t730: an unreadable or junk skin value falls through to the view, not to t
   }
 });
 
-// --- 2. the module, exercised rather than read -----------------------------
-// skin.ts decides the first frame at module load, so the storage has to be in
-// place BEFORE it is required. This is the regression itself: with the old
-// hardcoded fallback this case returned 'office' — the classic floor.
+test('t730: with NO stored view the first frame is Office — and that is a gap, not the fix', () => {
+  // Said plainly because the first version of this file said the opposite. The
+  // first frame cannot tell a fresh install from an onboarded profile that never
+  // chose: `config` has not arrived. Office is correct for the wizard and WRONG
+  // for the onboarded profile, and these two lines together ARE the jump.
+  assert.equal(firstFrameSkin(null, null), 'office');
+  assert.equal(skinForView(prefersFocusModeFrom(null)), 'professional',
+    'the effect wants Pro, the first frame painted Office: that difference is the flash');
+  // Which is why rule 2 exists — see below.
+});
 
-const store = new Map([['cth.prefersFocusMode', '1']]); // works in Pro, no skin ever chosen
+// --- 2. the stored view: the gap above is closed by writing it down ---------
+
+test('t730: an onboarded profile that never chose gets its de-facto Pro written down', () => {
+  assert.equal(viewPreferenceToPersist(null, true), '1',
+    'the profile that "works in Pro" without ever clicking keeps flashing Office forever');
+});
+
+test('t730: an explicit choice is NEVER overwritten, including an explicit Chill', () => {
+  assert.equal(viewPreferenceToPersist('0', false), null);
+  assert.equal(viewPreferenceToPersist('1', true), null);
+  assert.equal(viewPreferenceToPersist('0', true), null,
+    'even when the store disagrees with it, a written choice is the user speaking');
+});
+
+test('t730: the write is gated on onboarding, which is the only fresh-install signal', () => {
+  const APPC = code('src/renderer/src/App.tsx');
+  const STOREC = code('src/renderer/src/store/store.ts');
+  assert.match(STOREC, /materializeViewPreference: \(\) => \{/, 'the store no longer owns the write');
+  assert.match(STOREC, /viewPreferenceToPersist\(\s*window\.localStorage\.getItem\(LS_FOCUS_MODE\),\s*get\(\)\.prefersFocusMode\)/);
+  // Whitespace-tolerant on purpose: these pins read COMPILED output, and the
+  // compiler picks its own formatting (it puts this `return;` on its own line).
+  // A pin written against the source's layout would fail for a reason that has
+  // nothing to do with the behaviour it guards.
+  assert.match(APPC, /if \(!config\?\.onboardingComplete\)\s*return;\s*useStore\.getState\(\)\.materializeViewPreference\(\);/,
+    'the write escaped its onboarding gate — a fresh install would get a preference it never made');
+});
+
+// --- 3. the module, exercised rather than read -----------------------------
+
+const store = new Map([['cth.prefersFocusMode', '1']]);
 globalThis.window = {
   localStorage: {
     getItem: (k) => (store.has(k) ? store.get(k) : null),
@@ -88,23 +136,36 @@ test('t730: a Pro profile with no stored skin paints the FIRST frame in Pro', ()
     'and <html> says so, so the state is readable from the DOM');
 });
 
-// --- 3. the layers that key on it ------------------------------------------
+// --- 4. the layers, pinned on COMPILED code --------------------------------
 
-const APP = read('src/renderer/src/App.tsx');
+const APP = code('src/renderer/src/App.tsx');
+const PRO_VIEW = /const proView = prefersFocusMode && skin === 'professional';/;
 
 test('t730: one predicate names Pro, and the modal layer uses it instead of the skin alone', () => {
-  assert.match(APP, /const proView = prefersFocusMode && skin === 'professional';/,
-    'the shared predicate is gone; layers can disagree about Pro again');
+  assert.match(APP, PRO_VIEW, 'the shared predicate is gone; layers can disagree about Pro again');
   assert.match(APP, /\{proView \? \(\(\) => \{/,
-    'the modal layer keys on the skin alone again — dialogs mount in the Chill layer during the catch-up window');
+    'the modal layer keys on the skin alone again — dialogs mount in the Chill layer');
   assert.doesNotMatch(APP, /\{skin === 'professional' \? \(\(\) => \{/);
+});
+
+test("t730: POSITIVE CONTROL — Oscar's comment-out mutation must not satisfy the pin", () => {
+  // He commented the real line and wrote the defect below it. Against raw text
+  // that read as a match and the suite went green with the bug live. Against
+  // compiled code the commented line is not there at all.
+  const real = "  const proView = prefersFocusMode && skin === 'professional';\n";
+  const raw = read('src/renderer/src/App.tsx');
+  assert.ok(raw.includes(real), 'the mutation target moved; this control is no longer testing anything');
+  const mutant = raw.replace(real, `  // ${real.trim()}\n  const proView = skin === 'professional';\n`);
+  assert.notEqual(mutant, raw);
+
+  assert.match(mutant, PRO_VIEW, 'the raw text still "contains" the line — this is what fooled the old pin');
+  assert.doesNotMatch(stripComments(mutant, 'App.tsx'), PRO_VIEW,
+    'a comment can satisfy this pin again: strip comments before matching');
 });
 
 test('t730: in Pro without a live terminal the centre is the Pro waiting state, not the classic floor', () => {
   assert.match(APP, /\{proView && !fullscreenAgentId && \(godStatus === 'booting' \|\| agentCount > 0\) \? \(\s*<ProStarting \/>/,
     'the Pro starting state is gone, so the classic floor fills the gap again');
-  // OfficeFloor must sit in the OTHER branch: if it is mounted unconditionally the
-  // lazy chunk paints Chill underneath regardless of what is layered on top.
   const gate = APP.indexOf('{proView && !fullscreenAgentId');
   const office = APP.indexOf('<OfficeFloor />');
   const elseBranch = APP.indexOf(') : (<>', gate);
@@ -113,8 +174,6 @@ test('t730: in Pro without a live terminal the centre is the Pro waiting state, 
 });
 
 test('t730: the empty floor keeps its call to action, so the wait can never hide it', () => {
-  // The gate deliberately requires a booting god or at least one agent: an empty
-  // floor in Pro shows the add-agent prompt, not a wait that will never end.
   assert.match(APP, /\(godStatus === 'booting' \|\| agentCount > 0\)/);
   assert.match(APP, /\{agentCount === 0 && godStatus !== 'booting' && \(/);
 });
@@ -125,6 +184,4 @@ test('t730: the Office toasts and the Pro overlay slot share one predicate, so n
   // view} rendered NO toasts at all — the Office half hidden by the skin, the Pro
   // half never reached because the modal layer had gone down the Office branch.
   assert.match(APP, /\{!proView && \(/, 'the Office toast gate drifted off the shared predicate');
-  assert.doesNotMatch(APP, /\{skin !== 'professional' && \(\s*\n\s*<>/);
 });
-

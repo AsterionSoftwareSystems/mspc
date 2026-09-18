@@ -52,15 +52,19 @@ export function skinForView(prefersFocusMode: boolean): 'professional' | 'office
  * It needs BOTH values to be absent-safe, and they are not symmetric:
  *
  *   - an explicit skin always wins; this only ever replaces the FALLBACK.
- *   - the view is honoured only when it was explicitly STORED. A profile that
- *     never chose keeps Office, deliberately. `prefersFocusModeFrom(null)` is
- *     focus mode, so following it here would paint a FRESH INSTALL professional
- *     — including the onboarding wizard, which App.tsx keeps on Office on
- *     purpose (its skin effect returns early until onboarding completes). This
- *     card is about a profile whose preference exists and is being contradicted
- *     for the first seconds; it is not a licence to change what a new install
- *     looks like. Office remains the default, exactly as skin-office-default
- *     pins it.
+ *   - the view is honoured only when it was explicitly STORED. With no stored
+ *     view this returns Office, because the first frame CANNOT TELL a fresh
+ *     install from an onboarded profile that never chose: `config` has not
+ *     arrived yet, and following `prefersFocusModeFrom(null)` (which is focus
+ *     mode) would paint the onboarding wizard professional. App.tsx keeps the
+ *     wizard on Office on purpose.
+ *
+ * SO THIS FUNCTION ALONE DOES NOT STOP THE JUMP, and saying otherwise was the
+ * first version's mistake. An onboarded profile with no stored view still
+ * painted Office and was moved to Pro an effect later, which is the whole
+ * symptom. What closes it is `viewPreferenceToPersist` below: once `config`
+ * says onboarding is complete, the de-facto choice is written down, so the NEXT
+ * launch has a stored view and this function can honour it at frame one.
  */
 export function firstFrameSkin(
   storedSkin: string | null,
@@ -150,3 +154,42 @@ export function restoreFocus(
   const god = agents.find((a) => a.isGod && a.ptyId);
   return selected?.id ?? god?.id ?? agents.find((a) => a.ptyId)?.id ?? null;
 }
+
+/**
+ * t-730: write down the view the user already has, once we can prove they are
+ * past onboarding.
+ *
+ * Pro has been the DEFAULT view since t-498, so "never touched the toggle" and
+ * "works in Pro" are the same state — and it is stored as nothing at all. That
+ * unwritten default is exactly what the first frame cannot act on, because an
+ * empty key also means "fresh install, show the wizard in Office".
+ *
+ * Making the implicit choice explicit costs one write and removes the ambiguity
+ * for good. It records the value that is ALREADY in force (App.tsx's skin effect
+ * applies it a frame later either way), so nothing a user sees changes today;
+ * what changes is that tomorrow's first frame can read it.
+ *
+ * Returns null when there is nothing to write — an explicit choice is NEVER
+ * overwritten, including an explicit '0'.
+ *
+ * LIMIT, and it is real: the launch that performs this write has already painted
+ * its first frame, so an existing profile still jumps ONE last time, on the
+ * first launch after the upgrade. Every launch after that is Pro from frame one.
+ *
+ * AND THE SAME IS TRUE OF A NEW INSTALL, which is worth saying plainly because
+ * the wizard's Office look invites the opposite reading. A fresh profile has no
+ * key, so it onboards in Office; completing onboarding writes one; from its
+ * SECOND launch it opens Pro at frame one. That is not this function changing
+ * what the app defaults to — Pro has been the default view since t-498 and the
+ * skin effect already moves such a profile to Pro a frame after Office is
+ * painted. What changes is only WHEN it is known, so the first frame stops
+ * showing a view the app is about to leave.
+ */
+export function viewPreferenceToPersist(
+  stored: string | null,
+  prefersFocusMode: boolean
+): '0' | '1' | null {
+  if (stored !== null) return null;
+  return prefersFocusMode ? '1' : '0';
+}
+
