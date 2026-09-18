@@ -152,6 +152,12 @@ test('t-716: prose cites drainForStop by SYMBOL, and the symbol it names is real
   //
   // A symbol anchor follows the code for free. What must not soften is the teeth: naming a symbol
   // that does not exist has to be as red as citing a line that moved.
+  //
+  // CONVENTION THIS RELIES ON, stated because it is an assumption and not a law: a citation is
+  // written `Class.member` with the class CAPITALISED. Lowercase prose - `hiveManager.drainForStop`
+  // - is invisible to this scan (angela, t-716 M6). She measured the tree rather than trusting the
+  // reasoning: today there are exactly 4 capitalised occurrences, all of them prose, zero code. So
+  // the scan neither misses a citation nor counts a call site - TODAY. Write new citations this way.
   const bySymbol = [];
   const byLine = [];
   for (const [rel, code] of sourcesRaw()) {
