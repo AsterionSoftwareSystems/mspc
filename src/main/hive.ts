@@ -4852,7 +4852,7 @@ process.stdin.on('end', () => {
  *
  * WHAT THIS SHIM ACTUALLY BUYS US TODAY - do not overstate it. In THIS tree the
  * Stop path never blocks: HookServer's Stop/SubagentStop handler returns `{}`
- * unconditionally (hooks.ts:220-230) and `drainForStop` (hive.ts:1875) has ZERO
+ * unconditionally (hooks.ts:220-230) and `drainForStop` (hive.ts:1892) has ZERO
  * callers - upstream deliberately removed the Stop-time drain. So:
  *   - Mail delivery rides ENTIRELY on the renderer nudge + pty-quiescence path.
  *     The `decision:'block'` and `continue:false` branches below have no producer
