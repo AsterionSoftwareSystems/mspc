@@ -78,6 +78,12 @@ test('C6: ordered chunk checksums and final sha256 persist only inert complete b
 });
 
 test('C6: corruption discards partial bytes and hard-stops after three retries', (t) => {
+  const orderStore = new T.ArtifactTransferStore(tempRoot(t), () => 0), orderBytes = Buffer.from('ordered');
+  const orderOffer = offer(orderBytes);
+  orderStore.offer(orderOffer, open); orderStore.request(orderOffer.transfer_id, open);
+  assert.equal(orderStore.receiveChunk(chunk(orderOffer.transfer_id, 1, 0, orderBytes), open).reason, 'chunk-order-or-size');
+  assert.equal(orderStore.view(orderOffer.transfer_id).received_bytes, 0, 'wrong index/offset is rejected before buffering');
+
   const store = new T.ArtifactTransferStore(tempRoot(t), () => 0), bytes = Buffer.from('payload'), declared = offer(bytes);
   store.offer(declared, open); store.request(declared.transfer_id, open);
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -88,6 +94,21 @@ test('C6: corruption discards partial bytes and hard-stops after three retries',
   assert.equal(store.view(declared.transfer_id).status, 'failed');
   assert.equal(store.view(declared.transfer_id).corrupt_attempts, 3);
   assert.deepEqual(store.request(declared.transfer_id, open), { accepted: false, reason: 'not-offered' }, 'retry cap cannot be reopened implicitly');
+});
+
+test('C6: final sha256 binds the signed offer to assembled bytes even when every chunk hash is valid', (t) => {
+  const root = tempRoot(t), store = new T.ArtifactTransferStore(root, () => 0);
+  const declaredBytes = Buffer.from('declared X'), deliveredBytes = Buffer.from('deliveredY');
+  assert.equal(declaredBytes.length, deliveredBytes.length, 'fixture reaches final hash rather than size rejection');
+  const declared = offer(declaredBytes, 'bundle');
+  store.offer(declared, open); store.request(declared.transfer_id, open);
+  const result = store.receiveChunk(chunk(declared.transfer_id, 0, 0, deliveredBytes), open);
+  assert.deepEqual(result, { accepted: false, complete: false, retry: true, reason: 'final-checksum' });
+  assert.equal(store.view(declared.transfer_id).status, 'requested');
+  assert.equal(store.view(declared.transfer_id).received_bytes, 0);
+  assert.equal(store.readCompleted(declared.transfer_id), null);
+  assert.equal(fs.existsSync(path.join(root, 'team', 'transfers', 'blobs', `${declared.transfer_id}.blob`)), false,
+    'mismatched assembled bytes never become even an inert completed blob');
 });
 
 test('C6: offer TTL is visible, survives restart, and expiry discards partial chunks', (t) => {
