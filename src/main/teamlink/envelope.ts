@@ -28,7 +28,7 @@ const PAYLOAD_KEYS: Record<EnvelopeType, readonly string[]> = {
   audit_result: ['summary', 'outcome', 'evidence_refs'],
   dependency_notice: ['dependency_id', 'status', 'summary'],
   code_change_notice: ['summary', 'project_id', 'base_commit', 'candidate_commit'],
-  artifact_offer: ['transfer_id', 'content_type', 'project_id', 'digest', 'size', 'ttl_ms'],
+  artifact_offer: ['transfer_id', 'content_type', 'project_id', 'digest', 'size', 'ttl_ms', 'files'],
   artifact_request: ['transfer_id'],
   autoreturn: ['finding_id', 'summary', 'generation', 'evidence_refs'],
   status: ['snapshot_seq', 'measured_at', 'inventory', 'resources', 'projects'],
@@ -134,7 +134,7 @@ function validPayload(type: EnvelopeType, payload: Record<string, unknown>): boo
     case 'audit_result': return text(payload.summary) && text(payload.outcome) && textList(payload.evidence_refs);
     case 'dependency_notice': return text(payload.dependency_id) && text(payload.status) && text(payload.summary);
     case 'code_change_notice': return text(payload.summary) && text(payload.project_id) && text(payload.base_commit) && text(payload.candidate_commit);
-    case 'artifact_offer': return uuid(payload.transfer_id) && text(payload.content_type) && text(payload.project_id) && text(payload.digest) && count(payload.size) && count(payload.ttl_ms);
+    case 'artifact_offer': return uuid(payload.transfer_id) && text(payload.content_type) && text(payload.project_id) && text(payload.digest) && count(payload.size) && count(payload.ttl_ms) && textList(payload.files);
     case 'artifact_request': return uuid(payload.transfer_id);
     case 'autoreturn': return uuid(payload.finding_id) && text(payload.summary) && count(payload.generation) && textList(payload.evidence_refs);
     case 'status': return count(payload.snapshot_seq) && count(payload.measured_at) && !!record(payload.inventory) && Array.isArray(payload.projects);
