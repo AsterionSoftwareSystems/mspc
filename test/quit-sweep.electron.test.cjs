@@ -22,20 +22,35 @@
  * ABI — so this test launches the real Electron binary with the fixture as its
  * main script, then asserts the fixture exited 0 and every recorded PID died.
  *
- * Self-contained, no framework — run with `node test/quit-sweep.electron.test.cjs`
- * (mirrors test/proc-kill.test.cjs). Windows-only by nature; elsewhere it exits
- * 0 after a smoke check (POSIX quits kill trees via pty-closure HUP instead).
+ * Self-contained — run with `node test/quit-sweep.electron.test.cjs` (mirrors
+ * test/proc-kill.test.cjs). The win32 path uses no framework: it asserts and
+ * throws. node:test appears for ONE reason, off win32, and t-722 is why: this
+ * file is Windows-only by nature, and it used to bow out with process.exit(0),
+ * which node counts as the file passing. It now registers a SKIP instead, so
+ * the line says it did not run rather than claiming it ran and was fine.
  */
 
 const assert = require('node:assert');
+const test = require('node:test'); // t-722: only to REGISTER the non-win32 skip; the win32 path stays framework-free
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 
+// t-722: a REGISTERED SKIP, never process.exit(0). Exiting here left the FILE as the only unit node had to
+// count, and a file that exits 0 having registered nothing is reported as `ok 1 - test/quit-sweep.electron.
+// test.cjs` -- one PASS standing for assertions that never ran. That is worse than no guard at all: an absent
+// guard is visibly absent, while a dead one occupies the place where a missing result would have been noticed,
+// and it adds its +1 to the baseline we sign pairs against. A declared skip is information; a fabricated pass
+// is disinformation. The skip reason names the platform so the line says WHY it did not run, not merely that
+// it did not.
 if (process.platform !== 'win32') {
-  console.log('  ok  (non-win32: the synchronous quit sweep is Windows-only — POSIX quits HUP the group via pty closure)');
-  process.exit(0);
+  test(
+    'quit-sweep: the synchronous quit sweep is Windows-only (POSIX quits HUP the group via pty closure)',
+    { skip: `not win32 (this run: ${process.platform})` },
+    () => {}
+  );
+  return; // CommonJS top-level return: nothing below applies off win32
 }
 
 // From plain Node (not inside Electron), the electron package exports the
