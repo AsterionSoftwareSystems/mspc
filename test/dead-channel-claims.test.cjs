@@ -145,22 +145,26 @@ function sourcesRaw() {
 }
 
 function commentsIn(raw) {
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, raw);
-  const comments = [];
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia) {
-      comments.push(scanner.getTokenText());
-    }
+  const source = ts.createSourceFile('citation-probe.cjs', raw, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const comments = new Map();
+  const add = (ranges) => {
+    for (const range of ranges ?? []) comments.set(range.pos, raw.slice(range.pos, range.end));
+  };
+  const visit = (node) => {
+    add(ts.getLeadingCommentRanges(raw, node.pos));
+    add(ts.getTrailingCommentRanges(raw, node.end));
+    ts.forEachChild(node, visit);
   }
-  return comments.join('\n');
+  visit(source);
+  return [...comments].sort(([a], [b]) => a - b).map(([, comment]) => comment).join('\n');
 }
 
 /** Comments under test/, excluding executable string/template/regex literals.
  *
  * Reconstruction harnesses have to preserve historical source bytes inside string literals. The
  * t-718 repair itself added a paired `replaceOnce(from, to)` whose `to` contains the old forbidden
- * citation. That is data, not this test file's prose. TypeScript's scanner gives us the lexical
- * boundary directly without parsing or trying to guess from quote characters. */
+ * citation. That is data, not this test file's prose. TypeScript's parser resolves the otherwise
+ * ambiguous `/` division-vs-regex boundary before we collect comment ranges from its nodes. */
 function commentsRawUnder(base, start) {
   const out = [];
   (function walk(dir) {
@@ -279,9 +283,13 @@ test('t-718/t-719: no prose under src/ or test/ cites a line number - an anchor 
     "// see hooks.ts:220 for the Stop arm\n" +
     "/* see AddAgentModal.tsx:236 for the rebuild */\n" +
     "replaceOnce(s, 'usePtyParser.ts', 'usePtyParser.ts:155');\n", 'utf8');
+  fs.writeFileSync(path.join(probeRoot, 'regex-before-comment.cjs'),
+    "const re = /lastWindowLoss = `\\$\\{isFloor \\? 'floor' : 'primary'\\}:\\$\\{how\\}`;/;\n" +
+    "// see afterRegex.ts:42 even though a backtick-bearing regex came first\n", 'utf8');
   const probeComments = commentsRawUnder(probeRoot, '').map(([, comments]) => comments).join('\n');
-  assert.deepEqual([...probeComments.matchAll(CITATION)].map((m) => m[0]), ['hooks.ts:220', 'AddAgentModal.tsx:236'],
-    'the test/ walker must see every rejected extension while excluding historical string data');
+  assert.deepEqual([...probeComments.matchAll(CITATION)].map((m) => m[0]).sort(),
+    ['AddAgentModal.tsx:236', 'afterRegex.ts:42', 'hooks.ts:220'],
+    'the test/ walker must see every rejected extension and post-regex prose while excluding historical string data');
   for (const rel of ['test/t517a-monitor-stat-cards.test.cjs', 'test/t532-card-tail.test.cjs']) {
     const raw = fs.readFileSync(path.join(root, rel), 'utf8');
     assert.equal((raw.match(/'          \(usePtyParser\.ts:155, `if \(isGod\)`\), and AgentDetailPanel returns\\n'/g) || []).length, 1,
