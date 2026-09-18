@@ -285,11 +285,12 @@ test('t-718/t-719: no prose under src/ or test/ cites a line number - an anchor 
     "replaceOnce(s, 'usePtyParser.ts', 'usePtyParser.ts:155');\n", 'utf8');
   fs.writeFileSync(path.join(probeRoot, 'regex-before-comment.cjs'),
     "const re = /lastWindowLoss = `\\$\\{isFloor \\? 'floor' : 'primary'\\}:\\$\\{how\\}`;/;\n" +
-    "// see afterRegex.ts:42 even though a backtick-bearing regex came first\n", 'utf8');
+    "// see afterRegex.ts:42 even though a backtick-bearing regex came first\n" +
+    "const x = 1; // see trailing.ts:99 on the same line as code\n", 'utf8');
   const probeComments = commentsRawUnder(probeRoot, '').map(([, comments]) => comments).join('\n');
   assert.deepEqual([...probeComments.matchAll(CITATION)].map((m) => m[0]).sort(),
-    ['AddAgentModal.tsx:236', 'afterRegex.ts:42', 'hooks.ts:220'],
-    'the test/ walker must see every rejected extension and post-regex prose while excluding historical string data');
+    ['AddAgentModal.tsx:236', 'afterRegex.ts:42', 'hooks.ts:220', 'trailing.ts:99'],
+    'the test/ walker must see every rejected extension, post-regex and trailing prose while excluding historical string data');
   for (const rel of ['test/t517a-monitor-stat-cards.test.cjs', 'test/t532-card-tail.test.cjs']) {
     const raw = fs.readFileSync(path.join(root, rel), 'utf8');
     assert.equal((raw.match(/'          \(usePtyParser\.ts:155, `if \(isGod\)`\), and AgentDetailPanel returns\\n'/g) || []).length, 1,
