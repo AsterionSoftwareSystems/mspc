@@ -136,17 +136,38 @@ test('C3: equivalent findings stop after three despite case, punctuation and whi
   assert.equal(stopped.reason, 'equivalent-finding-limit');
 });
 
+test('C3: rotating UUIDs cannot evade the three-equivalent-findings limit', (t) => {
+  const { pipeline } = harness(t);
+  const workflow = randomUUID();
+  for (let i = 0; i < 3; i += 1) {
+    const base = envelope();
+    const result = pipeline.receive(envelope('finding', { provenance: { ...base.provenance, workflow_id: workflow }, payload: {
+      affected_project: 'msp-company', summary: `disk error ${randomUUID()}`, severity: 'high',
+      repro: `at /tmp/run-${i}/trace.log on 2026-09-18T09:4${i}:00Z`, evidence_refs: []
+    }}));
+    assert.equal(result.outcome, 'accepted');
+  }
+  const base = envelope();
+  const stopped = pipeline.receive(envelope('finding', { provenance: { ...base.provenance, workflow_id: workflow }, payload: {
+    affected_project: 'msp-company', summary: `disk error ${randomUUID()}`, severity: 'high',
+    repro: 'at C:\\tmp\\run-4\\trace.log on 2026-09-18T09:44:00Z', evidence_refs: []
+  }}));
+  assert.equal(stopped.outcome, 'ask-human');
+  assert.equal(stopped.reason, 'equivalent-finding-limit');
+});
+
 test('C3: changing finding hashes cannot evade the 25-envelope workflow backstop', (t) => {
   const { pipeline } = harness(t);
   const workflow = randomUUID();
   for (let i = 0; i < 25; i += 1) {
+    const variant = String.fromCharCode('a'.charCodeAt(0) + i);
     const message = envelope('finding', { provenance: { ...envelope().provenance, workflow_id: workflow }, payload: {
-      affected_project: 'msp-company', summary: `novel hash ${i}`, severity: 'low', repro: `unique ${i}`, evidence_refs: []
+      affected_project: 'msp-company', summary: `novel hash ${variant}`, severity: 'low', repro: `unique ${variant}`, evidence_refs: []
     }});
     assert.equal(pipeline.receive(message).outcome, 'accepted');
   }
   const stopped = pipeline.receive(envelope('finding', { provenance: { ...envelope().provenance, workflow_id: workflow }, payload: {
-    affected_project: 'msp-company', summary: 'novel hash 26', severity: 'low', repro: 'unique 26', evidence_refs: []
+    affected_project: 'msp-company', summary: 'novel hash z', severity: 'low', repro: 'unique z', evidence_refs: []
   }}));
   assert.equal(stopped.reason, 'workflow-envelope-limit');
   assert.equal(pipeline.snapshot().workflows[workflow].envelopes, 25);

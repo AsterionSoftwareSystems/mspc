@@ -2,6 +2,8 @@
  * C3 inbound pipeline. This module is deliberately dark: it has no router, socket, Electron,
  * process-spawn or tool surface. A verified C1 envelope is persisted by C2, revalidated against
  * current local gates, and accepted only as durable, explicitly framed inbox DATA.
+ * A corrupt safety ledger freezes this module until an operator inspects the quarantined file
+ * and explicitly repairs or clears the state; the pipeline never resets counters on its own.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -56,6 +58,9 @@ interface PipelineState {
   escalations: string[];
 }
 
+// C3 keeps this safety history append-only. Future compaction may archive accepted frames, but
+// must preserve workflow counters, counted message ids, finding counts, and escalation identity.
+
 export interface PipelineDecision {
   originTeam: string;
   messageId: string;
@@ -73,17 +78,26 @@ function nonNegativeInteger(value: unknown): number | null {
 }
 
 function delegationDepth(envelope: TeamEnvelope): number | null {
+  // Signed transport prevents tampering, but these policy fields are still sender-asserted.
+  // Sender-side current orchestration consent is the real no-redelegation authority barrier.
   return nonNegativeInteger(envelope.provenance.operator_policy.delegation_depth ?? 0);
 }
 
 function spawnCharge(envelope: TeamEnvelope): number {
   if (envelope.type !== 'task_request') return 0;
+  // This sender-asserted value is only a local backstop; it never grants spawn authority.
   return nonNegativeInteger(envelope.provenance.operator_policy.requested_spawns) ?? 1;
 }
 
 function normalizedText(value: unknown): string {
   return typeof value === 'string'
-    ? value.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+    ? value.normalize('NFKC').toLowerCase()
+      .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gu, ' ')
+      .replace(/\b(?:0x)?[0-9a-f]*\d[0-9a-f]{7,}\b/gu, ' ')
+      .replace(/\b\d{4}-\d{2}-\d{2}(?:[t ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}:?\d{2})?)?\b/gu, ' ')
+      .replace(/(?:[a-z]:\\|\.{0,2}\/|\/)[^\s]+|\b[^\s/\\]+(?:[/\\][^\s/\\]+)+/gu, ' ')
+      .replace(/\d+/gu, ' ')
+      .replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim()
     : '';
 }
 
