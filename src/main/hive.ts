@@ -114,6 +114,10 @@ export interface HiveMessage {
   requires_reply: boolean;
   needs_human: boolean;
   created_at: string;
+  /** Router-attested arrival time on the DELIVERED copy only (t-726): stamped
+   *  by deliver() at the single delivery write, never by the sender. Absent on
+   *  .sent originals (sender bytes) and on pre-t-726 messages ('unknown'). */
+  received_at?: string;
 }
 
 /**
@@ -2450,7 +2454,13 @@ export class HiveManager {
   private deliver(msg: HiveMessage, toId: string): boolean {
     const inbox = join(this.agentDir(toId), 'inbox');
     if (!existsSync(inbox)) return false; // unknown recipient — the caller reports it
-    this.atomicWriteJson(join(inbox, `${msg.id}.json`), msg);
+    // t-726: the DELIVERED copy carries the router's attestation of arrival.
+    // A sender-declared received_at (forged or not) is overwritten here, at the
+    // single delivery write — the .sent original in the sender's outbox keeps
+    // the sender's bytes untouched. created_at stays sender-declared (t-725:
+    // the harness respects it); received_at is the measurement that cannot be
+    // declared by the sender. The mtime of this copy agrees by construction.
+    this.atomicWriteJson(join(inbox, `${msg.id}.json`), { ...msg, received_at: new Date().toISOString() });
     return true;
   }
 
