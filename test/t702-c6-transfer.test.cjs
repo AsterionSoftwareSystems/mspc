@@ -102,13 +102,16 @@ test('C6: final sha256 binds the signed offer to assembled bytes even when every
   assert.equal(declaredBytes.length, deliveredBytes.length, 'fixture reaches final hash rather than size rejection');
   const declared = offer(declaredBytes, 'bundle');
   store.offer(declared, open); store.request(declared.transfer_id, open);
-  const result = store.receiveChunk(chunk(declared.transfer_id, 0, 0, deliveredBytes), open);
-  assert.deepEqual(result, { accepted: false, complete: false, retry: true, reason: 'final-checksum' });
-  assert.equal(store.view(declared.transfer_id).status, 'requested');
-  assert.equal(store.view(declared.transfer_id).received_bytes, 0);
-  assert.equal(store.readCompleted(declared.transfer_id), null);
-  assert.equal(fs.existsSync(path.join(root, 'team', 'transfers', 'blobs', `${declared.transfer_id}.blob`)), false,
-    'mismatched assembled bytes never become even an inert completed blob');
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const result = store.receiveChunk(chunk(declared.transfer_id, 0, 0, deliveredBytes), open);
+    assert.deepEqual(result, { accepted: false, complete: false, retry: attempt < 3, reason: 'final-checksum' });
+    assert.equal(store.view(declared.transfer_id).received_bytes, 0);
+    assert.equal(store.readCompleted(declared.transfer_id), null);
+    assert.equal(fs.existsSync(path.join(root, 'team', 'transfers', 'blobs', `${declared.transfer_id}.blob`)), false,
+      'mismatched assembled bytes never become even an inert completed blob');
+  }
+  assert.equal(store.view(declared.transfer_id).status, 'failed');
+  assert.equal(store.view(declared.transfer_id).failure, 'final-checksum');
 });
 
 test('C6: offer TTL is visible, survives restart, and expiry discards partial chunks', (t) => {
