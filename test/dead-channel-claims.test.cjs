@@ -229,9 +229,14 @@ test('t-718: no prose under src/ cites a line number - an anchor has to travel w
   // POSITIVE CONTROL: this asserts an ABSENCE, so it is worth nothing unless the scanner can be shown
   // to find one. A detector that matches nothing would pass this test on an empty tree and on a rotten
   // one alike.
-  // BOTH forms, not one: angela's M-D showed that deleting the `x?` leaves a scanner that still
-  // passes a `.ts:` probe while going blind to every `.tsx:` citation - and that is not hypothetical,
-  // it is the exact hole my own audit grep had before this pin existed.
+  // A positive control has to plant EVERY form the pin claims to reject, not one representative of
+  // them. A control that proves the detector sees one of two forms certifies half an instrument, and
+  // its green cannot be told apart from a clean tree: both look the same from outside.
+  //
+  // Measured, not feared: angela's M-D deleted the `x?` and planted a `.tsx:` citation, and this file
+  // stayed 8/8. Worse, that blind spot is the exact one my own audit grep had before this pin existed
+  // - it matched `.ts:` only, missed a `.tsx:` citation, and I reported the tree clean when it was
+  // not. The control was written after that happened and still did not cover it.
   for (const probe of ['see hooks.ts:220 for the Stop arm', 'see AddAgentModal.tsx:236 for the rebuild']) {
     assert.equal(probe.match(CITATION)?.length, 1,
       `the scanner cannot see the citation in ${JSON.stringify(probe)} - the empty result below proves nothing`);
