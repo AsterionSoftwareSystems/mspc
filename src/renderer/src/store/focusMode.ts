@@ -172,6 +172,17 @@ export function restoreFocus(
  * Returns null when there is nothing to write — an explicit choice is NEVER
  * overwritten, including an explicit '0'.
  *
+ * `onboardingComplete` is a REQUIRED PARAMETER OF THE RULE, not a condition the
+ * caller is trusted to check first. The earlier shape put it in an effect's
+ * early return, which protected the one call site that existed and nothing else:
+ * a second, ungated call added later ran before the wizard's own early return
+ * and wrote '1' MID-ONBOARDING, leaving a fresh install in Pro — the exact
+ * regression an existing test had already caught once. A guard that depends on
+ * every future caller remembering is not a guard. Making it an argument means
+ * the compiler asks the next caller the question instead of silently answering
+ * it (same reason `nudgeWorker` demands its `provider`), and the answer is
+ * enforced here, where it cannot be skipped.
+ *
  * LIMIT, and it is real: the launch that performs this write has already painted
  * its first frame, so an existing profile still jumps ONE last time, on the
  * first launch after the upgrade. Every launch after that is Pro from frame one.
@@ -187,8 +198,10 @@ export function restoreFocus(
  */
 export function viewPreferenceToPersist(
   stored: string | null,
-  prefersFocusMode: boolean
+  prefersFocusMode: boolean,
+  onboardingComplete: boolean
 ): '0' | '1' | null {
+  if (!onboardingComplete) return null;
   if (stored !== null) return null;
   return prefersFocusMode ? '1' : '0';
 }

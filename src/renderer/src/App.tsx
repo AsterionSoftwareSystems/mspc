@@ -413,8 +413,10 @@ export function App() {
   // a returning user from a fresh install — the distinction the first frame lacks.
   // No-op once a choice exists, so an explicit Chill is never overwritten.
   useEffect(() => {
-    if (!config?.onboardingComplete) return;
-    useStore.getState().materializeViewPreference();
+    // No early return here on purpose: the onboarding condition belongs to the
+    // rule (focusMode.ts), not to this call site, so a second caller added later
+    // cannot bypass it by forgetting the gate. This one only reports the fact.
+    useStore.getState().materializeViewPreference(config?.onboardingComplete === true);
   }, [config?.onboardingComplete, prefersFocusMode]);
 
   // Track viewport width for splitter clamping

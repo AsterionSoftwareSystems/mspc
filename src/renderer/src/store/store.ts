@@ -397,7 +397,7 @@ interface State {
    *  `config` proves onboarding is done. Pro is the default, so "never chose" and
    *  "works in Pro" are one state stored as nothing — and the first frame cannot
    *  tell that apart from a fresh install. No-op when a choice already exists. */
-  materializeViewPreference: () => void;
+  materializeViewPreference: (onboardingComplete: boolean) => void;
   /** t-498: choose the VIEW — 'pro' (focus mode) or 'chill' (the classic floor) —
    *  from a control that has no agent in hand (Settings → Default view). Goes
    *  through `setFullscreen`, the explicit toggle; the skin follows (App.tsx). */
@@ -1195,11 +1195,12 @@ export const useStore = create<State>((set, get) => ({
       const id = restoreFocus(s.prefersFocusMode, s.fullscreenAgentId, s.agents, s.selectedId);
       return id === s.fullscreenAgentId ? s : { fullscreenAgentId: id };
     }),
-  materializeViewPreference: () => {
+  materializeViewPreference: (onboardingComplete) => {
     try {
       const value = viewPreferenceToPersist(
         window.localStorage.getItem(LS_FOCUS_MODE),
-        get().prefersFocusMode
+        get().prefersFocusMode,
+        onboardingComplete
       );
       if (value !== null) window.localStorage.setItem(LS_FOCUS_MODE, value);
     } catch { /* noop */ }

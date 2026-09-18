@@ -93,28 +93,46 @@ test('t730: with NO stored view the first frame is Office — and that is a gap,
 // --- 2. the stored view: the gap above is closed by writing it down ---------
 
 test('t730: an onboarded profile that never chose gets its de-facto Pro written down', () => {
-  assert.equal(viewPreferenceToPersist(null, true), '1',
+  assert.equal(viewPreferenceToPersist(null, true, true), '1',
     'the profile that "works in Pro" without ever clicking keeps flashing Office forever');
 });
 
 test('t730: an explicit choice is NEVER overwritten, including an explicit Chill', () => {
-  assert.equal(viewPreferenceToPersist('0', false), null);
-  assert.equal(viewPreferenceToPersist('1', true), null);
-  assert.equal(viewPreferenceToPersist('0', true), null,
+  assert.equal(viewPreferenceToPersist('0', false, true), null);
+  assert.equal(viewPreferenceToPersist('1', true, true), null);
+  assert.equal(viewPreferenceToPersist('0', true, true), null,
     'even when the store disagrees with it, a written choice is the user speaking');
+});
+
+test('t730: mid-onboarding the rule itself refuses, whatever the caller thinks', () => {
+  // The condition lives in the RULE, not in the call site. The earlier shape put
+  // it in an effect's early return, which protected the single call that existed
+  // and nothing else: a second, ungated call runs before the wizard's own early
+  // return and writes '1' mid-onboarding, leaving a fresh install in Pro.
+  assert.equal(viewPreferenceToPersist(null, true, false), null,
+    'a fresh install gets a preference it never made — the wizard opens in Pro');
+  assert.equal(viewPreferenceToPersist(null, false, false), null);
 });
 
 test('t730: the write is gated on onboarding, which is the only fresh-install signal', () => {
   const APPC = code('src/renderer/src/App.tsx');
   const STOREC = code('src/renderer/src/store/store.ts');
-  assert.match(STOREC, /materializeViewPreference: \(\) => \{/, 'the store no longer owns the write');
-  assert.match(STOREC, /viewPreferenceToPersist\(\s*window\.localStorage\.getItem\(LS_FOCUS_MODE\),\s*get\(\)\.prefersFocusMode\)/);
+  assert.match(STOREC, /materializeViewPreference: \(onboardingComplete\) => \{/,
+    'the store no longer owns the write, or it stopped taking the onboarding fact as an argument');
+  assert.match(STOREC, /viewPreferenceToPersist\(\s*window\.localStorage\.getItem\(LS_FOCUS_MODE\),\s*get\(\)\.prefersFocusMode,\s*onboardingComplete\)/);
   // Whitespace-tolerant on purpose: these pins read COMPILED output, and the
   // compiler picks its own formatting (it puts this `return;` on its own line).
   // A pin written against the source's layout would fail for a reason that has
   // nothing to do with the behaviour it guards.
-  assert.match(APPC, /if \(!config\?\.onboardingComplete\)\s*return;\s*useStore\.getState\(\)\.materializeViewPreference\(\);/,
-    'the write escaped its onboarding gate — a fresh install would get a preference it never made');
+  assert.match(APPC, /materializeViewPreference\(config\?\.onboardingComplete === true\)/,
+    'the call stopped reporting the real onboarding state — a literal here re-opens the hole');
+  // UNIQUENESS, not just presence. The previous version asserted that the gated
+  // call EXISTED and never that it was the only one, so a second ungated call
+  // added elsewhere in the file left the suite green while a fresh install
+  // onboarded into Pro. Counting is the difference between "a safe call exists"
+  // and "every call is safe".
+  const calls = APPC.match(/materializeViewPreference\(/g) ?? [];
+  assert.equal(calls.length, 1, `expected exactly one caller, found ${calls.length}`);
 });
 
 // --- 3. the module, exercised rather than read -----------------------------
@@ -185,3 +203,24 @@ test('t730: the Office toasts and the Pro overlay slot share one predicate, so n
   // half never reached because the modal layer had gone down the Office branch.
   assert.match(APP, /\{!proView && \(/, 'the Office toast gate drifted off the shared predicate');
 });
+
+test("t730: POSITIVE CONTROL — a second, ungated caller must not stay green", () => {
+  // Oscar's second mutation. It type-checks and it is plausible-looking, and the
+  // presence-only pin accepted it: 13/13 with a fresh install landing in Pro,
+  // because that effect runs BEFORE the wizard's own early return. Two things
+  // now stop it — the rule refuses without onboarding, and this count is 1.
+  const raw = read('src/renderer/src/App.tsx');
+  const anchor = '  }, [config?.onboardingComplete, prefersFocusMode]);\n';
+  assert.ok(raw.includes(anchor), 'the mutation target moved; this control tests nothing');
+  const mutant = raw.replace(
+    anchor,
+    anchor + '\n  useEffect(() => {\n    useStore.getState().materializeViewPreference();\n  }, []);\n'
+  );
+  assert.notEqual(mutant, raw);
+  const mutantCode = stripComments(mutant, 'App.tsx');
+  const calls = mutantCode.match(/materializeViewPreference\(/g) ?? [];
+  assert.equal(calls.length, 2, 'the mutation did not land where this control expects it');
+  assert.notEqual(calls.length, 1,
+    'a second ungated caller satisfies the pin again — assert uniqueness, not presence');
+});
+
