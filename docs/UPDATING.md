@@ -6,8 +6,8 @@
 > **Versión:** esta release **sube el número a 0.4.652** (Linux). Podés verificar la actualización
 > por el **número de versión** que muestra la app (0.4.652) y, además, por el **nombre del archivo**
 > (lleva el hash del commit, `MSPC-0.4.652-<hash>-…`) y su **sha256**.
-> **Windows** también es **0.4.652** en esta tanda (mismo cut tip, sin desfasaje): viene un
-> **portable** y un **instalador NSIS**, ambos **sin firmar** — ver el Escenario C.
+> **Esta tanda es solo Linux:** el único artefacto de 0.4.652 es el **AppImage x86_64**. Para esta
+> versión **no se construyó ningún artefacto de Windows** — ver el Escenario C.
 
 ---
 
@@ -108,15 +108,17 @@ cubre ese salto y nada más.
 
 ## Escenario C — Windows (portable o instalador NSIS)
 
-> ⚠️ **Windows es 0.4.652, mismo cut tip que Linux.** Vienen **dos** artefactos, ambos **sin firmar**
-> (SmartScreen te va a advertir → **«More info» → «Run anyway»**): un **portable**
-> `MSPC-0.4.652-<hash>-win-x64-portable.exe` y un **instalador NSIS**
-> `MSPC-0.4.652-<hash>-win-x64-setup.exe`. **NO lo probamos en Windows real** (construido/verificado en
-> Linux). Elegí uno.
+> ⚠️ **Para 0.4.652 no hay artefactos de Windows.** Esta tanda se construyó solo para Linux, así que
+> los pasos de abajo **no aplican a esta versión**: quedan como el procedimiento para cuando se corte
+> un build de Windows. Cuando se corte serán **dos** artefactos, ambos **sin firmar** (SmartScreen te
+> va a advertir → **«More info» → «Run anyway»**): un **portable**
+> `MSPC-<versión>-<hash>-win-x64-portable.exe` y un **instalador NSIS**
+> `MSPC-<versión>-<hash>-win-x64-setup.exe`, y no se prueban en Windows real (se construyen y
+> verifican en Linux).
 
 1. **Descargá y verificá** el artefacto contra su checksum, en PowerShell:
    ```powershell
-   Get-FileHash MSPC-0.4.652-<hash>-win-x64-setup.exe -Algorithm SHA256    # o …-portable.exe
+   Get-FileHash MSPC-<version>-<hash>-win-x64-setup.exe -Algorithm SHA256    # o …-portable.exe
    # comparalo con el hash dentro del .sha256 publicado
    ```
 2. **Respaldo de la config**:
@@ -168,10 +170,11 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 
 # English
 
-> **Version:** this release **bumps the number to 0.4.652** on **both** Linux and Windows (same cut
-> tip, no skew). Verify the update by the **version** the app shows (0.4.652) and also by the **file
-> name** (it carries the commit hash, `MSPC-0.4.652-<hash>-…`) and its **sha256**. Windows ships a
-> portable and an NSIS installer, both unsigned — see Scenario C.
+> **Version:** this release **bumps the number to 0.4.652** on **Linux**. Verify the update by the
+> **version** the app shows (0.4.652) and also by the **file name** (it carries the commit hash,
+> `MSPC-0.4.652-<hash>-…`) and its **sha256**. **This batch is Linux only:** the one artifact for
+> 0.4.652 is the **x86_64 AppImage**, and **no Windows artifact was built** for this version — see
+> Scenario C.
 
 Munder Difflin 0.4.652 is an **in-place update** of your existing install. It uses the **same config
 folder, database and secrets** as the previous version — it migrates and copies nothing, it only
@@ -267,15 +270,16 @@ covers that one jump and nothing else.
 
 ## Scenario C — Windows (portable or NSIS installer)
 
-> ⚠️ **Windows is 0.4.652, the same cut tip as Linux.** Two artifacts ship, both **unsigned**
-> (SmartScreen will warn → **"More info" → "Run anyway"**): a **portable**
-> `MSPC-0.4.652-<hash>-win-x64-portable.exe` and an **NSIS installer**
-> `MSPC-0.4.652-<hash>-win-x64-setup.exe`. **We have not tested it on real Windows** (built/verified on
-> Linux). Pick one.
+> ⚠️ **There is no Windows artifact for 0.4.652.** This batch was built for Linux only, so the steps
+> below **do not apply to this version**: they stand as the procedure for when a Windows build is cut.
+> When it is, two artifacts ship, both **unsigned** (SmartScreen will warn → **"More info" → "Run
+> anyway"**): a **portable** `MSPC-<version>-<hash>-win-x64-portable.exe` and an **NSIS installer**
+> `MSPC-<version>-<hash>-win-x64-setup.exe`, and they are not tested on real Windows (built and
+> verified on Linux).
 
 1. **Download and verify** the artifact against its checksum, in PowerShell:
    ```powershell
-   Get-FileHash MSPC-0.4.652-<hash>-win-x64-setup.exe -Algorithm SHA256    # or …-portable.exe
+   Get-FileHash MSPC-<version>-<hash>-win-x64-setup.exe -Algorithm SHA256    # or …-portable.exe
    # compare it to the hash inside the published .sha256
    ```
 2. **Back up the config**:
