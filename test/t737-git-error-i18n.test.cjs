@@ -99,29 +99,111 @@ const LITERALS = [
   },
 ];
 
-/** Pull every quoted literal off any line of git.ts that composes an `error:`. */
-function literalsInGitTs() {
+/**
+ * Every error message `git.ts` composes, read out of its SYNTAX TREE.
+ *
+ * This was a line-by-line regex until t-746, and it failed in both directions.
+ * Oscar measured both on the real file:
+ *
+ *   - THE SAME message written with DOUBLE quotes escaped completely, and the
+ *     suite stayed green. Not because the table was out of date — because the
+ *     table and the extractor lost it TOGETHER, so they still agreed. That is
+ *     comparing an absence with an absence: the literal then travels
+ *     unclassified, lands in `fromGit`, and reaches the user as "Git rejected
+ *     the operation: <our own sentence>", which is the exact outcome t-737
+ *     exists to prevent, with nothing red anywhere.
+ *   - A COMMENT containing `return 'some text'` was read as a message and
+ *     turned the suite red for a string that does not exist at runtime.
+ *
+ * A regex sees characters; the thing being guarded is a program. So ask the
+ * compiler instead: comments are not nodes, and quote style is not a property
+ * of a StringLiteral, which makes both failures unrepresentable rather than
+ * merely fixed. `getText()` is used for templates so the table keeps holding
+ * the source spelling, `${…}` and all.
+ *
+ * WHAT COUNTS AS A MESSAGE, structurally. Two positions, and no list of names
+ * to keep up to date:
+ *   1. anything in the expression that produces an `{ error: … }` value;
+ *   2. the returned literals of a function CALLED from such an expression —
+ *      which is what `enoentMessage` is (t-743).
+ * Rule 2 is why this is not simply "every returned string in the file".
+ * `runGit` returns `new Promise(…)` whose body holds 'git', 'SIGKILL', 'close';
+ * `agentBranchFor` returns `agent/${slug}`, a branch name. Those are returned
+ * strings and none of them is a message. Being reachable from an `error:` is
+ * what makes a string one, so that is what gets asked.
+ */
+function literalsInSource(src) {
+  const sf = ts.createSourceFile('git.ts', src, ts.ScriptTarget.ES2020, true);
   const out = new Set();
-  const src = fs.readFileSync(GIT_TS, 'utf8');
-  for (const line of src.split('\n')) {
-    // `error:` catches the messages composed inline at the return site. The bare
-    // `return '…'` form catches the ones lifted into a helper, which t-743 did to
-    // enoentMessage — without this the table's entries would look stale the
-    // moment a message moved, and the pin would report drift where there is none
-    // while quietly no longer guarding those two strings. git.ts has no other
-    // bare string return, so this widens the net without adding noise.
-    // Not anchored to the line start: the first spelling tried was `^\\s*return '`,
-    // which misses `if (!existsSync(cwd)) return '…'` — a guard and its message on
-    // one line. The table demands exact coverage, so the under-match surfaced as a
-    // red rather than as two strings quietly dropping out of the pin.
-    if (!/\berror:/.test(line) && !/\breturn '/.test(line)) continue;
-    for (const m of line.matchAll(/'((?:[^'\\]|\\.)*)'/g)) {
-      // Skip the single-quoted `'error' in st` style guards and other short keys.
-      if (m[1].includes(' ')) out.add(m[1]);
+  const helpers = new Set();
+
+  const textOf = (n) => {
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return n.text;
+    if (ts.isTemplateExpression(n)) return n.getText().slice(1, -1); // drop the backticks
+    return null;
+  };
+
+  // `'ENOENT'` in `code === 'ENOENT' ? … : …` sits inside an `error:` initializer
+  // but is a tag being compared, not a sentence being shown. Excluded by what it
+  // IS — an operand of a comparison — rather than by a guess about its shape.
+  // The old "must contain a space" heuristic would have dropped a one-word
+  // message silently, which is the same class of bug as the one above.
+  const isComparisonOperand = (n) =>
+    n.parent &&
+    ts.isBinaryExpression(n.parent) &&
+    [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken,
+     ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken].includes(n.parent.operatorToken.kind);
+
+  // A literal's insides are CODE, not message: `${dirty === 1 ? '' : 's'}` lives
+  // inside the dirty-tree template, and descending into it harvested '' and 's'
+  // as if they were sentences. So literal collection stops at the literal — its
+  // own text already carries the substitutions, via getText().
+  const addLiterals = (node) => {
+    const t = textOf(node);
+    if (t !== null) {
+      if (!isComparisonOperand(node)) out.add(t);
+      return;
     }
-    for (const m of line.matchAll(/`((?:[^`\\]|\\.)*)`/g)) out.add(m[1]);
-  }
+    node.forEachChild(addLiterals);
+  };
+
+  // Call detection keeps walking THROUGH literals, so a helper invoked inside a
+  // substitution is still found. Stopping both walks at the same place would
+  // have left exactly the kind of silent hole this rewrite is closing.
+  const findCalls = (node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) helpers.add(node.expression.text);
+    node.forEachChild(findCalls);
+  };
+
+  const collect = (node) => { addLiterals(node); findCalls(node); };
+
+  const findErrorValues = (node) => {
+    if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === 'error') {
+      collect(node.initializer);
+    }
+    node.forEachChild(findErrorValues);
+  };
+  findErrorValues(sf);
+
+  // Second pass: the helpers those expressions call are message producers too.
+  const fromHelpers = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name && helpers.has(node.name.text) && node.body) {
+      const returns = (n) => {
+        if (ts.isReturnStatement(n) && n.expression) collect(n.expression);
+        // do not descend into a nested function: its returns are its own
+        if (!ts.isFunctionDeclaration(n) && !ts.isFunctionExpression(n) && !ts.isArrowFunction(n)) n.forEachChild(returns);
+      };
+      node.body.forEachChild(returns);
+    }
+    node.forEachChild(fromHelpers);
+  };
+  fromHelpers(sf);
+
   return out;
+}
+
+function literalsInGitTs() {
+  return literalsInSource(fs.readFileSync(GIT_TS, 'utf8'));
 }
 
 test('t737: the table covers git.ts EXACTLY — a new or renamed error is red, never silently English', () => {
@@ -376,4 +458,80 @@ test("t740 CONTROL: the corpus really would catch someone translating git's stde
     victims.length > 0,
     'the corpus must contain at least one line that such a rule would steal, or it guards nothing'
   );
+});
+
+/**
+ * t-746: the two failures Oscar measured in the old line-by-line extractor.
+ *
+ * Both controls come in pairs. An assertion that something is NOT found passes
+ * just as happily when nothing is found at all, so each one is twinned with the
+ * same text in a position where it MUST be found. That is the shape of the bug
+ * being guarded against here: the old extractor and the table lost a literal
+ * together and agreed about it, which is an absence compared with an absence.
+ */
+
+const MESSAGE = 'the remote refused the push';
+
+/** git.ts in miniature: a message helper reached from an `error:` value. */
+function sourceWithHelper(quote) {
+  return `
+function pushMessage(): string {
+  return ${quote}${MESSAGE}${quote};
+}
+export function doIt(): { ok: false; error: string } {
+  return { ok: false, error: pushMessage() };
+}
+`;
+}
+
+test('t746 CONTROL: quote style is not a property of a message — double quotes are found too', () => {
+  const single = literalsInSource(sourceWithHelper("'"));
+  const double = literalsInSource(sourceWithHelper('"'));
+
+  // The positive twin: the single-quoted spelling is found, so "found" means something.
+  assert.ok(single.has(MESSAGE), 'the single-quoted message must be found');
+  // The bug: the OLD regex read `return '…'` and saw nothing here, so the table
+  // never learned the message existed and the suite stayed green while it
+  // reached users unclassified.
+  assert.ok(double.has(MESSAGE), 'a double-quoted message escaped the extractor entirely');
+  assert.deepEqual([...single].sort(), [...double].sort(), 'the two spellings must extract identically');
+});
+
+test('t746 CONTROL: a comment is not a program — text inside one is never a message', () => {
+  const asCode = literalsInSource(`
+function pushMessage(): string {
+  return '${MESSAGE}';
+}
+export function doIt(): { ok: false; error: string } {
+  return { ok: false, error: pushMessage() };
+}
+`);
+  const asComment = literalsInSource(`
+// return '${MESSAGE}';
+/* return '${MESSAGE}'; */
+export function doIt(): { ok: false; error: string } {
+  return { ok: false, error: 'invalid revision' };
+}
+`);
+
+  // Positive twin first: as real code the message IS found.
+  assert.ok(asCode.has(MESSAGE), 'as code the message must be found, or the negative below proves nothing');
+  // The old regex matched the characters and demanded a table entry for a
+  // string that does not exist at runtime — a red for nothing.
+  assert.ok(!asComment.has(MESSAGE), 'a commented-out message must not be treated as a real one');
+  assert.ok(asComment.has('invalid revision'), 'while the real message beside the comment is still found');
+});
+
+test('t746 CONTROL: a returned string that never reaches an `error:` is not a message', () => {
+  // `agentBranchFor` returns `agent/${slug}` — a branch name. A rule of "every
+  // returned string in git.ts" would demand a locale key for it.
+  const found = literalsInSource(`
+function agentBranchFor(wtPath: string): string {
+  return \`agent/\${basename(wtPath)}\`;
+}
+export function doIt(): { ok: false; error: string } {
+  return { ok: false, error: 'invalid revision' };
+}
+`);
+  assert.deepEqual([...found], ['invalid revision'], 'only the error value counts as a message');
 });
