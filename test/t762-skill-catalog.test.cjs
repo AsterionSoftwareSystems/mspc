@@ -57,6 +57,25 @@ test('t-762: offensive-security entries carry the authorization advisory, and no
   }
 });
 
+test('t-762 R2: the digest is the same whatever separator the paths arrive with (Ryan M2)', () => {
+  // Ryan's exact pair, kept as the fixture because the two names are chosen to sort DIFFERENTLY under the two
+  // separators: 'a\\x.md' sorts after 'aZ.md' (0x5C > 0x5A) while 'a/x.md' sorts before it (0x2F < 0x5A). Sorting the
+  // raw paths and normalising later therefore fed the hash a different byte stream for the same files.
+  const posix = S.skillTreeDigest([{ path: 'a/x.md', content: 'x' }, { path: 'aZ.md', content: 'z' }]);
+  const native = S.skillTreeDigest([{ path: 'a\\x.md', content: 'x' }, { path: 'aZ.md', content: 'z' }]);
+  assert.equal(native, posix, 'the same tree must hash the same however its separators arrived');
+  assert.equal(posix, '00024af7de4fead8394a9a36c37b7bfbc2f97a67b889b5d6d3bbc6a0257d7208',
+    'pinned to the value Ryan computed independently in review: if this moves, every shipped sha256 moved with it');
+});
+
+test('t-762 R2: the digest refuses the inputs that would make its stream ambiguous, rather than hashing them anyway', () => {
+  assert.throws(() => S.skillTreeDigest([{ path: 'a\u0000b.md', content: 'x' }]), /NUL/,
+    'NUL is the separator between path and hash: a path containing one could forge a different tree with the same stream');
+  assert.throws(() => S.skillTreeDigest([{ path: 'a/x.md', content: 'x' }, { path: 'a\\x.md', content: 'y' }]), /same once canonicalised/,
+    'two paths that differ only by separator are one file after canonicalisation, and their contents disagree');
+  assert.throws(() => S.skillTreeDigest([{ path: '/', content: 'x' }]), /may not be empty/);
+});
+
 test('t-762: the digest is order-independent, and notices an edited file AND a renamed one', () => {
   const tree = [{ path: 'SKILL.md', content: 'a' }, { path: 'refs/one.md', content: 'b' }];
   const base = S.skillTreeDigest(tree);
@@ -76,9 +95,18 @@ test('t-762 control: the validator refuses each malformed shape ON ITS OWN, and 
   assert.equal(reasons(clone()), null, 'PASS case: the real catalog must validate, or every red below proves nothing');
   const members = [
     ['a branch where a commit belongs', (d) => { d.entries[0].sha = 'main'; }, /full 40-hex commit SHA/],
+    // Ryan's M1, the one the first version certified green: `repo` carried a path, so origin and licenseUrl were
+    // rebuilt consistently from it and every string agreed with every other string — while the REAL parser read
+    // ref='main' off that origin. Both halves of the fix get their own member below.
+    ['a repo field carrying a path (M1)', (d) => { const e = d.entries[0]; e.repo = 'owner/repo/tree/main'; e.origin = `https://github.com/${e.repo}/tree/${e.sha}`; e.licenseUrl = `https://github.com/${e.repo}/blob/${e.sha}/LICENSE`; e.path = ''; }, /repo must be exactly owner\/repo/],
+    ['a path with dot-segments (M1)', (d) => { const e = d.entries[0]; e.path = '../../outside'; e.origin = `https://github.com/${e.repo}/tree/${e.sha}/${e.path}`; }, /path must be a clean relative folder/],
+    ['an origin the INSTALLER would read as a branch, with a valid sha beside it (M1)', (d) => { const e = d.entries[0]; e.origin = `https://github.com/${e.repo}/tree/main`; e.path = ''; }, /would fetch ref "main", not the pinned sha/],
+    ['an origin the installer reads from another repo (M1)', (d) => { const e = d.entries[0]; e.origin = `https://github.com/someone/else/tree/${e.sha}`; e.path = ''; }, /the installer reads someone\/else from origin/],
+    ['an origin decorated with a fragment the parser forgives', (d) => { d.entries[0].origin += '#readme'; }, /origin must be exactly the pinned tree URL/],
     ['a short sha256', (d) => { d.entries[0].sha256 = 'abc'; }, /sha256 must be 64 hex/],
     ['a duplicate id', (d) => { d.entries[1].id = d.entries[0].id; }, /duplicate id/],
-    ['an origin that does not match repo+sha+path', (d) => { d.entries[0].origin = 'https://github.com/elsewhere/else/tree/main'; }, /origin must be the pinned tree URL/],
+    // (R1 had one member here that changed the repo AND the ref at once. It is gone, not weakened: the two members
+    // above replace it with one of each, because a member that breaks two rules cannot show which rule caught it.)
     ['a licence link left on a branch', (d) => { d.entries[0].licenseUrl = `https://github.com/${d.entries[0].repo}/blob/main/LICENSE`; }, /licenseUrl must point at the LICENSE at that same pinned sha/],
     ['a delivery mode nobody implements', (d) => { d.entries[0].delivery = 'magic'; }, /delivery must be/],
     ['an advisory nobody renders', (d) => { d.entries[0].advisory = 'scary'; }, /advisory, when present/],

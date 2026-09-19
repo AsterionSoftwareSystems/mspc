@@ -125,12 +125,41 @@ export interface SkillCatalog {
  * path. Sorting is what makes it independent of the order a filesystem or an API
  * happens to hand the files back; hashing the path as well as the content is what
  * makes it notice a file that was renamed rather than edited.
+ *
+ * CANONICALISE FIRST, THEN SORT — t-762 R2, Ryan's M2. The first version sorted the
+ * paths as given and converted separators while hashing, so the same tree hashed
+ * differently depending on the separator it arrived with: `a\x.md` sorts AFTER
+ * `aZ.md` (0x5C > 0x5A) while `a/x.md` sorts BEFORE it (0x2F < 0x5A), and the byte
+ * stream fed to the hash changed although the files had not. A digest whose value
+ * depends on which machine computed it cannot be the thing a download is checked
+ * against, which is this function's only job.
+ *
+ * The canonical form is the POSIX one, because that is what git and the GitHub API
+ * hand back. A backslash is therefore read as a separator, never as a filename
+ * character — legal on POSIX, vanishingly unlikely inside a skill folder, and the
+ * alternative is a platform-dependent digest, which is worse. Stated rather than
+ * left to be discovered.
+ *
+ * Refuses rather than guesses on the two inputs that would make the stream
+ * ambiguous: a path containing the NUL that separates path from hash, and two paths
+ * that are different before canonicalisation and identical after it.
  */
 export function skillTreeDigest(files: Array<{ path: string; content: Buffer | string }>): string {
+  const canon = files.map((f) => {
+    const path = f.path.split(/[\\/]+/).join('/').replace(/^\/+|\/+$/g, '');
+    if (f.path.includes('\0')) throw new Error(`skillTreeDigest: a path may not contain NUL: ${JSON.stringify(f.path)}`);
+    if (!path) throw new Error('skillTreeDigest: a path may not be empty');
+    return { path, content: f.content };
+  });
+  const seen = new Set<string>();
+  for (const f of canon) {
+    if (seen.has(f.path)) throw new Error(`skillTreeDigest: two paths are the same once canonicalised: ${f.path}`);
+    seen.add(f.path);
+  }
   const h = createHash('sha256');
-  for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+  for (const f of canon.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     const body = Buffer.isBuffer(f.content) ? f.content : Buffer.from(f.content, 'utf8');
-    h.update(f.path.split(sep).join('/'));
+    h.update(f.path);
     h.update('\0');
     h.update(createHash('sha256').update(body).digest('hex'));
     h.update('\n');
@@ -171,8 +200,35 @@ export function validateSkillCatalog(doc: unknown): { ok: true; catalog: SkillCa
     if (!Number.isInteger(x.files) || x.files <= 0) at('files must be a positive integer');
     if (x.delivery !== 'vendored' && x.delivery !== 'on-demand') at(`delivery must be 'vendored' or 'on-demand'`);
     if (x.advisory !== undefined && x.advisory !== 'authorized-use-only') at('advisory, when present, must be authorized-use-only');
+    // t-762 R2, Ryan's M1: the first version built `want` out of the same `repo` and `sha` it was checking, so a
+    // malformed repo made BOTH sides malformed and they matched. `repo = 'owner/repo/tree/main'` with a real 40-hex
+    // sha and a consistently rebuilt origin validated green, while the REAL parser read ref='main' off that URL — the
+    // validator certified a pin the consumer would have ignored. A check that only replays the construction that
+    // allows the error is not a check, so the shape is constrained first and the agreement is then asked of the
+    // parser the installer actually uses.
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(String(x.repo))) {
+      at(`repo must be exactly owner/repo, got ${JSON.stringify(x.repo)}`);
+    }
+    if (typeof x.path === 'string' && x.path !== '') {
+      const bad = x.path.startsWith('/') || x.path.endsWith('/')
+        || x.path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+        || /[\\?#\s]/.test(x.path);
+      if (bad) at(`path must be a clean relative folder inside the repo, got ${JSON.stringify(x.path)}`);
+    }
+    // The consumer is asked FIRST, so this is the check that speaks when origin disagrees with the pin, and the exact
+    // string comparison below is left to catch only what the parser forgives.
+    const parsed = parseGitHubSourceUrl(String(x.origin));
+    if (!parsed) {
+      at('origin is not a URL the installer can read — parseGitHubSourceUrl rejects it');
+    } else {
+      if (`${parsed.owner}/${parsed.repo}` !== x.repo) at(`the installer reads ${parsed.owner}/${parsed.repo} from origin, not ${x.repo}`);
+      if (parsed.ref !== x.sha) at(`the installer would fetch ref ${JSON.stringify(parsed.ref)}, not the pinned sha — the pin is decorative`);
+      if (parsed.path !== (x.path || '')) at(`the installer reads path ${JSON.stringify(parsed.path)} from origin, not ${JSON.stringify(x.path)}`);
+    }
+    // parseGitHubSourceUrl strips a fragment, a query and trailing slashes before reading, so it would agree with the
+    // pin on a URL carrying decorations we should not be shipping. That is all this exact comparison is still for.
     const want = `https://github.com/${x.repo}/tree/${x.sha}` + (x.path ? `/${x.path}` : '');
-    if (x.origin !== want) at(`origin must be the pinned tree URL ${want}, got ${x.origin}`);
+    if (x.origin !== want) at(`origin must be exactly the pinned tree URL ${want}, got ${x.origin}`);
     if (x.licenseUrl !== `https://github.com/${x.repo}/blob/${x.sha}/LICENSE`) at('licenseUrl must point at the LICENSE at that same pinned sha');
   });
   return errors.length ? { ok: false, errors } : { ok: true, catalog: d as SkillCatalog };
