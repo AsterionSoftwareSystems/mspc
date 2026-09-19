@@ -14,7 +14,9 @@
  * show the bug is real and to pin its exact size (it loses the first record appended after the stray byte).
  *
  * Controls: a mutant of usageIndex.ts that goes back to `Buffer.byteLength(decoded)` must fail this test with its own
- * message, on the sync path and on the sliced one.
+ * message, on the sync path and on the sliced one. t-756: that is checked one regime at a time (REGIMES / checkOneRegime)
+ * and each failure must name ITS OWN regime, because a for-loop of assertions stops at the first one and would leave the
+ * sliced path an unchecked member of the set -- true, but never measured.
  */
 
 const test = require('node:test');
@@ -70,11 +72,18 @@ function scenario(indexSource, opts = {}) {
   return { got: total(), dir };
 }
 
+// t-756: the two regimes live in a named list so the mutation control can demand red in EACH of them ALONE. A control that
+// only calls checkRawOffsets() proves the first regime the loop reaches and nothing about the second: the loop stops at the
+// first failed assertion, so `parsed in 16-byte slices` was never a checked member, only a member of the set.
+const REGIMES = [['read in one go', {}], ['parsed in 16-byte slices', { syncBudgetBytes: 1, sliceBytes: 16 }]];
+
+function checkOneRegime(indexSource, [label, opts]) {
+  const { got } = scenario(indexSource, opts);
+  assert.equal(got, EXPECTED, `${label}: after a stray 0xFF and three appended records the total is ${got}, expected ${EXPECTED} (an offset that drifts loses records)`);
+}
+
 function checkRawOffsets(indexSource) {
-  for (const [label, opts] of [['read in one go', {}], ['parsed in 16-byte slices', { syncBudgetBytes: 1, sliceBytes: 16 }]]) {
-    const { got } = scenario(indexSource, opts);
-    assert.equal(got, EXPECTED, `${label}: after a stray 0xFF and three appended records the total is ${got}, expected ${EXPECTED} (an offset that drifts loses records)`);
-  }
+  for (const regime of REGIMES) checkOneRegime(indexSource, regime);
 }
 
 test('t-755: a stray 0xFF does not shift the parse offset, so records appended after it are all counted (sync and 16-byte slices)', () => {
@@ -115,5 +124,8 @@ test('t-755 control: going back to Buffer.byteLength(decoded) offsets turns the 
     "      parseUsageLines(buf.toString('utf8', 0, nl + 1), entry);\n      entry.offset += nl + 1;\n",
     "      const decoded = buf.toString('utf8', 0, nl + 1);\n      parseUsageLines(decoded, entry);\n      entry.offset += Buffer.byteLength(decoded, 'utf8');\n"
   );
-  failsWith(() => checkRawOffsets(mutated), 'an offset that drifts loses records');
+  for (const regime of REGIMES) {
+    // the marker is the regime's own label, so a red from the OTHER regime cannot stand in for this one
+    failsWith(() => checkOneRegime(mutated, regime), `${regime[0]}: after a stray 0xFF`);
+  }
 });
