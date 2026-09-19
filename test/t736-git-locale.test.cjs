@@ -15,6 +15,8 @@
  *
  * POSITIVE CONTROLS, on every run: the mutant must make the English-error property FAIL (a message that IS
  * translated today), and the data comparison must be able to see a difference (it does, on that same message).
+ * And because the fix lives in the wrapper, a pin that the wrapper is the ONLY door: git.ts reaches child_process at
+ * exactly one call site, in runGit, carrying LC_ALL=C — read from the AST, with Oscar's second door as its red control.
  * Real git in temp dirs. No app, no window.
  */
 
@@ -164,6 +166,79 @@ test('t-736: LC_ALL=C changes no DATA — every reader returns the same thing wi
   const second = log.find((c) => c.subject === 'segundo: acción é');
   assert.ok(second, `non-ASCII subject missing from the log: ${JSON.stringify(log.map((c) => c.subject))}`);
   assert.equal(second.author, 'José Ñúñez');
+});
+
+// The fix lives in the WRAPPER, and nothing above pins that the wrapper is the only door: Oscar added a function with
+// its own spawn('git') and no LC_ALL=C that parsed a message, and this file stayed 5/5 green. Third card in a row with
+// that shape. So: git.ts reaches child_process at exactly ONE call site, inside runGit, and that call carries LC_ALL=C.
+// Read from the AST, not the text, so a comment cannot satisfy it and an aliased or namespaced import cannot dodge it.
+function childProcessDoors(src) {
+  const sf = ts.createSourceFile('git.ts', src, ts.ScriptTarget.ES2022, true);
+  const names = new Set();   // spawn, or `run` for `execFileSync as run`
+  const spaces = new Set();  // cp, for `import * as cp`
+  const doors = [];
+  const isCp = (m) => ts.isStringLiteral(m) && /^(node:)?child_process$/.test(m.text);
+  const enclosing = (n) => {
+    for (let p = n.parent; p; p = p.parent) if ((ts.isFunctionDeclaration(p) || ts.isMethodDeclaration(p)) && p.name) return p.name.text;
+    return '<top level>';
+  };
+  const visit = (n) => {
+    if (ts.isImportDeclaration(n) && isCp(n.moduleSpecifier) && n.importClause) {
+      const b = n.importClause.namedBindings;
+      if (n.importClause.name) spaces.add(n.importClause.name.text);
+      if (b && ts.isNamespaceImport(b)) spaces.add(b.name.text);
+      if (b && ts.isNamedImports(b)) for (const e of b.elements) names.add(e.name.text);
+    }
+    if (ts.isCallExpression(n)) {
+      const c = n.expression;
+      const viaName = ts.isIdentifier(c) && names.has(c.text);
+      const viaSpace = ts.isPropertyAccessExpression(c) && ts.isIdentifier(c.expression) && spaces.has(c.expression.text);
+      const viaRequire = ts.isIdentifier(c) && c.text === 'require' && n.arguments[0] && isCp(n.arguments[0]);
+      if (viaName || viaSpace || viaRequire) {
+        // A real `LC_ALL: 'C'` property among the call's arguments: getText() would also match one inside a comment.
+        let cLocale = false;
+        const seek = (m) => {
+          if (ts.isPropertyAssignment(m) && m.name.getText(sf) === 'LC_ALL' && ts.isStringLiteral(m.initializer) && m.initializer.text === 'C') cLocale = true;
+          ts.forEachChild(m, seek);
+        };
+        n.arguments.forEach(seek);
+        doors.push({ fn: enclosing(n), cLocale, text: n.getText(sf) });
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return doors;
+}
+function propOneDoor(src) {
+  const doors = childProcessDoors(src);
+  assert.equal(doors.length, 1, `git.ts must reach child_process through runGit ALONE; found ${doors.length}: ${JSON.stringify(doors)}`);
+  assert.equal(doors[0].fn, 'runGit', `the one door must be runGit, found it in ${doors[0].fn}`);
+  assert.ok(doors[0].cLocale, `the one door must carry LC_ALL=C: ${doors[0].text}`);
+}
+const GIT_SRC = fs.readFileSync(GIT_TS, 'utf8');
+const withEdit = (from, to) => {
+  assert.equal(GIT_SRC.split(from).length - 1, 1, `mutation anchor must match exactly once: ${from.slice(0, 70)}`);
+  return GIT_SRC.replace(from, () => to);
+};
+
+test('t-736: git.ts reaches child_process at exactly one call site — runGit — and it carries LC_ALL=C', () => {
+  propOneDoor(GIT_SRC);
+});
+
+test("t-736 CONTROL: Oscar's second door (a new function with its own spawn('git'), no LC_ALL=C) fails the pin", () => {
+  const M = GIT_SRC + "\nexport function gitVersion(cwd: string) { return spawn('git', ['--version'], { cwd }); }\n";
+  assert.throws(() => propOneDoor(M), /runGit ALONE; found 2/);
+});
+
+test('t-736 CONTROL: an aliased or namespaced child_process import cannot dodge the pin, and a comment cannot satisfy it', () => {
+  const imp = "import { spawn } from 'node:child_process';";
+  const aliased = withEdit(imp, `${imp}\nimport { execFileSync as run } from 'child_process';`) + "\nexport const v = () => run('git', ['--version']);\n";
+  assert.throws(() => propOneDoor(aliased), /found 2/);
+  const spaced = withEdit(imp, `${imp}\nimport * as cp from 'node:child_process';`) + "\nexport const v = () => cp.spawnSync('git', ['--version']);\n";
+  assert.throws(() => propOneDoor(spaced), /found 2/);
+  const commentOnly = withEdit("{ cwd, env: { ...process.env, LC_ALL: 'C' } }", "{ cwd } /* LC_ALL: 'C' */");
+  assert.throws(() => propOneDoor(commentOnly), /must carry LC_ALL=C/);
 });
 
 test('t-736 CONTROL: the same comparison DOES see a difference where LC_ALL=C changes something (the error text)', { skip: SKIP_ES }, async () => {
