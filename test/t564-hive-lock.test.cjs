@@ -456,9 +456,102 @@ test('wiring: hive:lockStatus IPC calls bootstrapHiveServices (not a passive cac
   assert.match(INDEX, /return openHiveGuarded\(bootstrapHiveServices, /);
 });
 
+// ── t-757: pin the release as a STATEMENT inside the body, not as text inside a character window ────────────────
+// The old pins were /function teardownAndQuit\(\)[\s\S]{0,1200}hive\.releaseLock\(\)/ and a 3000-char twin for
+// changeHome. Two defects, and the second is the one that bites:
+//   - the window is measured from the END of the matched literal, so the real slack was 29 characters, not the 1200
+//     it reads like: ~30 characters inserted above the call turn the guard red with a message naming no cause
+//     (measured: it broke at pad = 30, identically on main — an inherited fragility, not one this branch introduced);
+//   - and the window is satisfied by TEXT. A comment that merely mentions hive.releaseLock() inside the window
+//     satisfies the regex, so DELETING the real call would still pass green. A guard a comment can satisfy is not a
+//     guard. Today's comment lands at +1567, outside the window, so this was latent rather than live.
+// blankNonCode() overwrites the contents of comments and of string/template literals with spaces, keeping the exact
+// length — so every offset still points at the same place — and every real brace. That buys two things a character
+// window cannot give: a body taken by BRACE MATCHING, and a call required as a statement that no comment can fake.
+function blankNonCode(src) {
+  const out = src.split('');
+  const blank = (from, to) => { for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' '; };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i], d = src[i + 1];
+    if (c === '/' && d === '/') { let j = src.indexOf('\n', i); if (j < 0) j = src.length; blank(i, j); i = j; continue; }
+    if (c === '/' && d === '*') { let j = src.indexOf('*/', i + 2); j = j < 0 ? src.length : j + 2; blank(i, j); i = j - 1; continue; }
+    if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c) j += src[j] === '\\' ? 2 : 1;
+      blank(i + 1, Math.min(j, src.length)); // the quotes stay, what is between them goes
+      i = j; continue;
+    }
+  }
+  return out.join('');
+}
+
+// The body of the construct `openPattern` opens, taken by brace matching. The pattern is matched on the ORIGINAL
+// source (it names string literals, whose contents get blanked) while the braces are counted on the blanked copy —
+// sound because blanking preserves length, so the two share every offset. The returned body is the BLANKED one: a
+// comment inside it cannot satisfy anything.
+const blankedCache = new Map();
+function bodyOf(src, openPattern, what) {
+  if (!blankedCache.has(src)) blankedCache.set(src, blankNonCode(src));
+  const code = blankedCache.get(src);
+  const m = src.match(openPattern);
+  assert.ok(m, `${what}: its opening line is not in src/main/index.ts (${openPattern})`);
+  const open = code.indexOf('{', m.index + m[0].length - 1);
+  assert.ok(open > 0, `${what}: no opening brace after its header`);
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === '{') depth++;
+    else if (code[i] === '}' && --depth === 0) return code.slice(open, i + 1);
+  }
+  return assert.fail(`${what}: its body never closes — brace matching ran off the end`);
+}
+
+const RELEASE_STATEMENT = /try\s*\{\s*hive\.releaseLock\(\);\s*\}/;
+const TEARDOWN_OPEN = /function teardownAndQuit\(\): void \{/;
+const CHANGEHOME_OPEN = /ipcMain\.handle\('config:changeHome',[^\n]*\{/;
+
+function pinBothTeardownPaths(src) {
+  assert.match(bodyOf(src, TEARDOWN_OPEN, 'teardownAndQuit'), RELEASE_STATEMENT);
+  assert.match(bodyOf(src, CHANGEHOME_OPEN, 'config:changeHome'), RELEASE_STATEMENT);
+}
+
 test('wiring: both teardown paths release the lock — normal quit AND changeHome', () => {
-  assert.match(INDEX, /function teardownAndQuit\(\)[\s\S]{0,1200}hive\.releaseLock\(\)/);
-  assert.match(INDEX, /config:changeHome[\s\S]{0,3000}hive\.releaseLock\(\)/);
+  pinBothTeardownPaths(INDEX);
+});
+
+test('t-757 control: the pin refuses a DELETED call and refuses a comment standing in for it — each path on its own', () => {
+  const QUIT = "  try { hive.releaseLock(); } catch (e) { console.error('[quit] hive.releaseLock:', e); }";
+  const HOME = "  try { hive.releaseLock(); } catch (e) { console.error('[changeHome] hive.releaseLock:', e); }";
+  const once = (from, to) => {
+    assert.equal(INDEX.split(from).length - 1, 1, `the mutation anchor must be unique: ${from.trim().slice(0, 40)}`);
+    return INDEX.replace(from, to);
+  };
+  const verdict = (src) => {
+    try { pinBothTeardownPaths(src); return 'green'; } catch (e) {
+      assert.equal(e.code, 'ERR_ASSERTION', `the refusal must be the pin's own assertion, got ${e.name}: ${e.message}`);
+      return 'red';
+    }
+  };
+  // Before trusting the instrument's verdicts, check the instrument. blankNonCode() is a hand-rolled scanner, and the
+  // way it fails is silent: a construct it misreads (a regex literal holding a quote, say) would blank a live stretch
+  // of code and brace matching would then cut the wrong body. Two source-independent invariants catch that — the
+  // length must be untouched, and the braces of the whole file must still balance.
+  const blanked = blankNonCode(INDEX);
+  assert.equal(blanked.length, INDEX.length, 'blankNonCode must preserve length, or every offset it shares with INDEX is a lie');
+  let depth = 0, lowest = 0;
+  for (const ch of blanked) { if (ch === '{') depth++; else if (ch === '}') { depth--; if (depth < lowest) lowest = depth; } }
+  assert.equal(depth, 0, `the blanked source must be brace-balanced, got depth ${depth}`);
+  assert.equal(lowest, 0, `the blanked source must never close more braces than it opened, got ${lowest}`);
+  // A gate that only reports its successful probes is not showing its error rate, so the untouched source is a case
+  // here too: without it, a pin that refused everything would look perfect.
+  assert.equal(verdict(INDEX), 'green', 'PASS case: the real source passes — without this the reds below prove nothing');
+  // Kelly's rule: each forbidden member has to be refused ALONE. Four members, two per teardown path: the call gone,
+  // and the call replaced by a comment that names it — the exact shape the old character-window pin let through.
+  for (const [member, mutated] of [
+    ['quit: the call is deleted', once(QUIT, '')],
+    ['quit: a comment naming it stands in for it', once(QUIT, '  // hive.releaseLock() used to be called here')],
+    ['changeHome: the call is deleted', once(HOME, '')],
+    ['changeHome: a comment naming it stands in for it', once(HOME, '  // hive.releaseLock() used to be called here')],
+  ]) assert.equal(verdict(mutated), 'red', `the pin must refuse this on its own: ${member}`);
 });
 
 test('wiring: the legacy cfg dir is read-only and test-overridable, never the fork\'s own identity', () => {
