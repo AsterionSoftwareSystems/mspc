@@ -469,6 +469,10 @@ test('wiring: hive:lockStatus IPC calls bootstrapHiveServices (not a passive cac
 // length — so every offset still points at the same place — and every real brace. That buys two things a character
 // window cannot give: a body taken by BRACE MATCHING, and a call required as a statement that no comment can fake.
 function blankNonCode(src) {
+  // t-760: THE ORDER OF THE BRANCHES BELOW IS LOAD-BEARING. The two comment branches come before the quote branch and
+  // each consumes its whole comment, so an apostrophe inside a // comment -- an English contraction, a possessive -- is
+  // never read as a string opening. Test the quote branch first and every such comment opens a "string" that runs to
+  // the next quote somewhere far below it, blanking live code and leaving the braces unbalanced. Comments first.
   const out = src.split('');
   const blank = (from, to) => { for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' '; };
   for (let i = 0; i < src.length; i++) {
@@ -505,13 +509,24 @@ function bodyOf(src, openPattern, what) {
   return assert.fail(`${what}: its body never closes — brace matching ran off the end`);
 }
 
-const RELEASE_STATEMENT = /try\s*\{\s*hive\.releaseLock\(\);\s*\}/;
+// t-760: two properties, two assertions, two messages. They used to be one regex, /try { hive.releaseLock(); }/, which
+// was really measuring both at once: that the release happens in this body, and that it is wrapped in try/catch. The
+// wrapper is a real property -- a throw on the way out must not abort the teardown -- but it is not what the test's name
+// claims, so a refactor that legitimately moved the try/catch would have turned the pin red for a reason unrelated to it.
+// Split, each red says which of the two properties broke.
+const RELEASE_CALL = /(?:^|[^.\w])hive\.releaseLock\(\);/;
+const RELEASE_GUARDED = /try\s*\{\s*hive\.releaseLock\(\);\s*\}\s*catch/;
 const TEARDOWN_OPEN = /function teardownAndQuit\(\): void \{/;
 const CHANGEHOME_OPEN = /ipcMain\.handle\('config:changeHome',[^\n]*\{/;
 
 function pinBothTeardownPaths(src) {
-  assert.match(bodyOf(src, TEARDOWN_OPEN, 'teardownAndQuit'), RELEASE_STATEMENT);
-  assert.match(bodyOf(src, CHANGEHOME_OPEN, 'config:changeHome'), RELEASE_STATEMENT);
+  for (const [what, open] of [['teardownAndQuit', TEARDOWN_OPEN], ['config:changeHome', CHANGEHOME_OPEN]]) {
+    const body = bodyOf(src, open, what);
+    assert.match(body, RELEASE_CALL,
+      `${what}: PROPERTY 1 of 2 — this body must release the hive lock as a STATEMENT. The body is comment-blanked, so a comment naming the call cannot stand in for one.`);
+    assert.match(body, RELEASE_GUARDED,
+      `${what}: PROPERTY 2 of 2 — that release must sit inside try/catch, so a throw on the way out cannot abort the teardown. This is a SEPARATE property from the call existing: if you moved the try/catch on purpose, this is the red you should be reading, not the one above.`);
+  }
 }
 
 test('wiring: both teardown paths release the lock — normal quit AND changeHome', () => {
@@ -525,10 +540,14 @@ test('t-757 control: the pin refuses a DELETED call and refuses a comment standi
     assert.equal(INDEX.split(from).length - 1, 1, `the mutation anchor must be unique: ${from.trim().slice(0, 40)}`);
     return INDEX.replace(from, to);
   };
+  // t-760: the verdict names WHICH of the two properties refused, so a member cannot be credited to the wrong assertion
+  // -- the same reason the t-756 control carries each regime's own label.
   const verdict = (src) => {
     try { pinBothTeardownPaths(src); return 'green'; } catch (e) {
       assert.equal(e.code, 'ERR_ASSERTION', `the refusal must be the pin's own assertion, got ${e.name}: ${e.message}`);
-      return 'red';
+      if (/PROPERTY 1 of 2/.test(e.message)) return 'red:call';
+      if (/PROPERTY 2 of 2/.test(e.message)) return 'red:guarded';
+      return assert.fail(`a red that names neither property: ${e.message}`);
     }
   };
   // Before trusting the instrument's verdicts, check the instrument. blankNonCode() is a hand-rolled scanner, and the
@@ -546,12 +565,16 @@ test('t-757 control: the pin refuses a DELETED call and refuses a comment standi
   assert.equal(verdict(INDEX), 'green', 'PASS case: the real source passes — without this the reds below prove nothing');
   // Kelly's rule: each forbidden member has to be refused ALONE. Four members, two per teardown path: the call gone,
   // and the call replaced by a comment that names it — the exact shape the old character-window pin let through.
-  for (const [member, mutated] of [
-    ['quit: the call is deleted', once(QUIT, '')],
-    ['quit: a comment naming it stands in for it', once(QUIT, '  // hive.releaseLock() used to be called here')],
-    ['changeHome: the call is deleted', once(HOME, '')],
-    ['changeHome: a comment naming it stands in for it', once(HOME, '  // hive.releaseLock() used to be called here')],
-  ]) assert.equal(verdict(mutated), 'red', `the pin must refuse this on its own: ${member}`);
+  for (const [member, mutated, expected] of [
+    ['quit: the call is deleted', once(QUIT, ''), 'red:call'],
+    ['quit: a comment naming it stands in for it', once(QUIT, '  // hive.releaseLock() used to be called here'), 'red:call'],
+    ['changeHome: the call is deleted', once(HOME, ''), 'red:call'],
+    ['changeHome: a comment naming it stands in for it', once(HOME, '  // hive.releaseLock() used to be called here'), 'red:call'],
+    // t-760: only the second assertion can see these two. Without them the split would be untested: property 2 would be
+    // a line nobody ever made fail, and a guard never proved to fire is not a guard.
+    ['quit: the call is there but its try/catch is gone', once(QUIT, '  hive.releaseLock();'), 'red:guarded'],
+    ['changeHome: the call is there but its try/catch is gone', once(HOME, '  hive.releaseLock();'), 'red:guarded'],
+  ]) assert.equal(verdict(mutated), expected, `the pin must refuse this on its own, and through the right property: ${member}`);
 });
 
 test('wiring: the legacy cfg dir is read-only and test-overridable, never the fork\'s own identity', () => {
