@@ -1,4 +1,5 @@
-- **Codex accounts can be added and removed from Settings.**
-- **A removed Codex account goes to a trash folder, not away.**
-- **The Command Center composer is no longer cut off.**
-- **The message feed and threads stop jumping while you read.**
+- **The app no longer freezes on startup.**
+- **A long commit no longer loses its lock.**
+- **Teams delivery survives a restart.**
+- **Git errors read in your language.**
+- **If you work in Pro, it opens in Pro.**

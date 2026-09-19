@@ -6,6 +6,90 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.652] — 2026-09-18
+
+**Español.** Todo lo que llegó desde la 0.4.651 (bde6185), 72 commits. Cómo actualizar otra
+instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **La app ya no se congela al arrancar.** Cada evento del enjambre (un mensaje, una edición de tareas,
+  registrar un agente, capturar una sesión) hacía `git add -A` + commit **en el hilo principal**, con un
+  corte a los 8 segundos. Un archivo grande sin seguimiento no entra en 8 segundos: git moría, no se
+  guardaba nada y el siguiente intento empezaba de cero — 68 intentos, la app bloqueada el 88 % de 14
+  minutos. Ahora el commit corre **fuera del hilo principal**, de a uno por vez, juntando los pedidos
+  seguidos en un solo commit, y **ya no se lo mata por un reloj corto**: sólo un vigía de 5 minutos
+  acota un cuelgue real, y después espera cada vez más antes de reintentar. Medido en reproducción: de
+  41 segundos por escritura a 8 milisegundos.
+- **Un commit largo ya no pierde su candado.** El archivo `index.lock` de un git que está trabajando no
+  se borra más por ser "viejo": antes de sacarlo se comprueba que no haya ningún git vivo en el
+  repositorio, y el umbral pasó a ser mayor que el vigía. Cuando no se puede comprobar, queda escrito en
+  el registro que la decisión se tomó sólo por la edad.
+- **Equipos (Teams).** La entrega entre equipos ahora sobrevive a un reinicio: los envíos se guardan en
+  disco, se reanudan ordenados y los temporales a medio escribir se recuperan en vez de perderse. Los
+  mensajes viajan con un sobre firmado y contrato de contenido, la entrada pasa por una tubería con
+  guardas, y una extensión de ruteo que falle ya no puede arrastrar al núcleo. Además: los equipos ya
+  emparejados no vuelven a aparecer como candidatos, un conflicto de identidad fijada se muestra en vez
+  de resolverse en silencio, las conexiones vivas se cierran al apagar, y Equipos sigue visible y
+  sincronizado en modo enfoque.
+- **La barra lateral dice lo que hace.** MEMORIA pasa a tener un solo ítem, *memoria y grafo*, que abre
+  las dos vistas. En PISO el ítem se llama *Equipo*. La consola de trabajadores se mudó a *Bandeja de
+  entrada*, y *EQUIPO* pasó a ser la página de Equipos.
+- **Si trabajás en Pro, abre en Pro.** La vista que se guarda al cerrar vuelve a ser la que estabas
+  usando. Sólo cuenta como "onboarding terminado" el valor verdadero: un valor presente pero falso ya no
+  se toma por completo.
+- **Los errores de git se leen en tu idioma.** La app lee a git en inglés a propósito, para que una
+  traducción no le cambie las palabras abajo mientras los interpreta; y lo que llega a la pantalla se
+  traduce en la app. El texto que git escribe por su cuenta **no** se traduce: se muestra enmarcado en
+  una frase en tu idioma, con las palabras de git tal cual, para que sigan sirviendo en un reporte.
+- **teamlink:** los paquetes revisados quedan en cuarentena antes de una corrida aislada, los candidatos
+  inseguros se rechazan antes de la revisión, y las transferencias se guardan por pedazos de tamaño
+  acotado, con limpieza de los corruptos y los vencidos.
+- **Andamiaje de pruebas:** las citas a código por nombre de símbolo se resuelven dentro de la clase y no
+  del archivo; se revisaron las citas de todo `src/`; una prueba que no corre en Linux ahora queda
+  registrada como salteada en vez de salir en silencio; y varias pruebas dejaron de aceptar como
+  evidencia una aserción que nunca se ejecutó.
+- **Pendiente, declarado:** **nada de esto se probó todavía en la app real.** El arreglo del
+  congelamiento está medido con pruebas y con una reproducción del incidente, no abriendo la app; lo
+  mismo vale para "abre en Pro", para los errores de git traducidos en pantalla, para todo lo de Equipos
+  y para la cuarentena de teamlink. Se mide en el piso recién cuando esta versión esté instalada.
+
+**English.** Everything that landed since 0.4.651 (bde6185), 72 commits. How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **The app no longer freezes on startup.** Every hive event (a message, a tasks edit, registering an
+  agent, capturing a session) ran `git add -A` + commit **on the main thread**, killed at 8 seconds. A
+  large untracked file does not fit in 8 seconds: git was killed, nothing was saved, and the next
+  attempt started over — 68 attempts, the app blocked 88 % of 14 minutes. The commit now runs **off the
+  main thread**, one at a time, coalescing a burst of requests into a single commit, and **is never
+  killed on a short timer**: only a 5-minute watchdog bounds a true hang, followed by a growing wait
+  before retrying. Measured on a replay: 41 seconds per write down to 8 milliseconds.
+- **A long commit no longer loses its lock.** A working git's `index.lock` is no longer removed for
+  being "old": before removing it, the repository is checked for a live git, and the threshold is now
+  longer than the watchdog. Where that cannot be checked, the log says the decision rested on age alone.
+- **Teams.** Delivery between teams now survives a restart: sends are stored on disk, resumed in order,
+  and half-written temporaries are recovered instead of lost. Messages carry a signed envelope and a
+  payload contract, inbound traffic goes through a guarded pipeline, and a failing routing extension can
+  no longer take the core with it. Also: already-paired teams stop showing up as candidates, a pinned
+  identity conflict is surfaced rather than silently resolved, live connections are torn down on stop,
+  and Teams stays visible and in sync in focus mode.
+- **The sidebar says what it does.** MEMORIA now holds a single item, *memoria y grafo*, that opens both
+  views. On PISO the item reads *Equipo*. The workers console moved to *Bandeja de entrada*, and
+  *EQUIPO* became the Teams page.
+- **If you work in Pro, it opens in Pro.** The view saved on close is the one you were using again. Only
+  a true value counts as "onboarding complete": a present-but-falsy value is no longer taken for done.
+- **Git errors read in your language.** The app reads git in English on purpose, so a translation cannot
+  change the words underneath while it parses them; what reaches the screen is translated in the app.
+  Text git writes itself is **not** translated: it is framed inside a sentence in your language with
+  git's own words verbatim, so they stay usable in a bug report.
+- **teamlink:** reviewed packages are quarantined before an isolated run, unsafe candidates are refused
+  before review, and transfers are stored as bounded chunks, with corrupt and expired ones cleaned up.
+- **Test harness:** by-symbol citations now resolve within the class instead of the file; every citation
+  in `src/` was re-anchored; a test that does not run on Linux is now a registered skip instead of a
+  silent exit; and several tests stopped accepting an assertion that never executed as evidence.
+- **Pending, declared:** **none of this has been tried in the real app yet.** The freeze fix is measured
+  with tests and a replay of the incident, not by opening the app; the same holds for "opens in Pro", for
+  the translated git errors on screen, for all of the Teams work, and for teamlink's quarantine. It is
+  measured on the floor only once this version is installed.
+
 ## [0.4.651] — 2026-09-17
 
 **Español.** Todo lo que llegó desde la 0.4.650 (f19ff4b), 19 commits. Cómo actualizar otra
