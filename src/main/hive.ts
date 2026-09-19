@@ -560,24 +560,44 @@ export function procStartTime(pid: number): string | null {
  *  live git of ours (Oscar measured index.lock during a 191 MiB add: mtime never advanced, size 0, no pid inside).
  *  ONE FILE PER PID: a single shared file was overwritten by our own next child (the failed `add` right after a restart),
  *  which erased the orphan's trace and let the second attempt delete a live lock. */
-export interface GitTrace { pid: number; start: string | null; at: number; arg: string }
+/** `unreadable`: the file exists but does not parse (t-739 H2). It is NOT dropped: that made a live git invisible and left
+ *  the file forever. The pid still comes from the file NAME, and `at` falls back to the file's mtime. */
+export interface GitTrace { pid: number; start: string | null; at: number; arg: string; unreadable?: true }
 const GIT_TRACE_RE = /^hive-git-child\.(\d+)\.json$/;
 const gitTraceFile = (root: string, pid: number): string => join(root, '.git', `hive-git-child.${pid}.json`);
 export function readGitTraces(root: string): GitTrace[] {
   const out: GitTrace[] = [];
   try {
     for (const name of readdirSync(join(root, '.git'))) {
-      if (!GIT_TRACE_RE.test(name)) continue;
+      const m = GIT_TRACE_RE.exec(name);
+      if (!m) continue;
+      const file = join(root, '.git', name);
       try {
-        const t = JSON.parse(readFileSync(join(root, '.git', name), 'utf8')) as GitTrace;
-        if (typeof t.pid === 'number') out.push(t);
-      } catch { /* half-written or gone: ignore */ }
+        const t = JSON.parse(readFileSync(file, 'utf8')) as GitTrace;
+        if (typeof t.pid === 'number' && typeof t.at === 'number') { out.push(t); continue; }
+      } catch { /* does not parse: fall through */ }
+      try { out.push({ pid: Number(m[1]), start: null, at: statSync(file).mtimeMs, arg: '', unreadable: true }); } catch { /* gone */ }
     }
   } catch { /* no .git */ }
   return out;
 }
+/** Written to a temp name and renamed into place (t-739 H2): a reader sees the whole trace or none, never a cut one.
+ *  The temp name does not match GIT_TRACE_RE, so a crash between the two steps leaves nothing a reader would trust. */
 export function writeGitTrace(root: string, pid: number, arg: string): void {
-  try { if (existsSync(join(root, '.git'))) writeFileSync(gitTraceFile(root, pid), JSON.stringify({ pid, start: procStartTime(pid), at: Date.now(), arg })); } catch { /* best-effort */ }
+  try {
+    if (!existsSync(join(root, '.git'))) return;
+    const file = gitTraceFile(root, pid);
+    writeFileSync(`${file}.tmp`, JSON.stringify({ pid, start: procStartTime(pid), at: Date.now(), arg }));
+    renameSync(`${file}.tmp`, file);
+  } catch { /* best-effort */ }
+}
+/** Boot time in ms since the epoch (`btime` in /proc/stat), or null where there is no /proc. Linux only. */
+export function bootTimeMs(): number | null {
+  if (process.platform !== 'linux') return null;
+  try {
+    const m = /^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'));
+    return m ? Number(m[1]) * 1000 : null;
+  } catch { return null; }
 }
 export function clearGitTrace(root: string, pid: number): void {
   try { rmSync(gitTraceFile(root, pid), { force: true }); } catch { /* best-effort */ }
@@ -585,10 +605,19 @@ export function clearGitTrace(root: string, pid: number): void {
 /** true = the traced git is alive; false = it ended, or its pid now belongs to another process; null = this platform cannot
  *  tell (no /proc): the caller must SAY so and fall back to age, not guess. */
 export function traceGitAlive(t: GitTrace): boolean | null {
-  if (process.platform !== 'linux' || t.start === null) return null;
+  if (process.platform !== 'linux') return null;
+  // t-739 H3: start time is in ticks SINCE BOOT, so a trace that survived a reboot can match a new process with the same pid
+  // and the same tick. A trace written before this boot names a process that no longer exists, whatever /proc says now.
+  const boot = bootTimeMs();
+  if (boot !== null && t.at < boot) return false;
+  const isGit = (): boolean => { try { return readFileSync(`/proc/${t.pid}/comm`, 'utf8').trim() === 'git'; } catch { return false; } };
+  // t-739 H2: an unreadable trace has no start time to check. Do not know != not alive: while its pid is a live git, keep
+  // treating it as ours (the lock waits); once the pid is gone or is not git, it is dead and the caller removes it.
+  if (t.unreadable) return isGit();
+  if (t.start === null) return null;
   const now = procStartTime(t.pid);
   if (now === null || now !== t.start) return false;
-  try { return readFileSync(`/proc/${t.pid}/comm`, 'utf8').trim() === 'git'; } catch { return false; }
+  return isGit();
 }
 /** Is a git of ours alive in this repo: one this process started, or one a previous process left running (its trace)?
  *  A trace whose process is gone (or whose pid now belongs to another process) is deleted here, so traces do not pile up. */
@@ -607,12 +636,16 @@ export function ownGitAlive(root: string): boolean {
  *  rule falls back to age alone. A lock's mtime does not advance while git works, so age cannot tell "long commit" from "abandoned". */
 export function hasLiveGitIn(root: string): boolean {
   if (process.platform !== 'linux') return false;
+  // t-739 H1: /proc/<pid>/cwd is always canonical; `root` need not be (a HOME reached through a symlink, a moved hive).
+  // Compared raw, the same live git was seen by the real path and missed by the link, silently. Canonicalise both.
+  let want: string;
+  try { want = realpathSync(root); } catch { want = root; }
   try {
     for (const pid of readdirSync('/proc')) {
       if (!/^\d+$/.test(pid)) continue;
       try {
         if (readFileSync(`/proc/${pid}/comm`, 'utf8').trim() !== 'git') continue;
-        if (readlinkSync(`/proc/${pid}/cwd`) === root) return true;
+        if (realpathSync(readlinkSync(`/proc/${pid}/cwd`)) === want) return true;
       } catch { /* the process ended, or is not ours to read */ }
     }
   } catch { /* no /proc */ }

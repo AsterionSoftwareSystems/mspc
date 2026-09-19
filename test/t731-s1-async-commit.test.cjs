@@ -279,12 +279,12 @@ test('t-731 S1: a trace names a process by pid AND start time: a reused pid, a w
   const orphan = orphanGit(dir);
   await new Promise((r) => setTimeout(r, 300));
   const start = HIVE.procStartTime(orphan.pid);
-  assert.equal(HIVE.traceGitAlive({ pid: orphan.pid, start, at: 0, arg: 'add' }), true, 'right pid and right start time, and it is git');
-  assert.equal(HIVE.traceGitAlive({ pid: orphan.pid, start: '1', at: 0, arg: 'add' }), false, 'the pid exists but this is not the process that was traced (pid reuse)');
-  assert.equal(HIVE.traceGitAlive({ pid: process.pid, start: HIVE.procStartTime(process.pid), at: 0, arg: 'add' }), false, 'a live process that is not git');
+  assert.equal(HIVE.traceGitAlive({ pid: orphan.pid, start, at: Date.now(), arg: 'add' }), true, 'right pid and right start time, and it is git');
+  assert.equal(HIVE.traceGitAlive({ pid: orphan.pid, start: '1', at: Date.now(), arg: 'add' }), false, 'the pid exists but this is not the process that was traced (pid reuse)');
+  assert.equal(HIVE.traceGitAlive({ pid: process.pid, start: HIVE.procStartTime(process.pid), at: Date.now(), arg: 'add' }), false, 'a live process that is not git');
   orphan.kill('SIGKILL');
   await gone(orphan);
-  assert.equal(HIVE.traceGitAlive({ pid: orphan.pid, start, at: 0, arg: 'add' }), false, 'dead');
+  assert.equal(HIVE.traceGitAlive({ pid: orphan.pid, start, at: Date.now(), arg: 'add' }), false, 'dead');
 });
 
 test('t-731 S1: without /proc the trace cannot be verified and says so (null), so the caller falls back to lock age instead of guessing', () => {
