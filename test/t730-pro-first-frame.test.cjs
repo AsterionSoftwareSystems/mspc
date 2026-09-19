@@ -89,6 +89,16 @@ function reportsOnboarding(arg) {
   try {
     return evalWith({ onboardingComplete: true }) === true
       && evalWith({ onboardingComplete: false }) !== true
+      // Present but falsy WITHOUT being `false`. The first version of this table
+      // asked only about true / false / missing-field / missing-config, so a
+      // two-clause spelling could satisfy all four and still report true for a
+      // value that is not a completed onboarding. Nothing produces these today —
+      // the field is a boolean — which is exactly why the table has to say so:
+      // the guarantee is about what the ARGUMENT does, not about what the field
+      // currently happens to hold.
+      && evalWith({ onboardingComplete: 0 }) !== true
+      && evalWith({ onboardingComplete: '' }) !== true
+      && evalWith({ onboardingComplete: null }) !== true
       && evalWith({}) !== true
       && evalWith(undefined) !== true;
   } catch {
@@ -319,7 +329,12 @@ test('t733: an EQUIVALENT rewrite of the caller stays green, a LITERAL does not'
     'config?.onboardingComplete || true',
     'config?.onboardingComplete ?? true',
     'config?.onboardingComplete !== false',
-    '!config?.onboardingComplete'
+    '!config?.onboardingComplete',
+    // Two-clause spellings that satisfy the true/false/missing rows and still
+    // report true for a present-but-falsy value. These are the reason the three
+    // rows above exist; without them both of these pass.
+    'config?.onboardingComplete !== false && config?.onboardingComplete !== undefined',
+    'config?.onboardingComplete == null ? false : config?.onboardingComplete !== false'
   ]) assert.equal(accepts(arg), false, `a caller that does not report the fact was accepted: ${arg}`);
 
   // And the safe side of "cannot evaluate": an argument reaching for something
