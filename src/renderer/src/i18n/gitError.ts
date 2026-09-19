@@ -44,6 +44,7 @@ export type GitErrorCode =
   | 'heldByWorktree'
   | 'gitExited'
   | 'gitMissing'
+  | 'repoGone'
   | 'empty'
   | 'fromGit';
 
@@ -66,6 +67,7 @@ export function classifyGitError(raw: unknown): GitErrorClass {
   if (typeof raw !== 'string' || raw.trim() === '') return { code: 'empty', params: {} };
   const s = raw.trim();
 
+  if (s === 'the repository folder no longer exists') return { code: 'repoGone', params: {} };
   if (s === 'git is not installed, or not on PATH') return { code: 'gitMissing', params: {} };
   if (s === 'invalid revision') return { code: 'invalidRevision', params: {} };
   if (s === 'path escapes repository root') return { code: 'pathEscapes', params: {} };

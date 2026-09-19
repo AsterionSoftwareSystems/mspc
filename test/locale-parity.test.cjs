@@ -311,7 +311,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // screen as Node's own `spawn git ENOENT`, which names no action and is Node's wording
   // to change at will. git.ts now composes that case itself, which makes it ours to
   // translate — and puts it under the t-737 literal pin. +1, existing section.
-  assert.equal(EN_KEYS.length, 2635, 'the key count is pinned so a silent gain or loss is visible');
+  // 2635 -> 2636 (t-743, Kelly): gitError.repoGone. spawn reports the SAME ENOENT whether git is
+  // missing or `cwd` is gone, so t-740's single message told people to reinstall a git they had
+  // when their repo folder had simply been deleted or unmounted. +1, existing section.
+  assert.equal(EN_KEYS.length, 2636, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

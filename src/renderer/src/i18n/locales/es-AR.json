@@ -1891,6 +1891,7 @@
     "heldByWorktree": "'{{ref}}' ya está en uso en otro worktree: {{path}}",
     "gitExited": "git terminó con código {{code}}.",
     "gitMissing": "git no está instalado, o no está en el PATH.",
+    "repoGone": "La carpeta del repositorio ya no existe.",
     "empty": "El comando de git falló sin dar ningún mensaje.",
     "fromGit": "Git rechazó la operación: {{detail}}"
   },

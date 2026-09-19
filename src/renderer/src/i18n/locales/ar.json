@@ -1891,6 +1891,7 @@
     "heldByWorktree": "'{{ref}}' مسحوب في شجرة عمل أخرى: {{path}}",
     "gitExited": "انتهى git بالرمز {{code}}.",
     "gitMissing": "git غير مُثبَّت، أو غير موجود في PATH.",
+    "repoGone": "مجلد المستودع لم يعد موجودًا.",
     "empty": "فشل أمر git دون أي رسالة.",
     "fromGit": "رفض git هذه العملية: {{detail}}"
   },

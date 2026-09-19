@@ -92,6 +92,11 @@ const LITERALS = [
     samples: ['git is not installed, or not on PATH'],
     code: 'gitMissing',
   },
+  {
+    src: 'the repository folder no longer exists',
+    samples: ['the repository folder no longer exists'],
+    code: 'repoGone',
+  },
 ];
 
 /** Pull every quoted literal off any line of git.ts that composes an `error:`. */
@@ -99,7 +104,17 @@ function literalsInGitTs() {
   const out = new Set();
   const src = fs.readFileSync(GIT_TS, 'utf8');
   for (const line of src.split('\n')) {
-    if (!/\berror:/.test(line)) continue;
+    // `error:` catches the messages composed inline at the return site. The bare
+    // `return '…'` form catches the ones lifted into a helper, which t-743 did to
+    // enoentMessage — without this the table's entries would look stale the
+    // moment a message moved, and the pin would report drift where there is none
+    // while quietly no longer guarding those two strings. git.ts has no other
+    // bare string return, so this widens the net without adding noise.
+    // Not anchored to the line start: the first spelling tried was `^\\s*return '`,
+    // which misses `if (!existsSync(cwd)) return '…'` — a guard and its message on
+    // one line. The table demands exact coverage, so the under-match surfaced as a
+    // red rather than as two strings quietly dropping out of the pin.
+    if (!/\berror:/.test(line) && !/\breturn '/.test(line)) continue;
     for (const m of line.matchAll(/'((?:[^'\\]|\\.)*)'/g)) {
       // Skip the single-quoted `'error' in st` style guards and other short keys.
       if (m[1].includes(' ')) out.add(m[1]);

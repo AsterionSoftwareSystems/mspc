@@ -1,6 +1,27 @@
 import { spawn } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { safeJoin } from './fs';
+
+/**
+ * t-743: ENOENT from spawn does not say WHICH path was not found.
+ *
+ * `spawn('git', …)` reports `ENOENT` both when the git binary is missing and
+ * when `cwd` does not exist, and the error is byte-identical in the two cases
+ * — `spawn git ENOENT`, same code, same message (Oscar measured it; reproduced
+ * here before this was written). t-740 read that error as one cause and told
+ * everyone git was not installed. For the far likelier case — a repository
+ * folder deleted, renamed, or on an unmounted drive — that is a confident,
+ * wrong answer that sends the user off to reinstall a git they already have.
+ *
+ * The one thing that distinguishes them is whether `cwd` is still there, so
+ * ask. Checked only on this branch: it costs a stat on a path we already
+ * failed to use, and never runs on a healthy call.
+ */
+export function enoentMessage(cwd: string): string {
+  if (!existsSync(cwd)) return 'the repository folder no longer exists';
+  return 'git is not installed, or not on PATH';
+}
 
 /** Run git in `cwd` with `args`. Returns stdout text or an error. */
 function runGit(cwd: string, args: string[], timeoutMs = 8000): Promise<{
@@ -27,7 +48,7 @@ function runGit(cwd: string, args: string[], timeoutMs = 8000): Promise<{
       // likes. Compose our own instead: it is then a message we own, which is
       // what makes it translatable and what puts it under the t-737 pin.
       const code = (e as NodeJS.ErrnoException).code;
-      resolve({ ok: false, error: code === 'ENOENT' ? 'git is not installed, or not on PATH' : e.message });
+      resolve({ ok: false, error: code === 'ENOENT' ? enoentMessage(cwd) : e.message });
     });
     proc.on('close', code => {
       clearTimeout(timer);
