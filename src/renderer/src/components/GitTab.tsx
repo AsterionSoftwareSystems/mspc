@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { whenVisible } from '@/hooks/whenVisible';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { translateGitError } from '../i18n/gitError';
 import { CommitGraph } from './git/CommitGraph';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
@@ -69,11 +70,11 @@ export function GitTab({ cwd }: GitTabProps) {
         window.cth.gitBranches(cwd),
         window.cth.gitAheadBehind(cwd)
       ]);
-      if ('error' in b) setError(b.error);
+      if ('error' in b) setError(translateGitError(b.error, t));
       else { setBranch(b.current); setDetached(b.detached); }
-      if ('error' in s) setError(prev => prev ?? s.error); else setStatus(s);
-      if (Array.isArray(l)) setLog(l); else if ('error' in l) setError(prev => prev ?? l.error);
-      if ('error' in br) setError(prev => prev ?? br.error); else setBranches({ local: br.local, remote: br.remote });
+      if ('error' in s) setError(prev => prev ?? translateGitError(s.error, t)); else setStatus(s);
+      if (Array.isArray(l)) setLog(l); else if ('error' in l) setError(prev => prev ?? translateGitError(l.error, t));
+      if ('error' in br) setError(prev => prev ?? translateGitError(br.error, t)); else setBranches({ local: br.local, remote: br.remote });
       if ('error' in ab) { /* keep defaults */ } else { setAhead(ab.ahead); setBehind(ab.behind); setUpstream(ab.upstream); }
     } finally {
       setLoading(false);

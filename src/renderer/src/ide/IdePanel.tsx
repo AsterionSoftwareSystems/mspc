@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { translateGitError } from '../i18n/gitError';
 import { useStore, type Agent } from '@/store/store';
 import { FileTree } from '@/components/FileTree';
 import { Icon } from '@/components/Icon';
@@ -162,7 +163,7 @@ export function IdePanel() {
         ...p,
         [rel]: res.ok
           ? { content: res.content, original: res.content, status: 'ready', saveState: 'idle' }
-          : { content: '', original: '', status: 'error', error: res.error, saveState: 'idle' }
+          : { content: '', original: '', status: 'error', error: translateGitError(res.error, t), saveState: 'idle' }
       }));
     });
   }, [root]);
@@ -279,7 +280,7 @@ export function IdePanel() {
       setTimeout(() => setEditBuffers((p) => (p[rel] ? { ...p, [rel]: { ...p[rel], saveState: 'idle' } } : p)), 1200);
       void refreshStatus();
     } else {
-      setEditBuffers((p) => ({ ...p, [rel]: { ...p[rel], saveState: 'error', error: res.error } }));
+      setEditBuffers((p) => ({ ...p, [rel]: { ...p[rel], saveState: 'error', error: translateGitError(res.error, t) } }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root]);

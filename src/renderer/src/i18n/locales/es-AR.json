@@ -1881,6 +1881,18 @@
     "noDifferences": "sin diferencias",
     "commitAgo": "hace {{time}}"
   },
+  "gitError": {
+    "invalidRevision": "Revisión inválida.",
+    "pathEscapes": "Esa ruta queda afuera del repositorio.",
+    "fileTooLarge": "El archivo es muy grande para mostrar el diff (más de 2 MB).",
+    "fileTooLargeMb": "El archivo es muy grande para mostrar el diff ({{mb}} MB).",
+    "cleanTreeUnverifiable": "No se pudo verificar si el árbol de trabajo está limpio: {{detail}}",
+    "dirtyTree": "Cambios sin commitear en el árbol de trabajo: {{count}}. Hacé commit o stash antes.",
+    "heldByWorktree": "'{{ref}}' ya está en uso en otro worktree: {{path}}",
+    "gitExited": "git terminó con código {{code}}.",
+    "empty": "El comando de git falló sin dar ningún mensaje.",
+    "fromGit": "Git rechazó la operación: {{detail}}"
+  },
   "imagePreview": {
     "fitTitle": "Achicar la imagen para que entre en el panel",
     "oneToOneTitle": "Mostrar cada píxel a 1:1 (scrolleá para moverte)",

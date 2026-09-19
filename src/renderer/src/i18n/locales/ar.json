@@ -1881,6 +1881,18 @@
     "noDifferences": "لا فروقات",
     "commitAgo": "منذ {{time}}"
   },
+  "gitError": {
+    "invalidRevision": "مُعرّف مراجعة غير صالح.",
+    "pathEscapes": "هذا المسار خارج المستودع.",
+    "fileTooLarge": "الملف أكبر من أن تُعرض فروقه (أكثر من 2 ميغابايت).",
+    "fileTooLargeMb": "الملف أكبر من أن تُعرض فروقه ({{mb}} ميغابايت).",
+    "cleanTreeUnverifiable": "تعذّر التحقق مما إذا كانت شجرة العمل نظيفة: {{detail}}",
+    "dirtyTree": "تغييرات غير مُودَعة في شجرة العمل: {{count}}. أودِعها أو احفظها مؤقتًا أولًا.",
+    "heldByWorktree": "'{{ref}}' مسحوب في شجرة عمل أخرى: {{path}}",
+    "gitExited": "انتهى git بالرمز {{code}}.",
+    "empty": "فشل أمر git دون أي رسالة.",
+    "fromGit": "رفض git هذه العملية: {{detail}}"
+  },
   "imagePreview": {
     "fitTitle": "تصغير الصورة لتناسب اللوحة",
     "oneToOneTitle": "عرض كل بكسل بمقياس 1:1 (مرّر للتنقّل)",
