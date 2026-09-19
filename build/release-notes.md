@@ -1,5 +1,5 @@
-- **The app no longer freezes on startup.**
-- **A long commit no longer loses its lock.**
-- **Teams delivery survives a restart.**
-- **Git errors read in your language.**
-- **If you work in Pro, it opens in Pro.**
+- **Startup no longer freezes while it reads transcripts.**
+- **Usage numbers arrive a few seconds after startup.**
+- **Kimi and Codex agents no longer show Claude's usage.**
+- **A Codex that fails to start says so instead of vanishing.**
+- **A moved repo folder is no longer blamed on git.**

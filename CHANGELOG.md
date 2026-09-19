@@ -6,6 +6,74 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.653] — 2026-09-19
+
+**Español.** Todo lo que llegó desde la 0.4.652 (6e1f58f), 13 commits. Cómo actualizar otra
+instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **El arranque ya no se congela leyendo tus transcripciones.** Para dibujar las barras de uso, la app
+  leía y parseaba cada transcripción **en el hilo principal**, entera y de nuevo en cada arranque: 24
+  segundos de trabajo sincrónico, la llamada más larga de 13 segundos, con la ventana quieta todo ese
+  rato. Ahora cada archivo se parsea **una sola vez** y se reparte por sesión; el trabajo pasó a segundo
+  plano en rebanadas acotadas, que dejan respirar al hilo principal entre una y otra; y lo ya leído se
+  guarda en un caché que sobrevive al reinicio, validado por tamaño, fecha y una huella del contenido,
+  así que un arranque en tibio no vuelve a abrir nada. Medido con transcripciones reales: de 24,1
+  segundos de bloqueo a 0,15, y el retraso máximo del bucle de 24,1 segundos a 0,1.
+- **Los agentes Kimi y Codex ya no muestran el uso de Claude.** Cuando no había número propio, se
+  mostraba el de Claude como respaldo; para esos motores eso era un número ajeno, no una estimación.
+- **Un Codex que no llega a arrancar ya no se archiva solo en cada arranque.** Tres agentes Codex se
+  archivaban a los 99 segundos de cada inicio, y volvían a hacerlo al siguiente: el aviso encolado que
+  los mataba nunca se daba por entregado, así que volvía idéntico para siempre. Ahora el intento fallido
+  se cuenta **en el mensaje** y se persiste, de modo que el mensaje se descarta tras tres fallos aunque
+  cada uno mate al agente y reinicie la app; y una terminal que muere dentro de los cinco minutos de
+  haber nacido se trata como **arranque fallido**: queda desconectada y con la causa escrita en su
+  tarjeta, en vez de archivarse como si alguien la hubiera cerrado.
+- **"No hay git" ya no se le echa a una carpeta que se movió.** El mismo error del sistema aparece
+  cuando falta git y cuando el repositorio fue borrado o desmontado; se decía siempre lo primero, y
+  mandaba a reinstalar un git que estaba puesto.
+- **El CHANGELOG vuelve a viajar en el paquete**, en todas las plataformas y no sólo en algunas.
+- **Andamiaje de pruebas:** varias guardas dejaron de leer el código como texto y pasan a leerlo por su
+  árbol de sintaxis, y la lista de guardas que miran todo el repositorio ahora se mide desde el código
+  en vez de recordarse de memoria.
+- **Pendiente, declarado:** **nada de esto se probó todavía en la app real.** Las mediciones del arranque
+  son una reproducción contra transcripciones reales, no la app abierta; lo del Codex está probado
+  simulando la muerte de la terminal a mitad de escritura, no con un Codex real muriéndose. Y un costo
+  que conviene saber: **la primera vez que abras esta versión el caché está vacío, así que las barras de
+  uso dicen "sin datos" unos 40 segundos y después se llenan de golpe**; en esa ventana los topes de
+  tokens de esos agentes no se evalúan.
+
+**English.** Everything that landed since 0.4.652 (6e1f58f), 13 commits. How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Startup no longer freezes while it reads your transcripts.** To draw the usage bars the app read and
+  parsed every transcript **on the main thread**, in full, again on every launch: 24 seconds of
+  synchronous work, the longest single call 13 seconds, the window still throughout. Each file is now
+  parsed **once** and bucketed by session; the work moved to the background in bounded slices that let
+  the main thread breathe between them; and what has been read is kept in a cache that survives a
+  restart, validated by size, timestamp and a fingerprint of the contents, so a warm start opens nothing
+  at all. Measured against real transcripts: 24.1 seconds of blocking down to 0.15, and peak loop lag
+  from 24.1 seconds to 0.1.
+- **Kimi and Codex agents no longer show Claude's usage.** With no number of their own they fell back to
+  Claude's; for those engines that was somebody else's number, not an estimate.
+- **A Codex that fails to start is no longer archived on every launch.** Three Codex agents archived
+  themselves 99 seconds into every launch and did it again on the next one: the queued nudge that killed
+  them was never acknowledged, so it came back identical forever. A failed write is now counted **on the
+  message** and persisted, so it is dropped after three failures even though each one kills the agent and
+  restarts the app; and a terminal that dies within five minutes of its spawn is treated as a **failed
+  start** — left disconnected with the cause on its card, instead of archived as though someone had
+  closed it.
+- **"No git" is no longer blamed for a folder that moved.** The same system error appears when git is
+  missing and when the repository has been deleted or unmounted; it always claimed the first, and sent
+  people to reinstall a git they already had.
+- **The CHANGELOG ships in the package again**, on every platform rather than only some.
+- **Test harness:** several guards stopped reading code as text and now read its syntax tree, and the
+  list of guards that scan the whole repository is measured from the source instead of remembered.
+- **Pending, declared:** **none of this has been tried in the real app yet.** The startup numbers are a
+  replay against real transcripts, not the app opened; the Codex work is tested by simulating the
+  terminal dying mid-write, not with a real Codex dying. And one cost worth knowing: **the first time you
+  open this version the cache is empty, so the usage bars read "no data" for about 40 seconds and then
+  fill at once**; in that window those agents' token caps are not evaluated.
+
 ## [0.4.652] — 2026-09-18
 
 **Español.** Todo lo que llegó desde la 0.4.651 (bde6185), 72 commits. Cómo actualizar otra

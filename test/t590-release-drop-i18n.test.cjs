@@ -46,8 +46,8 @@ test('the es-AR deck carries no English sentence from the original', () => {
   const es = new Set(texts(drop.DEFAULT_DROP_HTML_ES_AR));
   // Runs that are the same in both languages on purpose: the product name,
   // numbers, and product/technical names es-AR keeps (Slack, Webhooks, Windows, …).
-  const SAME = new Set(['&larr;', '&rarr;', '0.4.652', '2', '6', '32', 'Bus', 'Michael',
-    'Michael Scott Paper Company']); // t-677: the 0.4.650 deck (cover number 0.4.652, t-734). Rebuilt, not widened: the
+  const SAME = new Set(['&larr;', '&rarr;', '0.4.653', '2', '6', '32', 'Bus', 'Michael',
+    'Michael Scott Paper Company']); // t-677: the 0.4.650 deck (cover number 0.4.653, t-754). Rebuilt, not widened: the
   // product name, the version, the three stat numbers, a person's name, and 'Bus' (the same
   // word in Spanish, and no competing UI translation exists). Nothing else.
   // 'Teams' is deliberately NOT here: the feature's LABEL is translated (es-AR teams.navTitle =
