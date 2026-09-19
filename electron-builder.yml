@@ -70,10 +70,16 @@ directories:
 files:
   - out/**
   - package.json
-  # v0.3.4: shipped so the voice get_app_info tool can read release notes.
-  - CHANGELOG.md
   - "!**/*.{md,map,ts,tsx}"
   - "!**/{.eslintrc,.prettierrc,tsconfig*.json,electron.vite.config.*}"
+  # v0.3.4: shipped so the voice get_app_info tool can read release notes.
+  # t-742: this MUST stay after the `!**/*.md` exclusion above. The last pattern
+  # that matches a file wins, so while it sat before that line it was listed and
+  # then thrown straight back out — the app shipped without its changelog and
+  # get_app_info answered with an empty string, which reads exactly like a
+  # release that has no notes. Verified with electron-builder's own matcher,
+  # not by reading the docs; the test pins it the same way.
+  - CHANGELOG.md
 
 # Ship the standalone Slack reply helper as a plain file under the app's
 # resources dir (process.resourcesPath). It runs under `node`, NOT inside the
@@ -193,9 +199,12 @@ win:
   files:
     - out/**
     - package.json
-    - CHANGELOG.md
     - "!**/*.{md,map,ts,tsx}"
     - "!**/{.eslintrc,.prettierrc,tsconfig*.json,electron.vite.config.*}"
+    # t-742: after the exclusion, exactly as in the top-level list. A platform
+    # `files` REPLACES the top-level one for app content, so this copy is what
+    # actually decides whether the changelog ships on this platform.
+    - CHANGELOG.md
     - "!**/node_modules/better-sqlite3/prebuilds/{darwin-x64,darwin-arm64,linux-x64,linux-arm64,linuxmusl-x64,linuxmusl-arm64,win32-arm64}.node"
     - "!**/node_modules/node-pty/prebuilds/{darwin-x64,darwin-arm64,win32-arm64}{,/**/*}"
     - "!**/node_modules/node-pty/third_party/conpty/*/win10-arm64{,/**/*}"
@@ -230,9 +239,12 @@ linux:
   files:
     - out/**
     - package.json
-    - CHANGELOG.md
     - "!**/*.{md,map,ts,tsx}"
     - "!**/{.eslintrc,.prettierrc,tsconfig*.json,electron.vite.config.*}"
+    # t-742: after the exclusion, exactly as in the top-level list. A platform
+    # `files` REPLACES the top-level one for app content, so this copy is what
+    # actually decides whether the changelog ships on this platform.
+    - CHANGELOG.md
     - "!**/node_modules/better-sqlite3/prebuilds/{win32,darwin,linuxmusl}-*.node"
     - "!**/node_modules/better-sqlite3/prebuilds/linux-arm64.node"
     - "!**/node_modules/node-pty/prebuilds/{win32,darwin}-*{,/**/*}"
