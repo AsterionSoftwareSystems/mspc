@@ -87,6 +87,11 @@ const LITERALS = [
     code: 'heldByWorktree',
   },
   { src: 'git exited ${code}', samples: ['git exited 128'], code: 'gitExited' },
+  {
+    src: 'git is not installed, or not on PATH',
+    samples: ['git is not installed, or not on PATH'],
+    code: 'gitMissing',
+  },
 ];
 
 /** Pull every quoted literal off any line of git.ts that composes an `error:`. */
@@ -249,7 +254,9 @@ test('t737: no screen renders a raw git error any more — all 11 sites go throu
     }
     wrapped += [...js.matchAll(/translateGitError\(/g)].length;
   }
-  assert.equal(wrapped, 11, 'the card counts 11 display sites; every one of them must be wrapped');
+  // 11 from t-737, +1 from t-740: `load` in GitPanes used to drop its two failures
+  // on the floor, so they were not on the card's list of sites that SHOW an error.
+  assert.equal(wrapped, 12, 'every display site must go through the one door');
 });
 
 test('t737 CONTROL: the raw-render check really does fire on the shape it is looking for', () => {
@@ -262,4 +269,96 @@ test('t737 CONTROL: the raw-render check really does fire on the shape it is loo
     /:\s*[A-Za-z_$][\w$]*\.error\s*[,}]/,
   ].filter((re) => re.test(before));
   assert.equal(fired.length, 4, 'every raw-render shape must be detectable, or the check above proves nothing');
+});
+
+/**
+ * t-740: git's own stderr must NEVER be classified as one of our messages.
+ *
+ * This is the rule the rest of the module leans on, and until now nothing
+ * enforced it directly: the anchoring control below uses sentences I wrote
+ * while thinking about the problem, which is exactly the wrong author for
+ * this particular corpus. Oscar's probe made the hole concrete — add one
+ * innocent-looking line mapping `not a git repository` to a code of ours and
+ * every test here stayed green, while the renderer quietly started
+ * mistranslating git.
+ *
+ * So the corpus is REAL. It runs git, in C locale, the way t-736 guarantees it,
+ * and takes whatever it says. Every line must land in `fromGit`. A frozen set
+ * runs alongside it so the assertion still means something in an environment
+ * where spawning git is not possible — the live half is the canary for a git
+ * that rephrases a message, the frozen half is the regression floor.
+ */
+const cp = require('node:child_process');
+const os = require('node:os');
+
+/** Real git, real failures, C locale, first line only (what the UI shows). */
+function liveCorpus() {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 't740-repo-'));
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 't740-bare-'));
+  const run = (cwd, ...args) => {
+    const r = cp.spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
+    return (r.stderr || '').trim().split('\n')[0];
+  };
+  try {
+    cp.spawnSync('git', ['init', '-q', '.'], { cwd: repo });
+    return [
+      run(bare, 'status'),
+      run(repo, 'switch', 'nope'),
+      run(repo, 'rev-parse', '--verify', 'nada'),
+      run(repo, 'checkout', 'inexistente'),
+      run(repo, 'merge', 'nope'),
+      run(repo, 'push', 'origin', 'main'),
+      run(repo, 'cat-file', '-p', 'deadbeef'),
+      run(repo, 'worktree', 'add', '/proc/nope', 'main'),
+    ].filter(Boolean);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(bare, { recursive: true, force: true });
+  }
+}
+
+/** Captured from real git. These must classify as git's words forever. */
+const FROZEN_STDERR = [
+  "fatal: not a git repository (or any of the parent directories): .git",
+  "fatal: invalid reference: nope",
+  "fatal: Needed a single revision",
+  "error: pathspec 'inexistente' did not match any file(s) known to git",
+  "fatal: 'origin' does not appear to be a git repository",
+  "fatal: Not a valid object name deadbeef",
+  "fatal: could not create work tree dir '/proc/nope': Permission denied",
+  "error: Your local changes to the following files would be overwritten by checkout:",
+  "fatal: The current branch main has no upstream branch.",
+  "hint: Updates were rejected because the remote contains work that you do not have locally.",
+];
+
+test('t740: every frozen line of real git stderr stays git\'s words, never one of ours', () => {
+  for (const line of FROZEN_STDERR) {
+    const c = classifyGitError(line);
+    assert.equal(c.code, 'fromGit', `git said ${JSON.stringify(line)} and we claimed it as ${c.code}`);
+    assert.equal(c.params.detail, line, 'the detail must survive verbatim');
+  }
+});
+
+test('t740: a LIVE git, in C locale, cannot produce a line we claim as our own', (t) => {
+  const probe = cp.spawnSync('git', ['--version'], { encoding: 'utf8' });
+  if (probe.error || probe.status !== 0) {
+    t.skip('no git on PATH — the frozen corpus above still holds the line');
+    return;
+  }
+  const corpus = liveCorpus();
+  assert.ok(corpus.length >= 6, `expected real stderr from git, got ${corpus.length} lines`);
+  const stolen = corpus.filter((s) => classifyGitError(s).code !== 'fromGit');
+  assert.deepEqual(stolen, [], 'these came from git itself and must be framed, not translated');
+});
+
+test("t740 CONTROL: the corpus really would catch someone translating git's stderr", () => {
+  // Oscar's M5, verbatim in shape: one innocent-looking rule that starts
+  // claiming git's words. It must be impossible for this to stay green.
+  const claimNotARepo = (s) =>
+    /not a git repository/i.test(s) ? { code: 'invalidRevision', params: {} } : classifyGitError(s);
+  const victims = FROZEN_STDERR.filter((s) => claimNotARepo(s).code !== 'fromGit');
+  assert.ok(
+    victims.length > 0,
+    'the corpus must contain at least one line that such a rule would steal, or it guards nothing'
+  );
 });

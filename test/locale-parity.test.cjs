@@ -307,7 +307,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // hardcoded English all along. These ten are that half, translated properly — plus `fromGit`,
   // the frame around git's own stderr, which stays verbatim because it is not our text to
   // translate (see src/renderer/src/i18n/gitError.ts). +10, in a section that did not exist.
-  assert.equal(EN_KEYS.length, 2634, 'the key count is pinned so a silent gain or loss is visible');
+  // 2634 -> 2635 (t-740, Kelly): gitError.gitMissing. A failed spawn used to reach the
+  // screen as Node's own `spawn git ENOENT`, which names no action and is Node's wording
+  // to change at will. git.ts now composes that case itself, which makes it ours to
+  // translate — and puts it under the t-737 literal pin. +1, existing section.
+  assert.equal(EN_KEYS.length, 2635, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

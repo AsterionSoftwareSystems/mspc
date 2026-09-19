@@ -79,8 +79,13 @@ export function HistoryPane({ gitRoot, onOpenRevDiff }: {
     ]);
     if (Array.isArray(log)) setCommits(log);
     if (!('error' in br)) setBranch(br.current);
+    // t-740: both failures used to vanish here — the history simply stayed
+    // empty and nothing said why, in any language. Show the first one that
+    // failed; `pick` clears the note, so a stale message has a way out.
+    const failed = !Array.isArray(log) ? log.error : 'error' in br ? br.error : null;
+    if (failed !== null) setNote(translateGitError(failed, t));
     setLoading(false);
-  }, [gitRoot]);
+  }, [gitRoot, t]);
 
   useEffect(() => { void load(page); }, [load, page]);
 

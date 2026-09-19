@@ -1890,6 +1890,7 @@
     "dirtyTree": "Cambios sin commitear en el árbol de trabajo: {{count}}. Hacé commit o stash antes.",
     "heldByWorktree": "'{{ref}}' ya está en uso en otro worktree: {{path}}",
     "gitExited": "git terminó con código {{code}}.",
+    "gitMissing": "git no está instalado, o no está en el PATH.",
     "empty": "El comando de git falló sin dar ningún mensaje.",
     "fromGit": "Git rechazó la operación: {{detail}}"
   },

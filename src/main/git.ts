@@ -21,7 +21,13 @@ function runGit(cwd: string, args: string[], timeoutMs = 8000): Promise<{
     proc.stderr.on('data', d => { stderr += d.toString(); });
     proc.on('error', e => {
       clearTimeout(timer);
-      resolve({ ok: false, error: e.message });
+      // t-740: ENOENT here is not git refusing a command — it is no git at all.
+      // Node's own wording for that is `spawn git ENOENT`, which tells a user
+      // nothing they can act on, and is Node's text to rephrase whenever it
+      // likes. Compose our own instead: it is then a message we own, which is
+      // what makes it translatable and what puts it under the t-737 pin.
+      const code = (e as NodeJS.ErrnoException).code;
+      resolve({ ok: false, error: code === 'ENOENT' ? 'git is not installed, or not on PATH' : e.message });
     });
     proc.on('close', code => {
       clearTimeout(timer);

@@ -1890,6 +1890,7 @@
     "dirtyTree": "工作区有未提交的更改：{{count}} 处。请先提交或暂存。",
     "heldByWorktree": "'{{ref}}' 已在另一个工作树中检出：{{path}}",
     "gitExited": "git 以代码 {{code}} 退出。",
+    "gitMissing": "git 未安装，或不在 PATH 中。",
     "empty": "git 命令失败，且没有返回任何信息。",
     "fromGit": "Git 拒绝了该操作：{{detail}}"
   },

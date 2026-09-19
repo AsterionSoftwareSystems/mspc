@@ -43,6 +43,7 @@ export type GitErrorCode =
   | 'dirtyTree'
   | 'heldByWorktree'
   | 'gitExited'
+  | 'gitMissing'
   | 'empty'
   | 'fromGit';
 
@@ -65,6 +66,7 @@ export function classifyGitError(raw: unknown): GitErrorClass {
   if (typeof raw !== 'string' || raw.trim() === '') return { code: 'empty', params: {} };
   const s = raw.trim();
 
+  if (s === 'git is not installed, or not on PATH') return { code: 'gitMissing', params: {} };
   if (s === 'invalid revision') return { code: 'invalidRevision', params: {} };
   if (s === 'path escapes repository root') return { code: 'pathEscapes', params: {} };
   if (s === 'file too large to diff (>2 MB)') return { code: 'fileTooLarge', params: {} };

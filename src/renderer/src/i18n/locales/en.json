@@ -1890,6 +1890,7 @@
     "dirtyTree": "Uncommitted changes in the working tree: {{count}}. Commit or stash first.",
     "heldByWorktree": "'{{ref}}' is checked out in another worktree: {{path}}",
     "gitExited": "git exited with code {{code}}.",
+    "gitMissing": "git is not installed, or not on PATH.",
     "empty": "The git command failed without a message.",
     "fromGit": "Git rejected the operation: {{detail}}"
   },
