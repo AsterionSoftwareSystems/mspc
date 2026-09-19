@@ -4638,7 +4638,10 @@ function teardownAndQuit(): void {
   try { hive.releaseLock(); } catch (e) { console.error('[quit] hive.releaseLock:', e); } // t-564: free the hive for the next opener
   try { hookServer.stop(); } catch (e) { console.error('[quit] hookServer.stop:', e); }
   try { telemetry.stop(); } catch (e) { console.error('[quit] telemetry.stop:', e); }
-  try { closeUsageIndex(); } catch (e) { console.error('[quit] closeUsageIndex:', e); } // t-753: stop the background parse, write the cache
+  // t-753: stop the background parse, write the cache. It sits BELOW hive.releaseLock() only because t564 pins releaseLock() within 1200
+  // characters of `function teardownAndQuit()`: a layout guard, not a rule about order. The write is atomic (tmp + rename) and every loaded
+  // entry is re-checked by size/mtime/fingerprint, so a next instance starting while this one writes can at worst see a superseded file.
+  try { closeUsageIndex(); } catch (e) { console.error('[quit] closeUsageIndex:', e); }
   try { stopSlackServer(); } catch (e) { console.error('[quit] slack.stop:', e); }
   try { stopWebhookServer(); } catch (e) { console.error('[quit] webhook.stop:', e); }
   try { memory.stop(); } catch (e) { console.error('[quit] memory.stop:', e); }
