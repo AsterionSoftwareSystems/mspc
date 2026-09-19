@@ -1,0 +1,174 @@
+'use strict';
+
+/**
+ * t-736: git.ts's runGit read git in whatever language the app inherited, and this floor's git speaks es_AR.
+ * checkoutRef recognises a branch held by another worktree by matching git's stderr against
+ * /already checked out|already used by worktree/ — and that works today only because git 2.43 has not translated
+ * that one string. Its neighbours already are ("fatal: referencia inválida: nope"), so the next git that translates
+ * it silently turns "'x' is checked out in another worktree: <path>" back into raw Spanish stderr. Same bug as
+ * t-731 S0's "nada para hacer commit", one module over (Kevin found it there; Oscar found it here).
+ *
+ * The fix is LC_ALL=C on the git child. The only claim that needs defending is that it changes NOTHING but the
+ * language of error text, because runGit also carries DATA (status, log, blobs, diffs) to the UI. That claim is
+ * pinned by running every exported reader through the fixed module and through a mutant WITHOUT LC_ALL=C, both
+ * under es_AR, and requiring deep-equal results, over a repo with non-ASCII paths, subject and author.
+ *
+ * POSITIVE CONTROLS, on every run: the mutant must make the English-error property FAIL (a message that IS
+ * translated today), and the data comparison must be able to see a difference (it does, on that same message).
+ * Real git in temp dirs. No app, no window.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const ts = require('typescript');
+const loadTs = require('./load-ts.cjs');
+
+const ROOT = path.join(__dirname, '..');
+const GIT_TS = path.join(ROOT, 'src/main/git.ts');
+const GIT = loadTs('src/main/git.ts');
+const ENV_LINE = "spawn('git', args, { cwd, env: { ...process.env, LC_ALL: 'C' } })";
+const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 't736-'));
+
+function resolveFile(dir, request) {
+  const base = path.resolve(dir, request);
+  for (const c of [base, `${base}.ts`, path.join(base, 'index.ts')]) if (fs.existsSync(c) && fs.statSync(c).isFile()) return c;
+  throw new Error(`cannot resolve ${request} from ${dir}`);
+}
+
+/** git.ts with `edits` applied to its SOURCE text. Every anchor must match EXACTLY once: a replace whose literal
+ *  stopped matching is a silent no-op, and a control that stopped mutating would pass for the wrong reason. */
+function loadMutant(edits) {
+  let src = fs.readFileSync(GIT_TS, 'utf8');
+  for (const [from, to] of edits) {
+    const n = src.split(from).length - 1;
+    assert.equal(n, 1, `mutation anchor must match exactly once (matched ${n}): ${from.slice(0, 70)}`);
+    src = src.replace(from, () => to);
+  }
+  const out = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, strict: true, esModuleInterop: true },
+    fileName: GIT_TS
+  });
+  const mod = { exports: {} };
+  const req = (r) => r.startsWith('.') ? loadTs(path.relative(ROOT, resolveFile(path.dirname(GIT_TS), r))) : require(r);
+  new Function('module', 'exports', 'require', '__filename', '__dirname', out.outputText)(mod, mod.exports, req, GIT_TS, path.dirname(GIT_TS));
+  return mod.exports;
+}
+const NO_C = loadMutant([[ENV_LINE, "spawn('git', args, { cwd })"]]);
+
+// Setup git runs in C with an explicit identity, so the fixture never depends on the machine it runs on.
+function git(cwd, ...args) {
+  const r = spawnSync('git', ['-c', 'user.name=José Ñúñez', '-c', 'user.email=j@x', '-c', 'commit.gpgsign=false', ...args],
+    { cwd, encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** A clean repo on `main` whose branch `held` is checked out in a second worktree. */
+function cleanRepo() {
+  const dir = tmpDir();
+  const repo = path.join(dir, 'r');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'año ñ.txt'), 'ñandú — data\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'canción — ñ');
+  git(repo, 'branch', 'held');
+  const holder = path.join(dir, 'holder');
+  git(repo, 'worktree', 'add', '-q', holder, 'held');
+  return { repo, holder };
+}
+
+/** A repo with history and a DIRTY tree, every path and message non-ASCII: modified, renamed, untracked. */
+function dirtyRepo() {
+  const { repo } = cleanRepo();
+  fs.writeFileSync(path.join(repo, 'plain'), 'x');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'segundo: acción é');
+  fs.appendFileSync(path.join(repo, 'año ñ.txt'), 'más\n');
+  fs.writeFileSync(path.join(repo, 'nuevo ü.txt'), 'u');
+  git(repo, 'mv', 'plain', 'plano é');
+  return repo;
+}
+
+const HAS_ES = (spawnSync('locale', ['-a'], { encoding: 'utf8' }).stdout || '').toLowerCase().includes('es_ar.utf8');
+const SKIP_ES = HAS_ES ? false : 'the es_AR.utf8 locale is not installed on this machine, so git cannot be made to speak Spanish here';
+
+/** Run `fn` with the app's environment in Spanish — LANGUAGE too, which gettext would otherwise prefer. */
+async function inSpanish(fn) {
+  const keys = ['LC_ALL', 'LANG', 'LANGUAGE'];
+  const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  process.env.LC_ALL = 'es_AR.UTF-8'; process.env.LANG = 'es_AR.UTF-8'; process.env.LANGUAGE = 'es_AR:es';
+  try { return await fn(); } finally {
+    for (const k of keys) { if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
+  }
+}
+
+/** The property: an error git DOES translate reaches the app in English. */
+async function propEnglishError(M, repo) {
+  const res = await inSpanish(() => M.checkoutRef(repo, 'nope', false));
+  assert.equal(res.ok, false);
+  assert.match(res.error, /invalid reference: nope/, `git's error must be read in English, got: ${res.error}`);
+}
+
+test('t-736: an error git DOES translate under es_AR reaches the app in English', { skip: SKIP_ES }, async () => {
+  await propEnglishError(GIT, cleanRepo().repo);
+});
+
+test('t-736 CONTROL: without LC_ALL=C the same property fails, and it fails because git spoke Spanish', { skip: SKIP_ES }, async () => {
+  const { repo } = cleanRepo();
+  await assert.rejects(() => propEnglishError(NO_C, repo), /must be read in English/, 'the property must FAIL on the mutant');
+  const res = await inSpanish(() => NO_C.checkoutRef(repo, 'nope', false));
+  assert.match(res.error, /referencia inválida/, 'the control only counts if the mutant really heard Spanish');
+});
+
+test('t-736: a branch held by another worktree is still named, with its holder, under es_AR', { skip: SKIP_ES }, async () => {
+  const { repo, holder } = cleanRepo();
+  const res = await inSpanish(() => GIT.checkoutRef(repo, 'held', false));
+  assert.equal(res.ok, false);
+  assert.equal(res.error, `'held' is checked out in another worktree: ${holder}`);
+});
+
+test('t-736: LC_ALL=C changes no DATA — every reader returns the same thing with and without it, under es_AR', { skip: SKIP_ES }, async () => {
+  const repo = dirtyRepo();
+  const head = git(repo, 'rev-parse', 'HEAD').trim();
+  const readers = {
+    getBranch: (M) => M.getBranch(repo),
+    getStatus: (M) => M.getStatus(repo),
+    getLog: (M) => M.getLog(repo, 10),
+    getLogGraph: (M) => M.getLogGraph(repo, 10),
+    getBranches: (M) => M.getBranches(repo),
+    getAheadBehind: (M) => M.getAheadBehind(repo),
+    isRepo: (M) => M.isRepo(repo),
+    getDiff: (M) => M.getDiff(repo, 'año ñ.txt'),
+    mainRepoRoot: (M) => M.mainRepoRoot(repo),
+    getCommitFiles: (M) => M.getCommitFiles(repo, head),
+    getFileAtRev: (M) => M.getFileAtRev(repo, 'HEAD~1', 'año ñ.txt'),
+    compareRefs: (M) => M.compareRefs(repo, 'held', 'main', 'three'),
+    listWorktrees: (M) => M.listWorktrees(repo)
+  };
+  for (const [name, read] of Object.entries(readers)) {
+    const fixed = await inSpanish(() => read(GIT));
+    const bare = await inSpanish(() => read(NO_C));
+    assert.ok(!(fixed && typeof fixed === 'object' && 'error' in fixed && !('ok' in fixed)), `${name} errored, so it compared nothing: ${JSON.stringify(fixed)}`);
+    assert.deepEqual(fixed, bare, `${name} returned different data with LC_ALL=C`);
+  }
+  // The fixture really is non-ASCII end to end, so the comparison above had something to lose.
+  const st = await inSpanish(() => GIT.getStatus(repo));
+  assert.deepEqual(st.untracked, ['nuevo ü.txt']);
+  // Both commits land in the same second, so `log --all` may list either first: find by subject, not by position.
+  const log = await inSpanish(() => GIT.getLog(repo, 10));
+  const second = log.find((c) => c.subject === 'segundo: acción é');
+  assert.ok(second, `non-ASCII subject missing from the log: ${JSON.stringify(log.map((c) => c.subject))}`);
+  assert.equal(second.author, 'José Ñúñez');
+});
+
+test('t-736 CONTROL: the same comparison DOES see a difference where LC_ALL=C changes something (the error text)', { skip: SKIP_ES }, async () => {
+  const { repo } = cleanRepo();
+  const fixed = await inSpanish(() => GIT.checkoutRef(repo, 'nope', false));
+  const bare = await inSpanish(() => NO_C.checkoutRef(repo, 'nope', false));
+  assert.throws(() => assert.deepEqual(fixed, bare), 'deepEqual must be able to fail here, or the data test proves nothing');
+});

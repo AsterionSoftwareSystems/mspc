@@ -7,7 +7,11 @@ function runGit(cwd: string, args: string[], timeoutMs = 8000): Promise<{
   ok: true; stdout: string;
 } | { ok: false; error: string }> {
   return new Promise((resolve) => {
-    const proc = spawn('git', args, { cwd });
+    // LC_ALL=C: checkoutRef reads git's stderr ("already used by worktree"), and this floor's git speaks es_AR. That
+    // message is untranslated in git 2.43 only by luck; its neighbours ("referencia inválida") already are (t-736).
+    // It also overrides LANGUAGE. Measured: every DATA read below (-z/porcelain/%at formats, blobs) is byte-identical
+    // under es_AR and C, so the only thing this changes is the language of error text.
+    const proc = spawn('git', args, { cwd, env: { ...process.env, LC_ALL: 'C' } });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
