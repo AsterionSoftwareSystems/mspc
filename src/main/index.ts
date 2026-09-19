@@ -3391,14 +3391,14 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // live terminal means active — ensureAgent above already cleared `archived`.
   if (opts.hive?.id) {
     ptyToAgent.set(opts.id, opts.hive.id);
-    ptySpawnedAt.set(opts.id, Date.now()); // t-751
-    // t-751: a respawn is a new start: the last one's failed-start badge no longer describes it.
-    try { hive.clearFailedStart(opts.hive.id); } catch { /* best-effort */ }
     // Worker inbox-wake watchdog (#151): boot grace starts at spawn so the
     // initial orientation prompt is never mistaken for an idle agent.
     workerWake.noteSpawn(opts.id);
     // t-624a (G2/G5): every spawn settles a closing time this agent may still carry (closingTime.ts).
     try { if (closingTime.settleAgent(opts.hive.id)) console.log('[closing-time] new shift for', opts.hive.id); } catch (e) { console.error('[closing-time] settle agent:', e); }
+    ptySpawnedAt.set(opts.id, Date.now()); // t-751
+    // t-751: a respawn is a new start: the last one's failed-start badge no longer describes it.
+    try { if (hive.clearFailedStart(opts.hive.id)) liveWebContents()?.send('hive:degraded', { agentId: opts.hive.id, cleared: true }); } catch { /* best-effort */ }
   }
   // Pre-accept Claude Code's bypass-mode warning + folder-trust dialog so the
   // agent (spawned with --permission-mode bypassPermissions) doesn't stall on an

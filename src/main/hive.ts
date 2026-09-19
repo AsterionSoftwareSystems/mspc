@@ -793,11 +793,12 @@ export class HiveManager {
     this.degraded.delete(agentId);
   }
 
-  /** t-751: a respawn clears a failed-start notice (a Codex sends no hook event that would) and tells the window. */
-  clearFailedStart(agentId: string): void {
-    if (this.degraded.get(agentId)?.reason !== 'failed-start') return;
+  /** t-751: a respawn clears a failed-start notice (a Codex sends no hook event that would). True when it did,
+   *  so the caller tells the window (like hooks.ts: the state first, then the send). */
+  clearFailedStart(agentId: string): boolean {
+    if (this.degraded.get(agentId)?.reason !== 'failed-start') return false;
     this.degraded.delete(agentId);
-    this.emit?.('hive:degraded', { agentId, cleared: true });
+    return true;
   }
 
   /** What a renderer shows on load: every agent still degraded (copies, so a caller cannot edit the state). */

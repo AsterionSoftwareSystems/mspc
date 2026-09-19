@@ -248,7 +248,8 @@ test('watchdog: nudgeWorker goes through typeAndSubmit with the hook evidence, h
 
 test('preload exposes the two channels', () => {
   const pre = code('src/preload/index.ts');
-  assert.match(pre, /hiveDeliveryLog: \([\s\S]{0,400}ipcRenderer\.invoke\('hive:deliveryLog', ev\)/);
+  // t-751: 400 -> 500, the signature gained 'deliver-failed' and its attempts/dropped fields.
+  assert.match(pre, /hiveDeliveryLog: \([\s\S]{0,500}ipcRenderer\.invoke\('hive:deliveryLog', ev\)/);
   assert.match(pre, /ipcRenderer\.on\('pty:automation-draft', listener\)/);
 });
 

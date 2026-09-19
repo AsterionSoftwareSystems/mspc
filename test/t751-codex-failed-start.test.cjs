@@ -88,7 +88,7 @@ test('(b) the failed-start window: under five minutes, finite, non-negative', ()
 
 test('(b) main measures the PTY age and marks a failed start DISCONNECTED with its cause (pin)', () => {
   const idx = code('src/main/index.ts');
-  assert.match(idx, /ptyToAgent\.set\(opts\.id, opts\.hive\.id\);\s*ptySpawnedAt\.set\(opts\.id, Date\.now\(\)\);/);
+  assert.match(idx, /ptyToAgent\.set\(opts\.id, opts\.hive\.id\);[\s\S]{0,600}?closingTime\.settleAgent\(opts\.hive\.id\)[^\n]*\n\s*ptySpawnedAt\.set\(opts\.id, Date\.now\(\)\);/);
   assert.match(idx, /const spawnedAt = ptySpawnedAt\.get\(id\);\s*ptySpawnedAt\.delete\(id\);/);
   assert.match(idx, /\}, spawnedAt === undefined \? undefined : Date\.now\(\) - spawnedAt\);/);
   const fs0 = idx.slice(idx.indexOf('failedStart: (a, ageMs) =>'));
@@ -100,9 +100,9 @@ test('(b) main measures the PTY age and marks a failed start DISCONNECTED with i
 
 test('(b) a respawn clears the failed-start badge, and only that kind (pin)', () => {
   const idx = code('src/main/index.ts');
-  assert.match(idx, /ptySpawnedAt\.set\(opts\.id, Date\.now\(\)\);(?: \/\/[^\n]*)?\s*try \{ hive\.clearFailedStart\(opts\.hive\.id\); \}/);
+  assert.match(idx, /ptySpawnedAt\.set\(opts\.id, Date\.now\(\)\);(?: \/\/[^\n]*)?\s*try \{ if \(hive\.clearFailedStart\(opts\.hive\.id\)\) liveWebContents\(\)\?\.send\('hive:degraded', \{ agentId: opts\.hive\.id, cleared: true \}\); \}/);
   const hive = code('src/main/hive.ts');
-  assert.match(hive, /clearFailedStart\(agentId: string\): void \{\s*if \(this\.degraded\.get\(agentId\)\?\.reason !== 'failed-start'\) return;\s*this\.degraded\.delete\(agentId\);\s*this\.emit\?\.\('hive:degraded', \{ agentId, cleared: true \}\);/);
+  assert.match(hive, /clearFailedStart\(agentId: string\): boolean \{\s*if \(this\.degraded\.get\(agentId\)\?\.reason !== 'failed-start'\) return false;\s*this\.degraded\.delete\(agentId\);\s*return true;/);
 });
 
 test('(b) a cleared payload takes the badge off the card; a malformed one still does nothing', () => {
@@ -171,4 +171,45 @@ test('(a) a failed write is logged, so a nudge with no deliver is no longer sile
   assert.deepEqual(ev, { kind: 'deliver-failed', path: 'renderer', agentId: 'pam-mthquy9g', messageId: 'q-1789768375409-2', attempts: 3, dropped: true });
   const bad = SV.sanitizeDeliveryLog({ kind: 'deliver-failed', agentId: 'pam', attempts: 0, dropped: 'y' }, 'renderer');
   assert.deepEqual(bad, { kind: 'deliver-failed', path: 'renderer', agentId: 'pam' });
+});
+
+// ---- (a) Oscar's criterion (t-749 addendum): the PTY dies BETWEEN the text and the Enter ----
+// The real Codex death reproduces in only 8/16 launches, so (a) is tested by simulating it on the real
+// delivery path (typeAndSubmit + deliverVerified), not by watching real agents across a launch.
+
+const QD = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+
+/** One launch's delivery of the queue head: the text is written, then the PTY dies and the Enter fails. */
+async function launchDiesMidWrite(queue) {
+  const writes = [];
+  const io = {
+    write: (d) => { writes.push(d); return d === '\r' ? { ok: false, error: 'pty exited' } : { ok: true }; },
+    sleep: async () => {}
+  };
+  let acknowledged = false;
+  const head = queue[0];
+  const verdict = await QD.deliverVerified(() => SV.typeAndSubmit(io, head.text, { enterGapMs: 0 }), () => { acknowledged = true; });
+  return { writes, verdict, acknowledged, head };
+}
+
+test('(a) PTY death between text and Enter: not acknowledged, not re-queued identical, count survives the death, dropped on the third launch', async () => {
+  const original = msg('q-1789768375409-2');
+  let q = [original, msg('q-1789770688472-46', { text: '/compact' })];
+  const perLaunch = [];
+  for (let launch = 1; launch <= 3; launch++) {
+    q = relaunch(q); // the agent died and the app restarted: only the persisted queue survives
+    const d = await launchDiesMidWrite(q);
+    assert.deepEqual(d.writes, [original.text, '\r'], `launch ${launch}: the text went in, then the Enter was attempted`);
+    assert.equal(d.verdict, 'failed', `launch ${launch}`);
+    assert.equal(d.acknowledged, false, `launch ${launch}`);
+    const r = F.withWriteFailure(q, d.head.id, 3); // the drain's 'failed' branch (pinned above)
+    q = r.queue;
+    perLaunch.push({ attempts: r.attempts, dropped: r.dropped, headIsIdentical: JSON.stringify(q[0]) === JSON.stringify(original) });
+  }
+  assert.deepEqual(perLaunch, [
+    { attempts: 1, dropped: false, headIsIdentical: false },
+    { attempts: 2, dropped: false, headIsIdentical: false },
+    { attempts: 3, dropped: true, headIsIdentical: false }
+  ]);
+  assert.deepEqual(q.map((m) => m.id), ['q-1789770688472-46']);
 });
