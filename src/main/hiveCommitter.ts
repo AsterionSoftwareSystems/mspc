@@ -174,14 +174,17 @@ export class HiveCommitter {
    *  back empty exactly when it was needed. History has no business learning that the board vanished,
    *  so that one path is unstaged and everything else commits as usual. The check costs nothing in the
    *  normal case: if the file is there, no git runs at all. */
-  private async keepLedgerInHistory(root: string): Promise<void> {
+  private async keepLedgerInHistory(root: string, missingBefore: boolean): Promise<boolean> {
     try {
-      if (this.deps.ledgerExists?.(root) !== false) return;
+      if (!missingBefore && this.deps.ledgerExists?.(root) !== false) return true; // no git at all in the normal case
       const staged = await this.deps.runGit(['diff', '--cached', '--name-status', '--', 'tasks.json'], root, this.watchdogMs);
-      if (!staged.ok || !/^D[\s\t]/m.test(staged.out)) return;
+      if (!staged.ok || !/^D[\s\t]/m.test(staged.out)) return true;
       const reset = await this.deps.runGit(['reset', '-q', '--', 'tasks.json'], root, this.watchdogMs);
       this.deps.log({ kind: 'tasks-deletion-unstaged', ok: reset.ok });
-    } catch { /* a guard that breaks the committer would be worse than the thing it guards */ }
+      // R1/M1: a failed reset used to be logged and then ignored, and the commit that followed cemented
+      // the deletion anyway. Report it instead and let the caller refuse to commit.
+      return reset.ok;
+    } catch { return false; }
   }
 
   private async run(): Promise<void> {
@@ -210,9 +213,16 @@ export class HiveCommitter {
         if (this.closed) break;
         attempts = attempt + 1;
         this.deps.clearStaleLock(root);
+        // t-761 R1/M1: captured BEFORE the add. A ledger that reappears between the add and the check
+        // leaves the DELETION in the index while the worktree looks healthy, and deciding from the
+        // worktree alone would wave that commit through.
+        const missingBefore = this.deps.ledgerExists?.(root) === false;
         const add = await this.deps.runGit(['add', '-A'], root, this.watchdogMs);
         if (add.timedOut) { timedOut = true; break; }
-        if (add.ok) await this.keepLedgerInHistory(root);
+        if (add.ok && !(await this.keepLedgerInHistory(root, missingBefore))) {
+          this.deps.log({ kind: 'tasks-deletion-unstage-failed', mode: 'async' });
+          break; // do NOT commit a staged deletion of the ledger; the request stays queued
+        }
         const commit = await this.deps.runGit(['commit', '-q', '-m', subject, ...(body ? ['-m', body] : [])], root, this.watchdogMs);
         if (commit.timedOut) { timedOut = true; break; }
         if (commit.ok) { result = 'committed'; break; }

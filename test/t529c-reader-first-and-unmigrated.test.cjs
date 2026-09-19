@@ -58,8 +58,10 @@ test('(a) reader first: the renderer poll trips the protocol, and the first fres
 test('(a) writer first (Jim\'s shape): one refusal, then the fresh write reports the same way', () => {
   const { root, mgr } = brokenHive();
   mgr.writeTasks([card('t-new')]);
-  assert.ok(!fs.existsSync(path.join(root, 'tasks.json')));
+  // t-761: the corrupt bytes are copied aside and LEFT in place (a reader must not take a path it
+  // cannot replace). One refusal, and the bytes untouched, is what this test is really about.
   assert.equal(events(root, 'tasks-write-refused').length, 1);
+  assert.ok(fs.readdirSync(root).some((f) => f.startsWith('tasks.json.corrupt-')), 'the bytes are safe aside');
   mgr.writeTasks([card('t-new')]);
   assert.equal(events(root, 'tasks-write-fresh-after-corruption').length, 1);
 });

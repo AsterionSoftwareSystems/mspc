@@ -137,7 +137,9 @@ test('a ledger corrupted mid-write that cannot be restored is refused inside the
 
   const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
   assert.match(log, /"tasks-write-refused"/);
-  assert.ok(!fs.existsSync(p), 'nothing was written in place of the corrupt ledger');
+  // t-761: the corrupt ledger stays where it is (copied aside, not renamed away); what must not happen
+  // is a SHRUNKEN ledger written in its place, which is what this asserts now.
+  assert.equal(fs.readFileSync(p, 'utf8'), '{ "tasks": [ {"id": "a"', 'nothing was written in place of the corrupt ledger');
   const asides = fs.readdirSync(root).filter((f) => f.startsWith('tasks.json.corrupt-'));
   assert.equal(asides.length, 1);
   assert.equal(fs.readFileSync(path.join(root, asides[0]), 'utf8'), '{ "tasks": [ {"id": "a"', 'the corrupt bytes are kept aside');

@@ -1167,7 +1167,9 @@ export class HiveManager {
       writeFileSync(board, '# Hive board\n\n_Shared plans live here. The god agent is the scribe._\n', 'utf8');
     }
     const tasks = join(root, 'tasks.json');
-    if (!existsSync(tasks)) this.writeJson(tasks, { tasks: [] });
+    // t-761 R1/H1: seeding an empty ledger here would HIDE the incident state from every reader that
+    // follows — the board would parse fine and the valid aside beside it would never be consulted.
+    if (!existsSync(tasks) && !this.recoverMissingLedger(root, tasks)) this.writeJson(tasks, { tasks: [] });
     const log = join(root, 'log.jsonl');
     if (!existsSync(log)) writeFileSync(log, '', 'utf8');
 
@@ -2833,24 +2835,52 @@ export class HiveManager {
     try { rmSync(marker, { force: true }); } catch { /* a stale marker only repeats this log once */ }
   }
 
-  /** t-761 (b): the newest aside that actually parses, written back to `p`. Asides are named
-   *  `tasks.json.corrupt-<iso>-<rand>`, so a lexical sort IS newest-last. Returns null when there
-   *  is nothing usable — then the caller leaves the marker and the floor starts empty, loudly. */
-  private restoreTasksFromAside(root: string, p: string): { ledger: { tasks?: unknown }; source: string } | null {
-    let names: string[] = [];
+  /** t-761 (b): a ledger we could put back, WITHOUT touching anything yet. HEAD first (the copy
+   *  t-529 has always restored from), then the asides newest-first — `tasks.json.corrupt-<iso>-<rand>`
+   *  sorts lexically, so newest is last. Read-only on purpose: R1/H2 showed that renaming the live
+   *  path before knowing whether anything can replace it is how the floor ends up with no board, so
+   *  every caller now asks this FIRST and only then decides.
+   *  Declared limit: an aside is a ledger from an earlier moment. Older-but-real beats empty, and
+   *  which one it was is logged (`from`/`source`) so nobody has to guess afterwards. */
+  private ledgerRestoreCandidate(root: string): { ledger: { tasks?: unknown }; from: 'head' | 'aside'; source: string } | null {
+    const usable = (text: string): { tasks?: unknown } | null => {
+      try {
+        const l = JSON.parse(text) as { tasks?: unknown };
+        return l && typeof l === 'object' && Array.isArray(l.tasks) ? l : null;
+      } catch { return null; }
+    };
     try {
-      names = readdirSync(root).filter((f) => f.startsWith('tasks.json.corrupt-')).sort();
-    } catch { return null; }
+      const res = this.git(['show', 'HEAD:tasks.json'], root);
+      if (res.ok) {
+        const l = usable(res.out);
+        if (l) return { ledger: l, from: 'head', source: 'HEAD:tasks.json' };
+      }
+    } catch { /* HEAD cannot serve — it is EMPTY exactly when the sweep committed the disappearance */ }
+    let names: string[] = [];
+    try { names = readdirSync(root).filter((f) => f.startsWith('tasks.json.corrupt-')).sort(); } catch { return null; }
     for (const name of names.reverse()) {
       try {
-        const ledger = JSON.parse(readFileSync(join(root, name), 'utf8')) as { tasks?: unknown };
-        if (!ledger || typeof ledger !== 'object' || !Array.isArray((ledger as { tasks?: unknown }).tasks)) continue;
-        this.atomicWriteJson(p, ledger, { mode: 0o600 });
-        invalidateJsonCache(p);
-        return { ledger, source: name };
+        const l = usable(readFileSync(join(root, name), 'utf8'));
+        if (l) return { ledger: l, from: 'aside', source: name };
       } catch { /* that aside is unusable too; try the one before it */ }
     }
     return null;
+  }
+
+  /** t-761 R1/H1: the incident state is the ledger being ABSENT — it was renamed away and nothing
+   *  put it back. Every reader used to return an empty board from there, so the valid aside sitting
+   *  right next to it was never consulted: the fallback existed but could not be reached from the
+   *  state that gave the card its name. Recovery on absence closes that, and a first run with no
+   *  history is still a legitimately empty board (no HEAD copy, no aside → nothing to recover). */
+  private recoverMissingLedger(root: string, p: string): { ledger: { tasks?: unknown }; from: string; source: string } | null {
+    const candidate = this.ledgerRestoreCandidate(root);
+    if (!candidate) return null;
+    try {
+      this.atomicWriteJson(p, candidate.ledger, { mode: 0o600 });
+      invalidateJsonCache(p);
+    } catch { return null; }
+    this.appendLog({ kind: 'tasks-restored-on-absence', from: candidate.from, source: candidate.source });
+    return { ledger: candidate.ledger, from: candidate.from, source: candidate.source };
   }
 
   /** t-761: a parse failure is not yet evidence of corruption. The ledger is 2.2 MB and every
@@ -2859,11 +2889,12 @@ export class HiveManager {
    *  code renamed the live file away on that first failed parse, so a reader's 5 s poll destroyed
    *  the board a writer was in the middle of producing — and the "corrupt" aside was then found to
    *  be perfectly valid JSON, because the writer finished into the renamed inode.
-   *  So: retry, and use the file's own stamp to tell the two cases apart. A file that CHANGED while
-   *  we were retrying is a file being written, never a corrupt one. `attempts` and the sleep are
+   *  So: retry, and compare the BYTES of the failed reads to tell the two cases apart. Two failed
+   *  reads that differ are a file being written; identical ones only prove no progress during the
+   *  window, which is why the caller holds the path instead of giving it up. `attempts` and the sleep are
    *  small on purpose: this runs only on the failure path, and 3 x 20 ms is far longer than the
    *  window a single write leaves, while still invisible to the 5 s poll that calls it. */
-  private parseTasksLedger(p: string): { ok: true; ledger: { tasks?: unknown } } | { ok: false; moving: boolean; attempts: number } {
+  private parseTasksLedger(p: string): { ok: true; ledger: { tasks?: unknown } } | { ok: false; moving: boolean; attempts: number; raw: string } {
     // "Moving" is decided on the BYTES, not on the stamp. A stamp comparison looks right and is the
     // first thing one writes, but mtimeMs has millisecond granularity and a writer rewriting the same
     // path with a similar length inside one millisecond leaves ino:size:mtime unchanged — my own churn
@@ -2877,7 +2908,7 @@ export class HiveManager {
       let raw: string;
       try {
         raw = readFileSync(p, 'utf8');
-      } catch { return { ok: false, moving: true, attempts: attempt }; }  // vanished mid-read: never corruption
+      } catch { return { ok: false, moving: true, attempts: attempt, raw: '' }; }  // vanished mid-read: never corruption
       try {
         return { ok: true, ledger: JSON.parse(raw) as { tasks?: unknown } };
       } catch { /* try again below, or give up and let the caller run the corruption protocol */ }
@@ -2888,12 +2919,25 @@ export class HiveManager {
         sleepSync(tasksReadRetryMs());
       }
     }
-    return { ok: false, moving: moved, attempts: TASKS_READ_ATTEMPTS };
+    return { ok: false, moving: moved, attempts: TASKS_READ_ATTEMPTS, raw: previous ?? '' };
   }
 
-  private readTasksLedger(root: string): { ledger: { tasks?: unknown }; corrupt: boolean } {
+  /** t-761: are the live bytes already safe in an aside? Only then may a write take the path. */
+  private tasksBytesPreserved(root: string, p: string): boolean {
+    try {
+      const live = readFileSync(p, 'utf8');
+      return readdirSync(root)
+        .filter((f) => f.startsWith('tasks.json.corrupt-'))
+        .some((f) => { try { return readFileSync(join(root, f), 'utf8') === live; } catch { return false; } });
+    } catch { return false; }
+  }
+
+  private readTasksLedger(root: string): { ledger: { tasks?: unknown }; corrupt: boolean; tripped?: boolean } {
     const p = join(root, 'tasks.json');
-    if (!existsSync(p)) return { ledger: { tasks: [] }, corrupt: false };
+    if (!existsSync(p)) {
+      const back = this.recoverMissingLedger(root, p);
+      return { ledger: back ? back.ledger : { tasks: [] }, corrupt: false };
+    }
     const parsed = this.parseTasksLedger(p);
     if (parsed.ok) return { ledger: parsed.ledger, corrupt: false };
     if (parsed.moving) {
@@ -2904,35 +2948,43 @@ export class HiveManager {
       this.appendLog({ kind: 'tasks-read-transient', attempts: parsed.attempts });
       return { ledger: { tasks: [] }, corrupt: true };
     }
+    // t-761 R1/H2: identical failing bytes across the window prove no PROGRESS, not the absence of a
+    // writer — Ryan reproduced a writer that opens the file, writes a prefix, pauses across all three
+    // reads, then completes into the SAME fd. Renaming there recreates the incident exactly: the aside
+    // ends up valid and the board ends up gone. So a READ never removes the live pathname unless it has
+    // a ledger to put back in its place; with nothing to put back the bytes are COPIED aside (safe, and
+    // t-529's real requirement) and left where they are, so a writer finishing is self-healing.
+    // A WRITE is a deliberate act and may still take the path once the bytes are preserved — that is
+    // what keeps t-529c's "the next write starts fresh" true.
+    const candidate = this.ledgerRestoreCandidate(root);
+    const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${shortRand()}`;
+    if (!candidate) {
+      // Already preserved by an earlier round? Then this is the SAME stuck bytes, not a new incident:
+      // no second aside (a 5 s poll would otherwise mint one every tick) and no second refusal.
+      if (this.tasksBytesPreserved(root, p)) return { ledger: { tasks: [] }, corrupt: true };
+      try {
+        copyFileSync(p, aside);
+        this.appendLog({ kind: 'tasks-corrupt', aside, restored: false, held: true });
+      } catch {
+        this.appendLog({ kind: 'tasks-corrupt', aside: null, restored: false, held: true });
+        return { ledger: { tasks: [] }, corrupt: true };
+      }
+      try { appendFileSync(join(root, UNRESOLVED_TASKS_MARKER), aside + '\n', 'utf8'); } catch { /* best effort */ }
+      return { ledger: { tasks: [] }, corrupt: true, tripped: true };
+    }
     // t-529b: the random tail keeps two corruptions in the same millisecond from
     // renaming onto the same aside — renameSync would silently clobber the first.
-    const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${shortRand()}`;
     try { renameSync(p, aside); } catch {
       this.appendLog({ kind: 'tasks-corrupt', aside: null, restored: false });
       return { ledger: { tasks: [] }, corrupt: true };
     }
     invalidateJsonCache(p);
     try {
-      const res = this.git(['show', 'HEAD:tasks.json'], root);
-      if (res.ok) {
-        const restored = JSON.parse(res.out) as { tasks?: unknown };
-        this.atomicWriteJson(p, restored, { mode: 0o600 });
-        invalidateJsonCache(p);
-        this.appendLog({ kind: 'tasks-corrupt', aside, restored: true });
-        return { ledger: restored, corrupt: false };
-      }
-    } catch { /* HEAD's copy is unusable too; fall through */ }
-    // t-761 (b): HEAD could not serve. Before leaving the floor with NO ledger at all, try the
-    // asides newest-first. This is not a long shot: on 2026-09-19 the quarantined file was itself
-    // valid JSON (the writer completed into the renamed inode), and a 0-byte HEAD:tasks.json — the
-    // state the git sweep leaves when it commits the disappearance — made the restore above fail
-    // exactly when it was needed. An aside that parses is a real ledger; serving it beats serving
-    // nothing, and the marker below still records what happened.
-    const fromAside = this.restoreTasksFromAside(root, p);
-    if (fromAside) {
-      this.appendLog({ kind: 'tasks-corrupt', aside, restored: true, from: 'aside', source: fromAside.source });
-      return { ledger: fromAside.ledger, corrupt: false };
-    }
+      this.atomicWriteJson(p, candidate.ledger, { mode: 0o600 });
+      invalidateJsonCache(p);
+      this.appendLog({ kind: 'tasks-corrupt', aside, restored: true, from: candidate.from, source: candidate.source });
+      return { ledger: candidate.ledger, corrupt: false };
+    } catch { /* could not write it back; fall through to the loud unrestored path */ }
     this.appendLog({ kind: 'tasks-corrupt', aside, restored: false });
     // t-529c (a): remember the unrestored aside. Whoever tripped the protocol (often the
     // renderer's 5 s poll, a READER), the first write that then starts a fresh ledger
@@ -2967,15 +3019,26 @@ export class HiveManager {
     // The bytes are already aside; the NEXT write starts a fresh ledger.
     // t-530: the stamp is taken around the read, so a write that lands DURING
     // the read counts as a change too (stamp null).
-    const read = (): { ledger: { tasks?: unknown }; corrupt: boolean; stamp: string | null } => {
+    const read = (): { ledger: { tasks?: unknown }; corrupt: boolean; tripped?: boolean; stamp: string | null } => {
       const before = fileStamp(path);
       const current = this.readTasksLedger(root);
       return { ...current, stamp: fileStamp(path) === before ? before : null };
     };
     let base = read();
     if (base.corrupt) {
-      this.appendLog({ kind: 'tasks-write-refused', reason: 'corrupt-ledger' });
-      return;
+      // t-761 R1/H2: a READ now leaves unreadable-and-unrestorable bytes where they are (copied aside,
+      // never renamed) so a paused writer can still finish. A WRITE is a deliberate act, so it may take
+      // the path once the bytes are safe — but only if the protocol tripped BEFORE this call. Refusing
+      // exactly once, on the call that discovers the corruption, is t-529c's contract (reader-first:
+      // the next write starts fresh; writer-first: one refusal, then the same).
+      if (base.tripped || !this.tasksBytesPreserved(root, path)) {
+        this.appendLog({ kind: 'tasks-write-refused', reason: 'corrupt-ledger' });
+        return;
+      }
+      // The protocol tripped on an EARLIER call, the bytes are already safe in an aside, and someone is
+      // deliberately asking for a board: start a fresh ledger OVER the path (atomically — the path is
+      // never left absent, which is the whole point of this card) instead of refusing for ever.
+      base = { ledger: { tasks: [] }, corrupt: false, stamp: fileStamp(path) };
     }
     let incoming: unknown[] = tasks;
     let merged = mergeTaskLedger(base.ledger?.tasks, incoming);
@@ -4367,6 +4430,25 @@ export class HiveManager {
     this.commitSync(queued.length > 1 ? `${queued[0]} (+${queued.length - 1} more)` : queued[0]);
   }
 
+  /** t-761 (c): `add -A` stages a DELETED tasks.json like any other change, and the commit then takes
+   *  the ledger out of HEAD — the very copy the restore path reads. History has no business learning
+   *  that the board vanished, so that ONE path is unstaged and everything else commits as usual.
+   *  Returns false when the deletion is still staged and could not be undone; the caller then skips
+   *  the commit rather than cementing it (R1/M1: a guard that logs a failure and lets the commit
+   *  proceed anyway is a guard in name only).
+   *  `missingBefore` is captured BEFORE `add -A`: if the file reappears between the add and this
+   *  check, the index still holds the deletion, and deciding from the worktree alone would skip it. */
+  private unstageLedgerDeletion(root: string, missingBefore: boolean): boolean {
+    try {
+      if (!missingBefore && existsSync(join(root, 'tasks.json'))) return true; // nothing runs in the normal case
+      const staged = this.git(['diff', '--cached', '--name-status', '--', 'tasks.json'], root);
+      if (!staged.ok || !/^D[\s\t]/m.test(staged.out)) return true;
+      const reset = this.git(['reset', '-q', '--', 'tasks.json'], root);
+      this.appendLog({ kind: 'tasks-deletion-unstaged', ok: reset.ok });
+      return reset.ok;
+    } catch { return false; }
+  }
+
   private commitSync(message: string): void {
     const root = this.root();
     if (!root) return;
@@ -4379,7 +4461,15 @@ export class HiveManager {
       for (let attempt = 0; attempt < 5; attempt++) {
         attempts = attempt + 1;
         this.clearStaleLock(root);
+        const missingBefore = !existsSync(join(root, 'tasks.json'));
         const add = this.git(['add', '-A'], root);
+        // t-761 R1/H3: this is a PRODUCTION path (it runs on close, and in sync mode), and the async
+        // guard did not cover it — so the shutdown that follows an incident was still free to commit
+        // the board's disappearance, taking HEAD's copy with it. Same rule, both paths.
+        if (!this.unstageLedgerDeletion(root, missingBefore)) {
+          this.appendLog({ kind: 'tasks-deletion-unstage-failed', mode: 'sync' });
+          return; // the request is not committed: history never learns the ledger vanished
+        }
         const commit = this.git(['commit', '-q', '-m', message], root);
         if (commit.ok) { result = 'committed'; return; }
         if (/nothing to commit/i.test(commit.out + commit.err)) { result = 'nothing'; return; }

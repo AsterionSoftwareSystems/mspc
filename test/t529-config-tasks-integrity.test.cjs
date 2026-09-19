@@ -177,7 +177,12 @@ test('W2: unrestorable corruption refuses the write instead of merging against e
   mgr.writeTasks([card('t-new', 'arrives during the corruption')]);
 
   const p = path.join(root, 'tasks.json');
-  assert.ok(!fs.existsSync(p), 'nothing was written over the corruption');
+  // t-761: the reader used to RENAME the corrupt ledger away, so this asserted its absence. A reader
+  // that removes a path it cannot replace is the incident this card exists for (a paused writer's file
+  // renamed out from under it), so the bytes are now COPIED aside and the path is left alone. The
+  // property this test is about is unchanged and asserted here directly: nothing was written OVER the
+  // corruption — the corrupt bytes are still exactly what is on disk.
+  assert.equal(fs.readFileSync(p, 'utf8'), '{"tasks":[{"id":"t-lost"', 'nothing was written over the corruption');
   assert.equal(asideOf(root, 'tasks.json').length, 1, 'the corrupt bytes are aside');
   const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
   assert.ok(log.includes('"tasks-write-refused"'), 'the refusal is on the record');
