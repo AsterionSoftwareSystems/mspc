@@ -163,9 +163,11 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
         if (!verifyPairingConfirm(record)) { finish(); return; }
         if (closed) { finish(); return; }
         done = true;
-        deps.onConfirm(record, remoteAddress);
-        if (closed) { socket.destroy(); return; }
+        // Snapshot our already-authorized disclosure BEFORE onConfirm can finalize trust and
+        // delete the pending row. Otherwise the side whose operator clicked first pins the peer
+        // but replies `pending`, permanently stranding the second confirmer.
         const ownReady = deps.ownConfirmIfReady(record.team_id);
+        deps.onConfirm(record, remoteAddress);
         if (closed) { socket.destroy(); return; }
         const reply: PendingReply = ownReady ?? { kind: 'pending' };
         socket.end(JSON.stringify(reply) + '\n');

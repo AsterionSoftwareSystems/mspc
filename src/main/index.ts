@@ -5041,10 +5041,11 @@ ipcMain.handle('teams:confirmPairing', async (_evt, teamId: unknown) => {
     if (signal.aborted || generation !== teamLinkGeneration || link !== teamLink || pairing !== teamPairing) return { ok: false, error: 'teams was disabled' };
     if (reply.kind === 'confirm') {
       pairing.recordPeerConfirm(reply);
-      finalizeAndPinIfReady(teamId);
     }
-    // reply.kind === 'pending': the peer hasn't confirmed yet. Our own confirmedByMe stays true —
-    // their eventual outbound confirm to OUR server's onConfirm finishes the pairing from there.
+    // Finalize after EVERY successful round trip. A `pending` reply can race with a peer record
+    // already stored by their earlier outbound confirm; after our local click that state is now
+    // bilateral even though this particular reply carries no record.
+    finalizeAndPinIfReady(teamId);
     broadcastTeamsChanged();
     return { ok: true };
   } catch (e) {
