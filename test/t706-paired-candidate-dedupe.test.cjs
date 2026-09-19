@@ -35,7 +35,8 @@ function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
     teamLink: {
       ensureSelf: () => ({ team_id: 'self', fingerprint: 'self-fp', host_name: 'fixture' }),
       currentCodename: () => 'Self',
-      listPeers: () => peers
+      listPeers: () => peers,
+      peerHasValidRoleConfirmation: () => false
     }
   });
   vm.runInContext(transpile(node.getText(ast)), context);

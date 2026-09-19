@@ -130,7 +130,8 @@ export class TeamLink {
       const proof = peer?.roleConfirmation;
       const canonical = proof ? roleConfirmationCanonical(peer.team_id, proof.target_team_id, proof.role) : '';
       if (!peer || peer.orchestrationConsent !== true || !proof
-        || proof.target_team_id !== store.self.team_id || !verifyCanonical(peer.pubkey, canonical, proof.sig)) return false;
+        || proof.role !== 'orchestrator' || proof.target_team_id !== store.self.team_id
+        || !verifyCanonical(peer.pubkey, canonical, proof.sig)) return false;
     }
     store.self = { ...store.self, role };
     writeTeamsStore(root, store);
@@ -143,11 +144,18 @@ export class TeamLink {
     const root = this.deps.hiveRoot();
     if (!root) return false;
     const store = readTeamsStore(root), peer = store?.peers[teamId];
-    if (!store || !peer || confirmation.target_team_id !== store.self.team_id
+    if (!store || !peer || confirmation.role !== 'orchestrator' || confirmation.target_team_id !== store.self.team_id
       || !verifyCanonical(peer.pubkey, roleConfirmationCanonical(teamId, confirmation.target_team_id, confirmation.role), confirmation.sig)) return false;
     peer.roleConfirmation = { ...confirmation };
     writeTeamsStore(root, store);
     return true;
+  }
+
+  peerHasValidRoleConfirmation(teamId: string): boolean {
+    const root = this.deps.hiveRoot();
+    const store = root ? readTeamsStore(root) : null, peer = store?.peers[teamId], proof = peer?.roleConfirmation;
+    return !!store && !!peer && !!proof && proof.role === 'orchestrator' && proof.target_team_id === store.self.team_id
+      && verifyCanonical(peer.pubkey, roleConfirmationCanonical(teamId, proof.target_team_id, proof.role), proof.sig);
   }
 
   peerSharing(teamId: string): { shareCapabilities: boolean; shareResources: boolean } {

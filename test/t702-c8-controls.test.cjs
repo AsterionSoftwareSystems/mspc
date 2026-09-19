@@ -30,12 +30,20 @@ test('C8: orchestrator promotion rejects a caller boolean and requires a peer-si
   assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), false, 'peer consent is independently required');
   team.setPeerOrchestrationConsent(peer.team_id, true);
   assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), false, 'renderer boolean is not bilateral evidence');
+  const wrongRoleCanonical = T.roleConfirmationCanonical(peer.team_id, self.team_id, 'normal');
+  const wrongRoleSig = require('node:crypto').sign(null, Buffer.from(wrongRoleCanonical), keys.privateKey).toString('base64');
+  assert.equal(team.recordPeerRoleConfirmation(peer.team_id, { target_team_id: self.team_id, role: 'normal', sig: wrongRoleSig }), false, 'runtime intake rejects a valid signature for the wrong action');
   const canonical = T.roleConfirmationCanonical(peer.team_id, self.team_id, 'orchestrator');
   const sig = require('node:crypto').sign(null, Buffer.from(canonical), keys.privateKey).toString('base64');
   assert.equal(team.recordPeerRoleConfirmation(peer.team_id, { target_team_id: self.team_id, role: 'orchestrator', sig }), true);
+  assert.equal(team.peerHasValidRoleConfirmation(peer.team_id), true);
   assert.equal(team.setSelfRole('orchestrator', peer.team_id), true);
   assert.equal(S.readTeamsStore(root).self.role, 'orchestrator');
   assert.equal(team.setSelfRole('normal'), true, 'local demotion never needs remote permission');
+  const tamperedStore = S.readTeamsStore(root);
+  tamperedStore.peers[peer.team_id].roleConfirmation = { target_team_id: self.team_id, role: 'normal', sig: wrongRoleSig };
+  S.writeTeamsStore(root, tamperedStore);
+  assert.equal(team.setSelfRole('orchestrator', peer.team_id), false, 'consumption revalidates the literal action even if storage was edited');
 });
 
 test('C8: runtime version refreshes without rotating identity or peer permissions', (t) => {
@@ -65,7 +73,9 @@ test('C8: Settings IPC is the unique writer for consent, sharing, and role ritua
   const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   assert.equal((index.match(/ipcMain\.handle\('teams:setPeerControls'/g) ?? []).length, 1);
   assert.equal((index.match(/ipcMain\.handle\('teams:setRole'/g) ?? []).length, 1);
-  assert.match(index, /setPeerOrchestrationConsent/); assert.match(index, /bilateral role confirmation and peer consent required/);
+  assert.match(index, /setPeerOrchestrationConsent/); assert.match(index, /verified bilateral role confirmation and peer consent required/);
+  const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSettings.tsx'), 'utf8');
+  assert.match(ui, /p\.orchestrationConsent && p\.orchestratorConfirmed/, 'promotion stays visibly blocked until verified peer evidence exists');
 });
 
 test('C8: auto-route is operator-visible, persistent, default OFF, and has no agent writer', () => {
@@ -83,4 +93,5 @@ test('C8: peer controls cross IPC as booleans and legacy absence stays false in 
   for (const field of ['orchestrationConsent', 'shareCapabilities', 'shareResources']) {
     assert.match(shared, new RegExp(`${field}: boolean`)); assert.match(index, new RegExp(`${field}: Boolean\\(p\\.${field}\\)`));
   }
+  assert.match(shared, /orchestratorConfirmed: boolean/); assert.match(index, /peerHasValidRoleConfirmation\(p\.team_id\)/);
 });

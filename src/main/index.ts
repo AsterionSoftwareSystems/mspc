@@ -4757,16 +4757,17 @@ function stopTeamLink(): void {
  *  spirit `teams.enabled` already gives the backend. */
 function teamsSnapshot(): TeamsSnapshot {
   if (!teamLink || !teamPairing) return { enabled: false };
-  const self = teamLink.ensureSelf();
+  const link = teamLink;
+  const self = link.ensureSelf();
   // Discovery is intentionally stateless with respect to the trust store, so a
   // paired team can announce again after pairing or after this layer restarts.
   // Reconcile at the single snapshot boundary used by every renderer: identity
   // is the pinned team_id, never its mutable display name or network address.
-  const peers = teamLink.listPeers();
+  const peers = link.listPeers();
   return {
     enabled: true,
     autoRoute: readConfig().teams?.autoRoute === true,
-    self: { team_id: self.team_id, codename: teamLink.currentCodename(), team_name: self.team_name, fingerprint: self.fingerprint, host_name: self.host_name },
+    self: { team_id: self.team_id, codename: link.currentCodename(), team_name: self.team_name, fingerprint: self.fingerprint, host_name: self.host_name },
     // Narrow views only (src/shared/teamsIpc.ts's own header explains why): a candidate/pending
     // row NEVER crosses this boundary carrying more than the pre-trust announce already has, and
     // `hasPeerRecord` is a boolean, never the peer's actual disclosed fields.
@@ -4781,6 +4782,7 @@ function teamsSnapshot(): TeamsSnapshot {
       team_id: p.team_id, team_name: p.team_name, codename: p.codename, host_name: p.host_name,
       fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen,
       orchestrationConsent: Boolean(p.orchestrationConsent),
+      orchestratorConfirmed: link.peerHasValidRoleConfirmation(p.team_id),
       shareCapabilities: Boolean(p.shareCapabilities), shareResources: Boolean(p.shareResources),
       status: teamStatus?.view(p.team_id)
     }))

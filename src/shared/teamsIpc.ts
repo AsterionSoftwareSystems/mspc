@@ -89,6 +89,7 @@ export interface TeamPeerView {
   pairedAt?: number;
   last_seen?: number;
   orchestrationConsent: boolean;
+  orchestratorConfirmed: boolean;
   shareCapabilities: boolean;
   shareResources: boolean;
   /** C5 post-trust status. Optional until a new-sequence snapshot arrives in this process. */

@@ -154,8 +154,8 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
               </div>;
             })}
             <div style={{ display: 'flex', gap: 6 }}>
-              <PixelButton variant="secondary" size="sm" disabled={busy || snapshot.self === undefined}
-                onClick={async () => { const peer = (snapshot.peers ?? []).find((p) => p.orchestrationConsent); if (!peer || !window.confirm(t('teams.roleConfirm'))) return; setBusy(true); await window.cth.teamsSetRole('orchestrator', peer.team_id); await refresh(); setBusy(false); }}>{t('teams.becomeOrchestrator')}</PixelButton>
+              <PixelButton variant="secondary" size="sm" disabled={busy || !(snapshot.peers ?? []).some((p) => p.orchestrationConsent && p.orchestratorConfirmed)}
+                onClick={async () => { const peer = (snapshot.peers ?? []).find((p) => p.orchestrationConsent && p.orchestratorConfirmed); if (!peer || !window.confirm(t('teams.roleConfirm'))) return; setBusy(true); await window.cth.teamsSetRole('orchestrator', peer.team_id); await refresh(); setBusy(false); }}>{t('teams.becomeOrchestrator')}</PixelButton>
               <PixelButton variant="secondary" size="sm" disabled={busy}
                 onClick={async () => { setBusy(true); await window.cth.teamsSetRole('normal'); await refresh(); setBusy(false); }}>{t('teams.becomeNormal')}</PixelButton>
             </div>
