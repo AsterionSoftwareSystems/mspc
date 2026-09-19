@@ -194,16 +194,10 @@ function childProcessDoors(src) {
       const viaName = ts.isIdentifier(c) && names.has(c.text);
       const viaSpace = ts.isPropertyAccessExpression(c) && ts.isIdentifier(c.expression) && spaces.has(c.expression.text);
       const viaRequire = ts.isIdentifier(c) && c.text === 'require' && n.arguments[0] && isCp(n.arguments[0]);
-      if (viaName || viaSpace || viaRequire) {
-        // A real `LC_ALL: 'C'` property among the call's arguments: getText() would also match one inside a comment.
-        let cLocale = false;
-        const seek = (m) => {
-          if (ts.isPropertyAssignment(m) && m.name.getText(sf) === 'LC_ALL' && ts.isStringLiteral(m.initializer) && m.initializer.text === 'C') cLocale = true;
-          ts.forEachChild(m, seek);
-        };
-        n.arguments.forEach(seek);
-        doors.push({ fn: enclosing(n), cLocale, text: n.getText(sf) });
-      }
+      // t-738: `await import('node:child_process')` binds no import declaration, so the call on the module it returns
+      // was invisible to both checks above. The import() itself is the door, as require() is (Oscar).
+      const viaImport = c.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0] && isCp(n.arguments[0]);
+      if (viaName || viaSpace || viaRequire || viaImport) doors.push({ fn: enclosing(n), cLocale: cLocaleEnv(n, sf), text: n.getText(sf) });
     }
     ts.forEachChild(n, visit);
   };
@@ -216,6 +210,24 @@ function propOneDoor(src) {
   assert.equal(doors[0].fn, 'runGit', `the one door must be runGit, found it in ${doors[0].fn}`);
   assert.ok(doors[0].cLocale, `the one door must carry LC_ALL=C: ${doors[0].text}`);
 }
+/** Does this call hand git a C locale? Read as the child will see it, not as a string: an options object literal
+ *  whose `env` is an object literal with a real `LC_ALL: 'C'` property placed AFTER its last spread. Anywhere else the
+ *  property is a decoy (t-738, Oscar): `extra: { LC_ALL: 'C' }` is ignored by spawn, and `{ LC_ALL: 'C', ...process.env }`
+ *  lets the inherited es_AR win. getText() is not used: it would also match the property inside a comment. */
+function cLocaleEnv(call, sf) {
+  const name = (p) => p.name && p.name.getText(sf);
+  for (const arg of call.arguments) {
+    if (!ts.isObjectLiteralExpression(arg)) continue;
+    const env = arg.properties.find((p) => ts.isPropertyAssignment(p) && name(p) === 'env');
+    if (!env || !ts.isObjectLiteralExpression(env.initializer)) continue;
+    const props = env.initializer.properties;
+    const lastSpread = props.reduce((i, p, k) => (ts.isSpreadAssignment(p) ? k : i), -1);
+    if (props.some((p, k) => k > lastSpread && ts.isPropertyAssignment(p) && name(p) === 'LC_ALL' &&
+      ts.isStringLiteral(p.initializer) && p.initializer.text === 'C')) return true;
+  }
+  return false;
+}
+
 const GIT_SRC = fs.readFileSync(GIT_TS, 'utf8');
 const withEdit = (from, to) => {
   assert.equal(GIT_SRC.split(from).length - 1, 1, `mutation anchor must match exactly once: ${from.slice(0, 70)}`);
@@ -239,6 +251,26 @@ test('t-736 CONTROL: an aliased or namespaced child_process import cannot dodge 
   assert.throws(() => propOneDoor(spaced), /found 2/);
   const commentOnly = withEdit("{ cwd, env: { ...process.env, LC_ALL: 'C' } }", "{ cwd } /* LC_ALL: 'C' */");
   assert.throws(() => propOneDoor(commentOnly), /must carry LC_ALL=C/);
+});
+
+test("t-738 CONTROL: a dynamic import('node:child_process') is a door too (Oscar's probe)", () => {
+  const M = GIT_SRC + "\nexport async function refExists2(cwd: string, ref: string) {\n  const cp = await import('node:child_process');\n  return cp.spawnSync('git', ['rev-parse', ref], { cwd, encoding: 'utf8' });\n}\n";
+  assert.throws(() => propOneDoor(M), /runGit ALONE; found 2/);
+});
+
+test("t-738 CONTROL: LC_ALL: 'C' outside env, or before env's spread, is a decoy the pin refuses", () => {
+  // Both hand git the inherited es_AR. Oscar's decoy-harm run: `extra: { LC_ALL: 'C' }` still prints
+  // "referencia inválida". With the property first, `...process.env` overwrites it.
+  const FIX = "{ cwd, env: { ...process.env, LC_ALL: 'C' } }";
+  assert.throws(() => propOneDoor(withEdit(FIX, "{ cwd, env: { ...process.env }, extra: { LC_ALL: 'C' } }")), /must carry LC_ALL=C/);
+  assert.throws(() => propOneDoor(withEdit(FIX, "{ cwd, env: { LC_ALL: 'C', ...process.env } }")), /must carry LC_ALL=C/);
+});
+
+test('t-738 CONTROL: the spread-order decoy really does hand git Spanish (the harm, not only the shape)', { skip: SKIP_ES }, async () => {
+  const { repo } = cleanRepo();
+  const M = loadMutant([[ENV_LINE, "spawn('git', args, { cwd, env: { LC_ALL: 'C', ...process.env } })"]]);
+  const res = await inSpanish(() => M.checkoutRef(repo, 'nope', false));
+  assert.match(res.error, /referencia inválida/, 'if this ever reads English, the decoy is harmless and the control above is noise');
 });
 
 test('t-736 CONTROL: the same comparison DOES see a difference where LC_ALL=C changes something (the error text)', { skip: SKIP_ES }, async () => {
