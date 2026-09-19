@@ -18,23 +18,38 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const ts = require('typescript');
 
 const ROOT = path.join(__dirname, '..');
 const LOCK = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
 const T742 = path.join(__dirname, 't742-changelog-in-asar.test.cjs');
 
-/** Bare package names a test file require()s: not node: builtins, not relative paths. `@scope/name/sub` -> `@scope/name`. */
-function requiredPackages(file) {
-  const src = fs.readFileSync(file, 'utf8');
+/** Bare package names a source require()s: not node: builtins, not relative paths. `@scope/name/sub` -> `@scope/name`.
+ *  Read from the AST, not a regex (t-744, Oscar): a regex missed require(`x`) with backticks and took require('x') inside
+ *  a comment or a string, which then failed as a false 'Cannot find module'. Only real CallExpressions of `require` count.
+ *  A specifier the AST cannot reduce to a literal (`require(name)`, a template with ${}) throws: it cannot be guarded, and
+ *  skipping it would be a silent hole. */
+function requiredPackagesIn(src, fileName = 'test.cjs') {
+  const sf = ts.createSourceFile(fileName, src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
   const out = new Set();
-  for (const m of src.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)) {
-    const spec = m[1];
-    if (spec.startsWith('node:') || spec.startsWith('.') || spec.startsWith('/')) continue;
-    const parts = spec.split('/');
-    out.add(spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]);
-  }
+  const visit = (n) => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require') {
+      const a = n.arguments[0];
+      if (!a || !(ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a))) {
+        throw new Error(`${fileName}: require(${a ? a.getText(sf) : ''}) is not a literal, so this guard cannot name its package`);
+      }
+      const spec = a.text;
+      if (!(spec.startsWith('node:') || spec.startsWith('.') || spec.startsWith('/'))) {
+        const parts = spec.split('/');
+        out.add(spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]);
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
   return [...out].sort();
 }
+const requiredPackages = (file) => requiredPackagesIn(fs.readFileSync(file, 'utf8'), path.basename(file));
 
 /** Where `name` resolves from the repo root, as node would load it, and the version installed there. */
 function installed(name) {
@@ -75,6 +90,26 @@ const GUARDED = [...new Set(['electron-builder', ...requiredPackages(T742)])].so
 test('t-744: the guard covers every package the t-742 pin loads, and electron-builder itself', () => {
   assert.ok(GUARDED.includes('app-builder-lib'), `t-742 measures with app-builder-lib's FileMatcher; guarded: ${GUARDED.join(', ')}`);
   assert.ok(GUARDED.includes('electron-builder'));
+});
+
+test('t-744 CONTROL (A): a require written with BACKTICKS is a real require, and is seen', () => {
+  assert.deepEqual(requiredPackagesIn("const m = require(`app-builder-lib/out/fileMatcher`);"), ['app-builder-lib']);
+});
+
+test('t-744 CONTROL (B): a require() inside a comment or a string is not a require, and is not guarded', () => {
+  const src = [
+    "// const old = require('not-installed-anywhere');",
+    "/* require('also-not-installed') */",
+    "const note = \"call require('neither-this') to load it\";",
+    "const tpl = `require('nor-this')`;",
+    "const yaml = require('js-yaml');"
+  ].join('\n');
+  assert.deepEqual(requiredPackagesIn(src), ['js-yaml']);
+});
+
+test('t-744 CONTROL: a require the AST cannot reduce to a literal is refused, not skipped', () => {
+  assert.throws(() => requiredPackagesIn('const n = "x"; require(n);'), /is not a literal/);
+  assert.throws(() => requiredPackagesIn('const v = 1; require(`pkg${v}`);'), /is not a literal/);
 });
 
 test('t-744: the installed tools are the versions package-lock.json pins — else t-742 measures a tool the release does not ship', () => {
