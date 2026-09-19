@@ -4988,6 +4988,10 @@ ipcMain.handle('teams:setRole', (_evt, arg: unknown) => {
   const value = arg as { role?: unknown; peer_team_id?: unknown };
   if ((value.role !== 'normal' && value.role !== 'orchestrator')
     || (value.peer_team_id !== undefined && typeof value.peer_team_id !== 'string')) return { ok: false, error: 'invalid request' };
+  // C8 is deliberately fail-closed: C9 owns the signed bilateral producer/receiver ceremony.
+  // Until that lands, no production IPC route may reach the orchestrator transition even if
+  // durable storage was manually populated with an otherwise valid proof.
+  if (value.role === 'orchestrator') return { ok: false, error: 'bilateral role ceremony is not active' };
   if (!teamLink.setSelfRole(value.role, value.peer_team_id as string | undefined)) return { ok: false, error: 'verified bilateral role confirmation and peer consent required' };
   broadcastTeamsChanged(); return { ok: true };
 });
