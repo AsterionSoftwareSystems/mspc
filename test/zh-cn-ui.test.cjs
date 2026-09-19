@@ -176,6 +176,8 @@ test('no Chinese string is left as its English source', () => {
   // every entry must still BE the English, so the day a human translates one,
   // the anti-rot check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // t-702 C8: Teams role/consent and auto-route copy awaits native review.
+    'teams.peerControlsTitle', 'teams.orchestrationConsentLabel', 'teams.shareCapabilitiesLabel', 'teams.shareResourcesLabel', 'teams.roleConfirm', 'teams.becomeOrchestrator', 'teams.becomeNormal', 'teams.autoRouteBadge', 'teams.advancedHint', 'teams.toggle.autoRoute',
     // t-550: Recover's "restart and continue" option carries English until a native speaker translates it.
     'recoverAgent.continueLabel', 'recoverAgent.continueEffect', 'recoverAgent.continueNoSession', 'recoverAgent.continueNoTranscript', 'recoverAgent.continueRefused',
     // t-549: the ARCHIVED list's restore and hide labels carry English until a native speaker translates them.
