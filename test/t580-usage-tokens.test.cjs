@@ -293,7 +293,8 @@ test('t580 C: pins — the beat mirrors the breaker\'s sample, the snapshot IPC 
   const beat = index.match(/const sample = usageProvider\.getAgentUsage\(id\);[\s\S]*?breaker\.tick\(inputs, now\)/);
   assert.ok(beat, 'beat found');
   assert.match(beat[0], /telemetry\.publishFallbackUsage\(sample\);/);
-  assert.match(index, /ipcMain\.handle\('telemetry:snapshot', \(\) =>\s*telemetry\.snapshot\(hive\.enabled\(\)\s*\?\s*Object\.entries\(hive\.registry\(\)\.agents\)\.filter\(\(\[, a\]\) => !a\.archived\)\.map\(\(\[id\]\) => id\)\s*:\s*\[\]\)\);/);
+  // t-752: the handler body is wrapped in timedIpc('telemetry:snapshot', ...) (logs a slow one); what it passes is unchanged.
+  assert.match(index, /ipcMain\.handle\('telemetry:snapshot', \(\) =>\s*timedIpc\('telemetry:snapshot', \(\) =>\s*telemetry\.snapshot\(hive\.enabled\(\)\s*\?\s*Object\.entries\(hive\.registry\(\)\.agents\)\.filter\(\(\[, a\]\) => !a\.archived\)\.map\(\(\[id\]\) => id\)\s*:\s*\[\]\)\)\);/);
   // t-580b: anchored on writeFleetSnapshot's own body (agentDirectory has the same two lines).
   const at = index.indexOf('function writeFleetSnapshot(');
   assert.ok(at >= 0, 'writeFleetSnapshot found');

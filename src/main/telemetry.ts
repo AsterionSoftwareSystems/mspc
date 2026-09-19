@@ -29,6 +29,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readAgentUsage } from './transcript';
 import { normalizeModel } from './pricing';
+import { isClaudeProvider, type AgentProvider } from '../shared/agentProvider';
 import type { AgentUsageSample as ProviderUsageSample } from './usage';
 
 // ─── The locked cross-lane contract (do not change without re-agreeing) ───────
@@ -124,6 +125,12 @@ export interface TelemetryCollectorOptions {
    *  cwd (the common case for hive workers) pulls in every other agent's and
    *  every past session's history too. */
   resolveSessionId?: (agentId: string) => string | undefined;
+  /** Resolve an agent's engine (from the hive registry). t-752: the transcript
+   *  fallback reads CLAUDE Code transcripts, so for a Kimi or Codex agent it can
+   *  only ever come back empty, after a full parse of the cwd's project dir. When
+   *  this is wired, a resolved non-Claude provider skips the fallback; an agent
+   *  whose provider is unknown (undefined) keeps the old behavior. */
+  resolveProvider?: (agentId: string) => AgentProvider | undefined;
 }
 
 export class TelemetryCollector {
@@ -134,6 +141,7 @@ export class TelemetryCollector {
   private readonly emit?: (channel: string, payload: unknown) => void;
   private readonly resolveCwd?: (agentId: string) => string | null;
   private readonly resolveSessionId?: (agentId: string) => string | undefined;
+  private readonly resolveProvider?: (agentId: string) => AgentProvider | undefined;
 
   /** sessionId → running accumulation. */
   private readonly sessions = new Map<string, SessionAccum>();
@@ -153,6 +161,7 @@ export class TelemetryCollector {
     this.emit = opts.emit;
     this.resolveCwd = opts.resolveCwd;
     this.resolveSessionId = opts.resolveSessionId;
+    this.resolveProvider = opts.resolveProvider;
   }
 
   /** Bind the loopback OTLP listener. The handler is live the instant this
@@ -440,6 +449,10 @@ export class TelemetryCollector {
    *  index.ts (`if (sample?.sessionId) appendCostLedger(...)`); the resolved id
    *  is used only to filter the read, never surfaced as if it were live OTel. */
   private transcriptFallback(agentId: string): AgentUsageSample | null {
+    // t-752: Claude transcripts hold nothing for a Kimi/Codex agent (their session ids never match a
+    // Claude record), yet the read below would parse the whole shared project dir to find that out.
+    const provider = this.resolveProvider?.(agentId);
+    if (provider !== undefined && !isClaudeProvider(provider)) return null;
     const cwd = this.resolveCwd?.(agentId);
     if (!cwd) return null;
     const sessionId = this.resolveSessionId?.(agentId);

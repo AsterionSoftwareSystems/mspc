@@ -11,6 +11,7 @@ import { normalizeHiveAtStartup, type HiveProbe } from '../shared/hiveAtStartup'
 import { installQuitSignals } from './quitSignals';
 import { createExitLog, installExitLog, platformExitHardPath } from './exitLog';
 import { startStallWatch } from './mainStall';
+import { timedSync } from './ipcSlow';
 import { openHiveGuarded } from './hiveOpen';
 import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
@@ -380,7 +381,9 @@ const telemetry = new TelemetryCollector({
   resolveCwd: (agentId) => hive.registry().agents[agentId]?.cwd ?? null,
   // D11: scopes the transcript fallback to this agent's own session instead of
   // summing every transcript in a (routinely shared) cwd.
-  resolveSessionId: (agentId) => hive.lastSession(agentId)
+  resolveSessionId: (agentId) => hive.lastSession(agentId),
+  // t-752: no Claude-transcript fallback for a Kimi/Codex agent (it would only ever read zeros).
+  resolveProvider: (agentId) => hive.registry().agents[agentId]?.provider
 });
 // Usage provider (Seam 1) — the INTEGRATION swap: Oscar's telemetry collector (#7)
 // IS the provider, replacing Lane A's interim StubUsageProvider. Same
@@ -1360,6 +1363,11 @@ function breakerToast(title: string, body: string): void {
   if (!readConfig().notifications) return;
   try { if (Notification.isSupported()) new Notification({ title, body }).show(); }
   catch { /* unsupported platform */ }
+}
+
+/** t-752: log a synchronous main-thread handler that takes > 500 ms as { kind: 'ipc-slow', channel, ms } (ipcSlow.ts). */
+function timedIpc<T>(channel: string, fn: () => T): T {
+  return timedSync(channel, fn, { append: (e) => hive.appendLog(e) });
 }
 
 /** One circuit-breaker beat: pull a fresh usage sample per active agent, append
@@ -5088,7 +5096,7 @@ ipcMain.handle('app:resetAll', () => {
 // Reconciler/fallback path: per-cwd transcript sum, now priced PER MODEL (cost
 // bug #1 fixed in pricing.ts). Kept for back-compat with the existing UsageRow.
 ipcMain.handle('hive:agentUsage', (_evt, cwd: unknown) =>
-  typeof cwd === 'string' ? readAgentUsage(cwd) : null);
+  timedIpc('hive:agentUsage', () => (typeof cwd === 'string' ? readAgentUsage(cwd) : null)));
 // Current context size (tokens) of an agent's LIVE session — the transcript
 // path is learned from the agent's hook payloads (SessionStart fires right at
 // spawn), so this works even when several agents share one cwd. Null until the
@@ -5160,7 +5168,8 @@ ipcMain.handle('telemetry:spans', (_evt, agentId: unknown) =>
 // t-580: the roster lets the backfill carry the transcript fallback too — the
 // number the breaker's caps read — for an agent with no live OTel.
 ipcMain.handle('telemetry:snapshot', () =>
-  telemetry.snapshot(hive.enabled() ? Object.entries(hive.registry().agents).filter(([, a]) => !a.archived).map(([id]) => id) : []));
+  timedIpc('telemetry:snapshot', () =>
+    telemetry.snapshot(hive.enabled() ? Object.entries(hive.registry().agents).filter(([, a]) => !a.archived).map(([id]) => id) : [])));
 
 // ─── IPC: circuit-breaker state (Lane A #6 policy → this lane's avatars/meter) ─
 // Lane A's breaker calls this with a BreakerState; we fan it out to the renderer
@@ -6544,7 +6553,7 @@ function armAlwaysOnBeats(): void {
   writeFleetSnapshot();
   fleetTimer = setInterval(writeFleetSnapshot, 8_000);
   if (breakerBeatTimer) clearInterval(breakerBeatTimer);
-  breakerBeatTimer = setInterval(() => { try { runBreakerBeat(300_000); } catch (e) { console.error('[breaker beat]', e); } }, 30_000);
+  breakerBeatTimer = setInterval(() => { try { timedIpc('runBreakerBeat', () => runBreakerBeat(300_000)); } catch (e) { console.error('[breaker beat]', e); } }, 30_000);
   if (workerWakeTimer) clearInterval(workerWakeTimer);
   workerWakeTimer = setInterval(() => { try { runWorkerWakeBeat(); } catch (e) { console.error('[worker-wake beat]', e); } }, WORKER_WAKE_POLL_MS);
   runWorkerWakeBeat(); // catch-up on arm — power-resume re-arms and drains the backlog
