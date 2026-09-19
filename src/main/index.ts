@@ -366,7 +366,8 @@ const hive = new HiveManager(
     const wc = liveWebContents();
     if (!wc) return false;
     try { wc.send(channel, payload); return true; } catch { return false; }
-  }
+  },
+  { commitMode: 'async' } // t-731 S1: the hive's git commit runs off the main thread (a 119 MiB blob froze the app for 14 min)
 );
 // #7C — operator control state (pause/gate/steer/halt), read by the HookServer
 // when deciding hook returns.
@@ -4597,6 +4598,7 @@ function teardownAndQuit(): void {
   try { stopEphemeralWorkerWatcher(); } catch (e) { console.error('[quit] stopWorkerWatcher:', e); }
   try { integrationBroker.stop(); } catch (e) { console.error('[quit] broker.stop:', e); }
   try { hive.stopRouter(); } catch (e) { console.error('[quit] stopRouter:', e); }
+  try { hive.flushCommitsSync(); } catch (e) { console.error('[quit] flushCommitsSync:', e); } // t-731 S1: what is still queued, before the lock is freed
   try { hive.releaseLock(); } catch (e) { console.error('[quit] hive.releaseLock:', e); } // t-564: free the hive for the next opener
   try { hookServer.stop(); } catch (e) { console.error('[quit] hookServer.stop:', e); }
   try { telemetry.stop(); } catch (e) { console.error('[quit] telemetry.stop:', e); }

@@ -187,8 +187,8 @@ test('t-731 S0: one commit() call writes exactly one commit event', () => {
 
 // The mutations Oscar found green against the first version, now controls: each is applied to the source and its
 // property must FAIL on it, on every run.
-const LOG_LINE = "      this.appendLog({ kind: 'commit', ms: Math.round(performance.now() - t0), result, ok: result !== 'gave-up', attempts, msg: message.slice(0, 60) });";
-const ENV_LINE = "env: { ...process.env, LC_ALL: 'C' }";
+const LOG_LINE = "      this.appendLog({ kind: 'commit', mode: 'sync', ms: Math.round(performance.now() - t0), result, ok: result !== 'gave-up', attempts, msg: message.slice(0, 60) });";
+const ENV_LINE = "timeout: 8000, env: { ...process.env, LC_ALL: 'C' }"; // git()'s own line: the async runner (S1) has the same env text
 const NOTHING_LINE = "if (/nothing to commit/i.test(commit.out + commit.err)) { result = 'nothing'; return; }";
 
 test('t-731 S0 control M1: a `return` added inside the finally swallows every exception from the try, and the property catches it', () => {
@@ -225,6 +225,6 @@ test("t-731 S0: the no-op is recognised whatever language git speaks (es_AR prin
 
 test('t-731 S0 control M4: git() without LC_ALL=C misreads the translated no-op as a give-up, and the property catches it', (t) => {
   if (!HAS_ES) { t.skip('the es_AR.utf8 locale is not installed on this machine, so the mutant cannot be told apart here'); return; }
-  const M = loadMutant([[ENV_LINE, 'env: process.env']]);
+  const M = loadMutant([[ENV_LINE, 'timeout: 8000, env: process.env']]);
   assert.throws(() => inSpanish(() => propNothingBranch(M)), /no-op logged as result:'gave-up'/, 'must FAIL on the mutant by reading gave-up');
 });

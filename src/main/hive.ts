@@ -21,7 +21,7 @@
 import { unavailableText, type Unavailability } from './availability';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, readSync, closeSync,
-  readdirSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
+  readdirSync, readlinkSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
   symlinkSync, unlinkSync, copyFileSync, cpSync, chmodSync
 } from 'node:fs';
 // t-588 (Kelly's BLOCK on the Inbox EVERYONE feed): async, off the main thread's
@@ -32,6 +32,7 @@ import { join, dirname, basename, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { mainT } from './i18n';
 import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
+import { ASYNC_STALE_LOCK_MS, COMMIT_WATCHDOG_MS, HiveCommitter, isStaleLock, type GitResult } from './hiveCommitter';
 import { randomBytes, createHash } from 'node:crypto';
 import { JSONL_ROTATE_BYTES, jsonlArchiveNumbers, jsonlArchivePath, rotateJsonlIfLarge } from './jsonlRotate';
 import type { AgentUsageSample } from './usage';
@@ -525,6 +526,129 @@ export interface DegradedNotice {
   message: string;
 }
 
+export interface HiveManagerOptions {
+  /** 'sync' (default): commit() blocks main as before. 'async': it is queued and run off the main thread (t-731 S1). */
+  commitMode?: 'sync' | 'async';
+  /** Test seam: replaces the real async git. */
+  runGit?: (args: string[], cwd: string, timeoutMs: number) => Promise<GitResult>;
+  /** Test seam: is a git process alive in this repo? Default: a /proc scan on Linux, false elsewhere (age alone). */
+  isLiveGit?: (root: string) => boolean;
+}
+
+/** The async twin of HiveManager.git(): same identity flags, and LC_ALL=C because commit() reads git's English text
+ *  ("nothing to commit"; es_AR prints "nada para hacer commit"). Killed only by the watchdog, never on a short timer. */
+const liveGitChildren = new Set<ChildProcess>();
+
+/** SIGTERM every async git this process started (quit). Returns how many were signalled. */
+export function killLiveGit(): number {
+  let n = 0;
+  for (const c of liveGitChildren) { try { if (c.kill('SIGTERM')) n++; } catch { /* already gone */ } }
+  return n;
+}
+
+/** Field 22 of /proc/<pid>/stat (start time in clock ticks since boot). With the pid it names ONE process even after the
+ *  pid is reused, and unlike a bare pid it means the same thing to a reader outside a PID namespace. Linux only. */
+export function procStartTime(pid: number): string | null {
+  if (process.platform !== 'linux') return null;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? null; // after "(comm) ": state is field 3, so field 22 is index 19
+  } catch { return null; }
+}
+
+/** The trace an async git leaves in <root>/.git while it runs: the ONLY way a LATER process can tell that a lock belongs to a
+ *  live git of ours (Oscar measured index.lock during a 191 MiB add: mtime never advanced, size 0, no pid inside).
+ *  ONE FILE PER PID: a single shared file was overwritten by our own next child (the failed `add` right after a restart),
+ *  which erased the orphan's trace and let the second attempt delete a live lock. */
+export interface GitTrace { pid: number; start: string | null; at: number; arg: string }
+const GIT_TRACE_RE = /^hive-git-child\.(\d+)\.json$/;
+const gitTraceFile = (root: string, pid: number): string => join(root, '.git', `hive-git-child.${pid}.json`);
+export function readGitTraces(root: string): GitTrace[] {
+  const out: GitTrace[] = [];
+  try {
+    for (const name of readdirSync(join(root, '.git'))) {
+      if (!GIT_TRACE_RE.test(name)) continue;
+      try {
+        const t = JSON.parse(readFileSync(join(root, '.git', name), 'utf8')) as GitTrace;
+        if (typeof t.pid === 'number') out.push(t);
+      } catch { /* half-written or gone: ignore */ }
+    }
+  } catch { /* no .git */ }
+  return out;
+}
+export function writeGitTrace(root: string, pid: number, arg: string): void {
+  try { if (existsSync(join(root, '.git'))) writeFileSync(gitTraceFile(root, pid), JSON.stringify({ pid, start: procStartTime(pid), at: Date.now(), arg })); } catch { /* best-effort */ }
+}
+export function clearGitTrace(root: string, pid: number): void {
+  try { rmSync(gitTraceFile(root, pid), { force: true }); } catch { /* best-effort */ }
+}
+/** true = the traced git is alive; false = it ended, or its pid now belongs to another process; null = this platform cannot
+ *  tell (no /proc): the caller must SAY so and fall back to age, not guess. */
+export function traceGitAlive(t: GitTrace): boolean | null {
+  if (process.platform !== 'linux' || t.start === null) return null;
+  const now = procStartTime(t.pid);
+  if (now === null || now !== t.start) return false;
+  try { return readFileSync(`/proc/${t.pid}/comm`, 'utf8').trim() === 'git'; } catch { return false; }
+}
+/** Is a git of ours alive in this repo: one this process started, or one a previous process left running (its trace)?
+ *  A trace whose process is gone (or whose pid now belongs to another process) is deleted here, so traces do not pile up. */
+export function ownGitAlive(root: string): boolean {
+  if (liveGitChildren.size > 0) return true;
+  let alive = false;
+  for (const t of readGitTraces(root)) {
+    const verdict = traceGitAlive(t);
+    if (verdict === true) alive = true;
+    else if (verdict === false) clearGitTrace(root, t.pid);
+  }
+  return alive;
+}
+
+/** Is a `git` process running with `root` as its working directory? Linux only (/proc); elsewhere false, so the stale-lock
+ *  rule falls back to age alone. A lock's mtime does not advance while git works, so age cannot tell "long commit" from "abandoned". */
+export function hasLiveGitIn(root: string): boolean {
+  if (process.platform !== 'linux') return false;
+  try {
+    for (const pid of readdirSync('/proc')) {
+      if (!/^\d+$/.test(pid)) continue;
+      try {
+        if (readFileSync(`/proc/${pid}/comm`, 'utf8').trim() !== 'git') continue;
+        if (readlinkSync(`/proc/${pid}/cwd`) === root) return true;
+      } catch { /* the process ended, or is not ours to read */ }
+    }
+  } catch { /* no /proc */ }
+  return false;
+}
+
+export function runGitAsync(args: string[], cwd: string, timeoutMs: number): Promise<GitResult> {
+  return new Promise((resolve) => {
+    let out = '';
+    let err = '';
+    let timedOut = false;
+    let done = false;
+    const child = spawn('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], {
+      cwd, env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
+    });
+    liveGitChildren.add(child);
+    if (child.pid !== undefined) writeGitTrace(cwd, child.pid, args.filter((a) => !a.startsWith('-')).slice(0, 2).join(' '));
+    const timer = setTimeout(() => { timedOut = true; try { child.kill('SIGTERM'); } catch { /* already gone */ } }, timeoutMs);
+    const finish = (ok: boolean): void => {
+      if (done) return;
+      done = true;
+      liveGitChildren.delete(child);
+      if (child.pid !== undefined) clearGitTrace(cwd, child.pid);
+      clearTimeout(timer);
+      resolve({ ok, out, err, ...(timedOut ? { timedOut: true } : {}) });
+    };
+    child.stdout?.on('data', (d) => { out += String(d); });
+    child.stderr?.on('data', (d) => { err += String(d); });
+    child.on('error', (e) => { err += String(e); finish(false); });
+    // 'close' waits for every holder of the stdio pipes, and a killed git's own child (a hook, a pager) can hold them for as long
+    // as it lives; so also resolve shortly after 'exit'. In the normal case 'close' fires first and wins.
+    child.on('exit', (code) => { setTimeout(() => finish(code === 0 && !timedOut), 250).unref?.(); });
+    child.on('close', (code) => finish(code === 0 && !timedOut));
+  });
+}
+
 export class HiveManager {
   /** t-530: size at which log.jsonl and cost-ledger.jsonl roll into a numbered
    *  archive (jsonlRotate.ts). A field so a test can use a small one. */
@@ -584,10 +708,29 @@ export class HiveManager {
    *                 process to `webContents.send`). Used to animate routed
    *                 messages on the office floor; a no-op in tests/headless.
    */
+  /** t-731 S1: 'sync' (default) keeps commit() as it always was; 'async' hands it to HiveCommitter so main never waits. */
+  private committer: HiveCommitter | null = null;
+
   constructor(
     private getHome: () => string | null,
-    private emit?: (channel: string, payload: unknown) => boolean | void
-  ) {}
+    private emit?: (channel: string, payload: unknown) => boolean | void,
+    opts: HiveManagerOptions = {}
+  ) {
+    if (opts.commitMode === 'async') {
+      const runner = opts.runGit ?? runGitAsync;
+      this.committer = new HiveCommitter({
+        root: () => this.root(),
+        runGit: runner,
+        clearStaleLock: (r) => this.clearStaleLock(r, ASYNC_STALE_LOCK_MS, opts.isLiveGit ?? ((root) => ownGitAlive(root) || hasLiveGitIn(root))),
+        beforeFirstRun: (r) => this.firstPassAsync(r, runner),
+        log: (e) => this.appendLog(e),
+        setTimer: (fn, ms) => setTimeout(fn, ms),
+        clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
+        sleep: (ms) => new Promise<void>((res) => { setTimeout(res, ms); }),
+        now: () => performance.now()
+      });
+    }
+  }
 
   /** Inject or remove the optional distributed routing layer. Default null keeps core standalone. */
   setRouteExtension(extension: HiveRouteExtension | null): void {
@@ -978,7 +1121,8 @@ export class HiveManager {
     // (t-530c): log.jsonl stays tracked, but each 50 MB archive would otherwise be
     // committed once more into the hive repo on every rotation.
     // t-524 (Kelly): the closing-time marker and its temp file are live state, not history.
-    const want = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*', 'log.jsonl.*', 'closing-time.json', 'closing-time.json.tmp', '.DS_Store'];
+    // *.tmp-*, *.tmp: atomicWriteJson's temp files; an async commit can list the root in the gap between the write and the rename.
+    const want = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*', 'log.jsonl.*', 'closing-time.json', 'closing-time.json.tmp', '.DS_Store', '*.tmp-*', '*.tmp'];
     let lines: string[] = [];
     if (existsSync(gitignore)) { try { lines = readFileSync(gitignore, 'utf8').split('\n'); } catch { lines = []; } }
     const missing = want.filter((w) => !lines.includes(w));
@@ -2725,7 +2869,7 @@ export class HiveManager {
     invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });
     this.reportFreshAfterCorruption(root, !(Array.isArray(base.ledger?.tasks) && base.ledger.tasks.length > 0));
-    this.commit(`hive: tasks (${merged.length})`);
+    this.commit(`hive: tasks (${merged.length})`, { expedite: true }); // the tasks restore reads HEAD: keep it fresh
   }
 
   /** Append one card against the latest on-disk ledger. Renderer callers must
@@ -4011,11 +4155,7 @@ export class HiveManager {
   private untrackCodexHomes(root: string): void {
     if (this.untrackedCodexHomes) return;
     this.untrackedCodexHomes = true;
-    const agentsDir = join(root, 'agents');
-    if (!existsSync(agentsDir)) return;
-    try {
-      for (const id of readdirSync(agentsDir)) ensureMineIgnore(join(agentsDir, id));
-    } catch { /* best-effort */ }
+    if (!this.ensureAgentIgnores(root)) return;
     // Probe before mutating: `rm --cached` on a clean repo would still rewrite
     // the index on every launch, and this runs inside the commit retry path.
     const tracked = this.git(['ls-files', '--', 'agents/*/.codex'], root);
@@ -4024,11 +4164,75 @@ export class HiveManager {
     console.warn('[hive] untracked previously-committed Codex homes from the hive repo');
   }
 
+  /** Refresh every agent's .gitignore (inbox/, outbox/, .codex/ ...). false = there is no agents/ dir. It has to run BEFORE any
+   *  `add`: it is what keeps each agent's inbox out of the repo (0 of 20 tracked today). */
+  private ensureAgentIgnores(root: string): boolean {
+    const agentsDir = join(root, 'agents');
+    if (!existsSync(agentsDir)) return false;
+    try {
+      for (const id of readdirSync(agentsDir)) ensureMineIgnore(join(agentsDir, id));
+    } catch { /* best-effort */ }
+    return true;
+  }
+
+  /** t-731 S1: the once-per-process untrack passes, moved off main (Kelly's review: they were the FIRST commit of every launch,
+   *  the window of the 15-minute freeze). The ignore files come first, then the same probe-before-mutate git calls, async. */
+  private async firstPassAsync(root: string, runGit: (a: string[], c: string, t: number) => Promise<GitResult>): Promise<void> {
+    const hadAgents = this.ensureAgentIgnores(root);
+    if (!this.untrackedCostLedger) {
+      this.untrackedCostLedger = true;
+      const tracked = await runGit(['ls-files', '--', 'cost-ledger.jsonl'], root, COMMIT_WATCHDOG_MS);
+      if (tracked.ok && tracked.out.trim()) {
+        await runGit(['rm', '--cached', '-q', '--ignore-unmatch', '--', 'cost-ledger.jsonl'], root, COMMIT_WATCHDOG_MS);
+        console.warn('[hive] untracked the cost ledger from the hive repo');
+      }
+    }
+    if (!this.untrackedCodexHomes) {
+      this.untrackedCodexHomes = true;
+      if (!hadAgents) return;
+      const tracked = await runGit(['ls-files', '--', 'agents/*/.codex'], root, COMMIT_WATCHDOG_MS);
+      if (tracked.ok && tracked.out.trim()) {
+        await runGit(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', 'agents/*/.codex'], root, COMMIT_WATCHDOG_MS);
+        console.warn('[hive] untracked previously-committed Codex homes from the hive repo');
+      }
+    }
+  }
+
   /** Commit all hive changes. No-op if there is nothing staged. t-731 S0: every call that reaches git is timed and logged as
    *  { kind: 'commit', ms, result, ok, attempts, msg }; `result` keeps a real commit apart from a no-op, which would dilute the tail. */
-  commit(message: string): void {
+  commit(message: string, opts: { expedite?: boolean } = {}): void {
     const root = this.root();
     if (!root || !existsSync(join(root, '.git'))) return;
+    if (this.committer) { this.committer.request(message, opts); return; }
+    this.commitSync(message);
+  }
+
+  /** t-731 S1: run whatever is queued now and wait (quit and tests). false = timed out. Always true in 'sync' mode. */
+  flushCommits(timeoutMs = 3000): Promise<boolean> {
+    return this.committer ? this.committer.flush(timeoutMs) : Promise.resolve(true);
+  }
+
+  /** t-731 S1, the synchronous quit path (teardownAndQuit is sync and void: no await here). If a commit is in flight, STOP it
+   *  (git removes its own index.lock on SIGTERM) rather than leave an orphan that keeps writing after the hive lock is released
+   *  and whose lock the next launch would delete; the next launch's first commit stages everything. Otherwise commit what is
+   *  still queued, once, the old blocking way. Either way the committer is closed so nothing spawns afterwards. */
+  flushCommitsSync(): void {
+    const c = this.committer;
+    if (!c) return;
+    if (c.isRunning() || liveGitChildren.size > 0) {
+      killLiveGit();
+      c.close();
+      return;
+    }
+    const queued = c.takePendingMessages();
+    c.close();
+    if (queued.length === 0) return;
+    this.commitSync(queued.length > 1 ? `${queued[0]} (+${queued.length - 1} more)` : queued[0]);
+  }
+
+  private commitSync(message: string): void {
+    const root = this.root();
+    if (!root) return;
     const t0 = performance.now();
     let attempts = 0;
     let result: 'committed' | 'nothing' | 'gave-up' = 'gave-up';
@@ -4046,14 +4250,21 @@ export class HiveManager {
         return; // a non-lock failure — give up quietly, the next mutation retries
       }
     } finally {
-      this.appendLog({ kind: 'commit', ms: Math.round(performance.now() - t0), result, ok: result !== 'gave-up', attempts, msg: message.slice(0, 60) });
+      this.appendLog({ kind: 'commit', mode: 'sync', ms: Math.round(performance.now() - t0), result, ok: result !== 'gave-up', attempts, msg: message.slice(0, 60) });
     }
   }
 
-  private clearStaleLock(root: string): void {
+  /** Sync mode kills git at 8 s, so a lock over 10 s old is abandoned. Async mode has no short kill: it passes the
+   *  watchdog-based threshold and a liveness check, because a live long commit's lock does not age like an abandoned one. */
+  private clearStaleLock(root: string, minAgeMs = 10_000, liveGit?: (root: string) => boolean): void {
     const lock = join(root, '.git', 'index.lock');
     try {
-      if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10_000) rmSync(lock);
+      if (!existsSync(lock)) return;
+      const ageMs = Date.now() - statSync(lock).mtimeMs;
+      if (!isStaleLock(ageMs, minAgeMs, liveGit ? liveGit(root) : false)) return;
+      rmSync(lock);
+      // Async mode only: say what the decision rested on. Without /proc it is the lock's age alone, and that is stated, not implied.
+      if (liveGit) this.appendLog({ kind: 'stale-lock-removed', ageMs: Math.round(ageMs), verified: process.platform === 'linux' ? 'proc' : 'age-only' });
     } catch { /* noop */ }
   }
 }
