@@ -33,10 +33,13 @@ function requiredPackagesIn(src, fileName = 'test.cjs') {
   const sf = ts.createSourceFile(fileName, src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
   const out = new Set();
   const visit = (n) => {
-    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require') {
+    // t-745 (Oscar): `await import('x')` loads a package just as require('x') does, and was invisible here.
+    const isRequire = ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'require';
+    const isImport = ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;
+    if (isRequire || isImport) {
       const a = n.arguments[0];
       if (!a || !(ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a))) {
-        throw new Error(`${fileName}: require(${a ? a.getText(sf) : ''}) is not a literal, so this guard cannot name its package`);
+        throw new Error(`${fileName}: ${isImport ? 'import' : 'require'}(${a ? a.getText(sf) : ''}) is not a literal, so this guard cannot name its package`);
       }
       const spec = a.text;
       if (!(spec.startsWith('node:') || spec.startsWith('.') || spec.startsWith('/'))) {
@@ -110,6 +113,16 @@ test('t-744 CONTROL (B): a require() inside a comment or a string is not a requi
 test('t-744 CONTROL: a require the AST cannot reduce to a literal is refused, not skipped', () => {
   assert.throws(() => requiredPackagesIn('const n = "x"; require(n);'), /is not a literal/);
   assert.throws(() => requiredPackagesIn('const v = 1; require(`pkg${v}`);'), /is not a literal/);
+});
+
+test('t-745 CONTROL: a dynamic import() with a literal is a real load, and is seen', () => {
+  assert.deepEqual(requiredPackagesIn("async function f() { const m = await import('app-builder-lib/out/fileMatcher'); }"), ['app-builder-lib']);
+  assert.deepEqual(requiredPackagesIn('const p = import(`js-yaml`); const b = import("node:fs");'), ['js-yaml']);
+});
+
+test('t-745 CONTROL: a dynamic import() the AST cannot reduce to a literal is refused, not skipped', () => {
+  assert.throws(() => requiredPackagesIn('const n = "x"; import(n);'), /import\(n\) is not a literal/);
+  assert.throws(() => requiredPackagesIn('const v = 1; import(`pkg${v}`);'), /is not a literal/);
 });
 
 test('t-744: the installed tools are the versions package-lock.json pins — else t-742 measures a tool the release does not ship', () => {
