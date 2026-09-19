@@ -16,13 +16,32 @@
  *     cached on disk. Network failure is never fatal: a stale cache, then an
  *     empty list, then the UI says so.
  *
- * Nothing here installs anything. Discovery and browsing only — installing a
- * third-party skill means running someone else's instructions inside an agent
- * that has the user's tools, and that decision stays with the user.
+ *  3. CATALOG (curated, ours) — resources/skill-catalog.json: the third-party
+ *     skills this app is willing to offer, each pinned to a commit SHA, carrying
+ *     its SPDX licence, its origin URL and a sha256 of the exact tree that SHA
+ *     produces. Data only: this file offers, it does not install.
+ *
+ * WHAT THIS FILE DOES AND DOES NOT DO — read this before adding to it.
+ *
+ * It DOES install and uninstall, on the user's explicit request, one item at a
+ * time: installSkill() writes a single folder under ~/.claude/skills and
+ * uninstallSkill() removes one it can prove is a skill folder. (Until t-762 this
+ * header claimed "nothing here installs anything", which stopped being true the
+ * day installSkill landed three hundred lines below it. A rule two readers can
+ * derive opposite conclusions from is a latent bug — t-677 — so it is written
+ * down here once, in the file it governs.)
+ *
+ * It does NOT install anything on its own. Nothing in the curated catalog is on
+ * until the user turns it on, one item at a time: installing a third-party skill
+ * means running someone else's instructions inside an agent that has the user's
+ * tools, and that decision stays with the user. What this file owes the user in
+ * return is the three facts they need to make it — what it is, who wrote it and
+ * under what licence — and a pinned SHA, so what arrives is what was reviewed.
  */
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, basename, dirname, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { getText } from './fetchText';
 import { isInside, realpathLoose } from './fs';
 
@@ -51,6 +70,112 @@ export interface CatalogSkill {
    *  stripe, supabase. The names in this list are bare (`docx`, `pdf`), so the
    *  URL is the only place the publisher appears. */
   owner: string;
+}
+
+/**
+ * One row of OUR curated catalog (resources/skill-catalog.json), as opposed to
+ * CatalogSkill above, which is a row scraped from someone else's README.
+ *
+ * The difference that matters is provenance. A CatalogSkill knows a name and a
+ * link; a CatalogEntry knows WHICH COMMIT it means (`sha`), WHAT THAT COMMIT
+ * CONTAINS (`sha256`), and UNDER WHAT TERMS (`license`, `licenseUrl`). Those
+ * three are why this type exists: a link to a moving branch cannot be reviewed
+ * once and trusted later, and a skill whose licence nobody can see is a licence
+ * decision taken on the user's behalf without telling them.
+ */
+export interface CatalogEntry {
+  /** `<owner>.<skill-folder>`, stable across re-pins. The id the UI keys on. */
+  id: string;
+  title: string;
+  oneLiner: string;
+  /** `owner/repo` on github.com. */
+  repo: string;
+  /** Full 40-hex commit SHA. Never a branch: a branch is not a thing you reviewed. */
+  sha: string;
+  /** Folder inside the repo at `sha`; empty when the repo root IS the skill. */
+  path: string;
+  /** SPDX id read from the repo's own LICENSE file, not guessed from the API. */
+  license: string;
+  licenseUrl: string;
+  /** Where it came from, pinned: .../tree/<sha>[/<path>]. */
+  origin: string;
+  bytes: number;
+  files: number;
+  /** sha256 of the tree at (sha, path) — see skillTreeDigest() for the recipe. */
+  sha256: string;
+  category: string;
+  /** 'vendored' ships inside the app, inert; 'on-demand' is fetched when asked. */
+  delivery: 'vendored' | 'on-demand';
+  /** Present when using the skill against systems is only lawful with permission. */
+  advisory?: 'authorized-use-only';
+}
+
+export interface SkillCatalog {
+  schemaVersion: number;
+  generatedAt: string;
+  entries: CatalogEntry[];
+}
+
+/**
+ * The digest recipe behind CatalogEntry.sha256, written down as code so the
+ * number in the catalog is one anybody can recompute instead of one everybody
+ * has to trust.
+ *
+ * sha256 over `<path>\0<sha256 of the file's bytes>\n` for every file, sorted by
+ * path. Sorting is what makes it independent of the order a filesystem or an API
+ * happens to hand the files back; hashing the path as well as the content is what
+ * makes it notice a file that was renamed rather than edited.
+ */
+export function skillTreeDigest(files: Array<{ path: string; content: Buffer | string }>): string {
+  const h = createHash('sha256');
+  for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+    const body = Buffer.isBuffer(f.content) ? f.content : Buffer.from(f.content, 'utf8');
+    h.update(f.path.split(sep).join('/'));
+    h.update('\0');
+    h.update(createHash('sha256').update(body).digest('hex'));
+    h.update('\n');
+  }
+  return h.digest('hex');
+}
+
+const SHA1_RE = /^[0-9a-f]{40}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/**
+ * Validate the curated catalog, reporting EVERY reason it was rejected rather
+ * than the first. A catalog is data we ship and later verify downloads against,
+ * so a malformed row must be named, not silently dropped: dropping one would
+ * make a shorter catalog look like a correct one.
+ */
+export function validateSkillCatalog(doc: unknown): { ok: true; catalog: SkillCatalog } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const d = doc as Partial<SkillCatalog> | null;
+  if (!d || typeof d !== 'object') return { ok: false, errors: ['catalog is not an object'] };
+  if (d.schemaVersion !== 1) errors.push(`schemaVersion must be 1, got ${JSON.stringify(d.schemaVersion)}`);
+  if (typeof d.generatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.generatedAt)) errors.push('generatedAt must be a YYYY-MM-DD string');
+  if (!Array.isArray(d.entries)) return { ok: false, errors: [...errors, 'entries must be an array'] };
+
+  const seen = new Set<string>();
+  d.entries.forEach((e, i) => {
+    const at = (m: string) => errors.push(`entries[${i}]${e && (e as CatalogEntry).id ? ` (${(e as CatalogEntry).id})` : ''}: ${m}`);
+    if (!e || typeof e !== 'object') { at('is not an object'); return; }
+    const x = e as CatalogEntry;
+    for (const k of ['id', 'title', 'oneLiner', 'repo', 'sha', 'license', 'licenseUrl', 'origin', 'category'] as const) {
+      if (typeof x[k] !== 'string' || !x[k]) at(`${k} must be a non-empty string`);
+    }
+    if (typeof x.path !== 'string') at('path must be a string (empty means the repo root is the skill)');
+    if (seen.has(x.id)) at('duplicate id'); else seen.add(x.id);
+    if (!SHA1_RE.test(String(x.sha))) at('sha must be a full 40-hex commit SHA, never a branch name');
+    if (!SHA256_RE.test(String(x.sha256))) at('sha256 must be 64 hex chars');
+    if (!Number.isInteger(x.bytes) || x.bytes <= 0) at('bytes must be a positive integer');
+    if (!Number.isInteger(x.files) || x.files <= 0) at('files must be a positive integer');
+    if (x.delivery !== 'vendored' && x.delivery !== 'on-demand') at(`delivery must be 'vendored' or 'on-demand'`);
+    if (x.advisory !== undefined && x.advisory !== 'authorized-use-only') at('advisory, when present, must be authorized-use-only');
+    const want = `https://github.com/${x.repo}/tree/${x.sha}` + (x.path ? `/${x.path}` : '');
+    if (x.origin !== want) at(`origin must be the pinned tree URL ${want}, got ${x.origin}`);
+    if (x.licenseUrl !== `https://github.com/${x.repo}/blob/${x.sha}/LICENSE`) at('licenseUrl must point at the LICENSE at that same pinned sha');
+  });
+  return errors.length ? { ok: false, errors } : { ok: true, catalog: d as SkillCatalog };
 }
 
 /** Strip a leading YAML frontmatter block and pull the two fields we render.

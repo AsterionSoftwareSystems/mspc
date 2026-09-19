@@ -100,6 +100,12 @@ extraResources:
   # repo resources/skills). Directory copy preserves the <id>/SKILL.md tree.
   - from: resources/skills
     to: skills
+  # t-762 B1: the curated third-party catalog. Data only — it lists what the user
+  # MAY turn on, pinned to a commit and carrying its licence; nothing in it is
+  # installed until they ask. It ships beside skills/ so main can read it at
+  # <process.resourcesPath>/skill-catalog.json with the same resolution.
+  - from: resources/skill-catalog.json
+    to: skill-catalog.json
 
 # WHAT GETS PACKED — and the trap (t-421, guarded by test/packed-closure.test.cjs).
 #
