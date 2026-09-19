@@ -72,7 +72,7 @@ import { MemoryManager } from './memory';
 import { KnowledgeManager } from './knowledge';
 import { MemoryReflector, type ReflectSettings } from './reflect';
 import { PersistStore } from './db';
-import { readAgentUsage, readContextTokens, seedSessionTranscript, resolveSessionCwd } from './transcript';
+import { readAgentUsage, readContextTokens, seedSessionTranscript, resolveSessionCwd, configureUsageIndex, closeUsageIndex } from './transcript';
 import { listIssues, listCIRuns } from './github';
 import { SlackWebhookServer, SlackReplyServer, postSlackReply, type SlackEventFile } from './slack';
 import {
@@ -1368,6 +1368,18 @@ function breakerToast(title: string, body: string): void {
 /** t-752: log a synchronous main-thread handler that takes > 500 ms as { kind: 'ipc-slow', channel, ms } (ipcSlow.ts). */
 function timedIpc<T>(channel: string, fn: () => T): T {
   return timedSync(channel, fn, { append: (e) => hive.appendLog(e) });
+}
+
+/** t-753: the transcript index finished parsing in the background. The fallback samples that were "no data yet" while it
+ *  ran (telemetry:snapshot answered null for them) go to the renderer now, the way the breaker beat pushes them. */
+function republishFallbackUsage(): void {
+  if (!hive.enabled()) return;
+  const reg = hive.registry();
+  for (const [id, a] of Object.entries(reg.agents)) {
+    if (a.archived || a.disconnected || a.isAssistant) continue;
+    if (id !== reg.godId && !ptyForAgent(id)) continue;
+    telemetry.publishFallbackUsage(usageProvider.getAgentUsage(id));
+  }
 }
 
 /** One circuit-breaker beat: pull a fresh usage sample per active agent, append
@@ -4626,6 +4638,7 @@ function teardownAndQuit(): void {
   try { hive.releaseLock(); } catch (e) { console.error('[quit] hive.releaseLock:', e); } // t-564: free the hive for the next opener
   try { hookServer.stop(); } catch (e) { console.error('[quit] hookServer.stop:', e); }
   try { telemetry.stop(); } catch (e) { console.error('[quit] telemetry.stop:', e); }
+  try { closeUsageIndex(); } catch (e) { console.error('[quit] closeUsageIndex:', e); } // t-753: stop the background parse, write the cache
   try { stopSlackServer(); } catch (e) { console.error('[quit] slack.stop:', e); }
   try { stopWebhookServer(); } catch (e) { console.error('[quit] webhook.stop:', e); }
   try { memory.stop(); } catch (e) { console.error('[quit] memory.stop:', e); }
@@ -6693,6 +6706,15 @@ app.whenReady().then(() => {
   // Guarded: a DB failure (e.g. a bad native build) must degrade to defaults,
   // never block app startup.
   try { persist.open(); } catch (e) { console.error('[db] open failed:', e); }
+  // t-753: the transcript usage index keeps its parsed totals in userData (a restart re-reads only what grew) and parses
+  // in the background; when it has caught up, the samples that read "no data yet" are pushed.
+  try {
+    configureUsageIndex({
+      cachePath: join(app.getPath('userData'), 'transcript-usage-cache.json'),
+      appVersion: app.getVersion(),
+      onSettled: republishFallbackUsage
+    });
+  } catch (e) { console.error('[usage-index] configure failed:', e); }
   // Auto-update from GitHub releases (packaged builds only; gated on the
   // `autoUpdate` config flag). Download-in-background + restart-to-apply toast;
   // never restarts on its own. Falls back to a notify-only releases/latest

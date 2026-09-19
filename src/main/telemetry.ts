@@ -458,6 +458,9 @@ export class TelemetryCollector {
     const sessionId = this.resolveSessionId?.(agentId);
     if (!sessionId) return null;
     const u = readAgentUsage(cwd, { sessionId });
+    // t-753: a transcript still being parsed in the background gives a partial total; "no data yet" is honest, a wrong number is not.
+    // The index calls back when it has caught up (index.ts republishes the fallback samples then).
+    if (u.pending) return null;
     if (!u.inputTokens && !u.outputTokens && !u.cacheReadTokens && !u.cacheWriteTokens) return null;
     return {
       agentId,

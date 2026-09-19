@@ -33,14 +33,21 @@ const SRC = path.join(__dirname, '..', 'src', 'main');
 const NEW_SOURCE = fs.readFileSync(path.join(SRC, 'transcript.ts'), 'utf8');
 const OLD_SOURCE = fs.readFileSync(path.join(__dirname, 'fixtures', 't752-transcript-before.ts'), 'utf8');
 const PRICING_SOURCE = fs.readFileSync(path.join(SRC, 'pricing.ts'), 'utf8');
+const INDEX_SOURCE = fs.readFileSync(path.join(SRC, 'usageIndex.ts'), 'utf8');
+const REAL = { transcript: NEW_SOURCE, index: INDEX_SOURCE };
+const OLD = { transcript: OLD_SOURCE, index: INDEX_SOURCE }; // the pre-t-752 transcript.ts is standalone; the index is unused by it
 
-/** A fresh instance (own cache) of a transcript.ts source, transpiled beside the real pricing.ts. */
-function loadTranscript(source) {
+/** A fresh instance (own cache) of transcript.ts + usageIndex.ts, transpiled beside the real pricing.ts. `source` is the
+ *  transcript.ts to load (the pre-t-752 fixture is a standalone one); `indexSource` is the usageIndex.ts (t-753 moved the
+ *  parsing and the cache there, so that is where the mutation controls aim). */
+function loadTranscript(spec) {
+  const { transcript: source, index: indexSource } = spec;
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'transcript-t752-'));
   const compile = (src) => ts.transpileModule(src, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true }
   }).outputText;
   fs.writeFileSync(path.join(out, 'pricing.js'), compile(PRICING_SOURCE), 'utf8');
+  fs.writeFileSync(path.join(out, 'usageIndex.js'), compile(indexSource), 'utf8');
   fs.writeFileSync(path.join(out, 'transcript.js'), compile(source), 'utf8');
   return require(path.join(out, 'transcript.js'));
 }
@@ -91,7 +98,7 @@ function lines(sessionIds, n) {
  *  session-less and non-string-sessionId records, and one ending in a torn line. */
 function makeProject() {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'proj-t752-'));
-  const { projectDir } = loadTranscript(NEW_SOURCE);
+  const { projectDir } = loadTranscript(REAL);
   const dir = projectDir(cwd);
   fs.mkdirSync(dir, { recursive: true });
   const w = (name, ls) => fs.writeFileSync(path.join(dir, name), `${ls.join('\n')}\n`);
@@ -121,16 +128,16 @@ function assertIdentical(api, oldApi, cwd, what) {
 }
 
 // Check 1: cold totals equal the old code's, for every session, an unknown one, '' and unfiltered.
-function checkColdIdentical(newSource) {
+function checkColdIdentical(spec) {
   const { cwd } = makeProject();
-  assertIdentical(loadTranscript(newSource), loadTranscript(OLD_SOURCE), cwd, 'cold');
+  assertIdentical(loadTranscript(spec), loadTranscript(OLD), cwd, 'cold');
 }
 
 // Check 2: still equal after appends, a rewrite, a delete and a new file (the incremental path).
-function checkIncrementalIdentical(newSource) {
+function checkIncrementalIdentical(spec) {
   const { cwd, dir, tornTail } = makeProject();
-  const api = loadTranscript(newSource);
-  const oldApi = loadTranscript(OLD_SOURCE);
+  const api = loadTranscript(spec);
+  const oldApi = loadTranscript(OLD);
   assertIdentical(api, oldApi, cwd, 'warm-up');
   fs.appendFileSync(path.join(dir, 'one.jsonl'), `${lines(SESSIONS, 25).join('\n')}\n`);
   fs.appendFileSync(path.join(dir, 'three.jsonl'), `${[record(undefined), record('s-f'), record(9)].join('\n')}\n`);
@@ -148,9 +155,9 @@ function checkIncrementalIdentical(newSource) {
 
 // Check 3: each file is opened once however many sessions ask; warm asks open nothing; an append
 // re-opens only the file that grew.
-function checkParsedOnce(newSource) {
+function checkParsedOnce(spec) {
   const { cwd, dir } = makeProject();
-  const api = loadTranscript(newSource);
+  const api = loadTranscript(spec);
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(dir, f));
   opens.clear();
   for (const sid of asks()) api.readAgentUsage(cwd, sid === undefined ? {} : { sessionId: sid });
@@ -166,20 +173,20 @@ function checkParsedOnce(newSource) {
 }
 
 test('t-752: cold totals are identical to the old code for every session, an unknown one, "" and unfiltered', () => {
-  checkColdIdentical(NEW_SOURCE);
+  checkColdIdentical(REAL);
 });
 
 test('t-752: totals stay identical through appends, a torn line, a rewrite, a delete and a new file', () => {
-  checkIncrementalIdentical(NEW_SOURCE);
+  checkIncrementalIdentical(REAL);
 });
 
 test('t-752: each transcript file is parsed once however many sessions ask; only a grown file is re-read', () => {
-  checkParsedOnce(NEW_SOURCE);
+  checkParsedOnce(REAL);
 });
 
 test('t-752: the fixture is a fair one (control): several sessions per file, records in no session, real cost', () => {
   const { cwd } = makeProject();
-  const api = loadTranscript(NEW_SOURCE);
+  const api = loadTranscript(REAL);
   const all = api.readAgentUsage(cwd);
   const perSession = SESSIONS.map((s) => api.readAgentUsage(cwd, { sessionId: s }));
   assert.ok(perSession.every((u) => u.outputTokens > 0), 'every session has usage');
@@ -191,12 +198,12 @@ test('t-752: the fixture is a fair one (control): several sessions per file, rec
 
 test('t-752 control: the open counter sees the OLD code re-parse a file once per session filter', () => {
   const { cwd, dir } = makeProject();
-  const oldApi = loadTranscript(OLD_SOURCE);
+  const oldApi = loadTranscript(OLD);
   const one = path.join(dir, 'one.jsonl');
   opens.clear();
   for (const sid of asks()) oldApi.readAgentUsage(cwd, sid === undefined ? {} : { sessionId: sid });
   assert.ok(opens.get(one) >= SESSIONS.length, `old code opened one.jsonl ${opens.get(one)} times; the counter must see the repeat`);
-  failsWith(() => checkParsedOnce(OLD_SOURCE), 'was opened');
+  failsWith(() => checkParsedOnce(OLD), 'was opened');
 });
 
 // ── mutation controls: each anchor matches exactly once; each mutant must turn a check red ───────
@@ -212,43 +219,42 @@ function failsWith(fn, marker) {
   assert.ok(String(caught.message).includes(marker), `expected the failure to say "${marker}", got: ${caught.message}`);
 }
 
+/** A copy of the spec whose usageIndex.ts has one literal replaced (exactly once, or the helper throws by name). */
+const mutate = (before, after) => ({ ...REAL, index: replaceOnce(INDEX_SOURCE, before, after) });
+
 test('t-752 control M1: re-parsing a file per filtered read (the old cost) turns "parsed once" red', () => {
-  const mutated = replaceOnce(
-    NEW_SOURCE,
-    '      const entry = readFileUsage(dir, file);\n',
-    "      if (opts.sessionId) usageCache.delete(`${dir}|${file}`);\n      const entry = readFileUsage(dir, file);\n"
+  const mutated = mutate(
+    '      const entry = this.settle(path.join(dir, file), budget);\n',
+    '      if (sessionId) this.entries.delete(path.join(dir, file));\n      const entry = this.settle(path.join(dir, file), budget);\n'
   );
   failsWith(() => checkParsedOnce(mutated), 'was opened');
   checkColdIdentical(mutated); // the totals stay right: only the cost check can see this one
 });
 
 test('t-752 control M2: a filtered read returning the whole file turns "identical totals" red', () => {
-  const mutated = replaceOnce(
-    NEW_SOURCE,
-    'const totals = opts.sessionId ? entry.bySession.get(opts.sessionId) : entry.all;',
+  const mutated = mutate(
+    'const totals = sessionId ? entry.bySession.get(sessionId) : entry.all;',
     'const totals = entry.all;'
   );
   failsWith(() => checkColdIdentical(mutated), 'differs from the old code');
 });
 
 test('t-752 control M3: leaving session-less records out of the unfiltered sum turns "identical totals" red', () => {
-  const mutated = replaceOnce(
-    NEW_SOURCE,
+  const mutated = mutate(
     '    addRecord(entry.all, model, rIn, rOut, rCacheWrite, rCacheRead, cost);\n',
     "    if (typeof rec.sessionId === 'string') addRecord(entry.all, model, rIn, rOut, rCacheWrite, rCacheRead, cost);\n"
   );
   failsWith(() => checkColdIdentical(mutated), 'differs from the old code');
 });
 
-test('t-752 control M4: growing a file without carrying its buckets forward turns "incremental identical" red', () => {
-  const mutated = replaceOnce(
-    NEW_SOURCE,
-    '        bySession: new Map([...cached!.bySession].map(([id, t]) => [id, { ...t }]))\n',
-    '        bySession: new Map()\n'
+test('t-752 control M4: swallowing a torn tail (moving the offset past it) turns "incremental identical" red', () => {
+  const mutated = mutate(
+    'if (nl < 0) { entry.done = true; break; }',
+    'if (nl < 0) { entry.offset = entry.size; entry.done = true; break; }'
   );
   failsWith(() => checkIncrementalIdentical(mutated), 'differs from the old code');
 });
 
 test('t-752 control: a mutation whose anchor moved throws by name instead of passing silently', () => {
-  assert.throws(() => replaceOnce(NEW_SOURCE, 'this literal is nowhere in transcript.ts', 'x'), /matched 0 times, expected exactly 1/);
+  assert.throws(() => replaceOnce(INDEX_SOURCE, 'this literal is nowhere in usageIndex.ts', 'x'), /matched 0 times, expected exactly 1/);
 });
