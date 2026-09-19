@@ -32,7 +32,7 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
   const refresh = async () => setTeamsSnapshot(await window.cth.teamsSnapshot());
 
   const advancedToggles: (keyof TeamsConfig)[] = [
-    'peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoReturn', 'artifactTransfer',
+    'peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoRoute', 'autoReturn', 'artifactTransfer',
     'codeTransfer', 'crossTeamAudit', 'sharedCodeValidation', 'orchestrator',
     'selfDevelopment', 'autoUpdateCycles'
   ];
@@ -134,6 +134,32 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
               >{t('teams.staticPeersAdd')}</PixelButton>
             </div>
           </div>
+
+          <div style={row}>
+            <div style={label}>{t('teams.peerControlsTitle')}</div>
+            {(snapshot.peers ?? []).map((peer) => {
+              const save = async (patch: Partial<{ orchestrationConsent: boolean; shareCapabilities: boolean; shareResources: boolean }>) => {
+                setBusy(true);
+                await window.cth.teamsSetPeerControls({ team_id: peer.team_id,
+                  orchestrationConsent: patch.orchestrationConsent ?? peer.orchestrationConsent,
+                  shareCapabilities: patch.shareCapabilities ?? peer.shareCapabilities,
+                  shareResources: patch.shareResources ?? peer.shareResources });
+                await refresh(); setBusy(false);
+              };
+              return <div key={peer.team_id} style={{ padding: '6px 0' }}>
+                <div style={label}>{peer.team_name ?? peer.codename ?? peer.team_id}</div>
+                <label style={toggleRow}><input type="checkbox" disabled={busy} checked={peer.orchestrationConsent} onChange={(e) => void save({ orchestrationConsent: e.target.checked })} /><span>{t('teams.orchestrationConsentLabel')}</span></label>
+                <label style={toggleRow}><input type="checkbox" disabled={busy} checked={peer.shareCapabilities} onChange={(e) => void save({ shareCapabilities: e.target.checked })} /><span>{t('teams.shareCapabilitiesLabel')}</span></label>
+                <label style={toggleRow}><input type="checkbox" disabled={busy} checked={peer.shareResources} onChange={(e) => void save({ shareResources: e.target.checked })} /><span>{t('teams.shareResourcesLabel')}</span></label>
+              </div>;
+            })}
+            <div style={{ display: 'flex', gap: 6 }}>
+              <PixelButton variant="secondary" size="sm" disabled={busy || snapshot.self === undefined}
+                onClick={async () => { const peer = (snapshot.peers ?? []).find((p) => p.orchestrationConsent); if (!peer || !window.confirm(t('teams.roleConfirm'))) return; setBusy(true); await window.cth.teamsSetRole('orchestrator', peer.team_id, true); await refresh(); setBusy(false); }}>{t('teams.becomeOrchestrator')}</PixelButton>
+              <PixelButton variant="secondary" size="sm" disabled={busy}
+                onClick={async () => { setBusy(true); await window.cth.teamsSetRole('normal', undefined, false); await refresh(); setBusy(false); }}>{t('teams.becomeNormal')}</PixelButton>
+            </div>
+          </div>
         </>
       )}
 
@@ -142,10 +168,13 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
         <div style={hint}>{t('teams.advancedHint')}</div>
         {advancedToggles.map((key) => (
           <label key={key} style={toggleRow}>
-            <input type="checkbox" checked={!!teams?.[key]} disabled title={t('teams.advancedHint')} onChange={() => {}} />
+            <input type="checkbox" checked={!!teams?.[key]}
+              disabled={!['peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoRoute'].includes(key)}
+              title={t('teams.advancedHint')} onChange={(e) => patchTeams({ [key]: e.target.checked })} />
             <div style={label}>{t(`teams.toggle.${key}`)}</div>
           </label>
         ))}
+        {teams?.autoRoute && <div style={{ ...label, color: 'var(--cth-status-warning, #b26a00)' }}>{t('teams.autoRouteBadge')}</div>}
       </div>
 
       <div style={row}>

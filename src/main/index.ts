@@ -4779,6 +4779,8 @@ function teamsSnapshot(): TeamsSnapshot {
     peers: Object.values(peers).map((p: TeamRecord) => ({
       team_id: p.team_id, team_name: p.team_name, codename: p.codename, host_name: p.host_name,
       fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen,
+      orchestrationConsent: Boolean(p.orchestrationConsent),
+      shareCapabilities: Boolean(p.shareCapabilities), shareResources: Boolean(p.shareResources),
       status: teamStatus?.view(p.team_id)
     }))
   };
@@ -4965,6 +4967,27 @@ ipcMain.handle('teams:setPeerSharing', (_evt, arg: unknown) => {
   }
   broadcastTeamsChanged();
   return { ok: true };
+});
+
+// C8: the Settings bridge is the only writer for peer consent/disclosure. Neither transport,
+// restore, an agent message nor a self-announced remote role has a path to this transition.
+ipcMain.handle('teams:setPeerControls', (_evt, arg: unknown) => {
+  if (!teamLink || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
+  const value = arg as { team_id?: unknown; orchestrationConsent?: unknown; shareCapabilities?: unknown; shareResources?: unknown };
+  if (typeof value.team_id !== 'string' || typeof value.orchestrationConsent !== 'boolean'
+    || typeof value.shareCapabilities !== 'boolean' || typeof value.shareResources !== 'boolean') return { ok: false, error: 'invalid request' };
+  if (!teamLink.setPeerSharing(value.team_id, { shareCapabilities: value.shareCapabilities, shareResources: value.shareResources })
+    || !teamLink.setPeerOrchestrationConsent(value.team_id, value.orchestrationConsent)) return { ok: false, error: 'trusted peer not found' };
+  broadcastTeamsChanged(); return { ok: true };
+});
+
+ipcMain.handle('teams:setRole', (_evt, arg: unknown) => {
+  if (!teamLink || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
+  const value = arg as { role?: unknown; peer_team_id?: unknown; peer_confirmed?: unknown };
+  if ((value.role !== 'normal' && value.role !== 'orchestrator')
+    || (value.peer_team_id !== undefined && typeof value.peer_team_id !== 'string') || typeof value.peer_confirmed !== 'boolean') return { ok: false, error: 'invalid request' };
+  if (!teamLink.setSelfRole(value.role, value.peer_team_id as string | undefined, value.peer_confirmed)) return { ok: false, error: 'bilateral role confirmation and peer consent required' };
+  broadcastTeamsChanged(); return { ok: true };
 });
 
 ipcMain.handle('teams:beginPairing', async (_evt, arg: unknown) => {

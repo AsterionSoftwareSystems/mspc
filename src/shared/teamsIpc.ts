@@ -88,6 +88,9 @@ export interface TeamPeerView {
   role: TeamRole;
   pairedAt?: number;
   last_seen?: number;
+  orchestrationConsent: boolean;
+  shareCapabilities: boolean;
+  shareResources: boolean;
   /** C5 post-trust status. Optional until a new-sequence snapshot arrives in this process. */
   status?: TeamStatusView;
 }
@@ -98,6 +101,13 @@ export interface TeamsSnapshot {
   candidates?: TeamCandidateView[];
   pending?: TeamPendingView[];
   peers?: TeamPeerView[];
+}
+
+export interface TeamPeerControls {
+  team_id: string;
+  orchestrationConsent: boolean;
+  shareCapabilities: boolean;
+  shareResources: boolean;
 }
 
 export type TeamsActionResult = { ok: true } | { ok: false; error: string };

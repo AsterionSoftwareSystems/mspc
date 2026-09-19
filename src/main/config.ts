@@ -488,6 +488,7 @@ export interface TeamsConfig {
   peerComm: boolean;
   remoteTaskOut: boolean;
   remoteTaskIn: boolean;
+  autoRoute: boolean;
   autoReturn: boolean;
   artifactTransfer: boolean;
   codeTransfer: boolean;
@@ -509,6 +510,7 @@ export const DEFAULT_TEAMS_CONFIG: TeamsConfig = {
   peerComm: false,
   remoteTaskOut: false,
   remoteTaskIn: false,
+  autoRoute: false,
   autoReturn: false,
   artifactTransfer: false,
   codeTransfer: false,

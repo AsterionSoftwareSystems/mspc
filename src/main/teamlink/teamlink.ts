@@ -104,6 +104,37 @@ export class TeamLink {
     return true;
   }
 
+  /** C8: coordination is a separate, operator-owned grant. Trust, disclosure and a peer's
+   * self-announced role never imply it. This is called only by the Settings IPC. */
+  setPeerOrchestrationConsent(teamId: string, consent: boolean): boolean {
+    const root = this.deps.hiveRoot();
+    if (!root) return false;
+    const store = readTeamsStore(root);
+    const peer = store?.peers[teamId];
+    if (!store || !peer) return false;
+    peer.orchestrationConsent = consent;
+    writeTeamsStore(root, store);
+    return true;
+  }
+
+  /** C8 role ritual: promotion requires an existing trusted peer, that peer's explicit
+   * confirmation, and our operator's per-peer orchestration consent. A wire role claim alone
+   * can never call this method or satisfy these checks. Demotion is always locally safe. */
+  setSelfRole(role: 'normal' | 'orchestrator', peerTeamId?: string, peerConfirmed = false): boolean {
+    const root = this.deps.hiveRoot();
+    if (!root) return false;
+    const store = readTeamsStore(root);
+    if (!store) return false;
+    if (role === 'orchestrator') {
+      const peer = peerTeamId ? store.peers[peerTeamId] : undefined;
+      if (!peer || peer.orchestrationConsent !== true || !peerConfirmed) return false;
+    }
+    store.self = { ...store.self, role };
+    writeTeamsStore(root, store);
+    this.cachedSelf = store.self;
+    return true;
+  }
+
   peerSharing(teamId: string): { shareCapabilities: boolean; shareResources: boolean } {
     const root = this.deps.hiveRoot();
     const peer = root ? readTeamsStore(root)?.peers[teamId] : undefined;
@@ -118,7 +149,15 @@ export class TeamLink {
 
     const root = this.deps.hiveRoot();
     const existing = root ? readTeamsStore(root) : null;
-    if (existing?.self) { this.cachedSelf = existing.self; return existing.self; }
+    if (existing?.self) {
+      // Local runtime facts are not identity. Refresh them on every app version/config change
+      // while preserving the stable key/team_id and every operator-owned permission.
+      const refreshed = { ...existing.self, host_name: this.deps.hostName,
+        mspc_version: this.deps.mspcVersion, capabilities: [...this.deps.capabilities] };
+      if (JSON.stringify(refreshed) !== JSON.stringify(existing.self)) writeTeamsStore(root!, { ...existing, self: refreshed });
+      this.cachedSelf = refreshed;
+      return refreshed;
+    }
 
     const { publicKeyPem } = loadOrCreateTeamKey(this.deps.userDataDir());
     const self: TeamRecord = {

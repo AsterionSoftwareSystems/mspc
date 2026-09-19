@@ -69,6 +69,7 @@ export interface TeamsConfig {
   peerComm: boolean;
   remoteTaskOut: boolean;
   remoteTaskIn: boolean;
+  autoRoute: boolean;
   autoReturn: boolean;
   artifactTransfer: boolean;
   codeTransfer: boolean;

@@ -1,0 +1,71 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { generateKeyPairSync, randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const loadTs = require('./load-ts.cjs');
+const T = loadTs('src/main/teamlink/teamlink.ts');
+const S = loadTs('src/main/teamlink/store.ts');
+const ROOT = path.resolve(__dirname, '..');
+
+function temp(t) { const root = fs.mkdtempSync(path.join(os.tmpdir(), 't702-c8-')); t.after(() => fs.rmSync(root, { recursive: true, force: true })); return root; }
+function record(overrides = {}) { const { publicKey } = generateKeyPairSync('ed25519'); return { team_id: randomUUID(), host_name: 'peer', mspc_version: '0.4.653', team_protocol: 1, capabilities: [], role: 'normal', pubkey: publicKey.export({ type: 'spki', format: 'pem' }), fingerprint: 'a'.repeat(64), addresses: [], ...overrides }; }
+function link(root, version = '0.4.653') { return new T.TeamLink({ hiveRoot: () => root, userDataDir: () => path.join(root, 'user'), hostName: 'local', mspcVersion: version, capabilities: ['agent-capabilities-v1'] }); }
+function seeded(t, peerOverrides = {}) { const root = temp(t), self = record({ host_name: 'old', mspc_version: '0.4.651' }), peer = record(peerOverrides); S.writeTeamsStore(root, { self, peers: { [peer.team_id]: peer } }); return { root, self, peer, team: link(root) }; }
+
+test('C8: peer orchestration consent defaults OFF and only the explicit local transition writes it', (t) => {
+  const { root, peer, team } = seeded(t, { role: 'orchestrator' });
+  assert.equal(S.readTeamsStore(root).peers[peer.team_id].orchestrationConsent, undefined, 'trust and announced role grant nothing');
+  assert.equal(team.setPeerOrchestrationConsent(peer.team_id, true), true);
+  assert.equal(S.readTeamsStore(root).peers[peer.team_id].orchestrationConsent, true);
+  assert.equal(team.setPeerOrchestrationConsent('missing', true), false);
+});
+
+test('C8: orchestrator promotion requires trusted peer consent and bilateral confirmation', (t) => {
+  const { root, peer, team } = seeded(t);
+  assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), false, 'peer consent is independently required');
+  team.setPeerOrchestrationConsent(peer.team_id, true);
+  assert.equal(team.setSelfRole('orchestrator', peer.team_id, false), false, 'self-announced or one-sided role cannot promote');
+  assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), true);
+  assert.equal(S.readTeamsStore(root).self.role, 'orchestrator');
+  assert.equal(team.setSelfRole('normal'), true, 'local demotion never needs remote permission');
+});
+
+test('C8: runtime version refreshes without rotating identity or peer permissions', (t) => {
+  const { root, self, peer } = seeded(t, { orchestrationConsent: true, shareCapabilities: true });
+  const current = link(root).ensureSelf(), store = S.readTeamsStore(root);
+  assert.equal(current.mspc_version, '0.4.653'); assert.equal(current.team_id, self.team_id); assert.equal(current.pubkey, self.pubkey);
+  assert.equal(store.peers[peer.team_id].orchestrationConsent, true); assert.equal(store.peers[peer.team_id].shareCapabilities, true);
+});
+
+test('C8 A-F6: pre-trust disclosure stays narrow until local confirmation', () => {
+  const discovery = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/discovery.ts'), 'utf8');
+  const pairing = fs.readFileSync(path.join(ROOT, 'src/shared/teamsIpc.ts'), 'utf8');
+  for (const secret of ['host_name', 'mspc_version', 'capabilities', 'role']) assert.equal(/interface TeamCandidateView[\s\S]*?\n}/.exec(pairing)[0].includes(secret), false);
+  assert.match(discovery, /no team_name, no\s+\*\s+host_name, no mspc_version, no capabilities, no role/);
+  assert.match(pairing, /hasPeerRecord: boolean/);
+});
+
+test('C8: Settings IPC is the unique writer for consent, sharing, and role ritual', () => {
+  const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  assert.equal((index.match(/ipcMain\.handle\('teams:setPeerControls'/g) ?? []).length, 1);
+  assert.equal((index.match(/ipcMain\.handle\('teams:setRole'/g) ?? []).length, 1);
+  assert.match(index, /setPeerOrchestrationConsent/); assert.match(index, /bilateral role confirmation and peer consent required/);
+});
+
+test('C8: auto-route is operator-visible, persistent, default OFF, and has no agent writer', () => {
+  const config = fs.readFileSync(path.join(ROOT, 'src/main/config.ts'), 'utf8');
+  const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSettings.tsx'), 'utf8');
+  assert.match(config, /autoRoute: false/); assert.match(ui, /teams\.autoRouteBadge/); assert.match(ui, /patchTeams\(\{ \[key\]: e\.target\.checked \}\)/);
+  assert.equal(fs.readFileSync(path.join(ROOT, 'src/main/teamlink/pipeline.ts'), 'utf8').includes('autoRoute'), false, 'pipeline/transport cannot turn it on');
+});
+
+test('C8: peer controls cross IPC as booleans and legacy absence stays false in snapshots', () => {
+  const shared = fs.readFileSync(path.join(ROOT, 'src/shared/teamsIpc.ts'), 'utf8');
+  const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  for (const field of ['orchestrationConsent', 'shareCapabilities', 'shareResources']) {
+    assert.match(shared, new RegExp(`${field}: boolean`)); assert.match(index, new RegExp(`${field}: Boolean\\(p\\.${field}\\)`));
+  }
+});

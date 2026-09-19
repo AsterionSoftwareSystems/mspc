@@ -288,6 +288,7 @@ export interface TeamsConfig {
   peerComm: boolean;
   remoteTaskOut: boolean;
   remoteTaskIn: boolean;
+  autoRoute: boolean;
   autoReturn: boolean;
   artifactTransfer: boolean;
   codeTransfer: boolean;
@@ -1191,6 +1192,10 @@ const api = {
     ipcRenderer.invoke('teams:ignoreCandidate', teamId),
   teamsUnpair: (teamId: string): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:unpair', teamId),
+  teamsSetPeerControls: (controls: import('../shared/teamsIpc').TeamPeerControls): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:setPeerControls', controls),
+  teamsSetRole: (role: 'normal' | 'orchestrator', peerTeamId?: string, peerConfirmed = false): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:setRole', { role, peer_team_id: peerTeamId, peer_confirmed: peerConfirmed }),
   teamsRenameCodename: (next: string): Promise<{ ok: boolean; codename?: string; error?: string }> =>
     ipcRenderer.invoke('teams:renameCodename', next),
   teamsResetCodename: (): Promise<{ ok: boolean; codename?: string; error?: string }> =>
