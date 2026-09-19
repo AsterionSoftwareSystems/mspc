@@ -66,6 +66,36 @@ function callArg(compiled) {
   return m[1];
 }
 
+/**
+ * t-733: does that argument REPORT the onboarding state, or merely mention it?
+ *
+ * Matching the argument's text cannot tell those apart, in either direction. The
+ * exact-text version cried over `!!config?.onboardingComplete`, which is the same
+ * value; the loosened "must mention onboardingComplete" version accepted
+ * `config?.onboardingComplete || true`, `?? true`, `!== false` and — worst —
+ * `!config?.onboardingComplete`, a single stray `!` that reports the OPPOSITE of
+ * the fact. Mentioning a name is not reporting its value.
+ *
+ * So the argument is EVALUATED instead, as the pure expression over `config` that
+ * it is, and held to the only table that matters.
+ *
+ * A form that is not a pure expression over `config` — one reaching for another
+ * variable — throws here and is reported as failing. That is deliberate and it is
+ * the safe side: this pin would rather refuse an argument it cannot evaluate than
+ * pass one it cannot understand.
+ */
+function reportsOnboarding(arg) {
+  const evalWith = (config) => new Function('config', `return (${arg});`)(config);
+  try {
+    return evalWith({ onboardingComplete: true }) === true
+      && evalWith({ onboardingComplete: false }) !== true
+      && evalWith({}) !== true
+      && evalWith(undefined) !== true;
+  } catch {
+    return false; // unevaluatable: refused, never waved through
+  }
+}
+
 // --- 1. the first frame's skin --------------------------------------------
 
 const loadTs = require('./load-ts.cjs');
@@ -153,10 +183,8 @@ test('t730: the write is gated on onboarding, which is the only fresh-install si
   // which is the thing this file criticises elsewhere. Worse doubled: loosening
   // one copy still leaves the other's red, so the fix reads as not having worked.
   // One copy, and the only spelling actually rejected is the dangerous one.
-  assert.match(callArg(APPC), /onboardingComplete/,
-    'the call stopped reporting the real onboarding state');
-  assert.doesNotMatch(callArg(APPC), /^\s*(?:true|false|1|0)\s*$/,
-    'a literal here re-opens the hole: the compiler asks the question, it does not validate the answer');
+  assert.equal(reportsOnboarding(callArg(APPC)), true,
+    'the call no longer reports the real onboarding state (a literal, an inverted test, or a default that forces true)');
   // UNIQUENESS, not just presence. The previous version asserted that the gated
   // call EXISTED and never that it was the only one, so a second ungated call
   // added elsewhere in the file left the suite green while a fresh install
@@ -271,8 +299,7 @@ test('t733: an EQUIVALENT rewrite of the caller stays green, a LITERAL does not'
   const accepts = (arg) => {
     const compiled = stripComments(
       raw.replace(CALL, `materializeViewPreference(${arg});`), 'App.tsx');
-    const a = callArg(compiled);
-    return /onboardingComplete/.test(a) && !/^\s*(?:true|false|1|0)\s*$/.test(a);
+    return reportsOnboarding(callArg(compiled));
   };
 
   // Equivalent spellings: all report the real state, all must pass.
@@ -283,9 +310,21 @@ test('t733: an EQUIVALENT rewrite of the caller stays green, a LITERAL does not'
     'config?.onboardingComplete ?? false'
   ]) assert.equal(accepts(arg), true, `an equivalent caller went red: ${arg}`);
 
-  // Asserted, not reported: the commission case the rule cannot catch by itself.
-  for (const arg of ['true', '1']) {
-    assert.equal(accepts(arg), false, `a literal was accepted as the onboarding fact: ${arg}`);
-  }
+  // Dangerous spellings, every one of which MENTIONS the field. A text pin that
+  // asks for the mention waves the first four through, and the fourth is an
+  // inverted report — one stray `!`, the commonest typo there is.
+  for (const arg of [
+    'true',
+    '1',
+    'config?.onboardingComplete || true',
+    'config?.onboardingComplete ?? true',
+    'config?.onboardingComplete !== false',
+    '!config?.onboardingComplete'
+  ]) assert.equal(accepts(arg), false, `a caller that does not report the fact was accepted: ${arg}`);
+
+  // And the safe side of "cannot evaluate": an argument reaching for something
+  // that is not `config` is refused rather than assumed innocent.
+  assert.equal(accepts('somethingElse.onboardingComplete'), false,
+    'an unevaluatable argument was waved through instead of refused');
 });
 
