@@ -185,19 +185,57 @@ function literalsInSource(src) {
   };
   findErrorValues(sf);
 
-  // Second pass: the helpers those expressions call are message producers too.
-  const fromHelpers = (node) => {
-    if (ts.isFunctionDeclaration(node) && node.name && helpers.has(node.name.text) && node.body) {
+  // Every named callable, however it is spelled. t-746 looked only for
+  // `ts.isFunctionDeclaration`, so `const m = () => '…'` and
+  // `const m = function () {…}` were invisible — wire one of those to an
+  // `error:` and its message travelled unclassified with the suite at 18/18
+  // (Oscar measured it end-to-end against the real file). How a function is
+  // declared says nothing about whether it produces a message.
+  const declOf = new Map();
+  const indexDecls = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name) declOf.set(node.name.text, node);
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+    ) {
+      declOf.set(node.name.text, node.initializer);
+    }
+    node.forEachChild(indexDecls);
+  };
+  indexDecls(sf);
+
+  // Then a FIXED POINT rather than one pass. A helper's body can name another
+  // helper, which can name a third; t-746 resolved exactly one level, and
+  // whether it caught two depended on DECLARATION ORDER — B was found when it
+  // happened to be declared after A, missed otherwise. A pin whose answer moves
+  // when you reorder a file is not guarding the file. Indexing first and
+  // iterating until nothing new appears makes the order irrelevant.
+  const seen = new Set();
+  for (;;) {
+    const pending = [...helpers].filter((name) => !seen.has(name) && declOf.has(name));
+    if (pending.length === 0) break; // nothing new named: the set is closed
+    for (const name of pending) {
+      seen.add(name);
+      const fn = declOf.get(name);
+      if (!fn.body) continue;
+      // A concise arrow body IS the returned expression — there is no
+      // ReturnStatement to find, so `() => 'message'` would yield nothing.
+      if (!ts.isBlock(fn.body)) {
+        collect(fn.body);
+        continue;
+      }
       const returns = (n) => {
         if (ts.isReturnStatement(n) && n.expression) collect(n.expression);
         // do not descend into a nested function: its returns are its own
-        if (!ts.isFunctionDeclaration(n) && !ts.isFunctionExpression(n) && !ts.isArrowFunction(n)) n.forEachChild(returns);
+        if (!ts.isFunctionDeclaration(n) && !ts.isFunctionExpression(n) && !ts.isArrowFunction(n)) {
+          n.forEachChild(returns);
+        }
       };
-      node.body.forEachChild(returns);
+      fn.body.forEachChild(returns);
     }
-    node.forEachChild(fromHelpers);
-  };
-  fromHelpers(sf);
+  }
 
   return out;
 }
@@ -534,4 +572,74 @@ export function doIt(): { ok: false; error: string } {
 }
 `);
   assert.deepEqual([...found], ['invalid revision'], 'only the error value counts as a message');
+});
+
+/**
+ * t-747: the two holes Oscar measured in t-746's helper pass, same root.
+ *
+ * It walked once and looked only for `ts.isFunctionDeclaration`. So a helper
+ * written as an arrow was invisible, and two-level indirection was resolved or
+ * not depending on DECLARATION ORDER. Both let a wired message travel
+ * unclassified with the suite green — the failure this pin exists to make
+ * impossible.
+ */
+
+const WIRED_TAIL = `
+export function doIt(): { ok: false; error: string } {
+  return { ok: false, error: msg() };
+}
+`;
+
+test('t747 CONTROL: how a helper is DECLARED says nothing about whether it makes a message', () => {
+  const shapes = {
+    'function declaration': `function msg(): string { return 'the remote refused the push'; }`,
+    'arrow, block body': `const msg = (): string => { return 'the remote refused the push'; };`,
+    'arrow, concise body': `const msg = (): string => 'the remote refused the push';`,
+    'function expression': `const msg = function (): string { return 'the remote refused the push'; };`,
+  };
+  for (const [shape, decl] of Object.entries(shapes)) {
+    const found = literalsInSource(decl + WIRED_TAIL);
+    assert.ok(
+      found.has('the remote refused the push'),
+      `${shape}: the message escaped the extractor, so nothing would ask for its translation`
+    );
+  }
+});
+
+test('t747 CONTROL: indirection resolves to a fixed point, and DECLARATION ORDER cannot change the answer', () => {
+  const inner = `function deep(): string { return 'the remote refused the push'; }`;
+  const outer = `function msg(): string { return deep(); }`;
+
+  const declaredAfter = literalsInSource(`${outer}\n${inner}\n${WIRED_TAIL}`);
+  const declaredBefore = literalsInSource(`${inner}\n${outer}\n${WIRED_TAIL}`);
+
+  for (const [order, found] of [['callee declared after', declaredAfter], ['callee declared before', declaredBefore]]) {
+    assert.ok(found.has('the remote refused the push'), `${order}: two-level indirection lost the message`);
+  }
+  assert.deepEqual(
+    [...declaredAfter].sort(),
+    [...declaredBefore].sort(),
+    'reordering declarations must not change what the extractor sees'
+  );
+});
+
+test('t747 CONTROL: indirection is followed as far as it goes, not one level', () => {
+  const chain = `
+function a(): string { return b(); }
+function b(): string { return c(); }
+function c(): string { return 'the remote refused the push'; }
+export function doIt(): { ok: false; error: string } {
+  return { ok: false, error: a() };
+}
+`;
+  assert.ok(literalsInSource(chain).has('the remote refused the push'), 'a three-hop chain must still be reached');
+});
+
+test('t747: the extractor is not vacuous — an empty one would make every check above pass by not looking', () => {
+  // Oscar checked this by hand on t-746 and it is worth pinning: a pin that
+  // finds nothing agrees with a table that lists nothing, which is the same
+  // "absence against absence" that started this whole line of work.
+  const found = literalsInGitTs();
+  assert.ok(found.size > 0, 'the extractor found NOTHING in git.ts — it is no longer reading the file');
+  assert.equal(found.size, LITERALS.length, 'every literal git.ts composes is one the table names, and vice versa');
 });
