@@ -301,8 +301,14 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // section label and its subtitle — inboxScreen.tabs.workers / sectionWorkers / workersSubtitle (+3,
   // all in a section that already exists). +1 more: teams.pageInventoryPending, the Equipo page's own
   // line naming what it does NOT show yet. 2620 -> 2624 in total.
-  assert.equal(EN_KEYS.length, 2624, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 84, 'top-level sections'); // +2 (t-651): teams, pairingConfirm
+  // 2624 -> 2634 (t-737, Kelly): the `gitError` section, one new top-level key holding ten
+  // strings. t-736 pinned git to LC_ALL=C so main parses a stable English; that left the git
+  // error channel reaching the SCREEN in English too, and the app-composed half of it had been
+  // hardcoded English all along. These ten are that half, translated properly — plus `fromGit`,
+  // the frame around git's own stderr, which stays verbatim because it is not our text to
+  // translate (see src/renderer/src/i18n/gitError.ts). +10, in a section that did not exist.
+  assert.equal(EN_KEYS.length, 2634, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });
