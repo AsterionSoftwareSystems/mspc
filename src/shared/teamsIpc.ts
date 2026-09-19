@@ -97,6 +97,8 @@ export interface TeamPeerView {
 
 export interface TeamsSnapshot {
   enabled: boolean;
+  /** Operator-owned persistent config, mirrored here for the permanent Teams surface. */
+  autoRoute?: boolean;
   self?: TeamSelfView;
   candidates?: TeamCandidateView[];
   pending?: TeamPendingView[];

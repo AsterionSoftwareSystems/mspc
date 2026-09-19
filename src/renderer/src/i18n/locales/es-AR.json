@@ -3267,7 +3267,7 @@
     "becomeNormal": "Volver al rol normal",
     "autoRouteBadge": "Enrutamiento automático activo",
     "advancedTitle": "Avanzado (fases futuras)",
-    "advancedHint": "Estos interruptores existen para que una actualización futura nunca necesite una migración para agregarlos. Todavía no corre nada detrás de ellos en esta versión.",
+    "advancedHint": "Los controles disponibles ya se guardan; las funciones aún deshabilitadas quedan reservadas para fases posteriores. El enrutamiento automático no envía hasta activar sus controles de solicitud y política.",
     "toggle": {
       "peerComm": "Intercambiar estado y hallazgos con equipos emparejados",
       "remoteTaskOut": "Enviar trabajo a un equipo emparejado",

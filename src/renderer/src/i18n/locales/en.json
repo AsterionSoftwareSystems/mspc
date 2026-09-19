@@ -3267,7 +3267,7 @@
     "becomeNormal": "Return to normal role",
     "autoRouteBadge": "Auto-route active",
     "advancedTitle": "Advanced (later phases)",
-    "advancedHint": "These toggles exist so a later update never needs a migration to add them. Nothing behind them runs yet in this version.",
+    "advancedHint": "Available controls persist now; features still disabled below remain reserved for later phases. Auto-route does not dispatch until its request and policy gates are active.",
     "toggle": {
       "peerComm": "Exchange status and findings with paired teams",
       "remoteTaskOut": "Send work to a paired team",

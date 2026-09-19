@@ -42,6 +42,7 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     app: { getVersion: () => 'fixture', getPath: () => '/NOT-ACCESSED' },
     hostname: () => 'fixture',
     process: { platform: 'linux' },
+    readConfig: () => ({ teams: { autoRoute: false } }),
     hive: { root: () => '/NOT-ACCESSED', appendLog() {} },
     console,
     allWindows: [{ isDestroyed: () => false, webContents: {

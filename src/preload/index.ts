@@ -1194,8 +1194,8 @@ const api = {
     ipcRenderer.invoke('teams:unpair', teamId),
   teamsSetPeerControls: (controls: import('../shared/teamsIpc').TeamPeerControls): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:setPeerControls', controls),
-  teamsSetRole: (role: 'normal' | 'orchestrator', peerTeamId?: string, peerConfirmed = false): Promise<TeamsActionResult> =>
-    ipcRenderer.invoke('teams:setRole', { role, peer_team_id: peerTeamId, peer_confirmed: peerConfirmed }),
+  teamsSetRole: (role: 'normal' | 'orchestrator', peerTeamId?: string): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:setRole', { role, peer_team_id: peerTeamId }),
   teamsRenameCodename: (next: string): Promise<{ ok: boolean; codename?: string; error?: string }> =>
     ipcRenderer.invoke('teams:renameCodename', next),
   teamsResetCodename: (): Promise<{ ok: boolean; codename?: string; error?: string }> =>

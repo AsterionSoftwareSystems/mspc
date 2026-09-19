@@ -47,7 +47,7 @@ import {
   startPairingServer, requestHandshake, requestPairingConfirm, signHandshake, signPairingConfirm,
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
-import { PairingState } from './teamlink/pairing';
+import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairing';
 import type { TeamRecord } from './teamlink/store';
 import { TeamStatusStore } from './teamlink/status';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -4765,6 +4765,7 @@ function teamsSnapshot(): TeamsSnapshot {
   const peers = teamLink.listPeers();
   return {
     enabled: true,
+    autoRoute: readConfig().teams?.autoRoute === true,
     self: { team_id: self.team_id, codename: teamLink.currentCodename(), team_name: self.team_name, fingerprint: self.fingerprint, host_name: self.host_name },
     // Narrow views only (src/shared/teamsIpc.ts's own header explains why): a candidate/pending
     // row NEVER crosses this boundary carrying more than the pre-trust announce already has, and
@@ -4935,8 +4936,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     ownConfirmIfReady: (team_id: string) => {
       if (!layerIsCurrent()) return null;
       const pending = pairing.getPending(team_id);
-      if (!pending?.confirmedByMe) return null; // never disclose before OUR OWN operator confirmed
-      return signOwnConfirm(link.ensureSelf(), teamPort);
+      return ownDisclosureIfLocallyConfirmed(pending, () => signOwnConfirm(link.ensureSelf(), teamPort));
     }
   });
   // Do not make an already-open window wait for the first candidate or pairing
@@ -4983,10 +4983,10 @@ ipcMain.handle('teams:setPeerControls', (_evt, arg: unknown) => {
 
 ipcMain.handle('teams:setRole', (_evt, arg: unknown) => {
   if (!teamLink || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
-  const value = arg as { role?: unknown; peer_team_id?: unknown; peer_confirmed?: unknown };
+  const value = arg as { role?: unknown; peer_team_id?: unknown };
   if ((value.role !== 'normal' && value.role !== 'orchestrator')
-    || (value.peer_team_id !== undefined && typeof value.peer_team_id !== 'string') || typeof value.peer_confirmed !== 'boolean') return { ok: false, error: 'invalid request' };
-  if (!teamLink.setSelfRole(value.role, value.peer_team_id as string | undefined, value.peer_confirmed)) return { ok: false, error: 'bilateral role confirmation and peer consent required' };
+    || (value.peer_team_id !== undefined && typeof value.peer_team_id !== 'string')) return { ok: false, error: 'invalid request' };
+  if (!teamLink.setSelfRole(value.role, value.peer_team_id as string | undefined)) return { ok: false, error: 'verified bilateral role confirmation and peer consent required' };
   broadcastTeamsChanged(); return { ok: true };
 });
 

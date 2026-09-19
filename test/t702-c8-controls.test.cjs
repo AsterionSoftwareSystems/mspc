@@ -23,12 +23,17 @@ test('C8: peer orchestration consent defaults OFF and only the explicit local tr
   assert.equal(team.setPeerOrchestrationConsent('missing', true), false);
 });
 
-test('C8: orchestrator promotion requires trusted peer consent and bilateral confirmation', (t) => {
-  const { root, peer, team } = seeded(t);
+test('C8: orchestrator promotion rejects a caller boolean and requires a peer-signed confirmation', (t) => {
+  const keys = generateKeyPairSync('ed25519');
+  const peerRecord = { pubkey: keys.publicKey.export({ type: 'spki', format: 'pem' }) };
+  const { root, self, peer, team } = seeded(t, peerRecord);
   assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), false, 'peer consent is independently required');
   team.setPeerOrchestrationConsent(peer.team_id, true);
-  assert.equal(team.setSelfRole('orchestrator', peer.team_id, false), false, 'self-announced or one-sided role cannot promote');
-  assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), true);
+  assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), false, 'renderer boolean is not bilateral evidence');
+  const canonical = T.roleConfirmationCanonical(peer.team_id, self.team_id, 'orchestrator');
+  const sig = require('node:crypto').sign(null, Buffer.from(canonical), keys.privateKey).toString('base64');
+  assert.equal(team.recordPeerRoleConfirmation(peer.team_id, { target_team_id: self.team_id, role: 'orchestrator', sig }), true);
+  assert.equal(team.setSelfRole('orchestrator', peer.team_id), true);
   assert.equal(S.readTeamsStore(root).self.role, 'orchestrator');
   assert.equal(team.setSelfRole('normal'), true, 'local demotion never needs remote permission');
 });
@@ -40,9 +45,17 @@ test('C8: runtime version refreshes without rotating identity or peer permission
   assert.equal(store.peers[peer.team_id].orchestrationConsent, true); assert.equal(store.peers[peer.team_id].shareCapabilities, true);
 });
 
-test('C8 A-F6: pre-trust disclosure stays narrow until local confirmation', () => {
+test('C8 A-F6: production disclosure boundary emits only after local confirmation', () => {
   const discovery = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/discovery.ts'), 'utf8');
   const pairing = fs.readFileSync(path.join(ROOT, 'src/shared/teamsIpc.ts'), 'utf8');
+  const pairingLogic = loadTs('src/main/teamlink/pairing.ts');
+  let builds = 0; const build = () => { builds += 1; return { private: true }; };
+  assert.equal(pairingLogic.ownDisclosureIfLocallyConfirmed(undefined, build), null);
+  assert.equal(pairingLogic.ownDisclosureIfLocallyConfirmed({ confirmedByMe: false }, build), null, 'peer-only confirmation discloses nothing');
+  assert.deepEqual(pairingLogic.ownDisclosureIfLocallyConfirmed({ confirmedByMe: true }, build), { private: true });
+  assert.equal(builds, 1);
+  const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  assert.match(index, /ownConfirmIfReady:[\s\S]*?ownDisclosureIfLocallyConfirmed\(pending,[\s\S]*?signOwnConfirm/);
   for (const secret of ['host_name', 'mspc_version', 'capabilities', 'role']) assert.equal(/interface TeamCandidateView[\s\S]*?\n}/.exec(pairing)[0].includes(secret), false);
   assert.match(discovery, /no team_name, no\s+\*\s+host_name, no mspc_version, no capabilities, no role/);
   assert.match(pairing, /hasPeerRecord: boolean/);
@@ -58,7 +71,9 @@ test('C8: Settings IPC is the unique writer for consent, sharing, and role ritua
 test('C8: auto-route is operator-visible, persistent, default OFF, and has no agent writer', () => {
   const config = fs.readFileSync(path.join(ROOT, 'src/main/config.ts'), 'utf8');
   const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSettings.tsx'), 'utf8');
+  const sidebar = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
   assert.match(config, /autoRoute: false/); assert.match(ui, /teams\.autoRouteBadge/); assert.match(ui, /patchTeams\(\{ \[key\]: e\.target\.checked \}\)/);
+  assert.match(sidebar, /checked=\{snapshot\.autoRoute === true\}/); assert.match(sidebar, /teams\.autoRouteBadge/); assert.match(sidebar, /updateConfig/);
   assert.equal(fs.readFileSync(path.join(ROOT, 'src/main/teamlink/pipeline.ts'), 'utf8').includes('autoRoute'), false, 'pipeline/transport cannot turn it on');
 });
 

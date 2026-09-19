@@ -120,18 +120,33 @@ export class TeamLink {
   /** C8 role ritual: promotion requires an existing trusted peer, that peer's explicit
    * confirmation, and our operator's per-peer orchestration consent. A wire role claim alone
    * can never call this method or satisfy these checks. Demotion is always locally safe. */
-  setSelfRole(role: 'normal' | 'orchestrator', peerTeamId?: string, peerConfirmed = false): boolean {
+  setSelfRole(role: 'normal' | 'orchestrator', peerTeamId?: string): boolean {
     const root = this.deps.hiveRoot();
     if (!root) return false;
     const store = readTeamsStore(root);
     if (!store) return false;
     if (role === 'orchestrator') {
       const peer = peerTeamId ? store.peers[peerTeamId] : undefined;
-      if (!peer || peer.orchestrationConsent !== true || !peerConfirmed) return false;
+      const proof = peer?.roleConfirmation;
+      const canonical = proof ? roleConfirmationCanonical(peer.team_id, proof.target_team_id, proof.role) : '';
+      if (!peer || peer.orchestrationConsent !== true || !proof
+        || proof.target_team_id !== store.self.team_id || !verifyCanonical(peer.pubkey, canonical, proof.sig)) return false;
     }
     store.self = { ...store.self, role };
     writeTeamsStore(root, store);
     this.cachedSelf = store.self;
+    return true;
+  }
+
+  /** Transport-only intake for the peer's signed half of the ritual. No preload/IPC writer. */
+  recordPeerRoleConfirmation(teamId: string, confirmation: { target_team_id: string; role: 'orchestrator'; sig: string }): boolean {
+    const root = this.deps.hiveRoot();
+    if (!root) return false;
+    const store = readTeamsStore(root), peer = store?.peers[teamId];
+    if (!store || !peer || confirmation.target_team_id !== store.self.team_id
+      || !verifyCanonical(peer.pubkey, roleConfirmationCanonical(teamId, confirmation.target_team_id, confirmation.role), confirmation.sig)) return false;
+    peer.roleConfirmation = { ...confirmation };
+    writeTeamsStore(root, store);
     return true;
   }
 
@@ -244,4 +259,8 @@ export class TeamLink {
     this.cachedSelf = updated; // keep the cache in step, or the next ensureSelf() would revert it
     return updated;
   }
+}
+
+export function roleConfirmationCanonical(peerTeamId: string, targetTeamId: string, role: 'orchestrator'): string {
+  return JSON.stringify({ kind: 'role-confirmation', peer_team_id: peerTeamId, role, target_team_id: targetTeamId });
 }

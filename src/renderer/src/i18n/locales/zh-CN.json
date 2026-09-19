@@ -3267,7 +3267,7 @@
     "becomeNormal": "恢复普通角色",
     "autoRouteBadge": "自动路由已启用",
     "advancedTitle": "高级（后续阶段）",
-    "advancedHint": "这些开关的存在是为了让以后的更新添加它们时无需数据迁移。此版本中它们背后的功能尚未运行。",
+    "advancedHint": "可用控件现在会持久保存；下方仍禁用的功能留待后续阶段。自动路由在请求和策略门控启用前不会派发工作。",
     "toggle": {
       "peerComm": "与已配对团队交换状态和结果",
       "remoteTaskOut": "向已配对团队发送任务",

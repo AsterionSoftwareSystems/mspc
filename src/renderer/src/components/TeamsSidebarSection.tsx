@@ -64,6 +64,12 @@ export function TeamsSidebarSection() {
   return (
     <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--cth-ink-200)' }}>
       <div style={label}>{t('teams.sidebarSectionTitle')}</div>
+      <label style={{ ...row, cursor: 'pointer' }}>
+        <input type="checkbox" checked={snapshot.autoRoute === true}
+          onChange={(e) => { void window.cth.updateConfig({ teams: { autoRoute: e.target.checked } } as Parameters<typeof window.cth.updateConfig>[0]); }} />
+        <span>{t('teams.toggle.autoRoute')}</span>
+        {snapshot.autoRoute && <strong style={{ color: 'var(--cth-status-warning, #b26a00)' }}>{t('teams.autoRouteBadge')}</strong>}
+      </label>
 
       {snapshot.self && (
         <div style={row}>

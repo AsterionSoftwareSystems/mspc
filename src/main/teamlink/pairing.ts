@@ -45,6 +45,12 @@ export interface PendingPairing {
   peerRecord?: PairingConfirmRecord;
 }
 
+/** The production disclosure boundary: receiving the peer's record is not enough. Only this
+ * operator's prior confirmation permits building/sending our private post-trust record. */
+export function ownDisclosureIfLocallyConfirmed<T>(pending: Pick<PendingPairing, 'confirmedByMe'> | null | undefined, build: () => T): T | null {
+  return pending?.confirmedByMe ? build() : null;
+}
+
 export class PairingState {
   private candidates = new Map<string, CandidateRow>();
   private pending = new Map<string, PendingPairing>();

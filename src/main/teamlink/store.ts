@@ -52,6 +52,8 @@ export interface TeamRecord {
    *  absence is deliberately equivalent to false for stores written before C5. */
   shareCapabilities?: boolean;
   shareResources?: boolean;
+  /** Peer-signed approval for THIS team to take the stated role. */
+  roleConfirmation?: { target_team_id: string; role: 'orchestrator'; sig: string };
 }
 
 export interface TeamsStore {
