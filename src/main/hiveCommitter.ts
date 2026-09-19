@@ -39,6 +39,10 @@ export interface CommitterDeps {
    *  files, which keep each inbox/ out of the repo). Async so its git calls never block main either. */
   beforeFirstRun?: (root: string) => void | Promise<void>;
   log: (event: Record<string, unknown>) => void;
+  /** t-761 (c): does the ledger exist in the worktree right now? Injected rather than read here so
+   *  this module keeps its single filesystem dependency (none) and the guard is testable without
+   *  racing a real writer. Default: the file is assumed present, which disables the guard. */
+  ledgerExists?: (root: string) => boolean;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
   sleep: (ms: number) => Promise<void>;
@@ -164,6 +168,22 @@ export class HiveCommitter {
     this.timer = this.deps.setTimer(() => { this.timer = null; void this.run(); }, Math.max(0, due - t));
   }
 
+  /** t-761 (c): `add -A` stages a DELETED tasks.json like any other change, and the commit then
+   *  removes the ledger from HEAD — the very copy readTasksLedger restores from. On 2026-09-19 that
+   *  turned one bad read into a floor with no board AND no way back: `git show HEAD:tasks.json` came
+   *  back empty exactly when it was needed. History has no business learning that the board vanished,
+   *  so that one path is unstaged and everything else commits as usual. The check costs nothing in the
+   *  normal case: if the file is there, no git runs at all. */
+  private async keepLedgerInHistory(root: string): Promise<void> {
+    try {
+      if (this.deps.ledgerExists?.(root) !== false) return;
+      const staged = await this.deps.runGit(['diff', '--cached', '--name-status', '--', 'tasks.json'], root, this.watchdogMs);
+      if (!staged.ok || !/^D[\s\t]/m.test(staged.out)) return;
+      const reset = await this.deps.runGit(['reset', '-q', '--', 'tasks.json'], root, this.watchdogMs);
+      this.deps.log({ kind: 'tasks-deletion-unstaged', ok: reset.ok });
+    } catch { /* a guard that breaks the committer would be worse than the thing it guards */ }
+  }
+
   private async run(): Promise<void> {
     if (this.running || this.pendingTotal === 0) return;
     const root = this.deps.root();
@@ -192,6 +212,7 @@ export class HiveCommitter {
         this.deps.clearStaleLock(root);
         const add = await this.deps.runGit(['add', '-A'], root, this.watchdogMs);
         if (add.timedOut) { timedOut = true; break; }
+        if (add.ok) await this.keepLedgerInHistory(root);
         const commit = await this.deps.runGit(['commit', '-q', '-m', subject, ...(body ? ['-m', body] : [])], root, this.watchdogMs);
         if (commit.timedOut) { timedOut = true; break; }
         if (commit.ok) { result = 'committed'; break; }

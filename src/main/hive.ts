@@ -511,6 +511,23 @@ export function invalidateJsonCache(p: string): void { jsonCache.delete(p); }
 
 /** t-530: a file's identity and change stamp (the same key readJsonCached
  *  uses), or 'missing'. Any write, in place or by rename, changes it. */
+/** t-761: how many times a failed ledger parse is retried before the corruption protocol runs,
+ *  and how long between tries. Only the failure path pays this. The env seam exists so the test
+ *  that reproduces the real race can keep its margins wide without making the suite slow. */
+const TASKS_READ_ATTEMPTS = 3;
+/** t-761 test seam. The behaviour under test is a RACE between a reader and a writer in another
+ *  process, and a test that stages it with real timers is a test that fails when the suite is busy —
+ *  measured: both real-time versions of these tests went red once the file ran alongside others. The
+ *  hook runs after each FAILED attempt, which is exactly where a writer would make progress, so the
+ *  test drives the same states with no clock in it. Production never sets it. */
+let tasksReadRetryHook: ((attempt: number) => void) | null = null;
+export function __setTasksReadRetryHook(fn: ((attempt: number) => void) | null): void { tasksReadRetryHook = fn; }
+function tasksReadRetryMs(): number {
+  // sleepSync above (Atomics.wait) is the blocking sleep this uses: readTasksLedger is synchronous
+  // and its callers (writeTasks' read-modify-write, the renderer's poll through tasksShared) cannot await.
+  const raw = Number(process.env.CTH_TEST_TASKS_RETRY_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 20;
+}
 function fileStamp(p: string): string {
   try {
     const st = statSync(p);
@@ -757,6 +774,9 @@ export class HiveManager {
         clearStaleLock: (r) => this.clearStaleLock(r, ASYNC_STALE_LOCK_MS, opts.isLiveGit ?? ((root) => ownGitAlive(root) || hasLiveGitIn(root))),
         beforeFirstRun: (r) => this.firstPassAsync(r, runner),
         log: (e) => this.appendLog(e),
+        // t-761 (c): the production wiring of the ledger-deletion guard. Without this line the guard
+        // defaults to disabled and the committer goes on staging the board's disappearance.
+        ledgerExists: (r) => existsSync(join(r, 'tasks.json')),
         setTimer: (fn, ms) => setTimeout(fn, ms),
         clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
         sleep: (ms) => new Promise<void>((res) => { setTimeout(res, ms); }),
@@ -2813,12 +2833,77 @@ export class HiveManager {
     try { rmSync(marker, { force: true }); } catch { /* a stale marker only repeats this log once */ }
   }
 
+  /** t-761 (b): the newest aside that actually parses, written back to `p`. Asides are named
+   *  `tasks.json.corrupt-<iso>-<rand>`, so a lexical sort IS newest-last. Returns null when there
+   *  is nothing usable — then the caller leaves the marker and the floor starts empty, loudly. */
+  private restoreTasksFromAside(root: string, p: string): { ledger: { tasks?: unknown }; source: string } | null {
+    let names: string[] = [];
+    try {
+      names = readdirSync(root).filter((f) => f.startsWith('tasks.json.corrupt-')).sort();
+    } catch { return null; }
+    for (const name of names.reverse()) {
+      try {
+        const ledger = JSON.parse(readFileSync(join(root, name), 'utf8')) as { tasks?: unknown };
+        if (!ledger || typeof ledger !== 'object' || !Array.isArray((ledger as { tasks?: unknown }).tasks)) continue;
+        this.atomicWriteJson(p, ledger, { mode: 0o600 });
+        invalidateJsonCache(p);
+        return { ledger, source: name };
+      } catch { /* that aside is unusable too; try the one before it */ }
+    }
+    return null;
+  }
+
+  /** t-761: a parse failure is not yet evidence of corruption. The ledger is 2.2 MB and every
+   *  writer that is not atomic (an agent's `json.dump` straight onto the file, which is how this
+   *  bit twice on 2026-09-19) leaves a window in which a READER sees a truncated prefix. The old
+   *  code renamed the live file away on that first failed parse, so a reader's 5 s poll destroyed
+   *  the board a writer was in the middle of producing — and the "corrupt" aside was then found to
+   *  be perfectly valid JSON, because the writer finished into the renamed inode.
+   *  So: retry, and use the file's own stamp to tell the two cases apart. A file that CHANGED while
+   *  we were retrying is a file being written, never a corrupt one. `attempts` and the sleep are
+   *  small on purpose: this runs only on the failure path, and 3 x 20 ms is far longer than the
+   *  window a single write leaves, while still invisible to the 5 s poll that calls it. */
+  private parseTasksLedger(p: string): { ok: true; ledger: { tasks?: unknown } } | { ok: false; moving: boolean; attempts: number } {
+    // "Moving" is decided on the BYTES, not on the stamp. A stamp comparison looks right and is the
+    // first thing one writes, but mtimeMs has millisecond granularity and a writer rewriting the same
+    // path with a similar length inside one millisecond leaves ino:size:mtime unchanged — my own churn
+    // test caught that as a 1-in-3 flake, which in production reads as "stable, therefore corrupt" and
+    // quarantines a live file. Two failed reads that differ is direct evidence of a writer; identical
+    // failing bytes are indistinguishable from real corruption and are treated as corruption (declared
+    // limit: a writer that rewrites byte-identical garbage is not detectable here).
+    let previous: string | null = null;
+    let moved = false;
+    for (let attempt = 1; attempt <= TASKS_READ_ATTEMPTS; attempt++) {
+      let raw: string;
+      try {
+        raw = readFileSync(p, 'utf8');
+      } catch { return { ok: false, moving: true, attempts: attempt }; }  // vanished mid-read: never corruption
+      try {
+        return { ok: true, ledger: JSON.parse(raw) as { tasks?: unknown } };
+      } catch { /* try again below, or give up and let the caller run the corruption protocol */ }
+      if (previous !== null && raw !== previous) moved = true;
+      previous = raw;
+      if (attempt < TASKS_READ_ATTEMPTS) {
+        try { tasksReadRetryHook?.(attempt); } catch { /* a test seam must never change the outcome */ }
+        sleepSync(tasksReadRetryMs());
+      }
+    }
+    return { ok: false, moving: moved, attempts: TASKS_READ_ATTEMPTS };
+  }
+
   private readTasksLedger(root: string): { ledger: { tasks?: unknown }; corrupt: boolean } {
     const p = join(root, 'tasks.json');
     if (!existsSync(p)) return { ledger: { tasks: [] }, corrupt: false };
-    try {
-      return { ledger: JSON.parse(readFileSync(p, 'utf8')) as { tasks?: unknown }, corrupt: false };
-    } catch { /* fall through to the corruption protocol */ }
+    const parsed = this.parseTasksLedger(p);
+    if (parsed.ok) return { ledger: parsed.ledger, corrupt: false };
+    if (parsed.moving) {
+      // t-761: the bytes moved under us — someone is writing. Touch NOTHING: no aside, no restore,
+      // no marker. `corrupt: true` still refuses writes this round (a merge against a half-read
+      // ledger is the loss this whole protocol exists to prevent), and the next poll reads a whole
+      // file. Quarantining here is what left the floor without a board.
+      this.appendLog({ kind: 'tasks-read-transient', attempts: parsed.attempts });
+      return { ledger: { tasks: [] }, corrupt: true };
+    }
     // t-529b: the random tail keeps two corruptions in the same millisecond from
     // renaming onto the same aside — renameSync would silently clobber the first.
     const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${shortRand()}`;
@@ -2837,6 +2922,17 @@ export class HiveManager {
         return { ledger: restored, corrupt: false };
       }
     } catch { /* HEAD's copy is unusable too; fall through */ }
+    // t-761 (b): HEAD could not serve. Before leaving the floor with NO ledger at all, try the
+    // asides newest-first. This is not a long shot: on 2026-09-19 the quarantined file was itself
+    // valid JSON (the writer completed into the renamed inode), and a 0-byte HEAD:tasks.json — the
+    // state the git sweep leaves when it commits the disappearance — made the restore above fail
+    // exactly when it was needed. An aside that parses is a real ledger; serving it beats serving
+    // nothing, and the marker below still records what happened.
+    const fromAside = this.restoreTasksFromAside(root, p);
+    if (fromAside) {
+      this.appendLog({ kind: 'tasks-corrupt', aside, restored: true, from: 'aside', source: fromAside.source });
+      return { ledger: fromAside.ledger, corrupt: false };
+    }
     this.appendLog({ kind: 'tasks-corrupt', aside, restored: false });
     // t-529c (a): remember the unrestored aside. Whoever tripped the protocol (often the
     // renderer's 5 s poll, a READER), the first write that then starts a fresh ledger
