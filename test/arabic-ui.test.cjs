@@ -429,6 +429,7 @@ test('no Arabic string is left as its English source', () => {
     'mainUi.codexAccountDuplicate',
     'mainUi.codexAccountNotFound',
     'mainUi.codexAccountUnsafePath',
+    'mainUi.failedStart', // t-751: waits for a native speaker
     'addAgent.accountDefaultCodex',
     // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Arabic waits for a human.
     'officeTheme.deleteCount', 'officeTheme.deleteCountPlural', 'officeTheme.deleteSwitch', 'officeTheme.switchAbortedAgent',

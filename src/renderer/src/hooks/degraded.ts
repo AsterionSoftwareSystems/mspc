@@ -9,10 +9,12 @@ export interface Degraded {
   message: string;
 }
 
-/** The degraded state a hive:degraded payload puts on an agent, or undefined for a malformed one. */
-export function degradedFromPayload(p: unknown): { agentId: string; degraded: Degraded } | undefined {
+/** The degraded state a hive:degraded payload puts on an agent, or undefined for a malformed one.
+ *  t-751: `{ agentId, cleared: true }` (a respawn after a failed start) takes the state OFF the agent. */
+export function degradedFromPayload(p: unknown): { agentId: string; degraded: Degraded | undefined } | undefined {
   if (!p || typeof p !== 'object') return undefined;
-  const { agentId, reason, message } = p as Record<string, unknown>;
+  const { agentId, reason, message, cleared } = p as Record<string, unknown>;
+  if (typeof agentId === 'string' && agentId && cleared === true) return { agentId, degraded: undefined };
   if (typeof agentId !== 'string' || !agentId || typeof message !== 'string' || !message) return undefined;
   return { agentId, degraded: { reason: typeof reason === 'string' ? reason : '', message } };
 }

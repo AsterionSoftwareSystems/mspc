@@ -251,6 +251,7 @@ test('no Chinese string is left as its English source', () => {
     'mainUi.codexAccountDuplicate',
     'mainUi.codexAccountNotFound',
     'mainUi.codexAccountUnsafePath',
+    'mainUi.failedStart', // t-751: waits for a native speaker
     'addAgent.accountDefaultCodex',
     'addAgent.account', 'addAgent.accountDefault', 'editAgent.confirmAccountChange',
     // t-494: the theme switch says archived, not deleted, and names the agent it could not stop. es-AR is done; Chinese waits for a human.

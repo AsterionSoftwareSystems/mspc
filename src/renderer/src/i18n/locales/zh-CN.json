@@ -2361,7 +2361,8 @@
     "codexAccountInvalidName": "\"{{name}}\" is not a valid account name (lowercase letters, digits, _ and -)",
     "codexAccountDuplicate": "\"{{name}}\" already exists",
     "codexAccountNotFound": "\"{{name}}\" does not exist",
-    "codexAccountUnsafePath": "\"{{name}}\" is not a plain folder directly inside ~/.codex-accounts (a symlink?) — it was not moved"
+    "codexAccountUnsafePath": "\"{{name}}\" is not a plain folder directly inside ~/.codex-accounts (a symlink?) — it was not moved",
+    "failedStart": "{{name}} exited {{seconds}} s after it started — a failed start, not a closed tab, so it was left disconnected instead of archived. Respawn it to try again."
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",

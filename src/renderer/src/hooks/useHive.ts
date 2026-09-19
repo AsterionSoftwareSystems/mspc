@@ -173,7 +173,7 @@ const lastPromptSubmitAt = new Map<string, number>();
 /** t-591b: a queue delivery event for log.jsonl. Best-effort: logging never blocks
  *  or breaks a delivery. */
 function logDelivery(ev: {
-  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'god-boot-draft-stuck';
+  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck';
   agentId: string;
   messageId?: string;
   nudge?: boolean;
@@ -182,6 +182,8 @@ function logDelivery(ev: {
   chars?: number;
   late?: boolean;
   reason?: string;
+  attempts?: number;
+  dropped?: boolean;
 }): void {
   try { void window.cth.hiveDeliveryLog(ev).catch(() => { /* best-effort */ }); } catch { /* best-effort */ }
 }
@@ -404,11 +406,10 @@ export function useHive(config: HarnessConfig | null): void {
   const lastFlush = useRef<Record<string, number>>({});
   // Queue-drain delivery tracking (#36): a message now stays IN the queue until
   // its PTY write chain resolves, so `inFlightSends` (message ids mid-write)
-  // stops a store-update burst from double-sending the head, and `sendFailures`
+  // stops a store-update burst from double-sending the head, and the message's own `failedWrites`
   // bounds retries — after MAX_SEND_ATTEMPTS failed writes the message is
   // dropped WITH a console.warn instead of being silently destroyed.
   const inFlightSends = useRef<Set<string>>(new Set());
-  const sendFailures = useRef<Record<string, number>>({});
   // In-flight spawn guard so a re-render / StrictMode double-mount can't spawn
   // Michael twice (the window between the listPtys check and spawnPty is racy).
   const godSpawning = useRef(false);
@@ -996,7 +997,6 @@ export function useHive(config: HarnessConfig | null): void {
     // never spins forever on a corpse, loud so the loss is diagnosable. (#113)
     const MAX_SEND_ATTEMPTS = 3;
     const inFlight = new Set<string>();
-    const sendFailures: Record<string, number> = {};
     // t-591b: the last 'blocked' reason logged per agent, so a dialog that stays up
     // across flushes is logged once, not every cooldown.
     const lastBlocked: Record<string, string> = {};
@@ -1061,7 +1061,6 @@ export function useHive(config: HarnessConfig | null): void {
         // delivered. Acknowledge it; typing it again would duplicate it.
         if (isLateSubmitted(takeLateSubmitted(target.ptyId), next.id)) {
           removeQueuedMessage(srcId, next.id);
-          delete sendFailures[next.id];
           logDelivery({ kind: 'deliver', agentId: target.id, messageId: next.id, nudge: isInboxNudge(next.text), late: true });
           return { sent: true, message: next };
         }
@@ -1094,7 +1093,6 @@ export function useHive(config: HarnessConfig | null): void {
           }
         );
         if (verdict === 'delivered') {
-          delete sendFailures[next.id];
           delete lastBlocked[target.id];
           // Its screen just took input, so nothing queued for it is still refused: clear the whole
           // agent, not only this message (angela R1: a given-up head can never clear itself).
@@ -1141,11 +1139,12 @@ export function useHive(config: HarnessConfig | null): void {
         // Failed write (dead/crashed pty the store still thinks is idle): retry
         // on the next cooldown-spaced flush, but only MAX_SEND_ATTEMPTS times —
         // then drop LOUDLY so the loss is diagnosable. (#113/#36)
-        const attempts = (sendFailures[next.id] ?? 0) + 1;
-        sendFailures[next.id] = attempts;
-        if (attempts >= MAX_SEND_ATTEMPTS) {
-          delete sendFailures[next.id];
-          removeQueuedMessage(srcId, next.id);
+        // t-751: the count lives ON the queued message (persisted), not in this session's memory: a
+        // write that kills its agent restarts the app's count no more, so the same message stops
+        // coming back to kill it on every launch (t-749 §3).
+        const { attempts, dropped } = useStore.getState().recordQueuedWriteFailure(srcId, next.id, MAX_SEND_ATTEMPTS);
+        logDelivery({ kind: 'deliver-failed', agentId: target.id, messageId: next.id, nudge, attempts, dropped, chars: typed.length });
+        if (dropped) {
           console.warn(
             `[queue-drain] dropping message ${next.id} for ${target.id} after ${attempts} failed pty writes ` +
             `("${next.text.slice(0, 80)}${next.text.length > 80 ? '…' : ''}")`

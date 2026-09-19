@@ -625,6 +625,8 @@ const preservedWorktrees = new Map<string, PreservedWorktree>();
  *  a scope stop SIGTERMs the PTYs and main at once) marks the agent disconnected,
  *  never archived. teardownAndQuit marks it first thing. */
 const quitGuard = createQuitGuard();
+/** t-751: when each agent PTY was spawned, so a natural exit can tell a failed start from a closed tab. */
+const ptySpawnedAt = new Map<string, number>();
 
 function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
   // Ephemeral-worker flag, read BEFORE the cleanup below deletes the entry. All
@@ -638,6 +640,8 @@ function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
   try { integrationBroker.revoke(id); } catch { /* best-effort */ }
   // 1) Archive the agent — retained + flagged; only live-PTY agents are active.
   const agentId = ptyToAgent.get(id);
+  const spawnedAt = ptySpawnedAt.get(id);
+  ptySpawnedAt.delete(id);
   if (agentId) {
     ptyToAgent.delete(id);
     // Drop watchdog state so a dead agent can't get nudged or leak its grace.
@@ -663,8 +667,17 @@ function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
         quitGuard.onNaturalExit(agentId, {
           isLive: (a) => [...ptyToAgent.values()].includes(a), // t-554b: respawned within the grace
           archive: (a) => { try { hive.setArchived(a, true); } catch (e) { console.error('[hive] setArchived failed:', e); } },
-          disconnect: (a) => { try { hive.markDisconnected([a]); } catch (e) { console.error('[hive] markDisconnected failed:', e); } }
-        });
+          disconnect: (a) => { try { hive.markDisconnected([a]); } catch (e) { console.error('[hive] markDisconnected failed:', e); } },
+          // t-751: an exit this soon after the spawn is a failed start: DISCONNECTED with the cause on its card.
+          failedStart: (a, ageMs) => {
+            try { hive.markDisconnected([a]); } catch (e) { console.error('[hive] markDisconnected failed:', e); }
+            try { hive.appendLog({ kind: 'failed-start', agentId: a, ptyId: id, ageMs }); } catch { /* best-effort */ }
+            try {
+              const name = hive.registry().agents[a]?.name ?? a;
+              hive.markDegraded({ agentId: a, name, reason: 'failed-start', message: mainT('mainUi.failedStart', { name, seconds: Math.round(ageMs / 1000) }) });
+            } catch (e) { console.error('[hive] markDegraded failed:', e); }
+          }
+        }, spawnedAt === undefined ? undefined : Date.now() - spawnedAt);
       } else {
         try { hive.setArchived(agentId, true); } catch (e) { console.error('[hive] setArchived failed:', e); }
       }
@@ -3378,6 +3391,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // live terminal means active — ensureAgent above already cleared `archived`.
   if (opts.hive?.id) {
     ptyToAgent.set(opts.id, opts.hive.id);
+    ptySpawnedAt.set(opts.id, Date.now()); // t-751
+    // t-751: a respawn is a new start: the last one's failed-start badge no longer describes it.
+    try { hive.clearFailedStart(opts.hive.id); } catch { /* best-effort */ }
     // Worker inbox-wake watchdog (#151): boot grace starts at spawn so the
     // initial orientation prompt is never mistaken for an idle agent.
     workerWake.noteSpawn(opts.id);

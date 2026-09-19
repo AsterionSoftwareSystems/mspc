@@ -19,6 +19,7 @@ import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
 import { refocusAfterRemoval, focusOnLoad, restoreFocus, prefersFocusModeFrom, viewPreferenceToPersist } from './focusMode';
 import { chooseRosterSource } from './rosterSource';
+import { withWriteFailure } from './queueFailures';
 import { replaceRosterSlices } from '@shared/floorPackage';
 import i18n from '@/i18n';
 
@@ -169,6 +170,9 @@ export interface QueuedMessage {
    *  status would otherwise latch out every future compact attempt for a
    *  compaction that never actually happened. */
   compactUsed?: number;
+  /** t-751: PTY writes of this message that failed, in any launch (persisted with the queue, so the drain's
+   *  MAX_SEND_ATTEMPTS is reached even when each failure kills the agent and the app restarts). */
+  failedWrites?: number;
 }
 
 // 'files' retired in v0.3.4 (the per-agent IDE button superseded it) — a
@@ -373,6 +377,8 @@ interface State {
     enqueueMessage: (agentId: string, text: string, meta?: { slack?: { channel: string; thread_ts: string }; instruction?: string; precondition?: QueuedMessage['precondition']; compactUsed?: number }) => void;
   /** Drop a single queued message (user removed it, or it was just delivered). */
   removeQueuedMessage: (agentId: string, messageId: string) => void;
+  /** t-751: count one failed PTY write on the message (persisted); at `max` it is dropped. */
+  recordQueuedWriteFailure: (agentId: string, messageId: string, max: number) => { attempts: number; dropped: boolean };
   /** "Send now" while floor auto-delivery is paused: marks the message manual
    *  (drain bypasses the pause gate for it) and moves it to the queue front. */
   releaseQueuedMessage: (agentId: string, messageId: string) => void;
@@ -1122,6 +1128,20 @@ export const useStore = create<State>((set, get) => ({
       persistQueues(messageQueues);
       return { messageQueues };
     }),
+  recordQueuedWriteFailure: (agentId, messageId, max) => {
+    let out = { attempts: 0, dropped: false };
+    set((s) => {
+      const current = s.messageQueues[agentId];
+      if (!current) return s;
+      const r = withWriteFailure(current, messageId, max);
+      out = { attempts: r.attempts, dropped: r.dropped };
+      if (r.attempts === 0) return s;
+      const messageQueues = { ...s.messageQueues, [agentId]: r.queue };
+      persistQueues(messageQueues);
+      return { messageQueues };
+    });
+    return out;
+  },
   releaseQueuedMessage: (agentId, messageId) =>
     set((s) => {
       const current = s.messageQueues[agentId];

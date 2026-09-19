@@ -238,7 +238,7 @@ export async function typeAndSubmit(
   return { outcome: 'unsubmitted', enters };
 }
 
-export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'god-boot-draft-stuck';
+export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck';
 export type DeliveryPath = 'renderer' | 'watchdog';
 
 /** One log.jsonl delivery event. Never the message text: its length and whether it
@@ -256,9 +256,12 @@ export interface DeliveryLogEvent {
   late?: boolean;
   /** 'deliver-blocked': the blocker's reason (bounded, no control characters). */
   reason?: string;
+  /** t-751 'deliver-failed': the message's failed writes so far (persisted across launches), and whether it was dropped. */
+  attempts?: number;
+  dropped?: boolean;
 }
 
-const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'god-boot-draft-stuck']);
+const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'deliver-failed', 'god-boot-draft-stuck']);
 const OUTCOMES: ReadonlySet<string> = new Set(['submitted', 'unsubmitted', 'unverified', 'blocked']);
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,120}$/;
 
@@ -281,6 +284,8 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
     if (ids.length) out.ids = ids;
   }
   if (typeof r.late === 'boolean') out.late = r.late;
+  if (Number.isInteger(r.attempts) && (r.attempts as number) >= 1 && (r.attempts as number) <= 100) out.attempts = r.attempts as number;
+  if (typeof r.dropped === 'boolean') out.dropped = r.dropped;
   if (typeof r.reason === 'string') {
     const reason = r.reason.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (reason) out.reason = reason;
