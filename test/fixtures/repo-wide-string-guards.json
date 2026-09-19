@@ -1,0 +1,190 @@
+{
+  "_comment": [
+    "t-750 — the repo-wide string guards, the list the floor rule (t-687) says to READ.",
+    "A card that touches a visible string enters with every test listed here already inside its universe:",
+    "each one is indexed against the whole tree or the whole locale bundle, so no chain of adjacency",
+    "computed FROM a feature can reach it. This file is checked against the source by",
+    "test/t750-repo-wide-guard-manifest.test.cjs: a guard of this class that lands unlisted fails there.",
+    "Do not hand-edit an entry to make a failure go away — the bases are measured from the AST."
+  ],
+  "guards": [
+    {
+      "file": "test/arabic-terminal.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/arabic-ui.test.cjs",
+      "bases": [
+        "locale-tree"
+      ],
+      "note": "enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/build-flags-channel.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/chill-mode.test.cjs",
+      "bases": [
+        "locale-tree"
+      ],
+      "note": "enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/dead-channel-claims.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/es-ar-completeness.test.cjs",
+      "bases": [
+        "locale-tree"
+      ],
+      "note": "enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/es-ar-terms.test.cjs",
+      "bases": [
+        "locale-tree"
+      ],
+      "note": "enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/i18n-god-name.test.cjs",
+      "bases": [
+        "locale-tree"
+      ],
+      "note": "enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/json-editor-lazy.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/locale-parity.test.cjs",
+      "bases": [
+        "locale-set",
+        "locale-tree"
+      ],
+      "note": "enumerates the locale directory — a locale added or removed is inside its subject; enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/platform-copy.test.cjs",
+      "bases": [
+        "tree-scan",
+        "locale-tree"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject; enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/realtime-lazy-sdk.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t499-knight-rider-theme.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t500-kr-god-devon.test.cjs",
+      "bases": [
+        "locale-tree"
+      ],
+      "note": "enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/t518-focus-ring-version.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t525-fs-roots.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t526-hardening.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t580-usage-tokens.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t590-captions-i18n.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t590-dwight-r3-i18n.test.cjs",
+      "bases": [
+        "tree-scan",
+        "locale-tree"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject; enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/t590-english-literal-guard.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t723-assertion-presence.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t750-repo-wide-guard-manifest.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/t752-telemetry-provider.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
+    },
+    {
+      "file": "test/zh-cn-ui.test.cjs",
+      "bases": [
+        "locale-tree"
+      ],
+      "note": "enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    }
+  ]
+}
