@@ -1723,36 +1723,24 @@ function skillsResourceDir(): string {
  *  Same packaged/dev resolution as skillsResourceDir() above, and DELIBERATELY a
  *  different directory from it: everything under `skills/` is copied into every
  *  agent on every spawn, and nothing here may be, until the user turns that entry
- *  on. Two directories is what keeps "off by default" true rather than promised. */
+ *  on. Two directories is what keeps "off by default" true rather than promised.
+ *  t-762 B3 rests on exactly that: what makes a skill third-party is WHERE IT SHIPS, not what a
+ *  catalog file says, so a catalog that goes missing cannot turn one of these into "ours" (Ryan's
+ *  first pass). One folder per catalog entry, named by its id (`skill-vendor/<catalog-id>`). */
 function skillVendorResourceDir(): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'skill-vendor')
     : join(app.getAppPath(), 'resources', 'skill-vendor');
 }
 
+/** t-762 — the curated catalog that ships beside those trees (electron-builder.yml puts it at
+ *  <resourcesPath>/skill-catalog.json), resolved the same way. EVERY reader of the catalog goes
+ *  through here: B5, B3 and B2 each grew their own spelling of this path and t-768 collapsed the
+ *  three into one, so a change of layout has a single place to happen. */
 function skillCatalogPath(): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'skill-catalog.json')
     : join(app.getAppPath(), 'resources', 'skill-catalog.json');
-}
-
-/** t-762: the curated catalog that ships beside those skills (electron-builder.yml
- *  puts it at <resourcesPath>/skill-catalog.json), resolved the same way. */
-function curatedCatalogFile(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, 'skill-catalog.json')
-    : join(app.getAppPath(), 'resources', 'skill-catalog.json');
-}
-
-/** t-762 B3 — where the THIRD-PARTY skills ship: one folder per catalog entry, named by its id
- *  (`skill-vendor/addyosmani.api-and-interface-design`). Separate from resources/skills (ours) on
- *  purpose: what makes a skill third-party is where it ships, not what a catalog file says, so a
- *  catalog that goes missing cannot turn one of these into "ours" (Ryan's first pass on fa7bc2c).
- *  The name and the leaf are B5's, fixed as canonical by god so both cards write and read one path. */
-function vendoredSkillsResourceDir(): string {
-  return app.isPackaged
-    ? join(process.resourcesPath, 'skill-vendor')
-    : join(app.getAppPath(), 'resources', 'skill-vendor');
 }
 
 /** t-762 B3 — the catalog's dirName -> id index for those folders. A catalog that is missing or does
@@ -1760,9 +1748,7 @@ function vendoredSkillsResourceDir(): string {
  *  takes back what an earlier spawn copied): with no catalog there is no id the user could have said
  *  yes to, so the only safe answer is no. */
 function vendoredSkillsIndex(): ReadonlyMap<string, string> {
-  const file = app.isPackaged
-    ? join(process.resourcesPath, 'skill-catalog.json')
-    : join(app.getAppPath(), 'resources', 'skill-catalog.json');
+  const file = skillCatalogPath();
   try {
     const parsed = validateSkillCatalog(JSON.parse(readFileSync(file, 'utf8')));
     if (!parsed.ok) {
@@ -3308,7 +3294,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           mcpDefaults: readConfig().mcpDefaults,
           skillsDir: skillsResourceDir(),
           // t-762 B3: which of those folders are third-party, and which the user turned on.
-          vendoredSkillsDir: vendoredSkillsResourceDir(),
+          vendoredSkillsDir: skillVendorResourceDir(),
           vendoredSkills: vendoredSkillsIndex(),
           skillConsent: readConfig().skillDefaults,
           // The shared palace is mutated by the agent's own `mempalace` calls, so
@@ -4476,7 +4462,7 @@ ipcMain.handle('skills:install', async (_evt, url: unknown, name: unknown) => {
  *  catalog, never from the renderer, so a caller cannot ask for an unpinned one. */
 ipcMain.handle('skills:installCurated', async (_evt, id: unknown) => {
   if (typeof id !== 'string' || !id) return { ok: false as const, error: 'bad request' };
-  return installCuratedSkill(id, curatedCatalogFile());
+  return installCuratedSkill(id, skillCatalogPath());
 });
 /** Delete an installed skill. The guard rails live in uninstallSkill — it refuses
  *  any path it cannot prove is a skill folder inside a skills root. */

@@ -344,7 +344,12 @@ test('an unknown id installs nothing, and a catalog that does not validate offer
 
 test('the curated IPC takes an id, and builds the pin in main from the shipped catalog (pin)', () => {
   const idx = code('src/main/index.ts');
-  assert.match(idx, /ipcMain\.handle\('skills:installCurated'[\s\S]{0,400}installCuratedSkill\(id, curatedCatalogFile\(\)\)/);
+  assert.match(idx, /ipcMain\.handle\('skills:installCurated'[\s\S]{0,400}installCuratedSkill\(id, skillCatalogPath\(\)\)/);
+  // t-768: B5, B3 and B2 each grew a spelling of the shipped catalog path. One survives, and this
+  // refuses a second function naming it — the userData CACHE below is a different file and stays.
+  assert.doesNotMatch(idx, /function curatedCatalogFile\(\)/, 'no twin helper for the shipped catalog');
+  assert.equal(idx.match(/\bjoin\(process\.resourcesPath, 'skill-catalog\.json'\)/g).length, 1,
+    'exactly one function resolves the shipped catalog');
   const skills = code('src/main/skills.ts');
   assert.match(skills, /installSkill\(entry\.origin, entry\.title, \{ sha: entry\.sha, sha256: entry\.sha256 \}/);
   const pre = code('src/preload/index.ts');

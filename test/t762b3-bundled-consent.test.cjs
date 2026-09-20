@@ -122,10 +122,16 @@ test('RYAN HIGH 1: unknown never enables — a vendored folder with no catalog r
 
 test('RYAN HIGH 1: the two kinds ship in two directories, and main reads them from there (pin)', () => {
   const idx = code('src/main/index.ts');
-  assert.match(idx, /function vendoredSkillsResourceDir\(\)[\s\S]{0,400}'skill-vendor'/);
+  // t-768: the helper is B5's — it shipped the directory, this card is its only caller, and "one
+  // path with B5" has to be true of the CODE, not just of the string it returns.
+  assert.match(idx, /function skillVendorResourceDir\(\)[\s\S]{0,400}'skill-vendor'/);
   assert.doesNotMatch(idx, /skills-vendored/, 'one canonical path with B5, not two');
-  assert.match(idx, /vendoredSkillsDir: vendoredSkillsResourceDir\(\),\s*vendoredSkills: vendoredSkillsIndex\(\),\s*skillConsent: readConfig\(\)\.skillDefaults,/);
+  assert.doesNotMatch(idx, /function vendoredSkillsResourceDir\(\)/, 'no twin helper for the vendored dir');
+  assert.equal(idx.match(/\bjoin\(process\.resourcesPath, 'skill-vendor'\)/g).length, 1,
+    'exactly one function resolves the vendored dir');
+  assert.match(idx, /vendoredSkillsDir: skillVendorResourceDir\(\),\s*vendoredSkills: vendoredSkillsIndex\(\),\s*skillConsent: readConfig\(\)\.skillDefaults,/);
   const fn = idx.slice(idx.indexOf('function vendoredSkillsIndex()'), idx.indexOf('function slackReplyConfigPath'));
+  assert.match(fn, /const file = skillCatalogPath\(\);/, 'and it reads the catalog through that one source, not a fourth spelling');
   assert.match(fn, /if \(!parsed\.ok\) \{[\s\S]{0,300}return new Map\(\);/, 'a refused catalog yields an empty index');
   assert.match(fn, /catch \(e\) \{[\s\S]{0,200}return new Map\(\);/, 'so does an unreadable one');
   const hive = code('src/main/hive.ts');
