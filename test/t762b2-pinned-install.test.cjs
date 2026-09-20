@@ -195,6 +195,91 @@ test('dest swapped for a link AFTER this call created it, before it was resolved
   assert.ok(fs.lstatSync(h.skillDir).isSymbolicLink(), 'the link it did not create is left alone');
 });
 
+// ---- 2c. Ryan's R1 on 5117854: what is hashed must be what is written, and claims are not bytes ----
+
+test('RYAN M1: a path whose separators the digest would rewrite is refused at the boundary', async (t) => {
+  const h = homeFixture(t);
+  // The digest canonicalises `references\\notes.md` to `references/notes.md`, so this tree matches the
+  // catalog's number — and the POSIX writer would have created ONE file with a backslash in its name:
+  // a verified install of a layout nobody reviewed, with the reviewed path missing.
+  const { io } = fakeGh([TREE[0], { path: 'references\\notes.md', content: TREE[1].content }]);
+  const res = await S.installSkill(ORIGIN, 'demo', { sha: SHA, sha256: DIGEST }, io);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /separators this installer will not interpret/);
+  assert.equal(fs.existsSync(h.skillDir), false, 'nothing was written, canonical or otherwise');
+});
+
+test('RYAN M1: the refusal covers every shape that is not already the path we would hash', () => {
+  for (const bad of ['references\\notes.md', 'references//notes.md', '/SKILL.md', 'references/', './SKILL.md', 'a/../b.md', '']) {
+    assert.ok(S.nonCanonicalPathRefusal(bad), JSON.stringify(bad));
+  }
+  for (const ok of ['SKILL.md', 'references/notes.md', 'a/b/c.md']) {
+    assert.equal(S.nonCanonicalPathRefusal(ok), null, ok);
+  }
+});
+
+test('RYAN M2: the bytes that ARRIVE are the bound, not the bytes the listing claimed', async (t) => {
+  const h = homeFixture(t);
+  // The listing says one byte; the body is two megabytes and one. The pin even matches those bytes,
+  // so only a real measurement can refuse this.
+  const huge = 'x'.repeat(2 * 1024 * 1024 + 1);
+  const tree = [{ path: 'SKILL.md', content: huge }];
+  const { io } = fakeGh(tree);
+  const lying = {
+    getJson: async (url) => (await io.getJson(url)).map((e) => (e.type === 'file' ? { ...e, size: 1 } : e)),
+    getText: io.getText
+  };
+  const res = await S.installSkill(ORIGIN, 'demo', { sha: SHA, sha256: S.skillTreeDigest(tree) }, lying);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /more bytes than this installer will hold/);
+  assert.equal(fs.existsSync(h.skillDir), false);
+});
+
+test('RYAN M2: the bound is the TOTAL, not each file: many small lies add up to a refusal', async (t) => {
+  const h = homeFixture(t);
+  // Four bodies of 768 KB: none is over the limit on its own, together they are. A per-file check
+  // would let every one of them through and hold 3 MB in memory.
+  const chunk = 'y'.repeat(768 * 1024);
+  const tree = ['a.md', 'b.md', 'c.md', 'd.md'].map((path) => ({ path, content: chunk }));
+  const { io } = fakeGh(tree);
+  const lying = {
+    getJson: async (url) => (await io.getJson(url)).map((e) => (e.type === 'file' ? { ...e, size: 1 } : e)),
+    getText: io.getText
+  };
+  const res = await S.installSkill(ORIGIN, 'demo', { sha: SHA, sha256: S.skillTreeDigest(tree) }, lying);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /more bytes than this installer will hold/);
+  assert.equal(fs.existsSync(h.skillDir), false);
+});
+
+test('a source that lists the same path twice is refused before a single body is fetched', async (t) => {
+  const h = homeFixture(t);
+  const { io, calls } = fakeGh(TREE);
+  const doubling = {
+    getJson: async (url) => {
+      const listing = await io.getJson(url);
+      return [...listing, ...listing.filter((e) => e.type === 'file')];
+    },
+    getText: io.getText
+  };
+  const res = await S.installSkill(ORIGIN, 'demo', { sha: SHA, sha256: DIGEST }, doubling);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /twice/);
+  assert.deepEqual(calls.text, [], 'refused while walking, before any download');
+  assert.equal(fs.existsSync(h.skillDir), false);
+});
+
+test('RYAN M2: an honest listing is still refused before anything is downloaded (the cheap check stays)', async (t) => {
+  const h = homeFixture(t);
+  const huge = 'x'.repeat(2 * 1024 * 1024 + 1);
+  const { io, calls } = fakeGh([{ path: 'SKILL.md', content: huge }]);
+  const res = await S.installSkill(ORIGIN, 'demo', { sha: SHA, sha256: DIGEST }, io);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /larger than this installer will fetch/);
+  assert.deepEqual(calls.text, [], 'not one body was fetched');
+  assert.equal(fs.existsSync(h.skillDir), false);
+});
+
 // ---- 3. the curated catalog is only ever installed pinned ----
 
 test('installing a curated entry by id uses that entry own sha and sha256 as the pin', async (t) => {

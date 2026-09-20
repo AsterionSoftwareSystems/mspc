@@ -599,6 +599,24 @@ export interface InstallPin {
   sha256: string;
 }
 
+/**
+ * t-762 B2 R2, Ryan's M1: the one path shape this installer writes.
+ *
+ * skillTreeDigest canonicalises separators (B1's cross-platform contract) while the writer resolves
+ * the RAW path, and on POSIX a backslash is an ordinary filename character. So `references\notes.md`
+ * hashed as `references/notes.md`, matched a pinned digest, and installed a single file whose NAME
+ * contains a backslash — a verified install of a layout nobody reviewed, with the reviewed path
+ * missing. Rather than canonicalise twice and hope the two agree, the boundary refuses anything that
+ * is not already canonical: what is hashed and what is written are then the same string.
+ */
+export function nonCanonicalPathRefusal(rel: string): string | null {
+  if (!rel) return 'the source lists a file with no path';
+  if (rel.includes('\\')) return `the source lists ${JSON.stringify(rel)}, whose separators this installer will not interpret`;
+  if (rel !== rel.split('/').filter((seg) => seg !== '').join('/')) return `the source lists ${JSON.stringify(rel)}, which is not a canonical path`;
+  if (rel.split('/').some((seg) => seg === '.' || seg === '..')) return `the source lists ${JSON.stringify(rel)}, which walks the tree`;
+  return null;
+}
+
 /** The network, injected so the refusals below can be tested without one. */
 export interface InstallIO {
   getJson<T>(url: string): Promise<T>;
@@ -690,6 +708,11 @@ export async function installSkill(
       total += size;
       if (total > MAX_TOTAL_BYTES) return 'that skill is larger than this installer will fetch';
       const rel = gh.path ? it.path.slice(gh.path.length).replace(/^\/+/, '') : it.path;
+      // t-762 B2 R2 (Ryan M1): refused HERE, at the boundary, so the digest and the disk agree by
+      // construction instead of by two normalisations that can drift apart.
+      const badPath = nonCanonicalPathRefusal(rel);
+      if (badPath) return badPath;
+      if (files.some((f) => f.path === rel)) return `the source lists ${JSON.stringify(rel)} twice`;
       files.push({ path: rel, url: it.download_url, size });
     }
     return null;
@@ -700,11 +723,24 @@ export async function installSkill(
   if (files.length === 0) return { ok: false, error: 'No files found at that source.' };
 
   // t-762 B2: fetch the whole tree into memory first, then check it. Nothing is created on disk until the
-  // digest agrees, so a tampered or drifted tree is refused with nothing to undo. The size of what is held
-  // here is already bounded by MAX_TOTAL_BYTES above.
+  // digest agrees, so a tampered or drifted tree is refused with nothing to undo.
+  //
+  // t-762 B2 R2 (Ryan M2): the walk above bounds what the LISTING CLAIMS, which is the listing's own
+  // number — a source that advertises `size: 1` and sends two megabytes passed that check and was then
+  // held in memory and written in full. The bytes that actually arrive are measured here and the running
+  // total is what enforces MAX_TOTAL_BYTES, so the cheap pre-check stays a pre-check and the real
+  // measurement is the bound.
   const bodies: Array<{ path: string; content: string }> = [];
+  let received = 0;
   try {
-    for (const f of files) bodies.push({ path: f.path, content: await io.getText(f.url) });
+    for (const f of files) {
+      const content = await io.getText(f.url);
+      received += Buffer.byteLength(content, 'utf8');
+      if (received > MAX_TOTAL_BYTES) {
+        return { ok: false, error: 'that skill sent more bytes than this installer will hold, whatever its listing claimed' };
+      }
+      bodies.push({ path: f.path, content });
+    }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
