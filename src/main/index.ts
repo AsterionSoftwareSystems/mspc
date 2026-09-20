@@ -1736,11 +1736,19 @@ function skillCatalogPath(): string {
     : join(app.getAppPath(), 'resources', 'skill-catalog.json');
 }
 
-/** t-762 B3 — the VENDORED third-party items of the curated catalog, as dirName -> id, so a spawn can
- *  tell the app's own bundled skills (always copied, as before) from the ones that need the user's
- *  explicit yes. A catalog that is missing or does not validate yields an EMPTY index, which means
- *  every folder in resources/skills is treated as ours: it can never turn a third-party skill ON by
- *  accident, only leave one out of the plan. */
+/** t-762 B3 — where the THIRD-PARTY skills ship. Separate from resources/skills (ours) on purpose:
+ *  what makes a skill third-party is where it ships, not what a catalog file says, so a catalog that
+ *  goes missing cannot turn one of these into "ours" (Ryan's first pass on fa7bc2c). */
+function vendoredSkillsResourceDir(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'skills-vendored')
+    : join(app.getAppPath(), 'resources', 'skills-vendored');
+}
+
+/** t-762 B3 — the catalog's dirName -> id index for those folders. A catalog that is missing or does
+ *  not validate yields an EMPTY index, and an empty index copies NOTHING out of the vendored dir (and
+ *  takes back what an earlier spawn copied): with no catalog there is no id the user could have said
+ *  yes to, so the only safe answer is no. */
 function vendoredSkillsIndex(): ReadonlyMap<string, string> {
   const file = app.isPackaged
     ? join(process.resourcesPath, 'skill-catalog.json')
@@ -3290,6 +3298,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           mcpDefaults: readConfig().mcpDefaults,
           skillsDir: skillsResourceDir(),
           // t-762 B3: which of those folders are third-party, and which the user turned on.
+          vendoredSkillsDir: vendoredSkillsResourceDir(),
           vendoredSkills: vendoredSkillsIndex(),
           skillConsent: readConfig().skillDefaults,
           // The shared palace is mutated by the agent's own `mempalace` calls, so

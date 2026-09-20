@@ -47,11 +47,11 @@ import {
   type AgentProvider
 } from '../shared/agentProvider';
 import { MCP_CATALOG, mcpLaunchSpec } from '../shared/mcpCatalog';
-import { bundledSkillAction } from '../shared/vendoredSkills';
+import { vendoredSkillAction } from '../shared/vendoredSkills';
 import { selectBroadcastTargets } from '../shared/broadcast';
 import { preferredAgentRole, isDurableRole } from '../shared/agentRole';
 import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
-import { expandTilde } from './fs';
+import { expandTilde, isInside, realpathLoose } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
 import {
   acquireHiveLock, detectLegacyOwner, releaseHiveLock, touchHiveLock, HIVE_LOCK_HEARTBEAT_MS
@@ -1259,8 +1259,10 @@ export class HiveManager {
        *  copied into the agent's `.claude/skills/` per spawn; undefined or missing
        *  is a no-op (tolerated until Kevin populates the resource dir). */
       skillsDir?: string;
-      /** t-762 B3: dirName -> catalog id for VENDORED third-party skills, and the user's
-       *  per-item consent. A vendored folder is copied only on an explicit enabled:true. */
+      /** t-762 B3: the THIRD-PARTY skills dir (resources/skills-vendored), the catalog's
+       *  dirName -> id index, and the user's per-item consent. A folder in there is copied
+       *  only when the catalog names it AND that id is explicitly enabled. */
+      vendoredSkillsDir?: string;
       vendoredSkills?: ReadonlyMap<string, string>;
       skillConsent?: { [id: string]: { enabled: boolean } };
       /** Extra directories the agent's sandbox may write (e.g. the shared
@@ -1310,8 +1312,11 @@ export class HiveManager {
     // app-resources skills/ dir on every spawn (same policy as identity.md), so an
     // agent always rides with the shipped safe skill set. Tolerant: a missing or
     // partial source dir is a no-op (Kevin populates the resource dir in lp-manifest).
-    if (opts.skillsDir) {
-      this.copyBundledSkills(opts.skillsDir, join(dir, '.claude', 'skills'), opts.vendoredSkills ?? new Map(), opts.skillConsent);
+    if (opts.skillsDir) this.copyBundledSkills(opts.skillsDir, join(dir, '.claude', 'skills'));
+    // t-762 B3: the third-party half, off unless the user turned that id on. Always called when the
+    // app knows where those ship, so a skill turned off is taken back even in the spawn that turns it off.
+    if (opts.vendoredSkillsDir) {
+      this.syncVendoredSkills(opts.vendoredSkillsDir, join(dir, '.claude', 'skills'), dir, opts.vendoredSkills ?? new Map(), opts.skillConsent);
     }
 
     const memory = join(dir, 'memory.md');
@@ -1978,29 +1983,11 @@ export class HiveManager {
    * (Kevin populates the resource dir in lp-manifest), and any IO error is swallowed
    * so skill provisioning can never block a spawn.
    */
-  private copyBundledSkills(
-    srcDir: string,
-    destDir: string,
-    vendored: ReadonlyMap<string, string> = new Map(),
-    consent?: { [id: string]: { enabled: boolean } }
-  ): void {
+  private copyBundledSkills(srcDir: string, destDir: string): void {
     try {
       if (!existsSync(srcDir)) return;
-      // t-762 B3: decided per TOP-LEVEL folder, which is what a skill is. Anything deeper is part of
-      // the skill that owns it and rides with the decision made about that folder.
-      for (const ent of readdirSync(srcDir, { withFileTypes: true })) {
-        if (!ent.isDirectory()) continue;
-        if (bundledSkillAction(ent.name, vendored, consent) === 'copy') continue;
-        // Off: it must also LEAVE the agents an earlier spawn copied it into, or "off" would only mean
-        // "not refreshed". Only a name this app ships as a vendored item is ever removed, and only
-        // inside the agent's own skills dir, so a folder the user put there is never touched.
-        const stale = join(destDir, ent.name);
-        try {
-          if (existsSync(stale) && lstatSync(stale).isDirectory()) rmSync(stale, { recursive: true, force: true });
-        } catch (e) { console.error('[hive] could not remove a disabled bundled skill:', e); }
-      }
-      const copyTree = (from: string, to: string, keep?: (name: string) => boolean): void => {
-        const entries = readdirSync(from, { withFileTypes: true }).filter((e) => !keep || keep(e.name));
+      const copyTree = (from: string, to: string): void => {
+        const entries = readdirSync(from, { withFileTypes: true });
         if (!entries.length) return;
         mkdirSync(to, { recursive: true });
         for (const ent of entries) {
@@ -2010,8 +1997,53 @@ export class HiveManager {
           else if (ent.isFile()) copyFileSync(s, d);
         }
       };
-      copyTree(srcDir, destDir, (name) => bundledSkillAction(name, vendored, consent) === 'copy');
+      copyTree(srcDir, destDir);
     } catch (e) { console.error('[hive] copyBundledSkills failed:', e); }
+  }
+
+  /**
+   * t-762 B3 — the THIRD-PARTY half of an agent's skills: copy the ones the user turned on, and take
+   * back the ones they did not. Everything under `srcDir` is third-party by construction (it is a
+   * separate shipped directory), so a catalog that cannot be read removes them all rather than
+   * letting them through: there is no id left to have consented to.
+   *
+   * The removal is the dangerous half, so it is anchored twice (Ryan's first pass on fa7bc2c): the
+   * agent's skills dir must still RESOLVE inside the agent's own directory — a symlinked
+   * `.claude/skills` pointing at the user's work would otherwise have its target deleted — and each
+   * entry must be a real directory inside that resolved root, never a link, which is unlinked instead
+   * of being followed.
+   */
+  private syncVendoredSkills(
+    srcDir: string,
+    destDir: string,
+    agentDir: string,
+    index: ReadonlyMap<string, string>,
+    consent?: { [id: string]: { enabled: boolean } }
+  ): void {
+    try {
+      if (!existsSync(srcDir)) return;
+      const realAgentDir = realpathLoose(agentDir);
+      const realDest = existsSync(destDir) ? realpathLoose(destDir) : null;
+      // A skills dir that resolves outside the agent (a link someone put there) is not ours to delete in.
+      const mayRemove = realDest !== null && isInside(realAgentDir, realDest);
+      for (const ent of readdirSync(srcDir, { withFileTypes: true })) {
+        if (!ent.isDirectory()) continue;
+        const dest = join(destDir, ent.name);
+        if (vendoredSkillAction(ent.name, index, consent) === 'copy') {
+          this.copyBundledSkills(join(srcDir, ent.name), dest);
+          continue;
+        }
+        if (!mayRemove || !existsSync(dest)) continue;
+        try {
+          const st = lstatSync(dest);
+          if (st.isSymbolicLink()) { unlinkSync(dest); continue; } // unlinked, never followed
+          if (!st.isDirectory()) continue;
+          const realEntry = realpathLoose(dest);
+          if (realEntry !== join(realDest as string, ent.name) || !isInside(realDest as string, realEntry)) continue;
+          rmSync(dest, { recursive: true, force: true });
+        } catch (e) { console.error('[hive] could not take back a disabled third-party skill:', e); }
+      }
+    } catch (e) { console.error('[hive] syncVendoredSkills failed:', e); }
   }
 
   /**
