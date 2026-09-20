@@ -599,6 +599,31 @@
       "licenseUrl": "https://github.com/affaan-m/ECC/blob/07756cee15788a54506031462794ad645719b028/LICENSE"
     },
     {
+      "id": "allenai.olmocr",
+      "kind": "app",
+      "title": "olmOCR",
+      "oneLiner": "Open toolkit that turns PDFs and document images into clean text, using a 7B vision-language model on your own GPU",
+      "repo": "allenai/olmocr",
+      "sha": "f7cfe4c22098b154c76b6ec950d1c0a464eecf8d",
+      "path": "",
+      "license": "Apache-2.0",
+      "licenseUrl": "https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/LICENSE",
+      "licenseNote": "An application (Python, and a model it downloads itself), not a skill folder: this app pins it, names its cost and shows its terms, but you install and run it yourself. Nothing here downloads the model.",
+      "origin": "https://github.com/allenai/olmocr/tree/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d",
+      "category": "engineering",
+      "delivery": "on-demand",
+      "footprint": {
+        "diskBytes": 32212254720,
+        "gpuBytes": 12884901888,
+        "requires": [
+          "A recent NVIDIA GPU (upstream tests on RTX 4090, L40S, A100, H100)",
+          "Python, and pip able to reach the PyTorch CUDA index"
+        ],
+        "source": "https://github.com/allenai/olmocr/blob/f7cfe4c22098b154c76b6ec950d1c0a464eecf8d/README.md",
+        "quote": "Recent NVIDIA GPU (tested on RTX 4090, L40S, A100, H100) with at least 12 GB of GPU RAM / 30GB of free disk space"
+      }
+    },
+    {
       "id": "cloudflare.security-audit",
       "kind": "skill",
       "title": "security-audit",

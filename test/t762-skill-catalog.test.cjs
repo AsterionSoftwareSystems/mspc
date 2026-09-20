@@ -283,7 +283,7 @@ function worksMissingALicence(entries, has) {
   return [...missing].sort();
 }
 
-test('t-762 B5 R3: every vendored work ships its own licence text, not only the one the card named', () => {
+test('t-762 B5 R3: every work we name ships its own licence text, not only the one the card named', () => {
   // The B5 rule above ran over kind:'app' only — one entry, HackGpt, which is the case the instruction
   // named out loud. It was green while the package carried NO licence for any of the 47 vendored skills.
   // A test scoped to the example in the instruction can only ever confirm the example.
@@ -351,4 +351,107 @@ test('t-762 B5 R3: the licences are in the PACKAGE, not only in the repo', (t) =
     assert.deepEqual(fs.readFileSync(path.join(packaged, name)), fs.readFileSync(path.join(LICENSE_DIR, name)),
       `${name}: the packaged licence is not the one in the repo`);
   }
+});
+
+/** t-762 B6: olmocr is an APPLICATION with a real cost, disclosed before the user goes and gets it.
+ *
+ *  This block exists because of a mistake it would have shipped. The first draft of the entry was going to say
+ *  16.6 GB, taken from our own Phase A report. Upstream's README at the pinned commit says `30GB of free disk
+ *  space` — the earlier figure was the model weights, not the disk the user needs, and a preflight built on it
+ *  would have told somebody with 20 GB free that they had room. So the schema refuses a size without a pinned
+ *  source, and these tests check the refusal, not just the happy value. */
+const OLMOCR = CATALOG.entries.find((e) => e.id === 'allenai.olmocr');
+
+test('t-762 B6: olmocr is pinned as an app, and nothing in this product installs it', () => {
+  assert.ok(OLMOCR, 'the catalog must carry the entry these rules are about');
+  assert.equal(OLMOCR.kind, 'app');
+  assert.equal(OLMOCR.delivery, 'on-demand');
+  for (const k of ['sha256', 'bytes', 'files']) {
+    assert.equal(OLMOCR[k], undefined, `${k} would promise a verification nothing performs`);
+  }
+  assert.match(OLMOCR.licenseNote, /you install and run it yourself/i, 'the note must say who does the installing');
+});
+
+test('t-762 B6: the footprint states the cost WITH the place it came from, pinned', () => {
+  const f = OLMOCR.footprint;
+  assert.ok(f, 'an on-demand app with a 30 GB requirement must declare it');
+  assert.equal(f.diskBytes, 30 * 1024 ** 3, 'upstream says 30GB of free disk space');
+  assert.equal(f.gpuBytes, 12 * 1024 ** 3, 'upstream says at least 12 GB of GPU RAM');
+  // The citation is a permalink: a source on a branch would keep resolving after upstream edits the number.
+  assert.ok(f.source.includes(OLMOCR.sha), 'the source must be pinned to this entry’s own commit');
+  assert.match(f.quote, /30GB of free disk space/, 'the quote carries upstream’s own words, not a paraphrase');
+  // The figure we show and the words we quote have to agree, or one of them is decoration.
+  assert.match(f.quote, /12 GB of GPU RAM/);
+  assert.ok(Array.isArray(f.requires) && f.requires.some((r) => /NVIDIA/i.test(r)),
+    'a GPU nobody has is a bigger barrier than a size, so it is disclosed too');
+});
+
+test('t-762 B6: the validator REFUSES a figure without a pinned source — each way, on its own', () => {
+  const base = JSON.parse(JSON.stringify(CATALOG));
+  const at = base.entries.findIndex((e) => e.id === 'allenai.olmocr');
+  const withFootprint = (patch) => {
+    const c = JSON.parse(JSON.stringify(base));
+    if (patch === null) delete c.entries[at].footprint;
+    else Object.assign(c.entries[at].footprint, patch);
+    return S.validateSkillCatalog(c);
+  };
+  const refuses = (patch, re, why) => {
+    const v = withFootprint(patch);
+    assert.equal(v.ok, false, `should have been refused: ${why}`);
+    assert.ok(v.errors.some((e) => re.test(e)), `${why} — got:\n  ${v.errors.join('\n  ')}`);
+  };
+  refuses({ source: undefined }, /footprint\.source is required/, 'a size the user cannot check');
+  refuses({ source: 'https://github.com/allenai/olmocr/blob/main/README.md' }, /permalink containing this entry/, 'a source on a branch drifts');
+  refuses({ quote: '' }, /footprint\.quote is required/, 'a paraphrase can drift from its source');
+  refuses({ diskBytes: 0 }, /diskBytes must be a positive integer/, 'a zero cost is not a cost');
+  refuses({ diskBytes: 1.5 }, /diskBytes must be a positive integer/, 'bytes are whole');
+  refuses({ gpuBytes: -1 }, /gpuBytes, when present/, 'negative GPU memory');
+  refuses({ requires: ['  '] }, /requires, when present/, 'a blank requirement says nothing');
+  // …and the PASS case: the shipped entry, untouched, is accepted. Without it a validator that refused
+  // everything would look exactly like one that refuses the right things.
+  const ok = S.validateSkillCatalog(base);
+  assert.equal(ok.ok, true, ok.ok ? '' : `the shipped catalog must pass:\n  ${ok.errors.join('\n  ')}`);
+});
+
+test('t-762 B6: a footprint on a vendored SKILL is refused (its cost is measured, not declared)', () => {
+  const c = JSON.parse(JSON.stringify(CATALOG));
+  const skill = c.entries.find((e) => e.kind === 'skill');
+  skill.footprint = { diskBytes: 1024, source: `x${skill.sha}x`, quote: 'q' };
+  const v = S.validateSkillCatalog(c);
+  assert.equal(v.ok, false);
+  assert.ok(v.errors.some((e) => /only an app entry carries a footprint/.test(e)), v.errors.join('; '));
+});
+
+test('t-762 B6: the disk preflight answers ok / short / unknown, and never invents a pass', () => {
+  const need = 30 * 1024 ** 3;
+  assert.deepEqual(S.diskPreflight(need, need), { state: 'ok', free: need }, 'exactly enough is enough');
+  assert.deepEqual(S.diskPreflight(need, need + 1), { state: 'ok', free: need + 1 });
+  const short = S.diskPreflight(need, 20 * 1024 ** 3);
+  assert.equal(short.state, 'short');
+  assert.equal(short.shortfall, 10 * 1024 ** 3, 'the shortfall is what to free, not a yes/no');
+  // A machine that cannot answer is NOT a machine with room. This is the case the card is about: the 16.6 GB
+  // figure would have made 20 GB free look sufficient, and a preflight that guesses is worse than none.
+  for (const bad of [null, NaN, Infinity, -1]) {
+    assert.deepEqual(S.diskPreflight(need, bad), { state: 'unknown' }, `${String(bad)} must not read as room`);
+  }
+});
+
+test('t-762 B6: humanBytes prints what upstream and the disk both mean', () => {
+  assert.equal(S.humanBytes(30 * 1024 ** 3), '30 GB');
+  assert.equal(S.humanBytes(12 * 1024 ** 3), '12 GB');
+  assert.equal(S.humanBytes(1536 * 1024 ** 2), '1.5 GB');
+  assert.equal(S.humanBytes(512 * 1024), '512 KB');
+  assert.equal(S.humanBytes(0), '0 B');
+  assert.equal(S.humanBytes(-1), '', 'a negative size is not a size');
+});
+
+test('t-762 B6: installing an app is refused by NAME, not by a missing digest', async () => {
+  const r = await S.installCuratedSkill('allenai.olmocr', CATALOG_PATH, {
+    getText: async () => { throw new Error('the refusal must come BEFORE anything is fetched'); },
+    getBuffer: async () => { throw new Error('the refusal must come BEFORE anything is fetched'); }
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.unsupported, true, 'not installable is a different answer from install failed');
+  assert.match(r.error, /is an application, not an installable skill/);
+  assert.doesNotMatch(r.error, /sha256/, 'the old message named a missing digest, which is not why this is refused');
 });

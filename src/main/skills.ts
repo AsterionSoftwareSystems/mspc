@@ -126,6 +126,33 @@ export interface CatalogEntry {
   delivery: 'vendored' | 'on-demand';
   /** Present when using the skill against systems is only lawful with permission. */
   advisory?: 'authorized-use-only';
+  /** t-762 B6. What an on-demand app costs the user BEFORE they go and get it. Only an app carries this: a
+   *  vendored skill's cost is already `bytes`/`files`, measured from the tree we ship. */
+  footprint?: OnDemandFootprint;
+}
+
+/**
+ * t-762 B6: the cost of an on-demand app, stated before the user commits to it.
+ *
+ * Every figure here arrives WITH the place it came from, and the validator refuses one that does not. The reason is
+ * this card's own history: the first draft of the olmocr entry was going to say 16.6 GB, taken from our Phase A
+ * report. Upstream's README at the pinned commit says `30GB of free disk space` — the earlier number was the model
+ * weights, not the disk the user needs, and a preflight built on it would have told someone with 20 GB free that
+ * they had room. A bare number on a "how big is this" screen is exactly the defect this card exists to remove, so
+ * the schema does not accept one.
+ */
+export interface OnDemandFootprint {
+  /** Free disk space the upstream project asks for, in bytes. */
+  diskBytes: number;
+  /** GPU memory required, in bytes, when the project needs a GPU at all. Absent means it does not. */
+  gpuBytes?: number;
+  /** Requirements no number carries — a GPU vendor, a runtime, a service. Shown next to the sizes. */
+  requires?: string[];
+  /** Where the figures come from. Must be a permalink containing the entry's own pinned `sha`, so the citation
+   *  cannot drift onto a later README that says something else. */
+  source: string;
+  /** Upstream's own words, quoted. A paraphrase can drift from its source; a quotation is checkable. */
+  quote: string;
 }
 
 export interface SkillCatalog {
@@ -233,6 +260,33 @@ export function validateSkillCatalog(doc: unknown): { ok: true; catalog: SkillCa
         if (x[k] !== undefined) at(`an app entry must not carry ${k}: nothing installs it, so nothing would verify it`);
       }
       if (x.delivery !== 'on-demand') at(`an app entry must be delivery 'on-demand', got ${JSON.stringify(x.delivery)}`);
+    }
+    // t-762 B6: a footprint belongs to an app and nothing else — a vendored skill's cost is `bytes`/`files`,
+    // measured from the tree we ship, and a second, hand-written size beside it would be a number nobody checks.
+    if (x.footprint !== undefined) {
+      if (x.kind !== 'app') at('only an app entry carries a footprint: a vendored skill is measured by bytes/files');
+      const f = x.footprint as OnDemandFootprint;
+      if (!f || typeof f !== 'object') {
+        at('footprint must be an object');
+      } else {
+        if (!Number.isInteger(f.diskBytes) || f.diskBytes <= 0) at('footprint.diskBytes must be a positive integer');
+        if (f.gpuBytes !== undefined && (!Number.isInteger(f.gpuBytes) || f.gpuBytes <= 0)) {
+          at('footprint.gpuBytes, when present, must be a positive integer');
+        }
+        if (f.requires !== undefined && (!Array.isArray(f.requires) || f.requires.some((r) => typeof r !== 'string' || !r.trim()))) {
+          at('footprint.requires, when present, must be an array of non-empty strings');
+        }
+        // The rule this card is really about: no figure without the place it came from, and the place must be
+        // pinned. A source that points at a branch would keep resolving after upstream edits the number.
+        if (typeof f.source !== 'string' || !f.source) {
+          at('footprint.source is required: a size the user cannot check is a number we made up');
+        } else if (!f.source.includes(String(x.sha))) {
+          at(`footprint.source must be a permalink containing this entry's pinned sha ${x.sha}, or the citation drifts`);
+        }
+        if (typeof f.quote !== 'string' || !f.quote.trim()) {
+          at("footprint.quote is required: upstream's own words, so a paraphrase cannot drift from the source");
+        }
+      }
     }
     if (typeof x.path !== 'string') at('path must be a string (empty means the repo root is the skill)');
     if (seen.has(x.id)) at('duplicate id'); else seen.add(x.id);
@@ -848,6 +902,35 @@ export function readCuratedCatalog(file: string): { ok: true; catalog: SkillCata
  * optional because the old scraped catalog (2) has no digests to offer; it is not
  * optional here.
  */
+/**
+ * t-762 B6: does this machine have room, and what do we say when it does not.
+ *
+ * Pure on purpose: the decision is arithmetic over two numbers, and the only part that can fail (asking the OS how
+ * much is free) is the caller's. That keeps the interesting case — "not enough" — testable without a full disk.
+ *
+ * `free` is what the filesystem reports available to this user. A `null` free means the question could not be
+ * answered, which is NOT the same as "no room": we say so instead of guessing, because a preflight that invents a
+ * pass is worse than no preflight at all.
+ */
+export function diskPreflight(
+  need: number,
+  free: number | null
+): { state: 'ok'; free: number } | { state: 'short'; free: number; shortfall: number } | { state: 'unknown' } {
+  if (free === null || !Number.isFinite(free) || free < 0) return { state: 'unknown' };
+  return free >= need ? { state: 'ok', free } : { state: 'short', free, shortfall: need - free };
+}
+
+/** Bytes as a person reads them: "30 GB", "1.5 GB", "512 MB". Binary units (GiB) are what the disk reports and what
+ *  upstream READMEs mean by "GB", so the two agree rather than differing by 7% at this size. */
+export function humanBytes(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return '';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1; }
+  const s = v >= 100 || i === 0 ? Math.round(v).toString() : v.toFixed(1).replace(/\.0$/, '');
+  return `${s} ${u[i]}`;
+}
+
 export async function installCuratedSkill(
   id: string,
   catalogFile: string,
@@ -857,6 +940,17 @@ export async function installCuratedSkill(
   if (!read.ok) return { ok: false, error: `the catalog was refused: ${read.errors.join('; ')}` };
   const entry = read.catalog.entries.find((e) => e.id === id);
   if (!entry) return { ok: false, error: `no catalog entry with id ${JSON.stringify(id)}` };
+  // t-762 B6: this already failed closed — an app carries no sha256, so pinRefusal stopped it before a byte moved.
+  // But it answered "the pin carries no usable sha256 of the tree", which names the wrong cause and sends the
+  // reader to look for a missing digest instead of at what this row IS. With a second app in the catalog the path
+  // is one a user reaches, so the refusal says what is true: an app is not a thing this installer installs.
+  if (entry.kind === 'app') {
+    return {
+      ok: false,
+      unsupported: true,
+      error: `${entry.title} is an application, not an installable skill — this app pins and describes it, but you install it yourself.`
+    };
+  }
   return installSkill(entry.origin, entry.title, { sha: entry.sha, sha256: entry.sha256 }, io ?? realInstallIO);
 }
 
