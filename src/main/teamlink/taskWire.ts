@@ -1,0 +1,74 @@
+import { randomUUID } from 'node:crypto';
+import type { HiveMessage, HiveRouteExtension } from '../hive';
+import { TeamDeliveryStore } from './delivery';
+import { signEnvelope, type EnvelopeBudget, type TeamEnvelope, type UnsignedEnvelope } from './envelope';
+import { TeamWorkflowStore, type WorkSpend } from './workflow';
+
+export interface TaskRouteMetadata {
+  workflow_id: string; correlation_id: string; project_id: string; base_commit: string;
+  card: { objective: string; output: string; tools: string[]; boundaries: string[] };
+  required_capabilities: string[];
+  verification: { acceptance_criteria: string[]; expected_evidence: string[] };
+  remote_budget_ceiling: WorkSpend; deadline_ms: number; priority: string;
+}
+
+export interface TaskWireDeps {
+  delivery: TeamDeliveryStore; workflows: TeamWorkflowStore;
+  selfTeamId(): string; resolvePeer(label: string): string | null;
+  privateKey(): string; features: ReadonlySet<string>; now(): number;
+  enabled(): boolean; measurable(): { tokens: boolean; usd: boolean };
+}
+
+function object(v: unknown): Record<string, unknown> | null { return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null; }
+export function parseTaskRouteMetadata(message: Readonly<HiveMessage>): TaskRouteMetadata | null {
+  let parsed: unknown; try { parsed = JSON.parse(message.body); } catch { return null; }
+  const root = object(parsed), task = object(root?.team_task), card = object(task?.card), verification = object(task?.verification), ceiling = object(task?.remote_budget_ceiling);
+  if (!task || !card || !verification || !ceiling) return null;
+  const text = (v: unknown) => typeof v === 'string' && v.length > 0;
+  const list = (v: unknown) => Array.isArray(v) && v.every(text);
+  const amount = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  if (![task.workflow_id, task.correlation_id, task.project_id, task.base_commit, task.priority].every(text)
+    || ![card.objective, card.output].every(text) || !list(card.tools) || !list(card.boundaries)
+    || !list(task.required_capabilities) || !list(verification.acceptance_criteria) || !list(verification.expected_evidence)
+    || ![ceiling.tokens, ceiling.usd, ceiling.wall_ms].every(amount)
+    || !Number.isSafeInteger(task.deadline_ms) || (task.deadline_ms as number) <= 0) return null;
+  return structuredClone(task) as unknown as TaskRouteMetadata;
+}
+
+/** Synchronous core routing seam: returning true means the signed bytes are durably queued. */
+export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension {
+  return ({ team, message }) => {
+    if (!deps.enabled()) return false;
+    const peer = deps.resolvePeer(team), task = parseTaskRouteMetadata(message);
+    if (!peer || !task) return false;
+    const sequence = deps.delivery.nextSequence(), now = deps.now();
+    const budget: EnvelopeBudget = { ...task.remote_budget_ceiling, bytes: Buffer.byteLength(message.body, 'utf8') };
+    const unsigned: UnsignedEnvelope = {
+      team_protocol: 1, message_id: randomUUID(), seq: sequence, type: 'task_request',
+      origin_team: deps.selfTeamId(), destination_team: peer, project: task.project_id,
+      timestamp: now, correlation_id: task.correlation_id, parent_task_id: null,
+      features: [...deps.features], provenance: { workflow_id: task.workflow_id, hop_count: 0,
+        generation: 0, created_at: now, budget, operator_policy: { routed_hive_message_id: message.id } },
+      payload: { card: task.card, required_capabilities: task.required_capabilities,
+        verification: task.verification, project_id: task.project_id, base_commit: task.base_commit,
+        remote_budget_ceiling: task.remote_budget_ceiling, deadline_ms: task.deadline_ms,
+        correlation_id: task.correlation_id, priority: task.priority }
+    };
+    let envelope: TeamEnvelope;
+    try { envelope = signEnvelope(unsigned, deps.privateKey(), deps.features); }
+    catch { return false; }
+    // Validate/sign before reserving so malformed metadata cannot strand budget. Reservation is
+    // immediately followed by the atomic durable enqueue; any enqueue failure keeps the reserve
+    // conservatively held rather than making the same money available twice.
+    const reserved = deps.workflows.reserve(task.workflow_id, task.correlation_id, task.remote_budget_ceiling, deps.measurable());
+    if (!reserved.ok) return false;
+    deps.delivery.enqueue(envelope);
+    return true;
+  };
+}
+
+export function settleTaskResponse(workflows: TeamWorkflowStore, envelope: TeamEnvelope) {
+  if (envelope.type !== 'task_response') return { ok: false as const, reason: 'not-task-response' as const };
+  return workflows.settle(envelope.provenance.workflow_id, envelope.correlation_id,
+    envelope.payload.actual_remote_spend as unknown as WorkSpend);
+}

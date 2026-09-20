@@ -1,0 +1,62 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const ts = require('typescript');
+
+function load() {
+  const file = path.join(__dirname, '../src/main/teamlink/workflow.ts');
+  const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const mod = { exports: {} }; Function('require', 'module', 'exports', '__dirname', js)(require, mod, mod.exports, path.dirname(file)); return mod.exports;
+}
+const { TeamWorkflowStore, decideRequestBase } = load();
+const root = (t) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't702-c9-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
+const cap = { tokens: 100, usd: 10, wall_ms: 1000, bytes: 1000 };
+const spend = (tokens, usd = 1, wall_ms = 10) => ({ tokens, usd, wall_ms });
+
+test('C9: competing durable reservations cannot double-promise workflow balance', (t) => {
+  const dir = root(t); const s = new TeamWorkflowStore(dir); s.create('w', cap);
+  assert.equal(s.reserve('w', 'a', spend(60), { tokens: true, usd: true }).ok, true);
+  assert.deepEqual(s.reserve('w', 'b', spend(60), { tokens: true, usd: true }), { ok: false, reason: 'budget-unavailable' });
+  const restored = new TeamWorkflowStore(dir); assert.equal(restored.snapshot('w').reservations.a.status, 'reserved');
+});
+
+test('C9: overspend is clamped per dimension and recorded as a violation', (t) => {
+  const s = new TeamWorkflowStore(root(t)); s.create('w', cap); s.reserve('w', 'c', spend(20, 2, 30), { tokens: true, usd: true });
+  const result = s.settle('w', 'c', spend(50, 1, 40));
+  assert.deepEqual({ charged: result.charged, violation: result.violation }, { charged: spend(20, 1, 30), violation: true });
+  assert.deepEqual(result.account.remote_spend, spend(20, 1, 30));
+});
+
+test('C9: a late or locally rejected result still debits its reservation', (t) => {
+  const s = new TeamWorkflowStore(root(t)); s.create('w', cap); s.reserve('w', 'late', spend(25), { tokens: true, usd: true });
+  assert.equal(s.settle('w', 'late', spend(7)).ok, true);
+  assert.equal(s.snapshot('w').remote_spend.tokens, 7);
+});
+
+test('C9: duplicate terminal response with a different message_id settles only once by correlation', (t) => {
+  const s = new TeamWorkflowStore(root(t)); s.create('w', cap); s.reserve('w', 'same-correlation', spend(30), { tokens: true, usd: true });
+  const first = s.settle('w', 'same-correlation', spend(9));
+  const second = s.settle('w', 'same-correlation', spend(29));
+  assert.equal(first.duplicate, false); assert.equal(second.duplicate, true);
+  assert.equal(s.snapshot('w').remote_spend.tokens, 9);
+});
+
+test('C9: unavailable subscription quota differs from unmeasurable workflow spend', (t) => {
+  const s = new TeamWorkflowStore(root(t)); s.create('w', cap);
+  assert.deepEqual(s.reserve('w', 'unknown', spend(1), { tokens: false, usd: true }), { ok: false, reason: 'budget-unverifiable' });
+  assert.equal(s.reserve('w', 'bounded', spend(1), { tokens: true, usd: true }).ok, true);
+});
+
+test('C9: invalid response accounting is visible and retains the active reservation', (t) => {
+  const s = new TeamWorkflowStore(root(t)); s.create('w', cap); s.reserve('w', 'bad', spend(10), { tokens: true, usd: true });
+  assert.deepEqual(s.settle('w', 'bad', { tokens: -1, usd: 0, wall_ms: 1 }), { ok: false, reason: 'invalid-spend' });
+  assert.equal(s.snapshot('w').reservations.bad.status, 'reserved');
+});
+
+test('C9: branch-ahead base is accepted while absent and incompatible bases bounce specifically', () => {
+  assert.deepEqual(decideRequestBase(true, true), { ok: true });
+  assert.deepEqual(decideRequestBase(false, true), { ok: false, reason: 'base-commit-unknown' });
+  assert.deepEqual(decideRequestBase(true, false), { ok: false, reason: 'base-incompatible' });
+});
