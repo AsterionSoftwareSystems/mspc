@@ -62,6 +62,9 @@ test('t775: a located anchor is reported with its line and its surroundings', (t
   assert.equal(r.code, 0);
   assert.equal(r.out.ok, true);
   assert.equal(r.out.line, 9, 'the return inside the failure branch');
+  // Ryan: the docstring promised `path:line` while the JSON carried only the line.
+  // The claim is now true of the output, which is the only place it counts.
+  assert.equal(r.out.path, file, 'the report names the file it read');
   assert.match(r.out.matched_line, /return \{ hooks: keepTarget/);
   assert.match(r.out.context, /^> +9 \|/m, 'the matched line is marked in the context');
   assert.match(r.out.context, /8 \|.*if \(!reply\.ok\)/, 'and its surroundings are shown, so the site is readable');

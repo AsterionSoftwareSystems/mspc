@@ -28,6 +28,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { summarise } = require('../tools/tap-summary.cjs');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -48,24 +49,27 @@ function tapEnv() {
   return env;
 }
 
-/** Require both files in ONE process, in the given order, and report what happened. */
+/** Require both files in ONE process, in the given order, and report what happened.
+ *  The reading of the child's output lives in tools/tap-summary.cjs, where synthetic
+ *  TAP can drive the branches a healthy checkout cannot produce (a child that never
+ *  started, a contributor skipped away). */
 function shared(first, second) {
   const r = spawnSync(process.execPath, ['-e', `require('${first}'); require('${second}');`], {
     cwd: ROOT, encoding: 'utf8', timeout: 180_000, env: tapEnv()
   });
-  const stdout = r.stdout || '';
-  const failures = stdout.split('\n').filter((l) => l.startsWith('not ok'))
-    .map((l) => l.split('- ').slice(1).join('- ').trim());
-  // A child that printed no summary did not run the tests, so an empty `failures`
-  // would mean "nothing was measured", not "nothing failed".
-  const ran = stdout.includes('# tests');
-  return { code: r.status, failures, ran, stdout, stderr: r.stderr || '' };
+  return summarise(r, {
+    borrower: /^(ok|not ok) \d+ - t771 RYAN M3:/,
+    owner: /^(ok|not ok) \d+ - (Office is byte-identical|Pro: )/
+  });
 }
 
 test('t775: the two files pass in ONE process, whichever order they load in', (t) => {
   for (const [a, b] of [[BORROWER, OWNER], [OWNER, BORROWER]]) {
     const run = shared(a, b);
-    assert.ok(run.ran, `${a} then ${b}: the child never reported a summary, so nothing was measured`);
+    assert.equal(run.spawnError, '', `${a} then ${b}: the child could not be started at all`);
+    assert.ok(run.ran,
+      `${a} then ${b}: nothing was measured — tests=${run.counted}, `
+      + `borrower reported=${run.reported.borrower}, owner reported=${run.reported.owner}`);
     assert.equal(run.code, 0,
       `${a} then ${b} failed in a shared process:\n${run.failures.join('\n') || run.stderr}`);
     assert.deepEqual(run.failures, [], `${a} then ${b}`);
@@ -88,9 +92,16 @@ test('t775: a shared process is what catches this — separate processes cannot'
   // this records the assumption rather than leaving it in a comment.
   const separate = spawnSync(process.execPath, ['--test', BORROWER, OWNER],
     { cwd: ROOT, encoding: 'utf8', timeout: 180_000, env: tapEnv() });
+  assert.ifError(separate.error);
   assert.equal(separate.status, 0, 'the pair passes under the ordinary runner too');
 
   const one = shared(BORROWER, OWNER);
+  assert.equal(one.spawnError, '', 'the child started');
   assert.equal(one.code, 0);
   assert.ok(one.ran, 'the child really ran the tests, rather than exiting early');
+  // What `ran` does and does not prove, stated where it is used: it establishes that
+  // both files contributed a named test and that the summary counted some, NOT that
+  // every assertion inside them executed.
+  assert.ok(one.counted >= 7, `both files' tests were counted, got ${one.counted}`);
+  assert.equal(one.skipped, 0, 'and none of them were skipped away');
 });

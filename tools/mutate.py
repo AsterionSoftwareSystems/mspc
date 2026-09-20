@@ -18,10 +18,15 @@ the wrong place. Nothing about "one match" says the match is the site you meant.
 So this does two things a bare `str.replace` does not:
 
   1. It reports the match as `path:line` with surrounding context, so a run is
-     readable as "it mutated THIS", not merely "it applied".
+     readable as "it mutated THIS", not merely "it applied". (`path` is filled by the
+     CLI, which is the layer that knows the file; `locate()` takes text, not a path.)
   2. It lets a mutant declare where it expects to land (`expect`), and refuses when
      the match is somewhere else. That turns an intention kept in the author's head
      into something the tool can check.
+
+This tool only LOCATES. It never edits a file and never applies a replacement, so a
+refusal is only worth anything if the caller actually stops on it — a script that
+ignores the exit code keeps exactly the blind spot this was written for.
 
 Used as a library (`locate`) or as a CLI that prints one JSON object.
 """
@@ -40,6 +45,7 @@ class Located:
     ok: bool
     reason: str
     count: int
+    path: str = ""
     line: int | None = None
     matched_line: str = ""
     context: str = ""
@@ -89,6 +95,7 @@ def main(argv: list[str]) -> int:
 
     with open(args.file, encoding="utf-8") as fh:
         found = locate(fh.read(), args.anchor, args.expect, args.context_lines)
+    found.path = args.file
 
     print(json.dumps(asdict(found), ensure_ascii=False))
     # A located anchor exits 0; anything else is a refusal the caller must not ignore.
