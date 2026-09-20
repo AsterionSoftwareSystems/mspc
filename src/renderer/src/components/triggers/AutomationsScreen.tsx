@@ -211,6 +211,9 @@ export function AutomationsScreen() {
       <div data-automations-body style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 }}>
         <div data-automations-list style={{ flex: '1 1 300px', minWidth: 0 }}>
           {/* t-551: an empty state only when the list is truly empty ("No endpoints yet." stood over a full list). */}
+          {/* t-771 (Ryan M3): the same failed-revoke warning, on the Pro surface too —
+              it was reachable from here and rendered nowhere. */}
+          {webhooks.revokeNote && <div data-webhook-revoke-note><Callout tone="warn">{webhooks.revokeNote}</Callout></div>}
           {rows.length === 0 && shows('scheduled') && schedules.missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}
           {rows.length === 0 && shows('context') && !context.cfg && <Muted>{t('contextSection.loading')}</Muted>}
           {rows.length === 0 && shows('webhooks') && webhooks.hooks.length === 0 && <Muted>{t('webhooksSection.noEndpoints')}</Muted>}

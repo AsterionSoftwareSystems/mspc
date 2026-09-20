@@ -122,7 +122,7 @@ export function AddWebhookButton({ minting, onAdd }: { minting: boolean; onAdd: 
 
 export function WebhooksSection({ onSummary }: { onSummary?: (s: string) => void }) {
   const { t } = useTranslation();
-  const { hooks, status, minting, patch, remove, add, urlFor } = useWebhooks();
+  const { hooks, status, minting, patch, remove, add, urlFor, revokeNote } = useWebhooks();
 
   useEffect(() => {
     onSummary?.(hooks.length === 0 ? t('webhooksSection.summaryNone') : t('webhooksSection.summary', { count: hooks.length, state: status.running ? t('webhooksSection.live') : t('webhooksSection.offline') }));
@@ -135,6 +135,10 @@ export function WebhooksSection({ onSummary }: { onSummary?: (s: string) => void
       </Muted>
       <div style={{ height: 8 }} />
 
+      {/* t-771 (Ryan M3): the failed-revoke warning has to be RENDERED, not merely
+          returned by the hook — an endpoint that is still answering while the
+          operator believes it revoked is the whole point of the message. */}
+      {revokeNote && <div data-webhook-revoke-note><Callout tone="warn">{revokeNote}</Callout></div>}
       {hooks.length === 0 && <Muted>{t('webhooksSection.noEndpoints')}</Muted>}
       {hooks.map((w) => (
         <WebhookRow

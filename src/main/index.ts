@@ -144,6 +144,7 @@ import { FORK_NAME } from '../shared/fork';
 import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCuratedSkill, uninstallSkill, validateSkillCatalog, readCuratedCatalog, onDemandAppViews, curatedSkillViews, type LocalSkill, type OnDemandAppView, type CuratedSkillView } from './skills';
 import { vendoredSkillIndex } from '../shared/vendoredSkills';
 import { revokeWebhook } from './webhookRevoke';
+import { reconcileWebhooks, stopServing } from './webhookReconcile';
 import { loadHero } from './hero';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
@@ -2475,12 +2476,18 @@ async function startWebhookServer(): Promise<{ ok: boolean; url?: string; error?
  *  Live endpoint swap when it's up, start when the enabled set becomes non-empty,
  *  stop when it empties. Never restarts a healthy server. */
 function reconcileWebhookServer(): void {
-  const endpoints = enabledWebhookEndpoints();
-  if (endpoints.length === 0) { stopWebhookServer(); return; }
-  if (webhookServer) { webhookServer.setEndpoints(endpoints); return; }
-  void startWebhookServer().then((r) => {
-    if (!r.ok) console.error('[webhook] start failed:', r.error);
-    else console.log('[webhook] listening', r.url ? `(tunnel: ${r.url})` : '(no tunnel)');
+  // t-771 (Ryan H1): the order — authorization withdrawn before any teardown — is a
+  // security rule, so it lives in webhookReconcile.ts where a test can drive it.
+  reconcileWebhooks({
+    endpoints: enabledWebhookEndpoints,
+    server: () => webhookServer,
+    stop: stopWebhookServer,
+    start: () => {
+      void startWebhookServer().then((r) => {
+        if (!r.ok) console.error('[webhook] start failed:', r.error);
+        else console.log('[webhook] listening', r.url ? `(tunnel: ${r.url})` : '(no tunnel)');
+      });
+    }
   });
 }
 
@@ -2495,11 +2502,20 @@ function webhookEndpointUrls(): { id: string; url: string }[] {
   }));
 }
 
-/** Stop and forget the webhook server. Best-effort; safe when not running. The
- *  last tunnel URL is retained so Settings keeps showing it. */
+/** Stop the webhook server. Safe when not running; the last tunnel URL is retained
+ *  so Settings keeps showing it. NOT best-effort since t-771: a socket that would
+ *  not close is reported, not forgotten. */
 function stopWebhookServer(): void {
-  try { webhookServer?.stop(); } catch (e) { console.error('[webhook] stop failed:', e); }
-  webhookServer = null;
+  // t-771: a stop that failed is NOT a stop. `stopServing` hands back the handle to
+  // keep — null once the socket really closed, the same handle when it did not — so
+  // nothing reports success over a server that may still be listening. Callers that
+  // legitimately do not care (quit, changeHome) already wrap this in try/catch.
+  const { handle, error } = stopServing(webhookServer, (s) => { s.stop(); });
+  webhookServer = handle;
+  if (error) {
+    console.error('[webhook] stop failed:', error);
+    throw error;
+  }
   // The done-observer deliberately OUTLIVES the server (it is a ledger concern,
   // not a transport one) — it is torn down with the process/hive, not here.
 }
@@ -5727,7 +5743,16 @@ ipcMain.handle('triggerHistory:decide', (_evt, arg: unknown) => {
 // enabled flag map onto the `legacy` WebhookTrigger the config migration created,
 // so the two surfaces can never disagree about whether the endpoint is live.
 ipcMain.handle('webhook:start', () => startWebhookServer());
-ipcMain.handle('webhook:stop', () => { stopWebhookServer(); return { ok: true }; });
+// t-771: `{ ok: true }` used to be unconditional here too — the same false success,
+// one surface over. Now it reports what actually happened to the socket.
+ipcMain.handle('webhook:stop', () => {
+  try {
+    stopWebhookServer();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
 /** Current state + last public endpoint URL, for the Settings badge/URL field. */
 ipcMain.handle('webhook:status', () => ({ running: webhookServer != null, url: lastWebhookUrl }));
 /** Mint a strong (256-bit) secret, persist it, and return it so Settings can show

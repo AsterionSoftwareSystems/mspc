@@ -20,8 +20,10 @@ import type { WebhookTrigger } from '../shared/triggers';
  *   - the server reconcile throws   → the config forgot it, but the process kept
  *     serving it. This one is the more dangerous of the two, because on disk it
  *     looks done.
- * In both cases the list handed back is the one that is REALLY persisted, so a UI
- * that adopts our answer shows the endpoint that is really there.
+ * In both cases the list handed back is the one that is really SERVED — which is the
+ * persisted list when the write failed, and the persisted list plus the endpoint we
+ * could not stop when the reconcile failed. Persisted and live are different
+ * questions, and a UI that adopts the wrong one hides an endpoint that still answers.
  */
 export interface WebhookRevokeDeps {
   /** The endpoints as persisted right now. */
@@ -43,12 +45,34 @@ export interface WebhookRevokeResult {
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/**
+ * What is still being SERVED after a write that landed and a reconcile that did not:
+ * everything the config now keeps, plus the endpoint we failed to take out of the
+ * server. Persisted and live are different questions, and after this failure they
+ * have different answers — a caller that shows the persisted list would tell the
+ * operator a live endpoint is gone.
+ */
+function stillServed(
+  before: readonly WebhookTrigger[],
+  persisted: readonly WebhookTrigger[],
+  id: string
+): WebhookTrigger[] {
+  const target = before.find((t) => t.id === id);
+  if (!target || persisted.some((t) => t.id === id)) return [...persisted];
+  // Put it back where it was, so the row does not jump to the end of the list.
+  const at = before.findIndex((t) => t.id === id);
+  const out = [...persisted];
+  out.splice(Math.min(at, out.length), 0, target);
+  return out;
+}
+
 export function revokeWebhook(deps: WebhookRevokeDeps, rawId: unknown): WebhookRevokeResult {
   // Normalised for the type's sake, not for safety: the id is only compared with `!==`
   // against string ids below, so a non-string already fails to match. Kept deliberately,
   // and deliberately NOT claimed as a guard — no test can turn red for its removal.
   const id = typeof rawId === 'string' ? rawId : '';
-  const next = deps.readTriggers().filter((t) => t.id !== id);
+  const before = deps.readTriggers();
+  const next = before.filter((t) => t.id !== id);
 
   try {
     deps.writeTriggers(next);
@@ -69,9 +93,15 @@ export function revokeWebhook(deps: WebhookRevokeDeps, rawId: unknown): WebhookR
   } catch (e) {
     // Persisted but still being served — the worst shape, because a later read of
     // the config agrees it is gone. Report the truth: it still answers.
+    //
+    // Ryan H2: the list here may NOT be the persisted one. The write landed, so the
+    // config has already forgotten this endpoint, and handing that back would take
+    // the row off the screen — hiding the very endpoint that is still dispatching.
+    // What the operator needs to see is what is LIVE, so the target stays in the
+    // list until something actually stops serving it.
     return {
       ok: false,
-      list: deps.readTriggers(),
+      list: stillServed(before, next, id),
       error: `the endpoint was removed from the configuration but is still being served: ${reason(e)}`
     };
   }

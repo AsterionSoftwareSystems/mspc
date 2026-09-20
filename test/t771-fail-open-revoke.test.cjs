@@ -206,3 +206,119 @@ test('t771: the three surfaces are wired to the checked paths', () => {
   assert.doesNotMatch(engines, /catch \{ \/\* noop \*\/ \}\s*\};\s*\n\s*const saveBaseUrl/,
     'clearKey no longer swallows its rejection');
 });
+
+/* ───────── 5. Ryan's first pass: what the real transport does ───────── */
+
+const { WebhookServer } = loadTs('src/main/webhook.ts');
+
+/** A server with a socket whose close() fails, the way a wedged handle behaves. */
+function serverWithFailingClose(endpoints) {
+  const srv = new WebhookServer({
+    port: 0, endpoints,
+    onMessage: () => ({ token: 't' }),
+    lookupStatus: () => null
+  });
+  srv.server = { close: () => { throw new Error('EBUSY: handle is wedged'); } };
+  return srv;
+}
+
+test('t771 RYAN H1: a close that fails is reported, and the handle is kept', () => {
+  const srv = serverWithFailingClose([{ id: 'alpha', secret: 'x'.repeat(8) }]);
+  assert.throws(() => srv.stop(), /may still be listening/);
+  assert.ok(srv.server, 'the only way back to that socket is not thrown away');
+});
+
+test('t771 RYAN H1: revoking stops the id resolving even when the socket will not close', () => {
+  // The order that matters: authorization is withdrawn BEFORE the best-effort stop,
+  // so a close that fails cannot leave the old secret dispatching.
+  const srv = serverWithFailingClose([{ id: 'alpha', secret: 'x'.repeat(8) }]);
+  srv.setEndpoints([]);
+  try { srv.stop(); } catch { /* the socket stayed up — that is the case under test */ }
+  assert.equal(srv.endpoints.size, 0, 'the revoked id resolves to nothing on the next request');
+});
+
+test('t771 RYAN H1: a failed stop makes the revoke answer ok:false, not ok:true', () => {
+  // Driven through the decision with a reconcile that behaves like the real one:
+  // last endpoint out → stop → the stop throws.
+  const { state, deps } = floor({ reconcileThrows: new Error('the webhook socket did not close') });
+  const res = revokeWebhook(deps, 'alpha');
+  assert.equal(res.ok, false, 'a socket that may still be listening is not a completed revoke');
+});
+
+test('t771 RYAN H2: when the reconcile fails, the LIVE endpoint stays on the list', () => {
+  // The write landed, so the persisted list has already forgotten alpha — but alpha
+  // is still being served. Handing back the persisted list would hide it.
+  const { deps } = floor({ reconcileThrows: new Error('server handle is gone') });
+  const res = revokeWebhook(deps, 'alpha');
+
+  assert.equal(res.ok, false);
+  assert.ok(res.list.some((h) => h.id === 'alpha'), 'the endpoint that still answers is still listed');
+  assert.deepEqual(res.list.map((h) => h.id), ['alpha', 'beta'], 'and it keeps its place in the list');
+});
+
+test('t771 RYAN H2: and the UI therefore KEEPS the row for that live endpoint', () => {
+  // End to end through the real pair: the failure the operator must not miss is the
+  // one where the config says gone and the endpoint answers anyway.
+  const { deps } = floor({ reconcileThrows: new Error('server handle is gone') });
+  const res = revokeWebhook(deps, 'alpha');
+  const out = revokeOutcome(SHOWN, 'alpha', res, 'Deleted', 'Failed');
+
+  assert.deepEqual(out.hooks.map((h) => h.id), ['alpha', 'beta'], 'the live row survives the revoke that did not land');
+  assert.equal(out.revoked, false);
+  assert.match(out.note, /still being served/);
+});
+
+/* ───────── 6. the reconcile decision itself (Ryan H1, at its own seam) ───────── */
+
+const RC = loadTs('src/main/webhookReconcile.ts');
+
+/** Records the order of effects, so "first" is a thing the test can check. */
+function transport({ endpoints = [], stopThrows = null, running = true } = {}) {
+  const order = [];
+  let live = running ? { setEndpoints: (l) => { order.push(`setEndpoints:${l.length}`); live.serving = l.map((e) => e.id); }, serving: endpoints.map((e) => e.id) } : null;
+  const deps = {
+    endpoints: () => endpoints,
+    server: () => live,
+    stop: () => { order.push('stop'); if (stopThrows) throw stopThrows; live = null; },
+    start: () => { order.push('start'); }
+  };
+  return { deps, order, live: () => live };
+}
+
+test('t771 RYAN H1: authorization is withdrawn BEFORE the teardown, not after', () => {
+  const t = transport({ endpoints: [], stopThrows: null });
+  RC.reconcileWebhooks(t.deps);
+  assert.deepEqual(t.order, ['setEndpoints:0', 'stop'], 'the id map is emptied first, then the socket goes');
+});
+
+test('t771 RYAN H1: the revoked id is already unserved when the stop throws', () => {
+  const t = transport({ endpoints: [], stopThrows: new Error('EBUSY') });
+  assert.throws(() => RC.reconcileWebhooks(t.deps), /EBUSY/, 'and the failure is not swallowed');
+  assert.deepEqual(t.order, ['setEndpoints:0', 'stop']);
+  assert.deepEqual(t.live().serving, [], 'the socket may still be up, but it serves nothing');
+});
+
+test('t771 RYAN H1: a still-populated list re-points the running server and starts nothing', () => {
+  const t = transport({ endpoints: [{ id: 'beta', secret: 'y'.repeat(8) }] });
+  RC.reconcileWebhooks(t.deps);
+  assert.deepEqual(t.order, ['setEndpoints:1'], 'no restart: every other caller keeps its URL');
+});
+
+test('t771 RYAN H1: with no server running, a non-empty list starts one (positive control)', () => {
+  const t = transport({ endpoints: [{ id: 'beta', secret: 'y'.repeat(8) }], running: false });
+  RC.reconcileWebhooks(t.deps);
+  assert.deepEqual(t.order, ['start']);
+});
+
+test('t771 RYAN H1: a failed stop KEEPS the handle and reports; a real one clears it', () => {
+  const boom = new Error('the webhook socket did not close');
+  const kept = RC.stopServing({ name: 'live' }, () => { throw boom; });
+  assert.deepEqual(kept.handle, { name: 'live' }, 'the only way back to that socket is kept');
+  assert.equal(kept.error, boom);
+
+  const gone = RC.stopServing({ name: 'live' }, () => {});
+  assert.equal(gone.handle, null, 'a socket that really closed is forgotten');
+  assert.equal(gone.error, undefined);
+
+  assert.deepEqual(RC.stopServing(null, () => { throw boom; }), { handle: null }, 'stopping nothing is not a failure');
+});

@@ -228,11 +228,22 @@ export class WebhookServer {
     }
   }
 
-  /** Close the HTTP server. Idempotent and best-effort.
-   *  Note: tunnelmole has no documented close handle; teardown is best-effort. */
+  /**
+   * Close the HTTP server. Idempotent.
+   * Note: tunnelmole has no documented close handle; the TUNNEL teardown stays
+   * best-effort. The SOCKET is not: t-771 — this used to swallow a failing
+   * `close()` and null the handle anyway, so a server that was still listening
+   * looked stopped, and a revoke that depended on it reported success while the
+   * old secret still dispatched. A close that throws leaves the handle in place
+   * (it is the only way back to that socket) and tells the caller.
+   */
   stop(): void {
     this.tunnelUrl = null;
-    try { this.server?.close(); } catch { /* noop */ }
+    try {
+      this.server?.close();
+    } catch (e) {
+      throw new Error(`the webhook socket did not close, so it may still be listening: ${e instanceof Error ? e.message : String(e)}`);
+    }
     this.server = null;
   }
 
