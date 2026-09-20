@@ -143,6 +143,7 @@ import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
 import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCuratedSkill, uninstallSkill, validateSkillCatalog, readCuratedCatalog, onDemandAppViews, curatedSkillViews, type LocalSkill, type OnDemandAppView, type CuratedSkillView } from './skills';
 import { vendoredSkillIndex } from '../shared/vendoredSkills';
+import { revokeWebhook } from './webhookRevoke';
 import { loadHero } from './hero';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
@@ -5597,15 +5598,16 @@ ipcMain.handle('webhooks:save', (_evt, arg: unknown) => {
   reconcileWebhookServer();
   return list;
 });
-ipcMain.handle('webhooks:delete', (_evt, arg: unknown) => {
-  const id = typeof arg === 'string' ? arg : '';
-  const list = (readConfig().webhookTriggers ?? []).filter((t) => t.id !== id);
-  writeConfig({ webhookTriggers: list });
-  // Revoking one endpoint must not disturb the others: the live server is
-  // re-pointed, not restarted, so every remaining caller's URL keeps working.
-  reconcileWebhookServer();
-  return list;
-});
+// t-771: revoking is a security action, so the answer says whether the endpoint
+// really stopped answering. The decision lives in webhookRevoke.ts, where a write
+// that throws can be driven in a test; here we only supply the three effects.
+// Revoking one endpoint must not disturb the others: the live server is
+// re-pointed, not restarted, so every remaining caller's URL keeps working.
+ipcMain.handle('webhooks:delete', (_evt, arg: unknown) => revokeWebhook({
+  readTriggers: () => readConfig().webhookTriggers ?? [],
+  writeTriggers: (list) => { writeConfig({ webhookTriggers: list }); },
+  reconcile: reconcileWebhookServer
+}, arg));
 /** Mint a strong (256-bit) secret for the operator to paste into their caller.
  *  Not persisted here — it belongs to whichever endpoint the UI saves it onto. */
 ipcMain.handle('webhooks:generateSecret', () => randomBytes(32).toString('hex'));

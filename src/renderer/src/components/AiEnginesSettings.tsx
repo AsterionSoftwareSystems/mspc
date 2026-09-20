@@ -1,5 +1,6 @@
 import { useState, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { clearProviderKey } from './providerKeyFlow';
 import type { HarnessConfig, AgentProvider } from '@/store/config';
 import { PixelButton } from './PixelButton';
 import { ProviderLogo } from './ProviderLogo';
@@ -107,14 +108,19 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
       } else setNote((s) => ({ ...s, [backend]: r.error ?? t('aiEngines.failed') }));
     } catch (e) { setNote((s) => ({ ...s, [backend]: e instanceof Error ? e.message : String(e) })); }
   };
+  /** t-771: this used to set hasKey false unconditionally and swallow the rejection,
+   *  ten lines below a saveKey that checks `r.ok`. A key we could not delete is a key
+   *  that is still stored, so the screen may not say it is gone until main confirms. */
   const clearKey = async (backend: string) => {
-    try {
-      await window.cth.providerKeyClear(backend);
-      setHasKey((s) => ({ ...s, [backend]: false }));
-      setNote((s) => ({ ...s, [backend]: t('aiEngines.cleared') }));
-      // OpenAI key gates Talk — clearing it disables Talk; reflect that immediately.
-      if (backend === 'openai') setHasOpenAiKey(false);
-    } catch { /* noop */ }
+    const outcome = await clearProviderKey(
+      () => window.cth.providerKeyClear(backend),
+      t('aiEngines.cleared'),
+      t('aiEngines.failed')
+    );
+    setHasKey((s) => ({ ...s, [backend]: !outcome.cleared }));
+    setNote((s) => ({ ...s, [backend]: outcome.note }));
+    // OpenAI key gates Talk — only a confirmed clear disables Talk.
+    if (backend === 'openai' && outcome.cleared) setHasOpenAiKey(false);
   };
 
   const saveBaseUrl = async (id: AgentProvider, value: string) => {

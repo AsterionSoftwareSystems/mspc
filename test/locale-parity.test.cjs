@@ -326,7 +326,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2656 -> 2664 (t-769, Oscar): skillsTab.curatedSkills + Hint, curatedToggleFailed, skillEnabled,
   // authorizedUseOnly, enableSkill, disableSkill, skillFootprint — the shelf that finally lets a person say yes
   // to a bundled third-party skill, and see whose terms come with it. +8, existing section.
-  assert.equal(EN_KEYS.length, 2664, 'the key count is pinned so a silent gain or loss is visible');
+  // 2664 -> 2665 (t-771): webhooksSection.revokeFailed — the warning shown when a revoke did not land,
+  // so a live endpoint is never represented by a row that simply vanished. +1, existing section.
+  // (Rebased over t-769: this branch carried 2657 while it sat on 863bca3, so the total is 2664 + 1.)
+  assert.equal(EN_KEYS.length, 2665, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

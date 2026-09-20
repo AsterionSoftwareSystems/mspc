@@ -64,7 +64,8 @@ function load(abs) {
   const mod = { exports: {} }; cache[abs] = mod.exports;
   new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, (r) => {
     if (STUBS[r]) return STUBS[r];
-    if (r.startsWith('./')) { const p = path.join(DIR, r.slice(2) + '.tsx'); if (fs.existsSync(p)) return load(p); }
+    if (r.startsWith('./')) { // t-771: .ts too — a sibling helper need not be a component to be real here
+      for (const ext of ['.tsx', '.ts']) { const p = path.join(DIR, r.slice(2) + ext); if (fs.existsSync(p)) return load(p); } }
     if (r.startsWith('.') || r.startsWith('@')) throw new Error('unstubbed ' + r);
     return require(r);
   });

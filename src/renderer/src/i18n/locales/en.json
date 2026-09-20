@@ -1305,7 +1305,8 @@
     "saveSchema": "save schema",
     "sure": "Sure?",
     "deleteIt": "delete it",
-    "keep": "keep"
+    "keep": "keep",
+    "revokeFailed": "Could not revoke: the endpoint may still be answering."
   },
   "triggersUi": {
     "custom": "custom",

@@ -1,5 +1,6 @@
 import { useState, useEffect, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { revokeOutcome } from './triggers/revokeFlow';
 import { AGENT_MODELS, type HarnessConfig } from '@/store/config';
 import { useStore } from '@/store/store';
 import { useAppSkin } from '@/design/skin';
@@ -61,7 +62,7 @@ export interface SettingsModalProps {
 interface TriggersApi {
   listWebhooks: () => Promise<WebhookTrigger[]>;
   saveWebhooks: (list: WebhookTrigger[]) => Promise<{ ok: boolean; error?: string }>;
-  deleteWebhook: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteWebhook: (id: string) => Promise<{ ok: boolean; list?: WebhookTrigger[]; error?: string }>;
   generateWebhookSecret: () => Promise<{ ok: boolean; secret?: string }>;
   webhooksStatus: () => Promise<{ running: boolean; url?: string }>;
   getOrgTrigger: () => Promise<OrgTriggerConfig>;
@@ -756,18 +757,24 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setWebhookNote(t('settingsNotes.newSecret'));
   };
 
+  /** t-771: the row used to go whichever way the call went — the comment said the
+   *  next open would re-read, but until then the operator saw a revoked endpoint
+   *  that was still answering. Now the mirror follows what main really persisted. */
   const removeWebhook = async (id: string) => {
     setPendingDelete(null);
     setWebhookBusy(true); setWebhookNote('');
+    let reply: { ok: boolean; list?: WebhookTrigger[]; error?: string } | null = null;
     try {
-      await triggersApi().deleteWebhook(id);
-      setWebhookNote(t('settingsNotes.deleted'));
-      setTimeout(() => setWebhookNote(''), 1500);
+      reply = await triggersApi().deleteWebhook(id);
     } catch (e) {
       setWebhookNote(e instanceof Error ? e.message : String(e));
     } finally { setWebhookBusy(false); }
-    // Mirror the removal either way: if main rejected it, the next open re-reads.
-    setWebhookTriggersStore(webhookTriggers.filter((w) => w.id !== id));
+    const outcome = revokeOutcome(webhookTriggers, id, reply, t('settingsNotes.deleted'), t('webhooksSection.revokeFailed'));
+    setWebhookTriggersStore(outcome.hooks);
+    if (outcome.revoked) {
+      setWebhookNote(outcome.note);
+      setTimeout(() => setWebhookNote(''), 1500);
+    } else setWebhookNote(outcome.note);
   };
 
   /** Endpoint URL for one webhook: every entry shares the tunnel, the id picks it. */

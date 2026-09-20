@@ -1305,7 +1305,8 @@
     "saveSchema": "保存 schema",
     "sure": "确定？",
     "deleteIt": "删除",
-    "keep": "保留"
+    "keep": "保留",
+    "revokeFailed": "Could not revoke: the endpoint may still be answering."
   },
   "triggersUi": {
     "custom": "自定义",

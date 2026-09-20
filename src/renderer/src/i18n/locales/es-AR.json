@@ -1305,7 +1305,8 @@
     "saveSchema": "guardar esquema",
     "sure": "¿Seguro?",
     "deleteIt": "borrarlo",
-    "keep": "dejarlo"
+    "keep": "dejarlo",
+    "revokeFailed": "No se pudo revocar: puede que el endpoint siga respondiendo."
   },
   "triggersUi": {
     "custom": "personalizado",

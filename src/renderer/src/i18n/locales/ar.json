@@ -1305,7 +1305,8 @@
     "saveSchema": "احفظ المخطّط",
     "sure": "متأكّد؟",
     "deleteIt": "احذفه",
-    "keep": "احتفظ به"
+    "keep": "احتفظ به",
+    "revokeFailed": "Could not revoke: the endpoint may still be answering."
   },
   "triggersUi": {
     "custom": "مخصّص",

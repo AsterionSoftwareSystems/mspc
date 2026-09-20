@@ -1529,7 +1529,9 @@ const api = {
   saveWebhooks: (list: WebhookTrigger[]): Promise<WebhookTrigger[]> =>
     ipcRenderer.invoke('webhooks:save', list),
   /** Revoke one endpoint; resolves to the remaining list. */
-  deleteWebhook: (id: string): Promise<WebhookTrigger[]> =>
+  // t-771: `{ ok }` says whether the endpoint really stopped answering; `list` is
+  // what is REALLY persisted, so a failed revoke can put the row back on screen.
+  deleteWebhook: (id: string): Promise<{ ok: boolean; list: WebhookTrigger[]; error?: string }> =>
     ipcRenderer.invoke('webhooks:delete', id),
   /** Mint a 256-bit secret for the operator to paste into their caller. Not
    *  persisted until the endpoint carrying it is saved. */

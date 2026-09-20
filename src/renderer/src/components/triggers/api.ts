@@ -7,6 +7,7 @@ import {
   type OrgTriggerConfig,
   type WebhookTrigger
 } from '@shared/triggers';
+import type { WebhookRevokeReply } from './revokeFlow';
 
 /**
  * TRIGGER IPC — the renderer's side of the trigger config surface.
@@ -82,7 +83,12 @@ export async function saveWebhooks(list: WebhookTrigger[]): Promise<WebhookTrigg
   }
 }
 
-export async function deleteWebhook(id: string): Promise<WebhookTrigger[] | null> {
+/**
+ * t-771: revoking answers whether the endpoint really stopped answering, so the
+ * whole reply is handed through. `null` now means only one thing — the call itself
+ * was lost — and the caller treats that as a failure, not as "it worked".
+ */
+export async function deleteWebhook(id: string): Promise<WebhookRevokeReply | null> {
   try {
     return (await window.cth.deleteWebhook(id)) ?? null;
   } catch {

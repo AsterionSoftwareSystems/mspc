@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { PixelButton } from '../PixelButton';
 import { useStore } from '@/store/store';
 import { TRIGGER_MODES, type TriggerMode, type WebhookTrigger } from '@shared/triggers';
+import { revokeOutcome } from './revokeFlow';
 import {
   deleteWebhook, generateWebhookSecret, listWebhooks, newWebhook, saveWebhooks,
   webhooksStatus, type WebhooksStatus
@@ -47,6 +48,9 @@ export function useWebhooks() {
   const setHooks = useStore((s) => s.setWebhookTriggers);
   const [status, setStatus] = useState<WebhooksStatus>({ running: false, endpoints: [] });
   const [minting, setMinting] = useState(false);
+  // t-771: a revoke that did not land has to say so somewhere the operator looks.
+  const [revokeNote, setRevokeNote] = useState('');
+  const { t: tr } = useTranslation();
 
   useEffect(() => {
     let alive = true;
@@ -76,9 +80,16 @@ export function useWebhooks() {
   const patch = (id: string, fields: Partial<WebhookTrigger>, persist = true) =>
     apply(hooks.map((w) => (w.id === id ? { ...w, ...fields } : w)), persist);
 
+  /** t-771: no optimistic removal. The row leaves only once main confirms the
+   *  endpoint stopped answering; otherwise we adopt what is really persisted and
+   *  say why, because a vanished row is the operator's evidence the URL is dead. */
   const remove = (id: string) => {
-    setHooks(hooks.filter((w) => w.id !== id));
-    void deleteWebhook(id).then((canonical) => { if (canonical) setHooks(canonical); });
+    setRevokeNote('');
+    void deleteWebhook(id).then((reply) => {
+      const outcome = revokeOutcome(hooks, id, reply, '', tr('webhooksSection.revokeFailed'));
+      setHooks(outcome.hooks);
+      setRevokeNote(outcome.note);
+    });
   };
 
   const add = async () => {
@@ -93,7 +104,7 @@ export function useWebhooks() {
 
   const urlFor = (id: string) => status.endpoints.find((e) => e.id === id)?.url ?? '';
 
-  return { hooks, status, minting, patch, remove, add, urlFor };
+  return { hooks, status, minting, patch, remove, add, urlFor, revokeNote };
 }
 
 /** "add webhook" and its hint (t-546: shared with the Pro Automations screen). */

@@ -104,7 +104,10 @@ test('Settings: the nav is the key table in order; the ids stay the stable Secti
 test('Settings: the status notes go through t(); one/many keys, the failed tail only when something failed', () => {
   const src = read(C + 'SettingsModal.tsx');
   for (const s of ["setSlackNote(t('settingsNotes.saved'))", "setFreeflowNote(t('settingsNotes.saved'))",
-    "setSlackNote(t('settings.connections.stopped'))", "setWebhookNote(t('settingsNotes.deleted'))",
+    "setSlackNote(t('settings.connections.stopped'))",
+    // t-771: the revoke note is no longer set inline — the key is handed to revokeOutcome,
+    // which picks the success or the failure copy. Still t(), still not a hard-coded string.
+    "revokeOutcome(webhookTriggers, id, reply, t('settingsNotes.deleted'), t('webhooksSection.revokeFailed'))",
     "res.error ?? t('settingsNotes.failed')", "t('settingsNotes.kgAddedOne')", "t('settingsNotes.kgAddedMany', { count: added })",
     "t('settingsNotes.kgFailedOne')", "t('settingsNotes.kgFailedMany', { count: failed })"]) assert.ok(src.includes(s), s);
   for (const s of ["Note('saved')", "Note('stopped')", "Note('deleted')", "?? 'failed')", '`added ${added} document']) {
