@@ -265,3 +265,90 @@ test('t-762: the header of skills.ts no longer claims the file installs nothing 
   assert.match(header, /it does not install/i, 'the header must still say what the catalog does NOT do: offering is not installing');
   assert.match(header, /decision stays with the user/, 'and must keep the rule the old sentence got right');
 });
+
+/** The licence text that applies to an entry is a property of the REPO it came from, not of the entry:
+ *  25 of these entries are one repo under one commit. Deriving the file name from `repo` is what makes
+ *  this rule survive the next entry — a work from a repo nobody has vendored yet has no file, and says so. */
+const licenseFileFor = (e) => `${e.repo.replace(/\//g, '.').toLowerCase()}.LICENSE`;
+const LICENSE_DIR = path.join(ROOT, 'resources', 'skill-vendor', '_licenses');
+
+/** Pure, so the control below can ask what happens when a given file is NOT there without deleting
+ *  anything from the working tree. `has(name)` answers for the directory. */
+function worksMissingALicence(entries, has) {
+  const missing = new Set();
+  for (const e of entries) {
+    if (e.license === 'NONE') continue;          // nothing upstream to ship; licenseNote carries it
+    if (!has(licenseFileFor(e))) missing.add(e.repo);
+  }
+  return [...missing].sort();
+}
+
+test('t-762 B5 R3: every vendored work ships its own licence text, not only the one the card named', () => {
+  // The B5 rule above ran over kind:'app' only — one entry, HackGpt, which is the case the instruction
+  // named out loud. It was green while the package carried NO licence for any of the 47 vendored skills.
+  // A test scoped to the example in the instruction can only ever confirm the example.
+  const need = CATALOG.entries.filter((e) => e.license !== 'NONE');
+  assert.ok(need.length > 40, 'the fixture for this rule must be the real catalog, not a corner of it');
+  const missing = worksMissingALicence(need, (n) => fs.existsSync(path.join(LICENSE_DIR, n)));
+  assert.deepEqual(missing, [], `these repos are shipped with no licence text: ${missing.join(', ')}`);
+  for (const e of need) {
+    const f = path.join(LICENSE_DIR, licenseFileFor(e));
+    assert.ok(fs.statSync(f).size > 500, `${e.id}: ${licenseFileFor(e)} looks truncated`);
+  }
+});
+
+test('t-762 B5 R3: the rule refuses EACH missing licence on its own, and passes when they are all there', () => {
+  const need = CATALOG.entries.filter((e) => e.license !== 'NONE');
+  const expected = [...new Set(need.map(licenseFileFor))];
+  assert.ok(expected.length >= 5, 'a control over one file would not show the rule is per-repo');
+  // Kelly's rule: a set-guard has to fire for each member ALONE, or it is one member's guard wearing a set.
+  for (const name of expected) {
+    const missing = worksMissingALicence(need, (n) => n !== name);
+    assert.equal(missing.length, 1, `removing ${name} alone should name exactly one repo, got ${missing.join(', ')}`);
+    assert.equal(licenseFileFor({ repo: missing[0] }), name, `removing ${name} named the wrong repo (${missing[0]})`);
+  }
+  // …and the PASS case, or a rule that reported everything missing would look identical to a strict one.
+  assert.deepEqual(worksMissingALicence(need, () => true), [], 'with every file present the rule must be silent');
+});
+
+test('t-762 B5 R3: a NONE entry is the deliberate exception and says so in words', () => {
+  const none = CATALOG.entries.filter((e) => e.license === 'NONE');
+  assert.equal(none.length, 1, 'the exception is meant to be rare enough to name');
+  for (const e of none) {
+    assert.ok(e.licenseNote && e.licenseNote.trim(), `${e.id}: no LICENSE upstream means the note IS the disclosure`);
+    assert.equal(fs.existsSync(path.join(LICENSE_DIR, licenseFileFor(e))), false,
+      `${e.id}: license NONE must not ship a licence we invented for it`);
+  }
+});
+
+/** Pinned so a silent edit to a shipped licence is a red test and not a diff nobody reads. Each hash is the
+ *  blob at the commit the catalog pins, taken with `git show <sha>:LICENSE`. */
+const LICENSE_SHA256 = {
+  'addyosmani.agent-skills.LICENSE':        '6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7',
+  'affaan-m.ecc.LICENSE':                   '326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2',
+  'cloudflare.security-audit-skill.LICENSE':'e598e694aa506650c7192d5ea3be0e50aca0d356ea00551c53429f0b01eb6391',
+  'nidhinjs.prompt-master.LICENSE':         '29e8ba0b54274eaa92b7cb074fe1765ba7b83993e0d2605e5308c6972a47daa7',
+  'usestrix.strix.LICENSE':                 '7db9697134251e314bd8d39257fe170c98b3e2ad9b2ed67e97acaf9613e7b9e3'
+};
+
+test('t-762 B5 R3: the shipped licence texts are the upstream bytes at the pinned commit', () => {
+  const crypto = require('node:crypto');
+  for (const [name, want] of Object.entries(LICENSE_SHA256)) {
+    const got = crypto.createHash('sha256').update(fs.readFileSync(path.join(LICENSE_DIR, name))).digest('hex');
+    assert.equal(got, want, `${name}: not the text upstream published at the commit this catalog pins`);
+  }
+});
+
+test('t-762 B5 R3: the licences are in the PACKAGE, not only in the repo', (t) => {
+  const res = process.env.MSPC_PACKAGED_RESOURCES;
+  if (!res) { t.skip('set MSPC_PACKAGED_RESOURCES=<packaged resources dir> to check the real package'); return; }
+  const packaged = path.join(res, 'skill-vendor', '_licenses');
+  const need = CATALOG.entries.filter((e) => e.license !== 'NONE');
+  const missing = worksMissingALicence(need, (n) => fs.existsSync(path.join(packaged, n)));
+  assert.deepEqual(missing, [], `shipped in the repo but not in the PACKAGE: ${missing.join(', ')}`);
+  // Presence is the weak half again: a copy is what packaging does, so compare the bytes.
+  for (const name of new Set(need.map(licenseFileFor))) {
+    assert.deepEqual(fs.readFileSync(path.join(packaged, name)), fs.readFileSync(path.join(LICENSE_DIR, name)),
+      `${name}: the packaged licence is not the one in the repo`);
+  }
+});
