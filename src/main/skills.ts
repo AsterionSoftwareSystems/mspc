@@ -142,7 +142,14 @@ export interface CatalogEntry {
  * the schema does not accept one.
  */
 export interface OnDemandFootprint {
-  /** Free disk space the upstream project asks for, in bytes. */
+  /** Free disk space the upstream project asks for, in bytes.
+   *
+   *  t-762 B6 R2 (Ryan, LOW): upstream writes "30GB" and does not say which GB, so the conversion is OURS and is
+   *  stated here rather than left in a multiplication. We read it as BINARY (30 GiB = 32,212,254,720), for two
+   *  reasons: a preflight should err toward demanding MORE free space, not less — a decimal reading would pass a
+   *  disk 2.2 GB smaller than the binary one — and the disk itself reports binary, so `humanBytes` renders this as
+   *  "30 GB" and the screen agrees with the quote. The `quote` field keeps upstream's exact words, so a reader can
+   *  always see that the unit was our call and not theirs. */
   diskBytes: number;
   /** GPU memory required, in bytes, when the project needs a GPU at all. Absent means it does not. */
   gpuBytes?: number;
@@ -221,6 +228,33 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
  * so a malformed row must be named, not silently dropped: dropping one would
  * make a shorter catalog look like a correct one.
  */
+/**
+ * t-762 B6 R2 (Ryan): is this source a permalink to THIS repo at THIS commit?
+ *
+ * R1 asked `source.includes(sha)`, and a substring is not a permalink. It accepted the bare sha, it accepted
+ * `https://example.invalid/<sha>`, and — worst — it accepted `…/blob/main/README.md#<sha>`, a BRANCH url wearing
+ * the sha as a fragment, which is exactly the thing the rule exists to refuse: it keeps resolving after upstream
+ * edits the number, and then our figure and its citation disagree with nobody noticing. The check has to read the
+ * url, not scan it.
+ *
+ * A fragment is allowed and useful (`#L221` points at the line the quote came from); it is the PATH that must pin.
+ */
+export function pinnedSourceRefusal(repo: string, sha: string, source: string): string | null {
+  let u: URL;
+  try { u = new URL(source); } catch { return 'must be a URL'; }
+  if (u.protocol !== 'https:') return `must be https, got ${JSON.stringify(u.protocol)}`;
+  if (u.hostname !== 'github.com') return `must live on github.com, got ${JSON.stringify(u.hostname)}`;
+  const parts = u.pathname.replace(/^\/+/, '').split('/');
+  const [owner, name, kind, ref, ...file] = parts;
+  if (!owner || !name || `${owner}/${name}` !== repo) {
+    return `must point at ${repo}, got ${JSON.stringify(`${owner ?? ''}/${name ?? ''}`)}`;
+  }
+  if (kind !== 'blob') return `must be a /blob/ link to the file the figures come from, got ${JSON.stringify(kind ?? '')}`;
+  if (ref !== sha) return `must be pinned to this entry's commit ${sha}, got ${JSON.stringify(ref ?? '')} — a branch keeps resolving after upstream edits the number`;
+  if (file.length === 0 || !file.join('/')) return 'must name the file the figures come from, not just the commit';
+  return null;
+}
+
 export function validateSkillCatalog(doc: unknown): { ok: true; catalog: SkillCatalog } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const d = doc as Partial<SkillCatalog> | null;
@@ -280,8 +314,9 @@ export function validateSkillCatalog(doc: unknown): { ok: true; catalog: SkillCa
         // pinned. A source that points at a branch would keep resolving after upstream edits the number.
         if (typeof f.source !== 'string' || !f.source) {
           at('footprint.source is required: a size the user cannot check is a number we made up');
-        } else if (!f.source.includes(String(x.sha))) {
-          at(`footprint.source must be a permalink containing this entry's pinned sha ${x.sha}, or the citation drifts`);
+        } else {
+          const bad = pinnedSourceRefusal(String(x.repo), String(x.sha), f.source);
+          if (bad) at(`footprint.source ${bad}`);
         }
         if (typeof f.quote !== 'string' || !f.quote.trim()) {
           at("footprint.quote is required: upstream's own words, so a paraphrase cannot drift from the source");

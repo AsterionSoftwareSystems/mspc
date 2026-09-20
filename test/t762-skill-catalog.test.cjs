@@ -401,7 +401,7 @@ test('t-762 B6: the validator REFUSES a figure without a pinned source — each 
     assert.ok(v.errors.some((e) => re.test(e)), `${why} — got:\n  ${v.errors.join('\n  ')}`);
   };
   refuses({ source: undefined }, /footprint\.source is required/, 'a size the user cannot check');
-  refuses({ source: 'https://github.com/allenai/olmocr/blob/main/README.md' }, /permalink containing this entry/, 'a source on a branch drifts');
+  refuses({ source: 'https://github.com/allenai/olmocr/blob/main/README.md' }, /must be pinned to this entry's commit/, 'a source on a branch drifts');
   refuses({ quote: '' }, /footprint\.quote is required/, 'a paraphrase can drift from its source');
   refuses({ diskBytes: 0 }, /diskBytes must be a positive integer/, 'a zero cost is not a cost');
   refuses({ diskBytes: 1.5 }, /diskBytes must be a positive integer/, 'bytes are whole');
@@ -454,4 +454,49 @@ test('t-762 B6: installing an app is refused by NAME, not by a missing digest', 
   assert.equal(r.unsupported, true, 'not installable is a different answer from install failed');
   assert.match(r.error, /is an application, not an installable skill/);
   assert.doesNotMatch(r.error, /sha256/, 'the old message named a missing digest, which is not why this is refused');
+});
+
+test('t-762 B6 R2 (Ryan): a source is a PERMALINK, not a string that happens to contain the sha', () => {
+  const E = OLMOCR, R = E.repo, SHA = E.sha;
+  // R1 asked `source.includes(sha)`. These three passed it, and the second is the one that matters: a BRANCH url
+  // wearing the sha as a fragment keeps resolving after upstream edits the number, which is the whole thing the
+  // rule exists to refuse. Each shape is refused on its own, with a message that names what is wrong with IT.
+  const bad = [
+    [SHA, /must be a URL/, 'a bare sha is not a citation'],
+    [`https://github.com/allenai/olmocr/blob/main/README.md#${SHA}`, /must be pinned to this entry's commit/, 'a branch url with the sha as a fragment'],
+    [`https://example.invalid/${SHA}`, /must live on github\.com/, 'any host at all'],
+    [`http://github.com/allenai/olmocr/blob/${SHA}/README.md`, /must be https/, 'plaintext http'],
+    [`https://github.com/allenai/OTHER/blob/${SHA}/README.md`, /must point at allenai\/olmocr/, 'the right commit in the wrong repo'],
+    [`https://github.com/allenai/olmocr/tree/${SHA}/README.md`, /must be a \/blob\/ link/, 'a tree link names no file'],
+    [`https://github.com/allenai/olmocr/blob/${SHA}`, /must name the file/, 'the commit without the file'],
+    [`https://github.com/allenai/olmocr/blob/${SHA.slice(0, 7)}/README.md`, /must be pinned to this entry's commit/, 'a short sha is not the pin']
+  ];
+  for (const [src, re, why] of bad) {
+    const r = S.pinnedSourceRefusal(R, SHA, src);
+    assert.ok(r, `should have been refused (${why}): ${src}`);
+    assert.match(r, re, `${why} — the refusal must name its own cause, got: ${r}`);
+  }
+  // The PASS case, without which a function that refused everything would look identical to a correct one.
+  assert.equal(S.pinnedSourceRefusal(R, SHA, E.footprint.source), null, 'the shipped source must be accepted');
+  // …and a fragment is fine when the PATH pins: it points at the line the quote came from.
+  assert.equal(S.pinnedSourceRefusal(R, SHA, `${E.footprint.source}#L221`), null, 'a line anchor is not a defect');
+});
+
+test('t-762 B6 R2: the validator uses that rule, so a branch-with-fragment cannot reach the catalog', () => {
+  const c = JSON.parse(JSON.stringify(CATALOG));
+  const e = c.entries.find((x) => x.id === 'allenai.olmocr');
+  e.footprint.source = `https://github.com/allenai/olmocr/blob/main/README.md#${e.sha}`;
+  const v = S.validateSkillCatalog(c);
+  assert.equal(v.ok, false, 'R1 accepted exactly this');
+  assert.ok(v.errors.some((m) => /footprint\.source must be pinned to this entry's commit/.test(m)), v.errors.join('; '));
+});
+
+test('t-762 B6 R2 (Ryan, LOW): the GB in the quote is upstream’s word, the unit is OUR declared choice', () => {
+  // Upstream writes "30GB" and never says which. Reading it as binary asks for MORE room than decimal
+  // (32,212,254,720 vs 30,000,000,000), which is the safe direction for a preflight, and it is what the disk
+  // reports — so the number we show matches the words we quote instead of differing by 2.2 GB in silence.
+  assert.equal(OLMOCR.footprint.diskBytes, 30 * 1024 ** 3);
+  assert.ok(OLMOCR.footprint.diskBytes > 30e9, 'the binary reading must be the larger one, or it is not conservative');
+  assert.equal(S.humanBytes(OLMOCR.footprint.diskBytes), '30 GB', 'what we display has to read like what upstream wrote');
+  assert.match(OLMOCR.footprint.quote, /30GB/, 'and the exact words stay, so the unit is visibly our call');
 });
