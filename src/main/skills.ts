@@ -51,6 +51,7 @@ import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { getText } from './fetchText';
 import { isInside, realpathLoose } from './fs';
+import { vendoredDirName, type SkillConsent } from '../shared/vendoredSkills';
 
 export interface LocalSkill {
   id: string;
@@ -999,6 +1000,58 @@ export function onDemandAppViews(catalog: SkillCatalog, free: number | null): On
       origin: e.origin,
       footprint: e.footprint,
       disk: e.footprint ? diskPreflight(e.footprint.diskBytes, free) : null
+    }));
+}
+
+/** t-769: one curated third-party SKILL as the list needs it — what it is, whose terms it carries, and whether
+ *  this user has turned it on. `enabled` is the consent B3 already enforces, not a wish: the same id, read from
+ *  the same config the spawn path reads. */
+export interface CuratedSkillView {
+  id: string;
+  title: string;
+  oneLiner: string;
+  license: string;
+  licenseUrl?: string;
+  /** Present when the terms oblige the user to something a badge cannot say on its own. */
+  licenseNote?: string;
+  origin: string;
+  category: string;
+  /** Present when using the skill against systems is only lawful with permission. */
+  advisory?: 'authorized-use-only';
+  bytes: number;
+  files: number;
+  /** Off until the user says otherwise — the same default the spawn path applies when this id is absent. */
+  enabled: boolean;
+}
+
+/**
+ * The rows the curated list draws, and the switch position for each.
+ *
+ * VENDORED ONLY, AND ONLY WITH A USABLE FOLDER NAME, because those are exactly the entries consent can act on.
+ * vendoredSkillIndex() skips any entry whose id is not a name this app would create a folder for, and
+ * syncVendoredSkills() therefore never copies it — so drawing a switch for such a row would offer the user a
+ * control that silently does nothing, which is worse than not offering it. Today all 47 vendored ids are usable,
+ * so this filter changes no row; it is here so that adding an entry with a hostile id cannot put a dead switch on
+ * the screen.
+ *
+ * `consent` is passed in rather than read here so the off/on rows are both reachable in a test without a config.
+ */
+export function curatedSkillViews(catalog: SkillCatalog, consent: SkillConsent): CuratedSkillView[] {
+  return catalog.entries
+    .filter((e) => e.kind === 'skill' && e.delivery === 'vendored' && vendoredDirName(e) !== null)
+    .map((e) => ({
+      id: e.id,
+      title: e.title,
+      oneLiner: e.oneLiner,
+      license: e.license,
+      licenseUrl: e.licenseUrl,
+      licenseNote: e.licenseNote,
+      origin: e.origin,
+      category: e.category,
+      advisory: e.advisory,
+      bytes: e.bytes,
+      files: e.files,
+      enabled: consent?.[e.id]?.enabled === true
     }));
 }
 

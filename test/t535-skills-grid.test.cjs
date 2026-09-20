@@ -55,6 +55,12 @@ const T762B6_STATE_START = "  // t-762 B6: apps this product pins but never inst
 const T762B6_STATE_END = "  const [catalogMeta, setCatalogMeta] =";
 const T762B6_BLOCK_START = "            {/* t-762 B6: what an app we PIN but never install costs";
 const T762B6_BLOCK_END = "            <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>\n              {t('skillsTab.communityCatalog')}";
+// t-769 (Oscar): the curated bundled-skills shelf — the opt-in UI the catalog never had. Two insertions
+// (import, state+handler) plus the JSX block, so three cuts. Each ENDS where the t-762 B6 region begins, and each
+// therefore runs BEFORE B6's own cut: once B6's region is removed, the marker this one ends at is gone with it.
+const T769_IMPORT = "import type { CuratedSkillView } from '../../../preload';\n";
+const T769_STATE_START = "  // t-769: the curated third-party skills that ship inside the app";
+const T769_BLOCK_START = "            {/* t-769: the curated third-party skills that ship INSIDE this app";
 const T616_START = '            {/* t-616a: "Local / custom" — read-only surfacing of what the Installed';
 const T616_END = "            <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>\n              {totalMatching > shownCatalog.length";
 
@@ -78,6 +84,12 @@ function cutExact(s, start, end) {
 function strip(s) {
   assert.ok(s.includes(IMPORTS), 'imports block');
   let out = s.replace(IMPORTS, '');
+  assert.ok(out.includes(T769_IMPORT), 't-769 import');
+  out = out.replace(T769_IMPORT, '');
+  // Before B6's cuts, not after: each t-769 region ends at the start of the matching B6 region, so B6's own
+  // removal would take that end marker away and leave this cut nothing to find.
+  out = cutExact(out, T769_STATE_START, T762B6_STATE_START);
+  out = cutExact(out, T769_BLOCK_START, T762B6_BLOCK_START);
   assert.ok(out.includes(T762B6_IMPORT), 't-762 B6 import');
   out = out.replace(T762B6_IMPORT, '');
   out = cutExact(out, T762B6_FN_START, T762B6_FN_END);

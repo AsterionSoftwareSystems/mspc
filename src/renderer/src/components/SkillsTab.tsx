@@ -20,6 +20,7 @@ import { skillHolders, skillKey } from '@shared/skillHolders';
 import { OFFICIAL_SKILLS, DOCUMENT_SKILLS } from '@shared/officialSkills';
 import type { LocalSkill, CatalogSkill } from '../../../preload';
 import type { OnDemandAppView } from '../../../preload';
+import type { CuratedSkillView } from '../../../preload';
 
 /** Binary units, the same reading the catalog's diskBytes uses and the same the disk reports, so "30 GB" on
  *  screen is the "30GB" upstream wrote rather than a figure 7% away from it. */
@@ -93,6 +94,18 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
   const [query, setQuery] = useState('');
   const [local, setLocal] = useState<LocalSkill[] | null>(null);
   const [catalog, setCatalog] = useState<CatalogSkill[] | null>(null);
+  // t-769: the curated third-party skills that ship inside the app, and the switch the spawn path honours.
+  const [curatedSkills, setCuratedSkills] = useState<CuratedSkillView[]>([]);
+  const [curatedError, setCuratedError] = useState(false);
+  useEffect(() => {
+    void window.cth.skillsCuratedSkills().then((r) => { if (r.ok) setCuratedSkills(r.skills); });
+  }, []);
+  // The list is replaced with what main PERSISTED, never with a locally flipped copy: if the write did not
+  // happen, the switch must go back, not sit there claiming a state the next spawn will contradict.
+  const toggleCurated = async (id: string, enabled: boolean): Promise<void> => {
+    const r = await window.cth.skillsSetCuratedEnabled(id, enabled);
+    if (r.ok) { setCuratedSkills(r.skills); setCuratedError(false); } else { setCuratedError(true); }
+  };
   // t-762 B6: apps this product pins but never installs. Read once; there is nothing here to press.
   const [onDemandApps, setOnDemandApps] = useState<OnDemandAppView[]>([]);
   useEffect(() => {
@@ -581,6 +594,54 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                 </div>
               ))}
             </div>
+            {/* t-769: the curated third-party skills that ship INSIDE this app, inert, until the user turns one
+                on. B3 already enforces that consent at spawn (copy when on, remove when off); what was missing was
+                any way to say yes. Each row shows whose terms come with it, because "third-party" is the whole
+                reason this shelf is opt-in. */}
+            {curatedSkills.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>
+                  {t('skillsTab.curatedSkills')}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>
+                  {t('skillsTab.curatedSkillsHint')}
+                </div>
+                {curatedError && (
+                  <div style={{ fontSize: 11, color: 'var(--cth-coral)', marginBottom: 6 }}>
+                    {t('skillsTab.curatedToggleFailed')}
+                  </div>
+                )}
+                {curatedSkills.map((c) => (
+                  <div key={'curated:' + c.id} style={{ ...rowStyle, marginBottom: 6 }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 11, flex: 1, minWidth: 0 }}>{c.title}</span>
+                      {c.enabled && <Chip text={t('skillsTab.skillEnabled')} tone="accent" />}
+                      <Chip text={c.license} />
+                      {c.advisory === 'authorized-use-only' && <Chip text={t('skillsTab.authorizedUseOnly')} />}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>{c.oneLiner}</div>
+                    {c.licenseNote && (
+                      <div style={{ fontSize: 11, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>{c.licenseNote}</div>
+                    )}
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <button
+                        onClick={() => void toggleCurated(c.id, !c.enabled)}
+                        className="cth-hoverable"
+                        style={actionBtn(c.enabled ? 'quiet' : 'primary')}
+                      >
+                        {c.enabled ? t('skillsTab.disableSkill') : t('skillsTab.enableSkill')}
+                      </button>
+                      <button onClick={() => void window.cth.openExternal(c.origin)} className="cth-hoverable" style={actionBtn('quiet')}>
+                        {t('skillsTab.learnMore')}
+                      </button>
+                      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                        {t('skillsTab.skillFootprint', { files: c.files, size: humanSize(c.bytes) })}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             {/* t-762 B6: what an app we PIN but never install costs, said before the person goes and gets it.
                 olmocr wants 30 GB of disk and a 12 GB NVIDIA card; being surprised by that after the fact is the
                 whole reason this block exists. The figure is never shown bare — the link next to it opens the

@@ -22,10 +22,10 @@ import type { HeroPayload } from '../shared/heroPayload';
 export type { HeroPayload } from '../shared/heroPayload';
 import type { HookEvent } from '../shared/hookEvents';
 export type { HookEvent } from '../shared/hookEvents';
-import type { LocalSkill, CatalogSkill, OnDemandAppView } from '../main/skills';
+import type { LocalSkill, CatalogSkill, OnDemandAppView, CuratedSkillView } from '../main/skills';
 import type { HiveOpenGate } from '../shared/hiveLock';
 import type { TeamsSnapshot, TeamsActionResult } from '../shared/teamsIpc';
-export type { LocalSkill, CatalogSkill, OnDemandAppView } from '../main/skills';
+export type { LocalSkill, CatalogSkill, OnDemandAppView, CuratedSkillView } from '../main/skills';
 import type {
   ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger
 } from '../shared/triggers';
@@ -323,6 +323,9 @@ export interface HarnessConfig {
   /** Per-server consent for the default MCP bundle, keyed by catalog id. Mirrors
    *  src/main/config.ts. */
   mcpDefaults?: { [id: string]: { enabled: boolean } };
+  /** t-769: per-skill consent for the VENDORED third-party catalog items, keyed by catalog id.
+   *  Absent or false means the item is copied into no agent. Mirrors src/main/config.ts. */
+  skillDefaults?: { [id: string]: { enabled: boolean } };
   semanticMemory: boolean;
   embeddingModel: 'minilm' | 'embeddinggemma';
   missions?: ScheduledMission[];
@@ -1000,6 +1003,16 @@ const api = {
   skillsOnDemandApps: (): Promise<
     { ok: true; apps: OnDemandAppView[] } | { ok: false; error: string }
   > => ipcRenderer.invoke('skills:onDemandApps'),
+  /** t-769: the curated third-party skills that ship inside this app, each with its terms and the switch
+   *  position the spawn path will honour. */
+  skillsCuratedSkills: (): Promise<
+    { ok: true; skills: CuratedSkillView[] } | { ok: false; error: string }
+  > => ipcRenderer.invoke('skills:curatedSkills'),
+  /** t-769: turn one curated skill on or off by catalog id. Writes consent; fetches nothing. Returns the
+   *  full list again so the caller renders what was persisted, never what it hoped was persisted. */
+  skillsSetCuratedEnabled: (id: string, enabled: boolean): Promise<
+    { ok: true; skills: CuratedSkillView[] } | { ok: false; error: string }
+  > => ipcRenderer.invoke('skills:setCuratedEnabled', id, enabled),
   skillsInstallCurated: (id: string): Promise<
     { ok: true; path: string } | { ok: false; error: string; unsupported?: boolean }
   > => ipcRenderer.invoke('skills:installCurated', id),

@@ -1561,7 +1561,15 @@
     "spaceUnknown": "no se pudo averiguar el espacio libre en esta máquina",
     "requiresLabel": "Además necesita",
     "sizeSource": "de dónde sale este número",
-    "installedByYou": "la instalás vos"
+    "installedByYou": "la instalás vos",
+    "curatedSkills": "Skills de la comunidad (incluidos)",
+    "curatedSkillsHint": "Skills de terceros que vienen adentro de esta app, inertes hasta que prendas alguno. Cada uno trae su propia licencia: estás aceptando esa, no la nuestra.",
+    "curatedToggleFailed": "No se pudo guardar ese cambio. Quedó como estaba.",
+    "skillEnabled": "activado",
+    "authorizedUseOnly": "solo con autorización",
+    "enableSkill": "prender",
+    "disableSkill": "apagar",
+    "skillFootprint": "{{files}} archivos · {{size}}"
   },
   "workersTab": {
     "stopping": "frenando",

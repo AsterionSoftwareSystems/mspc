@@ -74,7 +74,12 @@ const fsSpy = {
 const STUBS = {
   './fetchText': { getText: fakeGetText },
   'node:os': { ...os, homedir: () => HOME },
-  './fs': fsSpy
+  './fs': fsSpy,
+  // t-769: skills.ts now asks shared/vendoredSkills whether a catalog id is a folder name the spawn path
+  // can index. The REAL module, not a fake: it is pure and has no IO, so stubbing it would only let this
+  // test disagree with the code it is meant to be checking. The throw below is what made this a decision
+  // rather than a silent default, which is the point of listing imports here at all.
+  '../shared/vendoredSkills': require('./load-ts.cjs')('src/shared/vendoredSkills.ts')
 };
 function loadSkills() {
   const file = path.join(ROOT, 'src/main/skills.ts');

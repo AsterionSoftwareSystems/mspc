@@ -524,6 +524,10 @@ test('no Arabic string is left as its English source', () => {
     'skillsTab.onDemandApps', 'skillsTab.onDemandAppsHint', 'skillsTab.needsDisk', 'skillsTab.youHaveFree',
     'skillsTab.notEnoughSpace', 'skillsTab.spaceUnknown', 'skillsTab.requiresLabel', 'skillsTab.sizeSource',
     'skillsTab.installedByYou', // t-762 B6: awaiting a human translator, like the rest of this shelf
+    // t-769: the curated bundled-skills shelf and its on/off switch. Same shelf, same wait for a human.
+    'skillsTab.curatedSkills', 'skillsTab.curatedSkillsHint', 'skillsTab.curatedToggleFailed',
+    'skillsTab.skillEnabled', 'skillsTab.authorizedUseOnly', 'skillsTab.enableSkill',
+    'skillsTab.disableSkill', 'skillsTab.skillFootprint',
     'skillsTab.communityCatalog'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);

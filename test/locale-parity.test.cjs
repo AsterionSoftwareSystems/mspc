@@ -323,7 +323,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // spaceUnknown, requiresLabel, sizeSource, installedByYou — the cost of an app we pin but never install,
   // shown before the user goes and gets it. +9, existing section. (Rebased over t-603: both cards moved this
   // line, so the total is 2647 + 9, not the 2655 this branch carried while it sat on 32ee7eb.)
-  assert.equal(EN_KEYS.length, 2656, 'the key count is pinned so a silent gain or loss is visible');
+  // 2656 -> 2664 (t-769, Oscar): skillsTab.curatedSkills + Hint, curatedToggleFailed, skillEnabled,
+  // authorizedUseOnly, enableSkill, disableSkill, skillFootprint — the shelf that finally lets a person say yes
+  // to a bundled third-party skill, and see whose terms come with it. +8, existing section.
+  assert.equal(EN_KEYS.length, 2664, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

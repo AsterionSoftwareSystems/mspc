@@ -1561,7 +1561,15 @@
     "spaceUnknown": "free space could not be checked on this machine",
     "requiresLabel": "Also needs",
     "sizeSource": "where this figure comes from",
-    "installedByYou": "you install this yourself"
+    "installedByYou": "you install this yourself",
+    "curatedSkills": "Community skills (bundled)",
+    "curatedSkillsHint": "Third-party skills that ship inside this app, inert until you turn one on. Each carries its own licence — you are agreeing to it, not to ours.",
+    "curatedToggleFailed": "That switch did not save. Nothing changed.",
+    "skillEnabled": "on",
+    "authorizedUseOnly": "authorized use only",
+    "enableSkill": "turn on",
+    "disableSkill": "turn off",
+    "skillFootprint": "{{files}} files · {{size}}"
   },
   "workersTab": {
     "stopping": "停止中",

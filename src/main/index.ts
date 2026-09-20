@@ -141,7 +141,7 @@ import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
-import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCuratedSkill, uninstallSkill, validateSkillCatalog, readCuratedCatalog, onDemandAppViews, type LocalSkill, type OnDemandAppView } from './skills';
+import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCuratedSkill, uninstallSkill, validateSkillCatalog, readCuratedCatalog, onDemandAppViews, curatedSkillViews, type LocalSkill, type OnDemandAppView, type CuratedSkillView } from './skills';
 import { vendoredSkillIndex } from '../shared/vendoredSkills';
 import { loadHero } from './hero';
 import {
@@ -4474,6 +4474,33 @@ ipcMain.handle('skills:onDemandApps', () => {
     free = null;
   }
   return { ok: true as const, apps: onDemandAppViews(read.catalog, free) };
+});
+
+/** t-769: the curated third-party skills that ship inside this app, each with the terms it carries and the
+ *  switch position the spawn path will actually honour. Consent is read from the SAME config field
+ *  (`skillDefaults`) that vendoredSkillAction() consults, so the list cannot show a state the next spawn
+ *  disagrees with. A catalog that will not validate yields no rows at all — the same fail-closed answer
+ *  vendoredSkillsIndex() gives, because with no catalog there is no id the user could have consented to. */
+ipcMain.handle('skills:curatedSkills', () => {
+  const read = readCuratedCatalog(skillCatalogPath());
+  if (!read.ok) return { ok: false as const, error: 'the shipped catalog was refused' };
+  return { ok: true as const, skills: curatedSkillViews(read.catalog, readConfig().skillDefaults) };
+});
+
+/** t-769: turn one curated skill on or off, by catalog id. This writes the consent B3 enforces; it does not
+ *  fetch anything. The id must be one the shipped catalog names — a renderer cannot invent an id and have it
+ *  persisted, or config would carry consent for something no catalog ever offered. */
+ipcMain.handle('skills:setCuratedEnabled', (_evt, id: unknown, enabled: unknown) => {
+  if (typeof id !== 'string' || !id || typeof enabled !== 'boolean') return { ok: false as const, error: 'bad request' };
+  const read = readCuratedCatalog(skillCatalogPath());
+  if (!read.ok) return { ok: false as const, error: 'the shipped catalog was refused' };
+  const entry = read.catalog.entries.find((e) => e.id === id && e.kind === 'skill' && e.delivery === 'vendored');
+  if (!entry) return { ok: false as const, error: 'no curated skill with that id' };
+  // A patch, not the whole config: writeConfig merges, so writing back every field this handler happened to
+  // read would also write back anything changed elsewhere since that read.
+  const next = { ...(readConfig().skillDefaults ?? {}), [id]: { enabled } };
+  writeConfig({ skillDefaults: next });
+  return { ok: true as const, skills: curatedSkillViews(read.catalog, next) };
 });
 
 ipcMain.handle('skills:installCurated', async (_evt, id: unknown) => {
