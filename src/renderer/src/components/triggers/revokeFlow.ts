@@ -40,6 +40,25 @@ export interface RevokeOutcome {
  * @param deleted  copy for the success note
  * @param failed   copy for a failure that carried no message of its own
  */
+/**
+ * The canonical siblings, with the row we are still showing put back if the reply
+ * dropped it. Position is preserved so a pending row does not jump to the end
+ * between one failed retry and the next.
+ */
+function keepTarget(
+  canonical: readonly WebhookTrigger[],
+  shown: readonly WebhookTrigger[],
+  id: string
+): WebhookTrigger[] {
+  if (canonical.some((w) => w.id === id)) return [...canonical];
+  const target = shown.find((w) => w.id === id);
+  if (!target) return [...canonical];
+  const at = shown.findIndex((w) => w.id === id);
+  const out = [...canonical];
+  out.splice(Math.min(at, out.length), 0, target);
+  return out;
+}
+
 export function revokeOutcome(
   shown: readonly WebhookTrigger[],
   id: string,
@@ -51,12 +70,19 @@ export function revokeOutcome(
   // so the row stays exactly as it was.
   if (!reply) return { hooks: [...shown], note: failed, revoked: false };
 
-  // Main hands back what is really persisted, in both outcomes. Adopting it is what
-  // puts a survived endpoint back on screen without a second round trip.
+  // Main hands back the list it believes in, in both outcomes. Adopting it is what
+  // keeps the two screens agreeing without a second round trip.
   const canonical = Array.isArray(reply.list) ? reply.list : null;
 
   if (!reply.ok) {
-    return { hooks: canonical ?? [...shown], note: reply.error || failed, revoked: false };
+    // Ryan R2 (MED): ONLY a confirmed success may take the row away. Main rebuilds
+    // its answer from the state before THIS attempt, so on a second consecutive
+    // failure the endpoint is already off disk and drops out of the reply — and
+    // adopting that verbatim would delete the one row the operator needs in order
+    // to retry. So we merge: the canonical siblings, plus the target we are still
+    // showing. Nothing is re-persisted for display; this is a screen decision about
+    // a revoke that has not finished, which is exactly where it belongs.
+    return { hooks: keepTarget(canonical ?? [...shown], shown, id), note: reply.error || failed, revoked: false };
   }
   return { hooks: canonical ?? shown.filter((w) => w.id !== id), note: deleted, revoked: true };
 }

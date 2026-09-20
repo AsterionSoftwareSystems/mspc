@@ -17,9 +17,12 @@ import type { WebhookTrigger } from '../shared/triggers';
  *
  * Two distinct ways to not land, and both must report failure:
  *   - the config write throws       → nothing was persisted, the endpoint lives;
- *   - the server reconcile throws   → the config forgot it, but the process kept
- *     serving it. This one is the more dangerous of the two, because on disk it
- *     looks done.
+ *   - the server reconcile throws   → the config forgot it and authorization WAS
+ *     withdrawn (the id map is rebuilt before any teardown), but the teardown did
+ *     not complete, so we cannot say the endpoint is gone. Dangerous because on
+ *     disk it looks done. Ryan R2: do not overstate this as "still being served" —
+ *     his close-failure probe shows the secret is already refused at that point.
+ *     What is unknown is the cleanup, not the authorization.
  * In both cases the list handed back is the one that is really SERVED — which is the
  * persisted list when the write failed, and the persisted list plus the endpoint we
  * could not stop when the reconcile failed. Persisted and live are different
@@ -37,7 +40,11 @@ export interface WebhookRevokeDeps {
 export interface WebhookRevokeResult {
   /** True only when the endpoint is both forgotten AND no longer served. */
   ok: boolean;
-  /** What is actually persisted now — never the optimistic list on failure. */
+  /** What should be shown now — never the optimistic list on failure. This is the
+   *  SERVED view, which is the persisted list when the write failed, and the
+   *  persisted list plus the endpoint whose teardown did not finish when the
+   *  reconcile failed. (Was documented as "actually persisted"; that went stale
+   *  when the two stopped being the same question — Ryan R2.) */
   list: WebhookTrigger[];
   /** Present whenever `ok` is false; safe to show to the operator. */
   error?: string;
@@ -46,7 +53,7 @@ export interface WebhookRevokeResult {
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
- * What is still being SERVED after a write that landed and a reconcile that did not:
+ * What must still be SHOWN after a write that landed and a reconcile that did not:
  * everything the config now keeps, plus the endpoint we failed to take out of the
  * server. Persisted and live are different questions, and after this failure they
  * have different answers — a caller that shows the persisted list would tell the
@@ -91,8 +98,10 @@ export function revokeWebhook(deps: WebhookRevokeDeps, rawId: unknown): WebhookR
   try {
     deps.reconcile();
   } catch (e) {
-    // Persisted but still being served — the worst shape, because a later read of
-    // the config agrees it is gone. Report the truth: it still answers.
+    // Forgotten by the config, refused by the server (authorization is withdrawn
+    // before any teardown), but not cleanly shut down — so "gone" is exactly what
+    // we cannot claim. The dangerous part is that a later read of the config agrees
+    // it is gone, which is why this has to be reported rather than assumed.
     //
     // Ryan H2: the list here may NOT be the persisted one. The write landed, so the
     // config has already forgotten this endpoint, and handing that back would take
@@ -102,7 +111,7 @@ export function revokeWebhook(deps: WebhookRevokeDeps, rawId: unknown): WebhookR
     return {
       ok: false,
       list: stillServed(before, next, id),
-      error: `the endpoint was removed from the configuration but is still being served: ${reason(e)}`
+      error: `the endpoint no longer accepts its secret, but the server did not shut down cleanly, so it cannot be confirmed gone: ${reason(e)}`
     };
   }
 

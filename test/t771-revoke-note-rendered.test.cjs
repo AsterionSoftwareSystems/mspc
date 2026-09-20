@@ -27,7 +27,7 @@ const loadTs = require('./load-ts.cjs');
 const ROOT = path.join(__dirname, '..');
 const DIR = path.join(ROOT, 'src/renderer/src/components/triggers');
 
-const NOTE = 'the endpoint is still being served: server handle is gone';
+const NOTE = 'the server did not shut down cleanly, so it cannot be confirmed gone';
 
 /** Substitute every `useState('')` with the warning, so a note that the component
  *  does render shows up in the HTML. Counted, so a harness that stopped matching
@@ -51,8 +51,26 @@ const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }], webhookTr
   setWebhookTriggers() {}, setOrgTrigger() {} };
 const useStore = (sel) => (typeof sel === 'function' ? sel(STATE) : STATE);
 useStore.getState = () => STATE;
-global.window = { cth: { listMissions: async () => [], onMissionsUpdated: () => () => {}, saveMissions: async () => {},
+/**
+ * Ryan R2: this used to assign `global.window` at load time and never give it back,
+ * which broke all four t546 tests in a shared-process batch — a false regression in
+ * the full suite, caused by the harness rather than the product. The window is now
+ * installed only for the duration of a render and always restored, so the order the
+ * runner happens to pick cannot matter.
+ */
+const WINDOW = { cth: { listMissions: async () => [], onMissionsUpdated: () => () => {}, saveMissions: async () => {},
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
+function withWindow(fn) {
+  // Snapshot at CALL time, not at load time: in a shared process another test file's
+  // module body may install its own window between this file loading and this test
+  // running, and restoring a load-time snapshot would delete THAT one instead.
+  const had = 'window' in global;
+  const prior = global.window;
+  global.window = WINDOW;
+  try { return fn(); } finally {
+    if (had) global.window = prior; else delete global.window;
+  }
+}
 
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
 const STUBS = {
@@ -67,7 +85,7 @@ const STUBS = {
   './api': {
     getContextTrigger: async () => CTX, setContextTrigger() {},
     listWebhooks: async () => HOOKS, saveWebhooks: async (l) => l,
-    // The failure under discussion: main says the endpoint is still being served.
+    // The failure under discussion: main cannot confirm the endpoint is gone.
     deleteWebhook: async () => ({ ok: false, list: HOOKS, error: NOTE }),
     webhooksStatus: async () => ({ running: true, endpoints: [] }), generateWebhookSecret: async () => 's',
     newWebhook: (s, i) => ({ id: 'n' + i, name: '', secret: s, enabled: false, mode: 'strict', schema: '{}', createdAt: 0 }),
@@ -99,11 +117,11 @@ function loadModule(entry) {
   return load(entry);
 }
 
-const render = (el) => renderToStaticMarkup(React.createElement(React.Fragment, null, el));
+const render = (el) => withWindow(() => renderToStaticMarkup(React.createElement(React.Fragment, null, el)));
 
 test('t771 RYAN M3: the Office surface RENDERS the failed-revoke warning', () => {
   substitutions = 0;
-  const { WebhooksSection } = loadModule(path.join(DIR, 'WebhooksSection.tsx'));
+  const { WebhooksSection } = withWindow(() => loadModule(path.join(DIR, 'WebhooksSection.tsx')));
   const html = render(React.createElement(WebhooksSection, {}));
 
   assert.ok(substitutions > 0, 'the harness never forced a note — the probe itself is broken');
@@ -113,7 +131,7 @@ test('t771 RYAN M3: the Office surface RENDERS the failed-revoke warning', () =>
 
 test('t771 RYAN M3: the Pro surface renders it too', () => {
   substitutions = 0;
-  const { AutomationsScreen } = loadModule(path.join(DIR, 'AutomationsScreen.tsx'));
+  const { AutomationsScreen } = withWindow(() => loadModule(path.join(DIR, 'AutomationsScreen.tsx')));
   const html = render(React.createElement(AutomationsScreen, {}));
 
   assert.ok(substitutions > 0, 'the harness never forced a note — the probe itself is broken');
@@ -128,7 +146,7 @@ test('t771 RYAN M3 (control): with no note, neither surface shows the warning bo
   const saved = STUBS.react;
   STUBS.react = quiet.react;
   try {
-    const { WebhooksSection } = loadModule(path.join(DIR, 'WebhooksSection.tsx'));
+    const { WebhooksSection } = withWindow(() => loadModule(path.join(DIR, 'WebhooksSection.tsx')));
     const html = render(React.createElement(WebhooksSection, {}));
     assert.doesNotMatch(html, /data-webhook-revoke-note/, 'no warning when nothing failed');
   } finally { STUBS.react = saved; }

@@ -84,7 +84,8 @@ test('t771: persisted but still served is a failure too — the most dangerous s
   const res = revokeWebhook(deps, 'alpha');
 
   assert.equal(res.ok, false, 'the config agreeing it is gone is not the endpoint being gone');
-  assert.match(res.error, /still being served/);
+  assert.match(res.error, /did not shut down cleanly/);
+  assert.match(res.error, /no longer accepts its secret/, 'and it does not overstate: the secret IS already refused');
   assert.deepEqual(state.persisted.map((h) => h.id), ['beta'], 'the write did land');
   assert.ok(state.served.includes('alpha'), 'but the process is still answering for it');
 });
@@ -247,7 +248,7 @@ test('t771 RYAN H1: a failed stop makes the revoke answer ok:false, not ok:true'
 
 test('t771 RYAN H2: when the reconcile fails, the LIVE endpoint stays on the list', () => {
   // The write landed, so the persisted list has already forgotten alpha — but alpha
-  // is still being served. Handing back the persisted list would hide it.
+  // has not been confirmed gone. Handing back the persisted list would hide it.
   const { deps } = floor({ reconcileThrows: new Error('server handle is gone') });
   const res = revokeWebhook(deps, 'alpha');
 
@@ -265,7 +266,7 @@ test('t771 RYAN H2: and the UI therefore KEEPS the row for that live endpoint', 
 
   assert.deepEqual(out.hooks.map((h) => h.id), ['alpha', 'beta'], 'the live row survives the revoke that did not land');
   assert.equal(out.revoked, false);
-  assert.match(out.note, /still being served/);
+  assert.match(out.note, /did not shut down cleanly/);
 });
 
 /* ───────── 6. the reconcile decision itself (Ryan H1, at its own seam) ───────── */
@@ -321,4 +322,50 @@ test('t771 RYAN H1: a failed stop KEEPS the handle and reports; a real one clear
   assert.equal(gone.error, undefined);
 
   assert.deepEqual(RC.stopServing(null, () => { throw boom; }), { handle: null }, 'stopping nothing is not a failure');
+});
+
+/* ───── 7. Ryan R2 (MED): the SECOND consecutive failure must not lose the row ───── */
+
+test('t771 RYAN R2: two failed retries in a row, and the pending row survives both', () => {
+  // First attempt: the write lands, the teardown does not. Main can still rebuild the
+  // target from the state before THIS attempt, so its reply carries it.
+  const { state, deps } = floor({ reconcileThrows: new Error('EBUSY') });
+  const first = revokeWebhook(deps, 'alpha');
+  let shown = revokeOutcome(SHOWN, 'alpha', first, 'Deleted', 'Failed').hooks;
+  assert.deepEqual(shown.map((h) => h.id), ['alpha', 'beta'], 'first failure keeps the row');
+  assert.deepEqual(state.persisted.map((h) => h.id), ['beta'], 'and alpha really did leave the disk');
+
+  // Second attempt on the same endpoint: alpha is already off disk, so main's own
+  // "before" no longer contains it and its reply CANNOT carry it. This is the case
+  // Ryan found: adopting that verbatim deleted the one row needed to retry.
+  const second = revokeWebhook(deps, 'alpha');
+  assert.ok(!second.list.some((h) => h.id === 'alpha'), 'main legitimately cannot name it any more');
+
+  const out = revokeOutcome(shown, 'alpha', second, 'Deleted', 'Failed');
+  assert.deepEqual(out.hooks.map((h) => h.id), ['alpha', 'beta'], 'the screen keeps it anyway: only success removes it');
+  assert.equal(out.revoked, false);
+  shown = out.hooks;
+
+  // Third attempt, this time the teardown works: NOW the row goes.
+  const { deps: healthy } = floor();
+  const third = revokeWebhook(healthy, 'alpha');
+  const done = revokeOutcome(shown, 'alpha', third, 'Deleted', 'Failed');
+  assert.deepEqual(done.hooks.map((h) => h.id), ['beta'], 'a confirmed revoke is what finally takes the row');
+  assert.equal(done.revoked, true);
+});
+
+test('t771 RYAN R2: a failed retry still adopts the canonical siblings around it', () => {
+  // Another surface deleted `beta` meanwhile. The pending target is preserved, but it
+  // must not drag a stale view of everything else back onto the screen.
+  const reply = { ok: false, list: [], error: 'cleanup did not finish' };
+  const out = revokeOutcome(SHOWN, 'alpha', reply, 'Deleted', 'Failed');
+  assert.deepEqual(out.hooks.map((h) => h.id), ['alpha'], 'beta is gone, alpha is held');
+});
+
+test('t771 RYAN R2: the failure does not claim the secret is still accepted', () => {
+  const { deps } = floor({ reconcileThrows: new Error('EBUSY') });
+  const res = revokeWebhook(deps, 'alpha');
+  assert.match(res.error, /no longer accepts its secret/, 'authorization IS withdrawn — say so');
+  assert.match(res.error, /did not shut down cleanly/, 'what is unknown is the cleanup');
+  assert.doesNotMatch(res.error, /still being served/, 'and that overstatement is gone');
 });
