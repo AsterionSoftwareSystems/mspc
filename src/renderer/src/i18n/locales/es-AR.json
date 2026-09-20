@@ -1563,7 +1563,7 @@
     "sizeSource": "de dónde sale este número",
     "installedByYou": "la instalás vos",
     "curatedSkills": "Skills de la comunidad (incluidos)",
-    "curatedSkillsHint": "Skills de terceros que vienen adentro de esta app, inertes hasta que prendas alguno. Cada uno trae su propia licencia: estás aceptando esa, no la nuestra.",
+    "curatedSkillsHint": "Skills de terceros que vienen adentro de esta app, inertes hasta que prendas alguno. Cada uno trae su propia licencia: estás aceptando esa, no la nuestra. El cambio tiene efecto la próxima vez que arranca un agente; los que ya están corriendo siguen con lo que tienen.",
     "curatedToggleFailed": "No se pudo guardar ese cambio. Quedó como estaba.",
     "skillEnabled": "activado",
     "authorizedUseOnly": "solo con autorización",

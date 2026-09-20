@@ -1563,7 +1563,7 @@
     "sizeSource": "where this figure comes from",
     "installedByYou": "you install this yourself",
     "curatedSkills": "Community skills (bundled)",
-    "curatedSkillsHint": "Third-party skills that ship inside this app, inert until you turn one on. Each carries its own licence — you are agreeing to it, not to ours.",
+    "curatedSkillsHint": "Third-party skills that ship inside this app, inert until you turn one on. Each carries its own licence — you are agreeing to it, not to ours. A change takes effect the next time an agent starts; agents already running keep what they have.",
     "curatedToggleFailed": "That switch did not save. Nothing changed.",
     "skillEnabled": "on",
     "authorizedUseOnly": "authorized use only",

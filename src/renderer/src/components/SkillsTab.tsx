@@ -103,8 +103,16 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
   // The list is replaced with what main PERSISTED, never with a locally flipped copy: if the write did not
   // happen, the switch must go back, not sit there claiming a state the next spawn will contradict.
   const toggleCurated = async (id: string, enabled: boolean): Promise<void> => {
-    const r = await window.cth.skillsSetCuratedEnabled(id, enabled);
-    if (r.ok) { setCuratedSkills(r.skills); setCuratedError(false); } else { setCuratedError(true); }
+    // Both ways this can fail have to reach the same visible message: a refusal that came back as a value, and
+    // a bridge that rejected outright (main threw, or it is gone). The click discards this promise, so an
+    // uncaught rejection here is a switch that silently does nothing — which is the one outcome a consent
+    // control must never have. The rows are left exactly as they were, because nothing was saved.
+    try {
+      const r = await window.cth.skillsSetCuratedEnabled(id, enabled);
+      if (r.ok) { setCuratedSkills(r.skills); setCuratedError(false); } else { setCuratedError(true); }
+    } catch {
+      setCuratedError(true);
+    }
   };
   // t-762 B6: apps this product pins but never installs. Read once; there is nothing here to press.
   const [onDemandApps, setOnDemandApps] = useState<OnDemandAppView[]>([]);

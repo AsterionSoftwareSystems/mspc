@@ -4499,7 +4499,16 @@ ipcMain.handle('skills:setCuratedEnabled', (_evt, id: unknown, enabled: unknown)
   // A patch, not the whole config: writeConfig merges, so writing back every field this handler happened to
   // read would also write back anything changed elsewhere since that read.
   const next = { ...(readConfig().skillDefaults ?? {}), [id]: { enabled } };
-  writeConfig({ skillDefaults: next });
+  // Ryan's t-769 first pass: writeConfig THROWS when the save fails (a full disk, a read-only home), and an
+  // ipcMain handler that throws makes invoke() REJECT. The renderer's error state only ever saw a resolved
+  // { ok: false }, so a real ENOSPC reached the user as a click that did nothing and said nothing. A refusal
+  // this side of the bridge is a value, not an exception — the transport is not the place to learn the disk
+  // is full.
+  try {
+    writeConfig({ skillDefaults: next });
+  } catch (e) {
+    return { ok: false as const, error: `could not save that choice: ${e instanceof Error ? e.message : String(e)}` };
+  }
   return { ok: true as const, skills: curatedSkillViews(read.catalog, next) };
 });
 

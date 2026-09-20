@@ -149,3 +149,105 @@ test('t-769: every string this block shows a person comes from the locale files'
     }
   }
 });
+
+/*
+ * Ryan's t-769 first pass, MED: a real save failure never reached the user.
+ *
+ * writeConfig throws when the disk cannot take the write, an ipcMain handler that throws makes invoke()
+ * REJECT, and toggleCurated only ever set its error state on a RESOLVED { ok: false }. The click discards
+ * the promise, so ENOSPC arrived as a switch that did nothing and said nothing.
+ *
+ * The tests below run the REAL functions — the handler body lifted out of index.ts and the toggle lifted out
+ * of SkillsTab.tsx — rather than matching their text, because the bug was never in the text: every regex
+ * assertion in this file passed while the failure path was wide open. A source-level test cannot fail for
+ * this reason, so it cannot be the test for it.
+ */
+
+const ts = require('typescript');
+
+/** The real `toggleCurated` from SkillsTab.tsx, with the two setters and `window` injected. */
+function loadToggle() {
+  const start = TAB.indexOf('  const toggleCurated = async');
+  assert.ok(start > 0, 'toggleCurated is gone from SkillsTab');
+  const end = TAB.indexOf('\n  };', start) + '\n  };'.length;
+  const js = ts.transpileModule(TAB.slice(start, end), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+  return (win, setRows, setErr) =>
+    new Function('window', 'setCuratedSkills', 'setCuratedError', `${js}; return toggleCurated;`)(win, setRows, setErr);
+}
+
+/** The real `skills:setCuratedEnabled` handler from index.ts, with its collaborators injected. */
+function loadHandler(deps) {
+  const start = MAIN.indexOf("ipcMain.handle('skills:setCuratedEnabled'");
+  assert.ok(start > 0, 'the setter handler is gone from index.ts');
+  const end = MAIN.indexOf('\n});', start) + '\n});'.length;
+  const js = ts.transpileModule(MAIN.slice(start, end), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+  let captured = null;
+  const ipcMain = { handle: (_ch, fn) => { captured = fn; } };
+  const names = ['ipcMain', 'readCuratedCatalog', 'skillCatalogPath', 'readConfig', 'writeConfig', 'curatedSkillViews'];
+  new Function(...names, js)(ipcMain, deps.readCuratedCatalog, deps.skillCatalogPath, deps.readConfig,
+    deps.writeConfig, deps.curatedSkillViews);
+  assert.ok(captured, 'the handler never registered');
+  return captured;
+}
+
+const ROWS_BEFORE = [{ id: 'x.y', enabled: false }];
+
+test('t-769 (Ryan MED): a save that FAILS is visible — both as a refusal and as a rejection', async () => {
+  const make = loadToggle();
+  for (const [label, invoke] of [
+    ['a refusal that came back as a value', () => Promise.resolve({ ok: false, error: 'nope' })],
+    ['a bridge that rejected outright', () => Promise.reject(new Error('ENOSPC: no space left on device'))]
+  ]) {
+    let rows = ROWS_BEFORE, err = null;
+    const toggle = make({ cth: { skillsSetCuratedEnabled: invoke } }, (v) => { rows = v; }, (v) => { err = v; });
+    await toggle('x.y', true); // must NOT throw: the click discards this promise
+    assert.equal(err, true, `${label}: the user must be told`);
+    assert.equal(rows, ROWS_BEFORE, `${label}: nothing was saved, so nothing may move`);
+  }
+});
+
+test('t-769 (Ryan MED) control: a save that SUCCEEDS clears the error and moves the rows', async () => {
+  const after = [{ id: 'x.y', enabled: true }];
+  let rows = ROWS_BEFORE, err = true;
+  const toggle = loadToggle()(
+    { cth: { skillsSetCuratedEnabled: () => Promise.resolve({ ok: true, skills: after }) } },
+    (v) => { rows = v; }, (v) => { err = v; }
+  );
+  await toggle('x.y', true);
+  assert.equal(err, false, 'a success must take the error message away');
+  assert.equal(rows, after, 'the rows must become what was PERSISTED');
+});
+
+test('t-769 (Ryan MED): the handler turns a failed write into a value, never an exception', async () => {
+  const entry = CATALOG.entries.find((e) => e.kind === 'skill' && e.delivery === 'vendored');
+  const deps = {
+    readCuratedCatalog: () => ({ ok: true, catalog: CATALOG }),
+    skillCatalogPath: () => 'catalog.json',
+    readConfig: () => ({ skillDefaults: { 'other.id': { enabled: true } } }),
+    writeConfig: () => { throw new Error('ENOSPC: no space left on device'); },
+    curatedSkillViews: () => []
+  };
+  const r = await loadHandler(deps)({}, entry.id, true);
+  assert.equal(r.ok, false, 'a full disk must come back as a refusal, not as a rejected invoke');
+  assert.match(r.error, /ENOSPC/, 'the refusal must carry why, or the log says nothing');
+});
+
+test('t-769 (Ryan MED) control: the same handler with a working disk saves and answers ok', async () => {
+  const entry = CATALOG.entries.find((e) => e.kind === 'skill' && e.delivery === 'vendored');
+  let written = null;
+  const deps = {
+    readCuratedCatalog: () => ({ ok: true, catalog: CATALOG }),
+    skillCatalogPath: () => 'catalog.json',
+    readConfig: () => ({ skillDefaults: { 'other.id': { enabled: true } } }),
+    writeConfig: (patch) => { written = patch; },
+    curatedSkillViews: () => [{ id: entry.id, enabled: true }]
+  };
+  const r = await loadHandler(deps)({}, entry.id, true);
+  assert.equal(r.ok, true);
+  assert.equal(written.skillDefaults[entry.id].enabled, true, 'the choice must reach the config');
+  assert.equal(written.skillDefaults['other.id'].enabled, true, 'an unrelated consent must survive the write');
+});
