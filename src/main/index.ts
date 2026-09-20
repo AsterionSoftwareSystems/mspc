@@ -1736,13 +1736,15 @@ function skillCatalogPath(): string {
     : join(app.getAppPath(), 'resources', 'skill-catalog.json');
 }
 
-/** t-762 B3 — where the THIRD-PARTY skills ship. Separate from resources/skills (ours) on purpose:
- *  what makes a skill third-party is where it ships, not what a catalog file says, so a catalog that
- *  goes missing cannot turn one of these into "ours" (Ryan's first pass on fa7bc2c). */
+/** t-762 B3 — where the THIRD-PARTY skills ship: one folder per catalog entry, named by its id
+ *  (`skill-vendor/addyosmani.api-and-interface-design`). Separate from resources/skills (ours) on
+ *  purpose: what makes a skill third-party is where it ships, not what a catalog file says, so a
+ *  catalog that goes missing cannot turn one of these into "ours" (Ryan's first pass on fa7bc2c).
+ *  The name and the leaf are B5's, fixed as canonical by god so both cards write and read one path. */
 function vendoredSkillsResourceDir(): string {
   return app.isPackaged
-    ? join(process.resourcesPath, 'skills-vendored')
-    : join(app.getAppPath(), 'resources', 'skills-vendored');
+    ? join(process.resourcesPath, 'skill-vendor')
+    : join(app.getAppPath(), 'resources', 'skill-vendor');
 }
 
 /** t-762 B3 — the catalog's dirName -> id index for those folders. A catalog that is missing or does
