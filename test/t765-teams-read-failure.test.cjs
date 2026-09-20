@@ -289,6 +289,46 @@ test('t-765 R1/MED: a refused persist leaves the pairing RESUMABLE — pending i
   assert.equal(state.readyToTrust('team-a'), false, 'and only THEN is the pending row consumed');
 });
 
+/** Fail the reads of teams.json by POSITION, with a different errno each: the Nth read throws
+ *  codes[N]. One operation can read the store more than once, and the states those reads land in
+ *  are independent — that is the whole point of this fixture. */
+function failTeamsReadsInOrder(t, codes) {
+  const real = fs.readFileSync;
+  let n = 0;
+  fs.readFileSync = function (file, ...rest) {
+    if (typeof file === 'string' && file.endsWith('teams.json')) {
+      const code = codes[n++];
+      if (code) { const e = new Error(`${code}: injected by t-765`); e.code = code; throw e; }
+    }
+    return real.call(this, file, ...rest);
+  };
+  t.after(() => { fs.readFileSync = real; });
+  return real;
+}
+
+test('t-765 R2 (Ryan): ENOENT then EIO reaches the persist guard — pinPeer would wipe the store without it', (t) => {
+  // I claimed in R1 that the persist() guard was unreachable once patchSelf was fixed. That was
+  // WRONG, and Ryan found the sequence: pinPeer's own read lands on ENOENT, which this code
+  // deliberately classifies as `absent` (a file that vanished between the stat and the read), so
+  // pinPeer takes the "nothing there, build a fresh store" branch — and ensureSelf's read, one
+  // syscall later, lands on EIO and hands back the PROVISIONAL identity. Nothing in either call is
+  // wrong on its own. Without the guard the result is written: a store holding a brand-new team_id
+  // and only the peer being pinned, i.e. the exact incident this card exists for, arrived at from
+  // the other direction.
+  const dirs = tmpDirs(t);
+  const { self, p, bytes } = seedPairedStore(dirs);
+  const link = makeLink(dirs);                       // fresh: nothing cached, both reads go to disk
+  const readReal = failTeamsReadsInOrder(t, ['ENOENT', 'EIO']);
+
+  const pinned = link.pinPeer(peerRecord('team-c', 'Scranton'));
+
+  assert.equal(pinned, false, 'the caller is told the peer was NOT stored');
+  const onDisk = JSON.parse(readReal(p, 'utf8'));
+  assert.equal(onDisk.self.team_id, self.team_id, 'the provisional identity did not land');
+  assert.deepEqual(Object.keys(onDisk.peers).sort(), ['team-a', 'team-b'], 'and no peer was lost');
+  assert.equal(readReal(p, 'utf8'), bytes, 'byte for byte: the store was not written at all');
+});
+
 // ---------------------------------------------------------------------------------------------
 // The four states, kept apart — including the ones that MUST still mint
 // ---------------------------------------------------------------------------------------------
