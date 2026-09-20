@@ -229,6 +229,11 @@ export interface HarnessConfig {
    *  Seeded from MCP_CATALOG (safe-readonly ON, write/secret OFF); the user flips
    *  these in Settings. A server is wired into an agent only when enabled here. */
   mcpDefaults?: { [id: string]: { enabled: boolean } };
+  /** t-762 B3: per-skill consent for the VENDORED third-party catalog items, keyed by
+   *  catalog entry id. Absent or false means the item is not copied into any agent —
+   *  everything third-party is off until the user turns it on, one item at a time.
+   *  The app's own bundled skills are not listed here and are unaffected. */
+  skillDefaults?: { [id: string]: { enabled: boolean } };
   /** Enable semantic memory (MemPalace CLI). No-op if mempalace isn't installed. */
   semanticMemory: boolean;
   /** Embedding model for the palace: lightweight 'minilm' or multilingual 'embeddinggemma'. */

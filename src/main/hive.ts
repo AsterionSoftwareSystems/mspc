@@ -47,6 +47,7 @@ import {
   type AgentProvider
 } from '../shared/agentProvider';
 import { MCP_CATALOG, mcpLaunchSpec } from '../shared/mcpCatalog';
+import { bundledSkillAction } from '../shared/vendoredSkills';
 import { selectBroadcastTargets } from '../shared/broadcast';
 import { preferredAgentRole, isDurableRole } from '../shared/agentRole';
 import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
@@ -1258,6 +1259,10 @@ export class HiveManager {
        *  copied into the agent's `.claude/skills/` per spawn; undefined or missing
        *  is a no-op (tolerated until Kevin populates the resource dir). */
       skillsDir?: string;
+      /** t-762 B3: dirName -> catalog id for VENDORED third-party skills, and the user's
+       *  per-item consent. A vendored folder is copied only on an explicit enabled:true. */
+      vendoredSkills?: ReadonlyMap<string, string>;
+      skillConsent?: { [id: string]: { enabled: boolean } };
       /** Extra directories the agent's sandbox may write (e.g. the shared
        *  MemPalace dir, which `mempalace` mutates). Absolute paths; ignored
        *  for providers without a sandbox. */
@@ -1305,7 +1310,9 @@ export class HiveManager {
     // app-resources skills/ dir on every spawn (same policy as identity.md), so an
     // agent always rides with the shipped safe skill set. Tolerant: a missing or
     // partial source dir is a no-op (Kevin populates the resource dir in lp-manifest).
-    if (opts.skillsDir) this.copyBundledSkills(opts.skillsDir, join(dir, '.claude', 'skills'));
+    if (opts.skillsDir) {
+      this.copyBundledSkills(opts.skillsDir, join(dir, '.claude', 'skills'), opts.vendoredSkills ?? new Map(), opts.skillConsent);
+    }
 
     const memory = join(dir, 'memory.md');
     if (!existsSync(memory)) {
@@ -1971,11 +1978,29 @@ export class HiveManager {
    * (Kevin populates the resource dir in lp-manifest), and any IO error is swallowed
    * so skill provisioning can never block a spawn.
    */
-  private copyBundledSkills(srcDir: string, destDir: string): void {
+  private copyBundledSkills(
+    srcDir: string,
+    destDir: string,
+    vendored: ReadonlyMap<string, string> = new Map(),
+    consent?: { [id: string]: { enabled: boolean } }
+  ): void {
     try {
       if (!existsSync(srcDir)) return;
-      const copyTree = (from: string, to: string): void => {
-        const entries = readdirSync(from, { withFileTypes: true });
+      // t-762 B3: decided per TOP-LEVEL folder, which is what a skill is. Anything deeper is part of
+      // the skill that owns it and rides with the decision made about that folder.
+      for (const ent of readdirSync(srcDir, { withFileTypes: true })) {
+        if (!ent.isDirectory()) continue;
+        if (bundledSkillAction(ent.name, vendored, consent) === 'copy') continue;
+        // Off: it must also LEAVE the agents an earlier spawn copied it into, or "off" would only mean
+        // "not refreshed". Only a name this app ships as a vendored item is ever removed, and only
+        // inside the agent's own skills dir, so a folder the user put there is never touched.
+        const stale = join(destDir, ent.name);
+        try {
+          if (existsSync(stale) && lstatSync(stale).isDirectory()) rmSync(stale, { recursive: true, force: true });
+        } catch (e) { console.error('[hive] could not remove a disabled bundled skill:', e); }
+      }
+      const copyTree = (from: string, to: string, keep?: (name: string) => boolean): void => {
+        const entries = readdirSync(from, { withFileTypes: true }).filter((e) => !keep || keep(e.name));
         if (!entries.length) return;
         mkdirSync(to, { recursive: true });
         for (const ent of entries) {
@@ -1985,7 +2010,7 @@ export class HiveManager {
           else if (ent.isFile()) copyFileSync(s, d);
         }
       };
-      copyTree(srcDir, destDir);
+      copyTree(srcDir, destDir, (name) => bundledSkillAction(name, vendored, consent) === 'copy');
     } catch (e) { console.error('[hive] copyBundledSkills failed:', e); }
   }
 

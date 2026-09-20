@@ -141,7 +141,8 @@ import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
-import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, uninstallSkill, type LocalSkill } from './skills';
+import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, uninstallSkill, validateSkillCatalog, type LocalSkill } from './skills';
+import { vendoredSkillIndex } from '../shared/vendoredSkills';
 import { loadHero } from './hero';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
@@ -1735,6 +1736,28 @@ function skillCatalogPath(): string {
     : join(app.getAppPath(), 'resources', 'skill-catalog.json');
 }
 
+/** t-762 B3 — the VENDORED third-party items of the curated catalog, as dirName -> id, so a spawn can
+ *  tell the app's own bundled skills (always copied, as before) from the ones that need the user's
+ *  explicit yes. A catalog that is missing or does not validate yields an EMPTY index, which means
+ *  every folder in resources/skills is treated as ours: it can never turn a third-party skill ON by
+ *  accident, only leave one out of the plan. */
+function vendoredSkillsIndex(): ReadonlyMap<string, string> {
+  const file = app.isPackaged
+    ? join(process.resourcesPath, 'skill-catalog.json')
+    : join(app.getAppPath(), 'resources', 'skill-catalog.json');
+  try {
+    const parsed = validateSkillCatalog(JSON.parse(readFileSync(file, 'utf8')));
+    if (!parsed.ok) {
+      console.error('[skills] the curated catalog was refused, so no vendored skill is offered:', parsed.errors.join('; '));
+      return new Map();
+    }
+    return vendoredSkillIndex(parsed.catalog.entries);
+  } catch (e) {
+    console.error('[skills] could not read the curated catalog:', e);
+    return new Map();
+  }
+}
+
 /** Where the helper discovers `{ port, token }` for the loopback endpoint. Kept
  *  under userData (NOT the git repo, NOT mined into MemPalace). */
 function slackReplyConfigPath(): string {
@@ -3266,6 +3289,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           // W3 — default-MCP consent state + the bundled skills source dir.
           mcpDefaults: readConfig().mcpDefaults,
           skillsDir: skillsResourceDir(),
+          // t-762 B3: which of those folders are third-party, and which the user turned on.
+          vendoredSkills: vendoredSkillsIndex(),
+          skillConsent: readConfig().skillDefaults,
           // The shared palace is mutated by the agent's own `mempalace` calls, so
           // the OS sandbox must let it through (empty when memory is off).
           extraWritableDirs: [memory.env().MEMPALACE_PALACE_PATH].filter((p): p is string => !!p),
