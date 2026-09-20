@@ -106,6 +106,11 @@ extraResources:
   # <process.resourcesPath>/skill-catalog.json with the same resolution.
   - from: resources/skill-catalog.json
     to: skill-catalog.json
+  # t-762 B5: the vendored copies of the catalog's skills. They ship INERT — deliberately NOT under resources/skills,
+  # which copyBundledSkills() copies into every agent on every spawn. Nothing here reaches an agent until the user
+  # turns that entry on.
+  - from: resources/skill-vendor
+    to: skill-vendor
 
 # WHAT GETS PACKED — and the trap (t-421, guarded by test/packed-closure.test.cjs).
 #

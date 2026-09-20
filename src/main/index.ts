@@ -1718,6 +1718,23 @@ function skillsResourceDir(): string {
     : join(app.getAppPath(), 'resources', 'skills');
 }
 
+/** t-762 B5 — the curated catalog's vendored skill trees, and the catalog itself.
+ *  Same packaged/dev resolution as skillsResourceDir() above, and DELIBERATELY a
+ *  different directory from it: everything under `skills/` is copied into every
+ *  agent on every spawn, and nothing here may be, until the user turns that entry
+ *  on. Two directories is what keeps "off by default" true rather than promised. */
+function skillVendorResourceDir(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'skill-vendor')
+    : join(app.getAppPath(), 'resources', 'skill-vendor');
+}
+
+function skillCatalogPath(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'skill-catalog.json')
+    : join(app.getAppPath(), 'resources', 'skill-catalog.json');
+}
+
 /** Where the helper discovers `{ port, token }` for the loopback endpoint. Kept
  *  under userData (NOT the git repo, NOT mined into MemPalace). */
 function slackReplyConfigPath(): string {

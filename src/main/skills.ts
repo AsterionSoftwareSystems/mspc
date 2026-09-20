@@ -21,6 +21,13 @@
  *     its SPDX licence, its origin URL and a sha256 of the exact tree that SHA
  *     produces. Data only: this file offers, it does not install.
  *
+ *     Its vendored copies live in resources/skill-vendor/, DELIBERATELY NOT in
+ *     resources/skills/ — t-762 B5. Everything under resources/skills/ is copied
+ *     into every agent on every spawn by copyBundledSkills() (hive.ts), which is
+ *     to say it is ON. The catalog's promise is the opposite: nothing is on until
+ *     the user turns it on. Until the per-item switch exists (B3), the only way to
+ *     ship these inert is to ship them somewhere that copy never reads.
+ *
  * WHAT THIS FILE DOES AND DOES NOT DO — read this before adding to it.
  *
  * It DOES install and uninstall, on the user's explicit request, one item at a
@@ -86,6 +93,10 @@ export interface CatalogSkill {
 export interface CatalogEntry {
   /** `<owner>.<skill-folder>`, stable across re-pins. The id the UI keys on. */
   id: string;
+  /** t-762 B5. A 'skill' is a folder this app can install and then VERIFY against `sha256`. An 'app' is a program
+   *  (HackGpt is Python + Docker) that this app can pin, name and show terms for, but cannot install — so it carries
+   *  no digest, because a digest nobody checks is a promise nobody keeps. The asymmetry is enforced below. */
+  kind: 'skill' | 'app';
   title: string;
   oneLiner: string;
   /** `owner/repo` on github.com. */
@@ -94,9 +105,16 @@ export interface CatalogEntry {
   sha: string;
   /** Folder inside the repo at `sha`; empty when the repo root IS the skill. */
   path: string;
-  /** SPDX id read from the repo's own LICENSE file, not guessed from the API. */
+  /** SPDX id read from the repo's own LICENSE file, not guessed from the API. The API's `spdx_id` is not enough:
+   *  it says NOASSERTION for a bespoke proprietary licence and NONE for no licence at all — two answers that look
+   *  alike and mean opposite things for redistribution, and only the file tells them apart. */
   license: string;
-  licenseUrl: string;
+  /** Absent only when there is no LICENSE to point at (`license: 'NONE'`), which then demands `licenseNote`. */
+  licenseUrl?: string;
+  /** t-762 B5. Says in the user's own words what a non-standard licence obliges them to, and why an entry with no
+   *  licence at all is here. Required whenever `license` is NONE or NOASSERTION: those two are the cases where the
+   *  SPDX id alone would mislead. */
+  licenseNote?: string;
   /** Where it came from, pinned: .../tree/<sha>[/<path>]. */
   origin: string;
   bytes: number;
@@ -189,15 +207,41 @@ export function validateSkillCatalog(doc: unknown): { ok: true; catalog: SkillCa
     const at = (m: string) => errors.push(`entries[${i}]${e && (e as CatalogEntry).id ? ` (${(e as CatalogEntry).id})` : ''}: ${m}`);
     if (!e || typeof e !== 'object') { at('is not an object'); return; }
     const x = e as CatalogEntry;
-    for (const k of ['id', 'title', 'oneLiner', 'repo', 'sha', 'license', 'licenseUrl', 'origin', 'category'] as const) {
+    for (const k of ['id', 'title', 'oneLiner', 'repo', 'sha', 'license', 'origin', 'category'] as const) {
       if (typeof x[k] !== 'string' || !x[k]) at(`${k} must be a non-empty string`);
+    }
+    if (x.kind !== 'skill' && x.kind !== 'app') at(`kind must be 'skill' or 'app', got ${JSON.stringify(x.kind)}`);
+    // t-762 B5: NONE ('no LICENSE file at all') and NOASSERTION ('a licence, but not one anybody recognises') are the
+    // two values where the SPDX id on its own would mislead a reader into thinking the terms are ordinary. Neither
+    // ships without a note saying, in words, what the user is actually being handed.
+    if ((x.license === 'NONE' || x.license === 'NOASSERTION') && (typeof x.licenseNote !== 'string' || !x.licenseNote.trim())) {
+      at(`license ${x.license} demands a non-empty licenseNote: the SPDX id alone would read as ordinary terms`);
+    }
+    if (x.licenseNote !== undefined && (typeof x.licenseNote !== 'string' || !x.licenseNote.trim())) {
+      at('licenseNote, when present, must be a non-empty string');
+    }
+    if (x.license !== 'NONE' && (typeof x.licenseUrl !== 'string' || !x.licenseUrl)) {
+      at('licenseUrl is required unless there is no LICENSE to point at (license NONE)');
+    }
+    if (x.license === 'NONE' && x.licenseUrl !== undefined) {
+      at('license NONE means there is no LICENSE file, so there is no licenseUrl to give');
+    }
+    // An app is pinned and named, never installed: it has no vendored tree, so it must not carry a digest or a size
+    // that nothing will ever check. A skill is the opposite — it is only worth shipping if it can be verified.
+    if (x.kind === 'app') {
+      for (const k of ['sha256', 'bytes', 'files'] as const) {
+        if (x[k] !== undefined) at(`an app entry must not carry ${k}: nothing installs it, so nothing would verify it`);
+      }
+      if (x.delivery !== 'on-demand') at(`an app entry must be delivery 'on-demand', got ${JSON.stringify(x.delivery)}`);
     }
     if (typeof x.path !== 'string') at('path must be a string (empty means the repo root is the skill)');
     if (seen.has(x.id)) at('duplicate id'); else seen.add(x.id);
     if (!SHA1_RE.test(String(x.sha))) at('sha must be a full 40-hex commit SHA, never a branch name');
-    if (!SHA256_RE.test(String(x.sha256))) at('sha256 must be 64 hex chars');
-    if (!Number.isInteger(x.bytes) || x.bytes <= 0) at('bytes must be a positive integer');
-    if (!Number.isInteger(x.files) || x.files <= 0) at('files must be a positive integer');
+    if (x.kind !== 'app') {
+      if (!SHA256_RE.test(String(x.sha256))) at('sha256 must be 64 hex chars');
+      if (!Number.isInteger(x.bytes) || x.bytes <= 0) at('bytes must be a positive integer');
+      if (!Number.isInteger(x.files) || x.files <= 0) at('files must be a positive integer');
+    }
     if (x.delivery !== 'vendored' && x.delivery !== 'on-demand') at(`delivery must be 'vendored' or 'on-demand'`);
     if (x.advisory !== undefined && x.advisory !== 'authorized-use-only') at('advisory, when present, must be authorized-use-only');
     // t-762 R2, Ryan's M1: the first version built `want` out of the same `repo` and `sha` it was checking, so a
@@ -229,7 +273,9 @@ export function validateSkillCatalog(doc: unknown): { ok: true; catalog: SkillCa
     // pin on a URL carrying decorations we should not be shipping. That is all this exact comparison is still for.
     const want = `https://github.com/${x.repo}/tree/${x.sha}` + (x.path ? `/${x.path}` : '');
     if (x.origin !== want) at(`origin must be exactly the pinned tree URL ${want}, got ${x.origin}`);
-    if (x.licenseUrl !== `https://github.com/${x.repo}/blob/${x.sha}/LICENSE`) at('licenseUrl must point at the LICENSE at that same pinned sha');
+    if (x.licenseUrl !== undefined && x.licenseUrl !== `https://github.com/${x.repo}/blob/${x.sha}/LICENSE`) {
+      at('licenseUrl must point at the LICENSE at that same pinned sha');
+    }
   });
   return errors.length ? { ok: false, errors } : { ok: true, catalog: d as SkillCatalog };
 }

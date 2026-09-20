@@ -41,10 +41,20 @@ test('t-762: every entry names a COMMIT, never a branch — and the installer ca
 
 test('t-762: licence and origin are present and pinned to the same commit, so the UI can show terms that match the bytes', () => {
   for (const e of CATALOG.entries) {
-    assert.ok(e.license && e.license !== 'NOASSERTION' && e.license !== 'NONE',
-      `${e.id}: a shipped entry needs a real SPDX id, got ${JSON.stringify(e.license)}`);
-    assert.equal(e.licenseUrl, `https://github.com/${e.repo}/blob/${e.sha}/LICENSE`, `${e.id}: licence link must be pinned too`);
-    assert.match(e.sha256, /^[0-9a-f]{64}$/, `${e.id}: sha256 of the tree`);
+    assert.ok(e.license, `${e.id}: every entry states its licence`);
+    // t-762 B5 changed this rule, and the change is a policy decision, not a loosening by accident. R1 demanded a
+    // real SPDX id on every entry, which was right while the catalog held only ordinary licences. The operator then
+    // decided to carry an unlicensed repo and a bespoke proprietary one, so the rule became: a recognised id, OR one
+    // of the two ids that need words (NONE, NOASSERTION) together with the words. Silence is what is still refused.
+    if (e.license === 'NONE' || e.license === 'NOASSERTION') {
+      assert.ok(e.licenseNote && e.licenseNote.trim(), `${e.id}: ${e.license} ships only with a licenseNote explaining it`);
+    }
+    if (e.license === 'NONE') {
+      assert.equal(e.licenseUrl, undefined, `${e.id}: there is no LICENSE file, so there is no link to give`);
+    } else {
+      assert.equal(e.licenseUrl, `https://github.com/${e.repo}/blob/${e.sha}/LICENSE`, `${e.id}: licence link must be pinned too`);
+    }
+    if (e.kind === 'skill') assert.match(e.sha256, /^[0-9a-f]{64}$/, `${e.id}: sha256 of the tree`);
   }
 });
 
@@ -113,6 +123,15 @@ test('t-762 control: the validator refuses each malformed shape ON ITS OWN, and 
     ['a missing licence', (d) => { delete d.entries[0].license; }, /license must be a non-empty string/],
     ['bytes that are not a count', (d) => { d.entries[0].bytes = -1; }, /bytes must be a positive integer/],
     ['a schemaVersion from the future', (d) => { d.schemaVersion = 2; }, /schemaVersion must be 1/],
+    // t-762 B5 members, one per new rule.
+    ['an unknown kind', (d) => { d.entries[0].kind = 'plugin'; }, /kind must be 'skill' or 'app'/],
+    ['an unlicensed entry with no note', (d) => { const e = d.entries.find((x) => x.license === 'NONE'); delete e.licenseNote; }, /demands a non-empty licenseNote/],
+    ['a NOASSERTION entry with no note', (d) => { const e = d.entries.find((x) => x.license === 'NOASSERTION'); delete e.licenseNote; }, /demands a non-empty licenseNote/],
+    ['a licensed entry with no licenseUrl', (d) => { delete d.entries[0].licenseUrl; }, /licenseUrl is required unless/],
+    ['an unlicensed entry that invents a licenseUrl', (d) => { const e = d.entries.find((x) => x.license === 'NONE'); e.licenseUrl = `https://github.com/${e.repo}/blob/${e.sha}/LICENSE`; }, /no LICENSE file, so there is no licenseUrl/],
+    ['an app carrying a digest nobody checks', (d) => { const e = d.entries.find((x) => x.kind === 'app'); e.sha256 = 'a'.repeat(64); }, /must not carry sha256/],
+    ['an app promised as vendored', (d) => { const e = d.entries.find((x) => x.kind === 'app'); e.delivery = 'vendored'; }, /must be delivery 'on-demand'/],
+    ['a skill with no digest', (d) => { const e = d.entries.find((x) => x.kind === 'skill'); delete e.sha256; }, /sha256 must be 64 hex/],
     ['entries that are not a list', (d) => { d.entries = {}; }, /entries must be an array/],
   ];
   for (const [what, mutate, expected] of members) {
@@ -121,6 +140,120 @@ test('t-762 control: the validator refuses each malformed shape ON ITS OWN, and 
     const got = reasons(doc);
     assert.ok(got, `the validator must refuse ${what}`);
     assert.match(got, expected, `refusing ${what}, it must say WHICH rule broke`);
+  }
+});
+
+test('t-762 B5: every vendored tree on disk hashes to the sha256 its catalog entry pins', () => {
+  // The whole point of the digest. Without this the sha256 column is a number nobody ever checks against the bytes we
+  // actually ship, and a vendored copy could drift from the commit it claims with nothing saying so.
+  const vendor = path.join(ROOT, 'resources', 'skill-vendor');
+  const skills = CATALOG.entries.filter((e) => e.kind === 'skill');
+  assert.ok(skills.length > 0, 'the fixture for this rule must exist');
+  for (const e of skills) {
+    const dir = path.join(vendor, e.id);
+    assert.ok(fs.existsSync(dir), `${e.id}: the catalog offers it but resources/skill-vendor has no copy`);
+    const files = [];
+    (function walk(d, rel) {
+      for (const n of fs.readdirSync(d).sort()) {
+        const full = path.join(d, n), r = rel ? `${rel}/${n}` : n;
+        if (fs.statSync(full).isDirectory()) walk(full, r);
+        else files.push({ path: r, content: fs.readFileSync(full) });
+      }
+    })(dir, '');
+    assert.equal(files.length, e.files, `${e.id}: ${files.length} files on disk, catalog says ${e.files}`);
+    assert.equal(files.reduce((n, f) => n + f.content.length, 0), e.bytes, `${e.id}: byte count disagrees with the catalog`);
+    assert.equal(S.skillTreeDigest(files), e.sha256, `${e.id}: what we ship is NOT the tree this entry pins`);
+  }
+});
+
+test('t-762 B5: the vendored copies ship INERT — not one of them is under resources/skills, which is copied into every agent', () => {
+  // resources/skills is the bundled set: copyBundledSkills() (src/main/hive.ts) copies that whole tree into every
+  // agent on every spawn, so anything placed there is ON by default. The catalog promises the opposite.
+  const bundled = new Set(fs.readdirSync(path.join(ROOT, 'resources', 'skills')));
+  for (const e of CATALOG.entries) {
+    assert.equal(bundled.has(e.id), false, `${e.id} must not be in resources/skills: that directory is ON by default`);
+  }
+  assert.ok(fs.existsSync(path.join(ROOT, 'resources', 'skill-vendor')), 'the inert directory must exist');
+});
+
+test('t-762 B5: an entry with no licence, or a licence nobody recognises, cannot ship without saying so in words', () => {
+  for (const e of CATALOG.entries) {
+    if (e.license === 'NONE' || e.license === 'NOASSERTION') {
+      assert.ok(e.licenseNote && e.licenseNote.trim(), `${e.id}: ${e.license} needs a licenseNote`);
+    }
+    if (e.license === 'NONE') assert.equal(e.licenseUrl, undefined, `${e.id}: no LICENSE file means no licenseUrl`);
+  }
+  const karpathy = CATALOG.entries.find((e) => e.repo === 'multica-ai/andrej-karpathy-skills');
+  assert.ok(karpathy, 'the unlicensed entry is the fixture for this rule');
+  assert.equal(karpathy.license, 'NONE');
+  assert.match(karpathy.licenseNote, /all rights are reserved/i, 'the note must say what having no licence means');
+  assert.match(karpathy.licenseNote, /decision of the operator/i, 'and that it is here by a decision, not by a licence review');
+});
+
+test('t-762 B5: an app is pinned and named but never promised as installable, and its full licence ships with it', () => {
+  const apps = CATALOG.entries.filter((e) => e.kind === 'app');
+  assert.ok(apps.length > 0, 'the fixture for this rule must exist');
+  for (const e of apps) {
+    assert.equal(e.delivery, 'on-demand');
+    for (const k of ['sha256', 'bytes', 'files']) {
+      assert.equal(e[k], undefined, `${e.id}: an app carries no ${k} — nothing installs it, so nothing would verify it`);
+    }
+    assert.ok(e.licenseNote && e.licenseNote.trim(), `${e.id}: a non-OSI licence must be explained`);
+    const lic = path.join(ROOT, 'resources', 'skill-vendor', '_licenses', `${e.id}.LICENSE`);
+    assert.ok(fs.existsSync(lic), `${e.id}: its full licence text must ship (${lic})`);
+    assert.ok(fs.statSync(lic).size > 1000, `${e.id}: the shipped licence looks truncated`);
+  }
+});
+
+test('t-762 B5: offensive-security entries all carry the authorization advisory', () => {
+  const offensive = CATALOG.entries.filter((e) => e.category === 'security' && /strix|HackGpt/i.test(e.repo));
+  assert.ok(offensive.length > 0);
+  for (const e of offensive) assert.equal(e.advisory, 'authorized-use-only', `${e.id}: using it against systems needs permission`);
+});
+
+test('t-762 B5 R2: the vendored dir is PACKAGED and RESOLVED, not just present in the repo', () => {
+  // R1 shipped the files into the repo and stopped there: electron-builder never copied resources/skill-vendor, so in
+  // a real AppImage the catalog would have listed 47 skills and shipped none of their bytes. Two halves have to hold,
+  // and they fail independently, so they are asserted independently.
+  const yml = fs.readFileSync(path.join(ROOT, 'electron-builder.yml'), 'utf8');
+  assert.match(yml, /- from: resources\/skill-vendor\n\s+to: skill-vendor/,
+    'electron-builder must copy resources/skill-vendor into the package, or the vendored bytes never leave the repo');
+  assert.match(yml, /- from: resources\/skill-catalog\.json\n\s+to: skill-catalog\.json/,
+    'and the catalog that names them');
+
+  const index = fs.readFileSync(path.join(ROOT, 'src', 'main', 'index.ts'), 'utf8');
+  for (const [fn, packed, dev] of [
+    ['skillVendorResourceDir', "join(process.resourcesPath, 'skill-vendor')", "'resources', 'skill-vendor'"],
+    ['skillCatalogPath', "join(process.resourcesPath, 'skill-catalog.json')", "'resources', 'skill-catalog.json'"],
+  ]) {
+    const body = index.slice(index.indexOf(`function ${fn}()`), index.indexOf(`function ${fn}()`) + 400);
+    assert.ok(body.includes(packed), `${fn} must resolve to the PACKAGED copy (${packed})`);
+    assert.ok(body.includes(dev), `${fn} must resolve to the repo copy in dev (${dev})`);
+  }
+});
+
+test('t-762 B5 R2: against a real packaged tree, a catalog id is actually there (skipped unless one is given)', (t) => {
+  // The two assertions above check the INSTRUCTION and the RESOLVER; only this one checks the RESULT. It needs a
+  // packaged resources dir, which a unit run has no business building, so it is opt-in via MSPC_PACKAGED_RESOURCES
+  // (the release path and a gate can point it at one). Skipping is honest; pretending the YAML proves the package
+  // would not be.
+  const res = process.env.MSPC_PACKAGED_RESOURCES;
+  if (!res) { t.skip('set MSPC_PACKAGED_RESOURCES=<packaged resources dir> to check the real package'); return; }
+  assert.ok(fs.existsSync(path.join(res, 'skill-catalog.json')), 'the package must carry the catalog too');
+  // Presence is the weak half. What matters is that the packaged bytes are STILL the tree the catalog pins: packaging
+  // copies, and a copy that rewrote a line ending or dropped a file would be invisible to an existence check.
+  for (const e of CATALOG.entries.filter((x) => x.kind === 'skill')) {
+    const dir = path.join(res, 'skill-vendor', e.id);
+    assert.ok(fs.existsSync(dir), `${e.id}: the catalog offers it but the PACKAGE has no ${dir}`);
+    const files = [];
+    (function walk(d, rel) {
+      for (const n of fs.readdirSync(d).sort()) {
+        const full = path.join(d, n), r = rel ? `${rel}/${n}` : n;
+        if (fs.statSync(full).isDirectory()) walk(full, r);
+        else files.push({ path: r, content: fs.readFileSync(full) });
+      }
+    })(dir, '');
+    assert.equal(S.skillTreeDigest(files), e.sha256, `${e.id}: the PACKAGED copy is not the tree this entry pins`);
   }
 });
 
