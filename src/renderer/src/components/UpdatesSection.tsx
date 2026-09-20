@@ -17,8 +17,11 @@ import { summarizeReleaseNotes } from '@shared/releaseNotes';
 import { describeUpdateSettings, manualDownloadUrl, manualInstallSteps, pendingVersion, reduceStatus, clampPercent, type UpdateStatus } from '@shared/updateState';
 import { PixelButton } from './PixelButton';
 import { FORK_NAME } from '@shared/fork';
+import { cleanBuildInfo, formatBuildStamp } from '@shared/buildInfo';
 
 declare const __APP_VERSION__: string;
+declare const __BUILD_SHA__: string | undefined;
+declare const __BUILD_DATE__: string | undefined;
 
 export function UpdatesSection() {
   const { t } = useTranslation();
@@ -53,6 +56,12 @@ export function UpdatesSection() {
   // re-derive the three prose fields from the status through i18n, keeping the
   // shared function as the single source of truth for tone/action/busy.
   const v = __APP_VERSION__;
+  // t-603: which build exactly — short sha + build date, fixed at build time. Empty (line not drawn) for a
+  // build that could not read git; typeof-guarded because a test that renders this has no bundler define.
+  const buildStamp = formatBuildStamp(cleanBuildInfo(
+    typeof __BUILD_SHA__ === 'string' ? __BUILD_SHA__ : '',
+    typeof __BUILD_DATE__ === 'string' ? __BUILD_DATE__ : ''
+  ));
   const localized: { headline: string; detail: string; button: string | null } = (() => {
     switch (status?.state) {
       case 'checking':
@@ -183,6 +192,17 @@ export function UpdatesSection() {
           )}
         </div>
       </div>
+      {buildStamp && (
+        <div
+          data-testid="build-stamp"
+          style={{
+            marginTop: 6, fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '16px',
+            color: 'var(--cth-ink-500)', userSelect: 'text'
+          }}
+        >
+          {t('updatesSection.build', { stamp: buildStamp })}
+        </div>
+      )}
       {manualStarted && (
         <div style={{
           marginTop: 10, padding: '10px 12px', fontSize: 12, lineHeight: 1.5,

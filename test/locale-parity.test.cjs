@@ -317,7 +317,9 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2636 -> 2637 (t-751, Stanley): mainUi.failedStart. A Codex that dies within minutes of its spawn is left
   // disconnected with this cause on its card instead of archived. +1, existing section.
   // 2637 -> 2646 (t-702 C8, Toby): peer consent/role controls and the persistent auto-route badge.
-  assert.equal(EN_KEYS.length, 2646, 'the key count is pinned so a silent gain or loss is visible');
+  // 2646 -> 2647 (t-603, Kevin): updatesSection.build, the "Build <sha> · <date>" line under the version in Settings.
+  // +1, existing section.
+  assert.equal(EN_KEYS.length, 2647, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

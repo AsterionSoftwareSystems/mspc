@@ -1143,6 +1143,7 @@
     "latestDetail": "Ya estás al día — no hay nada para instalar.",
     "checkAgainBtn": "Volver a chequear",
     "idleDetail": "Las actualizaciones se chequean solas cada 6 horas. Chequeá ahora si querés estar seguro.",
+    "build": "Compilación {{stamp}}",
     "checkBtn": "Buscar actualizaciones",
     "downloadManually": "bajar a mano",
     "downloadManuallyTitle": "Bajar el instalador de la v{{version}} y reemplazar la app vos mismo",

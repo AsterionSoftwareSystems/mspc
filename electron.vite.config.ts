@@ -4,10 +4,25 @@ import type { Plugin } from 'vite';
 import { voiceSdkChunkIntruders } from './src/shared/voiceSdkChunk';
 import { resolve, dirname } from 'node:path';
 import { readFileSync, copyFileSync, mkdirSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { resolveBuildInfo } from './src/shared/buildInfo';
 
 // Single source of truth for the displayed app version: package.json.
 const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8'));
-const define = { __APP_VERSION__: JSON.stringify(pkg.version) };
+// t-603: which build exactly. The short git sha and the build date are fixed here, at build time, next
+// to the version; Settings shows them (src/shared/buildInfo.ts). BUILD_SHA / BUILD_DATE override, for a
+// build made from a source export with no .git.
+const build = resolveBuildInfo({
+  env: process.env,
+  gitShortSha: () =>
+    execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: __dirname, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(),
+  now: () => new Date()
+});
+const define = {
+  __APP_VERSION__: JSON.stringify(pkg.version),
+  __BUILD_SHA__: JSON.stringify(build.sha),
+  __BUILD_DATE__: JSON.stringify(build.date)
+};
 
 // Anonymous product analytics (src/main/analytics.ts, contract in TELEMETRY.md).
 // The PostHog project key is a PUBLIC write-only token, but it is still injected
