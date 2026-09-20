@@ -178,7 +178,10 @@ export class HiveCommitter {
     try {
       if (!missingBefore && this.deps.ledgerExists?.(root) !== false) return true; // no git at all in the normal case
       const staged = await this.deps.runGit(['diff', '--cached', '--name-status', '--', 'tasks.json'], root, this.watchdogMs);
-      if (!staged.ok || !/^D[\s\t]/m.test(staged.out)) return true;
+      // R2/MED (Ryan): a diff that FAILED cannot say there is no deletion. Treating "I could not check"
+      // as "nothing to do" is fail-open, which is exactly what this guard exists to prevent.
+      if (!staged.ok) return false;
+      if (!/^D[\s\t]/m.test(staged.out)) return true;
       const reset = await this.deps.runGit(['reset', '-q', '--', 'tasks.json'], root, this.watchdogMs);
       this.deps.log({ kind: 'tasks-deletion-unstaged', ok: reset.ok });
       // R1/M1: a failed reset used to be logged and then ignored, and the commit that followed cemented

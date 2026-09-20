@@ -2948,44 +2948,34 @@ export class HiveManager {
       this.appendLog({ kind: 'tasks-read-transient', attempts: parsed.attempts });
       return { ledger: { tasks: [] }, corrupt: true };
     }
-    // t-761 R1/H2: identical failing bytes across the window prove no PROGRESS, not the absence of a
-    // writer — Ryan reproduced a writer that opens the file, writes a prefix, pauses across all three
-    // reads, then completes into the SAME fd. Renaming there recreates the incident exactly: the aside
-    // ends up valid and the board ends up gone. So a READ never removes the live pathname unless it has
-    // a ledger to put back in its place; with nothing to put back the bytes are COPIED aside (safe, and
-    // t-529's real requirement) and left where they are, so a writer finishing is self-healing.
-    // A WRITE is a deliberate act and may still take the path once the bytes are preserved — that is
-    // what keeps t-529c's "the next write starts fresh" true.
+    // t-761 R2/H2b (Ryan): the rule god signed is that a READ never takes the live bytes away — and the
+    // first cut applied it only to the branch with nothing to restore. With a candidate in hand the read
+    // still renamed the path and wrote the candidate over it, which loses a paused writer's work just as
+    // completely: their fd stays attached to the renamed inode, so their finished ledger lands in an
+    // ASIDE while the live path holds the older candidate, and every later read serves the old one.
+    // Copy-and-overwrite is no better — any replacement of the path detaches that fd.
+    // So a read now does exactly two things: preserve the bytes once (evidence), and SERVE the fallback
+    // IN MEMORY with writes refused. The FILE is only ever restored where there are no live bytes to
+    // protect: an absent ledger (recoverMissingLedger) or a deliberate write.
     const candidate = this.ledgerRestoreCandidate(root);
+    if (this.tasksBytesPreserved(root, p)) {
+      // Same stuck bytes as an earlier round: no second aside (a 5 s poll would mint one per tick) and
+      // no second refusal — but keep serving the fallback so the UI is not blank while this lasts.
+      return { ledger: candidate ? candidate.ledger : { tasks: [] }, corrupt: true };
+    }
     const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${shortRand()}`;
-    if (!candidate) {
-      // Already preserved by an earlier round? Then this is the SAME stuck bytes, not a new incident:
-      // no second aside (a 5 s poll would otherwise mint one every tick) and no second refusal.
-      if (this.tasksBytesPreserved(root, p)) return { ledger: { tasks: [] }, corrupt: true };
-      try {
-        copyFileSync(p, aside);
-        this.appendLog({ kind: 'tasks-corrupt', aside, restored: false, held: true });
-      } catch {
-        this.appendLog({ kind: 'tasks-corrupt', aside: null, restored: false, held: true });
-        return { ledger: { tasks: [] }, corrupt: true };
-      }
-      try { appendFileSync(join(root, UNRESOLVED_TASKS_MARKER), aside + '\n', 'utf8'); } catch { /* best effort */ }
-      return { ledger: { tasks: [] }, corrupt: true, tripped: true };
-    }
-    // t-529b: the random tail keeps two corruptions in the same millisecond from
-    // renaming onto the same aside — renameSync would silently clobber the first.
-    try { renameSync(p, aside); } catch {
-      this.appendLog({ kind: 'tasks-corrupt', aside: null, restored: false });
-      return { ledger: { tasks: [] }, corrupt: true };
-    }
-    invalidateJsonCache(p);
     try {
-      this.atomicWriteJson(p, candidate.ledger, { mode: 0o600 });
-      invalidateJsonCache(p);
-      this.appendLog({ kind: 'tasks-corrupt', aside, restored: true, from: candidate.from, source: candidate.source });
-      return { ledger: candidate.ledger, corrupt: false };
-    } catch { /* could not write it back; fall through to the loud unrestored path */ }
-    this.appendLog({ kind: 'tasks-corrupt', aside, restored: false });
+      copyFileSync(p, aside);
+    } catch {
+      this.appendLog({ kind: 'tasks-corrupt', aside: null, restored: false, held: true });
+      return { ledger: candidate ? candidate.ledger : { tasks: [] }, corrupt: true, tripped: true };
+    }
+    try { appendFileSync(join(root, UNRESOLVED_TASKS_MARKER), aside + '\n', 'utf8'); } catch { /* best effort */ }
+    if (candidate) {
+      this.appendLog({ kind: 'tasks-corrupt', aside, restored: 'in-memory', from: candidate.from, source: candidate.source, held: true });
+      return { ledger: candidate.ledger, corrupt: true, tripped: true };
+    }
+    this.appendLog({ kind: 'tasks-corrupt', aside, restored: false, held: true });
     // t-529c (a): remember the unrestored aside. Whoever tripped the protocol (often the
     // renderer's 5 s poll, a READER), the first write that then starts a fresh ledger
     // says so in the log and names the aside, so a restart from nothing is never silent.
@@ -4442,7 +4432,12 @@ export class HiveManager {
     try {
       if (!missingBefore && existsSync(join(root, 'tasks.json'))) return true; // nothing runs in the normal case
       const staged = this.git(['diff', '--cached', '--name-status', '--', 'tasks.json'], root);
-      if (!staged.ok || !/^D[\s\t]/m.test(staged.out)) return true;
+      // R2/MED (Ryan): these are two different answers and only one of them is safe. A diff that FAILED
+      // means we cannot tell whether a deletion is staged, and a guard that treats "I could not check"
+      // as "nothing to do" is fail-OPEN — the same defect t-694 named one level up: a check that cannot
+      // be made must say so instead of passing.
+      if (!staged.ok) return false;
+      if (!/^D[\s\t]/m.test(staged.out)) return true;
       const reset = this.git(['reset', '-q', '--', 'tasks.json'], root);
       this.appendLog({ kind: 'tasks-deletion-unstaged', ok: reset.ok });
       return reset.ok;

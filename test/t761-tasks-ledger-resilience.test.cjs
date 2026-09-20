@@ -124,10 +124,10 @@ test('t-761 (b): when HEAD cannot serve, the newest VALID aside is restored', ()
   fs.writeFileSync(p, '{"tasks":[{"id":"t-a"', 'utf8'); // now corrupt the live one for real
 
   const ledger = mgr.tasks();
-  assert.equal(ledger.tasks[0].id, 't-a', 'the board came back from the aside');
-  assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-a', 'and the live file exists again');
+  assert.equal(ledger.tasks[0].id, 't-a', 'the board came back from the aside — served, not written');
+  assert.equal(fs.readFileSync(p, 'utf8'), '{"tasks":[{"id":"t-a"', 'the live bytes are left exactly as they were');
   const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
-  assert.ok(log.includes('"from":"aside"'), 'where it came from is on the record');
+  assert.ok(log.includes('"from":"aside"') && log.includes('"restored":"in-memory"'), 'served in memory, and it says so');
 });
 
 test('t-761 (b): an aside that does not parse is skipped for an older one that does', () => {
@@ -271,6 +271,44 @@ test('t-761 R1/M1: when the deletion CANNOT be unstaged, the commit does not hap
   assert.ok(fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8').includes('"tasks-deletion-unstage-failed"'), 'and it says so');
 });
 
+test('t-761 R2/MED: a diff that FAILS blocks the commit — "I could not check" is not "nothing to do" (sync)', () => {
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-a', 'one')]);
+  const calls = [];
+  const p = path.join(mgr.root(), 'tasks.json');
+  mgr.git = (args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'diff') return { ok: false, out: '', err: 'fatal: index file corrupt', code: 128 };
+    return { ok: true, out: '', err: '', code: 0 };
+  };
+  fs.rmSync(p, { force: true });
+  mgr.commitSync('closing time');
+  assert.ok(!calls.some((c) => c.startsWith('commit')), `no commit while the check is unanswered; calls: ${calls.join(' | ')}`);
+  assert.ok(fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8').includes('"tasks-deletion-unstage-failed"'), 'and it says so');
+});
+
+test('t-761 R2/MED: a diff that FAILS blocks the commit (async committer)', async () => {
+  const calls = [];
+  const logs = [];
+  const c = new COMMITTER.HiveCommitter({
+    root: () => '/hive',
+    runGit: async (args) => {
+      calls.push(args.join(' '));
+      if (args[0] === 'diff') return { ok: false, out: '', err: 'fatal: index file corrupt', timedOut: false };
+      return { ok: true, out: '', err: '', timedOut: false };
+    },
+    clearStaleLock: () => {}, log: (e) => logs.push(e),
+    setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h),
+    sleep: () => Promise.resolve(), now: () => Date.now(),
+    debounceMs: 0, expediteMs: 0, maxWaitMs: 0,
+    ledgerExists: () => false
+  });
+  c.request('a message arrives');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(!calls.some((a) => a.startsWith('commit')), `no commit while the check is unanswered; calls: ${calls.join(' | ')}`);
+  assert.ok(logs.some((e) => e.kind === 'tasks-deletion-unstage-failed'), 'and it says so');
+});
+
 test('t-761 R1/M1: a ledger that REAPPEARS after the add is still checked in the index', () => {
   const { mgr } = makeHive();
   mgr.writeTasks([card('t-a', 'one')]);
@@ -278,6 +316,24 @@ test('t-761 R1/M1: a ledger that REAPPEARS after the add is still checked in the
   mgr.commitSync('closing time');
   assert.ok(calls.some((c) => c.startsWith('diff --cached')), `the index was consulted, not the worktree; calls: ${calls.join(' | ')}`);
   assert.ok(calls.includes('reset -q -- tasks.json'), 'and the staged deletion was undone');
+});
+
+test('t-761 R2/H2b: a paused writer keeps its work even when a fallback IS available', () => {
+  const { mgr, root } = makeHive();
+  mgr.writeTasks([card('t-old', 'the ledger before')]);      // this one ends up in HEAD: a real candidate
+  const p = path.join(root, 'tasks.json');
+  // A writer opened the path and stalled mid-write. A fallback exists, which is exactly the case the
+  // first cut still handled by renaming the path away and writing the candidate over it.
+  fs.writeFileSync(p, '{"tasks":[{"id":"t-new","ti', 'utf8');
+
+  const served = mgr.tasks();
+  assert.equal(served.tasks[0].id, 't-old', 'the fallback IS served, so the UI is not blank');
+  assert.equal(fs.readFileSync(p, 'utf8'), '{"tasks":[{"id":"t-new","ti', 'but the live path was NOT replaced');
+  assert.equal(asides(root).length, 1, 'the bytes are preserved as evidence, by copy');
+
+  // The writer finishes into the path it still owns. Its work is the board from here on.
+  fs.writeFileSync(p, JSON.stringify({ tasks: [card('t-new', 'the work that would have been lost')] }), 'utf8');
+  assert.equal(mgr.tasks().tasks[0].id, 't-new', "the writer's finished ledger is what gets served");
 });
 
 // ─── (c) history never learns that the board vanished ────────────────────────

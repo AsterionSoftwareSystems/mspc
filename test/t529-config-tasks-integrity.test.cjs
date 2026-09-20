@@ -158,7 +158,12 @@ test('W2: corrupt tasks.json is moved aside and restored from git HEAD', () => {
   const ledger = mgr.tasks(); // first reader trips the protocol
   assert.equal(ledger.tasks.length, 1, 'the ledger came back from HEAD');
   assert.equal(ledger.tasks[0].id, 't-good');
-  assert.deepEqual(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-good', 'the file on disk is healed');
+  // t-761 R2/H2b: a READ no longer writes the path — replacing it would detach the fd of a writer that
+  // is merely paused, so their finished ledger would land in an aside and be served no more. The ledger
+  // is served from memory and the bytes stay exactly where they are; a deliberate WRITE heals the file.
+  assert.ok(fs.readFileSync(p, 'utf8').startsWith('{"tasks":[{"id":"t-good","tit'), 'the live bytes are untouched');
+  mgr.writeTasks([card('t-good', 'the surviving card')]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-good', 'and the next write heals the file');
   const asides = asideOf(root, 'tasks.json');
   assert.equal(asides.length, 1, 'the corrupt bytes went aside');
   assert.ok(fs.readFileSync(asides[0], 'utf8').startsWith('{"tasks":[{"id":"t-good","tit'));
