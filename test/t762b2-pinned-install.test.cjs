@@ -289,7 +289,7 @@ test('installing a curated entry by id uses that entry own sha and sha256 as the
     schemaVersion: 1,
     generatedAt: '2026-09-19',
     entries: [{
-      id: 'addyosmani.demo', title: 'demo', oneLiner: 'a demo', repo: 'addyosmani/agent-skills',
+      id: 'addyosmani.demo', kind: 'skill', title: 'demo', oneLiner: 'a demo', repo: 'addyosmani/agent-skills',
       sha: SHA, path: 'skills/demo', license: 'MIT',
       licenseUrl: `https://github.com/addyosmani/agent-skills/blob/${SHA}/LICENSE`,
       origin: ORIGIN, bytes: 42, files: 2, sha256: DIGEST, category: 'engineering', delivery: 'vendored'
@@ -317,7 +317,7 @@ test('an unknown id installs nothing, and a catalog that does not validate offer
   fs.writeFileSync(cat, JSON.stringify({
     schemaVersion: 1, generatedAt: '2026-09-19',
     entries: [{
-      id: 'addyosmani.demo', title: 'demo', oneLiner: 'a demo', repo: 'addyosmani/agent-skills',
+      id: 'addyosmani.demo', kind: 'skill', title: 'demo', oneLiner: 'a demo', repo: 'addyosmani/agent-skills',
       sha: SHA, path: 'skills/demo', license: 'MIT',
       licenseUrl: `https://github.com/addyosmani/agent-skills/blob/${SHA}/LICENSE`,
       origin: ORIGIN, bytes: 42, files: 2, sha256: DIGEST, category: 'engineering', delivery: 'vendored'
