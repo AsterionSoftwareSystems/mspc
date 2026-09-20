@@ -140,13 +140,17 @@ test('t538: a normal install still works (every file, subfolders included, lands
   outsideUntouched(outside);
 });
 
-test('t538: a "../" entry in the listing is refused, writes nothing outside, and the half-made folder is cleaned up', async (t) => {
+test('t538: a "../" entry in the listing is refused, writes nothing outside, and leaves no folder behind', async (t) => {
   const { dest, outside } = setup(t, [['skills/demo/SKILL.md', 'ok\n'], ['skills/demo/../../../outside/evil.md', 'pwned\n']]);
   const res = await installSkill(SOURCE, 'demo');
   assert.equal(res.ok, false);
-  assert.match(res.error, /refusing to write outside the skill folder/);
+  // t-762 B2 R2 (Ryan's M1): the traversal is now refused while the LISTING is walked, before any
+  // download and before dest exists, so this says "walks the tree" where it used to say "refusing to
+  // write outside the skill folder". Same claim, refused earlier: the write-loop containment below is
+  // still there for anything that gets past the boundary, and its own tests still exercise it.
+  assert.match(res.error, /walks the tree|refusing to write outside the skill folder/);
   outsideUntouched(outside);
-  assert.ok(gone(dest), 'the folder this call created is removed');
+  assert.ok(gone(dest), 'no folder was left behind');
 });
 
 test('t538: a link planted AT dest (after the existence check) pointing outside is not followed', async (t) => {
