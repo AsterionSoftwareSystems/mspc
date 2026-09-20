@@ -576,14 +576,52 @@ function getJson<T>(url: string): Promise<T> {
 /** officialskills.sh pages are a rendering of a GitHub folder and link back to
  *  it. Resolving that link is one request and turns 578 otherwise un-installable
  *  catalog rows into installable ones. */
-async function resolveSourceUrl(url: string): Promise<string | null> {
+async function resolveSourceUrl(url: string, io: InstallIO): Promise<string | null> {
   if (parseGitHubSourceUrl(url)) return url;
   if (!/^https:\/\/(www\.)?officialskills\.sh\//i.test(url)) return null;
   try {
-    const html = await getText(url);
+    const html = await io.getText(url);
     const m = /https:\/\/github\.com\/[^/"'\s]+\/[^/"'\s]+\/tree\/[^"'\s<>)]+/.exec(html);
     return m ? m[0].replace(/[.,)]+$/, '') : null;
   } catch { return null; }
+}
+
+/**
+ * What a curated catalog entry promises about the download: the commit it was
+ * reviewed at, and the digest of the tree that commit produces (skillTreeDigest).
+ * Both or neither — a pin missing half of itself is refused rather than honoured
+ * in part, because "pinned" and "checked" are the two halves of the same claim.
+ */
+export interface InstallPin {
+  /** The 40-hex commit SHA. The source URL must fetch THAT, not a branch. */
+  sha: string;
+  /** The expected skillTreeDigest of everything downloaded. */
+  sha256: string;
+}
+
+/** The network, injected so the refusals below can be tested without one. */
+export interface InstallIO {
+  getJson<T>(url: string): Promise<T>;
+  getText(url: string): Promise<string>;
+}
+const realInstallIO: InstallIO = { getJson, getText };
+
+/**
+ * Why this pin cannot be honoured, or null when it can.
+ *
+ * A pin is a promise about WHAT arrives. It is worth nothing if the URL fetches a
+ * moving ref, so the ref the installer will actually send to the API must be the
+ * pinned commit itself — not a branch that points at it today, which is the same
+ * pin-is-decorative failure the catalog validator refuses at the other end.
+ */
+export function pinRefusal(ref: string, pin: InstallPin | undefined): string | null {
+  if (!pin) return null;
+  if (!SHA1_RE.test(pin.sha)) return 'the pin is not a full 40-hex commit sha';
+  if (!SHA256_RE.test(pin.sha256)) return 'the pin carries no usable sha256 of the tree';
+  if (ref !== pin.sha) {
+    return `refusing to install: the source fetches ${ref ? JSON.stringify(ref) : 'the default branch'}, not the pinned commit ${pin.sha}`;
+  }
+  return null;
 }
 
 /**
@@ -591,17 +629,29 @@ async function resolveSourceUrl(url: string): Promise<string | null> {
  *
  * Returns a structured refusal rather than throwing, so the UI can say WHY —
  * "not installable" and "install failed" are different answers for the user.
+ *
+ * t-762 B2: with a `pin`, the whole tree is downloaded into memory, hashed and
+ * compared with the catalog's digest BEFORE a single byte reaches the disk. The
+ * hardening around it (t-525/t-538) answers "where may I write"; this answers
+ * "is this what was reviewed", and the order matters: a tree that fails the
+ * digest is never written, so there is no window in which an agent could load it
+ * and nothing to clean up afterwards.
  */
 export async function installSkill(
   entryUrl: string,
-  entryName: string
+  entryName: string,
+  pin?: InstallPin,
+  io: InstallIO = realInstallIO
 ): Promise<{ ok: true; path: string } | { ok: false; error: string; unsupported?: boolean }> {
-  const source = await resolveSourceUrl(entryUrl);
+  const source = await resolveSourceUrl(entryUrl, io);
   if (!source) {
     return { ok: false, unsupported: true, error: 'No downloadable source — open Learn more to install it by hand.' };
   }
   const gh = parseGitHubSourceUrl(source);
   if (!gh) return { ok: false, unsupported: true, error: 'Source is not a GitHub folder.' };
+  // Asked before anything is fetched: an unpinned fetch cannot be made pinned afterwards.
+  const badPin = pinRefusal(gh.ref, pin);
+  if (badPin) return { ok: false, error: badPin };
 
   const dirName = safeSkillDirName(gh.path || entryName);
   if (!dirName) return { ok: false, error: 'That skill has a name this app will not create a folder for.' };
@@ -622,7 +672,7 @@ export async function installSkill(
     if (depth > MAX_DEPTH) return 'the folder nests deeper than this installer will follow';
     let listing: GhEntry[];
     try {
-      const res = await getJson<GhEntry[] | GhEntry>(api(path));
+      const res = await io.getJson<GhEntry[] | GhEntry>(api(path));
       listing = Array.isArray(res) ? res : [res];
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
@@ -649,6 +699,32 @@ export async function installSkill(
   if (walkErr) return { ok: false, error: walkErr };
   if (files.length === 0) return { ok: false, error: 'No files found at that source.' };
 
+  // t-762 B2: fetch the whole tree into memory first, then check it. Nothing is created on disk until the
+  // digest agrees, so a tampered or drifted tree is refused with nothing to undo. The size of what is held
+  // here is already bounded by MAX_TOTAL_BYTES above.
+  const bodies: Array<{ path: string; content: string }> = [];
+  try {
+    for (const f of files) bodies.push({ path: f.path, content: await io.getText(f.url) });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  if (pin) {
+    let got: string;
+    try {
+      got = skillTreeDigest(bodies);
+    } catch (e) {
+      // A tree the digest recipe refuses to hash (a NUL in a path, two paths that collide once canonicalised)
+      // cannot be compared with the catalog's number, and an unverifiable tree is not an installable one.
+      return { ok: false, error: `refusing to install: the download cannot be hashed (${e instanceof Error ? e.message : String(e)})` };
+    }
+    if (got !== pin.sha256) {
+      return {
+        ok: false,
+        error: `refusing to install: the download does not match the catalog. Expected sha256 ${pin.sha256}, got ${got}. Nothing was written.`
+      };
+    }
+  }
+
   // Write only after the whole tree resolved, so a mid-download failure cannot
   // leave a half-installed skill that an agent would then load.
   // t-538: dest is created HERE and exclusively, so the loop writes into a folder this call made. existsSync above
@@ -662,13 +738,13 @@ export async function installSkill(
   const realDest = realpathLoose(dest);
   const written: string[] = [];
   try {
-    for (const f of files) {
+    for (const [i, f] of files.entries()) {
       const target = resolve(dest, f.path);
       // Post-resolution containment: the only check that survives a crafted path.
       if (target !== dest && !target.startsWith(dest + sep)) {
         throw new Error(`refusing to write outside the skill folder: ${f.path}`);
       }
-      const body = await getText(f.url);
+      const body = bodies[i].content;
       // t-538: re-checked after the download, right before touching the disk: every ancestor, resolved through its
       // symlinks (t-525 F4's helpers), must still be inside the folder this call created, so a link planted in dest
       // meanwhile is not followed. The file is created exclusively ('wx'), so a planted last component is not either.
@@ -689,6 +765,51 @@ export async function installSkill(
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
   return { ok: true, path: dest };
+}
+
+/**
+ * Read and validate the curated catalog that ships with the app.
+ *
+ * A catalog that does not parse or does not validate is an EMPTY catalog, never a
+ * partial one: the digests in this file are what downloads are checked against, so
+ * offering the rows that happened to survive a malformed file would be offering
+ * unreviewed rows with a reviewed file's authority.
+ */
+export function readCuratedCatalog(file: string): { ok: true; catalog: SkillCatalog } | { ok: false; errors: string[] } {
+  let raw: string;
+  try {
+    raw = readFileSync(file, 'utf8');
+  } catch (e) {
+    return { ok: false, errors: [`cannot read ${file}: ${e instanceof Error ? e.message : String(e)}`] };
+  }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(raw);
+  } catch (e) {
+    return { ok: false, errors: [`${file} is not JSON: ${e instanceof Error ? e.message : String(e)}`] };
+  }
+  return validateSkillCatalog(doc);
+}
+
+/**
+ * Install one CURATED entry, by id, always pinned and always verified.
+ *
+ * This is the only way the curated catalog is installed from: the entry's own sha
+ * and sha256 become the pin, so there is no call shape in which a curated row is
+ * fetched from a branch or written without being checked. installSkill's `pin` is
+ * optional because the old scraped catalog (2) has no digests to offer; it is not
+ * optional here.
+ */
+export async function installCuratedSkill(
+  id: string,
+  catalogFile: string,
+  io?: InstallIO
+): Promise<{ ok: true; path: string } | { ok: false; error: string; unsupported?: boolean }> {
+  const read = readCuratedCatalog(catalogFile);
+  if (!read.ok) return { ok: false, error: `the catalog was refused: ${read.errors.join('; ')}` };
+  const entry = read.catalog.entries.find((e) => e.id === id);
+  if (!entry) return { ok: false, error: `no catalog entry with id ${JSON.stringify(id)}` };
+  return installSkill(entry.origin, entry.title, { sha: entry.sha, sha256: entry.sha256 }, io ?? realInstallIO);
 }
 
 /**

@@ -992,6 +992,12 @@ const api = {
   skillsInstall: (url: string, name: string): Promise<
     { ok: true; path: string } | { ok: false; error: string; unsupported?: boolean }
   > => ipcRenderer.invoke('skills:install', url, name),
+  /** t-762 B2: install one CURATED catalog entry by id. Main reads the pin (commit +
+   *  sha256) from the shipped catalog and refuses a download that does not match it,
+   *  so the renderer names WHICH skill and never how to fetch it. */
+  skillsInstallCurated: (id: string): Promise<
+    { ok: true; path: string } | { ok: false; error: string; unsupported?: boolean }
+  > => ipcRenderer.invoke('skills:installCurated', id),
   /** Delete an installed skill. Main refuses any path outside a skills root. */
   skillsUninstall: (path: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('skills:uninstall', path),

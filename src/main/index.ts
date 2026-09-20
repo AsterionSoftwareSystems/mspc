@@ -141,7 +141,7 @@ import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
-import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, uninstallSkill, validateSkillCatalog, type LocalSkill } from './skills';
+import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCuratedSkill, uninstallSkill, validateSkillCatalog, type LocalSkill } from './skills';
 import { vendoredSkillIndex } from '../shared/vendoredSkills';
 import { loadHero } from './hero';
 import {
@@ -1731,6 +1731,14 @@ function skillVendorResourceDir(): string {
 }
 
 function skillCatalogPath(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'skill-catalog.json')
+    : join(app.getAppPath(), 'resources', 'skill-catalog.json');
+}
+
+/** t-762: the curated catalog that ships beside those skills (electron-builder.yml
+ *  puts it at <resourcesPath>/skill-catalog.json), resolved the same way. */
+function curatedCatalogFile(): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'skill-catalog.json')
     : join(app.getAppPath(), 'resources', 'skill-catalog.json');
@@ -4462,6 +4470,13 @@ ipcMain.handle('skills:install', async (_evt, url: unknown, name: unknown) => {
     return { ok: false as const, error: 'bad request' };
   }
   return installSkill(url, name);
+});
+/** t-762 B2: install one CURATED entry by id — pinned to its commit and checked
+ *  against its sha256 before anything is written. The pin comes from the shipped
+ *  catalog, never from the renderer, so a caller cannot ask for an unpinned one. */
+ipcMain.handle('skills:installCurated', async (_evt, id: unknown) => {
+  if (typeof id !== 'string' || !id) return { ok: false as const, error: 'bad request' };
+  return installCuratedSkill(id, curatedCatalogFile());
 });
 /** Delete an installed skill. The guard rails live in uninstallSkill — it refuses
  *  any path it cannot prove is a skill folder inside a skills root. */
