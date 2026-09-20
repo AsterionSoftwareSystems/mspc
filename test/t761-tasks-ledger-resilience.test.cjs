@@ -228,6 +228,31 @@ test('t-761 R1/H2: a deliberate WRITE still gets a board — refused once, then 
   assert.equal(asides(root).length, 1, 'and the original bytes are still safe in their aside');
 });
 
+test('t-761 R3: the write after a corruption is based on what the read RECOVERED, never on empty', () => {
+  // The hole R3 opened in itself. Once a READ stops restoring the file, a corrupt-and-preserved ledger
+  // can still have a perfectly good candidate behind it (HEAD), and the write that takes the path used
+  // to start from a hardcoded `{ tasks: [] }`. Membership is the writer's to decide (mergeTaskLedger
+  // takes it from `incoming`), so that is NOT what is lost here — what is lost are the fields the
+  // writer does not model. The god stores `result`, `repo`, `commit`, `origin` on a card; the renderer
+  // knows nine fields and none of those. Merging against empty erases every one of them from a card we
+  // had just recovered intact, which is precisely the silent shrink t-529 exists to prevent.
+  const { mgr, root } = makeHive();
+  const rich = { ...card('t-keep', 'has fields nobody else models'), result: 'posted to slack', repo: 'msp-company' };
+  mgr.writeTasks([rich]);
+  const p = path.join(root, 'tasks.json');
+  assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].result, 'posted to slack', 'fixture sane');
+  fs.writeFileSync(p, '{"tasks":[{"id":"t-keep", "tit', 'utf8');
+
+  mgr.tasks();                                                  // discovers, preserves, serves HEAD in memory
+  mgr.writeTasks([card('t-keep', 'has fields nobody else models')]); // a PARTIAL model takes the path
+
+  const healed = JSON.parse(fs.readFileSync(p, 'utf8')).tasks;
+  assert.equal(healed.length, 1);
+  assert.equal(healed[0].result, 'posted to slack', 'the recovered fields survived the write that healed the file');
+  assert.equal(healed[0].repo, 'msp-company');
+  assert.equal(asides(root).length, 1, 'and the corrupt bytes are still aside, exactly once');
+});
+
 /** The sync close path, with git at its boundary: the calls are recorded, nothing is spawned. */
 function syncGitHarness(mgr, { ledgerMissing, diffOut = 'D\ttasks.json\n', resetOk = true, reappearAfterAdd = false }) {
   const calls = [];

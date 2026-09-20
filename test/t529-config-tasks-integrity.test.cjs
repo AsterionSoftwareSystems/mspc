@@ -162,14 +162,17 @@ test('W2: corrupt tasks.json is moved aside and restored from git HEAD', () => {
   // is merely paused, so their finished ledger would land in an aside and be served no more. The ledger
   // is served from memory and the bytes stay exactly where they are; a deliberate WRITE heals the file.
   assert.ok(fs.readFileSync(p, 'utf8').startsWith('{"tasks":[{"id":"t-good","tit'), 'the live bytes are untouched');
-  mgr.writeTasks([card('t-good', 'the surviving card')]);
-  assert.deepEqual(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-good', 'and the next write heals the file');
   const asides = asideOf(root, 'tasks.json');
   assert.equal(asides.length, 1, 'the corrupt bytes went aside');
   assert.ok(fs.readFileSync(asides[0], 'utf8').startsWith('{"tasks":[{"id":"t-good","tit'));
+  // The shared cache must serve what the read recovered, NOT a silent empty — asserted before the heal
+  // write below, because that write legitimately changes the ledger and would mask a stale-cache bug.
   assert.deepEqual(mgr.tasksShared(), ledger, 'the shared cache serves the restored ledger, not a stale one');
   const log = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8');
-  assert.ok(log.includes('"tasks-corrupt"') && log.includes('"restored":true'), 'the event is on the record');
+  assert.ok(log.includes('"tasks-corrupt"') && log.includes('"restored":"in-memory"'), 'the event is on the record, and says the recovery was served rather than written');
+  // A deliberate WRITE is what heals the file, and it is based on the recovered ledger, not on empty.
+  mgr.writeTasks([card('t-good', 'the surviving card')]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-good', 'and the next write heals the file');
 });
 
 test('W2: unrestorable corruption refuses the write instead of merging against empty', () => {
@@ -245,7 +248,13 @@ test('W2 (review B1): tasksShared as the FIRST reader of a corrupt ledger serves
   assert.equal(shared.tasks.length, 1, 'restored from HEAD, not the silent empty fallback');
   assert.equal(shared.tasks[0].id, 't-first');
   assert.equal(asideOf(root, 'tasks.json').length, 1, 'the corrupt bytes went aside');
-  assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).tasks[0].id, 't-first', 'the file on disk is healed');
+  // t-761 R3: a READ never replaces the live path (that is what detaches a paused writer's fd), so the
+  // corrupt bytes are still exactly where they were and the recovery was served from memory. The file
+  // is healed by the next deliberate WRITE, which is asserted here so the property is not just absent.
+  assert.equal(fs.readFileSync(p, 'utf8'), '{"tasks":[{"id":"t-first"', 'the live bytes are untouched by a read');
+  mgr.writeTasks([card('t-second', 'arrives after')]);
+  const healed = JSON.parse(fs.readFileSync(p, 'utf8')).tasks.map((t) => t.id);
+  assert.deepEqual(healed, ['t-second'], 'the write heals the file (membership comes from the caller list)');
 });
 
 test('W1 (review B2): resetConfig over a corrupt config preserves the bytes in an aside', () => {

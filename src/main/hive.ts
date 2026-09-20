@@ -2975,12 +2975,14 @@ export class HiveManager {
       this.appendLog({ kind: 'tasks-corrupt', aside, restored: 'in-memory', from: candidate.from, source: candidate.source, held: true });
       return { ledger: candidate.ledger, corrupt: true, tripped: true };
     }
+    // t-529c (a): the aside is already remembered in the marker above. Whoever tripped the protocol
+    // (often the renderer's 5 s poll, a READER), the first write that then starts a fresh ledger says
+    // so in the log and names the aside, so a restart from nothing is never silent.
     this.appendLog({ kind: 'tasks-corrupt', aside, restored: false, held: true });
-    // t-529c (a): remember the unrestored aside. Whoever tripped the protocol (often the
-    // renderer's 5 s poll, a READER), the first write that then starts a fresh ledger
-    // says so in the log and names the aside, so a restart from nothing is never silent.
-    try { appendFileSync(join(root, UNRESOLVED_TASKS_MARKER), aside + '\n', 'utf8'); } catch { /* best effort */ }
-    return { ledger: { tasks: [] }, corrupt: true };
+    // `tripped` is the round that DISCOVERED the corruption, and it is what makes that one call refuse
+    // (t-529c's contract: refuse exactly once, then start fresh). Dropping it here — which my first R3
+    // restructure did — turns the discovering write into a silent overwrite of the corrupt bytes.
+    return { ledger: { tasks: [] }, corrupt: true, tripped: true };
   }
 
   /** Persist the task ledger to hive/tasks.json and commit it. Mirrors the
@@ -3026,9 +3028,13 @@ export class HiveManager {
         return;
       }
       // The protocol tripped on an EARLIER call, the bytes are already safe in an aside, and someone is
-      // deliberately asking for a board: start a fresh ledger OVER the path (atomically — the path is
-      // never left absent, which is the whole point of this card) instead of refusing for ever.
-      base = { ledger: { tasks: [] }, corrupt: false, stamp: fileStamp(path) };
+      // deliberately asking for a board: take the path (atomically — it is never left absent, which is
+      // the whole point of this card) instead of refusing for ever.
+      // R3: base on what the READ SERVED, not on empty. Since a read no longer restores the file, a
+      // corrupt-and-preserved ledger may still have a perfectly good candidate behind it (HEAD, or an
+      // older aside), and `base.ledger` is that candidate. Hardcoding `{ tasks: [] }` here would throw
+      // away cards we had just recovered and hand this card's own data loss back through the writer.
+      base = { ledger: base.ledger ?? { tasks: [] }, corrupt: false, stamp: fileStamp(path) };
     }
     let incoming: unknown[] = tasks;
     let merged = mergeTaskLedger(base.ledger?.tasks, incoming);
