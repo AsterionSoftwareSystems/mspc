@@ -350,3 +350,77 @@ test('the curated IPC takes an id, and builds the pin in main from the shipped c
   const pre = code('src/preload/index.ts');
   assert.match(pre, /skillsInstallCurated: \(id: string\)[\s\S]{0,300}ipcRenderer\.invoke\('skills:installCurated', id\)/);
 });
+
+// ---- 4. Ryan's R2 on 8e8164c1: the cap has to stop the STREAM, not the aftermath ----
+
+test('RYAN M2 (second half): an oversized body is cut off as it arrives, not buffered and refused after', async () => {
+  // The installer's own budget could only count bytes it had already been handed, so eight megabytes
+  // were held in main's memory before the honest refusal. getText now counts per chunk and destroys
+  // the request, which is what makes the bound a bound.
+  const https = require('node:https');
+  const { Readable } = require('node:stream');
+  const G = loadTs('src/main/fetchText.ts');
+
+  let sent = 0;
+  let destroyed = false;
+  const chunk = 'z'.repeat(64 * 1024);
+  const TOTAL = 8 * 1024 * 1024; // finite on purpose: a reader that does NOT stop must FAIL, not hang
+  const res = new Readable({
+    read() {
+      if (sent >= TOTAL) { this.push(null); return; }
+      sent += chunk.length;
+      this.push(chunk);
+    }
+  });
+  res.statusCode = 200;
+  res.headers = {};
+  res.setEncoding = () => {};
+  const realDestroy = res.destroy.bind(res);
+  res.destroy = (...a) => { destroyed = true; return realDestroy(...a); };
+
+  const realRequest = https.request;
+  https.request = (_url, _opts, cb) => {
+    const req = { on: () => {}, setTimeout: () => {}, end: () => {}, destroy: () => {} };
+    setImmediate(() => cb(res));
+    return req;
+  };
+  try {
+    await assert.rejects(
+      G.getText('https://raw.test/huge.md', { maxBytes: 256 * 1024 }),
+      /larger than the 262144 bytes this fetch will read/
+    );
+  } finally {
+    https.request = realRequest;
+  }
+  assert.equal(destroyed, true, 'the response was destroyed, not drained');
+  assert.ok(sent < TOTAL, `stopped early: ${sent} of ${TOTAL} bytes were ever produced`);
+});
+
+test('RYAN M2 (second half): the installer hands each fetch the budget that is LEFT (pin)', () => {
+  const src = code('src/main/skills.ts');
+  assert.match(src, /io\.getText\(f\.url, \{ maxBytes: MAX_TOTAL_BYTES - received \}\)/);
+  const fetchText = code('src/main/fetchText.ts');
+  assert.match(fetchText, /received \+= Buffer\.byteLength\(c, 'utf8'\);[\s\S]{0,400}res\.destroy\(\);/);
+  assert.match(fetchText, /maxBytes = opts\.maxBytes \?\? Infinity/, 'every other caller is unchanged');
+});
+
+test('a fetch under its cap still returns the whole body', async () => {
+  const https = require('node:https');
+  const { Readable } = require('node:stream');
+  const G = loadTs('src/main/fetchText.ts');
+  const res = Readable.from(['hello ', 'world\n']);
+  res.statusCode = 200;
+  res.headers = {};
+  res.setEncoding = () => {};
+  const realRequest = https.request;
+  https.request = (_url, _opts, cb) => {
+    const req = { on: () => {}, setTimeout: () => {}, end: () => {}, destroy: () => {} };
+    setImmediate(() => cb(res));
+    return req;
+  };
+  try {
+    assert.equal(await G.getText('https://raw.test/small.md', { maxBytes: 1024 }), 'hello world\n');
+  } finally {
+    https.request = realRequest;
+  }
+});

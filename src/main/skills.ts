@@ -620,7 +620,8 @@ export function nonCanonicalPathRefusal(rel: string): string | null {
 /** The network, injected so the refusals below can be tested without one. */
 export interface InstallIO {
   getJson<T>(url: string): Promise<T>;
-  getText(url: string): Promise<string>;
+  /** `maxBytes` is the budget LEFT for this file: the fetch stops reading when it is passed. */
+  getText(url: string, opts?: { maxBytes?: number }): Promise<string>;
 }
 const realInstallIO: InstallIO = { getJson, getText };
 
@@ -734,7 +735,10 @@ export async function installSkill(
   let received = 0;
   try {
     for (const f of files) {
-      const content = await io.getText(f.url);
+      // The remaining budget goes DOWN to the fetch, so an oversized body is cut off as it arrives
+      // instead of being buffered whole and refused afterwards (Ryan's M2, second half). The running
+      // total below still adds the files up: the cap bounds one file, the total bounds the tree.
+      const content = await io.getText(f.url, { maxBytes: MAX_TOTAL_BYTES - received });
       received += Buffer.byteLength(content, 'utf8');
       if (received > MAX_TOTAL_BYTES) {
         return { ok: false, error: 'that skill sent more bytes than this installer will hold, whatever its listing claimed' };
