@@ -161,6 +161,40 @@ test('the digest is computed over the whole tree BEFORE the first write (pin)', 
   assert.ok(body.indexOf('const badPin = pinRefusal') < body.indexOf('const walkErr'), 'the pin is checked before the walk');
 });
 
+// ---- 2b. the window this card's own reordering exposed ----
+
+test('dest swapped for a link AFTER this call created it, before it was resolved, is refused', async (t) => {
+  // Found by re-aiming t-538's plant while fixing its seam: between mkdirSync(dest) and
+  // realpathLoose(dest) the folder can be replaced by a link, and every containment check below then
+  // measures the link's TARGET, so they all pass and the files land there. t-538's own test could not
+  // see it because it planted from inside a download, which happens after that line.
+  const h = homeFixture(t);
+  const outside = path.join(h.dir, 'outside');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, 'precious.txt'), 'the user own work\n');
+
+  const realMkdir = fs.mkdirSync;
+  let planted = false;
+  fs.mkdirSync = (p, opts) => {
+    const r = realMkdir(p, opts);
+    if (!planted && !opts && String(p) === h.skillDir) {
+      planted = true;
+      fs.rmdirSync(h.skillDir);
+      fs.symlinkSync(outside, h.skillDir);
+    }
+    return r;
+  };
+  t.after(() => { fs.mkdirSync = realMkdir; });
+
+  const { io } = fakeGh();
+  const res = await S.installSkill(ORIGIN, 'demo', { sha: SHA, sha256: DIGEST }, io);
+  assert.equal(planted, true, 'the plant really ran inside the window');
+  assert.equal(res.ok, false);
+  assert.match(res.error, /no longer resolves inside/);
+  assert.deepEqual(fs.readdirSync(outside), ['precious.txt'], 'nothing was written outside');
+  assert.ok(fs.lstatSync(h.skillDir).isSymbolicLink(), 'the link it did not create is left alone');
+});
+
 // ---- 3. the curated catalog is only ever installed pinned ----
 
 test('installing a curated entry by id uses that entry own sha and sha256 as the pin', async (t) => {

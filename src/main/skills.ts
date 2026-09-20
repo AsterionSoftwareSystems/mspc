@@ -736,6 +736,14 @@ export async function installSkill(
     return { ok: false, error: `refusing to install over an existing entry at ${dest}` };
   }
   const realDest = realpathLoose(dest);
+  // t-762 B2, found by re-aiming t-538's own plant: between mkdirSync(dest) above and this line, dest
+  // itself can be swapped for a link pointing anywhere, and every containment check below is made
+  // against the link's TARGET — so they all pass and the files land outside. Resolving the root too and
+  // demanding that dest still resolves inside it closes that window: a legitimate dest resolves under
+  // the skills root even when ~/.claude is itself a symlink, and a swapped one does not.
+  if (!isInside(realpathLoose(root), realDest)) {
+    return { ok: false, error: `refusing to write outside the skill folder: ${dest} no longer resolves inside ${root}` };
+  }
   const written: string[] = [];
   try {
     for (const [i, f] of files.entries()) {

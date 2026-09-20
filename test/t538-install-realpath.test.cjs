@@ -14,7 +14,14 @@
  *
  * NO NETWORK: ./fetchText is stubbed with a fake GitHub listing, and node:os's homedir points at a temp
  * dir, so the install lands in <tmp>/.claude/skills. The race is reproduced deterministically by planting
- * the link from inside the fake download, i.e. exactly between the existence check and the write.
+ * the link from inside the install, exactly between the existence check and the write.
+ *
+ * t-762 B2 moved WHERE that plant has to happen. The installer now downloads the whole tree into memory
+ * and checks its sha256 before creating anything, so a download no longer sits between the check and the
+ * write — the two plants below fire the moment the installer has resolved dest for itself (./fs is
+ * stubbed for that one call). The
+ * claim, the attack and the guard are unchanged: dest, or a folder inside it, becomes a link to
+ * somewhere else after this call created it and before the file lands.
  */
 
 const test = require('node:test');
@@ -32,6 +39,9 @@ let HOME = null;
 let LISTING = {};
 let BODIES = {};
 let onDownload = () => {};
+/** Fires once, right after the installer has resolved dest for itself (realpathLoose(dest)) and before
+ *  the first file is checked — the same instant the original version planted from inside a download. */
+let onDestResolved = null;
 const API = 'https://api.github.com/repos/o/r/contents/';
 function fakeGetText(url) {
   if (url.startsWith(API)) {
@@ -43,9 +53,28 @@ function fakeGetText(url) {
   onDownload(url);
   return Promise.resolve(BODIES[url]);
 }
+const realFs = loadTs('src/main/fs.ts');
+// The installer resolves dest once (realDest) and then re-resolves each file's parent. Planting after
+// that FIRST resolution reproduces the original timing exactly: dest was checked, is ours, and is
+// swapped before anything is written into it.
+const fsSpy = {
+  ...realFs,
+  realpathLoose: (p) => {
+    const out = realFs.realpathLoose(p);
+    // Keyed on the path, not on a call count, so the plant stays at "dest has just been resolved"
+    // however many other resolutions the installer makes around it.
+    if (String(p).endsWith(`${path.sep}skills${path.sep}demo`) && onDestResolved) {
+      const plant = onDestResolved;
+      onDestResolved = null;
+      plant();
+    }
+    return out;
+  }
+};
 const STUBS = {
   './fetchText': { getText: fakeGetText },
-  'node:os': { ...os, homedir: () => HOME }
+  'node:os': { ...os, homedir: () => HOME },
+  './fs': fsSpy
 };
 function loadSkills() {
   const file = path.join(ROOT, 'src/main/skills.ts');
@@ -56,7 +85,6 @@ function loadSkills() {
   const mod = { exports: {} };
   const localRequire = (r) => {
     if (Object.prototype.hasOwnProperty.call(STUBS, r)) return STUBS[r];
-    if (r === './fs') return loadTs('src/main/fs.ts');
     if (r.startsWith('.')) throw new Error(`unstubbed import ${r}`);
     return require(r);
   };
@@ -76,6 +104,7 @@ function setup(t, entries) {
   LISTING = { 'skills/demo': [], 'skills/demo/ref': [] };
   BODIES = {};
   onDownload = () => {};
+  onDestResolved = null;
   for (const [rel, body] of entries) {
     const parent = rel.startsWith('skills/demo/ref/') ? 'skills/demo/ref' : 'skills/demo';
     LISTING[parent].push(file(rel, body));
@@ -122,8 +151,7 @@ test('t538: a "../" entry in the listing is refused, writes nothing outside, and
 
 test('t538: a link planted AT dest (after the existence check) pointing outside is not followed', async (t) => {
   const { dest, outside } = setup(t, NORMAL);
-  onDownload = (url) => {
-    if (!url.endsWith('/SKILL.md')) return;
+  onDestResolved = () => {
     fs.rmdirSync(dest);                 // the empty folder this call just made…
     fs.symlinkSync(outside, dest);      // …swapped for a link out, between the check and the write
   };
@@ -136,7 +164,7 @@ test('t538: a link planted AT dest (after the existence check) pointing outside 
 
 test('t538: a link planted as a SUBFOLDER of dest pointing outside is not followed, and the cleanup deletes nothing outside', async (t) => {
   const { dest, outside } = setup(t, NORMAL);
-  onDownload = (url) => { if (url.endsWith('/x.md')) fs.symlinkSync(outside, path.join(dest, 'ref')); };
+  onDestResolved = () => { fs.symlinkSync(outside, path.join(dest, 'ref')); };
   const res = await installSkill(SOURCE, 'demo');
   assert.equal(res.ok, false);
   assert.match(res.error, /refusing to write outside the skill folder: ref\/x\.md/);
