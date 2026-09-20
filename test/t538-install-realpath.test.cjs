@@ -148,7 +148,10 @@ test('t538: a "../" entry in the listing is refused, writes nothing outside, and
   // download and before dest exists, so this says "walks the tree" where it used to say "refusing to
   // write outside the skill folder". Same claim, refused earlier: the write-loop containment below is
   // still there for anything that gets past the boundary, and its own tests still exercise it.
-  assert.match(res.error, /walks the tree|refusing to write outside the skill folder/);
+  // Kelly's nit on 79772cee: an alternation accepting BOTH messages also accepts the one this input
+  // can no longer produce, so it stayed green with the boundary guard deleted. Pinned to the layer
+  // that actually answers here, it goes red if that guard goes.
+  assert.match(res.error, /walks the tree/);
   outsideUntouched(outside);
   assert.ok(gone(dest), 'no folder was left behind');
 });
