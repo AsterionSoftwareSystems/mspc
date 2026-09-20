@@ -27,8 +27,11 @@ export function cleanBuildInfo(sha: unknown, date: unknown): BuildInfo {
   return { sha: SHA.test(s) ? s : '', date: DATE.test(d) ? d : '' };
 }
 
-/** "a1b2c3d · 2026-09-20", one part alone if only one is known, '' if neither (the UI then draws no line). */
+/** "a1b2c3d · 2026-09-20", or the sha alone; '' (the UI then draws no line) whenever the sha is unknown.
+ *  A date with no sha is not a stamp: the clock is always available, so a date-only line would appear on
+ *  every build that cannot read git and say nothing about WHICH build it is. */
 export function formatBuildStamp(info: BuildInfo): string {
+  if (!info.sha) return '';
   return [info.sha, info.date].filter(Boolean).join(' · ');
 }
 
@@ -40,12 +43,18 @@ export interface BuildInfoSources {
   now: () => Date;
 }
 
+/** The build date from the clock, YYYY-MM-DD; '' if the clock is broken (an invalid Date, a `now` that throws). */
+function clockDate(now: () => Date): string {
+  try { return now().toISOString().slice(0, 10); } catch { return ''; }
+}
+
 /** Build-time resolution: an explicit env value wins (a CI that builds from an export, or a reproducible
- *  build), then git, then the clock for the date. Never throws. */
+ *  build), then git, then the clock for the date. Never throws: each source that fails contributes
+ *  nothing and the others are kept (a valid sha survives a dead clock; the date survives no git). */
 export function resolveBuildInfo(src: BuildInfoSources): BuildInfo {
   let fromGit = '';
   try { fromGit = src.gitShortSha(); } catch { /* no git here — the sha is simply unknown */ }
   const sha = cleanBuildInfo(src.env.BUILD_SHA || fromGit, '').sha;
-  const date = cleanBuildInfo('', src.env.BUILD_DATE || src.now().toISOString().slice(0, 10)).date;
+  const date = cleanBuildInfo('', src.env.BUILD_DATE || clockDate(src.now)).date;
   return { sha, date };
 }

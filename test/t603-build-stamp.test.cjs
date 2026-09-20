@@ -10,8 +10,11 @@
  *      target that already gets __APP_VERSION__, computed from the real repo, no runtime git.
  *   3. UpdatesSection — RENDERED for real (react-dom/server), not read: the stamp line is drawn with the
  *      values, and NOT drawn when the build knows nothing (no bundler define, or junk).
- * Controls: a mutant that drops the line, and one that draws it unconditionally, must fail the SAME
- * render check with its own message — the check is not vacuous.
+ * The contract (R2, Ryan): no SHA -> NO line at all. A date alone is not a stamp — the clock always
+ * answers, so a date-only line would show on every build that cannot read git. A valid BUILD_SHA override
+ * still draws (a source export with no .git). The resolver never throws, dead clock included.
+ * Controls: mutants of the section AND of buildInfo must fail the SAME checks with their own messages —
+ * the checks are not vacuous.
  */
 
 const test = require('node:test');
@@ -61,11 +64,24 @@ test('t603: values that do not look like a sha / a date are dropped, not display
   assert.equal(cleanBuildInfo('', '2026-09-20T13:30:00Z').date, '2026-09-20');
 });
 
-test('t603: the stamp is "sha · date", one part alone when only one is known, empty when neither', () => {
+test('t603: the stamp is "sha · date", or the sha alone; a date alone is NOT a stamp; nothing known is empty', () => {
   assert.equal(formatBuildStamp({ sha: 'aa36ac9', date: '2026-09-20' }), 'aa36ac9 · 2026-09-20');
   assert.equal(formatBuildStamp({ sha: 'aa36ac9', date: '' }), 'aa36ac9');
-  assert.equal(formatBuildStamp({ sha: '', date: '2026-09-20' }), '2026-09-20');
+  assert.equal(formatBuildStamp({ sha: '', date: '2026-09-20' }), '');
   assert.equal(formatBuildStamp({ sha: '', date: '' }), '');
+});
+
+test('t603: a dead clock never throws out of the resolver, and the sha survives it', () => {
+  for (const [name, now] of [['invalid Date', () => new Date(NaN)], ['throwing clock', () => { throw new Error('no clock'); }]]) {
+    assert.deepEqual(resolveBuildInfo({ env: {}, gitShortSha: () => 'aa36ac9', now }), { sha: 'aa36ac9', date: '' }, name);
+  }
+  // Positive control: a valid BUILD_DATE never asks the clock, so a dead one cannot touch it.
+  assert.deepEqual(
+    resolveBuildInfo({ env: { BUILD_DATE: '2025-01-02' }, gitShortSha: () => 'aa36ac9', now: () => { throw new Error('unused'); } }),
+    { sha: 'aa36ac9', date: '2025-01-02' }
+  );
+  // Everything dead at once still resolves, to nothing.
+  assert.deepEqual(resolveBuildInfo({ env: {}, gitShortSha: noGit, now: () => new Date(NaN) }), { sha: '', date: '' });
 });
 
 // ── 2. the build injects it, from the real repo ────────────────────────────────────────────────
@@ -110,7 +126,19 @@ const STUBS = {
 globalThis.window = globalThis.window || {};
 globalThis.window.cth = { platform: 'linux', arch: 'x64' };
 
-function loadSection(mutate) {
+/** buildInfo.ts transpiled from (optionally mutated) source, for the controls that break the shared half. */
+function loadBuildInfo(mutate) {
+  const file = path.resolve(root, 'src/shared/buildInfo.ts');
+  const src = mutate ? mutate(fs.readFileSync(file, 'utf8')) : fs.readFileSync(file, 'utf8');
+  const out = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }, fileName: file
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', out.outputText)(mod, mod.exports);
+  return mod.exports;
+}
+
+function loadSection(mutate, mutateBuildInfo) {
   const file = path.resolve(root, SECTION);
   let src = fs.readFileSync(file, 'utf8');
   if (mutate) src = mutate(src);
@@ -124,7 +152,7 @@ function loadSection(mutate) {
     if (request === '@shared/updateState') return loadTs('src/shared/updateState.ts');
     if (request === '@shared/releaseNotes') return loadTs('src/shared/releaseNotes.ts');
     if (request === '@shared/fork') return loadTs('src/shared/fork.ts');
-    if (request === '@shared/buildInfo') return loadTs('src/shared/buildInfo.ts');
+    if (request === '@shared/buildInfo') return mutateBuildInfo ? loadBuildInfo(mutateBuildInfo) : loadTs('src/shared/buildInfo.ts');
     return require(request);
   };
   new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, localRequire);
@@ -169,9 +197,36 @@ test('t603: junk defines draw no stamp line', () => {
   assertNoStamp(render(Section, { sha: 'fatal: not a git repository', date: 'today' }));
 });
 
-test('t603: one known part is drawn alone', () => {
+test('t603: a sha alone is drawn alone; a date alone draws NOTHING', () => {
   assert.match(render(Section, { sha: 'aa36ac9', date: '' }), /Build aa36ac9</);
-  assert.match(render(Section, { sha: '', date: '2026-09-20' }), /Build 2026-09-20</);
+  assertNoStamp(render(Section, { sha: '', date: '2026-09-20' }));
+});
+
+// The composed path Ryan asked for: the REAL resolver's output is what the bundler would define, fed to the
+// REAL component. (Tests of the halves passed while the whole drew a date-only line.)
+const resolvedRender = (sources, Sec = Section) => render(Sec, resolveBuildInfo(sources));
+const NO_GIT = { env: {}, gitShortSha: noGit, now: fixedNow };
+
+/** No SHA from any source -> no line, whatever the clock says. */
+function assertNoGitDrawsNothing(html) {
+  assert.ok(!html.includes('build-stamp'), 'a build with no sha draws no stamp line, not a date-only one');
+}
+
+test('t603: no git and no BUILD_SHA -> NO line at all (resolver -> component), the version still shows', () => {
+  const html = resolvedRender(NO_GIT);
+  assertNoGitDrawsNothing(html);
+  assert.ok(html.includes('On v9.8.7-t603'));
+});
+
+test('t603: no git but a valid BUILD_SHA override (a source export) -> the line IS drawn', () => {
+  assert.match(
+    resolvedRender({ ...NO_GIT, env: { BUILD_SHA: 'abcdef1' } }),
+    /data-testid="build-stamp"[^>]*>Build abcdef1 · 2026-09-20</
+  );
+});
+
+test('t603: a valid sha with a dead clock still draws, sha alone', () => {
+  assert.match(resolvedRender({ env: {}, gitShortSha: () => 'aa36ac9', now: () => new Date(NaN) }), /Build aa36ac9</);
 });
 
 // ── controls: the render check must fail on the mutants it exists to catch ─────────────────────
@@ -196,4 +251,22 @@ test('t603 control: a section that draws the line even with nothing known fails 
 test('t603 control: a section that shows the defines unvalidated fails the junk check', () => {
   const Mut = loadSection((s) => replaceOnce(s, 'formatBuildStamp(cleanBuildInfo(', 'formatBuildStamp(((a, b) => ({ sha: a, date: b }))('));
   failsWith(() => assertNoStamp(render(Mut, { sha: 'fatal: not a git repository', date: 'today' })), 'no build stamp line is drawn');
+});
+
+test('t603 control: a formatter that accepts a date alone fails the no-git check with its own message', () => {
+  const Mut = loadSection(null, (b) => replaceOnce(b, "  if (!info.sha) return '';\n", ''));
+  failsWith(() => assertNoGitDrawsNothing(resolvedRender(NO_GIT, Mut)), 'draws no stamp line, not a date-only one');
+});
+
+test('t603 control: a resolver whose clock is unguarded fails the dead-clock check with its own message', () => {
+  const guarded = "try { return now().toISOString().slice(0, 10); } catch { return ''; }";
+  const Mut = loadBuildInfo((b) => replaceOnce(b, guarded, 'return now().toISOString().slice(0, 10);'));
+  const deadClock = () => {
+    try { Mut.resolveBuildInfo({ env: {}, gitShortSha: () => 'aa36ac9', now: () => new Date(NaN) }); }
+    catch { assert.fail('the resolver must not throw when the clock fails'); }
+  };
+  failsWith(deadClock, 'the resolver must not throw when the clock fails');
+  // and the real one passes the very same probe
+  const RealDead = () => resolveBuildInfo({ env: {}, gitShortSha: () => 'aa36ac9', now: () => new Date(NaN) });
+  assert.doesNotThrow(RealDead);
 });
