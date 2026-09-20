@@ -18,7 +18,8 @@ import { useAppSkin } from '@/design/skin';
 import { inferAgentProvider } from '@shared/agentProvider';
 import { skillHolders, skillKey } from '@shared/skillHolders';
 import { OFFICIAL_SKILLS, DOCUMENT_SKILLS } from '@shared/officialSkills';
-import type { LocalSkill, CatalogSkill, OnDemandAppView } from '../../../preload';
+import type { LocalSkill, CatalogSkill } from '../../../preload';
+import type { OnDemandAppView } from '../../../preload';
 
 /** Binary units, the same reading the catalog's diskBytes uses and the same the disk reports, so "30 GB" on
  *  screen is the "30GB" upstream wrote rather than a figure 7% away from it. */

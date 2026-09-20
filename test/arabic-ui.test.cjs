@@ -521,6 +521,9 @@ test('no Arabic string is left as its English source', () => {
     'skillsTab.shadowsBundled', 'skillsTab.localUnreviewed', 'skillsTab.officialShelf',
     'skillsTab.officialShelfHint', 'skillsTab.pinned', 'skillsTab.officialBadge',
     'skillsTab.documentSkills', 'skillsTab.documentSkillsHint', 'skillsTab.notBundled',
+    'skillsTab.onDemandApps', 'skillsTab.onDemandAppsHint', 'skillsTab.needsDisk', 'skillsTab.youHaveFree',
+    'skillsTab.notEnoughSpace', 'skillsTab.spaceUnknown', 'skillsTab.requiresLabel', 'skillsTab.sizeSource',
+    'skillsTab.installedByYou', // t-762 B6: awaiting a human translator, like the rest of this shelf
     'skillsTab.communityCatalog'
   ]);
   const e = pathsOf(en), a = pathsOf(ar);

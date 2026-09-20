@@ -45,6 +45,16 @@ const T616_IMPORT = "import { OFFICIAL_SKILLS, DOCUMENT_SKILLS } from '@shared/o
 // PROVIDER_LABEL and Chip() — outside the JSX region below, stripped separately.
 const T616_MAPS_START = '\n/** t-616: each official/document skill\'s one-line description in the UI';
 const T616_MAPS_END = '\nfunction Chip({ text, tone = \'quiet\' }: { text: string; tone?: \'quiet\' | \'accent\' }) {';
+// t-762 B6 (Oscar): the on-demand app block — the cost of an app this product pins but never installs, shown
+// before the person goes and gets it. Three separate insertions, so three separate cuts; the base file this test
+// reconstructs is untouched by all of them.
+const T762B6_IMPORT = "import type { OnDemandAppView } from '../../../preload';\n";
+const T762B6_FN_START = "\n/** Binary units, the same reading the catalog's diskBytes uses";
+const T762B6_FN_END = "\ntype Mode = 'installed' | 'browse';";
+const T762B6_STATE_START = "  // t-762 B6: apps this product pins but never installs.";
+const T762B6_STATE_END = "  const [catalogMeta, setCatalogMeta] =";
+const T762B6_BLOCK_START = "            {/* t-762 B6: what an app we PIN but never install costs";
+const T762B6_BLOCK_END = "            <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>\n              {t('skillsTab.communityCatalog')}";
 const T616_START = '            {/* t-616a: "Local / custom" — read-only surfacing of what the Installed';
 const T616_END = "            <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>\n              {totalMatching > shownCatalog.length";
 
@@ -68,6 +78,11 @@ function cutExact(s, start, end) {
 function strip(s) {
   assert.ok(s.includes(IMPORTS), 'imports block');
   let out = s.replace(IMPORTS, '');
+  assert.ok(out.includes(T762B6_IMPORT), 't-762 B6 import');
+  out = out.replace(T762B6_IMPORT, '');
+  out = cutExact(out, T762B6_FN_START, T762B6_FN_END);
+  out = cutExact(out, T762B6_STATE_START, T762B6_STATE_END);
+  out = cutExact(out, T762B6_BLOCK_START, T762B6_BLOCK_END);
   assert.ok(out.includes(T616_IMPORT), 't-616 import');
   out = out.replace(T616_IMPORT, '');
   out = cutExact(out, T616_MAPS_START, T616_MAPS_END);
