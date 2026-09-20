@@ -4,18 +4,18 @@ import type { Plugin } from 'vite';
 import { voiceSdkChunkIntruders } from './src/shared/voiceSdkChunk';
 import { resolve, dirname } from 'node:path';
 import { readFileSync, copyFileSync, mkdirSync, statSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { resolveBuildInfo } from './src/shared/buildInfo';
+import { checkoutShortSha } from './scripts/checkoutSha';
 
 // Single source of truth for the displayed app version: package.json.
 const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8'));
 // t-603: which build exactly. The short git sha and the build date are fixed here, at build time, next
 // to the version; Settings shows them (src/shared/buildInfo.ts). BUILD_SHA / BUILD_DATE override, for a
-// build made from a source export with no .git.
+// build made from a source export with no .git — release builds do exactly that (hive/release/go600.sh exports
+// BUILD_SHA=<the archived commit>). git is trusted only if it resolves THIS directory, never a parent repo.
 const build = resolveBuildInfo({
   env: process.env,
-  gitShortSha: () =>
-    execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: __dirname, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(),
+  gitShortSha: () => checkoutShortSha(__dirname),
   now: () => new Date()
 });
 const define = {

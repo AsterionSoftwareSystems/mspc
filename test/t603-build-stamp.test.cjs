@@ -10,6 +10,10 @@
  *      target that already gets __APP_VERSION__, computed from the real repo, no runtime git.
  *   3. UpdatesSection — RENDERED for real (react-dom/server), not read: the stamp line is drawn with the
  *      values, and NOT drawn when the build knows nothing (no bundler define, or junk).
+ * R3 (Oscar's gate catch): git WALKS UP. A release build is a `git archive | tar` export with no .git, sitting
+ * inside another checkout — a bare `git rev-parse` there answered for THAT repo and stamped the release with a
+ * sha this app does not have. The tests below build that exact layout with real git, not a stub that throws
+ * (a throwing stub is what hid it): a parent repo, a no-.git kit inside it.
  * The contract (R2, Ryan): no SHA -> NO line at all. A date alone is not a stamp — the clock always
  * answers, so a date-only line would show on every build that cannot read git. A valid BUILD_SHA override
  * still draws (a source export with no .git). The resolver never throws, dead clock included.
@@ -21,6 +25,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const ts = require('typescript');
 const React = require('react');
@@ -31,6 +36,7 @@ const root = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const SECTION = 'src/renderer/src/components/UpdatesSection.tsx';
 const { cleanBuildInfo, formatBuildStamp, resolveBuildInfo } = loadTs('src/shared/buildInfo.ts');
+const { checkoutShortSha } = loadTs('scripts/checkoutSha.ts');
 
 // ── 1. the pure half ───────────────────────────────────────────────────────────────────────────
 const fixedNow = () => new Date('2026-09-20T13:30:00Z');
@@ -93,18 +99,88 @@ test('t603: electron.vite.config.ts injects __BUILD_SHA__ and __BUILD_DATE__ int
   // object would let the renderer show a build the main process does not know.
   assert.match(cfg, /const defineMain = \{\s*\.\.\.define,/);
   assert.equal((cfg.match(/^\s*define(?:,|: defineMain,)/gm) || []).length, 3, 'main, preload and renderer each set define');
-  assert.match(cfg, /resolveBuildInfo\(\{[\s\S]*?git['"], \['rev-parse', '--short=7', 'HEAD'\]/);
+  // git is asked through checkoutShortSha(__dirname), which refuses a repo that is not THIS directory —
+  // never a bare `git rev-parse` (which walks up into a parent checkout).
+  assert.match(cfg, /resolveBuildInfo\(\{[\s\S]*?gitShortSha:\s*\(\)\s*=>\s*checkoutShortSha\(__dirname\)/);
+  assert.ok(!/execFileSync|child_process/.test(cfg), 'the config itself runs no git');
 });
 
 test('t603: resolved against THIS repo, git gives the real short sha of HEAD', () => {
   const head = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const got = resolveBuildInfo({
-    env: {},
-    gitShortSha: () => execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
-    now: () => new Date()
-  });
+  const got = resolveBuildInfo({ env: {}, gitShortSha: () => checkoutShortSha(root), now: () => new Date() });
   assert.equal(got.sha, head);
   assert.match(got.date, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+// ── R3: the real layout — a no-.git export INSIDE another checkout ─────────────────────────────
+const gitIn = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t603', '-c', 'user.email=t603@example.invalid',
+  '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const short = (cwd) => gitIn(cwd, 'rev-parse', '--short=7', 'HEAD');
+
+/** parent/ is a repo with a commit; parent/kit/ is a plain directory — what `git archive | tar -x` leaves. */
+function layout() {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 't603-parent-'));
+  gitIn(parent, 'init', '-q');
+  fs.writeFileSync(path.join(parent, 'other-project.txt'), 'a different repo\n');
+  gitIn(parent, 'add', '.');
+  gitIn(parent, 'commit', '-q', '-m', 'the OTHER repo');
+  const kit = path.join(parent, 'kit');
+  fs.mkdirSync(kit);
+  fs.writeFileSync(path.join(kit, 'package.json'), '{}\n');
+  return { parent, kit, parentSha: short(parent), cleanup: () => fs.rmSync(parent, { recursive: true, force: true }) };
+}
+
+/** What a build inside `kit` may put on the stamp. Fails unless it is NOT the parent repo's sha. */
+function assertNoForeignSha(build, parentSha) {
+  assert.notEqual(build.sha, parentSha, 'a no-.git export must not be stamped with the sha of the repo above it');
+}
+
+test('t603 R3: the layout is real — a bare `git rev-parse` inside the no-.git kit DOES answer for the parent repo', () => {
+  const L = layout();
+  try {
+    assert.equal(short(L.kit), L.parentSha, 'the premise: git walks up and hands back the parent sha');
+  } finally { L.cleanup(); }
+});
+
+test('t603 R3: checkoutShortSha refuses the parent repo — the build has no sha, and the section draws no line', () => {
+  const L = layout();
+  try {
+    assert.throws(() => checkoutShortSha(L.kit), /git answers for/);
+    const build = resolveBuildInfo({ env: {}, gitShortSha: () => checkoutShortSha(L.kit), now: fixedNow });
+    assertNoForeignSha(build, L.parentSha);
+    assert.deepEqual(build, { sha: '', date: '2026-09-20' });
+    assertNoGitDrawsNothing(render(Section, build));
+  } finally { L.cleanup(); }
+});
+
+test('t603 R3: the same no-.git kit with BUILD_SHA (what go600.sh exports) is stamped with THAT sha, not the parent\'s', () => {
+  const L = layout();
+  try {
+    const build = resolveBuildInfo({ env: { BUILD_SHA: 'c3f9a7d' }, gitShortSha: () => checkoutShortSha(L.kit), now: fixedNow });
+    assertNoForeignSha(build, L.parentSha);
+    assert.equal(build.sha, 'c3f9a7d');
+    assert.match(render(Section, build), /data-testid="build-stamp"[^>]*>Build c3f9a7d · 2026-09-20</);
+  } finally { L.cleanup(); }
+});
+
+test('t603 R3: a kit that IS its own checkout is stamped with its own sha (the guard does not break a normal build)', () => {
+  const L = layout();
+  try {
+    gitIn(L.kit, 'init', '-q');
+    gitIn(L.kit, 'add', '.');
+    gitIn(L.kit, 'commit', '-q', '-m', 'the kit itself');
+    assert.equal(checkoutShortSha(L.kit), short(L.kit));
+    assert.notEqual(checkoutShortSha(L.kit), L.parentSha);
+  } finally { L.cleanup(); }
+});
+
+test('t603 R3: a linked worktree is its own top level and still resolves (how every agent here builds)', () => {
+  const L = layout();
+  try {
+    const wt = path.join(L.parent, 'wt');
+    gitIn(L.parent, 'worktree', 'add', '-q', '-b', 'wt-branch', wt);
+    assert.equal(checkoutShortSha(wt), L.parentSha);
+  } finally { L.cleanup(); }
 });
 
 test('t603: every locale carries updatesSection.build and it interpolates the stamp', () => {
@@ -269,4 +345,24 @@ test('t603 control: a resolver whose clock is unguarded fails the dead-clock che
   // and the real one passes the very same probe
   const RealDead = () => resolveBuildInfo({ env: {}, gitShortSha: () => 'aa36ac9', now: () => new Date(NaN) });
   assert.doesNotThrow(RealDead);
+});
+
+/** scripts/checkoutSha.ts transpiled from mutated source (it needs real node builtins, so plain require). */
+function loadCheckoutSha(mutate) {
+  const file = path.resolve(root, 'scripts/checkoutSha.ts');
+  const out = ts.transpileModule(mutate(fs.readFileSync(file, 'utf8')), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }, fileName: file
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, require);
+  return mod.exports;
+}
+
+test('t603 R3 control: a checkoutSha that trusts whatever git answers stamps the parent repo\'s sha and fails the foreign-sha check', () => {
+  const Mut = loadCheckoutSha((src) => replaceOnce(src, 'if (realpathSync(resolve(top)) !== realpathSync(resolve(dir))) {', 'if (false) {'));
+  const L = layout();
+  try {
+    const build = resolveBuildInfo({ env: {}, gitShortSha: () => Mut.checkoutShortSha(L.kit), now: fixedNow });
+    failsWith(() => assertNoForeignSha(build, L.parentSha), 'must not be stamped with the sha of the repo above it');
+  } finally { L.cleanup(); }
 });
