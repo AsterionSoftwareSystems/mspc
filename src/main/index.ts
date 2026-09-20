@@ -4828,10 +4828,16 @@ function finalizeAndPinIfReady(team_id: string): void {
   const pending = teamPairing.getPending(team_id);
   const staticPeers = readConfig().teams?.staticPeers ?? [];
   const learned: 'discovery' | 'static' = pending && staticPeers.some((p) => p.host === pending.host && p.port === pending.port) ? 'static' : 'discovery';
-  const trusted = teamPairing.finalizeTrust(team_id, learned);
+  // t-765 R1/MED: persist FIRST, then consume the pending row and announce. `team-paired` used to
+  // be logged on the strength of a pinPeer() that could refuse silently, so the operator was told a
+  // pairing had completed while teams.json held nothing of it. A refusal is now visible and, because
+  // the pending row survives it, the next confirm re-runs this and completes the pairing for real.
+  const link = teamLink;
+  const trusted = teamPairing.finalizeTrust(team_id, learned, (record) => link.pinPeer(record));
   if (trusted) {
-    teamLink.pinPeer(trusted);
     hive.appendLog({ kind: 'team-paired', team_id, team_name: trusted.team_name ?? null });
+  } else if (teamPairing.readyToTrust(team_id)) {
+    hive.appendLog({ kind: 'team-pair-persist-failed', team_id });
   }
 }
 

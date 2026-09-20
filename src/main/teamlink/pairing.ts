@@ -165,7 +165,7 @@ export class PairingState {
   /** Builds the TeamRecord to pin (the caller writes it to teams.json) and clears the pending
    *  entry — pairing is a one-time ritual, not an ongoing state once it succeeds. Returns null
    *  if `readyToTrust` isn't true yet; never partially pins. */
-  finalizeTrust(team_id: string, learned: 'discovery' | 'static'): TeamRecord | null {
+  finalizeTrust(team_id: string, learned: 'discovery' | 'static', persist?: (record: TeamRecord) => boolean): TeamRecord | null {
     if (!this.readyToTrust(team_id)) return null;
     const row = this.pending.get(team_id)!;
     const record = row.peerRecord!;
@@ -185,6 +185,12 @@ export class PairingState {
       pairedAt: Date.now(),
       last_seen: Date.now()
     };
+    // t-765 R1/MED (Ryan): the pending row is the ONLY way back to this pairing — the peer's
+    // disclosure and our confirm both live in it. Deleting it before the record is actually on disk
+    // means a refused write (an unreadable teams.json) ends as "paired" with nothing stored and
+    // nothing to retry from, which is worse than the failure it came from. Consume it only on a
+    // persist that says it succeeded; a refusal leaves the pairing exactly where it was, resumable.
+    if (persist && !persist(trusted)) return null;
     this.pending.delete(team_id);
     return trusted;
   }

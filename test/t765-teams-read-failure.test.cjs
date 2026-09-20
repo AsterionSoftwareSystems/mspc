@@ -158,6 +158,138 @@ test('t-765: renaming the codename refuses during the fault — a name is not wo
 });
 
 // ---------------------------------------------------------------------------------------------
+// R1 (Ryan): two reads of a file that changed underneath
+// ---------------------------------------------------------------------------------------------
+
+/** Fail only the FIRST read of teams.json, then let every later one through. This is the shape
+ *  Ryan found: neither call breaks its own rule, and the damage happens BETWEEN them. */
+function failFirstTeamsRead(t) {
+  const real = fs.readFileSync;
+  let failed = false;
+  fs.readFileSync = function (file, ...rest) {
+    if (!failed && typeof file === 'string' && file.endsWith('teams.json')) {
+      failed = true;
+      const e = new Error('EIO: injected by t-765'); e.code = 'EIO'; throw e;
+    }
+    return real.call(this, file, ...rest);
+  };
+  t.after(() => { fs.readFileSync = real; });
+  return real;
+}
+
+test('t-765 R1/HIGH: a rename with the fault on the FIRST read only never persists the provisional id', (t) => {
+  const dirs = tmpDirs(t);
+  const { self, p } = seedPairedStore(dirs);
+  const link = makeLink(dirs);            // fresh instance: ensureSelf() will read, and that read fails
+  const readReal = failFirstTeamsRead(t);
+
+  link.renameCodename('Brand New Name');  // ensureSelf -> provisional; patchSelf's own read -> ok
+
+  const onDisk = JSON.parse(readReal(p, 'utf8'));
+  assert.equal(onDisk.self.team_id, self.team_id, 'the stored identity is still the stored identity');
+  assert.deepEqual(Object.keys(onDisk.peers).sort(), ['team-a', 'team-b'], 'and the peers are untouched');
+});
+
+test('t-765 R1/HIGH: and the refusal is not permanent — the next rename applies to the STORED record', (t) => {
+  // The fix must not be "refuse for ever" either. Once the fault is gone the rename lands, and it
+  // lands on the identity that was on disk all along — not on the provisional one minted during it.
+  const dirs = tmpDirs(t);
+  const { self, p } = seedPairedStore(dirs);
+  const link = makeLink(dirs);
+  const readReal = failFirstTeamsRead(t);
+
+  link.renameCodename('Refused While Faulted');
+  assert.notEqual(JSON.parse(readReal(p, 'utf8')).self.codename, 'Refused While Faulted', 'refused during the fault');
+
+  link.renameCodename('Applied After');
+  const onDisk = JSON.parse(readReal(p, 'utf8'));
+  assert.equal(onDisk.self.codename, 'Applied After', 'the rename works again once the store is readable');
+  assert.equal(onDisk.self.team_id, self.team_id, 'applied to the STORED identity');
+  assert.equal(onDisk.self.fingerprint, self.fingerprint);
+  assert.deepEqual(Object.keys(onDisk.peers).sort(), ['team-a', 'team-b'], 'and the peers came through it');
+});
+
+test('t-765 R1/HIGH: a rename applies to the record ON DISK NOW, not to one this instance cached earlier', (t) => {
+  // The general form of Ryan's finding, and the one that survives without any injected fault: the
+  // patch must be built from the read that is about to be written back, not from whatever this
+  // instance happened to cache. Here the store changes under us between the two — a restart of the
+  // app, a restored backup, another writer — and patching the cached record silently reverts it.
+  const dirs = tmpDirs(t);
+  const { p } = seedPairedStore(dirs);
+  const link = makeLink(dirs);
+  link.ensureSelf();                       // caches the identity as it is right now
+
+  const onDisk = JSON.parse(fs.readFileSync(p, 'utf8'));
+  const replaced = { ...onDisk, self: { ...onDisk.self, team_id: 'identity-written-by-someone-else' } };
+  fs.writeFileSync(p, JSON.stringify(replaced, null, 2) + '\n', 'utf8');
+
+  link.renameCodename('Applied To The New One');
+
+  const after = JSON.parse(fs.readFileSync(p, 'utf8'));
+  assert.equal(after.self.team_id, 'identity-written-by-someone-else', 'the rename did not revert the identity');
+  assert.equal(after.self.codename, 'Applied To The New One', 'and it did apply');
+  assert.deepEqual(Object.keys(after.peers).sort(), ['team-a', 'team-b']);
+});
+
+test('t-765 R1/HIGH: the provisional identity cannot reach disk by ANY route', (t) => {
+  const dirs = tmpDirs(t);
+  const { self, p } = seedPairedStore(dirs);
+  const link = makeLink(dirs);
+  const readReal = failFirstTeamsRead(t);
+
+  const provisional = link.ensureSelf();          // the fault is consumed here
+  assert.notEqual(provisional.team_id, self.team_id, 'we really are holding the provisional record');
+  // Every write path, now that reads succeed again. None of them may carry the provisional self.
+  link.renameCodename('One');
+  link.renameTeam('Two');
+  link.pinPeer(peerRecord('team-c', 'Scranton'));
+
+  const onDisk = JSON.parse(readReal(p, 'utf8'));
+  assert.notEqual(onDisk.self.team_id, provisional.team_id, 'the provisional id never landed');
+  assert.equal(onDisk.self.team_id, self.team_id, 'and the stored one is intact');
+});
+
+test('t-765 R1/MED: pinPeer REPORTS a refusal instead of returning void', (t) => {
+  const dirs = tmpDirs(t);
+  seedPairedStore(dirs);
+  const link = makeLink(dirs);
+  link.ensureSelf();                      // cache the real self, so only the pin read faults
+  failTeamsRead(t, 'EIO');
+  assert.equal(link.pinPeer(peerRecord('team-c', 'Scranton')), false, 'a refusal is visible to the caller');
+});
+
+test('t-765 R1/MED: a pin that succeeds still reports true (the fix is not "always false")', (t) => {
+  const dirs = tmpDirs(t);
+  seedPairedStore(dirs);
+  const link = makeLink(dirs);
+  assert.equal(link.pinPeer(peerRecord('team-c', 'Scranton')), true);
+});
+
+test('t-765 R1/MED: a refused persist leaves the pairing RESUMABLE — pending is not consumed', (t) => {
+  // finalizeTrust used to delete the pending row and hand back a record the caller then failed to
+  // store: paired according to the log, absent from disk, and no way back without re-pairing.
+  const PAIRING = loadTs('src/main/teamlink/pairing.ts');
+  const state = new PAIRING.PairingState();
+  const confirm = {
+    kind: 'confirm', team_id: 'team-a', team_name: 'Scranton', host_name: 'Inspiron',
+    mspc_version: '0.4.653', team_protocol: 1, capabilities: [], role: 'normal',
+    pubkey: 'PUB-A', fingerprint: 'fp-a', port: 53318, sig: 'sig-confirm-a'
+  };
+  state.recordHandshake({ team_id: 'team-a', pubkey: 'PUB-A', fingerprint: 'fp-a', sig: 'sig-a' }, '192.168.1.10', 53318);
+  state.confirmLocally('team-a');
+  state.recordPeerConfirm(confirm);
+  assert.equal(state.readyToTrust('team-a'), true, 'fixture: both halves are in');
+
+  const refused = state.finalizeTrust('team-a', 'discovery', () => false);
+  assert.equal(refused, null, 'a refused persist is not a completed pairing');
+  assert.equal(state.readyToTrust('team-a'), true, 'and the pending row is still there to retry from');
+
+  const ok = state.finalizeTrust('team-a', 'discovery', () => true);
+  assert.equal(ok.team_id, 'team-a', 'the retry completes it');
+  assert.equal(state.readyToTrust('team-a'), false, 'and only THEN is the pending row consumed');
+});
+
+// ---------------------------------------------------------------------------------------------
 // The four states, kept apart — including the ones that MUST still mint
 // ---------------------------------------------------------------------------------------------
 

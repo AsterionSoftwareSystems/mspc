@@ -12,7 +12,7 @@
 import { generateKeyPairSync, createHash, sign as cryptoSign, verify as cryptoVerify, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { readTeamsStore, readTeamsStoreResult, writeTeamsStore, type TeamRecord } from './store';
+import { readTeamsStore, readTeamsStoreResult, writeTeamsStore, type TeamRecord, type TeamsStore } from './store';
 import { effectiveCodename } from './naming';
 
 /** `v` in the announce/pairing schema (D4/D6) — bumps only on a breaking wire change. */
@@ -100,7 +100,7 @@ export class TeamLink {
     if (!store || !peer) return false;
     peer.shareCapabilities = permissions.shareCapabilities;
     peer.shareResources = permissions.shareResources;
-    writeTeamsStore(root, store);
+    this.persist(root, store);
     return true;
   }
 
@@ -113,7 +113,7 @@ export class TeamLink {
     const peer = store?.peers[teamId];
     if (!store || !peer) return false;
     peer.orchestrationConsent = consent;
-    writeTeamsStore(root, store);
+    this.persist(root, store);
     return true;
   }
 
@@ -134,7 +134,7 @@ export class TeamLink {
         || !verifyCanonical(peer.pubkey, canonical, proof.sig)) return false;
     }
     store.self = { ...store.self, role };
-    writeTeamsStore(root, store);
+    if (!this.persist(root, store)) return false;
     this.cachedSelf = store.self;
     return true;
   }
@@ -147,7 +147,7 @@ export class TeamLink {
     if (!store || !peer || confirmation.role !== 'orchestrator' || confirmation.target_team_id !== store.self.team_id
       || !verifyCanonical(peer.pubkey, roleConfirmationCanonical(teamId, confirmation.target_team_id, confirmation.role), confirmation.sig)) return false;
     peer.roleConfirmation = { ...confirmation };
-    writeTeamsStore(root, store);
+    this.persist(root, store);
     return true;
   }
 
@@ -187,7 +187,7 @@ export class TeamLink {
       // while preserving the stable key/team_id and every operator-owned permission.
       const refreshed = { ...existing.self, host_name: this.deps.hostName,
         mspc_version: this.deps.mspcVersion, capabilities: [...this.deps.capabilities] };
-      if (JSON.stringify(refreshed) !== JSON.stringify(existing.self)) writeTeamsStore(root!, { ...existing, self: refreshed });
+      if (JSON.stringify(refreshed) !== JSON.stringify(existing.self)) this.persist(root!, { ...existing, self: refreshed });
       this.cachedSelf = refreshed;
       return refreshed;
     }
@@ -206,7 +206,7 @@ export class TeamLink {
     };
     // `absent` (nothing was ever there) or `corrupt` (the bytes are safe in an aside and the path
     // is free): both are legitimately empty, so an empty peer map is the truth, not a wipe.
-    if (root) writeTeamsStore(root, { self, peers: existing?.peers ?? {} });
+    if (root) this.persist(root, { self, peers: existing?.peers ?? {} });
     this.cachedSelf = self;
     return self;
   }
@@ -273,19 +273,22 @@ export class TeamLink {
 
   /** t-651: pairing.ts's finalizeTrust() is the ONLY caller — this method itself decides nothing
    *  about trust, it only persists a decision already made (D5's both-screens confirm). */
-  pinPeer(record: TeamRecord): void {
+  pinPeer(record: TeamRecord): boolean {
     const root = this.deps.hiveRoot();
-    if (!root) return;
+    if (!root) return false;
     const read = readTeamsStoreResult(root);
     // t-765: pinning a NEW peer must never be the act that forgets the old ones. On `unreadable`
     // the existing peer map is out of reach, so writing `{ [new]: record }` would drop every other
     // pairing — one EIO at the wrong moment and the operator re-pairs the whole team.
     if (read.state === 'unreadable') {
       console.error('[teamlink] teams.json unreadable: refusing to pin a peer over a store we cannot see.');
-      return;
+      return false;
     }
+    // t-765 R1/MED (Ryan): the caller consumes a pending pairing and logs `team-paired` on the
+    // strength of this call, so a refusal that returns void reads as success — the pairing is
+    // announced, the pending row is gone, and nothing is on disk. It now reports what happened.
     const store = read.state === 'ok' ? read.store : { self: this.ensureSelf(), peers: {} };
-    writeTeamsStore(root, { ...store, peers: { ...store.peers, [record.team_id]: record } });
+    return this.persist(root, { ...store, peers: { ...store.peers, [record.team_id]: record } });
   }
 
   /** Revocation (D5): "unpair = delete the record." Queues are Phase 2+ and don't exist yet, so
@@ -296,25 +299,48 @@ export class TeamLink {
     const store = readTeamsStore(root);
     if (!store) return;
     const { [team_id]: _drop, ...rest } = store.peers;
-    writeTeamsStore(root, { ...store, peers: rest });
+    this.persist(root, { ...store, peers: rest });
+  }
+
+  /** t-765 R1/HIGH (Ryan): the provisional identity must never reach disk, by ANY path.
+   *
+   *  Refusing at each call site was not enough, and the hole he found proves why: renameCodename on
+   *  a fresh instance, with the fault on the FIRST read only, asked ensureSelf() (→ provisional) and
+   *  then did its own read (→ ok). Neither call broke its own rule, and between them the provisional
+   *  team_id was written straight over the real one. Two reads of a file that changed underneath are
+   *  a race, not a mistake, so the guard belongs where the bytes leave: nothing whose `self` is the
+   *  provisional record is written, whatever route asked for it. */
+  private persist(root: string, store: TeamsStore): boolean {
+    if (this.degraded && store.self?.team_id === this.degraded.team_id) {
+      console.error('[teamlink] refusing to persist the provisional identity minted while teams.json was unreadable.');
+      return false;
+    }
+    writeTeamsStore(root, store);
+    return true;
   }
 
   private patchSelf(patch: (self: TeamRecord) => TeamRecord): TeamRecord {
     const root = this.deps.hiveRoot();
-    const self = this.ensureSelf();
-    const updated = patch(self);
-    if (root) {
-      const read = readTeamsStoreResult(root);
-      // t-765: a rename is not worth the peer list. On `unreadable` the patch is refused outright
-      // — writing `{ self: updated, peers: {} }` would trade a codename for every pairing, and
-      // caching it would make a later successful read look like it had been applied.
-      if (read.state === 'unreadable') {
-        console.error('[teamlink] teams.json unreadable: refusing to rewrite self over a store we cannot see.');
-        return self;
-      }
-      const store = read.state === 'ok' ? read.store : { self: updated, peers: {} };
-      writeTeamsStore(root, { ...store, self: updated });
+    if (!root) {
+      // Nothing persists without a root (ensureSelf's own contract), so the patch is in-memory only.
+      const updated = patch(this.ensureSelf());
+      this.cachedSelf = updated;
+      return updated;
     }
+    const read = readTeamsStoreResult(root);
+    // t-765: a rename is not worth the peer list. On `unreadable` the patch is refused outright —
+    // writing `{ self: updated, peers: {} }` would trade a codename for every pairing, and caching
+    // it would make a later successful read look like it had been applied.
+    if (read.state === 'unreadable') {
+      console.error('[teamlink] teams.json unreadable: refusing to rewrite self over a store we cannot see.');
+      return this.ensureSelf();
+    }
+    // R1/HIGH: patch the self we just READ, not whatever ensureSelf() happened to return earlier.
+    // The stored record is the identity; ensureSelf is only consulted where there is none to read.
+    const base = read.state === 'ok' ? read.store.self : this.ensureSelf();
+    const updated = patch(base);
+    const store = read.state === 'ok' ? read.store : { self: updated, peers: {} };
+    if (!this.persist(root, { ...store, self: updated })) return base;
     this.cachedSelf = updated; // keep the cache in step, or the next ensureSelf() would revert it
     return updated;
   }
