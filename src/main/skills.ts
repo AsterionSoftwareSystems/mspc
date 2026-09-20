@@ -966,6 +966,42 @@ export function humanBytes(n: number): string {
   return `${s} ${u[i]}`;
 }
 
+/** t-762 B6: one on-demand app as the UI needs it — what it costs, where that figure comes from, and whether
+ *  this machine has the room. Pure, so the interesting states (short, unknown) are testable without a full disk. */
+export interface OnDemandAppView {
+  id: string;
+  title: string;
+  oneLiner: string;
+  license: string;
+  licenseNote?: string;
+  origin: string;
+  footprint?: OnDemandFootprint;
+  /** null when the entry declares no footprint: there is no figure, so there is nothing to check it against. */
+  disk: { state: 'ok'; free: number } | { state: 'short'; free: number; shortfall: number } | { state: 'unknown' } | null;
+}
+
+/**
+ * The rows the Settings list draws for apps this product pins but never installs.
+ *
+ * `free` is what the caller measured, or null when it could not be measured. It is passed in rather than read
+ * here so that "not enough room" and "could not tell" are both reachable in a test — the two answers a disclosure
+ * screen must never blur, because only one of them means the user can proceed.
+ */
+export function onDemandAppViews(catalog: SkillCatalog, free: number | null): OnDemandAppView[] {
+  return catalog.entries
+    .filter((e) => e.kind === 'app')
+    .map((e) => ({
+      id: e.id,
+      title: e.title,
+      oneLiner: e.oneLiner,
+      license: e.license,
+      licenseNote: e.licenseNote,
+      origin: e.origin,
+      footprint: e.footprint,
+      disk: e.footprint ? diskPreflight(e.footprint.diskBytes, free) : null
+    }));
+}
+
 export async function installCuratedSkill(
   id: string,
   catalogFile: string,

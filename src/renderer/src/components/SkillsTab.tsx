@@ -18,7 +18,17 @@ import { useAppSkin } from '@/design/skin';
 import { inferAgentProvider } from '@shared/agentProvider';
 import { skillHolders, skillKey } from '@shared/skillHolders';
 import { OFFICIAL_SKILLS, DOCUMENT_SKILLS } from '@shared/officialSkills';
-import type { LocalSkill, CatalogSkill } from '../../../preload';
+import type { LocalSkill, CatalogSkill, OnDemandAppView } from '../../../preload';
+
+/** Binary units, the same reading the catalog's diskBytes uses and the same the disk reports, so "30 GB" on
+ *  screen is the "30GB" upstream wrote rather than a figure 7% away from it. */
+function humanSize(n: number): string {
+  if (!Number.isFinite(n) || n < 0) return '';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1; }
+  return `${v >= 100 || i === 0 ? Math.round(v) : Number(v.toFixed(1))} ${u[i]}`;
+}
 
 type Mode = 'installed' | 'browse';
 
@@ -82,6 +92,11 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
   const [query, setQuery] = useState('');
   const [local, setLocal] = useState<LocalSkill[] | null>(null);
   const [catalog, setCatalog] = useState<CatalogSkill[] | null>(null);
+  // t-762 B6: apps this product pins but never installs. Read once; there is nothing here to press.
+  const [onDemandApps, setOnDemandApps] = useState<OnDemandAppView[]>([]);
+  useEffect(() => {
+    void window.cth.skillsOnDemandApps().then((r) => { if (r.ok) setOnDemandApps(r.apps); });
+  }, []);
   const [catalogMeta, setCatalogMeta] = useState<{ stale: boolean; error?: string; fetchedAt: number } | null>(null);
   const [owner, setOwner] = useState<string>('all');
   const [category, setCategory] = useState<string>('all');
@@ -565,6 +580,55 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                 </div>
               ))}
             </div>
+            {/* t-762 B6: what an app we PIN but never install costs, said before the person goes and gets it.
+                olmocr wants 30 GB of disk and a 12 GB NVIDIA card; being surprised by that after the fact is the
+                whole reason this block exists. The figure is never shown bare — the link next to it opens the
+                pinned file the number was read from, and the quote is upstream's own words. */}
+            {onDemandApps.length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>
+                  {t('skillsTab.onDemandApps')}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>
+                  {t('skillsTab.onDemandAppsHint')}
+                </div>
+                {onDemandApps.map((a) => (
+                  <div key={'ondemand:' + a.id} style={{ ...rowStyle, marginBottom: 6 }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 11, flex: 1, minWidth: 0 }}>{a.title}</span>
+                      <Chip text={a.license} />
+                      <Chip text={t('skillsTab.installedByYou')} />
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>{a.oneLiner}</div>
+                    {a.footprint && (
+                      <div style={{ fontSize: 11, color: 'var(--cth-ink-700)', lineHeight: 1.5 }}>
+                        <span style={{ fontWeight: 700 }}>{t('skillsTab.needsDisk', { size: humanSize(a.footprint.diskBytes) })}</span>
+                        {a.disk?.state === 'ok' && <span style={{ color: 'var(--cth-ink-500)' }}>{' · '}{t('skillsTab.youHaveFree', { free: humanSize(a.disk.free) })}</span>}
+                        {a.disk?.state === 'short' && <span style={{ color: 'var(--cth-coral)' }}>{' · '}{t('skillsTab.notEnoughSpace', { short: humanSize(a.disk.shortfall) })}</span>}
+                        {a.disk?.state === 'unknown' && <span style={{ color: 'var(--cth-ink-500)' }}>{' · '}{t('skillsTab.spaceUnknown')}</span>}
+                        {a.footprint.requires && a.footprint.requires.length > 0 && (
+                          <div style={{ color: 'var(--cth-ink-500)' }}>{t('skillsTab.requiresLabel')}: {a.footprint.requires.join(' · ')}</div>
+                        )}
+                        <div style={{ color: 'var(--cth-ink-500)', fontStyle: 'italic' }}>“{a.footprint.quote}”</div>
+                      </div>
+                    )}
+                    {a.licenseNote && (
+                      <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', lineHeight: 1.45 }}>{a.licenseNote}</div>
+                    )}
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <button onClick={() => void window.cth.openExternal(a.origin)} className="cth-hoverable" style={actionBtn('quiet')}>
+                        {t('skillsTab.learnMore')}
+                      </button>
+                      {a.footprint && (
+                        <button onClick={() => void window.cth.openExternal(a.footprint!.source)} className="cth-hoverable" style={actionBtn('quiet')}>
+                          {t('skillsTab.sizeSource')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>
               {t('skillsTab.communityCatalog')}
             </div>

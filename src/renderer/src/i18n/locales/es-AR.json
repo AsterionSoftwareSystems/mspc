@@ -1552,7 +1552,16 @@
       "pptxManipulation": "Crear, editar y manipular presentaciones de PowerPoint por programa usando python-pptx.",
       "xlsxAnthropic": "Crear y editar planillas (.xlsx, .csv) con fórmulas y formato.",
       "xlsxManipulation": "Crear, editar y manipular planillas de Excel por programa usando openpyxl."
-    }
+    },
+    "onDemandApps": "Aplicaciones que instalás vos",
+    "onDemandAppsHint": "Esta app las fija, muestra sus términos y lo que cuestan. No las descarga ni las instala — eso lo hacés vos, desde el proyecto.",
+    "needsDisk": "Necesita {{size}} libres",
+    "youHaveFree": "tenés {{free}}",
+    "notEnoughSpace": "faltan {{short}} — no entra en esta máquina",
+    "spaceUnknown": "no se pudo averiguar el espacio libre en esta máquina",
+    "requiresLabel": "Además necesita",
+    "sizeSource": "de dónde sale este número",
+    "installedByYou": "la instalás vos"
   },
   "workersTab": {
     "stopping": "frenando",

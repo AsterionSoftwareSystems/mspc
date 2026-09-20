@@ -500,3 +500,67 @@ test('t-762 B6 R2 (Ryan, LOW): the GB in the quote is upstream’s word, the uni
   assert.equal(S.humanBytes(OLMOCR.footprint.diskBytes), '30 GB', 'what we display has to read like what upstream wrote');
   assert.match(OLMOCR.footprint.quote, /30GB/, 'and the exact words stay, so the unit is visibly our call');
 });
+
+/** t-762 B6 (god's scope ruling): the disclosure has to REACH the user. A footprint with no consumer discloses
+ *  nothing, so these check the view the UI draws from and the places the component must not quietly drop. */
+const SKILLS_TAB = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'components', 'SkillsTab.tsx'), 'utf8');
+const EN = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'src', 'i18n', 'locales', 'en.json'), 'utf8'));
+
+test('t-762 B6: the view carries only apps, each with its own verdict about THIS machine', () => {
+  const free = 40 * 1024 ** 3;
+  const views = S.onDemandAppViews(CATALOG, free);
+  assert.ok(views.length >= 2, 'HackGpt and olmocr are both apps');
+  assert.deepEqual(views.map((v) => v.id).sort(), CATALOG.entries.filter((e) => e.kind === 'app').map((e) => e.id).sort());
+  const olmo = views.find((v) => v.id === 'allenai.olmocr');
+  assert.equal(olmo.disk.state, 'ok', '40 GB free holds a 30 GB requirement');
+  assert.equal(olmo.footprint.diskBytes, 30 * 1024 ** 3);
+  // An app with no declared footprint has NO verdict — not a passing one. There is no figure to check against.
+  const hack = views.find((v) => v.id === 'yashab-cyber.hackgpt');
+  assert.equal(hack.footprint, undefined, 'the fixture for "no figure" must exist');
+  assert.equal(hack.disk, null, 'no figure means no verdict, not a silent pass');
+});
+
+test('t-762 B6: short and unknown are different answers, and neither reads as room', () => {
+  const short = S.onDemandAppViews(CATALOG, 20 * 1024 ** 3).find((v) => v.id === 'allenai.olmocr');
+  assert.equal(short.disk.state, 'short');
+  assert.equal(short.disk.shortfall, 10 * 1024 ** 3, 'the user is told what to free, not just "no"');
+  const unknown = S.onDemandAppViews(CATALOG, null).find((v) => v.id === 'allenai.olmocr');
+  assert.equal(unknown.disk.state, 'unknown', 'a machine that cannot answer is not a machine with room');
+  assert.notEqual(unknown.disk.state, 'ok');
+});
+
+test('t-762 B6: the component draws all THREE states, not just the happy one', () => {
+  for (const [state, key] of [['ok', 'youHaveFree'], ['short', 'notEnoughSpace'], ['unknown', 'spaceUnknown']]) {
+    assert.ok(SKILLS_TAB.includes(`a.disk?.state === '${state}'`), `the UI must handle disk state ${state}`);
+    assert.ok(SKILLS_TAB.includes(`skillsTab.${key}`), `state ${state} must say something: skillsTab.${key}`);
+  }
+  // The shortfall must be SHOWN, or "not enough" leaves the person with nothing to act on.
+  assert.match(SKILLS_TAB, /notEnoughSpace',\s*\{\s*short:/, 'the short state must pass the shortfall to the string');
+});
+
+test('t-762 B6: the size is never shown bare — its source and upstream’s words travel with it', () => {
+  assert.ok(SKILLS_TAB.includes('skillsTab.needsDisk'), 'the size is shown');
+  assert.ok(SKILLS_TAB.includes('a.footprint!.source'), 'and the pinned source is one click away');
+  assert.ok(SKILLS_TAB.includes('a.footprint.quote'), "and upstream's own words are on screen");
+  assert.ok(SKILLS_TAB.includes('skillsTab.requiresLabel'), 'the GPU requirement no size captures is shown too');
+  // The row must say who installs it: this product pins and describes, it does not fetch.
+  assert.ok(SKILLS_TAB.includes('skillsTab.installedByYou'));
+  assert.ok(SKILLS_TAB.includes('skillsTab.onDemandAppsHint'));
+});
+
+test('t-762 B6: every string the block draws exists in English', () => {
+  const used = [...SKILLS_TAB.matchAll(/t\('skillsTab\.(onDemandApps|onDemandAppsHint|needsDisk|youHaveFree|notEnoughSpace|spaceUnknown|requiresLabel|sizeSource|installedByYou)'/g)]
+    .map((m) => m[1]);
+  assert.equal(new Set(used).size, 9, `the block must use all nine keys, saw ${new Set(used).size}`);
+  for (const k of new Set(used)) {
+    assert.ok(EN.skillsTab[k] && EN.skillsTab[k].trim(), `skillsTab.${k} is missing from en.json`);
+  }
+});
+
+test('t-762 B6 control: a block that shows the size without its source fails the rule above', () => {
+  // Without this, the check "the source is one click away" would pass on any file that merely mentioned it.
+  const stripped = SKILLS_TAB.replace(/a\.footprint!\.source/g, 'NOTHING').replace(/a\.footprint\.quote/g, 'NOTHING');
+  assert.ok(stripped.includes('skillsTab.needsDisk'), 'the mutant still shows a size');
+  assert.equal(stripped.includes('a.footprint!.source'), false, 'and the mutant lost its citation');
+  assert.equal(stripped.includes('a.footprint.quote'), false, 'and lost the quote');
+});

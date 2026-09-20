@@ -22,10 +22,10 @@ import type { HeroPayload } from '../shared/heroPayload';
 export type { HeroPayload } from '../shared/heroPayload';
 import type { HookEvent } from '../shared/hookEvents';
 export type { HookEvent } from '../shared/hookEvents';
-import type { LocalSkill, CatalogSkill } from '../main/skills';
+import type { LocalSkill, CatalogSkill, OnDemandAppView } from '../main/skills';
 import type { HiveOpenGate } from '../shared/hiveLock';
 import type { TeamsSnapshot, TeamsActionResult } from '../shared/teamsIpc';
-export type { LocalSkill, CatalogSkill } from '../main/skills';
+export type { LocalSkill, CatalogSkill, OnDemandAppView } from '../main/skills';
 import type {
   ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger
 } from '../shared/triggers';
@@ -995,6 +995,11 @@ const api = {
   /** t-762 B2: install one CURATED catalog entry by id. Main reads the pin (commit +
    *  sha256) from the shipped catalog and refuses a download that does not match it,
    *  so the renderer names WHICH skill and never how to fetch it. */
+  /** t-762 B6: the apps this product pins but never installs, with their declared cost, where that figure came
+   *  from, and whether this machine has the room. Read-only: there is nothing here to press. */
+  skillsOnDemandApps: (): Promise<
+    { ok: true; apps: OnDemandAppView[] } | { ok: false; error: string }
+  > => ipcRenderer.invoke('skills:onDemandApps'),
   skillsInstallCurated: (id: string): Promise<
     { ok: true; path: string } | { ok: false; error: string; unsupported?: boolean }
   > => ipcRenderer.invoke('skills:installCurated', id),

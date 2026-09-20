@@ -319,7 +319,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2637 -> 2646 (t-702 C8, Toby): peer consent/role controls and the persistent auto-route badge.
   // 2646 -> 2647 (t-603, Kevin): updatesSection.build, the "Build <sha> · <date>" line under the version in Settings.
   // +1, existing section.
-  assert.equal(EN_KEYS.length, 2647, 'the key count is pinned so a silent gain or loss is visible');
+  // 2647 -> 2656 (t-762 B6, Oscar): skillsTab.onDemandApps + Hint, needsDisk, youHaveFree, notEnoughSpace,
+  // spaceUnknown, requiresLabel, sizeSource, installedByYou — the cost of an app we pin but never install,
+  // shown before the user goes and gets it. +9, existing section. (Rebased over t-603: both cards moved this
+  // line, so the total is 2647 + 9, not the 2655 this branch carried while it sat on 32ee7eb.)
+  assert.equal(EN_KEYS.length, 2656, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

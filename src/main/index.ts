@@ -26,7 +26,7 @@ import { spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, createWriteStream, copyFileSync, lstatSync,
-  readlinkSync, symlinkSync, writeSync
+  readlinkSync, symlinkSync, writeSync, statfsSync
 } from 'node:fs';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
@@ -141,7 +141,7 @@ import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
-import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCuratedSkill, uninstallSkill, validateSkillCatalog, type LocalSkill } from './skills';
+import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCuratedSkill, uninstallSkill, validateSkillCatalog, readCuratedCatalog, onDemandAppViews, type LocalSkill, type OnDemandAppView } from './skills';
 import { vendoredSkillIndex } from '../shared/vendoredSkills';
 import { loadHero } from './hero';
 import {
@@ -4460,6 +4460,22 @@ ipcMain.handle('skills:install', async (_evt, url: unknown, name: unknown) => {
 /** t-762 B2: install one CURATED entry by id — pinned to its commit and checked
  *  against its sha256 before anything is written. The pin comes from the shipped
  *  catalog, never from the renderer, so a caller cannot ask for an unpinned one. */
+/** t-762 B6: the apps this product pins but never installs, with their declared cost and whether this machine
+ *  has room for it. The free-space figure is read HERE (statfs on the user's home, where such a download would
+ *  land); a failure to read it becomes `null`, which the view turns into "could not tell" rather than "fits". */
+ipcMain.handle('skills:onDemandApps', () => {
+  const read = readCuratedCatalog(skillCatalogPath());
+  if (!read.ok) return { ok: false as const, error: 'the shipped catalog was refused' };
+  let free: number | null = null;
+  try {
+    const st = statfsSync(homedir());
+    free = st.bavail * st.bsize;
+  } catch {
+    free = null;
+  }
+  return { ok: true as const, apps: onDemandAppViews(read.catalog, free) };
+});
+
 ipcMain.handle('skills:installCurated', async (_evt, id: unknown) => {
   if (typeof id !== 'string' || !id) return { ok: false as const, error: 'bad request' };
   return installCuratedSkill(id, skillCatalogPath());
