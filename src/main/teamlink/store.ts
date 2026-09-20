@@ -90,23 +90,59 @@ function isTeamRecord(v: unknown): v is TeamRecord {
     && typeof (v as TeamRecord).fingerprint === 'string';
 }
 
-/** Returns null when there is no store yet, OR when it existed but was corrupt (quarantined
- *  as a side effect) — both read as "nothing to load," so callers (teamlink.ts's ensureSelf)
- *  can treat a fresh install and a just-quarantined one identically: generate a new self record. */
-export function readTeamsStore(hiveRoot: string): TeamsStore | null {
+/** t-765: the four answers a read can give, kept apart on purpose.
+ *
+ *  This used to be one `null`, and that is the whole bug the card names. "There is no store yet"
+ *  and "I could not read the store that is there" look identical to a caller, so a SINGLE failed
+ *  read — one EIO on a spinning disk, an EACCES while a backup tool holds the file — made
+ *  ensureSelf() mint a new team_id and write `peers: {}` over a perfectly good store: every paired
+ *  peer gone, no aside, nothing in the log to explain it. Same shape as t-761 on tasks.json.
+ *
+ *  - `ok`         — parsed; the store is in hand.
+ *  - `absent`     — there is genuinely no file (including one that vanished between the stat and
+ *                   the read: ENOENT from readFileSync is absence, not a read failure).
+ *  - `unreadable` — the file EXISTS and its bytes could not be obtained. Nothing may be minted or
+ *                   written on this answer: what is on disk is presumed good and simply out of
+ *                   reach, so the only safe move is to leave it exactly where it is.
+ *  - `corrupt`    — the bytes were read and are not a usable store. The file is quarantined aside
+ *                   (the pinned pubkey material is kept for manual recovery) and the path is then
+ *                   genuinely free, so minting is legitimate from here. */
+export type TeamsStoreRead =
+  | { state: 'ok'; store: TeamsStore }
+  | { state: 'absent' }
+  | { state: 'unreadable'; error: unknown }
+  | { state: 'corrupt'; aside: string | null };
+
+export function readTeamsStoreResult(hiveRoot: string): TeamsStoreRead {
   const p = teamsJsonPath(hiveRoot);
-  if (!existsSync(p)) return null;
+  if (!existsSync(p)) return { state: 'absent' };
   let raw: string;
-  try { raw = readFileSync(p, 'utf8'); } catch { return null; }
+  try {
+    raw = readFileSync(p, 'utf8');
+  } catch (error) {
+    // A file that disappeared between the stat above and this read was never there to protect.
+    // Anything else (EIO, EACCES, EBUSY, EMFILE…) is a file we simply could not reach.
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return { state: 'absent' };
+    console.error('[teamlink] teams.json exists but could not be read; NOT regenerating identity:', error);
+    return { state: 'unreadable', error };
+  }
   try {
     const parsed = JSON.parse(raw);
     if (!isTeamRecord(parsed?.self)) throw new Error('teams.json: missing or malformed self record');
     const peers = parsed.peers && typeof parsed.peers === 'object' ? parsed.peers : {};
-    return { self: parsed.self, peers };
+    return { state: 'ok', store: { self: parsed.self, peers } };
   } catch {
-    moveCorruptTeamsAside(p);
-    return null;
+    return { state: 'corrupt', aside: moveCorruptTeamsAside(p) };
   }
+}
+
+/** The read-only view, for callers that only ever ANSWER a question (does this peer exist, what
+ *  are its permissions). They cannot destroy anything with a null, so the collapsed answer is
+ *  still the right shape for them. Every caller that goes on to WRITE must use
+ *  readTeamsStoreResult instead, and refuse on `unreadable`. */
+export function readTeamsStore(hiveRoot: string): TeamsStore | null {
+  const res = readTeamsStoreResult(hiveRoot);
+  return res.state === 'ok' ? res.store : null;
 }
 
 /** Atomic temp+rename write (the tasks.json rule, D2) — a crash mid-write never leaves a

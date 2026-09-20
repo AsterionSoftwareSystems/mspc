@@ -12,7 +12,7 @@
 import { generateKeyPairSync, createHash, sign as cryptoSign, verify as cryptoVerify, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { readTeamsStore, writeTeamsStore, type TeamRecord } from './store';
+import { readTeamsStore, readTeamsStoreResult, writeTeamsStore, type TeamRecord } from './store';
 import { effectiveCodename } from './naming';
 
 /** `v` in the announce/pairing schema (D4/D6) — bumps only on a breaking wire change. */
@@ -171,7 +171,17 @@ export class TeamLink {
     if (this.cachedSelf) return this.cachedSelf;
 
     const root = this.deps.hiveRoot();
-    const existing = root ? readTeamsStore(root) : null;
+    const read = root ? readTeamsStoreResult(root) : ({ state: 'absent' } as const);
+    if (read.state === 'unreadable') {
+      // t-765: the store is THERE and we could not read it. Minting here is what wiped the peers:
+      // a new team_id plus `peers: {}` written straight over a store we never managed to look at.
+      // Nothing is written and nothing is cached as the durable identity — `cachedSelf` stays null
+      // on purpose, so the very next call re-reads and the real record wins the moment the file
+      // comes back. What is returned is a clearly degraded, in-memory-only record, stable for this
+      // process so the identity does not flap while the fault lasts.
+      return this.degradedSelf();
+    }
+    const existing = read.state === 'ok' ? read.store : null;
     if (existing?.self) {
       // Local runtime facts are not identity. Refresh them on every app version/config change
       // while preserving the stable key/team_id and every operator-owned permission.
@@ -194,9 +204,34 @@ export class TeamLink {
       fingerprint: fingerprintOf(publicKeyPem),
       addresses: []
     };
+    // `absent` (nothing was ever there) or `corrupt` (the bytes are safe in an aside and the path
+    // is free): both are legitimately empty, so an empty peer map is the truth, not a wipe.
     if (root) writeTeamsStore(root, { self, peers: existing?.peers ?? {} });
     this.cachedSelf = self;
     return self;
+  }
+
+  /** t-765: the identity used while teams.json exists but cannot be read. Never persisted, never
+   *  promoted to `cachedSelf`, and minted once per process so it does not flap. The key itself
+   *  lives in userData, not the hive, so the pubkey/fingerprint here are the REAL ones — only the
+   *  team_id is provisional, which is what keeps this from being mistaken for the stored identity. */
+  private degraded: TeamRecord | null = null;
+  private degradedSelf(): TeamRecord {
+    if (this.degraded) return this.degraded;
+    const { publicKeyPem } = loadOrCreateTeamKey(this.deps.userDataDir());
+    console.error('[teamlink] teams.json is unreadable: serving a provisional identity, NOT writing one.');
+    this.degraded = {
+      team_id: randomUUID(),
+      host_name: this.deps.hostName,
+      mspc_version: this.deps.mspcVersion,
+      team_protocol: TEAM_PROTOCOL,
+      capabilities: this.deps.capabilities,
+      role: 'normal',
+      pubkey: publicKeyPem,
+      fingerprint: fingerprintOf(publicKeyPem),
+      addresses: []
+    };
+    return this.degraded;
   }
 
   /** The codename actually shown/announced right now (Addendum §3: "derive at read time"). */
@@ -241,7 +276,15 @@ export class TeamLink {
   pinPeer(record: TeamRecord): void {
     const root = this.deps.hiveRoot();
     if (!root) return;
-    const store = readTeamsStore(root) ?? { self: this.ensureSelf(), peers: {} };
+    const read = readTeamsStoreResult(root);
+    // t-765: pinning a NEW peer must never be the act that forgets the old ones. On `unreadable`
+    // the existing peer map is out of reach, so writing `{ [new]: record }` would drop every other
+    // pairing — one EIO at the wrong moment and the operator re-pairs the whole team.
+    if (read.state === 'unreadable') {
+      console.error('[teamlink] teams.json unreadable: refusing to pin a peer over a store we cannot see.');
+      return;
+    }
+    const store = read.state === 'ok' ? read.store : { self: this.ensureSelf(), peers: {} };
     writeTeamsStore(root, { ...store, peers: { ...store.peers, [record.team_id]: record } });
   }
 
@@ -261,7 +304,15 @@ export class TeamLink {
     const self = this.ensureSelf();
     const updated = patch(self);
     if (root) {
-      const store = readTeamsStore(root) ?? { self: updated, peers: {} };
+      const read = readTeamsStoreResult(root);
+      // t-765: a rename is not worth the peer list. On `unreadable` the patch is refused outright
+      // — writing `{ self: updated, peers: {} }` would trade a codename for every pairing, and
+      // caching it would make a later successful read look like it had been applied.
+      if (read.state === 'unreadable') {
+        console.error('[teamlink] teams.json unreadable: refusing to rewrite self over a store we cannot see.');
+        return self;
+      }
+      const store = read.state === 'ok' ? read.store : { self: updated, peers: {} };
       writeTeamsStore(root, { ...store, self: updated });
     }
     this.cachedSelf = updated; // keep the cache in step, or the next ensureSelf() would revert it
