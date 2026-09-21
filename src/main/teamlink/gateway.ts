@@ -22,6 +22,7 @@
 
 import { createServer, connect, type Server, type Socket } from 'node:net';
 import { fingerprintOf, verifyCanonical } from './teamlink';
+import { verifyEnvelope, type TeamEnvelope } from './envelope';
 
 /** RECEIVE is size-capped (D6's pipeline precedent, applied here even though the full §0.7
  *  pipeline doesn't exist until Phase 2) — a handshake is a few hundred bytes; anything
@@ -81,7 +82,15 @@ export interface PairingServerDeps {
    *  team_id, else null. Called only after `onConfirm` already ran, so replying with it here
    *  never front-runs our own confirm gate — it can only ever repeat a decision already made. */
   ownConfirmIfReady: (team_id: string) => PairingConfirmRecord | null;
+  /** C9 authenticated DATA path. Optional preserves the pairing-only layer byte-for-byte for
+   * callers that have not enabled peer communication. Keys must come from the pinned trust store. */
+  envelopeKeys?: () => ReadonlyMap<string, string>;
+  envelopeFeatures?: ReadonlySet<string>;
+  onEnvelope?: (envelope: TeamEnvelope, remoteAddress: string) => EnvelopeReply;
 }
+
+export type EnvelopeReply = { kind: 'ack'; message_id: string; seq: number }
+  | { kind: 'bounce'; message_id: string; reason: string };
 
 /** Everything BEFORE pairing (D3/D5): the post-trust identity fields plus the caller's listen
  *  `port` (already public — the multicast announce broadcasts it, D4) so the receiving side can
@@ -158,6 +167,18 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
       if (!parsed || typeof parsed !== 'object') { finish(); return; }
       const remoteAddress = socket.remoteAddress ?? '';
 
+      if (typeof (parsed as { message_id?: unknown }).message_id === 'string') {
+        if (!deps.onEnvelope || !deps.envelopeKeys || !deps.envelopeFeatures) { finish(); return; }
+        const envelope = verifyEnvelope(parsed, deps.envelopeKeys(), deps.envelopeFeatures);
+        if (!envelope) { finish(); return; }
+        if (closed) { finish(); return; }
+        done = true;
+        const reply = deps.onEnvelope(envelope, remoteAddress);
+        if (reply.message_id !== envelope.message_id) { socket.destroy(); return; }
+        socket.end(JSON.stringify(reply) + '\n');
+        return;
+      }
+
       if ((parsed as { kind?: unknown }).kind === 'confirm') {
         const record = parsed as PairingConfirmRecord;
         if (!verifyPairingConfirm(record)) { finish(); return; }
@@ -195,6 +216,42 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
     sockets.clear();
     server.close();
   } };
+}
+
+/** C9 sender half. The durable delivery store owns retry/FIFO state; this function performs one
+ * authenticated request/ack exchange and never retries on its own. */
+export function requestEnvelope(host: string, port: number, envelope: TeamEnvelope, signal?: AbortSignal): Promise<EnvelopeReply> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error('envelope request aborted')); return; }
+    const socket = connect(port, host, () => {
+      if (signal?.aborted) { socket.destroy(); return; }
+      socket.end(JSON.stringify(envelope) + '\n');
+    });
+    const abort = () => { socket.destroy(); reject(new Error('envelope request aborted')); };
+    signal?.addEventListener('abort', abort, { once: true });
+    socket.on('close', () => signal?.removeEventListener('abort', abort));
+    let buf = '';
+    socket.setTimeout(10_000, () => { socket.destroy(); reject(new Error('envelope request timed out')); });
+    socket.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      if (buf.length > MAX_FRAME_BYTES) { socket.destroy(); reject(new Error('envelope reply oversize')); }
+    });
+    socket.on('end', () => {
+      const line = buf.split('\n')[0] ?? '';
+      let reply: unknown;
+      try { reply = JSON.parse(line); } catch { reject(new Error('envelope reply malformed')); return; }
+      if (!reply || typeof reply !== 'object') { reject(new Error('envelope reply malformed')); return; }
+      const value = reply as Partial<EnvelopeReply>;
+      if (value.message_id !== envelope.message_id
+        || (value.kind !== 'ack' && value.kind !== 'bounce')
+        || (value.kind === 'ack' && value.seq !== envelope.seq)
+        || (value.kind === 'bounce' && typeof value.reason !== 'string')) {
+        reject(new Error('envelope reply failed validation')); return;
+      }
+      resolve(value as EnvelopeReply);
+    });
+    socket.on('error', reject);
+  });
 }
 
 /** Client half of the handshake: connect, send our signed handshake, read the peer's signed

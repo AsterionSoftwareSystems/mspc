@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { HiveMessage, HiveRouteExtension } from '../hive';
 import { TeamDeliveryStore } from './delivery';
 import { signEnvelope, type EnvelopeBudget, type TeamEnvelope, type UnsignedEnvelope } from './envelope';
+import { TeamInboundPipeline, type PipelineDecision } from './pipeline';
 import { TeamWorkflowStore, type WorkSpend } from './workflow';
 
 export interface TaskRouteMetadata {
@@ -72,4 +73,17 @@ export function settleTaskResponse(workflows: TeamWorkflowStore, envelope: TeamE
   if (envelope.type !== 'task_response') return { ok: false as const, reason: 'not-task-response' as const };
   return workflows.settle(envelope.provenance.workflow_id, envelope.correlation_id,
     envelope.payload.actual_remote_spend as unknown as WorkSpend);
+}
+
+/** Authenticated receive boundary. Pipeline persistence/policy always runs, but incorporation
+ * policy never controls accounting: a late or locally rejected response still spends the remote
+ * reservation, while correlation identity makes replays/different message ids idempotent. */
+export function receiveTaskEnvelope(
+  pipeline: TeamInboundPipeline,
+  workflows: TeamWorkflowStore,
+  envelope: TeamEnvelope
+): { decision: PipelineDecision; settlement: ReturnType<typeof settleTaskResponse> | null } {
+  const decision = pipeline.receive(envelope);
+  const settlement = envelope.type === 'task_response' ? settleTaskResponse(workflows, envelope) : null;
+  return { decision, settlement };
 }

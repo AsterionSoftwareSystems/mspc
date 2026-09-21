@@ -9,7 +9,7 @@ const test = require('node:test');
 const loadTs = require('./load-ts.cjs');
 
 const { TeamDeliveryStore } = loadTs('src/main/teamlink/delivery.ts');
-const { createTaskRouteExtension, parseTaskRouteMetadata, settleTaskResponse } = loadTs('src/main/teamlink/taskWire.ts');
+const { createTaskRouteExtension, parseTaskRouteMetadata, receiveTaskEnvelope, settleTaskResponse } = loadTs('src/main/teamlink/taskWire.ts');
 const { TeamWorkflowStore } = loadTs('src/main/teamlink/workflow.ts');
 const { privateKey } = generateKeyPairSync('ed25519');
 const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
@@ -61,4 +61,17 @@ test('C9: authenticated task_response settles once by workflow and correlation',
   assert.equal(settleTaskResponse(store, envelope).duplicate, false);
   assert.equal(settleTaskResponse(store, envelope).duplicate, true);
   assert.equal(store.snapshot(workflow).remote_spend.tokens, 3);
+});
+
+test('C9: rejected or late authenticated response is persisted before settlement and still debited', (t) => {
+  const store = new TeamWorkflowStore(root(t)); const workflow = randomUUID(), correlation = randomUUID();
+  store.reserve(workflow, correlation, { tokens: 10, usd: 1, wall_ms: 100 }, { tokens: true, usd: true });
+  const order = [];
+  const pipeline = { receive: () => { order.push('receive'); return { originTeam: 'peer', messageId: 'message', outcome: 'rejected', reason: 'late' }; } };
+  const envelope = { type: 'task_response', correlation_id: correlation, provenance: { workflow_id: workflow }, payload: { actual_remote_spend: { tokens: 4, usd: 0.3, wall_ms: 25 } } };
+  const result = receiveTaskEnvelope(pipeline, store, envelope); order.push('settled');
+  assert.deepEqual(order, ['receive', 'settled']);
+  assert.equal(result.decision.outcome, 'rejected');
+  assert.equal(result.settlement.ok, true);
+  assert.equal(store.snapshot(workflow).remote_spend.tokens, 4);
 });
