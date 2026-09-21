@@ -150,6 +150,8 @@ import { FORK_NAME } from '../shared/fork';
 import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCuratedSkill, uninstallSkill, validateSkillCatalog, readCuratedCatalog, onDemandAppViews, curatedSkillViews, type LocalSkill, type OnDemandAppView, type CuratedSkillView } from './skills';
 import { vendoredSkillIndex } from '../shared/vendoredSkills';
 import { revokeWebhook } from './webhookRevoke';
+import { saveMissions } from './missionsSave';
+import { saveContextTrigger } from './contextTriggerSave';
 import { reconcileWebhooks, stopServing } from './webhookReconcile';
 import { loadHero } from './hero';
 import {
@@ -5482,24 +5484,17 @@ ipcMain.handle('control:snapshot', (_evt, agentId: unknown) =>
 
 // ─── IPC: scheduled missions (recurring auto-dispatch) ──────────────────────
 ipcMain.handle('missions:list', () => readConfig().missions ?? []);
-ipcMain.handle('missions:save', (_evt, missions) => {
-  // lastFiredAt is scheduler-owned. The renderer loads missions once and later
-  // sends back a STALE array, so a wholesale write would clobber every
-  // lastFiredAt the scheduler has stamped since. Merge by id and keep the newer
-  // lastFiredAt (almost always the persisted one) so the UI can never erase it.
-  const incoming = (Array.isArray(missions) ? missions : []) as ScheduledMission[];
-  const persistedById = new Map(
-    (readConfig().missions ?? []).map((m) => [m.id, m] as const)
-  );
-  const merged = incoming.map((m) => {
-    const prevLastFired = persistedById.get(m.id)?.lastFiredAt ?? 0;
-    const lastFiredAt = Math.max(m.lastFiredAt ?? 0, prevLastFired) || undefined;
-    return { ...m, lastFiredAt };
-  });
-  writeConfig({ missions: merged });
-  syncMissions();
-  return { ok: true };
-});
+// t-774 (3): the merge, the write and the re-arm live in missionsSave.ts, which keeps
+// one invariant this handler could not: the armed timers follow what is PERSISTED, and
+// the reply says whether what is persisted is what the user asked for. Before, a
+// `writeConfig` that threw rejected the invoke, the renderer swallowed it, and a mission
+// the user had switched OFF went on firing behind a switch that read off.
+ipcMain.handle('missions:save', (_evt, missions) =>
+  saveMissions({
+    readMissions: () => readConfig().missions ?? [],
+    writeMissions: (merged) => writeConfig({ missions: merged }),
+    arm: () => syncMissions()
+  }, missions));
 
 // ─── IPC: full-text search across hive files (board, tasks, memory) ──────────
 ipcMain.handle('hive:textSearch', (_evt, query: unknown) => {
@@ -5653,11 +5648,16 @@ ipcMain.handle('triggers:setContext', (_evt, arg: unknown) => {
     compact: sanitizeContextRule(p.compact, current.compact),
     clear: sanitizeContextRule(p.clear, current.clear)
   };
-  writeConfig({ contextTrigger: next });
-  // The timers ARE the setting — a cadence saved but not re-armed would keep
-  // firing on the old rhythm until the next boot.
-  syncContextTriggers();
-  return next;
+  // The timers ARE the setting — a cadence saved but not re-armed would keep firing on
+  // the old rhythm until the next boot. t-774 (4): that sentence was here and the code
+  // did not honour it, because `writeConfig` throws and the throw landed BEFORE the
+  // re-arm. Sanitising stays here (this is where the untrusted payload arrives); the
+  // write-then-arm, and saying which half failed, is contextTriggerSave.ts.
+  return saveContextTrigger({
+    read: () => readConfig().contextTrigger ?? DEFAULT_CONTEXT_TRIGGER,
+    write: (cfg) => writeConfig({ contextTrigger: cfg }),
+    arm: () => syncContextTriggers()
+  }, next);
 });
 
 /** Clamp one half of the context trigger. The renderer is not trusted with the

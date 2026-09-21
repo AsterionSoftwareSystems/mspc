@@ -21,6 +21,7 @@ import { OFFICIAL_SKILLS, DOCUMENT_SKILLS } from '@shared/officialSkills';
 import type { LocalSkill, CatalogSkill } from '../../../preload';
 import type { OnDemandAppView } from '../../../preload';
 import type { CuratedSkillView } from '../../../preload';
+import { curatedShelfState, shelfVisible, type CuratedReply } from './curatedShelf';
 
 /** Binary units, the same reading the catalog's diskBytes uses and the same the disk reports, so "30 GB" on
  *  screen is the "30GB" upstream wrote rather than a figure 7% away from it. */
@@ -97,8 +98,26 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
   // t-769: the curated third-party skills that ship inside the app, and the switch the spawn path honours.
   const [curatedSkills, setCuratedSkills] = useState<CuratedSkillView[]>([]);
   const [curatedError, setCuratedError] = useState(false);
+  // t-774: what main said went wrong, when it said anything. Separate from the flag so a
+  // failure with no reason of its own still gets the general message.
+  const [curatedReason, setCuratedReason] = useState('');
+  // t-774 (5), Kelly's t-769 gate: this READ was `if (r.ok) set...` and nothing else. A
+  // catalog that will not validate returns `{ ok: false }`, which left the list empty —
+  // and the shelf is drawn behind `length > 0`, so the whole section vanished with no
+  // word. A build that ships no curated skills and a build whose catalog was refused
+  // looked identical. Both failure shapes now reach the same message the WRITE already
+  // shows, and the shelf is drawn when there is a failure to report even with no rows.
   useEffect(() => {
-    void window.cth.skillsCuratedSkills().then((r) => { if (r.ok) setCuratedSkills(r.skills); });
+    let alive = true;
+    const apply = (reply: CuratedReply | null): void => {
+      if (!alive) return;
+      const shelf = curatedShelfState(reply, []);
+      setCuratedSkills(shelf.skills);
+      setCuratedError(shelf.failed);
+      setCuratedReason(shelf.reason);
+    };
+    window.cth.skillsCuratedSkills().then(apply, () => apply(null));
+    return () => { alive = false; };
   }, []);
   // The list is replaced with what main PERSISTED, never with a locally flipped copy: if the write did not
   // happen, the switch must go back, not sit there claiming a state the next spawn will contradict.
@@ -606,7 +625,11 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                 on. B3 already enforces that consent at spawn (copy when on, remove when off); what was missing was
                 any way to say yes. Each row shows whose terms come with it, because "third-party" is the whole
                 reason this shelf is opt-in. */}
-            {curatedSkills.length > 0 && (
+            {/* t-774 (5): drawn when there is something to SHOW or something to SAY. Behind
+                `length > 0` alone, a refused read had zero rows by definition, so the one
+                error line the screen could offer was unreachable in exactly the case that
+                needed it — the fix in the handler would have stayed invisible here. */}
+            {shelfVisible({ skills: curatedSkills, failed: curatedError, reason: curatedReason }) && (
               <div style={{ marginBottom: 10 }}>
                 <div style={{ fontFamily: 'var(--cth-font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--cth-ink-900)', marginBottom: 4 }}>
                   {t('skillsTab.curatedSkills')}
@@ -615,8 +638,9 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                   {t('skillsTab.curatedSkillsHint')}
                 </div>
                 {curatedError && (
-                  <div style={{ fontSize: 11, color: 'var(--cth-coral)', marginBottom: 6 }}>
-                    {t('skillsTab.curatedToggleFailed')}
+                  <div data-curated-error style={{ fontSize: 11, color: 'var(--cth-coral)', marginBottom: 6 }}>
+                    {curatedSkills.length === 0 ? t('skillsTab.curatedReadFailed') : t('skillsTab.curatedToggleFailed')}
+                    {curatedReason ? ' ' + curatedReason : ''}
                   </div>
                 )}
                 {curatedSkills.map((c) => (

@@ -214,6 +214,16 @@ export function AutomationsScreen() {
           {/* t-771 (Ryan M3): the same failed-revoke warning, on the Pro surface too —
               it was reachable from here and rendered nowhere. */}
           {webhooks.revokeNote && <div data-webhook-revoke-note><Callout tone="warn">{webhooks.revokeNote}</Callout></div>}
+          {/* t-774: the same two warnings the Office surface draws. Both hooks are shared
+              between the skins (t-546), so a note only one of them rendered would be
+              missing for half the users — which is precisely how the revoke note above
+              went unseen. */}
+          {schedules.saveError && (
+            <div data-missions-save-note><Callout tone="warn">{t('schedulesSection.saveFailed')} {schedules.saveError}</Callout></div>
+          )}
+          {context.saveError && (
+            <div data-context-save-note><Callout tone="warn">{t('contextSection.saveFailed')} {context.saveError}</Callout></div>
+          )}
           {rows.length === 0 && shows('scheduled') && schedules.missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}
           {rows.length === 0 && shows('context') && !context.cfg && <Muted>{t('contextSection.loading')}</Muted>}
           {rows.length === 0 && shows('webhooks') && webhooks.hooks.length === 0 && <Muted>{t('webhooksSection.noEndpoints')}</Muted>}

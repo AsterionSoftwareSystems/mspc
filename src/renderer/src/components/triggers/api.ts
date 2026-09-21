@@ -52,10 +52,23 @@ export async function getContextTrigger(): Promise<ContextTriggerConfig> {
   }
 }
 
-/** Fire and forget — the controls have already moved, which is the house
- *  pattern for config writes across the Command Center. */
-export function setContextTrigger(cfg: ContextTriggerConfig): void {
-  void window.cth.setContextTrigger(cfg).catch(() => { /* optimistic */ });
+/**
+ * t-774 (4): this was fire-and-forget — the controls had already moved, so a write that
+ * never landed left the new cadence on screen while auto-compact went on running the old
+ * one, until the next boot. The controls still move first; what changed is that the
+ * ANSWER is read. Main replies with the cadence its timers are actually on, so a failure
+ * can put the numbers back instead of leaving a setting that exists only on screen.
+ *
+ * `null` means the call itself was lost, which is a failure, never a success.
+ */
+export async function setContextTrigger(
+  cfg: ContextTriggerConfig
+): Promise<{ ok: boolean; error?: string; config: ContextTriggerConfig } | null> {
+  try {
+    return (await window.cth.setContextTrigger(cfg)) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /* ─────────────────────────────── webhooks ────────────────────────────────── */

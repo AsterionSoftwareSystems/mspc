@@ -7,6 +7,8 @@ import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { type HiveTask, type HumanQA, openQuestion, waitsOnHuman, useLedgerTasks } from './TasksKanban';
 import { compareByNewestAsk } from './askMeOrder';
 import { isComposingKey } from '@shared/imeGuard';
+import { answerOutcome, type PatchReply } from './askMeFlow';
+import { type HiveSendReply } from './threadsReply';
 import { useRtl } from '@/i18n/useDirection';
 
 /**
@@ -29,6 +31,16 @@ import { useRtl } from '@/i18n/useDirection';
 
 const POLL_MS = 5000;
 
+/** An answer that is recorded on its card while the god has not been told, so the card
+ *  is still blocked. Carries what a retry needs — the answer is NOT re-saved. */
+interface Stranded {
+  id: string;
+  title: string;
+  question: string;
+  answer: string;
+  reason: string;
+}
+
 /** All tasks transitively waiting on `id` (dependents chain), cycle-safe. */
 function dependentsTree(id: string, all: HiveTask[], seen = new Set<string>()): HiveTask[] {
   if (seen.has(id)) return [];
@@ -49,6 +61,13 @@ export function AskMeTab() {
   const setAnswerDraft = useStore((s) => s.setAnswerDraft);
   const openTaskDetail = useStore((s) => s.openTaskDetail);
   const [sending, setSending] = useState<string | null>(null);
+  // t-774 (2): a save that did not land, said on the card that is still waiting.
+  const [answerNotes, setAnswerNotes] = useState<Record<string, string>>({});
+  // …and an answer that IS on the card but that the god was never told about. That card
+  // leaves this board the moment the answer is recorded, so the warning has to outlive
+  // it — otherwise the one state where work is silently stuck is the one with no screen.
+  const [stranded, setStranded] = useState<Stranded[]>([]);
+  const [retrying, setRetrying] = useState<string | null>(null);
   // t-511 stage 3: was a hand-rolled local parse (shape check only, no field
   // normalization) — now the SAME exported `parseTasks` TasksKanban itself
   // uses, so "waiting" here and the counts on the kanban/header can never
@@ -72,6 +91,29 @@ export function AskMeTab() {
     .sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)));
 
   /**
+   * Step 2 on its own, because it is the step that can be RETRIED alone: once the answer
+   * is on the card, re-sending it would risk a second answer, but the god still has to be
+   * told before the card can be unblocked.
+   */
+  const notifyGod = async (task: HiveTask, question: string, answer: string): Promise<HiveSendReply | null> => {
+    try {
+      return await window.cth.hiveSend({
+        to: 'god',
+        act: 'inform',
+        subject: `HUMAN ANSWER on task "${task.title}"`,
+        body: [
+          `The human answered the open question on task ${task.id} ("${task.title}"):`,
+          `Q: ${question}`,
+          `A: ${answer}`,
+          'The answer is also recorded in the card\'s humanQA. Act on it, unblock the card, and continue the work.'
+        ].join('\n')
+      }, 'human');
+    } catch {
+      return null; // a lost call is a failed notification, not a delivered one
+    }
+  };
+
+  /**
    * Apply `patch` to the OPEN humanQA entry of one card, on the RAW ledger.
    * Returns whether it landed.
    *
@@ -82,44 +124,73 @@ export function AskMeTab() {
    * never land on a different question the god swapped in underneath us — in
    * that case nothing is written and the draft is kept.
    */
-
+  /**
+   * t-774 (2): two steps that fail differently, and only the first was ever checked.
+   *
+   * `hiveSend` resolves `{ ok: false }` instead of throwing, so a refused notification
+   * slid past the old `catch`, the draft was cleared, and the screen showed the answer
+   * accepted — while the god had not been told and the card stayed blocked for good. The
+   * answer WAS on disk and invisible to everyone, which is the loss this card is about.
+   *
+   * Which outcome follows from which failure is in askMeFlow.ts; here we only act on it.
+   */
   const sendAnswer = async (task: HiveTask) => {
     const text = (drafts[task.id] ?? '').trim();
     const open = openQuestion(task);
     if (!text || !open || sending) return;
     setSending(task.id);
+    setAnswerNotes((n) => ({ ...n, [task.id]: '' }));
+
+    // 1) Document the answer ON the card.
+    const next = tasks.map((t) => {
+      if (t.id !== task.id) return t;
+      const qa = (t.humanQA ?? []).map((e) =>
+        e === open || (e.q === open.q && !e.a)
+          ? { ...e, a: text, answeredAt: new Date().toISOString() }
+          : e
+      );
+      return { ...t, humanQA: qa };
+    });
+    const updated = next.find((candidate) => candidate.id === task.id);
+    let patch: PatchReply | null = null;
     try {
-      // 1) Document the answer ON the card.
-      const next = tasks.map((t) => {
-        if (t.id !== task.id) return t;
-        const qa = (t.humanQA ?? []).map((e) =>
-          e === open || (e.q === open.q && !e.a)
-            ? { ...e, a: text, answeredAt: new Date().toISOString() }
-            : e
-        );
-        return { ...t, humanQA: qa };
-      });
-      const updated = next.find((candidate) => candidate.id === task.id);
-      const result = updated
+      patch = updated
         ? await window.cth.hivePatchTask(task.id, { humanQA: updated.humanQA })
-        : { ok: false };
-      if (!result.ok) throw new Error('task changed before answer could be saved');
+        : { ok: false, error: 'the card was not in this view when the answer was sent' };
+    } catch { /* a rejected bridge is a failed save, handled below */ }
+
+    // 2) Tell the god, so the card gets unblocked and work continues — only attempted
+    //    once the answer is actually recorded.
+    let notify: HiveSendReply | null | undefined;
+    if (patch?.ok) {
       setTasks(next);
-      // 2) Tell the god, so the card gets unblocked and work continues.
-      await window.cth.hiveSend({
-        to: 'god',
-        act: 'inform',
-        subject: `HUMAN ANSWER on task "${task.title}"`,
-        body: [
-          `The human answered the open question on task ${task.id} ("${task.title}"):`,
-          `Q: ${open.q}`,
-          `A: ${text}`,
-          'The answer is also recorded in the card\'s humanQA. Act on it, unblock the card, and continue the work.'
-        ].join('\n')
-      }, 'human');
-      setAnswerDraft(task.id, '');
-    } catch { /* leave the draft so the user can retry */ }
+      notify = await notifyGod(task, open.q, text);
+    }
+
+    const outcome = answerOutcome(patch, notify);
+    if (outcome.clearDraft) setAnswerDraft(task.id, '');
+    if (outcome.note === 'notSaved') {
+      setAnswerNotes((n) => ({ ...n, [task.id]: outcome.reason || translate('askMe.answerNotSaved') }));
+    } else if (outcome.note === 'savedNotNotified') {
+      // The card itself is about to leave this board (it is answered now), so the warning
+      // cannot live inside it — it goes above the board, where it stays until the
+      // notification actually gets through.
+      setStranded((s) => [
+        ...s.filter((e) => e.id !== task.id),
+        { id: task.id, title: task.title, question: open.q, answer: text, reason: outcome.reason }
+      ]);
+    }
     setSending(null);
+  };
+
+  /** Re-send the notification for an answer that is already on the card. */
+  const retryNotify = async (entry: Stranded) => {
+    const task = tasks.find((t) => t.id === entry.id) ?? ({ id: entry.id, title: entry.title } as HiveTask);
+    setRetrying(entry.id);
+    const reply = await notifyGod(task, entry.question, entry.answer);
+    if (reply?.ok) setStranded((s) => s.filter((e) => e.id !== entry.id));
+    else setStranded((s) => s.map((e) => (e.id === entry.id ? { ...e, reason: reply?.error ?? e.reason } : e)));
+    setRetrying(null);
   };
 
   // Dismiss the open ask off the ASK ME board WITHOUT answering it. We mark the
@@ -156,7 +227,9 @@ export function AskMeTab() {
     // memory viewer uses. Pixelify Sans (font-ui) is too chunky for prose like
     // questions and answers. Display/badge bits keep their explicit faces.
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
-      {waiting.length === 0 && (
+      {/* t-774: "nothing needs you" next to a banner saying something is stuck would be
+          the same lie in a quieter voice. */}
+      {waiting.length === 0 && stranded.length === 0 && (
         <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
           {translate('askMe.emptyTitle')}<br />
           <span style={{ fontSize: 11, color: 'var(--cth-ink-300)' }}>
@@ -164,6 +237,37 @@ export function AskMeTab() {
           </span>
         </div>
       )}
+      {/* t-774 (2): answers that ARE on their card while the god was never told. The card
+          itself has already left this board — it is answered — so without this banner the
+          only visible trace of a permanently blocked task would be its absence. It stays
+          until a retry actually gets the message through. */}
+      {stranded.map((e) => (
+        <div key={'stranded:' + e.id} data-askme-stranded style={{
+          background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 2px var(--cth-coral)',
+          padding: 10, display: 'flex', flexDirection: 'column', gap: 6
+        }}>
+          <div style={{ fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>
+            {translate('askMe.answerStranded', { title: e.title })}
+          </div>
+          {e.reason && (
+            <div style={{ fontSize: 11, color: 'var(--cth-ink-700)' }}>{e.reason}</div>
+          )}
+          <div dir={rtl ? 'auto' : undefined} style={{ fontSize: 12, color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+            {e.answer}
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <PixelButton size="sm" disabled={retrying === e.id} onClick={() => void retryNotify(e)}>
+              {retrying === e.id ? translate('askMe.sending') : translate('askMe.retryNotify')}
+            </PixelButton>
+            <button
+              onClick={() => openTaskDetail(e.id)}
+              style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, fontSize: 10, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-display)' }}
+            >
+              {translate('askMe.viewAnswersHistory')}
+            </button>
+          </div>
+        </div>
+      ))}
       {waiting.map((t) => {
         const open = openQuestion(t)!;
         const stuck = dependentsTree(t.id, tasks);
@@ -235,6 +339,14 @@ export function AskMeTab() {
                   color: 'var(--cth-ink-900)'
                 }}
               />
+              {/* t-774 (2): the save did not land, so the draft above is still the only
+                  copy of what was typed. Saying so is the difference between "retry" and
+                  "type it again from memory". */}
+              {answerNotes[t.id] && (
+                <div data-askme-save-note style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-coral)' }}>
+                  {translate('askMe.answerNotSaved')} {answerNotes[t.id]}
+                </div>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <PixelButton
                   variant="primary" size="sm"

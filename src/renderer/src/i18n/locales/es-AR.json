@@ -115,7 +115,10 @@
     "viewAnswersHistory": "abrir el detalle de la tarea con todo el historial de preguntas y respuestas",
     "blockingDownstream": "BLOQUEA {{count}} TAREA QUE DEPENDE DE ESTA",
     "blockingDownstreamPlural": "BLOQUEA {{count}} TAREAS QUE DEPENDEN DE ESTA",
-    "more": "… +{{count}} más"
+    "more": "… +{{count}} más",
+    "answerNotSaved": "Tu respuesta no se guardó, así que sigue en el cuadro de abajo. Probá de nuevo.",
+    "answerStranded": "Tu respuesta a «{{title}}» quedó guardada en la tarjeta, pero no se le avisó al orquestador, así que la tarea sigue bloqueada. Reintentá para mandar el aviso.",
+    "retryNotify": "Reintentar aviso"
   },
   "agentStrip": {
     "privateNote": "NOTA PRIVADA · {{name}}",
@@ -1246,7 +1249,8 @@
     "contextBar": "BARRA DE CONTEXTO",
     "contextBarHint": "Qué tan llena tiene que estar la ventana antes de que esto pueda correr. 0% = sólo el tiempo.",
     "bigWindows": "BARRA EN VENTANAS GRANDES",
-    "bigWindowsHint": "Se usa en ventanas de ~1M de tokens, donde una porción más chica igual es una cantidad enorme de texto."
+    "bigWindowsHint": "Se usa en ventanas de ~1M de tokens, donde una porción más chica igual es una cantidad enorme de texto.",
+    "saveFailed": "No se pudo guardar la cadencia, así que el auto-compactado y el auto-borrado siguen con la anterior."
   },
   "schedulesSection": {
     "justNow": "recién",
@@ -1273,7 +1277,8 @@
     "beatCeiling": "El latido se adapta a qué tan tranquilo está el piso, así que esto es el techo, no el intervalo exacto.",
     "autoCompact": "Compactar las terminales llenas cuando se dispara",
     "opsStandupLabel": "Reunión operativa cada hora",
-    "heartbeatLabel": "Latido del piso"
+    "heartbeatLabel": "Latido del piso",
+    "saveFailed": "No se pudo guardar la agenda, así que lo que está corriendo sigue siendo lo anterior."
   },
   "webhooksSection": {
     "summaryNone": "ninguno",
@@ -1473,7 +1478,8 @@
     "less": "menos",
     "more": "más",
     "replyPlaceholder": "Responderle a {{name}}…",
-    "send": "Enviar"
+    "send": "Enviar",
+    "replyFailed": "La respuesta no se envió. Sigue acá: probá de nuevo."
   },
   "skillsTab": {
     "installed": "Instaladas",
@@ -1570,7 +1576,8 @@
     "authorizedUseOnly": "solo con autorización",
     "enableSkill": "prender",
     "disableSkill": "apagar",
-    "skillFootprint": "{{files}} archivos · {{size}}"
+    "skillFootprint": "{{files}} archivos · {{size}}",
+    "curatedReadFailed": "No se pudieron leer los skills de la comunidad incluidos, así que no aparece ninguno acá."
   },
   "workersTab": {
     "stopping": "frenando",

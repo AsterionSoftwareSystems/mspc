@@ -21,6 +21,8 @@ const WRITE_DEBOUNCE_MS = 400;
  *  screen reuses it; the two never mount together (TriggersTab picks by skin). */
 export function useContextTriggerConfig() {
   const [cfg, setCfg] = useState<ContextTriggerConfig | null>(null);
+  // Empty when the cadence on screen is the cadence the timers are running.
+  const [saveError, setSaveError] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -36,15 +38,25 @@ export function useContextTriggerConfig() {
   // in the message box collapses into one write instead of one per keystroke.
   const commit = (next: ContextTriggerConfig) => {
     setCfg(next);
+    setSaveError('');
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setContextTrigger(next), WRITE_DEBOUNCE_MS);
+    // t-774 (4): the debounce and the optimism stay; the silence does not. On a refusal
+    // the controls go back to the cadence main is actually firing on, because a number
+    // that exists only on this screen is worse than an ugly one that is true.
+    timer.current = setTimeout(() => {
+      void setContextTrigger(next).then((reply) => {
+        if (reply?.ok) return;
+        if (reply?.config) setCfg(reply.config);
+        setSaveError(reply?.error || 'save failed');
+      });
+    }, WRITE_DEBOUNCE_MS);
   };
   const patch = (key: 'compact' | 'clear', fields: Partial<ContextRule>) => {
     if (!cfg) return;
     commit({ ...cfg, [key]: { ...cfg[key], ...fields } });
   };
 
-  return { cfg, patch };
+  return { cfg, patch, saveError };
 }
 
 /** The fixed pair's copy, in one place for the Office card and the Pro list/editor (t-546). */
@@ -91,7 +103,7 @@ export function ContextRuleCard({ which, rule, onPatch }: {
 
 export function ContextSection({ onSummary }: { onSummary?: (s: string) => void }) {
   const { t } = useTranslation();
-  const { cfg, patch } = useContextTriggerConfig();
+  const { cfg, patch, saveError } = useContextTriggerConfig();
 
   useEffect(() => {
     if (!cfg) return;
@@ -106,6 +118,13 @@ export function ContextSection({ onSummary }: { onSummary?: (s: string) => void 
 
   return (
     <>
+      {/* t-774 (4): the numbers above have just gone back to the cadence main is really
+          firing on — this says why they moved. */}
+      {saveError && (
+        <div data-context-save-note>
+          <Callout tone="warn">{t('contextSection.saveFailed')} {saveError}</Callout>
+        </div>
+      )}
       <Muted>
         {t('contextSection.intro')}
       </Muted>

@@ -115,7 +115,10 @@
     "viewAnswersHistory": "افتح تفاصيل المهمة مع سجلّ الأسئلة والأجوبة كاملًا",
     "blockingDownstream": "يعطّل {{count}} مهمة لاحقة",
     "blockingDownstreamPlural": "يعطّل {{count}} مهام لاحقة",
-    "more": "… +{{count}} أخرى"
+    "more": "… +{{count}} أخرى",
+    "answerNotSaved": "Your answer was not saved, so it is still in the box below. Try again.",
+    "answerStranded": "Your answer to \"{{title}}\" is saved on the card, but the orchestrator was not told — so the task is still blocked. Retry to send the notice.",
+    "retryNotify": "Retry notice"
   },
   "agentStrip": {
     "privateNote": "ملاحظة خاصة · {{name}}",
@@ -1246,7 +1249,8 @@
     "contextBar": "حدّ السياق",
     "contextBarHint": "كم يجب أن تمتلئ النافذة قبل السماح بالتشغيل. 0% = الوقت وحده.",
     "bigWindows": "الحدّ على النوافذ الكبيرة",
-    "bigWindowsHint": "يُستخدَم على النوافذ بحجم مليون رمز تقريبًا، حيث تظل الشريحة الأصغر كمًّا هائلًا من النص."
+    "bigWindowsHint": "يُستخدَم على النوافذ بحجم مليون رمز تقريبًا، حيث تظل الشريحة الأصغر كمًّا هائلًا من النص.",
+    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one."
   },
   "schedulesSection": {
     "justNow": "الآن",
@@ -1273,7 +1277,8 @@
     "beatCeiling": "تتكيّف النبضة مع هدوء الأرضية، فهذا هو الحدّ الأعلى لا الفاصل الدقيق.",
     "autoCompact": "Compact full terminals when this fires",
     "opsStandupLabel": "اجتماع العمليات كل ساعة",
-    "heartbeatLabel": "نبض الطابق"
+    "heartbeatLabel": "نبض الطابق",
+    "saveFailed": "The schedule could not be saved, so what is running is still the old one."
   },
   "webhooksSection": {
     "summaryNone": "لا شيء",
@@ -1473,7 +1478,8 @@
     "less": "أقل",
     "more": "المزيد",
     "replyPlaceholder": "ردّ على {{name}}…",
-    "send": "إرسال"
+    "send": "إرسال",
+    "replyFailed": "The reply was not sent. It is still here — try again."
   },
   "skillsTab": {
     "installed": "المثبَّتة",
@@ -1570,7 +1576,8 @@
     "authorizedUseOnly": "authorized use only",
     "enableSkill": "turn on",
     "disableSkill": "turn off",
-    "skillFootprint": "{{files}} files · {{size}}"
+    "skillFootprint": "{{files}} files · {{size}}",
+    "curatedReadFailed": "The bundled community skills could not be read, so none are listed here."
   },
   "workersTab": {
     "stopping": "يتوقّف",

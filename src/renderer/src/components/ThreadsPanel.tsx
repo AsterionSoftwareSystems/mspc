@@ -5,6 +5,7 @@ import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { useRtl } from '@/i18n/useDirection';
 import { groupThreads, orderOf, stableThreadOrder, type HiveMessage } from './threadsOrder';
+import { replyOutcome, type HiveSendReply } from './threadsReply';
 
 /**
  * Human-readable threaded view of an agent's hive inbox. Groups messages by
@@ -27,6 +28,8 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
   const [openThreads, setOpenThreads] = useState<Record<string, boolean>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Per-conversation, because one thread's send failing says nothing about another's.
+  const [replyNotes, setReplyNotes] = useState<Record<string, string>>({});
   // t-669 fix (2): once a conversation has been rendered, its position is
   // frozen (see threadsOrder.ts) — this ref carries that position across
   // polls without forcing a re-render just to remember it.
@@ -58,14 +61,26 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
     return stabilized;
   }, [messages, t]);
 
+  /**
+   * t-774 (1): `hiveSend` RESOLVES `{ ok: false }` on a refusal — it does not throw — so
+   * the unconditional clear below it erased the reply on exactly the runs where it had
+   * not been sent. The decision of what may clear a draft is in threadsReply.ts; both
+   * failure shapes (a refusal that came back as a value, a bridge that rejected) land on
+   * the same one, because to the person who typed it they are the same event.
+   */
   const sendReply = async (last: HiveMessage) => {
     const body = (drafts[last.conversation] ?? '').trim();
     if (!body) return;
-    await window.cth.hiveSend({
-      to: last.from, act: 'inform', conversation: last.conversation,
-      in_reply_to: last.id, subject: 'Re: ' + last.subject, body
-    }, 'human');
-    setDrafts(d => ({ ...d, [last.conversation]: '' }));
+    let reply: HiveSendReply | null = null;
+    try {
+      reply = await window.cth.hiveSend({
+        to: last.from, act: 'inform', conversation: last.conversation,
+        in_reply_to: last.id, subject: 'Re: ' + last.subject, body
+      }, 'human');
+    } catch { /* a lost call is a failed send, handled as one below */ }
+    const outcome = replyOutcome(drafts, last.conversation, reply, t('threads.replyFailed'));
+    setDrafts(outcome.drafts);
+    setReplyNotes(n => ({ ...n, [last.conversation]: outcome.note }));
   };
 
   if (threads.length === 0) {
@@ -147,6 +162,14 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
                       border: 'none', boxShadow: 'inset 0 0 0 2px var(--cth-ink-700)'
                     }}
                   />
+                  {/* t-774 (1): the reply is still in the box above — this says why it is
+                      still there. A note returned and drawn nowhere is what Ryan caught in
+                      t-771, so it has a place in the markup and a hook to find it by. */}
+                  {replyNotes[thread.conversation] && (
+                    <div data-thread-reply-note style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-coral)', fontFamily: 'var(--cth-font-ui)' }}>
+                      {replyNotes[thread.conversation]}
+                    </div>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                     <PixelButton size="sm" onClick={() => sendReply(last)} disabled={!(drafts[thread.conversation] ?? '').trim()}>
                       {t('threads.send')}

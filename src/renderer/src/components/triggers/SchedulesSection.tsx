@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next';
 import { PixelButton } from '../PixelButton';
 import { useStore } from '@/store/store';
 import {
-  Chip, Field, Hint, MiniButton, Muted, Select, SchedulePicker, SubCard, SubHeader,
+  Callout, Chip, Field, Hint, MiniButton, Muted, Select, SchedulePicker, SubCard, SubHeader,
   Toggle, fmtInterval, inputStyle, textareaStyle, weeklyDraft, weeklyIsUsable,
   type WeeklyDraft
 } from './ui';
@@ -57,6 +57,8 @@ export function relTime(ms: number, t: TFunction): string {
  *  (TriggersTab renders one or the other by skin), so there is one owner at a time. */
 export function useMissions() {
   const [missions, setMissions] = useState<ScheduledMission[]>([]);
+  // Empty when the stored schedule and the one on screen are the same thing.
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     const load = () => { window.cth.listMissions().then(setMissions).catch(() => { /* noop */ }); };
@@ -65,11 +67,28 @@ export function useMissions() {
     return window.cth.onMissionsUpdated(load);
   }, []);
 
-  // Optimistic: the list is the truth on screen the moment you click, and the
-  // write is fire-and-forget (the house pattern across the Command Center).
+  // t-774 (3): this was optimistic AND fire-and-forget — "the list is the truth on
+  // screen" with `.catch(noop)` under it. A `missions:save` that could not write rejected
+  // the invoke, the rejection was swallowed, and the timers were never re-armed: a
+  // mission the user had just switched OFF kept firing behind a switch that read off, on
+  // the user's own token budget. Main now answers with the STORED list either way, so the
+  // screen can go back to what is really running instead of showing what was asked for.
+  //
+  // Still optimistic on the way in — the click has to feel instant — but no longer
+  // optimistic about the ANSWER.
   const persist = (next: ScheduledMission[]) => {
     setMissions(next);
-    void window.cth.saveMissions(next).catch(() => { /* noop */ });
+    setSaveError('');
+    window.cth.saveMissions(next).then(
+      (reply) => {
+        if (reply?.ok) return;
+        // The switch goes back to the state that is actually armed. Uncomfortable to
+        // look at, and honest: the alternative is OFF over a mission that fires.
+        if (Array.isArray(reply?.missions)) setMissions(reply.missions);
+        setSaveError(reply?.error || 'save failed');
+      },
+      () => { setSaveError('save failed'); }
+    );
   };
   const patch = (id: string, fields: Partial<ScheduledMission>) =>
     persist(missions.map((m) => (m.id === id ? { ...m, ...fields } : m)));
@@ -77,7 +96,7 @@ export function useMissions() {
   // so deleting is "save the list without it".
   const remove = (id: string) => persist(missions.filter((m) => m.id !== id));
 
-  return { missions, persist, patch, remove };
+  return { missions, persist, patch, remove, saveError };
 }
 
 /** A mission's target as a name ("→ who"). */
@@ -93,7 +112,7 @@ export function useTargetName() {
 export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => void }) {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
-  const { missions, persist, patch, remove } = useMissions();
+  const { missions, persist, patch, remove, saveError } = useMissions();
   const targetName = useTargetName();
 
   useEffect(() => {
@@ -103,6 +122,14 @@ export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => voi
 
   return (
     <>
+      {/* t-774 (3): a schedule that could not be saved is still RUNNING the old one, and
+          the rows above have just snapped back to it. Returned and rendered nowhere is
+          how a warning gets lost (t-771 M3), so both surfaces draw this one. */}
+      {saveError && (
+        <div data-missions-save-note>
+          <Callout tone="warn">{t('schedulesSection.saveFailed')} {saveError}</Callout>
+        </div>
+      )}
       {missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}
       {missions.map((m) => (
         <MissionRow

@@ -115,7 +115,10 @@
     "viewAnswersHistory": "open the task detail with the full Q&A history",
     "blockingDownstream": "BLOCKING {{count}} DOWNSTREAM TASK",
     "blockingDownstreamPlural": "BLOCKING {{count}} DOWNSTREAM TASKS",
-    "more": "… +{{count}} more"
+    "more": "… +{{count}} more",
+    "answerNotSaved": "Your answer was not saved, so it is still in the box below. Try again.",
+    "answerStranded": "Your answer to \"{{title}}\" is saved on the card, but the orchestrator was not told — so the task is still blocked. Retry to send the notice.",
+    "retryNotify": "Retry notice"
   },
   "agentStrip": {
     "privateNote": "PRIVATE NOTE · {{name}}",
@@ -1246,7 +1249,8 @@
     "contextBar": "CONTEXT BAR",
     "contextBarHint": "How full the window must be before this may run. 0% = time alone.",
     "bigWindows": "BAR ON BIG WINDOWS",
-    "bigWindowsHint": "Used on ~1M-token windows, where a smaller slice is still an enormous amount of text."
+    "bigWindowsHint": "Used on ~1M-token windows, where a smaller slice is still an enormous amount of text.",
+    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one."
   },
   "schedulesSection": {
     "justNow": "just now",
@@ -1273,7 +1277,8 @@
     "beatCeiling": "The beat adapts to how quiet the floor is, so this is the ceiling, not the exact gap.",
     "autoCompact": "Compact full terminals when this fires",
     "opsStandupLabel": "Hourly ops standup",
-    "heartbeatLabel": "Floor heartbeat"
+    "heartbeatLabel": "Floor heartbeat",
+    "saveFailed": "The schedule could not be saved, so what is running is still the old one."
   },
   "webhooksSection": {
     "summaryNone": "none",
@@ -1473,7 +1478,8 @@
     "less": "less",
     "more": "more",
     "replyPlaceholder": "Reply to {{name}}…",
-    "send": "Send"
+    "send": "Send",
+    "replyFailed": "The reply was not sent. It is still here — try again."
   },
   "skillsTab": {
     "installed": "Installed",
@@ -1570,7 +1576,8 @@
     "authorizedUseOnly": "authorized use only",
     "enableSkill": "turn on",
     "disableSkill": "turn off",
-    "skillFootprint": "{{files}} files · {{size}}"
+    "skillFootprint": "{{files}} files · {{size}}",
+    "curatedReadFailed": "The bundled community skills could not be read, so none are listed here."
   },
   "workersTab": {
     "stopping": "stopping",

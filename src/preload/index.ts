@@ -1378,7 +1378,11 @@ const api = {
 
   // ─── Scheduled missions (recurring auto-dispatch) ──────────────────────────
   listMissions: (): Promise<ScheduledMission[]> => ipcRenderer.invoke('missions:list'),
-  saveMissions: (missions: ScheduledMission[]): Promise<{ ok: boolean }> =>
+  /** t-774: resolves the STORED list either way. On `ok: false` the write did not land
+   *  (or the timers were not re-armed), so `missions` is what is actually running — the
+   *  caller puts the switches back on that, rather than leaving one reading OFF over a
+   *  mission that still fires. */
+  saveMissions: (missions: ScheduledMission[]): Promise<{ ok: boolean; error?: string; missions: ScheduledMission[] }> =>
     ipcRenderer.invoke('missions:save', missions),
   /** Fires when the scheduler stamps a mission's lastFiredAt (a beat/dispatch),
    *  so the SCHEDULES panel can refresh "last fired" without a reload. */
@@ -1508,8 +1512,11 @@ const api = {
   getContextTrigger: (): Promise<ContextTriggerConfig> =>
     ipcRenderer.invoke('triggers:getContext'),
   /** Persist both rules and RE-ARM main's timers; resolves to what was stored
-   *  (main clamps the cadence/percentages, so the echo is authoritative). */
-  setContextTrigger: (cfg: ContextTriggerConfig): Promise<ContextTriggerConfig> =>
+   *  (main clamps the cadence/percentages, so the echo is authoritative).
+   *  t-774: `config` is the cadence the timers are ACTUALLY running, so on `ok: false`
+   *  it is the old one — the controls go back to it instead of displaying numbers
+   *  nobody holds. */
+  setContextTrigger: (cfg: ContextTriggerConfig): Promise<{ ok: boolean; error?: string; config: ContextTriggerConfig }> =>
     ipcRenderer.invoke('triggers:setContext', cfg),
   /** Fires when a context rule comes due. `rule` rides along because main owns
    *  only the CADENCE — the renderer applies the per-agent pressure gate and

@@ -115,7 +115,10 @@
     "viewAnswersHistory": "打开包含完整问答历史的任务详情",
     "blockingDownstream": "阻塞 {{count}} 个下游任务",
     "blockingDownstreamPlural": "阻塞 {{count}} 个下游任务",
-    "more": "… 还有 {{count}} 个"
+    "more": "… 还有 {{count}} 个",
+    "answerNotSaved": "Your answer was not saved, so it is still in the box below. Try again.",
+    "answerStranded": "Your answer to \"{{title}}\" is saved on the card, but the orchestrator was not told — so the task is still blocked. Retry to send the notice.",
+    "retryNotify": "Retry notice"
   },
   "agentStrip": {
     "privateNote": "私人笔记 · {{name}}",
@@ -1246,7 +1249,8 @@
     "contextBar": "上下文指示条",
     "contextBarHint": "窗口满到什么程度才允许运行。0% = 只看时间。",
     "bigWindows": "大窗口指示条",
-    "bigWindowsHint": "用于约 1M 令牌的窗口，那里即使较小的占比也是海量文本。"
+    "bigWindowsHint": "用于约 1M 令牌的窗口，那里即使较小的占比也是海量文本。",
+    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one."
   },
   "schedulesSection": {
     "justNow": "刚刚",
@@ -1273,7 +1277,8 @@
     "beatCeiling": "心跳频率会根据楼层的繁忙程度调整，因此这是上限，而非精确间隔。",
     "autoCompact": "Compact full terminals when this fires",
     "opsStandupLabel": "每小时运营站会",
-    "heartbeatLabel": "楼层心跳"
+    "heartbeatLabel": "楼层心跳",
+    "saveFailed": "The schedule could not be saved, so what is running is still the old one."
   },
   "webhooksSection": {
     "summaryNone": "无",
@@ -1473,7 +1478,8 @@
     "less": "收起",
     "more": "更多",
     "replyPlaceholder": "回复 {{name}}…",
-    "send": "发送"
+    "send": "发送",
+    "replyFailed": "The reply was not sent. It is still here — try again."
   },
   "skillsTab": {
     "installed": "已安装",
@@ -1570,7 +1576,8 @@
     "authorizedUseOnly": "authorized use only",
     "enableSkill": "turn on",
     "disableSkill": "turn off",
-    "skillFootprint": "{{files}} files · {{size}}"
+    "skillFootprint": "{{files}} files · {{size}}",
+    "curatedReadFailed": "The bundled community skills could not be read, so none are listed here."
   },
   "workersTab": {
     "stopping": "停止中",

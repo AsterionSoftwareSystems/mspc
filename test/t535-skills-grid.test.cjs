@@ -59,6 +59,11 @@ const T762B6_BLOCK_END = "            <div style={{ fontFamily: 'var(--cth-font-
 // (import, state+handler) plus the JSX block, so three cuts. Each ENDS where the t-762 B6 region begins, and each
 // therefore runs BEFORE B6's own cut: once B6's region is removed, the marker this one ends at is gone with it.
 const T769_IMPORT = "import type { CuratedSkillView } from '../../../preload';\n";
+// t-774 (5): the curated shelf's READ was silent — `{ ok: false }` left the list empty and
+// the shelf is drawn behind a row count, so a refused catalog removed the whole section
+// with no message. The fix's state and render live INSIDE the t-769 regions cut below, so
+// this import is the only line of it that lands outside them.
+const T774_IMPORT = "import { curatedShelfState, shelfVisible, type CuratedReply } from './curatedShelf';\n";
 const T769_STATE_START = "  // t-769: the curated third-party skills that ship inside the app";
 const T769_BLOCK_START = "            {/* t-769: the curated third-party skills that ship INSIDE this app";
 const T616_START = '            {/* t-616a: "Local / custom" — read-only surfacing of what the Installed';
@@ -86,6 +91,8 @@ function strip(s) {
   let out = s.replace(IMPORTS, '');
   assert.ok(out.includes(T769_IMPORT), 't-769 import');
   out = out.replace(T769_IMPORT, '');
+  assert.ok(out.includes(T774_IMPORT), 't-774 import');
+  out = out.replace(T774_IMPORT, '');
   // Before B6's cuts, not after: each t-769 region ends at the start of the matching B6 region, so B6's own
   // removal would take that end marker away and leave this cut nothing to find.
   out = cutExact(out, T769_STATE_START, T762B6_STATE_START);

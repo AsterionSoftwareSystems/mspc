@@ -1,0 +1,83 @@
+import type { HiveSendReply } from './threadsReply';
+
+/**
+ * t-774 (2) — the human's answer to a blocked card. Two steps, and only one of them
+ * was ever checked.
+ *
+ * `AskMeTab.sendAnswer` writes the answer ONTO the card (`hivePatchTask`, whose `ok` it
+ * does test) and then TELLS THE GOD (`hiveSend`), which is the step that gets the card
+ * unblocked and the work moving again. The notify step's reply was discarded, and
+ * `hiveSend` resolves `{ ok: false }` rather than throwing — so a refused notification
+ * fell straight past the `catch`, the draft was cleared, and the screen showed the
+ * answer accepted.
+ *
+ * What actually happened in that case: the answer IS on the card, nobody was told, and
+ * the card stays blocked forever. The existing comment — "leave the draft so the user
+ * can retry" — describes the THROW path only, and even there it is thin: by then
+ * `setTasks(next)` has already removed the card from this board, so there is nothing
+ * left to retry against.
+ *
+ * So the two steps get two different answers, because they fail differently:
+ *
+ *   - the SAVE failed: nothing was recorded. Keep the draft; the user retries the whole
+ *     thing.
+ *   - the SAVE landed and the NOTIFY failed: the answer is recorded and re-typing it
+ *     would only risk a second one. Clear the draft, keep the card VISIBLE, and say
+ *     plainly that the orchestrator was not told — with a retry that re-sends the
+ *     message alone.
+ *
+ * Which is the point of the card: an answer that landed must not be invisible, and a
+ * card that is still blocked must not look unblocked.
+ */
+
+export interface PatchReply {
+  ok: boolean;
+  error?: string;
+}
+
+export type AnswerNote = 'none' | 'notSaved' | 'savedNotNotified';
+
+export interface AnswerOutcome {
+  /** The answer is on the card. */
+  saved: boolean;
+  /** The god was told, so the card can be unblocked. */
+  notified: boolean;
+  clearDraft: boolean;
+  /** Which message to render; '' when the caller has no reason text to add. */
+  note: AnswerNote;
+  reason: string;
+  /** The card must stay on the ASK ME board while something is still owed. */
+  keepOnBoard: boolean;
+  /** Re-sending the notification alone is enough — the answer is already stored. */
+  retryNotifyOnly: boolean;
+}
+
+/**
+ * @param patch  what `hivePatchTask` resolved, or `null` if that call was lost
+ * @param notify what `hiveSend` resolved, or `null` if that call was lost. Pass
+ *               `undefined` when the save failed and the notify was never attempted.
+ */
+export function answerOutcome(
+  patch: PatchReply | null,
+  notify: HiveSendReply | null | undefined
+): AnswerOutcome {
+  if (!patch || !patch.ok) {
+    return {
+      saved: false, notified: false, clearDraft: false,
+      note: 'notSaved', reason: patch?.error ?? '',
+      keepOnBoard: true, retryNotifyOnly: false
+    };
+  }
+  if (!notify || !notify.ok) {
+    return {
+      saved: true, notified: false, clearDraft: true,
+      note: 'savedNotNotified', reason: notify?.error ?? '',
+      keepOnBoard: true, retryNotifyOnly: true
+    };
+  }
+  return {
+    saved: true, notified: true, clearDraft: true,
+    note: 'none', reason: '',
+    keepOnBoard: false, retryNotifyOnly: false
+  };
+}
