@@ -1,5 +1,10 @@
 'use strict';
 
+/* t-774: these two IPC wrappers answer a REPLY now and the caller reads it, so a stub
+   that returns undefined breaks on `.then` — from inside a debounce timer, which
+   surfaces as an uncaught exception that can be blamed on a neighbouring test. A stub
+   has to keep the contract of the module it replaces. */
+
 /**
  * t-551 (Nicolás's markup): the loose "No endpoints yet." stood over a full Automations
  * list (the other kinds' rows under it). An empty state now shows only when the list is
@@ -39,13 +44,13 @@ const ORG = { enabled: false, apiKey: '', mode: 'strict' };
 const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }], webhookTriggers: [], orgTrigger: ORG, setWebhookTriggers() {}, setOrgTrigger() {} };
 const useStore = (sel) => (typeof sel === 'function' ? sel(STATE) : STATE);
 useStore.getState = () => STATE;
-global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async () => {},
+global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => ({ ok: true, missions: l }),
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
 const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
   '../ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: AutomationsScreen's new local import
   '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => 'professional' },
-  './api': { getContextTrigger: async () => CTX, setContextTrigger() {}, listWebhooks: async () => [], saveWebhooks: async (l) => l, deleteWebhook: async () => [],
+  './api': { getContextTrigger: async () => CTX, async setContextTrigger(c) { return { ok: true, config: c }; }, listWebhooks: async () => [], saveWebhooks: async (l) => l, deleteWebhook: async () => [],
     webhooksStatus: async () => ({ running: true, endpoints: [] }), generateWebhookSecret: async () => 's',
     newWebhook: (s, i) => ({ id: 'n' + i, name: '', secret: s, enabled: false, mode: 'strict', schema: '{}', createdAt: 0 }), getOrgTrigger: async () => ORG, setOrgTrigger() {} },
   '@shared/triggers': loadTs('src/shared/triggers.ts'), '@shared/weeklySchedule': loadTs('src/shared/weeklySchedule.ts') };

@@ -51,7 +51,14 @@ export interface PatchReply {
   error?: string;
 }
 
-export type AnswerNote = 'none' | 'notSaved' | 'savedNotNotified';
+/**
+ * WHICH outcome this was — a discriminant, never words on a screen. It was called `note`
+ * and the t-590 English-literal guard flagged its values, correctly: a field named `note`
+ * holding an English-looking string is exactly the shape of untranslated copy, and the
+ * guard cannot tell the two apart from the name. The name was the bug, so the name is
+ * what changed; the copy for each case lives in the locale files, where it belongs.
+ */
+export type AnswerKind = 'none' | 'notSaved' | 'savedNotNotified';
 
 export interface AnswerOutcome {
   /** The answer is on the card. */
@@ -59,8 +66,8 @@ export interface AnswerOutcome {
   /** The god was told, so the card can be unblocked. */
   notified: boolean;
   clearDraft: boolean;
-  /** Which message to render; '' when the caller has no reason text to add. */
-  note: AnswerNote;
+  /** Which of the three outcomes this is. The caller maps it to copy. */
+  kind: AnswerKind;
   reason: string;
   /** The card must stay on the ASK ME board while something is still owed. */
   keepOnBoard: boolean;
@@ -80,20 +87,20 @@ export function answerOutcome(
   if (!patch || !patch.ok) {
     return {
       saved: false, notified: false, clearDraft: false,
-      note: 'notSaved', reason: patch?.error ?? '',
+      kind: 'notSaved', reason: patch?.error ?? '',
       keepOnBoard: true, retryNotifyOnly: false
     };
   }
   if (!notify || !notify.ok) {
     return {
       saved: true, notified: false, clearDraft: true,
-      note: 'savedNotNotified', reason: notify?.error ?? '',
+      kind: 'savedNotNotified', reason: notify?.error ?? '',
       keepOnBoard: true, retryNotifyOnly: true
     };
   }
   return {
     saved: true, notified: true, clearDraft: true,
-    note: 'none', reason: '',
+    kind: 'none', reason: '',
     keepOnBoard: false, retryNotifyOnly: false
   };
 }

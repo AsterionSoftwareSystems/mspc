@@ -333,8 +333,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // wrong, and a message that does not exist cannot be shown. threads.replyFailed;
   // askMe.answerNotSaved, answerStranded, retryNotify; schedulesSection.saveFailed;
   // contextSection.saveFailed; skillsTab.curatedReadFailed. +7, all existing sections.
-  // ar and zh-CN carry the ENGLISH text for these seven (t-437): they are structurally
-  // present so nothing falls through, and they are on the list for a human translator.
+  // ar and zh-CN carry the ENGLISH text for all NINE of this card's keys, counting the two
+  // added in R2 below (t-437). They are declared by name in the PENDING_HUMAN sets of
+  // arabic-ui and zh-cn-ui — the mechanism t-437 exists for. Kelly's gate caught that this
+  // comment named the right mechanism while the code did not use it, and said "seven"
+  // besides.
   // 2672 -> 2674 (t-774 R2, Ryan M2): schedulesSection.saveUnknown and
   // contextSection.saveUnknown — "could not save" and "could not even find out what is
   // running" are different things to tell someone, and only the second is honest when the

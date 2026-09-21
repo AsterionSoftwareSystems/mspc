@@ -355,6 +355,15 @@ test('no Arabic string is left as its English source', () => {
   const PENDING_HUMAN = new Set([
     // t-771: the failed-revoke warning carries English until a native speaker translates it.
     'webhooksSection.revokeFailed',
+    // t-774: the five content-loss P1s each needed a way to SAY what went wrong, and a
+    // message that does not exist cannot be shown. These carry the English until a native
+    // speaker translates them — declared here rather than invented, which is the whole
+    // point of this list.
+    'threads.replyFailed',
+    'askMe.answerNotSaved', 'askMe.answerStranded', 'askMe.retryNotify',
+    'schedulesSection.saveFailed', 'schedulesSection.saveUnknown',
+    'contextSection.saveFailed', 'contextSection.saveUnknown',
+    'skillsTab.curatedReadFailed',
     // t-702 C8: Teams role/consent and auto-route copy awaits native review.
     'teams.peerControlsTitle', 'teams.orchestrationConsentLabel', 'teams.shareCapabilitiesLabel', 'teams.shareResourcesLabel', 'teams.roleConfirm', 'teams.becomeOrchestrator', 'teams.becomeNormal', 'teams.autoRouteBadge', 'teams.advancedHint', 'teams.toggle.autoRoute',
     // t-550: Recover's "restart and continue" option carries English until a native speaker translates it.

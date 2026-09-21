@@ -1,5 +1,10 @@
 'use strict';
 
+/* t-774: these two IPC wrappers answer a REPLY now and the caller reads it, so a stub
+   that returns undefined breaks on `.then` — from inside a debounce timer, which
+   surfaces as an uncaught exception that can be blamed on a neighbouring test. A stub
+   has to keep the contract of the module it replaces. */
+
 /**
  * t-546 stage 2 (Jim's plan §D.2): master-detail. The Pro list shows each
  * automation's EXISTING header line; selecting one puts that kind's EXISTING
@@ -47,7 +52,7 @@ useStore.getState = () => STATE;
 let saved = [];
 const calls = [];
 let skin = 'office';
-global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => { saved.push(l); },
+global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => { saved.push(l); return { ok: true, missions: l }; },
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
 // t-590 S12: the key S12 introduced in these rows, mapped to the literal the pre-S12 source rendered (triggers/ui.tsx's
@@ -58,7 +63,11 @@ let oldWords = true;
 const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (oldWords && k in OLD_WORDS ? OLD_WORDS[k] : o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
   '../ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: AutomationsScreen's new local import
   '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => skin },
-  './api': { getContextTrigger: async () => CTX, setContextTrigger(c) { calls.push(['setContextTrigger', c]); }, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => l, deleteWebhook: async (id) => { calls.push(['deleteWebhook', id]); return HOOKS; },
+  './api': { getContextTrigger: async () => CTX, // t-774: the real `setContextTrigger` is async and answers `{ ok, config }` — the
+    // caller reads that reply now, so a stub returning `undefined` blew up on `.then`.
+    // A stub that does not keep its module's contract is a weakened harness, not a
+    // passing test.
+    async setContextTrigger(c) { calls.push(['setContextTrigger', c]); return { ok: true, config: c }; }, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => l, deleteWebhook: async (id) => { calls.push(['deleteWebhook', id]); return HOOKS; },
     webhooksStatus: async () => ({ running: true, endpoints: [{ id: 'wh1', url: 'https://x/wh1' }] }), generateWebhookSecret: async () => 's',
     newWebhook: (s, i) => ({ id: 'n' + i, name: '', secret: s, enabled: false, mode: 'strict', schema: '{}', createdAt: 0 }), getOrgTrigger: async () => ORG, setOrgTrigger(c) { calls.push(['setOrgTrigger', c]); } },
   '@shared/triggers': loadTs('src/shared/triggers.ts'), '@shared/weeklySchedule': loadTs('src/shared/weeklySchedule.ts') };

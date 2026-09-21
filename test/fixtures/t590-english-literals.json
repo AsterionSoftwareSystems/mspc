@@ -112,11 +112,6 @@
    "reason": "Subject/body of the hiveSend message to the god agent"
   },
   {
-   "pair": "src/renderer/src/components/AskMeTab.tsx | task changed before answer could be saved",
-   "class": "model",
-   "reason": "Thrown and swallowed by an empty catch (draft kept / tasks restored); never displayed"
-  },
-  {
    "pair": "src/renderer/src/components/AskMeTab.tsx | task changed before ask could be dismissed",
    "class": "model",
    "reason": "Thrown and swallowed by an empty catch (draft kept / tasks restored); never displayed"

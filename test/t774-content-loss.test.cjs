@@ -91,7 +91,7 @@ test('t774-2: THE CASE — the answer is SAVED and the god is not told', () => {
 
   assert.equal(out.saved, true, 'the answer really is on the card');
   assert.equal(out.notified, false, 'and nobody was told');
-  assert.equal(out.note, 'savedNotNotified');
+  assert.equal(out.kind, 'savedNotNotified');
   assert.equal(out.keepOnBoard, true, 'so it must stay visible somewhere');
   assert.equal(out.retryNotifyOnly, true, 'and a retry re-sends the notice, never the answer');
   assert.equal(out.reason, 'god inbox is full');
@@ -101,7 +101,7 @@ test('t774-2: a lost notify call is the same event as a refused one', () => {
   const out = answerOutcome({ ok: true }, null);
   assert.equal(out.saved, true);
   assert.equal(out.notified, false);
-  assert.equal(out.note, 'savedNotNotified');
+  assert.equal(out.kind, 'savedNotNotified');
   assert.equal(out.retryNotifyOnly, true);
 });
 
@@ -112,7 +112,7 @@ test('t774-2: when the SAVE fails, the draft is what must survive', () => {
 
   assert.equal(out.saved, false);
   assert.equal(out.clearDraft, false, 'the text stays where the user can see it');
-  assert.equal(out.note, 'notSaved');
+  assert.equal(out.kind, 'notSaved');
   assert.equal(out.keepOnBoard, true);
   assert.equal(out.retryNotifyOnly, false, 'there is nothing saved to merely re-announce');
 });
@@ -121,7 +121,7 @@ test('t774-2: a lost SAVE call is not a save', () => {
   const out = answerOutcome(null, undefined);
   assert.equal(out.saved, false);
   assert.equal(out.clearDraft, false);
-  assert.equal(out.note, 'notSaved');
+  assert.equal(out.kind, 'notSaved');
 });
 
 test('t774-2 (positive control): both steps landing clears the draft and shows nothing', () => {
@@ -129,7 +129,7 @@ test('t774-2 (positive control): both steps landing clears the draft and shows n
   assert.equal(out.saved, true);
   assert.equal(out.notified, true);
   assert.equal(out.clearDraft, true);
-  assert.equal(out.note, 'none');
+  assert.equal(out.kind, 'none');
   assert.equal(out.keepOnBoard, false, 'the card is genuinely done with this board');
 });
 

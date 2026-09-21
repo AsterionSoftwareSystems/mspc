@@ -136,7 +136,10 @@ export function AskMeTab() {
     const open = openQuestion(task);
     if (!text || !open || sending) return;
     setSending(task.id);
-    setAnswerNotes((n) => ({ ...n, [task.id]: '' }));
+    setAnswerNotes((n) => {
+      if (!(task.id in n)) return n;
+      const next = { ...n }; delete next[task.id]; return next;
+    });
 
     // 1) Document the answer ON the card.
     const next = tasks.map((t) => {
@@ -153,7 +156,10 @@ export function AskMeTab() {
     try {
       patch = updated
         ? await window.cth.hivePatchTask(task.id, { humanQA: updated.humanQA })
-        : { ok: false, error: 'the card was not in this view when the answer was sent' };
+        // No reason to add: the card was not in this view, which the person can neither
+        // see nor act on differently. The copy below already says the answer was not
+        // saved and is still in the box, which is the whole of what they need.
+        : { ok: false };
     } catch { /* a rejected bridge is a failed save, handled below */ }
 
     // 2) Tell the god, so the card gets unblocked and work continues — only attempted
@@ -166,9 +172,12 @@ export function AskMeTab() {
 
     const outcome = answerOutcome(patch, notify);
     if (outcome.clearDraft) setAnswerDraft(task.id, '');
-    if (outcome.note === 'notSaved') {
-      setAnswerNotes((n) => ({ ...n, [task.id]: outcome.reason || translate('askMe.answerNotSaved') }));
-    } else if (outcome.note === 'savedNotNotified') {
+    if (outcome.kind === 'notSaved') {
+      // The REASON only, which may be empty. Presence of the key is what says "this one
+      // failed" — storing the copy here as a fallback printed the same sentence twice,
+      // because the render already prefixes it.
+      setAnswerNotes((n) => ({ ...n, [task.id]: outcome.reason }));
+    } else if (outcome.kind === 'savedNotNotified') {
       // The card itself is about to leave this board (it is answered now), so the warning
       // cannot live inside it — it goes above the board, where it stays until the
       // notification actually gets through.
@@ -341,9 +350,9 @@ export function AskMeTab() {
               {/* t-774 (2): the save did not land, so the draft above is still the only
                   copy of what was typed. Saying so is the difference between "retry" and
                   "type it again from memory". */}
-              {answerNotes[t.id] && (
+              {t.id in answerNotes && (
                 <div data-askme-save-note style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-coral)' }}>
-                  {translate('askMe.answerNotSaved')} {answerNotes[t.id]}
+                  {translate('askMe.answerNotSaved')}{answerNotes[t.id] ? ' ' + answerNotes[t.id] : ''}
                 </div>
               )}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

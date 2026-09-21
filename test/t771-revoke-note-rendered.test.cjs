@@ -1,5 +1,10 @@
 'use strict';
 
+/* t-774: these two IPC wrappers answer a REPLY now and the caller reads it, so a stub
+   that returns undefined breaks on `.then` — from inside a debounce timer, which
+   surfaces as an uncaught exception that can be blamed on a neighbouring test. A stub
+   has to keep the contract of the module it replaces. */
+
 /**
  * t-771, Ryan's M3 — the failed-revoke warning was RETURNED by the hook and rendered
  * nowhere. Both surfaces could reach it and neither drew it, so an operator whose
@@ -58,7 +63,7 @@ useStore.getState = () => STATE;
  * installed only for the duration of a render and always restored, so the order the
  * runner happens to pick cannot matter.
  */
-const WINDOW = { cth: { listMissions: async () => [], onMissionsUpdated: () => () => {}, saveMissions: async () => {},
+const WINDOW = { cth: { listMissions: async () => [], onMissionsUpdated: () => () => {}, saveMissions: async (l) => ({ ok: true, missions: l }),
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 function withWindow(fn) {
   // Snapshot at CALL time, not at load time: in a shared process another test file's
@@ -83,7 +88,7 @@ const STUBS = {
   '@/i18n/useDirection': { useRtl: () => false },
   '@/design/skin': { useAppSkin: () => 'professional' },
   './api': {
-    getContextTrigger: async () => CTX, setContextTrigger() {},
+    getContextTrigger: async () => CTX, async setContextTrigger(c) { return { ok: true, config: c }; },
     listWebhooks: async () => HOOKS, saveWebhooks: async (l) => l,
     // The failure under discussion: main cannot confirm the endpoint is gone.
     deleteWebhook: async () => ({ ok: false, list: HOOKS, error: NOTE }),

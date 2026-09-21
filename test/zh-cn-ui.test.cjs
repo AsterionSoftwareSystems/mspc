@@ -176,6 +176,15 @@ test('no Chinese string is left as its English source', () => {
   // every entry must still BE the English, so the day a human translates one,
   // the anti-rot check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // t-774: the five content-loss P1s each needed a way to SAY what went wrong, and a
+    // message that does not exist cannot be shown. These carry the English until a native
+    // speaker translates them — declared here rather than invented, which is the whole
+    // point of this list.
+    'threads.replyFailed',
+    'askMe.answerNotSaved', 'askMe.answerStranded', 'askMe.retryNotify',
+    'schedulesSection.saveFailed', 'schedulesSection.saveUnknown',
+    'contextSection.saveFailed', 'contextSection.saveUnknown',
+    'skillsTab.curatedReadFailed',
     // t-771: the failed-revoke warning carries English until a native speaker translates it.
     'webhooksSection.revokeFailed',
     // t-702 C8: Teams role/consent and auto-route copy awaits native review.

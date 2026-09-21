@@ -1,5 +1,10 @@
 'use strict';
 
+/* t-774: these two IPC wrappers answer a REPLY now and the caller reads it, so a stub
+   that returns undefined breaks on `.then` — from inside a debounce timer, which
+   surfaces as an uncaught exception that can be blamed on a neighbouring test. A stub
+   has to keep the contract of the module it replaces. */
+
 /**
  * t-546 stage 4 (Jim's plan §D.4): "History" opens the EXISTING trigger history
  * (Command Center's own tab, which exists only once a webhook or an organisation key
@@ -47,13 +52,13 @@ useStore.getState = () => STATE;
 let saved = [];
 const calls = [];
 let skin = 'office';
-global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => { saved.push(l); },
+global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => { saved.push(l); return { ok: true, missions: l }; },
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
 const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
   '../ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: AutomationsScreen's new local import
   '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => skin },
-  './api': { getContextTrigger: async () => CTX, setContextTrigger(c) { calls.push(['setContextTrigger', c]); }, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => { calls.push(['saveWebhooks', l]); return l; }, deleteWebhook: async (id) => { calls.push(['deleteWebhook', id]); return HOOKS; },
+  './api': { getContextTrigger: async () => CTX, async setContextTrigger(c) { calls.push(['setContextTrigger', c]); return { ok: true, config: c }; }, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => { calls.push(['saveWebhooks', l]); return l; }, deleteWebhook: async (id) => { calls.push(['deleteWebhook', id]); return HOOKS; },
     webhooksStatus: async () => ({ running: true, endpoints: [{ id: 'wh1', url: 'https://x/wh1' }] }), generateWebhookSecret: async () => 's',
     newWebhook: (s, i) => ({ id: 'n' + i, name: '', secret: s, enabled: false, mode: 'strict', schema: '{}', createdAt: 0 }), getOrgTrigger: async () => ORG, setOrgTrigger(c) { calls.push(['setOrgTrigger', c]); } },
   '@shared/triggers': loadTs('src/shared/triggers.ts'), '@shared/weeklySchedule': loadTs('src/shared/weeklySchedule.ts') };
