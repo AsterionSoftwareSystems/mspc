@@ -121,11 +121,12 @@ test('C9: inbound production policy requires every live consent, role, base, and
 test('C9: ACK behavior requires receiver signature, matching id, and matching seq', () => {
   const keys = generateKeyPairSync('ed25519'); const envelope = { message_id: randomUUID(), seq: 7 };
   const unsigned = { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
-  const sig = require('node:crypto').sign(null, Buffer.from(G.envelopeReplyCanonical(unsigned)), keys.privateKey).toString('base64');
+  const signed = (reply) => ({ ...reply, sig: require('node:crypto').sign(null, Buffer.from(G.envelopeReplyCanonical(reply)), keys.privateKey).toString('base64') });
   const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' });
-  assert.equal(G.verifyEnvelopeReply({ ...unsigned, sig }, envelope, publicKey), true);
+  assert.equal(G.verifyEnvelopeReply(signed(unsigned), envelope, publicKey), true);
   assert.equal(G.verifyEnvelopeReply(unsigned, envelope, publicKey), false);
-  assert.equal(G.verifyEnvelopeReply({ ...unsigned, seq: 8, sig }, envelope, publicKey), false);
+  assert.equal(G.verifyEnvelopeReply(signed({ ...unsigned, seq: 8 }), envelope, publicKey), false);
+  assert.equal(G.verifyEnvelopeReply(signed({ ...unsigned, message_id: randomUUID() }), envelope, publicKey), false);
 });
 
 test('C9: ON behavior clears a durable stopped delivery store after restart', (t) => {

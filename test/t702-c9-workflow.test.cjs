@@ -81,4 +81,7 @@ test('C9: malformed ledger creates a durable freeze that survives later restarts
   assert.throws(() => new TeamWorkflowStore(dir), /malformed and blocked/);
   assert.equal(fs.existsSync(path.join(team, 'workflow-state.blocked')), true);
   assert.throws(() => new TeamWorkflowStore(dir), /blocked pending operator recovery/);
+  const nested = root(t), nestedTeam = path.join(nested, 'team'); fs.mkdirSync(nestedTeam, { recursive: true });
+  fs.writeFileSync(path.join(nestedTeam, 'workflow-state.json'), JSON.stringify({ version: 1, workflows: { w: { workflow_id: 'w', cap: {}, reservations: {} } } }));
+  assert.throws(() => new TeamWorkflowStore(nested), /malformed and blocked/, 'nested-invalid authority freezes too');
 });

@@ -33,6 +33,13 @@ const ZERO = (): WorkflowCap => ({ tokens: 0, usd: 0, wall_ms: 0, bytes: 0 });
 const DEFAULT_CAP = (): WorkflowCap => ({ tokens: 2_000_000, usd: 5, wall_ms: 24 * 60 * 60 * 1000, bytes: Number.MAX_SAFE_INTEGER });
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const validSpend = (v: WorkSpend): boolean => finite(v.tokens) && finite(v.usd) && finite(v.wall_ms);
+const validCap = (v: WorkflowCap): boolean => validSpend(v) && finite(v.bytes);
+function validAccount(v: WorkflowAccount): boolean {
+  return !!v && typeof v.workflow_id === 'string' && validCap(v.cap) && validCap(v.local_spend) && validSpend(v.remote_spend)
+    && !!v.reservations && typeof v.reservations === 'object' && Object.entries(v.reservations).every(([id, r]) =>
+      !!r && r.correlation_id === id && validSpend(r.ceiling) && (r.status === 'reserved' || r.status === 'settled')
+      && (r.settled === null || validSpend(r.settled)) && typeof r.violation === 'boolean');
+}
 const copy = <T>(v: T): T => structuredClone(v);
 
 export class TeamWorkflowStore {
@@ -105,7 +112,8 @@ export class TeamWorkflowStore {
     catch (error) { throw new Error(`workflow ledger unreadable: ${error instanceof Error ? error.message : String(error)}`); }
     try {
       const value = JSON.parse(raw) as WorkflowState;
-      if (value?.version !== 1 || !value.workflows || typeof value.workflows !== 'object') throw new Error('malformed');
+      if (value?.version !== 1 || !value.workflows || typeof value.workflows !== 'object'
+        || !Object.entries(value.workflows).every(([id, account]) => account.workflow_id === id && validAccount(account))) throw new Error('malformed');
       return value;
     } catch {
       renameSync(this.path, `${this.path}.corrupt-${Date.now()}`);
