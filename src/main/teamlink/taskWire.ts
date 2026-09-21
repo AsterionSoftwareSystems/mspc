@@ -33,6 +33,12 @@ export function inboundTaskBudgetAllowed(envelope: TeamEnvelope): boolean {
     && ceiling[key as keyof WorkSpend] <= budget[key as keyof WorkSpend]);
 }
 
+export function inboundTaskAllowed(facts: { remoteTaskIn: boolean; stopped: boolean; peerConsent: boolean;
+  peerRole: string; selfRole: string; baseKnown: boolean; baseCompatible: boolean; budgetAllowed: boolean }): boolean {
+  return facts.remoteTaskIn && !facts.stopped && facts.peerConsent && facts.peerRole === 'orchestrator'
+    && facts.selfRole === 'normal' && facts.baseKnown && facts.baseCompatible && facts.budgetAllowed;
+}
+
 function object(v: unknown): Record<string, unknown> | null { return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null; }
 export function parseTaskRouteMetadata(message: Readonly<HiveMessage>): TaskRouteMetadata | null {
   let parsed: unknown; try { parsed = JSON.parse(message.body); } catch { return null; }

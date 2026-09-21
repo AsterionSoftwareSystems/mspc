@@ -9,7 +9,7 @@ const test = require('node:test');
 const loadTs = require('./load-ts.cjs');
 
 const { TeamDeliveryStore } = loadTs('src/main/teamlink/delivery.ts');
-const { createTaskRouteExtension, inboundTaskBudgetAllowed, outboundTaskAllowed, parseTaskRouteMetadata, receiveTaskEnvelope, settleTaskResponse } = loadTs('src/main/teamlink/taskWire.ts');
+const { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, parseTaskRouteMetadata, receiveTaskEnvelope, settleTaskResponse } = loadTs('src/main/teamlink/taskWire.ts');
 const { TeamWorkflowStore } = loadTs('src/main/teamlink/workflow.ts');
 const G = loadTs('src/main/teamlink/gateway.ts');
 const T = loadTs('src/main/teamlink/teamlink.ts');
@@ -107,6 +107,15 @@ test('C9: inbound task budget behavior rejects a signed ceiling beyond its envel
     payload: { remote_budget_ceiling: { tokens: 10, usd: 1, wall_ms: 100 } } };
   assert.equal(inboundTaskBudgetAllowed(envelope), true);
   assert.equal(inboundTaskBudgetAllowed({ ...envelope, payload: { remote_budget_ceiling: { tokens: 11, usd: 1, wall_ms: 100 } } }), false);
+});
+
+test('C9: inbound production policy requires every live consent, role, base, and budget fact', () => {
+  const good = { remoteTaskIn: true, stopped: false, peerConsent: true, peerRole: 'orchestrator', selfRole: 'normal', baseKnown: true, baseCompatible: true, budgetAllowed: true };
+  assert.equal(inboundTaskAllowed(good), true, 'authorized positive control');
+  for (const patch of [{ remoteTaskIn: false }, { stopped: true }, { peerConsent: false }, { peerRole: 'normal' },
+    { selfRole: 'orchestrator' }, { baseKnown: false }, { baseCompatible: false }, { budgetAllowed: false }]) {
+    assert.equal(inboundTaskAllowed({ ...good, ...patch }), false, JSON.stringify(patch));
+  }
 });
 
 test('C9: ACK behavior requires receiver signature, matching id, and matching seq', () => {

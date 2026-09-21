@@ -38,11 +38,13 @@ const copy = <T>(v: T): T => structuredClone(v);
 export class TeamWorkflowStore {
   private readonly dir: string;
   private readonly path: string;
+  private readonly blockedPath: string;
   private state: WorkflowState;
 
   constructor(hiveRoot: string) {
     this.dir = join(hiveRoot, 'team');
     this.path = join(this.dir, 'workflow-state.json');
+    this.blockedPath = join(this.dir, 'workflow-state.blocked');
     mkdirSync(this.dir, { recursive: true });
     this.state = this.read();
   }
@@ -96,6 +98,7 @@ export class TeamWorkflowStore {
   snapshot(workflowId: string): WorkflowAccount | null { return this.state.workflows[workflowId] ? copy(this.state.workflows[workflowId]) : null; }
 
   private read(): WorkflowState {
+    if (existsSync(this.blockedPath)) throw new Error('workflow ledger blocked pending operator recovery');
     if (!existsSync(this.path)) return { version: 1, workflows: {} };
     let raw: string;
     try { raw = readFileSync(this.path, 'utf8'); }
@@ -106,7 +109,8 @@ export class TeamWorkflowStore {
       return value;
     } catch {
       renameSync(this.path, `${this.path}.corrupt-${Date.now()}`);
-      return { version: 1, workflows: {} };
+      writeFileSync(this.blockedPath, 'malformed workflow ledger; operator recovery required\n', 'utf8');
+      throw new Error('workflow ledger malformed and blocked pending operator recovery');
     }
   }
 

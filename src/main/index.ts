@@ -54,7 +54,7 @@ import { TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
 import { TeamInboundPipeline } from './teamlink/pipeline';
 import { TeamWorkflowStore } from './teamlink/workflow';
-import { createTaskRouteExtension, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
+import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
@@ -5023,7 +5023,13 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     const pipeline = new TeamInboundPipeline(statusRoot, delivery, {
       authorize: (envelope) => {
         const peer = currentPeer(envelope.origin_team), cfg = readConfig().teams;
-        return peer && cfg?.peerComm === true && (envelope.type !== 'task_request' || cfg.remoteTaskIn === true)
+        const taskAllowed = envelope.type !== 'task_request' || inboundTaskAllowed({ remoteTaskIn: cfg?.remoteTaskIn === true,
+          stopped: cfg?.emergencyStop === true, peerConsent: peer?.orchestrationConsent === true,
+          peerRole: peer?.role ?? 'normal', selfRole: link.ensureSelf().role,
+          // Production has no synchronous repository ancestry authority at this boundary yet.
+          // Stay dark rather than treating a sender-asserted base as locally known/compatible.
+          baseKnown: false, baseCompatible: false, budgetAllowed: inboundTaskBudgetAllowed(envelope) });
+        return peer && cfg?.peerComm === true && taskAllowed
           ? { allowed: true } : { allowed: false, reason: 'peer communication is not authorized', action: 'reject' };
       },
       policy: (envelope) => envelope.destination_team === self.team_id && readConfig().teams?.emergencyStop !== true

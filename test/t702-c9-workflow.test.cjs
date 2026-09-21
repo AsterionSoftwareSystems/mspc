@@ -74,3 +74,11 @@ test('C9: unreadable ledger fails closed instead of resetting history to fresh a
   const ledger = path.join(dir, 'team', 'workflow-state.json'); fs.rmSync(ledger); fs.mkdirSync(ledger);
   assert.throws(() => new TeamWorkflowStore(dir), /workflow ledger unreadable/);
 });
+
+test('C9: malformed ledger creates a durable freeze that survives later restarts', (t) => {
+  const dir = root(t), team = path.join(dir, 'team'); fs.mkdirSync(team, { recursive: true });
+  fs.writeFileSync(path.join(team, 'workflow-state.json'), '{truncated');
+  assert.throws(() => new TeamWorkflowStore(dir), /malformed and blocked/);
+  assert.equal(fs.existsSync(path.join(team, 'workflow-state.blocked')), true);
+  assert.throws(() => new TeamWorkflowStore(dir), /blocked pending operator recovery/);
+});
