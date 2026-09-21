@@ -25,6 +25,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
 const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.join(__dirname, '..');
@@ -680,4 +681,97 @@ test('t774 RYAN R2: ordinary typing still collapses into ONE write', async (t) =
   assert.deepEqual(sent, [4000], 'one write, carrying the last thing typed');
   assert.equal(h.get().cfg.compact.everyMs, 4000);
   assert.equal(h.get().save.status, 'ok');
+});
+
+/* ═══ KELLY M6 — a presence assertion cannot fail for a DUPLICATION ═══ */
+
+/**
+ * The gap Kelly measured, and it is the same family as everything else in this card.
+ *
+ * Chasing her G2 finding turned up a real defect: the not-saved note stored the copy as a
+ * fallback while the render already prefixed it, so with no reason the sentence appeared
+ * TWICE on screen. I fixed it — and then every render assertion I own is
+ * `assert.match(html, /data-.../)`, which asks whether the note EXISTS. A sentence printed
+ * twice exists. Her counterfactual (restore the `outcome.reason || translate(...)`
+ * fallback) therefore survives green: the defect I found and fixed is invisible to my own
+ * tests, so reverting the fix tomorrow would break nothing.
+ *
+ * "Is it there" and "is it there once" are different questions, and only the second one
+ * can fail for this. So these count.
+ *
+ * They also have to drive the REAL `sendAnswer`, not force the note into state: the
+ * mutant changes what is STORED, not what is drawn, so a test that seeds the state itself
+ * would render identically before and after it and let M6 through.
+ */
+
+/** How many times `needle` appears in `html`. */
+const countOf = (html, needle) => html.split(needle).length - 1;
+
+const NOT_SAVED = 'askMe.answerNotSaved';
+
+/** Run the real sendAnswer against a failing save, then render what the user would see. */
+async function failedSave(t, patchReply) {
+  const store = fakeStore();
+  const ledger = { tasks: [TASK] };
+  borrowWindow(t, {
+    hivePatchTask: async () => {
+      if (patchReply instanceof Error) throw patchReply;
+      return patchReply;
+    },
+    hiveSend: async () => ({ ok: true })
+  });
+  store.answerDrafts = { [TASK.id]: 'The annual one, on the team card.' };
+
+  const tab = askMeTab(store, ledger);
+  await settle();
+  const send = tab.buttons().find((b) => !b.props.disabled);
+  await send.props.onClick();
+  await settle();
+
+  return renderToStaticMarkup(React.createElement(React.Fragment, null, tab.tree()));
+}
+
+test('t774 KELLY M6: with NO reason, the not-saved sentence is printed exactly ONCE', async (t) => {
+  // The exact shape the fallback duplicated: a refusal that carries no reason of its own.
+  const html = await failedSave(t, { ok: false });
+
+  assert.match(html, /data-askme-save-note/, 'the note is drawn at all');
+  assert.equal(countOf(html, NOT_SAVED), 1,
+    'once. Printed twice it is still "present", which is why presence could not catch this');
+});
+
+test('t774 KELLY M6: a REJECTED save says it once too', async (t) => {
+  // A bridge that throws leaves `patch` null, so the reason is empty by a second route.
+  // Ryan's two mutants fell on exactly this case and the one above.
+  const html = await failedSave(t, new Error('bridge is gone'));
+
+  assert.match(html, /data-askme-save-note/);
+  assert.equal(countOf(html, NOT_SAVED), 1);
+});
+
+test('t774 KELLY M6: WITH a reason, the copy is still once — and the reason joins it', async (t) => {
+  // The control that keeps the assertion honest: counting must not be satisfied by a
+  // component that dropped the reason, nor by one that stopped printing the copy.
+  const html = await failedSave(t, { ok: false, error: 'task changed underneath' });
+
+  assert.equal(countOf(html, NOT_SAVED), 1, 'the copy once');
+  assert.equal(countOf(html, 'task changed underneath'), 1, 'and the reason once, beside it');
+});
+
+test('t774 KELLY M6 (control): a save that SUCCEEDS prints the sentence zero times', async (t) => {
+  // Without this, a component that never drew the note would pass every count above by
+  // way of a different bug.
+  const store = fakeStore();
+  const ledger = { tasks: [TASK] };
+  borrowWindow(t, { hivePatchTask: async () => ({ ok: true }), hiveSend: async () => ({ ok: true }) });
+  store.answerDrafts = { [TASK.id]: 'The annual one.' };
+
+  const tab = askMeTab(store, ledger);
+  await settle();
+  await tab.buttons().find((b) => !b.props.disabled).props.onClick();
+  await settle();
+
+  const html = renderToStaticMarkup(React.createElement(React.Fragment, null, tab.tree()));
+  assert.equal(countOf(html, NOT_SAVED), 0, 'nothing failed, so nothing is said');
+  assert.doesNotMatch(html, /data-askme-save-note/);
 });
