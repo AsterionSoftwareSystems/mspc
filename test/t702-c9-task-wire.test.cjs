@@ -9,7 +9,7 @@ const test = require('node:test');
 const loadTs = require('./load-ts.cjs');
 
 const { TeamDeliveryStore } = loadTs('src/main/teamlink/delivery.ts');
-const { createTaskRouteExtension, parseTaskRouteMetadata, receiveTaskEnvelope, settleTaskResponse } = loadTs('src/main/teamlink/taskWire.ts');
+const { createTaskRouteExtension, inboundTaskBudgetAllowed, outboundTaskAllowed, parseTaskRouteMetadata, receiveTaskEnvelope, settleTaskResponse } = loadTs('src/main/teamlink/taskWire.ts');
 const { TeamWorkflowStore } = loadTs('src/main/teamlink/workflow.ts');
 const G = loadTs('src/main/teamlink/gateway.ts');
 const T = loadTs('src/main/teamlink/teamlink.ts');
@@ -92,6 +92,39 @@ test('C9: bilateral role request and confirmation bind both team identities and 
     T.roleConfirmationCanonical(approverId, requesterId, 'orchestrator'), 'wire proof is exactly the durable TeamLink proof');
 });
 
+test('C9: outbound policy behavior requires every STOP, consent, role, and measurement guard', () => {
+  const good = { stopped: false, peerConsent: true, selfRole: 'orchestrator', measurable: { tokens: true, usd: true } };
+  assert.equal(outboundTaskAllowed(good), true);
+  assert.equal(outboundTaskAllowed({ ...good, stopped: true }), false);
+  assert.equal(outboundTaskAllowed({ ...good, peerConsent: false }), false);
+  assert.equal(outboundTaskAllowed({ ...good, selfRole: 'normal' }), false);
+  assert.equal(outboundTaskAllowed({ ...good, measurable: { tokens: false, usd: true } }), false);
+  assert.equal(outboundTaskAllowed({ ...good, measurable: { tokens: true, usd: false } }), false);
+});
+
+test('C9: inbound task budget behavior rejects a signed ceiling beyond its envelope budget', () => {
+  const envelope = { type: 'task_request', provenance: { budget: { tokens: 10, usd: 1, wall_ms: 100, bytes: 1000 } },
+    payload: { remote_budget_ceiling: { tokens: 10, usd: 1, wall_ms: 100 } } };
+  assert.equal(inboundTaskBudgetAllowed(envelope), true);
+  assert.equal(inboundTaskBudgetAllowed({ ...envelope, payload: { remote_budget_ceiling: { tokens: 11, usd: 1, wall_ms: 100 } } }), false);
+});
+
+test('C9: ACK behavior requires receiver signature, matching id, and matching seq', () => {
+  const keys = generateKeyPairSync('ed25519'); const envelope = { message_id: randomUUID(), seq: 7 };
+  const unsigned = { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
+  const sig = require('node:crypto').sign(null, Buffer.from(G.envelopeReplyCanonical(unsigned)), keys.privateKey).toString('base64');
+  const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' });
+  assert.equal(G.verifyEnvelopeReply({ ...unsigned, sig }, envelope, publicKey), true);
+  assert.equal(G.verifyEnvelopeReply(unsigned, envelope, publicKey), false);
+  assert.equal(G.verifyEnvelopeReply({ ...unsigned, seq: 8, sig }, envelope, publicKey), false);
+});
+
+test('C9: ON behavior clears a durable stopped delivery store after restart', (t) => {
+  const dir = root(t); let delivery = new TeamDeliveryStore(dir); delivery.setStopped(true);
+  delivery = new TeamDeliveryStore(dir); assert.equal(delivery.isStopped(), true);
+  delivery.setStopped(false); assert.equal(new TeamDeliveryStore(dir).isStopped(), false);
+});
+
 test('C9: production lifecycle actively registers route/delivery, receives responses, and runs connected role ceremony', () => {
   const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   const gateway = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/gateway.ts'), 'utf8');
@@ -104,7 +137,7 @@ test('C9: production lifecycle actively registers route/delivery, receives respo
   assert.match(gateway, /signEnvelopeReply[\s\S]*?envelopeReplyCanonical[\s\S]*?verifyCanonical\(peerPublicKey/,
     'an unsigned matching id/seq cannot terminate durable delivery');
   assert.match(source, /delivery\.setStopped\(false\)/, 'ON explicitly restarts a store durably stopped by OFF');
-  assert.match(source, /emergencyStop !== true && link\.ensureSelf\(\)\.role === 'orchestrator'/);
+  assert.match(source, /outboundTaskAllowed\(\{ stopped: cfg\.emergencyStop === true,[\s\S]*?selfRole: link\.ensureSelf\(\)\.role/);
   assert.match(source, /p\.orchestrationConsent === true/);
   assert.match(source, /measurable: \(\) => \(\{ tokens: false, usd: false \}\)/, 'production fails closed until an actual per-task meter exists');
   assert.match(source, /onRoleRequest:[\s\S]*?peer\?\.orchestrationConsent !== true[\s\S]*?signRoleConfirmation/);

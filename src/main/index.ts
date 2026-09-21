@@ -54,7 +54,7 @@ import { TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
 import { TeamInboundPipeline } from './teamlink/pipeline';
 import { TeamWorkflowStore } from './teamlink/workflow';
-import { createTaskRouteExtension, receiveTaskEnvelope } from './teamlink/taskWire';
+import { createTaskRouteExtension, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
@@ -5028,7 +5028,8 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       },
       policy: (envelope) => envelope.destination_team === self.team_id && readConfig().teams?.emergencyStop !== true
         ? { allowed: true } : { allowed: false, reason: 'destination or emergency-stop policy refused', action: 'reject' },
-      budget: () => ({ allowed: true })
+      budget: (envelope) => inboundTaskBudgetAllowed(envelope)
+        ? { allowed: true } : { allowed: false, reason: 'signed task budget exceeds envelope budget', action: 'reject' }
     });
     teamDelivery = delivery; teamWorkflows = workflows; teamPipeline = pipeline;
     const drain = (peerId: string) => {
@@ -5045,8 +5046,9 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           .some((value) => value?.toLowerCase() === label.toLowerCase()) && p.orchestrationConsent === true)?.team_id ?? null,
         privateKey: () => loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem,
         features: envelopeFeatures, now: Date.now,
-        enabled: () => { const cfg = readConfig().teams; return cfg?.peerComm === true && cfg.remoteTaskOut === true
-          && cfg.emergencyStop !== true && link.ensureSelf().role === 'orchestrator'; },
+        enabled: () => { const cfg = readConfig().teams, measurable = { tokens: false, usd: false };
+          return cfg?.peerComm === true && cfg.remoteTaskOut === true && outboundTaskAllowed({ stopped: cfg.emergencyStop === true,
+            peerConsent: true, selfRole: link.ensureSelf().role, measurable }); },
         measurable: () => ({ tokens: false, usd: false }), onQueued: drain }));
   }
   const teamPort = teams.port ?? TEAM_DEFAULT_PORT;

@@ -264,6 +264,16 @@ export function envelopeReplyCanonical(reply: Omit<EnvelopeReply, 'sig'>): strin
   return JSON.stringify(Object.fromEntries(Object.entries(reply).sort(([a], [b]) => a.localeCompare(b))));
 }
 
+export function verifyEnvelopeReply(reply: unknown, envelope: TeamEnvelope, peerPublicKey: string): reply is EnvelopeReply {
+  if (!reply || typeof reply !== 'object') return false;
+  const value = reply as Partial<EnvelopeReply>;
+  if (value.message_id !== envelope.message_id || (value.kind !== 'ack' && value.kind !== 'bounce')
+    || (value.kind === 'ack' && value.seq !== envelope.seq)
+    || (value.kind === 'bounce' && typeof value.reason !== 'string')) return false;
+  const { sig, ...unsigned } = value as EnvelopeReply;
+  return typeof sig === 'string' && verifyCanonical(peerPublicKey, envelopeReplyCanonical(unsigned), sig);
+}
+
 export function requestEnvelope(host: string, port: number, envelope: TeamEnvelope, peerPublicKey: string, signal?: AbortSignal): Promise<EnvelopeReply> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error('envelope request aborted')); return; }
@@ -285,18 +295,8 @@ export function requestEnvelope(host: string, port: number, envelope: TeamEnvelo
       let reply: unknown;
       try { reply = JSON.parse(line); } catch { reject(new Error('envelope reply malformed')); return; }
       if (!reply || typeof reply !== 'object') { reject(new Error('envelope reply malformed')); return; }
-      const value = reply as Partial<EnvelopeReply>;
-      if (value.message_id !== envelope.message_id
-        || (value.kind !== 'ack' && value.kind !== 'bounce')
-        || (value.kind === 'ack' && value.seq !== envelope.seq)
-        || (value.kind === 'bounce' && typeof value.reason !== 'string')) {
-        reject(new Error('envelope reply failed validation')); return;
-      }
-      const { sig, ...unsigned } = value as EnvelopeReply;
-      if (typeof sig !== 'string' || !verifyCanonical(peerPublicKey, envelopeReplyCanonical(unsigned), sig)) {
-        reject(new Error('envelope reply failed signature')); return;
-      }
-      resolve(value as EnvelopeReply);
+      if (!verifyEnvelopeReply(reply, envelope, peerPublicKey)) { reject(new Error('envelope reply failed validation or signature')); return; }
+      resolve(reply);
     });
     socket.on('error', reject);
   });

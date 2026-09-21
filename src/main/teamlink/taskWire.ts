@@ -21,6 +21,18 @@ export interface TaskWireDeps {
   onQueued?(peerId: string): void;
 }
 
+export function outboundTaskAllowed(facts: { stopped: boolean; peerConsent: boolean; selfRole: string; measurable: { tokens: boolean; usd: boolean } }): boolean {
+  return !facts.stopped && facts.peerConsent && facts.selfRole === 'orchestrator' && facts.measurable.tokens && facts.measurable.usd;
+}
+
+export function inboundTaskBudgetAllowed(envelope: TeamEnvelope): boolean {
+  if (envelope.type !== 'task_request') return envelope.type === 'task_response';
+  const ceiling = envelope.payload.remote_budget_ceiling as unknown as WorkSpend;
+  const budget = envelope.provenance.budget;
+  return ['tokens', 'usd', 'wall_ms'].every((key) => typeof ceiling[key as keyof WorkSpend] === 'number'
+    && ceiling[key as keyof WorkSpend] <= budget[key as keyof WorkSpend]);
+}
+
 function object(v: unknown): Record<string, unknown> | null { return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null; }
 export function parseTaskRouteMetadata(message: Readonly<HiveMessage>): TaskRouteMetadata | null {
   let parsed: unknown; try { parsed = JSON.parse(message.body); } catch { return null; }
@@ -43,6 +55,7 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
     if (!deps.enabled()) return false;
     const peer = deps.resolvePeer(team), task = parseTaskRouteMetadata(message);
     if (!peer || !task) return false;
+    if (!deps.measurable().tokens || !deps.measurable().usd) return false;
     const sequence = deps.delivery.nextSequence(), now = deps.now(), selfTeam = deps.selfTeamId();
     const budget: EnvelopeBudget = { ...task.remote_budget_ceiling, bytes: Buffer.byteLength(message.body, 'utf8') };
     const unsigned: UnsignedEnvelope = {
