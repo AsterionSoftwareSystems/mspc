@@ -43,11 +43,11 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
     if (!deps.enabled()) return false;
     const peer = deps.resolvePeer(team), task = parseTaskRouteMetadata(message);
     if (!peer || !task) return false;
-    const sequence = deps.delivery.nextSequence(), now = deps.now();
+    const sequence = deps.delivery.nextSequence(), now = deps.now(), selfTeam = deps.selfTeamId();
     const budget: EnvelopeBudget = { ...task.remote_budget_ceiling, bytes: Buffer.byteLength(message.body, 'utf8') };
     const unsigned: UnsignedEnvelope = {
       team_protocol: 1, message_id: randomUUID(), seq: sequence, type: 'task_request',
-      origin_team: deps.selfTeamId(), destination_team: peer, project: task.project_id,
+      origin_team: selfTeam, destination_team: peer, project: task.project_id,
       timestamp: now, correlation_id: task.correlation_id, parent_task_id: null,
       features: [...deps.features], provenance: { workflow_id: task.workflow_id, hop_count: 0,
         generation: 0, created_at: now, budget, operator_policy: { routed_hive_message_id: message.id } },
@@ -62,7 +62,8 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
     // Validate/sign before reserving so malformed metadata cannot strand budget. Reservation is
     // immediately followed by the atomic durable enqueue; any enqueue failure keeps the reserve
     // conservatively held rather than making the same money available twice.
-    const reserved = deps.workflows.reserve(task.workflow_id, task.correlation_id, task.remote_budget_ceiling, deps.measurable());
+    const reserved = deps.workflows.reserve(task.workflow_id, task.correlation_id, task.remote_budget_ceiling, deps.measurable(),
+      { peer_team_id: peer, project_id: task.project_id, destination_team_id: selfTeam });
     if (!reserved.ok) return false;
     try { deps.delivery.enqueue(envelope); }
     catch { return false; }
@@ -74,7 +75,8 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
 export function settleTaskResponse(workflows: TeamWorkflowStore, envelope: TeamEnvelope) {
   if (envelope.type !== 'task_response') return { ok: false as const, reason: 'not-task-response' as const };
   return workflows.settle(envelope.provenance.workflow_id, envelope.correlation_id,
-    envelope.payload.actual_remote_spend as unknown as WorkSpend);
+    envelope.payload.actual_remote_spend as unknown as WorkSpend,
+    { peer_team_id: envelope.origin_team, project_id: envelope.project, destination_team_id: envelope.destination_team });
 }
 
 /** Authenticated receive boundary. Pipeline persistence/policy always runs, but incorporation

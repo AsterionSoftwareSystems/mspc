@@ -60,3 +60,17 @@ test('C9: branch-ahead base is accepted while absent and incompatible bases boun
   assert.deepEqual(decideRequestBase(false, true), { ok: false, reason: 'base-commit-unknown' });
   assert.deepEqual(decideRequestBase(true, false), { ok: false, reason: 'base-incompatible' });
 });
+
+test('C9: foreign response cannot consume a bound reservation before the legitimate peer settles', (t) => {
+  const s = new TeamWorkflowStore(root(t)); const binding = { peer_team_id: 'peer-a', project_id: 'project', destination_team_id: 'self' };
+  s.reserve('w', 'bound', spend(10), { tokens: true, usd: true }, binding);
+  assert.deepEqual(s.settle('w', 'bound', spend(0), { ...binding, peer_team_id: 'peer-b' }), { ok: false, reason: 'response-binding-mismatch' });
+  const legitimate = s.settle('w', 'bound', spend(6), binding);
+  assert.equal(legitimate.ok, true); assert.equal(legitimate.duplicate, false); assert.equal(s.snapshot('w').remote_spend.tokens, 6);
+});
+
+test('C9: unreadable ledger fails closed instead of resetting history to fresh allowance', (t) => {
+  const dir = root(t); const s = new TeamWorkflowStore(dir); s.reserve('w', 'held', spend(10), { tokens: true, usd: true });
+  const ledger = path.join(dir, 'team', 'workflow-state.json'); fs.rmSync(ledger); fs.mkdirSync(ledger);
+  assert.throws(() => new TeamWorkflowStore(dir), /workflow ledger unreadable/);
+});

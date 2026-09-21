@@ -5017,6 +5017,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   const envelopeFeatures = new Set(['envelope-v1']);
   if (statusRoot) {
     const delivery = new TeamDeliveryStore(statusRoot);
+    delivery.setStopped(false);
     const workflows = new TeamWorkflowStore(statusRoot);
     const currentPeer = (teamId: string) => link.listPeers()[teamId];
     const pipeline = new TeamInboundPipeline(statusRoot, delivery, {
@@ -5034,18 +5035,19 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       const peer = currentPeer(peerId), address = peer?.addresses[0];
       void delivery.drainPeer(peerId, Boolean(address), async (envelope) => {
         if (!address || !layerIsCurrent()) return { kind: 'no-ack', error: 'peer offline' };
-        const reply = await requestEnvelope(address.host, address.port, envelope, abort.signal);
+        const reply = await requestEnvelope(address.host, address.port, envelope, peer.pubkey, abort.signal);
         return reply.kind === 'ack' ? { kind: 'acked' } : { kind: 'bounced', reason: reply.reason };
       });
     };
-    registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true,
+    registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true && teams.emergencyStop !== true,
       createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
         resolvePeer: (label) => Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
-          .some((value) => value?.toLowerCase() === label.toLowerCase()))?.team_id ?? null,
+          .some((value) => value?.toLowerCase() === label.toLowerCase()) && p.orchestrationConsent === true)?.team_id ?? null,
         privateKey: () => loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem,
         features: envelopeFeatures, now: Date.now,
-        enabled: () => readConfig().teams?.peerComm === true && readConfig().teams?.remoteTaskOut === true,
-        measurable: () => ({ tokens: true, usd: true }), onQueued: drain }));
+        enabled: () => { const cfg = readConfig().teams; return cfg?.peerComm === true && cfg.remoteTaskOut === true
+          && cfg.emergencyStop !== true && link.ensureSelf().role === 'orchestrator'; },
+        measurable: () => ({ tokens: false, usd: false }), onQueued: drain }));
   }
   const teamPort = teams.port ?? TEAM_DEFAULT_PORT;
   currentTeamPort = teamPort;
@@ -5118,6 +5120,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     },
     envelopeKeys: () => new Map(Object.values(link.listPeers()).map((peer) => [peer.team_id, peer.pubkey])),
     envelopeFeatures,
+    signEnvelopeReply: (canonical) => signCanonical(loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, canonical),
     onEnvelope: (envelope) => {
       if (!layerIsCurrent() || !teamPipeline || !teamWorkflows) return { kind: 'bounce', message_id: envelope.message_id, reason: 'teams disabled' };
       const result = receiveTaskEnvelope(teamPipeline, teamWorkflows, envelope);

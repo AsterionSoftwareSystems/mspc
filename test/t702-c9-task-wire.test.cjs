@@ -95,12 +95,18 @@ test('C9: bilateral role request and confirmation bind both team identities and 
 test('C9: production lifecycle actively registers route/delivery, receives responses, and runs connected role ceremony', () => {
   const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   const gateway = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/gateway.ts'), 'utf8');
-  assert.match(source, /registerTeamRoutingExtension\(hive, teams\.peerComm === true && teams\.remoteTaskOut === true,[\s\S]*?createTaskRouteExtension/);
+  assert.match(source, /registerTeamRoutingExtension\(hive, teams\.peerComm === true && teams\.remoteTaskOut === true && teams\.emergencyStop !== true,[\s\S]*?createTaskRouteExtension/);
   assert.match(source, /onQueued: drain/);
-  assert.match(source, /requestEnvelope\(address\.host, address\.port, envelope, abort\.signal\)/);
+  assert.match(source, /requestEnvelope\(address\.host, address\.port, envelope, peer\.pubkey, abort\.signal\)/);
   assert.match(source, /onEnvelope:[\s\S]*?receiveTaskEnvelope\(teamPipeline, teamWorkflows, envelope\)/);
   assert.match(gateway, /const envelope = verifyEnvelope\(parsed, deps\.envelopeKeys\(\), deps\.envelopeFeatures\);[\s\S]*?if \(!envelope\)[\s\S]*?deps\.onEnvelope\(envelope, remoteAddress\)/,
     'gateway must verify against pinned keys before the production receiver callback');
+  assert.match(gateway, /signEnvelopeReply[\s\S]*?envelopeReplyCanonical[\s\S]*?verifyCanonical\(peerPublicKey/,
+    'an unsigned matching id/seq cannot terminate durable delivery');
+  assert.match(source, /delivery\.setStopped\(false\)/, 'ON explicitly restarts a store durably stopped by OFF');
+  assert.match(source, /emergencyStop !== true && link\.ensureSelf\(\)\.role === 'orchestrator'/);
+  assert.match(source, /p\.orchestrationConsent === true/);
+  assert.match(source, /measurable: \(\) => \(\{ tokens: false, usd: false \}\)/, 'production fails closed until an actual per-task meter exists');
   assert.match(source, /onRoleRequest:[\s\S]*?peer\?\.orchestrationConsent !== true[\s\S]*?signRoleConfirmation/);
   assert.match(source, /ipcMain\.handle\('teams:setRole', async[\s\S]*?signRoleRequest[\s\S]*?requestRoleConfirmation[\s\S]*?recordPeerRoleConfirmation[\s\S]*?setSelfRole/);
   assert.doesNotMatch(source, /bilateral role ceremony is not active/);

@@ -88,10 +88,11 @@ export interface PairingServerDeps {
   envelopeFeatures?: ReadonlySet<string>;
   onEnvelope?: (envelope: TeamEnvelope, remoteAddress: string) => EnvelopeReply;
   onRoleRequest?: (request: RoleRequestRecord, remoteAddress: string) => RoleConfirmationRecord | null;
+  signEnvelopeReply?: (canonical: string) => string;
 }
 
-export type EnvelopeReply = { kind: 'ack'; message_id: string; seq: number }
-  | { kind: 'bounce'; message_id: string; reason: string };
+export type EnvelopeReply = ({ kind: 'ack'; message_id: string; seq: number }
+  | { kind: 'bounce'; message_id: string; reason: string }) & { sig?: string };
 
 export interface RoleRequestRecord {
   kind: 'role_request'; requester_team_id: string; approver_team_id: string;
@@ -212,7 +213,9 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
         done = true;
         const reply = deps.onEnvelope(envelope, remoteAddress);
         if (reply.message_id !== envelope.message_id) { socket.destroy(); return; }
-        socket.end(JSON.stringify(reply) + '\n');
+        if (!deps.signEnvelopeReply) { socket.destroy(); return; }
+        const unsigned = { ...reply }; delete unsigned.sig;
+        socket.end(JSON.stringify({ ...unsigned, sig: deps.signEnvelopeReply(envelopeReplyCanonical(unsigned)) }) + '\n');
         return;
       }
 
@@ -257,7 +260,11 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
 
 /** C9 sender half. The durable delivery store owns retry/FIFO state; this function performs one
  * authenticated request/ack exchange and never retries on its own. */
-export function requestEnvelope(host: string, port: number, envelope: TeamEnvelope, signal?: AbortSignal): Promise<EnvelopeReply> {
+export function envelopeReplyCanonical(reply: Omit<EnvelopeReply, 'sig'>): string {
+  return JSON.stringify(Object.fromEntries(Object.entries(reply).sort(([a], [b]) => a.localeCompare(b))));
+}
+
+export function requestEnvelope(host: string, port: number, envelope: TeamEnvelope, peerPublicKey: string, signal?: AbortSignal): Promise<EnvelopeReply> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new Error('envelope request aborted')); return; }
     const socket = connect(port, host, () => {
@@ -284,6 +291,10 @@ export function requestEnvelope(host: string, port: number, envelope: TeamEnvelo
         || (value.kind === 'ack' && value.seq !== envelope.seq)
         || (value.kind === 'bounce' && typeof value.reason !== 'string')) {
         reject(new Error('envelope reply failed validation')); return;
+      }
+      const { sig, ...unsigned } = value as EnvelopeReply;
+      if (typeof sig !== 'string' || !verifyCanonical(peerPublicKey, envelopeReplyCanonical(unsigned), sig)) {
+        reject(new Error('envelope reply failed signature')); return;
       }
       resolve(value as EnvelopeReply);
     });
