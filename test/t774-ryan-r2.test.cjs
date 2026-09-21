@@ -775,3 +775,146 @@ test('t774 KELLY M6 (control): a save that SUCCEEDS prints the sentence zero tim
   assert.equal(countOf(html, NOT_SAVED), 0, 'nothing failed, so nothing is said');
   assert.doesNotMatch(html, /data-askme-save-note/);
 });
+
+/* ═══ KELLY M1 — the HEADLINE defect had no removal-red ═══ */
+
+/**
+ * The most uncomfortable finding of the card, and she is right.
+ *
+ * Deleting the call-site guard `if (outcome.sent)` re-introduces the original P1 — the
+ * draft is cleared whether or not the send was confirmed — and the whole suite stayed
+ * green, 97/97. The reason is subtle and worth naming: every H1 test above edits the
+ * draft WHILE the send is in flight, so what saves them is the equality check inside
+ * `clearSubmitted`, not the guard. Two defences, and the tests only ever exercised the
+ * second one.
+ *
+ * So this is the PLAIN case, the one a person actually hits: type a reply, press send,
+ * it is refused, touch nothing meanwhile. The draft must still be there. Nothing about
+ * concurrency, which is exactly why it reaches the guard the other tests walk past.
+ *
+ * A defect can have two guards and a test suite that only ever proves one of them.
+ */
+
+test('t774 KELLY M1: a refused send with NOBODY typing still keeps the draft', async (t) => {
+  const pending = deferred();
+  borrowWindow(t, { hiveInbox: async () => INBOX, hiveSend: () => pending.promise });
+  const p = threadsPanel();
+  await settle();
+
+  p.type(0, 'the reply, typed once and then left alone');
+  const inFlight = p.send(0);
+
+  // No edit while it is out. This is the ordinary case, and the only one that can reach
+  // the call-site guard: with the draft unchanged, `clearSubmitted` WOULD clear it.
+  pending.resolve({ ok: false, error: 'refused' });
+  await inFlight;
+  await settle();
+
+  assert.equal(p.shown(0), 'the reply, typed once and then left alone',
+    'a refusal must not touch draft state at all — this is the original P1');
+  assert.equal(p.notes().length, 1, 'and the person is told why it is still sitting there');
+});
+
+test('t774 KELLY M1 (control): the same plain case, CONFIRMED, does clear', async (t) => {
+  // Without this, a call site that never cleared anything would pass the test above, and
+  // the box would keep a reply that had already gone out.
+  const pending = deferred();
+  borrowWindow(t, { hiveInbox: async () => INBOX, hiveSend: () => pending.promise });
+  const p = threadsPanel();
+  await settle();
+
+  p.type(0, 'this one really goes');
+  const inFlight = p.send(0);
+  pending.resolve({ ok: true });
+  await inFlight;
+  await settle();
+
+  assert.equal(p.shown(0), '', 'a confirmed send clears it');
+  assert.equal(p.notes().length, 0);
+});
+
+/* ═══ KELLY M4 — H3 was tested against a hand-written copy of the store ═══ */
+
+/**
+ * The other gap, and it is a different shape from M1: the test was not weak, it was
+ * pointed at the wrong object. `fakeStore()` above is my own reimplementation of
+ * `rememberAnswerNotice` / `forgetAnswerNotice`, written in this file. It proves AskMeTab
+ * uses a store correctly. It cannot prove anything about the store the app actually
+ * ships — and gutting the real slice left every test green, 280/280.
+ *
+ * A fake that is faithful today is still a second implementation, and only one of the two
+ * gets shipped. So these drive the REAL slice out of store.ts.
+ */
+
+const realStore = () => loadTs('src/renderer/src/store/store.ts').useStore;
+
+const NOTICE = (id, over = {}) => ({
+  id, title: 'Approve the vendor account', question: 'Which plan?',
+  answer: 'The annual one.', reason: 'god inbox is full', ...over
+});
+
+test('t774 KELLY M4: the REAL store remembers a pending notice, keyed by task', () => {
+  const useStore = realStore();
+  const { rememberAnswerNotice, forgetAnswerNotice } = useStore.getState();
+  try {
+    assert.deepEqual(useStore.getState().pendingAnswerNotices, {}, 'nothing is owed to begin with');
+
+    rememberAnswerNotice(NOTICE('t-901'));
+    assert.deepEqual(Object.keys(useStore.getState().pendingAnswerNotices), ['t-901']);
+    assert.equal(useStore.getState().pendingAnswerNotices['t-901'].answer, 'The annual one.',
+      'the answer is carried, because the retry needs it and the draft is gone');
+
+    // A second card owes something too; they must not overwrite each other.
+    rememberAnswerNotice(NOTICE('t-902', { title: 'Buy the domain' }));
+    assert.deepEqual(Object.keys(useStore.getState().pendingAnswerNotices).sort(), ['t-901', 't-902']);
+  } finally {
+    forgetAnswerNotice('t-901'); forgetAnswerNotice('t-902');
+  }
+});
+
+test('t774 KELLY M4: remembering the SAME task again replaces it — a retry updates its reason', () => {
+  const useStore = realStore();
+  const { rememberAnswerNotice, forgetAnswerNotice } = useStore.getState();
+  try {
+    rememberAnswerNotice(NOTICE('t-901', { reason: 'god inbox is full' }));
+    rememberAnswerNotice(NOTICE('t-901', { reason: 'bridge is gone' }));
+
+    const all = useStore.getState().pendingAnswerNotices;
+    assert.deepEqual(Object.keys(all), ['t-901'], 'one card, one notice — never a growing pile');
+    assert.equal(all['t-901'].reason, 'bridge is gone', 'and it carries the LATEST reason');
+  } finally { forgetAnswerNotice('t-901'); }
+});
+
+test('t774 KELLY M4: forgetting removes only that task, and only on a confirmed delivery', () => {
+  const useStore = realStore();
+  const { rememberAnswerNotice, forgetAnswerNotice } = useStore.getState();
+  try {
+    rememberAnswerNotice(NOTICE('t-901'));
+    rememberAnswerNotice(NOTICE('t-902'));
+
+    forgetAnswerNotice('t-901');
+    assert.deepEqual(Object.keys(useStore.getState().pendingAnswerNotices), ['t-902'],
+      'the other card still owes its notice');
+
+    // Forgetting something that was never there must not invent state or throw.
+    const before = useStore.getState().pendingAnswerNotices;
+    forgetAnswerNotice('t-never');
+    assert.equal(useStore.getState().pendingAnswerNotices, before,
+      'an unknown id is a no-op, down to the identity of the map');
+  } finally { forgetAnswerNotice('t-902'); }
+});
+
+test('t774 KELLY M4: the real slice survives an unrelated store write', () => {
+  // The point of H3: the notice has to outlive ordinary app activity, because the tab
+  // that showed it unmounts on any navigation.
+  const useStore = realStore();
+  const { rememberAnswerNotice, forgetAnswerNotice, setAnswerDraft } = useStore.getState();
+  try {
+    rememberAnswerNotice(NOTICE('t-901'));
+    setAnswerDraft('t-903', 'half a sentence somewhere else');
+
+    assert.deepEqual(Object.keys(useStore.getState().pendingAnswerNotices), ['t-901'],
+      'a write to a neighbouring slice does not disturb it');
+    assert.equal(useStore.getState().answerDrafts['t-903'], 'half a sentence somewhere else');
+  } finally { forgetAnswerNotice('t-901'); }
+});
