@@ -21,7 +21,7 @@
  */
 
 import { createServer, connect, type Server, type Socket } from 'node:net';
-import { fingerprintOf, verifyCanonical } from './teamlink';
+import { fingerprintOf, roleConfirmationCanonical, verifyCanonical } from './teamlink';
 import { verifyEnvelope, type TeamEnvelope } from './envelope';
 
 /** RECEIVE is size-capped (D6's pipeline precedent, applied here even though the full §0.7
@@ -87,10 +87,35 @@ export interface PairingServerDeps {
   envelopeKeys?: () => ReadonlyMap<string, string>;
   envelopeFeatures?: ReadonlySet<string>;
   onEnvelope?: (envelope: TeamEnvelope, remoteAddress: string) => EnvelopeReply;
+  onRoleRequest?: (request: RoleRequestRecord, remoteAddress: string) => RoleConfirmationRecord | null;
 }
 
 export type EnvelopeReply = { kind: 'ack'; message_id: string; seq: number }
   | { kind: 'bounce'; message_id: string; reason: string };
+
+export interface RoleRequestRecord {
+  kind: 'role_request'; requester_team_id: string; approver_team_id: string;
+  role: 'orchestrator'; sig: string;
+}
+export interface RoleConfirmationRecord {
+  kind: 'role_confirmation'; issuer_team_id: string; target_team_id: string;
+  role: 'orchestrator'; sig: string;
+}
+
+export function roleRequestCanonical(requesterTeamId: string, approverTeamId: string, role: 'orchestrator'): string {
+  return JSON.stringify({ approver_team_id: approverTeamId, kind: 'role_request', requester_team_id: requesterTeamId, role });
+}
+
+export function signRoleRequest(sign: (canonical: string) => string, requesterTeamId: string, approverTeamId: string): RoleRequestRecord {
+  return { kind: 'role_request', requester_team_id: requesterTeamId, approver_team_id: approverTeamId,
+    role: 'orchestrator', sig: sign(roleRequestCanonical(requesterTeamId, approverTeamId, 'orchestrator')) };
+}
+
+export function verifyRoleRequest(record: RoleRequestRecord, requesterPublicKey: string): boolean {
+  return !!record && record.kind === 'role_request' && record.role === 'orchestrator'
+    && typeof record.requester_team_id === 'string' && typeof record.approver_team_id === 'string' && typeof record.sig === 'string'
+    && verifyCanonical(requesterPublicKey, roleRequestCanonical(record.requester_team_id, record.approver_team_id, record.role), record.sig);
+}
 
 /** Everything BEFORE pairing (D3/D5): the post-trust identity fields plus the caller's listen
  *  `port` (already public — the multicast announce broadcasts it, D4) so the receiving side can
@@ -166,6 +191,18 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
       try { parsed = JSON.parse(line); } catch { finish(); return; }
       if (!parsed || typeof parsed !== 'object') { finish(); return; }
       const remoteAddress = socket.remoteAddress ?? '';
+
+      if ((parsed as { kind?: unknown }).kind === 'role_request') {
+        if (!deps.onRoleRequest || !deps.envelopeKeys) { finish(); return; }
+        const request = parsed as RoleRequestRecord;
+        const requesterKey = typeof request.requester_team_id === 'string' ? deps.envelopeKeys().get(request.requester_team_id) : undefined;
+        if (!requesterKey || !verifyRoleRequest(request, requesterKey)) { finish(); return; }
+        if (closed) { finish(); return; }
+        done = true;
+        const confirmation = deps.onRoleRequest(request, remoteAddress);
+        socket.end(JSON.stringify(confirmation ?? { kind: 'role_denied' }) + '\n');
+        return;
+      }
 
       if (typeof (parsed as { message_id?: unknown }).message_id === 'string') {
         if (!deps.onEnvelope || !deps.envelopeKeys || !deps.envelopeFeatures) { finish(); return; }
@@ -252,6 +289,45 @@ export function requestEnvelope(host: string, port: number, envelope: TeamEnvelo
     });
     socket.on('error', reject);
   });
+}
+
+export function requestRoleConfirmation(
+  host: string, port: number, request: RoleRequestRecord, approverPublicKey: string, signal?: AbortSignal
+): Promise<RoleConfirmationRecord> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error('role request aborted')); return; }
+    const socket = connect(port, host, () => socket.end(JSON.stringify(request) + '\n'));
+    const abort = () => { socket.destroy(); reject(new Error('role request aborted')); };
+    signal?.addEventListener('abort', abort, { once: true });
+    socket.on('close', () => signal?.removeEventListener('abort', abort));
+    let buf = '';
+    socket.setTimeout(10_000, () => { socket.destroy(); reject(new Error('role request timed out')); });
+    socket.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      if (buf.length > MAX_FRAME_BYTES) { socket.destroy(); reject(new Error('role reply oversize')); }
+    });
+    socket.on('end', () => {
+      let value: unknown; try { value = JSON.parse(buf.split('\n')[0] ?? ''); } catch { reject(new Error('role reply malformed')); return; }
+      const record = value as RoleConfirmationRecord;
+      const canonical = roleConfirmationWireCanonical(record?.issuer_team_id, record?.target_team_id, record?.role);
+      if (!record || record.kind !== 'role_confirmation' || record.role !== 'orchestrator'
+        || record.issuer_team_id !== request.approver_team_id || record.target_team_id !== request.requester_team_id
+        || typeof record.sig !== 'string' || !verifyCanonical(approverPublicKey, canonical, record.sig)) {
+        reject(new Error('role confirmation refused or invalid')); return;
+      }
+      resolve(record);
+    });
+    socket.on('error', reject);
+  });
+}
+
+export function roleConfirmationWireCanonical(issuerTeamId: string, targetTeamId: string, role: 'orchestrator'): string {
+  return roleConfirmationCanonical(issuerTeamId, targetTeamId, role);
+}
+
+export function signRoleConfirmation(sign: (canonical: string) => string, issuerTeamId: string, targetTeamId: string): RoleConfirmationRecord {
+  return { kind: 'role_confirmation', issuer_team_id: issuerTeamId, target_team_id: targetTeamId, role: 'orchestrator',
+    sig: sign(roleConfirmationWireCanonical(issuerTeamId, targetTeamId, 'orchestrator')) };
 }
 
 /** Client half of the handshake: connect, send our signed handshake, read the peer's signed

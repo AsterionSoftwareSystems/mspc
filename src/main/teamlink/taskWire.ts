@@ -18,6 +18,7 @@ export interface TaskWireDeps {
   selfTeamId(): string; resolvePeer(label: string): string | null;
   privateKey(): string; features: ReadonlySet<string>; now(): number;
   enabled(): boolean; measurable(): { tokens: boolean; usd: boolean };
+  onQueued?(peerId: string): void;
 }
 
 function object(v: unknown): Record<string, unknown> | null { return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null; }
@@ -65,6 +66,7 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
     if (!reserved.ok) return false;
     try { deps.delivery.enqueue(envelope); }
     catch { return false; }
+    deps.onQueued?.(peer);
     return true;
   };
 }

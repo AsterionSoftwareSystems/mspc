@@ -74,8 +74,8 @@ test('C8: Settings IPC is the unique writer for consent, sharing, and role ritua
   assert.equal((index.match(/ipcMain\.handle\('teams:setPeerControls'/g) ?? []).length, 1);
   assert.equal((index.match(/ipcMain\.handle\('teams:setRole'/g) ?? []).length, 1);
   assert.match(index, /setPeerOrchestrationConsent/); assert.match(index, /verified bilateral role confirmation and peer consent required/);
-  assert.match(index, /if \(value\.role === 'orchestrator'\) return \{ ok: false, error: 'bilateral role ceremony is not active' \}/,
-    'C8 production IPC cannot reach promotion before C9 wires the ceremony');
+  assert.match(index, /if \(value\.role === 'orchestrator'\)[\s\S]*?requestRoleConfirmation[\s\S]*?recordPeerRoleConfirmation/,
+    'C9 replaces the temporary hard block only with the connected signed ceremony');
   const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSettings.tsx'), 'utf8');
   assert.match(ui, /p\.orchestrationConsent && p\.orchestratorConfirmed/, 'promotion stays visibly blocked until verified peer evidence exists');
 });

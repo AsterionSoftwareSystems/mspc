@@ -45,11 +45,17 @@ import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlin
 import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, type Announce as TeamAnnounce } from './teamlink/discovery';
 import {
   startPairingServer, requestHandshake, requestPairingConfirm, signHandshake, signPairingConfirm,
+  requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
 import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairing';
 import type { TeamRecord } from './teamlink/store';
 import { TeamStatusStore } from './teamlink/status';
+import { TeamDeliveryStore } from './teamlink/delivery';
+import { TeamInboundPipeline } from './teamlink/pipeline';
+import { TeamWorkflowStore } from './teamlink/workflow';
+import { createTaskRouteExtension, receiveTaskEnvelope } from './teamlink/taskWire';
+import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
@@ -4859,6 +4865,9 @@ let teamPairing: PairingState | null = null;
 let teamDiscovery: Discovery | null = null;
 let teamPairingServer: { close(): void } | null = null;
 let teamStatus: TeamStatusStore | null = null;
+let teamDelivery: TeamDeliveryStore | null = null;
+let teamWorkflows: TeamWorkflowStore | null = null;
+let teamPipeline: TeamInboundPipeline | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
@@ -4870,6 +4879,10 @@ function stopTeamLink(): void {
   teamLinkAbort?.abort(); teamLinkAbort = null;
   teamDiscovery?.stop(); teamDiscovery = null;
   teamPairingServer?.close(); teamPairingServer = null;
+  registerTeamRoutingExtension(hive, false, () => false);
+  teamDelivery?.setStopped(true); teamDelivery = null;
+  teamWorkflows = null;
+  teamPipeline = null;
   teamStatus = null;
   teamLink = null;
   teamPairing = null;
@@ -5001,6 +5014,39 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   const pairing = new PairingState();
   teamPairing = pairing;
   const self = link.ensureSelf(); // generates the ed25519 key + team_id on first run only
+  const envelopeFeatures = new Set(['envelope-v1']);
+  if (statusRoot) {
+    const delivery = new TeamDeliveryStore(statusRoot);
+    const workflows = new TeamWorkflowStore(statusRoot);
+    const currentPeer = (teamId: string) => link.listPeers()[teamId];
+    const pipeline = new TeamInboundPipeline(statusRoot, delivery, {
+      authorize: (envelope) => {
+        const peer = currentPeer(envelope.origin_team), cfg = readConfig().teams;
+        return peer && cfg?.peerComm === true && (envelope.type !== 'task_request' || cfg.remoteTaskIn === true)
+          ? { allowed: true } : { allowed: false, reason: 'peer communication is not authorized', action: 'reject' };
+      },
+      policy: (envelope) => envelope.destination_team === self.team_id && readConfig().teams?.emergencyStop !== true
+        ? { allowed: true } : { allowed: false, reason: 'destination or emergency-stop policy refused', action: 'reject' },
+      budget: () => ({ allowed: true })
+    });
+    teamDelivery = delivery; teamWorkflows = workflows; teamPipeline = pipeline;
+    const drain = (peerId: string) => {
+      const peer = currentPeer(peerId), address = peer?.addresses[0];
+      void delivery.drainPeer(peerId, Boolean(address), async (envelope) => {
+        if (!address || !layerIsCurrent()) return { kind: 'no-ack', error: 'peer offline' };
+        const reply = await requestEnvelope(address.host, address.port, envelope, abort.signal);
+        return reply.kind === 'ack' ? { kind: 'acked' } : { kind: 'bounced', reason: reply.reason };
+      });
+    };
+    registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true,
+      createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
+        resolvePeer: (label) => Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
+          .some((value) => value?.toLowerCase() === label.toLowerCase()))?.team_id ?? null,
+        privateKey: () => loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem,
+        features: envelopeFeatures, now: Date.now,
+        enabled: () => readConfig().teams?.peerComm === true && readConfig().teams?.remoteTaskOut === true,
+        measurable: () => ({ tokens: true, usd: true }), onQueued: drain }));
+  }
   const teamPort = teams.port ?? TEAM_DEFAULT_PORT;
   currentTeamPort = teamPort;
   const os: 'linux' | 'win' = process.platform === 'win32' ? 'win' : 'linux';
@@ -5069,6 +5115,22 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       if (!layerIsCurrent()) return null;
       const pending = pairing.getPending(team_id);
       return ownDisclosureIfLocallyConfirmed(pending, () => signOwnConfirm(link.ensureSelf(), teamPort));
+    },
+    envelopeKeys: () => new Map(Object.values(link.listPeers()).map((peer) => [peer.team_id, peer.pubkey])),
+    envelopeFeatures,
+    onEnvelope: (envelope) => {
+      if (!layerIsCurrent() || !teamPipeline || !teamWorkflows) return { kind: 'bounce', message_id: envelope.message_id, reason: 'teams disabled' };
+      const result = receiveTaskEnvelope(teamPipeline, teamWorkflows, envelope);
+      if (envelope.type === 'task_response' || result.decision.outcome === 'accepted' || result.decision.outcome === 'duplicate') {
+        return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
+      }
+      return { kind: 'bounce', message_id: envelope.message_id, reason: result.decision.reason ?? 'rejected' };
+    },
+    onRoleRequest: (request) => {
+      const peer = link.listPeers()[request.requester_team_id];
+      if (!layerIsCurrent() || request.approver_team_id !== self.team_id || peer?.orchestrationConsent !== true) return null;
+      const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
+      return signRoleConfirmation((canonical) => signCanonical(privateKeyPem, canonical), self.team_id, request.requester_team_id);
     }
   });
   // Do not make an already-open window wait for the first candidate or pairing
@@ -5113,15 +5175,24 @@ ipcMain.handle('teams:setPeerControls', (_evt, arg: unknown) => {
   broadcastTeamsChanged(); return { ok: true };
 });
 
-ipcMain.handle('teams:setRole', (_evt, arg: unknown) => {
+ipcMain.handle('teams:setRole', async (_evt, arg: unknown) => {
   if (!teamLink || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
   const value = arg as { role?: unknown; peer_team_id?: unknown };
   if ((value.role !== 'normal' && value.role !== 'orchestrator')
     || (value.peer_team_id !== undefined && typeof value.peer_team_id !== 'string')) return { ok: false, error: 'invalid request' };
-  // C8 is deliberately fail-closed: C9 owns the signed bilateral producer/receiver ceremony.
-  // Until that lands, no production IPC route may reach the orchestrator transition even if
-  // durable storage was manually populated with an otherwise valid proof.
-  if (value.role === 'orchestrator') return { ok: false, error: 'bilateral role ceremony is not active' };
+  if (value.role === 'orchestrator') {
+    const peerId = value.peer_team_id as string | undefined, peer = peerId ? teamLink.listPeers()[peerId] : undefined;
+    const address = peer?.addresses[0], signal = teamLinkAbort?.signal;
+    if (!peerId || !peer || !address || !signal || peer.orchestrationConsent !== true) return { ok: false, error: 'verified bilateral role confirmation and peer consent required' };
+    try {
+      const link = teamLink, generation = teamLinkGeneration;
+      const self = link.ensureSelf(), { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
+      const request = signRoleRequest((canonical) => signCanonical(privateKeyPem, canonical), self.team_id, peerId);
+      const confirmation = await requestRoleConfirmation(address.host, address.port, request, peer.pubkey, signal);
+      if (signal.aborted || generation !== teamLinkGeneration || link !== teamLink || !link.recordPeerRoleConfirmation(peerId,
+        { target_team_id: confirmation.target_team_id, role: confirmation.role, sig: confirmation.sig })) return { ok: false, error: 'role confirmation became stale' };
+    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  }
   if (!teamLink.setSelfRole(value.role, value.peer_team_id as string | undefined)) return { ok: false, error: 'verified bilateral role confirmation and peer consent required' };
   broadcastTeamsChanged(); return { ok: true };
 });

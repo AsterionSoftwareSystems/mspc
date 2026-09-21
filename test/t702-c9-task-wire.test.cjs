@@ -11,6 +11,9 @@ const loadTs = require('./load-ts.cjs');
 const { TeamDeliveryStore } = loadTs('src/main/teamlink/delivery.ts');
 const { createTaskRouteExtension, parseTaskRouteMetadata, receiveTaskEnvelope, settleTaskResponse } = loadTs('src/main/teamlink/taskWire.ts');
 const { TeamWorkflowStore } = loadTs('src/main/teamlink/workflow.ts');
+const G = loadTs('src/main/teamlink/gateway.ts');
+const T = loadTs('src/main/teamlink/teamlink.ts');
+const ROOT = path.resolve(__dirname, '..');
 const { privateKey } = generateKeyPairSync('ed25519');
 const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
 const features = new Set(['envelope-v1']);
@@ -74,4 +77,27 @@ test('C9: rejected or late authenticated response is persisted before settlement
   assert.equal(result.decision.outcome, 'rejected');
   assert.equal(result.settlement.ok, true);
   assert.equal(store.snapshot(workflow).remote_spend.tokens, 4);
+});
+
+test('C9: bilateral role request and confirmation bind both team identities and exact action', () => {
+  const requester = generateKeyPairSync('ed25519'), approver = generateKeyPairSync('ed25519');
+  const requesterId = randomUUID(), approverId = randomUUID();
+  const sign = (key) => (canonical) => require('node:crypto').sign(null, Buffer.from(canonical), key).toString('base64');
+  const request = G.signRoleRequest(sign(requester.privateKey), requesterId, approverId);
+  assert.equal(G.verifyRoleRequest(request, requester.publicKey.export({ type: 'spki', format: 'pem' })), true);
+  assert.equal(G.verifyRoleRequest({ ...request, approver_team_id: randomUUID() }, requester.publicKey.export({ type: 'spki', format: 'pem' })), false);
+  const confirmation = G.signRoleConfirmation(sign(approver.privateKey), approverId, requesterId);
+  assert.equal(G.roleConfirmationWireCanonical(confirmation.issuer_team_id, confirmation.target_team_id, confirmation.role),
+    T.roleConfirmationCanonical(approverId, requesterId, 'orchestrator'), 'wire proof is exactly the durable TeamLink proof');
+});
+
+test('C9: production lifecycle actively registers route/delivery, receives responses, and runs connected role ceremony', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  assert.match(source, /registerTeamRoutingExtension\(hive, teams\.peerComm === true && teams\.remoteTaskOut === true,[\s\S]*?createTaskRouteExtension/);
+  assert.match(source, /onQueued: drain/);
+  assert.match(source, /requestEnvelope\(address\.host, address\.port, envelope, abort\.signal\)/);
+  assert.match(source, /onEnvelope:[\s\S]*?receiveTaskEnvelope\(teamPipeline, teamWorkflows, envelope\)/);
+  assert.match(source, /onRoleRequest:[\s\S]*?peer\?\.orchestrationConsent !== true[\s\S]*?signRoleConfirmation/);
+  assert.match(source, /ipcMain\.handle\('teams:setRole', async[\s\S]*?signRoleRequest[\s\S]*?requestRoleConfirmation[\s\S]*?recordPeerRoleConfirmation[\s\S]*?setSelfRole/);
+  assert.doesNotMatch(source, /bilateral role ceremony is not active/);
 });
