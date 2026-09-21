@@ -6,9 +6,11 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
+const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const { registerTeamRoutingExtension } = loadTs('src/main/teamlink/routing.ts');
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.CommonJS,
@@ -43,7 +45,8 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     hostname: () => 'fixture',
     process: { platform: 'linux' },
     readConfig: () => ({ teams: { autoRoute: false } }),
-    hive: { root: () => '/NOT-ACCESSED', appendLog() {} },
+    registerTeamRoutingExtension,
+    hive: { root: () => '', appendLog() {}, setRouteExtension() {} },
     console,
     allWindows: [{ isDestroyed: () => false, webContents: {
       isDestroyed: () => false,
@@ -52,7 +55,7 @@ test('t704: start and stop push their completed Teams snapshots', () => {
   });
 
   vm.runInContext(transpile(
-    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null, teamStatus=null; let currentTeamPort=53318, teamLinkGeneration=0;\n' + bodies
+    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null, teamStatus=null, teamDelivery=null, teamWorkflows=null, teamPipeline=null; let currentTeamPort=53318, teamLinkGeneration=0;\n' + bodies
   ), context);
 
   vm.runInContext('startTeamLink({enabled:true, discovery:false})', context);

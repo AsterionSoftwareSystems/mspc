@@ -11,6 +11,7 @@ const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const teamlink = loadTs('src/main/teamlink/teamlink.ts');
+const envelope = loadTs('src/main/teamlink/envelope.ts');
 
 class FakeSocket extends EventEmitter {
   constructor() { super(); this.destroyed = false; this.replies = []; this.remoteAddress = 'fixture'; }
@@ -37,6 +38,7 @@ function loadGateway() {
   new Function('module', 'exports', 'require', output)(mod, mod.exports, (id) => {
     if (id === 'node:net') return net;
     if (id === './teamlink') return teamlink;
+    if (id === './envelope') return envelope;
     return require(id);
   });
   return { gateway: mod.exports, server, accepted: (socket) => accept(socket), outbound: () => outbound };
