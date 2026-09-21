@@ -1203,6 +1203,8 @@ const api = {
   // are plain `teams.*` HarnessConfig fields — write them through updateConfig above, same as
   // any other setting; these channels are only the read-only snapshot and the pairing actions.
   teamsSnapshot: (): Promise<TeamsSnapshot> => ipcRenderer.invoke('teams:snapshot'),
+  teamsOffloadDecision: (action: 'approve' | 'reject' | 'cancel', decision: import('../shared/teamsIpc').TeamOffloadDecision): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:offloadDecision', { action, ...decision }),
   /** Trust click: either `{ team_id }` for a discovered candidate, or `{ host, port }` for a
    *  manual/static address. Performs the handshake only — never a trust decision by itself. */
   teamsBeginPairing: (target: { team_id: string } | { host: string; port: number }): Promise<TeamsActionResult> =>

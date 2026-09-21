@@ -54,6 +54,7 @@ import { TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
 import { TeamInboundPipeline } from './teamlink/pipeline';
 import { TeamWorkflowStore } from './teamlink/workflow';
+import { TeamOffloadStore } from './teamlink/offload';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -4869,6 +4870,7 @@ let teamPairingServer: { close(): void } | null = null;
 let teamStatus: TeamStatusStore | null = null;
 let teamDelivery: TeamDeliveryStore | null = null;
 let teamWorkflows: TeamWorkflowStore | null = null;
+let teamOffload: TeamOffloadStore | null = null;
 let teamPipeline: TeamInboundPipeline | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
@@ -4884,6 +4886,7 @@ function stopTeamLink(): void {
   registerTeamRoutingExtension(hive, false, () => false);
   teamDelivery?.setStopped(true); teamDelivery = null;
   teamWorkflows = null;
+  teamOffload = null;
   teamPipeline = null;
   teamStatus = null;
   teamLink = null;
@@ -4924,7 +4927,11 @@ function teamsSnapshot(): TeamsSnapshot {
       orchestratorConfirmed: link.peerHasValidRoleConfirmation(p.team_id),
       shareCapabilities: Boolean(p.shareCapabilities), shareResources: Boolean(p.shareResources),
       status: teamStatus?.view(p.team_id)
-    }))
+    })),
+    offload: teamOffload?.inbox().map((p) => ({ proposal_id: p.proposal_id, revision: p.revision, digest: p.digest,
+      workflow_id: p.workflow_id, card_id: p.card_id, destination_team_id: p.destination_team_id,
+      objective: p.card.objective, ceiling: p.remote_budget_ceiling, deadline_at: p.deadline_at,
+      mode: p.mode, reason: p.reason, state: p.state, cancellation_requested: p.cancellation_requested })) ?? []
   };
 }
 
@@ -5021,6 +5028,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     const delivery = new TeamDeliveryStore(statusRoot);
     delivery.setStopped(false);
     const workflows = new TeamWorkflowStore(statusRoot);
+    const offload = new TeamOffloadStore(statusRoot);
     const currentPeer = (teamId: string) => link.listPeers()[teamId];
     const pipeline = new TeamInboundPipeline(statusRoot, delivery, {
       authorize: (envelope) => {
@@ -5037,7 +5045,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       budget: (envelope) => inboundTaskBudgetAllowed(envelope)
         ? { allowed: true } : { allowed: false, reason: 'signed task budget exceeds envelope budget', action: 'reject' }
     });
-    teamDelivery = delivery; teamWorkflows = workflows; teamPipeline = pipeline;
+    teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamPipeline = pipeline;
     const drain = (peerId: string) => {
       const peer = currentPeer(peerId), address = peer?.addresses[0];
       void delivery.drainPeer(peerId, Boolean(address), async (envelope) => {
@@ -5158,6 +5166,21 @@ startTeamLink(readConfig().teams);
 // port/staticPeers write reuses the existing single-writer `config:update` — teams.* is just
 // another HarnessConfig field, already merged correctly by writeConfig's `teams` special case.
 ipcMain.handle('teams:snapshot', () => teamsSnapshot());
+
+// C10 operator decisions bind the exact revision+digest shown in Inbox. No renderer boolean can
+// approve a changed proposal, and rejection/cancellation leave the local card untouched.
+ipcMain.handle('teams:offloadDecision', (_evt, arg: unknown) => {
+  if (!teamOffload || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
+  const value = arg as { action?: unknown; proposal_id?: unknown; revision?: unknown; digest?: unknown };
+  if ((value.action !== 'approve' && value.action !== 'reject' && value.action !== 'cancel')
+    || typeof value.proposal_id !== 'string' || !Number.isSafeInteger(value.revision) || typeof value.digest !== 'string') return { ok: false, error: 'invalid request' };
+  try {
+    if (value.action === 'approve') teamOffload.approve(value.proposal_id, value.revision as number, value.digest);
+    else if (value.action === 'reject') teamOffload.reject(value.proposal_id, value.revision as number, value.digest);
+    else teamOffload.requestCancel(value.proposal_id);
+    broadcastTeamsChanged(); return { ok: true };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
 
 // C5: the operator Settings surface is the sole writer of peer disclosure permissions.
 // Transport/status input cannot elevate these booleans, and role/pairing never implies them.

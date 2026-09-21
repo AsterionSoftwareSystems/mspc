@@ -104,7 +104,18 @@ export interface TeamsSnapshot {
   candidates?: TeamCandidateView[];
   pending?: TeamPendingView[];
   peers?: TeamPeerView[];
+  offload?: TeamOffloadProposalView[];
 }
+
+export interface TeamOffloadProposalView {
+  proposal_id: string; revision: number; digest: string; workflow_id: string; card_id: string;
+  destination_team_id: string; objective: string; ceiling: { tokens: number; usd: number; wall_ms: number };
+  deadline_at: number | null; mode: 'manual' | 'auto'; reason: string;
+  state: 'proposed' | 'approved' | 'queued' | 'accepted' | 'running' | 'overdue' | 'deadline-uncertain' | 'rejected' | 'cancelled' | 'completed' | 'abandoned';
+  cancellation_requested: boolean;
+}
+
+export interface TeamOffloadDecision { proposal_id: string; revision: number; digest: string }
 
 export interface TeamPeerControls {
   team_id: string;

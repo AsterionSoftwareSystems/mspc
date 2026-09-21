@@ -55,3 +55,14 @@ test('C10: delegated state remains an Inbox substate and cancel-before-send is t
   const cancelled=store.requestCancel('p'); assert.equal(cancelled.state,'cancelled'); assert.equal(cancelled.cancellation_requested,true);
   assert.equal(Object.prototype.hasOwnProperty.call(cancelled,'kanban_status'),false);
 });
+
+test('C10: production snapshot and operator IPC expose exact proposals without changing kanban', () => {
+  const source=fs.readFileSync(path.join(__dirname,'../src/main/index.ts'),'utf8');
+  const preload=fs.readFileSync(path.join(__dirname,'../src/preload/index.ts'),'utf8');
+  assert.match(source,/teamOffload\?\.inbox\(\)\.map/);
+  assert.match(source,/teams:offloadDecision[\s\S]*?teamOffload\.approve\(value\.proposal_id, value\.revision as number, value\.digest\)/);
+  assert.match(source,/value\.action === 'reject'[\s\S]*?teamOffload\.reject/);
+  assert.match(source,/else teamOffload\.requestCancel/);
+  assert.match(preload,/teamsOffloadDecision:[\s\S]*?teams:offloadDecision/);
+  assert.doesNotMatch(source,/teamOffload[\s\S]{0,120}kanban/);
+});
