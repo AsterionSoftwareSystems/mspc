@@ -116,8 +116,8 @@ export class TeamWorkflowStore {
         || !Object.entries(value.workflows).every(([id, account]) => account.workflow_id === id && validAccount(account))) throw new Error('malformed');
       return value;
     } catch {
-      renameSync(this.path, `${this.path}.corrupt-${Date.now()}`);
       writeFileSync(this.blockedPath, 'malformed workflow ledger; operator recovery required\n', 'utf8');
+      renameSync(this.path, `${this.path}.corrupt-${Date.now()}`);
       throw new Error('workflow ledger malformed and blocked pending operator recovery');
     }
   }

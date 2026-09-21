@@ -84,4 +84,10 @@ test('C9: malformed ledger creates a durable freeze that survives later restarts
   const nested = root(t), nestedTeam = path.join(nested, 'team'); fs.mkdirSync(nestedTeam, { recursive: true });
   fs.writeFileSync(path.join(nestedTeam, 'workflow-state.json'), JSON.stringify({ version: 1, workflows: { w: { workflow_id: 'w', cap: {}, reservations: {} } } }));
   assert.throws(() => new TeamWorkflowStore(nested), /malformed and blocked/, 'nested-invalid authority freezes too');
+  const failed = root(t), failedTeam = path.join(failed, 'team'); fs.mkdirSync(failedTeam, { recursive: true });
+  const live = path.join(failedTeam, 'workflow-state.json'); fs.writeFileSync(live, '{truncated');
+  fs.symlinkSync(path.join(failedTeam, 'missing-parent', 'marker'), path.join(failedTeam, 'workflow-state.blocked'));
+  assert.throws(() => new TeamWorkflowStore(failed));
+  assert.equal(fs.existsSync(live), true, 'failed marker write must preserve detectable malformed live ledger');
+  assert.throws(() => new TeamWorkflowStore(failed), 'next restart cannot grant fresh allowance');
 });

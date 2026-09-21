@@ -22,7 +22,7 @@ import { usageTokens } from '../shared/usageTokens';
 import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { registerCodexAccountIpc } from './codexAccounts';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, createWriteStream, copyFileSync, lstatSync,
@@ -5015,7 +5015,6 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   teamPairing = pairing;
   const self = link.ensureSelf(); // generates the ed25519 key + team_id on first run only
   const envelopeFeatures = new Set(['envelope-v1']);
-  const authorizedInbound = new Set<string>();
   if (statusRoot) {
     const delivery = new TeamDeliveryStore(statusRoot);
     delivery.setStopped(false);
@@ -5024,10 +5023,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     const pipeline = new TeamInboundPipeline(statusRoot, delivery, {
       authorize: (envelope) => {
         const peer = currentPeer(envelope.origin_team), cfg = readConfig().teams;
-        const taskAllowed = envelope.type !== 'task_request' || (authorizedInbound.has(envelope.message_id) && inboundTaskAllowed({ remoteTaskIn: cfg?.remoteTaskIn === true,
+        const taskAllowed = envelope.type !== 'task_request' || inboundTaskAllowed({ remoteTaskIn: cfg?.remoteTaskIn === true,
           stopped: cfg?.emergencyStop === true, peerConsent: peer?.orchestrationConsent === true,
           peerRole: peer?.role ?? 'normal', selfRole: link.ensureSelf().role,
-          baseKnown: true, baseCompatible: true, budgetAllowed: inboundTaskBudgetAllowed(envelope) }));
+          baseKnown: false, baseCompatible: false, budgetAllowed: inboundTaskBudgetAllowed(envelope) });
         return peer && cfg?.peerComm === true && taskAllowed
           ? { allowed: true } : { allowed: false, reason: 'peer communication is not authorized', action: 'reject' };
       },
@@ -5130,22 +5129,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     signEnvelopeReply: (canonical) => signCanonical(loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, canonical),
     onEnvelope: (envelope) => {
       if (!layerIsCurrent() || !teamPipeline || !teamWorkflows) return { kind: 'bounce', message_id: envelope.message_id, reason: 'teams disabled' };
-      if (envelope.type === 'task_request') {
-        const cfg = readConfig().teams, peer = link.listPeers()[envelope.origin_team], selfNow = link.ensureSelf();
-        const cwd = cwdsFromRoster(roster.read()).find((candidate) => basename(candidate) === envelope.project);
-        const baseKnown = Boolean(cwd) && spawnSync('git', ['cat-file', '-e', `${envelope.payload.base_commit}^{commit}`],
-          { cwd, stdio: 'ignore', timeout: 5_000 }).status === 0;
-        const policy = inboundTaskAllowed({ remoteTaskIn: cfg?.remoteTaskIn === true, stopped: cfg?.emergencyStop === true,
-          peerConsent: peer?.orchestrationConsent === true, peerRole: peer?.role ?? 'normal', selfRole: selfNow.role,
-          baseKnown, baseCompatible: baseKnown, budgetAllowed: inboundTaskBudgetAllowed(envelope) });
-        const ceiling = envelope.payload.remote_budget_ceiling as { tokens: number; usd: number; wall_ms: number };
-        const reserved = policy && teamWorkflows.reserve(envelope.provenance.workflow_id, envelope.correlation_id, ceiling,
-          { tokens: true, usd: true }, { peer_team_id: envelope.origin_team, project_id: envelope.project, destination_team_id: selfNow.team_id }).ok;
-        if (!reserved) return { kind: 'bounce', message_id: envelope.message_id, reason: 'inbound task authority refused' };
-        authorizedInbound.add(envelope.message_id);
-      }
       const result = receiveTaskEnvelope(teamPipeline, teamWorkflows, envelope);
-      authorizedInbound.delete(envelope.message_id);
       if (envelope.type === 'task_response' || result.decision.outcome === 'accepted' || result.decision.outcome === 'duplicate') {
         return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
       }
