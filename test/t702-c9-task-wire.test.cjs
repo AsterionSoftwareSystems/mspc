@@ -37,13 +37,14 @@ function deps(dir, overrides = {}) {
 }
 
 test('C9: route adapter validates metadata then reserves, signs, and durably queues task_request', (t) => {
-  const dir = root(t); const d = deps(dir); const input = message();
+  const dir = root(t); const queuedPeers = []; const d = deps(dir, { onQueued: (peer) => queuedPeers.push(peer) }); const input = message();
   assert.ok(parseTaskRouteMetadata(input));
   assert.equal(createTaskRouteExtension(d)({ team: 'Scranton', message: input }), true);
   const queued = d.delivery.snapshot().outbox[0].envelope;
   assert.equal(queued.type, 'task_request');
   assert.equal(queued.payload.correlation_id, JSON.parse(input.body).team_task.correlation_id);
   assert.equal(d.workflows.snapshot(queued.provenance.workflow_id).reservations[queued.correlation_id].status, 'reserved');
+  assert.deepEqual(queuedPeers, [queued.destination_team], 'durable enqueue must activate the peer drain');
 });
 
 test('C9: disabled, malformed, unmeasurable, and enqueue-failed routes fail closed', (t) => {
@@ -93,10 +94,13 @@ test('C9: bilateral role request and confirmation bind both team identities and 
 
 test('C9: production lifecycle actively registers route/delivery, receives responses, and runs connected role ceremony', () => {
   const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  const gateway = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/gateway.ts'), 'utf8');
   assert.match(source, /registerTeamRoutingExtension\(hive, teams\.peerComm === true && teams\.remoteTaskOut === true,[\s\S]*?createTaskRouteExtension/);
   assert.match(source, /onQueued: drain/);
   assert.match(source, /requestEnvelope\(address\.host, address\.port, envelope, abort\.signal\)/);
   assert.match(source, /onEnvelope:[\s\S]*?receiveTaskEnvelope\(teamPipeline, teamWorkflows, envelope\)/);
+  assert.match(gateway, /const envelope = verifyEnvelope\(parsed, deps\.envelopeKeys\(\), deps\.envelopeFeatures\);[\s\S]*?if \(!envelope\)[\s\S]*?deps\.onEnvelope\(envelope, remoteAddress\)/,
+    'gateway must verify against pinned keys before the production receiver callback');
   assert.match(source, /onRoleRequest:[\s\S]*?peer\?\.orchestrationConsent !== true[\s\S]*?signRoleConfirmation/);
   assert.match(source, /ipcMain\.handle\('teams:setRole', async[\s\S]*?signRoleRequest[\s\S]*?requestRoleConfirmation[\s\S]*?recordPeerRoleConfirmation[\s\S]*?setSelfRole/);
   assert.doesNotMatch(source, /bilateral role ceremony is not active/);
