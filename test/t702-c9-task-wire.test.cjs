@@ -147,6 +147,8 @@ test('C9: production lifecycle actively registers route/delivery, receives respo
   assert.match(gateway, /signEnvelopeReply[\s\S]*?envelopeReplyCanonical[\s\S]*?verifyCanonical\(peerPublicKey/,
     'an unsigned matching id/seq cannot terminate durable delivery');
   assert.match(source, /delivery\.setStopped\(false\)/, 'ON explicitly restarts a store durably stopped by OFF');
+  assert.match(source, /inboundTaskAllowed\(\{ remoteTaskIn: cfg\?\.remoteTaskIn === true,[\s\S]*?baseKnown: false, baseCompatible: false, budgetAllowed: inboundTaskBudgetAllowed\(envelope\) \}\)/,
+    'production inbound stays dark until real repository/base authority is wired and reviewed');
   assert.match(source, /outboundTaskAllowed\(\{ stopped: cfg\.emergencyStop === true,[\s\S]*?selfRole: link\.ensureSelf\(\)\.role/);
   assert.match(source, /p\.orchestrationConsent === true/);
   assert.match(source, /measurable: \(\) => \(\{ tokens: false, usd: false \}\)/, 'production fails closed until an actual per-task meter exists');
