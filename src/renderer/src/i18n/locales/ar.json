@@ -1250,7 +1250,8 @@
     "contextBarHint": "كم يجب أن تمتلئ النافذة قبل السماح بالتشغيل. 0% = الوقت وحده.",
     "bigWindows": "الحدّ على النوافذ الكبيرة",
     "bigWindowsHint": "يُستخدَم على النوافذ بحجم مليون رمز تقريبًا، حيث تظل الشريحة الأصغر كمًّا هائلًا من النص.",
-    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one."
+    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one.",
+    "saveUnknown": "The cadence could not be saved, and what is running could not be read either — it is not known which cadence is active right now."
   },
   "schedulesSection": {
     "justNow": "الآن",
@@ -1278,7 +1279,8 @@
     "autoCompact": "Compact full terminals when this fires",
     "opsStandupLabel": "اجتماع العمليات كل ساعة",
     "heartbeatLabel": "نبض الطابق",
-    "saveFailed": "The schedule could not be saved, so what is running is still the old one."
+    "saveFailed": "The schedule could not be saved, so what is running is still the old one.",
+    "saveUnknown": "The schedule could not be saved, and what is running could not be read either — it is not known which schedule is active right now."
   },
   "webhooksSection": {
     "summaryNone": "لا شيء",

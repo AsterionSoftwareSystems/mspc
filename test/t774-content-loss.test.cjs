@@ -20,7 +20,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loadTs = require('./load-ts.cjs');
 
-const { replyOutcome } = loadTs('src/renderer/src/components/threadsReply.ts');
+const { replyOutcome, clearSubmitted } = loadTs('src/renderer/src/components/threadsReply.ts');
 const { answerOutcome } = loadTs('src/renderer/src/components/askMeFlow.ts');
 const { curatedShelfState, shelfVisible } = loadTs('src/renderer/src/components/curatedShelf.ts');
 
@@ -28,41 +28,56 @@ const FALLBACK = 'The reply was not sent. It is still here — try again.';
 
 /* ──────────────────────────── (1) the thread reply ──────────────────────────── */
 
-test('t774-1: a REFUSAL THAT RESOLVES keeps the draft — the shape the bug lived in', () => {
+test('t774-1: a REFUSAL THAT RESOLVES is not a send — the shape the bug lived in', () => {
   // `hiveSend` answers { ok: false }; it does not throw. The old code awaited it and
   // cleared the draft on the next line, so the reply was gone AND never sent.
-  const drafts = { 'conv-7': 'the whole paragraph the user typed' };
-  const out = replyOutcome(drafts, 'conv-7', { ok: false, error: 'inbox is read-only' }, FALLBACK);
-
-  assert.equal(out.sent, false);
-  assert.equal(out.drafts['conv-7'], 'the whole paragraph the user typed', 'not one character lost');
+  const out = replyOutcome({ ok: false, error: 'inbox is read-only' }, FALLBACK);
+  assert.equal(out.sent, false, 'nothing may be cleared on the strength of this');
   assert.equal(out.note, 'inbox is read-only', 'and the reason is the one main gave');
 });
 
-test('t774-1: a lost call keeps it too, with copy to show', () => {
-  const drafts = { 'conv-7': 'typed once, and only once' };
-  const out = replyOutcome(drafts, 'conv-7', null, FALLBACK);
-
+test('t774-1: a lost call is the same event, with copy to show', () => {
+  const out = replyOutcome(null, FALLBACK);
   assert.equal(out.sent, false);
-  assert.equal(out.drafts['conv-7'], 'typed once, and only once');
   assert.equal(out.note, FALLBACK, 'a failure with no reason still says something');
 });
 
-test('t774-1: a refusal touches no OTHER conversation draft either', () => {
-  const drafts = { 'conv-7': 'mine', 'conv-9': 'a different half-written reply' };
-  const out = replyOutcome(drafts, 'conv-7', { ok: false }, FALLBACK);
-  assert.deepEqual(out.drafts, drafts, 'the map comes back as it went in');
+test('t774-1 (positive control): a confirmed send reports itself as one', () => {
+  const out = replyOutcome({ ok: true }, FALLBACK);
+  assert.equal(out.sent, true);
+  assert.equal(out.note, '');
 });
 
-test('t774-1 (positive control): a confirmed send DOES clear the draft', () => {
-  // Without this, a function that never cleared anything would pass every test above —
-  // and the box would keep a reply that had already gone out, inviting a second one.
-  const out = replyOutcome({ 'conv-7': 'sent for real', 'conv-9': 'untouched' }, 'conv-7', { ok: true }, FALLBACK);
+test("t774-1 RYAN H1: the clear is an UPDATER, so it cannot undo edits made while sending", () => {
+  // The regression Ryan reproduced: my first version took the drafts map as an argument
+  // — captured BEFORE the await — and handed a new one back for the caller to store.
+  // A send that took two seconds and then failed put every draft back to what it had
+  // been two seconds earlier, in this conversation and in every other one.
+  //
+  // This is the shape that makes that unavailable: the updater runs against whatever
+  // state exists at the moment it is applied.
+  const atSubmit = { 'conv-7': 'original', 'conv-9': 'other' };
+  const whileInFlight = { 'conv-7': 'original, now with more', 'conv-9': 'other, edited too' };
 
-  assert.equal(out.sent, true);
-  assert.equal(out.drafts['conv-7'], '');
-  assert.equal(out.drafts['conv-9'], 'untouched', 'and only that one');
-  assert.equal(out.note, '');
+  const apply = clearSubmitted('conv-7', atSubmit['conv-7']);
+  assert.deepEqual(apply(whileInFlight), whileInFlight,
+    'the draft changed under the send, so the success does not touch it');
+  assert.equal(apply(whileInFlight)['conv-9'], 'other, edited too',
+    'and an unrelated conversation is never in scope to begin with');
+});
+
+test('t774-1 RYAN H1: a confirmed send clears ONLY that conversation, and only if unchanged', () => {
+  const drafts = { 'conv-7': 'sent for real', 'conv-9': 'untouched' };
+  const after = clearSubmitted('conv-7', 'sent for real')(drafts);
+
+  assert.equal(after['conv-7'], '');
+  assert.equal(after['conv-9'], 'untouched');
+  assert.notEqual(after, drafts, 'a real clear returns a new map');
+});
+
+test('t774-1 RYAN H1: an absent draft is not clobbered into existence', () => {
+  const apply = clearSubmitted('conv-7', 'something');
+  assert.deepEqual(apply({}), {}, 'nothing matched, so nothing is written');
 });
 
 /* ─────────────────── (2) the human answer to a blocked card ─────────────────── */

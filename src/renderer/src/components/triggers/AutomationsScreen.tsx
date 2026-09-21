@@ -218,11 +218,17 @@ export function AutomationsScreen() {
               between the skins (t-546), so a note only one of them rendered would be
               missing for half the users — which is precisely how the revoke note above
               went unseen. */}
-          {schedules.saveError && (
-            <div data-missions-save-note><Callout tone="warn">{t('schedulesSection.saveFailed')} {schedules.saveError}</Callout></div>
+          {schedules.save.status !== 'ok' && (
+            <div data-missions-save-note><Callout tone="warn">
+              {schedules.save.status === 'unknown' ? t('schedulesSection.saveUnknown') : t('schedulesSection.saveFailed')}
+              {schedules.save.reason ? ' ' + schedules.save.reason : ''}
+            </Callout></div>
           )}
-          {context.saveError && (
-            <div data-context-save-note><Callout tone="warn">{t('contextSection.saveFailed')} {context.saveError}</Callout></div>
+          {context.save.status !== 'ok' && (
+            <div data-context-save-note><Callout tone="warn">
+              {context.save.status === 'unknown' ? t('contextSection.saveUnknown') : t('contextSection.saveFailed')}
+              {context.save.reason ? ' ' + context.save.reason : ''}
+            </Callout></div>
           )}
           {rows.length === 0 && shows('scheduled') && schedules.missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}
           {rows.length === 0 && shows('context') && !context.cfg && <Muted>{t('contextSection.loading')}</Muted>}

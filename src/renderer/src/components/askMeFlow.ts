@@ -30,6 +30,22 @@ import type { HiveSendReply } from './threadsReply';
  * card that is still blocked must not look unblocked.
  */
 
+/**
+ * An answer that is recorded on its card while the god has not been told, so the card is
+ * still blocked. Carries what a retry needs — the answer is NOT re-saved.
+ *
+ * Ryan H3: this lives in the STORE, not in AskMeTab, because the tab unmounts on ordinary
+ * navigation and the answered card stops showing as waiting. Held locally, the retry was
+ * the only record of a permanently blocked task and an idle click on another tab erased it.
+ */
+export interface PendingAnswerNotice {
+  id: string;
+  title: string;
+  question: string;
+  answer: string;
+  reason: string;
+}
+
 export interface PatchReply {
   ok: boolean;
   error?: string;

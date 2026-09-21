@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { PixelButton } from '../PixelButton';
@@ -6,7 +6,7 @@ import { useStore } from '@/store/store';
 import {
   Callout, Chip, Field, Hint, MiniButton, Muted, Select, SchedulePicker, SubCard, SubHeader,
   Toggle, fmtInterval, inputStyle, textareaStyle, weeklyDraft, weeklyIsUsable,
-  type WeeklyDraft
+  type SaveStatus, type WeeklyDraft
 } from './ui';
 import { formatWeekly, nextWeeklyFireMs } from '@shared/weeklySchedule';
 import { useRtl } from '@/i18n/useDirection';
@@ -57,11 +57,20 @@ export function relTime(ms: number, t: TFunction): string {
  *  (TriggersTab renders one or the other by skin), so there is one owner at a time. */
 export function useMissions() {
   const [missions, setMissions] = useState<ScheduledMission[]>([]);
-  // Empty when the stored schedule and the one on screen are the same thing.
-  const [saveError, setSaveError] = useState('');
+  // 'ok' while the stored schedule and the one on screen are the same thing; 'unknown'
+  // when we could not even find out which is which (Ryan M2).
+  const [save, setSave] = useState<SaveStatus>({ status: 'ok', reason: '' });
+  /** The last list main CONFIRMED. The fallback when a transport failure means the reply
+   *  carries nothing and the authoritative read cannot be reached either. */
+  const confirmed = useRef<ScheduledMission[] | null>(null);
+  /** Ryan M2: an older failure must never overwrite a newer edit. Each write takes a
+   *  ticket; a reply whose ticket is stale is dropped rather than applied late. */
+  const seq = useRef(0);
 
   useEffect(() => {
-    const load = () => { window.cth.listMissions().then(setMissions).catch(() => { /* noop */ }); };
+    const load = () => {
+      window.cth.listMissions().then((m) => { confirmed.current = m; setMissions(m); }).catch(() => { /* noop */ });
+    };
     load();
     // Refresh "last fired" when the scheduler stamps a beat/dispatch.
     return window.cth.onMissionsUpdated(load);
@@ -77,17 +86,41 @@ export function useMissions() {
   // Still optimistic on the way in — the click has to feel instant — but no longer
   // optimistic about the ANSWER.
   const persist = (next: ScheduledMission[]) => {
+    const ticket = (seq.current += 1);
+    const current = () => ticket === seq.current;
     setMissions(next);
-    setSaveError('');
+    setSave({ status: 'ok', reason: '' });
     window.cth.saveMissions(next).then(
       (reply) => {
-        if (reply?.ok) return;
-        // The switch goes back to the state that is actually armed. Uncomfortable to
-        // look at, and honest: the alternative is OFF over a mission that fires.
-        if (Array.isArray(reply?.missions)) setMissions(reply.missions);
-        setSaveError(reply?.error || 'save failed');
+        if (!current()) return;
+        if (reply?.ok) { confirmed.current = reply.missions ?? next; return; }
+        // A refusal that came back as a VALUE carries the stored list with it, so the
+        // switch goes back to the state that is actually armed. Uncomfortable to look
+        // at, and honest: the alternative is OFF over a mission that fires.
+        if (Array.isArray(reply?.missions)) { confirmed.current = reply.missions; setMissions(reply.missions); }
+        setSave({ status: 'failed', reason: reply?.error ?? '' });
       },
-      () => { setSaveError('save failed'); }
+      () => {
+        // Ryan M2: the bridge itself is gone, so there is no reply to take the stored
+        // list from — and leaving the optimistic OFF on screen is the very fail-open
+        // this card exists to close. Go and ASK what is stored.
+        window.cth.listMissions().then(
+          (truth) => {
+            if (!current()) return;
+            confirmed.current = truth;
+            setMissions(truth);
+            setSave({ status: 'failed', reason: '' });
+          },
+          () => {
+            if (!current()) return;
+            // Cannot write and cannot read. Fall back to the last thing main confirmed,
+            // and say plainly that this is no longer known rather than dressing the
+            // request up as the answer.
+            if (confirmed.current) setMissions(confirmed.current);
+            setSave({ status: 'unknown', reason: '' });
+          }
+        );
+      }
     );
   };
   const patch = (id: string, fields: Partial<ScheduledMission>) =>
@@ -96,7 +129,7 @@ export function useMissions() {
   // so deleting is "save the list without it".
   const remove = (id: string) => persist(missions.filter((m) => m.id !== id));
 
-  return { missions, persist, patch, remove, saveError };
+  return { missions, persist, patch, remove, save };
 }
 
 /** A mission's target as a name ("→ who"). */
@@ -112,7 +145,7 @@ export function useTargetName() {
 export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => void }) {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
-  const { missions, persist, patch, remove, saveError } = useMissions();
+  const { missions, persist, patch, remove, save } = useMissions();
   const targetName = useTargetName();
 
   useEffect(() => {
@@ -125,9 +158,12 @@ export function SchedulesSection({ onSummary }: { onSummary?: (s: string) => voi
       {/* t-774 (3): a schedule that could not be saved is still RUNNING the old one, and
           the rows above have just snapped back to it. Returned and rendered nowhere is
           how a warning gets lost (t-771 M3), so both surfaces draw this one. */}
-      {saveError && (
+      {save.status !== 'ok' && (
         <div data-missions-save-note>
-          <Callout tone="warn">{t('schedulesSection.saveFailed')} {saveError}</Callout>
+          <Callout tone="warn">
+            {save.status === 'unknown' ? t('schedulesSection.saveUnknown') : t('schedulesSection.saveFailed')}
+            {save.reason ? ' ' + save.reason : ''}
+          </Callout>
         </div>
       )}
       {missions.length === 0 && <Muted>{t('schedulesSection.nothingScheduled')}</Muted>}

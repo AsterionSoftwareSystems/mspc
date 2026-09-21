@@ -1250,7 +1250,8 @@
     "contextBarHint": "窗口满到什么程度才允许运行。0% = 只看时间。",
     "bigWindows": "大窗口指示条",
     "bigWindowsHint": "用于约 1M 令牌的窗口，那里即使较小的占比也是海量文本。",
-    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one."
+    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one.",
+    "saveUnknown": "The cadence could not be saved, and what is running could not be read either — it is not known which cadence is active right now."
   },
   "schedulesSection": {
     "justNow": "刚刚",
@@ -1278,7 +1279,8 @@
     "autoCompact": "Compact full terminals when this fires",
     "opsStandupLabel": "每小时运营站会",
     "heartbeatLabel": "楼层心跳",
-    "saveFailed": "The schedule could not be saved, so what is running is still the old one."
+    "saveFailed": "The schedule could not be saved, so what is running is still the old one.",
+    "saveUnknown": "The schedule could not be saved, and what is running could not be read either — it is not known which schedule is active right now."
   },
   "webhooksSection": {
     "summaryNone": "无",

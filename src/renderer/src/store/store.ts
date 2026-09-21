@@ -22,6 +22,7 @@ import { chooseRosterSource } from './rosterSource';
 import { withWriteFailure } from './queueFailures';
 import { replaceRosterSlices } from '@shared/floorPackage';
 import i18n from '@/i18n';
+import type { PendingAnswerNotice } from '@/components/askMeFlow';
 
 export type ToolKind =
   | 'Read' | 'Edit' | 'Write' | 'Bash' | 'WebFetch' | 'WebSearch'
@@ -326,6 +327,18 @@ interface State {
    *  unmounts the ask-me view) doesn't eat a half-typed answer. */
   answerDrafts: Record<string, string>;
   setAnswerDraft: (taskId: string, text: string) => void;
+  /** t-774 (Ryan H3): answers that ARE saved on their card while the god was never told,
+   *  so the card is still blocked. Kept here rather than in AskMeTab because that view
+   *  unmounts on ordinary navigation, and by then the card has an answer — it no longer
+   *  shows as waiting, so this record is the ONLY remaining trace of a permanently
+   *  blocked task. Keyed by task id, removed only on confirmed delivery.
+   *
+   *  Bounded to the session on purpose: surviving a restart would mean marking the
+   *  humanQA entry itself, which is a schema the god also reads. That is a decision for
+   *  god, not something to slip in here. */
+  pendingAnswerNotices: Record<string, PendingAnswerNotice>;
+  rememberAnswerNotice: (notice: PendingAnswerNotice) => void;
+  forgetAnswerNotice: (taskId: string) => void;
   /** Unsent composer drafts, per agent — so switching agents (which remounts the
    *  composer) doesn't eat what the user was typing. */
   drafts: Record<string, string>;
@@ -1057,6 +1070,16 @@ export const useStore = create<State>((set, get) => ({
   answerDrafts: {},
   setAnswerDraft: (taskId, text) =>
     set((s) => ({ answerDrafts: { ...s.answerDrafts, [taskId]: text } })),
+  pendingAnswerNotices: {},
+  rememberAnswerNotice: (notice) =>
+    set((s) => ({ pendingAnswerNotices: { ...s.pendingAnswerNotices, [notice.id]: notice } })),
+  forgetAnswerNotice: (taskId) =>
+    set((s) => {
+      if (!(taskId in s.pendingAnswerNotices)) return s;
+      const next = { ...s.pendingAnswerNotices };
+      delete next[taskId];
+      return { pendingAnswerNotices: next };
+    }),
   drafts: {},
   setDraft: (agentId, text) =>
     set((s) => ({ drafts: { ...s.drafts, [agentId]: text } })),

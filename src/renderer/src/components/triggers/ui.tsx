@@ -66,6 +66,21 @@ export function Chip({ children, tone = 'plain' }: { children: ReactNode; tone?:
   );
 }
 
+/**
+ * t-774 — how a config write ended up, for the two panels that make one.
+ *
+ * Three states and not two, because "we could not save it" and "we could not even find
+ * out what is stored" are different things to tell someone: the first says the old
+ * setting is running, the second says nobody knows which setting is running. Collapsing
+ * them would mean claiming knowledge the app does not have, which is the habit this
+ * whole card is about.
+ */
+export interface SaveStatus {
+  status: 'ok' | 'failed' | 'unknown';
+  /** What main said, when it said anything. The copy comes from the panel. */
+  reason: string;
+}
+
 export function Callout({ children, tone = 'warn' }: { children: ReactNode; tone?: 'warn' | 'note' }) {
   const warn = tone === 'warn';
   return (

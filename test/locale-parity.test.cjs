@@ -335,7 +335,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // contextSection.saveFailed; skillsTab.curatedReadFailed. +7, all existing sections.
   // ar and zh-CN carry the ENGLISH text for these seven (t-437): they are structurally
   // present so nothing falls through, and they are on the list for a human translator.
-  assert.equal(EN_KEYS.length, 2672, 'the key count is pinned so a silent gain or loss is visible');
+  // 2672 -> 2674 (t-774 R2, Ryan M2): schedulesSection.saveUnknown and
+  // contextSection.saveUnknown — "could not save" and "could not even find out what is
+  // running" are different things to tell someone, and only the second is honest when the
+  // transport is gone in both directions. +2, existing sections.
+  assert.equal(EN_KEYS.length, 2674, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

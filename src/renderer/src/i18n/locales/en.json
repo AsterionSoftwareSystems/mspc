@@ -1250,7 +1250,8 @@
     "contextBarHint": "How full the window must be before this may run. 0% = time alone.",
     "bigWindows": "BAR ON BIG WINDOWS",
     "bigWindowsHint": "Used on ~1M-token windows, where a smaller slice is still an enormous amount of text.",
-    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one."
+    "saveFailed": "The cadence could not be saved, so auto-compact and auto-clear are still on the previous one.",
+    "saveUnknown": "The cadence could not be saved, and what is running could not be read either — it is not known which cadence is active right now."
   },
   "schedulesSection": {
     "justNow": "just now",
@@ -1278,7 +1279,8 @@
     "autoCompact": "Compact full terminals when this fires",
     "opsStandupLabel": "Hourly ops standup",
     "heartbeatLabel": "Floor heartbeat",
-    "saveFailed": "The schedule could not be saved, so what is running is still the old one."
+    "saveFailed": "The schedule could not be saved, so what is running is still the old one.",
+    "saveUnknown": "The schedule could not be saved, and what is running could not be read either — it is not known which schedule is active right now."
   },
   "webhooksSection": {
     "summaryNone": "none",

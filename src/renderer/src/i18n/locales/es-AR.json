@@ -1250,7 +1250,8 @@
     "contextBarHint": "Qué tan llena tiene que estar la ventana antes de que esto pueda correr. 0% = sólo el tiempo.",
     "bigWindows": "BARRA EN VENTANAS GRANDES",
     "bigWindowsHint": "Se usa en ventanas de ~1M de tokens, donde una porción más chica igual es una cantidad enorme de texto.",
-    "saveFailed": "No se pudo guardar la cadencia, así que el auto-compactado y el auto-borrado siguen con la anterior."
+    "saveFailed": "No se pudo guardar la cadencia, así que el auto-compactado y el auto-borrado siguen con la anterior.",
+    "saveUnknown": "No se pudo guardar la cadencia, y tampoco se pudo leer lo que está corriendo: no se sabe qué cadencia está activa ahora mismo."
   },
   "schedulesSection": {
     "justNow": "recién",
@@ -1278,7 +1279,8 @@
     "autoCompact": "Compactar las terminales llenas cuando se dispara",
     "opsStandupLabel": "Reunión operativa cada hora",
     "heartbeatLabel": "Latido del piso",
-    "saveFailed": "No se pudo guardar la agenda, así que lo que está corriendo sigue siendo lo anterior."
+    "saveFailed": "No se pudo guardar la agenda, así que lo que está corriendo sigue siendo lo anterior.",
+    "saveUnknown": "No se pudo guardar la agenda, y tampoco se pudo leer lo que está corriendo: no se sabe qué agenda está activa ahora mismo."
   },
   "webhooksSection": {
     "summaryNone": "ninguno",

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ContextRule, ContextTriggerConfig } from '@shared/triggers';
-import { getContextTrigger, setContextTrigger } from './api';
+import { getContextTrigger, reconcileContextTrigger, setContextTrigger } from './api';
 import {
-  Callout, Field, Hint, IntervalPicker, Muted, PctField, SubCard, SubHeader, Toggle,
+  Callout, Field, Hint, IntervalPicker, Muted, PctField, SubCard, SubHeader, Toggle, type SaveStatus,
   fmtInterval, textareaStyle
 } from './ui';
 import { useRtl } from '@/i18n/useDirection';
@@ -21,13 +21,18 @@ const WRITE_DEBOUNCE_MS = 400;
  *  screen reuses it; the two never mount together (TriggersTab picks by skin). */
 export function useContextTriggerConfig() {
   const [cfg, setCfg] = useState<ContextTriggerConfig | null>(null);
-  // Empty when the cadence on screen is the cadence the timers are running.
-  const [saveError, setSaveError] = useState('');
+  // 'ok' while the cadence on screen is the one the timers are running (Ryan M2).
+  const [save, setSave] = useState<SaveStatus>({ status: 'ok', reason: '' });
+  /** The last cadence main CONFIRMED — the fallback when the reply carries nothing and
+   *  the authoritative read cannot be reached either. */
+  const confirmed = useRef<ContextTriggerConfig | null>(null);
+  /** An older failure must never overwrite a newer edit. */
+  const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let alive = true;
-    getContextTrigger().then((c) => { if (alive) setCfg(c); }).catch(() => { /* defaults */ });
+    getContextTrigger().then((c) => { if (alive) { confirmed.current = c; setCfg(c); } }).catch(() => { /* defaults */ });
     return () => {
       alive = false;
       if (timer.current) clearTimeout(timer.current);
@@ -38,16 +43,37 @@ export function useContextTriggerConfig() {
   // in the message box collapses into one write instead of one per keystroke.
   const commit = (next: ContextTriggerConfig) => {
     setCfg(next);
-    setSaveError('');
+    setSave({ status: 'ok', reason: '' });
     if (timer.current) clearTimeout(timer.current);
     // t-774 (4): the debounce and the optimism stay; the silence does not. On a refusal
     // the controls go back to the cadence main is actually firing on, because a number
     // that exists only on this screen is worse than an ugly one that is true.
     timer.current = setTimeout(() => {
-      void setContextTrigger(next).then((reply) => {
-        if (reply?.ok) return;
-        if (reply?.config) setCfg(reply.config);
-        setSaveError(reply?.error || 'save failed');
+      const ticket = (seq.current += 1);
+      const current = () => ticket === seq.current;
+      void setContextTrigger(next).then(async (reply) => {
+        if (!current()) return;
+        if (reply?.ok) { confirmed.current = reply.config; return; }
+        if (reply?.config) {
+          confirmed.current = reply.config;
+          setCfg(reply.config);
+          setSave({ status: 'failed', reason: reply.error ?? '' });
+          return;
+        }
+        // Ryan M2: `null` means the call itself was lost, so it brought nothing back —
+        // and leaving the new numbers on screen would state a cadence nobody holds. Go
+        // and ask. `reconcileContextTrigger` answers null rather than the defaults, so
+        // "could not find out" cannot be mistaken for "this is what is stored".
+        const truth = await reconcileContextTrigger();
+        if (!current()) return;
+        if (truth) {
+          confirmed.current = truth;
+          setCfg(truth);
+          setSave({ status: 'failed', reason: '' });
+        } else {
+          if (confirmed.current) setCfg(confirmed.current);
+          setSave({ status: 'unknown', reason: '' });
+        }
       });
     }, WRITE_DEBOUNCE_MS);
   };
@@ -56,7 +82,7 @@ export function useContextTriggerConfig() {
     commit({ ...cfg, [key]: { ...cfg[key], ...fields } });
   };
 
-  return { cfg, patch, saveError };
+  return { cfg, patch, save };
 }
 
 /** The fixed pair's copy, in one place for the Office card and the Pro list/editor (t-546). */
@@ -103,7 +129,7 @@ export function ContextRuleCard({ which, rule, onPatch }: {
 
 export function ContextSection({ onSummary }: { onSummary?: (s: string) => void }) {
   const { t } = useTranslation();
-  const { cfg, patch, saveError } = useContextTriggerConfig();
+  const { cfg, patch, save } = useContextTriggerConfig();
 
   useEffect(() => {
     if (!cfg) return;
@@ -120,9 +146,12 @@ export function ContextSection({ onSummary }: { onSummary?: (s: string) => void 
     <>
       {/* t-774 (4): the numbers above have just gone back to the cadence main is really
           firing on — this says why they moved. */}
-      {saveError && (
+      {save.status !== 'ok' && (
         <div data-context-save-note>
-          <Callout tone="warn">{t('contextSection.saveFailed')} {saveError}</Callout>
+          <Callout tone="warn">
+            {save.status === 'unknown' ? t('contextSection.saveUnknown') : t('contextSection.saveFailed')}
+            {save.reason ? ' ' + save.reason : ''}
+          </Callout>
         </div>
       )}
       <Muted>

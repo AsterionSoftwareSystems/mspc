@@ -266,6 +266,8 @@ const CTX = {
   compact: { enabled: true, everyMs: 2_400_000, minContextPct: 35, minContextPctLargeWindow: 30, message: '' },
   clear: { enabled: false, everyMs: 7_200_000, minContextPct: 90, minContextPctLargeWindow: 80, message: '' }
 };
+/** The one state each trigger hook keeps for how the last write ended up. */
+const isSaveStatus = (v) => !!v && typeof v === 'object' && 'status' in v && 'reason' in v;
 const MISSION = { id: 'ops-standup', label: 'Hourly ops standup', to: 'god', body: '', intervalMs: 3_600_000, enabled: true };
 
 const ORG = { enabled: false, apiKey: '', mode: 'strict' };
@@ -298,7 +300,7 @@ test('t774-3: the OFFICE schedules panel draws the failed-save warning', () => {
   // The rows have already snapped back to what is armed; this is the line that says why.
   const f = forcing([
     { name: 'missions', when: (v) => Array.isArray(v) && v.length === 0, value: [MISSION] },
-    { name: 'saveError', when: (v) => v === '', value: SCHED_NOTE }
+    { name: 'save', when: isSaveStatus, value: { status: 'failed', reason: SCHED_NOTE } }
   ]);
   const { SchedulesSection } = withWindow(() => loader(path.join(TRIGGERS, 'SchedulesSection.tsx'), triggerStubs(f.react)));
   const html = render(React.createElement(SchedulesSection, {}));
@@ -312,7 +314,7 @@ test('t774-3: the OFFICE schedules panel draws the failed-save warning', () => {
 test('t774-4: the OFFICE context panel draws its own', () => {
   const f = forcing([
     { name: 'cfg', when: (v) => v === null, value: CTX },
-    { name: 'saveError', when: (v) => v === '', value: CTX_NOTE }
+    { name: 'save', when: isSaveStatus, value: { status: 'failed', reason: CTX_NOTE } }
   ]);
   const { ContextSection } = withWindow(() => loader(path.join(TRIGGERS, 'ContextSection.tsx'), triggerStubs(f.react)));
   const html = render(React.createElement(ContextSection, {}));
@@ -334,11 +336,11 @@ test('t774: the PRO surface draws BOTH — the half that went unseen in t-771', 
   const realCtx = withWindow(() => loader(path.join(TRIGGERS, 'ContextSection.tsx'), triggerStubs(React)));
   stubs['./SchedulesSection'] = {
     ...real,
-    useMissions: () => ({ missions: [MISSION], persist() {}, patch() {}, remove() {}, saveError: SCHED_NOTE })
+    useMissions: () => ({ missions: [MISSION], persist() {}, patch() {}, remove() {}, save: { status: 'failed', reason: SCHED_NOTE } })
   };
   stubs['./ContextSection'] = {
     ...realCtx,
-    useContextTriggerConfig: () => ({ cfg: CTX, patch() {}, saveError: CTX_NOTE })
+    useContextTriggerConfig: () => ({ cfg: CTX, patch() {}, save: { status: 'failed', reason: CTX_NOTE } })
   };
   const { AutomationsScreen } = withWindow(() => loader(path.join(TRIGGERS, 'AutomationsScreen.tsx'), stubs));
   const html = render(React.createElement(AutomationsScreen, {}));
@@ -353,8 +355,8 @@ test('t774 (control): with both hooks quiet, the Pro surface shows neither', () 
   const stubs = triggerStubs(React);
   const real = withWindow(() => loader(path.join(TRIGGERS, 'SchedulesSection.tsx'), triggerStubs(React)));
   const realCtx = withWindow(() => loader(path.join(TRIGGERS, 'ContextSection.tsx'), triggerStubs(React)));
-  stubs['./SchedulesSection'] = { ...real, useMissions: () => ({ missions: [MISSION], persist() {}, patch() {}, remove() {}, saveError: '' }) };
-  stubs['./ContextSection'] = { ...realCtx, useContextTriggerConfig: () => ({ cfg: CTX, patch() {}, saveError: '' }) };
+  stubs['./SchedulesSection'] = { ...real, useMissions: () => ({ missions: [MISSION], persist() {}, patch() {}, remove() {}, save: { status: 'ok', reason: '' } }) };
+  stubs['./ContextSection'] = { ...realCtx, useContextTriggerConfig: () => ({ cfg: CTX, patch() {}, save: { status: 'ok', reason: '' } }) };
   const { AutomationsScreen } = withWindow(() => loader(path.join(TRIGGERS, 'AutomationsScreen.tsx'), stubs));
   const html = render(React.createElement(AutomationsScreen, {}));
 
@@ -376,11 +378,13 @@ test('t774-2: an answer the god was never told about is VISIBLE, with a retry', 
   // silently stuck forever would be the one state with nothing on screen at all. So it is
   // drawn above the board, and it outlives the card it came from — this render has NO
   // waiting tasks, which is precisely the situation it has to survive.
-  const f = forcing([
-    { name: 'stranded', when: (v) => Array.isArray(v) && v.length === 0, value: [STRANDED] }
-  ]);
+  // Ryan H3: the notice comes from the STORE now, so the probe seeds it there — which is
+  // the point of the fix, and means nothing has to be forced into the component at all.
+  const f = forcing([]);
   const store = {
     agents: [], restorableAgents: [], answerDrafts: {},
+    pendingAnswerNotices: { [STRANDED.id]: STRANDED },
+    rememberAnswerNotice() {}, forgetAnswerNotice() {},
     setAnswerDraft() {}, openTaskDetail() {}
   };
   const stubs = {
@@ -412,7 +416,8 @@ test('t774-2: an answer the god was never told about is VISIBLE, with a retry', 
 });
 
 test('t774-2 (control): with nothing stranded, the board says it is empty and shows no banner', () => {
-  const store = { agents: [], restorableAgents: [], answerDrafts: {}, setAnswerDraft() {}, openTaskDetail() {} };
+  const store = { agents: [], restorableAgents: [], answerDrafts: {}, pendingAnswerNotices: {},
+    rememberAnswerNotice() {}, forgetAnswerNotice() {}, setAnswerDraft() {}, openTaskDetail() {} };
   const stubs = {
     react: React,
     'react-i18next': i18n,

@@ -38,6 +38,28 @@ function fillRule(partial: Partial<ContextRule> | undefined, fallback: ContextRu
   };
 }
 
+/**
+ * t-774 (Ryan M2): the same read, but able to say it FAILED.
+ *
+ * `getContextTrigger` below answers the defaults when the call is lost, which is right
+ * for a first load — the controls have to show something. It is exactly wrong for
+ * reconciling after a failed write: "the defaults" would be indistinguishable from "this
+ * is what is stored", and the screen would confidently display a cadence nobody holds.
+ * `null` here means only one thing: we could not find out.
+ */
+export async function reconcileContextTrigger(): Promise<ContextTriggerConfig | null> {
+  try {
+    const cfg: Partial<ContextTriggerConfig> | null = await window.cth.getContextTrigger();
+    if (!cfg) return null;
+    return {
+      compact: fillRule(cfg.compact, DEFAULT_CONTEXT_TRIGGER.compact),
+      clear: fillRule(cfg.clear, DEFAULT_CONTEXT_TRIGGER.clear)
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Read the context trigger, deep-filled. A half-written sub-object must never
  *  reach the number inputs as `undefined` — React would flip them uncontrolled. */
 export async function getContextTrigger(): Promise<ContextTriggerConfig> {

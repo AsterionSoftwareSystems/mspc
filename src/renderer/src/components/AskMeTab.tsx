@@ -7,7 +7,7 @@ import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { type HiveTask, type HumanQA, openQuestion, waitsOnHuman, useLedgerTasks } from './TasksKanban';
 import { compareByNewestAsk } from './askMeOrder';
 import { isComposingKey } from '@shared/imeGuard';
-import { answerOutcome, type PatchReply } from './askMeFlow';
+import { answerOutcome, type PatchReply, type PendingAnswerNotice } from './askMeFlow';
 import { type HiveSendReply } from './threadsReply';
 import { useRtl } from '@/i18n/useDirection';
 
@@ -31,16 +31,6 @@ import { useRtl } from '@/i18n/useDirection';
 
 const POLL_MS = 5000;
 
-/** An answer that is recorded on its card while the god has not been told, so the card
- *  is still blocked. Carries what a retry needs — the answer is NOT re-saved. */
-interface Stranded {
-  id: string;
-  title: string;
-  question: string;
-  answer: string;
-  reason: string;
-}
-
 /** All tasks transitively waiting on `id` (dependents chain), cycle-safe. */
 function dependentsTree(id: string, all: HiveTask[], seen = new Set<string>()): HiveTask[] {
   if (seen.has(id)) return [];
@@ -63,10 +53,17 @@ export function AskMeTab() {
   const [sending, setSending] = useState<string | null>(null);
   // t-774 (2): a save that did not land, said on the card that is still waiting.
   const [answerNotes, setAnswerNotes] = useState<Record<string, string>>({});
-  // …and an answer that IS on the card but that the god was never told about. That card
-  // leaves this board the moment the answer is recorded, so the warning has to outlive
-  // it — otherwise the one state where work is silently stuck is the one with no screen.
-  const [stranded, setStranded] = useState<Stranded[]>([]);
+  // …and an answer that IS on the card but that the god was never told about.
+  //
+  // Ryan H3: this used to be `useState([])` here. CommandCenterPanel mounts this tab
+  // conditionally, so switching tabs unmounts it and the next mount started the list
+  // empty — and by then the card is answered, so it no longer shows as waiting and the
+  // retry was gone with it. Ordinary navigation quietly destroyed the only record of a
+  // permanently blocked task. It lives in the store now, beside answerDrafts, which is
+  // there for the same reason.
+  const stranded = Object.values(useStore((s) => s.pendingAnswerNotices));
+  const rememberAnswerNotice = useStore((s) => s.rememberAnswerNotice);
+  const forgetAnswerNotice = useStore((s) => s.forgetAnswerNotice);
   const [retrying, setRetrying] = useState<string | null>(null);
   // t-511 stage 3: was a hand-rolled local parse (shape check only, no field
   // normalization) — now the SAME exported `parseTasks` TasksKanban itself
@@ -175,21 +172,23 @@ export function AskMeTab() {
       // The card itself is about to leave this board (it is answered now), so the warning
       // cannot live inside it — it goes above the board, where it stays until the
       // notification actually gets through.
-      setStranded((s) => [
-        ...s.filter((e) => e.id !== task.id),
-        { id: task.id, title: task.title, question: open.q, answer: text, reason: outcome.reason }
-      ]);
+      rememberAnswerNotice({
+        id: task.id, title: task.title, question: open.q, answer: text, reason: outcome.reason
+      });
     }
     setSending(null);
   };
 
   /** Re-send the notification for an answer that is already on the card. */
-  const retryNotify = async (entry: Stranded) => {
+  const retryNotify = async (entry: PendingAnswerNotice) => {
     const task = tasks.find((t) => t.id === entry.id) ?? ({ id: entry.id, title: entry.title } as HiveTask);
     setRetrying(entry.id);
     const reply = await notifyGod(task, entry.question, entry.answer);
-    if (reply?.ok) setStranded((s) => s.filter((e) => e.id !== entry.id));
-    else setStranded((s) => s.map((e) => (e.id === entry.id ? { ...e, reason: reply?.error ?? e.reason } : e)));
+    // Removed ONLY on confirmed delivery. The answer is never re-saved — this resends the
+    // notice alone, so a retry can be pressed as many times as it takes without risking a
+    // second answer on the card.
+    if (reply?.ok) forgetAnswerNotice(entry.id);
+    else rememberAnswerNotice({ ...entry, reason: reply?.error ?? entry.reason });
     setRetrying(null);
   };
 

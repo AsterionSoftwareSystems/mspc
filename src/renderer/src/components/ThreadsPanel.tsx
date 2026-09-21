@@ -5,7 +5,7 @@ import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { useRtl } from '@/i18n/useDirection';
 import { groupThreads, orderOf, stableThreadOrder, type HiveMessage } from './threadsOrder';
-import { replyOutcome, type HiveSendReply } from './threadsReply';
+import { replyOutcome, clearSubmitted, type HiveSendReply } from './threadsReply';
 
 /**
  * Human-readable threaded view of an agent's hive inbox. Groups messages by
@@ -69,7 +69,8 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
    * the same one, because to the person who typed it they are the same event.
    */
   const sendReply = async (last: HiveMessage) => {
-    const body = (drafts[last.conversation] ?? '').trim();
+    const raw = drafts[last.conversation] ?? '';
+    const body = raw.trim();
     if (!body) return;
     let reply: HiveSendReply | null = null;
     try {
@@ -78,8 +79,11 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
         in_reply_to: last.id, subject: 'Re: ' + last.subject, body
       }, 'human');
     } catch { /* a lost call is a failed send, handled as one below */ }
-    const outcome = replyOutcome(drafts, last.conversation, reply, t('threads.replyFailed'));
-    setDrafts(outcome.drafts);
+    const outcome = replyOutcome(reply, t('threads.replyFailed'));
+    // Ryan H1: a failure writes NO draft state at all. Anything else — even writing back
+    // what was read before the await — would overwrite edits made while the send was in
+    // flight, here and in every other conversation.
+    if (outcome.sent) setDrafts(clearSubmitted(last.conversation, raw));
     setReplyNotes(n => ({ ...n, [last.conversation]: outcome.note }));
   };
 
