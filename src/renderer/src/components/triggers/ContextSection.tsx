@@ -44,13 +44,19 @@ export function useContextTriggerConfig() {
   const commit = (next: ContextTriggerConfig) => {
     setCfg(next);
     setSave({ status: 'ok', reason: '' });
+    // Ryan R2: the generation belongs to the EDIT, not to the dispatch. Allocated inside
+    // the timeout below, it did not exist yet while a newer edit sat in the debounce — so
+    // an older reply still looked current and wrote its rollback over the number the user
+    // had just typed. Worse than a flicker: the newer save then only updated
+    // `confirmed.current`, leaving the screen on the old cadence for good. Incrementing
+    // here means a new edit invalidates every reply in flight the moment it is made.
+    const ticket = (seq.current += 1);
+    const current = () => ticket === seq.current;
     if (timer.current) clearTimeout(timer.current);
     // t-774 (4): the debounce and the optimism stay; the silence does not. On a refusal
     // the controls go back to the cadence main is actually firing on, because a number
     // that exists only on this screen is worse than an ugly one that is true.
     timer.current = setTimeout(() => {
-      const ticket = (seq.current += 1);
-      const current = () => ticket === seq.current;
       void setContextTrigger(next).then(async (reply) => {
         if (!current()) return;
         if (reply?.ok) { confirmed.current = reply.config; return; }

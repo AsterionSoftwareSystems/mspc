@@ -590,3 +590,94 @@ test('t774 RYAN H3 (control): a notify that succeeds first time leaves nothing b
   assert.equal(Object.keys(store.pendingAnswerNotices).length, 0, 'nothing is owed, so nothing is remembered');
   assert.equal(tab.banners().length, 0);
 });
+
+/* ═════ RYAN R2 follow-up — the debounce had its own generation problem ═════ */
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('t774 RYAN R2: an edit made DURING the debounce invalidates a reply already in flight', async (t) => {
+  // Ryan's sequence, and the reason "a ticket per write" was not yet enough: round 2
+  // allocated the ticket INSIDE the 400ms timeout. While a newer edit sat in the debounce
+  // its generation did not exist yet, so an older reply still looked current and wrote its
+  // rollback over the number the user had just typed.
+  //
+  // And it did not end as a flicker. The newer save then landed on the `ok` branch, which
+  // only updates `confirmed.current` — so the screen stayed on the OLD cadence, reporting
+  // a failure, after both operations had finished. A permanent disagreement between what
+  // is stored and what is shown, which is the fault this whole card is about.
+  const held = deferred();
+  let calls = 0;
+  borrowWindow(t, {
+    getContextTrigger: async () => CADENCE(1000),
+    setContextTrigger: (cfg) => {
+      calls += 1;
+      return calls === 1 ? held.promise : Promise.resolve({ ok: true, config: cfg });
+    }
+  });
+  const h = contextHook();
+  await settle();
+  assert.equal(h.get().cfg.compact.everyMs, 1000, 'the stored cadence to begin with');
+
+  // A: edited and dispatched, its reply held open.
+  h.get().patch('compact', { everyMs: 2000 });
+  await wait(450);
+  assert.equal(calls, 1, 'A is in flight');
+
+  // B: edited while A is still out. This is the edit that must win.
+  h.get().patch('compact', { everyMs: 3000 });
+  assert.equal(h.get().cfg.compact.everyMs, 3000, 'the screen shows what was just typed');
+
+  // A comes back refused, carrying the cadence that was stored before any of this.
+  held.resolve({ ok: false, config: CADENCE(1000), error: 'refused' });
+  await settle();
+  assert.equal(h.get().cfg.compact.everyMs, 3000,
+    "a superseded reply may not write over the user's newer edit");
+  assert.equal(h.get().save.status, 'ok', 'nor raise an alarm about a cadence nobody is asking for any more');
+
+  // B's own debounce fires and lands.
+  await wait(450);
+  await settle();
+  assert.equal(calls, 2, 'B was dispatched');
+  assert.equal(h.get().cfg.compact.everyMs, 3000, 'screen and stored agree once everything has settled');
+  assert.equal(h.get().save.status, 'ok');
+});
+
+test('t774 RYAN R2 (control): with no newer edit, a refused reply DOES still roll back', async (t) => {
+  // The counterfactual that keeps the fix honest. Dropping stale replies must not turn
+  // into dropping replies in general — the rollback M2 exists for has to survive.
+  borrowWindow(t, {
+    getContextTrigger: async () => CADENCE(1000),
+    setContextTrigger: async () => ({ ok: false, config: CADENCE(1000), error: 'refused' })
+  });
+  const h = contextHook();
+  await settle();
+
+  h.get().patch('compact', { everyMs: 2000 });
+  await wait(450);
+  await settle();
+
+  assert.equal(h.get().cfg.compact.everyMs, 1000, 'nothing newer was typed, so the rollback stands');
+  assert.equal(h.get().save.status, 'failed');
+});
+
+test('t774 RYAN R2: ordinary typing still collapses into ONE write', async (t) => {
+  // A ticket per keystroke is fine as long as the debounce still does its job: three
+  // quick edits are one dispatch, and it is the last value that goes.
+  let sent = [];
+  borrowWindow(t, {
+    getContextTrigger: async () => CADENCE(1000),
+    setContextTrigger: async (cfg) => { sent.push(cfg.compact.everyMs); return { ok: true, config: cfg }; }
+  });
+  const h = contextHook();
+  await settle();
+
+  h.get().patch('compact', { everyMs: 2000 });
+  h.get().patch('compact', { everyMs: 3000 });
+  h.get().patch('compact', { everyMs: 4000 });
+  await wait(450);
+  await settle();
+
+  assert.deepEqual(sent, [4000], 'one write, carrying the last thing typed');
+  assert.equal(h.get().cfg.compact.everyMs, 4000);
+  assert.equal(h.get().save.status, 'ok');
+});
