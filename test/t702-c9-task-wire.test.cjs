@@ -1,0 +1,64 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { generateKeyPairSync, randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const loadTs = require('./load-ts.cjs');
+
+const { TeamDeliveryStore } = loadTs('src/main/teamlink/delivery.ts');
+const { createTaskRouteExtension, parseTaskRouteMetadata, settleTaskResponse } = loadTs('src/main/teamlink/taskWire.ts');
+const { TeamWorkflowStore } = loadTs('src/main/teamlink/workflow.ts');
+const { privateKey } = generateKeyPairSync('ed25519');
+const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+const features = new Set(['envelope-v1']);
+const root = (t) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't702-c9-wire-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
+
+function message(task = {}) {
+  return { id: randomUUID(), body: JSON.stringify({ team_task: {
+    workflow_id: randomUUID(), correlation_id: randomUUID(), project_id: 'msp-company', base_commit: 'abc123',
+    card: { objective: 'inspect', output: 'report', tools: [], boundaries: ['no network'] },
+    required_capabilities: [], verification: { acceptance_criteria: ['passes'], expected_evidence: ['log'] },
+    remote_budget_ceiling: { tokens: 10, usd: 1, wall_ms: 1000 }, deadline_ms: 1000, priority: 'normal', ...task
+  } }) };
+}
+
+function deps(dir, overrides = {}) {
+  return {
+    delivery: new TeamDeliveryStore(dir, () => 100), workflows: new TeamWorkflowStore(dir),
+    selfTeamId: () => randomUUID(), resolvePeer: () => randomUUID(), privateKey: () => privateKeyPem,
+    features, now: () => 100, enabled: () => true, measurable: () => ({ tokens: true, usd: true }), ...overrides
+  };
+}
+
+test('C9: route adapter validates metadata then reserves, signs, and durably queues task_request', (t) => {
+  const dir = root(t); const d = deps(dir); const input = message();
+  assert.ok(parseTaskRouteMetadata(input));
+  assert.equal(createTaskRouteExtension(d)({ team: 'Scranton', message: input }), true);
+  const queued = d.delivery.snapshot().outbox[0].envelope;
+  assert.equal(queued.type, 'task_request');
+  assert.equal(queued.payload.correlation_id, JSON.parse(input.body).team_task.correlation_id);
+  assert.equal(d.workflows.snapshot(queued.provenance.workflow_id).reservations[queued.correlation_id].status, 'reserved');
+});
+
+test('C9: disabled, malformed, unmeasurable, and enqueue-failed routes fail closed', (t) => {
+  const dir = root(t);
+  assert.equal(createTaskRouteExtension(deps(dir, { enabled: () => false }))({ team: 'x', message: message() }), false);
+  assert.equal(createTaskRouteExtension(deps(dir))({ team: 'x', message: { id: randomUUID(), body: '{}' } }), false);
+  assert.equal(createTaskRouteExtension(deps(root(t), { measurable: () => ({ tokens: false, usd: true }) }))({ team: 'x', message: message() }), false);
+  const failed = deps(root(t)); failed.delivery.enqueue = () => { throw new Error('disk full'); };
+  const input = message(); assert.equal(createTaskRouteExtension(failed)({ team: 'x', message: input }), false);
+  const task = JSON.parse(input.body).team_task;
+  assert.equal(failed.workflows.snapshot(task.workflow_id).reservations[task.correlation_id].status, 'reserved');
+});
+
+test('C9: authenticated task_response settles once by workflow and correlation', (t) => {
+  const store = new TeamWorkflowStore(root(t)); const workflow = randomUUID(), correlation = randomUUID();
+  store.reserve(workflow, correlation, { tokens: 10, usd: 1, wall_ms: 100 }, { tokens: true, usd: true });
+  const envelope = { type: 'task_response', correlation_id: correlation, provenance: { workflow_id: workflow }, payload: { actual_remote_spend: { tokens: 3, usd: 0.2, wall_ms: 20 } } };
+  assert.equal(settleTaskResponse(store, envelope).duplicate, false);
+  assert.equal(settleTaskResponse(store, envelope).duplicate, true);
+  assert.equal(store.snapshot(workflow).remote_spend.tokens, 3);
+});

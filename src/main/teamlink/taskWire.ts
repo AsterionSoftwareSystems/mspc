@@ -62,7 +62,8 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
     // conservatively held rather than making the same money available twice.
     const reserved = deps.workflows.reserve(task.workflow_id, task.correlation_id, task.remote_budget_ceiling, deps.measurable());
     if (!reserved.ok) return false;
-    deps.delivery.enqueue(envelope);
+    try { deps.delivery.enqueue(envelope); }
+    catch { return false; }
     return true;
   };
 }

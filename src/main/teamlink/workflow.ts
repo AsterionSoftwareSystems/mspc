@@ -54,7 +54,8 @@ export class TeamWorkflowStore {
   /** The caller must explicitly say both token and USD measurement are available. An unknown
    * subscription quota is not infinite headroom and an unmeasurable run is not a zero-cost run. */
   reserve(workflowId: string, correlationId: string, ceiling: WorkSpend, measurable: { tokens: boolean; usd: boolean }): ReserveResult {
-    const account = this.state.workflows[workflowId] ?? this.create(workflowId);
+    if (!this.state.workflows[workflowId]) this.create(workflowId);
+    const account = this.state.workflows[workflowId];
     if (!measurable.tokens || !measurable.usd || !validSpend(ceiling)) return { ok: false, reason: 'budget-unverifiable' };
     if (account.reservations[correlationId]) return { ok: false, reason: 'duplicate-correlation' };
     const active = Object.values(account.reservations).filter((r) => r.status === 'reserved');
