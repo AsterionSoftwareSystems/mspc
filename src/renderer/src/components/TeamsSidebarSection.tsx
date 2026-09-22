@@ -55,6 +55,9 @@ export function TeamsSidebarSection() {
   const ignore = (team_id: string) => { void window.cth.teamsIgnoreCandidate(team_id); };
   const unpair = (team_id: string) => { void window.cth.teamsUnpair(team_id); };
   const cancelPending = (team_id: string) => { void window.cth.teamsCancelPairing(team_id); };
+  const decideOffload = (action: 'approve' | 'reject' | 'cancel', p: NonNullable<typeof snapshot.offload>[number]) => {
+    void window.cth.teamsOffloadDecision(action, { proposal_id: p.proposal_id, revision: p.revision, digest: p.digest });
+  };
 
   const label = { fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--cth-ink-500)', marginBottom: 4 } as const;
   const row = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '3px 0', color: 'var(--cth-ink-700)' } as const;
@@ -70,6 +73,19 @@ export function TeamsSidebarSection() {
         <span>{t('teams.toggle.autoRoute')}</span>
         {snapshot.autoRoute && <strong style={{ color: 'var(--cth-status-warning, #b26a00)' }}>{t('teams.autoRouteBadge')}</strong>}
       </label>
+
+      {(snapshot.offload ?? []).map((p) => (
+        <div key={`${p.proposal_id}:${p.revision}`} data-team-offload={p.proposal_id} style={{ ...row, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 100%' }}><strong>{p.objective}</strong> · {p.state}</div>
+          <span style={{ color: 'var(--cth-ink-500)' }}>{p.destination_team_id} · {p.ceiling.tokens} {t('common.tokens')}</span>
+          {p.state === 'proposed' && <>
+            <button type="button" style={btn} onClick={() => decideOffload('approve', p)}>{t('blockedBanner.approve')}</button>
+            <button type="button" style={btn} onClick={() => decideOffload('reject', p)}>{t('blockedBanner.deny')}</button>
+          </>}
+          {['approved','queued','accepted','running','overdue','deadline-uncertain'].includes(p.state)
+            && <button type="button" style={btn} onClick={() => decideOffload('cancel', p)}>{t('common.cancel')}</button>}
+        </div>
+      ))}
 
       {snapshot.self && (
         <div style={row}>
