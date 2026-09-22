@@ -4,6 +4,7 @@ import { TeamDeliveryStore } from './delivery';
 import { signEnvelope, type EnvelopeBudget, type TeamEnvelope, type UnsignedEnvelope } from './envelope';
 import { TeamInboundPipeline, type PipelineDecision } from './pipeline';
 import { TeamWorkflowStore, type WorkSpend } from './workflow';
+import type { OffloadApprovalStamp } from './offload';
 
 export interface TaskRouteMetadata {
   workflow_id: string; correlation_id: string; project_id: string; base_commit: string;
@@ -18,7 +19,7 @@ export interface TaskWireDeps {
   selfTeamId(): string; resolvePeer(label: string): string | null;
   privateKey(): string; features: ReadonlySet<string>; now(): number;
   enabled(): boolean; measurable(): { tokens: boolean; usd: boolean };
-  beforeQueue?(task: TaskRouteMetadata, peerId: string): boolean;
+  beforeQueue?(task: TaskRouteMetadata, peerId: string): OffloadApprovalStamp | null;
   onQueued?(peerId: string): void;
 }
 
@@ -62,7 +63,8 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
     if (!deps.enabled()) return false;
     const peer = deps.resolvePeer(team), task = parseTaskRouteMetadata(message);
     if (!peer || !task) return false;
-    if (deps.beforeQueue && !deps.beforeQueue(task, peer)) return false;
+    const approval = deps.beforeQueue?.(task, peer);
+    if (!approval) return false;
     if (!deps.measurable().tokens || !deps.measurable().usd) return false;
     const sequence = deps.delivery.nextSequence(), now = deps.now(), selfTeam = deps.selfTeamId();
     const budget: EnvelopeBudget = { ...task.remote_budget_ceiling, bytes: Buffer.byteLength(message.body, 'utf8') };
@@ -75,7 +77,7 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
       payload: { card: task.card, required_capabilities: task.required_capabilities,
         verification: task.verification, project_id: task.project_id, base_commit: task.base_commit,
         remote_budget_ceiling: task.remote_budget_ceiling, deadline_ms: task.deadline_ms,
-        correlation_id: task.correlation_id, priority: task.priority }
+        correlation_id: task.correlation_id, priority: task.priority, offload_approval: approval }
     };
     let envelope: TeamEnvelope;
     try { envelope = signEnvelope(unsigned, deps.privateKey(), deps.features); }

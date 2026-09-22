@@ -54,7 +54,7 @@ import { TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
 import { TeamInboundPipeline } from './teamlink/pipeline';
 import { TeamWorkflowStore } from './teamlink/workflow';
-import { TeamOffloadStore, proposalDigest } from './teamlink/offload';
+import { TeamOffloadStore, drainOffloadPeer, proposalDigest } from './teamlink/offload';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -5047,21 +5047,13 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     });
     teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamPipeline = pipeline;
     const drain = (peerId: string) => {
-      const peer = currentPeer(peerId), address = peer?.addresses[0];
-      void delivery.drainPeer(peerId, Boolean(address), async (envelope) => {
-        if (!address || !layerIsCurrent()) return { kind: 'no-ack', error: 'peer offline' };
-        const proposal = offload.snapshot(envelope.correlation_id), cfg = readConfig().teams;
-        const reservation = workflows.snapshot(envelope.provenance.workflow_id)?.reservations[envelope.correlation_id];
-        if (!proposal) return { kind: 'bounced', reason: 'offload proposal missing' };
-        const dispatch = offload.beforeDispatch(proposal.proposal_id, proposal.digest, {
-          emergency_stop: cfg?.emergencyStop === true,
-          permission_current: cfg?.peerComm === true && cfg.remoteTaskOut === true && peer?.orchestrationConsent === true,
-          budget_available: reservation?.status === 'reserved'
-        });
-        if (!dispatch.ok) return { kind: 'bounced', reason: dispatch.reason };
-        const reply = await requestEnvelope(address.host, address.port, envelope, peer.pubkey, abort.signal);
-        offload.markDispatched(proposal.proposal_id);
-        return reply.kind === 'ack' ? { kind: 'acked' } : { kind: 'bounced', reason: reply.reason };
+      void drainOffloadPeer({ delivery, offload, peerId, peer: () => currentPeer(peerId),
+        facts: (envelope) => { const cfg = readConfig().teams; const reservation = workflows.snapshot(envelope.provenance.workflow_id)?.reservations[envelope.correlation_id]; return {
+          layer_current: layerIsCurrent(), emergency_stop: cfg?.emergencyStop === true, peer_comm: cfg?.peerComm === true,
+          remote_task_out: cfg?.remoteTaskOut === true, budget_available: reservation?.status === 'reserved' }; },
+        send: async (envelope, livePeer) => { const address = livePeer.addresses[0];
+          const reply = await requestEnvelope(address.host, address.port, envelope, livePeer.pubkey, abort.signal);
+          return reply.kind === 'ack' ? { kind: 'acked' } : { kind: 'bounced', reason: reply.reason }; }
       });
     };
     registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true && teams.emergencyStop !== true,
@@ -5072,13 +5064,14 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         features: envelopeFeatures, now: Date.now,
         beforeQueue: (task, peerId) => {
           const proposal = offload.snapshot(task.correlation_id);
-          if (!proposal || proposal.destination_team_id !== peerId || proposal.workflow_id !== task.workflow_id) return false;
+          if (!proposal || proposal.destination_team_id !== peerId || proposal.workflow_id !== task.workflow_id) return null;
           const digest = proposalDigest({ workflow_id: task.workflow_id, card_id: proposal.card_id,
             destination_team_id: peerId, required_capabilities: task.required_capabilities, project_id: task.project_id,
             base_commit: task.base_commit, remote_budget_ceiling: task.remote_budget_ceiling, deadline_ms: task.deadline_ms,
             card: task.card, verification: task.verification }, proposal.revision);
-          return digest === proposal.digest && offload.beforeDispatch(proposal.proposal_id, digest, {
-            emergency_stop: readConfig().teams?.emergencyStop === true, permission_current: true, budget_available: true }).ok;
+          const decision = digest === proposal.digest && offload.beforeDispatch(proposal.proposal_id, digest, {
+            emergency_stop: readConfig().teams?.emergencyStop === true, permission_current: true, budget_available: true });
+          return decision && decision.ok ? { proposal_id: proposal.proposal_id, revision: proposal.revision, digest } : null;
         },
         enabled: () => { const cfg = readConfig().teams, measurable = { tokens: false, usd: false };
           return cfg?.peerComm === true && cfg.remoteTaskOut === true && outboundTaskAllowed({ stopped: cfg.emergencyStop === true,
@@ -5197,7 +5190,7 @@ ipcMain.handle('teams:offloadDecision', (_evt, arg: unknown) => {
   try {
     if (value.action === 'approve') teamOffload.approve(value.proposal_id, value.revision as number, value.digest);
     else if (value.action === 'reject') teamOffload.reject(value.proposal_id, value.revision as number, value.digest);
-    else teamOffload.requestCancel(value.proposal_id);
+    else teamOffload.requestCancel(value.proposal_id, value.revision as number, value.digest);
     broadcastTeamsChanged(); return { ok: true };
   } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 });

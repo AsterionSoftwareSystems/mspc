@@ -30,7 +30,7 @@ function envelope(type = 'finding', overrides = {}) {
     card: { objective: 'fixture', output: 'report', tools: [], boundaries: [] }, required_capabilities: [],
     verification: { acceptance_criteria: [], expected_evidence: [] }, project_id: 'msp-company', base_commit: 'abc',
     remote_budget_ceiling: { tokens: 10, usd: 1, wall_ms: 100 }, deadline_ms: 1000,
-    correlation_id: correlation, priority: 'normal'
+    correlation_id: correlation, priority: 'normal', offload_approval: { proposal_id: correlation, revision: 1, digest: 'a'.repeat(64) }
   } : { affected_project: 'msp-company', summary: 'fixture finding', severity: 'medium', repro: 'fixture', evidence_refs: [] };
   const unsigned = {
     team_protocol: 1, message_id: randomUUID(), seq: 1, type,

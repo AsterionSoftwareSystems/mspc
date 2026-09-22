@@ -88,7 +88,7 @@ test('C1: payload numeric and UUID fields reject string-shaped substitutes', () 
     payload: {
       card: {}, required_capabilities: [], verification: {}, project_id: 'msp-company', base_commit: 'abc',
       remote_budget_ceiling: { tokens: 'lots', usd: 1, wall_ms: 1000 }, deadline_ms: 'tomorrow',
-      correlation_id: randomUUID(), priority: 'normal'
+      correlation_id: randomUUID(), priority: 'normal', offload_approval: { proposal_id: 'approved', revision: 1, digest: 'a'.repeat(64) }
     }
   });
   assert.throws(() => E.signEnvelope(taskPayload, privateKeyPem, features), /invalid team envelope/);

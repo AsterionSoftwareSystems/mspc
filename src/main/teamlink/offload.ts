@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { WorkSpend } from './workflow';
+import type { TeamEnvelope } from './envelope';
+import type { SendResult, TeamDeliveryStore } from './delivery';
 
 export const MAX_OFFLOAD_DEADLINE_MS = 24 * 60 * 60 * 1000;
 export const AUTO_GLOBAL_LIMIT = 1;
@@ -44,6 +46,7 @@ export interface OffloadProposal extends OffloadProposalFields {
   dispatched_at: number | null;
   cancellation_requested: boolean;
 }
+export interface OffloadApprovalStamp { proposal_id: string; revision: number; digest: string }
 interface OffloadState { version: 1; saved_at: number; proposals: Record<string, OffloadProposal> }
 
 export interface ClassifierFacts {
@@ -144,21 +147,21 @@ export class TeamOffloadStore {
     const p: OffloadProposal = { ...clone(fields), proposal_id: proposalId, revision, digest: proposalDigest(fields, revision), mode, reason,
       state: mode === 'auto' ? 'approved' : 'proposed', created_at: created, decided_at: mode === 'auto' ? created : null,
       deadline_at: mode === 'auto' ? created + fields.deadline_ms : null, dispatched_at: null, cancellation_requested: false };
-    this.state.proposals[proposalId] = p; this.save(); return clone(p);
+    return this.mutate(() => { this.state.proposals[proposalId] = p; return clone(p); });
   }
 
   approve(proposalId: string, revision: number, digest: string): OffloadProposal {
     const p = this.required(proposalId);
     if (p.state !== 'proposed' || p.revision !== revision || p.digest !== digest) throw new Error('proposal revision/digest mismatch');
-    const now = this.now(); p.state = 'approved'; p.decided_at = now; p.deadline_at = now + p.deadline_ms; this.save(); return clone(p);
+    return this.mutate(() => { const now = this.now(); p.state = 'approved'; p.decided_at = now; p.deadline_at = now + p.deadline_ms; return clone(p); });
   }
   reject(proposalId: string, revision: number, digest: string): OffloadProposal {
     const p = this.required(proposalId);
     if (p.state !== 'proposed' || p.revision !== revision || p.digest !== digest) throw new Error('proposal revision/digest mismatch');
-    p.state = 'rejected'; p.decided_at = this.now(); this.save(); return clone(p);
+    return this.mutate(() => { p.state = 'rejected'; p.decided_at = this.now(); return clone(p); });
   }
-  requestCancel(proposalId: string): OffloadProposal { const p = this.required(proposalId); p.cancellation_requested = true; if (p.dispatched_at === null) p.state = 'cancelled'; this.save(); return clone(p); }
-  mark(proposalId: string, state: Extract<DelegatedState, 'accepted' | 'running' | 'completed' | 'abandoned'>): OffloadProposal { const p = this.required(proposalId); if (terminal.has(p.state)) throw new Error('proposal is terminal'); p.state = state; this.save(); return clone(p); }
+  requestCancel(proposalId: string, revision: number, digest: string): OffloadProposal { const p = this.required(proposalId); if (p.revision !== revision || p.digest !== digest) throw new Error('proposal revision/digest mismatch'); return this.mutate(() => { p.cancellation_requested = true; if (p.dispatched_at === null) p.state = 'cancelled'; return clone(p); }); }
+  mark(proposalId: string, state: Extract<DelegatedState, 'accepted' | 'running' | 'completed' | 'abandoned'>): OffloadProposal { const p = this.required(proposalId); if (terminal.has(p.state)) throw new Error('proposal is terminal'); return this.mutate(() => { p.state = state; return clone(p); }); }
 
   beforeDispatch(proposalId: string, approvedDigest: string, facts: { emergency_stop: boolean; permission_current: boolean; budget_available: boolean }): DispatchDecision {
     const p = this.required(proposalId);
@@ -169,15 +172,16 @@ export class TeamOffloadStore {
     if (!facts.budget_available) return { ok: false, reason: 'budget-unavailable' };
     if (!['approved', 'queued'].includes(p.state)) return { ok: false, reason: 'not-approved' };
     if (p.digest !== approvedDigest) return { ok: false, reason: 'approval-digest-mismatch' };
-    if (p.deadline_at === null || this.now() >= p.deadline_at) { p.state = 'overdue'; this.save(); return { ok: false, reason: 'overdue' }; }
-    p.state = 'queued'; this.save(); return { ok: true, proposal: clone(p) };
+    if (p.deadline_at === null || this.now() >= p.deadline_at) { this.mutate(() => { p.state = 'overdue'; }); return { ok: false, reason: 'overdue' }; }
+    return this.mutate(() => { p.state = 'queued'; return { ok: true, proposal: clone(p) } as const; });
   }
-  markDispatched(proposalId: string): OffloadProposal { const p = this.required(proposalId); if (p.state !== 'queued') throw new Error('proposal not queued'); p.dispatched_at = this.now(); this.save(); return clone(p); }
-  sweep(): OffloadProposal[] { const now = this.now(); let changed = false; for (const p of Object.values(this.state.proposals)) if (!terminal.has(p.state) && p.deadline_at !== null && now >= p.deadline_at && p.state !== 'overdue') { p.state = 'overdue'; changed = true; } if (changed) this.save(); return this.inbox(); }
+  markDispatched(proposalId: string): OffloadProposal { const p = this.required(proposalId); if (p.state !== 'queued') throw new Error('proposal not queued'); return this.mutate(() => { p.dispatched_at = this.now(); return clone(p); }); }
+  sweep(): OffloadProposal[] { const now = this.now(); const due = Object.values(this.state.proposals).some((p) => !terminal.has(p.state) && p.deadline_at !== null && now >= p.deadline_at && p.state !== 'overdue'); if (due) this.mutate(() => { for (const p of Object.values(this.state.proposals)) if (!terminal.has(p.state) && p.deadline_at !== null && now >= p.deadline_at && p.state !== 'overdue') p.state = 'overdue'; }); return this.inbox(); }
   inbox(): OffloadProposal[] { return Object.values(this.state.proposals).sort((a, b) => b.created_at - a.created_at).map(clone); }
   snapshot(proposalId: string): OffloadProposal | null { const p = this.state.proposals[proposalId]; return p ? clone(p) : null; }
 
   private required(id: string): OffloadProposal { const p = this.state.proposals[id]; if (!p) throw new Error('proposal not found'); return p; }
+  private mutate<T>(change: () => T): T { const before = clone(this.state); try { const result = change(); this.save(); return result; } catch (error) { this.state = before; throw error; } }
   private read(): OffloadState {
     if (!existsSync(this.path)) return { version: 1, saved_at: this.now(), proposals: {} };
     const value = JSON.parse(readFileSync(this.path, 'utf8')) as OffloadState;
@@ -185,4 +189,29 @@ export class TeamOffloadStore {
     return value;
   }
   private save(): void { this.state.saved_at = this.now(); const tmp = `${this.path}.tmp-${process.pid}`; writeFileSync(tmp, JSON.stringify(this.state, null, 2) + '\n', 'utf8'); renameSync(tmp, this.path); }
+}
+
+export async function drainOffloadPeer(args: {
+  delivery: TeamDeliveryStore; offload: TeamOffloadStore; peerId: string;
+  peer: () => { addresses: { host: string; port: number }[]; pubkey: string; orchestrationConsent?: boolean } | undefined;
+  facts: (envelope: TeamEnvelope) => { layer_current: boolean; emergency_stop: boolean; peer_comm: boolean; remote_task_out: boolean; budget_available: boolean };
+  send: (envelope: TeamEnvelope, peer: { addresses: { host: string; port: number }[]; pubkey: string }) => Promise<SendResult>;
+}): Promise<void> {
+  await args.delivery.drainPeer(args.peerId, Boolean(args.peer()?.addresses[0]), async (envelope) => {
+    const peer = args.peer(), address = peer?.addresses[0], facts = args.facts(envelope);
+    if (!peer || !address || !facts.layer_current) return { kind: 'no-ack', error: 'peer offline' };
+    const approval = envelope.payload.offload_approval as OffloadApprovalStamp | undefined;
+    if (!approval || approval.proposal_id !== envelope.correlation_id) return { kind: 'bounced', reason: 'offload approval missing' };
+    const current = args.offload.snapshot(approval.proposal_id);
+    if (!current || current.revision !== approval.revision || current.digest !== approval.digest) return { kind: 'bounced', reason: 'approval-digest-mismatch' };
+    const dispatch = args.offload.beforeDispatch(approval.proposal_id, approval.digest, {
+      emergency_stop: facts.emergency_stop,
+      permission_current: facts.peer_comm && facts.remote_task_out && peer.orchestrationConsent === true,
+      budget_available: facts.budget_available
+    });
+    if (!dispatch.ok) return { kind: 'bounced', reason: dispatch.reason };
+    const result = await args.send(envelope, peer);
+    args.offload.markDispatched(approval.proposal_id);
+    return result;
+  });
 }

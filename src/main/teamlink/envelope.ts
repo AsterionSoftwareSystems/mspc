@@ -21,7 +21,7 @@ const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const FEATURE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 const PAYLOAD_KEYS: Record<EnvelopeType, readonly string[]> = {
-  task_request: ['card', 'required_capabilities', 'verification', 'project_id', 'base_commit', 'remote_budget_ceiling', 'deadline_ms', 'correlation_id', 'priority'],
+  task_request: ['card', 'required_capabilities', 'verification', 'project_id', 'base_commit', 'remote_budget_ceiling', 'deadline_ms', 'correlation_id', 'priority', 'offload_approval'],
   task_response: ['correlation_id', 'summary', 'status', 'actual_remote_spend', 'verification', 'artifacts'],
   finding: ['affected_project', 'summary', 'severity', 'repro', 'evidence_refs'],
   audit_request: ['objective', 'scope', 'acceptance_criteria'],
@@ -116,10 +116,12 @@ function validPayload(type: EnvelopeType, payload: Record<string, unknown>): boo
   switch (type) {
     case 'task_request': {
       const ceiling = record(payload.remote_budget_ceiling);
+      const approval = record(payload.offload_approval);
       return !!record(payload.card) && textList(payload.required_capabilities) && !!record(payload.verification)
         && text(payload.project_id) && text(payload.base_commit)
         && !!ceiling && ['tokens', 'usd', 'wall_ms'].every((key) => amount(ceiling[key]))
-        && count(payload.deadline_ms) && uuid(payload.correlation_id) && text(payload.priority);
+        && count(payload.deadline_ms) && uuid(payload.correlation_id) && text(payload.priority)
+        && !!approval && text(approval.proposal_id) && count(approval.revision) && (approval.revision as number) > 0 && text(approval.digest);
     }
     case 'task_response':
       return uuid(payload.correlation_id) && text(payload.summary)

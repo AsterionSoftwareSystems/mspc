@@ -32,7 +32,8 @@ function deps(dir, overrides = {}) {
   return {
     delivery: new TeamDeliveryStore(dir, () => 100), workflows: new TeamWorkflowStore(dir),
     selfTeamId: () => randomUUID(), resolvePeer: () => randomUUID(), privateKey: () => privateKeyPem,
-    features, now: () => 100, enabled: () => true, measurable: () => ({ tokens: true, usd: true }), ...overrides
+    features, now: () => 100, enabled: () => true, measurable: () => ({ tokens: true, usd: true }),
+    beforeQueue: () => ({ proposal_id: 'approved', revision: 1, digest: 'a'.repeat(64) }), ...overrides
   };
 }
 
@@ -147,7 +148,7 @@ test('C9: production lifecycle actively registers route/delivery, receives respo
   const gateway = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/gateway.ts'), 'utf8');
   assert.match(source, /registerTeamRoutingExtension\(hive, teams\.peerComm === true && teams\.remoteTaskOut === true && teams\.emergencyStop !== true,[\s\S]*?createTaskRouteExtension/);
   assert.match(source, /onQueued: drain/);
-  assert.match(source, /requestEnvelope\(address\.host, address\.port, envelope, peer\.pubkey, abort\.signal\)/);
+  assert.match(source, /requestEnvelope\(address\.host, address\.port, envelope, livePeer\.pubkey, abort\.signal\)/);
   assert.match(source, /onEnvelope:[\s\S]*?receiveTaskEnvelope\(teamPipeline, teamWorkflows, envelope\)/);
   assert.match(gateway, /const envelope = verifyEnvelope\(parsed, deps\.envelopeKeys\(\), deps\.envelopeFeatures\);[\s\S]*?if \(!envelope\)[\s\S]*?deps\.onEnvelope\(envelope, remoteAddress\)/,
     'gateway must verify against pinned keys before the production receiver callback');
