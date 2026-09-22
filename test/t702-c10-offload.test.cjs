@@ -67,4 +67,8 @@ test('C10: production snapshot and operator IPC expose exact proposals without c
   assert.match(preload,/teamsOffloadDecision:[\s\S]*?teams:offloadDecision/);
   assert.match(sidebar,/data-team-offload[\s\S]*?decideOffload\('approve'[\s\S]*?decideOffload\('reject'[\s\S]*?decideOffload\('cancel'/);
   assert.doesNotMatch(source,/teamOffload[\s\S]{0,120}kanban/);
+  assert.match(source,/beforeQueue:[\s\S]*?proposalDigest[\s\S]*?offload\.beforeDispatch/,
+    'queueing must bind the exact approved proposal before C9 reserves or enqueues');
+  assert.match(source,/delivery\.drainPeer[\s\S]*?offload\.beforeDispatch[\s\S]*?requestEnvelope/,
+    'every real send/reconnect must sweep deadline, cancellation and current policy before transport');
 });

@@ -18,6 +18,7 @@ export interface TaskWireDeps {
   selfTeamId(): string; resolvePeer(label: string): string | null;
   privateKey(): string; features: ReadonlySet<string>; now(): number;
   enabled(): boolean; measurable(): { tokens: boolean; usd: boolean };
+  beforeQueue?(task: TaskRouteMetadata, peerId: string): boolean;
   onQueued?(peerId: string): void;
 }
 
@@ -61,6 +62,7 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
     if (!deps.enabled()) return false;
     const peer = deps.resolvePeer(team), task = parseTaskRouteMetadata(message);
     if (!peer || !task) return false;
+    if (deps.beforeQueue && !deps.beforeQueue(task, peer)) return false;
     if (!deps.measurable().tokens || !deps.measurable().usd) return false;
     const sequence = deps.delivery.nextSequence(), now = deps.now(), selfTeam = deps.selfTeamId();
     const budget: EnvelopeBudget = { ...task.remote_budget_ceiling, bytes: Buffer.byteLength(message.body, 'utf8') };

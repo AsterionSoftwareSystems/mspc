@@ -58,6 +58,13 @@ test('C9: disabled, malformed, unmeasurable, and enqueue-failed routes fail clos
   assert.equal(failed.workflows.snapshot(task.workflow_id).reservations[task.correlation_id].status, 'reserved');
 });
 
+test('C10: route refuses before reservation when exact approved proposal gate fails', (t) => {
+  const dir = root(t); let gated = 0; const d = deps(dir, { beforeQueue: () => { gated += 1; return false; } });
+  const input = message(), workflow = JSON.parse(input.body).team_task.workflow_id;
+  assert.equal(createTaskRouteExtension(d)({ team: 'peer', message: input }), false);
+  assert.equal(gated, 1); assert.equal(d.delivery.snapshot().outbox.length, 0); assert.equal(d.workflows.snapshot(workflow), null);
+});
+
 test('C9: authenticated task_response settles once by workflow and correlation', (t) => {
   const store = new TeamWorkflowStore(root(t)); const workflow = randomUUID(), correlation = randomUUID();
   store.reserve(workflow, correlation, { tokens: 10, usd: 1, wall_ms: 100 }, { tokens: true, usd: true });
