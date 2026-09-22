@@ -4,6 +4,7 @@
     "claude": [
       { "id": "claude-fable-5-1", "label": "Fable 5.1 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-fable-5", "label": "Fable 5", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-opus-5-5", "label": "Opus 5.5 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-5", "label": "Opus 5 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-4-8", "label": "Opus 4.8", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-4-8[1m]", "label": "Opus 4.8 · 1M", "minAppVersion": null, "maxAppVersion": null },
@@ -17,6 +18,8 @@
     "codex": [
       { "label": "CLI default", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gpt-6-astra", "label": "GPT-6 Astra", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6-sol", "label": "GPT-6 Sol", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "gpt-6-luna", "label": "GPT-6 Luna", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gpt-5.6-sol", "label": "GPT-5.6 Sol", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gpt-5.6-terra", "label": "GPT-5.6 Terra", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "minAppVersion": null, "maxAppVersion": null },
@@ -71,6 +74,7 @@
       { "label": "Crush default (config)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "anthropic/claude-sonnet-5", "label": "Claude Sonnet 5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "anthropic/claude-opus-5", "label": "Claude Opus 5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "openai/gpt-4o", "label": "GPT-4o (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "openai/o3", "label": "o3 (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "gemini/gemini-2.5-pro", "label": "Gemini 2.5 Pro", "minAppVersion": null, "maxAppVersion": null },
@@ -81,6 +85,7 @@
       { "label": "default", "minAppVersion": null, "maxAppVersion": null },
       { "id": "anthropic/claude-sonnet-5", "label": "Claude Sonnet 5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "anthropic/claude-opus-5", "label": "Claude Opus 5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5 (Anthropic)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "openai/gpt-5", "label": "GPT-5 (OpenAI)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "google/gemini-2.5-pro", "label": "Gemini 2.5 Pro (Google)", "minAppVersion": null, "maxAppVersion": null },
       { "id": "groq/llama-3.3-70b", "label": "Llama 3.3 70B (Groq)", "minAppVersion": null, "maxAppVersion": null },

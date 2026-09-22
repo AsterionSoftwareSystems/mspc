@@ -25,6 +25,10 @@ export interface ModelPrice {
 // Anthropic list prices, USD per million tokens. Approximate, fallback-only —
 // the live path uses Claude's own per-model cost, so drift here is harmless.
 const OPUS: ModelPrice = { inputPerM: 15, outputPerM: 75, cacheReadPerM: 1.5, cacheWritePerM: 18.75 };
+// t-794: Opus 5.5 (2026-09-22) broke the "every opus is $15/$75" assumption above — it lists at
+// $4/$20. Cache read/write are ESTIMATED at Anthropic's usual 10%/125% of input (unconfirmed list
+// price for this family; correct if published figures differ), same ratio OPUS/SONNET/HAIKU use.
+const OPUS_5_5: ModelPrice = { inputPerM: 4, outputPerM: 20, cacheReadPerM: 0.4, cacheWritePerM: 5 };
 const SONNET: ModelPrice = { inputPerM: 3, outputPerM: 15, cacheReadPerM: 0.3, cacheWritePerM: 3.75 };
 const HAIKU: ModelPrice = { inputPerM: 0.8, outputPerM: 4, cacheReadPerM: 0.08, cacheWritePerM: 1.0 };
 
@@ -44,6 +48,9 @@ export function normalizeModel(model: string | undefined | null): string {
 /** Resolve a model id to its price row by family, falling back to Sonnet. */
 export function priceFor(model: string | undefined | null): ModelPrice {
   const m = normalizeModel(model).toLowerCase();
+  // Checked before the generic 'opus' match below: "claude-opus-5-5" contains "opus", so the
+  // family-specific price must win or every Opus 5.5 call would be costed at Opus's $15/$75.
+  if (m.includes('opus-5-5') || m.includes('opus-5.5')) return OPUS_5_5;
   if (m.includes('opus')) return OPUS;
   if (m.includes('haiku')) return HAIKU;
   if (m.includes('sonnet')) return SONNET;
