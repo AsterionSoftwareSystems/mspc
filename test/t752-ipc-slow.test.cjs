@@ -134,7 +134,11 @@ test('t-752 control M4: dropping the wrapper from one handler turns the wiring c
 test('t-752 control M5: forgetting to wire the provider resolver turns the wiring check red', () => {
   const mutated = replaceOnce(
     INDEX_SOURCE,
-    "  resolveProvider: (agentId) => hive.registry().agents[agentId]?.provider\n",
+    // t-792: this literal gained a trailing comma when resolveCodexSessions was wired in
+    // below it. The anchor guard caught that LOUDLY (matched 0 times, named the literal) —
+    // which is the guard working, not failing: a verbatim anchor that silently matched
+    // nothing would have left this control unable to fire while still reporting green.
+    "  resolveProvider: (agentId) => hive.registry().agents[agentId]?.provider,\n",
     ''
   );
   failsWith(() => checkWiring(mutated), 'the F4 provider resolver is wired');

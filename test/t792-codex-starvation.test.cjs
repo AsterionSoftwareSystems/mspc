@@ -467,3 +467,41 @@ test('t792-D2: a rollout that EXISTS but cannot be read is also "no sample", nev
 
   assert.equal(readCodexUsage(dir), null);
 });
+
+test('t792-D2: a Codex rollout reporting ZERO tokens is not a usage sample', (t) => {
+  // Kelly's gate found this hole, and it is worth naming precisely because the guard was
+  // already right — what was missing was anything that would notice if it stopped being.
+  //
+  // parseCodexUsage rejects a total that is not a finite number, but 0 IS a finite number,
+  // so a zero-token rollout flows all the way to codexFallback. The ONLY thing standing
+  // between it and a reported usage sample is `sample.tokens <= 0` there. With no test on
+  // it, deleting that clause would have published a sample of 0 tokens with a real
+  // timestamp — which reads as "this agent is active and has spent nothing", the most
+  // confident possible way of being wrong about a worker.
+  //
+  // Driven through the REAL TelemetryCollector rather than by calling the private method,
+  // so it holds the behaviour a caller actually sees.
+  const { TelemetryCollector } = loadTs('src/main/telemetry.ts');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't792-zero-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'rollout-2026-09-17T16-45-00-zero.jsonl'),
+    usageLine(0, '2026-09-17T16:45:16.974Z') + '\n');
+
+  // The reader itself is honest about what it saw: a real record whose total is 0.
+  assert.deepEqual(readCodexUsage(dir), { tokens: 0, ts: Date.parse('2026-09-17T16:45:16.974Z') },
+    'the rollout genuinely says zero — the reader does not invent a refusal');
+
+  const collector = new TelemetryCollector({
+    resolveProvider: () => 'codex',
+    resolveCodexSessions: () => dir
+  });
+  assert.equal(collector.getAgentUsage('toby'), null,
+    'but zero tokens is NOT a usage sample, and must never be published as one');
+
+  // The positive control, so a collector that returned null for everything would not pass.
+  fs.writeFileSync(path.join(dir, 'rollout-2026-09-17T16-46-00-real.jsonl'),
+    usageLine(14971, '2026-09-17T16:46:00.000Z') + '\n');
+  const real = collector.getAgentUsage('toby');
+  assert.equal(real?.input, 14971, 'a real total still comes through');
+});
