@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict'); const {randomUUID}=require('node:crypto'); const test=require('node:test');
+const {joinConvergence,runConvergedArtifact}=require('./load-ts.cjs')('src/main/teamlink/convergence.ts');
+const expected=()=>({peer_team_id:randomUUID(),correlation_id:randomUUID(),project_id:'msp-company',base_oid:'a'.repeat(40)});
+const response=(id,artifact)=>({...id,status:'done',artifacts:[artifact],verification:{method:'remote suite',evidence_refs:['log://remote'],outcome:'passed'}});
+test('C11: response and artifacts join only by exact peer/correlation/project/base/digests',()=>{const id=expected(), a={transfer_id:randomUUID(),transfer_digest:'b'.repeat(64),candidate_oid:'c'.repeat(40)}, offers=new Map([[a.transfer_id,a]]);
+  assert.equal(joinConvergence(id,response(id,a),offers,false).ok,true);
+  for(const patch of [{peer_team_id:randomUUID()},{correlation_id:randomUUID()},{project_id:'other'},{base_oid:'d'.repeat(40)}]) assert.equal(joinConvergence(id,response({...id,...patch},a),offers,false).reason,'identity-mismatch');
+  assert.equal(joinConvergence(id,response(id,{...a,transfer_digest:'d'.repeat(64)}),offers,false).reason,'artifact-mismatch');
+});
+test('C11: late response remains visible for agent decision and is never an automatic landing',()=>{const id=expected(),a={transfer_id:randomUUID(),transfer_digest:'b'.repeat(64),candidate_oid:'c'.repeat(40)};
+  const joined=joinConvergence(id,response(id,a),new Map([[a.transfer_id,a]]),true); assert.equal(joined.ok,true); assert.equal(joined.late,true); assert.equal('landed' in joined,false);
+});
+test('C11: remote passed report cannot skip the existing C7 local review gate',()=>{let calls=0; const quarantine={run:(binding,backend)=>{calls++; assert.equal(binding.reviewer,'local-reviewer'); return backend?backend.run():{ok:false,reason:'review-required-or-stale'};}};
+  const binding={reviewer:'local-reviewer'}; assert.deepEqual(runConvergedArtifact(quarantine,binding),{ok:false,reason:'review-required-or-stale'}); assert.equal(calls,1);
+});
