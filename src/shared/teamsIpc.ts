@@ -110,7 +110,8 @@ export interface TeamsSnapshot {
 
 export interface TeamConvergenceView {
   identity: { peer_team_id: string; correlation_id: string; project_id: string; base_oid: string };
-  artifact_ids: string[]; verification: { method: string; evidence_refs: string[]; outcome: string; reviewer_label?: string };
+  artifacts: Array<{ transfer_id: string; transfer_digest: string; candidate_oid: string }>;
+  verification: { method: string; evidence_refs: string[]; outcome: string; reviewer_label?: string };
   late: boolean; settled: boolean; choice: 'ignore' | 'review' | 'incorporate' | null; received_at: number;
 }
 

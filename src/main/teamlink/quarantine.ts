@@ -64,6 +64,12 @@ export class TeamQuarantine {
     return `refs/heads/teams/${identity.team_id}/${identity.correlation_id}`;
   }
 
+  hasImported(identity: QuarantineIdentity): boolean {
+    if (!validIdentity(identity)) return false;
+    try { return this.git(['rev-parse', '--verify', this.calculatedRef(identity)]).stdout.trim() === identity.candidate_oid; }
+    catch { return false; }
+  }
+
   /** Imports objects only; bundle header refs are never used as destinations. */
   importBundle(bundleFile: string, identity: QuarantineIdentity): ImportResult {
     if (!validIdentity(identity)) return { ok: false, reason: 'invalid-identity' };

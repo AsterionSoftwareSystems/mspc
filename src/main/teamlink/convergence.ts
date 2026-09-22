@@ -1,6 +1,7 @@
 /** C11 convergence joins authenticated responses to imported artifacts. It grants no execution
  * authority of its own: every first run still crosses C7's exact ReviewBinding gate. */
 import type { TeamQuarantine, ReviewBinding, RunResult, SandboxBackend } from './quarantine';
+import type { ArtifactTransferStore } from './transfer';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -38,6 +39,23 @@ export function joinConvergence(expected: ConvergenceIdentity, response: Converg
   return { ok: true, late: localWorkCompleted, response: structuredClone(response) };
 }
 
+/** Resolves wire claims through two independent local authorities: C6's completed checksummed
+ * transfer and C7's caller-pinned quarantine ref. Missing/mismatched local state yields no binding. */
+export function locallyImportedArtifacts(identity: ConvergenceIdentity, claimed: readonly ConvergenceArtifact[],
+  transfers: ArtifactTransferStore, quarantine: TeamQuarantine): ReadonlyMap<string, ConvergenceArtifact> {
+  const local = new Map<string, ConvergenceArtifact>();
+  for (const artifact of claimed) {
+    const transfer = transfers.view(artifact.transfer_id);
+    if (transfer?.status !== 'complete' || transfer.offer.origin !== identity.peer_team_id
+      || transfer.offer.correlation_id !== identity.correlation_id || transfer.offer.project !== identity.project_id
+      || transfer.offer.sha256 !== artifact.transfer_digest) continue;
+    if (!quarantine.hasImported({ team_id: identity.peer_team_id, correlation_id: identity.correlation_id,
+      transfer_digest: transfer.offer.sha256, base_oid: identity.base_oid, candidate_oid: artifact.candidate_oid })) continue;
+    local.set(artifact.transfer_id, structuredClone(artifact));
+  }
+  return local;
+}
+
 /** A remote `passed` report is deliberately ignored as authority. The C7 store revalidates the
  * locally minted review binding (team/correlation/digest/base/candidate/surface) immediately before run. */
 export function runConvergedArtifact(quarantine: TeamQuarantine, binding: ReviewBinding, backend?: SandboxBackend): RunResult {
@@ -46,7 +64,7 @@ export function runConvergedArtifact(quarantine: TeamQuarantine, binding: Review
 
 export type ConvergenceChoice = 'ignore' | 'review' | 'incorporate';
 export interface ConvergenceRecord {
-  identity: ConvergenceIdentity; artifact_ids: string[]; verification: ConvergenceResponse['verification'];
+  identity: ConvergenceIdentity; artifacts: ConvergenceArtifact[]; verification: ConvergenceResponse['verification'];
   late: boolean; settled: boolean; choice: ConvergenceChoice | null; received_at: number;
 }
 interface ConvergenceState { version: 1; records: Record<string, ConvergenceRecord> }
@@ -64,7 +82,7 @@ export class TeamConvergenceStore {
   record(response: ConvergenceResponse, late: boolean, settled: boolean): ConvergenceRecord {
     const prior = this.state.records[response.correlation_id];
     const next: ConvergenceRecord = { identity: { peer_team_id: response.peer_team_id, correlation_id: response.correlation_id,
-      project_id: response.project_id, base_oid: response.base_oid }, artifact_ids: response.artifacts.map((a) => a.transfer_id),
+      project_id: response.project_id, base_oid: response.base_oid }, artifacts: structuredClone(response.artifacts),
       verification: structuredClone(response.verification), late, settled, choice: prior?.choice ?? null, received_at: prior?.received_at ?? this.now() };
     if (prior && JSON.stringify({ ...prior, choice: null, received_at: 0 }) !== JSON.stringify({ ...next, choice: null, received_at: 0 })) throw new Error('convergence correlation conflict');
     return this.mutate(() => { this.state.records[response.correlation_id] = next; return structuredClone(next); });
@@ -77,6 +95,9 @@ export class TeamConvergenceStore {
   incorporate(correlationId: string, binding: ReviewBinding, quarantine: TeamQuarantine, backend?: SandboxBackend): RunResult {
     const record = this.state.records[correlationId];
     if (!record || record.choice !== 'review') return { ok: false, reason: 'local-review-decision-required' };
+    const artifact = record.artifacts.find((a) => a.transfer_digest === binding.transfer_digest && a.candidate_oid === binding.candidate_oid);
+    if (!artifact || binding.team_id !== record.identity.peer_team_id || binding.correlation_id !== record.identity.correlation_id
+      || binding.base_oid !== record.identity.base_oid) return { ok: false, reason: 'convergence-binding-mismatch' };
     const run = runConvergedArtifact(quarantine, binding, backend);
     if (run.ok) this.mutate(() => { record.choice = 'incorporate'; });
     return run;

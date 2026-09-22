@@ -55,7 +55,9 @@ import { TeamDeliveryStore } from './teamlink/delivery';
 import { TeamInboundPipeline } from './teamlink/pipeline';
 import { TeamWorkflowStore } from './teamlink/workflow';
 import { TeamOffloadStore, drainOffloadPeer, proposalDigest } from './teamlink/offload';
-import { TeamConvergenceStore, joinConvergence, type ConvergenceResponse } from './teamlink/convergence';
+import { TeamConvergenceStore, joinConvergence, locallyImportedArtifacts, type ConvergenceResponse } from './teamlink/convergence';
+import { ArtifactTransferStore } from './teamlink/transfer';
+import { TeamQuarantine } from './teamlink/quarantine';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -4883,6 +4885,8 @@ let teamDelivery: TeamDeliveryStore | null = null;
 let teamWorkflows: TeamWorkflowStore | null = null;
 let teamOffload: TeamOffloadStore | null = null;
 let teamConvergence: TeamConvergenceStore | null = null;
+let teamTransfers: ArtifactTransferStore | null = null;
+let teamQuarantine: TeamQuarantine | null = null;
 let teamPipeline: TeamInboundPipeline | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
@@ -4900,6 +4904,7 @@ function stopTeamLink(): void {
   teamWorkflows = null;
   teamOffload = null;
   teamConvergence = null;
+  teamTransfers = null; teamQuarantine = null;
   teamPipeline = null;
   teamStatus = null;
   teamLink = null;
@@ -5044,6 +5049,8 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     const workflows = new TeamWorkflowStore(statusRoot);
     const offload = new TeamOffloadStore(statusRoot);
     const convergence = new TeamConvergenceStore(statusRoot);
+    const transfers = new ArtifactTransferStore(statusRoot);
+    const quarantine = new TeamQuarantine(statusRoot);
     const currentPeer = (teamId: string) => link.listPeers()[teamId];
     const pipeline = new TeamInboundPipeline(statusRoot, delivery, {
       authorize: (envelope) => {
@@ -5060,7 +5067,8 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       budget: (envelope) => inboundTaskBudgetAllowed(envelope)
         ? { allowed: true } : { allowed: false, reason: 'signed task budget exceeds envelope budget', action: 'reject' }
     });
-    teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamConvergence = convergence; teamPipeline = pipeline;
+    teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamConvergence = convergence;
+    teamTransfers = transfers; teamQuarantine = quarantine; teamPipeline = pipeline;
     const drain = (peerId: string) => {
       void drainOffloadPeer({ delivery, offload, peerId, peer: () => currentPeer(peerId),
         facts: (envelope) => { const cfg = readConfig().teams; const reservation = workflows.snapshot(envelope.provenance.workflow_id)?.reservations[envelope.correlation_id]; return {
@@ -5174,8 +5182,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           const response: ConvergenceResponse = { peer_team_id: envelope.origin_team, correlation_id: envelope.correlation_id,
             project_id: envelope.project, base_oid: wire.base_oid, status: envelope.payload.status as ConvergenceResponse['status'], artifacts: wire.artifacts,
             verification: envelope.payload.verification as ConvergenceResponse['verification'] };
-          const joined = joinConvergence({ peer_team_id: proposal.destination_team_id, correlation_id: proposal.proposal_id,
-            project_id: proposal.project_id, base_oid: proposal.base_commit }, response, new Map(wire.artifacts.map((a) => [a.transfer_id, a])), proposal.state === 'completed');
+          const identity = { peer_team_id: proposal.destination_team_id, correlation_id: proposal.proposal_id,
+            project_id: proposal.project_id, base_oid: proposal.base_commit };
+          const local = teamTransfers && teamQuarantine ? locallyImportedArtifacts(identity, wire.artifacts, teamTransfers, teamQuarantine) : new Map();
+          const joined = joinConvergence(identity, response, local, proposal.state === 'completed');
           if (joined.ok) teamConvergence?.record(response, joined.late, true);
         }
       }

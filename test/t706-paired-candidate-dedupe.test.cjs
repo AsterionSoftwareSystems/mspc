@@ -32,6 +32,7 @@ function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
     readConfig: () => ({ teams: { autoRoute: false } }),
     teamStatus: null,
     teamOffload: null,
+    teamConvergence: null,
     teamPairing: pairing,
     teamLink: {
       ensureSelf: () => ({ team_id: 'self', fingerprint: 'self-fp', host_name: 'fixture' }),
