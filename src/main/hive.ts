@@ -1444,7 +1444,7 @@ export class HiveManager {
     // (2) lifecycle hooks are wired via the preset's `hookBridge` below. Together
     // that makes a Gemini/Codex worker a full hive citizen — live status — without
     // Claude installed at all. (t-792: this said "live status + Stop→inbox-drain".
-    // The drain was removed in hooks.ts:292 — unread mail is never turned into a
+    // The drain was removed from HookServer's Stop branch — unread mail is never turned into a
     // forced continuation at Stop — so that half was a promise nothing kept, for
     // Claude as much as for these CLIs.)
     //
@@ -3543,7 +3543,7 @@ export class HiveManager {
    *  the codex counterpart of installAgyHooks().
    *
    *  t-792: this used to promise "Stop→inbox-drain" parity. That drain was REMOVED
-   *  (hooks.ts:292 returns {} and says why: never turn unread mail into a forced
+   *  (HookServer's Stop branch returns {} and says why: never turn unread mail into a forced
    *  continuation at Stop), so the promise was dead for Claude and Codex alike and
    *  Jim found people still planning against it. What actually re-engages a quiet
    *  worker is the wake watchdog — mail, or t-792's second reason, an open card.

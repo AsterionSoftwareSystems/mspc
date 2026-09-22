@@ -2,8 +2,8 @@
  * t-792 (D2) — read a Codex worker's token usage from its own rollout.
  *
  * Every usage source the app reads is Claude-Code-only: the OTel export
- * (`telemetry.ts:10-16`) and, as fallback, the Claude transcript under
- * `~/.claude/projects` (`transcript.ts:232`). Codex exports no OTel and writes no Claude
+ * (the OTel usage provider in `telemetry.ts`) and, as fallback, the Claude transcript under
+ * `~/.claude/projects` (`readAgentUsage` in `transcript.ts`). Codex exports no OTel and writes no Claude
  * transcript, so a Codex worker reads as zero tokens and no activity however hard it is
  * working — Jim found 1,605 `token_usage_record` events in Toby's rollout while the fleet
  * row showed nothing.
