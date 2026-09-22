@@ -38,7 +38,8 @@ export type AgentProvider =
   | 'custom';
 
 /** Structured descriptor for how a NON-hiveAware provider gets hive lifecycle
- *  events (live status + Stop→inbox-drain + cost), introduced alongside the legacy
+ *  events (live status + cost — t-792: "+ Stop→inbox-drain" removed, that drain no
+ *  longer exists in HookServer's Stop branch), introduced alongside the legacy
  *  `hookBridge` so call sites can switch on `bridge.kind` without a big-bang
  *  rewrite. Two kinds:
  *   - 'hooks'  → a config-file hook shim is installed (agy/codex). Derived from the

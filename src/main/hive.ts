@@ -3971,8 +3971,11 @@ export class HiveManager {
     } catch (e) { console.error('[hive] installGrokHooks failed:', e); }
   }
 
-  /** Kimi lifecycle-hook bridge → live status + Stop→inbox-drain for a `kimi`
-   *  worker. Structurally installCodexHooks (a per-agent HOME with our own config
+  /** Kimi lifecycle-hook bridge → live status for a `kimi`
+   *  worker. (t-792: this said "+ Stop→inbox-drain". That drain was removed from
+   *  HookServer's Stop branch — unread mail is never turned into a forced
+   *  continuation — so the promise was false here exactly as it was for codex and
+   *  for Claude itself.) Structurally installCodexHooks (a per-agent HOME with our own config
    *  seeded from the user's) with installGrokHooks's translating shim — Kimi needs
    *  BOTH halves, and no existing bridge has them together.
    *
