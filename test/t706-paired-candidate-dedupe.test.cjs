@@ -31,6 +31,7 @@ function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
   const context = vm.createContext({
     readConfig: () => ({ teams: { autoRoute: false } }),
     teamStatus: null,
+    teamOffload: null,
     teamPairing: pairing,
     teamLink: {
       ensureSelf: () => ({ team_id: 'self', fingerprint: 'self-fp', host_name: 'fixture' }),
