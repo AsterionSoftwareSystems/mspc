@@ -25,7 +25,16 @@ import type { ScheduledMission } from './config';
  * it. The renderer puts the switch back where the stored truth has it: a mission that is
  * still armed shows as ON, with the reason. That is uncomfortable to look at, and it is
  * the point — the alternative is a switch that reads OFF over a mission that is firing.
+ *
+ * t-773 PHASE 1: the control flow above is not specific to missions — `contextTriggerSave`
+ * had it character for character — so it now lives in `persistThenApply`. What stays here
+ * is what is genuinely about missions: the `lastFiredAt` merge, what "unreadable" means
+ * for a list (empty, not invented), and the two sentences. The helper names WHICH failure
+ * happened and never writes a word of copy; the words belong to the domain that knows what
+ * is at stake.
  */
+
+import { persistThenApply, type PersistFailure } from './persistThenApply';
 
 export interface MissionsSaveDeps {
   /** The missions as they are actually stored. */
@@ -44,7 +53,17 @@ export interface MissionsSaveReply {
   missions: ScheduledMission[];
 }
 
-const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/**
+ * The two failures say different things because they leave the user in different places,
+ * and t-774's tests tell them apart by these sentences. Keeping them here — beside the
+ * type that knows a mission can fire — is why the helper renders nothing.
+ */
+const SAY: Record<PersistFailure, (cause: string) => string> = {
+  'not-saved': (cause) =>
+    `the schedule could not be saved, so what is running is still the old one — a mission you switched off can still fire: ${cause}`,
+  'not-applied': (cause) =>
+    `the schedule was saved but the timers were not re-armed, so a mission you switched off can keep firing until the app restarts: ${cause}`
+};
 
 /**
  * `lastFiredAt` is scheduler-owned. The renderer loads once and later sends back a STALE
@@ -63,45 +82,21 @@ export function mergeLastFired(
   });
 }
 
-/** Read the stored list without letting a second failure mask the first one. */
-function storedOr(deps: MissionsSaveDeps, fallback: ScheduledMission[]): ScheduledMission[] {
-  try {
-    return deps.readMissions();
-  } catch {
-    return fallback;
-  }
-}
-
 export function saveMissions(deps: MissionsSaveDeps, raw: unknown): MissionsSaveReply {
   const incoming = (Array.isArray(raw) ? raw : []) as ScheduledMission[];
-  const persisted = storedOr(deps, []);
-  const merged = mergeLastFired(incoming, persisted);
 
-  try {
-    deps.writeMissions(merged);
-  } catch (e) {
-    // Nothing was stored, so the stored list is still the one the timers hold. Re-arm
-    // from it anyway: this costs nothing and makes the invariant true of the failure
-    // path too, whatever left the write half-done.
-    try { deps.arm(); } catch { /* the stored arming stands; the reply below says so */ }
-    return {
-      ok: false,
-      error: `the schedule could not be saved, so what is running is still the old one — a mission you switched off can still fire: ${why(e)}`,
-      missions: storedOr(deps, persisted)
-    };
-  }
+  const reply = persistThenApply<ScheduledMission[]>(
+    {
+      read: () => deps.readMissions(),
+      write: (missions) => deps.writeMissions(missions),
+      apply: () => deps.arm(),
+      // A list that cannot be read is reported as empty rather than guessed at: the reply
+      // must never invent missions to fill the gap.
+      whenUnreadable: []
+    },
+    (persisted) => mergeLastFired(incoming, persisted)
+  );
 
-  try {
-    deps.arm();
-  } catch (e) {
-    // The list IS stored, so a restart settles it — but until then the timers hold the
-    // previous arming, which is precisely "a disabled mission still fires".
-    return {
-      ok: false,
-      error: `the schedule was saved but the timers were not re-armed, so a mission you switched off can keep firing until the app restarts: ${why(e)}`,
-      missions: merged
-    };
-  }
-
-  return { ok: true, missions: merged };
+  if (reply.ok) return { ok: true, missions: reply.value };
+  return { ok: false, error: SAY[reply.failure](reply.cause), missions: reply.value };
 }
