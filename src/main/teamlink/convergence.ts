@@ -1,6 +1,8 @@
 /** C11 convergence joins authenticated responses to imported artifacts. It grants no execution
  * authority of its own: every first run still crosses C7's exact ReviewBinding gate. */
 import type { TeamQuarantine, ReviewBinding, RunResult, SandboxBackend } from './quarantine';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 export interface ConvergenceIdentity {
   peer_team_id: string; correlation_id: string; project_id: string; base_oid: string;
@@ -40,4 +42,46 @@ export function joinConvergence(expected: ConvergenceIdentity, response: Converg
  * locally minted review binding (team/correlation/digest/base/candidate/surface) immediately before run. */
 export function runConvergedArtifact(quarantine: TeamQuarantine, binding: ReviewBinding, backend?: SandboxBackend): RunResult {
   return backend ? quarantine.run(binding, backend) : quarantine.run(binding);
+}
+
+export type ConvergenceChoice = 'ignore' | 'review' | 'incorporate';
+export interface ConvergenceRecord {
+  identity: ConvergenceIdentity; artifact_ids: string[]; verification: ConvergenceResponse['verification'];
+  late: boolean; settled: boolean; choice: ConvergenceChoice | null; received_at: number;
+}
+interface ConvergenceState { version: 1; records: Record<string, ConvergenceRecord> }
+
+/** Durable Inbox-side state. Receipt may settle budget, but never chooses incorporation or mints
+ * C7 review authority. A late result therefore survives restart next to locally completed work. */
+export class TeamConvergenceStore {
+  private readonly path: string;
+  private state: ConvergenceState;
+  constructor(hiveRoot: string, private readonly now: () => number = Date.now) {
+    const dir = join(hiveRoot, 'team'); mkdirSync(dir, { recursive: true }); this.path = join(dir, 'convergence-state.json');
+    this.state = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) as ConvergenceState : { version: 1, records: {} };
+    if (this.state.version !== 1 || !this.state.records) throw new Error('convergence state malformed');
+  }
+  record(response: ConvergenceResponse, late: boolean, settled: boolean): ConvergenceRecord {
+    const prior = this.state.records[response.correlation_id];
+    const next: ConvergenceRecord = { identity: { peer_team_id: response.peer_team_id, correlation_id: response.correlation_id,
+      project_id: response.project_id, base_oid: response.base_oid }, artifact_ids: response.artifacts.map((a) => a.transfer_id),
+      verification: structuredClone(response.verification), late, settled, choice: prior?.choice ?? null, received_at: prior?.received_at ?? this.now() };
+    if (prior && JSON.stringify({ ...prior, choice: null, received_at: 0 }) !== JSON.stringify({ ...next, choice: null, received_at: 0 })) throw new Error('convergence correlation conflict');
+    return this.mutate(() => { this.state.records[response.correlation_id] = next; return structuredClone(next); });
+  }
+  decide(correlationId: string, choice: ConvergenceChoice): ConvergenceRecord {
+    if (choice === 'incorporate') throw new Error('local review and isolated verification required');
+    const record = this.state.records[correlationId]; if (!record) throw new Error('convergence result not found');
+    return this.mutate(() => { record.choice = choice; return structuredClone(record); });
+  }
+  incorporate(correlationId: string, binding: ReviewBinding, quarantine: TeamQuarantine, backend?: SandboxBackend): RunResult {
+    const record = this.state.records[correlationId];
+    if (!record || record.choice !== 'review') return { ok: false, reason: 'local-review-decision-required' };
+    const run = runConvergedArtifact(quarantine, binding, backend);
+    if (run.ok) this.mutate(() => { record.choice = 'incorporate'; });
+    return run;
+  }
+  snapshot(): ConvergenceRecord[] { return Object.values(this.state.records).map((r) => structuredClone(r)); }
+  private mutate<T>(change: () => T): T { const before=structuredClone(this.state); try { const value=change(); this.save(); return value; } catch (error) { this.state=before; throw error; } }
+  private save(): void { const tmp = `${this.path}.tmp-${process.pid}`; writeFileSync(tmp, JSON.stringify(this.state, null, 2)+'\n'); renameSync(tmp, this.path); }
 }

@@ -1205,6 +1205,8 @@ const api = {
   teamsSnapshot: (): Promise<TeamsSnapshot> => ipcRenderer.invoke('teams:snapshot'),
   teamsOffloadDecision: (action: 'approve' | 'reject' | 'cancel', decision: import('../shared/teamsIpc').TeamOffloadDecision): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:offloadDecision', { action, ...decision }),
+  teamsConvergenceDecision: (correlation_id: string, choice: 'ignore' | 'review'): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:convergenceDecision', { correlation_id, choice }),
   /** Trust click: either `{ team_id }` for a discovered candidate, or `{ host, port }` for a
    *  manual/static address. Performs the handshake only — never a trust decision by itself. */
   teamsBeginPairing: (target: { team_id: string } | { host: string; port: number }): Promise<TeamsActionResult> =>

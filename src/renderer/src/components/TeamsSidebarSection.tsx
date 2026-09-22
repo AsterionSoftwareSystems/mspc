@@ -87,6 +87,18 @@ export function TeamsSidebarSection() {
         </div>
       ))}
 
+      {(snapshot.convergence ?? []).map((result) => (
+        <div key={result.identity.correlation_id} data-team-convergence={result.identity.correlation_id} style={{ ...row, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 100%' }}><strong>{result.verification.outcome}</strong>{result.late ? ' · late result' : ''}</div>
+          <span style={{ color: 'var(--cth-ink-500)' }}>{result.identity.project_id} · {result.artifact_ids.length} artifact(s)</span>
+          {result.choice === null && <>
+            <button type="button" style={btn} onClick={() => { void window.cth.teamsConvergenceDecision(result.identity.correlation_id, 'review'); }}>Review</button>
+            <button type="button" style={btn} onClick={() => { void window.cth.teamsConvergenceDecision(result.identity.correlation_id, 'ignore'); }}>Ignore</button>
+          </>}
+          {result.choice === 'review' && <span style={{ color: 'var(--cth-ink-500)' }}>Local review and isolated verification required</span>}
+        </div>
+      ))}
+
       {snapshot.self && (
         <div style={row}>
           <span style={dot('var(--cth-status-success, #4caf50)')} />

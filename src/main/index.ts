@@ -55,6 +55,7 @@ import { TeamDeliveryStore } from './teamlink/delivery';
 import { TeamInboundPipeline } from './teamlink/pipeline';
 import { TeamWorkflowStore } from './teamlink/workflow';
 import { TeamOffloadStore, drainOffloadPeer, proposalDigest } from './teamlink/offload';
+import { TeamConvergenceStore, joinConvergence, type ConvergenceResponse } from './teamlink/convergence';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -4881,6 +4882,7 @@ let teamStatus: TeamStatusStore | null = null;
 let teamDelivery: TeamDeliveryStore | null = null;
 let teamWorkflows: TeamWorkflowStore | null = null;
 let teamOffload: TeamOffloadStore | null = null;
+let teamConvergence: TeamConvergenceStore | null = null;
 let teamPipeline: TeamInboundPipeline | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
@@ -4897,6 +4899,7 @@ function stopTeamLink(): void {
   teamDelivery?.setStopped(true); teamDelivery = null;
   teamWorkflows = null;
   teamOffload = null;
+  teamConvergence = null;
   teamPipeline = null;
   teamStatus = null;
   teamLink = null;
@@ -4942,6 +4945,7 @@ function teamsSnapshot(): TeamsSnapshot {
       workflow_id: p.workflow_id, card_id: p.card_id, destination_team_id: p.destination_team_id,
       objective: p.card.objective, ceiling: p.remote_budget_ceiling, deadline_at: p.deadline_at,
       mode: p.mode, reason: p.reason, state: p.state, cancellation_requested: p.cancellation_requested })) ?? []
+    , convergence: teamConvergence?.snapshot() ?? []
   };
 }
 
@@ -5039,6 +5043,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     delivery.setStopped(false);
     const workflows = new TeamWorkflowStore(statusRoot);
     const offload = new TeamOffloadStore(statusRoot);
+    const convergence = new TeamConvergenceStore(statusRoot);
     const currentPeer = (teamId: string) => link.listPeers()[teamId];
     const pipeline = new TeamInboundPipeline(statusRoot, delivery, {
       authorize: (envelope) => {
@@ -5055,7 +5060,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       budget: (envelope) => inboundTaskBudgetAllowed(envelope)
         ? { allowed: true } : { allowed: false, reason: 'signed task budget exceeds envelope budget', action: 'reject' }
     });
-    teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamPipeline = pipeline;
+    teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamConvergence = convergence; teamPipeline = pipeline;
     const drain = (peerId: string) => {
       void drainOffloadPeer({ delivery, offload, peerId, peer: () => currentPeer(peerId),
         facts: (envelope) => { const cfg = readConfig().teams; const reservation = workflows.snapshot(envelope.provenance.workflow_id)?.reservations[envelope.correlation_id]; return {
@@ -5163,6 +5168,17 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     onEnvelope: (envelope) => {
       if (!layerIsCurrent() || !teamPipeline || !teamWorkflows) return { kind: 'bounce', message_id: envelope.message_id, reason: 'teams disabled' };
       const result = receiveTaskEnvelope(teamPipeline, teamWorkflows, envelope);
+      if (envelope.type === 'task_response' && envelope.payload.convergence && result.settlement?.ok) {
+        const proposal = teamOffload?.snapshot(envelope.correlation_id), wire = envelope.payload.convergence as { base_oid: string; artifacts: ConvergenceResponse['artifacts'] };
+        if (proposal) {
+          const response: ConvergenceResponse = { peer_team_id: envelope.origin_team, correlation_id: envelope.correlation_id,
+            project_id: envelope.project, base_oid: wire.base_oid, status: envelope.payload.status as ConvergenceResponse['status'], artifacts: wire.artifacts,
+            verification: envelope.payload.verification as ConvergenceResponse['verification'] };
+          const joined = joinConvergence({ peer_team_id: proposal.destination_team_id, correlation_id: proposal.proposal_id,
+            project_id: proposal.project_id, base_oid: proposal.base_commit }, response, new Map(wire.artifacts.map((a) => [a.transfer_id, a])), proposal.state === 'completed');
+          if (joined.ok) teamConvergence?.record(response, joined.late, true);
+        }
+      }
       if (envelope.type === 'task_response' || result.decision.outcome === 'accepted' || result.decision.outcome === 'duplicate') {
         return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
       }
@@ -5203,6 +5219,14 @@ ipcMain.handle('teams:offloadDecision', (_evt, arg: unknown) => {
     else teamOffload.requestCancel(value.proposal_id, value.revision as number, value.digest);
     broadcastTeamsChanged(); return { ok: true };
   } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+
+ipcMain.handle('teams:convergenceDecision', (_evt, arg: unknown) => {
+  if (!teamConvergence || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
+  const value = arg as { correlation_id?: unknown; choice?: unknown };
+  if (typeof value.correlation_id !== 'string' || !['ignore','review'].includes(String(value.choice))) return { ok: false, error: 'invalid request' };
+  try { teamConvergence.decide(value.correlation_id, value.choice as 'ignore'|'review'); broadcastTeamsChanged(); return { ok: true }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 });
 
 // C5: the operator Settings surface is the sole writer of peer disclosure permissions.

@@ -19,10 +19,12 @@ const TYPE_SET = new Set<string>(ENVELOPE_TYPES);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const FEATURE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const SHA1 = /^[0-9a-f]{40}$/;
+const SHA256 = /^[0-9a-f]{64}$/;
 
 const PAYLOAD_KEYS: Record<EnvelopeType, readonly string[]> = {
   task_request: ['card', 'required_capabilities', 'verification', 'project_id', 'base_commit', 'remote_budget_ceiling', 'deadline_ms', 'correlation_id', 'priority', 'offload_approval'],
-  task_response: ['correlation_id', 'summary', 'status', 'actual_remote_spend', 'verification', 'artifacts'],
+  task_response: ['correlation_id', 'summary', 'status', 'actual_remote_spend', 'verification', 'artifacts', 'convergence'],
   finding: ['affected_project', 'summary', 'severity', 'repro', 'evidence_refs'],
   audit_request: ['objective', 'scope', 'acceptance_criteria'],
   audit_result: ['summary', 'outcome', 'evidence_refs'],
@@ -123,10 +125,18 @@ function validPayload(type: EnvelopeType, payload: Record<string, unknown>): boo
         && count(payload.deadline_ms) && uuid(payload.correlation_id) && text(payload.priority)
         && !!approval && text(approval.proposal_id) && count(approval.revision) && (approval.revision as number) > 0 && text(approval.digest);
     }
-    case 'task_response':
+    case 'task_response': {
+      const convergence = payload.convergence === undefined ? null : record(payload.convergence);
+      const bindings = convergence?.artifacts;
       return uuid(payload.correlation_id) && text(payload.summary)
         && ['done', 'failed', 'partial'].includes(String(payload.status))
-        && spend(payload.actual_remote_spend) && !!record(payload.verification) && textList(payload.artifacts);
+        && spend(payload.actual_remote_spend) && !!record(payload.verification) && textList(payload.artifacts)
+        && (payload.convergence === undefined || (!!convergence && exactKeys(convergence, ['base_oid','artifacts'])
+          && typeof convergence.base_oid === 'string' && SHA1.test(convergence.base_oid) && Array.isArray(bindings)
+          && bindings.every((item) => { const v=record(item); return !!v && exactKeys(v, ['transfer_id','transfer_digest','candidate_oid'])
+            && uuid(v.transfer_id) && typeof v.transfer_digest === 'string' && SHA256.test(v.transfer_digest)
+            && typeof v.candidate_oid === 'string' && SHA1.test(v.candidate_oid); })));
+    }
     case 'finding':
       return (payload.affected_project === undefined || text(payload.affected_project))
         && text(payload.summary) && text(payload.severity)
