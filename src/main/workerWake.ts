@@ -36,12 +36,36 @@ import { BlockedBackoff, type BlockedState } from '../shared/deliveryBackoff';
 export const WORKER_WAKE_NUDGE =
   'You have new hive inbox message(s) — read your inbox, act on them now, and move handled ones to inbox/.done/. Act autonomously; only message god if you genuinely need a decision.';
 
+/**
+ * t-792 (B): the nudge for a worker that holds an open card and has gone quiet.
+ *
+ * Not the mail nudge. A worker woken for this reason has an EMPTY inbox — telling it to read
+ * its inbox would send it to look at nothing and stop again, which is the starvation with an
+ * extra step. It names the condition instead, and it says what to do when the condition is a
+ * legitimate one: a worker genuinely blocked on a human must be able to answer without being
+ * asked again every quarter of an hour.
+ */
+export const WORKER_WAKE_ASSIGNED_NUDGE =
+  'You still hold a card in `doing` and your last turn ended without finishing it. A checkpoint is not a stopping point: continue that card now. If you are blocked on a human decision, say so in your outbox (to god) and move the card to `blocked` — do not sit idle on an open card.';
+
 /** No PTY output for this long = genuinely idle (renderer QUIESCE_IDLE_MS). */
 export const WORKER_WAKE_IDLE_MS = 12_000;
 /** Never nudge inside the boot sequence (renderer BOOT_GRACE_MS). */
 export const WORKER_WAKE_BOOT_GRACE_MS = 35_000;
 /** Minimum gap between two watchdog nudges of the same worker. */
 export const WORKER_WAKE_COOLDOWN_MS = 60_000;
+/**
+ * t-792 (B): minimum gap between two "continue your card" nudges of the same worker.
+ *
+ * Deliberately much longer than the mail cooldown and tracked SEPARATELY, because the two
+ * reasons answer different questions. Mail is an event — something arrived, drain it, and a
+ * minute is the right pace. "You still hold a card" is a standing condition that stays true
+ * for as long as the card is open, so pacing it at the mail cadence would re-type into a
+ * worker every minute for hours. Sharing one cooldown map would be worse still: a mail nudge
+ * would silence the card nudge and vice versa, which is precisely the starvation this exists
+ * to end.
+ */
+export const WORKER_WAKE_ASSIGNED_COOLDOWN_MS = 15 * 60_000;
 /** A permission/HITL notification blocks nudges for this long after it fires. */
 export const WORKER_WAKE_HITL_REARM_MS = 5 * 60_000;
 
@@ -77,8 +101,11 @@ export interface WorkerWakeFacts {
   ptyId?: string;
   /** Timestamp of the PTY's last output (0 = never output). */
   lastOutputAt: number;
-  /** Count of undrained inbox messages (0 → nothing to wake for). */
+  /** Count of undrained inbox messages (0 → nothing to wake for ON THE MAIL PATH). */
   inboxCount: number;
+  /** t-792 (B): this worker is the assignee of a card sitting in `doing`. The second
+   *  wake reason, and the ONLY one that can fire on an empty inbox. */
+  assignedDoing?: boolean;
   /** ControlRegistry snapshot flags. */
   autoDeliveryPaused: boolean;
   paused: boolean;
@@ -90,6 +117,9 @@ export class WorkerWakeWatchdog {
   private spawnedAt = new Map<string, number>();
   /** agentId → last nudge timestamp (cooldown). */
   private lastNudgeAt = new Map<string, number>();
+  /** t-792 (B): agentId → last "continue your card" nudge. Its OWN map: sharing the mail
+   *  cooldown would let either reason silence the other. */
+  private lastAssignedNudgeAt = new Map<string, number>();
   /** agentId → timestamp of the last needsHuman hook notification. */
   private lastHumanNeedsAt = new Map<string, number>();
   /** t-591b: agentId → last UserPromptSubmit hook (the evidence a nudge's Enter submitted). */
@@ -145,10 +175,37 @@ export class WorkerWakeWatchdog {
   /** Forget per-agent state (e.g. the agent's PTY was closed). */
   forget(agentId: string, ptyId?: string): void {
     this.lastNudgeAt.delete(agentId);
+    this.lastAssignedNudgeAt.delete(agentId); // t-792: a new PTY is a new screen here too
     this.lastHumanNeedsAt.delete(agentId);
     this.unsubmittedAt.delete(agentId);
     this.blocked.clear(agentId); // a new PTY is a new screen
     if (ptyId) this.spawnedAt.delete(ptyId);
+  }
+
+  /**
+   * Every guard that is about the SCREEN rather than about the reason for waking: is this a
+   * worker, is it alive, is it quiet, is it past its boot, is a human mid-decision on it, is
+   * our last nudge still sitting unsent, is it refusing delivery.
+   *
+   * t-792 (B) extracted this so the second wake reason reuses the safety rules rather than
+   * restating them. A copy would be the real hazard here: these guards are the reason the
+   * watchdog cannot type into a mid-turn terminal or over a permission prompt, and a second
+   * copy is one edit away from being a version that can.
+   */
+  private screenReady(f: WorkerWakeFacts, now: number): boolean {
+    if (f.isGod || !f.ptyId) return false;
+    if (f.autoDeliveryPaused || f.paused || f.halted) return false;
+    if (f.lastOutputAt <= 0) return false; // never produced output → still booting
+    if (now - f.lastOutputAt < WORKER_WAKE_IDLE_MS) return false; // mid-turn
+    const spawned = this.spawnedAt.get(f.ptyId) ?? 0;
+    if (spawned > 0 && now - spawned < WORKER_WAKE_BOOT_GRACE_MS) return false;
+    const lastHuman = this.lastHumanNeedsAt.get(f.agentId) ?? 0;
+    if (lastHuman > 0 && now - lastHuman < WORKER_WAKE_HITL_REARM_MS) return false;
+    // t-591b: our last nudge is still on its prompt, unsent: never type on top of it.
+    if (this.unsubmittedAt.has(f.agentId)) return false;
+    // t-653: its screen is refusing delivery — wait out the back-off, and once given up, stop.
+    if (!this.blocked.ready(f.agentId, now)) return false;
+    return true;
   }
 
   /** The worker ids that should be nudged right now, in stable registry order.
@@ -156,24 +213,52 @@ export class WorkerWakeWatchdog {
   decide(facts: readonly WorkerWakeFacts[], now = Date.now()): string[] {
     const out: string[] = [];
     for (const f of facts) {
-      if (f.isGod || f.inboxCount <= 0 || !f.ptyId) continue;
-      if (f.autoDeliveryPaused || f.paused || f.halted) continue;
-      if (f.lastOutputAt <= 0) continue; // never produced output → still booting
-      if (now - f.lastOutputAt < WORKER_WAKE_IDLE_MS) continue; // mid-turn
-      const spawned = this.spawnedAt.get(f.ptyId) ?? 0;
-      if (spawned > 0 && now - spawned < WORKER_WAKE_BOOT_GRACE_MS) continue;
-      const lastHuman = this.lastHumanNeedsAt.get(f.agentId) ?? 0;
-      if (lastHuman > 0 && now - lastHuman < WORKER_WAKE_HITL_REARM_MS) continue;
-      // t-591b: our last nudge is still on its prompt, unsent: never type on top of it.
-      if (this.unsubmittedAt.has(f.agentId)) continue;
-      // t-653: its screen is refusing delivery — wait out the back-off, and once given up, stop.
-      if (!this.blocked.ready(f.agentId, now)) continue;
+      if (f.inboxCount <= 0) continue;
+      if (!this.screenReady(f, now)) continue;
       const lastNudge = this.lastNudgeAt.get(f.agentId) ?? 0;
       if (lastNudge > 0 && now - lastNudge < WORKER_WAKE_COOLDOWN_MS) continue;
       this.lastNudgeAt.set(f.agentId, now);
       out.push(f.agentId);
     }
     return out;
+  }
+
+  /**
+   * t-792 (B) — the second wake reason: ASSIGNED AND IDLE.
+   *
+   * The hive woke a worker for exactly one reason, unread mail, so a turn that ended at a
+   * checkpoint with the inbox empty sat until someone wrote to it. Claude workers hid this
+   * because Claude Code's own prompt forbids ending a turn with work still owed; Codex's
+   * built-in prompt says the opposite — stop and ask for direction. The plumbing was never
+   * the difference, so the fix is not Codex-specific: any provider can end a turn early.
+   *
+   * Deliberately DISJOINT from `decide`: this requires an EMPTY inbox, so the two reasons can
+   * never both fire for the same worker in the same beat, and mail — the more specific signal,
+   * with a real payload to act on — always wins. Precedence lives here, in the decision, not
+   * in the caller, because that is where a test can hold it.
+   *
+   * Separate method rather than a reason on `decide`'s return: `decide`'s contract is relied
+   * on by three test files whose assertions are the existing safety coverage. Widening it
+   * would have rewritten ~30 of those assertions to say the same thing in a new shape — churn
+   * that buries this change and puts working guard coverage through an edit it did not need.
+   */
+  decideAssigned(facts: readonly WorkerWakeFacts[], now = Date.now()): string[] {
+    const out: string[] = [];
+    for (const f of facts) {
+      if (!f.assignedDoing) continue;
+      if (f.inboxCount > 0) continue; // mail owns this worker this beat
+      if (!this.screenReady(f, now)) continue;
+      const last = this.lastAssignedNudgeAt.get(f.agentId) ?? 0;
+      if (last > 0 && now - last < WORKER_WAKE_ASSIGNED_COOLDOWN_MS) continue;
+      this.lastAssignedNudgeAt.set(f.agentId, now);
+      out.push(f.agentId);
+    }
+    return out;
+  }
+
+  /** t-792: last time this worker was nudged to continue its card (0 = never). */
+  lastAssignedNudge(agentId: string): number {
+    return this.lastAssignedNudgeAt.get(agentId) ?? 0;
   }
 
   /** Last time this worker was nudged (0 = never) — useful for diagnostics. */

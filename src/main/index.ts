@@ -119,7 +119,7 @@ import { buildWorkerLaunch } from './workerLaunch';
 import { ControlRegistry } from './control';
 import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
 import type { TreeKillResult } from './procTree';
-import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
+import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { terminalCandidates, noTerminalMessage } from '../shared/terminalLauncher';
 import { resolveGodName } from '../shared/godIdentity';
@@ -6728,7 +6728,7 @@ let workerWakeTimer: ReturnType<typeof setInterval> | null = null;
  *  (t-354): the raw path turns our Enter into a newline inside Kimi's anti-paste
  *  window. Making it a parameter means the compiler asks the next caller the
  *  question instead of silently answering it. */
-function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: string[] = [], agentId?: string): void {
+function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: string[] = [], agentId?: string, textOverride?: string): void {
   // Same text the renderer queues (#187's inboxNudgeText), so the two wake paths
   // produce byte-identical nudges: the queue's one-pending rule recognises either
   // via isInboxNudge, and a watchdog nudge names its ids so the agent can still
@@ -6744,7 +6744,10 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
   // UserPromptSubmit hook; without one it is re-sent alone (never the text), and a
   // nudge still unsent holds further nudges (workerWake) and is shown to the
   // renderer's queue as an automation draft. Every step lands in log.jsonl.
-  const text = inboxNudgeText(ids);
+  // t-792: an assigned-and-idle wake supplies its own words. It is NOT an inbox nudge —
+  // its inbox is empty — so it must not be built by inboxNudgeText, whose text the queue's
+  // one-pending rule recognises via isInboxNudge.
+  const text = textOverride ?? inboxNudgeText(ids);
   const since = Date.now();
   const verify = agentId !== undefined && shouldVerifySubmit(provider, text);
   const log = (kind: DeliveryLogKind, extra: Record<string, unknown> = {}): void => {
@@ -6815,6 +6818,16 @@ function runWorkerWakeBeat(): void {
   const reg = hive.registry();
   if (!reg?.agents || !reg.godId) return;
   const now = Date.now();
+  // t-792 (B): who is holding an open card. Read ONCE per beat — tasks() hits the
+  // ledger on disk, and doing it per agent would re-read it for every worker on the
+  // floor every few seconds for a fact that cannot change between two of them.
+  const assignedDoing = new Set<string>();
+  try {
+    const ledger = hive.tasks() as { tasks?: Array<{ status?: string; assignee?: string }> };
+    for (const task of ledger?.tasks ?? []) {
+      if (task?.status === 'doing' && task.assignee) assignedDoing.add(task.assignee);
+    }
+  } catch { /* no ledger, or unreadable: nobody is assigned, and the mail path is unaffected */ }
   const facts: WorkerWakeFacts[] = [];
   for (const [agentId, a] of Object.entries(reg.agents)) {
     if (agentId === reg.godId || a?.archived) continue;
@@ -6827,6 +6840,7 @@ function runWorkerWakeBeat(): void {
       ptyId,
       lastOutputAt: ptyManager.lastOutputAt(ptyId) ?? 0,
       inboxCount: hive.inbox(agentId).length,
+      assignedDoing: assignedDoing.has(agentId),
       autoDeliveryPaused: snap.autoDeliveryPaused,
       paused: snap.paused,
       halted: snap.halted
@@ -6842,6 +6856,19 @@ function runWorkerWakeBeat(): void {
     if (!ids.length) { console.log(`[worker-wake] ${agentId} drained before delivery, skipping`); continue; }
     console.log(`[worker-wake] nudging ${agentId} on ${ptyId} (${ids.length} pending)`);
     nudgeWorker(ptyId, reg.agents[agentId]?.provider, ids, agentId);
+  }
+  // t-792 (B): the second reason — an open card and a quiet terminal. Disjoint from the
+  // mail pass by construction (decideAssigned requires an empty inbox), so a worker is
+  // never typed into twice in one beat.
+  for (const agentId of workerWake.decideAssigned(facts, now)) {
+    const ptyId = ptyForAgent(agentId);
+    if (!ptyId) continue;
+    // Re-read at delivery time, same rule as the mail pass and for the mirrored reason:
+    // if mail landed during the beat, the mail nudge is the better one and the next beat
+    // will send it. Never send "continue your card" to a worker that now has unread mail.
+    if (hive.inbox(agentId).length > 0) { console.log(`[worker-wake] ${agentId} got mail during the beat, leaving it to the mail pass`); continue; }
+    console.log(`[worker-wake] nudging ${agentId} on ${ptyId} (holds a card in doing)`);
+    nudgeWorker(ptyId, reg.agents[agentId]?.provider, [], agentId, WORKER_WAKE_ASSIGNED_NUDGE);
   }
 }
 
