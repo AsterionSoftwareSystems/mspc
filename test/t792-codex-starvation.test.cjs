@@ -399,8 +399,19 @@ test('t792-D2: the THREAD total is preferred over the per-response one', () => {
 test('t792-D2: a TRUNCATED leading line is skipped, not fatal', () => {
   // We read a tail, so the first line is usually half a record. A parser that threw on it
   // would report "no usage" for every busy agent — the failure would look like the bug.
-  const chunk = '{"type":"response_item","payl' + '\n' + usageLine(4242, '2026-09-17T16:45:00.000Z');
-  assert.equal(parseCodexUsage(chunk).tokens, 4242);
+  //
+  // The half-line here deliberately CONTAINS "token_usage_record". The first version of
+  // this test used a fragment that did not, so the cheap substring filter above JSON.parse
+  // skipped it and the try/catch was never reached: removing the catch left this test
+  // green. A mutant caught that. The dangerous truncation is precisely the one that gets
+  // past the filter — the tail cut mid-record, AFTER the marker.
+  const halfRecord = '{"timestamp":"2026-09-17T16:44:00.000Z","type":"token_usage_record","payl';
+  const chunk = halfRecord + '\n' + usageLine(4242, '2026-09-17T16:45:00.000Z');
+  assert.equal(parseCodexUsage(chunk).tokens, 4242,
+    'the good record below it is still found');
+
+  assert.equal(parseCodexUsage(halfRecord + '\n'), null,
+    'and a tail holding ONLY a half record reports nothing, rather than throwing');
 });
 
 test('t792-D2: a rollout with no usage records reports nothing rather than zero', () => {
@@ -432,8 +443,27 @@ test('t792-D2: readCodexUsage finds the newest rollout in the y/m/d tree', (t) =
   assert.equal(readCodexUsage(dir).tokens, 14971);
 });
 
-test('t792-D2: a missing or empty sessions tree is "no sample", never zero tokens', () => {
-  // Reporting 0 for an unreadable rollout would recreate the exact blindness this fixes,
-  // in a shape that looks like data.
+test('t792-D2: a missing sessions tree is "no sample", never zero tokens', () => {
   assert.equal(readCodexUsage('/nonexistent/t792/sessions'), null);
+});
+
+test('t792-D2: a rollout that EXISTS but cannot be read is also "no sample", never zero', (t) => {
+  // The path above returns early because no rollout was found — it never reaches the read,
+  // so it left the failure handling unmeasured and a mutant returning {tokens:0} survived
+  // it. This produces the real failure instead: a rollout the process may not open.
+  // Reporting 0 here would recreate the exact blindness this fixes, in a shape that looks
+  // like data — a worker that has genuinely spent nothing is indistinguishable from one
+  // whose rollout we failed to read.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't792-perm-'));
+  t.after(() => { try { fs.chmodSync(dir, 0o700); } catch { /* best effort */ } fs.rmSync(dir, { recursive: true, force: true }); });
+  const roll = path.join(dir, 'rollout-2026-09-17T16-45-00-x.jsonl');
+  fs.writeFileSync(roll, usageLine(14971, '2026-09-17T16:45:16.974Z') + '\n');
+  fs.chmodSync(roll, 0o000);
+
+  // Skipped rather than faked where the sandbox/root can read it anyway: "I could not
+  // reproduce the failure" is a finding, not a pass.
+  try { fs.readFileSync(roll); return t.skip('this filesystem let the unreadable read through'); }
+  catch { /* good: the read really does fail */ }
+
+  assert.equal(readCodexUsage(dir), null);
 });
