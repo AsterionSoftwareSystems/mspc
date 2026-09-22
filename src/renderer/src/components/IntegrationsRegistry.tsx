@@ -132,6 +132,12 @@ export function IntegrationsRegistry() {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  // t-786: a saved integration used to delete on a single click, no confirm, no undo — inconsistent
+  // with the app's own confirm pattern for a destructive list-row action (ClaudeAccountsSettings /
+  // CodexAccountsSettings' pendingRemove). Reused verbatim rather than a DeleteAgentModal-style modal:
+  // that one exists for a heavier decision (an optional folder to also delete); a saved integration has
+  // no such second choice, so the two-click row toggle is the right weight.
+  const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   const [note, setNote] = useState('');
 
   const flash = (msg: string) => { setNote(msg); setTimeout(() => setNote(''), 2400); };
@@ -147,7 +153,7 @@ export function IntegrationsRegistry() {
     return () => { alive = false; };
   }, []);
 
-  const goList = () => { setView('list'); setDraft(null); setPicked(''); setReplacing(false); setShowSecret(false); setCfgTest(null); setErr(''); };
+  const goList = () => { setView('list'); setDraft(null); setPicked(''); setReplacing(false); setShowSecret(false); setCfgTest(null); setErr(''); setPendingRemove(null); };
   const startAdd = () => { setPicked(''); setErr(''); setView('gallery'); };
   const continueFromGallery = () => {
     const t = templates.find((x) => x.idSuggestion === picked);
@@ -206,7 +212,7 @@ export function IntegrationsRegistry() {
     setBusy(true);
     try { await integrationsClient.remove(r.id); setRowTest((m) => { const n = { ...m }; delete n[r.id]; return n; }); await refresh(); flash(tr('integrations.removed', { label: r.label })); }
     catch { flash(tr('integrations.couldNotRemove')); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setPendingRemove(null); }
   };
 
   const fmtTest = (t: TestResult) => t.ok
@@ -414,8 +420,15 @@ export function IntegrationsRegistry() {
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: st.color, whiteSpace: 'nowrap' }}><span style={{ fontSize: 10 }}>{st.dot}</span> {st.text}</span>
                     <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                       <PixelButton variant="secondary" size="sm" onClick={() => { void onTestRow(r); }} disabled={busy || testingId === r.id}>{testingId === r.id ? '…' : tr('integrations.test')}</PixelButton>
-                      <PixelButton variant="ghost" size="sm" onClick={() => startEdit(r)} disabled={busy}>{tr('integrations.edit')}</PixelButton>
-                      <PixelButton variant="ghost" size="sm" onClick={() => { void onRemove(r); }} disabled={busy}>✕</PixelButton>
+                      <PixelButton variant="ghost" size="sm" onClick={() => { setPendingRemove(null); startEdit(r); }} disabled={busy}>{tr('integrations.edit')}</PixelButton>
+                      <PixelButton
+                        variant={pendingRemove === r.id ? 'destructive' : 'ghost'}
+                        size="sm"
+                        onClick={() => (pendingRemove === r.id ? void onRemove(r) : setPendingRemove(r.id))}
+                        disabled={busy}
+                      >
+                        {pendingRemove === r.id ? tr('settings.connections.sure') : '✕'}
+                      </PixelButton>
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
