@@ -69,7 +69,7 @@ import {
   getLogGraph, getCommitFiles, getFileAtRev, compareRefs, listWorktrees, checkoutRef
 } from './git';
 import { HiveManager, redactSecrets, type AgentMeta, type HiveMessage, type HiveTask, type HiveOpenGate } from './hive';
-import { HookServer } from './hooks';
+import { HookServer, activitySecAgo } from './hooks';
 import { UsageWindowStore, liveFiveHour, usageLineText } from './usageWindows';
 import type { AgentPlanFacts } from './hive';
 import { planAccountKey, resolvePlan } from '../shared/providerPlans';
@@ -395,7 +395,17 @@ const telemetry = new TelemetryCollector({
   // summing every transcript in a (routinely shared) cwd.
   resolveSessionId: (agentId) => hive.lastSession(agentId),
   // t-752: no Claude-transcript fallback for a Kimi/Codex agent (it would only ever read zeros).
-  resolveProvider: (agentId) => hive.registry().agents[agentId]?.provider
+  resolveProvider: (agentId) => hive.registry().agents[agentId]?.provider,
+  // t-792 (D2): …and this is where a Codex agent's usage actually lives. installCodexHooks
+  // gives each worker an isolated CODEX_HOME at `<agentDir>/.codex`, whose `sessions` is a
+  // symlink into the namespaced global scan root; the rollout under it carries every
+  // token_usage_record. Only Codex workers resolve — everyone else gets null and the chain
+  // is unchanged for them.
+  resolveCodexSessions: (agentId) => {
+    if (hive.registry().agents[agentId]?.provider !== 'codex') return null;
+    const root = hive.root();
+    return root ? join(root, 'agents', agentId, '.codex', 'sessions') : null;
+  }
 });
 // Usage provider (Seam 1) — the INTEGRATION swap: Oscar's telemetry collector (#7)
 // IS the provider, replacing Lane A's interim StubUsageProvider. Same
@@ -1592,7 +1602,7 @@ function writeFleetSnapshot(): void {
           usd: lifetime === null ? sessionUsd : Number(lifetime.toFixed(4)),
           sessionUsd,
           lastTool: spans.length ? spans[spans.length - 1].tool : null,
-          lastActiveSecAgo: u ? Math.round((now - u.ts) / 1000) : null,
+          lastActiveSecAgo: lastActiveSecAgo(u?.ts, id, now),
           // t-620 S4: registry's own persisted lastSeen, so the roster can say
           // "last seen Xh ago (before this session)" instead of a flat "no
           // activity yet" whenever the session-scoped telemetry above is null.
@@ -5443,7 +5453,7 @@ ipcMain.handle('hive:agentDirectory', () => {
       tokens,
       usd: u ? Number(u.usd.toFixed(4)) : 0,
       lastTool: spans.length ? spans[spans.length - 1].tool : null,
-      lastActiveSecAgo: u ? Math.round((now - u.ts) / 1000) : null,
+      lastActiveSecAgo: lastActiveSecAgo(u?.ts, id, now),
       contextTokens: ctx?.tokens ?? null,
       contextLimit: ctx?.limit ?? null,
       contextPct: ctx && ctx.limit > 0 ? Math.round((ctx.tokens / ctx.limit) * 100) : null
@@ -6813,6 +6823,25 @@ function noteBlockedDelivery(agentId: string, reason: string | undefined): void 
  *  post-boot-grace, not paused/halted, no pending HITL, cooldown), then types the
  *  same nudge the renderer would have. God is never a candidate (its heartbeat
  *  path already re-engages it). */
+/**
+ * t-792 (D1): how long ago this agent was last seen doing ANYTHING, in seconds.
+ *
+ * `u` is the usage sample, and it is Claude-Code-only: OTel export, or the
+ * `~/.claude/projects` transcript. A Codex worker has neither, so `u` is always
+ * undefined for one and the row read "no activity yet" while it was mid-turn.
+ *
+ * The fallback is the hook bridge, which every provider here has: a hook arriving is
+ * proof the agent was alive at that moment. It is NOT a usage sample and never fills in
+ * tokens or cost — it answers only the activity question, which is the one that made god
+ * unable to tell a working Codex worker from a starved one.
+ *
+ * Still null when neither source has anything: "I do not know" stays distinguishable from
+ * "active 0 seconds ago".
+ */
+function lastActiveSecAgo(usageTs: number | undefined, agentId: string, now: number): number | null {
+  return activitySecAgo(usageTs, hookServer.lastHook(agentId), now);
+}
+
 function runWorkerWakeBeat(): void {
   if (!hive.enabled()) return;
   const reg = hive.registry();

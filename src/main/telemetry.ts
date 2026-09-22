@@ -27,6 +27,7 @@
  * any `electron` import so it can be smoke-tested as a plain Node module.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { readCodexUsage } from './codexUsage';
 import { readAgentUsage } from './transcript';
 import { normalizeModel } from './pricing';
 import { isClaudeProvider, type AgentProvider } from '../shared/agentProvider';
@@ -131,6 +132,10 @@ export interface TelemetryCollectorOptions {
    *  this is wired, a resolved non-Claude provider skips the fallback; an agent
    *  whose provider is unknown (undefined) keeps the old behavior. */
   resolveProvider?: (agentId: string) => AgentProvider | undefined;
+  /** t-792 (D2): this agent's isolated Codex sessions directory (`<agentDir>/.codex/sessions`),
+   *  or null when it is not a Codex worker / has no home yet. The usage lives in its rollout
+   *  and nothing in the app read it before. */
+  resolveCodexSessions?: (agentId: string) => string | null;
 }
 
 export class TelemetryCollector {
@@ -142,6 +147,7 @@ export class TelemetryCollector {
   private readonly resolveCwd?: (agentId: string) => string | null;
   private readonly resolveSessionId?: (agentId: string) => string | undefined;
   private readonly resolveProvider?: (agentId: string) => AgentProvider | undefined;
+  private readonly resolveCodexSessions?: (agentId: string) => string | null;
 
   /** sessionId → running accumulation. */
   private readonly sessions = new Map<string, SessionAccum>();
@@ -162,6 +168,7 @@ export class TelemetryCollector {
     this.resolveCwd = opts.resolveCwd;
     this.resolveSessionId = opts.resolveSessionId;
     this.resolveProvider = opts.resolveProvider;
+    this.resolveCodexSessions = opts.resolveCodexSessions;
   }
 
   /** Bind the loopback OTLP listener. The handler is live the instant this
@@ -198,7 +205,11 @@ export class TelemetryCollector {
   getAgentUsage(agentId: string): AgentUsageSample | null {
     const live = this.aggregateLive(agentId);
     if (live) return live;
-    return this.transcriptFallback(agentId);
+    // t-792 (D2): the Claude transcript fallback returns null for a Codex worker BY DESIGN
+    // (t-752 — their session ids never match a Claude record). That was correct and left
+    // Codex with no usage source at all, while its own rollout carried every token. Ordered
+    // after the transcript so nothing about the Claude path changes.
+    return this.transcriptFallback(agentId) ?? this.codexFallback(agentId);
   }
 
   /** Push (additive, OTel-only). Fires the agent's fresh aggregate whenever new
@@ -448,6 +459,43 @@ export class TelemetryCollector {
    *  reading as "no live session" to the #56 cost-ledger dedup gate in
    *  index.ts (`if (sample?.sessionId) appendCostLedger(...)`); the resolved id
    *  is used only to filter the read, never surfaced as if it were live OTel. */
+  /**
+   * t-792 (D2): usage for a Codex worker, read from its own rollout.
+   *
+   * Codex exports no OTel and writes no Claude transcript, so both sources above are
+   * structurally empty for it and its row showed zero tokens while Jim counted 1,605
+   * `token_usage_record` events in the rollout on disk.
+   *
+   * `input`/`output` are deliberately NOT invented from the cumulative total: the rollout's
+   * `thread_token_usage` is the running total for the thread, and splitting it into a
+   * plausible-looking breakdown would be fabrication. The whole number goes in `input` —
+   * which is what `tokens` sums — and `usd` stays 0 because nothing here knows this
+   * worker's price. A gauge that reads "some tokens, no cost" is honest; a costed guess
+   * is the kind of number people plan against.
+   *
+   * `sessionId` stays '' for the same reason the transcript fallback keeps it empty: it
+   * gates the cost-ledger dedup in index.ts, and this is not a live OTel session.
+   */
+  private codexFallback(agentId: string): AgentUsageSample | null {
+    const dir = this.resolveCodexSessions?.(agentId);
+    if (!dir) return null;
+    const sample = readCodexUsage(dir);
+    if (!sample || sample.tokens <= 0) return null;
+    return {
+      agentId,
+      sessionId: '',
+      ts: sample.ts,
+      input: sample.tokens,
+      output: 0,
+      cacheRead: 0,
+      cacheCreation: 0,
+      // The rollout names the model per response; this sample is the thread total, so
+      // claiming one model for it would be a guess. Empty = "not stated".
+      model: '',
+      usd: 0
+    };
+  }
+
   private transcriptFallback(agentId: string): AgentUsageSample | null {
     // t-752: Claude transcripts hold nothing for a Kimi/Codex agent (their session ids never match a
     // Claude record), yet the read below would parse the whole shared project dir to find that out.

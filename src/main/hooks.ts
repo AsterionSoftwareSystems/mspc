@@ -58,6 +58,26 @@ interface HookPayload {
  *  and every event then arrived as 'Unknown' for the life of the session, silently). */
 const UNKNOWN_DEGRADED_AFTER = 3;
 
+/**
+ * t-792 (D1): "how long since this agent did anything", in seconds, or null.
+ *
+ * Pure and exported because the alternative — the same three lines inline in index.ts's
+ * fleet snapshot — is a guard no test can reach, and an unreachable guard is one nobody
+ * finds out has stopped working.
+ *
+ * The usage sample wins when there is one: it is real accounting. The hook stamp is the
+ * fallback, and it is deliberately a WEAKER claim — it says the agent was alive at that
+ * moment, nothing about tokens or cost. Every provider with a hook bridge has one, which
+ * is the point: the usage sources are Claude-Code-only.
+ *
+ * Null when neither knows, so "I cannot tell" stays distinguishable from "active 0s ago".
+ */
+export function activitySecAgo(usageTs: number | undefined, hookAt: number, now: number): number | null {
+  if (usageTs !== undefined) return Math.round((now - usageTs) / 1000);
+  if (hookAt > 0) return Math.round((now - hookAt) / 1000);
+  return null;
+}
+
 export class HookServer {
   private server: Server | null = null;
   /** agentId → the live session's transcript file, learned from hook payloads.
@@ -188,9 +208,25 @@ export class HookServer {
     } catch { /* telemetry never breaks the hook path */ }
   }
 
+  /** t-792 (D1): agentId → when a hook last arrived (0 = never). Activity, not usage. */
+  private lastHookAt = new Map<string, number>();
+
+  /** t-792 (D1): epoch ms of this agent's last hook event, or 0. */
+  lastHook(agentId: string): number {
+    return this.lastHookAt.get(agentId) ?? 0;
+  }
+
   private handle(p: HookPayload): unknown {
     const agentId = p.agent_id ?? undefined;
     const event = p.hook_event_name ?? 'Unknown';
+    // t-792 (D1): the cheapest provider-agnostic activity signal there is. Every usage
+    // source the fleet snapshot reads is Claude-Code-only (OTel export, ~/.claude
+    // transcripts, statusLine ticks), so a Codex worker reads as "no activity" however
+    // hard it is working — Jim measured Toby's hooks firing while his row showed nothing.
+    // A hook arriving is proof the agent is alive RIGHT NOW, and every provider with a
+    // hook bridge has one. It is not a usage sample and is never presented as one: it
+    // only answers "when was this agent last doing something".
+    if (agentId) this.lastHookAt.set(agentId, Date.now());
     this.onEvent?.(agentId, event, p.message);
     if (agentId) this.noteUnknown(agentId, event); // t-392: a bridge whose events are all 'Unknown' is loud
     if (agentId && typeof p.transcript_path === 'string' && p.transcript_path) {
