@@ -1,6 +1,7 @@
 'use strict';
-const assert=require('node:assert/strict'); const {randomUUID}=require('node:crypto'); const test=require('node:test'); const fs=require('node:fs'); const os=require('node:os'); const path=require('node:path');
+const assert=require('node:assert/strict'); const {createHash,randomUUID}=require('node:crypto'); const test=require('node:test'); const fs=require('node:fs'); const os=require('node:os'); const path=require('node:path');
 const {joinConvergence,locallyImportedArtifacts,runConvergedArtifact,TeamConvergenceStore}=require('./load-ts.cjs')('src/main/teamlink/convergence.ts');
+const {TeamQuarantine}=require('./load-ts.cjs')('src/main/teamlink/quarantine.ts');
 const expected=()=>({peer_team_id:randomUUID(),correlation_id:randomUUID(),project_id:'msp-company',base_oid:'a'.repeat(40)});
 const response=(id,artifact)=>({...id,status:'done',artifacts:[artifact],verification:{method:'remote suite',evidence_refs:['log://remote'],outcome:'passed'}});
 test('C11: response and artifacts join only by exact peer/correlation/project/base/digests',()=>{const id=expected(), a={transfer_id:randomUUID(),transfer_digest:'b'.repeat(64),candidate_oid:'c'.repeat(40)}, offers=new Map([[a.transfer_id,a]]);
@@ -21,14 +22,21 @@ test('C11: late result and local decision persist while receipt alone never inco
   assert.throws(()=>store.decide(id.correlation_id,'incorporate'),/verification required/);
 });
 test('C11: incorporation rejects cross-record authority before backend and accepts exact C7 binding only',t=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'c11-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const id=expected(),a={transfer_id:randomUUID(),transfer_digest:'b'.repeat(64),candidate_oid:'c'.repeat(40)},store=new TeamConvergenceStore(root);store.record(response(id,a),false,true);store.decide(id.correlation_id,'review');let calls=0;
-  const quarantine={run:()=>{calls++;return {ok:true,stdout:'local pass',stderr:''}}}, binding={team_id:id.peer_team_id,correlation_id:id.correlation_id,transfer_digest:a.transfer_digest,base_oid:id.base_oid,candidate_oid:a.candidate_oid,execution_surface:{argv:['node'],timeout_ms:1},reviewer:'local',review_artifact:'review'};
-  for(const patch of [{team_id:randomUUID()},{correlation_id:randomUUID()},{transfer_digest:'d'.repeat(64)},{candidate_oid:'d'.repeat(40)},{base_oid:'d'.repeat(40)}]) {assert.equal(store.incorporate(id.correlation_id,{...binding,...patch},quarantine).ok,false);assert.equal(calls,0);assert.equal(store.snapshot()[0].choice,'review');}
+  const quarantine={run:()=>{calls++;return {ok:true,stdout:'local pass',stderr:''}}}, binding={team_id:id.peer_team_id,correlation_id:id.correlation_id,project_id:id.project_id,transfer_digest:a.transfer_digest,base_oid:id.base_oid,candidate_oid:a.candidate_oid,execution_surface:{argv:['node'],timeout_ms:1},reviewer:'local',review_artifact:'review'};
+  for(const patch of [{team_id:randomUUID()},{correlation_id:randomUUID()},{project_id:'other'},{transfer_digest:'d'.repeat(64)},{candidate_oid:'d'.repeat(40)},{base_oid:'d'.repeat(40)}]) {assert.equal(store.incorporate(id.correlation_id,{...binding,...patch},quarantine).ok,false);assert.equal(calls,0);assert.equal(store.snapshot()[0].choice,'review');}
   assert.equal(store.incorporate(id.correlation_id,binding,quarantine).ok,true);assert.equal(calls,1);assert.equal(new TeamConvergenceStore(root).snapshot()[0].choice,'incorporate');
 });
 test('C11: wire artifact claims need matching completed transfer and imported quarantine ref',()=>{const id=expected(),a={transfer_id:randomUUID(),transfer_digest:'b'.repeat(64),candidate_oid:'c'.repeat(40)};let imported=true;
   const transfers={view:()=>({status:'complete',offer:{origin:id.peer_team_id,correlation_id:id.correlation_id,project:id.project_id,sha256:a.transfer_digest}})}, quarantine={hasImported:()=>imported};
   assert.equal(locallyImportedArtifacts(id,[a],transfers,quarantine).size,1); imported=false; assert.equal(locallyImportedArtifacts(id,[a],transfers,quarantine).size,0);
   assert.equal(locallyImportedArtifacts(id,[{...a,transfer_digest:'d'.repeat(64)}],transfers,{hasImported:()=>true}).size,0);
+});
+test('C11: real hasImported rejects unrelated completed bytes despite same candidate ref',t=>{const root=fs.mkdtempSync(path.join(os.tmpdir(),'c11-import-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bundle=path.join(root,'fixture.bundle'),bytes=Buffer.from('bundle authority fixture');fs.writeFileSync(bundle,bytes);const id=expected(),candidate='c'.repeat(40),digest=createHash('sha256').update(bytes).digest('hex'),identity={team_id:id.peer_team_id,correlation_id:id.correlation_id,project_id:id.project_id,transfer_digest:digest,base_oid:id.base_oid,candidate_oid:candidate};let ref='';const original=TeamQuarantine.prototype.git;
+  TeamQuarantine.prototype.git=function(args){if(args[0]==='ls-tree')return {stdout:`100644 blob ${'e'.repeat(40)}\tfixture.js\0`};if(args[0]==='rev-parse')return {stdout:ref};if(args[0]==='update-ref'){ref=candidate;return {stdout:''}}return {stdout:''}};t.after(()=>{TeamQuarantine.prototype.git=original});
+  const q=new TeamQuarantine(root);assert.equal(q.importBundle(bundle,identity).ok,true);assert.equal(q.hasImported(identity),true);assert.equal(q.hasImported({...identity,transfer_digest:'d'.repeat(64)}),false);assert.equal(q.hasImported({...identity,base_oid:'d'.repeat(40)}),false);
+  const claim={transfer_id:randomUUID(),transfer_digest:'d'.repeat(64),candidate_oid:candidate},transfer={view:()=>({status:'complete',offer:{origin:id.peer_team_id,correlation_id:id.correlation_id,project:id.project_id,sha256:claim.transfer_digest}})};
+  assert.equal(locallyImportedArtifacts(id,[claim],transfer,q).size,0,'unrelated completed report cannot borrow candidate ref');
+  const exact={...claim,transfer_digest:digest},exactTransfer={view:()=>({status:'complete',offer:{origin:id.peer_team_id,correlation_id:id.correlation_id,project:id.project_id,sha256:digest}})};assert.equal(locallyImportedArtifacts(id,[exact],exactTransfer,q).size,1);
 });
 test('C11: production receive records convergence only after settlement and exact offload identity join',()=>{const source=fs.readFileSync(path.join(__dirname,'../src/main/index.ts'),'utf8');
   assert.match(source,/envelope\.type === 'task_response' && envelope\.payload\.convergence && result\.settlement\?\.ok/);

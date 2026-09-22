@@ -21,7 +21,7 @@ function fixture(t, files = { 'fixture.js': 'process.stdout.write("owned fixture
   git(repo, ['add', '.']); git(repo, ['commit', '-m', 'candidate']); const candidate_oid = git(repo, ['rev-parse', 'HEAD']);
   git(repo, ['tag', 'hostile-tag']); git(repo, ['bundle', 'create', bundle, '--all']);
   const bytes = fs.readFileSync(bundle);
-  return { root, repo, bundle, identity: { team_id: randomUUID(), correlation_id: randomUUID(), transfer_digest: sha(bytes), base_oid, candidate_oid } };
+  return { root, repo, bundle, identity: { team_id: randomUUID(), correlation_id: randomUUID(), project_id: 'msp-company', transfer_digest: sha(bytes), base_oid, candidate_oid } };
 }
 function binding(identity, overrides = {}) { return { ...identity, execution_surface: { argv: ['/usr/bin/node', '/work/fixture.js'], timeout_ms: 1000 }, reviewer: 'local-operator', review_artifact: 'review://owned-fixture', ...overrides }; }
 
@@ -41,6 +41,12 @@ test('C7: invalid ids, wildcard-like inputs, digest changes, and candidate confl
   assert.equal(q.importBundle(path.join(f.root, 'absent.bundle'), f.identity).reason, 'bundle-invalid', 'missing package stays inside the Result contract');
   assert.equal(q.importBundle(f.bundle, f.identity).ok, true);
   assert.equal(q.importBundle(f.bundle, { ...f.identity, candidate_oid: f.identity.base_oid }).reason, 'correlation-conflict');
+});
+
+test('C11: imported authority durably binds exact peer correlation project base digest and candidate', (t) => {
+  const f=fixture(t), q=new Q.TeamQuarantine(f.root); assert.equal(q.importBundle(f.bundle,f.identity).ok,true); assert.equal(q.hasImported(f.identity),true);
+  for (const patch of [{team_id:randomUUID()},{correlation_id:randomUUID()},{project_id:'other'},{transfer_digest:'d'.repeat(64)},{base_oid:'d'.repeat(40)},{candidate_oid:'d'.repeat(40)}]) assert.equal(q.hasImported({...f.identity,...patch}),false);
+  assert.equal(new Q.TeamQuarantine(f.root).hasImported(f.identity),true,'exact import tuple survives restart');
 });
 
 test('C7: F1 review frames untrusted content and logs reading separately from running', (t) => {

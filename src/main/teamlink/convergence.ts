@@ -50,7 +50,7 @@ export function locallyImportedArtifacts(identity: ConvergenceIdentity, claimed:
       || transfer.offer.correlation_id !== identity.correlation_id || transfer.offer.project !== identity.project_id
       || transfer.offer.sha256 !== artifact.transfer_digest) continue;
     if (!quarantine.hasImported({ team_id: identity.peer_team_id, correlation_id: identity.correlation_id,
-      transfer_digest: transfer.offer.sha256, base_oid: identity.base_oid, candidate_oid: artifact.candidate_oid })) continue;
+      project_id: identity.project_id, transfer_digest: transfer.offer.sha256, base_oid: identity.base_oid, candidate_oid: artifact.candidate_oid })) continue;
     local.set(artifact.transfer_id, structuredClone(artifact));
   }
   return local;
@@ -97,7 +97,7 @@ export class TeamConvergenceStore {
     if (!record || record.choice !== 'review') return { ok: false, reason: 'local-review-decision-required' };
     const artifact = record.artifacts.find((a) => a.transfer_digest === binding.transfer_digest && a.candidate_oid === binding.candidate_oid);
     if (!artifact || binding.team_id !== record.identity.peer_team_id || binding.correlation_id !== record.identity.correlation_id
-      || binding.base_oid !== record.identity.base_oid) return { ok: false, reason: 'convergence-binding-mismatch' };
+      || binding.project_id !== record.identity.project_id || binding.base_oid !== record.identity.base_oid) return { ok: false, reason: 'convergence-binding-mismatch' };
     const run = runConvergedArtifact(quarantine, binding, backend);
     if (run.ok) this.mutate(() => { record.choice = 'incorporate'; });
     return run;

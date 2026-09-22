@@ -10,14 +10,15 @@ const DIGEST = /^[0-9a-f]{64}$/;
 const REVIEW_TOKEN = Symbol('local-human-review');
 
 export interface QuarantineIdentity {
-  team_id: string; correlation_id: string; transfer_digest: string; base_oid: string; candidate_oid: string;
+  team_id: string; correlation_id: string; project_id: string; transfer_digest: string; base_oid: string; candidate_oid: string;
 }
 export interface ExecutionSurface { argv: readonly string[]; timeout_ms: number }
 export interface ReviewBinding extends QuarantineIdentity {
   execution_surface: ExecutionSurface; reviewer: string; review_artifact: string;
 }
 interface StoredReview extends ReviewBinding { binding_digest: string; reviewed_at: number }
-interface ReviewState { version: 1; reviews: Record<string, StoredReview>; events: Array<{ kind: 'read' | 'run'; correlation_id: string; at: number }> }
+interface StoredImport extends QuarantineIdentity { imported_at: number }
+interface ReviewState { version: 1; imports: Record<string, StoredImport>; reviews: Record<string, StoredReview>; events: Array<{ kind: 'read' | 'run'; correlation_id: string; at: number }> }
 
 export type ImportResult = { ok: true; ref: string } | { ok: false; reason: string };
 export type RunResult = { ok: true; stdout: string; stderr: string } | { ok: false; reason: string };
@@ -29,14 +30,14 @@ function canonical(value: unknown): string {
 }
 const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 const validIdentity = (v: QuarantineIdentity) => UUID.test(v.team_id) && UUID.test(v.correlation_id)
-  && DIGEST.test(v.transfer_digest) && OID.test(v.base_oid) && OID.test(v.candidate_oid);
+  && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(v.project_id) && DIGEST.test(v.transfer_digest) && OID.test(v.base_oid) && OID.test(v.candidate_oid);
 
 export class TeamQuarantine {
   private readonly root: string;
   private readonly repo: string;
   private readonly hooks: string;
   private readonly stateFile: string;
-  private state: ReviewState = { version: 1, reviews: {}, events: [] };
+  private state: ReviewState = { version: 1, imports: {}, reviews: {}, events: [] };
 
   constructor(hiveRoot: string, private readonly now: () => number = Date.now) {
     this.root = join(hiveRoot, 'team', 'quarantine');
@@ -52,7 +53,7 @@ export class TeamQuarantine {
       try {
         const parsed = JSON.parse(readFileSync(this.stateFile, 'utf8')) as ReviewState;
         if (parsed.version !== 1 || !parsed.reviews || !Array.isArray(parsed.events)) throw new Error('shape');
-        this.state = parsed;
+        parsed.imports ??= {}; this.state = parsed;
       } catch {
         renameSync(this.stateFile, `${this.stateFile}.corrupt-${this.now()}-${randomBytes(3).toString('hex')}`);
       }
@@ -66,6 +67,8 @@ export class TeamQuarantine {
 
   hasImported(identity: QuarantineIdentity): boolean {
     if (!validIdentity(identity)) return false;
+    const imported = this.state.imports[identity.correlation_id];
+    if (!imported || canonical({ ...imported, imported_at: 0 }) !== canonical({ ...identity, imported_at: 0 })) return false;
     try { return this.git(['rev-parse', '--verify', this.calculatedRef(identity)]).stdout.trim() === identity.candidate_oid; }
     catch { return false; }
   }
@@ -84,6 +87,11 @@ export class TeamQuarantine {
       const old = this.git(['rev-parse', '--verify', '-q', ref], true).stdout.trim();
       if (old && old !== identity.candidate_oid) return { ok: false, reason: 'correlation-conflict' };
       if (!old) this.git(['update-ref', ref, identity.candidate_oid, '0'.repeat(40)]);
+      const prior = this.state.imports[identity.correlation_id];
+      if (prior && canonical({ ...prior, imported_at: 0 }) !== canonical({ ...identity, imported_at: 0 })) return { ok: false, reason: 'correlation-conflict' };
+      const before = structuredClone(this.state);
+      try { this.state.imports[identity.correlation_id] = { ...structuredClone(identity), imported_at: this.now() }; this.save(); }
+      catch { this.state = before; return { ok: false, reason: 'bundle-invalid' }; }
       return { ok: true, ref };
     } catch {
       // Corruption is correlation-scoped: no ready ref/review is created and unrelated refs survive.
