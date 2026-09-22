@@ -161,6 +161,47 @@ export interface HumanQA {
   dismissedAt?: string;
 }
 
+/**
+ * t-792 (C): the reasoning effort every hive Codex worker runs at.
+ *
+ * Jim measured Toby's live turns at `reasoning_effort=low` — Codex's own default, because
+ * the config.toml we seed never set one. Shallower turns end sooner, which feeds the same
+ * starvation the wake reason in (B) catches after the fact. A named constant, in one place,
+ * so this is tuneable without going hunting through the TOML assembly below.
+ */
+export const CODEX_REASONING_EFFORT = 'high';
+
+/**
+ * t-792 (C): put `model_reasoning_effort` into a seeded Codex config.toml, safely.
+ *
+ * Exported and pure because the two things that make this delicate are both invisible from
+ * the outside, and an inline append inside `installCodexHooks` could not be driven by a test:
+ *
+ *  1. TOML IS POSITIONAL. A bare key written after a `[[hooks.Stop]]` header belongs to THAT
+ *     TABLE, not to the top level. Appending to the end of the file — the obvious move, and
+ *     what the rest of this seeding does — would silently produce
+ *     `hooks.Stop.model_reasoning_effort` and change nothing about the model. So the key goes
+ *     in the preamble, before the first table header.
+ *  2. DUPLICATE KEYS ARE A PARSE ERROR, not a last-one-wins. Codex parses with Rust's `toml`,
+ *     which rejects a table that defines the same key twice — so blindly adding ours next to a
+ *     user's existing one would make the WHOLE config unparseable and take the hook bridge
+ *     down with it. That is strictly worse than the shallow turns this is fixing, so an
+ *     existing top-level setting is REPLACED, never accompanied.
+ *
+ * Only the preamble is rewritten: an occurrence inside `[profiles.foo]` is that profile's
+ * business and is left exactly as it is.
+ */
+export function seedReasoningEffort(config: string, effort: string): string {
+  const firstTable = config.search(/^\s*\[/m);
+  const preamble = firstTable < 0 ? config : config.slice(0, firstTable);
+  const rest = firstTable < 0 ? '' : config.slice(firstTable);
+  const line = `model_reasoning_effort = "${effort}"`;
+  const existing = /^[ \t]*model_reasoning_effort[ \t]*=.*$/m;
+  if (existing.test(preamble)) return preamble.replace(existing, line) + rest;
+  const lead = preamble.length && !preamble.endsWith('\n') ? '\n' : '';
+  return `${preamble}${lead}${line}\n${rest}`;
+}
+
 export interface HiveTask {
   id: string;
   title: string;
@@ -1401,8 +1442,11 @@ export class HiveManager {
     // session's INITIAL prompt — the closest thing to `--append-system-prompt`
     // these CLIs offer (after the first turn the session continues normally); and
     // (2) lifecycle hooks are wired via the preset's `hookBridge` below. Together
-    // that makes a Gemini/Codex worker a full hive citizen — live status +
-    // Stop→inbox-drain — without Claude installed at all.
+    // that makes a Gemini/Codex worker a full hive citizen — live status — without
+    // Claude installed at all. (t-792: this said "live status + Stop→inbox-drain".
+    // The drain was removed in hooks.ts:292 — unread mail is never turned into a
+    // forced continuation at Stop — so that half was a promise nothing kept, for
+    // Claude as much as for these CLIs.)
     //
     // How the prompt rides in differs by CLI:
     //  - agy takes it under a flag (`agy -i "<prompt>"`) → push [flag, prompt].
@@ -1414,8 +1458,9 @@ export class HiveManager {
       const flag = preset.initialPromptFlag;
       const prompt = this.injectedPrompt(meta, dir, root, opts.semanticMemory ?? false, opts.knowledgeGraph ?? false, opts.kgCliPath, opts.plan);
       // agy, codex, and grok expose a Claude-style lifecycle-hook surface, so each
-      // gets the SAME live status + Stop→inbox-drain Claude does — selected by the
-      // preset's `hookBridge`. agy needs a translating shim (its hook stdin/stdout
+      // gets the SAME live status Claude does — selected by the preset's `hookBridge`.
+      // (t-792: "+ Stop→inbox-drain" removed from this sentence; see above.)
+      // agy needs a translating shim (its hook stdin/stdout
       // shape differs from Claude's); codex reuses the Claude `cth-hook` shim
       // verbatim (its hook payload + response contract are already Claude-shaped)
       // and is isolated to a per-agent CODEX_HOME so the user's global Codex
@@ -2301,6 +2346,14 @@ export class HiveManager {
       `2. Record durable facts, decisions, and context by appending to ${inDir('memory.md')}.`,
       `3. To ask another agent for something or share information, write ONE message JSON into ${inDir('outbox')} (schema in PROTOCOL.md). NEVER write into another agent's folder — the orchestrator delivers your outbox.`,
       '4. At the END of a task, append what you learned to memory.md so future-you remembers.',
+      // t-792 (C): the counterweight Claude Code ships and Codex does not. Claude's own
+      // harness prompt forbids ending a turn with work still owed; Codex 0.154's built-in
+      // prompt says the opposite — "stop the current turn, report the blocker, and request
+      // direction from the user". Nothing in the hive said otherwise, so a Codex turn that
+      // reached a checkpoint just stopped. This is prompt-only and Codex's own system prompt
+      // still pulls the other way, so expect partial compliance: it reduces how often the
+      // watchdog in (B) has to fire, it does not replace it.
+      '5. A CHECKPOINT IS NOT A STOPPING POINT. If your card is still in `doing` and the work is not finished, keep going in this same turn — do not end the turn to ask whether to continue. End it early only when you are genuinely blocked on a human decision or on another agent, and when you are, say so in your outbox (to god) and move the card to `blocked` rather than going quiet on an open card.',
       guardrailsLine,
       planLine,
       memoryLine,
@@ -3486,8 +3539,14 @@ export class HiveManager {
     return settingsPath;
   }
 
-  /** Codex lifecycle-hook bridge → full hive parity for a `codex` worker (live
-   *  status + Stop→inbox-drain), the codex counterpart of installAgyHooks().
+  /** Codex lifecycle-hook bridge → hive parity for a `codex` worker (live status),
+   *  the codex counterpart of installAgyHooks().
+   *
+   *  t-792: this used to promise "Stop→inbox-drain" parity. That drain was REMOVED
+   *  (hooks.ts:292 returns {} and says why: never turn unread mail into a forced
+   *  continuation at Stop), so the promise was dead for Claude and Codex alike and
+   *  Jim found people still planning against it. What actually re-engages a quiet
+   *  worker is the wake watchdog — mail, or t-792's second reason, an open card.
    *
    *  Codex's hook contract is already Claude-shaped: snake_case stdin
    *  (hook_event_name/tool_name/tool_input/session_id/cwd) and a matching response
@@ -3625,6 +3684,9 @@ export class HiveManager {
       const shim = this.shimPath();
       let config = existsSync(join(userHome, 'config.toml'))
         ? readFileSync(join(userHome, 'config.toml'), 'utf8') : '';
+      // t-792 (C): before the hooks tables go on the end — a bare key after a table header
+      // would belong to that table, not the top level.
+      config = seedReasoningEffort(config, CODEX_REASONING_EFFORT);
       if (shim) {
         const events = ['PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop',
           'SessionStart', 'UserPromptSubmit', 'PreCompact', 'PostCompact'];
@@ -4661,6 +4723,22 @@ SENDER's claim about when a message was written, not a record of when it was sen
 disables the lag check below just by being a number — silently, because a stamp in the future reads as
 fresh. The arrival time you can trust is the \`mtime\` of the file in the receiver's inbox, which the
 harness writes on delivery.
+
+## Finishing a turn — a checkpoint is not a stopping point
+
+If your card is still in \`doing\` and the work is not finished, **keep going in this same turn.**
+Do not end a turn to ask whether to continue: nothing here will answer, and nothing will wake you.
+The hive wakes a worker on two conditions only — mail arriving, and (t-792) a watchdog noticing
+you have been quiet while holding an open card. The second one is a safety net on a ~15 minute
+cadence, not a scheduler: a turn you end early is time the card spends stopped.
+
+End a turn early only when you are genuinely **blocked on a human decision or on another agent**.
+When you are, say so — write to god's inbox from your \`outbox/\` and move the card to \`blocked\`.
+A blocked card that says why is work someone can unblock; a card left in \`doing\` with a silent
+agent is indistinguishable from one being worked on.
+
+(If your CLI's own instructions tell you to stop and request direction at a checkpoint, this rule
+is the hive's answer to that: report and continue, rather than stopping to ask.)
 
 ## Rules of the road
 - Only \`request\`, \`query\`, and \`propose\` expect a reply. \`inform\` and \`done\` are terminal —

@@ -213,3 +213,82 @@ test('t792-B: the card nudge does not tell an empty inbox to read itself', () =>
   assert.match(WORKER_WAKE_ASSIGNED_NUDGE, /blocked/i,
     'and gives a legitimately-blocked worker a way out other than being asked again');
 });
+
+/* ═════════════════ t-792 (C): the Codex reasoning-effort seed ═════════════════ */
+
+/**
+ * Jim measured Toby's live turns at `reasoning_effort=low` — Codex's default, because the
+ * config.toml the hive seeds never set one. Shallower turns end sooner, which feeds the same
+ * starvation (B) catches after the fact.
+ *
+ * Two things make writing this key delicate, and both are invisible from outside the helper,
+ * which is exactly why it is a pure exported function rather than three lines inlined in
+ * `installCodexHooks` where no test could reach them.
+ */
+
+const { seedReasoningEffort, CODEX_REASONING_EFFORT } = loadTs('src/main/hive.ts');
+
+test('t792-C: the effort is a named constant, and it is not Codex’s shallow default', () => {
+  assert.equal(CODEX_REASONING_EFFORT, 'high',
+    'one place to tune it; `low` is the value Jim caught in the field');
+});
+
+test('t792-C: THE POSITIONAL TRAP — the key lands ABOVE the first table, not inside it', () => {
+  // TOML is positional: a bare key written after `[[hooks.Stop]]` belongs to THAT TABLE.
+  // Appending to the end of the file — which is what the rest of the seeding does, and so
+  // the obvious thing to copy — would silently produce `hooks.Stop.model_reasoning_effort`
+  // and change nothing about the model. The bug would be invisible: valid TOML, hooks still
+  // working, turns still shallow.
+  const config = 'model = "gpt-5.6"\n\n[[hooks.Stop]]\ncommand = "x"\n';
+  const out = seedReasoningEffort(config, 'high');
+
+  const keyAt = out.indexOf('model_reasoning_effort');
+  const firstTableAt = out.indexOf('[[hooks.Stop]]');
+  assert.ok(keyAt >= 0, 'the key is present');
+  assert.ok(keyAt < firstTableAt,
+    'and it precedes every table header, so it is a TOP-LEVEL key');
+  assert.ok(out.includes('model = "gpt-5.6"'), 'the user’s own settings survive');
+  assert.ok(out.includes('[[hooks.Stop]]'), 'and so does their table');
+});
+
+test('t792-C: THE DUPLICATE-KEY TRAP — an existing setting is REPLACED, never accompanied', () => {
+  // Codex parses with Rust's `toml`, which rejects a table defining the same key twice. So
+  // adding ours next to a user's existing one does not lose a race — it makes the WHOLE
+  // config unparseable and takes the hook bridge down with it. That is strictly worse than
+  // the shallow turns this is fixing.
+  const config = 'model_reasoning_effort = "low"\nmodel = "gpt-5.6"\n';
+  const out = seedReasoningEffort(config, 'high');
+
+  assert.equal(out.match(/model_reasoning_effort/g).length, 1, 'exactly one definition');
+  assert.match(out, /model_reasoning_effort = "high"/);
+  assert.ok(!out.includes('"low"'), 'the old value is gone, not shadowed');
+  assert.ok(out.includes('model = "gpt-5.6"'), 'and the neighbouring key is untouched');
+});
+
+test('t792-C: a setting inside a PROFILE is that profile’s business, left alone', () => {
+  // Only the preamble is ours. Rewriting `[profiles.deep]` would be editing a user's
+  // deliberate per-profile choice on the way past.
+  const config = 'model = "gpt-5.6"\n\n[profiles.deep]\nmodel_reasoning_effort = "low"\n';
+  const out = seedReasoningEffort(config, 'high');
+
+  assert.match(out, /\[profiles\.deep\]\nmodel_reasoning_effort = "low"/,
+    'the profile keeps its own value');
+  assert.equal(out.match(/model_reasoning_effort/g).length, 2,
+    'ours was added at the top rather than replacing theirs');
+  assert.ok(out.indexOf('model_reasoning_effort = "high"') < out.indexOf('[profiles.deep]'));
+});
+
+test('t792-C: an empty or table-only config still gets a valid top-level key', () => {
+  assert.match(seedReasoningEffort('', 'high'), /^model_reasoning_effort = "high"\n$/,
+    'a fresh install has no user config at all');
+
+  const tableFirst = seedReasoningEffort('[[hooks.Stop]]\ncommand = "x"\n', 'high');
+  assert.ok(tableFirst.indexOf('model_reasoning_effort') < tableFirst.indexOf('[[hooks.Stop]]'),
+    'a config that opens with a table still gets the key above it');
+});
+
+test('t792-C: a config with no trailing newline does not glue the key onto the last line', () => {
+  // `model = "x"model_reasoning_effort = "high"` is not a key, it is a parse error.
+  const out = seedReasoningEffort('model = "gpt-5.6"', 'high');
+  assert.match(out, /model = "gpt-5\.6"\nmodel_reasoning_effort = "high"/);
+});
