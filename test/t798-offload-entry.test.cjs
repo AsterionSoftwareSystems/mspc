@@ -121,28 +121,50 @@ test('t-798: git that cannot answer is UNDETERMINABLE, never a mint', () => {
 });
 
 /**
- * The base check is NOT reachable through an unborn repository — there, the root commit fails
- * first and the answer is `project-undeterminable`. A mutant that deleted the base check survived
- * for exactly that reason, so this pins the path that does reach it: `rootCommitOf` caches per
- * path ON PURPOSE (a root commit is immutable), so a repo whose HEAD stops resolving AFTER a
- * successful describe still has a project_id and no base. That is the case the separate refusal
- * exists for, and the only one that can tell the two apart.
+ * The base check is NOT reachable through an unborn repository — there the ROOT commit fails first
+ * and the answer is `project-undeterminable`. A mutant that deleted the base check survived for
+ * exactly that reason, so this pins the one path that does reach it.
+ *
+ * The path narrowed while this card was in flight, and the narrowing is worth recording. My first
+ * version reached it through the cache: `rootCommitOf` cached per PATH, so a repo whose HEAD
+ * stopped resolving after a successful describe still had a project_id and no base. Ryan's M4
+ * round on t-776 then keyed that cache on (path, HEAD, shallowness) — correctly: `git fetch
+ * --unshallow` deepens a clone WITHOUT moving HEAD, and the roots reachable from that same HEAD
+ * change, so the old key served an identity the peer no longer computes. The consequence here is
+ * that `rootCommitOf` now needs `rev-parse HEAD` to succeed BEFORE it will even consult the cache,
+ * and my old premise — a cached project with an unresolvable HEAD — became impossible.
+ *
+ * What remains reachable is the RACE, and it is a real one rather than a contrivance:
+ * `describeOffload` reads the project and then the base, so HEAD can stop resolving BETWEEN those
+ * two reads — a concurrent `git checkout`, a branch deleted under the repo, a detached HEAD moved
+ * by another process. This drives that through the module's OWN deps seam (the parameter
+ * production passes `realGit` to), delegating to real git for everything except the second
+ * `rev-parse HEAD`. Nothing about git's behaviour is re-created: only the moment of the race is.
  */
-test('t-798: a cached project_id with an unresolvable HEAD is BASE-undeterminable, not a mint', () => {
+test('t-798: HEAD that stops resolving between the project read and the base read is BASE-undeterminable', () => {
   const repo = makeRepo('head');
-  const first = describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]);
-  assert.equal(first.ok, true, 'control: it mints while HEAD resolves');
-  const project = first.fields.project_id;
+  assert.equal(describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]).ok, true, 'control: it mints while HEAD resolves');
 
-  // HEAD now points at a branch that does not exist: `rev-parse HEAD` can no longer answer.
-  git(repo, ['symbolic-ref', 'HEAD', 'refs/heads/gone']);
-  assert.notEqual(spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8', env: GIT_ENV }).status, 0,
-    'precondition: HEAD really does not resolve any more');
-
-  // The cache still knows the project (that is its point), so this is not a project failure.
-  assert.equal(rootCommitOf(DEPS, repo).oid, project, 'precondition: the project_id is still cached');
-  assert.deepEqual(describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]),
-    { ok: false, reason: 'base-undeterminable' });
+  // Real git throughout, except that HEAD stops answering ONCE THE PROJECT HAS BEEN READ. The
+  // trigger is the root-commit walk itself (`rev-list --max-parents=0`), which is the project read
+  // on any version of projectId.ts — so this states the race rather than a particular call order,
+  // and does not go stale the next time that module's cache key is revised.
+  let projectRead = false;
+  let refusedHead = 0;
+  const racing = {
+    git(path, args) {
+      if (projectRead && args[0] === 'rev-parse' && args[1] === 'HEAD') { refusedHead++; return { status: 128, stdout: '' }; }
+      const run = realGit(path, args);
+      if (args[0] === 'rev-list' && args.includes('--max-parents=0')) projectRead = true;
+      return run;
+    }
+  };
+  clearRootCommitCache();
+  const got = describeOffload(racing, REQUEST(repo), FACTS(), [repo]);
+  assert.ok(projectRead, 'precondition: the project really was read');
+  assert.equal(refusedHead, 1, 'precondition: the base read really did ask for HEAD afterwards');
+  assert.deepEqual(got, { ok: false, reason: 'base-undeterminable' },
+    'the project was known, the base was not — and the two refusals stay distinguishable');
 });
 
 test('t-798: an empty or vacuous description is REFUSED — never a proposal nobody specified', () => {
