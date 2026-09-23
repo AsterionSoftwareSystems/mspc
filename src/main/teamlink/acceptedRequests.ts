@@ -55,7 +55,7 @@ export interface AcceptedRequest {
  * otherwise a faithful retransmission that happened to serialize differently would read as altered
  * bytes and be refused forever.
  */
-export function payloadDigest(payload: unknown): string {
+export function payloadDigest(payload: unknown, workflowId?: string): string {
   const canonical = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(canonical);
     if (value && typeof value === 'object') {
@@ -64,7 +64,13 @@ export function payloadDigest(payload: unknown): string {
     }
     return value;
   };
-  return createHash('sha256').update(JSON.stringify(canonical(payload) ?? null)).digest('hex');
+  // R4 (Ryan H3a): the workflow is part of WHICH WORK this is, and it lives in provenance rather
+  // than the payload — so a replay carrying the same payload under a different workflow digested
+  // identically and slipped through as a faithful duplicate. The digest covers the identity, not
+  // just the body.
+  return createHash('sha256')
+    .update(JSON.stringify({ workflow: workflowId ?? null, payload: canonical(payload) ?? null }))
+    .digest('hex');
 }
 
 export type MaterializeAct =
@@ -84,14 +90,28 @@ export function materializationDecision(args: {
   record: AcceptedRequest | null;
   digest: string;
   originTeam: string;
+  /**
+   * R4 (Ryan H3b): did the PIPELINE accept this exact message, durably?
+   *
+   * The pipeline hands back the accepted frame on a duplicate, and that frame is the machine's
+   * real record of acceptance — my journal beside it is an index, not the truth. Without this
+   * fact, a journal write that failed after the pipeline had already accepted left the request
+   * permanently stranded: the sender's bounce is terminal, and every later replay was refused as
+   * "never accepted" because the only place we looked was the journal that failed.
+   */
+  pipelineAccepted: boolean;
 }): MaterializeAct {
   if (args.outcome === 'accepted') return { act: 'materialize' };
   if (args.outcome !== 'duplicate') return { act: 'refuse', reason: 'the request was not accepted' };
 
-  // From here the pipeline is only telling us it has seen this message id before. That is not
-  // acceptance, and it is not evidence about the bytes.
+  // From here the pipeline is only telling us it has seen this message id before. That alone is
+  // not acceptance, and it is not evidence about the bytes.
   if (!args.record) {
-    return { act: 'refuse', reason: 'this request was never accepted by this machine; resending it does not change that' };
+    // …unless the pipeline itself holds the acceptance, in which case our journal is what failed
+    // and this replay is the chance to repair it.
+    return args.pipelineAccepted
+      ? { act: 'materialize' }
+      : { act: 'refuse', reason: 'this request was never accepted by this machine; resending it does not change that' };
   }
   if (args.record.originTeam !== args.originTeam) {
     return { act: 'refuse', reason: 'a request with this correlation was accepted from a different team' };

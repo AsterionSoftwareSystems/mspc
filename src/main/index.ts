@@ -5341,9 +5341,18 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       if (envelope.type === 'task_request'
         && (result.decision.outcome === 'accepted' || result.decision.outcome === 'duplicate')) {
         const facts = remoteTaskFactsFrom(envelope as never);
-        const digest = payloadDigest(envelope.payload);
+        // R4 (Ryan H3a): the digest covers the WORK identity — payload AND workflow. A replay
+        // carrying the same payload under a different workflow digested identically and passed as
+        // a faithful duplicate.
+        const digest = payloadDigest(envelope.payload, String(envelope.provenance?.workflow_id ?? ''));
+        const existing = teamAccepted?.get(facts?.correlationId ?? '') ?? null;
         const decision = materializationDecision({ outcome: result.decision.outcome,
-          record: teamAccepted?.get(facts?.correlationId ?? '') ?? null, digest, originTeam: envelope.origin_team });
+          record: existing, digest, originTeam: envelope.origin_team,
+          // R4 (Ryan H3b): the pipeline returns the accepted frame on a duplicate, and that frame
+          // IS this machine's durable acceptance. My journal beside it is an index. Without this,
+          // a journal write that failed AFTER the pipeline accepted stranded the request forever:
+          // the sender's bounce is terminal and every replay was refused as "never accepted".
+          pipelineAccepted: !!result.decision.frame });
 
         if (decision.act === 'refuse') {
           hive.appendLog({ kind: 'team-task-materialize-refused', team_id: envelope.origin_team,
@@ -5367,7 +5376,19 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
             handoff = 'failed';
             hive.appendLog({ kind: 'team-task-accept-unrecorded', team_id: envelope.origin_team,
               correlation_id: facts.correlationId, reason: 'acceptance could not be persisted' });
-          } else if (materializeOwedCard(facts.correlationId, envelope.origin_team, facts)) {
+            // R4 (Ryan H3a): build from the FIRST record's facts. Paying an existing debt with the
+            // CURRENT envelope's facts let a replay under the same correlation change the card's
+            // objective — the identity was checked and then the changed version was used anyway.
+            //
+            // DECLARED EQUIVALENT MUTANT: swapping this back for `facts` no longer fails any test,
+            // and I checked why rather than inventing one. Every field remoteTaskFactsFrom reads
+            // comes from `payload.*` or `provenance.workflow_id` (both inside the digest now),
+            // `correlation_id` (the record's own key) or `origin_team` (checked against the record
+            // separately). Once the decision says materialize, those are all equal, so the two
+            // expressions cannot differ. It stays because it states the rule at the point of use:
+            // the debt belongs to the accepted work, not to whatever arrived last.
+          } else if (materializeOwedCard(facts.correlationId, envelope.origin_team,
+            (teamAccepted?.get(facts.correlationId)?.facts ?? facts))) {
             handoff = 'ok';
           } else {
             // The card is a debt now, not a loss: recorded, retried locally, and the ack is honest

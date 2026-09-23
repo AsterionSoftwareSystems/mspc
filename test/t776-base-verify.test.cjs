@@ -114,6 +114,7 @@ function repos(map) {
     const entry = map[repoPath];
     if (!entry) return { status: 128, stdout: '' };
     if (entry.unreadable) return { status: null, stdout: '' };
+    if (args[0] === 'rev-parse' && args[1] === '--is-shallow-repository') return { status: 0, stdout: 'false\n' };
     if (args[0] === 'rev-parse') return { status: 0, stdout: `${entry.head ?? 'c'.repeat(40)}\n` };
     if (args[0] === 'rev-list') return { status: 0, stdout: `${entry.root}\n` };
     return entry[args[0]] ?? { status: 1, stdout: '' };
@@ -193,13 +194,15 @@ test('t776-base: a project_id that is not an oid at all never reaches git', () =
 test('t776-base: a grafted history picks the lexicographically smallest root, deterministically', () => {
   // Both machines must choose the SAME root from the same commits without talking to each other.
   RP.clearRootCommitCache();
-  const multi = { git: (_p, args) => args[0] === 'rev-parse' ? { status: 0, stdout: `${'c'.repeat(40)}\n` }
+  const multi = { git: (_p, args) => args[0] === 'rev-parse' && args[1] === '--is-shallow-repository' ? { status: 0, stdout: 'false\n' }
+    : args[0] === 'rev-parse' ? { status: 0, stdout: `${'c'.repeat(40)}\n` }
     : args[0] === 'rev-list' ? { status: 0, stdout: `${ROOT_A}\n${ROOT_B}\n` } : { status: 1, stdout: '' } };
   assert.deepEqual(RP.rootCommitOf(multi, '/dev/multi'), { ok: true, oid: ROOT_B },
     'e… sorts before f…, and the order git printed them in does not matter');
 
   RP.clearRootCommitCache();
-  const reversed = { git: (_p, args) => args[0] === 'rev-parse' ? { status: 0, stdout: `${'c'.repeat(40)}\n` }
+  const reversed = { git: (_p, args) => args[0] === 'rev-parse' && args[1] === '--is-shallow-repository' ? { status: 0, stdout: 'false\n' }
+    : args[0] === 'rev-parse' ? { status: 0, stdout: `${'c'.repeat(40)}\n` }
     : args[0] === 'rev-list' ? { status: 0, stdout: `${ROOT_B}\n${ROOT_A}\n` } : { status: 1, stdout: '' } };
   assert.deepEqual(RP.rootCommitOf(reversed, '/dev/multi'), { ok: true, oid: ROOT_B });
 });
@@ -211,6 +214,7 @@ test('t776-base: a root commit is cached, but a FAILURE never is', () => {
   RP.clearRootCommitCache();
   let calls = 0;
   const flaky = { git(_p, args) {
+    if (args[0] === 'rev-parse' && args[1] === '--is-shallow-repository') return { status: 0, stdout: 'false\n' };
     if (args[0] === 'rev-parse') return { status: 0, stdout: `${'c'.repeat(40)}\n` };
     if (args[0] !== 'rev-list') return { status: 1, stdout: '' };
     calls += 1;
@@ -232,6 +236,7 @@ const facts = (answers, projectId = PROJECT, registered = ['/home/me/dev/munder'
   RP.clearRootCommitCache();
   const inner = git(answers).deps;
   const deps = { git(repoPath, args) {
+    if (args[0] === 'rev-parse' && args[1] === '--is-shallow-repository') return { status: 0, stdout: 'false\n' };
     if (args[0] === 'rev-parse') return { status: 0, stdout: `${'c'.repeat(40)}\n` };
     if (args[0] === 'rev-list') return { status: 0, stdout: `${PROJECT}\n` };
     return inner.git(repoPath, args);
@@ -324,24 +329,22 @@ test('t776-base: realGit reports "never ran" rather than throwing when git is ab
   assert.equal(verifyBase({ git: realGit }, dir, OID_A), 'undeterminable');
 });
 
-test('t776-base: RYAN M4 — a merge that adds a root changes the identity, and the cache follows', () => {
-  // The object is immutable; the ANSWER is the lexicographic minimum of the roots reachable from
-  // HEAD, and merging an unrelated history adds a root. Ryan reproduced the identity moving
-  // against real git with no repointed path and no restart, while my path-keyed cache kept
-  // serving the old one. So HEAD is part of the key.
+test('t776-base: a merge that adds a root changes the identity, and the cache follows', () => {
+  // (path, HEAD) keying, still correct for a COMPLETE history: merging unrelated history adds a
+  // root and moves the lexicographic minimum, without repointing the path or restarting.
   RP.clearRootCommitCache();
   let head = 'a'.repeat(40);
   const deps = { git: (_p, args) =>
-    args[0] === 'rev-parse' ? { status: 0, stdout: `${head}\n` }
-      : args[0] === 'rev-list'
-        // before the merge only the greater root is reachable; after it, both are
-        ? { status: 0, stdout: head === 'a'.repeat(40) ? `${ROOT_A}\n` : `${ROOT_A}\n${ROOT_B}\n` }
-        : { status: 1, stdout: '' } };
+    args[0] === 'rev-parse' && args[1] === '--is-shallow-repository' ? { status: 0, stdout: 'false\n' }
+      : args[0] === 'rev-parse' ? { status: 0, stdout: `${head}\n` }
+        : args[0] === 'rev-list'
+          ? { status: 0, stdout: head === 'a'.repeat(40) ? `${ROOT_A}\n` : `${ROOT_A}\n${ROOT_B}\n` }
+          : { status: 1, stdout: '' } };
 
   assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: true, oid: ROOT_A }, 'before the merge');
-  head = 'b'.repeat(40); // HEAD advances onto the merge
+  head = 'b'.repeat(40);
   assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: true, oid: ROOT_B },
-    'after it the canonical identity legitimately changes — a path-keyed cache would miss this');
+    'after it the canonical identity legitimately changes');
 });
 
 test('t776-base: a repo whose HEAD cannot be read is undeterminable, not cached', () => {

@@ -80,10 +80,14 @@ function world(over = {}) {
   return {
     currentPeer: () => over.peer === null ? undefined : { orchestrationConsent: true, role: 'orchestrator', pubkey: 'k', addresses: [], ...(over.peer ?? {}) },
     readConfig: () => ({ teams, registeredRepos: ['/dev/munder'] }),
-    // git says: HEAD is known, the repo's root IS the project, the base is present and an ancestor
-    realGit: (_p, args) => args[0] === 'rev-parse' ? { status: 0, stdout: `${'c'.repeat(40)}\n` }
-      : args[0] === 'rev-list' ? { status: 0, stdout: `${PROJECT}\n` }
-        : { status: 0, stdout: '' },
+    // git says: the history is COMPLETE, HEAD is known, the repo's root IS the project, and the
+    // base is present and an ancestor. The shallow answer matters since R4 — a truncated history
+    // cannot know its own root, so it is undeterminable and the gate closes.
+    realGit: (_p, args) => args[0] === 'rev-parse' && args[1] === '--is-shallow-repository'
+      ? { status: 0, stdout: 'false\n' }
+      : args[0] === 'rev-parse' ? { status: 0, stdout: `${'c'.repeat(40)}\n` }
+        : args[0] === 'rev-list' ? { status: 0, stdout: `${PROJECT}\n` }
+          : { status: 0, stdout: '' },
     link: { ensureSelf: () => ({ role: 'normal', team_id: 'self' }),
       peerRoleAuthority: () => over.peerRoleAuthority ?? 'orchestrator' },
     hive: { appendLog: () => {} }
@@ -133,9 +137,11 @@ test('t776-M5: production refuses when the peer holds no live role grant (H2)', 
 
 test('t776-M5: production refuses when the base cannot be verified', () => {
   const w = world();
-  w.realGit = (_p, args) => args[0] === 'rev-parse' ? { status: 0, stdout: `${'c'.repeat(40)}\n` }
-    : args[0] === 'rev-list' ? { status: 0, stdout: `${PROJECT}\n` }
-      : { status: null, stdout: '' }; // git cannot answer about the base
+  w.realGit = (_p, args) => args[0] === 'rev-parse' && args[1] === '--is-shallow-repository'
+    ? { status: 0, stdout: 'false\n' }
+    : args[0] === 'rev-parse' ? { status: 0, stdout: `${'c'.repeat(40)}\n` }
+      : args[0] === 'rev-list' ? { status: 0, stdout: `${PROJECT}\n` }
+        : { status: null, stdout: '' }; // git cannot answer about the base
   const verdict = productionAuthorize(w)(taskRequest());
   assert.equal(verdict.allowed, false);
   assert.match(verdict.reason, /git/, 'and it says which of the several things went wrong');
@@ -373,24 +379,55 @@ test('t776-H3b: record() reports FALSE when the disk refused, and keeps nothing 
   assert.equal(store.get('c-1'), null, 'and memory does not claim what disk did not keep');
 });
 
-test('t776-M4: unshallowing with the SAME HEAD changes the identity, and the cache follows', () => {
-  // Ryan M4, round 2. (path, HEAD) was still not enough: `git fetch --unshallow` deepens a clone
-  // WITHOUT moving HEAD, and a shallow clone's "root" is merely the oldest commit it happens to
-  // hold. Same key, different answer — so shallowness is part of the key.
+test('t776-M4: a SHALLOW history is undeterminable — it cannot know its own root', () => {
+  // god's ruling, ending the back-and-forth. A truncated clone's oldest commit is a GRAFT
+  // BOUNDARY, not an origin, so it is not the project's identity at all. And the shallow boolean
+  // is not the boundary either: `git fetch --deepen 1` moves the root while HEAD and
+  // shallow=true both stay exactly where they were, which is what defeated my (path, HEAD,
+  // shallow) key. There is no key that makes this cacheable, so it fails closed instead.
   const RP = loadTs('src/main/teamlink/projectId.ts');
   RP.clearRootCommitCache();
-  const HEAD = 'c'.repeat(40), SHALLOW_ROOT = 'b'.repeat(40), REAL_ROOT = 'a'.repeat(40);
-  let shallow = true;
+  const HEAD = 'c'.repeat(40);
+  let depth = 1;
   const deps = { git: (_p, args) => {
-    if (args[0] === 'rev-parse' && args[1] === 'HEAD') return { status: 0, stdout: `${HEAD}\n` };
-    if (args[0] === 'rev-parse') return { status: 0, stdout: `${shallow ? 'true' : 'false'}\n` };
-    return { status: 0, stdout: `${shallow ? SHALLOW_ROOT : REAL_ROOT}\n` };
+    if (args[0] === 'rev-parse' && args[1] === '--is-shallow-repository') return { status: 0, stdout: 'true\n' };
+    if (args[0] === 'rev-parse') return { status: 0, stdout: `${HEAD}\n` };
+    // --deepen moves the visible root while HEAD and shallow-ness do not change at all.
+    return { status: 0, stdout: `${String(depth).repeat(40)}\n` };
   } };
 
-  assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: true, oid: SHALLOW_ROOT }, 'while truncated');
-  shallow = false; // git fetch --unshallow; HEAD has not moved
-  assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: true, oid: REAL_ROOT },
-    'the real root appears, and a HEAD-only key would still be serving the shallow one');
+  assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: false, reason: 'undeterminable' });
+  depth = 2; // git fetch --deepen 1
+  assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: false, reason: 'undeterminable' },
+    'still undeterminable — and never cached, so the deepened repo is not served a stale answer');
+});
+
+test('t776-M4: a git too old to answer --is-shallow-repository is also undeterminable', () => {
+  // Not knowing whether the history is complete is not knowing the root. Guessing "probably
+  // complete" here would be the same optimism the whole card has been removing.
+  const RP = loadTs('src/main/teamlink/projectId.ts');
+  RP.clearRootCommitCache();
+  const deps = { git: (_p, args) => {
+    if (args[0] === 'rev-parse' && args[1] === '--is-shallow-repository') return { status: 129, stdout: '' };
+    if (args[0] === 'rev-parse') return { status: 0, stdout: `${'c'.repeat(40)}\n` };
+    return { status: 0, stdout: `${'a'.repeat(40)}\n` };
+  } };
+  assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: false, reason: 'undeterminable' });
+});
+
+test('t776-M4 (control): a COMPLETE history still resolves, and still caches', () => {
+  const RP = loadTs('src/main/teamlink/projectId.ts');
+  RP.clearRootCommitCache();
+  let walks = 0;
+  const deps = { git: (_p, args) => {
+    if (args[0] === 'rev-parse' && args[1] === '--is-shallow-repository') return { status: 0, stdout: 'false\n' };
+    if (args[0] === 'rev-parse') return { status: 0, stdout: `${'c'.repeat(40)}\n` };
+    walks += 1;
+    return { status: 0, stdout: `${'a'.repeat(40)}\n` };
+  } };
+  assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: true, oid: 'a'.repeat(40) });
+  RP.rootCommitOf(deps, '/dev/x');
+  assert.equal(walks, 1, 'the history walk is still paid for only once');
 });
 
 test('t776-M6: a role grant that could not be RECORDED is not ISSUED', () => {
@@ -414,4 +451,114 @@ test('t776-M6: a role grant that could not be RECORDED is not ISSUED', () => {
   const request = { requester_team_id: 'req', approver_team_id: 'self', role: 'orchestrator' };
   assert.equal(build(false)(request), null, 'not recorded, so not issued');
   assert.ok(build(true)(request), 'and the control: a recorded grant IS issued');
+});
+
+/* ═════════════════════ R4 (Ryan): identity, and real recovery ═════════════════════ */
+
+test('t776-R4 H3a: the same payload under a DIFFERENT WORKFLOW is not the same work', () => {
+  // The workflow lives in provenance, not the payload, so a digest over the payload alone read two
+  // different pieces of work as one faithful duplicate.
+  assert.notEqual(payloadDigest({ a: 1 }, 'wf-1'), payloadDigest({ a: 1 }, 'wf-2'));
+  assert.equal(payloadDigest({ a: 1 }, 'wf-1'), payloadDigest({ a: 1 }, 'wf-1'));
+});
+
+test('t776-R4 H3a: an EDITED objective under the same correlation cannot pay the original debt', (t) => {
+  // The identity was checked and then the CURRENT envelope's facts were used anyway, so a replay
+  // could pay an existing debt with a changed card. The debt is paid from the FIRST record.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-ident-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const accepted = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const l = ledger();
+  let seen = 0;
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); accepted.markMaterialized(corr); return true; },
+    receiveTaskEnvelope: () => ({ decision: { outcome: seen++ === 0 ? 'accepted' : 'duplicate', frame: {} }, settlement: null })
+  });
+
+  assert.equal(onEnvelope(taskRequest()).kind, 'ack');
+  const edited = taskRequest();
+  edited.message_id = 'm-2';                                   // a NEW message id…
+  edited.payload.card.objective = 'do something else entirely'; // …with the objective changed
+  const out = onEnvelope(edited);
+
+  assert.equal(out.kind, 'bounce', 'same correlation, different work — not a duplicate');
+  assert.equal(l.cards.length, 1);
+  assert.match(l.cards[0].description, /Port the parser/, 'and the card still describes what was accepted');
+});
+
+test('t776-R4 H3b: a FAILED journal write is repaired by a later replay, not stranded forever', (t) => {
+  // The pipeline accepted durably; our journal write failed, so we bounced — and the sender's
+  // bounce is terminal. Every later replay was then refused as "never accepted", because the only
+  // place we looked was the journal that had failed. The pipeline's own accepted frame is the
+  // machine's real record; the journal beside it is an index.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-journal-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const real = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const l = ledger();
+  let journalWorks = false;
+  const accepted = {
+    get: (c) => real.get(c),
+    record: (c, e) => (journalWorks ? real.record(c, e) : false),
+    markMaterialized: (c) => real.markMaterialized(c),
+    owing: () => real.owing()
+  };
+  let seen = 0;
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); real.markMaterialized(corr); return true; },
+    // The pipeline ACCEPTED it and keeps the frame; the replay comes back as a duplicate WITH one.
+    receiveTaskEnvelope: () => ({ decision: { outcome: seen++ === 0 ? 'accepted' : 'duplicate', frame: { kind: 'untrusted-remote-content' } }, settlement: null })
+  });
+
+  assert.equal(onEnvelope(taskRequest()).kind, 'bounce', 'nothing was journalled, so nothing is claimed');
+  assert.equal(l.cards.length, 0);
+
+  journalWorks = true; // the disk heals
+  assert.equal(onEnvelope(taskRequest()).kind, 'ack', 'the replay repairs the journal instead of being refused');
+  assert.equal(l.cards.length, 1);
+});
+
+test('t776-R4 H3b: a duplicate the pipeline NEVER accepted is still refused', () => {
+  // The control that keeps H3a closed: recovery must not become a way in for a rejected replay.
+  // The difference is whether the PIPELINE holds an accepted frame, not whether we were asked twice.
+  const l = ledger();
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, materialize: () => true,
+    accepted: { get: () => null, record: () => true, markMaterialized: () => {}, owing: () => [] },
+    receiveTaskEnvelope: () => ({ decision: { outcome: 'duplicate' }, settlement: null }) // no frame
+  });
+  const out = onEnvelope(taskRequest());
+  assert.equal(out.kind, 'bounce');
+  assert.match(out.reason, /never accepted/);
+  assert.equal(l.cards.length, 0);
+});
+
+test('t776-R4: the PRODUCTION recovery loop pays a debt — a no-op payOwedCards fails this', (t) => {
+  // Ryan: replacing the real payOwedCards with a no-op left 19/19 green, because every test repaid
+  // the debt by hand and stubbed the materializer. A recovery loop has to be tested by RUNNING it.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-loop-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const store = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const l = ledger();
+
+  const facts = remoteTaskFactsFrom(taskRequest());
+  assert.ok(store.record('c-1', { originTeam: 'team-alpha', digest: 'd', ceiling: null,
+    acceptedAt: 1, materialized: false, facts }));
+
+  // The real function, lifted from index.ts, with only its collaborators stubbed.
+  const js = ts.transpileModule(`(function () { ${extract(SOURCE, 'function payOwedCards(')}\n return payOwedCards; })()`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None } }).outputText;
+  const paid = [];
+  const payOwedCards = new Function('teamAccepted', 'hive', 'materializeOwedCard', `return ${js};`)(
+    store, { enabled: () => true, appendLog: () => {} },
+    (corr, origin, f) => { paid.push({ corr, origin, f }); store.markMaterialized(corr); return true; });
+
+  payOwedCards();
+  assert.equal(paid.length, 1, 'the loop actually paid the debt');
+  assert.equal(paid[0].corr, 'c-1');
+  assert.equal(store.owing().length, 0, 'and the debt is settled');
+
+  payOwedCards();
+  assert.equal(paid.length, 1, 'and a second run pays nothing, because nothing is owed');
 });

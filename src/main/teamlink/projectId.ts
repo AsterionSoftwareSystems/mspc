@@ -64,7 +64,7 @@ const cache = new Map<string, RootCommit>();
  * So shallowness joins the key. It is one more constant-time lookup, and getting this wrong means
  * serving a project identity that no longer matches what the peer computes.
  */
-function repoKeyParts(deps: BaseVerifyDeps, repoPath: string): string | null {
+function repoKeyParts(deps: BaseVerifyDeps, repoPath: string): { oid: string; truncated: boolean } | null {
   let head: GitRun, shallow: GitRun;
   try {
     head = deps.git(repoPath, ['rev-parse', 'HEAD']);
@@ -73,10 +73,10 @@ function repoKeyParts(deps: BaseVerifyDeps, repoPath: string): string | null {
   if (head.status !== 0) return null;
   const oid = head.stdout.trim().toLowerCase();
   if (!OID_LINE.test(oid)) return null;
-  // An older git without --is-shallow-repository answers non-zero; treat the unknown as its own
-  // key rather than guessing, so it simply does not share a cache entry with a known state.
-  const truncated = shallow.status === 0 ? shallow.stdout.trim() : 'unknown';
-  return `${oid}\n${truncated}`;
+  // An older git without --is-shallow-repository answers non-zero; unknown is treated exactly like
+  // truncated, because not knowing whether the history is complete is not knowing the root.
+  const truncated = shallow.status !== 0 || shallow.stdout.trim() !== 'false';
+  return { oid, truncated };
 }
 
 /** Exposed for tests: a cache that survived a test would make the next one lie. */
@@ -87,7 +87,13 @@ export function rootCommitOf(deps: BaseVerifyDeps, repoPath: string): RootCommit
   // to report but "we could not find out".
   const parts = repoKeyParts(deps, repoPath);
   if (!parts) return { ok: false, reason: 'undeterminable' };
-  const key = `${repoPath}\n${parts}`;
+  // god's ruling (2026-09-23), ending the back-and-forth: A SHALLOW HISTORY IS UNDETERMINABLE.
+  // A truncated clone does not know its real root — its oldest commit is a graft boundary, not an
+  // origin — and the shallow BOOLEAN is not that boundary either: `--deepen 1` moves the root
+  // while HEAD and shallow=true both stay put. There is no key that makes this cacheable, so it
+  // is not cached and it fails closed.
+  if (parts.truncated) return { ok: false, reason: 'undeterminable' };
+  const key = `${repoPath}\n${parts.oid}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
