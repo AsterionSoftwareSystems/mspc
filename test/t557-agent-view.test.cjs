@@ -43,6 +43,10 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // t-590 S12: the keys S12 introduced in the panel, mapped to the literals the pre-S12 source rendered, so the Office
 // hash below keeps its old pin. The S12 control turns the map off: a plain key echo does not reproduce it.
 const OLD_WORDS = {
+  // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
+  // panel is ONE edit there instead of eighteen here (and t805-panel-stub-coverage catches it
+  // the moment it is added). Spread FIRST: every entry below still overrides it.
+  ...require('./commandCenterPanelStubs.cjs').PANEL_STUBS,
   'agentDetail.editTip': (o) => `Edit ${o.name}: their name and face, which engine they run on, and the briefing that tells them what they are for.`,
   'agentDetail.editAria': () => 'Edit this agent',
   'agentDetail.edit': () => 'edit',

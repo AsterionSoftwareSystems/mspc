@@ -46,6 +46,10 @@ global.document = { addEventListener() {}, removeEventListener() {}, visibilityS
 let SKIN = 'office';
 let HISTORY = false; // t-574b: the store's triggerHistoryVisible, true for historial's render only
 const STATE = {
+  // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
+  // panel is ONE edit there instead of eighteen here (and t805-panel-stub-coverage catches it
+  // the moment it is added). Spread FIRST: every entry below still overrides it.
+  ...require('./commandCenterPanelStubs.cjs').PANEL_STUBS,
   agents: [], restorableAgents: [], archivedAgents: [], selectedId: 'god',
   triggerHistoryVisibleIds: [], setIdeOpen: () => {}, updateAgent: () => {}, pushFeed: () => {},
   ccTabRequest: null, requestCommandCenterTab: () => {}, webhookTriggers: [],

@@ -81,6 +81,10 @@ useStore.getState = () => STATE;
 
 const PLAIN_TELEMETRY = { breakers: {}, samples: {}, spark: {}, rate: {}, lastTool: {} };
 const RICH_TELEMETRY = {
+  // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
+  // panel is ONE edit there instead of eighteen here (and t805-panel-stub-coverage catches it
+  // the moment it is added). Spread FIRST: every entry below still overrides it.
+  ...require('./commandCenterPanelStubs.cjs').PANEL_STUBS,
   breakers: { w2: { armed: true, reason: 'looping on the same tool' } },
   samples: { w1: { input: 120000, output: 30000, cacheRead: 50000, cacheCreation: 0 }, w2: { input: 900000, output: 10000, cacheRead: 0, cacheCreation: 0 } },
   spark: { w1: [0, 2, 5, 3] }, rate: { w1: 1500 }, lastTool: { w1: 'Bash' }

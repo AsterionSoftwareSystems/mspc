@@ -49,6 +49,10 @@ const passthrough = (tag) => (props) =>
 const nothing = () => null;
 
 const STUBS = {
+  // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
+  // panel is ONE edit there instead of eighteen here (and t805-panel-stub-coverage catches it
+  // the moment it is added). Spread FIRST: every entry below still overrides it.
+  ...require('./commandCenterPanelStubs.cjs').PANEL_STUBS,
   'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
   '@/i18n/useDirection': { useRtl: () => false },
   '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
@@ -152,9 +156,12 @@ function loadTsx(relativePath) {
   });
   const mod = { exports: {} };
   const localRequire = (request) => {
-    if (STUBS[request]) return STUBS[request];
-    // BlockedBanner is the thing under test, so it is loaded for real.
+    // BlockedBanner is the thing under test, so it is loaded for real — and this check comes FIRST
+    // on purpose (t-805). The shared stub table covers every module the panel imports, this one
+    // included, so consulting the table first would hand this file an inert `() => null` in place
+    // of the component it exists to measure: every assertion below would go green against nothing.
     if (request === './BlockedBanner') return loadTsx('src/renderer/src/components/BlockedBanner.tsx');
+    if (STUBS[request]) return STUBS[request];
     return require(request);
   };
   new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, localRequire);

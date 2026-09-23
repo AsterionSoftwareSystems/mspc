@@ -136,6 +136,10 @@ let SKIN = 'professional';
 const nothing = () => null;
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, title: p.title }, p.children ?? p.label ?? null);
 const STUBS = {
+  // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
+  // panel is ONE edit there instead of eighteen here (and t805-panel-stub-coverage catches it
+  // the moment it is added). Spread FIRST: every entry below still overrides it.
+  ...require('./commandCenterPanelStubs.cjs').PANEL_STUBS,
   react: REACT,
   'react-i18next': { useTranslation: () => ({ t: (k) => k }) },
   'react-dom': { createPortal: () => null },

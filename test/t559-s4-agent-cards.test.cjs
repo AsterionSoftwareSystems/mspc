@@ -83,6 +83,10 @@ const JIM = { id: 'w1', name: 'Jim', character: 'jim', accent: 'sky', descriptio
 const PAM = { id: 'w2', name: 'Pam', character: 'pam', accent: 'mint', description: 'designer', cwd: '/w/b', status: 'working', ptyId: 'p2' };
 const calls = [];
 const STATE = {
+  // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
+  // panel is ONE edit there instead of eighteen here (and t805-panel-stub-coverage catches it
+  // the moment it is added). Spread FIRST: every entry below still overrides it.
+  ...require('./commandCenterPanelStubs.cjs').PANEL_STUBS,
   agents: [GOD, JIM, PAM], archivedAgents: [], toolCounts: { w1: 7, god: 3 }, updateAgent() {},
   select: (id) => calls.push(['select', id]), setFullscreen: (id) => calls.push(['setFullscreen', id]),
   openAgentFromAgentsPage: (id) => calls.push(['openAgentFromAgentsPage', id])

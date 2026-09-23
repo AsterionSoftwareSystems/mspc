@@ -7,6 +7,9 @@ const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
 const loadTs = require('./load-ts.cjs');
+const { teamModuleVarNames } = require('./indexTeamModuleVars.cjs');
+/** Every derived handle as a null-valued context seed (t-805). */
+const teamModuleVarSeed = () => Object.fromEntries(teamModuleVarNames().map((n) => [n, null]));
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -29,15 +32,13 @@ function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
   const node = ast.statements.find((entry) => ts.isFunctionDeclaration(entry) && entry.name?.text === 'teamsSnapshot');
   assert.ok(node);
   const context = vm.createContext({
+    // t-805: every module-level Teams handle index.ts declares, seeded to null and DERIVED from the
+    // source. The hand-written list this replaces fell behind the layer three times, and the
+    // ReferenceError only ever surfaced in a gate's full suite. Null is "nothing went wrong", which
+    // is the state every assertion in this file is about — the dedupe, not the failure line. The
+    // entries after it still say what this file actually cares about.
+    ...teamModuleVarSeed(),
     readConfig: () => ({ teams: { autoRoute: false } }),
-    // t-772: teamsSnapshot now rides the layer's last stop/start failure so the operator is told
-    // when the switch is off and something underneath did not obey. Null is "nothing went wrong",
-    // which is the state every assertion in this file is about — the dedupe, not the failure line.
-    teamsStopFailure: null,
-    teamsStartFailure: null,
-    teamStatus: null,
-    teamOffload: null,
-    teamConvergence: null,
     teamPairing: pairing,
     teamLink: {
       ensureSelf: () => ({ team_id: 'self', fingerprint: 'self-fp', host_name: 'fixture' }),

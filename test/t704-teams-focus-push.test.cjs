@@ -11,11 +11,20 @@ const loadTs = require('./load-ts.cjs');
 const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const { registerTeamRoutingExtension } = loadTs('src/main/teamlink/routing.ts');
+const { teamModuleVarPrelude } = require('./indexTeamModuleVars.cjs');
 // t-772: the teardown became a guarded, retrying object instead of a straight line of calls,
 // so the slice of index.ts this harness evaluates now reaches for `teamTeardown` and
 // `teardownFailureSummary`. The REAL ones from the module that owns them — a stub here would
 // quietly turn 'every closer ran' into 'nothing ran', which is what this test is about.
 const { LayerTeardown, teardownFailureSummary } = loadTs('src/main/teamlink/layer.ts');
+// t-805 rebase onto 302ebae9c: startTeamLink now calls sessionForTransportRestart, a top-level
+// IMPORT rather than a module handle — so the derived prelude cannot supply it (deriving `let
+// sessionForTransportRestart = null` would turn a call into 'not a function'). The REAL one, for
+// the same reason as the teardown above: it decides whether a restart keeps the pairing session.
+const { sessionForTransportRestart } = loadTs('src/main/teamlink/pairing.ts');
+// Same class: startTeamLink announces this capability on the gateway, so the slice reads the
+// REAL constant — a fixture string here would let a rename drift past this harness unnoticed.
+const { STATUS_FEATURE } = loadTs('src/main/teamlink/status.ts');
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.CommonJS,
@@ -36,7 +45,6 @@ test('t704: start and stop push their completed Teams snapshots', () => {
   const self = { team_id: 'self', fingerprint: 'fp', codename: 'Self', host_name: 'fixture' };
   const context = vm.createContext({
     TEAM_DEFAULT_PORT: 53318,
-    STATUS_FEATURE: 'agent-capabilities-v1',
     TeamLink: class {
       ensureSelf() { return self; }
       // t-772 R2: startTeamLink now refuses to build any transport until the identity it is about
@@ -48,7 +56,6 @@ test('t704: start and stop push their completed Teams snapshots', () => {
       listPeers() { return {}; }
     },
     PairingState: class { listCandidates() { return []; } listPending() { return []; } },
-    sessionForTransportRestart: (pairing, enabled) => enabled ? pairing?.snapshotSession?.() : undefined,
     TeamStatusStore: class { view() { return undefined; } },
     Discovery: class { start() {} stop() {} },
     startPairingServer: () => ({ close() {} }),
@@ -58,6 +65,8 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     process: { platform: 'linux' },
     readConfig: () => ({ teams: { autoRoute: false } }),
     registerTeamRoutingExtension,
+    sessionForTransportRestart,
+    STATUS_FEATURE,
     teamTeardown: new LayerTeardown(),
     teardownFailureSummary,
     hive: { root: () => '', appendLog() {}, setRouteExtension() {} },
@@ -68,14 +77,13 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     }}]
   });
 
+  // t-805: DERIVED from index.ts, not hand-written. The list this replaces fell behind the layer
+  // three times (teamsStopFailure, teamTeardown, teamReviewDesk), and each time the ReferenceError
+  // surfaced only in a gate's full suite — this file is in nobody's focused set.
+  // `teamTeardown` is skipped because the context below injects the REAL LayerTeardown.
   vm.runInContext(transpile(
-    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null, teamStatus=null, teamStatusTimer=null, teamDelivery=null, teamWorkflows=null, teamPipeline=null; let currentTeamPort=53318, teamLinkGeneration=0;\n'
-    // t-772: the layer grew these, and startTeamLink/stopTeamLink/teamsSnapshot all touch them.
-    + 'let teamOffload=null, teamConvergence=null, teamTransfers=null, teamQuarantine=null;\n'
-    + 'let teamsStopFailure=null, teamsStartFailure=null;\n'
-    // t-800a: the local C7 review desk is a module-level handle like the rest, and stopTeamLink
-    // clears it, so the slice this harness evaluates reads it on every teardown.
-    + 'let teamReviewDesk=null;\n' + bodies
+    teamModuleVarPrelude({ values: { currentTeamPort: '53318', teamLinkGeneration: '0' }, skip: ['teamTeardown'] })
+    + bodies
   ), context);
 
   vm.runInContext('startTeamLink({enabled:true, discovery:false})', context);

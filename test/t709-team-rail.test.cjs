@@ -64,6 +64,10 @@ const GOD = { id: 'god', name: 'Michael', isGod: true, character: 'michael', acc
 const W1 = { id: 'w1', name: 'Stanley', isGod: false, character: 'stanley', accent: 'sky', cwd: '/w/docs', status: 'idle', ptyId: 'p1' };
 const OPENED = [];
 const STATE = {
+  // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
+  // panel is ONE edit there instead of eighteen here (and t805-panel-stub-coverage catches it
+  // the moment it is added). Spread FIRST: every entry below still overrides it.
+  ...require('./commandCenterPanelStubs.cjs').PANEL_STUBS,
   agents: [GOD, W1], restorableAgents: [], fullscreenAgentId: 'w1', addAgentOpen: false,
   messageQueues: { w1: [] }, drafts: {}, freeflowEnabled: true, hasGroqKey: true,
   setFullscreen() {}, select() {}, setAddAgentOpen() {}, openGodTab(tab) { OPENED.push(tab); }, setAgentNote() {}, updateAgent() {},
