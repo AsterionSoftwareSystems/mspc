@@ -163,8 +163,25 @@ test('C9: production lifecycle actively registers route/delivery, receives respo
   assert.match(gateway, /signEnvelopeReply[\s\S]*?envelopeReplyCanonical[\s\S]*?verifyCanonical\(peerPublicKey/,
     'an unsigned matching id/seq cannot terminate durable delivery');
   assert.match(source, /delivery\.setStopped\(false\)/, 'ON explicitly restarts a store durably stopped by OFF');
-  assert.match(source, /inboundTaskAllowed\(\{ remoteTaskIn: cfg\?\.remoteTaskIn === true,[\s\S]*?baseKnown: false, baseCompatible: false, budgetAllowed: inboundTaskBudgetAllowed\(envelope\) \}\)/,
-    'production inbound stays dark until real repository/base authority is wired and reviewed');
+  // t-776 REPLACED this assertion, deliberately, and it is the most important control on the card.
+  // It used to pin `baseKnown: false, baseCompatible: false` as LITERALS — the C10 inbound-dark
+  // posture — with the note "until real repository/base authority is wired and reviewed". t-776 is
+  // that wiring (design approved by god before any code), so the literal is gone.
+  //
+  // What replaces it must hold the same guarantee for the new shape, so the posture cannot quietly
+  // become "inbound is on": the two facts must come from the REAL verifier, and must never be
+  // hardcoded true. Inbound is now dark because the OPERATOR's switches are off by default —
+  // enabled + peerComm + remoteTaskIn + per-peer consent + the role pairing — not because of a
+  // constant. t776-base-verify.test.cjs holds that operator posture directly against the predicate.
+  assert.match(source, /inboundTaskAllowed\(\{ remoteTaskIn: cfg\?\.remoteTaskIn === true,[\s\S]*?baseKnown: base\.baseKnown, baseCompatible: base\.baseCompatible, budgetAllowed: inboundTaskBudgetAllowed\(envelope\) \}\)/,
+    'inbound base facts must come from the real verifier, never from a literal');
+  // The whole ternary, so the branches cannot be swapped: a task_request goes through the REAL
+  // git-backed verifier, and the only path with hardcoded-true facts is the one for envelopes that
+  // carry no base at all (a task_response). An earlier version of this assertion just forbade
+  // `baseKnown: true` anywhere and fired on that legitimate else-branch — the guard has to name
+  // WHICH branch, or it bans the correct code along with the wrong code.
+  assert.match(source, /const base = envelope\.type === 'task_request'\s*\?\s*baseFactsFor\(\{ git: realGit \}[\s\S]*?:\s*\{ baseKnown: true, baseCompatible: true, refusal: null \};/,
+    'a task_request is verified for real; only a non-task envelope skips the base check');
   assert.match(source, /outboundTaskAllowed\(\{ stopped: cfg\.emergencyStop === true,[\s\S]*?selfRole: link\.ensureSelf\(\)\.role/);
   assert.match(source, /p\.orchestrationConsent === true/);
   assert.match(source, /measurable: \(\) => \(\{ tokens: false, usd: false \}\)/, 'production fails closed until an actual per-task meter exists');

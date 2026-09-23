@@ -62,6 +62,7 @@ import { TeamConvergenceStore, joinConvergence, locallyImportedArtifacts, type C
 import { ArtifactTransferStore } from './teamlink/transfer';
 import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
+import { baseFactsFor, realGit } from './teamlink/baseVerify';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -5108,12 +5109,27 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     const pipeline = new TeamInboundPipeline(statusRoot, delivery, {
       authorize: (envelope) => {
         const peer = currentPeer(envelope.origin_team), cfg = readConfig().teams;
+        // t-776: baseKnown/baseCompatible were the literals `false`, which made this predicate
+        // unable to return true for ANY task_request — the inbound-dark posture C10 pinned. They
+        // are now computed against the real repository. Every other gate is untouched: turning
+        // inbound on still needs enabled + peerComm + remoteTaskIn + per-peer consent + the role
+        // pairing + a budget that fits. This adds a NINTH condition, it does not relax eight.
+        const base = envelope.type === 'task_request'
+          ? baseFactsFor({ git: realGit }, { projectId: String(envelope.payload.project_id ?? ''),
+              baseCommit: String(envelope.payload.base_commit ?? ''), registeredRepos: readConfig().registeredRepos ?? [] })
+          : { baseKnown: true, baseCompatible: true, refusal: null };
         const taskAllowed = envelope.type !== 'task_request' || inboundTaskAllowed({ remoteTaskIn: cfg?.remoteTaskIn === true,
           stopped: cfg?.emergencyStop === true, peerConsent: peer?.orchestrationConsent === true,
           peerRole: peer?.role ?? 'normal', selfRole: link.ensureSelf().role,
-          baseKnown: false, baseCompatible: false, budgetAllowed: inboundTaskBudgetAllowed(envelope) });
-        return peer && cfg?.peerComm === true && taskAllowed
-          ? { allowed: true } : { allowed: false, reason: 'peer communication is not authorized', action: 'reject' };
+          baseKnown: base.baseKnown, baseCompatible: base.baseCompatible, budgetAllowed: inboundTaskBudgetAllowed(envelope) });
+        if (peer && cfg?.peerComm === true && taskAllowed) return { allowed: true };
+        // A gate that refuses for a reason nobody can read is how an operator concludes the
+        // feature is simply broken. Say which of the several different things went wrong.
+        const reason = !peer || cfg?.peerComm !== true ? 'peer communication is not authorized'
+          : base.refusal ?? 'peer communication is not authorized';
+        if (base.refusal) hive.appendLog({ kind: 'team-task-base-refused', team_id: envelope.origin_team,
+          project: String(envelope.payload.project_id ?? ''), reason: base.refusal });
+        return { allowed: false, reason, action: 'reject' };
       },
       policy: (envelope) => envelope.destination_team === self.team_id && readConfig().teams?.emergencyStop !== true
         ? { allowed: true } : { allowed: false, reason: 'destination or emergency-stop policy refused', action: 'reject' },
