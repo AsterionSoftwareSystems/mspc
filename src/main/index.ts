@@ -75,6 +75,8 @@ import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/
 import { usageTokens } from '../shared/usageTokens';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
+import { describeOffload, offloadFactsFor, teamTaskBody, type OffloadRequest } from './teamlink/offloadRequest';
+import type { ClassifierFacts } from './teamlink/offload';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
@@ -5698,6 +5700,40 @@ ipcMain.handle('teams:sendArtifact', async (event, arg: unknown) => {
   }
 });
 
+/**
+ * t-798 — the outbound entry point. Until this handler existed, `propose()` had no caller outside
+ * tests, so no proposal was ever created and `beforeQueue` above could only ever return null:
+ * outbound was dark because nothing knocked, not because a gate refused.
+ *
+ * This handler DECIDES NOTHING about authority. It mints (`describeOffload`) and proposes; consent,
+ * role, emergency stop, budget and the digest binding are all still enforced where they already
+ * were — at approval, at `beforeDispatch`, and in the route seam.
+ *
+ * ONE FACT IS NOT THE RENDERER'S TO ASSERT: `has_human_qa`. A card waiting on the human must never
+ * be shipped to another machine, and the floor already KNOWS which cards those are. Taking that
+ * bit from the renderer would make an offload's safety depend on a UI that could simply be wrong;
+ * it is read from the ledger here and OR-ed in, so a renderer that says `false` cannot win.
+ */
+ipcMain.handle('teams:proposeOffload', (_evt, arg: unknown) => {
+  if (!teamOffload) return { ok: false, error: 'teams layer is not running' };
+  if (!arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
+  const value = arg as Partial<OffloadRequest> & { facts?: Partial<ClassifierFacts> };
+  const ledger = hive.tasks() as { tasks?: Array<{ id?: unknown; humanQA?: unknown }> } | null;
+  const card = ledger?.tasks?.find((t) => t?.id === value.card_id) ?? null;
+  const facts = offloadFactsFor(value.facts, card);
+  const described = describeOffload({ git: realGit }, value as OffloadRequest, facts, readConfig().registeredRepos ?? []);
+  if (!described.ok) return { ok: false, error: described.reason };
+  try {
+    const proposal = teamOffload.propose(described.proposal_id, described.fields, 'manual',
+      `offload of ${described.fields.card_id} to ${described.fields.destination_team_id}`, { ok: true });
+    hive.appendLog({ kind: 'team-offload-proposed', team_id: described.fields.destination_team_id,
+      card_id: described.fields.card_id, project: described.fields.project_id, proposal_id: proposal.proposal_id,
+      revision: proposal.revision });
+    broadcastTeamsChanged();
+    return { ok: true, proposal_id: proposal.proposal_id, revision: proposal.revision, digest: proposal.digest };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+
 // C10 operator decisions bind the exact revision+digest shown in Inbox. No renderer boolean can
 // approve a changed proposal, and rejection/cancellation leave the local card untouched.
 ipcMain.handle('teams:offloadDecision', (_evt, arg: unknown) => {
@@ -5706,7 +5742,17 @@ ipcMain.handle('teams:offloadDecision', (_evt, arg: unknown) => {
   if ((value.action !== 'approve' && value.action !== 'reject' && value.action !== 'cancel')
     || typeof value.proposal_id !== 'string' || !Number.isSafeInteger(value.revision) || typeof value.digest !== 'string') return { ok: false, error: 'invalid request' };
   try {
-    if (value.action === 'approve') teamOffload.approve(value.proposal_id, value.revision as number, value.digest);
+    if (value.action === 'approve') {
+      const approved = teamOffload.approve(value.proposal_id, value.revision as number, value.digest);
+      // t-798: approving used to flip a state and stop there — nothing ever built the `team_task`
+      // hive message the route seam parses, so an approved proposal sat approved forever. The body
+      // is built from the SAME fields the digest was taken over, and the message is addressed to
+      // the reserved `michael@<team>` namespace, which is the ONE core touch point for remote
+      // routing (hive.ts). Every outbound gate still runs inside that seam: this only knocks.
+      hive.send({ to: `michael@${approved.destination_team_id}`, act: 'request',
+        subject: `Offload ${approved.card_id}`, body: teamTaskBody(approved, approved.proposal_id),
+        requires_reply: true }, 'teams');
+    }
     else if (value.action === 'reject') teamOffload.reject(value.proposal_id, value.revision as number, value.digest);
     else teamOffload.requestCancel(value.proposal_id, value.revision as number, value.digest);
     broadcastTeamsChanged(); return { ok: true };

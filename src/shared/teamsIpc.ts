@@ -131,6 +131,37 @@ export interface TeamOffloadProposalView {
 
 export interface TeamOffloadDecision { proposal_id: string; revision: number; digest: string }
 
+/**
+ * t-798 — what the operator fills in to offload a card. The card itself carries a title and
+ * notes and nothing else; tools, boundaries, criteria and evidence are the operator's words,
+ * deliberately not invented from the card (an invented description classifies as self-contained
+ * and sends a machine off to do something nobody specified).
+ */
+export interface TeamOffloadDescription {
+  objective: string; output: string; tools: string[]; boundaries: string[];
+  acceptance_criteria: string[]; expected_evidence: string[];
+}
+
+/**
+ * `has_human_qa` is sent for completeness but is NOT trusted: main OR-s it with the ledger's own
+ * answer, so a card with an unanswered human ask cannot be offloaded by a renderer that says false.
+ */
+export interface TeamOffloadFacts {
+  has_credentials: boolean; has_human_qa: boolean; requires_local_paths: boolean;
+  is_release_cut: boolean; result_verifiable: boolean;
+}
+
+export interface TeamOffloadRequest {
+  card_id: string; destination_team_id: string; repo_path: string;
+  description: TeamOffloadDescription; required_capabilities: string[];
+  remote_budget_ceiling: { tokens: number; usd: number; wall_ms: number };
+  deadline_ms: number; facts: TeamOffloadFacts;
+}
+
+export type TeamOffloadProposeResult =
+  | { ok: true; proposal_id: string; revision: number; digest: string }
+  | { ok: false; error: string };
+
 export interface TeamPeerControls {
   team_id: string;
   orchestrationConsent: boolean;

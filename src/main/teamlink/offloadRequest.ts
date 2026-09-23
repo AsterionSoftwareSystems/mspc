@@ -1,0 +1,234 @@
+/**
+ * t-798 — the OUTBOUND entry point: how a local kanban card becomes an offload proposal.
+ *
+ * Jim's DoD audit (t-795, rev 3) put it plainly: on `ae72e9d` a task cannot LEAVE. Everything
+ * downstream of this file exists and is tested — `classifyOffload`, `TeamOffloadStore.propose`,
+ * the Inbox rows with Approve/Reject/Cancel, the digest-bound route seam, the signed wire — but
+ * `propose()` has no caller outside tests. No proposal is ever created, so `beforeQueue`
+ * (index.ts) looks one up by `correlation_id`, finds nothing, and returns null. Outbound is dark
+ * not because a gate refuses it, but because nothing ever knocks.
+ *
+ * This module is the knock, and only the knock. It decides NOTHING about authority: it does not
+ * consult consent, roles, emergency stop or budget windows — those gates already exist and stay
+ * exactly where they are. What it owns is the one thing that had no owner: turning "this card,
+ * to that machine" into the `OffloadProposalFields` the store will accept, or saying precisely
+ * why it cannot.
+ *
+ * THREE DESIGN POINTS WORTH THE WORDS:
+ *
+ * 1. A FAILURE IS A VALUE, NEVER AN EXCEPTION (the house rule from `persistThenApply`, and
+ *    `baseVerify`'s three-state rule one layer up). An operator who picked a card and a machine
+ *    and got nothing back concludes the feature is broken. Every refusal here names itself, and
+ *    the ones that come from `classifyOffload` are passed through under their own names rather
+ *    than flattened into "invalid".
+ *
+ * 2. `project_id` IS MINTED, NOT INVENTED. god's contract (2026-09-23): it is the OID of the
+ *    repository's ROOT COMMIT, identical in every clone regardless of local path or remote URL.
+ *    B resolves it back to one of ITS registered clones. So this file mints with the SAME shared
+ *    helper B verifies with (`projectId.ts`, t-776) — a second implementation here would be a
+ *    second contract, and the failure would only ever show on two real machines.
+ *
+ * 3. THE REPOSITORY MUST BE REGISTERED. god's bar on the inbound side ("a guessed path in an
+ *    envelope is not a repository") is worth just as much going out: a card offloaded from a repo
+ *    the operator never registered mints a `project_id` that B has no way to resolve, and the
+ *    failure surfaces on the far machine as `absent` — the hardest place to diagnose it. Refuse
+ *    here, where the operator is standing.
+ *
+ * WHAT IS DELIBERATELY NOT HERE: the description itself. A kanban card carries a title and notes;
+ * it does not carry tools, boundaries, acceptance criteria or expected evidence, and INVENTING
+ * them is the one thing that would make this dangerous — a vacuous proposal that classifies as
+ * self-contained and sends a machine off to do something nobody specified. The operator supplies
+ * them, and an empty one is refused by `classifyOffload` under its own reason.
+ */
+import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import type { BaseVerifyDeps } from './baseVerify';
+import { OID } from './baseVerify';
+import { rootCommitOf } from './projectId';
+import { classifyOffload, type ClassifierFacts, type ClassifyResult, type OffloadProposalFields } from './offload';
+import type { WorkSpend } from './workflow';
+
+/** What the operator fills in. The card supplies none of this, which is the point. */
+export interface OffloadDescription {
+  objective: string;
+  output: string;
+  tools: string[];
+  boundaries: string[];
+  acceptance_criteria: string[];
+  expected_evidence: string[];
+}
+
+export interface OffloadRequest {
+  /** The local kanban card being offloaded. */
+  card_id: string;
+  /** The paired peer's team id, as the operator picked it. */
+  destination_team_id: string;
+  /** The repository the work is against. Must be one of `registeredRepos`. */
+  repo_path: string;
+  description: OffloadDescription;
+  required_capabilities: string[];
+  remote_budget_ceiling: WorkSpend;
+  deadline_ms: number;
+}
+
+export type OffloadRequestRefusal =
+  /** The request itself is malformed — a missing card id, peer, or budget. */
+  | 'invalid-request'
+  /** The repo is not in `registeredRepos`. B could never resolve what we would mint. */
+  | 'repo-not-registered'
+  /** git could not name the root commit: no repo, no git, no permission. Never "no project". */
+  | 'project-undeterminable'
+  /** git could not name HEAD. Same three-state rule: not "no base". */
+  | 'base-undeterminable'
+  /** `classifyOffload` refused, under its own name. */
+  | ClassifyRefusal;
+
+type ClassifyRefusal = Extract<ClassifyResult, { ok: false }>['reason'];
+
+export type OffloadRequestResult =
+  | { ok: true; proposal_id: string; workflow_id: string; fields: OffloadProposalFields }
+  | { ok: false; reason: OffloadRequestRefusal };
+
+const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+const list = (v: unknown): v is string[] => Array.isArray(v) && v.every(text);
+const amount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+/**
+ * One workflow per card: the budget account a card's remote attempts are charged to. Stable, so
+ * a second attempt on the same card is accounted against the same ceiling rather than a fresh one.
+ */
+export function workflowIdForCard(cardId: string): string {
+  return `offload:${cardId}`;
+}
+
+/**
+ * Stable per (card, peer): re-proposing the same card to the same machine is a REVISION of the
+ * same proposal, not a second one. That is what makes C10's digest binding do its job — an
+ * approval the operator gave to the previous wording cannot carry over to new wording, because
+ * the revision moves and the digest with it. A random id would instead leave the old approved
+ * proposal sitting there, dispatchable.
+ *
+ * It doubles as the `correlation_id`: the route seam looks the proposal up by exactly that.
+ */
+export function proposalIdFor(cardId: string, destinationTeamId: string): string {
+  return createHash('sha256').update(`${workflowIdForCard(cardId)}\u0000${cardId}\u0000${destinationTeamId}`).digest('hex').slice(0, 32);
+}
+
+function registered(repoPath: string, registeredRepos: readonly string[]): boolean {
+  const wanted = resolve(repoPath);
+  return registeredRepos.some((candidate) => text(candidate) && resolve(candidate) === wanted);
+}
+
+/** `git rev-parse HEAD`, under the three-state rule: an unanswerable git is not an absent base. */
+function headCommit(deps: BaseVerifyDeps, repoPath: string): string | null {
+  let run;
+  try { run = deps.git(repoPath, ['rev-parse', 'HEAD']); } catch { return null; }
+  if (run.status !== 0) return null;
+  const oid = run.stdout.trim();
+  return OID.test(oid) ? oid.toLowerCase() : null;
+}
+
+/**
+ * The classifier facts, with the ONE bit the renderer does not get to assert.
+ *
+ * A card waiting on the human must never be shipped to another machine, and the floor already
+ * KNOWS which cards those are — an entry in `humanQA` with no `a` is an open ask. Taking that bit
+ * from the renderer would make an offload's safety depend on a UI that could simply be wrong, or
+ * be stale by a beat. So the ledger's answer is OR-ed in: the renderer can only ever make this
+ * STRICTER, never looser. Every other fact is the operator's to assert, because only they know
+ * whether the work needs credentials or a local path.
+ */
+export function offloadFactsFor(given: Partial<ClassifierFacts> | null | undefined,
+  card: { humanQA?: unknown } | null | undefined): ClassifierFacts {
+  const asks = Array.isArray(card?.humanQA) ? card.humanQA as Array<unknown> : [];
+  const awaitsHuman = asks.some((entry) => !!entry && typeof entry === 'object' && !('a' in (entry as object)));
+  return {
+    has_credentials: given?.has_credentials === true,
+    has_human_qa: given?.has_human_qa === true || awaitsHuman,
+    requires_local_paths: given?.requires_local_paths === true,
+    is_release_cut: given?.is_release_cut === true,
+    result_verifiable: given?.result_verifiable === true
+  };
+}
+
+/**
+ * Turn an operator's request into the fields `TeamOffloadStore.propose` accepts, or name the
+ * refusal. Pure with respect to the store: it proposes nothing and writes nothing.
+ */
+export function describeOffload(
+  deps: BaseVerifyDeps,
+  request: OffloadRequest,
+  facts: ClassifierFacts,
+  registeredRepos: readonly string[]
+): OffloadRequestResult {
+  const d = request?.description;
+  if (!request || !text(request.card_id) || !text(request.destination_team_id) || !text(request.repo_path)
+    || !d || typeof d !== 'object'
+    || !Array.isArray(d.tools) || !Array.isArray(d.boundaries)
+    || !Array.isArray(d.acceptance_criteria) || !Array.isArray(d.expected_evidence)
+    || !list(request.required_capabilities)
+    || !request.remote_budget_ceiling
+    || ![request.remote_budget_ceiling.tokens, request.remote_budget_ceiling.usd, request.remote_budget_ceiling.wall_ms].every(amount)
+    || !Number.isSafeInteger(request.deadline_ms) || request.deadline_ms <= 0) return { ok: false, reason: 'invalid-request' };
+
+  if (!registered(request.repo_path, registeredRepos)) return { ok: false, reason: 'repo-not-registered' };
+
+  const root = rootCommitOf(deps, request.repo_path);
+  if (!root.ok) return { ok: false, reason: 'project-undeterminable' };
+  const base = headCommit(deps, request.repo_path);
+  if (!base) return { ok: false, reason: 'base-undeterminable' };
+
+  const fields: OffloadProposalFields = {
+    workflow_id: workflowIdForCard(request.card_id),
+    card_id: request.card_id,
+    destination_team_id: request.destination_team_id,
+    required_capabilities: [...request.required_capabilities],
+    project_id: root.oid,
+    base_commit: base,
+    remote_budget_ceiling: { ...request.remote_budget_ceiling },
+    deadline_ms: request.deadline_ms,
+    card: {
+      objective: String(d.objective ?? ''),
+      output: String(d.output ?? ''),
+      tools: [...d.tools],
+      boundaries: [...d.boundaries]
+    },
+    verification: {
+      acceptance_criteria: [...d.acceptance_criteria],
+      expected_evidence: [...d.expected_evidence]
+    }
+  };
+
+  // The classifier is the authority on whether this is describable work, and it already has the
+  // vocabulary for every way it is not. Pass its refusal through under its own name.
+  const classified = classifyOffload(fields, facts);
+  if (!classified.ok) return { ok: false, reason: classified.reason };
+
+  return { ok: true, proposal_id: proposalIdFor(request.card_id, request.destination_team_id), workflow_id: fields.workflow_id, fields };
+}
+
+/**
+ * The hive message body the route seam parses (`parseTaskRouteMetadata`). This is the OTHER half
+ * of "the only way to describe a task is a hand-written JSON": the shape existed, with no author.
+ * It is built from the SAME fields the proposal was digested over, so what the operator approved
+ * and what travels are the same bytes' worth of meaning.
+ */
+export function teamTaskBody(fields: OffloadProposalFields, correlationId: string, priority = 'normal'): string {
+  return JSON.stringify({
+    team_task: {
+      workflow_id: fields.workflow_id,
+      correlation_id: correlationId,
+      project_id: fields.project_id,
+      base_commit: fields.base_commit,
+      priority,
+      required_capabilities: [...fields.required_capabilities],
+      remote_budget_ceiling: { ...fields.remote_budget_ceiling },
+      deadline_ms: fields.deadline_ms,
+      card: { ...fields.card, tools: [...fields.card.tools], boundaries: [...fields.card.boundaries] },
+      verification: {
+        acceptance_criteria: [...fields.verification.acceptance_criteria],
+        expected_evidence: [...fields.verification.expected_evidence]
+      }
+    }
+  }, null, 2);
+}

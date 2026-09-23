@@ -1205,6 +1205,9 @@ const api = {
   teamsSnapshot: (): Promise<TeamsSnapshot> => ipcRenderer.invoke('teams:snapshot'),
   teamsOffloadDecision: (action: 'approve' | 'reject' | 'cancel', decision: import('../shared/teamsIpc').TeamOffloadDecision): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:offloadDecision', { action, ...decision }),
+  /** t-798: the outbound entry point — a card + a peer + the operator's description become a proposal. */
+  teamsProposeOffload: (request: import('../shared/teamsIpc').TeamOffloadRequest): Promise<import('../shared/teamsIpc').TeamOffloadProposeResult> =>
+    ipcRenderer.invoke('teams:proposeOffload', request),
   teamsConvergenceDecision: (correlation_id: string, choice: 'ignore' | 'review'): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:convergenceDecision', { correlation_id, choice }),
   /** Single symmetric Pair action. Each operator presses it once; retrying is idempotent. */

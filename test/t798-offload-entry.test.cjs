@@ -1,0 +1,270 @@
+'use strict';
+
+/**
+ * t-798 — the OUTBOUND entry point: a card can now leave.
+ *
+ * Jim's DoD audit (t-795) found `propose()` with no caller outside tests, so no proposal ever
+ * existed, `beforeQueue` always returned null, and outbound was dark because nothing knocked.
+ * These tests pin the knock — and, more importantly, the four properties that make the knock safe.
+ *
+ * WHAT IS REAL HERE, AND WHY. `project_id` is god's root-commit contract, and the whole reason
+ * for that contract is that TWO MACHINES MUST DERIVE THE SAME KEY FROM DIFFERENT CLONES. That is
+ * not provable against a stubbed git, so these tests build REAL git repositories with
+ * `git init`/`git commit`, clone one to a second path, and assert the two mint the same
+ * `project_id`. A fake that returns a canned OID would pass whatever the contract said.
+ * Likewise the `team_task` body is fed to the PRODUCTION parser (`parseTaskRouteMetadata`) rather
+ * than a re-created one — t-778: a harness that rebuilds the environment of the code under test
+ * goes stale without ever failing.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const loadTs = require('./load-ts.cjs');
+
+const { describeOffload, offloadFactsFor, teamTaskBody, proposalIdFor, workflowIdForCard } =
+  loadTs('src/main/teamlink/offloadRequest.ts');
+const { realGit } = loadTs('src/main/teamlink/baseVerify.ts');
+const { clearRootCommitCache, rootCommitOf } = loadTs('src/main/teamlink/projectId.ts');
+const { parseTaskRouteMetadata } = loadTs('src/main/teamlink/taskWire.ts');
+const { proposalDigest, TeamOffloadStore, classifyOffload } = loadTs('src/main/teamlink/offload.ts');
+
+const DEPS = { git: realGit };
+const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: 't798', GIT_AUTHOR_EMAIL: 't@798',
+  GIT_COMMITTER_NAME: 't798', GIT_COMMITTER_EMAIL: 't@798', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+
+function git(cwd, args) {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: GIT_ENV });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.stdout}`);
+  return r.stdout.trim();
+}
+
+/** A real repository with two commits, so HEAD and the root commit are genuinely different. */
+function makeRepo(label) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `t798-${label}-`));
+  git(dir, ['init', '-q', '-b', 'main']);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one');
+  git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'root']);
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'two');
+  git(dir, ['add', '-A']); git(dir, ['commit', '-q', '-m', 'second']);
+  return dir;
+}
+
+const DESCRIPTION = () => ({
+  objective: 'Port the CSV exporter to the new column set',
+  output: 'A patch on top of the base commit, with tests',
+  tools: ['node', 'git'],
+  boundaries: ['do not touch src/main', 'no network'],
+  acceptance_criteria: ['the suite is green', 'the new columns appear in the export'],
+  expected_evidence: ['test output', 'the diff']
+});
+
+const REQUEST = (repo, over = {}) => ({
+  card_id: 't-123', destination_team_id: 'peer-dell', repo_path: repo,
+  description: DESCRIPTION(), required_capabilities: ['node'],
+  remote_budget_ceiling: { tokens: 50_000, usd: 2, wall_ms: 600_000 },
+  deadline_ms: 3_600_000, ...over
+});
+
+const FACTS = (over = {}) => ({ has_credentials: false, has_human_qa: false, requires_local_paths: false,
+  is_release_cut: false, result_verifiable: true, ...over });
+
+test.beforeEach(() => clearRootCommitCache());
+
+test('t-798: project_id is the ROOT COMMIT, and two clones at different paths mint the SAME one', () => {
+  const a = makeRepo('a');
+  // A genuinely different working path, which is exactly what the contract exists to survive.
+  const b = fs.mkdtempSync(path.join(os.tmpdir(), 't798-clone-'));
+  const into = path.join(b, 'renamed-on-purpose');
+  assert.equal(spawnSync('git', ['clone', '-q', a, into], { encoding: 'utf8', env: GIT_ENV }).status, 0, 'clone');
+
+  const fromA = describeOffload(DEPS, REQUEST(a), FACTS(), [a]);
+  clearRootCommitCache();
+  const fromB = describeOffload(DEPS, REQUEST(into), FACTS(), [into]);
+  assert.equal(fromA.ok, true, JSON.stringify(fromA));
+  assert.equal(fromB.ok, true, JSON.stringify(fromB));
+
+  const root = git(a, ['rev-list', '--max-parents=0', 'HEAD']);
+  assert.equal(fromA.fields.project_id, root, 'A mints the root commit');
+  assert.equal(fromB.fields.project_id, root, 'the clone at another path mints the SAME key');
+  // The control that makes the above mean something: the root is NOT simply HEAD.
+  assert.notEqual(root, git(a, ['rev-parse', 'HEAD']), 'the repo really has two commits');
+  assert.equal(fromA.fields.base_commit, git(a, ['rev-parse', 'HEAD']), 'base_commit is HEAD');
+});
+
+test('t-798: a repo that is not registered is refused HERE, where the operator is standing', () => {
+  const repo = makeRepo('unreg');
+  const other = makeRepo('other');
+  // Positive control first: registered mints fine.
+  assert.equal(describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]).ok, true, 'control: registered');
+  assert.deepEqual(describeOffload(DEPS, REQUEST(repo), FACTS(), [other]),
+    { ok: false, reason: 'repo-not-registered' });
+  assert.deepEqual(describeOffload(DEPS, REQUEST(repo), FACTS(), []),
+    { ok: false, reason: 'repo-not-registered' }, 'an empty register resolves nothing');
+});
+
+test('t-798: git that cannot answer is UNDETERMINABLE, never a mint', () => {
+  // Produced, not stubbed: a real directory that is really not a repository.
+  const notARepo = fs.mkdtempSync(path.join(os.tmpdir(), 't798-bare-'));
+  assert.deepEqual(describeOffload(DEPS, REQUEST(notARepo), FACTS(), [notARepo]),
+    { ok: false, reason: 'project-undeterminable' });
+
+  // And a repo with no commits at all: git answers, but there is no root to name.
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 't798-empty-'));
+  git(empty, ['init', '-q', '-b', 'main']);
+  assert.deepEqual(describeOffload(DEPS, REQUEST(empty), FACTS(), [empty]),
+    { ok: false, reason: 'project-undeterminable' });
+});
+
+/**
+ * The base check is NOT reachable through an unborn repository — there, the root commit fails
+ * first and the answer is `project-undeterminable`. A mutant that deleted the base check survived
+ * for exactly that reason, so this pins the path that does reach it: `rootCommitOf` caches per
+ * path ON PURPOSE (a root commit is immutable), so a repo whose HEAD stops resolving AFTER a
+ * successful describe still has a project_id and no base. That is the case the separate refusal
+ * exists for, and the only one that can tell the two apart.
+ */
+test('t-798: a cached project_id with an unresolvable HEAD is BASE-undeterminable, not a mint', () => {
+  const repo = makeRepo('head');
+  const first = describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]);
+  assert.equal(first.ok, true, 'control: it mints while HEAD resolves');
+  const project = first.fields.project_id;
+
+  // HEAD now points at a branch that does not exist: `rev-parse HEAD` can no longer answer.
+  git(repo, ['symbolic-ref', 'HEAD', 'refs/heads/gone']);
+  assert.notEqual(spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8', env: GIT_ENV }).status, 0,
+    'precondition: HEAD really does not resolve any more');
+
+  // The cache still knows the project (that is its point), so this is not a project failure.
+  assert.equal(rootCommitOf(DEPS, repo).oid, project, 'precondition: the project_id is still cached');
+  assert.deepEqual(describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]),
+    { ok: false, reason: 'base-undeterminable' });
+});
+
+test('t-798: an empty or vacuous description is REFUSED — never a proposal nobody specified', () => {
+  const repo = makeRepo('desc');
+  const blank = { objective: '', output: '', tools: [], boundaries: [], acceptance_criteria: [], expected_evidence: [] };
+  assert.deepEqual(describeOffload(DEPS, REQUEST(repo, { description: blank }), FACTS(), [repo]),
+    { ok: false, reason: 'not-self-contained' });
+
+  // Described work, but with nothing that could say whether it came back right.
+  const unverifiable = { ...DESCRIPTION(), acceptance_criteria: [], expected_evidence: [] };
+  assert.deepEqual(describeOffload(DEPS, REQUEST(repo, { description: unverifiable }), FACTS(), [repo]),
+    { ok: false, reason: 'unverifiable-result' });
+});
+
+test('t-798: every classifier refusal passes through UNDER ITS OWN NAME', () => {
+  const repo = makeRepo('facts');
+  const cases = [
+    ['has_credentials', 'credentials'],
+    ['has_human_qa', 'human-qa'],
+    ['requires_local_paths', 'local-paths'],
+    ['is_release_cut', 'release-cut']
+  ];
+  for (const [fact, reason] of cases) {
+    assert.deepEqual(describeOffload(DEPS, REQUEST(repo), FACTS({ [fact]: true }), [repo]),
+      { ok: false, reason }, fact);
+  }
+  assert.deepEqual(describeOffload(DEPS, REQUEST(repo), FACTS({ result_verifiable: false }), [repo]),
+    { ok: false, reason: 'unverifiable-result' });
+  // The control: with none of them set, the same request mints.
+  assert.equal(describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]).ok, true);
+});
+
+test('t-798: an unanswered human ask on the card beats a renderer that says otherwise', () => {
+  // The renderer asserts false; the ledger says there is an open ask. Strict wins.
+  const open = offloadFactsFor({ has_human_qa: false, result_verifiable: true }, { humanQA: [{ q: 'which columns?', askedAt: 'x' }] });
+  assert.equal(open.has_human_qa, true, 'an entry with no `a` is an OPEN ask');
+
+  // Answered asks are history, not a block — the positive control for the guard above.
+  const answered = offloadFactsFor({ has_human_qa: false, result_verifiable: true }, { humanQA: [{ q: 'which columns?', askedAt: 'x', a: 'all of them' }] });
+  assert.equal(answered.has_human_qa, false, 'an answered ask does not block forever');
+
+  assert.equal(offloadFactsFor({ has_human_qa: false }, null).has_human_qa, false, 'no card, no ask');
+  assert.equal(offloadFactsFor({ has_human_qa: true }, null).has_human_qa, true, 'the renderer can still be STRICTER');
+  // Every other fact is the operator's, and defaults to the safe value when absent.
+  assert.deepEqual(offloadFactsFor(undefined, null),
+    { has_credentials: false, has_human_qa: false, requires_local_paths: false, is_release_cut: false, result_verifiable: false });
+});
+
+test('t-798: re-proposing the same card to the same peer is a REVISION, so an old approval cannot carry', () => {
+  const repo = makeRepo('rev');
+  const id = proposalIdFor('t-123', 'peer-dell');
+  assert.equal(id, proposalIdFor('t-123', 'peer-dell'), 'stable per (card, peer)');
+  assert.notEqual(id, proposalIdFor('t-123', 'peer-other'), 'a different peer is a different proposal');
+  assert.notEqual(id, proposalIdFor('t-124', 'peer-dell'), 'a different card is a different proposal');
+  assert.equal(workflowIdForCard('t-123'), 'offload:t-123');
+
+  const hive = fs.mkdtempSync(path.join(os.tmpdir(), 't798-store-'));
+  const store = new TeamOffloadStore(hive);
+  const first = describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]);
+  const p1 = store.propose(first.proposal_id, first.fields, 'manual', 'r1', { ok: true });
+
+  // The operator rewords the objective and proposes again: same id, revision 2, new digest.
+  const reworded = describeOffload(DEPS, REQUEST(repo, { description: { ...DESCRIPTION(), objective: 'Something else entirely' } }), FACTS(), [repo]);
+  assert.equal(reworded.proposal_id, first.proposal_id, 'the same proposal, revised');
+  const p2 = store.propose(reworded.proposal_id, reworded.fields, 'manual', 'r2', { ok: true });
+  assert.equal(p2.revision, p1.revision + 1);
+  assert.notEqual(p2.digest, p1.digest, 'the digest moved with the wording');
+  // The approval the operator gave to the OLD wording is refused against the new one.
+  assert.throws(() => store.approve(p2.proposal_id, p1.revision, p1.digest), /revision\/digest mismatch/);
+  assert.equal(store.approve(p2.proposal_id, p2.revision, p2.digest).state, 'approved');
+});
+
+test('t-798: the team_task body is what the PRODUCTION route parser accepts, field for field', () => {
+  const repo = makeRepo('body');
+  const described = describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]);
+  assert.equal(described.ok, true);
+
+  const parsed = parseTaskRouteMetadata({ id: 'm1', body: teamTaskBody(described.fields, described.proposal_id) });
+  assert.ok(parsed, 'the production parser accepts the body we build');
+  assert.equal(parsed.correlation_id, described.proposal_id, 'the seam looks the proposal up by exactly this');
+  assert.equal(parsed.project_id, described.fields.project_id);
+  assert.equal(parsed.base_commit, described.fields.base_commit);
+  assert.equal(parsed.workflow_id, described.fields.workflow_id);
+  assert.deepEqual(parsed.card, described.fields.card);
+  assert.deepEqual(parsed.verification, described.fields.verification);
+  assert.deepEqual(parsed.remote_budget_ceiling, described.fields.remote_budget_ceiling);
+
+  // The property the seam actually depends on: the digest taken over the parsed metadata is the
+  // digest the store holds. If the body dropped or reordered a field, beforeQueue would silently
+  // find a mismatch and refuse — the failure mode this test exists to make loud.
+  const hive = fs.mkdtempSync(path.join(os.tmpdir(), 't798-digest-'));
+  const stored = new TeamOffloadStore(hive).propose(described.proposal_id, described.fields, 'manual', 'r', { ok: true });
+  const fromWire = proposalDigest({
+    workflow_id: parsed.workflow_id, card_id: described.fields.card_id,
+    destination_team_id: described.fields.destination_team_id, required_capabilities: parsed.required_capabilities,
+    project_id: parsed.project_id, base_commit: parsed.base_commit,
+    remote_budget_ceiling: parsed.remote_budget_ceiling, deadline_ms: parsed.deadline_ms,
+    card: parsed.card, verification: parsed.verification
+  }, stored.revision);
+  assert.equal(fromWire, stored.digest, 'what travels digests to what was approved');
+});
+
+test('t-798: a malformed request is refused before git is ever consulted', () => {
+  const exploding = { git: () => { throw new Error('git must not run for a malformed request'); } };
+  const repo = '/nowhere';
+  for (const bad of [
+    null, {}, REQUEST(repo, { card_id: '' }), REQUEST(repo, { destination_team_id: '  ' }),
+    REQUEST(repo, { repo_path: '' }), REQUEST(repo, { description: null }),
+    REQUEST(repo, { required_capabilities: ['ok', ''] }),
+    REQUEST(repo, { remote_budget_ceiling: { tokens: 1, usd: 1 } }),
+    REQUEST(repo, { remote_budget_ceiling: { tokens: -1, usd: 1, wall_ms: 1 } }),
+    REQUEST(repo, { deadline_ms: 0 }), REQUEST(repo, { deadline_ms: 1.5 })
+  ]) {
+    assert.deepEqual(describeOffload(exploding, bad, FACTS(), [repo]),
+      { ok: false, reason: 'invalid-request' }, JSON.stringify(bad));
+  }
+});
+
+test('t-798: classifyOffload still refuses what it always refused (the seam did not relax it)', () => {
+  // Guards the premise of every pass-through above: describeOffload delegates, it does not
+  // re-implement. If it ever grew its own opinion, this control and the ones above disagree.
+  const repo = makeRepo('delegate');
+  const described = describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]);
+  assert.deepEqual(classifyOffload(described.fields, FACTS()), { ok: true });
+  assert.deepEqual(classifyOffload(described.fields, FACTS({ has_credentials: true })), { ok: false, reason: 'credentials' });
+});
