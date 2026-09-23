@@ -192,6 +192,13 @@
         "locale-tree"
       ],
       "note": "enumerates every leaf of a locale bundle — a key added anywhere is inside its subject"
+    },
+    {
+      "file": "test/t814-fullscreen-stub-coverage.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates every test/*.cjs to find harnesses that keep their own copy of FullscreenTerminal's stubs instead of the shared table — a harness added anywhere in test/ is inside its subject"
     }
   ]
 }

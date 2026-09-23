@@ -53,28 +53,22 @@ useStore.getState = () => STATE;
 const nothing = () => null;
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, title: p.title }, p.children ?? p.label ?? null);
 let skin = 'office';
+const { FT_STUBS } = require('./fullscreenTerminalStubs.cjs');
 const STUBS = {
+  ...FT_STUBS,
+  // t-814: every FullscreenTerminal import resolves through the shared table spread above; only
+  // what THIS harness decides differently is written here.
   'react-i18next': { useTranslation: () => ({ t: (k) => k }) },
   'react-dom': { createPortal: () => null },
   '@/store/store': { useStore, triggerHistoryVisible: () => false },
   '@/design/skin': { useAppSkin: () => skin },
-  '@/design/theme': { useAppTheme: () => 'light', toggleAppTheme() {} },
-  // t-773 phase 2: the theme toggles mirror into config.terminalTheme through this hook
-  // instead of a bare `void`. Stubbed quiet — this harness is about markup, not the mirror,
-  // whose own three outcomes live in t773-terminal-theme-mirror.test.cjs.
-  '@/design/useTerminalThemeMirror': { useTerminalThemeMirror: () => ({ notice: undefined, mirror() {} }) },
   '@/i18n/useDirection': { useRtl: () => false },
   '@/i18n/platformCopy': { holdKeyVariant: () => 'Mac', osVariant: () => 'Mac' },
   '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
-  '@/hooks/useRestoreTeam': { useRestoreTeam: () => ({ restoring: false, autoRestoring: false, restoreTeam() {} }) },
   '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
   '@shared/imeGuard': { isComposingKey: () => false },
-  '@shared/fork': { FORK_NAME: 'MSPC' },
   '@shared/claudeProfiles': { agentAccountLabel: () => null },
-  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label, shownAgentAccountLabel: () => null }, // t-590 S16
   '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character },
-  '@/scene/office/portraitArt': { PORTRAIT_W: 16 },
-  '@/realtime/CostHud': { CostHud: nothing },
   './terminalFontSize': { useTerminalFontSize: () => 13 },
   '@/hooks/whenVisible': { whenVisible: (f) => f }, // t-516 C2
   './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
@@ -85,17 +79,13 @@ const STUBS = {
   './Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) },
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },
-  './AgentControlStrip': { AgentControlStrip: nothing },
   './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'grid', labelKey: 'cc.floor' }] },
   './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false }, // t-533
-  './EditAgentModal': { EditAgentModal: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing },
   './RecoverAgentModal': { RecoverAgentModal: nothing }, // t-524
   './StuckBanner': { StuckBanner: nothing }, // t-524 banner
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
-  './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
-  './UpdateBadge': { UpdateBadge: nothing },
   './TeamsSidebarSection': { TeamsSidebarSection: nothing }
 };
 

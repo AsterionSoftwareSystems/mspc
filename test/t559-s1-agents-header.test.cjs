@@ -300,29 +300,13 @@ test('Pro Tasks is BYTE-IDENTICAL to its pin (its own header row since t-566 S1;
 
 // ── the sidebar entry and the rail name ──────────────────────────────────────
 
-const FT_STUBS = Object.assign({}, COMMON, {
-  '@/design/theme': { useAppTheme: () => 'light', toggleAppTheme() {} },
-  // t-773 phase 2: the theme toggles mirror into config.terminalTheme through this hook
-  // instead of a bare `void`. Stubbed quiet — this harness is about markup, not the mirror,
-  // whose own three outcomes live in t773-terminal-theme-mirror.test.cjs.
-  '@/design/useTerminalThemeMirror': { useTerminalThemeMirror: () => ({ notice: undefined, mirror() {} }) },
-  '@/hooks/useRestoreTeam': { useRestoreTeam: () => ({ restoring: false, autoRestoring: false, restoreTeam() {} }) },
+const { FT_STUBS: SHARED_FT_STUBS } = require('./fullscreenTerminalStubs.cjs');
+const FT_STUBS = Object.assign({}, SHARED_FT_STUBS, COMMON, {
   '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
-  '@shared/fork': { FORK_NAME: 'MSPC' },
   '@shared/claudeProfiles': { agentAccountLabel: () => null },
-  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label, shownAgentAccountLabel: () => null }, // t-590 S16
-  '@/scene/office/portraitArt': { PORTRAIT_W: 16 },
-  '@/realtime/CostHud': { CostHud: nothing },
   './terminalFontSize': { useTerminalFontSize: () => 13 },
-  './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
-  './terminalFontSize': { DEFAULT_TERMINAL_FONT_SIZE: 12, MAX_TERMINAL_FONT_SIZE: 40, MIN_TERMINAL_FONT_SIZE: 8, getTerminalFontSize: () => 12, setTerminalFontSize: () => {}, useTerminalFontSize: () => 12 }, // t-644: the header row's zoom
-    clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },
-  './AgentControlStrip': { AgentControlStrip: nothing },
   './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'floor', labelKey: 'commandCenter.tabs.floor' }, { key: 'tasks', icon: 'check', labelKey: 'commandCenter.tabs.tasks' }, { key: 'human', icon: 'ask', labelKey: 'commandCenter.tabs.human' }, { key: 'triggers', icon: 'clock', labelKey: 'commandCenter.tabs.triggers' }] }, // t-576: + triggers; t-588: + human
   './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false },
-  './EditAgentModal': { EditAgentModal: nothing },
-  './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
-  './UpdateBadge': { UpdateBadge: nothing },
   './TeamsSidebarSection': { TeamsSidebarSection: nothing }
 });
 function sidebar(skin, source = fs.readFileSync(FT, 'utf8')) {

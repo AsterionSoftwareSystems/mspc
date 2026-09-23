@@ -12,6 +12,7 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const { registerTeamRoutingExtension } = loadTs('src/main/teamlink/routing.ts');
 const { teamModuleVarPrelude } = require('./indexTeamModuleVars.cjs');
+const { ftBindings } = require('./fullscreenTerminalStubs.cjs');
 // t-772: the teardown became a guarded, retrying object instead of a straight line of calls,
 // so the slice of index.ts this harness evaluates now reaches for `teamTeardown` and
 // `teardownFailureSummary`. The REAL ones from the module that owns them — a stub here would
@@ -109,6 +110,9 @@ test('t704: the fullscreen roster rail mounts the shared Teams section', () => {
   useStore.getState = () => state;
   const jsx = (type, props) => ({ type, props });
   const base = {
+    // t-814: FullscreenTerminal's imports by NAME, from the shared table, so its next import is
+    // one edit there instead of a guess here. What follows is what THIS rail decides.
+    ...ftBindings(),
     useState: (initial) => [typeof initial === 'function' ? initial() : initial, noop],
     useEffect: noop, useMemo: (fn) => fn(), useRef: (current) => ({ current }),
     useStore, triggerHistoryVisible: () => false,
@@ -117,9 +121,6 @@ test('t704: the fullscreen roster rail mounts the shared Teams section', () => {
     useHiveTasks: () => [], waitsOnHuman: () => false, useRtl: () => false,
     useRestoreTeam: () => ({ restoring: false, autoRestoring: false, restoreTeam: noop }),
     useTerminalFontSize: () => 14, usePtyParser: () => noop,
-    // t-773 phase 2: the theme toggle now mirrors through this hook. Quiet here — the
-    // mirror's own outcomes are t773-terminal-theme-mirror.test.cjs's subject, not this rail's.
-    useTerminalThemeMirror: () => ({ notice: undefined, mirror: noop }),
     GLOBAL_NAV_TABS: [], PORTRAIT_W: 18,
     shownAgentAccountLabel: () => '', TeamsSidebarSection: marker
   };

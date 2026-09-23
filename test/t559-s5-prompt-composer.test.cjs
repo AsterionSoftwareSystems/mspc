@@ -135,7 +135,11 @@ stubStore.getState = () => STATE;
 let SKIN = 'professional';
 const nothing = () => null;
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, title: p.title }, p.children ?? p.label ?? null);
+const { FT_STUBS } = require('./fullscreenTerminalStubs.cjs');
 const STUBS = {
+  ...FT_STUBS,
+  // t-814: every FullscreenTerminal import resolves through the shared table spread above; only
+  // what THIS harness decides differently is written here.
   // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
   // panel is ONE edit there instead of eighteen here (and t805-panel-stub-coverage catches it
   // the moment it is added). Spread FIRST: every entry below still overrides it.
@@ -145,23 +149,13 @@ const STUBS = {
   'react-dom': { createPortal: () => null },
   '@/store/store': { useStore: stubStore, triggerHistoryVisible: () => false },
   '@/design/skin': { useAppSkin: () => SKIN },
-  '@/design/theme': { useAppTheme: () => 'light', toggleAppTheme() {} },
-  // t-773 phase 2: the theme toggles mirror into config.terminalTheme through this hook
-  // instead of a bare `void`. Stubbed quiet — this harness is about markup, not the mirror,
-  // whose own three outcomes live in t773-terminal-theme-mirror.test.cjs.
-  '@/design/useTerminalThemeMirror': { useTerminalThemeMirror: () => ({ notice: undefined, mirror() {} }) },
   '@/i18n/useDirection': { useRtl: () => false },
   '@/i18n/platformCopy': { holdKeyVariant: () => 'Mac', osVariant: () => 'Mac' },
   '@/hooks/usePtyParser': { usePtyParser: () => () => {} },
-  '@/hooks/useRestoreTeam': { useRestoreTeam: () => ({ restoring: false, autoRestoring: false, restoreTeam() {} }) },
   '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
   '@shared/imeGuard': { isComposingKey: () => false },
-  '@shared/fork': { FORK_NAME: 'MSPC' },
   '@shared/claudeProfiles': { agentAccountLabel: () => null },
-  '@/i18n/shownAccountLabel': { shownAccountLabel: (p) => p.label, shownAgentAccountLabel: () => null }, // t-590 S16
   '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character },
-  '@/scene/office/portraitArt': { PORTRAIT_W: 16 },
-  '@/realtime/CostHud': { CostHud: nothing },
   '@/hooks/whenVisible': { whenVisible: (f) => f },
   './terminalFontSize': { useTerminalFontSize: () => 13, getTerminalFontSize: () => 13, setTerminalFontSize() {}, DEFAULT_TERMINAL_FONT_SIZE: 13, MIN_TERMINAL_FONT_SIZE: 8, MAX_TERMINAL_FONT_SIZE: 24 },
   './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
@@ -172,17 +166,12 @@ const STUBS = {
   './Icon': { Icon: nothing },
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },
-  './AgentControlStrip': { AgentControlStrip: nothing },
-  './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [] },
   './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false },
-  './EditAgentModal': { EditAgentModal: nothing },
   './DeleteAgentModal': { DeleteAgentModal: nothing },
   './RecoverAgentModal': { RecoverAgentModal: nothing },
   './StuckBanner': { StuckBanner: nothing },
   './SpritePortrait': { SpritePortrait: nothing },
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
-  './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
-  './UpdateBadge': { UpdateBadge: nothing },
   './TeamsSidebarSection': { TeamsSidebarSection: nothing },
   // t-772: CommandCenterPanel's Teams switch now consumes its result through this helper, so the
   // panel imports it as a VALUE and every harness that loads the panel needs it resolvable. The
