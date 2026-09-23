@@ -86,6 +86,10 @@ const STUBS = {
   '@/store/store': { useStore, triggerHistoryVisible: () => false },
   '@/design/skin': { useAppSkin: () => skin },
   '@/design/theme': { useAppTheme: () => 'light', toggleAppTheme() {} },
+  // t-773 phase 2: the theme toggles mirror into config.terminalTheme through this hook
+  // instead of a bare `void`. Stubbed quiet — this harness is about markup, not the mirror,
+  // whose own three outcomes live in t773-terminal-theme-mirror.test.cjs.
+  '@/design/useTerminalThemeMirror': { useTerminalThemeMirror: () => ({ notice: undefined, mirror() {} }) },
   '@/i18n/useDirection': { useRtl: () => false },
   '@/i18n/platformCopy': { holdKeyVariant: () => 'Mac', osVariant: () => 'Mac' },
   '@/hooks/usePtyParser': { usePtyParser: () => () => {} },

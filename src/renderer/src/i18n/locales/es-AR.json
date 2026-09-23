@@ -3427,5 +3427,13 @@
     "confirming": "Confirmando…",
     "confirmedWaiting": "Confirmado. Esperando al otro lado.",
     "error": "No se pudo completar el emparejamiento: {{error}}"
+  },
+  "terminalTheme": {
+    "mirror": {
+      "refusedLight": "El tema de la app cambió acá, pero no se pudo guardar para los agentes nuevos: van a seguir arrancando con la paleta clara. ({{cause}})",
+      "refusedDark": "El tema de la app cambió acá, pero no se pudo guardar para los agentes nuevos: van a seguir arrancando con la paleta oscura. ({{cause}})",
+      "refusedNone": "El tema de la app cambió acá, pero no se pudo guardar para los agentes nuevos: van a seguir arrancando con la paleta por defecto. ({{cause}})",
+      "unknown": "El tema de la app cambió acá, pero no se pudo guardar para los agentes nuevos, y no se pudo determinar con qué paleta van a arrancar. ({{cause}})"
+    }
   }
 }

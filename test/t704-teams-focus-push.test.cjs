@@ -117,6 +117,9 @@ test('t704: the fullscreen roster rail mounts the shared Teams section', () => {
     useHiveTasks: () => [], waitsOnHuman: () => false, useRtl: () => false,
     useRestoreTeam: () => ({ restoring: false, autoRestoring: false, restoreTeam: noop }),
     useTerminalFontSize: () => 14, usePtyParser: () => noop,
+    // t-773 phase 2: the theme toggle now mirrors through this hook. Quiet here — the
+    // mirror's own outcomes are t773-terminal-theme-mirror.test.cjs's subject, not this rail's.
+    useTerminalThemeMirror: () => ({ notice: undefined, mirror: noop }),
     GLOBAL_NAV_TABS: [], PORTRAIT_W: 18,
     shownAgentAccountLabel: () => '', TeamsSidebarSection: marker
   };

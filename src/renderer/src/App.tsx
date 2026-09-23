@@ -28,6 +28,7 @@ import { UpdateToast } from '@/components/UpdateToast';
 import { AppOverlaySlot, computeOverlaySlot, type OverlayCandidate } from '@/components/AppOverlaySlot';
 import { UpdateBadge } from '@/components/UpdateBadge';
 import { useAppTheme, toggleAppTheme, syncThemeWithConfig } from '@/design/theme';
+import { useTerminalThemeMirror } from '@/design/useTerminalThemeMirror';
 import { syncSkinWithConfig, useAppSkin } from '@/design/skin';
 import { setAppSkin } from '@/design/skin';
 import { skinForView } from '@/store/focusMode';
@@ -94,6 +95,8 @@ export function App() {
   const fullscreenAgentId = useStore(s => s.fullscreenAgentId);
   const prefersFocusMode = useStore(s => s.prefersFocusMode);
   const appThemeNow = useAppTheme();
+  // t-773 phase 2: the terminalTheme mirror reports instead of being voided.
+  const terminalThemeMirror = useTerminalThemeMirror();
   // t-493 stage 1: the roster moves from a bottom horizontal strip (Office,
   // unchanged) to a left vertical sidebar column, Professional skin only —
   // the "cousin" layout's zone A. Office's <AgentStrip> render below is
@@ -544,22 +547,41 @@ export function App() {
             // on gets the matching `theme` in its per-session Claude settings,
             // so the TUI's truecolor palette fits the terminal. Scoped to
             // harness agents — the user's global Claude theme is never touched.
-            void window.cth.updateConfig({ terminalTheme: next });
+            // t-773 phase 2: a bare `void` made a refused mirror look exactly like a
+            // landed one. This reports, and on a refusal it RE-READS the config to say
+            // which palette new agents will actually get — the rejection carries an
+            // Error, never the config, so it cannot be answered from the failure alone.
+            terminalThemeMirror.mirror(next);
           }}
-          data-tip={appThemeNow === 'dark' ? t('appShell.header.lightTheme') : t('appShell.header.darkTheme')}
+          data-tip={terminalThemeMirror.notice
+            ?? (appThemeNow === 'dark' ? t('appShell.header.lightTheme') : t('appShell.header.darkTheme'))}
+          data-cth-mirror={terminalThemeMirror.notice ? 'refused' : undefined}
           aria-label={t('appShell.header.toggleTheme')}
           style={{
             marginLeft: 'auto',
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             width: 28, height: 28, padding: 0,
             background: 'var(--cth-paper-100)',
-            boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+            // The ring is the non-hover half of the report: a reason that only exists
+            // in a tooltip is a reason nobody reads.
+            boxShadow: terminalThemeMirror.notice
+              ? 'inset 0 0 0 2px var(--cth-status-warning, #b26a00)'
+              : 'inset 0 0 0 1px var(--cth-ink-300)',
             border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
             color: 'var(--cth-ink-900)', fontSize: 13, lineHeight: 1
           }}
         >
           <Icon name={appThemeNow === 'dark' ? 'theme-light' : 'theme-dark'} />
         </button>
+        {terminalThemeMirror.notice && (
+          /* The ring says SOMETHING is wrong and the tip says what; neither reaches a
+             screen reader. This does, and it renders nothing at all while the mirror is
+             fine, so no existing markup changes. */
+          <span role="status" style={{
+            position: 'absolute', width: 1, height: 1, overflow: 'hidden',
+            clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap'
+          }}>{terminalThemeMirror.notice}</span>
+        )}
         {/* v0.3.4: the IDE button moved to agent level — every agent's header
             (sidebar detail, god Command Center, fullscreen) carries it. */}
         <button

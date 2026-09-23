@@ -180,6 +180,13 @@
       "note": "enumerates directories from a shared root — a file added anywhere under it is inside its subject"
     },
     {
+      "file": "test/t773-terminal-theme-mirror.test.cjs",
+      "bases": [
+        "locale-set"
+      ],
+      "note": "enumerates the locale directory to prove every outcome the terminalTheme mirror can report has a sentence in EVERY locale — a locale added or removed is inside its subject"
+    },
+    {
       "file": "test/zh-cn-ui.test.cjs",
       "bases": [
         "locale-tree"

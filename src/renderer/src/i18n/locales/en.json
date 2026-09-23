@@ -3427,5 +3427,13 @@
     "confirming": "Confirming…",
     "confirmedWaiting": "Confirmed. Waiting for the other side.",
     "error": "Couldn't complete pairing: {{error}}"
+  },
+  "terminalTheme": {
+    "mirror": {
+      "refusedLight": "The app theme changed here, but it could not be saved for new agents — they will keep starting with the light palette. ({{cause}})",
+      "refusedDark": "The app theme changed here, but it could not be saved for new agents — they will keep starting with the dark palette. ({{cause}})",
+      "refusedNone": "The app theme changed here, but it could not be saved for new agents — they will keep starting with the default palette. ({{cause}})",
+      "unknown": "The app theme changed here, but it could not be saved for new agents, and which palette they will start with could not be determined. ({{cause}})"
+    }
   }
 }

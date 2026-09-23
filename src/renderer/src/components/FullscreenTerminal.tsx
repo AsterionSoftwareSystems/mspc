@@ -28,6 +28,7 @@ import { useTerminalFontSize } from './terminalFontSize';
 import { useAppSkin } from '@/design/skin';
 import { useHasTerminalDraft, disposeTerminal, reflowTerminal, notifyThemeChangeAll } from './terminalPool';
 import { useAppTheme, toggleAppTheme } from '@/design/theme';
+import { useTerminalThemeMirror } from '@/design/useTerminalThemeMirror';
 import type { HarnessConfig } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
 import { FORK_NAME } from '@shared/fork';
@@ -234,6 +235,8 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
   // overlay, so the roster carries restore too.
   const { restoring, autoRestoring, restoreTeam } = useRestoreTeam(config);
   const appThemeNow = useAppTheme();
+  // t-773 phase 2: same mirror as the title-bar toggle — one decision, two callers.
+  const terminalThemeMirror = useTerminalThemeMirror();
 
   const agent = agents.find(a => a.id === fullscreenAgentId);
   const parser = usePtyParser(agent?.id ?? '__none__');
@@ -446,26 +449,41 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           <button
             onClick={() => {
               const next = toggleAppTheme();
-              void window.cth.updateConfig({ terminalTheme: next });
+              // t-773 phase 2: reports, and re-reads the config on a refusal. Shares the
+              // hook with App.tsx's toggle so the two entry points cannot drift.
+              terminalThemeMirror.mirror(next);
               // Focus mode has its OWN theme button, so notifying only from the
               // title-bar toggle meant a flip made from in here never reached a
               // running TUI. Both entry points must tell them.
               notifyThemeChangeAll(next === 'dark' ? 'dark' : 'light');
             }}
-            title={appThemeNow === 'dark' ? t('fullscreenTerminal.lightTheme') : t('fullscreenTerminal.darkTheme')}
+            title={terminalThemeMirror.notice
+              ?? (appThemeNow === 'dark' ? t('fullscreenTerminal.lightTheme') : t('fullscreenTerminal.darkTheme'))}
             aria-label={t('fullscreenTerminal.toggleTheme')}
+            data-cth-mirror={terminalThemeMirror.notice ? 'refused' : undefined}
             className="cth-hoverable"
             style={{
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               width: 28, height: 28, padding: 0,
               background: 'var(--cth-paper-100)',
-              boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+              boxShadow: terminalThemeMirror.notice
+                ? 'inset 0 0 0 2px var(--cth-status-warning, #b26a00)'
+                : 'inset 0 0 0 1px var(--cth-ink-300)',
               border: 'none', borderRadius: 'var(--cth-radius-header-btn, 2px)', cursor: 'pointer',
               color: 'var(--cth-ink-900)', fontSize: 13, lineHeight: 1
             }}
           >
             <Icon name={appThemeNow === 'dark' ? 'theme-light' : 'theme-dark'} />
           </button>
+          {terminalThemeMirror.notice && (
+            /* The ring says SOMETHING is wrong and the tip says what; neither reaches a
+               screen reader. This does, and it renders nothing at all while the mirror is
+               fine, so no existing markup changes. */
+            <span role="status" style={{
+              position: 'absolute', width: 1, height: 1, overflow: 'hidden',
+              clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap'
+            }}>{terminalThemeMirror.notice}</span>
+          )}
           {/* Settings — the main title bar has it, so fullscreen must too:
               anything reachable in one mode and not the other is a trap. Uses
               App's existing `cth:open-settings` event rather than a new store

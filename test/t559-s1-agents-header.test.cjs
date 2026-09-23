@@ -302,6 +302,10 @@ test('Pro Tasks is BYTE-IDENTICAL to its pin (its own header row since t-566 S1;
 
 const FT_STUBS = Object.assign({}, COMMON, {
   '@/design/theme': { useAppTheme: () => 'light', toggleAppTheme() {} },
+  // t-773 phase 2: the theme toggles mirror into config.terminalTheme through this hook
+  // instead of a bare `void`. Stubbed quiet — this harness is about markup, not the mirror,
+  // whose own three outcomes live in t773-terminal-theme-mirror.test.cjs.
+  '@/design/useTerminalThemeMirror': { useTerminalThemeMirror: () => ({ notice: undefined, mirror() {} }) },
   '@/hooks/useRestoreTeam': { useRestoreTeam: () => ({ restoring: false, autoRestoring: false, restoreTeam() {} }) },
   '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
   '@shared/fork': { FORK_NAME: 'MSPC' },

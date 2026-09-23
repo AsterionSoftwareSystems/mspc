@@ -384,8 +384,19 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // operator can see is ON and the seam still refused, because the workflow cap ($5 by default) is
   // below the ceiling they approved. That fell out as `unknown` — "the reason is not known here" —
   // which sends someone to re-check settings that were never the problem. +1.
-  assert.equal(EN_KEYS.length, 2740, 'the key count is pinned so a silent gain or loss is visible');
-  assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
+  // 2740 -> 2744 (t-773 phase 2): `terminalTheme.mirror.*`. The theme toggle used to mirror into
+  // config.terminalTheme with a bare `void`, so a refused write looked exactly like a landed one
+  // and the next agent came up in the old palette with nothing said. Four sentences, not one with
+  // the palette interpolated: a colour name dropped into the middle of a sentence is the t-437
+  // hazard. Three of them are the three things that can be true after a refusal — light is
+  // persisted, dark is persisted, nothing is persisted — and the fourth is the one that must not
+  // be collapsed into them: the re-read failed, so which palette new agents get is NOT KNOWN.
+  // "the default is persisted" and "we could not find out" send someone to different places. +4.
+  // (Rebase note, stanley: written against 2739, rebased onto main's 2740 from t-787. The +4 is
+  // SUMMED onto whatever main already carries and t-787's provenance above is kept intact —
+  // a clobbered pin hides exactly what pinning it exists to show.)
+  assert.equal(EN_KEYS.length, 2744, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
 });
