@@ -30,6 +30,7 @@ const REVIEW = loadTs('src/main/teamlink/review.ts');
 const QUAR = loadTs('src/main/teamlink/quarantine.ts');
 const CONV = loadTs('src/main/teamlink/convergence.ts');
 const CMD = loadTs('src/renderer/src/teams/commandLine.ts');
+const INC = loadTs('src/main/teamlink/incorporate.ts');
 
 const TEAM = '11111111-2222-4333-8444-555555555555';
 const CORR = '66666666-7777-4888-8999-aaaaaaaaaaaa';
@@ -95,7 +96,7 @@ function desk(t, { choice = 'review', outcome = 'failed', reviewerLabel } = {}) 
 
   const backend = fakeBackend();
   const deps = { quarantine, convergence, teamLabel: () => 'Stamford', backend };
-  return { base, hiveRoot, quarantine, convergence, backend, deps, identity, candidateOid, baseOid, digest,
+  return { base, work, hiveRoot, quarantine, convergence, backend, deps, identity, candidateOid, baseOid, digest,
     desk: new REVIEW.LocalReviewDesk(deps) };
 }
 
@@ -286,4 +287,104 @@ test('t-800a: the approval carries the parsed tokens, so the sandbox runs what w
   assert.equal(w.desk.run(CORR).ok, true);
   assert.deepEqual(w.backend.runs[0].surface.argv, ['/bin/sh', '-c', 'cat fix.txt'],
     'the tokens the UI displayed are the tokens that ran');
+});
+
+/* ────────────────── t-800b: the Incorporate click, end to end ────────────────── */
+
+/** The operator's own clone of the same project, so a landing has somewhere real to go. */
+function registeredClone(w) {
+  const clone = path.join(w.base, 'mine');
+  spawnSync('git', ['clone', '-q', w.work, clone], { encoding: 'utf8' });
+  return clone;
+}
+const quarantineRepo = (w) => path.join(w.hiveRoot, 'team', 'quarantine', 'objects.git');
+const incorporateDeps = (w, over = {}) => ({
+  desk: w.desk, convergence: w.convergence, quarantine: w.quarantine,
+  quarantineRepo: quarantineRepo(w), backend: w.backend,
+  resolver: { resolve: () => ({ ok: true, repo: w.mine }) }, ...over
+});
+
+test('t-800b: incorporate runs it locally FIRST, then lands the branch in the operator\'s clone', (t) => {
+  const w = desk(t);
+  w.mine = registeredClone(w);
+  w.desk.open(CORR, TRANSFER);
+  assert.equal(w.desk.approve(approval(w.candidateOid)).ok, true);
+
+  const reply = INC.incorporateRequest(incorporateDeps(w), CORR);
+
+  assert.deepEqual(reply, { ok: true, repo: w.mine, branch: `teams/${TEAM}/${CORR}`, oid: w.candidateOid, alreadyLanded: false });
+  assert.equal(w.backend.runs.length, 1, 'the isolated run is part of incorporating, not a thing the operator can skip');
+  const landed = spawnSync('git', ['rev-parse', `refs/heads/teams/${TEAM}/${CORR}`], { cwd: w.mine, encoding: 'utf8' }).stdout.trim();
+  assert.equal(landed, w.candidateOid, 'and the branch is really there');
+  assert.equal(w.convergence.snapshot()[0].choice, 'incorporate');
+});
+
+test('t-800b: nothing lands without a local approval, and nothing runs either', (t) => {
+  const w = desk(t);
+  w.mine = registeredClone(w);
+  const reply = INC.incorporateRequest(incorporateDeps(w), CORR);
+  assert.equal(reply.ok, false);
+  assert.match(reply.error, /approve an execution surface before incorporating/);
+  assert.equal(w.backend.runs.length, 0);
+  assert.equal(spawnSync('git', ['branch', '--list', `teams/${TEAM}/${CORR}`], { cwd: w.mine, encoding: 'utf8' }).stdout.trim(), '');
+  assert.equal(w.convergence.snapshot()[0].choice, 'review', 'the record is untouched');
+});
+
+test('t-800b: a run that FAILS lands nothing', (t) => {
+  const w = desk(t);
+  w.mine = registeredClone(w);
+  const failing = { runs: [], available: () => true, run: () => ({ ok: false, reason: 'sandbox-exit-1' }) };
+  const d = new REVIEW.LocalReviewDesk({ ...w.deps, backend: failing });
+  d.open(CORR, TRANSFER);
+  d.approve(approval(w.candidateOid));
+  const reply = INC.incorporateRequest(incorporateDeps(w, { desk: d, backend: failing }), CORR);
+  assert.deepEqual(reply, { ok: false, error: 'sandbox-exit-1' });
+  assert.equal(spawnSync('git', ['branch', '--list', `teams/${TEAM}/${CORR}`], { cwd: w.mine, encoding: 'utf8' }).stdout.trim(), '');
+  assert.notEqual(w.convergence.snapshot()[0].choice, 'incorporate');
+});
+
+test('t-800b: a landing that fails says "verified, NOT landed" — never that the branch is there', (t) => {
+  const w = desk(t);
+  w.mine = registeredClone(w);
+  // The operator already has that branch, pointing at their own work — a DIFFERENT commit from
+  // the candidate (the same oid would be the idempotent re-land, which is a success, not a clash).
+  spawnSync('git', ['branch', `teams/${TEAM}/${CORR}`, w.baseOid], { cwd: w.mine, encoding: 'utf8' });
+  const theirs = spawnSync('git', ['rev-parse', `refs/heads/teams/${TEAM}/${CORR}`], { cwd: w.mine, encoding: 'utf8' }).stdout.trim();
+  w.desk.open(CORR, TRANSFER);
+  w.desk.approve(approval(w.candidateOid));
+
+  const reply = INC.incorporateRequest(incorporateDeps(w), CORR);
+
+  assert.equal(reply.ok, false);
+  assert.equal(reply.verified, true, 'the isolated run DID happen: saying otherwise would be its own lie');
+  assert.match(reply.error, /verified locally, but NOT landed/);
+  assert.match(reply.error, /already exists here pointing somewhere else/);
+  assert.equal(spawnSync('git', ['rev-parse', `refs/heads/teams/${TEAM}/${CORR}`], { cwd: w.mine, encoding: 'utf8' }).stdout.trim(), theirs,
+    'their branch is exactly where they left it');
+});
+
+test('t-800b: an unresolvable project is refused in the operator\'s words, with nothing landed', (t) => {
+  // A world each: C7's store marks the record `incorporate` as soon as its run passes, so a second
+  // attempt in the SAME world would be refused for that reason instead of the one under test.
+  for (const [reason, pattern] of [['project-absent', /no registered repository is this project/], ['project-undeterminable', /would have to guess/]]) {
+    const w = desk(t);
+    w.mine = registeredClone(w);
+    w.desk.open(CORR, TRANSFER);
+    assert.equal(w.desk.approve(approval(w.candidateOid)).ok, true);
+    const reply = INC.incorporateRequest(incorporateDeps(w, { resolver: { resolve: () => ({ ok: false, reason }) } }), CORR);
+    assert.equal(reply.ok, false, reason);
+    assert.match(reply.error, pattern);
+    assert.equal(spawnSync('git', ['branch', '--list', `teams/${TEAM}/${CORR}`], { cwd: w.mine, encoding: 'utf8' }).stdout.trim(), '');
+  }
+});
+
+test('t-800b: with no resolver at all, it refuses rather than guessing a repository', (t) => {
+  const w = desk(t);
+  w.mine = registeredClone(w);
+  w.desk.open(CORR, TRANSFER);
+  w.desk.approve(approval(w.candidateOid));
+  const reply = INC.incorporateRequest(incorporateDeps(w, { resolver: null }), CORR);
+  assert.equal(reply.ok, false);
+  assert.match(reply.error, /cannot resolve which repository/);
+  assert.equal(w.backend.runs.length, 0, 'and it does not even run: a verification it cannot land is not worth a sandbox');
 });

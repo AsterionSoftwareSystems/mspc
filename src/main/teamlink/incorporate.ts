@@ -23,6 +23,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import type { TeamConvergenceStore } from './convergence';
+import type { ReviewBinding, SandboxBackend, TeamQuarantine } from './quarantine';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const OID = /^[0-9a-f]{40}$/;
@@ -129,4 +131,73 @@ export function landReviewedCandidate(
   const landed = oidOf(git, repo, `refs/heads/${branch}`);
   if (landed !== identity.candidate_oid) return { ok: false, reason: 'fetch-failed', detail: `branch is ${landed ?? 'missing'}` };
   return { ok: true, repo, branch, oid: landed, alreadyLanded: false };
+}
+
+/* ─────────────────────── the operator's Incorporate click ─────────────────────── */
+
+export interface IncorporateDeps {
+  /** t-800a's desk: the binding a local read+approval produced, or nothing. Taken from HERE and
+   *  never from the renderer, so what lands is what was reviewed. */
+  desk: { approvedBinding(correlationId: string): ReviewBinding | null } | null;
+  convergence: TeamConvergenceStore | null;
+  quarantine: TeamQuarantine | null;
+  /** The bare repo C7 imported into, and the resolver that says which clone this project is. */
+  quarantineRepo: string | null;
+  resolver: ProjectResolver | null;
+  backend?: SandboxBackend;
+}
+
+export type IncorporateReply =
+  | { ok: true; repo: string; branch: string; oid: string; alreadyLanded: boolean }
+  | { ok: false; error: string; verified?: boolean };
+
+const LANDING_MESSAGE: Record<Exclude<LandingResult & { ok: false }, { ok: true }>['reason'], string> = {
+  'invalid-identity': 'the result does not name a candidate this app can land',
+  'project-absent': 'no registered repository is this project: register the clone and try again',
+  'project-undeterminable': 'more than one registered repository is this project (or one could not be read): landing would have to guess',
+  'candidate-missing': 'the reviewed candidate is no longer in quarantine at the oid that was approved',
+  'branch-conflict': 'that branch already exists here pointing somewhere else; it was left untouched',
+  'fetch-failed': 'the branch could not be created in the repository'
+};
+
+/**
+ * t-800b — the whole point of the feature, and its most dangerous step.
+ *
+ * Order matters and is not negotiable: the isolated run happens FIRST, through C7's own
+ * `incorporate` (which re-validates the review binding and the quarantine ref immediately before
+ * executing), and only a run that passed may be followed by the landing. A remote `passed` is not
+ * consulted anywhere on this path.
+ *
+ * The honest seam: C7's store marks the record `incorporate` the moment its run succeeds, which is
+ * BEFORE this function knows whether the branch could be created. So a landing failure is reported
+ * as exactly that — verified locally, not landed, and why — rather than as a failed verification.
+ * The operator can retry the landing; the verification is not silently undone, and neither is it
+ * claimed to have put a branch anywhere.
+ */
+export function incorporateRequest(deps: IncorporateDeps, correlationId: unknown): IncorporateReply {
+  const { desk, convergence, quarantine, quarantineRepo, resolver } = deps;
+  if (!desk || !convergence || !quarantine || !quarantineRepo) return { ok: false, error: 'teams is not enabled' };
+  if (typeof correlationId !== 'string') return { ok: false, error: 'invalid request' };
+  if (!resolver) return { ok: false, error: 'this build cannot resolve which repository this project is, so nothing can land' };
+
+  const binding = desk.approvedBinding(correlationId);
+  if (!binding) return { ok: false, error: 'read the diff and approve an execution surface before incorporating it' };
+
+  const record = convergence.snapshot().find((r) => r.identity.correlation_id === correlationId);
+  if (!record) return { ok: false, error: 'convergence result not found' };
+
+  // C7 re-validates and runs. `local-review-decision-required` / `convergence-binding-mismatch` /
+  // `review-required-or-stale` / `sandbox-unavailable` all come back from here as themselves.
+  const run = convergence.incorporate(correlationId, binding, quarantine, deps.backend);
+  if (!run.ok) return { ok: false, error: run.reason };
+
+  const landed = landReviewedCandidate(quarantineRepo, record.identity.project_id, {
+    peer_team_id: record.identity.peer_team_id,
+    correlation_id: record.identity.correlation_id,
+    candidate_oid: binding.candidate_oid
+  }, resolver);
+  if (!landed.ok) {
+    return { ok: false, verified: true, error: `verified locally, but NOT landed: ${LANDING_MESSAGE[landed.reason]}${landed.detail ? ` (${landed.detail})` : ''}` };
+  }
+  return { ok: true, repo: landed.repo, branch: landed.branch, oid: landed.oid, alreadyLanded: landed.alreadyLanded };
 }
