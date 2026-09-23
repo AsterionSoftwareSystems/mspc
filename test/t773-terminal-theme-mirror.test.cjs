@@ -170,6 +170,14 @@ test('t-773 case 3: a config that comes back absent or uninterpretable is also u
     const b = bridge({ writeFails: EACCES, config });
     const out = await mirrorTerminalTheme('dark', b.deps);
     assert.equal(out.state, 'unknown', `${JSON.stringify(config)} is not a palette we may claim`);
+    // Kelly's M12, a REAL survivor of her mutant run against the shipped source: the structural
+    // promise was asserted only on the read-THROWS path above, so writing a `persisted` into THIS
+    // return left all 21 checks green. Nothing outside the module reads `.persisted` on an unknown
+    // today, which is exactly why it would have rotted quietly — the property the design promises
+    // has to be pinned on EVERY path that produces the variant, not on the one that happened to be
+    // written first.
+    assert.deepEqual(Object.keys(out).sort(), ['cause', 'state'],
+      `an unknown from ${JSON.stringify(config)} must not carry a value either`);
   }
 });
 
@@ -298,6 +306,14 @@ async function redsUnder(mutate) {
     assert.equal(out.state, 'unknown');
     assert.deepEqual(Object.keys(out).sort(), ['cause', 'state']);
   });
+  // The OTHER path that produces an unknown. Kelly's M12 survived because only the one above
+  // existed here: two paths, one promise, and a mutant only has to pick the unpinned one.
+  await check('case3-absent', async () => {
+    const b = bridge({ writeFails: EACCES, config: null });
+    const out = await mirrorTerminalTheme('dark', b.deps);
+    assert.equal(out.state, 'unknown');
+    assert.deepEqual(Object.keys(out).sort(), ['cause', 'state']);
+  });
   return red.sort();
 }
 
@@ -348,6 +364,19 @@ test("t-773 N2 REMOVAL-RED: `<=` weakened to `<` lets a ticket settle twice", ()
   const first = s2.issue(), second = s2.issue();
   assert.equal(s2.accepts(second), true);
   assert.equal(s2.accepts(first), false, 'the neighbour behaviour survives the mutant');
+});
+
+test("t-773 M12 REMOVAL-RED (Kelly): an unknown smuggling a value on the ABSENT path is caught", async () => {
+  // Kelly's mutant run against the SHIPPED source found this one alive: the design's structural
+  // promise — an unknown must not share a representation with a measured value — was asserted on
+  // the read-THROWS path only, so writing a `persisted` into the absent/uninterpretable return
+  // left all 21 checks green. Pinned here so it cannot return, and asserted for PRECISION: only
+  // the absent path goes red, and the read-THROWS neighbour survives.
+  const reds = await redsUnder((text) => text.replace(
+    "    if (persisted === undefined) return { state: 'unknown', cause };",
+    "    if (persisted === undefined) return { state: 'unknown', cause, persisted: 'light' } as PersistedTerminalTheme & { state: 'unknown'; cause: string };"));
+  assert.deepEqual(reds, ['case3-absent'],
+    'the read-THROWS unknown must stay green, or this control fells everything and vouches for nothing');
 });
 
 for (const [name, file] of wiring) {
