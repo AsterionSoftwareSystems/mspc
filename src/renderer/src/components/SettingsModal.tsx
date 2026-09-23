@@ -567,7 +567,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   // v0.3.4 fix: the config default is ON ('now on by default', 0.2.7) — seeding
   // with `?? false` displayed OFF while the feature was actually running.
   const [freeflowEnabled, setFreeflowEnabled] = useState(config.freeflowEnabled !== false);
-  const [groqKey, setGroqKey] = useState(config.groqApiKey ?? '');
+  // t-787 R2: the key value never reaches this process, so the box starts EMPTY and what is
+  // stored is shown as PRESENCE — the same write-only contract as the Slack fields above.
+  const [groqKey, setGroqKey] = useState('');
+  const [hasStoredGroqKey, setHasStoredGroqKey] = useState(config.hasGroqApiKey === true);
   const [freeflowModel, setFreeflowModel] = useState(config.freeflowModel ?? 'whisper-large-v3-turbo');
   const [showGroqKey, setShowGroqKey] = useState(false);
   const [freeflowBusy, setFreeflowBusy] = useState(false);
@@ -603,7 +606,9 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       const kgOn = (cc as { knowledgeGraph?: { enabled?: boolean } }).knowledgeGraph?.enabled === true;
       setKgEnabled(kgOn);
       setFreeflowEnabled(cc.freeflowEnabled !== false);
-      setGroqKey(cc.groqApiKey ?? '');
+      // t-787 R2: a push tells us WHETHER a key is stored, never what it is. Typed-but-unsaved
+      // input is deliberately left alone, so a background save elsewhere cannot wipe it.
+      setHasStoredGroqKey(cc.hasGroqApiKey === true);
       setFreeflowModel(cc.freeflowModel ?? 'whisper-large-v3-turbo');
       setStaplerEnabled(cc.staplerEnabled === true);
       setIdleDisconnectMs((c as HarnessConfig).realtimeIdleDisconnectMs ?? 180_000);
@@ -814,13 +819,18 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     try {
       await window.cth.freeflowSetConfig({
         enabled,
+        // t-787 R2: blank KEEPS the stored key. This save also fires from the on/off toggle, so
+        // sending the empty box as "clear" would have deleted the key on an unrelated change.
         apiKey: groqKey,
         model: freeflowModel.trim() || 'whisper-large-v3-turbo'
       });
       setFreeflowEnabledStore(enabled);
-      // Mirror boolean key-presence so the voice button enables/disables live
-      // without an app restart (presence only — never the key value).
-      setHasGroqKeyStore(!!groqKey.trim());
+      // Mirror boolean key-presence so the voice button enables/disables live without an app
+      // restart (presence only — never the key value). It must NOT be recomputed from the box,
+      // which is empty whenever the user did not retype the key.
+      const nowHasKey = hasStoredGroqKey || !!groqKey.trim();
+      setHasStoredGroqKey(nowHasKey);
+      setHasGroqKeyStore(nowHasKey);
       setFreeflowNote(t('settingsNotes.saved'));
     } catch (e) {
       setFreeflowNote(e instanceof Error ? e.message : String(e));
@@ -2215,7 +2225,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                   type={showGroqKey ? 'text' : 'password'}
                                   value={groqKey}
                                   onChange={(e) => setGroqKey(e.target.value)}
-                                  placeholder={t('settings.voice.groqPlaceholder')}
+                                  placeholder={hasStoredGroqKey ? t('integrations.blankKeepsKey') : t('settings.voice.groqPlaceholder')}
                                   className="cth-input"
                                   style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                 />
@@ -2224,6 +2234,15 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 </PixelButton>
                               </div>
                             </label>
+
+                            {/* t-787 R2: say the rule out loud, with the strings the Integrations
+                                registry already uses for the same write-only contract. Without it
+                                an operator sees an empty box and cannot tell "no key saved" from
+                                "saved, and not shown back". */}
+                            <div data-groq-write-only style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                              <b style={{ color: 'var(--cth-ink-700)' }}>{t('integrations.writeOnly')}.</b>{' '}
+                              {t('integrations.secretDesc')}
+                            </div>
 
                             {/* Model picker */}
                             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, width: 280 }}>

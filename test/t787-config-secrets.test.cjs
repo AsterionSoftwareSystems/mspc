@@ -8,6 +8,13 @@
  * webhook secrets and the org API key, handed to the renderer for the life of the session — while
  * the product states the opposite rule in two places and already implements it for integrations.
  *
+ * R2 (Jim's review): the FIELD guard below was field-blind and held; the DOOR guard was not. It
+ * asserted on "both doors", i.e. on the list of handlers in my own head, and three more handlers
+ * returned the whole config: `config:update` (on every settings save), `config:setAgentTokenCap`
+ * and `app:setNotifications`. A guard that enumerates is only as good as its enumeration, so the
+ * door check now ENUMERATES MECHANICALLY — every return-position config producer in main/index.ts
+ * — and a new one is a failure until somebody classifies it.
+ *
  * THE TESTS THAT MATTER HERE ARE THE ONES THAT DO NOT NAME THE FIELDS. A guard written as "assert
  * slackBotToken is gone" only ever protects the fields someone remembered on the day they wrote
  * it, and the defect being fixed IS a field nobody remembered. So the leak check plants distinctive
@@ -30,8 +37,12 @@ const HOOK_1 = 'PER-ENDPOINT-SECRET-aa11';
 const HOOK_2 = 'PER-ENDPOINT-SECRET-bb22';
 const ORG = 'ORG-API-KEY-77ff';
 const REF = 'broker-handle-5e5e';
+// R2/F2: `config.ts` and `floorPackage.ts` both already called this a secret that never crosses
+// IPC. The R1 fixture had no Groq key at all, which is why the field-blind walker could not have
+// caught it — a walker only finds what the fixture plants.
+const GROQ = 'gsk_GROQ-API-KEY-4c8e';
 
-const ALL_SECRETS = [SIGNING, BOT, HOOK, HOOK_1, HOOK_2, ORG, REF];
+const ALL_SECRETS = [SIGNING, BOT, HOOK, HOOK_1, HOOK_2, ORG, REF, GROQ];
 
 const fullConfig = () => ({
   harnessHome: '/home/someone/hive',
@@ -48,6 +59,9 @@ const fullConfig = () => ({
     { id: 'beta', name: 'Beta', secret: HOOK_2, enabled: false, mode: 'allow-all', schema: 'generic' }
   ],
   orgTrigger: { apiKey: ORG, enabled: true, mode: 'strict' },
+  freeflowEnabled: true,
+  groqApiKey: GROQ,
+  freeflowModel: 'whisper-large-v3-turbo',
   integrations: [{ id: 'notion', authType: 'bearer', secretRef: REF, enabled: true }]
 });
 
@@ -73,6 +87,7 @@ test('t-787: presence is reported, so the operator can still tell configured fro
   assert.equal(redacted.hasSlackSigningSecret, true);
   assert.equal(redacted.hasSlackBotToken, true);
   assert.equal(redacted.hasWebhookSecret, true);
+  assert.equal(redacted.hasGroqApiKey, true);
   assert.equal(redacted.orgTrigger.hasApiKey, true);
   assert.deepEqual(redacted.webhookTriggers.map((w) => w.hasSecret), [true, true],
     'both fixtures carry a secret; the enabled flag differs, the presence does not');
@@ -80,12 +95,14 @@ test('t-787: presence is reported, so the operator can still tell configured fro
 
   // And absent is absent, not "present but empty".
   const empty = redactConfig({ slackSigningSecret: '', slackBotToken: '   ', webhookSecret: undefined,
+    groqApiKey: '  ',
     orgTrigger: { apiKey: '', enabled: false, mode: 'strict' },
     webhookTriggers: [{ id: 'a', name: 'A', secret: '', enabled: false, mode: 'strict', schema: 'generic' }],
     integrations: [{ id: 'i', authType: 'none', enabled: false }] });
   assert.equal(empty.hasSlackSigningSecret, false, 'an empty string is NOT a configured secret');
   assert.equal(empty.hasSlackBotToken, false, 'nor is whitespace');
   assert.equal(empty.hasWebhookSecret, false);
+  assert.equal(empty.hasGroqApiKey, false);
   assert.equal(empty.orgTrigger.hasApiKey, false);
   assert.equal(empty.webhookTriggers[0].hasSecret, false);
   assert.equal(empty.integrations[0].hasSecret, false);
@@ -114,6 +131,7 @@ test('t-787: redacted keys are OMITTED, so a renderer round-trip cannot erase a 
   assert.equal(merged.slackSigningSecret, SIGNING, 'the stored secret survives a write-back');
   assert.equal(merged.slackBotToken, BOT);
   assert.equal(merged.webhookSecret, HOOK);
+  assert.equal(merged.groqApiKey, GROQ);
 });
 
 test('t-787: everything that is NOT a secret still reaches the renderer', () => {
@@ -131,6 +149,8 @@ test('t-787: everything that is NOT a secret still reaches the renderer', () => 
   assert.equal(redacted.webhookTriggers[1].enabled, false);
   assert.equal(redacted.integrations[0].id, 'notion');
   assert.equal(redacted.integrations[0].enabled, true);
+  assert.equal(redacted.freeflowEnabled, true, 'the FLAG is not the key');
+  assert.equal(redacted.freeflowModel, 'whisper-large-v3-turbo');
 });
 
 test('t-787: an absent section stays absent rather than becoming an empty one', () => {
@@ -141,13 +161,164 @@ test('t-787: an absent section stays absent rather than becoming an empty one', 
   assert.equal(bare.hasSlackSigningSecret, false);
 });
 
-/* ─────────────── the two doors, and the save that must not wipe ─────────────── */
+/* ───────────── the doors: enumerated mechanically, not from memory ───────────── */
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
 
-test('t-787: BOTH doors redact — config:get and the config:changed broadcast', () => {
-  // One door fixed and the other forgotten is the most likely way this regresses, and it would
-  // leak on every save for the whole session rather than once at start-up.
+/**
+ * R2. The enumerator, and the reason this file changed shape.
+ *
+ * R1 asserted "BOTH doors redact" — a sentence about a list I had written myself. Three more
+ * handlers returned the whole `HarnessConfig` and the assertion could not see them, because it was
+ * shaped by the same enumeration it was meant to check. So: find every place in main/index.ts
+ * where a config PRODUCER (`readConfig`, `writeConfig`, `setAgentTokenCap` — all three return the
+ * whole file) sits in RETURN POSITION of an `ipcMain.handle`, and require it to be wrapped in
+ * `redactConfig`. Adding a fourth door without redacting it fails this on the day it is written.
+ *
+ * Two shapes count as a return: the expression form (`=> producer(...)`) and the named form
+ * (`const next = writeConfig(p); ... return next;`) — F1 was the named one, which is exactly the
+ * shape a regex for `=> writeConfig` would have missed.
+ */
+const PRODUCERS = ['readConfig', 'writeConfig', 'setAgentTokenCap'];
+
+const ts = require('typescript');
+
+const calleeName = (call) =>
+  ts.isIdentifier(call.expression) ? call.expression.text
+    : ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : '';
+
+/**
+ * 'whole' | 'slice' | null for one expression.
+ *
+ * Regex was tried first and was WRONG in a way worth recording: `triggers:setContext` and
+ * `missions:save` both pass `write: (cfg) => writeConfig(...)` as a CALLBACK to a helper, and a
+ * pattern for "=> writeConfig(" cannot tell that from a handler's own return. A guard that
+ * over-reports gets an allowlist entry per false alarm, and an allowlist is where a real leak
+ * eventually hides. The AST knows which function a `return` belongs to; the regex never can.
+ */
+function classify(node, bound) {
+  while (node && (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) ||
+                  ts.isAwaitExpression(node) || ts.isNonNullExpression(node))) node = node.expression;
+  if (!node) return null;
+  if (ts.isBinaryExpression(node)) return classify(node.left, bound) || classify(node.right, bound);
+  if (ts.isConditionalExpression(node)) return classify(node.whenTrue, bound) || classify(node.whenFalse, bound);
+  if (ts.isIdentifier(node)) return bound.has(node.text) ? 'whole' : null;
+  if (ts.isCallExpression(node)) {
+    const name = calleeName(node);
+    if (name === 'redactConfig') return null;         // the wrap is the whole point
+    return PRODUCERS.includes(name) ? 'whole' : null;
+  }
+  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+    return classify(node.expression, bound) ? 'slice' : null;
+  }
+  return null;
+}
+
+/** Visit a function's OWN statements — never descending into a nested function. */
+function walkOwn(node, visit) {
+  node.forEachChild((child) => {
+    if (ts.isArrowFunction(child) || ts.isFunctionExpression(child) || ts.isFunctionDeclaration(child)) return;
+    visit(child);
+    walkOwn(child, visit);
+  });
+}
+
+/**
+ * Every `ipcMain.handle` in `source` that hands a renderer a whole config, or a slice of one.
+ *
+ * @returns {{whole: string[], slices: string[]}}
+ */
+function configReturns(source) {
+  const sf = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
+  const whole = [], slices = [];
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && calleeName(node) === 'handle' &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.expression.getText() === 'ipcMain' &&
+        node.arguments.length >= 2 && ts.isStringLiteral(node.arguments[0])) {
+      const channel = node.arguments[0].text;
+      const fn = node.arguments[1];
+      if (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) {
+        const seen = [];
+        if (ts.isArrowFunction(fn) && fn.body && !ts.isBlock(fn.body)) {
+          seen.push(classify(fn.body, new Set()));
+        } else if (fn.body) {
+          // Locals bound to a WHOLE config, then the returns that hand one back (F1's shape:
+          // `const next = writeConfig(patch); … return next;`).
+          const bound = new Set();
+          walkOwn(fn.body, (n) => {
+            if (ts.isVariableDeclaration(n) && n.initializer && ts.isIdentifier(n.name) &&
+                classify(n.initializer, new Set()) === 'whole') bound.add(n.name.text);
+          });
+          walkOwn(fn.body, (n) => {
+            if (ts.isReturnStatement(n) && n.expression) seen.push(classify(n.expression, bound));
+          });
+        }
+        if (seen.includes('whole')) whole.push(channel);
+        else if (seen.includes('slice')) slices.push(channel);
+      }
+    }
+    node.forEachChild(visit);
+  };
+  sf.forEachChild(visit);
+  return { whole: [...new Set(whole)], slices: [...new Set(slices)] };
+}
+
+/**
+ * The slices, classified ONCE, by reading the type each one returns. An unlisted slice fails the
+ * test below: this is the line where a future author is forced to look rather than assume.
+ *
+ * `org:getTrigger` is the honest awkward one. `OrgTriggerConfig.apiKey` IS a secret and IS
+ * redacted out of `config:get` — but Settings shows that key deliberately, because the operator
+ * copies it to a teammate, and you cannot copy a key you cannot see. Narrowing it is a UI
+ * redesign (a show-once reveal, like `webhooks:generateSecret`), not a bug fix, so it is recorded
+ * here as a KNOWN exposure with its reason and raised to the card, not quietly "fixed".
+ */
+const KNOWN_CONFIG_SLICES = {
+  'missions:list': 'ScheduledMission[] — no secret field in the type',
+  'triggers:getContext': 'ContextTriggerConfig = { compact, clear } — thresholds and a message',
+  'org:getTrigger': 'KNOWN EXPOSURE: carries orgTrigger.apiKey, shown on purpose so the operator can copy it'
+};
+
+test('t-787 R2: no handler returns an un-redacted config — enumerated, not remembered', () => {
+  const { whole, slices } = configReturns(SOURCE);
+  assert.deepEqual(whole, [], `these handlers return the whole config un-redacted: ${whole.join(', ')}`);
+  // The allowlist check below is only meaningful if the enumerator actually REACHES these. An
+  // enumerator that quietly returned nothing would satisfy every assertion in this test.
+  assert.deepEqual(slices.sort(), Object.keys(KNOWN_CONFIG_SLICES).sort(),
+    'the enumerator must still find the known config slices — if this shrank, it went blind');
+  const unclassified = slices.filter((c) => !(c in KNOWN_CONFIG_SLICES));
+  assert.deepEqual(unclassified, [],
+    `a handler returns a slice of the config that nobody has classified: ${unclassified.join(', ')}. ` +
+    'Read the type it returns and add it to KNOWN_CONFIG_SLICES, or redact it.');
+});
+
+test('t-787 R2: the enumerator fires on EACH leak shape ALONE, and passes a clean file', () => {
+  // A set-only control ("all three at once are caught") would pass even if two of the three
+  // shapes were invisible. Each shape gets its own file, and the shapes are the three real
+  // defects Jim's review turned up: expression-form, argument-taking, and named-form.
+  const shapes = {
+    'F4 expression form': "ipcMain.handle('app:setNotifications', (_e, v) => writeConfig({ notifications: v === true }));",
+    'F3 argument-taking': "ipcMain.handle('config:setAgentTokenCap', (_e, a, c) =>\n  setAgentTokenCap(a, c)\n);",
+    'F1 named form': "ipcMain.handle('config:update', (_e, p) => {\n  const next = writeConfig(p);\n  return next;\n});"
+  };
+  for (const [name, src] of Object.entries(shapes)) {
+    assert.equal(configReturns(src).whole.length, 1, `${name} must be caught on its own`);
+  }
+  // …and the PASS case, without which this guard could simply always report a leak.
+  const clean = Object.values(shapes).join('\n')
+    .replace('=> writeConfig({ notifications: v === true })', '=> redactConfig(writeConfig({ notifications: v === true }))')
+    .replace('  setAgentTokenCap(a, c)', '  redactConfig(setAgentTokenCap(a, c))')
+    .replace('return next;', 'return redactConfig(next);');
+  assert.deepEqual(configReturns(clean).whole, [], 'a redacted file must report nothing');
+  // A slice is reported as a slice, not as a whole config.
+  const sliced = configReturns("ipcMain.handle('missions:list', () => readConfig().missions ?? []);");
+  assert.deepEqual(sliced, { whole: [], slices: ['missions:list'] });
+});
+
+test('t-787: the named doors still redact — config:get, the broadcast, webhooks:list', () => {
+  // Kept alongside the enumerator: these name the exact regressions already seen, and the
+  // broadcast is not an `ipcMain.handle` at all, so the enumerator above cannot reach it.
   assert.match(SOURCE, /ipcMain\.handle\('config:get',[\s\S]{0,60}?redactConfig\(readConfig\(\)\)/,
     'config:get must answer with a redacted config');
   assert.match(SOURCE, /onConfigWritten\(\(config\) => \{[\s\S]{0,400}?redactConfig\(config\)[\s\S]{0,400}?send\('config:changed', safe\)/,
@@ -157,6 +328,8 @@ test('t-787: BOTH doors redact — config:get and the config:changed broadcast',
   assert.match(SOURCE, /ipcMain\.handle\('webhooks:list',[\s\S]{0,60}?redactConfig\(readConfig\(\)\)\.webhookTriggers/,
     'webhooks:list must not hand back per-endpoint secrets');
 });
+
+/* ─────────────── the saves that must not wipe ─────────────── */
 
 test('t-787: a blank Slack field KEEPS the stored secret; clearing is explicit', () => {
   // The hazard this redaction creates. The renderer no longer knows the secret, so its input
@@ -171,16 +344,38 @@ test('t-787: a blank Slack field KEEPS the stored secret; clearing is explicit',
   assert.doesNotMatch(SOURCE, /next\.slackBotToken = p\.botToken\.trim\(\) \|\| undefined/);
 });
 
+test('t-787 R2: a blank Groq field KEEPS the stored key — and the toggle is why', () => {
+  // F2's twin, and the reason F2 is not a one-line list edit. `saveFreeflow` sends `apiKey` on
+  // EVERY save, and `toggleFreeflow` calls it — so with the box empty by redaction, the old
+  // `p.apiKey.trim() || undefined` would have deleted the stored key merely by switching Free
+  // Flow off. Same contract as Slack: blank keeps, removal is an explicit flag.
+  assert.match(SOURCE, /if \(typeof p\.apiKey === 'string' && p\.apiKey\.trim\(\)\) next\.groqApiKey = p\.apiKey\.trim\(\);/);
+  assert.match(SOURCE, /if \(p\.clearApiKey === true\) next\.groqApiKey = undefined;/);
+  assert.doesNotMatch(SOURCE, /next\.groqApiKey = p\.apiKey\.trim\(\) \|\| undefined/,
+    'the wipe spelling must not come back');
+
+  // And the renderer must not re-derive presence from a box that is empty by design: doing so
+  // would switch the composer mic off after any unrelated Free Flow save.
+  const modal = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/SettingsModal.tsx'), 'utf8');
+  assert.doesNotMatch(modal, /setHasGroqKeyStore\(!!groqKey\.trim\(\)\);/,
+    'presence must not be recomputed from the (empty) input');
+  assert.match(modal, /const nowHasKey = hasStoredGroqKey \|\| !!groqKey\.trim\(\);/);
+  assert.doesNotMatch(modal, /useState\(config\.groqApiKey/, 'the input must not be seeded from the key');
+});
+
 test('t-787: the renderer-side mirrors no longer CLAIM to hold the secrets', () => {
   // The renderer and preload each keep their own copy of the config shape, so main's redaction
   // does not propagate a type error to them. Left alone, the types would still promise
   // `slackBotToken` while runtime returned undefined — a lie that reads as a working field.
+  //
+  // R2: driven off REDACTED_CONFIG_KEYS rather than a hand-written list, so adding a secret to
+  // the redaction and forgetting the mirrors fails here instead of shipping a fourth lie.
   for (const file of ['src/preload/index.ts', 'src/renderer/src/store/config.ts']) {
     const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-    assert.doesNotMatch(text, /^\s*slackSigningSecret\?: string;/m, `${file} still declares slackSigningSecret`);
-    assert.doesNotMatch(text, /^\s*slackBotToken\?: string;/m, `${file} still declares slackBotToken`);
-    assert.doesNotMatch(text, /^\s*webhookSecret\?: string;/m, `${file} still declares webhookSecret`);
-    assert.match(text, /hasSlackSigningSecret\?: boolean;/, `${file} must expose presence instead`);
-    assert.match(text, /hasSlackBotToken\?: boolean;/);
+    for (const key of [...REDACTED_CONFIG_KEYS]) {
+      const has = `has${key[0].toUpperCase()}${key.slice(1)}`;
+      assert.doesNotMatch(text, new RegExp(String.raw`^\s*${key}\?: string;`, 'm'), `${file} still declares ${key}`);
+      assert.match(text, new RegExp(String.raw`${has}\?: boolean;`), `${file} must expose ${has} instead`);
+    }
   }
 });

@@ -10,8 +10,12 @@
  * for the rest, in the same shape, rather than inventing a second convention.
  *
  * WHAT COUNTS AS A SECRET HERE, measured rather than remembered. My own card text named three
- * fields; reading the type found six:
+ * fields; reading the type found six, and Jim's review found a seventh:
  *   - `slackSigningSecret`, `slackBotToken`   — Slack app credentials
+ *   - `groqApiKey`                             — the Free Flow dictation key. Its own declaration
+ *     in `main/config.ts` and the "six secret families" comment in `shared/floorPackage.ts` BOTH
+ *     already called it a secret that never crosses IPC; only this list disagreed, which is why
+ *     `App.tsx` could read the raw value off a config push.
  *   - `webhookSecret`                          — the global webhook shared secret
  *   - `webhookTriggers[].secret`               — one per endpoint, so revoking one is not all
  *   - `orgTrigger.apiKey`                      — addresses this install from a teammate's
@@ -29,7 +33,7 @@
 import type { HarnessConfig } from '../main/config';
 
 /** The secret-bearing top-level keys, named once so the type and the function cannot drift. */
-export const REDACTED_CONFIG_KEYS = ['slackSigningSecret', 'slackBotToken', 'webhookSecret'] as const;
+export const REDACTED_CONFIG_KEYS = ['slackSigningSecret', 'slackBotToken', 'webhookSecret', 'groqApiKey'] as const;
 
 export type RedactedHarnessConfig =
   Omit<HarnessConfig, typeof REDACTED_CONFIG_KEYS[number] | 'orgTrigger' | 'webhookTriggers' | 'integrations'> & {
@@ -37,6 +41,7 @@ export type RedactedHarnessConfig =
     hasSlackSigningSecret: boolean;
     hasSlackBotToken: boolean;
     hasWebhookSecret: boolean;
+    hasGroqApiKey: boolean;
     orgTrigger?: Omit<NonNullable<HarnessConfig['orgTrigger']>, 'apiKey'> & { hasApiKey: boolean };
     webhookTriggers?: Array<Omit<NonNullable<HarnessConfig['webhookTriggers']>[number], 'secret'> & { hasSecret: boolean }>;
     integrations?: Array<Omit<NonNullable<HarnessConfig['integrations']>[number], 'secretRef'> & { hasSecret: boolean }>;
@@ -53,15 +58,19 @@ const present = (v: unknown): boolean => typeof v === 'string' && v.trim().lengt
  * still leaks — one door fixed, the other forgotten.
  */
 export function redactConfig(config: HarnessConfig): RedactedHarnessConfig {
-  const { slackSigningSecret, slackBotToken, webhookSecret, orgTrigger, webhookTriggers, integrations, ...rest } =
+  const { orgTrigger, webhookTriggers, integrations, ...rest } =
     config as HarnessConfig & Record<string, unknown>;
 
-  const redacted: RedactedHarnessConfig = {
-    ...(rest as Omit<HarnessConfig, typeof REDACTED_CONFIG_KEYS[number] | 'orgTrigger' | 'webhookTriggers' | 'integrations'>),
-    hasSlackSigningSecret: present(slackSigningSecret),
-    hasSlackBotToken: present(slackBotToken),
-    hasWebhookSecret: present(webhookSecret)
-  };
+  // R2: THE LIST IS LOAD-BEARING, and it was not. The top-level keys were destructured by hand
+  // beside it, so the constant only DOCUMENTED the set — removing `groqApiKey` from it left the
+  // redaction working and every test green, which is the exact mutant Jim asked for. Walking the
+  // list instead makes a key dropped from it a key that leaks, so the guard tests can see it.
+  const plain = rest as Record<string, unknown>;
+  const secretKeys = REDACTED_CONFIG_KEYS as readonly string[];
+  const redacted = {} as Record<string, unknown>;
+  for (const [key, value] of Object.entries(plain)) if (!secretKeys.includes(key)) redacted[key] = value;
+  // `slackBotToken` → `hasSlackBotToken`, the same spelling the mirrors and the guard derive.
+  for (const key of secretKeys) redacted[`has${key[0].toUpperCase()}${key.slice(1)}`] = present(config[key as keyof HarnessConfig]);
 
   if (orgTrigger) {
     const { apiKey, ...org } = orgTrigger;
@@ -73,7 +82,7 @@ export function redactConfig(config: HarnessConfig): RedactedHarnessConfig {
   if (integrations) {
     redacted.integrations = integrations.map(({ secretRef, ...record }) => ({ ...record, hasSecret: present(secretRef) }));
   }
-  return redacted;
+  return redacted as unknown as RedactedHarnessConfig;
 }
 
 /**

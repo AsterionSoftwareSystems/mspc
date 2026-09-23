@@ -142,7 +142,8 @@ export interface HarnessConfig {
   slackMode?: 'strict' | 'allow-all' | 'communication-only';
   /** Free Flow voice dictation (mirrors src/main/config.ts). */
   freeflowEnabled?: boolean;
-  groqApiKey?: string;
+  /** t-787 R2: presence only — the key stays in main (mirrors src/main/config.ts). */
+  hasGroqApiKey?: boolean;
   freeflowModel?: string;
   /** t-589: the Stapler puck (default off). */
   staplerEnabled?: boolean;

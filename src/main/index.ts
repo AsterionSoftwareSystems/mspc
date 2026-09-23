@@ -4043,7 +4043,7 @@ ipcMain.handle('integrations:test', async (_evt, payload: unknown) => {
 // `redactConfig` — this one and the `config:changed` broadcast — because a redaction applied at
 // one door and forgotten at the other is how this kind of fix passes review and still leaks.
 ipcMain.handle('config:get', (): RedactedHarnessConfig => redactConfig(readConfig()));
-ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
+ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>): RedactedHarnessConfig => {
   // FIRST RUN: every hive-bound service is started by bootstrapHiveServices(),
   // which runs once at app-ready and early-returns on `!hive.enabled()` — i.e.
   // whenever harnessHome is still null, which is exactly the state a fresh
@@ -4084,10 +4084,17 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
     const gate = openHiveServices();
     if (!gate.ok) console.error('[hive] bootstrap after onboarding refused:', gate.reason === 'error' ? gate.message : gate.reason);
   }
-  return next;
+  // t-787 R2: `next` is the RAW config — writeConfig returns the whole file — and this handler runs
+  // on EVERY settings save, so returning it un-redacted handed the renderer every secret again the
+  // moment it wrote anything. The local `next` above stays raw on purpose (the analytics and hive
+  // bootstrap branches read real fields off it); only what CROSSES is redacted.
+  return redactConfig(next);
 });
-ipcMain.handle('config:setAgentTokenCap', (_evt, agentId: unknown, tokenCap: unknown) =>
-  setAgentTokenCap(agentId, tokenCap)
+// t-787 R2: both of these also end in a whole HarnessConfig — `setAgentTokenCap` returns the file
+// it just wrote, and `writeConfig` always does. Found by enumerating the return position of every
+// config producer in this file rather than by re-reading the three doors I had already named.
+ipcMain.handle('config:setAgentTokenCap', (_evt, agentId: unknown, tokenCap: unknown): RedactedHarnessConfig =>
+  redactConfig(setAgentTokenCap(agentId, tokenCap))
 );
 ipcMain.handle('config:ensureHome', (_evt, path: unknown) => {
   if (typeof path !== 'string' || path.length === 0) return { ok: false, error: 'invalid path' };
@@ -6278,7 +6285,9 @@ ipcMain.handle('github:ciRuns', (_evt, cwd: unknown) =>
 );
 
 // ─── IPC: desktop notifications toggle ──────────────────────────────────────
-ipcMain.handle('app:setNotifications', (_evt, val) => writeConfig({ notifications: val === true }));
+ipcMain.handle('app:setNotifications', (_evt, val): RedactedHarnessConfig =>
+  redactConfig(writeConfig({ notifications: val === true }))
+);
 
 // ─── IPC: onboarding reliability — open Settings deep-link + login-item toggle ─
 /** Open a System Settings deep-link (or https URL) in the OS default handler.
@@ -6643,11 +6652,22 @@ function upsertLegacyWebhookTrigger(patch: { secret?: string; enabled?: boolean 
 // (CGEventTap) is deferred; hold-Option is the human-chosen v1 activation.
 
 ipcMain.handle('freeflow:setConfig', (_evt, patch: unknown) => {
-  const p = (patch ?? {}) as { enabled?: unknown; apiKey?: unknown; model?: unknown };
+  const p = (patch ?? {}) as {
+    enabled?: unknown; apiKey?: unknown; model?: unknown;
+    /** t-787 R2: explicit removal, because a blank field now means "keep" rather than "clear". */
+    clearApiKey?: unknown;
+  };
   const next: Partial<HarnessConfig> = {};
   if (typeof p.enabled === 'boolean') next.freeflowEnabled = p.enabled;
-  // Trim string fields; an emptied key clears back to undefined.
-  if (typeof p.apiKey === 'string') next.groqApiKey = p.apiKey.trim() || undefined;
+  // t-787 R2: BLANK NOW KEEPS THE STORED KEY, and clearing takes an explicit flag — the same
+  // hazard, and the same fix, as `slack:setConfig` above.
+  //
+  // `apiKey: x.trim() || undefined` was correct while the renderer was handed the real key and
+  // echoed it back. Once the key is redacted out of the config push the Settings box starts EMPTY,
+  // and `saveFreeflow` sends `apiKey` on EVERY save — including `toggleFreeflow`, which saves
+  // immediately. Merely turning Free Flow off would therefore have deleted the stored Groq key.
+  if (typeof p.apiKey === 'string' && p.apiKey.trim()) next.groqApiKey = p.apiKey.trim();
+  if (p.clearApiKey === true) next.groqApiKey = undefined;
   if (typeof p.model === 'string') next.freeflowModel = p.model.trim() || DEFAULT_GROQ_MODEL;
   writeConfig(next);
   return { ok: true };

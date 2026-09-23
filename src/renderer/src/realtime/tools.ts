@@ -270,10 +270,12 @@ export function realtimeReadTools(): ReturnType<typeof tool>[] {
       execute: () =>
         spoken(async () => {
           const c = await window.cth.getConfig();
-          // Hand-picked NON-SENSITIVE allowlist. Never iterate the object — it
-          // carries groqApiKey, slack/webhook tokens, and signing secrets. Read
-          // through obj() so the renderer's HarnessConfig mirror can lag the main
-          // one (it is hand-mirrored across three files) without breaking us.
+          // Hand-picked NON-SENSITIVE allowlist. t-787 redacts the secrets out of this
+          // object before it crosses IPC, so the old warning here ("it carries groqApiKey,
+          // slack/webhook tokens, and signing secrets") is no longer true — but the allowlist
+          // stays: a spoken answer should name settings someone asked about, not dump a config.
+          // Read through obj() so the renderer's HarnessConfig mirror can lag the main one (it
+          // is hand-mirrored across three files) without breaking us.
           const cc = obj(c);
           const parts: string[] = [];
           parts.push(`Autonomy mode is ${c.autoMode ? 'on' : 'off'}.`);

@@ -357,7 +357,9 @@ export interface HarnessConfig {
   /** Free Flow voice dictation — master flag (default off), user Groq key, model.
    *  Entry point B (hold-Option-to-talk) is handled in the renderer, no hotkey. */
   freeflowEnabled?: boolean;
-  groqApiKey?: string;
+  /** t-787 R2: PRESENCE only. The key itself never crosses IPC, so a field that promised the
+   *  string was a type that read as a working field and returned undefined at runtime. */
+  hasGroqApiKey?: boolean;
   freeflowModel?: string;
   /** t-589: the Stapler puck (default off). */
   staplerEnabled?: boolean;
@@ -1607,7 +1609,8 @@ const api = {
   /** Persist Free Flow settings (flag / Groq key / model). The Groq key is stored
    *  in main config; entry point B (hold-Option) is renderer-side, no hotkey here. */
   freeflowSetConfig: (patch: {
-    enabled?: boolean; apiKey?: string; model?: string;
+    /** t-787 R2: a blank `apiKey` KEEPS the stored one; `clearApiKey` removes it. */
+    enabled?: boolean; apiKey?: string; model?: string; clearApiKey?: boolean;
   }): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('freeflow:setConfig', patch),
   /** Transcribe one captured audio clip via Groq (the key stays in main; only the
