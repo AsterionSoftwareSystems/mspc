@@ -3299,7 +3299,7 @@
     "staticPeersRemove": "移除",
     "peerControlsTitle": "Peer permissions",
     "orchestrationConsentLabel": "Allow this peer to coordinate work",
-    "codeTransferConsentLabel": "Allow code transfers from this peer",
+    "codeTransferConsentLabel": "允许从此对等端传输代码",
     "shareCapabilitiesLabel": "Share capabilities and quota percentages",
     "shareResourcesLabel": "Share resource percentages",
     "roleConfirm": "Confirm the orchestrator role with this consenting peer?",

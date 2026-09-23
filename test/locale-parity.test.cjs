@@ -357,7 +357,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2688 -> 2690 (t-800b R1, Jim): the execution surface has no default any more — a command that
   // always passes verifies nothing — so the field needs a placeholder and a line saying why it is
   // empty. +2.
-  assert.equal(EN_KEYS.length, 2690, 'the key count is pinned so a silent gain or loss is visible');
+  // 2690 -> 2692 (t-764): symmetric Pair action labels. +2, existing Teams section.
+  // 2692 -> 2693 (t-799 C6): per-peer code-transfer consent. +1, existing Teams section.
+  // t-764/t-799 were written against a pre-t-772 count and have now been rebased twice; every
+  // delta ADDS on top of whatever main already carries, rather than one side's total winning.
+  assert.equal(EN_KEYS.length, 2693, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
