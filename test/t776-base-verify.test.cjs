@@ -22,6 +22,7 @@ const {
   verifyBase, verifyBaseCompatible, resolveProjectRepo, baseFactsFor, realGit, OID
 } = loadTs('src/main/teamlink/baseVerify.ts');
 const { inboundTaskAllowed } = loadTs('src/main/teamlink/taskWire.ts');
+const RP = loadTs('src/main/teamlink/projectId.ts');
 
 const OID_A = 'a'.repeat(40);
 
@@ -90,33 +91,134 @@ test('t776-base: an ancestor (or HEAD itself) is compatible; a fork is not', () 
   assert.equal(verifyBaseCompatible(git({ ancestor: NEVER_RAN }).deps, '/repo', OID_A), 'undeterminable');
 });
 
-/* ──────────────────────── project → repo resolution ──────────────────────── */
+/* ──────────────────────── project → repo, by ROOT COMMIT ──────────────────────── */
 
-test('t776-base: a project resolves only to a REGISTERED repository', () => {
-  const repos = ['/home/me/dev/munder', '/home/me/dev/other'];
-  assert.deepEqual(resolveProjectRepo('munder', repos), { ok: true, path: '/home/me/dev/munder' });
-  assert.deepEqual(resolveProjectRepo('/home/me/dev/munder', repos), { ok: true, path: '/home/me/dev/munder' });
-  assert.deepEqual(resolveProjectRepo('not-mine', repos), { ok: false, reason: 'not-registered' });
-  assert.deepEqual(resolveProjectRepo('munder', []), { ok: false, reason: 'not-registered' },
+/**
+ * The first version of this resolved by exact path or final directory name. Jim found the hole
+ * (DoD rev 2): a directory name is a CONVENTION, not an identity, and it only works on the
+ * proposing side — on the verifying machine there is nothing but project_id and base_commit, and
+ * registeredRepos is indexed by path. god's contract: project_id IS the repository's root commit,
+ * the one identity that is the same in every clone regardless of path, remote URL, or fork.
+ */
+
+const ROOT_A = 'f'.repeat(40), ROOT_B = 'e'.repeat(40);
+
+/** A git where each repo path has its own root commit (and optionally its own failure). */
+function repos(map) {
+  return { git(repoPath, args) {
+    const entry = map[repoPath];
+    if (!entry) return { status: 128, stdout: '' };
+    if (args[0] === 'rev-list') {
+      if (entry.unreadable) return { status: null, stdout: '' };
+      return { status: 0, stdout: `${entry.root}\n` };
+    }
+    return entry[args[0]] ?? { status: 1, stdout: '' };
+  } };
+}
+
+test('t776-base: a project resolves to the registered repo with that ROOT COMMIT', () => {
+  RP.clearRootCommitCache();
+  const deps = repos({ '/dev/munder': { root: ROOT_A }, '/dev/other': { root: ROOT_B } });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_A, ['/dev/munder', '/dev/other']), { ok: true, path: '/dev/munder' });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_B, ['/dev/munder', '/dev/other']), { ok: true, path: '/dev/other' });
+});
+
+test('t776-base: the path and the directory NAME are irrelevant — that was the bug', () => {
+  // The same repository cloned under a different name on the other machine. Name matching failed
+  // here; root-commit matching is exactly as correct as it should be.
+  RP.clearRootCommitCache();
+  const deps = repos({ '/somewhere/else/renamed-clone': { root: ROOT_A } });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_A, ['/somewhere/else/renamed-clone']),
+    { ok: true, path: '/somewhere/else/renamed-clone' });
+});
+
+test('t776-base: no registered repo with that root is ABSENT', () => {
+  RP.clearRootCommitCache();
+  const deps = repos({ '/dev/other': { root: ROOT_B } });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_A, ['/dev/other']), { ok: false, reason: 'absent' });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_A, []), { ok: false, reason: 'absent' },
     'a machine that registered nothing accepts nothing');
 });
 
-test('t776-base: an AMBIGUOUS project is refused, never resolved by list order', () => {
-  // Two checkouts of the same project is an ordinary thing to have. Picking the first would make
-  // "which repo happened to be listed first" into a security decision about where remote work runs.
-  const repos = ['/home/me/a/munder', '/home/me/b/munder'];
-  assert.deepEqual(resolveProjectRepo('munder', repos), { ok: false, reason: 'ambiguous' });
+test('t776-base: TWO registered clones of one repo is UNDETERMINABLE, never list order', () => {
+  // Two checkouts of the same project is ordinary. Picking the first would make registration order
+  // into a decision about where remote work runs.
+  RP.clearRootCommitCache();
+  const deps = repos({ '/dev/a/munder': { root: ROOT_A }, '/dev/b/munder': { root: ROOT_A } });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_A, ['/dev/a/munder', '/dev/b/munder']),
+    { ok: false, reason: 'undeterminable' });
 });
 
-test('t776-base: an empty or junk project id is invalid, not "not-registered"', () => {
-  assert.equal(resolveProjectRepo('', ['/x/munder']).reason, 'invalid');
-  assert.equal(resolveProjectRepo('   ', ['/x/munder']).reason, 'invalid');
+test('t776-base: an unreadable repo makes a non-match UNDETERMINABLE, not absent', () => {
+  // The subtle one. Nothing matched — but one repo could not be read, so we do not know whether IT
+  // was the match. Saying "absent" there asserts something we never checked.
+  RP.clearRootCommitCache();
+  const deps = repos({ '/dev/broken': { unreadable: true }, '/dev/other': { root: ROOT_B } });
+  assert.deepEqual(resolveProjectRepo(deps, ROOT_A, ['/dev/broken', '/dev/other']),
+    { ok: false, reason: 'undeterminable' });
+
+  // …but if the match is found, an unreadable neighbour is irrelevant.
+  RP.clearRootCommitCache();
+  const found = repos({ '/dev/broken': { unreadable: true }, '/dev/munder': { root: ROOT_A } });
+  assert.deepEqual(resolveProjectRepo(found, ROOT_A, ['/dev/broken', '/dev/munder']),
+    { ok: true, path: '/dev/munder' });
+});
+
+test('t776-base: a project_id that is not an oid at all never reaches git', () => {
+  RP.clearRootCommitCache();
+  let called = 0;
+  const deps = { git() { called += 1; return { status: 0, stdout: `${ROOT_A}\n` }; } };
+  assert.deepEqual(resolveProjectRepo(deps, 'munder', ['/dev/munder']), { ok: false, reason: 'absent' });
+  assert.deepEqual(resolveProjectRepo(deps, '', ['/dev/munder']), { ok: false, reason: 'absent' });
+  assert.equal(called, 0, 'a name is not an identity and is refused before any subprocess');
+});
+
+test('t776-base: a grafted history picks the lexicographically smallest root, deterministically', () => {
+  // Both machines must choose the SAME root from the same commits without talking to each other.
+  RP.clearRootCommitCache();
+  const multi = { git: (_p, args) => args[0] === 'rev-list'
+    ? { status: 0, stdout: `${ROOT_A}\n${ROOT_B}\n` } : { status: 1, stdout: '' } };
+  assert.deepEqual(RP.rootCommitOf(multi, '/dev/multi'), { ok: true, oid: ROOT_B },
+    'e… sorts before f…, and the order git printed them in does not matter');
+
+  RP.clearRootCommitCache();
+  const reversed = { git: (_p, args) => args[0] === 'rev-list'
+    ? { status: 0, stdout: `${ROOT_B}\n${ROOT_A}\n` } : { status: 1, stdout: '' } };
+  assert.deepEqual(RP.rootCommitOf(reversed, '/dev/multi'), { ok: true, oid: ROOT_B });
+});
+
+test('t776-base: a root commit is cached, but a FAILURE never is', () => {
+  // rev-list walks the whole history and this runs per envelope over every registered repo, so the
+  // cache is not an optimisation detail. Caching a failure would be: a transient unreadable repo
+  // would then stay unreadable for the life of the process.
+  RP.clearRootCommitCache();
+  let calls = 0;
+  const flaky = { git(_p, args) {
+    if (args[0] !== 'rev-list') return { status: 1, stdout: '' };
+    calls += 1;
+    return calls === 1 ? { status: null, stdout: '' } : { status: 0, stdout: `${ROOT_A}\n` };
+  } };
+  assert.equal(RP.rootCommitOf(flaky, '/dev/x').ok, false, 'first read fails');
+  assert.deepEqual(RP.rootCommitOf(flaky, '/dev/x'), { ok: true, oid: ROOT_A }, 'and it is retried, not remembered as broken');
+  assert.equal(calls, 2);
+
+  RP.rootCommitOf(flaky, '/dev/x');
+  assert.equal(calls, 2, 'while a real answer is remembered — a root commit cannot change');
 });
 
 /* ──────────────────── the facts the gate actually consumes ──────────────────── */
 
-const facts = (answers, projectId = 'munder', repos = ['/home/me/dev/munder']) =>
-  baseFactsFor(git(answers).deps, { projectId, baseCommit: OID_A, registeredRepos: repos });
+const PROJECT = 'f'.repeat(40);
+/** Base facts for one registered repo whose root commit IS the project id. */
+const facts = (answers, projectId = PROJECT, registered = ['/home/me/dev/munder']) => {
+  RP.clearRootCommitCache();
+  const inner = git(answers).deps;
+  const deps = { git(repoPath, args) {
+    if (args[0] === 'rev-list') return { status: 0, stdout: `${PROJECT}\n` };
+    return inner.git(repoPath, args);
+  } };
+  return baseFactsFor(deps, { projectId, baseCommit: OID_A, registeredRepos: registered });
+};
 
 test('t776-base (positive control): a registered project with a present ancestor base passes', () => {
   // Without this, a module that refused everything would satisfy every other test in this file.
@@ -130,7 +232,7 @@ test('t776-base: every failure closes the gate, and each says something DIFFEREN
   // "that project is not registered here" are three different things for a human to go and fix.
   const unreadable = facts({ catFile: NEVER_RAN });
   const missing = facts({ catFile: NO });
-  const unregistered = facts({ catFile: PRESENT }, 'somebody-elses-project');
+  const unregistered = facts({ catFile: PRESENT }, 'd'.repeat(40));
 
   for (const f of [unreadable, missing, unregistered]) {
     assert.equal(f.baseKnown, false);
@@ -141,7 +243,7 @@ test('t776-base: every failure closes the gate, and each says something DIFFEREN
   assert.equal(new Set(notes).size, 3, 'three distinct diagnoses, not one generic failure');
   assert.match(unreadable.refusal, /git/, 'the unreadable case points at git, not at the base');
   assert.match(missing.refusal, /fetch/, 'the missing case tells them to fetch it');
-  assert.match(unregistered.refusal, /registered/);
+  assert.match(unregistered.refusal, /root commit/, 'and the unregistered case names the identity it looked for');
 });
 
 test('t776-base: a present base on a FORKED line keeps baseKnown but closes the gate', () => {

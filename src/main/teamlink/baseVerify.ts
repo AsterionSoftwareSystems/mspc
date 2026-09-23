@@ -24,7 +24,8 @@
  * can read is how an operator concludes the feature is simply broken.
  */
 import { spawnSync } from 'node:child_process';
-import { basename, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import { resolveProjectByRootCommit } from './projectId';
 
 export type BasePresence =
   /** git answered, and the commit is here. The ONLY value that sets `baseKnown`. */
@@ -41,36 +42,26 @@ export type BaseCompatibility = 'ancestor' | 'unrelated' | 'undeterminable';
  *  never reaches a subprocess argument. */
 export const OID = /^[0-9a-f]{7,64}$/i;
 
+/**
+ * t-776: `project_id` → local repository, by ROOT COMMIT.
+ *
+ * The first version of this matched an exact path or the final directory name. Jim found the hole
+ * (DoD rev 2): that is a convention, not an identity, and it only works on the proposing side. See
+ * projectId.ts for the contract god set — the root commit is the one thing a repository carries
+ * that is identical in every clone, whatever the path or remote URL.
+ *
+ * god's bar is unchanged: only `registeredRepos` is scanned, and nothing outside it resolves.
+ * Only the key changed, from a name to an identity.
+ */
 export type ProjectRepoResolution =
   | { ok: true; path: string }
-  | { ok: false; reason: 'not-registered' | 'ambiguous' | 'invalid' };
+  | { ok: false; reason: 'absent' | 'undeterminable' };
 
-/**
- * `project_id` → a local repository path.
- *
- * god's ruling: resolve only against `registeredRepos`, and refuse anything not there — "a guessed
- * path in an inbound gate is an execution hole".
- *
- * There is no `project_id → repo` mapping in the product today (`registeredRepos` is a plain
- * `string[]` of absolute paths), so a convention is required and this is the most conservative one
- * that can work: the id matches a registered repo either exactly, as a path, or by its final
- * directory name. **An id matching two registered repos is REFUSED as ambiguous, never resolved by
- * order.** Picking the first would make which machine's repo list happened to be sorted how into a
- * security decision.
- */
-export function resolveProjectRepo(projectId: string, registeredRepos: readonly string[]): ProjectRepoResolution {
-  if (typeof projectId !== 'string' || !projectId.trim()) return { ok: false, reason: 'invalid' };
-  const wanted = projectId.trim();
-  const repos = registeredRepos.filter((r) => typeof r === 'string' && r.length > 0);
-
-  const exact = repos.filter((r) => resolve(r) === resolve(wanted));
-  if (exact.length === 1) return { ok: true, path: resolve(exact[0]) };
-  if (exact.length > 1) return { ok: false, reason: 'ambiguous' };
-
-  const byName = repos.filter((r) => basename(resolve(r)) === wanted);
-  if (byName.length === 1) return { ok: true, path: resolve(byName[0]) };
-  if (byName.length > 1) return { ok: false, reason: 'ambiguous' };
-  return { ok: false, reason: 'not-registered' };
+export function resolveProjectRepo(
+  deps: BaseVerifyDeps, projectId: string, registeredRepos: readonly string[]
+): ProjectRepoResolution {
+  const match = resolveProjectByRootCommit(deps, projectId, registeredRepos);
+  return match.ok ? { ok: true, path: resolve(match.path) } : match;
 }
 
 export interface GitRun { status: number | null; stdout: string }
@@ -141,13 +132,11 @@ export interface BaseFacts {
 export function baseFactsFor(deps: BaseVerifyDeps, args: {
   projectId: string; baseCommit: string; registeredRepos: readonly string[];
 }): BaseFacts {
-  const repo = resolveProjectRepo(args.projectId, args.registeredRepos);
+  const repo = resolveProjectRepo(deps, args.projectId, args.registeredRepos);
   if (!repo.ok) {
-    const why = repo.reason === 'ambiguous'
-      ? `project "${args.projectId}" matches more than one registered repository; rename one or register the exact path`
-      : repo.reason === 'invalid'
-        ? 'the task named no usable project'
-        : `project "${args.projectId}" is not a registered repository on this machine`;
+    const why = repo.reason === 'undeterminable'
+      ? `could not tell which local repository project ${args.projectId} means — either two registered repositories share that root commit, or one could not be read`
+      : `no registered repository on this machine has root commit ${args.projectId}; register the project first`;
     return { baseKnown: false, baseCompatible: false, refusal: why };
   }
 
