@@ -28,9 +28,36 @@ export interface MeterBaseline {
   startedAt: number;
 }
 
-interface MeterState { version: 1; baselines: Record<string, MeterBaseline>; responded: string[] }
+/**
+ * Ryan H1 (security) — what this machine ACTUALLY accepted, recorded where a worker cannot edit it.
+ *
+ * The first version took the card's own `teamTask` marker as proof of acceptance, reasoning that
+ * t-776 creates the card only in the accept branch. That reasoning is about the WRITER and ignores
+ * every other writer: tasks.json is edited by agents through the ordinary ledger tool, so a
+ * fabricated marker on any card makes this machine sign and send a `task_response` for a request
+ * it never received. Authority has to come from the main-owned record of what the inbound gate
+ * admitted — this file — not from a field anyone on the floor can type.
+ *
+ * The reserved ceiling is captured here too, because Ryan H4 needs it at settlement time and the
+ * envelope that carried it is long gone by then.
+ */
+export interface AcceptedRequest {
+  originTeam: string;
+  /** The ceiling the requester reserved, for an unmeasured settlement that must not release it. */
+  ceiling: { tokens: number; usd: number; wall_ms: number } | null;
+  acceptedAt: number;
+}
 
-const empty = (): MeterState => ({ version: 1, baselines: {}, responded: [] });
+interface MeterState {
+  version: 1;
+  baselines: Record<string, MeterBaseline>;
+  accepted: Record<string, AcceptedRequest>;
+  responded: string[];
+  /** Ryan H2: the response bytes, built ONCE. A retransmission must be the SAME answer. */
+  pending: Record<string, unknown>;
+}
+
+const empty = (): MeterState => ({ version: 1, baselines: {}, accepted: {}, responded: [], pending: {} });
 
 /**
  * Baselines and the already-answered set, in one small file.
@@ -51,7 +78,8 @@ export class RemoteTaskMeter {
       if (!existsSync(this.file)) return empty();
       const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as MeterState;
       if (!parsed || parsed.version !== 1 || typeof parsed.baselines !== 'object') return empty();
-      return { version: 1, baselines: parsed.baselines ?? {}, responded: Array.isArray(parsed.responded) ? parsed.responded : [] };
+      return { version: 1, baselines: parsed.baselines ?? {}, accepted: parsed.accepted ?? {},
+        responded: Array.isArray(parsed.responded) ? parsed.responded : [], pending: parsed.pending ?? {} };
     } catch { return empty(); } // an unreadable meter loses measurements, never correctness
   }
 
@@ -76,6 +104,29 @@ export class RemoteTaskMeter {
     return this.state.baselines[correlationId] ?? null;
   }
 
+  /** Ryan H1: the inbound gate admitted this request. Written by main, never by the floor. */
+  noteAccepted(correlationId: string, record: AcceptedRequest): void {
+    if (this.state.accepted[correlationId]) return; // first acceptance is the authority
+    this.state.accepted[correlationId] = record;
+    this.save();
+  }
+
+  /** The record of acceptance, or null. Null means: we have no evidence we were ever asked. */
+  accepted(correlationId: string): AcceptedRequest | null {
+    return this.state.accepted[correlationId] ?? null;
+  }
+
+  /** Ryan H2: remember the exact answer, so a retransmission is the SAME answer and not a second,
+   *  differently-measured one. */
+  rememberPending(correlationId: string, payload: unknown): void {
+    this.state.pending[correlationId] = payload;
+    this.save();
+  }
+
+  pending(correlationId: string): unknown | null {
+    return this.state.pending[correlationId] ?? null;
+  }
+
   /** Exactly-once delivery, the same mark-on-success rule the Slack done-notifier uses. */
   hasResponded(correlationId: string): boolean {
     return this.state.responded.includes(correlationId);
@@ -85,6 +136,7 @@ export class RemoteTaskMeter {
     if (this.state.responded.includes(correlationId)) return;
     this.state.responded.push(correlationId);
     delete this.state.baselines[correlationId]; // the window is closed; keeping it invites a second one
+    delete this.state.pending[correlationId];   // and the answer has landed; nothing left to resend
     this.save();
   }
 }

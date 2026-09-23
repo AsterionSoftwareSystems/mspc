@@ -64,7 +64,7 @@ import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit } from './teamlink/baseVerify';
 import { buildRemoteTaskCard, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
 import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
-import { buildRemoteTaskResponse, spendBetween, taskResponseAllowed, unsignedTaskResponse } from './teamlink/remoteTaskResponse';
+import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse } from './teamlink/remoteTaskResponse';
 import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter';
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope } from './teamlink/envelope';
@@ -7162,9 +7162,23 @@ function resolveTerminalWedgeAsk(agentId: string): void {
  *    window cannot start at card creation);
  *  - a card in `done` gets the response.
  */
+/** Ryan H2: one poll at a time. Two overlapping 20s ticks were each free to build and send their
+ *  own answer for the same card, which is how "duplicate" became "two DIFFERENT answers". */
+let remoteResponsePolling = false;
+
 async function pollRemoteTaskResponses(): Promise<void> {
   const link = teamLink, meter = teamTaskMeter, delivery = teamDelivery;
   if (!link || !meter || !delivery || !hive.enabled()) return;
+  if (remoteResponsePolling) return;
+  remoteResponsePolling = true;
+  try { await pollRemoteTaskResponsesOnce(link, meter, delivery); }
+  finally { remoteResponsePolling = false; }
+}
+
+async function pollRemoteTaskResponsesOnce(
+  link: NonNullable<typeof teamLink>, meter: NonNullable<typeof teamTaskMeter>,
+  delivery: NonNullable<typeof teamDelivery>
+): Promise<void> {
   const cfg = readConfig().teams;
   if (cfg?.enabled !== true) return;
 
@@ -7196,25 +7210,56 @@ async function pollRemoteTaskResponses(): Promise<void> {
 
     if (task.status !== 'done' || meter.hasResponded(origin.correlationId)) continue;
 
-    // The card exists only because the inbound gate ACCEPTED this correlation (t-776 creates it in
-    // the accept branch and nowhere else), so its presence is the acceptance evidence.
+    // Ryan H1 (SECURITY). The first version passed `acceptedThisCorrelation: true` as a literal,
+    // reasoning that the card only exists because the gate accepted. That reasoning is about the
+    // WRITER and ignores every other writer: tasks.json is edited by agents through the ordinary
+    // ledger tool, so a FABRICATED marker on any card made this machine sign and send a
+    // task_response for a request it never received. Authority comes from the main-owned record.
+    // After t-776 R3 the authoritative record of what this machine accepted is `teamAccepted` —
+    // written where the inbound gate admits the request, carrying a digest of the accepted bytes.
+    // t-797 kept its own copy in the meter; two records of one fact is one more thing that can
+    // disagree, and the record that decides authority should be the one the gate writes.
+    const accepted = teamAccepted?.get(origin.correlationId) ?? null;
+    if (!accepted) continue;
+    // Work whose card was never materialized is not finished work, whatever the ledger says.
+    if (!accepted.materialized) continue;
+    // …and the card must not be able to redirect an answer we owe to someone else.
+    if (accepted.originTeam !== origin.originTeam) {
+      hive.appendLog({ kind: 'team-task-answer-refused', team_id: origin.originTeam,
+        correlation_id: origin.correlationId, reason: 'card names a different origin than the accepted request' });
+      continue;
+    }
+
     if (!taskResponseAllowed({ layerCurrent: teamLink === link, emergencyStop: cfg?.emergencyStop === true,
       peerComm: cfg?.peerComm === true, acceptedThisCorrelation: true })) continue;
 
-    const peer = link.listPeers()[origin.originTeam];
+    const peer = link.listPeers()[accepted.originTeam];
     const address = peer?.addresses?.[0];
     if (!peer || !address) continue; // unpaired or unreachable — retry next tick, never drop the mark
 
-    const baseline = meter.baseline(origin.correlationId);
-    const after = baseline ? usageProvider.getAgentUsage(baseline.agentId) : null;
-    const spend = spendBetween(
-      baseline,
-      after ? { tokens: usageTokens(after), usd: after.costBasis !== 'none' ? after.usd : null } : null,
-      baseline ? Date.now() - baseline.startedAt : 0
-    );
-
-    const payload = buildRemoteTaskResponse(task as never, spend);
-    if (!payload) continue;
+    // Ryan H2: build the answer ONCE and keep the bytes. A retransmission after a lost ACK must be
+    // the SAME answer — two independently measured responses for one card are two different claims
+    // about the same money.
+    let payload = meter.pending(origin.correlationId) as ReturnType<typeof buildRemoteTaskResponse> | null;
+    if (!payload) {
+      const baseline = meter.baseline(origin.correlationId);
+      // Ryan M3: the baseline belongs to ONE agent. If the card was reassigned, the two readings
+      // are not two ends of one window — they are two different people's counters — so there is
+      // nothing to subtract and the honest answer is "unmeasured".
+      const sameAgent = !!baseline && !!task.assignee && baseline.agentId === task.assignee;
+      const after = sameAgent ? usageProvider.getAgentUsage(baseline!.agentId) : null;
+      const measured = spendBetween(
+        sameAgent ? baseline : null,
+        after ? { tokens: usageTokens(after), usd: after.costBasis !== 'none' ? after.usd : null } : null,
+        baseline ? Date.now() - baseline.startedAt : 0
+      );
+      // Ryan H4: an unmeasured window must not settle the requester's reservation at zero, which
+      // would hand back the entire ceiling as if the work had been free.
+      payload = buildRemoteTaskResponse(task as never, settlementSpend(measured, accepted.ceiling));
+      if (!payload) continue;
+      meter.rememberPending(origin.correlationId, payload);
+    }
+    const spend = { basis: (payload.verification as { spend_basis?: string }).spend_basis ?? 'unmeasured' };
 
     try {
       const unsigned = unsignedTaskResponse({ origin, selfTeamId: self.team_id, payload,

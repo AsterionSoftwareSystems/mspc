@@ -69,8 +69,8 @@ test('t797: the spend BASIS travels with the numbers, in a field and in words', 
   const blind = buildRemoteTaskResponse(card({ result: 'x' }),
     { spend: { tokens: 0, usd: 0, wall_ms: 9 }, basis: 'unmeasured' });
   assert.equal(blind.verification.spend_basis, 'unmeasured');
-  assert.match(blind.verification.spend_note, /placeholders, not a measurement/,
-    'a reader in a log must not have to know what the zeros imply');
+  assert.match(blind.verification.spend_note, /NOT a measurement/i,
+    'a reader in a log must not have to know what the numbers imply');
 });
 
 test('t797: verification is REPORTED, never asserted', () => {
@@ -206,4 +206,64 @@ test('t797: an unmeasured spend travels as zeros WITH its basis, never as a sile
   assert.equal(env.provenance.budget.tokens, 0);
   assert.equal(env.payload.verification.spend_basis, 'unmeasured',
     'the receiver can tell this zero from an accounted one');
+});
+
+/* ═══════════════ R2 (Ryan): settlement, and a counter that went backwards ═══════════════ */
+
+const { settlementSpend } = loadTs('src/main/teamlink/remoteTaskResponse.ts');
+const CEILING = { tokens: 5000, usd: 2.5, wall_ms: 600_000 };
+
+test('t797 R2 H4: THE CASE — an UNMEASURED window settles at the CEILING, never at zero', () => {
+  // The fourth appearance of this family and the most expensive one. An unmeasured spend of
+  // {0, $0} SETTLES the requester's real reservation at zero, handing back every token and dollar
+  // of the ceiling as if the work had been free — the budget ceiling stops being a ceiling and the
+  // requester can re-spend money that is, as far as anyone knows, already gone.
+  const out = settlementSpend({ spend: { tokens: 0, usd: 0, wall_ms: 60_000 }, basis: 'unmeasured' }, CEILING);
+  assert.equal(out.spend.tokens, 5000);
+  assert.equal(out.spend.usd, 2.5);
+  assert.equal(out.spend.wall_ms, 60_000, 'the wall time WAS observed; only the spend was not');
+  assert.equal(out.basis, 'unmeasured',
+    'and it is still labelled unmeasured — reporting the ceiling is not a claim that it was consumed');
+});
+
+test('t797 R2 H4: a MEASURED window is passed through untouched', () => {
+  const measured = { spend: { tokens: 12, usd: 0.01, wall_ms: 5 }, basis: 'measured-window' };
+  assert.deepEqual(settlementSpend(measured, CEILING), measured,
+    'a real measurement is never replaced by the ceiling');
+});
+
+test('t797 R2 H4: with no ceiling on record there is nothing to fall back to', () => {
+  const blind = { spend: { tokens: 0, usd: 0, wall_ms: 9 }, basis: 'unmeasured' };
+  assert.deepEqual(settlementSpend(blind, null), blind);
+  assert.equal(settlementSpend(blind, { tokens: -5, usd: NaN, wall_ms: 0 }).spend.tokens, 0,
+    'and a junk ceiling does not become a charge');
+});
+
+test('t797 R2 M3: a counter that went BACKWARDS is unmeasured, not a measured zero', () => {
+  // It used to clamp to 0 and still call itself 'measured-window'. A counter that reset — a
+  // respawn, a new session — means the two readings are not two ends of one window, so their
+  // difference measures nothing. Clamping made an unknowable quantity look accounted.
+  const s = spendBetween({ tokens: 900, usd: 5 }, { tokens: 100, usd: 1 }, 10);
+  assert.equal(s.basis, 'unmeasured');
+  assert.deepEqual(s.spend, { tokens: 0, usd: 0, wall_ms: 10 });
+});
+
+test('t797 R2 M3: a usd that went backwards alone is enough to void the window', () => {
+  const s = spendBetween({ tokens: 100, usd: 5 }, { tokens: 900, usd: 1 }, 10);
+  assert.equal(s.basis, 'unmeasured', 'half a window is not a window');
+});
+
+test('t797 R2 (control): a normal forward window is still measured', () => {
+  const s = spendBetween({ tokens: 100, usd: 1 }, { tokens: 900, usd: 1.5 }, 10);
+  assert.equal(s.basis, 'measured-window');
+  assert.equal(s.spend.tokens, 800);
+});
+
+test('t797 R2: the unmeasured note tells the reader the ceiling is NOT a measurement', () => {
+  const out = buildRemoteTaskResponse(card({ result: 'x' }),
+    settlementSpend({ spend: { tokens: 0, usd: 0, wall_ms: 1 }, basis: 'unmeasured' }, CEILING));
+  assert.equal(out.actual_remote_spend.tokens, 5000);
+  assert.match(out.verification.spend_note, /not a measurement/i);
+  assert.match(out.verification.spend_note, /not released as free/i,
+    'and it says WHY the ceiling is there, so a reader does not take it as accounting');
 });

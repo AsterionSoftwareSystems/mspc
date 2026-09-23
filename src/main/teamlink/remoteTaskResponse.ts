@@ -101,9 +101,18 @@ export function spendBetween(
   if (!can.before.tokens || !can.after.tokens || !can.before.usd || !can.after.usd) {
     return { spend: { tokens: 0, usd: 0, wall_ms }, basis: 'unmeasured' };
   }
-  const tokens = Math.max(0, Math.round((after!.tokens as number) - (before!.tokens as number)));
-  const usd = Math.max(0, Number(((after!.usd as number) - (before!.usd as number)).toFixed(4)));
-  return { spend: { tokens, usd, wall_ms }, basis: 'measured-window' };
+  const tokenDelta = (after!.tokens as number) - (before!.tokens as number);
+  const usdDelta = (after!.usd as number) - (before!.usd as number);
+  // Ryan M3: a NEGATIVE delta was clamped to zero and still labelled 'measured-window'. A counter
+  // that went backwards — a respawn, a reset, a different session — means the two readings are not
+  // two ends of one window, so their difference is not a measurement of anything. Clamping made
+  // that unknowable quantity look like an accounted zero, which is the same mistake as every other
+  // zero in this family. It is UNMEASURED.
+  if (tokenDelta < 0 || usdDelta < 0) return { spend: { tokens: 0, usd: 0, wall_ms }, basis: 'unmeasured' };
+  return {
+    spend: { tokens: Math.round(tokenDelta), usd: Number(usdDelta.toFixed(4)), wall_ms },
+    basis: 'measured-window'
+  };
 }
 
 export interface RemoteTaskResponsePayload {
@@ -138,6 +147,29 @@ export interface FinishedCard {
  * is. Labelling it `self_reported` is the difference between evidence and a claim, and the
  * receiving side is entitled to know which it is holding.
  */
+/**
+ * Ryan H4 — what an UNMEASURED window must report so the requester's ledger stays honest.
+ *
+ * The fourth appearance of this family, and the most expensive: an unmeasured spend of
+ * `{tokens: 0, usd: 0}` SETTLES the requester's real reservation at zero, handing back every token
+ * and dollar of the ceiling as if the work had been free. The budget ceiling stops being a
+ * ceiling — the requester can re-spend money that is, as far as anyone knows, already gone.
+ *
+ * Returning the ceiling instead is not a claim that the ceiling was consumed. It is the
+ * conservative direction of a quantity we genuinely do not know, and it is paired with
+ * `basis: 'unmeasured'` on the wire so nobody mistakes it for accounting. Of the two ways to be
+ * wrong, over-reporting costs the requester headroom it can win back by asking; under-reporting
+ * silently gives away money that was already spent.
+ */
+export function settlementSpend(spend: RemoteSpend, ceiling: WorkSpend | null): RemoteSpend {
+  if (spend.basis !== 'unmeasured' || !ceiling) return spend;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return {
+    basis: 'unmeasured',
+    spend: { tokens: num(ceiling.tokens), usd: num(ceiling.usd), wall_ms: spend.spend.wall_ms }
+  };
+}
+
 export function buildRemoteTaskResponse(card: FinishedCard, spend: RemoteSpend): RemoteTaskResponsePayload | null {
   const origin = card.teamTask;
   if (!origin || typeof origin.correlationId !== 'string' || !origin.correlationId) return null;
@@ -159,7 +191,7 @@ export function buildRemoteTaskResponse(card: FinishedCard, spend: RemoteSpend):
       // know what `unmeasured` implies about the zeros next to it.
       spend_note: spend.basis === 'measured-window'
         ? 'tokens/usd are a usage-window delta for the agent that ran this card, not per-call accounting'
-        : 'no usage sample was available on this machine; the spend numbers are placeholders, not a measurement'
+        : 'this machine could not measure the spend; the reserved ceiling is reported so the reservation is not released as free, and it is NOT a measurement'
     },
     // Artifact return is the transfer/convergence path (C6/C11) and is not invented here. An empty
     // list is the honest statement that this response carries no artifacts.

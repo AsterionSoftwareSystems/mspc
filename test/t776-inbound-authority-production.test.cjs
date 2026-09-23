@@ -197,6 +197,9 @@ function productionOnEnvelope(w) {
   const js = ts.transpileModule(`(${extractOnEnvelope(SOURCE)})`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None }
   }).outputText;
+  // t-797 added the acceptance record to this callback. `teamTaskMeter?.x` still throws on an
+  // UNDECLARED identifier — optional chaining guards null, not absence — so the probe has to
+  // inject it. A stub that counts what production recorded, since t-797's poller depends on it.
   const names = ['layerIsCurrent', 'teamPipeline', 'teamWorkflows', 'receiveTaskEnvelope', 'teamOffload',
     'teamTransfers', 'teamQuarantine', 'locallyImportedArtifacts', 'joinConvergence', 'teamConvergence',
     'remoteTaskFactsFrom', 'buildRemoteTaskCard', 'hive', 'teamAccepted', 'materializationDecision',
