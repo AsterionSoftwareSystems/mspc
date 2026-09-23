@@ -128,7 +128,8 @@ function setup() {
   const env = shared();
   env.work = tmp('work');
   env.stage = tmp('stage');
-  env.transfers = new ArtifactTransferStore(tmp('transfers'));
+  env.transferRoot = tmp('transfers');
+  env.transfers = new ArtifactTransferStore(env.transferRoot);
   env.quarantine = new TeamQuarantine(env.onA);
   env.identity = { peer_team_id: TEAM_B, correlation_id: CORRELATION, project_id: env.projectId, base_oid: env.base };
   return env;
@@ -248,6 +249,46 @@ test('t-803 NEGATIVE CONTROL: a transfer completed for ANOTHER peer cannot be cl
   carry(env.transfers, answer.offer, answer.bytes);
   assert.equal(importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage),
     env.identity, answer.block.artifacts)[0].ok, true, 'the real artifact still imports cleanly afterwards');
+});
+
+/**
+ * The bytes-on-disk guard, which the B2 fix left UNCOVERED without anyone noticing — including me.
+ *
+ * Before B2, the test above ("a claim whose digest is not the stored offer") was what exercised
+ * this check. B2 added the binding comparison in front of it, so that test now stops one step
+ * earlier and this guard survived its own mutant: I could delete it and the whole file stayed
+ * green. That is the same shape I hit twice tonight from other people's changes — a new gate makes
+ * an old state unreachable and silently takes someone's coverage with it — except here I did it to
+ * my own guard, in the same commit that added the gate.
+ *
+ * It is NOT dead code, which is why it is covered rather than removed. C6 verifies the whole blob
+ * against the offer before marking a transfer `complete` (`transfer.ts`, final-checksum), so after
+ * the binding check the only way these can disagree is if the blob CHANGED ON DISK afterwards —
+ * corruption, or something editing the store between C6 completing and this read. `importBundle`
+ * would also refuse it, as a generic `transfer-digest-mismatch`; this one names it and refuses
+ * before anything is staged.
+ */
+test('t-803: a stored blob that changed on disk after completion is refused, and named', () => {
+  const env = setup();
+  const answer = answerFromB(env);
+  carry(env.transfers, answer.offer, answer.bytes);
+
+  // Control: as completed, it imports.
+  assert.equal(importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage),
+    env.identity, answer.block.artifacts)[0].ok, true, 'control: the untouched blob imports');
+
+  // Now corrupt the stored bytes underneath a transfer C6 has already marked complete. The offer,
+  // and therefore the binding, still match the claim — only the bytes have moved.
+  const blob = path.join(env.transferRoot, 'team', 'transfers', 'blobs', `${answer.offer.transfer_id}.blob`);
+  assert.ok(fs.existsSync(blob), 'precondition: the completed blob is where C6 stores it');
+  fs.writeFileSync(blob, Buffer.concat([answer.bytes, Buffer.from('tampered')]));
+
+  const fresh = new TeamQuarantine(tmp('q2'));
+  const outcome = importClaimedArtifacts(importDeps(env.transfers, fresh, env.stage),
+    env.identity, answer.block.artifacts);
+  assert.deepEqual(outcome, [{ transfer_id: answer.offer.transfer_id, ok: false,
+    reason: 'digest-does-not-match-bytes' }], 'the bytes are checked, and the refusal says which side moved');
+  assert.equal(locallyImportedArtifacts(env.identity, answer.block.artifacts, env.transfers, fresh).size, 0);
 });
 
 /**

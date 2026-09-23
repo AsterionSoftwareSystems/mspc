@@ -269,9 +269,15 @@ export function importClaimedArtifacts(
     const bytes = deps.readCompleted(artifact.transfer_id);
     if (!bytes) { out.push({ transfer_id: artifact.transfer_id, ok: false, reason: 'transfer-not-complete' }); continue; }
 
-    // The claim says these bytes hash to this digest. Check it HERE, against the bytes actually on
-    // disk, rather than letting a mismatch travel on as a quarantine identity: importBundle would
-    // refuse it anyway, but as `transfer-digest-mismatch` with no statement of which side was wrong.
+    // A RE-READ GUARD, and its job narrowed when the binding check above was added. C6 verifies
+    // the whole blob against the offer before marking a transfer `complete` (transfer.ts,
+    // final-checksum), and the binding check has just required the claim's digest to BE that
+    // offer's digest. So this can now only fire when the stored blob CHANGED ON DISK after
+    // completion — corruption, or something editing the store between C6 finishing and this read.
+    // Kept rather than deleted for that case, and because refusing before anything is staged is
+    // better than letting `importBundle` refuse it later as a generic `transfer-digest-mismatch`.
+    // Covered by "a stored blob that changed on disk after completion" — it was NOT, for one
+    // commit, because adding the binding check moved its old test onto the new gate.
     if (createHash('sha256').update(bytes).digest('hex') !== artifact.transfer_digest.toLowerCase()) {
       out.push({ transfer_id: artifact.transfer_id, ok: false, reason: 'digest-does-not-match-bytes' });
       continue;
