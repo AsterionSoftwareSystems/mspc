@@ -164,3 +164,45 @@ test('t776-proof: the canonical binds every field that matters', () => {
   }
   assert.match(base, /role-confirmation-v2/, 'and the version is part of what is signed');
 });
+
+/* ───────── R2 (Ryan H2): the grant we ISSUE, and honouring its expiry ───────── */
+
+const { grantIsLive, peerRoleAuthority } = loadTs('src/main/teamlink/roleProof.ts');
+
+const grant = (over = {}) => ({ role: 'orchestrator', nonce: 'n-1', issued_at: NOW, expires_at: NOW + ROLE_PROOF_TTL_MS, ...over });
+
+test('t776-proof R2: THE CASE — an EXPIRED grant gives a peer no authority', () => {
+  // Ryan H2. The inbound gate read `peer.role`, a stored string, and my commit-1 expiry was
+  // verified nowhere that mattered: absent or expired evidence was accepted with the switches on.
+  // Authority is now DERIVED from a grant we issued and can watch lapse.
+  assert.equal(peerRoleAuthority(grant(), NOW), 'orchestrator');
+  assert.equal(peerRoleAuthority(grant(), NOW + ROLE_PROOF_TTL_MS), 'normal',
+    'the moment it lapses, the peer is an ordinary peer again');
+});
+
+test('t776-proof R2: a peer we granted NOTHING has no authority — the default for every peer', () => {
+  assert.equal(peerRoleAuthority(undefined, NOW), 'normal');
+  assert.equal(peerRoleAuthority(null, NOW), 'normal');
+});
+
+test('t776-proof R2: a v1-shaped grant (no nonce) is refused, not treated as eternal', () => {
+  // A grant with no lifetime fields is exactly the thing whose absence of expiry started all this.
+  assert.equal(grantIsLive({ role: 'orchestrator', issued_at: NOW, expires_at: NOW + 1000 }, NOW), false);
+  assert.equal(grantIsLive(grant({ nonce: '' }), NOW), false);
+});
+
+test('t776-proof R2: a nonsensical window grants nothing', () => {
+  assert.equal(grantIsLive(grant({ expires_at: NOW - 1 }), NOW), false, 'expires before it is issued');
+  assert.equal(grantIsLive(grant({ issued_at: 'soon' }), NOW), false);
+  assert.equal(grantIsLive(grant({ expires_at: Infinity }), NOW), false, 'a grant that never ends is not a grant');
+});
+
+test('t776-proof R2: a grant for some other role is not an orchestrator grant', () => {
+  assert.equal(grantIsLive(grant({ role: 'normal' }), NOW), false);
+});
+
+test('t776-proof R2 (control): a live, well-formed grant does authorize', () => {
+  // Without this, a predicate that refused everything would satisfy every assertion above.
+  assert.equal(grantIsLive(grant(), NOW), true);
+  assert.equal(grantIsLive(grant(), NOW + ROLE_PROOF_TTL_MS - 1), true, 'right up to the edge');
+});

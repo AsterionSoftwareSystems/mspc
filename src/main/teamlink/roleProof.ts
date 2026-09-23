@@ -173,3 +173,49 @@ export function roleProofRefusalNote(reason: RoleProofRefusal): string {
       return 'the role confirmation signature did not verify against the pinned peer key';
   }
 }
+
+/**
+ * t-776 R2 (Ryan H2) — the grant this machine ISSUED to a peer.
+ *
+ * `onRoleRequest` signs a confirmation saying a peer may orchestrate us, and then forgot it: the
+ * proof went out and nothing local remembered that it had been given, or when it lapses. So the
+ * inbound gate had nothing to consult and fell back to `peer.role`, a stored string that (as it
+ * turns out) NOTHING ever writes to 'orchestrator' — a gate input with no writer, which is the
+ * same "wired to a constant" shape as the base booleans, arrived at by accident instead of design.
+ *
+ * Recording what we issued is what makes the expiry from role-proof-v2 load-bearing. Before this,
+ * a proof could expire and nothing on the receiving side would notice, which is precisely the
+ * condition Jim said would stop being harmless "the day any receiving-side check trusts the proof".
+ */
+export interface IssuedRoleGrant {
+  role: 'orchestrator';
+  nonce: string;
+  issued_at: number;
+  expires_at: number;
+}
+
+/**
+ * Is a grant we issued still in force?
+ *
+ * Absent is not live — a peer we never granted anything to has no authority, and that is the
+ * default state of every peer. Expired is not live either: the whole point of an expiry is that
+ * someone eventually stops honouring it, and the receiving side is the only one that can.
+ */
+export function grantIsLive(grant: IssuedRoleGrant | undefined | null, now: number): boolean {
+  if (!grant || grant.role !== 'orchestrator') return false;
+  if (typeof grant.issued_at !== 'number' || typeof grant.expires_at !== 'number') return false;
+  if (!Number.isFinite(grant.issued_at) || !Number.isFinite(grant.expires_at)) return false;
+  if (grant.expires_at <= grant.issued_at) return false;
+  if (typeof grant.nonce !== 'string' || !grant.nonce) return false; // a v1-shaped grant never expires; refuse it
+  return now < grant.expires_at;
+}
+
+/**
+ * What role a peer may actually act in, from OUR records.
+ *
+ * Deliberately derived rather than stored: a stored role is a claim that outlives whatever made it
+ * true. This is the fact the inbound authority gate consumes.
+ */
+export function peerRoleAuthority(grant: IssuedRoleGrant | undefined | null, now: number): 'normal' | 'orchestrator' {
+  return grantIsLive(grant, now) ? 'orchestrator' : 'normal';
+}

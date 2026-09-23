@@ -10,7 +10,7 @@
  * is quarantined aside — never overwritten, never silently discarded (config.ts's
  * moveCorruptConfigAside, mirrored here for teams.json per D2/D11's "quarantine-aside idiom").
  */
-import type { StoredRoleConfirmation } from './roleProof';
+import type { IssuedRoleGrant, StoredRoleConfirmation } from './roleProof';
 
 import { existsSync, mkdirSync, readFileSync, renameSync, chmodSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -58,6 +58,10 @@ export interface TeamRecord {
    *  written by an older build still holds a v1 proof — their absence is what
    *  `verifyRoleConfirmation` reports as `legacy-format` rather than silently accepting. */
   roleConfirmation?: StoredRoleConfirmation;
+  /** t-776 R2: the grant WE issued to this peer (they may orchestrate us), with its lifetime.
+   *  The inbound gate derives the peer's authority from this rather than from `role`, which
+   *  nothing writes. Absent = no authority, which is every peer's default. */
+  grantedRole?: IssuedRoleGrant;
 }
 
 export interface TeamsStore {

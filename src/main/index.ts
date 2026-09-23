@@ -5121,7 +5121,13 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           : { baseKnown: true, baseCompatible: true, refusal: null };
         const taskAllowed = envelope.type !== 'task_request' || inboundTaskAllowed({ remoteTaskIn: cfg?.remoteTaskIn === true,
           stopped: cfg?.emergencyStop === true, peerConsent: peer?.orchestrationConsent === true,
-          peerRole: peer?.role ?? 'normal', selfRole: link.ensureSelf().role,
+          // t-776 R2 (Ryan H2): the peer's authority is DERIVED from a live grant we issued, not
+          // read from `peer.role`. That field turned out to have no writer at all — nothing ever
+          // sets it to 'orchestrator' — so the gate was consulting a value that could only ever be
+          // its default: the same "wired to a constant" shape as the base booleans, arrived at by
+          // accident rather than design. A grant that has lapsed now reads as 'normal', which is
+          // what makes role-proof-v2's expiry load-bearing on the receiving side.
+          peerRole: link.peerRoleAuthority(envelope.origin_team), selfRole: link.ensureSelf().role,
           baseKnown: base.baseKnown, baseCompatible: base.baseCompatible, budgetAllowed: inboundTaskBudgetAllowed(envelope) });
         if (peer && cfg?.peerComm === true && taskAllowed) return { allowed: true };
         // A gate that refuses for a reason nobody can read is how an operator concludes the
@@ -5275,19 +5281,44 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       //
       // Idempotent by CORRELATION, not message id: a lost ACK means the peer redelivers the same
       // work under a new message id, and hive.addTask already refuses an id it holds.
-      if (envelope.type === 'task_request' && result.decision.outcome === 'accepted') {
+      // t-776 R2 (Ryan H3): materialize on ACCEPTED *or* DUPLICATE, and make the ACK depend on it.
+      //
+      // The first version created the card only on `accepted` and acked `duplicate` unconditionally.
+      // So a ledger write that failed after acceptance — EIO, a full disk — lost the card, and the
+      // peer's identical retry came back `duplicate`, skipped the card branch entirely, and was
+      // ACKED. The work was acknowledged and had ceased to exist: a receipt for nothing, and the
+      // requester with no way to discover it.
+      //
+      // Acking is a promise that the handoff landed, so it must not be made before the handoff has.
+      // `addTask` is idempotent by id, so retrying materialization is free and a replay is a no-op.
+      let handoff: 'ok' | 'failed' | 'not-applicable' = 'not-applicable';
+      if (envelope.type === 'task_request'
+        && (result.decision.outcome === 'accepted' || result.decision.outcome === 'duplicate')) {
         const facts = remoteTaskFactsFrom(envelope as never);
-        if (facts) {
-          const card = buildRemoteTaskCard(facts, new Date());
-          // addTask returns false when the card already exists — a replay, which is a no-op, not
-          // an error. Logged either way so a redelivery is visible rather than silent.
-          const created = hive.addTask({ ...card, priority: card.priority });
-          hive.appendLog({ kind: created ? 'team-task-carded' : 'team-task-replay',
-            team_id: envelope.origin_team, correlation_id: facts.correlationId, card_id: card.id });
-        } else {
+        if (!facts) {
+          // Nothing an agent could act on. Ack it anyway: the peer must stop retransmitting a
+          // payload that will never become a card, and the log is where an operator finds out.
           hive.appendLog({ kind: 'team-task-unusable', team_id: envelope.origin_team,
             message_id: envelope.message_id, reason: 'accepted payload was missing fields a card needs' });
+        } else {
+          const card = buildRemoteTaskCard(facts, new Date());
+          try {
+            const created = hive.addTask({ ...card, priority: card.priority });
+            handoff = 'ok';
+            hive.appendLog({ kind: created ? 'team-task-carded' : 'team-task-replay',
+              team_id: envelope.origin_team, correlation_id: facts.correlationId, card_id: card.id });
+          } catch (e) {
+            // Do NOT ack. Bouncing keeps the peer retransmitting, which is what drives recovery
+            // here and after a restart — the retry is the retry mechanism.
+            handoff = 'failed';
+            hive.appendLog({ kind: 'team-task-card-failed', team_id: envelope.origin_team,
+              correlation_id: facts.correlationId, card_id: card.id,
+              error: e instanceof Error ? e.message : String(e) });
+          }
         }
+      }
+      if (handoff === 'failed') {
+        return { kind: 'bounce', message_id: envelope.message_id, reason: 'the task was accepted but could not be recorded locally; please resend' };
       }
       if (envelope.type === 'task_response' || result.decision.outcome === 'accepted' || result.decision.outcome === 'duplicate') {
         return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
@@ -5298,7 +5329,15 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       const peer = link.listPeers()[request.requester_team_id];
       if (!layerIsCurrent() || request.approver_team_id !== self.team_id || peer?.orchestrationConsent !== true) return null;
       const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
-      return signRoleConfirmation((canonical) => signCanonical(privateKeyPem, canonical), self.team_id, request.requester_team_id);
+      const confirmation = signRoleConfirmation((canonical) => signCanonical(privateKeyPem, canonical), self.team_id, request.requester_team_id);
+      // t-776 R2 (Ryan H2): REMEMBER what we just granted. Issuing authority and forgetting it is
+      // how an expiry becomes decorative — the proof goes out, the peer keeps it, and nothing
+      // local can ever decide it has lapsed. This record is what the inbound gate consults.
+      if (confirmation.nonce && typeof confirmation.issued_at === 'number' && typeof confirmation.expires_at === 'number') {
+        link.recordIssuedRoleGrant(request.requester_team_id, { role: 'orchestrator',
+          nonce: confirmation.nonce, issued_at: confirmation.issued_at, expires_at: confirmation.expires_at });
+      }
+      return confirmation;
     }
   });
   // Do not make an already-open window wait for the first candidate or pairing

@@ -9,7 +9,7 @@
  * `<userData>/team-key` and is never written into the hive or any payload (D2).
  */
 
-import { verifyRoleConfirmation, type RoleProofRefusal, type RoleProofVerdict, type StoredRoleConfirmation } from './roleProof';
+import { peerRoleAuthority, verifyRoleConfirmation, type IssuedRoleGrant, type RoleProofRefusal, type RoleProofVerdict, type StoredRoleConfirmation } from './roleProof';
 import { generateKeyPairSync, createHash, sign as cryptoSign, verify as cryptoVerify, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
@@ -207,6 +207,25 @@ export class TeamLink {
 
   /** t-776: why the last role proof was refused, for the caller that owns the operator surface. */
   lastRoleProofRefusal: RoleProofRefusal | null = null;
+
+  /** t-776 R2 (Ryan H2): remember the grant we just issued, so its expiry can be honoured later.
+   *  Issuing authority and forgetting it is how an expiry becomes decorative. */
+  recordIssuedRoleGrant(teamId: string, grant: IssuedRoleGrant): boolean {
+    const root = this.deps.hiveRoot();
+    if (!root) return false;
+    const store = readTeamsStore(root), peer = store?.peers[teamId];
+    if (!store || !peer) return false;
+    peer.grantedRole = { ...grant };
+    return this.persist(root, store);
+  }
+
+  /** t-776 R2: the role a peer may ACT in right now, derived from a live grant we issued — never
+   *  from a stored role string, which outlives whatever made it true. */
+  peerRoleAuthority(teamId: string, now = Date.now()): 'normal' | 'orchestrator' {
+    const root = this.deps.hiveRoot();
+    const store = root ? readTeamsStore(root) : null;
+    return peerRoleAuthority(store?.peers[teamId]?.grantedRole, now);
+  }
 
   peerHasValidRoleConfirmation(teamId: string): boolean {
     const root = this.deps.hiveRoot();
