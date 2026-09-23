@@ -65,10 +65,11 @@ import { ArtifactTransferStore, MAX_TRANSFER_BYTES, type TransferContentType } f
 import { acceptInboundStatus, makeStatusEnvelope, sendOutboundArtifact, transferChunkFromEnvelope, transferOfferFromEnvelope } from './teamlink/statusTransferWire';
 import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
-import { baseFactsFor, realGit } from './teamlink/baseVerify';
+import { baseFactsFor, realGit, resolveProjectRepo } from './teamlink/baseVerify';
+import { convergenceVerification, sendCandidateArtifact } from './teamlink/remoteArtifact';
 import { buildRemoteTaskCard, remoteTaskCardId, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
 import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
-import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse } from './teamlink/remoteTaskResponse';
+import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse, type RemoteTaskResponsePayload } from './teamlink/remoteTaskResponse';
 import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter';
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
@@ -7574,6 +7575,53 @@ async function pollRemoteTaskResponses(): Promise<void> {
   finally { remoteResponsePolling = false; }
 }
 
+/**
+ * t-803: everything the artifact step needs, assembled where the app's collaborators live.
+ *
+ * It is built HERE rather than inside the poller so the poller gains exactly ONE new free name
+ * (`sendCandidateArtifact`). t-797's production harness evaluates the poller's source with a fixed
+ * injection list, so every extra free variable breaks it with `X is not defined` — the t-778 shape
+ * met head on, and the reason this is a deps builder instead of a dozen inlined lines.
+ */
+function remoteArtifactDeps(
+  peer: { pubkey: string; fingerprint: string },
+  address: { host: string; port: number },
+  selfTeamId: string,
+  destinationTeam: string,
+  project: string,
+  correlationId: string,
+  delivery: { nextSequence: () => number }
+): Parameters<typeof sendCandidateArtifact>[0] {
+  return {
+    git: realGit,
+    bundlePath: () => join(app.getPath('userData'), `t803-out-${randomTeamMessageId()}.bundle`),
+    readBundle: (p) => readFileSync(p),
+    removeBundle: (p) => rmSync(p, { force: true }),
+    registeredRepos: () => readConfig().registeredRepos ?? [],
+    resolveRepo: (projectId, repos) => resolveProjectRepo({ git: realGit }, projectId, repos),
+    maxBytes: MAX_TRANSFER_BYTES,
+    log: (event) => hive.appendLog(event as never),
+    send: ({ bytes, file, transferId }) => sendOutboundArtifact({
+      host: address.host, port: address.port, peerPublicKey: peer.pubkey,
+      privateKeyPem: loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem,
+      originTeam: selfTeamId, destinationTeam, contentType: 'bundle',
+      project, correlationId, transferId, files: [file], bytes,
+      fileAllowed: (entry) => entry === file,
+      liveGates: () => {
+        // Consent and STOP are LIVE operator state, re-read here rather than snapshotted: the send
+        // is an async boundary and the operator may have revoked in the middle of it.
+        const live = readConfig().teams, livePeer = teamLink?.listPeers()[destinationTeam];
+        const identityCurrent = !!livePeer && livePeer.fingerprint === peer.fingerprint;
+        return { artifactTransfer: identityCurrent && live?.peerComm === true && live.artifactTransfer === true,
+          codeTransfer: identityCurrent && live?.codeTransfer === true,
+          codeConsent: identityCurrent && livePeer?.codeTransferConsent === true,
+          emergencyStop: !identityCurrent || live?.emergencyStop === true };
+      },
+      nextSequence: () => delivery.nextSequence(), signal: teamLinkAbort?.signal
+    })
+  };
+}
+
 async function pollRemoteTaskResponsesOnce(
   link: NonNullable<typeof teamLink>, meter: NonNullable<typeof teamTaskMeter>,
   delivery: NonNullable<typeof teamDelivery>
@@ -7701,8 +7749,30 @@ async function pollRemoteTaskResponsesOnce(
       // back the entire ceiling as if the work had been free.
       const payload = buildRemoteTaskResponse(task as never, settlementSpend(measured, accepted.ceiling));
       if (!payload) continue;
+
+      // t-803: send what this card actually COMMITTED, and reference it in the same signed
+      // response. Before this, `artifacts: []` meant a remote code task returned prose and C11 —
+      // fully wired on A — had nothing to converge.
+      //
+      // It happens HERE, before the envelope is signed and stored, because the response must
+      // carry the transfer's id and digest: a claim minted after signing could not be inside the
+      // signature. Ryan H2's rule still holds — nothing is sent that is not stored — and it is why
+      // the transfer id is DERIVED FROM THE CORRELATION rather than random: if the response fails
+      // to persist, the next tick re-sends the same transfer, and C6's receiver acks an id it
+      // already holds instead of taking a second copy of the same bytes.
+      const convergence = await sendCandidateArtifact(
+        remoteArtifactDeps(peer, address, self.team_id, accepted.originTeam,
+          origin.projectId, origin.correlationId, delivery), origin);
+      // The convergence block rides on the payload without changing t-797's type: the C11 receive
+      // path already reads `envelope.payload.convergence` (see the `joinConvergence` call in
+      // `onEnvelope`), and the envelope payload is the open record the wire carries.
+      // `verification` gains what C11 requires and keeps what t-797 put there.
+      const answered: RemoteTaskResponsePayload = convergence
+        ? { ...payload, convergence, verification: convergenceVerification(payload.verification,
+            [`bundle:${convergence.artifacts[0].transfer_digest.slice(0, 12)}`]) } as RemoteTaskResponsePayload
+        : payload;
       try {
-        const unsigned = unsignedTaskResponse({ origin: identity, selfTeamId: self.team_id, payload,
+        const unsigned = unsignedTaskResponse({ origin: identity, selfTeamId: self.team_id, payload: answered,
           messageId: randomTeamMessageId(), seq: delivery.nextSequence(), now: Date.now(),
           features: [...teamEnvelopeFeatures] });
         envelope = signTeamEnvelope(unsigned as never, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, teamEnvelopeFeatures);

@@ -50,16 +50,26 @@ function productionPoller(w) {
   // used as an expression, and rewriting it into one would be editing the code under test.
   const js = ts.transpileModule(`(function () { ${fn}\n return pollRemoteTaskResponsesOnce; })()`,
     { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None } }).outputText;
+  // t-803 added the artifact step to this poller. It is ONE name on purpose — the step is a single
+  // module function (`sendCandidateArtifact`) with its collaborators built outside the poller —
+  // precisely because this harness re-creates the poller's scope from a fixed list, so every free
+  // variable the product gains lands here as `X is not defined` (t-778). The default below returns
+  // null, which is "this answer carries no artifacts": exactly the behaviour every assertion in
+  // this file was written against, so t-797's cases are unchanged by t-803. The artifact path
+  // itself is driven in t803-remote-artifact and t803-end-to-end, against real git and real C6.
   const names = ['hive', 'readConfig', 'usageProvider', 'usageTokens', 'taskResponseAllowed',
     'buildRemoteTaskResponse', 'settlementSpend', 'spendBetween', 'unsignedTaskResponse',
     'signTeamEnvelope', 'loadOrCreateTeamKey', 'app', 'requestEnvelope', 'teamLinkAbort',
-    'teamLink', 'teamEnvelopeFeatures', 'randomTeamMessageId', 'teamAccepted', 'remoteTaskCardId'];
+    'teamLink', 'teamEnvelopeFeatures', 'randomTeamMessageId', 'teamAccepted', 'remoteTaskCardId',
+    'sendCandidateArtifact', 'remoteArtifactDeps', 'convergenceVerification'];
   const make = new Function(...names, `return ${js};`);
   return make(w.hive, w.readConfig, w.usageProvider, usageTokens, R.taskResponseAllowed,
     R.buildRemoteTaskResponse, R.settlementSpend, R.spendBetween, R.unsignedTaskResponse,
     (u) => ({ ...u, sig: 'signed' }), () => ({ privateKeyPem: 'k' }), { getPath: () => '/tmp' },
     w.requestEnvelope, { signal: undefined }, w.link, new Set(['envelope-v1']), () => 'm-1', w.accepted,
-    require('./load-ts.cjs')('src/main/teamlink/remoteTaskCard.ts').remoteTaskCardId);
+    require('./load-ts.cjs')('src/main/teamlink/remoteTaskCard.ts').remoteTaskCardId,
+    w.sendCandidateArtifact ?? (async () => null), () => ({}),
+    require('./load-ts.cjs')('src/main/teamlink/remoteArtifact.ts').convergenceVerification);
 }
 
 const CORR = 'corr-1', ORIGIN = 'team-alpha';
