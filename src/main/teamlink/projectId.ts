@@ -19,11 +19,16 @@
  * smallest — an arbitrary tie-break, but a DETERMINISTIC one, which is the only property that
  * matters: both sides must pick the same root from the same history without talking to each other.
  *
- * A ROOT COMMIT IS IMMUTABLE, WHICH IS WHY THIS CACHES. `rev-list --max-parents=0` walks the whole
- * history, and this runs inside an inbound authorization on a per-envelope path, over every
- * registered repo. Computing it once per path per process is safe precisely because the answer
- * cannot change for a given repository — and a path re-pointed at a DIFFERENT repository is a
- * restart-shaped event, not something to invalidate a cache over.
+ * WHY THIS CACHES, AND WHY THE KEY IS NOT JUST THE PATH. `rev-list --max-parents=0` walks the whole
+ * history, and this runs inside an inbound authorization, over every registered repo, per envelope.
+ * It has to be cached.
+ *
+ * My first version keyed on the path alone and said "a root commit is immutable". That sentence was
+ * true about the OBJECT and false about the ANSWER, which is the lexicographic minimum of the roots
+ * reachable from HEAD — and merging an unrelated history adds a root. Ryan reproduced the identity
+ * changing against real git, with no repointed path and no restart, while the cache kept serving
+ * the old one. So the key is (path, HEAD): the answer is stable for a given HEAD, not for a given
+ * path, and `rev-parse HEAD` is a constant-time lookup rather than the walk it protects.
  */
 import type { BaseVerifyDeps, GitRun } from './baseVerify';
 
@@ -34,14 +39,40 @@ export type RootCommit =
 
 const OID_LINE = /^[0-9a-f]{7,64}$/i;
 
-/** path → root commit, for the life of the process. See the note above on why that is safe. */
+/**
+ * (path + HEAD) → root commit.
+ *
+ * t-776 R2 / Ryan M4: I cached by path alone, on the premise that "a root commit is immutable".
+ * The OBJECT is immutable. The **set of roots reachable from HEAD** is not — merging an unrelated
+ * history, or switching branches, can add a root, and since the contract picks the lexicographic
+ * minimum, the canonical identity legitimately changes. Ryan reproduced it against real git: the
+ * identity moved from d0c77be… to 71e954a… with no repointed path and no restart, and the cached
+ * value stayed on the old one.
+ *
+ * So HEAD is part of the key. `rev-parse HEAD` is a constant-time lookup, unlike the history walk
+ * it is protecting, so the cache still does its job.
+ */
 const cache = new Map<string, RootCommit>();
+
+/** The cheap half: which commit HEAD is at right now. `null` when git cannot say. */
+function headOid(deps: BaseVerifyDeps, repoPath: string): string | null {
+  let run: GitRun;
+  try { run = deps.git(repoPath, ['rev-parse', 'HEAD']); } catch { return null; }
+  if (run.status !== 0) return null;
+  const oid = run.stdout.trim().toLowerCase();
+  return OID_LINE.test(oid) ? oid : null;
+}
 
 /** Exposed for tests: a cache that survived a test would make the next one lie. */
 export function clearRootCommitCache(): void { cache.clear(); }
 
 export function rootCommitOf(deps: BaseVerifyDeps, repoPath: string): RootCommit {
-  const hit = cache.get(repoPath);
+  // No HEAD means git could not answer at all — there is nothing to key a cache on, and nothing
+  // to report but "we could not find out".
+  const head = headOid(deps, repoPath);
+  if (!head) return { ok: false, reason: 'undeterminable' };
+  const key = `${repoPath}\n${head}`;
+  const hit = cache.get(key);
   if (hit) return hit;
 
   let run: GitRun;
@@ -56,7 +87,7 @@ export function rootCommitOf(deps: BaseVerifyDeps, repoPath: string): RootCommit
   // from the same commits without consulting each other.
   const oid = roots.map((r) => r.toLowerCase()).sort()[0];
   const answer: RootCommit = { ok: true, oid };
-  cache.set(repoPath, answer); // only a real answer is remembered
+  cache.set(key, answer); // only a real answer is remembered, and only for THIS head
   return answer;
 }
 
@@ -92,9 +123,15 @@ export function resolveProjectByRootCommit(
     if (root.oid === wanted) matches.push(repo);
   }
 
-  if (matches.length === 1) return { ok: true, path: matches[0] };
   if (matches.length > 1) return { ok: false, reason: 'undeterminable' };
-  // Nothing matched. If some repo could not be read, we genuinely do not know whether IT was the
-  // one — saying "absent" there would be asserting something we did not check.
-  return anyUnreadable ? { ok: false, reason: 'undeterminable' } : { ok: false, reason: 'absent' };
+
+  // Ryan H1. I handled "nothing matched AND something was unreadable" and missed its sibling:
+  // SOMETHING matched and something was unreadable. One match is only an answer if it is the ONLY
+  // match, and a repo we could not read might have been a second one — so uniqueness is exactly
+  // what we failed to establish. The first version returned the match here, and my own test
+  // asserted that it should. Both were wrong for the same reason: a resolution has to be unique,
+  // and unread is not the same as not-matching.
+  if (anyUnreadable) return { ok: false, reason: 'undeterminable' };
+  if (matches.length === 1) return { ok: true, path: matches[0] };
+  return { ok: false, reason: 'absent' };
 }
