@@ -63,6 +63,7 @@ import { ArtifactTransferStore } from './teamlink/transfer';
 import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit } from './teamlink/baseVerify';
+import { buildRemoteTaskCard, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -5265,6 +5266,27 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           const local = teamTransfers && teamQuarantine ? locallyImportedArtifacts(identity, wire.artifacts, teamTransfers, teamQuarantine) : new Map();
           const joined = joinConvergence(identity, response, local, proposal.state === 'completed');
           if (joined.ok) teamConvergence?.record(response, joined.late, true);
+        }
+      }
+      // t-776 (3/3): an ACCEPTED remote task becomes an ordinary hive card, through the same
+      // ledger a human request uses. Deliberately here and not inside the pipeline, which is
+      // documented as dark (no router, socket, spawn or tool surface) — that darkness is what
+      // keeps the wire structurally unable to cause execution by itself.
+      //
+      // Idempotent by CORRELATION, not message id: a lost ACK means the peer redelivers the same
+      // work under a new message id, and hive.addTask already refuses an id it holds.
+      if (envelope.type === 'task_request' && result.decision.outcome === 'accepted') {
+        const facts = remoteTaskFactsFrom(envelope as never);
+        if (facts) {
+          const card = buildRemoteTaskCard(facts, new Date());
+          // addTask returns false when the card already exists — a replay, which is a no-op, not
+          // an error. Logged either way so a redelivery is visible rather than silent.
+          const created = hive.addTask({ ...card, priority: card.priority });
+          hive.appendLog({ kind: created ? 'team-task-carded' : 'team-task-replay',
+            team_id: envelope.origin_team, correlation_id: facts.correlationId, card_id: card.id });
+        } else {
+          hive.appendLog({ kind: 'team-task-unusable', team_id: envelope.origin_team,
+            message_id: envelope.message_id, reason: 'accepted payload was missing fields a card needs' });
         }
       }
       if (envelope.type === 'task_response' || result.decision.outcome === 'accepted' || result.decision.outcome === 'duplicate') {
