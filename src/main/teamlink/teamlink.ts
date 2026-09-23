@@ -214,6 +214,28 @@ export class TeamLink {
   /** Idempotent: the first call generates the key + team_id and persists them (when a hive
    *  root exists); every later call — this instance, or a future restart's fresh instance —
    *  returns the SAME record (identity stable across restarts, D13 tier 1). */
+  /** t-772 R2/H2 (Ryan): the identity as an ANSWER, not as a record that looks like every other.
+   *
+   *  Calling the fallback "provisional" in a comment and a log line does not stop anything using
+   *  it: startTeamLink took whatever ensureSelf returned and handed it to discovery and to the
+   *  pairing handshake, whose closures then held it for the life of that layer. So the machine
+   *  announced identity A, the disk later healed and stored identity B, and the two never met —
+   *  the peer that paired with A had pinned a team_id this machine would never claim again.
+   *
+   *  Publication is now a question with a yes-or-no answer, and only `ok` may reach the wire. */
+  durableSelf(): { ok: true; record: TeamRecord } | { ok: false; reason: PeerWriteFailure; record: TeamRecord } {
+    const root = this.deps.hiveRoot();
+    if (!root) return { ok: false, reason: 'no-hive-root', record: this.ensureSelf() };
+    const record = this.ensureSelf();
+    // The provisional record is the one thing that is never on disk. Everything else came from a
+    // successful read or a successful write, which is exactly what durable means here.
+    if (this.degraded && record.team_id === this.degraded.team_id) {
+      const read = readTeamsStoreResult(root);
+      return { ok: false, reason: read.state === 'unreadable' ? 'store-unreadable' : 'write-refused', record };
+    }
+    return { ok: true, record };
+  }
+
   ensureSelf(): TeamRecord {
     if (this.cachedSelf) return this.cachedSelf;
 

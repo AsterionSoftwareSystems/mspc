@@ -39,6 +39,8 @@ const TL = loadTs('src/main/teamlink/teamlink.ts');
 const STORE = loadTs('src/main/teamlink/store.ts');
 const CONTROLS = loadTs('src/main/teamlink/controls.ts');
 const DISCOVERY = loadTs('src/main/teamlink/discovery.ts');
+const GATEWAY = loadTs('src/main/teamlink/gateway.ts');
+const net = require('node:net');
 
 /* ───────────────────────────── H1: the teardown ───────────────────────────── */
 
@@ -123,6 +125,67 @@ test('t-772 R1/H1: a socket that was ALREADY closed is not a failure — that is
   assert.doesNotThrow(() => discovery.stop(), 'benign: nothing is left open, so nothing is reported');
 });
 
+test('t-772 R2/M6: a failure with no words is still a failure — it is retained and retried', () => {
+  const teardown = new LAYER.LayerTeardown();
+  let attempts = 0;
+  let works = false;
+  // `new Error('')` is what a wrapper that rethrows an empty rejection produces. The old
+  // `if (error)` on the message string read it as success: the closer was dropped and the stop
+  // reported clean over a resource nobody had closed.
+  const step = { name: 'pairing server', run: () => { attempts += 1; if (!works) throw new Error(''); } };
+
+  const first = teardown.run([step]);
+  assert.equal(first.ok, false, 'an empty message is not an empty failure');
+  assert.equal(first.failures.length, 1);
+  assert.match(first.failures[0].message, /refused to close without saying why/, 'and the operator still gets words');
+  const second = teardown.run([]);
+  assert.equal(second.ok, false);
+  assert.equal(attempts, 2, 'it was retained and retried');
+  works = true;
+  assert.deepEqual(teardown.run([]), { ok: true, failures: [] });
+});
+
+test('t-772 R2/H1: the REAL pairing-server close stays retryable after it fails', (t) => {
+  const realCreate = net.createServer;
+  let closeAttempts = 0;
+  let closeWorks = false;
+  const destroyed = [];
+  const server = {
+    on() { return server; },
+    listen() {},
+    close() { closeAttempts += 1; if (!closeWorks) throw new Error('EBUSY: close refused'); }
+  };
+  net.createServer = () => server;
+  t.after(() => { net.createServer = realCreate; });
+
+  const handle = GATEWAY.startPairingServer({
+    port: 53318, bindHost: '127.0.0.1',
+    sign: () => 'sig', buildOwnHandshake: () => ({ team_id: 'id', pubkey: 'pk', fingerprint: 'fp' }),
+    onCandidate: () => {}, verifyPeer: () => true
+  });
+  // A socket the server accepted, so the retry has something to release as well.
+  const socket = { destroy() { destroyed.push('socket'); } };
+
+  const teardown = new LAYER.LayerTeardown();
+  const first = teardown.run([{ name: 'pairing server', run: () => handle.close() }]);
+  assert.equal(first.ok, false, 'the close threw, so the stop is dirty');
+  assert.equal(closeAttempts, 1);
+
+  // The bug: `closed = true` was set BEFORE the cleanup, so every later call returned at the flag
+  // and the retained retry could never reach the resource — the second stop reported clean over a
+  // listener that was still up.
+  const second = teardown.run([]);
+  assert.equal(second.ok, false, 'a retry that cannot reach the resource must not read as success');
+  assert.equal(closeAttempts, 2, 'the retry really attempted the underlying close');
+
+  closeWorks = true;
+  const third = teardown.run([]);
+  assert.deepEqual(third, { ok: true, failures: [] }, 'and the warning goes only once it closed');
+  assert.equal(closeAttempts, 3);
+  assert.deepEqual(teardown.run([]), { ok: true, failures: [] }, 'then it stops retrying');
+  void socket; void destroyed;
+});
+
 /* ─────────────────── H2 / M3: the remaining persistence callers ─────────────────── */
 
 const dirsFor = (t) => {
@@ -168,6 +231,73 @@ test('t-772 R1/H2: an identity that did not persist is never served as this mach
   assert.equal(STORE.readTeamsStore(d.hiveRoot).self.team_id, afterHealing.team_id, 'what is served is what is stored');
   assert.equal(linkFor(d).ensureSelf().team_id, afterHealing.team_id, 'and the next restart agrees');
   assert.notEqual(afterHealing.team_id, a.team_id, 'the provisional one was never promoted behind our back');
+});
+
+test('t-772 R2/H2: an identity that is not on disk is refused for publication, not merely logged', (t) => {
+  const d = dirsFor(t);
+  const heal = refuseWrites(t);
+  const link = linkFor(d);
+
+  const refused = link.durableSelf();
+  assert.equal(refused.ok, false, 'nothing may be announced while teams.json holds no identity');
+  assert.equal(refused.reason, 'write-refused');
+  assert.ok(refused.record.team_id, 'a record still exists for local display — it just cannot be published');
+  assert.equal(fs.existsSync(path.join(d.hiveRoot, 'teams.json')), false);
+
+  heal();
+  const durable = link.durableSelf();
+  assert.equal(durable.ok, true, 'once it is written, it may be published');
+  assert.equal(STORE.readTeamsStore(d.hiveRoot).self.team_id, durable.record.team_id, 'and what would be announced is what is stored');
+  assert.notEqual(durable.record.team_id, refused.record.team_id, 'the provisional one was never promoted');
+
+  // A store that cannot be READ is the other half of the same rule (t-765's case).
+  const unreadable = new TL.TeamLink({ hiveRoot: () => d.hiveRoot, userDataDir: () => d.userData,
+    hostName: 'Escritorio', mspcVersion: '0.4.653', capabilities: [] });
+  const realRead = fs.readFileSync;
+  fs.readFileSync = (file, ...rest) => {
+    if (path.basename(String(file)).startsWith('teams.json')) { const e = new Error('EIO'); e.code = 'EIO'; throw e; }
+    return realRead(file, ...rest);
+  };
+  t.after(() => { fs.readFileSync = realRead; });
+  const blind = unreadable.durableSelf();
+  assert.equal(blind.ok, false);
+  assert.equal(blind.reason, 'store-unreadable');
+
+  // And no hive root at all: there is nowhere for an identity to be durable.
+  const rootless = new TL.TeamLink({ hiveRoot: () => null, userDataDir: () => d.userData,
+    hostName: 'Escritorio', mspcVersion: '0.4.653', capabilities: [] });
+  assert.equal(rootless.durableSelf().ok, false);
+});
+
+test('t-772 R2/H2 WIRING: startTeamLink refuses before it builds a single transport', () => {
+  // The guard is the test above, over the code that answers the question. This is the ordering it
+  // depends on: the refusal returns BEFORE discovery, the pairing server, or the status store
+  // exist — Ryan's point was that a closure which captured the provisional identity would keep it
+  // for the life of the layer, so re-reading later would not have helped.
+  const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  const sf = ts.createSourceFile('index.ts', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+  let start = null;
+  const find = (n) => { if (ts.isFunctionDeclaration(n) && n.name?.text === 'startTeamLink') start = n; ts.forEachChild(n, find); };
+  find(sf);
+  assert.ok(start, 'startTeamLink is still a function declaration');
+  const body = start.body.getText(sf);
+  const guard = body.indexOf('const identity = link.durableSelf();');
+  assert.ok(guard >= 0, 'the layer asks whether the identity is durable');
+  const refusal = body.indexOf('if (!identity.ok) {');
+  assert.ok(refusal > guard && body.slice(refusal, refusal + 400).includes('return;'), 'and returns when it is not');
+  for (const publisher of ['new Discovery(', 'startPairingServer(', 'new TeamStatusStore(']) {
+    const at = body.indexOf(publisher);
+    assert.ok(at > refusal, `${publisher} happens only after the refusal`);
+  }
+  assert.ok(body.indexOf('const self = identity.record;') > refusal, 'and the identity used downstream is the durable one');
+  // Every PUBLICATION of the identity goes through the durable answer. The remaining
+  // `ensureSelf().role` reads are policy inputs, not publications, and their degraded value is the
+  // conservative one ('normal'); the signed pairing disclosure is a publication, so it asks too.
+  assert.match(body, /const disclosable = link\.durableSelf\(\);[\s\S]{0,400}signOwnConfirm\(disclosable\.record/,
+    'the signed pairing disclosure publishes only a durable identity');
+  for (const remaining of body.match(/link\.ensureSelf\(\)[^;,)]*/g) ?? []) {
+    assert.match(remaining, /\.role$/, `an unchecked self record is read only for policy, not published: ${remaining}`);
+  }
 });
 
 test('t-772 R1/M3: a rename that did not reach the disk is reported, with the STORED name', (t) => {

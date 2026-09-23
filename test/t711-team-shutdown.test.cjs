@@ -114,6 +114,10 @@ test('t711: index invalidates generation before teardown and rechecks async cont
   assert.ok(stop.indexOf('teamLinkGeneration += 1') < stop.indexOf('teamTeardown.run('));
   // t-772 R1/H1: the handles are DETACHED first (plain assignments that cannot throw) and the
   // closers hold them, so a close that fails is retried by the next stop instead of lost.
+  // t-772 R2 (Ryan): comparing indexOf alone LOST the presence check — a missing detach gives
+  // -1 < positive, which passes. Presence first, then order.
+  assert.ok(stop.includes('teamPairingServer = null;'), 'the pairing server handle is detached');
+  assert.ok(stop.includes('pairingServer?.close()'), 'and closed through the detached handle');
   assert.ok(stop.indexOf('teamPairingServer = null;') < stop.indexOf('pairingServer?.close()'));
   assert.match(source, /requestHandshake\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
   assert.match(source, /requestPairingConfirm\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);

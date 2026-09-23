@@ -249,12 +249,20 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
   });
   server.on('error', (e) => console.error('[teamlink] pairing server error:', e));
   server.listen(deps.port, deps.bindHost);
+  // t-772 R2/H1 (Ryan): `closed` used to mean both "stop answering" and "cleanup is done", and the
+  // flag was set BEFORE the cleanup that can throw. A close that failed therefore left the listener
+  // up while every later call returned at the flag — so the retry the teardown runner holds could
+  // never reach the resource, and the stop went back to reporting clean. The refusal to answer must
+  // stay immediate (no handshake may ride out after the operator asked for shutdown); whether the
+  // socket is actually released is a different fact, and it stays pending until it is true.
+  let cleaned = false;
   return { server, close: () => {
-    if (closed) return;
     closed = true;
+    if (cleaned) return;
     for (const socket of sockets) socket.destroy();
     sockets.clear();
     server.close();
+    cleaned = true;
   } };
 }
 

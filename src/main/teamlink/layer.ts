@@ -51,15 +51,19 @@ export class LayerTeardown {
   run(steps: TeardownStep[]): TeardownOutcome {
     const failures: TeardownFailure[] = [];
     const stillPending: Array<{ step: string; run: () => void; message: string }> = [];
+    // t-772 R2/M6 (Ryan): `if (error)` on a string was a failure-as-success of its own — a step that
+    // throws `new Error('')` (or an empty string) produced a falsy message, so the closer was
+    // dropped and the stop reported clean. The failure predicate is the null check; the WORDS are a
+    // separate concern, and an error with none still gets a line the operator can read.
     for (const retry of this.pending) {
       const error = attempt(retry.step, retry.run, true);
-      if (error) { stillPending.push({ ...retry, message: error }); failures.push({ step: retry.step, message: error }); }
+      if (error !== null) { stillPending.push({ ...retry, message: error }); failures.push({ step: retry.step, message: error }); }
       else console.log(`[teamlink] stopping Teams: "${retry.step}" closed on retry.`);
     }
     this.pending = stillPending;
     for (const step of steps) {
       const error = attempt(step.name, step.run, false);
-      if (error) {
+      if (error !== null) {
         this.pending.push({ step: step.name, run: step.run, message: error });
         failures.push({ step: step.name, message: error });
       }
@@ -78,7 +82,10 @@ function attempt(name: string, run: () => void, isRetry: boolean): string | null
     run();
     return null;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const raw = error instanceof Error ? error.message : String(error);
+    // Never empty: a failure with no words is still a failure, and the summary has to say
+    // something the operator can act on.
+    const message = raw.trim() ? raw : `${name} refused to close without saying why`;
     console.error(`[teamlink] stopping Teams: "${name}"${isRetry ? ' still' : ''} failed; it stays pending and will be retried:`, error);
     return message;
   }

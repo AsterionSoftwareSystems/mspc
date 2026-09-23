@@ -50,7 +50,7 @@ import {
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
 import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairing';
-import { peerControlsRequest, selfRenameRequest, unpairRequest } from './teamlink/controls';
+import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 import type { TeamRecord } from './teamlink/store';
 import { TeamStatusStore } from './teamlink/status';
@@ -4902,6 +4902,8 @@ let teamsStopFailure: string | null = null;
 /** t-772 R1/H1: outlives every layer generation on purpose — it is what remembers a close that
  *  failed, so the next teardown retries it instead of publishing a clean stop over it. */
 const teamTeardown = new LayerTeardown();
+/** t-772 R2/H2: why the layer refused to come up, for the operator who turned it on. */
+let teamsStartFailure: string | null = null;
 
 function stopTeamLink(): TeardownOutcome {
   // Invalidate callbacks/await continuations before closing transports. OFF→ON
@@ -4952,7 +4954,7 @@ function teamsSnapshot(): TeamsSnapshot {
   // t-772: `stopFailure` rides even the disabled snapshot — it exists precisely for the moment
   // the switch is off and something underneath did not obey, which is the one state where the
   // rest of this object is empty and the operator most needs to be told.
-  if (!teamLink || !teamPairing) return { enabled: false, stopFailure: teamsStopFailure ?? undefined };
+  if (!teamLink || !teamPairing) return { enabled: false, stopFailure: teamsStopFailure ?? teamsStartFailure ?? undefined };
   const link = teamLink;
   const self = link.ensureSelf();
   // Discovery is intentionally stateless with respect to the trust store, so a
@@ -5069,6 +5071,19 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     mspcVersion: app.getVersion(),
     capabilities: []
   });
+  // t-772 R2/H2 (Ryan): the identity reaches the LAN through discovery's announce and the pairing
+  // handshake, and those closures hold whatever they were given for the life of the layer. A
+  // provisional identity published here is one a peer can pin and this machine will never claim
+  // again, so the layer does not come up at all until teams.json holds the identity it would
+  // announce. The operator is told why; a later config write (or the disk coming back) retries.
+  const identity = link.durableSelf();
+  if (!identity.ok) {
+    teamsStartFailure = `Teams did not start: ${peerWriteErrorMessage(identity.reason)}`;
+    console.error(`[teamlink] refusing to publish an identity that is not on disk (${identity.reason}); Teams stays off.`);
+    broadcastTeamsChanged();
+    return;
+  }
+  teamsStartFailure = null;
   teamLink = link;
   const statusRoot = hive.root();
   teamStatus = statusRoot ? new TeamStatusStore(statusRoot) : null;
@@ -5078,7 +5093,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   const layerIsCurrent = () => teamLinkGeneration === generation && teamLink === link && !abort.signal.aborted;
   const pairing = new PairingState();
   teamPairing = pairing;
-  const self = link.ensureSelf(); // generates the ed25519 key + team_id on first run only
+  const self = identity.record; // durable by construction: durableSelf() refused above otherwise
   const envelopeFeatures = new Set(['envelope-v1']);
   if (statusRoot) {
     const delivery = new TeamDeliveryStore(statusRoot);
@@ -5205,7 +5220,16 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     ownConfirmIfReady: (team_id: string) => {
       if (!layerIsCurrent()) return null;
       const pending = pairing.getPending(team_id);
-      return ownDisclosureIfLocallyConfirmed(pending, () => signOwnConfirm(link.ensureSelf(), teamPort));
+      // t-772 R2/H2: this record is SIGNED and pinned by the peer, so it is a publication like the
+      // announce. If teams.json has become unreadable since the layer came up, ensureSelf would
+      // hand back the provisional identity — and the peer would pin a team_id this machine will
+      // never claim again. Pairing waits for the disk instead.
+      const disclosable = link.durableSelf();
+      if (!disclosable.ok) {
+        console.error(`[teamlink] refusing to disclose a non-durable identity while pairing (${disclosable.reason}).`);
+        return null;
+      }
+      return ownDisclosureIfLocallyConfirmed(pending, () => signOwnConfirm(disclosable.record, teamPort));
     },
     envelopeKeys: () => new Map(Object.values(link.listPeers()).map((peer) => [peer.team_id, peer.pubkey])),
     envelopeFeatures,
