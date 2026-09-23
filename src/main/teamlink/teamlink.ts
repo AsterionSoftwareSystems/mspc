@@ -21,6 +21,10 @@ import { effectiveCodename } from './naming';
 export type PeerWriteFailure = 'no-hive-root' | 'store-unreadable' | 'peer-not-found' | 'write-refused';
 export type PeerWriteResult = { ok: true } | { ok: false; reason: PeerWriteFailure };
 
+/** t-772 R1/M3: a rename's verdict, with the record the caller should display either way — the
+ *  new one when it persisted, the STORED one when it did not. */
+export type SelfPatchResult = { ok: true; record: TeamRecord } | { ok: false; reason: PeerWriteFailure; record: TeamRecord };
+
 /** The three operator-owned per-peer switches, always written together (see setPeerControls). */
 export interface PeerControls {
   shareCapabilities: boolean;
@@ -249,7 +253,18 @@ export class TeamLink {
     };
     // `absent` (nothing was ever there) or `corrupt` (the bytes are safe in an aside and the path
     // is free): both are legitimately empty, so an empty peer map is the truth, not a wipe.
-    if (root) this.persist(root, { self, peers: existing?.peers ?? {} });
+    //
+    // t-772 R1/H2 (Ryan): this used to ignore the persist verdict — and once t-772 turned a write
+    // error into a `false` instead of a throw, that became a fail-open of its own: the freshly
+    // minted team_id was cached and returned although nothing reached the disk, so the identity
+    // this machine announced was one the next instance would never recognise (it mints another).
+    // An identity that did not persist is not an identity: fall back to the same provisional record
+    // the unreadable case uses — stable for this process, never cached as durable, so the very next
+    // call tries again and the real one wins the moment the disk comes back.
+    if (root && !this.persist(root, { self, peers: existing?.peers ?? {} })) {
+      console.error('[teamlink] the new team identity could not be persisted; serving a provisional one instead.');
+      return this.degradedSelf();
+    }
     this.cachedSelf = self;
     return self;
   }
@@ -286,13 +301,13 @@ export class TeamLink {
   /** Rename (Settings → Teams, single-writer IPC): writes ONLY `codename`. team_id, fingerprint,
    *  pubkey and every peer's trust state are untouched (Addendum §3) — a rename cannot re-pair
    *  or un-pair anything, it just changes a display label. */
-  renameCodename(next: string): TeamRecord {
+  renameCodename(next: string): SelfPatchResult {
     return this.patchSelf((self) => ({ ...self, codename: next.trim() }));
   }
 
   /** "Reset to default" (Addendum §3): clears the stored override so the derived name (naming.ts)
    *  returns on the next read. Identity stays byte-identical. */
-  resetCodename(): TeamRecord {
+  resetCodename(): SelfPatchResult {
     return this.patchSelf((self) => {
       const { codename: _drop, ...rest } = self;
       return rest;
@@ -301,7 +316,7 @@ export class TeamLink {
 
   /** Operator-chosen team/office name (D3) — disclosed to peers only after pairing, never in
    *  the pre-trust announce (Addendum §1). */
-  renameTeam(next: string): TeamRecord {
+  renameTeam(next: string): SelfPatchResult {
     return this.patchSelf((self) => ({ ...self, team_name: next.trim() }));
   }
 
@@ -381,13 +396,17 @@ export class TeamLink {
     return writeTeamsStoreResult(root, store).ok;
   }
 
-  private patchSelf(patch: (self: TeamRecord) => TeamRecord): TeamRecord {
+  /** t-772 R1/M3 (Ryan): this returned a TeamRecord and nothing else, so every refusal below came
+   *  back looking exactly like a successful rename — the IPC then answered `{ ok: true }` over an
+   *  unchanged disk. The record is still returned (callers show the name); what is new is that the
+   *  caller is now told whether it is on disk. */
+  private patchSelf(patch: (self: TeamRecord) => TeamRecord): SelfPatchResult {
     const root = this.deps.hiveRoot();
     if (!root) {
       // Nothing persists without a root (ensureSelf's own contract), so the patch is in-memory only.
       const updated = patch(this.ensureSelf());
       this.cachedSelf = updated;
-      return updated;
+      return { ok: false, reason: 'no-hive-root', record: updated };
     }
     const read = readTeamsStoreResult(root);
     // t-765: a rename is not worth the peer list. On `unreadable` the patch is refused outright —
@@ -395,16 +414,18 @@ export class TeamLink {
     // it would make a later successful read look like it had been applied.
     if (read.state === 'unreadable') {
       console.error('[teamlink] teams.json unreadable: refusing to rewrite self over a store we cannot see.');
-      return this.ensureSelf();
+      return { ok: false, reason: 'store-unreadable', record: this.ensureSelf() };
     }
     // R1/HIGH: patch the self we just READ, not whatever ensureSelf() happened to return earlier.
     // The stored record is the identity; ensureSelf is only consulted where there is none to read.
     const base = read.state === 'ok' ? read.store.self : this.ensureSelf();
     const updated = patch(base);
     const store = read.state === 'ok' ? read.store : { self: updated, peers: {} };
-    if (!this.persist(root, { ...store, self: updated })) return base;
+    // A refused write leaves the STORED record as the truth, and says so: the caller must not show
+    // the new name as if it had been saved.
+    if (!this.persist(root, { ...store, self: updated })) return { ok: false, reason: 'write-refused', record: base };
     this.cachedSelf = updated; // keep the cache in step, or the next ensureSelf() would revert it
-    return updated;
+    return { ok: true, record: updated };
   }
 }
 

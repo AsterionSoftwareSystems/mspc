@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { applyTeamsAction } from '@/teams/applyChange';
 import type { TFunction } from 'i18next';
 import type { AgentCharacterName } from '@/scene/office/characterNames';
 import { PixelPanel } from './PixelPanel';
@@ -2112,14 +2113,30 @@ const OUTSIDE_TAB: { key: InboxSubTab; labelKey: string; section: InboxSection; 
  *  envelope.ts, which nothing imports yet. god's ruling (2026-09-18): that half waits for C5, and
  *  no invented data or lying placeholder stands in for it meanwhile. The one line at the bottom
  *  states the absence; it does not draw an empty organigram pretending to be one. */
-function TeamsPage() {
+/** Exported for t-772 R1/M4: the switch that turns Teams off is a surface the card names, and
+ *  Ryan's first pass showed no committed test could fail when its error handling was removed.
+ *  Pinning that needs the real component, so it has a name outside this file. */
+export function TeamsPage() {
   const { t } = useTranslation();
   const snapshot = useStore((s) => s.teamsSnapshot);
   const enabled = !!snapshot?.enabled;
   const hint = { fontSize: 12, color: 'var(--cth-ink-500)', marginTop: 2 } as const;
+  // t-772 R1/M4 (Ryan): this switch — the one on the Equipo page, which the card names — still
+  // dropped its answer. Turning Teams off here could fail and leave the machine announcing, with
+  // an unhandled rejection and nothing on screen. Same treatment as Settings: await, and say so.
+  const [failure, setFailure] = useState('');
+  const toggleTeamsEnabled = async (next: boolean) => {
+    const outcome = await applyTeamsAction(
+      () => window.cth.updateConfig({ teams: { enabled: next } } as Parameters<typeof window.cth.updateConfig>[0]),
+      t('teams.changeFailed'));
+    setFailure(outcome.ok ? '' : outcome.error);
+  };
   return (
     <div data-teams-page style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 12px' }}>
       <p style={hint}>{t('teams.intro')}</p>
+      {(failure || snapshot?.stopFailure) && (
+        <p data-teams-page-error style={{ fontSize: 12, color: 'var(--cth-coral)' }} role="alert">{failure || snapshot?.stopFailure}</p>
+      )}
       <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 0' }}>
         {/* A ONE-KEY patch is safe here and does not need the whole config object: writeConfig
             (src/main/config.ts, t-629c) merges `teams` as {...DEFAULT_TEAMS_CONFIG, ...current.teams,
@@ -2129,7 +2146,7 @@ function TeamsPage() {
           type="checkbox"
           data-teams-page-enable
           checked={enabled}
-          onChange={(e) => { void window.cth.updateConfig({ teams: { enabled: e.target.checked } } as Parameters<typeof window.cth.updateConfig>[0]); }}
+          onChange={(e) => { void toggleTeamsEnabled(e.target.checked); }}
         />
         <div>
           <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t('teams.enableLabel')}</div>

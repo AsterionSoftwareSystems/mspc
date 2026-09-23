@@ -103,6 +103,10 @@ const STUBS = {
   './Icon': { Icon: nothing },
   './BlockedBanner': { BlockedBanner: nothing },
   '@/store/store': { useStore, triggerHistoryVisible: () => HISTORY },
+  // t-772 R1/M4: the Equipo page's Teams switch now consumes its result through this helper
+  // (a refused write used to vanish). The REAL one — it is pure, and stubbing it would hide
+  // exactly the behaviour the card is about.
+  '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
   '@shared/agentRole': { roleForHiveSpawn: () => '' },
   '@shared/agentProvider': { isGodEligible: () => true },
   '@shared/imeGuard': { isComposingKey: () => false },
@@ -209,8 +213,12 @@ test('t-709 S2: OFFICE is untouched — its own tab still holds the console, and
 
 test('t-709 S2: the page carries the layer toggle, and patches ONLY teams.enabled', () => {
   assert.match(ccSrc, /data-teams-page-enable/);
-  assert.match(ccSrc, /window\.cth\.updateConfig\(\{ teams: \{ enabled: e\.target\.checked \} \}/,
+  // t-772 R1/M4: the click now goes through toggleTeamsEnabled, which awaits the result and shows
+  // a refusal. The property THIS test guards is unchanged and still asserted: the write is a
+  // ONE-KEY patch.
+  assert.match(ccSrc, /window\.cth\.updateConfig\(\{ teams: \{ enabled: next \} \}/,
     'a ONE-KEY patch: writeConfig merges teams as {...DEFAULT, ...current.teams, ...patch.teams} (t-629c), so a sibling toggle cannot be dropped by this write');
+  assert.match(ccSrc, /onChange=\{\(e\) => \{ void toggleTeamsEnabled\(e\.target\.checked\); \}\}/, 'and the switch still drives it');
   // The claim above is about main's writer, so it is asserted against main's own source, not assumed.
   const cfg = read('src/main/config.ts');
   assert.match(cfg, /if \(patch\.teams\) next\.teams = \{ \.\.\.DEFAULT_TEAMS_CONFIG, \.\.\.current\.teams, \.\.\.patch\.teams \};/,

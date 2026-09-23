@@ -61,7 +61,11 @@ test('rename writes ONLY codename, never team_id/fingerprint/pubkey (Addendum §
   const dirs = tmpDirs(test);
   const link = makeLink(dirs);
   const before = link.ensureSelf();
-  const after = link.renameCodename('Brave Calculator');
+  // t-772 R1/M3 (Ryan): the rename now answers with a verdict as well as the record — a write
+  // that never reached teams.json used to be indistinguishable from this one.
+  const result = link.renameCodename('Brave Calculator');
+  assert.equal(result.ok, true, 'it persisted');
+  const after = result.record;
   assert.equal(after.codename, 'Brave Calculator');
   assert.equal(after.team_id, before.team_id);
   assert.equal(after.fingerprint, before.fingerprint);
@@ -84,7 +88,9 @@ test('Reset to default clears the stored override; the derived name returns; ide
   const before = link.ensureSelf();
   link.renameCodename('Brave Calculator');
   const derived = N.deriveCodename(before.team_id);
-  const afterReset = link.resetCodename();
+  const resetResult = link.resetCodename();
+  assert.equal(resetResult.ok, true);
+  const afterReset = resetResult.record;
   assert.equal(afterReset.codename, undefined);
   assert.equal(link.currentCodename(), derived);
   assert.equal(afterReset.team_id, before.team_id);
@@ -95,7 +101,9 @@ test('renameTeam sets team_name without touching identity', () => {
   const dirs = tmpDirs(test);
   const link = makeLink(dirs);
   const before = link.ensureSelf();
-  const after = link.renameTeam('Scranton');
+  const teamResult = link.renameTeam('Scranton');
+  assert.equal(teamResult.ok, true);
+  const after = teamResult.record;
   assert.equal(after.team_name, 'Scranton');
   assert.equal(after.team_id, before.team_id);
 });

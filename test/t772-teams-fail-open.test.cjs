@@ -261,10 +261,12 @@ test('t-772 F4 WIRING: stopTeamLink drops each reference BEFORE the call that ca
   findStop(sf);
   assert.ok(stop, 'stopTeamLink is still a function declaration in index.ts');
   const body = stop.body.getText(sf);
-  assert.match(body, /teardownAll\(\[/, 'the teardown runs through the guarded runner');
-  for (const [ref, call] of [['teamDiscovery', 'stop()'], ['teamPairingServer', 'close()'], ['teamLinkAbort', 'abort()']]) {
-    assert.match(body, new RegExp(`${ref} = null;[^\\n]*\\.${call.replace('()', '\\(\\)')}`),
-      `${ref} is cleared before the call that can throw`);
+  assert.match(body, /teamTeardown\.run\(\[/, 'the teardown runs through the guarded, retrying runner');
+  // t-772 R1/H1 (Ryan): detach first, then close the detached handle. The assertion is about the
+  // ORDER of those two, because the handle is what makes a later stop a real retry.
+  for (const [ref, local] of [['teamDiscovery', 'discovery?.stop()'], ['teamPairingServer', 'pairingServer?.close()'], ['teamLinkAbort', 'abort?.abort()']]) {
+    assert.ok(body.indexOf(`${ref} = null;`) >= 0 && body.indexOf(`${ref} = null;`) < body.indexOf(local),
+      `${ref} is detached before the call that can throw`);
   }
 });
 

@@ -50,8 +50,8 @@ import {
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
 import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairing';
-import { peerControlsRequest, unpairRequest } from './teamlink/controls';
-import { teardownAll, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
+import { peerControlsRequest, selfRenameRequest, unpairRequest } from './teamlink/controls';
+import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 import type { TeamRecord } from './teamlink/store';
 import { TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
@@ -4899,6 +4899,9 @@ let teamLinkAbort: AbortController | null = null;
 /** t-772: the last teardown's report, kept for the snapshot so the operator who flipped the
  *  switch can be told that something under it refused to stop. Cleared by a clean stop. */
 let teamsStopFailure: string | null = null;
+/** t-772 R1/H1: outlives every layer generation on purpose — it is what remembers a close that
+ *  failed, so the next teardown retries it instead of publishing a clean stop over it. */
+const teamTeardown = new LayerTeardown();
 
 function stopTeamLink(): TeardownOutcome {
   // Invalidate callbacks/await continuations before closing transports. OFF→ON
@@ -4906,27 +4909,37 @@ function stopTeamLink(): TeardownOutcome {
   // This is NOT one of the guarded steps on purpose: it is the cheap assignment the rest of the
   // teardown's safety rests on, and it must be true before the first socket is touched.
   teamLinkGeneration += 1;
-  // t-772: every step drops its module reference BEFORE the call that can throw, so a failed
-  // close can never leave a live object reachable as if it were still the current layer — and
-  // every later step still runs (teardownAll), so a refusing discovery socket cannot leave the
-  // pairing port listening on a machine whose operator just turned Teams off.
-  const outcome = teardownAll([
-    { name: 'in-flight requests', run: () => { const a = teamLinkAbort; teamLinkAbort = null; a?.abort(); } },
-    { name: 'discovery', run: () => { const d = teamDiscovery; teamDiscovery = null; d?.stop(); } },
-    { name: 'pairing server', run: () => { const p = teamPairingServer; teamPairingServer = null; p?.close(); } },
+
+  // t-772 R1/H1 (Ryan): two phases, and the order matters.
+  //
+  // DETACH first — plain assignments that cannot throw — so nothing the old layer owns is
+  // reachable as the current one for a moment longer than the generation bump. Then CLOSE, with
+  // every closer holding the handle it detached: that is what makes a retry a real retry. The
+  // closures below deliberately capture these locals rather than reading the module variables,
+  // which are already null by the time any of them runs.
+  const abort = teamLinkAbort; teamLinkAbort = null;
+  const discovery = teamDiscovery; teamDiscovery = null;
+  const pairingServer = teamPairingServer; teamPairingServer = null;
+  const delivery = teamDelivery; teamDelivery = null;
+  teamWorkflows = null;
+  teamOffload = null;
+  teamConvergence = null;
+  teamTransfers = null; teamQuarantine = null;
+  teamPipeline = null;
+  teamStatus = null;
+  teamLink = null;
+  teamPairing = null;
+
+  const outcome = teamTeardown.run([
+    { name: 'in-flight requests', run: () => abort?.abort() },
+    { name: 'discovery', run: () => discovery?.stop() },
+    { name: 'pairing server', run: () => pairingServer?.close() },
     { name: 'routing extension', run: () => registerTeamRoutingExtension(hive, false, () => false) },
-    { name: 'delivery', run: () => { const d = teamDelivery; teamDelivery = null; d?.setStopped(true); } },
-    { name: 'stores', run: () => {
-      teamWorkflows = null;
-      teamOffload = null;
-      teamConvergence = null;
-      teamTransfers = null; teamQuarantine = null;
-      teamPipeline = null;
-      teamStatus = null;
-      teamLink = null;
-      teamPairing = null;
-    } }
+    { name: 'delivery', run: () => delivery?.setStopped(true) }
   ]);
+  // A stop that closed nothing cannot clear the warning: `run` re-reports everything still
+  // unresolved, so an unrelated config save (startTeamLink runs on every config write) can no
+  // longer turn a socket that is still open into a clean shutdown.
   teamsStopFailure = teardownFailureSummary(outcome);
   return outcome;
 }
@@ -5398,25 +5411,25 @@ ipcMain.handle('teams:unpair', (_evt, teamId: unknown) => {
   return result;
 });
 
+// t-772 R1/M3 (Ryan): these three answered `{ ok: true }` over a write that may have been
+// refused — the same dropped verdict as the consent and unpair handlers, one file over. The
+// decision lives in controls.ts now; a refusal comes back with the STORED name, not the typed one.
 ipcMain.handle('teams:renameCodename', (_evt, next: unknown) => {
-  if (!teamLink || typeof next !== 'string' || !next.trim()) return { ok: false, error: 'invalid name' };
-  const record = teamLink.renameCodename(next);
+  const result = selfRenameRequest(teamLink, 'codename', next);
   broadcastTeamsChanged();
-  return { ok: true, codename: record.codename };
+  return result;
 });
 
 ipcMain.handle('teams:resetCodename', () => {
-  if (!teamLink) return { ok: false, error: 'teams is not enabled' };
-  teamLink.resetCodename();
+  const result = selfRenameRequest(teamLink, 'resetCodename', undefined);
   broadcastTeamsChanged();
-  return { ok: true, codename: teamLink.currentCodename() };
+  return result;
 });
 
 ipcMain.handle('teams:renameTeam', (_evt, next: unknown) => {
-  if (!teamLink || typeof next !== 'string' || !next.trim()) return { ok: false, error: 'invalid name' };
-  const record = teamLink.renameTeam(next);
+  const result = selfRenameRequest(teamLink, 'teamName', next);
   broadcastTeamsChanged();
-  return { ok: true, team_name: record.team_name };
+  return result;
 });
 
 // ─── IPC: full reset (wipe data + config, relaunch into onboarding) ──────────

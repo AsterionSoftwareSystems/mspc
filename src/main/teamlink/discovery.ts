@@ -118,6 +118,10 @@ export interface DiscoveryDeps {
   knownAddresses?: readonly KnownAddress[];
 }
 
+/** Node answers a close on a socket that is not running with this code; it means the thing we
+ *  wanted (no socket bound) is already true. Every other failure leaves one open. */
+const alreadyClosed = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ERR_SOCKET_DGRAM_NOT_RUNNING';
+
 /** Thin socket wrapper around the pure functions above. Nothing in this class runs unless
  *  something calls `start()` — the "layer OFF ⇒ zero listeners" contract is enforced by the
  *  caller (index.ts) never constructing/starting this when `teams.enabled` is false, not by
@@ -171,8 +175,21 @@ export class Discovery {
     this.timer = setInterval(announce, ANNOUNCE_INTERVAL_MS);
   }
 
+  /** t-772 R1/H1 (Ryan): this used to swallow EVERY close error and null the socket anyway, so the
+   *  teardown above it reported a clean stop over a socket that may still be bound — and, having
+   *  dropped the handle, nothing could ever close it. A close that fails because the socket was
+   *  already closed is genuinely nothing (the announce is over either way); anything else is a
+   *  resource that is still open, so it is re-thrown AND the handle is kept, which is what makes a
+   *  later stop a real retry rather than a no-op that clears the warning. */
   stop(): void {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
-    if (this.socket) { try { this.socket.close(); } catch { /* already closed */ } this.socket = null; }
+    const socket = this.socket;
+    if (!socket) return;
+    try {
+      socket.close();
+    } catch (error) {
+      if (!alreadyClosed(error)) throw error;
+    }
+    this.socket = null;
   }
 }

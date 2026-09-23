@@ -10,7 +10,7 @@
  * verdict now comes from the write, and a reviewer can watch it do so without an app.
  */
 
-import type { PeerControls, PeerWriteFailure, PeerWriteResult } from './teamlink';
+import type { PeerControls, PeerWriteFailure, PeerWriteResult, SelfPatchResult } from './teamlink';
 
 /** Exactly what these two handlers need of TeamLink — the seam the tests drive, and a narrow
  *  enough surface that nothing else can be reached through it. */
@@ -55,4 +55,34 @@ export function peerControlsRequest(link: PeerControlWriter | null, arg: unknown
 export function unpairRequest(link: PeerControlWriter | null, teamId: unknown): IpcResult {
   if (!link || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };
   return verdict(link.unpinPeer(teamId));
+}
+
+/** t-772 R1/M3 (Ryan): the three self-rename channels had the same shape as the unpair one —
+ *  `{ ok: true, codename: … }` over a patch that may never have reached teams.json. The name is
+ *  still returned on a refusal, because the panel has to show SOMETHING, and what it shows is now
+ *  the stored name rather than the one the operator typed. */
+export interface SelfRenamer {
+  renameCodename(next: string): SelfPatchResult;
+  resetCodename(): SelfPatchResult;
+  renameTeam(next: string): SelfPatchResult;
+  currentCodename(): string;
+}
+
+export type SelfRenameResult =
+  | { ok: true; codename: string; team_name?: string }
+  | { ok: false; error: string; codename: string; team_name?: string };
+
+export function selfRenameRequest(link: SelfRenamer | null, kind: 'codename' | 'resetCodename' | 'teamName', next: unknown): SelfRenameResult {
+  if (!link) return { ok: false, error: 'teams is not enabled', codename: '' };
+  if (kind !== 'resetCodename' && (typeof next !== 'string' || !next.trim())) {
+    return { ok: false, error: 'invalid name', codename: link.currentCodename() };
+  }
+  const result = kind === 'codename' ? link.renameCodename(next as string)
+    : kind === 'resetCodename' ? link.resetCodename()
+      : link.renameTeam(next as string);
+  // Read the codename back through the same door the UI uses, so a refused rename shows what is
+  // actually stored (naming.ts derives it when there is no override).
+  const codename = link.currentCodename();
+  const team_name = result.record.team_name;
+  return result.ok ? { ok: true, codename, team_name } : { ok: false, error: peerWriteErrorMessage(result.reason), codename, team_name };
 }

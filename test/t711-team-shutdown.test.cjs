@@ -111,8 +111,10 @@ test('t711: index invalidates generation before teardown and rechecks async cont
   // t-772: the closes moved into teardownAll's step list (one throw must not strand the rest),
   // so the ordering this guards — generation invalidated BEFORE anything is torn down — is
   // pinned against that call instead of against the pairing server's own close.
-  assert.ok(stop.indexOf('teamLinkGeneration += 1') < stop.indexOf('teardownAll('));
-  assert.match(stop, /teamPairingServer = null;[^\n]*\.close\(\)/, 'and the pairing server is still closed by it');
+  assert.ok(stop.indexOf('teamLinkGeneration += 1') < stop.indexOf('teamTeardown.run('));
+  // t-772 R1/H1: the handles are DETACHED first (plain assignments that cannot throw) and the
+  // closers hold them, so a close that fails is retried by the next stop instead of lost.
+  assert.ok(stop.indexOf('teamPairingServer = null;') < stop.indexOf('pairingServer?.close()'));
   assert.match(source, /requestHandshake\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
   assert.match(source, /requestPairingConfirm\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
   assert.match(source, /ownConfirmIfReady:[\s\S]+if \(!layerIsCurrent\(\)\) return null/);

@@ -32,6 +32,58 @@ export interface TeardownOutcome {
   failures: TeardownFailure[];
 }
 
+/**
+ * t-772 R1/H1 (Ryan): running every step was only half of it. Because each step drops its module
+ * reference BEFORE the call that can throw — which is what stops a failed close leaving a live
+ * object reachable as the CURRENT layer — a close that failed used to take its handle with it: the
+ * next stop had nothing to retry, found no failures, and published `ok`. An unrelated settings save
+ * (startTeamLink runs on every config write) therefore erased the only warning while the socket was
+ * still open.
+ *
+ * So a failed step is RETIRED, not forgotten: its closer is kept here, out of the live layer, and
+ * retried on every later teardown until one of them succeeds. Until then the failure stands, and a
+ * stop that closed nothing cannot report a clean shutdown.
+ */
+export class LayerTeardown {
+  private pending: Array<{ step: string; run: () => void; message: string }> = [];
+
+  /** Retries what is still open, then runs this teardown's own steps. */
+  run(steps: TeardownStep[]): TeardownOutcome {
+    const failures: TeardownFailure[] = [];
+    const stillPending: Array<{ step: string; run: () => void; message: string }> = [];
+    for (const retry of this.pending) {
+      const error = attempt(retry.step, retry.run, true);
+      if (error) { stillPending.push({ ...retry, message: error }); failures.push({ step: retry.step, message: error }); }
+      else console.log(`[teamlink] stopping Teams: "${retry.step}" closed on retry.`);
+    }
+    this.pending = stillPending;
+    for (const step of steps) {
+      const error = attempt(step.name, step.run, false);
+      if (error) {
+        this.pending.push({ step: step.name, run: step.run, message: error });
+        failures.push({ step: step.name, message: error });
+      }
+    }
+    return { ok: failures.length === 0, failures };
+  }
+
+  /** What is still open, for a caller that wants to say so without running a teardown. */
+  unresolved(): TeardownFailure[] {
+    return this.pending.map(({ step, message }) => ({ step, message }));
+  }
+}
+
+function attempt(name: string, run: () => void, isRetry: boolean): string | null {
+  try {
+    run();
+    return null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[teamlink] stopping Teams: "${name}"${isRetry ? ' still' : ''} failed; it stays pending and will be retried:`, error);
+    return message;
+  }
+}
+
 export function teardownAll(steps: TeardownStep[]): TeardownOutcome {
   const failures: TeardownFailure[] = [];
   for (const step of steps) {

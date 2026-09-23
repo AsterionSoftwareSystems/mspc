@@ -41,7 +41,8 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
       () => window.cth.updateConfig({ teams: { ...teams, ...patch } as TeamsConfig }),
       t('teams.changeFailed'));
     setFailure(outcome.ok ? '' : outcome.error);
-    await refresh();
+    // t-772 R1/M5: a refresh that rejects must not bury the verdict we already have.
+    try { await refresh(); } catch { /* the snapshot is a view; the write's answer is the news */ }
   };
   const refresh = async () => setTeamsSnapshot(await window.cth.teamsSnapshot());
 
@@ -86,11 +87,18 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
               />
               <PixelButton
                 variant="secondary" size="sm" disabled={busy || !codenameDraft.trim()}
-                onClick={async () => { setBusy(true); await window.cth.teamsRenameCodename(codenameDraft.trim()); setCodenameDraft(''); await refresh(); setBusy(false); }}
+                onClick={async () => { setBusy(true);
+                  const outcome = await applyTeamsAction(() => window.cth.teamsRenameCodename(codenameDraft.trim()), t('teams.changeFailed'));
+                  setFailure(outcome.ok ? '' : outcome.error);
+                  if (outcome.ok) setCodenameDraft('');
+                  try { await refresh(); } finally { setBusy(false); } }}
               >{t('teams.renameButton')}</PixelButton>
               <PixelButton
                 variant="secondary" size="sm" disabled={busy}
-                onClick={async () => { setBusy(true); await window.cth.teamsResetCodename(); await refresh(); setBusy(false); }}
+                onClick={async () => { setBusy(true);
+                  const outcome = await applyTeamsAction(() => window.cth.teamsResetCodename(), t('teams.changeFailed'));
+                  setFailure(outcome.ok ? '' : outcome.error);
+                  try { await refresh(); } finally { setBusy(false); } }}
               >{t('teams.resetButton')}</PixelButton>
             </div>
             <div style={hint}>{t('teams.codenameHint')}</div>
@@ -105,7 +113,11 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
               />
               <PixelButton
                 variant="secondary" size="sm" disabled={busy || !teamNameDraft.trim()}
-                onClick={async () => { setBusy(true); await window.cth.teamsRenameTeam(teamNameDraft.trim()); setTeamNameDraft(''); await refresh(); setBusy(false); }}
+                onClick={async () => { setBusy(true);
+                  const outcome = await applyTeamsAction(() => window.cth.teamsRenameTeam(teamNameDraft.trim()), t('teams.changeFailed'));
+                  setFailure(outcome.ok ? '' : outcome.error);
+                  if (outcome.ok) setTeamNameDraft('');
+                  try { await refresh(); } finally { setBusy(false); } }}
               >{t('teams.renameButton')}</PixelButton>
             </div>
             <div style={hint}>{t('teams.teamNameHint')}</div>
@@ -163,14 +175,25 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
                   orchestrationConsent: patch.orchestrationConsent ?? peer.orchestrationConsent,
                   shareCapabilities: patch.shareCapabilities ?? peer.shareCapabilities,
                   shareResources: patch.shareResources ?? peer.shareResources }), t('teams.changeFailed'));
-                setFailure(outcome.ok ? '' : outcome.error);
-                await refresh(); setBusy(false);
+                // t-772 R1/M5 (Ryan): the refresh below is a SECOND call that can fail on its own.
+                // It used to take `setBusy(false)` down with it, leaving every switch and both role
+                // buttons disabled until the panel was remounted. The write's verdict is the one
+                // worth showing, so a failed refresh never overwrites it — and never turns a
+                // change that did persist into a reported failure.
+                try {
+                  await refresh();
+                  setFailure(outcome.ok ? '' : outcome.error);
+                } catch (e) {
+                  setFailure(outcome.ok ? (e instanceof Error ? e.message : t('teams.changeFailed')) : outcome.error);
+                } finally {
+                  setBusy(false);
+                }
               };
               return <div key={peer.team_id} style={{ padding: '6px 0' }}>
                 <div style={label}>{peer.team_name ?? peer.codename ?? peer.team_id}</div>
-                <label style={toggleRow}><input type="checkbox" disabled={busy} checked={peer.orchestrationConsent} onChange={(e) => void save({ orchestrationConsent: e.target.checked })} /><span>{t('teams.orchestrationConsentLabel')}</span></label>
-                <label style={toggleRow}><input type="checkbox" disabled={busy} checked={peer.shareCapabilities} onChange={(e) => void save({ shareCapabilities: e.target.checked })} /><span>{t('teams.shareCapabilitiesLabel')}</span></label>
-                <label style={toggleRow}><input type="checkbox" disabled={busy} checked={peer.shareResources} onChange={(e) => void save({ shareResources: e.target.checked })} /><span>{t('teams.shareResourcesLabel')}</span></label>
+                <label style={toggleRow}><input type="checkbox" data-peer-control="orchestrationConsent" disabled={busy} checked={peer.orchestrationConsent} onChange={(e) => void save({ orchestrationConsent: e.target.checked })} /><span>{t('teams.orchestrationConsentLabel')}</span></label>
+                <label style={toggleRow}><input type="checkbox" data-peer-control="shareCapabilities" disabled={busy} checked={peer.shareCapabilities} onChange={(e) => void save({ shareCapabilities: e.target.checked })} /><span>{t('teams.shareCapabilitiesLabel')}</span></label>
+                <label style={toggleRow}><input type="checkbox" data-peer-control="shareResources" disabled={busy} checked={peer.shareResources} onChange={(e) => void save({ shareResources: e.target.checked })} /><span>{t('teams.shareResourcesLabel')}</span></label>
               </div>;
             })}
             <div style={{ display: 'flex', gap: 6 }}>
