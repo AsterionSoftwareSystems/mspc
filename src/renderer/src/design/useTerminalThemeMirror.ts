@@ -9,9 +9,9 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  bridgeDeps, createMirrorSequence, mirrorNoticeKey, mirrorTerminalTheme,
-  type MirrorOutcome
+  bridgeDeps, mirrorNoticeKey, mirrorTerminalTheme, type MirrorOutcome
 } from './terminalThemeMirror';
+import { createMirrorSequence } from './mirrorSequence';
 import type { AppTheme } from './theme';
 
 export interface TerminalThemeMirror {

@@ -77,6 +77,27 @@ function load(mutate) {
   return m.exports;
 }
 
+/** The sequence guard moved to its own module in phase 3 (Angela's R2), so N2's tests and its
+ *  mutant load it from there. Same loader, different file. */
+const SEQUENCE = path.join(ROOT, 'src/renderer/src/design/mirrorSequence.ts');
+function loadSequence(mutate) {
+  const original = fs.readFileSync(SEQUENCE, 'utf8');
+  const text = mutate ? mutate(original) : original;
+  assert.ok(!mutate || text !== original, 'the mutation matched nothing — its anchor has moved');
+  const out = ts.transpileModule(text, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, strict: true, esModuleInterop: true
+    },
+    fileName: SEQUENCE, reportDiagnostics: true
+  });
+  if (out.diagnostics?.length) throw new Error('the mutant does not compile');
+  const m = new Module(SEQUENCE, null);
+  m.filename = SEQUENCE;
+  m.paths = Module._nodeModulePaths(path.dirname(SEQUENCE));
+  m._compile(out.outputText, SEQUENCE);
+  return m.exports;
+}
+
 /** A config bridge that records the CALL ORDER, so "did it re-read?" is measured rather
  *  than inferred from the answer's shape. */
 function bridge({ writeFails, config, readFails } = {}) {
@@ -238,7 +259,7 @@ for (const [name, file] of wiring) {
 /* ───────────── N2 — two quick toggles: the last to RESOLVE must not win ────────── */
 
 test('t-773 N2: an EARLIER write settling LAST is refused, so it cannot overwrite the current answer', () => {
-  const { createMirrorSequence } = load();
+  const { createMirrorSequence } = loadSequence();
   const seq = createMirrorSequence();
   const first = seq.issue();
   const second = seq.issue();
@@ -250,7 +271,7 @@ test('t-773 N2: an EARLIER write settling LAST is refused, so it cannot overwrit
 });
 
 test('t-773 N2: answers that settle in order are all accepted', () => {
-  const { createMirrorSequence } = load();
+  const { createMirrorSequence } = loadSequence();
   const seq = createMirrorSequence();
   const a = seq.issue(), b = seq.issue(), c = seq.issue();
   assert.deepEqual([seq.accepts(a), seq.accepts(b), seq.accepts(c)], [true, true, true],
@@ -258,7 +279,7 @@ test('t-773 N2: answers that settle in order are all accepted', () => {
 });
 
 test('t-773 N2: the same ticket cannot settle twice', () => {
-  const { createMirrorSequence } = load();
+  const { createMirrorSequence } = loadSequence();
   const seq = createMirrorSequence();
   const only = seq.issue();
   assert.equal(seq.accepts(only), true);
@@ -267,7 +288,8 @@ test('t-773 N2: the same ticket cannot settle twice', () => {
 
 test('t-773 N2 wiring: the hook takes a ticket and gates setOutcome on it', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src/renderer/src/design/useTerminalThemeMirror.ts'), 'utf8');
-  assert.match(src, /createMirrorSequence\(\)/, 'the hook must own a sequence');
+  assert.match(src, /from '\.\/mirrorSequence'/, 'the guard lives in its own module since phase 3');
+  assert.match(src, /createMirrorSequence\(\)/, 'and the hook must own a sequence');
   assert.match(src, /const ticket = sequence\.current\.issue\(\)/, 'and take a ticket BEFORE the write');
   assert.match(src, /if \(sequence\.current\.accepts\(ticket\)\) setOutcome\(settled\)/,
     'and gate the state update on it — a sequence computed and ignored is the defect untouched');
@@ -348,11 +370,8 @@ test("t-773 N2 REMOVAL-RED: `<=` weakened to `<` lets a ticket settle twice", ()
   // The off-by-one that looks harmless. It does NOT break the race fix — a stale EARLIER
   // ticket is still refused — so only the double-settle case can catch it, which is why
   // that case is a test of its own rather than an afterthought in the race one.
-  const { createMirrorSequence } = load((text) => {
-    const out = text.replace('if (ticket <= settled) return false;', 'if (ticket < settled) return false;');
-    assert.notEqual(out, text, 'the mutation matched nothing — its anchor has moved');
-    return out;
-  });
+  const { createMirrorSequence } = loadSequence((text) =>
+    text.replace('if (ticket <= settled) return false;', 'if (ticket < settled) return false;'));
   const seq = createMirrorSequence();
   const only = seq.issue();
   assert.equal(seq.accepts(only), true);

@@ -79,6 +79,22 @@ function bridge({ writeFails, config, readFails } = {}) {
   };
 }
 
+const SEQUENCE = path.join(ROOT, 'src/renderer/src/design/mirrorSequence.ts');
+function loadSequence() {
+  const out = ts.transpileModule(fs.readFileSync(SEQUENCE, 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, strict: true, esModuleInterop: true
+    },
+    fileName: SEQUENCE, reportDiagnostics: true
+  });
+  if (out.diagnostics?.length) throw new Error('mirrorSequence.ts does not compile');
+  const m = new Module(SEQUENCE, null);
+  m.filename = SEQUENCE;
+  m.paths = Module._nodeModulePaths(path.dirname(SEQUENCE));
+  m._compile(out.outputText, SEQUENCE);
+  return m.exports;
+}
+
 const EACCES = Object.assign(new Error('EACCES: permission denied, open config.json'), { code: 'EACCES' });
 const typed = { opencode: 'http://localhost:11434' };
 
@@ -180,6 +196,67 @@ test('t-773 p3 wiring: a refusal puts the field back AND is repainted AND is spo
   assert.match(src, /setFieldNote\(/, 'and the reason has to be said');
   assert.match(src, /data-ai-engine-note=\{c\.id\}[\s\S]{0,120}role="alert"/,
     'in a live region, not a colour change');
+});
+
+/* ───────── Angela's phase-3 first-pass: R1 (stale note), R2 (race), R3 (trim) ──── */
+
+test("t-773 p3 R1: a landed save CLEARS the warning a previous refusal left", () => {
+  // Angela's R1, deterministic: `fieldNote` had one writer and no eraser, so refuse-then-succeed
+  // left "Not saved" beside a value that WAS on disk until the view unmounted. The same class of
+  // lie this card removes, pointing the other way — so it is pinned the same way.
+  const src = fs.readFileSync(SITE, 'utf8');
+  assert.match(src, /if \(outcome\.state === 'mirrored'\) \{[\s\S]{0,260}setFieldNote\(/,
+    'the mirrored branch must erase the note, not just return early');
+  assert.match(src, /setFieldNote\(\(n\) => \(n\[id\] === undefined \? n : \{ \.\.\.n, \[id\]: undefined \}\)\)/,
+    'and erase it for THIS field, leaving the others alone');
+});
+
+test('t-773 p3 R1 REMOVAL-RED: dropping the clear reinstates the stale warning', () => {
+  const src = fs.readFileSync(SITE, 'utf8').replace(
+    /if \(outcome\.state === 'mirrored'\) \{[\s\S]*?\n      return;\n    \}/,
+    "if (outcome.state === 'mirrored') return;");
+  assert.ok(!/if \(outcome\.state === 'mirrored'\) \{[\s\S]{0,260}setFieldNote\(/.test(src),
+    'the mutant must actually remove the erase, or it controls nothing');
+});
+
+test('t-773 p3 R2: each field gets its OWN sequence, and a superseded answer is dropped', () => {
+  // Angela measured the path this closes, and it is worse than phase 2's: the loser carries a
+  // VALUE. A slow refused write re-reads the pre-edit value and puts it back on screen after a
+  // later write already stored the new one — screen and disk disagreeing, silently.
+  const { createMirrorSequence } = loadSequence();
+  const a = createMirrorSequence();
+  const first = a.issue(), second = a.issue();
+  assert.equal(a.accepts(second), true);
+  assert.equal(a.accepts(first), false, 'the superseded answer must not repaint the field');
+
+  const src = fs.readFileSync(SITE, 'utf8');
+  assert.match(src, /from '@\/design\/mirrorSequence'/, 'reused, not re-derived');
+  assert.match(src, /const ticket = sequenceFor\(`providerBaseUrls:\$\{id\}`\)\.issue\(\)/);
+  assert.match(src, /const ticket = sequenceFor\(`providerDefaultModels:\$\{id\}`\)\.issue\(\)/);
+  assert.equal((src.match(/\.accepts\(ticket\)\) return;/g) || []).length, 2,
+    'BOTH saves must be gated; gating one is the silent half');
+  assert.match(src, /useRef\(new Map</, 'held in a ref, or a re-render hands out a fresh counter');
+  // PER FIELD, not per component: two different engines saving at once must not cancel each other.
+  assert.match(src, /sequenceFor\(`providerBaseUrls:\$\{id\}`\)/,
+    'the key carries the provider, so opencode and crush hold separate sequences');
+});
+
+test('t-773 p3 R2: separate keys do not cancel each other', () => {
+  const { createMirrorSequence } = loadSequence();
+  const opencode = createMirrorSequence(), crush = createMirrorSequence();
+  const o = opencode.issue();
+  crush.issue(); crush.issue();
+  assert.equal(opencode.accepts(o), true,
+    "one engine's second save must not invalidate another engine's first");
+});
+
+test("t-773 p3 R3: the site still deletes the key on an empty field rather than storing ''", () => {
+  // Angela's R3: `value.trim() || undefined` was unpinned, and dropping it stores '' instead of
+  // removing the override — which would make the `refusedNone` sentence a lie, since it says the
+  // built-in default applies.
+  const src = fs.readFileSync(SITE, 'utf8');
+  assert.equal((src.match(/\[id\]: value\.trim\(\) \|\| undefined/g) || []).length, 2,
+    "both saves must normalise an empty field to `undefined`, or 'nothing is stored' is not true");
 });
 
 /* ───────────────────────────── removal-red controls ─────────────────────────── */

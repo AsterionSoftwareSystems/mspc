@@ -1,4 +1,4 @@
-import { useState, useEffect, type CSSProperties } from 'react';
+import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clearProviderKey } from './providerKeyFlow';
 import type { HarnessConfig, AgentProvider } from '@/store/config';
@@ -7,6 +7,7 @@ import { ProviderLogo } from './ProviderLogo';
 import { OSS_BLOG_LINKS } from '@shared/ossModels';
 import { useStore } from '@/store/store';
 import { mirrorProviderSetting, fieldNoticeKey, type ProviderMap } from '@/design/providerSettingMirror';
+import { createMirrorSequence } from '@/design/mirrorSequence';
 
 /**
  * AiEnginesSettings — the v0.3.1 per-provider config surface for the BYOK CLI
@@ -88,6 +89,19 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
    *  and this by CLI id (opencode, crush…). The two sets are disjoint today, so sharing one
    *  map would work and would collide silently the first time they were not. */
   const [fieldNote, setFieldNote] = useState<Partial<Record<AgentProvider, string>>>({});
+  /** R2 (Angela, phase-3 first-pass): one sequence PER FIELD. Two quick edits of the same field
+   *  race, and here the loser carries a VALUE: a slow refused write can re-read the pre-edit
+   *  value and put it back on screen after a later write already stored the new one — screen and
+   *  disk disagreeing, silently, which is the defect this card removes. Held in a ref so a
+   *  re-render never hands out a fresh counter. */
+  const sequences = useRef(new Map<string, ReturnType<typeof createMirrorSequence>>());
+  const sequenceFor = (key: string) => {
+    const existing = sequences.current.get(key);
+    if (existing) return existing;
+    const made = createMirrorSequence();
+    sequences.current.set(key, made);
+    return made;
+  };
 
   // Reseed set/not-set flags on mount (write-only — only the boolean is fetched).
   useEffect(() => {
@@ -147,9 +161,15 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
     outcome: Awaited<ReturnType<typeof mirrorProviderSetting>>,
     apply: (value: string | undefined) => void
   ): void => {
-    // Narrow on the state, not on the key: a landed save has nothing to say and nothing to undo,
-    // and saying so here is what lets the compiler prove `cause` exists on everything below.
-    if (outcome.state === 'mirrored') return;
+    // R1 (Angela, phase-3 first-pass): a landed save must CLEAR the warning. `fieldNote` had one
+    // writer and no eraser, so a refusal followed by a successful re-save left "Not saved" sitting
+    // next to a value that was now on disk, until the view unmounted. Deterministic, and exactly
+    // the class of lie this card is about — only pointing the other way.
+    if (outcome.state === 'mirrored') {
+      setFieldNote((n) => (n[id] === undefined ? n : { ...n, [id]: undefined }));
+      return;
+    }
+    // Narrowing on the state above is also what lets the compiler prove `cause` exists below.
     const key = fieldNoticeKey(outcome);
     if (!key) return;
     if (outcome.state === 'refused') apply(outcome.persisted);
@@ -160,23 +180,27 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
   const saveBaseUrl = async (id: AgentProvider, value: string) => {
     const next: ProviderMap = { ...baseUrls, [id]: value.trim() || undefined };
     setBaseUrls(next);
+    const ticket = sequenceFor(`providerBaseUrls:${id}`).issue();
     const outcome = await mirrorProviderSetting(next, {
       write: (patch) => window.cth.updateConfig({ providerBaseUrls: patch }),
       read: () => window.cth.getConfig(),
       configKey: 'providerBaseUrls',
       field: id
     });
+    if (!sequenceFor(`providerBaseUrls:${id}`).accepts(ticket)) return;
     applyOutcome(id, outcome, (v) => setBaseUrls((m) => ({ ...m, [id]: v })));
   };
   const saveModel = async (id: AgentProvider, value: string) => {
     const next: ProviderMap = { ...models, [id]: value.trim() || undefined };
     setModels(next);
+    const ticket = sequenceFor(`providerDefaultModels:${id}`).issue();
     const outcome = await mirrorProviderSetting(next, {
       write: (patch) => window.cth.updateConfig({ providerDefaultModels: patch }),
       read: () => window.cth.getConfig(),
       configKey: 'providerDefaultModels',
       field: id
     });
+    if (!sequenceFor(`providerDefaultModels:${id}`).accepts(ticket)) return;
     applyOutcome(id, outcome, (v) => setModels((m) => ({ ...m, [id]: v })));
   };
 

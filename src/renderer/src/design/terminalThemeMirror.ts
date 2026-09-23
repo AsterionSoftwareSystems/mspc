@@ -138,36 +138,9 @@ export function bridgeDeps(): MirrorDeps {
   };
 }
 
-/**
- * N2 (Jim, phase-2 first-pass) — two quick toggles, and which answer is allowed to win.
- *
- * `mirror()` is fire-and-forget by design: the theme flips locally at once and the config
- * write settles later. So two fast clicks put two writes in flight, and **the one that
- * WINS is the one that resolves last, which is not necessarily the one asked for last.**
- * A slow first write landing after a fast second one would leave the second's result on
- * screen replaced by the first's — a notice describing a request the user has already
- * superseded, or worse, no notice at all because the stale one said `mirrored`.
- *
- * The counter lives here, and not inline in the hook, for the reason this whole card
- * exists: a decision buried in a component is a decision no mutation test can reach.
- */
-export interface MirrorSequence {
-  /** Take a ticket before starting a write. */
-  issue: () => number;
-  /** True only if `ticket` is newer than anything that has already settled. */
-  accepts: (ticket: number) => boolean;
-}
 
-export function createMirrorSequence(): MirrorSequence {
-  let issued = 0;
-  let settled = 0;
-  return {
-    issue: () => (issued += 1),
-    accepts(ticket: number): boolean {
-      // `<=`, not `<`: a ticket that already settled must not be able to settle twice.
-      if (ticket <= settled) return false;
-      settled = ticket;
-      return true;
-    }
-  };
-}
+/* N2's sequence guard (two quick toggles: the winner is the last to RESOLVE, not the last
+ * requested) MOVED to `./mirrorSequence` in phase 3, when a second site turned out to have the
+ * same race with worse consequences — there the losing answer carries a VALUE, not just a stale
+ * notice. `useTerminalThemeMirror` imports it from there now. Sharing it is the extraction of a
+ * CORRECTNESS guard, which is a different question from whether two uses justify an abstraction. */
