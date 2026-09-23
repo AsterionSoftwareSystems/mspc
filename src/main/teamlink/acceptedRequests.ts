@@ -146,8 +146,16 @@ export function materializationDecision(args: {
     }
     // R5 (Jim R4-2): the frame proves this ID was accepted. Only its digest proves these BYTES
     // were. Without that comparison the repair path materialized whatever arrived last.
-    if (args.pipelineDigest && args.pipelineDigest !== args.digest) {
-      return { act: 'refuse', reason: 'the payload differs from the one that was accepted' };
+    //
+    // R6 (god): and a MISSING digest is not a passing one. A frame written by an earlier build
+    // carries no digest, and `if (digest && digest !== ours)` let exactly those through — so an
+    // upgrade left a window where a changed payload could still be repaired into a card. Same
+    // family as everything else here: absent evidence was being read as favourable evidence.
+    // An acceptance we cannot compare is an acceptance we cannot honour.
+    if (args.pipelineDigest !== args.digest) {
+      return { act: 'refuse', reason: args.pipelineDigest
+        ? 'the payload differs from the one that was accepted'
+        : 'this acceptance predates payload digests, so it cannot be verified; resend the request' };
     }
     return { act: 'materialize' };
   }

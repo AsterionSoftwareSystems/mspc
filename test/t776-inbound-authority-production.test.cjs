@@ -513,7 +513,12 @@ test('t776-R4 H3b: a FAILED journal write is repaired by a later replay, not str
     hive: l.hive, accepted,
     materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); real.markMaterialized(corr); return true; },
     // The pipeline ACCEPTED it and keeps the frame; the replay comes back as a duplicate WITH one.
-    receiveTaskEnvelope: () => ({ decision: { outcome: seen++ === 0 ? 'accepted' : 'duplicate', frame: { kind: 'untrusted-remote-content' } }, settlement: null })
+    // A REAL frame carries the digest of what was accepted — an earlier version of this stub did
+    // not, and once a missing digest started failing closed (R6) that unrealistic fake was the
+    // only thing failing. A fake that is missing what the real one always has tests a situation
+    // that does not occur.
+    receiveTaskEnvelope: () => ({ decision: { outcome: seen++ === 0 ? 'accepted' : 'duplicate',
+      frame: { kind: 'untrusted-remote-content', digest: payloadDigest(taskRequest().payload, 'wf-1') } }, settlement: null })
   });
 
   assert.equal(onEnvelope(taskRequest()).kind, 'bounce', 'nothing was journalled, so nothing is claimed');
@@ -707,4 +712,22 @@ test('t776-R5 (Jim R4-2 control): the same id with the SAME payload still repair
   journalWorks = true;
   assert.equal(onEnvelope(taskRequest()).kind, 'ack', 'faithful replay repairs the journal');
   assert.equal(l.cards.length, 1);
+});
+
+test('t776-R6: a frame with NO digest (an older build) fails closed rather than open', () => {
+  // `if (digest && digest !== ours)` let a frame written before digests existed skip the
+  // comparison entirely, so an upgrade left a window where a changed payload could still be
+  // repaired into a card. Absent evidence was being read as favourable evidence.
+  const d = (pipelineDigest) => materializationDecision({
+    outcome: 'duplicate', record: null, digest: 'd1', originTeam: 'team-alpha',
+    pipelineAccepted: true, pipelineDigest });
+
+  assert.equal(d('d1').act, 'materialize', 'a matching digest repairs, as before');
+  assert.equal(d('d2').act, 'refuse', 'a differing one is refused, as before');
+  for (const missing of [undefined, null, '']) {
+    const out = d(missing);
+    assert.equal(out.act, 'refuse', `${JSON.stringify(missing)} is not a passing digest`);
+    assert.match(out.reason, /cannot be verified/,
+      'and it says WHY — an operator needs to know this is an old acceptance, not a hostile one');
+  }
 });
