@@ -32,7 +32,8 @@ import { join, dirname, basename, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { mainT } from './i18n';
 import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
-import { ASYNC_STALE_LOCK_MS, COMMIT_WATCHDOG_MS, HiveCommitter, isStaleLock, type GitResult } from './hiveCommitter';
+import { ASYNC_STALE_LOCK_MS, COMMIT_WATCHDOG_MS, HiveCommitter, isStaleLock, type GitResult,
+  HIVE_COMMIT_REPORTED_PATHS, addAllPathspec, excludedDirtyTopLevel } from './hiveCommitter';
 import { randomBytes, createHash } from 'node:crypto';
 import { JSONL_ROTATE_BYTES, jsonlArchiveNumbers, jsonlArchivePath, rotateJsonlIfLarge } from './jsonlRotate';
 import type { AgentUsageSample } from './usage';
@@ -4511,6 +4512,23 @@ export class HiveManager {
   /** Has the one-time Codex-home untrack pass run in this process yet? */
   private untrackedCodexHomes = false;
 
+  /** t-813: sync-path twin of HiveCommitter's own field — the last excluded-paths summary actually
+   *  logged ("" = none dirty), independent of the async committer's own dedup state. */
+  private lastExcludedLoggedSync = '';
+
+  /** t-813: sync-path twin of HiveCommitter.reportExcludedChanges — see that method's doc comment. */
+  private reportExcludedChangesSync(root: string): void {
+    try {
+      const status = this.git(['status', '--porcelain', '--', ...HIVE_COMMIT_REPORTED_PATHS], root);
+      if (!status.ok) return;
+      const dirty = excludedDirtyTopLevel(status.out);
+      const summary = dirty.join(',');
+      if (summary === this.lastExcludedLoggedSync) return;
+      this.lastExcludedLoggedSync = summary;
+      if (dirty.length) this.appendLog({ kind: 'commit-excluded', mode: 'sync', paths: dirty });
+    } catch { /* best-effort, never blocks the commit */ }
+  }
+
   /**
    * Stop versioning Codex worker homes that are ALREADY in the index.
    *
@@ -4639,7 +4657,7 @@ export class HiveManager {
         attempts = attempt + 1;
         this.clearStaleLock(root);
         const missingBefore = !existsSync(join(root, 'tasks.json'));
-        const add = this.git(['add', '-A'], root);
+        const add = this.git(['add', '-A', '--', ...addAllPathspec()], root);
         // t-761 R1/H3: this is a PRODUCTION path (it runs on close, and in sync mode), and the async
         // guard did not cover it — so the shutdown that follows an incident was still free to commit
         // the board's disappearance, taking HEAD's copy with it. Same rule, both paths.
@@ -4655,6 +4673,7 @@ export class HiveManager {
       }
     } finally {
       this.appendLog({ kind: 'commit', mode: 'sync', ms: Math.round(performance.now() - t0), result, ok: result !== 'gave-up', attempts, msg: message.slice(0, 60) });
+      if (root) this.reportExcludedChangesSync(root);
     }
   }
 

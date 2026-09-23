@@ -70,6 +70,49 @@ export function isStaleLock(ageMs: number, thresholdMs: number, liveGit: boolean
 const MAX_PENDING_MESSAGES = 500;
 const MAX_BODY_CHARS = 60_000;
 
+/**
+ * t-813: top-level paths `add -A` must NEVER stage. The router's job is the narrow one — keep
+ * message/task/registry/memory STATE consistent — not act as a general "commit everything" wrapper
+ * for a human or agent's own code. On 2026-09-23 this swept an agent's in-progress edits to
+ * `bin/update-mspc.sh` into 5 unattributed "hive: routed N message(s)" commits before the agent could
+ * commit them on their own branch (t-812's own report). `bin/` and `release/` are executable code;
+ * `doctrine/` and the two files are hand-authored reference docs, the same genre as PROTOCOL.md/
+ * COMMANDS.md (which the app itself (re)writes into the hive on startup — see ensureHive — and which
+ * do not need a per-message commit either). Exported so HiveManager.commitSync() (the sync fallback
+ * path) uses the exact same list — the two paths must never drift apart.
+ */
+export const HIVE_COMMIT_EXCLUDED_PATHS = ['bin', 'release', 'doctrine', 'PROTOCOL.md', 'COMMANDS.md'];
+
+/** Of HIVE_COMMIT_EXCLUDED_PATHS, the ones worth REPORTING when dirty — hand-authored content that
+ *  presumably wants a deliberate commit from its author. PROTOCOL.md, COMMANDS.md, and — measured,
+ *  not assumed — `bin/` are deliberately NOT here: the app itself (re)writes all three on every hive
+ *  open (ensureHive writes PROTOCOL.md/COMMANDS.md directly; `bin/` also holds its own generated CLI
+ *  hook shims — cth-hook.cjs, hive-proxy.cjs, hive-node, agy-hook.cjs, grok-hook.cjs, runtime — mixed
+ *  in alongside an agent's own scripts). All three are untracked from the very first hive commit a
+ *  fresh install ever makes, so reporting them would not be a signal an agent could act on, just
+ *  permanent noise. `release/` and `doctrine/` have no such app-managed content (checked against
+ *  ensureHive: neither path is ever written by it) — a change there really is someone's own work. */
+export const HIVE_COMMIT_REPORTED_PATHS = ['release', 'doctrine'];
+
+/** `git add -A -- <this>` stages everything except HIVE_COMMIT_EXCLUDED_PATHS. */
+export function addAllPathspec(): string[] {
+  return ['.', ...HIVE_COMMIT_EXCLUDED_PATHS.map((p) => `:(exclude)${p}`)];
+}
+
+/** Parses `git status --porcelain -- HIVE_COMMIT_REPORTED_PATHS` output into the distinct top-level
+ *  reported names that have a local change (staged or not) — e.g. `M  bin/update-mspc.sh` -> `bin`.
+ *  Exported so hive.ts's sync path can share this parsing, not just the path list. */
+export function excludedDirtyTopLevel(statusPorcelain: string): string[] {
+  const names = new Set<string>();
+  for (const line of statusPorcelain.split('\n')) {
+    const p = line.slice(3); // porcelain: 2-char status + space, then the path
+    if (!p) continue;
+    const top = p.split('/')[0];
+    if (HIVE_COMMIT_REPORTED_PATHS.includes(top)) names.add(top);
+  }
+  return [...names].sort();
+}
+
 export class HiveCommitter {
   private readonly debounceMs: number;
   private readonly expediteMs: number;
@@ -90,6 +133,11 @@ export class HiveCommitter {
   private failures = 0;
   private notBefore = 0;
   private idleWaiters: Array<() => void> = [];
+  /** t-813: the last excluded-paths summary actually logged ("" = none dirty), so a long-lived change
+   *  under bin/ etc. is reported ONCE when it (or its exact set of dirty names) appears, never once
+   *  per run while it stays the same. Clearing back to none is silent — there is nothing for a human
+   *  to act on there. */
+  private lastExcludedLogged = '';
 
   constructor(private readonly deps: CommitterDeps) {
     this.debounceMs = deps.debounceMs ?? 1500;
@@ -190,6 +238,23 @@ export class HiveCommitter {
     } catch { return false; }
   }
 
+  /** t-813: after staging/committing everything EXCEPT HIVE_COMMIT_EXCLUDED_PATHS, check whether any of
+   *  those excluded paths still has a local change — logged ONCE (not every run) when the set of dirty
+   *  top-level names first appears or changes to a different set, never spammed while it stays the same.
+   *  Clearing back to none is silent, on purpose (nothing for a human to act on there). Best-effort: a
+   *  failed status check is silently skipped, never blocks or fails the commit. */
+  private async reportExcludedChanges(root: string): Promise<void> {
+    try {
+      const status = await this.deps.runGit(['status', '--porcelain', '--', ...HIVE_COMMIT_REPORTED_PATHS], root, this.watchdogMs);
+      if (!status.ok) return;
+      const dirty = excludedDirtyTopLevel(status.out);
+      const summary = dirty.join(',');
+      if (summary === this.lastExcludedLogged) return;
+      this.lastExcludedLogged = summary;
+      if (dirty.length) this.deps.log({ kind: 'commit-excluded', paths: dirty });
+    } catch { /* best-effort, never blocks the commit */ }
+  }
+
   private async run(): Promise<void> {
     if (this.running || this.pendingTotal === 0) return;
     const root = this.deps.root();
@@ -220,7 +285,7 @@ export class HiveCommitter {
         // leaves the DELETION in the index while the worktree looks healthy, and deciding from the
         // worktree alone would wave that commit through.
         const missingBefore = this.deps.ledgerExists?.(root) === false;
-        const add = await this.deps.runGit(['add', '-A'], root, this.watchdogMs);
+        const add = await this.deps.runGit(['add', '-A', '--', ...addAllPathspec()], root, this.watchdogMs);
         if (add.timedOut) { timedOut = true; break; }
         if (add.ok && !(await this.keepLedgerInHistory(root, missingBefore))) {
           this.deps.log({ kind: 'tasks-deletion-unstage-failed', mode: 'async' });
@@ -234,6 +299,8 @@ export class HiveCommitter {
         if (!add.ok || /index\.lock/i.test(commit.err)) { await this.deps.sleep(50 * (attempt + 1)); continue; }
         break; // a non-lock failure: give up quietly, the next request retries
       }
+      // t-813: report (once, not every run) local changes this router deliberately left untouched.
+      await this.reportExcludedChanges(root);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {

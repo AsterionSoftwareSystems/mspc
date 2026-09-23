@@ -286,7 +286,7 @@ test('t-731 S1: the ASYNC first pass is awaited BEFORE the first `add` (the per-
   assert.deepEqual(order, ['pass:start'], 'the run is parked inside the first pass and has issued no git at all');
   releaseFirstPass();
   await h.advance(0);
-  assert.deepEqual(order, ['pass:start', 'pass:end', 'add', 'commit']);
+  assert.deepEqual(order, ['pass:start', 'pass:end', 'add', 'commit', 'status'], 't-813: a status probe runs after commit, checking for changes left outside the router\'s commit scope');
 });
 
 test('t-731 S1: close() drops the queue, refuses new requests, and an aborted run does not go on to spawn another git', async () => {
