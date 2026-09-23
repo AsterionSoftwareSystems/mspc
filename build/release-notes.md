@@ -1,5 +1,5 @@
-- **Startup no longer freezes while it reads transcripts.**
-- **Usage numbers arrive a few seconds after startup.**
-- **Kimi and Codex agents no longer show Claude's usage.**
-- **A Codex that fails to start says so instead of vanishing.**
-- **A moved repo folder is no longer blamed on git.**
+- **Two machines can now share work end to end.**
+- **A handed-over card says why it did not send.**
+- **Your work is not lost when a save fails.**
+- **Third-party skills ship with licence and consent.**
+- **Settings shows which build you are running.**

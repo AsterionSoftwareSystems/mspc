@@ -6,6 +6,112 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.654] — 2026-09-23
+
+**Español.** Todo lo que llegó desde la 0.4.653 (1f01f4e), 147 commits. Cómo actualizar otra
+instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Dos máquinas pueden repartirse trabajo de punta a punta.** Es la función grande de esta versión y
+  hasta ahora estaba a medias: ya existía el descubrimiento en la red local, pero lo que seguía no
+  llegaba a ninguna parte. Ahora el camino completo funciona — **descubrir, emparejar, delegar una
+  tarjeta, ejecutarla en la otra máquina, recibir la respuesta firmada con sus artefactos y converger
+  el resultado**. El emparejamiento es una sola acción simétrica: las dos personas confirman, cada
+  lado fija la clave de la otra, y un par que no llegó a confirmarse no habilita nada. El
+  consentimiento vive en Ajustes y es lo único que lo escribe: ni el transporte, ni un mensaje de
+  otro agente, ni un rol que la otra máquina se declare a sí misma pueden elevarlo.
+- **Una tarjeta delegada ya no se queda "aprobada" para siempre sin decir por qué.** Aprobar arma el
+  pedido, lo firma, reserva su presupuesto y lo encola; si cualquiera de esos pasos se niega, la
+  pantalla ahora lo dice con el motivo en tu idioma, en vez de contestar que salió bien. Si el
+  rechazo viene del tope de gasto del flujo, lo nombra así en lugar de "motivo desconocido".
+- **Lo que llega de otra máquina se trata como texto ajeno.** La tarjeta remota entra **sin asignar**
+  y con su contenido encerrado entre marcas que dicen que lo escribió otra máquina: el transporte
+  prueba **quién** lo mandó, nunca que sea seguro obedecerlo. Quién la toma lo decide este piso, no
+  la máquina que la mandó.
+- **Un permiso de orquestación ya no dura para siempre.** La confirmación de rol ahora vence, queda
+  atada a la ceremonia que la produjo, y cuando no sirve se rechaza **diciéndolo** — si el par corre
+  una versión vieja, si venció, o si los relojes no coinciden — en lugar de fallar en silencio.
+- **Tu trabajo ya no desaparece cuando un guardado falla.** Si escribir en disco falla, la app ya no
+  borra lo que tenías, ni oculta el texto, ni te deja creyendo que se guardó: lo conserva y te dice
+  que no se guardó. Cuatro rondas de revisión sobre este caso.
+- **El tablero y el historial sobreviven a un archivo a medio escribir.** Un lector que cae justo
+  mientras otro escribe ya no se toma por corrupción, y el historial dejó de poder pisar el estado
+  del tablero.
+- **Skills de terceros, con procedencia y consentimiento.** Un catálogo curado que nombra el
+  **commit exacto**, la licencia y el origen de cada skill; se empaquetan inertes, se instalan sólo
+  con el commit fijado, se verifica lo que llegó antes de escribirlo, y llegan a un agente
+  únicamente si vos encendiste el interruptor. Se envía la licencia de cada obra incluida.
+- **Catálogo de modelos al día:** Opus 5.5, GPT-6 Sol y GPT-6 Luna.
+- **Un Codex con una tarjeta abierta ya no se queda dormido.** Se despierta al que tiene trabajo
+  asignado y no sólo al que tiene mensajes, con su propio contador de uso leído de donde el motor lo
+  publica; un uso que no se pudo medir ya no se informa como cero.
+- **Ajustes muestra de qué build se trata** — el sha corto de git y la fecha —, porque dos builds con
+  el mismo número de versión no son el mismo programa.
+- **Borrar una integración guardada ahora pregunta antes.**
+- **Revocar un secreto o borrar una clave ya no informa un éxito que no ocurrió**: lo decide el
+  socket vivo, no lo que diga la configuración.
+- **La búsqueda de texto en el hive salió del hilo principal**, así que ya no congela la ventana.
+- **Una terminal trabada ahora llega a ASK ME** en vez de quedar visible sólo para la pantalla.
+- **Pendiente, declarado:** **nada de esto se probó todavía en la app real** (t-699): está todo
+  medido con pruebas, sockets y procesos reales, pero nadie abrió la aplicación y lo usó a mano. Y una
+  limitación concreta del camino entre máquinas, que conviene saber **antes** de delegar: lo que la
+  otra máquina empaqueta como resultado es **el HEAD del repositorio registrado en ese momento, y
+  nada lo ata a la tarjeta que pediste** — si hay commits locales no relacionados sobre esa misma
+  rama por encima de la base, viajan con el resultado. Falta la convención de una rama por tarjeta
+  (t-810). Sigue abierta también la cobertura de paneles del andamiaje de pruebas (t-805). El
+  emparejamiento y la ejecución remota están probados entre dos procesos de esta misma máquina, no
+  entre dos computadoras separadas en una red real.
+
+**English.** Everything that landed since 0.4.653 (1f01f4e), 147 commits. How to update another
+install: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Two machines can share work end to end.** This is the big one, and until now it stopped halfway:
+  discovery on the local network already worked, but nothing after it arrived anywhere. The whole
+  path now runs — **discover, pair, hand over a card, execute it on the other machine, receive the
+  signed response with its artifacts, and converge the result**. Pairing is a single symmetric
+  action: both people confirm, each side pins the other's key, and a pair that never finished
+  confirming grants nothing. Consent lives in Settings and Settings is its only writer — not the
+  transport, not another agent's message, and not a role the far machine claims for itself.
+- **A handed-over card no longer sits "approved" forever without saying why.** Approving builds the
+  request, signs it, reserves its budget and queues it; if any of those refuses, the screen now says
+  so with the reason in your language instead of reporting success. When the refusal is the
+  workflow's spending cap, it is named as that rather than as "reason unknown".
+- **What arrives from another machine is treated as somebody else's text.** A remote card lands
+  **unassigned**, with its content fenced and labelled as written by another machine: the transport
+  proves **who** sent it, never that it is safe to obey. Who picks it up is this floor's decision,
+  not the sender's.
+- **Permission to orchestrate no longer lasts forever.** A role confirmation now expires, is bound to
+  the ceremony that produced it, and when it does not hold it is refused **out loud** — the peer runs
+  an older build, it expired, or the clocks disagree — instead of failing quietly.
+- **Your work no longer disappears when a save fails.** If the write to disk fails, the app no longer
+  erases what you had, hides the text, or leaves you believing it saved: it keeps it and tells you it
+  did not save. Four review rounds went into this one.
+- **The board and its history survive a half-written file.** A reader that lands mid-write is no
+  longer read as corruption, and history can no longer overwrite the board's own state.
+- **Third-party skills, with provenance and consent.** A curated catalogue that names the **exact
+  commit**, the licence and the origin of every skill; they ship inert, install only at the pinned
+  commit, are checked on arrival before anything is written, and reach an agent only if you turned
+  the switch on. The licence of every vendored work ships with it.
+- **Model catalogue brought up to date:** Opus 5.5, GPT-6 Sol and GPT-6 Luna.
+- **A Codex holding an open card no longer sleeps through it.** The wake reaches whoever has work
+  assigned and not only whoever has mail, with its own usage read from where that engine publishes
+  it; usage that could not be measured is no longer reported as zero.
+- **Settings says which build this is** — the short git sha and the build date — because two builds
+  carrying the same version number are not the same program.
+- **Deleting a saved integration now asks first.**
+- **Revoking a secret or deleting a key no longer reports a success that did not happen**: the live
+  socket decides, not the configuration file.
+- **Hive text search moved off the main thread**, so it no longer freezes the window.
+- **A wedged terminal now reaches ASK ME** instead of being visible only to the screen.
+- **Pending, declared:** **none of this has been tried in the real app yet** (t-699): it is measured
+  with real tests, sockets and processes, but nobody opened the application and used it by hand. And
+  one concrete limit of the machine-to-machine path, worth knowing **before** you hand work over:
+  what the other machine bundles as the result is **the HEAD of the registered repository at that
+  moment, and nothing binds it to the card you asked for** — unrelated local commits sitting on that
+  same branch above the base travel with the result. The per-card result-branch convention is still
+  missing (t-810). Panel coverage in the test harness also remains open (t-805). Pairing and remote
+  execution are tested between two processes on this same machine, not between two separate computers
+  on a real network.
+
 ## [0.4.653] — 2026-09-19
 
 **Español.** Todo lo que llegó desde la 0.4.652 (6e1f58f), 13 commits. Cómo actualizar otra
