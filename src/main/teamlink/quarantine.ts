@@ -80,9 +80,32 @@ export class TeamQuarantine {
     try {
       if (createHash('sha256').update(readFileSync(bundleFile)).digest('hex') !== identity.transfer_digest) return { ok: false, reason: 'transfer-digest-mismatch' };
       this.git(['bundle', 'verify', bundleFile]);
+      // t-810: WHAT ELSE IS IN HERE? `unbundle` imports every object the file carries, and the
+      // bundle is self-contained, so "it verified" says nothing about which HISTORIES arrived. A
+      // sender that advertised a second head — an unrelated branch of theirs — would have it
+      // imported into this quarantine and reachable, with only `candidate_oid` ever checked.
+      //
+      // So every head the bundle advertises must descend from the base A agreed to. Read BEFORE
+      // unbundling: a refusal should not leave objects behind, and `list-heads` needs only the
+      // file. `rev-list --count base..<head>` is deliberately NOT the test — it is non-zero for
+      // any head that merely differs from the base, including an unrelated root.
+      const heads = this.git(['bundle', 'list-heads', bundleFile]).stdout.trim();
+      const tips = heads ? heads.split('\n').map((line) => line.trim().split(/\s+/)[0].toLowerCase()) : [];
+      // Only the ancestry rule, deliberately. Also demanding that `candidate_oid` be one of the
+      // advertised heads was tried and REVERTED: it is not what this check is for, and it turned
+      // C7's precise `correlation-conflict` (a claim on an already-imported correlation) into a
+      // blunter reason that names the wrong problem. A refusal that fires first is not better if
+      // it tells the operator less. An empty head list still fails: nothing to vouch for.
+      if (!tips.length) return { ok: false, reason: 'bundle-unrelated-history' };
       this.git(['bundle', 'unbundle', bundleFile]);
       this.git(['cat-file', '-e', `${identity.base_oid}^{commit}`]);
       this.git(['cat-file', '-e', `${identity.candidate_oid}^{commit}`]);
+      for (const tip of tips) {
+        if (!OID.test(tip)) return { ok: false, reason: 'bundle-unrelated-history' };
+        if (!this.gitOk(['merge-base', '--is-ancestor', identity.base_oid, tip])) {
+          return { ok: false, reason: 'bundle-unrelated-history' };
+        }
+      }
       this.candidateEntries(identity.candidate_oid); // Reject links, gitlinks and unsafe paths before review/ref readiness.
       const old = this.git(['rev-parse', '--verify', '-q', ref], true).stdout.trim();
       if (old && old !== identity.candidate_oid) return { ok: false, reason: 'correlation-conflict' };
@@ -155,11 +178,23 @@ export class TeamQuarantine {
     }
   }
 
-  private git(args: string[], allowFailure = false): { stdout: string } {
+  private git(args: string[], allowFailure = false): { stdout: string; status?: number | null } {
     const result = spawnSync('git', ['--git-dir', this.repo, '-c', `core.hooksPath=${this.hooks}`, '-c', 'protocol.allow=never', ...args],
       { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: this.root, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' } });
     if (!allowFailure && result.status !== 0) throw new Error(result.stderr || 'git failed');
-    return { stdout: result.stdout ?? '' };
+    return { stdout: result.stdout ?? '', status: result.status };
+  }
+  /**
+   * Did git succeed? An ancestry question needs the status, and `git()` either throws it away or
+   * throws — and a throw here would be swallowed as the generic `bundle-invalid`.
+   *
+   * It goes through `git()` rather than spawning its own, which was the first version and was
+   * wrong: a second spawner is a second seam, invisible to every test that stubs `git` (C11 does
+   * exactly that) and free to drift from the hardening — `protocol.allow=never`, the scrubbed env
+   * — that the first one carries. One door.
+   */
+  private gitOk(args: string[]): boolean {
+    return this.git(args, true).status === 0;
   }
   private gitBuffer(args: string[]): Buffer {
     const result = spawnSync('git', ['--git-dir', this.repo, '-c', `core.hooksPath=${this.hooks}`, ...args], { maxBuffer: 16 * 1024 * 1024 });

@@ -8,12 +8,12 @@
  *
  * This module is the producer. It does two things and refuses to guess at a third:
  *
- *  1. BUNDLE WHAT WAS ACTUALLY COMMITTED. `git bundle create <file> <base>..HEAD` over the repo
- *     the request named, which is exactly "the commits this card added on top of the agreed base".
- *     The candidate is HEAD at the moment the card finished. If HEAD *is* the base, nothing was
- *     committed and the honest answer is NO ARTIFACT — not an empty bundle, which git refuses to
- *     make anyway, and not a diff of the working tree, which would ship uncommitted noise nobody
- *     reviewed.
+ *  1. BUNDLE WHAT THIS CARD COMMITTED. t-810: the range is `base..team/<task-id>`, the card's own
+ *     result branch, NOT `base..HEAD`. If the branch is missing or does not descend from the base
+ *     the answer is a named refusal; it is never silently "whatever HEAD happens to be". If the
+ *     branch IS the base, nothing was committed and the honest answer is NO ARTIFACT — not an
+ *     empty bundle, which git refuses to make anyway, and not a diff of the working tree, which
+ *     would ship uncommitted noise nobody reviewed.
  *
  *  2. STATE THE CLAIM IN C11'S OWN SHAPE. `joinConvergence` matches on
  *     `{transfer_id, transfer_digest, candidate_oid}` and validates the digest as 64 hex and the
@@ -21,10 +21,13 @@
  *     taken from the C6 offer, never recomputed here — so the claim on the wire and the bytes on
  *     the disk cannot disagree.
  *
- * WHAT IT REFUSES TO DO: pick a branch. There is no "result branch" convention on B; an agent
- * works the card and commits, and HEAD is where that lands. Inventing a naming scheme here would
- * put a convention on the wire that nothing else in the system enforces, and it would silently
- * bundle the wrong commits the first time someone worked on a different branch.
+ * WHAT IT USED TO REFUSE TO DO, AND WHY THAT CHANGED. This module said: "picking a branch is not
+ * mine to invent — there is no result branch convention on B", and that was right at the time. The
+ * cost of having no convention was exact and is worth keeping written down: the candidate was HEAD
+ * of the registered repo at poll time, so an UNRELATED commit made on the same branch after the
+ * base travelled to the peer as this card's answer. t-810 decided the convention
+ * (`resultBranch.ts`), so the naming scheme is no longer invented here — it is imported, and both
+ * machines compute it from a correlation id that already travels.
  *
  * EVERY REFUSAL IS A VALUE WITH A NAME, for the same reason as the rest of this family: the
  * operator on B has to be able to tell "the work was never committed" from "your git is broken"
@@ -35,6 +38,7 @@ import type { BaseVerifyDeps } from './baseVerify';
 import { OID } from './baseVerify';
 import type { ConvergenceArtifact } from './convergence';
 import type { TransferOffer } from './transfer';
+import { RESULT_BRANCH, resultBranchFor } from './resultBranch';
 
 /** A commit id we are willing to hand to git, and the shape C11 validates `candidate_oid` as. */
 const FULL_OID = /^[0-9a-f]{40}$/i;
@@ -45,10 +49,12 @@ export type ArtifactRefusal =
   | 'repo-unresolved'
   /** git could not answer — not a repo, not readable, not installed. Never "no commits". */
   | 'undeterminable'
-  /** HEAD is the base: the card finished without committing anything. Not a failure. */
+  /** The result branch is the base: the card finished without committing anything. Not a failure. */
   | 'nothing-committed'
-  /** HEAD is not descended from the agreed base — an unrelated branch is checked out. */
-  | 'base-not-ancestor'
+  /** t-810: `team/<task-id>` does not exist — the worker never started, or committed elsewhere. */
+  | 'result-branch-missing'
+  /** t-810: the result branch exists but is not descended from the agreed base. */
+  | 'result-branch-diverged'
   /** The bundle is larger than the transfer layer will carry. */
   | 'too-large'
   /** git produced no usable bundle. */
@@ -71,39 +77,42 @@ export interface BundleDeps extends BaseVerifyDeps {
  * `maxBytes` is the transfer layer's own ceiling, passed in rather than imported so this module
  * cannot drift from the limit the sender actually enforces.
  */
-export function bundleCandidate(deps: BundleDeps, repoPath: string, baseOid: string, maxBytes: number): CandidateBundle {
+export function bundleCandidate(deps: BundleDeps, repoPath: string, baseOid: string, branch: string, maxBytes: number): CandidateBundle {
   if (!OID.test(baseOid)) return { ok: false, reason: 'undeterminable' };
+  // t-810: only a name this system mints. A branch string that reached here from anywhere else is
+  // a ref we cannot vouch for, and `undeterminable` is the honest answer — not a guess at HEAD.
+  if (typeof branch !== 'string' || !RESULT_BRANCH.test(branch)) return { ok: false, reason: 'undeterminable' };
+  const ref = `refs/heads/${branch}`;
 
-  let head;
-  try { head = deps.git(repoPath, ['rev-parse', 'HEAD']); } catch { return { ok: false, reason: 'undeterminable' }; }
-  if (head.status !== 0) return { ok: false, reason: 'undeterminable' };
-  const candidate = head.stdout.trim().toLowerCase();
-  if (!FULL_OID.test(candidate)) return { ok: false, reason: 'undeterminable' };
-
-  // The base must be a commit this repo actually has, or the range below is meaningless. This is
-  // also the honest answer when B is on a different history than the request assumed.
+  // ORDER IS LOAD-BEARING, and a test caught me getting it wrong. `rev-parse --verify -q` exits
+  // non-zero BOTH when the ref is absent AND when git cannot answer at all — so asking about the
+  // branch first reported a directory that is not a repository as `result-branch-missing`, which
+  // sends an operator looking for a branch on a machine that has no repo. Establish that git can
+  // answer, and that the base is real, BEFORE any statement about the branch.
   let known;
   try { known = deps.git(repoPath, ['cat-file', '-e', `${baseOid}^{commit}`]); } catch { return { ok: false, reason: 'undeterminable' }; }
   if (known.status !== 0) return { ok: false, reason: 'undeterminable' };
 
-  // t-803 S1 (first-pass): the base must be an ANCESTOR of HEAD, not merely present. Without
-  // this, a checkout sitting on an unrelated branch — the probe used an orphan branch with a
-  // `secret.txt` — still produced `ok:true` and would have shipped that branch's history as the
-  // card's result. `base..HEAD` being non-empty is not the same question: it is non-empty for any
-  // HEAD that simply is not the base.
-  //
-  // This narrows the hole; it does not close it. The candidate is still "HEAD of the registered
-  // repo at poll time", and nothing ties HEAD to THIS card — unrelated commits made on the same
-  // branch after the base still travel. Tying the candidate to the card needs a result-branch
-  // convention that does not exist yet, which the module header says is not mine to invent.
+  // THE WHOLE POINT OF THIS CARD IS THAT THIS LINE IS NOT `HEAD`. The tip we bundle is the card's
+  // own branch, so a commit the worker made anywhere else on this machine cannot travel.
+  let tip;
+  try { tip = deps.git(repoPath, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]); } catch { return { ok: false, reason: 'undeterminable' }; }
+  if (tip.status !== 0) return { ok: false, reason: 'result-branch-missing' };
+  const candidate = tip.stdout.trim().toLowerCase();
+  if (!FULL_OID.test(candidate)) return { ok: false, reason: 'result-branch-missing' };
+
+  // t-803 S1 asked this of HEAD; t-810 asks it of the result branch, which is the question that
+  // was worth asking all along. A branch that does not descend from the agreed base is not a
+  // rebase to be tolerated — it is a different history, and `base..<tip>` over it would ship
+  // commits A never agreed to build on.
   let ancestor;
-  try { ancestor = deps.git(repoPath, ['merge-base', '--is-ancestor', baseOid, 'HEAD']); } catch { return { ok: false, reason: 'undeterminable' }; }
-  if (ancestor.status !== 0) return { ok: false, reason: 'base-not-ancestor' };
+  try { ancestor = deps.git(repoPath, ['merge-base', '--is-ancestor', baseOid, candidate]); } catch { return { ok: false, reason: 'undeterminable' }; }
+  if (ancestor.status !== 0) return { ok: false, reason: 'result-branch-diverged' };
 
   // Nothing committed on top of the base is a real, ordinary outcome — the card was prose, or the
   // worker never committed. git bundle refuses an empty range, so ask first and say so plainly.
   let range;
-  try { range = deps.git(repoPath, ['rev-list', '--count', `${baseOid}..HEAD`]); } catch { return { ok: false, reason: 'undeterminable' }; }
+  try { range = deps.git(repoPath, ['rev-list', '--count', `${baseOid}..${candidate}`]); } catch { return { ok: false, reason: 'undeterminable' }; }
   if (range.status !== 0) return { ok: false, reason: 'undeterminable' };
   if (Number(range.stdout.trim()) === 0) return { ok: false, reason: 'nothing-committed' };
 
@@ -120,8 +129,20 @@ export function bundleCandidate(deps: BundleDeps, repoPath: string, baseOid: str
     // history, not just the diff. The cheaper path is for the quarantine to seed the base from A's
     // own clone and accept a thin bundle — that is a change to C7, not to this producer, so it is
     // a follow-up rather than something to invent here.
-    const made = deps.git(repoPath, ['bundle', 'create', path, 'HEAD']);
+    // t-810, and this is a place the obvious code is simply wrong — MEASURED, not reasoned:
+    // `git bundle create <file> <oid>` REFUSES ("refusing to create an empty bundle"), because a
+    // raw oid is not a ref and a bundle with nothing to advertise is empty by git's definition.
+    // So the range is the REF, exactly as the old code passed `HEAD`. The tip was resolved from
+    // this same ref a few lines up, and the check below closes the gap between the two reads.
+    const made = deps.git(repoPath, ['bundle', 'create', path, ref]);
     if (made.status !== 0) return { ok: false, reason: 'bundle-failed' };
+    // The branch could have moved between the rev-parse above and the bundle just written. Cheap
+    // to rule out, and the alternative is claiming a `candidate_oid` the bytes do not contain —
+    // which would surface on the far machine as `artifact-mismatch`, blaming the wrong side.
+    let advertised;
+    try { advertised = deps.git(repoPath, ['bundle', 'list-heads', path, ref]); } catch { return { ok: false, reason: 'bundle-failed' }; }
+    if (advertised.status !== 0 || advertised.stdout.trim().split('\n').length !== 1
+      || !advertised.stdout.trim().toLowerCase().startsWith(candidate)) return { ok: false, reason: 'bundle-failed' };
     let bytes: Buffer;
     try { bytes = deps.readBundle(path); } catch { return { ok: false, reason: 'bundle-failed' }; }
     if (!bytes.length) return { ok: false, reason: 'bundle-failed' };
@@ -337,7 +358,13 @@ export async function sendCandidateArtifact(
       correlation_id: origin.correlationId, reason: `project unresolved: ${repo.reason}` });
     return null;
   }
-  const made = bundleCandidate(deps, repo.path, origin.baseCommit, deps.maxBytes);
+  const branch = resultBranchFor(origin.correlationId);
+  if (!branch) {
+    deps.log({ kind: 'team-task-artifact-skipped', team_id: origin.originTeam,
+      correlation_id: origin.correlationId, reason: 'result-branch-unnameable' });
+    return null;
+  }
+  const made = bundleCandidate(deps, repo.path, origin.baseCommit, branch, deps.maxBytes);
   if (!made.ok) {
     // `nothing-committed` is an ordinary outcome, not a failure: the card was prose, or the worker
     // never committed. Logged either way so the operator can tell which of the two happened.

@@ -7,6 +7,8 @@ import type { WorkSpend } from './workflow';
 import type { TeamEnvelope } from './envelope';
 import type { SendResult, TeamDeliveryStore } from './delivery';
 
+import { RESULT_BRANCH, resultBranchFor } from './resultBranch';
+
 export const MAX_OFFLOAD_DEADLINE_MS = 24 * 60 * 60 * 1000;
 export const AUTO_GLOBAL_LIMIT = 1;
 export const AUTO_WORKFLOW_LIMIT = 1;
@@ -35,6 +37,20 @@ export type DelegatedState = 'proposed' | 'approved' | 'queued' | 'accepted' | '
   | 'overdue' | 'deadline-uncertain' | 'rejected' | 'cancelled' | 'completed' | 'abandoned';
 export interface OffloadProposal extends OffloadProposalFields {
   proposal_id: string;
+  /**
+   * t-810 — the branch this card's result must arrive on, fixed when the offer is made.
+   *
+   * It lives on the RECORD and not in `OffloadProposalFields` for a reason worth keeping: the
+   * fields are what `proposalDigest` covers and what the operator approves, and they are digested
+   * BEFORE a `proposal_id` exists. A value derived from the id cannot be part of the thing the id
+   * is assigned to. Putting it here also means adding it perturbs no stored digest and invalidates
+   * no approval stamp.
+   *
+   * `null` means this proposal's id is not one we can name a branch from (it predates the rule, or
+   * is not a UUID). Nothing downstream treats null as permission: `bundleCandidate` refuses any
+   * branch that is not `RESULT_BRANCH`, so an unnameable proposal simply returns no artifact.
+   */
+  result_branch: string | null;
   revision: number;
   digest: string;
   mode: OffloadMode;
@@ -112,7 +128,11 @@ function validProposal(id: string, p: OffloadProposal): boolean {
   return !!p && p.proposal_id === id && validFields(p) && Number.isSafeInteger(p.revision) && p.revision > 0
     && p.digest === proposalDigest(p, p.revision) && (p.mode === 'manual' || p.mode === 'auto') && nonempty(p.reason)
     && finite(p.created_at) && (p.decided_at === null || finite(p.decided_at)) && (p.deadline_at === null || finite(p.deadline_at))
-    && (p.dispatched_at === null || finite(p.dispatched_at)) && typeof p.cancellation_requested === 'boolean';
+    && (p.dispatched_at === null || finite(p.dispatched_at)) && typeof p.cancellation_requested === 'boolean'
+    // t-810: TOLERANT ON LOAD BY DESIGN. A proposal written before this field existed is still a
+    // valid proposal — rejecting it here would quietly drop live delegations on upgrade, which is
+    // a worse failure than a missing audit string. `undefined` is normalised to null on read.
+    && (p.result_branch === undefined || p.result_branch === null || RESULT_BRANCH.test(p.result_branch));
 }
 
 export class TeamOffloadStore {
@@ -144,7 +164,7 @@ export class TeamOffloadStore {
       if (active.length >= AUTO_GLOBAL_LIMIT || workflowOccupied) throw new Error('auto-route slot unavailable');
     }
     const created = this.now();
-    const p: OffloadProposal = { ...clone(fields), proposal_id: proposalId, revision, digest: proposalDigest(fields, revision), mode, reason,
+    const p: OffloadProposal = { ...clone(fields), proposal_id: proposalId, result_branch: resultBranchFor(proposalId), revision, digest: proposalDigest(fields, revision), mode, reason,
       state: mode === 'auto' ? 'approved' : 'proposed', created_at: created, decided_at: mode === 'auto' ? created : null,
       deadline_at: mode === 'auto' ? created + fields.deadline_ms : null, dispatched_at: null, cancellation_requested: false };
     return this.mutate(() => { this.state.proposals[proposalId] = p; return clone(p); });

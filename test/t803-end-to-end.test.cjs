@@ -70,7 +70,14 @@ function shared() {
 }
 
 /** B does the work: a real commit on top of the agreed base. */
+// t-810: B's work belongs on the card's result branch, so the helper puts it there. Everything
+// downstream reads the branch, never HEAD — which is the whole point of the convention.
+const CORR = '11111111-2222-4333-8444-555555555555';
+const BRANCH = `team/remote-${CORR}`;
+
 function workOnB(repo, message = 'the remote result') {
+  if (!git(repo, ['branch', '--list', BRANCH])) git(repo, ['branch', BRANCH]);
+  git(repo, ['checkout', '-q', BRANCH]);
   fs.writeFileSync(path.join(repo, 'result.txt'), message);
   git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', message]);
   return git(repo, ['rev-parse', 'HEAD']);
@@ -111,7 +118,7 @@ function carry(transfers, offer, bytes) {
 /** Everything B does to answer, producing the bytes and the signed-response claim. */
 function answerFromB(env) {
   const candidate = workOnB(env.onB);
-  const made = bundleCandidate(bundleDeps(env.work), env.onB, env.base, 64 * 1024 * 1024);
+  const made = bundleCandidate(bundleDeps(env.work), env.onB, env.base, BRANCH, 64 * 1024 * 1024);
   assert.equal(made.ok, true, JSON.stringify(made));
   assert.equal(made.candidate_oid, candidate);
 
@@ -296,20 +303,46 @@ test('t-803: a stored blob that changed on disk after completion is refused, and
  * descended from base": it is non-empty for ANY head that is not the base, including an unrelated
  * branch. The probe that found this checked out an orphan branch carrying a private file.
  */
-test('t-803: an unrelated checkout is refused rather than shipped as the card result', () => {
+test('t-810: what HEAD is doing no longer matters — only the card\'s own branch travels', () => {
   const env = setup();
-  // B is sitting on an orphan branch with something that has nothing to do with the card.
+  // The card's work, on the card's branch.
+  const candidate = workOnB(env.onB);
+
+  // And now B does something else entirely: an orphan branch with a private file, checked out.
+  // Under t-803 this decided the answer (it was refused as `base-not-ancestor`). Under t-810 it
+  // is simply irrelevant — which is the guarantee, stated as a test rather than as a comment.
   git(env.onB, ['checkout', '-q', '--orphan', 'private']);
   fs.writeFileSync(path.join(env.onB, 'secret.txt'), 'not the card result');
   git(env.onB, ['add', '-A']); git(env.onB, ['commit', '-q', '-m', 'unrelated local work']);
 
-  assert.deepEqual(bundleCandidate(bundleDeps(env.work), env.onB, env.base, 64 * 1024 * 1024),
-    { ok: false, reason: 'base-not-ancestor' });
+  const made = bundleCandidate(bundleDeps(env.work), env.onB, env.base, BRANCH, 64 * 1024 * 1024);
+  assert.equal(made.ok, true, 'the result branch is still bundleable with HEAD somewhere else');
+  assert.equal(made.candidate_oid, candidate, 'and the candidate is the BRANCH tip, not HEAD');
+});
 
-  // Positive control: back on a descendant of the base, it produces an artifact again.
-  git(env.onB, ['checkout', '-q', 'main']);
+test('t-810: a result branch that does not descend from the base is DIVERGED, not shipped', () => {
+  const env = setup();
+  // The branch exists and carries commits — it just is not built on what A agreed to.
+  git(env.onB, ['checkout', '-q', '--orphan', BRANCH]);
+  fs.writeFileSync(path.join(env.onB, 'secret.txt'), 'a different history');
+  git(env.onB, ['add', '-A']); git(env.onB, ['commit', '-q', '-m', 'unrelated history']);
+
+  assert.deepEqual(bundleCandidate(bundleDeps(env.work), env.onB, env.base, BRANCH, 64 * 1024 * 1024),
+    { ok: false, reason: 'result-branch-diverged' });
+});
+
+test('t-810: no result branch at all is MISSING, and is not silently HEAD', () => {
+  const env = setup();
+  // A commit on the trunk, exactly the shape t-803 would have shipped as the card's answer.
+  fs.writeFileSync(path.join(env.onB, 'elsewhere.txt'), 'work the card did not ask for');
+  git(env.onB, ['add', '-A']); git(env.onB, ['commit', '-q', '-m', 'unrelated local work']);
+
+  assert.deepEqual(bundleCandidate(bundleDeps(env.work), env.onB, env.base, BRANCH, 64 * 1024 * 1024),
+    { ok: false, reason: 'result-branch-missing' });
+
+  // Positive control: create the branch and commit on it, and the artifact appears.
   workOnB(env.onB);
-  assert.equal(bundleCandidate(bundleDeps(env.work), env.onB, env.base, 64 * 1024 * 1024).ok, true);
+  assert.equal(bundleCandidate(bundleDeps(env.work), env.onB, env.base, BRANCH, 64 * 1024 * 1024).ok, true);
 });
 
 test('t-803 NEGATIVE CONTROL: a transfer that never completed imports nothing', () => {
@@ -347,8 +380,12 @@ test('t-803: the same answer sent twice imports once and still joins (a lost ACK
 
 test('t-803: a card that committed nothing answers with no artifacts, and that is not a failure', () => {
   const env = setup();
-  // B finishes the card without committing: HEAD is still the base.
-  const made = bundleCandidate(bundleDeps(env.work), env.onB, env.base, 64 * 1024 * 1024);
+  // t-810: B prepares the branch when it materializes the card, so "the worker committed nothing"
+  // is the branch sitting exactly ON the base — NOT the branch being absent. The two are
+  // different facts about B and they have different names; this is where that is worth proving,
+  // because before the convention they were the same silence.
+  git(env.onB, ['branch', BRANCH, env.base]);
+  const made = bundleCandidate(bundleDeps(env.work), env.onB, env.base, BRANCH, 64 * 1024 * 1024);
   assert.deepEqual(made, { ok: false, reason: 'nothing-committed' });
 
   // The answer still goes, with the honest empty list t-797 already shipped.

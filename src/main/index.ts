@@ -69,6 +69,7 @@ import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit, resolveProjectRepo } from './teamlink/baseVerify';
 import { convergenceVerification, importClaimedArtifacts, sendCandidateArtifact } from './teamlink/remoteArtifact';
 import { buildRemoteTaskCard, remoteTaskCardId, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
+import { prepareResultBranch } from './teamlink/resultBranch';
 import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
 import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse, type RemoteTaskResponsePayload } from './teamlink/remoteTaskResponse';
 import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter';
@@ -5195,6 +5196,27 @@ function materializeOwedCard(correlationId: string, originTeam: string, facts: u
   if (!facts) return false;
   try {
     const card = buildRemoteTaskCard(facts as never, new Date());
+    // t-810: put `team/<task-id>` at the agreed base BEFORE the card is visible, so the first
+    // worker to open it already has somewhere to commit that the requester will accept.
+    //
+    // A FAILURE HERE DOES NOT BLOCK THE CARD, and that is deliberate. t-776's whole point is that
+    // an accepted request becomes a card even when something on this machine is broken; refusing
+    // to materialize because a ref could not be written would turn a git problem into a dropped
+    // obligation. The refusal is named in the log, and the far end gets `result-branch-missing`
+    // rather than a wrong bundle — which is the outcome this card exists to guarantee.
+    const f = facts as { correlationId?: string; projectId?: string; baseCommit?: string };
+    const prepared = prepareResultBranch(
+      { git: realGit, resolveRepo: (projectId) => {
+        const r = teamProjectResolver.resolve(projectId);
+        return r.ok ? { ok: true as const, path: r.repo } : { ok: false as const, reason: r.reason };
+      } },
+      String(f.correlationId ?? ''), String(f.projectId ?? ''), String(f.baseCommit ?? '')
+    );
+    hive.appendLog(prepared.ok
+      ? { kind: 'team-result-branch-ready', team_id: originTeam, correlation_id: correlationId,
+          branch: prepared.branch, created: prepared.created }
+      : { kind: 'team-result-branch-refused', team_id: originTeam, correlation_id: correlationId,
+          reason: prepared.reason });
     const created = hive.addTask({ ...card, priority: card.priority });
     teamAccepted?.markMaterialized(correlationId);
     hive.appendLog({ kind: created ? 'team-task-carded' : 'team-task-replay',
