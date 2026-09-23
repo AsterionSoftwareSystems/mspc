@@ -21,7 +21,7 @@
 export interface MirrorSequence {
   /** Take a ticket before starting a write. */
   issue: () => number;
-  /** True only if `ticket` is newer than anything that has already settled. */
+  /** True only for the LAST ticket issued, and only once. */
   accepts: (ticket: number) => boolean;
 }
 
@@ -31,8 +31,25 @@ export function createMirrorSequence(): MirrorSequence {
   return {
     issue: () => (issued += 1),
     accepts(ticket: number): boolean {
-      // `<=`, not `<`: a ticket that already settled must not be able to settle twice.
-      if (ticket <= settled) return false;
+      // R4 (Angela, phase-3 verification round) — GUARD AGAINST WHAT WAS ISSUED, NOT AGAINST
+      // WHAT HAS SETTLED. The first version asked "is this newer than the last answer we took?",
+      // which silently assumed answers arrive in the order they were asked for. They do not, and
+      // she reproduced the hole with these very modules:
+      //
+      //   A(v1) hangs -> B(v2) is issued -> A is refused and its RE-READ runs before B lands, so
+      //   it reads the pre-edit value -> A settles FIRST, and against `settled === 0` it was
+      //   ACCEPTED -> the old value is painted back -> B lands `mirrored`, which clears the note
+      //   and does not re-assert a value. Screen shows old, disk holds v2, nothing said.
+      //
+      // "Only the newest answer wins" was the wrong rule; "only the answer to the newest question
+      // is wanted at all" is the right one. A superseded ticket is dropped even when it is the
+      // first to come back, because the user has already asked a different question.
+      //
+      // THE COST, stated rather than discovered later: a refusal that has been superseded is now
+      // silent. If the newer write then never settles, nothing is reported for either. That is the
+      // right trade — reporting v1's failure while the field shows v2 is the confusion this guard
+      // exists to prevent — but it is a trade, not a free win.
+      if (ticket !== issued || ticket <= settled) return false;
       settled = ticket;
       return true;
     }

@@ -270,12 +270,28 @@ test('t-773 N2: an EARLIER write settling LAST is refused, so it cannot overwrit
     + 'defect in its most confusing form — a notice about a theme that is no longer the one asked for');
 });
 
-test('t-773 N2: answers that settle in order are all accepted', () => {
+test('t-773 N2: ordinary sequential toggles are all accepted', () => {
+  // This test used to issue three tickets BEFORE settling any and call that "in order". It is
+  // not: three in flight at once is the race, not the ordinary case. Ordinary is ask, get an
+  // answer, ask again — and the guard must not swallow that, which would be a cure worse than N2.
   const { createMirrorSequence } = loadSequence();
   const seq = createMirrorSequence();
-  const a = seq.issue(), b = seq.issue(), c = seq.issue();
-  assert.deepEqual([seq.accepts(a), seq.accepts(b), seq.accepts(c)], [true, true, true],
-    'the counter must not swallow ordinary sequential toggles — that would be a cure worse than N2');
+  for (let i = 0; i < 3; i++) {
+    assert.equal(seq.accepts(seq.issue()), true, `toggle ${i + 1} answered before the next is asked`);
+  }
+});
+
+test('t-773 N2 (R4): the answer to a SUPERSEDED question is dropped even when it comes back first', () => {
+  // Angela's R4, the hole the first version left: guarding against what has SETTLED assumes
+  // answers arrive in the order they were asked for. A(v1) can be refused and re-read before
+  // B(v2) lands, so it settles FIRST and — against `settled === 0` — was accepted, painting the
+  // pre-edit value back over the user's newer one.
+  const { createMirrorSequence } = loadSequence();
+  const seq = createMirrorSequence();
+  const a = seq.issue();
+  const b = seq.issue();
+  assert.equal(seq.accepts(a), false, 'A is stale the moment B is asked, whatever the order back');
+  assert.equal(seq.accepts(b), true, 'and B, the live question, is still answerable');
 });
 
 test('t-773 N2: the same ticket cannot settle twice', () => {
@@ -371,7 +387,8 @@ test("t-773 N2 REMOVAL-RED: `<=` weakened to `<` lets a ticket settle twice", ()
   // ticket is still refused — so only the double-settle case can catch it, which is why
   // that case is a test of its own rather than an afterthought in the race one.
   const { createMirrorSequence } = loadSequence((text) =>
-    text.replace('if (ticket <= settled) return false;', 'if (ticket < settled) return false;'));
+    text.replace('if (ticket !== issued || ticket <= settled) return false;',
+                 'if (ticket !== issued || ticket < settled) return false;'));
   const seq = createMirrorSequence();
   const only = seq.issue();
   assert.equal(seq.accepts(only), true);

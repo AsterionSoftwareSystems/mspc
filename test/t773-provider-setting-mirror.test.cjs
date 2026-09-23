@@ -318,6 +318,82 @@ test("t-773 p3 R3: the site still deletes the key on an empty field rather than 
     "both saves must normalise an empty field to `undefined`, or 'nothing is stored' is not true");
 });
 
+/* ─── R4 (Angela, verification round): the interleaving, end to end, real modules ── */
+
+/**
+ * Angela reproduced this against the shipped modules and the site's wiring verbatim, and it is
+ * the defect this card removes wearing the fix's clothes: screen and disk disagreeing, silently.
+ *
+ *   A(v1) hangs -> the user retypes -> B(v2) is issued -> A is refused, and its RE-READ runs
+ *   before B lands, so it reads the pre-edit value -> A settles FIRST -> the old value is painted
+ *   back -> B lands `mirrored`, which only clears the note and never re-asserts a value.
+ *
+ * So it is driven here the same way: the real `createMirrorSequence`, the real
+ * `mirrorProviderSetting`, and a stand-in for `applyOutcome` that mirrors the component line for
+ * line. A unit test of the guard alone would not have caught it — the bug lives in the ORDER two
+ * of them settle in, which only shows when they are run together.
+ */
+async function driveInterleaved({ strictOrder = true } = {}) {
+  const { mirrorProviderSetting, noteAfter } = load();
+  const { createMirrorSequence } = loadSequence();
+
+  let disk = 'old';
+  const screen = { value: 'old' };
+  let note;
+  const seq = createMirrorSequence();
+
+  // Hand-held gates, so the ORDER is the subject of the test rather than a timing accident.
+  let releaseA;
+  const aWrite = new Promise((_, reject) => { releaseA = () => reject(EACCES); });
+  let releaseB;
+  const bLanded = new Promise((resolve) => { releaseB = () => { disk = 'v2'; resolve(); }; });
+
+  const save = (value, deps) => {
+    const ticket = seq.issue();
+    return mirrorProviderSetting({ opencode: value }, deps).then((outcome) => {
+      if (strictOrder && !seq.accepts(ticket)) return;          // the guard under test
+      note = noteAfter(outcome, note, (k, cause) => `${k}|${cause}`);
+      if (outcome.state === 'mirrored') return;
+      if (outcome.state === 'refused') screen.value = outcome.persisted;
+    });
+  };
+
+  const a = save('v1', {
+    configKey: 'providerBaseUrls', field: 'opencode',
+    write: () => aWrite,
+    read: () => Promise.resolve({ providerBaseUrls: { opencode: disk } })   // still 'old'
+  });
+  screen.value = 'v2';                                     // the user retypes; blur fires
+  const b = save('v2', {
+    configKey: 'providerBaseUrls', field: 'opencode',
+    write: () => bLanded, read: () => Promise.resolve({ providerBaseUrls: { opencode: disk } })
+  });
+
+  releaseA();                                              // A is refused and re-reads FIRST
+  await a;
+  releaseB();
+  await b;
+  return { screen: screen.value, disk, note };
+}
+
+test('t-773 p3 R4: a refusal that comes back BEFORE the newer write cannot repaint the field', async () => {
+  const out = await driveInterleaved();
+  assert.equal(out.disk, 'v2', 'the newer value is what was stored');
+  assert.equal(out.screen, 'v2',
+    'and the screen must still show it — repainting the pre-edit value here is the whole defect');
+  assert.equal(out.note, undefined, 'a save that landed leaves no warning behind (R1)');
+});
+
+test('t-773 p3 R4 REMOVAL-RED: without the guard, screen and disk disagree in silence', async () => {
+  // Exactly Angela's measurement: accepts(A)=true, accepts(B)=true, screen=old, disk=v2, no note.
+  const out = await driveInterleaved({ strictOrder: false });
+  assert.equal(out.disk, 'v2');
+  assert.equal(out.screen, 'old', 'the stale refusal paints the pre-edit value back');
+  assert.equal(out.note, undefined,
+    'and nothing says so, because the later mirrored outcome erased the warning — ' +
+    'screen and disk disagreeing with no warning is this card\'s own defect, reintroduced by its fix');
+});
+
 /* ───────────────────────────── removal-red controls ─────────────────────────── */
 
 async function redsUnder(mutate) {
