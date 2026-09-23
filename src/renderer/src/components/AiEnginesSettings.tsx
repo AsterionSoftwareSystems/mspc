@@ -82,9 +82,7 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
   const [models, setModels] = useState<Partial<Record<AgentProvider, string>>>(
     config.providerDefaultModels ?? {}
   );
-  /** t-773 phase 3: bumped only when a refused save has to put a field back to the persisted
-   *  value. The inputs are uncontrolled, so this remount is the only thing that repaints them. */
-  const [fieldRevision, setFieldRevision] = useState<Partial<Record<AgentProvider, number>>>({});
+
   /** Kept apart from `note` on purpose: that one is keyed by BACKEND id (anthropic, openai…)
    *  and this by CLI id (opencode, crush…). The two sets are disjoint today, so sharing one
    *  map would work and would collide silently the first time they were not. */
@@ -151,11 +149,20 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
    *  next agent spawned against the old one.
    *
    *  On a refusal the field now RETURNS TO WHAT IS PERSISTED, which has to be re-read: the
-   *  rejection carries an Error, not the config. `fieldRevision` is what makes that visible —
-   *  the inputs are uncontrolled (`defaultValue`), so React will not repaint them from state
-   *  alone; bumping the key remounts the one field that has to snap back. It is bumped ONLY on
-   *  a refusal, so ordinary typing and saving are untouched, and by then the field has already
-   *  lost focus (this is an onBlur save), so no keystroke can be interrupted. */
+   *  rejection carries an Error, not the config.
+   *
+   *  HOW THAT BECOMES VISIBLE: the inputs are uncontrolled (`defaultValue`), so React will not
+   *  repaint them from state alone — the field has to be REMOUNTED. This first used a separate
+   *  `fieldRevision` counter bumped on refusal, and Kelly's mutant run found the hole that
+   *  leaves: deleting the bump kept every test green while the input went on showing the
+   *  rejected text over a state that had already gone back. Two things had to agree and only
+   *  one of them was pinned.
+   *
+   *  So the counter is gone. The key IS the value (`base:opencode:http://…`), which cannot
+   *  disagree with the state it is derived from: whenever the stored value changes — a save
+   *  landing, or a refusal putting it back — the key changes and the field repaints. There is
+   *  no second thing left to forget. By then the field has also lost focus, since this is an
+   *  onBlur save, so no keystroke is interrupted. */
   const applyOutcome = (
     id: AgentProvider,
     outcome: Awaited<ReturnType<typeof mirrorProviderSetting>>,
@@ -170,7 +177,6 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
     setFieldNote((n) => ({ ...n, [id]: noteAfter(outcome, n[id], (k, cause) => t(k, { cause })) }));
     if (outcome.state === 'mirrored') return;
     if (outcome.state === 'refused') apply(outcome.persisted);
-    setFieldRevision((r) => ({ ...r, [id]: (r[id] ?? 0) + 1 }));
   };
 
   const saveBaseUrl = async (id: AgentProvider, value: string) => {
@@ -246,14 +252,14 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
             </label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
-                key={`base:${c.id}:${fieldRevision[c.id] ?? 0}`}
+                key={`base:${c.id}:${baseUrls[c.id] ?? ''}`}
                 placeholder={t('aiEngines.baseUrlPlaceholder', { hint: t(c.hintKey) })}
                 defaultValue={baseUrls[c.id] ?? ''}
                 onBlur={(e) => saveBaseUrl(c.id, e.target.value)}
                 style={inputStyle}
               />
               <input
-                key={`model:${c.id}:${fieldRevision[c.id] ?? 0}`}
+                key={`model:${c.id}:${models[c.id] ?? ''}`}
                 placeholder={t('aiEngines.defaultModelPlaceholder')}
                 defaultValue={models[c.id] ?? ''}
                 onBlur={(e) => saveModel(c.id, e.target.value)}

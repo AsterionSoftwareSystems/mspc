@@ -208,8 +208,18 @@ test('t-773 p3 wiring: a refusal puts the field back AND is repainted AND is spo
   // The inputs are UNCONTROLLED (`defaultValue`), so state alone repaints nothing. Measured at
   // migration time; without the remount the revert would be invisible and the test would pass.
   assert.match(src, /defaultValue=\{baseUrls\[c\.id\]/, 'still uncontrolled — the premise of the remount');
-  assert.match(src, /key=\{`base:\$\{c\.id\}:\$\{fieldRevision\[c\.id\] \?\? 0\}`\}/,
-    'so the field has to be remounted to show the value it went back to');
+  // S7/S9 (Kelly's mutant run): a separate revision counter meant TWO things had to agree and
+  // only one was pinned — deleting the bump left every test green while the input kept showing
+  // the rejected text. The counter is gone; each key IS its own field's value, so it cannot
+  // disagree with the state it comes from, and BOTH fields are pinned rather than just the first.
+  // Comments stripped: the doc above the handlers explains why the counter went, and an
+  // assertion that cannot tell an explanation from the thing it explains is not a guard.
+  assert.ok(!/fieldRevision/.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')),
+    'no second thing left to forget');
+  assert.match(src, /key=\{`base:\$\{c\.id\}:\$\{baseUrls\[c\.id\] \?\? ''\}`\}/,
+    'the base-URL field remounts when ITS stored value changes');
+  assert.match(src, /key=\{`model:\$\{c\.id\}:\$\{models\[c\.id\] \?\? ''\}`\}/,
+    'and so does the default-model field — S9 survived because only the first was pinned');
   assert.match(src, /setFieldNote\(/, 'and the reason has to be said');
   assert.match(src, /data-ai-engine-note=\{c\.id\}[\s\S]{0,120}role="alert"/,
     'in a live region, not a colour change');
@@ -506,6 +516,25 @@ test('t-773 p3 REMOVAL-RED: the OLD swallowing catch, restored at the site, is c
   assert.ok(/catch\s*\{\s*\}/.test(src), 'and it must reintroduce the swallow');
   assert.notEqual((src.match(/mirrorProviderSetting\(/g) || []).length, 2,
     'so the wiring test that counts BOTH migrated saves now fails');
+});
+
+/* ─────────── S7 / S9 (Kelly's mutant run): the field must actually REPAINT ─────── */
+
+test("t-773 p3 S7/S9 REMOVAL-RED: a key that ignores its value stops the field repainting", () => {
+  // Kelly's two survivors were the same property: the field is REPAINTED with the stored value
+  // after a refusal. Her S7 deleted the revision bump and her S9 dropped the model field's
+  // revision — both left 22/22 green. The counter that made those possible is gone, so here are
+  // the mutants that replace them: freeze either key and the pin above must fail.
+  const src = fs.readFileSync(SITE, 'utf8');
+  for (const [field, frozen] of [['base', 'key={`base:${c.id}`}'], ['model', 'key={`model:${c.id}`}']]) {
+    const live = new RegExp('key=\\{`' + field + ':\\$\\{c\\.id\\}:');
+    assert.match(src, live, `${field} must be keyed on its value to begin with`);
+    const mutant = src.replace(live, 'key={`' + field + ':${c.id}`}#');
+    assert.notEqual(mutant, src, `the ${field} mutant must change something`);
+    assert.ok(!live.test(mutant),
+      `and freezing the ${field} key must break the pin — otherwise S${field === 'base' ? 7 : 9} is still open`);
+    assert.ok(frozen.length > 0);
+  }
 });
 
 /* ───────────────────────── the copy, in every locale ────────────────────────── */
