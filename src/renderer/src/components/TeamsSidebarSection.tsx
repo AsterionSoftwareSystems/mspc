@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
 import { withDuplicateSuffix, shortFingerprint } from '@/teams/teamsFormat';
+import { applyTeamsAction } from '@/teams/applyChange';
 
 /** Mirrors discovery.ts's OFFLINE_AFTER_MS (3 missed 30s announce beats, D4) — duplicated here
  *  rather than imported for the same process-boundary reason as teamsFormat.ts's own header. */
@@ -39,6 +40,7 @@ export function TeamsSidebarSection() {
   const snapshot = useStore((s) => s.teamsSnapshot);
   const setPairingDialogTeamId = useStore((s) => s.setPairingDialogTeamId);
   const [expandedPeerId, setExpandedPeerId] = useState<string | null>(null);
+  const [unpairError, setUnpairError] = useState('');
 
   if (!snapshot?.enabled) return null;
 
@@ -53,7 +55,21 @@ export function TeamsSidebarSection() {
     if (r.ok) setPairingDialogTeamId(team_id);
   };
   const ignore = (team_id: string) => { void window.cth.teamsIgnoreCandidate(team_id); };
-  const unpair = (team_id: string) => { void window.cth.teamsUnpair(team_id); };
+  // t-766/t-772: this was `void window.cth.teamsUnpair(team_id)`. The row vanished from the
+  // sidebar on the next snapshot whether or not the peer had actually been unpinned, so a refused
+  // revoke read as a completed one — the worst direction for this particular button to lie in.
+  // t-772: same toggle shape as Settings → Teams — a refused config write used to leave the
+  // switch saying one thing and the running layer doing another, with nothing on screen.
+  const toggleAutoRoute = async (autoRoute: boolean) => {
+    const outcome = await applyTeamsAction(
+      () => window.cth.updateConfig({ teams: { autoRoute } } as Parameters<typeof window.cth.updateConfig>[0]),
+      t('teams.changeFailed'));
+    setUnpairError(outcome.ok ? '' : outcome.error);
+  };
+  const unpair = async (team_id: string) => {
+    const outcome = await applyTeamsAction(() => window.cth.teamsUnpair(team_id), t('teams.changeFailed'));
+    setUnpairError(outcome.ok ? '' : outcome.error);
+  };
   const cancelPending = (team_id: string) => { void window.cth.teamsCancelPairing(team_id); };
   const decideOffload = (action: 'approve' | 'reject' | 'cancel', p: NonNullable<typeof snapshot.offload>[number]) => {
     void window.cth.teamsOffloadDecision(action, { proposal_id: p.proposal_id, revision: p.revision, digest: p.digest });
@@ -67,9 +83,12 @@ export function TeamsSidebarSection() {
   return (
     <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--cth-ink-200)' }}>
       <div style={label}>{t('teams.sidebarSectionTitle')}</div>
+      {(unpairError || snapshot.stopFailure) && (
+        <div style={{ fontSize: 11, color: 'var(--cth-coral)', padding: '2px 0' }} role="alert">{unpairError || snapshot.stopFailure}</div>
+      )}
       <label style={{ ...row, cursor: 'pointer' }}>
         <input type="checkbox" checked={snapshot.autoRoute === true}
-          onChange={(e) => { void window.cth.updateConfig({ teams: { autoRoute: e.target.checked } } as Parameters<typeof window.cth.updateConfig>[0]); }} />
+          onChange={(e) => { void toggleAutoRoute(e.target.checked); }} />
         <span>{t('teams.toggle.autoRoute')}</span>
         {snapshot.autoRoute && <strong style={{ color: 'var(--cth-status-warning, #b26a00)' }}>{t('teams.autoRouteBadge')}</strong>}
       </label>
@@ -127,7 +146,7 @@ export function TeamsSidebarSection() {
               </span>
               <button
                 type="button" style={{ ...btn, marginLeft: 'auto' }}
-                onClick={(e) => { e.stopPropagation(); unpair(p.team_id); }}
+                onClick={(e) => { e.stopPropagation(); void unpair(p.team_id); }}
               >{t('teams.unpairButton')}</button>
             </div>
             {expanded && (

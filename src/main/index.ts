@@ -50,6 +50,8 @@ import {
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
 import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairing';
+import { peerControlsRequest, unpairRequest } from './teamlink/controls';
+import { teardownAll, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 import type { TeamRecord } from './teamlink/store';
 import { TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
@@ -4894,23 +4896,39 @@ let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
 
-function stopTeamLink(): void {
+/** t-772: the last teardown's report, kept for the snapshot so the operator who flipped the
+ *  switch can be told that something under it refused to stop. Cleared by a clean stop. */
+let teamsStopFailure: string | null = null;
+
+function stopTeamLink(): TeardownOutcome {
   // Invalidate callbacks/await continuations before closing transports. OFF→ON
   // must never let work from the previous layer generation affect the new one.
+  // This is NOT one of the guarded steps on purpose: it is the cheap assignment the rest of the
+  // teardown's safety rests on, and it must be true before the first socket is touched.
   teamLinkGeneration += 1;
-  teamLinkAbort?.abort(); teamLinkAbort = null;
-  teamDiscovery?.stop(); teamDiscovery = null;
-  teamPairingServer?.close(); teamPairingServer = null;
-  registerTeamRoutingExtension(hive, false, () => false);
-  teamDelivery?.setStopped(true); teamDelivery = null;
-  teamWorkflows = null;
-  teamOffload = null;
-  teamConvergence = null;
-  teamTransfers = null; teamQuarantine = null;
-  teamPipeline = null;
-  teamStatus = null;
-  teamLink = null;
-  teamPairing = null;
+  // t-772: every step drops its module reference BEFORE the call that can throw, so a failed
+  // close can never leave a live object reachable as if it were still the current layer — and
+  // every later step still runs (teardownAll), so a refusing discovery socket cannot leave the
+  // pairing port listening on a machine whose operator just turned Teams off.
+  const outcome = teardownAll([
+    { name: 'in-flight requests', run: () => { const a = teamLinkAbort; teamLinkAbort = null; a?.abort(); } },
+    { name: 'discovery', run: () => { const d = teamDiscovery; teamDiscovery = null; d?.stop(); } },
+    { name: 'pairing server', run: () => { const p = teamPairingServer; teamPairingServer = null; p?.close(); } },
+    { name: 'routing extension', run: () => registerTeamRoutingExtension(hive, false, () => false) },
+    { name: 'delivery', run: () => { const d = teamDelivery; teamDelivery = null; d?.setStopped(true); } },
+    { name: 'stores', run: () => {
+      teamWorkflows = null;
+      teamOffload = null;
+      teamConvergence = null;
+      teamTransfers = null; teamQuarantine = null;
+      teamPipeline = null;
+      teamStatus = null;
+      teamLink = null;
+      teamPairing = null;
+    } }
+  ]);
+  teamsStopFailure = teardownFailureSummary(outcome);
+  return outcome;
 }
 
 /** Renderer snapshot (t-651): every window loads this once and gets `teams:changed` pushes
@@ -4918,7 +4936,10 @@ function stopTeamLink(): void {
  *  Settings panel render nothing else in that case, matching the "layer off ⇒ zero UI too"
  *  spirit `teams.enabled` already gives the backend. */
 function teamsSnapshot(): TeamsSnapshot {
-  if (!teamLink || !teamPairing) return { enabled: false };
+  // t-772: `stopFailure` rides even the disabled snapshot — it exists precisely for the moment
+  // the switch is off and something underneath did not obey, which is the one state where the
+  // rest of this object is empty and the operator most needs to be told.
+  if (!teamLink || !teamPairing) return { enabled: false, stopFailure: teamsStopFailure ?? undefined };
   const link = teamLink;
   const self = link.ensureSelf();
   // Discovery is intentionally stateless with respect to the trust store, so a
@@ -4928,6 +4949,7 @@ function teamsSnapshot(): TeamsSnapshot {
   const peers = link.listPeers();
   return {
     enabled: true,
+    stopFailure: teamsStopFailure ?? undefined,
     autoRoute: readConfig().teams?.autoRoute === true,
     self: { team_id: self.team_id, codename: link.currentCodename(), team_name: self.team_name, fingerprint: self.fingerprint, host_name: self.host_name },
     // Narrow views only (src/shared/teamsIpc.ts's own header explains why): a candidate/pending
@@ -5258,14 +5280,17 @@ ipcMain.handle('teams:setPeerSharing', (_evt, arg: unknown) => {
 
 // C8: the Settings bridge is the only writer for peer consent/disclosure. Neither transport,
 // restore, an agent message nor a self-announced remote role has a path to this transition.
+// t-772: ONE atomic write for the three switches, and the verdict is the write's. The two-call
+// version could land the sharing half, be refused on the consent half, and answer "trusted peer
+// not found" for a store that had just changed. The decision itself lives in controls.ts, where
+// a test can drive it without an app; this stays the channel binding it always was.
 ipcMain.handle('teams:setPeerControls', (_evt, arg: unknown) => {
-  if (!teamLink || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
-  const value = arg as { team_id?: unknown; orchestrationConsent?: unknown; shareCapabilities?: unknown; shareResources?: unknown };
-  if (typeof value.team_id !== 'string' || typeof value.orchestrationConsent !== 'boolean'
-    || typeof value.shareCapabilities !== 'boolean' || typeof value.shareResources !== 'boolean') return { ok: false, error: 'invalid request' };
-  if (!teamLink.setPeerSharing(value.team_id, { shareCapabilities: value.shareCapabilities, shareResources: value.shareResources })
-    || !teamLink.setPeerOrchestrationConsent(value.team_id, value.orchestrationConsent)) return { ok: false, error: 'trusted peer not found' };
-  broadcastTeamsChanged(); return { ok: true };
+  const result = peerControlsRequest(teamLink, arg);
+  // Broadcast on failure too: the panel's switches are drawn from this snapshot, so after a
+  // refusal they must be re-drawn from what teams.json actually says, not left where the click
+  // put them.
+  broadcastTeamsChanged();
+  return result;
 });
 
 ipcMain.handle('teams:setRole', async (_evt, arg: unknown) => {
@@ -5364,11 +5389,13 @@ ipcMain.handle('teams:ignoreCandidate', (_evt, teamId: unknown) => {
   return { ok: true };
 });
 
+// t-766: revocation reports whether the peer is actually gone. `{ ok: true }` used to be
+// unconditional over a void unpinPeer — an unreadable teams.json meant the peer stayed pinned
+// while the operator was told it had been revoked.
 ipcMain.handle('teams:unpair', (_evt, teamId: unknown) => {
-  if (!teamLink || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };
-  teamLink.unpinPeer(teamId);
+  const result = unpairRequest(teamLink, teamId);
   broadcastTeamsChanged();
-  return { ok: true };
+  return result;
 });
 
 ipcMain.handle('teams:renameCodename', (_evt, next: unknown) => {

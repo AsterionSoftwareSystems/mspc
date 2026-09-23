@@ -359,6 +359,9 @@ test('no Arabic string is left as its English source', () => {
     // message that does not exist cannot be shown. These carry the English until a native
     // speaker translates them — declared here rather than invented, which is the whole
     // point of this list.
+    // t-772: the Teams fail-opens needed a line to SAY a change was refused; it carries the
+    // English until a native speaker translates it.
+    'teams.changeFailed',
     'threads.replyFailed',
     'askMe.answerNotSaved', 'askMe.answerStranded', 'askMe.retryNotify',
     'schedulesSection.saveFailed', 'schedulesSection.saveUnknown',

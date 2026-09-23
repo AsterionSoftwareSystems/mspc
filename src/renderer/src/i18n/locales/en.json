@@ -3258,6 +3258,7 @@
     "knightrider": "Knight Rider"
   },
   "teams": {
+    "changeFailed": "The change was not applied.",
     "navTitle": "Teams",
     "title": "LAN Teams",
     "intro": "Pair with another MSPC installation on your local network. Off by default — nothing on this page runs until you turn it on.",

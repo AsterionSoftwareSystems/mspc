@@ -11,7 +11,7 @@
  * moveCorruptConfigAside, mirrored here for teams.json per D2/D11's "quarantine-aside idiom").
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, chmodSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, chmodSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -146,11 +146,39 @@ export function readTeamsStore(hiveRoot: string): TeamsStore | null {
 }
 
 /** Atomic temp+rename write (the tasks.json rule, D2) — a crash mid-write never leaves a
- *  half-written teams.json for the next read to trip over. */
+ *  half-written teams.json for the next read to trip over.
+ *
+ *  t-772: a write that fails partway (the temp is written, the rename is refused) used to leave
+ *  its `.tmp-*` behind on every attempt. The store itself was never in danger — that is what the
+ *  rename buys — but the litter accumulated next to the trust file, so the temp is removed on the
+ *  way out. The error still propagates: this function's contract is "it happened or it threw". */
 export function writeTeamsStore(hiveRoot: string, store: TeamsStore): void {
   mkdirSync(hiveRoot, { recursive: true });
   const p = teamsJsonPath(hiveRoot);
   const tmp = `${p}.tmp-${process.pid}-${randomBytes(3).toString('hex')}`;
-  writeFileSync(tmp, JSON.stringify(store, null, 2) + '\n', 'utf8');
-  renameSync(tmp, p);
+  try {
+    writeFileSync(tmp, JSON.stringify(store, null, 2) + '\n', 'utf8');
+    renameSync(tmp, p);
+  } catch (error) {
+    try { if (existsSync(tmp)) unlinkSync(tmp); } catch { /* the failed write is the news, not this */ }
+    throw error;
+  }
+}
+
+/** t-772: the same write, with the failure as a VALUE instead of a throw.
+ *
+ *  Every operator-facing mutation (consent, unpair) has to answer one question — did it happen? —
+ *  and a throw raised two frames under a handler that returns `{ ok: true }` unconditionally is
+ *  exactly how a refused write reached the screen as a success. Callers that must REPORT use this;
+ *  callers that can do nothing with the failure keep using writeTeamsStore and let it throw. */
+export type TeamsStoreWrite = { ok: true } | { ok: false; error: unknown };
+
+export function writeTeamsStoreResult(hiveRoot: string, store: TeamsStore): TeamsStoreWrite {
+  try {
+    writeTeamsStore(hiveRoot, store);
+    return { ok: true };
+  } catch (error) {
+    console.error('[teamlink] teams.json could not be written; the change was NOT applied:', error);
+    return { ok: false, error };
+  }
 }

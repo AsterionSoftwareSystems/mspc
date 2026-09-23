@@ -98,6 +98,10 @@ export interface TeamPeerView {
 
 export interface TeamsSnapshot {
   enabled: boolean;
+  /** t-772: set when turning Teams OFF did not fully succeed — a socket that refused to close
+   *  leaves this machine reachable while the switch says it is not, and the operator is the only
+   *  one who can act on that. Absent on every clean stop. */
+  stopFailure?: string;
   /** Operator-owned persistent config, mirrored here for the permanent Teams surface. */
   autoRoute?: boolean;
   self?: TeamSelfView;

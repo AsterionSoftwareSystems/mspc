@@ -73,7 +73,12 @@ test('C8: Settings IPC is the unique writer for consent, sharing, and role ritua
   const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   assert.equal((index.match(/ipcMain\.handle\('teams:setPeerControls'/g) ?? []).length, 1);
   assert.equal((index.match(/ipcMain\.handle\('teams:setRole'/g) ?? []).length, 1);
-  assert.match(index, /setPeerOrchestrationConsent/); assert.match(index, /verified bilateral role confirmation and peer consent required/);
+  // t-772: the handler now applies all three switches in ONE atomic write (peerControlsRequest
+  // -> TeamLink.setPeerControls) instead of calling setPeerSharing and
+  // setPeerOrchestrationConsent in sequence, so the unique-writer property is pinned on the
+  // single writer it goes through now. What this test guards is unchanged: consent is written
+  // from the Settings IPC and from nowhere else.
+  assert.match(index, /peerControlsRequest\(teamLink, arg\)/); assert.match(index, /verified bilateral role confirmation and peer consent required/);
   assert.match(index, /if \(value\.role === 'orchestrator'\)[\s\S]*?requestRoleConfirmation[\s\S]*?recordPeerRoleConfirmation/,
     'C9 replaces the temporary hard block only with the connected signed ceremony');
   const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSettings.tsx'), 'utf8');

@@ -3258,6 +3258,7 @@
     "knightrider": "霹雳游侠"
   },
   "teams": {
+    "changeFailed": "The change was not applied.",
     "navTitle": "团队",
     "title": "局域网团队",
     "intro": "与本地网络上的另一个 MSPC 安装配对。默认关闭 — 在你开启之前，本页面的任何功能都不会运行。",

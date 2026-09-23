@@ -4,6 +4,7 @@ import { PixelButton } from './PixelButton';
 import { useStore } from '@/store/store';
 import { type HarnessConfig, type TeamsConfig } from '@/store/config';
 import { shortFingerprint } from '@/teams/teamsFormat';
+import { applyTeamsAction } from '@/teams/applyChange';
 
 /**
  * Settings → Teams (t-651, D12): every §0.1 toggle (each labeled with what it stops), this
@@ -26,9 +27,22 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
   const [staticHost, setStaticHost] = useState('');
   const [staticPort, setStaticPort] = useState('53318');
   const [busy, setBusy] = useState(false);
+  /** The one line every refused change lands on — a permission that did not stick, an unpair
+   *  that did not happen, a layer that would not stop (t-772). */
+  const [failure, setFailure] = useState('');
 
   const teams = config.teams;
-  const patchTeams = (patch: Partial<TeamsConfig>) => { void window.cth.updateConfig({ teams: { ...teams, ...patch } as TeamsConfig }); };
+  /** t-772: this was `void window.cth.updateConfig(...)` — the switch that turns Teams OFF, with
+   *  its answer thrown away and a rejection nobody caught. A refused config write left this
+   *  machine announcing on the LAN behind an unchecked box. Now the failure is on screen, and the
+   *  snapshot (which carries `stopFailure`) is re-read so a layer that refused to stop is too. */
+  const patchTeams = async (patch: Partial<TeamsConfig>) => {
+    const outcome = await applyTeamsAction(
+      () => window.cth.updateConfig({ teams: { ...teams, ...patch } as TeamsConfig }),
+      t('teams.changeFailed'));
+    setFailure(outcome.ok ? '' : outcome.error);
+    await refresh();
+  };
   const refresh = async () => setTeamsSnapshot(await window.cth.teamsSnapshot());
 
   const advancedToggles: (keyof TeamsConfig)[] = [
@@ -46,13 +60,16 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <p style={hint}>{t('teams.intro')}</p>
+      {(failure || snapshot?.stopFailure) && (
+        <p style={{ fontSize: 12, color: 'var(--cth-coral)' }} role="alert">{failure || snapshot?.stopFailure}</p>
+      )}
 
       <label style={toggleRow}>
-        <input type="checkbox" checked={!!teams?.enabled} onChange={(e) => patchTeams({ enabled: e.target.checked })} />
+        <input type="checkbox" checked={!!teams?.enabled} onChange={(e) => { void patchTeams({ enabled: e.target.checked }); }} />
         <div><div style={label}>{t('teams.enableLabel')}</div><div style={hint}>{t('teams.enableHint')}</div></div>
       </label>
       <label style={toggleRow}>
-        <input type="checkbox" checked={!!teams?.discovery} disabled={!teams?.enabled} onChange={(e) => patchTeams({ discovery: e.target.checked })} />
+        <input type="checkbox" checked={!!teams?.discovery} disabled={!teams?.enabled} onChange={(e) => { void patchTeams({ discovery: e.target.checked }); }} />
         <div><div style={label}>{t('teams.discoveryLabel')}</div><div style={hint}>{t('teams.discoveryHint')}</div></div>
       </label>
 
@@ -138,12 +155,15 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
           <div style={row}>
             <div style={label}>{t('teams.peerControlsTitle')}</div>
             {(snapshot.peers ?? []).map((peer) => {
+              // t-772: the reply was discarded, so a refused write (or a thrown handler, which
+              // left `busy` stuck forever with no try) looked exactly like a granted permission.
               const save = async (patch: Partial<{ orchestrationConsent: boolean; shareCapabilities: boolean; shareResources: boolean }>) => {
                 setBusy(true);
-                await window.cth.teamsSetPeerControls({ team_id: peer.team_id,
+                const outcome = await applyTeamsAction(() => window.cth.teamsSetPeerControls({ team_id: peer.team_id,
                   orchestrationConsent: patch.orchestrationConsent ?? peer.orchestrationConsent,
                   shareCapabilities: patch.shareCapabilities ?? peer.shareCapabilities,
-                  shareResources: patch.shareResources ?? peer.shareResources });
+                  shareResources: patch.shareResources ?? peer.shareResources }), t('teams.changeFailed'));
+                setFailure(outcome.ok ? '' : outcome.error);
                 await refresh(); setBusy(false);
               };
               return <div key={peer.team_id} style={{ padding: '6px 0' }}>

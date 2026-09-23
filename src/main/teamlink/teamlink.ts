@@ -12,8 +12,21 @@
 import { generateKeyPairSync, createHash, sign as cryptoSign, verify as cryptoVerify, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { readTeamsStore, readTeamsStoreResult, writeTeamsStore, type TeamRecord, type TeamsStore } from './store';
+import { readTeamsStore, readTeamsStoreResult, writeTeamsStoreResult, type TeamRecord, type TeamsStore } from './store';
 import { effectiveCodename } from './naming';
+
+/** t-772/t-766: why a peer write did not happen. Every one of these was previously indistinguishable
+ *  from success at the call site — that is the fail-open family this card closes. The IPC layer
+ *  (controls.ts) owns the wording; this file owns the facts. */
+export type PeerWriteFailure = 'no-hive-root' | 'store-unreadable' | 'peer-not-found' | 'write-refused';
+export type PeerWriteResult = { ok: true } | { ok: false; reason: PeerWriteFailure };
+
+/** The three operator-owned per-peer switches, always written together (see setPeerControls). */
+export interface PeerControls {
+  shareCapabilities: boolean;
+  shareResources: boolean;
+  orchestrationConsent: boolean;
+}
 
 /** `v` in the announce/pairing schema (D4/D6) — bumps only on a breaking wire change. */
 export const TEAM_PROTOCOL = 1;
@@ -90,31 +103,61 @@ export class TeamLink {
 
   constructor(private deps: TeamLinkDeps) {}
 
+  /** t-772: ONE read, ONE write, and the verdict is whatever actually reached the disk.
+   *
+   *  Both peer-permission setters used to end `this.persist(root, store); return true;` — the
+   *  persist result dropped on the floor. A refused write (the provisional-identity guard, an
+   *  EACCES, a full disk) therefore answered the operator with success while teams.json still
+   *  said the old thing, which is the fail-open this card is named after. The write is also the
+   *  only place a mutation can be observed: the peer object is rebuilt rather than mutated in
+   *  place, so a refusal leaves neither disk nor caller holding a changed record. */
+  private mutatePeer(teamId: string, mutate: (peer: TeamRecord) => TeamRecord): PeerWriteResult {
+    const root = this.deps.hiveRoot();
+    if (!root) return { ok: false, reason: 'no-hive-root' };
+    const read = readTeamsStoreResult(root);
+    // t-765's rule, applied to permissions: a store we cannot READ must not be written over — the
+    // peer map out of reach here is the whole trust list, and rewriting it from nothing would
+    // revoke every other pairing to grant one checkbox.
+    if (read.state === 'unreadable') {
+      console.error('[teamlink] teams.json unreadable: refusing to change peer permissions over a store we cannot see.');
+      return { ok: false, reason: 'store-unreadable' };
+    }
+    const store = read.state === 'ok' ? read.store : null;
+    const peer = store?.peers[teamId];
+    if (!store || !peer) return { ok: false, reason: 'peer-not-found' };
+    const next = { ...store, peers: { ...store.peers, [teamId]: mutate({ ...peer }) } };
+    return this.persist(root, next) ? { ok: true } : { ok: false, reason: 'write-refused' };
+  }
+
   /** The main-process Settings IPC is the only production caller. Keeping this mutation on
    *  TeamLink means no renderer or transport can write teams.json directly. */
   setPeerSharing(teamId: string, permissions: { shareCapabilities: boolean; shareResources: boolean }): boolean {
-    const root = this.deps.hiveRoot();
-    if (!root) return false;
-    const store = readTeamsStore(root);
-    const peer = store?.peers[teamId];
-    if (!store || !peer) return false;
-    peer.shareCapabilities = permissions.shareCapabilities;
-    peer.shareResources = permissions.shareResources;
-    this.persist(root, store);
-    return true;
+    return this.mutatePeer(teamId, (peer) => ({ ...peer,
+      shareCapabilities: permissions.shareCapabilities,
+      shareResources: permissions.shareResources })).ok;
   }
 
   /** C8: coordination is a separate, operator-owned grant. Trust, disclosure and a peer's
    * self-announced role never imply it. This is called only by the Settings IPC. */
   setPeerOrchestrationConsent(teamId: string, consent: boolean): boolean {
-    const root = this.deps.hiveRoot();
-    if (!root) return false;
-    const store = readTeamsStore(root);
-    const peer = store?.peers[teamId];
-    if (!store || !peer) return false;
-    peer.orchestrationConsent = consent;
-    this.persist(root, store);
-    return true;
+    return this.mutatePeer(teamId, (peer) => ({ ...peer, orchestrationConsent: consent })).ok;
+  }
+
+  /** t-772: the Settings panel's peer-controls row is THREE switches that the operator moves as
+   *  one gesture, and the handler used to apply them as two separate calls — setPeerSharing then
+   *  setPeerOrchestrationConsent — while returning a single verdict for the pair. Two writes, one
+   *  answer: the second could be refused after the first had already landed, leaving a peer that
+   *  discloses its capabilities but (or) may not coordinate, under an error message that said
+   *  "trusted peer not found". The operator then sees the switches snap back to a state that is
+   *  not what is on disk.
+   *
+   *  All three permissions now ride ONE temp+rename, so the change is whole or it never happened,
+   *  and the single verdict is finally about a single write. */
+  setPeerControls(teamId: string, controls: PeerControls): PeerWriteResult {
+    return this.mutatePeer(teamId, (peer) => ({ ...peer,
+      shareCapabilities: controls.shareCapabilities,
+      shareResources: controls.shareResources,
+      orchestrationConsent: controls.orchestrationConsent }));
   }
 
   /** C8 role ritual: promotion requires an existing trusted peer, that peer's explicit
@@ -292,14 +335,30 @@ export class TeamLink {
   }
 
   /** Revocation (D5): "unpair = delete the record." Queues are Phase 2+ and don't exist yet, so
-   *  there is nothing else to preserve-then-mark-dead in Phase 1 — this is the whole operation. */
-  unpinPeer(team_id: string): void {
+   *  there is nothing else to preserve-then-mark-dead in Phase 1 — this is the whole operation.
+   *
+   *  t-766 (Oscar, in the t-765 gate): this returned void, and every one of its three early exits
+   *  — no hive root, a store that would not read, a write the identity guard refuses — looked
+   *  exactly like success to the caller, which then told the operator the peer was revoked. It was
+   *  not: the pubkey is still pinned, the peer is still trusted, and the one person who could act
+   *  on that has been told the opposite. Revocation is the security-critical direction of this
+   *  file, so it is the last place a silent failure belongs. It now reports what happened; the IPC
+   *  handler (controls.ts) turns the reason into something the operator can read. */
+  unpinPeer(team_id: string): PeerWriteResult {
     const root = this.deps.hiveRoot();
-    if (!root) return;
-    const store = readTeamsStore(root);
-    if (!store) return;
+    if (!root) return { ok: false, reason: 'no-hive-root' };
+    const read = readTeamsStoreResult(root);
+    if (read.state === 'unreadable') {
+      console.error('[teamlink] teams.json unreadable: refusing to rewrite the peer list, so the unpair did NOT happen.');
+      return { ok: false, reason: 'store-unreadable' };
+    }
+    const store = read.state === 'ok' ? read.store : null;
+    // `absent`/`corrupt` (quarantined aside) both mean nothing is pinned any more, so an unpair
+    // has nothing to remove. Reported as not-found rather than as success: the operator asked to
+    // revoke a specific peer, and "there is no such pinned peer" is the honest answer to that.
+    if (!store || !store.peers[team_id]) return { ok: false, reason: 'peer-not-found' };
     const { [team_id]: _drop, ...rest } = store.peers;
-    this.persist(root, { ...store, peers: rest });
+    return this.persist(root, { ...store, peers: rest }) ? { ok: true } : { ok: false, reason: 'write-refused' };
   }
 
   /** t-765 R1/HIGH (Ryan): the provisional identity must never reach disk, by ANY path.
@@ -315,8 +374,11 @@ export class TeamLink {
       console.error('[teamlink] refusing to persist the provisional identity minted while teams.json was unreadable.');
       return false;
     }
-    writeTeamsStore(root, store);
-    return true;
+    // t-772: a throw from here is not a verdict. It used to travel up through unpinPeer/the
+    // permission setters into the IPC handler, where an `await` in the renderer turned it into a
+    // rejected promise that nobody caught: the switch stayed stuck on `busy`, and no one was ever
+    // told the write had been refused. The failure becomes a `false` that the caller must answer for.
+    return writeTeamsStoreResult(root, store).ok;
   }
 
   private patchSelf(patch: (self: TeamRecord) => TeamRecord): TeamRecord {

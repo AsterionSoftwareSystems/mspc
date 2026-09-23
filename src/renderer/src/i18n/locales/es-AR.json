@@ -3258,6 +3258,7 @@
     "knightrider": "El auto fantástico"
   },
   "teams": {
+    "changeFailed": "El cambio no se aplicó.",
     "navTitle": "Equipos",
     "title": "Equipos en la red local",
     "intro": "Emparejate con otra instalación de MSPC en tu red local. Desactivado por defecto — nada de esta página corre hasta que lo actives.",
