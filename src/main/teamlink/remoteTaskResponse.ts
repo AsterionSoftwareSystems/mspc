@@ -45,7 +45,38 @@ export type SpendBasis =
 
 export interface RemoteSpend { spend: WorkSpend; basis: SpendBasis }
 
-export interface UsageSnapshot { tokens: number; usd: number }
+/**
+ * One reading of what an agent has spent.
+ *
+ * BOTH FIELDS ARE NULLABLE, and that is not defensive typing — it is a defect I found by asking
+ * what t-798 needs from this module. The Codex usage path (t-792) reports `usd: 0` because nothing
+ * in the app knows that provider's price. A zero there means UNKNOWN, not free. If `measurable()`
+ * read it as a real cost, outbound would open on a machine that cannot account for money — the
+ * same class of bug as the zero-token sample, one layer along.
+ *
+ * So the absence of a cost basis is `null`, and a real zero stays `0`.
+ */
+export interface UsageSnapshot { tokens: number | null; usd: number | null }
+
+/**
+ * What this machine can honestly account for — the seam `outboundTaskAllowed` consumes through
+ * t-798's `measurable()`.
+ *
+ * Derived from a sample rather than declared, because "can we measure" and "did we measure" must
+ * not be allowed to disagree: the only evidence that a machine can account for tokens is that it
+ * just produced a number for them.
+ *
+ * A machine with tokens but no cost basis reports `{ tokens: true, usd: false }`, which leaves
+ * outbound closed — `outboundTaskAllowed` requires both. That is the correct answer, not a
+ * limitation to work around: sending work you cannot price is how a budget ceiling becomes
+ * decorative.
+ */
+export function measurableFrom(sample: UsageSnapshot | null): { tokens: boolean; usd: boolean } {
+  return {
+    tokens: typeof sample?.tokens === 'number' && Number.isFinite(sample.tokens),
+    usd: typeof sample?.usd === 'number' && Number.isFinite(sample.usd)
+  };
+}
 
 /**
  * The window delta.
@@ -63,9 +94,15 @@ export function spendBetween(
   before: UsageSnapshot | null, after: UsageSnapshot | null, wallMs: number
 ): RemoteSpend {
   const wall_ms = Number.isFinite(wallMs) && wallMs > 0 ? Math.round(wallMs) : 0;
-  if (!before || !after) return { spend: { tokens: 0, usd: 0, wall_ms }, basis: 'unmeasured' };
-  const tokens = Math.max(0, Math.round(after.tokens - before.tokens));
-  const usd = Math.max(0, Number((after.usd - before.usd).toFixed(4)));
+  const can = { before: measurableFrom(before), after: measurableFrom(after) };
+  // Either side missing a reading means there is no difference to take. A machine that can count
+  // tokens but not money is measured for neither: half a spend reported as a whole one is the
+  // number the requester would settle against.
+  if (!can.before.tokens || !can.after.tokens || !can.before.usd || !can.after.usd) {
+    return { spend: { tokens: 0, usd: 0, wall_ms }, basis: 'unmeasured' };
+  }
+  const tokens = Math.max(0, Math.round((after!.tokens as number) - (before!.tokens as number)));
+  const usd = Math.max(0, Number(((after!.usd as number) - (before!.usd as number)).toFixed(4)));
   return { spend: { tokens, usd, wall_ms }, basis: 'measured-window' };
 }
 

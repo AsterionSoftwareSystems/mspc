@@ -101,3 +101,36 @@ test('t797: an enormous result is truncated rather than sent whole', () => {
   const out = buildRemoteTaskResponse(card({ result: 'x'.repeat(50_000) }), MEASURED);
   assert.ok(out.summary.length <= 4000, 'a response is a report, not a transfer channel');
 });
+
+/* ──────────── the seam t-798 consumes: what can this machine account for ──────────── */
+
+const { measurableFrom } = loadTs('src/main/teamlink/remoteTaskResponse.ts');
+
+test('t797: THE CODEX CASE — tokens but no cost basis is NOT usd-measurable', () => {
+  // Found by asking what t-798 needs from this module, before it could bite. My own t-792
+  // codexFallback reports `usd: 0` because nothing in the app knows that provider's price. A zero
+  // there means UNKNOWN, not free — and `outboundTaskAllowed` requires both tokens AND usd, so
+  // reading it as a real cost would open outbound on a machine that cannot account for money.
+  assert.deepEqual(measurableFrom({ tokens: 14971, usd: null }), { tokens: true, usd: false });
+});
+
+test('t797: a machine that can account for both reports both', () => {
+  assert.deepEqual(measurableFrom({ tokens: 100, usd: 0.5 }), { tokens: true, usd: true });
+  assert.deepEqual(measurableFrom({ tokens: 0, usd: 0 }), { tokens: true, usd: true },
+    'a genuine zero is a reading — it is the ABSENCE of one that is null');
+});
+
+test('t797: no sample at all can account for nothing', () => {
+  assert.deepEqual(measurableFrom(null), { tokens: false, usd: false });
+  assert.deepEqual(measurableFrom({ tokens: null, usd: null }), { tokens: false, usd: false });
+  assert.deepEqual(measurableFrom({ tokens: NaN, usd: 1 }), { tokens: false, usd: true },
+    'NaN is not a reading either');
+});
+
+test('t797: a HALF-measurable machine yields an unmeasured spend, not half a number', () => {
+  // Half a spend reported as a whole one is the number the requester settles against.
+  const s = spendBetween({ tokens: 100, usd: null }, { tokens: 900, usd: null }, 5_000);
+  assert.equal(s.basis, 'unmeasured');
+  assert.deepEqual(s.spend, { tokens: 0, usd: 0, wall_ms: 5_000 },
+    'the token delta is real but is NOT reported, because the cost half is unknown');
+});
