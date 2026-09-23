@@ -3294,6 +3294,11 @@
     "becomeOrchestrator": "Asumir rol de orquestador",
     "becomeNormal": "Volver al rol normal",
     "autoRouteBadge": "Enrutamiento automático activo",
+    "convergenceLateResult": "resultado tardío",
+    "convergenceArtifactCount": "{{count}} artefacto(s)",
+    "convergenceReview": "Revisar",
+    "convergenceIgnore": "Ignorar",
+    "convergenceReviewRequired": "Se requiere revisión local y verificación aislada",
     "advancedTitle": "Avanzado (fases futuras)",
     "advancedHint": "Los controles disponibles ya se guardan; las funciones aún deshabilitadas quedan reservadas para fases posteriores. El enrutamiento automático no envía hasta activar sus controles de solicitud y política.",
     "toggle": {

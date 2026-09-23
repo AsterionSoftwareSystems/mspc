@@ -89,13 +89,13 @@ export function TeamsSidebarSection() {
 
       {(snapshot.convergence ?? []).map((result) => (
         <div key={result.identity.correlation_id} data-team-convergence={result.identity.correlation_id} style={{ ...row, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 100%' }}><strong>{result.verification.outcome}</strong>{result.late ? ' · late result' : ''}</div>
-          <span style={{ color: 'var(--cth-ink-500)' }}>{result.identity.project_id} · {result.artifacts.length} artifact(s)</span>
+          <div style={{ flex: '1 1 100%' }}><strong>{result.verification.outcome}</strong>{result.late ? ` · ${t('teams.convergenceLateResult')}` : ''}</div>
+          <span style={{ color: 'var(--cth-ink-500)' }}>{result.identity.project_id} · {t('teams.convergenceArtifactCount', { count: result.artifacts.length })}</span>
           {result.choice === null && <>
-            <button type="button" style={btn} onClick={() => { void window.cth.teamsConvergenceDecision(result.identity.correlation_id, 'review'); }}>Review</button>
-            <button type="button" style={btn} onClick={() => { void window.cth.teamsConvergenceDecision(result.identity.correlation_id, 'ignore'); }}>Ignore</button>
+            <button type="button" style={btn} onClick={() => { void window.cth.teamsConvergenceDecision(result.identity.correlation_id, 'review'); }}>{t('teams.convergenceReview')}</button>
+            <button type="button" style={btn} onClick={() => { void window.cth.teamsConvergenceDecision(result.identity.correlation_id, 'ignore'); }}>{t('teams.convergenceIgnore')}</button>
           </>}
-          {result.choice === 'review' && <span style={{ color: 'var(--cth-ink-500)' }}>Local review and isolated verification required</span>}
+          {result.choice === 'review' && <span style={{ color: 'var(--cth-ink-500)' }}>{t('teams.convergenceReviewRequired')}</span>}
         </div>
       ))}
 

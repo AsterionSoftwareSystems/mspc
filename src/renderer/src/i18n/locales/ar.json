@@ -3294,6 +3294,11 @@
     "becomeOrchestrator": "Become orchestrator",
     "becomeNormal": "Return to normal role",
     "autoRouteBadge": "Auto-route active",
+    "convergenceLateResult": "late result",
+    "convergenceArtifactCount": "{{count}} artifact(s)",
+    "convergenceReview": "Review",
+    "convergenceIgnore": "Ignore",
+    "convergenceReviewRequired": "Local review and isolated verification required",
     "advancedTitle": "متقدم (مراحل لاحقة)",
     "advancedHint": "Available controls persist now; features still disabled below remain reserved for later phases. Auto-route does not dispatch until its request and policy gates are active.",
     "toggle": {
