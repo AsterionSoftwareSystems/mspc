@@ -3332,6 +3332,8 @@
     "candidatesTitle": "المُكتشَفون",
     "candidatesEmpty": "لم يُكتشف أي فريق بعد.",
     "trustButton": "ثق",
+    "pairButton": "إقران",
+    "unknownMachine": "جهاز غير معروف",
     "ignoreButton": "تجاهل",
     "trustedTitle": "موثوق بهم",
     "trustedEmpty": "لا توجد فرق موثوقة بعد.",

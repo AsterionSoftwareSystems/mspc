@@ -91,18 +91,28 @@ export function isOnline(lastSeenMs: number, now: number, offlineAfterMs = OFFLI
   return now - lastSeenMs < offlineAfterMs;
 }
 
-/** The LAN interface (A5): the first non-internal IPv4 address that isn't a container/VM bridge
- *  (`docker0`, `virbr0`, `br-*` — the exact names god's own connectivity survey found present
- *  on this floor's machines). Returns null when nothing qualifies (e.g. offline, CI sandbox). */
+/** Every plausible physical LAN interface (A5). Container/VM bridges and tunnel/VPN devices are
+ * excluded, but Wi-Fi and Ethernet are both retained: OS enumeration order must not decide which
+ * network can discover this team. */
+export function listLanInterfaces(
+  ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces()
+): Array<{ name: string; address: string }> {
+  const found: Array<{ name: string; address: string }> = [];
+  for (const [name, addrs] of Object.entries(ifaces)) {
+    if (!addrs || /^(docker|virbr|br-|veth|tun|tap|wg|tailscale)/i.test(name)) continue;
+    for (const v4 of addrs.filter((a) => a.family === 'IPv4' && !a.internal)) {
+      found.push({ name, address: v4.address });
+    }
+  }
+  return found;
+}
+
+/** Compatibility helper for existing callers/tests. Discovery itself no longer bets the whole
+ * pairing path on this first entry; it joins and announces on every eligible interface below. */
 export function pickLanInterface(
   ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces()
 ): { name: string; address: string } | null {
-  for (const [name, addrs] of Object.entries(ifaces)) {
-    if (!addrs || /^(docker|virbr|br-)/.test(name)) continue;
-    const v4 = addrs.find((a) => a.family === 'IPv4' && !a.internal);
-    if (v4) return { name, address: v4.address };
-  }
-  return null;
+  return listLanInterfaces(ifaces)[0] ?? null;
 }
 
 export interface StaticPeer { host: string; port: number; }
@@ -135,7 +145,7 @@ export class Discovery {
   start(): void {
     if (this.socket) return; // already started; start() is not itself idempotent-by-recreation
     const port = this.deps.port ?? DEFAULT_PORT;
-    const iface = pickLanInterface();
+    const ifaces = listLanInterfaces();
     const socket = createSocket({ type: 'udp4', reuseAddr: true });
 
     socket.on('message', (msg, rinfo) => {
@@ -154,8 +164,11 @@ export class Discovery {
       try {
         socket.setBroadcast(true);
         socket.setMulticastTTL(1);
-        if (iface) socket.setMulticastInterface(iface.address);
-        socket.addMembership(MULTICAST_GROUP, iface?.address);
+        if (ifaces.length === 0) socket.addMembership(MULTICAST_GROUP);
+        for (const iface of ifaces) {
+          try { socket.addMembership(MULTICAST_GROUP, iface.address); }
+          catch (e) { console.error('[teamlink] multicast join failed for', iface.name, e); }
+        }
       } catch (e) {
         console.error('[teamlink] multicast join failed (discovery still sends to staticPeers):', e);
       }
@@ -164,7 +177,16 @@ export class Discovery {
     const announce = () => {
       const self = this.deps.selfFacts();
       const payload = Buffer.from(JSON.stringify(buildAnnounce(self, this.deps.currentCodename(), port, this.deps.os)));
-      try { socket.send(payload, port, MULTICAST_GROUP); } catch { /* multicast unavailable this tick */ }
+      if (ifaces.length === 0) {
+        try { socket.send(payload, port, MULTICAST_GROUP); } catch { /* multicast unavailable this tick */ }
+      } else {
+        for (const iface of ifaces) {
+          try {
+            socket.setMulticastInterface(iface.address);
+            socket.send(payload, port, MULTICAST_GROUP);
+          } catch { /* this interface is unavailable this tick; keep trying the others */ }
+        }
+      }
       for (const peer of this.deps.staticPeers ?? []) {
         try { socket.send(payload, peer.port, peer.host); } catch { /* peer unreachable this tick */ }
       }

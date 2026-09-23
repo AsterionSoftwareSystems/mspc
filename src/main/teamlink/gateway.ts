@@ -24,6 +24,7 @@ import { createServer, connect, type Server, type Socket } from 'node:net';
 import { fingerprintOf, verifyCanonical } from './teamlink';
 import { mintRoleConfirmation, roleProofRefusalNote, verifyRoleConfirmation } from './roleProof';
 import { verifyEnvelope, type TeamEnvelope } from './envelope';
+import type { OsFamily } from './discovery';
 
 /** RECEIVE is size-capped (D6's pipeline precedent, applied here even though the full §0.7
  *  pipeline doesn't exist until Phase 2) — a handshake is a few hundred bytes; anything
@@ -34,6 +35,12 @@ export interface PairingHandshake {
   team_id: string;
   pubkey: string;
   fingerprint: string;
+  /** All three are already public in the multicast announce. Signing them here fixes inbound-only
+   * naming and non-default callback ports without widening pre-trust disclosure. Optional keeps
+   * a rolling upgrade compatible with 0.4.653 peers. */
+  codename?: string;
+  os?: OsFamily;
+  port?: number;
   sig: string;
 }
 
@@ -61,6 +68,9 @@ export function signHandshake(sign: (canonical: string) => string, unsigned: Uns
 export function verifyHandshake(msg: PairingHandshake): boolean {
   if (!msg || typeof msg !== 'object') return false;
   if (typeof msg.team_id !== 'string' || typeof msg.pubkey !== 'string' || typeof msg.fingerprint !== 'string' || typeof msg.sig !== 'string') return false;
+  if (msg.codename !== undefined && (typeof msg.codename !== 'string' || !msg.codename.trim())) return false;
+  if (msg.os !== undefined && msg.os !== 'linux' && msg.os !== 'win') return false;
+  if (msg.port !== undefined && (!Number.isSafeInteger(msg.port) || msg.port < 1 || msg.port > 65535)) return false;
   if (fingerprintOf(msg.pubkey) !== msg.fingerprint) return false;
   const { sig, ...rest } = msg;
   return verifyCanonical(msg.pubkey, canonicalizeForSig(rest), sig);
@@ -73,15 +83,16 @@ export interface PairingServerDeps {
   sign: (canonical: string) => string;
   /** A verified handshake, surfaced for the operator's both-screens confirmation — NEVER
    *  auto-trusted (D5: "no auto-accept, ever") and never answered with anything beyond another
-   *  handshake. */
+ *  handshake. The later t-764 extension also signs codename/platform/listen-port, all of which
+ *  were already present in the public multicast announce; it does not add private disclosure. */
   onCandidate: (handshake: PairingHandshake, remoteAddress: string) => void;
   /** A verified PairingConfirm from a peer whose OWN operator already clicked Confirm on their
    *  end (that is the only reason they ever sent it — see this file's header). Surfacing it does
    *  NOT pin anything; pairing.ts decides, and only once THIS side's operator has also confirmed. */
   onConfirm: (record: PairingConfirmRecord, remoteAddress: string) => void;
-  /** Returns our own signed confirm record IF this operator has already clicked Confirm for that
-   *  team_id, else null. Called only after `onConfirm` already ran, so replying with it here
-   *  never front-runs our own confirm gate — it can only ever repeat a decision already made. */
+  /** Returns our own signed confirm record IF this operator has already clicked Pair for that
+   * team_id, else null. The server snapshots it before `onConfirm` can finalize and erase the
+   * pending row; the local-consent gate has already run, so this never discloses early. */
   ownConfirmIfReady: (team_id: string) => PairingConfirmRecord | null;
   /** C9 authenticated DATA path. Optional preserves the pairing-only layer byte-for-byte for
    * callers that have not enabled peer communication. Keys must come from the pinned trust store. */
@@ -132,6 +143,8 @@ export interface PairingConfirmRecord {
   kind: 'confirm';
   team_id: string;
   team_name?: string;
+  codename?: string;
+  os?: OsFamily;
   host_name: string;
   mspc_version: string;
   team_protocol: number;
@@ -164,6 +177,8 @@ export function verifyPairingConfirm(msg: PairingConfirmRecord): boolean {
   if (msg.kind !== 'confirm') return false;
   if (typeof msg.team_id !== 'string' || typeof msg.pubkey !== 'string' || typeof msg.fingerprint !== 'string' || typeof msg.sig !== 'string') return false;
   if (typeof msg.host_name !== 'string' || typeof msg.mspc_version !== 'string' || typeof msg.team_protocol !== 'number' || typeof msg.port !== 'number') return false;
+  if (msg.codename !== undefined && (typeof msg.codename !== 'string' || !msg.codename.trim())) return false;
+  if (msg.os !== undefined && msg.os !== 'linux' && msg.os !== 'win') return false;
   if ((msg.role !== 'normal' && msg.role !== 'orchestrator') || !Array.isArray(msg.capabilities)) return false;
   if (fingerprintOf(msg.pubkey) !== msg.fingerprint) return false;
   const { sig, ...rest } = msg;

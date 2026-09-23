@@ -3332,6 +3332,8 @@
     "candidatesTitle": "Descubiertos",
     "candidatesEmpty": "Todavía no se descubrió ningún equipo.",
     "trustButton": "Confiar",
+    "pairButton": "Emparejar",
+    "unknownMachine": "Máquina desconocida",
     "ignoreButton": "Ignorar",
     "trustedTitle": "De confianza",
     "trustedEmpty": "Todavía no hay equipos de confianza.",

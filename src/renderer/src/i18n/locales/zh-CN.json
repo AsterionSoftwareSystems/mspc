@@ -3332,6 +3332,8 @@
     "candidatesTitle": "已发现",
     "candidatesEmpty": "尚未发现任何团队。",
     "trustButton": "信任",
+    "pairButton": "配对",
+    "unknownMachine": "未知设备",
     "ignoreButton": "忽略",
     "trustedTitle": "已信任",
     "trustedEmpty": "尚无已信任的团队。",

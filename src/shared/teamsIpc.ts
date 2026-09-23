@@ -84,6 +84,7 @@ export interface TeamPeerView {
   team_name?: string;
   codename?: string;
   host_name: string;
+  os?: TeamOsFamily;
   fingerprint: string;
   role: TeamRole;
   pairedAt?: number;

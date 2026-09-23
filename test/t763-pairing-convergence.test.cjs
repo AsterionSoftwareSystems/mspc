@@ -50,12 +50,14 @@ function run(first) {
 function pinProductionOrder() {
   const gateway = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/gateway.ts'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  const pairing = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/pairing.ts'), 'utf8');
   const server = gateway.slice(gateway.indexOf("if ((parsed as { kind?: unknown }).kind === 'confirm')"), gateway.indexOf('const handshake = parsed as PairingHandshake'));
   assert.ok(server.indexOf('deps.ownConfirmIfReady(record.team_id)') < server.indexOf('deps.onConfirm(record, remoteAddress)'), 'server must snapshot reply before finalization deletes pending');
-  const handler = main.slice(main.indexOf("ipcMain.handle('teams:confirmPairing'"), main.indexOf("ipcMain.handle('teams:cancelPairing'"));
-  assert.ok(handler.indexOf('finalizeAndPinIfReady(teamId)') > handler.indexOf("if (reply.kind === 'confirm')"));
-  assert.ok(handler.indexOf('finalizeAndPinIfReady(teamId)') > handler.indexOf('pairing.recordPeerConfirm(reply)'));
-  assert.match(handler, /}\n\s*\/\/ Finalize after EVERY successful round trip[\s\S]*?finalizeAndPinIfReady\(teamId\)/, 'pending replies must also run local finalization');
+  const handler = main.slice(main.indexOf('async function pairTeam'), main.indexOf("ipcMain.handle('teams:cancelPairing'"));
+  assert.match(handler, /completeSymmetricPairing\(pairing, teamId!/);
+  const helper = pairing.slice(pairing.indexOf('export async function completeSymmetricPairing'));
+  assert.ok(helper.indexOf('pairing.recordPeerConfirm(reply)') < helper.indexOf('finalize(teamId)'), 'confirm replies are recorded before finalization');
+  assert.match(helper, /if \(reply\.kind === 'confirm'[\s\S]*?}\n\s*finalize\(teamId\)/, 'pending replies still run local finalization');
 }
 
 test('t763: A-confirm-first converges on both peers without early trust', () => {

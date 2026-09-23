@@ -45,6 +45,19 @@ export interface PendingPairing {
   peerRecord?: PairingConfirmRecord;
 }
 
+/** In-flight operator intent survives a config-driven transport rebuild. This is deliberately
+ * process-local: completed trust is persisted in teams.json, while an unfinished ceremony is
+ * never silently resumed after an app restart. */
+export interface PairingSessionSnapshot {
+  candidates: CandidateRow[];
+  pending: PendingPairing[];
+  ignored: string[];
+}
+
+export function sessionForTransportRestart(pairing: PairingState | null, nextEnabled: boolean): PairingSessionSnapshot | undefined {
+  return nextEnabled ? pairing?.snapshotSession() : undefined;
+}
+
 /** The production disclosure boundary: receiving the peer's record is not enough. Only this
  * operator's prior confirmation permits building/sending our private post-trust record. */
 export function ownDisclosureIfLocallyConfirmed<T>(pending: Pick<PendingPairing, 'confirmedByMe'> | null | undefined, build: () => T): T | null {
@@ -55,6 +68,20 @@ export class PairingState {
   private candidates = new Map<string, CandidateRow>();
   private pending = new Map<string, PendingPairing>();
   private ignored = new Set<string>();
+
+  constructor(snapshot?: PairingSessionSnapshot) {
+    for (const row of snapshot?.candidates ?? []) this.candidates.set(row.team_id, { ...row });
+    for (const row of snapshot?.pending ?? []) this.pending.set(row.team_id, { ...row, peerRecord: row.peerRecord ? { ...row.peerRecord } : undefined });
+    for (const teamId of snapshot?.ignored ?? []) this.ignored.add(teamId);
+  }
+
+  snapshotSession(): PairingSessionSnapshot {
+    return {
+      candidates: [...this.candidates.values()].map((row) => ({ ...row })),
+      pending: [...this.pending.values()].map((row) => ({ ...row, peerRecord: row.peerRecord ? { ...row.peerRecord } : undefined })),
+      ignored: [...this.ignored]
+    };
+  }
 
   /** Discovery feeds every verified, non-self announce here (D4). angela's t-651 nit 1: an
    *  INBOUND-initiated pending row (the peer called us first) has no codename/os of its own —
@@ -106,10 +133,13 @@ export class PairingState {
     const row: PendingPairing = {
       team_id: h.team_id,
       fingerprint: h.fingerprint,
-      codename: codename ?? existing?.codename,
-      os: os ?? existing?.os,
+      // New peers sign these pre-trust announce facts into the handshake. Prefer the signed
+      // values so an inbound-only pairing has a readable name/platform and dials the sender's
+      // real listen port. The arguments remain as compatibility fallbacks for older peers.
+      codename: h.codename ?? codename ?? existing?.codename,
+      os: h.os ?? os ?? existing?.os,
       host,
-      port,
+      port: h.port ?? port,
       confirmedByMe: existing?.fingerprint === h.fingerprint ? (existing?.confirmedByMe ?? false) : false,
       peerRecord: existing?.fingerprint === h.fingerprint ? existing?.peerRecord : undefined
     };
@@ -173,7 +203,8 @@ export class PairingState {
     const trusted: TeamRecord = {
       team_id: record.team_id,
       team_name: record.team_name,
-      codename: row.codename,
+      codename: record.codename ?? row.codename,
+      os: record.os ?? row.os,
       host_name: record.host_name,
       mspc_version: record.mspc_version,
       team_protocol: record.team_protocol,
@@ -194,4 +225,36 @@ export class PairingState {
     this.pending.delete(team_id);
     return trusted;
   }
+}
+
+/** Bind an outbound handshake reply to the exact candidate the operator pressed. A validly
+ * self-signed different identity is still not the machine shown in that row. */
+export function recordCandidateHandshake(
+  pairing: PairingState,
+  candidate: CandidateRow,
+  reply: PairingHandshake
+): PendingPairing | null {
+  if (reply.team_id !== candidate.team_id || reply.fingerprint !== candidate.fingerprint) return null;
+  return pairing.recordHandshake(reply, candidate.host, reply.port ?? candidate.port, candidate.codename, candidate.os);
+}
+
+/** One operator action after a handshake: grant local consent, send (or resend) our signed
+ * disclosure, record the peer's reply when present, then run the sole persistence gate. A failed
+ * exchange intentionally leaves `confirmedByMe` set and the pending row intact, so the exact same
+ * Pair button is a safe retry instead of a permanently-disabled one-shot. */
+export async function completeSymmetricPairing(
+  pairing: PairingState,
+  teamId: string,
+  exchange: (pending: PendingPairing) => Promise<PairingConfirmRecord | { kind: 'pending' }>,
+  finalize: (teamId: string) => void,
+  onLocalConfirm?: () => void
+): Promise<void> {
+  const pending = pairing.confirmLocally(teamId);
+  if (!pending) throw new Error('no pending pairing for that team');
+  onLocalConfirm?.();
+  const reply = await exchange(pending);
+  if (reply.kind === 'confirm' && !pairing.recordPeerConfirm(reply)) {
+    throw new Error('pairing reply no longer matches the pending identity');
+  }
+  finalize(teamId);
 }

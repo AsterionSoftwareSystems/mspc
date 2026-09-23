@@ -1207,8 +1207,10 @@ const api = {
     ipcRenderer.invoke('teams:offloadDecision', { action, ...decision }),
   teamsConvergenceDecision: (correlation_id: string, choice: 'ignore' | 'review'): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:convergenceDecision', { correlation_id, choice }),
-  /** Trust click: either `{ team_id }` for a discovered candidate, or `{ host, port }` for a
-   *  manual/static address. Performs the handshake only — never a trust decision by itself. */
+  /** Single symmetric Pair action. Each operator presses it once; retrying is idempotent. */
+  teamsPair: (target: { team_id: string } | { host: string; port: number }): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:pair', target),
+  /** Rolling-upgrade aliases retained for older renderer bundles. */
   teamsBeginPairing: (target: { team_id: string } | { host: string; port: number }): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:beginPairing', target),
   /** The operator's Confirm click in the pairing dialog (D5's both-screens ritual). */

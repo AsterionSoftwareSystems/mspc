@@ -48,7 +48,7 @@ import {
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
-import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairing';
+import { PairingState, completeSymmetricPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, sessionForTransportRestart } from './teamlink/pairing';
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LocalReviewDesk } from './teamlink/review';
 import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
@@ -5035,7 +5035,7 @@ function teamsSnapshot(): TeamsSnapshot {
     })),
     peers: Object.values(peers).map((p: TeamRecord) => ({
       team_id: p.team_id, team_name: p.team_name, codename: p.codename, host_name: p.host_name,
-      fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen,
+      os: p.os, fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen,
       orchestrationConsent: Boolean(p.orchestrationConsent),
       orchestratorConfirmed: link.peerHasValidRoleConfirmation(p.team_id),
       shareCapabilities: Boolean(p.shareCapabilities), shareResources: Boolean(p.shareResources),
@@ -5057,10 +5057,15 @@ function broadcastTeamsChanged(): void {
   }
 }
 
-function signOwnHandshake(self: TeamRecord): TeamHandshake {
+function localTeamOs(): 'linux' | 'win' {
+  return process.platform === 'win32' ? 'win' : 'linux';
+}
+
+function signOwnHandshake(self: TeamRecord, ownPort = currentTeamPort): TeamHandshake {
   return signHandshake(
     (canonical) => { const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData')); return signCanonical(privateKeyPem, canonical); },
-    { team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint }
+    { team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint,
+      codename: teamLink?.currentCodename(), os: localTeamOs(), port: ownPort }
   );
 }
 
@@ -5070,7 +5075,8 @@ function signOwnHandshake(self: TeamRecord): TeamHandshake {
  *  feature that decides whether to disclose, not two copies that could drift apart. */
 function signOwnConfirm(self: TeamRecord, ownPort: number): PairingConfirmRecord {
   const unsigned: UnsignedPairingConfirm = {
-    kind: 'confirm', team_id: self.team_id, team_name: self.team_name, host_name: self.host_name,
+    kind: 'confirm', team_id: self.team_id, team_name: self.team_name,
+    codename: teamLink?.currentCodename(), os: localTeamOs(), host_name: self.host_name,
     mspc_version: self.mspc_version, team_protocol: self.team_protocol, capabilities: self.capabilities,
     role: self.role, pubkey: self.pubkey, fingerprint: self.fingerprint, port: ownPort
   };
@@ -5151,6 +5157,10 @@ function payOwedCards(): void {
 }
 
 function startTeamLink(teams: TeamsConfig | undefined): void {
+  // Config writes rebuild the transport, but must not erase an operator's in-flight pairing.
+  // Carry only process-local ceremony state when Teams remains enabled; completed trust is
+  // already durable in teams.json, and disabling Teams intentionally discards pending intent.
+  const pairingSession = sessionForTransportRestart(teamPairing, teams?.enabled === true);
   stopTeamLink(); // idempotent: a config re-save re-derives from scratch, never layers state
   if (!teams?.enabled) {
     // A subscribed renderer may still hold the last enabled snapshot. Publish
@@ -5186,7 +5196,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   const abort = new AbortController();
   teamLinkAbort = abort;
   const layerIsCurrent = () => teamLinkGeneration === generation && teamLink === link && !abort.signal.aborted;
-  const pairing = new PairingState();
+  const pairing = new PairingState(pairingSession);
   teamPairing = pairing;
   const self = identity.record; // durable by construction: durableSelf() refused above otherwise
   const envelopeFeatures = new Set(['envelope-v1']);
@@ -5321,7 +5331,8 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   // pairing needs no discovery running at all (D4).
   teamPairingServer = startPairingServer({
     port: teamPort,
-    buildOwnHandshake: () => ({ team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint }),
+    buildOwnHandshake: () => ({ team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint,
+      codename: link.currentCodename(), os, port: teamPort }),
     sign: (canonical) => {
       const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
       return signCanonical(privateKeyPem, canonical);
@@ -5331,7 +5342,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // A verified handshake proves key ownership only (angela's t-629c R1) — never trust, never
       // a disclosure. Surfaced as a PENDING row; only an explicit local Confirm click can ever
       // move it further.
-      pairing.recordHandshake(handshake, addr, teamPort);
+      pairing.recordHandshake(handshake, addr, handshake.port ?? teamPort, handshake.codename, handshake.os);
       hive.appendLog({ kind: 'team-pairing-request', team_id: handshake.team_id, addr });
       broadcastTeamsChanged();
     },
@@ -5602,65 +5613,61 @@ ipcMain.handle('teams:setRole', async (_evt, arg: unknown) => {
   broadcastTeamsChanged(); return { ok: true };
 });
 
-ipcMain.handle('teams:beginPairing', async (_evt, arg: unknown) => {
+/** t-764: the single Bluetooth-style Pair action. The first side handshakes, grants its local
+ * consent and sends its disclosure; the second side presses the same action on the pending row.
+ * Repeating the action is safe after a dropped response because confirmedByMe is retained. */
+async function pairTeam(arg: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!teamLink || !teamPairing) return { ok: false, error: 'teams is not enabled' };
-  let host: string, port: number, codename: string | undefined, os: 'linux' | 'win' | undefined;
-  if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string') {
-    const candidate = teamPairing.listCandidates().find((c) => c.team_id === (arg as { team_id: string }).team_id);
-    if (!candidate) return { ok: false, error: 'that candidate is no longer visible (it may have gone offline)' };
-    ({ host, port, codename, os } = candidate);
+  const link = teamLink;
+  const pairing = teamPairing;
+  const generation = teamLinkGeneration;
+  const signal = teamLinkAbort?.signal;
+  if (!signal) return { ok: false, error: 'teams is not enabled' };
+  const stillCurrent = () => !signal.aborted && generation === teamLinkGeneration && link === teamLink && pairing === teamPairing;
+  let teamId: string | undefined;
+  let pending = typeof (arg as { team_id?: unknown } | null)?.team_id === 'string'
+    ? pairing.getPending((arg as { team_id: string }).team_id) : undefined;
+  if (pending) {
+    teamId = pending.team_id;
   } else if (arg && typeof arg === 'object' && typeof (arg as { host?: unknown }).host === 'string' && typeof (arg as { port?: unknown }).port === 'number') {
-    ({ host, port } = arg as { host: string; port: number });
+    const { host, port } = arg as { host: string; port: number };
+    try {
+      const reply = await requestHandshake(host, port, signOwnHandshake(link.ensureSelf()), signal);
+      if (!stillCurrent()) return { ok: false, error: 'teams was disabled or reconfigured' };
+      pending = pairing.recordHandshake(reply, host, reply.port ?? port, reply.codename, reply.os);
+      teamId = pending.team_id;
+    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  } else if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string') {
+    teamId = (arg as { team_id: string }).team_id;
+    const candidate = pairing.listCandidates().find((c) => c.team_id === teamId);
+    if (!candidate) return { ok: false, error: 'that team is no longer visible and has no pending pairing' };
+    try {
+      const reply = await requestHandshake(candidate.host, candidate.port, signOwnHandshake(link.ensureSelf()), signal);
+      if (!stillCurrent()) return { ok: false, error: 'teams was disabled or reconfigured' };
+      pending = recordCandidateHandshake(pairing, candidate, reply) ?? undefined;
+      if (!pending) return { ok: false, error: 'pairing identity changed during handshake' };
+    } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
   } else {
     return { ok: false, error: 'invalid pairing target' };
   }
   try {
-    const link = teamLink;
-    const pairing = teamPairing;
-    const generation = teamLinkGeneration;
-    const signal = teamLinkAbort?.signal;
-    if (!signal) return { ok: false, error: 'teams is not enabled' };
-    const self = link.ensureSelf();
-    const reply = await requestHandshake(host, port, signOwnHandshake(self), signal);
-    if (signal.aborted || generation !== teamLinkGeneration || link !== teamLink || pairing !== teamPairing) return { ok: false, error: 'teams was disabled' };
-    pairing.recordHandshake(reply, host, port, codename, os);
+    await completeSymmetricPairing(pairing, teamId!, async (row) => {
+      const reply = await requestPairingConfirm(row.host, row.port, signOwnConfirm(link.ensureSelf(), currentTeamPort), signal);
+      if (!stillCurrent()) throw new Error('teams was disabled or reconfigured');
+      return reply;
+    }, finalizeAndPinIfReady, broadcastTeamsChanged);
+    if (pairing.readyToTrust(teamId!)) throw new Error('pairing was verified but could not be persisted');
     broadcastTeamsChanged();
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
-});
+}
 
-ipcMain.handle('teams:confirmPairing', async (_evt, teamId: unknown) => {
-  if (!teamLink || !teamPairing || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };
-  const pending = teamPairing.confirmLocally(teamId);
-  if (!pending) return { ok: false, error: 'no pending pairing for that team' };
-  broadcastTeamsChanged();
-  try {
-    const link = teamLink;
-    const pairing = teamPairing;
-    const generation = teamLinkGeneration;
-    const signal = teamLinkAbort?.signal;
-    if (!signal) return { ok: false, error: 'teams is not enabled' };
-    const own = signOwnConfirm(link.ensureSelf(), currentTeamPort);
-    const reply = await requestPairingConfirm(pending.host, pending.port, own, signal);
-    if (signal.aborted || generation !== teamLinkGeneration || link !== teamLink || pairing !== teamPairing) return { ok: false, error: 'teams was disabled' };
-    if (reply.kind === 'confirm') {
-      pairing.recordPeerConfirm(reply);
-    }
-    // Finalize after EVERY successful round trip. A `pending` reply can race with a peer record
-    // already stored by their earlier outbound confirm; after our local click that state is now
-    // bilateral even though this particular reply carries no record.
-    finalizeAndPinIfReady(teamId);
-    broadcastTeamsChanged();
-    return { ok: true };
-  } catch (e) {
-    // The local Confirm itself already succeeded (confirmedByMe is set); only the immediate
-    // round trip failed. Leave the pending entry as-is — the peer's own confirm click, once it
-    // reaches our server, can still complete this without the operator confirming twice.
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-});
+ipcMain.handle('teams:pair', (_evt, arg: unknown) => pairTeam(arg));
+// Compatibility aliases for older renderer bundles during a rolling app update.
+ipcMain.handle('teams:beginPairing', (_evt, arg: unknown) => pairTeam(arg));
+ipcMain.handle('teams:confirmPairing', (_evt, teamId: unknown) => pairTeam({ team_id: teamId }));
 
 // ─── t-800a: the local review ritual (C7) ───────────────────────────────────
 // Three channels because they are three operator decisions: looking at untrusted work is not

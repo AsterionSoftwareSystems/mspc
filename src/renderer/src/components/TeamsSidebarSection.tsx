@@ -40,8 +40,10 @@ function relativeTimeMs(lastSeenMs: number, t: TFunction, now = Date.now()): str
 export function TeamsSidebarSection() {
   const { t } = useTranslation();
   const snapshot = useStore((s) => s.teamsSnapshot);
-  const setPairingDialogTeamId = useStore((s) => s.setPairingDialogTeamId);
   const [expandedPeerId, setExpandedPeerId] = useState<string | null>(null);
+  // t-772: the failure line for a refused unpair / autoRoute write (a revoke that did not happen
+  // must never read as one that did). t-764: the symmetric pairing action's own busy + error.
+  // Both are kept: they report DIFFERENT actions, and collapsing them would make one silent.
   const [unpairError, setUnpairError] = useState('');
   // t-800a: the C7 ritual, one result at a time. `review` holds the untrusted diff the operator
   // asked for; nothing is approved until they have it on screen and type a command line.
@@ -54,6 +56,10 @@ export function TeamsSidebarSection() {
   const [commandLine, setCommandLine] = useState('');
   const [timeoutMs, setTimeoutMs] = useState('60000');
   const [runOutput, setRunOutput] = useState<string | null>(null);
+  // t-764: the symmetric Pair action's own busy + error. Separate from the review state above
+  // because they report DIFFERENT actions: collapsing them would make one of the two silent.
+  const [pairingBusy, setPairingBusy] = useState<string | null>(null);
+  const [pairingError, setPairingError] = useState('');
 
   if (!snapshot?.enabled) return null;
 
@@ -63,9 +69,11 @@ export function TeamsSidebarSection() {
   );
   const pending = snapshot.pending ?? [];
 
-  const beginTrust = async (team_id: string) => {
-    const r = await window.cth.teamsBeginPairing({ team_id });
-    if (r.ok) setPairingDialogTeamId(team_id);
+  const pair = async (team_id: string) => {
+    setPairingBusy(team_id); setPairingError('');
+    const r = await window.cth.teamsPair({ team_id });
+    setPairingBusy(null);
+    if (!r.ok) setPairingError(t('pairingConfirm.error', { error: r.error }));
   };
   const ignore = (team_id: string) => { void window.cth.teamsIgnoreCandidate(team_id); };
   // t-766/t-772: this was `void window.cth.teamsUnpair(team_id)`. The row vanished from the
@@ -237,7 +245,7 @@ export function TeamsSidebarSection() {
               onClick={() => setExpandedPeerId(expanded ? null : p.team_id)}
             >
               <span style={dot(online ? 'var(--cth-status-success, #4caf50)' : 'var(--cth-ink-400)')} />
-              <span>{p.team_name ? `${p.team_name} — ` : ''}{p.display}</span>
+              <span>{p.team_name ? `${p.team_name} — ` : ''}{p.display}{p.os ? ` · ${p.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')}` : ''}</span>
               {p.role === 'orchestrator' && <span style={{ color: 'var(--cth-ink-500)' }}>· {t('teams.roleOrchestrator')}</span>}
               <span style={{ color: 'var(--cth-ink-500)' }}>
                 · {online ? t('teams.statusOnline') : t('teams.statusOffline')}
@@ -262,23 +270,25 @@ export function TeamsSidebarSection() {
       })}
       {peers.length === 0 && <div style={{ ...row, color: 'var(--cth-ink-500)' }}>{t('teams.trustedEmpty')}</div>}
 
+      {pairingError && <div data-team-pairing-error style={{ ...row, color: 'var(--cth-coral)' }}>{pairingError}</div>}
+
       {pending.length > 0 && (
         <div style={{ marginTop: 6 }}>
           {pending.map((p) => (
             <div key={p.team_id} style={row}>
               <span style={dot('var(--cth-status-waiting, #f0ad4e)')} />
-              <strong>{p.codename ?? '—'}</strong>
+              <strong>{p.codename ?? t('teams.unknownMachine')}</strong>
               <span style={{ color: 'var(--cth-ink-500)' }}>
-                {p.confirmedByMe ? t('teams.pending.waitingForPeer') : t('teams.pending.waitingForYou')}
+                {p.os ? `· ${p.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')} · ` : '· '}
+                {shortFingerprint(p.fingerprint)} · {p.confirmedByMe ? t('teams.pending.waitingForPeer') : t('teams.pending.waitingForYou')}
                 {/* angela's t-651 nit 2: hasPeerRecord was delivered but rendered nowhere — the
                     "they've already confirmed" ritual feedback this field exists for. */}
                 {!p.confirmedByMe && p.hasPeerRecord && ` · ${t('teams.pending.peerAlreadyConfirmed')}`}
               </span>
-              {!p.confirmedByMe && (
-                <button type="button" style={{ ...btn, marginLeft: 'auto' }} onClick={() => setPairingDialogTeamId(p.team_id)}>
-                  {t('teams.trustButton')}
-                </button>
-              )}
+              <button type="button" data-team-pair={p.team_id} disabled={pairingBusy === p.team_id}
+                style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void pair(p.team_id); }}>
+                {pairingBusy === p.team_id ? t('pairingConfirm.confirming') : t('teams.pairButton')}
+              </button>
               <button type="button" style={btn} onClick={() => cancelPending(p.team_id)}>{t('teams.pending.cancelButton')}</button>
             </div>
           ))}
@@ -293,7 +303,10 @@ export function TeamsSidebarSection() {
               <span style={dot('var(--cth-ink-400)')} />
               <strong>{c.display}</strong>
               <span style={{ color: 'var(--cth-ink-500)' }}>· {c.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')} · {shortFingerprint(c.fingerprint)}</span>
-              <button type="button" style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void beginTrust(c.team_id); }}>{t('teams.trustButton')}</button>
+              <button type="button" data-team-pair={c.team_id} disabled={pairingBusy === c.team_id}
+                style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void pair(c.team_id); }}>
+                {pairingBusy === c.team_id ? t('pairingConfirm.confirming') : t('teams.pairButton')}
+              </button>
               <button type="button" style={btn} onClick={() => ignore(c.team_id)}>{t('teams.ignoreButton')}</button>
             </div>
           ))}

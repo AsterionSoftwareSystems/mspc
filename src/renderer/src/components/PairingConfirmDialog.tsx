@@ -36,7 +36,7 @@ export function PairingConfirmDialog({ teamId, onClose }: { teamId: string; onCl
   const confirm = async () => {
     setBusy(true);
     setError('');
-    const r = await window.cth.teamsConfirmPairing(teamId);
+    const r = await window.cth.teamsPair({ team_id: teamId });
     await refresh();
     setBusy(false);
     if (!r.ok) { setError(t('pairingConfirm.error', { error: r.error })); return; }
@@ -85,7 +85,7 @@ export function PairingConfirmDialog({ teamId, onClose }: { teamId: string; onCl
             {error && <div style={{ fontSize: 12, color: 'var(--cth-coral)', wordBreak: 'break-word' }}>{error}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
               <PixelButton variant="secondary" size="md" onClick={() => { void cancel(); }} disabled={busy}>{t('pairingConfirm.cancelButton')}</PixelButton>
-              <PixelButton variant="primary" size="md" onClick={() => { void confirm(); }} disabled={busy || pending.confirmedByMe}>
+              <PixelButton variant="primary" size="md" onClick={() => { void confirm(); }} disabled={busy}>
                 {busy ? t('pairingConfirm.confirming') : t('pairingConfirm.confirmButton')}
               </PixelButton>
             </div>

@@ -122,8 +122,14 @@ test('t711: index invalidates generation before teardown and rechecks async cont
   assert.ok(stop.includes('teamPairingServer = null;'), 'the pairing server handle is detached');
   assert.ok(stop.includes('pairingServer?.close()'), 'and closed through the detached handle');
   assert.ok(stop.indexOf('teamPairingServer = null;') < stop.indexOf('pairingServer?.close()'));
-  assert.match(source, /requestHandshake\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
-  assert.match(source, /requestPairingConfirm\([^;]+signal\);[\s\S]+generation !== teamLinkGeneration/);
+  // t-764 replaced the inline post-await generation comparison with `stillCurrent()`. Asserting
+  // only the call would be WEAKER than what t-772 pinned, because a `stillCurrent` that forgot the
+  // generation would satisfy it. So both halves are pinned: the helper really compares the
+  // generation (and the link and the pairing state t-764 added), and BOTH awaits are guarded by it.
+  assert.match(source, /const stillCurrent = \(\) => [^;]*generation === teamLinkGeneration[^;]*;/,
+    'stillCurrent must still be the generation check t-711 is about, not just a name');
+  assert.match(source, /requestHandshake\([^;]+signal\);[\s\S]+if \(!stillCurrent\(\)\)/);
+  assert.match(source, /requestPairingConfirm\([^;]+signal\);[\s\S]+if \(!stillCurrent\(\)\)/);
   assert.match(source, /ownConfirmIfReady:[\s\S]+if \(!layerIsCurrent\(\)\) return null/);
 });
 

@@ -33,6 +33,8 @@ export interface TeamRecord {
    *  set to the derived default itself — a stored value always means "chosen," never
    *  "computed," so a future wordlist append can never freeze a stale generated name here. */
   codename?: string;
+  /** Human-readable platform family learned from the peer's signed pairing exchange. */
+  os?: 'linux' | 'win';
   host_name: string;
   mspc_version: string;
   team_protocol: number;

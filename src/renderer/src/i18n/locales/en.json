@@ -3332,6 +3332,8 @@
     "candidatesTitle": "Discovered",
     "candidatesEmpty": "No teams discovered yet.",
     "trustButton": "Trust",
+    "pairButton": "Pair",
+    "unknownMachine": "Unknown machine",
     "ignoreButton": "Ignore",
     "trustedTitle": "Trusted",
     "trustedEmpty": "No trusted teams yet.",
