@@ -50,6 +50,14 @@ export interface AgentUsageSample {
   /** Claude-precomputed cost (live path) / transcript-fallback estimate (interim).
    *  Never recomputed by a consumer. */
   usd: number;
+  /**
+   * t-797: whether `usd` is an accounted cost or a placeholder.
+   *
+   * The Codex usage path reports `usd: 0` because nothing in the app knows that provider's price —
+   * that zero means UNKNOWN, not free, and a consumer cannot tell the two apart from the number.
+   * One of them is a claim. Absent means accounted, so every pre-existing producer is unchanged.
+   */
+  costBasis?: 'none';
 }
 
 /** The seam both backends implement. */

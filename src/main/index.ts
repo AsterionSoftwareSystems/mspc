@@ -18,7 +18,6 @@ import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
-import { usageTokens } from '../shared/usageTokens';
 import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { registerCodexAccountIpc } from './codexAccounts';
@@ -65,6 +64,11 @@ import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit } from './teamlink/baseVerify';
 import { buildRemoteTaskCard, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
 import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
+import { buildRemoteTaskResponse, spendBetween, taskResponseAllowed, unsignedTaskResponse } from './teamlink/remoteTaskResponse';
+import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter';
+import { randomUUID as randomTeamMessageId } from 'node:crypto';
+import { signEnvelope as signTeamEnvelope } from './teamlink/envelope';
+import { usageTokens } from '../shared/usageTokens';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -4899,6 +4903,12 @@ let teamPipeline: TeamInboundPipeline | null = null;
 /** t-776 R3: what this machine accepted, and the cards it still owes for it. */
 let teamAccepted: AcceptedRequestStore | null = null;
 let teamOwedCardsTimer: ReturnType<typeof setInterval> | null = null;
+/** t-797: baselines for the spend window + the exactly-once responded set. */
+let teamTaskMeter: RemoteTaskMeter | null = null;
+/** t-797: the live layer's envelope feature set, so the response leg signs with exactly what the
+ *  request leg does rather than a second copy that could drift. */
+let teamEnvelopeFeatures: Set<string> = new Set(['envelope-v1']);
+let remoteResponseTimer: ReturnType<typeof setInterval> | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
@@ -5141,6 +5151,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   teamPairing = pairing;
   const self = identity.record; // durable by construction: durableSelf() refused above otherwise
   const envelopeFeatures = new Set(['envelope-v1']);
+  teamEnvelopeFeatures = envelopeFeatures; // t-797: the response leg signs with the same set
   if (statusRoot) {
     const delivery = new TeamDeliveryStore(statusRoot);
     delivery.setStopped(false);
@@ -5187,6 +5198,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         ? { allowed: true } : { allowed: false, reason: 'signed task budget exceeds envelope budget', action: 'reject' }
     });
     teamAccepted = new AcceptedRequestStore(acceptedRequestsPath(statusRoot));
+    teamTaskMeter = new RemoteTaskMeter(remoteTaskMeterPath(statusRoot));
     teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamConvergence = convergence;
     teamTransfers = transfers; teamQuarantine = quarantine; teamPipeline = pipeline;
     const drain = (peerId: string) => {
@@ -7138,6 +7150,95 @@ function resolveTerminalWedgeAsk(agentId: string): void {
  *  same nudge the renderer would have. God is never a candidate (its heartbeat
  *  path already re-engages it). */
 /**
+ * t-797: answer the machine that asked.
+ *
+ * Follows the mould the floor already has for "a card reached done, tell someone" —
+ * pollSlackDoneTasks and pollWebhookDoneTasks — rather than inventing a third shape: read the
+ * ledger, filter by an origin marker on the card, and keep a persisted mark-on-success set so a
+ * restart cannot send a second answer for one piece of work.
+ *
+ * Two passes, because they answer different questions:
+ *  - a card in `doing` with an assignee starts the spend window (see remoteTaskMeter for why the
+ *    window cannot start at card creation);
+ *  - a card in `done` gets the response.
+ */
+async function pollRemoteTaskResponses(): Promise<void> {
+  const link = teamLink, meter = teamTaskMeter, delivery = teamDelivery;
+  if (!link || !meter || !delivery || !hive.enabled()) return;
+  const cfg = readConfig().teams;
+  if (cfg?.enabled !== true) return;
+
+  let tasks: HiveTask[];
+  try {
+    const ledger = hive.tasks() as { tasks?: HiveTask[] };
+    tasks = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
+  } catch { return; } // unreadable ledger → skip this tick, same as the other pollers
+
+  const self = link.ensureSelf();
+  for (const task of tasks) {
+    const origin = task.teamTask;
+    if (!origin?.correlationId) continue; // not a remote card — nobody else's business
+
+    // Pass 1: work has started. The earliest moment we can name an agent AND say this card is
+    // being worked, which is what makes the later delta about this card rather than the wait.
+    if (task.status === 'doing' && task.assignee) {
+      const sample = usageProvider.getAgentUsage(task.assignee);
+      meter.noteStarted(origin.correlationId, {
+        agentId: task.assignee,
+        tokens: sample ? usageTokens(sample) : null,
+        // A provider with no price table reports usd 0 meaning UNKNOWN (t-797 costBasis). Keep
+        // that as null so the delta can say 'unmeasured' instead of claiming a free card.
+        usd: sample && sample.costBasis !== 'none' ? sample.usd : null,
+        startedAt: Date.now()
+      });
+      continue;
+    }
+
+    if (task.status !== 'done' || meter.hasResponded(origin.correlationId)) continue;
+
+    // The card exists only because the inbound gate ACCEPTED this correlation (t-776 creates it in
+    // the accept branch and nowhere else), so its presence is the acceptance evidence.
+    if (!taskResponseAllowed({ layerCurrent: teamLink === link, emergencyStop: cfg?.emergencyStop === true,
+      peerComm: cfg?.peerComm === true, acceptedThisCorrelation: true })) continue;
+
+    const peer = link.listPeers()[origin.originTeam];
+    const address = peer?.addresses?.[0];
+    if (!peer || !address) continue; // unpaired or unreachable — retry next tick, never drop the mark
+
+    const baseline = meter.baseline(origin.correlationId);
+    const after = baseline ? usageProvider.getAgentUsage(baseline.agentId) : null;
+    const spend = spendBetween(
+      baseline,
+      after ? { tokens: usageTokens(after), usd: after.costBasis !== 'none' ? after.usd : null } : null,
+      baseline ? Date.now() - baseline.startedAt : 0
+    );
+
+    const payload = buildRemoteTaskResponse(task as never, spend);
+    if (!payload) continue;
+
+    try {
+      const unsigned = unsignedTaskResponse({ origin, selfTeamId: self.team_id, payload,
+        messageId: randomTeamMessageId(), seq: delivery.nextSequence(), now: Date.now(), features: [...teamEnvelopeFeatures] });
+      const envelope = signTeamEnvelope(unsigned as never, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, teamEnvelopeFeatures);
+      const reply = await requestEnvelope(address.host, address.port, envelope, peer.pubkey, teamLinkAbort?.signal);
+      if (reply.kind === 'ack') {
+        // Mark ONLY on a confirmed ack: an unacked send is a send that may not have arrived, and
+        // marking it would strand the requester's reservation permanently.
+        meter.noteResponded(origin.correlationId);
+        hive.appendLog({ kind: 'team-task-answered', team_id: origin.originTeam,
+          correlation_id: origin.correlationId, spend_basis: spend.basis });
+      } else {
+        hive.appendLog({ kind: 'team-task-answer-bounced', team_id: origin.originTeam,
+          correlation_id: origin.correlationId, reason: reply.reason ?? 'bounced' });
+      }
+    } catch (e) {
+      hive.appendLog({ kind: 'team-task-answer-failed', team_id: origin.originTeam,
+        correlation_id: origin.correlationId, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+}
+
+/**
  * t-792 (D1): how long ago this agent was last seen doing ANYTHING, in seconds.
  *
  * `u` is the usage sample, and it is Claude-Code-only: OTel export, or the
@@ -7231,6 +7332,10 @@ function armAlwaysOnBeats(): void {
   if (teamOwedCardsTimer) clearInterval(teamOwedCardsTimer);
   try { payOwedCards(); } catch (e) { console.error('[owed cards]', e); }
   teamOwedCardsTimer = setInterval(() => { try { payOwedCards(); } catch (e) { console.error('[owed cards]', e); } }, 30_000);
+  // t-797: answer the machines that asked. Guarded clear-then-set like its neighbours, so a
+  // re-bootstrap or a powerMonitor resume cannot stack a second one and double-send.
+  if (remoteResponseTimer) clearInterval(remoteResponseTimer);
+  remoteResponseTimer = setInterval(() => { void pollRemoteTaskResponses().catch((e) => console.error('[remote-task response]', e)); }, 20_000);
   if (workerWakeTimer) clearInterval(workerWakeTimer);
   workerWakeTimer = setInterval(() => { try { runWorkerWakeBeat(); } catch (e) { console.error('[worker-wake beat]', e); } }, WORKER_WAKE_POLL_MS);
   runWorkerWakeBeat(); // catch-up on arm — power-resume re-arms and drains the backlog

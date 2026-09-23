@@ -53,6 +53,15 @@ export interface AgentUsageSample {
   /** Normalized model id (`claude-opus-4-8`, no `[1m]` suffix). */
   model: string;
   usd: number;
+  /**
+   * t-797: whether `usd` is an accounted cost or a placeholder.
+   *
+   * The Codex path reports `usd: 0` because nothing in the app knows that provider's price — that
+   * zero means UNKNOWN, not free. A consumer cannot tell the two apart from the number, and one of
+   * them is a claim. Absent means accounted (every pre-existing producer), so this is additive and
+   * no existing sample changes meaning.
+   */
+  costBasis?: 'none';
 }
 
 /** Breaker state, emitted by Lane A's policy on `control:breakerState` and
@@ -492,7 +501,11 @@ export class TelemetryCollector {
       // The rollout names the model per response; this sample is the thread total, so
       // claiming one model for it would be a guess. Empty = "not stated".
       model: '',
-      usd: 0
+      // t-797: 0 here has always meant "nothing knows this provider's price". Now it SAYS so, so a
+      // consumer cannot read it as an accounted zero — which would let outbound open on a machine
+      // that cannot account for money.
+      usd: 0,
+      costBasis: 'none'
     };
   }
 
