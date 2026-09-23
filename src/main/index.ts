@@ -48,7 +48,7 @@ import {
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
-import { PairingState, completeSymmetricPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
+import { PairingState, completeSymmetricPairing, dispatchLegacyPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LocalReviewDesk } from './teamlink/review';
 import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
@@ -5668,19 +5668,11 @@ async function pairTeam(arg: unknown): Promise<{ ok: true } | { ok: false; error
 }
 
 ipcMain.handle('teams:pair', (_evt, arg: unknown) => pairTeam(arg));
-// Compatibility aliases for older renderer bundles during a rolling app update.
-ipcMain.handle('teams:beginPairing', (_evt, arg: unknown) => {
-  if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string') {
-    const team_id = (arg as { team_id: string }).team_id;
-    const candidate = teamPairing?.listCandidates().find((row) => row.team_id === team_id);
-    return pairTeam({ team_id, fingerprint: candidate?.fingerprint ?? '' });
-  }
-  return pairTeam(arg);
-});
-ipcMain.handle('teams:confirmPairing', (_evt, teamId: unknown) => {
-  const fingerprint = typeof teamId === 'string' ? teamPairing?.getPending(teamId)?.fingerprint : undefined;
-  return pairTeam({ team_id: teamId, fingerprint });
-});
+// Compatibility aliases fail closed for legacy identity-only arguments: current mutable state
+// cannot prove which key an older renderer displayed before its click. A refreshed renderer can
+// send the identity-bound object and safely reuse either alias during a rolling update.
+ipcMain.handle('teams:beginPairing', (_evt, arg: unknown) => dispatchLegacyPairing(arg, pairTeam));
+ipcMain.handle('teams:confirmPairing', (_evt, arg: unknown) => dispatchLegacyPairing(arg, pairTeam));
 
 // ─── t-800a: the local review ritual (C7) ───────────────────────────────────
 // Three channels because they are three operator decisions: looking at untrusted work is not

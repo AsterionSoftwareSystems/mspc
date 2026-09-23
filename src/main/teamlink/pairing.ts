@@ -15,6 +15,7 @@
 import type { OsFamily, Announce } from './discovery';
 import type { PairingHandshake, PairingConfirmRecord } from './gateway';
 import type { TeamRecord, TeamAddress } from './store';
+import type { TeamPairTarget, TeamsActionResult } from '../../shared/teamsIpc';
 
 /** 3 missed 30s announce beats (discovery.ts's OFFLINE_AFTER_MS) — a candidate that stops
  *  announcing ages out of the list the same way a paired peer would go offline. */
@@ -77,6 +78,30 @@ export function resolvePairingSelection(pairing: PairingState, teamId: string, e
   if (pending?.fingerprint === expectedFingerprint) return { kind: 'pending', pending };
   const candidate = pairing.listCandidates().find((row) => row.team_id === teamId && row.fingerprint === expectedFingerprint);
   return candidate ? { kind: 'candidate', candidate } : null;
+}
+
+/** Rolling-upgrade IPC must fail closed when an old renderer supplies only a team_id. Main cannot
+ * reconstruct the key that renderer displayed from mutable current state. Identity-bound modern
+ * targets and host/port manual targets remain safe to forward unchanged. */
+export function identityBoundPairTarget(arg: unknown): TeamPairTarget | null {
+  if (!arg || typeof arg !== 'object') return null;
+  if (typeof (arg as { team_id?: unknown }).team_id === 'string'
+    && typeof (arg as { fingerprint?: unknown }).fingerprint === 'string'
+    && (arg as { fingerprint: string }).fingerprint.length > 0) {
+    return { team_id: (arg as { team_id: string }).team_id, fingerprint: (arg as { fingerprint: string }).fingerprint };
+  }
+  if (typeof (arg as { host?: unknown }).host === 'string' && typeof (arg as { port?: unknown }).port === 'number') {
+    return { host: (arg as { host: string }).host, port: (arg as { port: number }).port };
+  }
+  return null;
+}
+
+export function dispatchLegacyPairing(
+  arg: unknown,
+  pair: (target: TeamPairTarget) => Promise<TeamsActionResult>
+): Promise<TeamsActionResult> {
+  const target = identityBoundPairTarget(arg);
+  return target ? pair(target) : Promise.resolve({ ok: false, error: 'pairing identity is missing; refresh or update this client' });
 }
 
 export class PairingState {

@@ -7,7 +7,7 @@ const test = require('node:test');
 const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const { PairingState, completeSymmetricPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } = loadTs('src/main/teamlink/pairing.ts');
+const { PairingState, completeSymmetricPairing, dispatchLegacyPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } = loadTs('src/main/teamlink/pairing.ts');
 const { runPairAction } = loadTs('src/renderer/src/teams/pairAction.ts');
 const { listLanInterfaces } = loadTs('src/main/teamlink/discovery.ts');
 const { signHandshake, verifyHandshake } = loadTs('src/main/teamlink/gateway.ts');
@@ -169,6 +169,30 @@ test('t764 R2: rejected Pair bridge calls surface error and always release busy 
   assert.deepEqual(errors, ['', 'visible: bridge offline']);
   const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
   assert.match(ui, /runPairAction\(\{ team_id, fingerprint \}/);
+});
+
+test('t764 R3: legacy beginPairing cannot authorize a replacement for an observed candidate key', async () => {
+  let calls = 0;
+  const pair = async () => { calls++; return { ok: true }; };
+  const refused = await dispatchLegacyPairing({ team_id: 'B' }, pair);
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /identity.*refresh|refresh.*identity/i);
+  assert.equal(calls, 0, 'identity-only legacy IPC must cause no disclosure or pin attempt');
+  const bound = { team_id: 'B', fingerprint: 'a'.repeat(64) };
+  assert.deepEqual(await dispatchLegacyPairing(bound, async (target) => { calls++; assert.deepEqual(target, bound); return { ok: true }; }), { ok: true });
+  assert.equal(calls, 1);
+});
+
+test('t764 R3: legacy confirmPairing cannot authorize a replacement for an observed pending key', async () => {
+  let calls = 0;
+  const refused = await dispatchLegacyPairing('B', async () => { calls++; return { ok: true }; });
+  assert.equal(refused.ok, false);
+  assert.equal(calls, 0, 'team-id-only confirmation must cause no disclosure or pin attempt');
+  const main = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  const aliases = main.slice(main.indexOf("ipcMain.handle('teams:beginPairing'"), main.indexOf("ipcMain.handle('teams:cancelPairing'"));
+  assert.match(aliases, /teams:beginPairing[^]*dispatchLegacyPairing\(arg, pairTeam\)/);
+  assert.match(aliases, /teams:confirmPairing[^]*dispatchLegacyPairing\(arg, pairTeam\)/);
+  assert.doesNotMatch(aliases, /listCandidates|getPending|fingerprint:/, 'aliases never fabricate selection identity from current state');
 });
 
 test('t764: discovery considers every eligible physical LAN interface, not whichever one enumerates first', () => {
