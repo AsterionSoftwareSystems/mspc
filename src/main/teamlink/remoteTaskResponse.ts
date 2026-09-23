@@ -166,3 +166,80 @@ export function buildRemoteTaskResponse(card: FinishedCard, spend: RemoteSpend):
     artifacts: []
   };
 }
+
+/**
+ * May this response go out?
+ *
+ * DELIBERATELY NOT GATED ON `remoteTaskOut`, and this is the decision in the function.
+ * `remoteTaskOut` is consent to SEND WORK to other machines — to spend their time and budget. A
+ * task_response is not work; it is the answer to work this machine already accepted under
+ * `remoteTaskIn`. Requiring the outbound-offload switch would mean an operator who turned on "I
+ * will do work for my peers" and left "I may send work to my peers" off would accept tasks, run
+ * them, and never reply — the requester's reservation stranded forever, with every switch set
+ * exactly as they intended.
+ *
+ * Answering is part of accepting. So the gates here are: the layer is live, the emergency stop is
+ * off, peer communication is on, and we genuinely accepted THIS correlation. That last one is what
+ * stops this becoming a channel for sending unsolicited envelopes to a paired peer.
+ */
+export function taskResponseAllowed(facts: {
+  layerCurrent: boolean; emergencyStop: boolean; peerComm: boolean; acceptedThisCorrelation: boolean;
+}): boolean {
+  return facts.layerCurrent && !facts.emergencyStop && facts.peerComm && facts.acceptedThisCorrelation;
+}
+
+/** The envelope fields a task_response needs, shaped like taskWire's request builder so the two
+ *  cannot drift on protocol/provenance conventions. */
+export interface UnsignedTaskResponse {
+  team_protocol: 1;
+  message_id: string;
+  seq: number;
+  type: 'task_response';
+  origin_team: string;
+  destination_team: string;
+  project: string;
+  timestamp: number;
+  correlation_id: string;
+  parent_task_id: null;
+  features: string[];
+  provenance: {
+    workflow_id: string; hop_count: number; generation: number; created_at: number;
+    budget: WorkSpend & { bytes: number };
+    operator_policy: Record<string, unknown>;
+  };
+  payload: RemoteTaskResponsePayload;
+}
+
+/**
+ * Build the unsigned response envelope.
+ *
+ * `provenance.budget` carries what was ACTUALLY spent rather than a fresh ceiling: on the request
+ * leg that field is the ceiling being reserved, and on the return leg the honest analogue is the
+ * amount being accounted for. `bytes` is the payload's real size, the same way the request measures
+ * the routed message.
+ */
+export function unsignedTaskResponse(args: {
+  origin: TeamTaskOrigin; selfTeamId: string; payload: RemoteTaskResponsePayload;
+  messageId: string; seq: number; now: number; features: readonly string[];
+}): UnsignedTaskResponse {
+  const spend = args.payload.actual_remote_spend;
+  return {
+    team_protocol: 1,
+    message_id: args.messageId,
+    seq: args.seq,
+    type: 'task_response',
+    origin_team: args.selfTeamId,
+    destination_team: args.origin.originTeam,
+    project: args.origin.projectId,
+    timestamp: args.now,
+    correlation_id: args.origin.correlationId,
+    parent_task_id: null,
+    features: [...args.features],
+    provenance: {
+      workflow_id: args.origin.workflowId, hop_count: 0, generation: 0, created_at: args.now,
+      budget: { ...spend, bytes: Buffer.byteLength(JSON.stringify(args.payload), 'utf8') },
+      operator_policy: { responded_card_id: `remote-${args.origin.correlationId}` }
+    },
+    payload: args.payload
+  };
+}

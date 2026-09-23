@@ -134,3 +134,76 @@ test('t797: a HALF-measurable machine yields an unmeasured spend, not half a num
   assert.deepEqual(s.spend, { tokens: 0, usd: 0, wall_ms: 5_000 },
     'the token delta is real but is NOT reported, because the cost half is unknown');
 });
+
+/* ─────────────────── the gate, and the envelope it produces ─────────────────── */
+
+const { taskResponseAllowed, unsignedTaskResponse } = loadTs('src/main/teamlink/remoteTaskResponse.ts');
+
+const OPEN = { layerCurrent: true, emergencyStop: false, peerComm: true, acceptedThisCorrelation: true };
+
+test('t797: THE GATE DECISION — a response is NOT gated on remoteTaskOut', () => {
+  // remoteTaskOut is consent to SEND WORK — to spend someone else's time and budget. A response is
+  // not work; it is the answer to work this machine already accepted under remoteTaskIn. If the
+  // reply needed the outbound-offload switch, an operator who turned on "I will do work for my
+  // peers" and left "I may send work" off would accept tasks, run them, and never answer — the
+  // requester's reservation stranded forever with every switch exactly as they intended.
+  //
+  // The predicate takes no remoteTaskOut fact at all, which is the strongest way to say it: it
+  // cannot be gated on something it cannot see.
+  assert.equal(taskResponseAllowed(OPEN), true);
+  assert.equal('remoteTaskOut' in OPEN, false);
+});
+
+test('t797: the emergency stop and peer-comm still close it', () => {
+  assert.equal(taskResponseAllowed({ ...OPEN, emergencyStop: true }), false);
+  assert.equal(taskResponseAllowed({ ...OPEN, peerComm: false }), false);
+  assert.equal(taskResponseAllowed({ ...OPEN, layerCurrent: false }), false,
+    'a torn-down layer must not still be answering');
+});
+
+test('t797: we may only answer a correlation we actually ACCEPTED', () => {
+  // Without this the response path is a channel for sending unsolicited envelopes to any paired
+  // peer, which is a larger capability than "may reply".
+  assert.equal(taskResponseAllowed({ ...OPEN, acceptedThisCorrelation: false }), false);
+});
+
+test('t797: the envelope addresses the requester and carries the settling identity', () => {
+  const payload = buildRemoteTaskResponse(card({ result: 'done it' }), MEASURED);
+  const env = unsignedTaskResponse({
+    origin: ORIGIN, selfTeamId: 'team-beta', payload,
+    messageId: 'm-1', seq: 7, now: 1_700_000_000_000, features: ['envelope-v1']
+  });
+
+  assert.equal(env.type, 'task_response');
+  assert.equal(env.origin_team, 'team-beta', 'we are the sender now — the roles are reversed');
+  assert.equal(env.destination_team, 'team-alpha', 'and it goes back to whoever asked');
+  assert.equal(env.correlation_id, 'corr-1', 'the identity the reservation settles against');
+  assert.equal(env.provenance.workflow_id, 'wf-1');
+  assert.equal(env.project, ORIGIN.projectId);
+  assert.equal(env.parent_task_id, null);
+  assert.equal(env.team_protocol, 1);
+});
+
+test('t797: provenance.budget reports what was SPENT, not a fresh ceiling', () => {
+  // On the request leg that field is the ceiling being reserved. On the return leg the honest
+  // analogue is the amount being accounted for — a ceiling there would be a second claim on money
+  // that has already been spent.
+  const payload = buildRemoteTaskResponse(card({ result: 'x' }), MEASURED);
+  const env = unsignedTaskResponse({ origin: ORIGIN, selfTeamId: 'team-beta', payload,
+    messageId: 'm-1', seq: 1, now: 1, features: [] });
+
+  assert.equal(env.provenance.budget.tokens, MEASURED.spend.tokens);
+  assert.equal(env.provenance.budget.usd, MEASURED.spend.usd);
+  assert.ok(env.provenance.budget.bytes > 0, 'and bytes is the real payload size');
+});
+
+test('t797: an unmeasured spend travels as zeros WITH its basis, never as a silent zero', () => {
+  const payload = buildRemoteTaskResponse(card({ result: 'x' }),
+    { spend: { tokens: 0, usd: 0, wall_ms: 10 }, basis: 'unmeasured' });
+  const env = unsignedTaskResponse({ origin: ORIGIN, selfTeamId: 'team-beta', payload,
+    messageId: 'm-1', seq: 1, now: 1, features: [] });
+
+  assert.equal(env.provenance.budget.tokens, 0);
+  assert.equal(env.payload.verification.spend_basis, 'unmeasured',
+    'the receiver can tell this zero from an accounted one');
+});

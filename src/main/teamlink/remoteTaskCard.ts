@@ -49,6 +49,9 @@ export interface RemoteTaskCard {
   dependsOn: string[];
   priority: number;
   createdAt: string;
+  /** t-797: the origin marker. Without it a finished card is indistinguishable from local work,
+   *  and the requester waits forever for a response nobody knows to send. */
+  teamTask: { correlationId: string; originTeam: string; workflowId: string; projectId: string; baseCommit: string };
 }
 
 /** Stable, collision-resistant, and derived only from the work's own identity. */
@@ -109,7 +112,13 @@ export function buildRemoteTaskCard(facts: RemoteTaskFacts, now: Date): RemoteTa
     status: 'todo',
     dependsOn: [],
     priority: 0,
-    createdAt: now.toISOString()
+    createdAt: now.toISOString(),
+    // Structured, not parsed back out of the description: t-797's poller has to answer "whose
+    // work was this?" about a card it finds finished, and prose is not an answer.
+    teamTask: {
+      correlationId: facts.correlationId, originTeam: facts.originTeam, workflowId: facts.workflowId,
+      projectId: facts.projectId, baseCommit: facts.baseCommit
+    }
   };
 }
 

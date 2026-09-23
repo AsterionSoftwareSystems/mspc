@@ -269,6 +269,11 @@ export interface HiveTask {
    *  once and never persisted), so a GET status lookup can match by hashing the
    *  presented token. Read-only capability: it never widens routing or exposure. */
   webhook?: { tokenHash: string };
+  /** t-776/t-797: set when this card was built from a paired machine's task_request. The origin
+   *  marker the done-poller reads to know whose work a finished card was — same role as `slack`
+   *  and `webhook` above, and for the same reason: the poller must not have to parse prose.
+   *  `correlationId` is the identity the requester settles its reservation against. */
+  teamTask?: { correlationId: string; originTeam: string; workflowId: string; projectId: string; baseCommit: string };
 }
 
 export interface AgentMeta {
