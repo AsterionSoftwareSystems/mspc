@@ -16,9 +16,15 @@
  * {kind:'commit-excluded', paths:[...]} log line, deduped against the last-reported set so a
  * long-lived dirty bin/ does not spam log.jsonl.
  *
- * Real HiveManager, real git, in a temp home (the t-731 S0 pattern) — the sync path is the one this
- * fix actually protects against the 2026-09-23 incident (the packaged app's default mode until an
- * async committer is wired up), and it is what makeHive() below builds. The pure path-list/parsing
+ * Real HiveManager, real git, in a temp home (the t-731 S0 pattern) covers the SYNC path
+ * (commitSync, makeHive() below). Jim's t-813 gate (R1) caught that this alone is not enough: since
+ * 0.4.652, index.ts opts the packaged app into 'async' commitMode (HiveCommitter.run is the one that
+ * actually runs in production), and the ONLY coverage that path had was t731-s1-committer.test.cjs's
+ * fake-clock harness, which pins the CALL SEQUENCE (now includes 'status') but never the pathspec or
+ * what is actually left untracked — reverting run()'s own `add -A` line left every existing test
+ * green. The "─── async path" section below closes that with a REAL HiveCommitter (the t-731 S1
+ * integration pattern: real git, no HiveManager needed since HiveCommitter has no Electron
+ * dependency) and its own removal-red control on run()'s line specifically. The pure path-list/parsing
  * helpers are also unit-tested directly, with no git at all.
  */
 
@@ -182,4 +188,137 @@ test('t-813 control: reverting commitSync\'s add call to plain `add -A` re-sweep
   write(root, 'bin/update-mspc.sh', 'x');
   mgr.commit('hive: test scope (mutant)');
   assert.notEqual(tracked(root, 'bin/update-mspc.sh'), '', 'WITHOUT the fix, bin/ is swept into the commit again — this control must go red to prove the fix is load-bearing');
+});
+
+// ─── async path: HiveCommitter.run() directly, real git — Jim's t-813 R1 finding ────────────────────
+//
+// Since 0.4.652 index.ts opts the packaged app into commitMode:'async' (t731-s1-async-commit.test.cjs
+// pins this), so HiveCommitter.run() is what actually runs in production, not commitSync. HiveCommitter
+// has no Electron/HiveManager dependency (hiveCommitter.ts docstring: "kept free of Electron... so it
+// is unit-testable with a fake runner"), so it is driven directly here with a REAL runGit (execFile),
+// no HiveManager needed — the same "real git, temp dir" idea as makeHive() above, one layer down.
+
+const HCTS = path.join(ROOT, 'src/main/hiveCommitter.ts');
+const { execFile } = require('node:child_process');
+
+/** hiveCommitter.ts with `edits` applied to its SOURCE text — same removal-red mechanism as loadMutant
+ *  above, one file over. hiveCommitter.ts has no relative imports of its own, so plain `require`
+ *  suffices (no resolver needed). */
+function loadCommitterMutant(edits) {
+  let src = fs.readFileSync(HCTS, 'utf8');
+  for (const [from, to] of edits) {
+    const n = src.split(from).length - 1;
+    assert.equal(n, 1, `mutation anchor must match exactly once (matched ${n}): ${from.slice(0, 70)}`);
+    src = src.replace(from, () => to);
+  }
+  const out = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, strict: true, esModuleInterop: true },
+    fileName: HCTS
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', '__filename', '__dirname', out.outputText)(mod, mod.exports, require, HCTS, path.dirname(HCTS));
+  return mod.exports;
+}
+
+/** A bare git repo with one commit and a tasks.json, ready for a HiveCommitter to run against. */
+function makeGitRoot() {
+  const root = path.join(tmpDir(), 'hive');
+  fs.mkdirSync(root, { recursive: true });
+  const id = ['-c', 'user.name=t813', '-c', 'user.email=t813@local'];
+  spawnSync('git', ['init', '-q', '.'], { cwd: root });
+  fs.writeFileSync(path.join(root, 'tasks.json'), '{"tasks":[]}');
+  spawnSync('git', [...id, 'add', '-A'], { cwd: root });
+  spawnSync('git', [...id, 'commit', '-q', '-m', 'init'], { cwd: root });
+  return root;
+}
+
+/** Real CommitterDeps: git actually runs (execFile, LC_ALL=C — same as the production runGitAsync),
+ *  fast timers so the debounce/expedite windows do not slow the test down. `log` collects events. */
+function realDeps(root, log, over = {}) {
+  return {
+    root: () => root,
+    runGit: (args, cwd, timeoutMs) => new Promise((resolve) => {
+      execFile('git', args, { cwd, timeout: timeoutMs, env: { ...process.env, LC_ALL: 'C' } }, (err, stdout, stderr) => {
+        resolve({ ok: !err, out: stdout || '', err: stderr || '' });
+      });
+    }),
+    clearStaleLock: () => {},
+    log: (e) => log.push(e),
+    ledgerExists: (r) => fs.existsSync(path.join(r, 'tasks.json')),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (h) => clearTimeout(h),
+    sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+    now: () => Date.now(),
+    debounceMs: 5, expediteMs: 5, maxWaitMs: 20,
+    ...over
+  };
+}
+const excludedEvents = (log) => log.filter((e) => e.kind === 'commit-excluded');
+
+test('t-813 (async, Jim R1a): a real HiveCommitter.run() stages ordinary state but leaves bin/, release/, doctrine/, PROTOCOL.md and COMMANDS.md untouched', async () => {
+  const root = makeGitRoot();
+  write(root, 'bin/update-mspc.sh', 'x');
+  write(root, 'release/land.sh', 'x');
+  write(root, 'doctrine/locks.md', 'x');
+  fs.writeFileSync(path.join(root, 'PROTOCOL.md'), '# protocol\n');
+  fs.writeFileSync(path.join(root, 'COMMANDS.md'), '# commands\n');
+  write(root, 'board.md', 'something an agent wrote\n');
+  const log = [];
+  const committer = new HC.HiveCommitter(realDeps(root, log));
+  committer.request('hive: async test scope');
+  assert.equal(await committer.flush(15_000), true, 'the commit landed, not timed out');
+
+  for (const p of ['bin/update-mspc.sh', 'release/land.sh', 'doctrine/locks.md', 'PROTOCOL.md', 'COMMANDS.md']) {
+    assert.equal(tracked(root, p), '', `${p} must NOT be tracked by the async router commit`);
+    assert.ok(fs.existsSync(path.join(root, p)), `${p} is still on disk`);
+  }
+  const showBoard = spawnSync('git', ['show', 'HEAD:board.md'], { cwd: root, encoding: 'utf8' });
+  assert.equal(showBoard.status, 0);
+  assert.match(showBoard.stdout, /something an agent wrote/, 'board.md — real state — is committed');
+});
+
+test("t-813 (async, Jim R1c): excluded-and-reported paths are dedup-logged the same way as the sync path — once per CHANGED set, silent while unchanged, silent when cleared", async () => {
+  const root = makeGitRoot();
+  const log = [];
+  const committer = new HC.HiveCommitter(realDeps(root, log));
+
+  write(root, 'release/foo.sh', 'x');
+  committer.request('hive: c1');
+  assert.equal(await committer.flush(15_000), true);
+  let ex = excludedEvents(log);
+  assert.equal(ex.length, 1, 'first appearance is reported');
+  assert.deepEqual(ex[0].paths, ['release']);
+
+  committer.request('hive: c2'); // release/foo.sh unchanged, still dirty
+  assert.equal(await committer.flush(15_000), true);
+  assert.equal(excludedEvents(log).length, 1, 'the SAME dirty set is not reported again');
+
+  write(root, 'doctrine/new.md', 'x'); // the dirty SET changes
+  committer.request('hive: c3');
+  assert.equal(await committer.flush(15_000), true);
+  ex = excludedEvents(log);
+  assert.equal(ex.length, 2, 'a CHANGED dirty set is reported again');
+  assert.deepEqual(ex[1].paths, ['doctrine', 'release']);
+
+  // A human lands release/ and doctrine/ properly on their own.
+  spawnSync('git', ['add', '--', 'release', 'doctrine'], { cwd: root });
+  spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'a human lands release+doctrine'], { cwd: root });
+  committer.request('hive: c4');
+  assert.equal(await committer.flush(15_000), true);
+  assert.equal(excludedEvents(log).length, 2, 'clearing back to clean is silent');
+  assert.equal(tracked(root, 'release/foo.sh'), 'release/foo.sh', "the human's own commit DID land it");
+});
+
+const ASYNC_ADD_LINE = "const add = await this.deps.runGit(['add', '-A', '--', ...addAllPathspec()], root, this.watchdogMs);";
+
+test("t-813 control (async, Jim R1a/M1a): reverting run()'s OWN add call to plain `add -A` re-sweeps bin/ — the 2026-09-23 bug in the path that actually runs in production, reproduced on demand", async () => {
+  const M = loadCommitterMutant([[ASYNC_ADD_LINE, "const add = await this.deps.runGit(['add', '-A'], root, this.watchdogMs);"]]);
+  const root = makeGitRoot();
+  write(root, 'bin/update-mspc.sh', 'x');
+  const log = [];
+  const committer = new M.HiveCommitter(realDeps(root, log));
+  committer.request('hive: async mutant test');
+  assert.equal(await committer.flush(15_000), true);
+  assert.notEqual(tracked(root, 'bin/update-mspc.sh'), '',
+    "WITHOUT the fix, the ASYNC path (the one that actually runs in production) also sweeps bin/ — this control must go red");
 });
