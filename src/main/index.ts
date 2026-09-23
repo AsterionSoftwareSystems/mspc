@@ -3643,7 +3643,25 @@ ipcMain.handle('pty:write', (_evt, id: string, data: string) => {
 // field (sanitizeDeliveryLog): known kinds and bounded fields only, never text.
 ipcMain.handle('hive:deliveryLog', (_evt, raw: unknown) => {
   const ev = sanitizeDeliveryLog(raw, 'renderer');
-  if (ev) hive.appendLog({ ...ev });
+  if (ev) {
+    hive.appendLog({ ...ev });
+    // t-802 (Jim's note N4 on t-758's review): the renderer's queue drain keeps its OWN
+    // BlockedBackoff and this handler used to do nothing but append a line, so a wedge that ONLY
+    // the renderer path ever hit reached no human at all — `noteBlockedDelivery` was never called,
+    // so no ASK ME card was ever written for it. Forward the verdict into the SAME book main's
+    // watchdog writes (workerWake's BlockedBackoff + the AvailabilityBook) instead of growing a
+    // second writer: one episode, one card, one dedupe, whichever path saw the refusal.
+    if (ev.kind === 'deliver-blocked') noteBlockedDelivery(ev.agentId, ev.reason);
+    // The other half, and the reason this has to be a pair: a book is only honest if the path that
+    // can write "wedged" can also write "healthy again". Wiring only the refusal would leave main's
+    // watchdog backed off for an agent the renderer alone recovered (WorkerWakeWatchdog.decide
+    // gates on `blocked.ready`, and six refusals give up for good) and the ASK ME card open
+    // forever — a worse lie than the silence this fixes. Same three calls as main's success line,
+    // IN ITS ORDER: t-758b made resolveTerminalWedgeAsk return early when there is no blocked
+    // state, so it has to run BEFORE noteDelivered clears that state — reverse the two and the
+    // card is never resolved, which is precisely the bug this half exists to prevent.
+    else if (ev.kind === 'deliver') { resolveTerminalWedgeAsk(ev.agentId); workerWake.noteDelivered(ev.agentId); availability.clear(ev.agentId, 'terminal'); }
+  }
   return { ok: ev !== null };
 });
 ipcMain.handle('pty:resize', (_evt, id: string, cols: number, rows: number) => {
