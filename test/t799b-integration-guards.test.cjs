@@ -46,29 +46,86 @@ function fnText(name, source = SOURCE) {
 // bytes. Unify the two — the tidy-looking change — and every task answer this machine signs starts
 // asserting a status capability it was never asked to vouch for. Nothing failed when Kelly tried it.
 
-test('t-799/t-797: the gateway announces STATUS_FEATURE, and the signing set does NOT carry it', () => {
-  const start = fnText('startTeamLink');
-  // Drive the REAL assignment: run the slice far enough to see both sets exist, then compare them.
-  const context = vm.createContext({
-    STATUS_FEATURE: 'status-v1',
-    captured: {},
-    Set, Date, console
-  });
-  // The two declarations as production writes them, lifted verbatim from startTeamLink so a rename
-  // or a merge that collapses them is what this test sees.
-  const envelopeLine = start.match(/const envelopeFeatures = new Set\(\[[^\]]*\]\);/);
-  const gatewayLine = start.match(/const gatewayFeatures = new Set\(\[[^\]]*\]\);/);
-  assert.ok(envelopeLine, 'startTeamLink must still build the envelope signing set');
-  assert.ok(gatewayLine, 'startTeamLink must still build the gateway announcement set');
-  vm.runInContext(transpile(`${envelopeLine[0]}\n${gatewayLine[0]}\n`
-    + 'captured.envelope = [...envelopeFeatures]; captured.gateway = [...gatewayFeatures];'), context);
+/**
+ * The contents of the two sets AT THE MOMENT the signing set is handed to the module.
+ *
+ * Kelly's gate mutant on the t-764/t-799 rebase is why this reads the whole prelude and not the two
+ * declaration lines: she widened the set on the line BEFORE the hand-off, and a guard that lifts only
+ * `const envelopeFeatures = new Set([...])` and evaluates it in isolation cannot see that. What the
+ * response leg signs with is not what the declaration said — it is what the set HOLDS when
+ * `teamEnvelopeFeatures` starts pointing at it. So take every statement from the declaration through
+ * the hand-off and run them.
+ */
+function signingSetAtHandOff(source = SOURCE) {
+  const sf = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
+  let fn = null;
+  const find = (n) => {
+    if (ts.isFunctionDeclaration(n) && n.name && n.name.text === 'startTeamLink') fn = n;
+    ts.forEachChild(n, find);
+  };
+  find(sf);
+  assert.ok(fn && fn.body, 'startTeamLink not found by AST — moved or renamed?');
 
-  const { envelope, gateway } = context.captured;
+  const stmts = fn.body.statements;
+  const declAt = stmts.findIndex((st) => ts.isVariableStatement(st) && /\benvelopeFeatures\b/.test(st.getText(sf)));
+  const aliasAt = stmts.findIndex((st) => ts.isExpressionStatement(st) && /^\s*teamEnvelopeFeatures\s*=/.test(st.getText(sf)));
+  const gatewayAt = stmts.findIndex((st) => ts.isVariableStatement(st) && /\bgatewayFeatures\b/.test(st.getText(sf)));
+  assert.ok(declAt >= 0, 'startTeamLink must still build the envelope signing set');
+  assert.ok(aliasAt >= 0, 'startTeamLink must still hand the signing set to the module handle');
+  assert.ok(gatewayAt >= 0, 'startTeamLink must still build the gateway announcement set');
+  assert.ok(aliasAt > declAt, 'the hand-off has to come after the set it hands off');
+
+  const slice = stmts.slice(declAt, Math.max(aliasAt, gatewayAt) + 1).map((st) => st.getText(sf)).join('\n');
+  const tail = '\ncaptured.signing = [...teamEnvelopeFeatures];\ncaptured.gateway = [...gatewayFeatures];';
+  const context = vm.createContext({ STATUS_FEATURE: 'status-v1', teamEnvelopeFeatures: null, captured: {}, Set, Date, console });
+  vm.runInContext(transpile(slice + tail), context);
+  return context.captured;
+}
+
+test('t-799/t-797: the gateway announces STATUS_FEATURE, and the set handed to the signing leg does NOT carry it', () => {
+  const { signing, gateway } = signingSetAtHandOff();
   assert.ok(gateway.includes('status-v1'), 'the gateway announces the status capability (t-799)');
-  assert.equal(envelope.includes('status-v1'), false,
-    'the set the response leg SIGNS with must not claim a capability: unify these two and every '
-    + 'signed task answer starts vouching for status support it was never asked about');
-  assert.ok(envelope.includes('envelope-v1'), 'and it still carries the envelope version it always did');
+  assert.equal(signing.includes('status-v1'), false,
+    'the set the response leg SIGNS with must not claim a capability: widen it — by unifying the two '
+    + 'declarations OR by an .add() anywhere before the hand-off — and every signed task answer starts '
+    + 'vouching for status support it was never asked about');
+  assert.ok(signing.includes('envelope-v1'), 'and it still carries the envelope version it always did');
+});
+
+// The hand-off is an ALIAS, not a copy: `teamEnvelopeFeatures = envelopeFeatures` leaves one Set with
+// two names, so a widening AFTER the hand-off reaches the signing leg just as surely as one before it.
+// Nothing in production needs to mutate either handle, so the honest invariant is that the signing set
+// is built once and never grows.
+//
+// WHERE THE PRELUDE ABOVE ACTUALLY STOPS, corrected by Kelly's gate measurements: not at the hand-off,
+// but at the END of the slice it evaluates — which runs through the `gatewayFeatures` declaration, and
+// that sits AFTER the hand-off. So anything in that stretch is covered whatever shape it takes: a
+// third-variable alias or a callback immediately after the hand-off both go red there (her R1 and R3),
+// though an earlier version of this comment claimed they would survive.
+//
+// The residual is narrower than that, and real: a mutation laundered through a third variable FAR past
+// the slice — at the signing site itself — is outside both guards. Measured, not guessed.
+// One trap for whoever tries it: that mutant also turns ~14 t797 tests red, but those are COLLATERAL,
+// not detection — the t797 vm slice has no STATUS_FEATURE, so its poll throws. An unrelated test
+// exploding is not a guard catching anything, and must not be counted as one.
+test('t-799/t-797: nothing widens the signing set after it is built', () => {
+  const sf = ts.createSourceFile('index.ts', SOURCE, ts.ScriptTarget.Latest, true);
+  const MUTATORS = new Set(['add', 'delete', 'clear']);
+  const HANDLES = new Set(['envelopeFeatures', 'teamEnvelopeFeatures']);
+  const found = [];
+  const visit = (n) => {
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
+      const receiver = n.expression.expression;
+      if (ts.isIdentifier(receiver) && HANDLES.has(receiver.text) && MUTATORS.has(n.expression.name.text)) {
+        found.push(receiver.text + '.' + n.expression.name.text + '()');
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  assert.deepEqual(found, [],
+    'the signing set is built once at its declaration and never mutated: it and teamEnvelopeFeatures '
+    + 'are the SAME Set, so any add()/delete() on either one rewrites what this machine signs with');
 });
 
 test('t-799/t-797: the response leg signs with the envelope set, not the gateway set', () => {
