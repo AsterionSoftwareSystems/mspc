@@ -36,9 +36,12 @@ export type {
 } from '../shared/triggers';
 
 /** Renderer-visible integration record: the secretRef handle is redacted to a
- *  presence boolean. Matches main `integrations.listRecordsRedacted()` — the
- *  write-only secret contract (spec §2): a secret value is NEVER returned over IPC. */
-export type IntegrationRecordView = Omit<IntegrationRecord, 'secretRef'> & { hasSecret: boolean };
+ *  presence boolean. The write-only secret contract (spec §2): a secret value is NEVER
+ *  returned over IPC. t-787: re-exported from `shared/integrations` rather than declared
+ *  again here — `integrations:upsert` used to answer with the RAW record two lines below
+ *  this sentence, which is what a second copy of a shape buys you. */
+import type { IntegrationRecordView } from '../shared/integrations';
+export type { IntegrationRecordView };
 
 // Injected at build time from package.json (see electron.vite.config.ts).
 declare const __APP_VERSION__: string;
@@ -1633,7 +1636,7 @@ const api = {
     ipcRenderer.invoke('integrations:list'),
   integrationsTemplates: (): Promise<IntegrationTemplate[]> =>
     ipcRenderer.invoke('integrations:templates'),
-  integrationsUpsert: (record: IntegrationRecord): Promise<{ ok: true; record: IntegrationRecord } | { ok: false; error: string }> =>
+  integrationsUpsert: (record: IntegrationRecord): Promise<{ ok: true; record: IntegrationRecordView } | { ok: false; error: string }> =>
     ipcRenderer.invoke('integrations:upsert', record),
   integrationsSetSecret: (req: { id: string; secret: string }): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('integrations:setSecret', req),

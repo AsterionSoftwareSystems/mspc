@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node
 import { dirname, join } from 'node:path';
 import {
   type IntegrationRecord,
+  type IntegrationRecordView,
   validateIntegrationRecord,
   authTypeNeedsSecret,
   secretRefFor,
@@ -53,7 +54,7 @@ export function enabledIds(): string[] {
 
 /** Create or replace a record (validated). Stamps createdAt/updatedAt; preserves the
  *  original createdAt on update. Does NOT touch the secret store. */
-export function upsertRecord(input: unknown): { ok: true; record: IntegrationRecord } | { ok: false; error: string } {
+export function upsertRecord(input: unknown): { ok: true; record: IntegrationRecordView } | { ok: false; error: string } {
   const v = validateIntegrationRecord(input);
   // t-590 S11: Settings shows the refusal as it arrives — render it in the UI language here.
   if (!v.ok) return { ok: false, error: codedText(mainT, INTEGRATION_ERRORS_NS, v.error) };
@@ -67,7 +68,13 @@ export function upsertRecord(input: unknown): { ok: true; record: IntegrationRec
   const next = listRecords().filter((r) => r.id !== record.id);
   next.push(record);
   writeConfig({ integrations: next });
-  return { ok: true, record };
+  // t-787 R2d: answer in the SAME shape `integrations:list` answers in. `secretRef` is a handle,
+  // not a value, and it is `secretRefFor(id)` — the renderer can compute it from the id it just
+  // sent, so nothing here was ever disclosed. What was wrong is that one family answered in two
+  // shapes, and that the preload states the rule ("a secret value is NEVER returned over IPC")
+  // two lines above a type that broke it. Third time this exact pattern has turned up on this
+  // card: the read door redacted, its write sibling forgotten.
+  return { ok: true, record: redactRecord(record) };
 }
 
 /** Remove a record AND its stored secret. */
@@ -78,9 +85,15 @@ export function removeRecord(id: string): { ok: boolean } {
   return { ok: true };
 }
 
+/** The renderer-safe shape of ONE record: the secretRef handle redacted to a boolean. */
+export function redactRecord(r: IntegrationRecord): IntegrationRecordView {
+  const { secretRef, ...rest } = r;
+  return { ...rest, hasSecret: !!secretRef && hasSecret(secretRef) };
+}
+
 /** Records with the secretRef redacted to a boolean — the renderer-safe shape. */
-export function listRecordsRedacted(): Array<Omit<IntegrationRecord, 'secretRef'> & { hasSecret: boolean }> {
-  return listRecords().map(({ secretRef, ...rest }) => ({ ...rest, hasSecret: !!secretRef && hasSecret(secretRef) }));
+export function listRecordsRedacted(): IntegrationRecordView[] {
+  return listRecords().map(redactRecord);
 }
 
 // ─── Secret store (encrypted at rest) ────────────────────────────────────────

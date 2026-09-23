@@ -48,7 +48,9 @@ export interface TestResult {
   error?: string;
 }
 
-type UpsertResult = { ok: true; record: IntegrationRecord } | { ok: false; error: string };
+// t-787: main answers with the REDACTED record (same shape as list). Nothing here reads
+// `record` — only `ok` — so this type was pure claim, and the claim was wrong.
+type UpsertResult = { ok: true; record: IntegrationRecordView } | { ok: false; error: string };
 
 export interface IntegrationsClient {
   listTemplates(): Promise<IntegrationTemplate[]>;

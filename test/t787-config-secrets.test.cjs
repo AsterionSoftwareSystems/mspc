@@ -451,6 +451,31 @@ test('t-787 R2c: neither webhook surface reads a secret off a row any more', () 
   assert.match(section, /onCopy=\{\(\) => copy\('secret', minted\)\}/, 'and copies exactly that value');
 });
 
+test('t-787 R2d: the integrations family answers in ONE shape, from every door', () => {
+  // THE THIRD INSTANCE OF THE SAME PATTERN ON THIS CARD, which is why it is worth a name:
+  // the READ door is redacted and its WRITE sibling is forgotten. config:get / config:update.
+  // webhooks:list / webhooks:save + delete. And here: `integrations:list` answers through
+  // listRecordsRedacted while `integrations:upsert` returned the raw record.
+  //
+  // HONEST SEVERITY, because it would be easy to dress this one up: `secretRef` is a HANDLE,
+  // not a value, and it is `secretRefFor(id)` = `int:<id>` — computable by the renderer from
+  // the id it just sent, out of a shared module it already imports. NOTHING was disclosed.
+  // What was wrong is that one family answered in two shapes, and that the preload states the
+  // rule — "a secret value is NEVER returned over IPC" — a few lines above a type that broke it.
+  const integrations = fs.readFileSync(path.join(__dirname, '..', 'src/main/integrations.ts'), 'utf8');
+  assert.match(integrations, /return \{ ok: true, record: redactRecord\(record\) \};/,
+    'upsert must answer in the same shape list answers in');
+  assert.doesNotMatch(integrations, /return \{ ok: true, record \};/, 'the raw spelling must not come back');
+  assert.match(integrations, /export function listRecordsRedacted\(\): IntegrationRecordView\[\] \{\n  return listRecords\(\)\.map\(redactRecord\);/,
+    'both doors must go through ONE projection, or they drift again');
+
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'src/preload/index.ts'), 'utf8');
+  assert.doesNotMatch(preload, /Promise<\{ ok: true; record: IntegrationRecord \}/,
+    'the preload must not promise the raw record it no longer receives');
+  assert.match(preload, /import type \{ IntegrationRecordView \} from '\.\.\/shared\/integrations';/,
+    'one declaration of the shape, shared — a second copy is how the two doors drifted');
+});
+
 test('t-787: the renderer-side mirrors no longer CLAIM to hold the secrets', () => {
   // The renderer and preload each keep their own copy of the config shape, so main's redaction
   // does not propagate a type error to them. Left alone, the types would still promise

@@ -95,6 +95,14 @@ export const ALL_AUTH_TYPES: readonly IntegrationAuthType[] = ['none', 'bearer',
 export const ALL_KINDS: readonly IntegrationKind[] = ['github', 'custom-rest'];
 
 /** The secretRef handle for an integration id (1:1). */
+/**
+ * t-787: the renderer-visible shape of a record — the `secretRef` handle redacted to a
+ * boolean. It lives here, beside the record itself, so main and the preload cannot each
+ * keep their own idea of what crosses (which is how `integrations:upsert` came to answer
+ * in a different shape from `integrations:list`).
+ */
+export type IntegrationRecordView = Omit<IntegrationRecord, 'secretRef'> & { hasSecret: boolean };
+
 export function secretRefFor(id: string): string {
   return `int:${id}`;
 }
