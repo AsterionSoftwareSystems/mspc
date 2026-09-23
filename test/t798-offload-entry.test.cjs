@@ -25,8 +25,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const loadTs = require('./load-ts.cjs');
 
-const { describeOffload, offloadFactsFor, teamTaskBody, proposalIdFor, workflowIdForCard } =
+const { describeOffload, offloadFactsFor, machineMeasurable, teamTaskBody, proposalIdFor, workflowIdForCard } =
   loadTs('src/main/teamlink/offloadRequest.ts');
+const { outboundTaskAllowed } = loadTs('src/main/teamlink/taskWire.ts');
 const { realGit } = loadTs('src/main/teamlink/baseVerify.ts');
 const { clearRootCommitCache, rootCommitOf } = loadTs('src/main/teamlink/projectId.ts');
 const { parseTaskRouteMetadata } = loadTs('src/main/teamlink/taskWire.ts');
@@ -267,4 +268,46 @@ test('t-798: classifyOffload still refuses what it always refused (the seam did 
   const described = describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]);
   assert.deepEqual(classifyOffload(described.fields, FACTS()), { ok: true });
   assert.deepEqual(classifyOffload(described.fields, FACTS({ has_credentials: true })), { ok: false, reason: 'credentials' });
+});
+
+/**
+ * `measurable()` was the literal `{ tokens: false, usd: false }` — the outbound mirror of the two
+ * constants t-776 removed inbound, and the reason outbound could not be enabled by ANY
+ * configuration. These pin the replacement, and above all Stanley's trap (t-797): on the Codex
+ * usage path `usd: 0` means UNKNOWN, not free. Reading that zero as a real cost is how a machine
+ * that cannot price work starts sending it, with the remote budget ceiling as decoration.
+ */
+test('t-798: a machine with no usable cost basis cannot send — a Codex zero is UNKNOWN, not free', () => {
+  // The shape the Codex path produces once `costBasis === 'none'` is mapped: tokens, no dollars.
+  assert.deepEqual(machineMeasurable([{ tokens: 120_000, usd: null }]), { tokens: false, usd: false });
+  // And the whole point: outbound stays shut for it.
+  const shut = machineMeasurable([{ tokens: 120_000, usd: null }]);
+  assert.equal(outboundTaskAllowed({ stopped: false, peerConsent: true, selfRole: 'orchestrator', measurable: shut }), false);
+
+  // Positive control: one fully accountable sample opens it.
+  const open = machineMeasurable([{ tokens: 120_000, usd: 4.2 }]);
+  assert.deepEqual(open, { tokens: true, usd: true });
+  assert.equal(outboundTaskAllowed({ stopped: false, peerConsent: true, selfRole: 'orchestrator', measurable: open }), true);
+
+  // A GENUINE zero is a reading, not an absence — the distinction Stanley's nullable field exists for.
+  assert.deepEqual(machineMeasurable([{ tokens: 0, usd: 0 }]), { tokens: true, usd: true });
+});
+
+test('t-798: measurability is never assembled from two different agents', () => {
+  // Tokens from one agent and dollars from another do NOT make a machine that can price a task:
+  // no single sample ever proved it. This is the field-wise OR that would have been wrong.
+  assert.deepEqual(machineMeasurable([{ tokens: 99, usd: null }, { tokens: null, usd: 3 }]),
+    { tokens: false, usd: false });
+
+  // One fully accountable agent among unaccountable ones is enough, and one unaccountable agent
+  // does NOT switch the machine off — the AND that would have been wrong the other way.
+  assert.deepEqual(machineMeasurable([{ tokens: 99, usd: null }, { tokens: 10, usd: 1 }, null]),
+    { tokens: true, usd: true });
+
+  // No agents, no samples, no claim.
+  assert.deepEqual(machineMeasurable([]), { tokens: false, usd: false });
+  assert.deepEqual(machineMeasurable([null, null]), { tokens: false, usd: false });
+  // Non-finite readings are not readings.
+  assert.deepEqual(machineMeasurable([{ tokens: NaN, usd: 1 }, { tokens: 1, usd: Infinity }]),
+    { tokens: false, usd: false });
 });

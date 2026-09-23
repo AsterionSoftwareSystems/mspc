@@ -184,7 +184,22 @@ test('C9: production lifecycle actively registers route/delivery, receives respo
     'a task_request is verified for real; only a non-task envelope skips the base check');
   assert.match(source, /outboundTaskAllowed\(\{ stopped: cfg\.emergencyStop === true,[\s\S]*?selfRole: link\.ensureSelf\(\)\.role/);
   assert.match(source, /p\.orchestrationConsent === true/);
-  assert.match(source, /measurable: \(\) => \(\{ tokens: false, usd: false \}\)/, 'production fails closed until an actual per-task meter exists');
+  // C9 pinned `measurable: () => ({ tokens: false, usd: false })` with the reason "production
+  // fails closed UNTIL AN ACTUAL PER-TASK METER EXISTS". t-797 built that meter
+  // (`measurableFrom`, derived from a real usage sample) and t-798 wires it, so the condition the
+  // guard named has been met and the literal would now be the wrong thing to pin.
+  //
+  // What C9 was protecting is NOT the constant — it is that this seam must never claim
+  // measurability it did not measure. That survives here, sharpened: the wiring must go through
+  // the sampled helper, and a hardcoded `true` in either field is banned outright. `false,false`
+  // is no longer required, but nothing may assert a capability without a sample behind it.
+  assert.match(source, /measurable: localMeasurable/, 'the seam is wired to the sampled meter, not to a literal');
+  assert.match(source, /function localMeasurable\(\)[\s\S]*?machineMeasurable\([\s\S]*?usageProvider\.getAgentUsage/,
+    'the sample comes from this machine\'s real usage provider');
+  assert.match(source, /sample\.costBasis !== 'none' \? sample\.usd : null/,
+    'no cost basis is NULL, never zero — a Codex zero means unknown, not free (t-797)');
+  assert.doesNotMatch(source, /measurable: \(\) => \(\{ tokens: true/, 'measurability is never declared');
+  assert.doesNotMatch(source, /measurable = \{ tokens: true/, 'measurability is never declared');
   assert.match(source, /onRoleRequest:[\s\S]*?peer\?\.orchestrationConsent !== true[\s\S]*?signRoleConfirmation/);
   assert.match(source, /ipcMain\.handle\('teams:setRole', async[\s\S]*?signRoleRequest[\s\S]*?requestRoleConfirmation[\s\S]*?recordPeerRoleConfirmation[\s\S]*?setSelfRole/);
   assert.doesNotMatch(source, /bilateral role ceremony is not active/);

@@ -75,7 +75,7 @@ import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/
 import { usageTokens } from '../shared/usageTokens';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
-import { describeOffload, offloadFactsFor, teamTaskBody, type OffloadRequest } from './teamlink/offloadRequest';
+import { describeOffload, machineMeasurable, offloadFactsFor, teamTaskBody, type OffloadRequest } from './teamlink/offloadRequest';
 import type { ClassifierFacts } from './teamlink/offload';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
@@ -5135,6 +5135,24 @@ function finalizeAndPinIfReady(team_id: string): void {
   }
 }
 
+/**
+ * t-798: what this machine can honestly account for, sampled from its own agents.
+ *
+ * This replaces the literal `{ tokens: false, usd: false }` that made `outboundTaskAllowed`
+ * unable to return true under ANY configuration — the outbound mirror of the two constants
+ * t-776 removed inbound. The rule is Stanley's (t-797): the answer is derived from a SAMPLE and
+ * never declared, so "can we measure" and "did we measure" cannot disagree. `costBasis === 'none'`
+ * becomes `null`, NOT zero — on the Codex path a zero means unknown, not free, and reading it as
+ * a real cost would enable sending work this machine cannot price.
+ */
+function localMeasurable(): { tokens: boolean; usd: boolean } {
+  return machineMeasurable(Object.keys(hive.registry().agents).map((id) => {
+    const sample = usageProvider.getAgentUsage(id);
+    if (!sample) return null;
+    return { tokens: usageTokens(sample), usd: sample.costBasis !== 'none' ? sample.usd : null };
+  }));
+}
+
 /** A pinned team_id changing keys is an identity conflict even when it arrives from a new
  *  address (where Discovery's address-level spoof check correctly has no prior host match).
  *  Keep this check at the wiring boundary: PairingState remains a pre-trust candidate store,
@@ -5396,10 +5414,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
             emergency_stop: readConfig().teams?.emergencyStop === true, permission_current: true, budget_available: true });
           return decision && decision.ok ? { proposal_id: proposal.proposal_id, revision: proposal.revision, digest } : null;
         },
-        enabled: () => { const cfg = readConfig().teams, measurable = { tokens: false, usd: false };
+        enabled: () => { const cfg = readConfig().teams, measurable = localMeasurable();
           return cfg?.peerComm === true && cfg.remoteTaskOut === true && outboundTaskAllowed({ stopped: cfg.emergencyStop === true,
             peerConsent: true, selfRole: link.ensureSelf().role, measurable }); },
-        measurable: () => ({ tokens: false, usd: false }), onQueued: drain }));
+        measurable: localMeasurable, onQueued: drain }));
   }
   const teamPort = teams.port ?? TEAM_DEFAULT_PORT;
   currentTeamPort = teamPort;

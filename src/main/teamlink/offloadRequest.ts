@@ -46,6 +46,7 @@ import type { BaseVerifyDeps } from './baseVerify';
 import { OID } from './baseVerify';
 import { rootCommitOf } from './projectId';
 import { classifyOffload, type ClassifierFacts, type ClassifyResult, type OffloadProposalFields } from './offload';
+import { measurableFrom, type UsageSnapshot } from './remoteTaskResponse';
 import type { WorkSpend } from './workflow';
 
 /** What the operator fills in. The card supplies none of this, which is the point. */
@@ -126,6 +127,39 @@ function headCommit(deps: BaseVerifyDeps, repoPath: string): string | null {
   if (run.status !== 0) return null;
   const oid = run.stdout.trim();
   return OID.test(oid) ? oid.toLowerCase() : null;
+}
+
+/**
+ * t-798 — can THIS machine account for what it is about to reserve?
+ *
+ * `measurable()` in the route seam was the literal `{ tokens: false, usd: false }`, and since
+ * `outboundTaskAllowed` requires both, outbound was off by construction no matter how the app was
+ * configured — the mirror image of the two constants t-776 removed on the inbound side.
+ *
+ * Stanley's `measurableFrom` (t-797) answers it for ONE sample, and the rule that matters is his:
+ * the answer is derived from a SAMPLE, never declared, because "can we measure" and "did we
+ * measure" must not be allowed to disagree. His trap, which this function exists to respect: the
+ * Codex usage path reports `usd: 0` meaning UNKNOWN, not free, so the absence of a cost basis is
+ * `null` and a genuine zero stays `0`.
+ *
+ * WHAT IS MINE TO DECIDE, and I want it visible rather than buried: a machine has several agents,
+ * so several samples, and `measurableFrom` takes one. This ORs FULL measurability across samples —
+ * the machine can account if at least one sample proves it counts BOTH tokens and dollars.
+ *
+ * The two alternatives are both worse, and for opposite reasons:
+ *   - OR-ing the FIELDS separately would let tokens from one agent and dollars from another
+ *     combine into a machine that can price a task. It cannot; no single agent proved it.
+ *   - AND-ing across agents would let one idle or misconfigured agent switch outbound off for the
+ *     whole machine, with nothing on screen explaining why.
+ * A Codex-only machine still reports `usd: false` and still cannot send, which is Stanley's
+ * intended answer and not a limitation to route around.
+ */
+export function machineMeasurable(samples: Iterable<UsageSnapshot | null>): { tokens: boolean; usd: boolean } {
+  for (const sample of samples) {
+    const one = measurableFrom(sample);
+    if (one.tokens && one.usd) return one;
+  }
+  return { tokens: false, usd: false };
 }
 
 /**
