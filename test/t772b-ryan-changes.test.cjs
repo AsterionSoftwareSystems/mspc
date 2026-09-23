@@ -300,6 +300,53 @@ test('t-772 R2/H2 WIRING: startTeamLink refuses before it builds a single transp
   }
 });
 
+/** Refuse every teams.json READ, the way an EIO does once the app is already up. */
+function refuseReads(t) {
+  const realRead = fs.readFileSync;
+  let failing = true;
+  fs.readFileSync = (file, ...rest) => {
+    if (failing && path.basename(String(file)).startsWith('teams.json')) { const e = new Error('EIO: i/o error, read'); e.code = 'EIO'; throw e; }
+    return realRead(file, ...rest);
+  };
+  t.after(() => { fs.readFileSync = realRead; });
+  return () => { failing = false; };
+}
+
+test('t-772 R2 INVARIANT: once the identity is durable, a LATER read failure cannot change what is published', (t) => {
+  // Ryan's approval of R2 rests on this sentence rather than on my wiring regex, which only scans
+  // startTeamLink: the begin/confirm/role IPCs live outside it and still call ensureSelf. They are
+  // safe because the layer exists only after durableSelf() said yes, and from that moment the
+  // cached identity IS the stored one. That is an invariant, so it belongs in the suite and not in
+  // a reviewer's head.
+  const d = dirsFor(t);
+  const link = linkFor(d);
+
+  const durable = link.durableSelf();
+  assert.equal(durable.ok, true, 'the layer would come up');
+  const saved = STORE.readTeamsStore(d.hiveRoot).self.team_id;
+  assert.equal(durable.record.team_id, saved, 'and it publishes what is on disk');
+
+  // The disk goes away AFTER startup — a backup tool holding the file, an EIO, a yanked drive.
+  const heal = refuseReads(t);
+  assert.equal(link.ensureSelf().team_id, saved,
+    'every publication outside startTeamLink (the pairing handshake, the confirm disclosure, the role request) goes through this');
+  assert.equal(link.currentCodename(), link.currentCodename(), 'and the announced name is stable with it');
+  assert.equal(link.durableSelf().ok, true, 'the identity is still the durable one: it was never in doubt, only the file is');
+  assert.equal(link.durableSelf().record.team_id, saved);
+
+  // The contrast that shows WHY the cache is what makes those paths safe: a fresh instance under
+  // the same fault has never seen the stored identity, so it refuses to publish at all.
+  const cold = linkFor(d);
+  const refused = cold.durableSelf();
+  assert.equal(refused.ok, false, 'no cache, no durable identity, no publication');
+  assert.equal(refused.reason, 'store-unreadable');
+  assert.notEqual(refused.record.team_id, saved, 'what it holds is the provisional record, which is exactly why it may not be published');
+
+  heal();
+  assert.equal(link.ensureSelf().team_id, saved, 'and when the file comes back, nothing has moved');
+  assert.equal(linkFor(d).durableSelf().record.team_id, saved, 'including for a new instance');
+});
+
 test('t-772 R1/M3: a rename that did not reach the disk is reported, with the STORED name', (t) => {
   const d = dirsFor(t);
   const link = linkFor(d);
