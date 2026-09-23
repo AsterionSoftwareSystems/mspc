@@ -37,36 +37,15 @@ export interface MeterBaseline {
   drifted?: boolean;
 }
 
-/**
- * Ryan H1 (security) — what this machine ACTUALLY accepted, recorded where a worker cannot edit it.
- *
- * The first version took the card's own `teamTask` marker as proof of acceptance, reasoning that
- * t-776 creates the card only in the accept branch. That reasoning is about the WRITER and ignores
- * every other writer: tasks.json is edited by agents through the ordinary ledger tool, so a
- * fabricated marker on any card makes this machine sign and send a `task_response` for a request
- * it never received. Authority has to come from the main-owned record of what the inbound gate
- * admitted — this file — not from a field anyone on the floor can type.
- *
- * The reserved ceiling is captured here too, because Ryan H4 needs it at settlement time and the
- * envelope that carried it is long gone by then.
- */
-export interface AcceptedRequest {
-  originTeam: string;
-  /** The ceiling the requester reserved, for an unmeasured settlement that must not release it. */
-  ceiling: { tokens: number; usd: number; wall_ms: number } | null;
-  acceptedAt: number;
-}
-
 interface MeterState {
   version: 1;
   baselines: Record<string, MeterBaseline>;
-  accepted: Record<string, AcceptedRequest>;
   responded: string[];
   /** Ryan H2: the response bytes, built ONCE. A retransmission must be the SAME answer. */
   pending: Record<string, unknown>;
 }
 
-const empty = (): MeterState => ({ version: 1, baselines: {}, accepted: {}, responded: [], pending: {} });
+const empty = (): MeterState => ({ version: 1, baselines: {}, responded: [], pending: {} });
 
 /**
  * Baselines and the already-answered set, in one small file.
@@ -111,12 +90,17 @@ export class RemoteTaskMeter {
       // "corrupt" from "empty" and then let "malformed but parseable" quietly rejoin "empty".
       // A file that EXISTS and is not a valid v1 meter is damage, whatever shape the damage took.
       if (!parsed || typeof parsed !== 'object' || parsed.version !== 1
-        || typeof parsed.baselines !== 'object' || parsed.baselines === null) {
+        || typeof parsed.baselines !== 'object' || parsed.baselines === null
+        // R6 (god): `responded` is the field the whole health check exists to protect, and it was
+        // the one being silently coerced — `Array.isArray(x) ? x : []` turned a v1 meter with a
+        // missing or non-array history into a healthy one that had answered nobody. The coercion
+        // was doing exactly what the flag above it forbids, three lines later.
+        || !Array.isArray(parsed.responded)) {
         this.loadedCleanly = false;
         return empty();
       }
-      return { version: 1, baselines: parsed.baselines ?? {}, accepted: parsed.accepted ?? {},
-        responded: Array.isArray(parsed.responded) ? parsed.responded : [], pending: parsed.pending ?? {} };
+      return { version: 1, baselines: parsed.baselines ?? {},
+        responded: parsed.responded, pending: parsed.pending ?? {} };
     } catch { this.loadedCleanly = false; return empty(); } // an unreadable meter loses measurements, never correctness
   }
 

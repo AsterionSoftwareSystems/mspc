@@ -153,3 +153,30 @@ test('t797-meter R2b (control): with a writable disk both report true and take e
   assert.equal(meter.hasResponded('corr-1'), true);
   assert.equal(meter.pending('corr-1'), null, 'the answer landed, so nothing is left to resend');
 });
+
+test('t797-R6: a v1 meter with a MISSING or non-array `responded` is damage, not an empty history', (t) => {
+  // `responded` is the field the whole health check exists to protect, and it was the one being
+  // silently coerced: `Array.isArray(x) ? x : []` turned a v1 meter with a missing or corrupted
+  // history into a healthy one that had answered nobody — which re-answers work already ACKed.
+  // The coercion was doing exactly what the flag three lines above it forbids.
+  for (const contents of [
+    '{"version":1,"baselines":{}}',                       // responded absent
+    '{"version":1,"baselines":{},"responded":null}',      // present and useless
+    '{"version":1,"baselines":{},"responded":"corr-1"}',  // a string that looks plausible
+    '{"version":1,"baselines":{},"responded":{}}'
+  ]) {
+    const dir = tmp(t);
+    fs.writeFileSync(remoteTaskMeterPath(dir), contents);
+    const meter = new RemoteTaskMeter(remoteTaskMeterPath(dir));
+    assert.equal(meter.healthy(), false, `${contents} carries no usable answered-history`);
+    assert.equal(meter.hasResponded('corr-1'), false, 'and it never claims work was answered');
+  }
+});
+
+test('t797-R6 (control): a v1 meter with a real `responded` array loads healthy', (t) => {
+  const dir = tmp(t);
+  fs.writeFileSync(remoteTaskMeterPath(dir), '{"version":1,"baselines":{},"responded":["corr-1"],"pending":{}}');
+  const meter = new RemoteTaskMeter(remoteTaskMeterPath(dir));
+  assert.equal(meter.healthy(), true);
+  assert.equal(meter.hasResponded('corr-1'), true, 'and the history it does hold is honoured');
+});
