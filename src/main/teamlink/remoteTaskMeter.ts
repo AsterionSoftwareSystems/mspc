@@ -97,10 +97,24 @@ export class RemoteTaskMeter {
 
   private load(): MeterState {
     try {
+      // A file that does not exist yet is a genuine empty history, not damage.
       if (!existsSync(this.file)) return empty();
       const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as MeterState;
-      if (!parsed || parsed.version !== 1 || typeof parsed.baselines !== 'object') return empty();
-      if (!parsed || parsed.version !== 1) { this.loadedCleanly = false; return empty(); }
+
+      // R4S-1 (Jim). My health flag was DEAD CODE: the pre-existing early return for a malformed
+      // shape sat ABOVE it and returned empty() without ever setting it. So only a JSON.parse
+      // THROW marked the history as unreadable, and `{}`, `{"version":2}`, `null`, or a partial
+      // write that happens to close its braces all loaded as "healthy, and we have answered
+      // nobody" — which re-answers work already ACKed.
+      //
+      // That is the same mistake one level in from the one this flag exists to fix: I separated
+      // "corrupt" from "empty" and then let "malformed but parseable" quietly rejoin "empty".
+      // A file that EXISTS and is not a valid v1 meter is damage, whatever shape the damage took.
+      if (!parsed || typeof parsed !== 'object' || parsed.version !== 1
+        || typeof parsed.baselines !== 'object' || parsed.baselines === null) {
+        this.loadedCleanly = false;
+        return empty();
+      }
       return { version: 1, baselines: parsed.baselines ?? {}, accepted: parsed.accepted ?? {},
         responded: Array.isArray(parsed.responded) ? parsed.responded : [], pending: parsed.pending ?? {} };
     } catch { this.loadedCleanly = false; return empty(); } // an unreadable meter loses measurements, never correctness
@@ -144,17 +158,7 @@ export class RemoteTaskMeter {
     return this.state.baselines[correlationId] ?? null;
   }
 
-  /** Ryan H1: the inbound gate admitted this request. Written by main, never by the floor. */
-  noteAccepted(correlationId: string, record: AcceptedRequest): void {
-    if (this.state.accepted[correlationId]) return; // first acceptance is the authority
-    this.state.accepted[correlationId] = record;
-    this.save();
-  }
 
-  /** The record of acceptance, or null. Null means: we have no evidence we were ever asked. */
-  accepted(correlationId: string): AcceptedRequest | null {
-    return this.state.accepted[correlationId] ?? null;
-  }
 
   /** Ryan H2: remember the exact answer, so a retransmission is the SAME answer and not a second,
    *  differently-measured one. */

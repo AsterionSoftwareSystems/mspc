@@ -62,7 +62,7 @@ import { ArtifactTransferStore } from './teamlink/transfer';
 import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit } from './teamlink/baseVerify';
-import { buildRemoteTaskCard, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
+import { buildRemoteTaskCard, remoteTaskCardId, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
 import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
 import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse } from './teamlink/remoteTaskResponse';
 import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter';
@@ -7203,6 +7203,20 @@ async function pollRemoteTaskResponsesOnce(
   for (const task of tasks) {
     const origin = task.teamTask;
     if (!origin?.correlationId) continue; // not a remote card — nobody else's business
+
+    // R4S-2 (Jim): the card still chose WHICH correlation it answered. The acceptance record is
+    // looked up by the card's own marker, so ANY local card carrying team Y's marker — set to
+    // done — hijacked Y's report. Closing "the card may not say we accepted something" and "the
+    // card may not say whose work it was" still left "the card may not pick which work it IS".
+    //
+    // The card id is derived from the correlation at creation, so it is the one part of the card
+    // that cannot be re-pointed without becoming a different card.
+    if (task.id !== remoteTaskCardId(origin.correlationId)) {
+      hive.appendLog({ kind: 'team-task-answer-refused', team_id: origin.originTeam,
+        correlation_id: origin.correlationId, card_id: task.id,
+        reason: 'this card is not the card that correlation created' });
+      continue;
+    }
 
     // Pass 1: work has started. The earliest moment we can name an agent AND say this card is
     // being worked, which is what makes the later delta about this card rather than the wait.

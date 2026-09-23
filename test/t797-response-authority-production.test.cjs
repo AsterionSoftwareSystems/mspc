@@ -53,12 +53,13 @@ function productionPoller(w) {
   const names = ['hive', 'readConfig', 'usageProvider', 'usageTokens', 'taskResponseAllowed',
     'buildRemoteTaskResponse', 'settlementSpend', 'spendBetween', 'unsignedTaskResponse',
     'signTeamEnvelope', 'loadOrCreateTeamKey', 'app', 'requestEnvelope', 'teamLinkAbort',
-    'teamLink', 'teamEnvelopeFeatures', 'randomTeamMessageId', 'teamAccepted'];
+    'teamLink', 'teamEnvelopeFeatures', 'randomTeamMessageId', 'teamAccepted', 'remoteTaskCardId'];
   const make = new Function(...names, `return ${js};`);
   return make(w.hive, w.readConfig, w.usageProvider, usageTokens, R.taskResponseAllowed,
     R.buildRemoteTaskResponse, R.settlementSpend, R.spendBetween, R.unsignedTaskResponse,
     (u) => ({ ...u, sig: 'signed' }), () => ({ privateKeyPem: 'k' }), { getPath: () => '/tmp' },
-    w.requestEnvelope, { signal: undefined }, w.link, new Set(['envelope-v1']), () => 'm-1', w.accepted);
+    w.requestEnvelope, { signal: undefined }, w.link, new Set(['envelope-v1']), () => 'm-1', w.accepted,
+    require('./load-ts.cjs')('src/main/teamlink/remoteTaskCard.ts').remoteTaskCardId);
 }
 
 const CORR = 'corr-1', ORIGIN = 'team-alpha';
@@ -374,4 +375,81 @@ test('t797-R4 (c): the MATERIALIZED guard, through the real inbound + poll path'
   w.accepted.markMaterialized(CORR);
   await productionPoller(w)(w.link, w.meter, w.delivery);
   assert.equal(w.sent.length, 1);
+});
+
+/* ═══════════ R4S (Jim): damage that parses, and a card picking its own work ═══════════ */
+
+test('t797-R4S-1: a meter that PARSES but is not a v1 meter is damage, not an empty history', (t) => {
+  // My health flag was dead code: the pre-existing early return for a malformed shape sat above
+  // it and returned empty() without ever setting it. So only a JSON.parse THROW counted as
+  // unreadable, and these all loaded as "healthy, and we have answered nobody".
+  //
+  // It is the same mistake one level in from the one the flag exists to fix: I separated "corrupt"
+  // from "empty" and then let "malformed but parseable" quietly rejoin "empty".
+  for (const contents of ['{}', '{"version":2}', 'null', '[]', '{"version":1}', '{"version":1,"baselines":null}']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't797-shape-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    fs.writeFileSync(remoteTaskMeterPath(dir), contents);
+    assert.equal(new RemoteTaskMeter(remoteTaskMeterPath(dir)).healthy(), false,
+      `${contents} is a file that exists and is not a v1 meter — that is damage`);
+  }
+});
+
+test('t797-R4S-1: a VALID meter is healthy, and a missing one is a genuine empty history', (t) => {
+  // The control on both sides: treat everything as damage and a fresh install could never answer.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't797-valid-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.equal(new RemoteTaskMeter(remoteTaskMeterPath(dir)).healthy(), true, 'missing file');
+
+  const meter = new RemoteTaskMeter(remoteTaskMeterPath(dir));
+  meter.rememberPending('c-1', { message_id: 'm-1' });
+  assert.equal(new RemoteTaskMeter(remoteTaskMeterPath(dir)).healthy(), true, 'a meter it wrote itself');
+});
+
+test('t797-R4S-1: a damaged history holds the poller, through production', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't797-hold-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(remoteTaskMeterPath(dir), '{"version":2}'); // parses fine, is not our meter
+  const meter = new RemoteTaskMeter(remoteTaskMeterPath(dir));
+
+  const w = world(t);
+  accept(w);
+  await productionPoller(w)(w.link, meter, w.delivery);
+  assert.equal(w.sent.length, 0, 'nothing goes out until the history can be read again');
+});
+
+test('t797-R4S-2: THE CASE — another card carrying Y’s marker cannot hijack Y’s report', async (t) => {
+  // The acceptance record is looked up by the card's own marker, so ANY local card carrying team
+  // Y's marker — set to done — reported on Y's work. Closing "the card may not say we accepted
+  // something" and "the card may not say whose work it was" still left "the card may not pick
+  // which work it IS".
+  // The id is shaped like a real remote card — `remote-<something-else>` — because that is what an
+  // agent trying this would actually write. A mutant weakening the check to a `remote-` prefix
+  // survived my first version of this test, which used an obviously-local id: I had tested that a
+  // careless card is refused, not that a plausible one is.
+  const hijack = remoteCard({ id: 'remote-some-other-correlation', title: 'some unrelated local work',
+    result: 'whatever this agent decided to write' });
+  const w = world(t, { tasks: [hijack] });
+  accept(w);
+
+  await productionPoller(w)(w.link, w.meter, w.delivery);
+  assert.equal(w.sent.length, 0, 'the card id is the one part that cannot be re-pointed');
+});
+
+test('t797-R4S-2 (control): the card the correlation actually created IS answered', async (t) => {
+  const w = world(t); // remoteCard() has id remote-<CORR> by construction
+  accept(w);
+  await productionPoller(w)(w.link, w.meter, w.delivery);
+  assert.equal(w.sent.length, 1);
+  assert.equal(w.sent[0].correlation_id, CORR);
+});
+
+test('t797-R4S-2: the hijack is refused even when the real card is done beside it', async (t) => {
+  // The nastier shape: the genuine card exists and is finished, and a second card carries the same
+  // marker. Exactly one answer must go out, and it must be the real card's.
+  const w = world(t, { tasks: [remoteCard({ id: 'remote-some-other-correlation', result: 'hijacked text' }), remoteCard()] });
+  accept(w);
+  await productionPoller(w)(w.link, w.meter, w.delivery);
+  assert.equal(w.sent.length, 1);
+  assert.equal(w.sent[0].payload.summary, 'done it', 'the real card’s result, not the impostor’s');
 });
