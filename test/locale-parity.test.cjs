@@ -292,6 +292,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2616 → 2618 (t-696, trash ruling): settings.codexAccounts.removeConfirm (the
   // confirm click says TRASH) and mainUi.codexAccountUnsafePath (the symlink /
   // not-a-direct-child refusal), +1 each, both in sections that already exist.
+  // 2739 → 2740 (t-787): webhooksSection.secretStored — once main stopped handing stored
+  // webhook secrets to the renderer, both surfaces showed an empty box with a live Copy
+  // button, which reads as "this endpoint has no secret". One key, in an existing section.
+
   // 2618 → 2619 (t-708, Nicolás's sidebar markup): fullscreenTerminal.navMemoryGraph, the
   // name of the ONE surviving MEMORY rail item now that it opens both views (+1, in a
   // section that already exists — the rail's other labels live right beside it).
@@ -380,7 +384,7 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // operator can see is ON and the seam still refused, because the workflow cap ($5 by default) is
   // below the ceiling they approved. That fell out as `unknown` — "the reason is not known here" —
   // which sends someone to re-check settings that were never the problem. +1.
-  assert.equal(EN_KEYS.length, 2739, 'the key count is pinned so a silent gain or loss is visible');
+  assert.equal(EN_KEYS.length, 2740, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

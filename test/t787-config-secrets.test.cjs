@@ -28,7 +28,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
-const { redactConfig, findSecretLeak, REDACTED_CONFIG_KEYS } = loadTs('src/shared/redactConfig.ts');
+const { redactConfig, redactWebhookTriggers, findSecretLeak, REDACTED_CONFIG_KEYS } = loadTs('src/shared/redactConfig.ts');
 
 const SIGNING = 'SIGNING-SECRET-b7f3';
 const BOT = 'xoxb-BOT-TOKEN-91ac';
@@ -393,6 +393,62 @@ test('t-787 R2: a blank Groq field KEEPS the stored key — and the toggle is wh
     'presence must not be recomputed from the (empty) input');
   assert.match(modal, /const nowHasKey = hasStoredGroqKey \|\| !!groqKey\.trim\(\);/);
   assert.doesNotMatch(modal, /useState\(config\.groqApiKey/, 'the input must not be seeded from the key');
+});
+
+/* ─────────────── the webhook family: three doors, one answer ─────────────── */
+
+test('t-787 R2c: every webhook door answers with hasSecret, never the secret', () => {
+  // R1 redacted `webhooks:list` and left its two siblings alone. `webhooks:save` returns the
+  // sanitised list — and sanitizeWebhookTrigger FILLS IN the stored secret for every field the
+  // renderer did not send — so renaming an endpoint handed back every endpoint's secret.
+  // `webhooks:delete` answers with `readTriggers()`, raw. Same shape as config:get versus
+  // config:update, one file over, which is why all three now answer through one function.
+  assert.match(SOURCE, /ipcMain\.handle\('webhooks:list',[\s\S]{0,80}?redactConfig\(readConfig\(\)\)\.webhookTriggers/);
+  assert.match(SOURCE, /\n  return redactWebhookTriggers\(list\);\n\}\);/,
+    'webhooks:save must not hand back the secrets it just filled in from disk');
+  assert.match(SOURCE, /return \{ \.\.\.reply, list: redactWebhookTriggers\(reply\.list\) \};/,
+    'webhooks:delete answers with the list main believes in — redacted');
+  assert.doesNotMatch(SOURCE, /reconcileWebhookServer\(\);\n  return list;\n\}\);/,
+    'the raw spelling must not come back');
+});
+
+test('t-787 R2c: redactWebhookTriggers drops the secret and keeps everything else', () => {
+  const view = redactWebhookTriggers([
+    { id: 'alpha', name: 'Alpha', secret: HOOK_1, enabled: true, mode: 'strict', schema: 'generic', createdAt: 7 },
+    { id: 'beta', name: 'Beta', secret: '', enabled: false, mode: 'allow-all', schema: 'generic', createdAt: 8 }
+  ]);
+  assert.equal(findSecretLeak(view, ALL_SECRETS), null);
+  assert.equal('secret' in view[0], false, 'omitted, not blanked — main merges by id, not by key');
+  assert.deepEqual(view.map((w) => w.hasSecret), [true, false]);
+  assert.deepEqual(view.map((w) => w.id), ['alpha', 'beta']);
+  assert.equal(view[0].mode, 'strict');
+  assert.equal(view[1].createdAt, 8, 'the non-secret fields are what the UI renders');
+});
+
+test('t-787 R2c: neither webhook surface reads a secret off a row any more', () => {
+  // The redaction creates this hazard: an input bound to an absent value, next to a live Copy
+  // button, reads as "this endpoint has no secret" — a different and alarming fact. Both
+  // surfaces now show a secret only when THIS session minted it, and say so otherwise.
+  for (const file of ['src/renderer/src/components/triggers/WebhooksSection.tsx',
+                      'src/renderer/src/components/SettingsModal.tsx']) {
+    const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    assert.doesNotMatch(text, /value=\{(hook|w)\.secret\}/, `${file} still binds an input to a stored secret`);
+    assert.doesNotMatch(text, /copyToClipboard\((hook|w)\.secret\)|copy\('secret', hook\.secret\)/,
+      `${file} still offers to copy a value it does not have`);
+    assert.match(text, /secretStored/, `${file} must say the secret is stored and not shown`);
+    assert.match(text, /rememberMintedSecret|mintedWebhookSecrets|mintedSecrets/,
+      `${file} must show a freshly minted secret from the session store`);
+  }
+
+  // A POSITIVE pin, because the two `doesNotMatch` lines above only forbid the spellings I
+  // happened to think of: a mutant that reached for the stored secret through a cast slipped
+  // straight past them. This says what the field MAY show — the minted value, nothing else —
+  // so any other expression in that slot fails, however it is spelled.
+  const section = fs.readFileSync(
+    path.join(__dirname, '..', 'src/renderer/src/components/triggers/WebhooksSection.tsx'), 'utf8');
+  assert.match(section, /\{minted \? \(/, 'the row shows a secret ONLY when this session minted one');
+  assert.match(section, /<SecretField\n\s+value=\{minted\}/, 'and shows exactly that value');
+  assert.match(section, /onCopy=\{\(\) => copy\('secret', minted\)\}/, 'and copies exactly that value');
 });
 
 test('t-787: the renderer-side mirrors no longer CLAIM to hold the secrets', () => {

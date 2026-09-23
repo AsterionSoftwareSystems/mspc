@@ -11,7 +11,8 @@ import {
   TRIGGER_MODES,
   type OrgTriggerConfig,
   type TriggerMode,
-  type WebhookTrigger
+  type WebhookTriggerDraft,
+  type WebhookTriggerView
 } from '@shared/triggers';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -60,9 +61,9 @@ export interface SettingsModalProps {
  * covers the window in which a method is still missing at runtime.
  */
 interface TriggersApi {
-  listWebhooks: () => Promise<WebhookTrigger[]>;
-  saveWebhooks: (list: WebhookTrigger[]) => Promise<{ ok: boolean; error?: string }>;
-  deleteWebhook: (id: string) => Promise<{ ok: boolean; list?: WebhookTrigger[]; error?: string }>;
+  listWebhooks: () => Promise<WebhookTriggerView[]>;
+  saveWebhooks: (list: WebhookTriggerDraft[]) => Promise<{ ok: boolean; error?: string }>;
+  deleteWebhook: (id: string) => Promise<{ ok: boolean; list?: WebhookTriggerView[]; error?: string }>;
   generateWebhookSecret: () => Promise<{ ok: boolean; secret?: string }>;
   webhooksStatus: () => Promise<{ running: boolean; url?: string }>;
   getOrgTrigger: () => Promise<OrgTriggerConfig>;
@@ -423,6 +424,9 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   // is exactly the drift this feature exists to prevent.
   const webhookTriggers = useStore((s) => s.webhookTriggers);
   const setWebhookTriggersStore = useStore((s) => s.setWebhookTriggers);
+  // t-787: the secrets this session minted, the only ones this process may hold.
+  const mintedSecrets = useStore((s) => s.mintedWebhookSecrets);
+  const rememberMintedSecret = useStore((s) => s.rememberMintedSecret);
   /** Public base URL of the shared tunnel; each webhook's endpoint is `<base>/<id>`. */
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookRunning, setWebhookRunning] = useState(false);
@@ -709,7 +713,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   /** The one write path. Updates the shared mirror FIRST so the Triggers tab
    *  repaints immediately, then persists. Pass `persist: false` for keystroke
    *  edits (a rename) — the blur commits them. */
-  const applyWebhooks = async (list: WebhookTrigger[], persist = true) => {
+  const applyWebhooks = async (list: WebhookTriggerDraft[], persist = true) => {
     setWebhookTriggersStore(list);
     if (!persist) return;
     setWebhookBusy(true); setWebhookNote('');
@@ -724,7 +728,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   };
 
   /** Replace one entry by id (the shape every per-row control uses). */
-  const patchWebhook = (id: string, patch: Partial<WebhookTrigger>, persist = true) =>
+  const patchWebhook = (id: string, patch: Partial<WebhookTriggerDraft>, persist = true) =>
     applyWebhooks(webhookTriggers.map((w) => (w.id === id ? { ...w, ...patch } : w)), persist);
 
   /** New endpoint: main mints the secret (256-bit), and it ships DISABLED —
@@ -739,16 +743,20 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       setWebhookNote(e instanceof Error ? e.message : String(e));
     } finally { setWebhookBusy(false); }
     if (!secret) { setWebhookNote(t('settingsNotes.couldNotGenerateSecret')); return; }
-    const entry: WebhookTrigger = {
+    const entry: WebhookTriggerDraft = {
       id: newWebhookId(),
       name: `Webhook ${webhookTriggers.length + 1}`,
       secret,
+      hasSecret: true,
       enabled: false,
       mode: DEFAULT_TRIGGER_MODE,
       schema: DEFAULT_WEBHOOK_SCHEMA,
       createdAt: Date.now()
     };
     setShownSecrets((s) => ({ ...s, [entry.id]: true })); // show it once, to copy
+    // t-787: and remember it, because main's answer is redacted — the list this screen
+    // adopts a moment from now carries `hasSecret`, not the value.
+    rememberMintedSecret(entry.id, secret);
     await applyWebhooks([...webhookTriggers, entry]);
   };
 
@@ -765,6 +773,9 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     } finally { setWebhookBusy(false); }
     if (!secret) { setWebhookNote(t('settingsNotes.couldNotGenerateSecret')); return; }
     setShownSecrets((s) => ({ ...s, [id]: true }));
+    // t-787: remember it before the save, because main's answer comes back redacted and the
+    // list this screen adopts will not carry it. This is the one showing the operator gets.
+    rememberMintedSecret(id, secret);
     await patchWebhook(id, { secret });
     setWebhookNote(t('settingsNotes.newSecret'));
   };
@@ -775,7 +786,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   const removeWebhook = async (id: string) => {
     setPendingDelete(null);
     setWebhookBusy(true); setWebhookNote('');
-    let reply: { ok: boolean; list?: WebhookTrigger[]; error?: string } | null = null;
+    let reply: { ok: boolean; list?: WebhookTriggerView[]; error?: string } | null = null;
     try {
       reply = await triggersApi().deleteWebhook(id);
     } catch (e) {
@@ -2040,7 +2051,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                     <input
                                       type={shown ? 'text' : 'password'}
                                       readOnly
-                                      value={w.secret}
+                                      value={mintedSecrets[w.id] ?? ''}
                                       onFocus={(e) => e.currentTarget.select()}
                                       className="cth-input"
                                       style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
@@ -2055,7 +2066,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                     <PixelButton
                                       variant="secondary"
                                       size="sm"
-                                      onClick={() => { void window.cth.copyToClipboard(w.secret); }}
+                                      onClick={() => { void window.cth.copyToClipboard(mintedSecrets[w.id] ?? ''); }}
+                                      disabled={!mintedSecrets[w.id]}
                                     >
                                       {t('common.copy')}
                                     </PixelButton>
@@ -2068,6 +2080,14 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                       {t('settings.connections.rotate')}
                                     </PixelButton>
                                   </div>
+                                  {/* t-787: main answers with `hasSecret`, never the value, so
+                                      the box above is empty unless this session minted the
+                                      secret. Say that, or an empty field reads as "no secret". */}
+                                  {!mintedSecrets[w.id] && (
+                                    <div data-webhook-secret-stored style={{ fontSize: 11, color: 'var(--cth-ink-500)', paddingLeft: 62 }}>
+                                      {t('webhooksSection.secretStored')}
+                                    </div>
+                                  )}
 
                                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                                     <span style={{ ...slackLabelStyle, width: 56, flexShrink: 0 }}>{t('settings.connections.mode')}</span>

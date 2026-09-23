@@ -46,7 +46,10 @@ const CTX = { compact: { enabled: true, everyMs: 2400000, minContextPct: 35, min
   clear: { enabled: false, everyMs: 7200000, minContextPct: 90, minContextPctLargeWindow: 80, message: '' } };
 const HOOKS = [{ id: 'wh1', name: 'CI', secret: 's', enabled: true, mode: 'strict', schema: '{}', createdAt: 0 }];
 const ORG = { enabled: false, apiKey: '', mode: 'strict' };
-const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }, { id: 'pam', name: 'Pam' }], webhookTriggers: HOOKS, orgTrigger: ORG, setWebhookTriggers() {}, setOrgTrigger() {} };
+const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }, { id: 'pam', name: 'Pam' }], webhookTriggers: HOOKS, orgTrigger: ORG, setWebhookTriggers() {}, setOrgTrigger() {},
+  // t-787: the webhook editor reads a just-minted secret from the store (main never
+  // hands a stored one back), so every store stub that renders it carries the map.
+  mintedWebhookSecrets: {}, rememberMintedSecret() {} };
 const useStore = (sel) => (typeof sel === 'function' ? sel(STATE) : STATE);
 useStore.getState = () => STATE;
 let saved = [];
@@ -111,7 +114,12 @@ const OFFICE_OPEN_SHA256 = {
   SchedulesSection: 'c12c37e524054f2476800830bb5744d9a931fbe83d8790d29c464e040562709d',
   ContextSection: '048e34edaba1e4c29ad37a757e2961a7839deb918a197ae5a97dbbd8dc3f79b2',
   // t-590 S8: re-pinned — the mode picker renders t(labelKey)/t(blurbKey), which the stub echoes as the key.
-  WebhooksSection: '99ae7d955f96fec8b40e57b68f2dd1b530a0a9e99ec48300f2e7f45dd1b21433'
+  // t-787 R2c: re-pinned again, and this one is a DELIBERATE markup change, not drift. Main no
+  // longer hands a stored webhook secret to the renderer, so an opened row with no
+  // just-minted secret shows `webhooksSection.secretStored` where it used to show an input
+  // bound to `hook.secret` plus reveal/copy buttons. The old hash described a row that
+  // displayed a value this process can no longer have.
+  WebhooksSection: 'b1eb300a89332801d119207a80045599b823f558b6c858bce7555552faf008ea'
 };
 
 test('Office rows are unchanged OPEN too: the editors moved out of them render exactly as before', async () => {

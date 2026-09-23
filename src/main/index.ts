@@ -74,7 +74,7 @@ import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
 import { usageTokens } from '../shared/usageTokens';
-import { redactConfig, type RedactedHarnessConfig } from '../shared/redactConfig';
+import { redactConfig, redactWebhookTriggers, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
@@ -6453,18 +6453,28 @@ ipcMain.handle('webhooks:save', (_evt, arg: unknown) => {
   }
   writeConfig({ webhookTriggers: list });
   reconcileWebhookServer();
-  return list;
+  // t-787 R2c: `list` carries the secrets sanitizeWebhookTrigger just filled in from disk for
+  // every field the renderer did not send — so returning it raw handed back every endpoint's
+  // secret on any save, including a rename or a trust-mode change.
+  return redactWebhookTriggers(list);
 });
 // t-771: revoking is a security action, so the answer says whether the endpoint
 // really stopped answering. The decision lives in webhookRevoke.ts, where a write
 // that throws can be driven in a test; here we only supply the three effects.
 // Revoking one endpoint must not disturb the others: the live server is
 // re-pointed, not restarted, so every remaining caller's URL keeps working.
-ipcMain.handle('webhooks:delete', (_evt, arg: unknown) => revokeWebhook({
-  readTriggers: () => readConfig().webhookTriggers ?? [],
-  writeTriggers: (list) => { writeConfig({ webhookTriggers: list }); },
-  reconcile: reconcileWebhookServer
-}, arg));
+ipcMain.handle('webhooks:delete', (_evt, arg: unknown) => {
+  const reply = revokeWebhook({
+    readTriggers: () => readConfig().webhookTriggers ?? [],
+    writeTriggers: (list) => { writeConfig({ webhookTriggers: list }); },
+    reconcile: reconcileWebhookServer
+  }, arg);
+  // t-787 R2c: the reply carries the list main believes in — on BOTH outcomes, including the
+  // refusal — and the UI adopts it wholesale. Redacted here rather than inside revokeWebhook so
+  // that file keeps deciding one thing (did the endpoint really stop answering) and the boundary
+  // keeps deciding the other (what may cross it).
+  return { ...reply, list: redactWebhookTriggers(reply.list) };
+});
 /** Mint a strong (256-bit) secret for the operator to paste into their caller.
  *  Not persisted here — it belongs to whichever endpoint the UI saves it onto. */
 ipcMain.handle('webhooks:generateSecret', () => randomBytes(32).toString('hex'));

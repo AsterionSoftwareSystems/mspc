@@ -15,7 +15,7 @@ import { tokenizeCommand as tokenize } from '@shared/commandLine';
 import type {
   ContextTriggerConfig,
   OrgTriggerConfig,
-  WebhookTrigger
+  WebhookTriggerView
 } from '@shared/triggers';
 import { isNewer } from '@shared/updateState';
 import modelCatalog from '@shared/modelCatalog.json';
@@ -202,7 +202,8 @@ export interface HarnessConfig {
    *  (mirrors src/main/config.ts). */
   contextTrigger?: ContextTriggerConfig;
   /** Inbound HTTP endpoints, one per caller — replaces the legacy trio above. */
-  webhookTriggers?: WebhookTrigger[];
+  /** t-787: the REDACTED view - main answers every webhook door with `hasSecret`. */
+  webhookTriggers?: WebhookTriggerView[];
   /** Peer messaging between teammates' clone nodes (persistence + UI only). */
   orgTrigger?: OrgTriggerConfig;
   /** One-time guard for the main-process triggers migration; read-only here. */

@@ -5,7 +5,8 @@ import {
   type ContextRule,
   type ContextTriggerConfig,
   type OrgTriggerConfig,
-  type WebhookTrigger
+  type WebhookTriggerDraft,
+  type WebhookTriggerView
 } from '@shared/triggers';
 import type { WebhookRevokeReply } from './revokeFlow';
 
@@ -97,7 +98,7 @@ export async function setContextTrigger(
 
 /** `null` on failure, never `[]` — a caller would adopt an empty list and wipe
  *  a perfectly good store mirror over one dropped IPC. */
-export async function listWebhooks(): Promise<WebhookTrigger[] | null> {
+export async function listWebhooks(): Promise<WebhookTriggerView[] | null> {
   try {
     return (await window.cth.listWebhooks()) ?? null;
   } catch {
@@ -110,7 +111,7 @@ export async function listWebhooks(): Promise<WebhookTrigger[] | null> {
  * sends (trims names, refuses an id that is not URL-safe, forces `enabled: false`
  * on a secretless endpoint), so the saved truth can differ from what was sent.
  */
-export async function saveWebhooks(list: WebhookTrigger[]): Promise<WebhookTrigger[] | null> {
+export async function saveWebhooks(list: WebhookTriggerDraft[]): Promise<WebhookTriggerView[] | null> {
   try {
     return (await window.cth.saveWebhooks(list)) ?? null;
   } catch {
@@ -167,11 +168,12 @@ export async function generateWebhookSecret(): Promise<string> {
  *    in — an endpoint that went live the instant it was created would be open
  *    before anyone had been told the address.
  */
-export function newWebhook(secret: string, index: number): WebhookTrigger {
+export function newWebhook(secret: string, index: number): WebhookTriggerDraft {
   return {
     id: `wh-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     name: index === 0 ? 'inbound' : `inbound ${index + 1}`,
     secret,
+    hasSecret: true,
     enabled: false,
     mode: DEFAULT_TRIGGER_MODE,
     schema: DEFAULT_WEBHOOK_SCHEMA,

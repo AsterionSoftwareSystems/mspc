@@ -1303,6 +1303,7 @@
     "serverNotListening": "webhook 服务器未在监听，所以还没有可提供的地址。",
     "secret": "密钥",
     "secretHint": "调用方在 x-md-webhook-secret 请求头中回显此值。",
+    "secretStored": "已保存，且仅在生成时显示一次。无法再次读取；如需更换请生成新的。",
     "trust": "信任",
     "bodySchema": "请求体 Schema",
     "editSchema": "编辑 schema",

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from '../PixelButton';
 import { useStore } from '@/store/store';
-import { TRIGGER_MODES, type TriggerMode, type WebhookTrigger } from '@shared/triggers';
+import { TRIGGER_MODES, type TriggerMode, type WebhookTriggerDraft, type WebhookTriggerView } from '@shared/triggers';
 import { revokeOutcome } from './revokeFlow';
 import {
   deleteWebhook, generateWebhookSecret, listWebhooks, newWebhook, saveWebhooks,
@@ -72,12 +72,12 @@ export function useWebhooks() {
   /** Update the shared mirror; optionally write it through. Main sanitises what
    *  it stores (it will not enable a secretless endpoint), so we adopt its
    *  answer when it comes back rather than assuming ours was accepted. */
-  const apply = (next: WebhookTrigger[], persist = true) => {
+  const apply = (next: WebhookTriggerDraft[], persist = true) => {
     setHooks(next);
     if (!persist) return;
     void saveWebhooks(next).then((canonical) => { if (canonical) setHooks(canonical); });
   };
-  const patch = (id: string, fields: Partial<WebhookTrigger>, persist = true) =>
+  const patch = (id: string, fields: Partial<WebhookTriggerView>, persist = true) =>
     apply(hooks.map((w) => (w.id === id ? { ...w, ...fields } : w)), persist);
 
   /** t-771: no optimistic removal. The row leaves only once main confirms the
@@ -95,8 +95,12 @@ export function useWebhooks() {
   const add = async () => {
     setMinting(true);
     try {
-      const secret = await generateWebhookSecret();
-      apply([...hooks, newWebhook(secret, hooks.length)]);
+      const fresh = newWebhook(secret0(await generateWebhookSecret()), hooks.length);
+      // t-787: main answers with `hasSecret`, never the secret, so the ONE moment this
+      // secret can be shown is now. Kept in the store rather than in this component so
+      // the other surface (Settings -> Connections) shows the same fresh endpoint.
+      useStore.getState().rememberMintedSecret(fresh.id, fresh.secret ?? '');
+      apply([...hooks, fresh]);
     } finally {
       setMinting(false);
     }
@@ -106,6 +110,10 @@ export function useWebhooks() {
 
   return { hooks, status, minting, patch, remove, add, urlFor, revokeNote };
 }
+
+/** A mint that failed comes back empty; `newWebhook` still wants a string, and main refuses to
+ *  enable a secretless endpoint, so an empty one is visible and harmless rather than silent. */
+const secret0 = (s: string): string => (typeof s === 'string' ? s : '');
 
 /** "add webhook" and its hint (t-546: shared with the Pro Automations screen). */
 export function AddWebhookButton({ minting, onAdd }: { minting: boolean; onAdd: () => void }) {
@@ -159,10 +167,10 @@ export function WebhooksSection({ onSummary }: { onSummary?: (s: string) => void
 /* ─────────────────────────────── one endpoint ────────────────────────────── */
 
 export function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
-  hook: WebhookTrigger;
+  hook: WebhookTriggerView;
   url: string;
   serverRunning: boolean;
-  onPatch: (fields: Partial<WebhookTrigger>, persist?: boolean) => void;
+  onPatch: (fields: Partial<WebhookTriggerView>, persist?: boolean) => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -179,12 +187,12 @@ export function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
 /** An endpoint's header line: name, "mode · reachability", and its on/off. t-546:
  *  shared with the Pro Automations list. */
 export function WebhookRowHeader({ hook, url, serverRunning, open, onToggleOpen, onPatch }: {
-  hook: WebhookTrigger;
+  hook: WebhookTriggerView;
   url: string;
   serverRunning: boolean;
   open: boolean;
   onToggleOpen: () => void;
-  onPatch: (fields: Partial<WebhookTrigger>, persist?: boolean) => void;
+  onPatch: (fields: Partial<WebhookTriggerView>, persist?: boolean) => void;
 }) {
   const { t } = useTranslation();
   const modeMeta = TRIGGER_MODES.find((m) => m.value === hook.mode);
@@ -203,13 +211,14 @@ export function WebhookRowHeader({ hook, url, serverRunning, open, onToggleOpen,
 /** An endpoint's editor: name, its URL, its secret, trust, the body schema, delete
  *  (confirmed). t-546: moved out of WebhookRow as it was, for the Pro detail panel. */
 export function WebhookEditor({ hook, url, serverRunning, onPatch, onDelete }: {
-  hook: WebhookTrigger;
+  hook: WebhookTriggerView;
   url: string;
   serverRunning: boolean;
-  onPatch: (fields: Partial<WebhookTrigger>, persist?: boolean) => void;
+  onPatch: (fields: Partial<WebhookTriggerView>, persist?: boolean) => void;
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
+  const minted = useStore((s) => s.mintedWebhookSecrets[hook.id]);
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState<'url' | 'secret' | null>(null);
   const [schemaOpen, setSchemaOpen] = useState(false);
@@ -288,14 +297,24 @@ export function WebhookEditor({ hook, url, serverRunning, onPatch, onDelete }: {
         </Field>
 
         <Field label={t('webhooksSection.secret')}>
-          <SecretField
-            value={hook.secret}
-            revealed={revealed}
-            onReveal={() => setRevealed((r) => !r)}
-            onCopy={() => copy('secret', hook.secret)}
-            copied={copied === 'secret'}
-          />
-          <Hint>{t('webhooksSection.secretHint')}</Hint>
+          {/* t-787: the stored secret never crosses to this process, so the only one that can
+              be shown is one minted in this session. An input bound to an absent value plus a
+              live Copy button was worse than saying nothing: it reads as "this endpoint has no
+              secret", which is a different and alarming fact. */}
+          {minted ? (
+            <>
+              <SecretField
+                value={minted}
+                revealed={revealed}
+                onReveal={() => setRevealed((r) => !r)}
+                onCopy={() => copy('secret', minted)}
+                copied={copied === 'secret'}
+              />
+              <Hint>{t('webhooksSection.secretHint')}</Hint>
+            </>
+          ) : (
+            <Hint>{t('webhooksSection.secretStored')}</Hint>
+          )}
         </Field>
 
         <Field label={t('webhooksSection.trust')}>

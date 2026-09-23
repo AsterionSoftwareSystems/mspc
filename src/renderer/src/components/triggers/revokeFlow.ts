@@ -1,4 +1,4 @@
-import type { WebhookTrigger } from '@shared/triggers';
+import type { WebhookTriggerView } from '@shared/triggers';
 
 /**
  * t-771 — what the UI does with main's answer to a revoke.
@@ -20,13 +20,13 @@ import type { WebhookTrigger } from '@shared/triggers';
  */
 export interface WebhookRevokeReply {
   ok: boolean;
-  list?: WebhookTrigger[] | null;
+  list?: WebhookTriggerView[] | null;
   error?: string;
 }
 
 export interface RevokeOutcome {
   /** What the list should show now. */
-  hooks: WebhookTrigger[];
+  hooks: WebhookTriggerView[];
   /** A message for the operator, or '' to clear the note. */
   note: string;
   /** True when the endpoint is really gone — the only case that may read as success. */
@@ -46,10 +46,10 @@ export interface RevokeOutcome {
  * between one failed retry and the next.
  */
 function keepTarget(
-  canonical: readonly WebhookTrigger[],
-  shown: readonly WebhookTrigger[],
+  canonical: readonly WebhookTriggerView[],
+  shown: readonly WebhookTriggerView[],
   id: string
-): WebhookTrigger[] {
+): WebhookTriggerView[] {
   if (canonical.some((w) => w.id === id)) return [...canonical];
   const target = shown.find((w) => w.id === id);
   if (!target) return [...canonical];
@@ -60,7 +60,7 @@ function keepTarget(
 }
 
 export function revokeOutcome(
-  shown: readonly WebhookTrigger[],
+  shown: readonly WebhookTriggerView[],
   id: string,
   reply: WebhookRevokeReply | null | undefined,
   deleted: string,

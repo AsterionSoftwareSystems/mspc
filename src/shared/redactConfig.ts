@@ -31,6 +31,7 @@
  * instead of by everyone remembering.
  */
 import type { HarnessConfig } from '../main/config';
+import type { WebhookTrigger, WebhookTriggerView } from './triggers';
 
 /** The secret-bearing top-level keys, named once so the type and the function cannot drift. */
 export const REDACTED_CONFIG_KEYS = ['slackSigningSecret', 'slackBotToken', 'webhookSecret', 'groqApiKey'] as const;
@@ -43,7 +44,7 @@ export type RedactedHarnessConfig =
     hasWebhookSecret: boolean;
     hasGroqApiKey: boolean;
     orgTrigger?: Omit<NonNullable<HarnessConfig['orgTrigger']>, 'apiKey'> & { hasApiKey: boolean };
-    webhookTriggers?: Array<Omit<NonNullable<HarnessConfig['webhookTriggers']>[number], 'secret'> & { hasSecret: boolean }>;
+    webhookTriggers?: WebhookTriggerView[];
     integrations?: Array<Omit<NonNullable<HarnessConfig['integrations']>[number], 'secretRef'> & { hasSecret: boolean }>;
   };
 
@@ -76,13 +77,24 @@ export function redactConfig(config: HarnessConfig): RedactedHarnessConfig {
     const { apiKey, ...org } = orgTrigger;
     redacted.orgTrigger = { ...org, hasApiKey: present(apiKey) };
   }
-  if (webhookTriggers) {
-    redacted.webhookTriggers = webhookTriggers.map(({ secret, ...trigger }) => ({ ...trigger, hasSecret: present(secret) }));
-  }
+  if (webhookTriggers) redacted.webhookTriggers = redactWebhookTriggers(webhookTriggers);
   if (integrations) {
     redacted.integrations = integrations.map(({ secretRef, ...record }) => ({ ...record, hasSecret: present(secretRef) }));
   }
   return redacted as unknown as RedactedHarnessConfig;
+}
+
+/**
+ * The endpoint list a renderer may hold.
+ *
+ * R2c: `webhooks:list` was redacted and its two siblings were not. `webhooks:save` returns the
+ * sanitised list — WITH the secrets it filled in from disk for every field the renderer did not
+ * send — and `webhooks:delete` answers with `readTriggers()`. So renaming an endpoint, or
+ * revoking one, handed back every other endpoint's secret: the same one-door-fixed-one-forgotten
+ * shape as config:get versus config:update, one file over. All three now answer through here.
+ */
+export function redactWebhookTriggers(list: readonly WebhookTrigger[]): WebhookTriggerView[] {
+  return list.map(({ secret, ...trigger }) => ({ ...trigger, hasSecret: present(secret) }));
 }
 
 /**

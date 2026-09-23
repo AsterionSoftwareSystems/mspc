@@ -1303,6 +1303,7 @@
     "serverNotListening": "The webhook server is not listening, so there is no address to hand out yet.",
     "secret": "SECRET",
     "secretHint": "Callers echo this in the x-md-webhook-secret header.",
+    "secretStored": "Stored, and shown only once — when it was generated. It can't be read back; generate a new one to replace it.",
     "trust": "TRUST",
     "bodySchema": "BODY SCHEMA",
     "editSchema": "edit schema",

@@ -190,7 +190,9 @@ test('t771: an empty reply is not a yes', async () => {
 
 test('t771: the three surfaces are wired to the checked paths', () => {
   const main = read('src/main/index.ts');
-  assert.match(main, /ipcMain\.handle\('webhooks:delete', \(_evt, arg: unknown\) => revokeWebhook\(\{/);
+  // t-787 R2c: the handler grew a body so the reply's trigger list can be redacted on the way
+  // out. What this pin is about is unchanged — the decision still comes from revokeWebhook.
+  assert.match(main, /ipcMain\.handle\('webhooks:delete', \(_evt, arg: unknown\) => \{\n  const reply = revokeWebhook\(\{/);
 
   const section = read('src/renderer/src/components/triggers/WebhooksSection.tsx');
   assert.match(section, /revokeOutcome\(hooks, id, reply,/);

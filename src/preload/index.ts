@@ -27,10 +27,12 @@ import type { HiveOpenGate } from '../shared/hiveLock';
 import type { TeamsSnapshot, TeamsActionResult, TeamArtifactSendResult } from '../shared/teamsIpc';
 export type { LocalSkill, CatalogSkill, OnDemandAppView, CuratedSkillView } from '../main/skills';
 import type {
-  ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger
+  ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger,
+  WebhookTriggerDraft, WebhookTriggerView
 } from '../shared/triggers';
 export type {
-  ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger
+  ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger,
+  WebhookTriggerDraft, WebhookTriggerView
 } from '../shared/triggers';
 
 /** Renderer-visible integration record: the secretRef handle is redacted to a
@@ -1557,16 +1559,17 @@ const api = {
 
   // ─── Triggers: webhook endpoints (many endpoints, one server + tunnel) ──────
   /** Every configured endpoint, enabled or not. */
-  listWebhooks: (): Promise<WebhookTrigger[]> => ipcRenderer.invoke('webhooks:list'),
+  /** t-787: every webhook door answers with `hasSecret`, never the secret itself. */
+  listWebhooks: (): Promise<WebhookTriggerView[]> => ipcRenderer.invoke('webhooks:list'),
   /** Replace the whole list; main normalises each row (a blank secret keeps the
    *  stored one, an unknown mode keeps the stored one) and hot-swaps the running
    *  server's endpoints WITHOUT a restart, so no other caller's URL changes. */
-  saveWebhooks: (list: WebhookTrigger[]): Promise<WebhookTrigger[]> =>
+  saveWebhooks: (list: WebhookTriggerDraft[]): Promise<WebhookTriggerView[]> =>
     ipcRenderer.invoke('webhooks:save', list),
   /** Revoke one endpoint; resolves to the remaining list. */
   // t-771: `{ ok }` says whether the endpoint really stopped answering; `list` is
   // what is REALLY persisted, so a failed revoke can put the row back on screen.
-  deleteWebhook: (id: string): Promise<{ ok: boolean; list: WebhookTrigger[]; error?: string }> =>
+  deleteWebhook: (id: string): Promise<{ ok: boolean; list: WebhookTriggerView[]; error?: string }> =>
     ipcRenderer.invoke('webhooks:delete', id),
   /** Mint a 256-bit secret for the operator to paste into their caller. Not
    *  persisted until the endpoint carrying it is saved. */

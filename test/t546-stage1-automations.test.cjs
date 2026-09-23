@@ -49,7 +49,10 @@ const CTX = { compact: { enabled: true, everyMs: 2400000, minContextPct: 35, min
   clear: { enabled: false, everyMs: 7200000, minContextPct: 90, minContextPctLargeWindow: 80, message: '' } };
 const HOOKS = [{ id: 'wh1', name: 'CI', secret: 's', enabled: true, mode: 'strict', schema: '{}', createdAt: 0 }];
 const ORG = { enabled: false, apiKey: '', mode: 'strict' };
-const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }, { id: 'pam', name: 'Pam' }], webhookTriggers: HOOKS, orgTrigger: ORG, setWebhookTriggers() {}, setOrgTrigger() {} };
+const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }, { id: 'pam', name: 'Pam' }], webhookTriggers: HOOKS, orgTrigger: ORG, setWebhookTriggers() {}, setOrgTrigger() {},
+  // t-787: the webhook editor reads a just-minted secret from the store (main never
+  // hands a stored one back), so every store stub that renders it carries the map.
+  mintedWebhookSecrets: {}, rememberMintedSecret() {} };
 const useStore = (sel) => (typeof sel === 'function' ? sel(STATE) : STATE);
 useStore.getState = () => STATE;
 let saved = [];

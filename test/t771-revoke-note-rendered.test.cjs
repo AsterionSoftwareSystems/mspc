@@ -53,6 +53,8 @@ const CTX = { compact: { enabled: true, everyMs: 2400000, minContextPct: 35, min
 const ORG = { enabled: false, apiKey: '', mode: 'strict' };
 const HOOKS = [{ id: 'alpha', name: 'alpha', secret: 'x'.repeat(8), enabled: true, mode: 'strict', schema: '{}', createdAt: 0 }];
 const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }], webhookTriggers: HOOKS, orgTrigger: ORG,
+  // t-787: the editor reads a minted secret from the store, so the stub has to carry the map.
+  mintedWebhookSecrets: {}, rememberMintedSecret() {},
   setWebhookTriggers() {}, setOrgTrigger() {} };
 const useStore = (sel) => (typeof sel === 'function' ? sel(STATE) : STATE);
 useStore.getState = () => STATE;

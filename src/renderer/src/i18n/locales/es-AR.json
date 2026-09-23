@@ -1303,6 +1303,7 @@
     "serverNotListening": "El servidor de webhooks no está escuchando, así que todavía no hay dirección para pasar.",
     "secret": "SECRETO",
     "secretHint": "Los que llaman lo repiten en el header x-md-webhook-secret.",
+    "secretStored": "Guardado, y se muestra una sola vez: cuando se generó. No se puede volver a leer; generá uno nuevo para reemplazarlo.",
     "trust": "CONFIANZA",
     "bodySchema": "ESQUEMA DEL CUERPO",
     "editSchema": "editar esquema",

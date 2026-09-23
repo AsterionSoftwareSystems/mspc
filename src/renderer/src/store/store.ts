@@ -12,7 +12,7 @@ import {
   finishCurrentHire,
   type HireReviewQueue
 } from '@shared/hireQueue';
-import { DEFAULT_ORG_TRIGGER, type OrgTriggerConfig, type WebhookTrigger } from '@shared/triggers';
+import { DEFAULT_ORG_TRIGGER, type OrgTriggerConfig, type WebhookTriggerView } from '@shared/triggers';
 import type { TeamsSnapshot } from '@shared/teamsIpc';
 import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
@@ -369,11 +369,21 @@ interface State {
    *  setter after persisting, and the other one repaints without a refetch.
    *  Seeded by App from getConfig() (main deep-fills the field on every read).
    *
-   *  Holds per-endpoint secrets, because a secret is what the UI has to show for
-   *  reveal/copy to mean anything. Renderer memory only — never persisted to
-   *  localStorage or the roster file, never logged, masked in every surface. */
-  webhookTriggers: WebhookTrigger[];
-  setWebhookTriggers: (list: WebhookTrigger[]) => void;
+   *  t-787: it holds NO secrets. It used to, on the reasoning that "a secret is what
+   *  the UI has to show for reveal/copy to mean anything" — but main now answers every
+   *  webhook door with `hasSecret` instead, so the list carries presence and the one
+   *  secret a renderer may legitimately hold lives in `mintedWebhookSecrets` below. */
+  webhookTriggers: WebhookTriggerView[];
+  setWebhookTriggers: (list: WebhookTriggerView[]) => void;
+  /**
+   * Secrets THIS renderer minted, by endpoint id — the only place a webhook secret may
+   * live on this side. Main never hands one back, so without this the operator could not
+   * copy the secret that was just generated for them. In memory only: it does not survive
+   * a reload, is never persisted or logged, and no other session can see it. That is what
+   * "shown once, when it is generated" means here.
+   */
+  mintedWebhookSecrets: Record<string, string>;
+  rememberMintedSecret: (id: string, secret: string) => void;
   /** Mirror of config.orgTrigger (peer messaging between teammates' clone nodes).
    *  Same two-way contract as `webhookTriggers`, and the same handling for
    *  `apiKey` — in memory for the two surfaces that display it masked, nowhere
@@ -1093,6 +1103,9 @@ export const useStore = create<State>((set, get) => ({
   setOfficeTheme: (theme) => set({ officeTheme: theme }),
   webhookTriggers: [],
   setWebhookTriggers: (list) => set({ webhookTriggers: list }),
+  mintedWebhookSecrets: {},
+  rememberMintedSecret: (id, secret) =>
+    set((s) => ({ mintedWebhookSecrets: { ...s.mintedWebhookSecrets, [id]: secret } })),
   // A copy, not the shared DEFAULT_ORG_TRIGGER instance — main takes the same
   // care (withTriggerDefaults), and handing the module-level default out is how
   // one careless mutation rewrites the default for everyone.

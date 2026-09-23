@@ -171,6 +171,21 @@ export interface WebhookTrigger {
 }
 
 /**
+ * t-787: what a RENDERER may hold about an endpoint — everything except the secret,
+ * plus whether one is stored. `webhooks:list`, `webhooks:save` and `webhooks:delete` all
+ * answer in this shape, so which call the UI made cannot change what it learns.
+ */
+export type WebhookTriggerView = Omit<WebhookTrigger, 'secret'> & { hasSecret: boolean };
+
+/**
+ * A row the UI is holding. `secret` is present ONLY for an endpoint this renderer just
+ * minted and has not reloaded past — that is the one moment the operator can copy it,
+ * which is the whole "shown once, when generated" contract. Everything that comes back
+ * from main is a `WebhookTriggerView` and has no secret at all.
+ */
+export type WebhookTriggerDraft = WebhookTriggerView & { secret?: string };
+
+/**
  * The default contract for an inbound POST. Users may edit this per webhook to
  * match whatever the calling system already emits; `message` is the only field the
  * router truly needs.
