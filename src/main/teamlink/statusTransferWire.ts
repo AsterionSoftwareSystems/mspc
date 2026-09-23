@@ -4,8 +4,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { signEnvelope, type TeamEnvelope, type UnsignedEnvelope } from './envelope';
 import { requestEnvelope, type EnvelopeReply } from './gateway';
-import { STATUS_FEATURE, type TeamStatusPayload } from './status';
-import { transferGateReason, validateTransferOffer, type TransferChunk, type TransferGates, type TransferOffer } from './transfer';
+import { STATUS_FEATURE, type TeamStatusPayload, type TeamStatusStore } from './status';
+import { makeTransferOffer, transferGateReason, validateTransferOffer, type TransferChunk, type TransferContentType,
+  type TransferGates, type TransferOffer } from './transfer';
 
 export const ARTIFACT_WIRE_CHUNK_BYTES = 8 * 1024;
 const ENVELOPE_FEATURES = new Set(['envelope-v1']);
@@ -33,6 +34,21 @@ export function makeStatusEnvelope(input: CommonWireInput & { payload: TeamStatu
   const value = unsigned(input, 'status', 'team-status', randomUUID(), input.payload as unknown as Record<string, unknown>,
     [...STATUS_FEATURES]);
   return signEnvelope(value, input.privateKeyPem, STATUS_FEATURES);
+}
+
+/** STOP is checked before TeamStatusStore.accept because accept persists the snapshot. The
+ * production callback may broadcast only after this returns accepted. */
+export function acceptInboundStatus(
+  store: Pick<TeamStatusStore, 'accept'> | null,
+  originTeam: string,
+  payload: unknown,
+  emergencyStop: boolean
+): { accepted: boolean; reason?: string } {
+  if (emergencyStop) return { accepted: false, reason: 'emergency-stop' };
+  if (!store || !store.accept(originTeam, payload)) {
+    return { accepted: false, reason: 'invalid or stale status snapshot' };
+  }
+  return { accepted: true };
 }
 
 export function makeArtifactOfferEnvelope(input: CommonWireInput & { offer: TransferOffer }): TeamEnvelope {
@@ -69,7 +85,13 @@ export function transferChunkFromEnvelope(envelope: TeamEnvelope): TransferChunk
 
 export interface SendArtifactTransferInput {
   host: string; port: number; peerPublicKey: string; privateKeyPem: string;
-  offer: TransferOffer; bytes: Buffer; gates: TransferGates; nextSequence(): number; signal?: AbortSignal;
+  offer: TransferOffer; bytes: Buffer; liveGates(): TransferGates; nextSequence(): number; signal?: AbortSignal;
+}
+
+export interface SendOutboundArtifactInput extends Omit<SendArtifactTransferInput, 'offer'> {
+  originTeam: string; destinationTeam: string; contentType: TransferContentType; project: string;
+  correlationId: string; files: string[]; fileAllowed(relativeFile: string): boolean;
+  transferId?: string; ttlMs?: number;
 }
 
 export function * artifactWireChunks(transferId: string, bytes: Buffer): Generator<TransferChunk> {
@@ -82,24 +104,50 @@ export function * artifactWireChunks(transferId: string, bytes: Buffer): Generat
   }
 }
 
+/** Production entry: scanner-approved manifest + bounded bytes become the exact signed offer that
+ * the wire sender consumes. Keeping construction here prevents callers from supplying a digest or
+ * size that was not derived from the bytes actually sent. */
+export async function sendOutboundArtifact(
+  input: SendOutboundArtifactInput,
+  request: typeof requestEnvelope = requestEnvelope
+): Promise<TransferOffer> {
+  const offer = makeTransferOffer({ transfer_id: input.transferId ?? randomUUID(), origin: input.originTeam,
+    destination: input.destinationTeam, content_type: input.contentType, project: input.project,
+    correlation_id: input.correlationId, files: input.files, ...(input.ttlMs ? { ttl_ms: input.ttlMs } : {}) },
+  input.bytes, input.fileAllowed);
+  await sendArtifactTransfer({ host: input.host, port: input.port, peerPublicKey: input.peerPublicKey,
+    privateKeyPem: input.privateKeyPem, offer, bytes: input.bytes, liveGates: input.liveGates,
+    nextSequence: input.nextSequence, signal: input.signal }, request);
+  return offer;
+}
+
 /** One real C6 offer/request/chunk exchange. The receiver must return its signed explicit
  * artifact_request before the first byte is sent; every bounded chunk then needs a signed ACK. */
-export async function sendArtifactTransfer(input: SendArtifactTransferInput): Promise<void> {
+export async function sendArtifactTransfer(
+  input: SendArtifactTransferInput,
+  request: typeof requestEnvelope = requestEnvelope
+): Promise<void> {
   if (!validateTransferOffer(input.offer) || input.bytes.length !== input.offer.size
     || createHash('sha256').update(input.bytes).digest('hex') !== input.offer.sha256) throw new Error('artifact bytes do not match offer');
-  const gate = transferGateReason(input.offer.content_type, input.gates);
-  if (gate) throw new Error(gate);
+  const assertLiveGates = () => {
+    const gate = transferGateReason(input.offer.content_type, input.liveGates());
+    if (gate) throw new Error(gate);
+  };
+  assertLiveGates();
   const common = { originTeam: input.offer.origin, destinationTeam: input.offer.destination,
     privateKeyPem: input.privateKeyPem };
   const offerEnvelope = makeArtifactOfferEnvelope({ ...common, seq: input.nextSequence(), offer: input.offer });
-  const requested: EnvelopeReply = await requestEnvelope(input.host, input.port, offerEnvelope, input.peerPublicKey, input.signal);
+  const requested: EnvelopeReply = await request(input.host, input.port, offerEnvelope, input.peerPublicKey, input.signal);
   if (requested.kind === 'ack') return; // idempotent retry: receiver already has the complete blob
   if (requested.kind !== 'artifact_request' || requested.transfer_id !== input.offer.transfer_id) {
     throw new Error(requested.kind === 'bounce' ? requested.reason : 'artifact offer was not explicitly requested');
   }
   for (const chunk of artifactWireChunks(input.offer.transfer_id, input.bytes)) {
+    // Consent and STOP are live operator state, not an offer-time snapshot. The preceding request
+    // is an async boundary; re-check immediately before every byte-bearing message leaves.
+    assertLiveGates();
     const envelope = makeArtifactChunkEnvelope({ ...common, seq: input.nextSequence(), offer: input.offer, chunk });
-    const reply = await requestEnvelope(input.host, input.port, envelope, input.peerPublicKey, input.signal);
+    const reply = await request(input.host, input.port, envelope, input.peerPublicKey, input.signal);
     if (reply.kind !== 'ack') throw new Error(reply.kind === 'bounce' ? reply.reason : 'artifact chunk was not acknowledged');
   }
 }

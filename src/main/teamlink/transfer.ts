@@ -165,6 +165,22 @@ export class ArtifactTransferStore {
     const gateReason = transferGateReason(record.offer.content_type, gates);
     if (gateReason) return { accepted: false, complete: false, retry: false, reason: gateReason };
     const bytes = Buffer.from(chunk.data, 'base64');
+    // An ACK can be lost after a chunk has been durably persisted. Re-sending that exact
+    // already-committed chunk is idempotent: ACK it without touching counters or discarding the
+    // valid prefix. A conflicting replay is still corruption and resets the attempt.
+    if (chunk.index < record.chunk_count) {
+      try {
+        let persistedOffset = 0;
+        for (let index = 0; index < chunk.index; index += 1) {
+          persistedOffset += statSync(this.chunkPath(record.offer.transfer_id, index)).size;
+        }
+        const persisted = readFileSync(this.chunkPath(record.offer.transfer_id, chunk.index));
+        if (chunk.offset === persistedOffset && sha256(bytes) === chunk.sha256 && persisted.equals(bytes)) {
+          return { accepted: true, complete: false, retry: false };
+        }
+      } catch { /* missing/corrupt durable prefix is handled as corruption below */ }
+      return this.corrupt(record, 'chunk-duplicate-mismatch');
+    }
     if (chunk.index !== record.chunk_count || chunk.offset !== record.received_bytes || record.received_bytes + bytes.length > record.offer.size) {
       return this.corrupt(record, 'chunk-order-or-size');
     }

@@ -24,7 +24,7 @@ import type { HookEvent } from '../shared/hookEvents';
 export type { HookEvent } from '../shared/hookEvents';
 import type { LocalSkill, CatalogSkill, OnDemandAppView, CuratedSkillView } from '../main/skills';
 import type { HiveOpenGate } from '../shared/hiveLock';
-import type { TeamsSnapshot, TeamsActionResult } from '../shared/teamsIpc';
+import type { TeamsSnapshot, TeamsActionResult, TeamArtifactSendResult } from '../shared/teamsIpc';
 export type { LocalSkill, CatalogSkill, OnDemandAppView, CuratedSkillView } from '../main/skills';
 import type {
   ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger
@@ -1236,6 +1236,8 @@ const api = {
    *  is a separate decision: running a stranger's code in a sandbox is not agreeing to keep it. */
   teamsConvergenceIncorporate: (correlation_id: string): Promise<import('../shared/teamsIpc').TeamIncorporateResult> =>
     ipcRenderer.invoke('teams:convergenceIncorporate', correlation_id),
+  teamsSendArtifact: (teamId: string): Promise<TeamArtifactSendResult> =>
+    ipcRenderer.invoke('teams:sendArtifact', { team_id: teamId }),
   teamsSetRole: (role: 'normal' | 'orchestrator', peerTeamId?: string): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:setRole', { role, peer_team_id: peerTeamId }),
   teamsRenameCodename: (next: string): Promise<{ ok: boolean; codename?: string; error?: string }> =>

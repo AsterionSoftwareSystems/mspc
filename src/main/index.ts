@@ -28,7 +28,7 @@ import {
   readlinkSync, symlinkSync, writeSync, statfsSync
 } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
 import { freemem, homedir, hostname, totalmem } from 'node:os';
 import { request as httpsRequest } from 'node:https';
@@ -61,8 +61,8 @@ import { TeamInboundPipeline } from './teamlink/pipeline';
 import { TeamWorkflowStore } from './teamlink/workflow';
 import { TeamOffloadStore, drainOffloadPeer, proposalDigest } from './teamlink/offload';
 import { TeamConvergenceStore, joinConvergence, locallyImportedArtifacts, type ConvergenceResponse } from './teamlink/convergence';
-import { ArtifactTransferStore } from './teamlink/transfer';
-import { makeStatusEnvelope, transferChunkFromEnvelope, transferOfferFromEnvelope } from './teamlink/statusTransferWire';
+import { ArtifactTransferStore, MAX_TRANSFER_BYTES, type TransferContentType } from './teamlink/transfer';
+import { acceptInboundStatus, makeStatusEnvelope, sendOutboundArtifact, transferChunkFromEnvelope, transferOfferFromEnvelope } from './teamlink/statusTransferWire';
 import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit } from './teamlink/baseVerify';
@@ -4951,6 +4951,23 @@ let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
 let teamStatusTimer: ReturnType<typeof setInterval> | null = null;
+let teamArtifactSender: ((teamId: string, selectedPath: string) => Promise<string>) | null = null;
+
+/** Manual transfers expose only the basename selected by the operator. Refuse hidden and commonly
+ * secret-bearing names before an offer exists; the receiver still stores the bytes inertly. */
+function manualTransferFileAllowed(relativeFile: string): boolean {
+  if (basename(relativeFile) !== relativeFile || relativeFile.startsWith('.')) return false;
+  return !/(^|[._-])(env|secret|secrets|credential|credentials|token|tokens|private|id_rsa|id_ed25519)([._-]|$)/i.test(relativeFile);
+}
+
+function manualTransferContentType(file: string): TransferContentType {
+  const lower = file.toLowerCase();
+  if (lower.endsWith('.patch') || lower.endsWith('.diff')) return 'patch';
+  if (lower.endsWith('.bundle')) return 'bundle';
+  if (lower.endsWith('.repro')) return 'repro';
+  if (lower.endsWith('.txt') || lower.endsWith('.md') || lower.endsWith('.json')) return 'report';
+  return 'artifact';
+}
 
 /** t-772: the last teardown's report, kept for the snapshot so the operator who flipped the
  *  switch can be told that something under it refused to stop. Cleared by a clean stop. */
@@ -4983,6 +5000,8 @@ function stopTeamLink(): TeardownOutcome {
   // t-799's status beat, detached on the same rule: a timer left armed after the layer is gone
   // keeps writing status for a generation that no longer exists.
   const statusTimer = teamStatusTimer; teamStatusTimer = null;
+  // t-799's artifact sender: a plain detach, nothing to close.
+  teamArtifactSender = null;
   teamWorkflows = null;
   teamOffload = null;
   teamConvergence = null;
@@ -5296,6 +5315,33 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         return peer?.team_name ?? peer?.codename ?? teamId;
       }
     });
+    teamArtifactSender = async (teamId, selectedPath) => {
+      if (!layerIsCurrent()) throw new Error('teams was disabled or reconfigured');
+      const peer = currentPeer(teamId), address = peer?.addresses[0];
+      if (!peer || !address) throw new Error('paired team is unavailable');
+      const expectedFingerprint = peer.fingerprint;
+      const selected = lstatSync(selectedPath);
+      if (selected.isSymbolicLink() || !selected.isFile()) throw new Error('only regular files can be transferred');
+      if (selected.size <= 0 || selected.size > MAX_TRANSFER_BYTES) throw new Error('file is empty or exceeds the transfer limit');
+      const file = basename(selectedPath);
+      if (!manualTransferFileAllowed(file)) throw new Error('file name was refused by the secret scanner');
+      const bytes = readFileSync(selectedPath);
+      if (bytes.length !== selected.size || bytes.length > MAX_TRANSFER_BYTES) throw new Error('file changed while it was being selected');
+      const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
+      const offer = await sendOutboundArtifact({ host: address.host, port: address.port,
+        peerPublicKey: peer.pubkey, privateKeyPem, originTeam: self.team_id, destinationTeam: peer.team_id,
+        contentType: manualTransferContentType(file), project: 'manual-transfer', correlationId: randomUUID(),
+        files: [file], bytes, fileAllowed: (entry) => entry === file && manualTransferFileAllowed(entry),
+        liveGates: () => {
+          const cfg = readConfig().teams, livePeer = currentPeer(teamId);
+          const identityCurrent = layerIsCurrent() && livePeer?.fingerprint === expectedFingerprint;
+          return { artifactTransfer: identityCurrent && cfg?.peerComm === true && cfg.artifactTransfer === true,
+            codeTransfer: identityCurrent && cfg?.codeTransfer === true,
+            codeConsent: identityCurrent && livePeer?.codeTransferConsent === true,
+            emergencyStop: !identityCurrent || cfg?.emergencyStop === true };
+        }, nextSequence: () => delivery.nextSequence(), signal: abort.signal });
+      return offer.transfer_id;
+    };
     const drain = (peerId: string) => {
       void drainOffloadPeer({ delivery, offload, peerId, peer: () => currentPeer(peerId),
         facts: (envelope) => { const cfg = readConfig().teams; const reservation = workflows.snapshot(envelope.provenance.workflow_id)?.reservations[envelope.correlation_id]; return {
@@ -5445,8 +5491,9 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         return { kind: 'bounce', message_id: envelope.message_id, reason: 'peer communication is not authorized' };
       }
       if (envelope.type === 'status') {
-        if (!teamStatus || !teamStatus.accept(envelope.origin_team, envelope.payload)) {
-          return { kind: 'bounce', message_id: envelope.message_id, reason: 'invalid or stale status snapshot' };
+        const accepted = acceptInboundStatus(teamStatus, envelope.origin_team, envelope.payload, cfg.emergencyStop === true);
+        if (!accepted.accepted) {
+          return { kind: 'bounce', message_id: envelope.message_id, reason: accepted.reason ?? 'status snapshot refused' };
         }
         broadcastTeamsChanged();
         return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
@@ -5632,6 +5679,22 @@ startTeamLink(readConfig().teams);
 // port/staticPeers write reuses the existing single-writer `config:update` — teams.* is just
 // another HarnessConfig field, already merged correctly by writeConfig's `teams` special case.
 ipcMain.handle('teams:snapshot', () => teamsSnapshot());
+
+ipcMain.handle('teams:sendArtifact', async (event, arg: unknown) => {
+  const teamId = arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string'
+    ? (arg as { team_id: string }).team_id : null;
+  const sender = teamArtifactSender;
+  if (!teamId || !sender) return { ok: false, error: 'teams is not enabled' };
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  const options: Electron.OpenDialogOptions = { title: 'Send artifact', properties: ['openFile'] };
+  const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+  if (picked.canceled || picked.filePaths.length !== 1) return { ok: false, error: 'cancelled' };
+  try {
+    return { ok: true, transfer_id: await sender(teamId, picked.filePaths[0]!) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+});
 
 // C10 operator decisions bind the exact revision+digest shown in Inbox. No renderer boolean can
 // approve a changed proposal, and rejection/cancellation leave the local card untouched.

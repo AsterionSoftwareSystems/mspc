@@ -13,9 +13,8 @@ import { applyTeamsAction } from '@/teams/applyChange';
  * HarnessConfig fields written through the existing single-writer `updateConfig` — no new IPC
  * for any of that, mirroring every other Settings section.
  *
- * Only `enabled` and `discovery` do anything in this version (D14 Phase 1) — the rest exist now
- * so a later phase never needs a config migration to add them (advancedHint says so on screen
- * too), and are rendered disabled so nobody reads "off" as "broken."
+ * Controls become enabled only when their production path exists; artifact/code transfer is an
+ * explicit per-peer file-picker action and the receiver always stores the bytes inertly.
  */
 export function TeamsSettings({ config }: { config: HarnessConfig }) {
   const { t } = useTranslation();
@@ -30,6 +29,9 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
   /** The one line every refused change lands on — a permission that did not stick, an unpair
    *  that did not happen, a layer that would not stop (t-772). */
   const [failure, setFailure] = useState('');
+  /** t-799's own line: the OUTCOME of an explicit artifact send, which is a different event from a
+   *  refused setting and reports success too, so it keeps its own state rather than sharing one. */
+  const [transferNotice, setTransferNotice] = useState('');
 
   const teams = config.teams;
   /** t-772: this was `void window.cth.updateConfig(...)` — the switch that turns Teams OFF, with
@@ -198,8 +200,20 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
                 <label style={toggleRow}><input type="checkbox" data-peer-control="codeTransferConsent" disabled={busy} checked={peer.codeTransferConsent} onChange={(e) => void save({ codeTransferConsent: e.target.checked })} /><span>{t('teams.codeTransferConsentLabel')}</span></label>
                 <label style={toggleRow}><input type="checkbox" data-peer-control="shareCapabilities" disabled={busy} checked={peer.shareCapabilities} onChange={(e) => void save({ shareCapabilities: e.target.checked })} /><span>{t('teams.shareCapabilitiesLabel')}</span></label>
                 <label style={toggleRow}><input type="checkbox" data-peer-control="shareResources" disabled={busy} checked={peer.shareResources} onChange={(e) => void save({ shareResources: e.target.checked })} /><span>{t('teams.shareResourcesLabel')}</span></label>
+                <PixelButton variant="secondary" size="sm" disabled={busy || !teams?.peerComm || !teams?.artifactTransfer || teams?.emergencyStop}
+                  onClick={async () => {
+                    setBusy(true); setTransferNotice('');
+                    try {
+                      const result = await window.cth.teamsSendArtifact(peer.team_id);
+                      setTransferNotice(result.ok ? t('teams.sendArtifactSuccess', { id: result.transfer_id })
+                        : t('teams.sendArtifactError', { error: result.error }));
+                    } catch (error) {
+                      setTransferNotice(t('teams.sendArtifactError', { error: error instanceof Error ? error.message : String(error) }));
+                    } finally { setBusy(false); }
+                  }}>{t('teams.sendArtifactButton')}</PixelButton>
               </div>;
             })}
+            {transferNotice && <div style={hint}>{transferNotice}</div>}
             <div style={{ display: 'flex', gap: 6 }}>
               <PixelButton variant="secondary" size="sm" disabled={busy || !(snapshot.peers ?? []).some((p) => p.orchestrationConsent && p.orchestratorConfirmed)}
                 onClick={async () => { const peer = (snapshot.peers ?? []).find((p) => p.orchestrationConsent && p.orchestratorConfirmed); if (!peer || !window.confirm(t('teams.roleConfirm'))) return; setBusy(true); await window.cth.teamsSetRole('orchestrator', peer.team_id); await refresh(); setBusy(false); }}>{t('teams.becomeOrchestrator')}</PixelButton>
@@ -216,7 +230,7 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
         {advancedToggles.map((key) => (
           <label key={key} style={toggleRow}>
             <input type="checkbox" checked={!!teams?.[key]}
-              disabled={!['peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoRoute'].includes(key)}
+              disabled={!['peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoRoute', 'artifactTransfer', 'codeTransfer'].includes(key)}
               title={t('teams.advancedHint')} onChange={(e) => patchTeams({ [key]: e.target.checked })} />
             <div style={label}>{t(`teams.toggle.${key}`)}</div>
           </label>

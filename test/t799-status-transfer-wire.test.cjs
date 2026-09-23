@@ -36,6 +36,10 @@ function offer(bytes) {
     project: 'project-root', correlation_id: correlation, files: ['artifact/result.bin'] }, bytes, () => true);
 }
 
+function signedReply(envelope, unsigned) {
+  return { ...unsigned, sig: TL.signCanonical(privateKeyPem, G.envelopeReplyCanonical(unsigned)) };
+}
+
 test('t799 C5: signed status envelopes verify only against the pinned origin key and negotiated feature', () => {
   const envelope = W.makeStatusEnvelope({ originTeam: origin, destinationTeam: destination, seq: 1,
     privateKeyPem, payload: statusPayload() });
@@ -57,6 +61,17 @@ test('t799 C5: status sequence persists through TeamStatusStore and replay canno
   assert.equal(store.accept(origin, first.payload), true);
   assert.equal(store.accept(origin, first.payload), false);
   assert.equal(store.view(origin).snapshot_seq, 7);
+});
+
+test('t799 M4: emergency STOP refuses inbound status before persistence', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 't799-status-stop-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new S.TeamStatusStore(root, () => 10);
+  assert.deepEqual(W.acceptInboundStatus(store, origin, statusPayload(8), true),
+    { accepted: false, reason: 'emergency-stop' });
+  assert.equal(store.view(origin), undefined, 'STOP must leave the durable status store unchanged');
+  assert.deepEqual(W.acceptInboundStatus(store, origin, statusPayload(8), false), { accepted: true });
+  assert.equal(store.view(origin).snapshot_seq, 8);
 });
 
 test('t799 C6: offer wire identity is derived from the signed envelope, never sender payload aliases', () => {
@@ -106,6 +121,80 @@ test('t799 C6: bounded signed chunks feed the existing inert checksum store to c
   assert.equal(store.view(declared.transfer_id).offer.sha256, sha(bytes));
 });
 
+test('t799 M3: an exact retry after a lost chunk ACK preserves the durable prefix', (t) => {
+  const bytes = Buffer.alloc(W.ARTIFACT_WIRE_CHUNK_BYTES + 7, 0x31), declared = offer(bytes);
+  const [first, second] = [...W.artifactWireChunks(declared.transfer_id, bytes)];
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 't799-retry-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new T.ArtifactTransferStore(root, () => 0);
+  const gates = { artifactTransfer: true, codeTransfer: false, codeConsent: false, emergencyStop: false };
+  assert.equal(store.offer(declared, gates).accepted, true);
+  assert.equal(store.request(declared.transfer_id, gates).accepted, true);
+  assert.equal(store.receiveChunk(first, gates).accepted, true);
+  assert.deepEqual(store.receiveChunk(first, gates), { accepted: true, complete: false, retry: false });
+  assert.equal(store.view(declared.transfer_id).corrupt_attempts, 0);
+  assert.equal(store.view(declared.transfer_id).received_bytes, W.ARTIFACT_WIRE_CHUNK_BYTES);
+  assert.equal(store.receiveChunk(second, gates).complete, true);
+  assert.deepEqual(store.readCompleted(declared.transfer_id), bytes);
+});
+
+test('t799 H1: production outbound entry performs the signed offer/request/chunk exchange', async () => {
+  const bytes = Buffer.alloc(W.ARTIFACT_WIRE_CHUNK_BYTES + 5, 0x73), seen = [];
+  let sequence = 10;
+  const request = async (_host, _port, envelope, pinnedKey) => {
+    assert.equal(pinnedKey, publicKeyPem);
+    assert.ok(E.verifyEnvelope(envelope, new Map([[origin, publicKeyPem]]), new Set(['envelope-v1'])));
+    seen.push(envelope);
+    if (envelope.type === 'artifact_offer') {
+      return signedReply(envelope, { kind: 'artifact_request', message_id: envelope.message_id,
+        transfer_id: envelope.payload.transfer_id });
+    }
+    return signedReply(envelope, { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq });
+  };
+  const declared = await W.sendOutboundArtifact({ host: '127.0.0.1', port: 53318,
+    peerPublicKey: publicKeyPem, privateKeyPem, originTeam: origin, destinationTeam: destination,
+    contentType: 'artifact', project: 'manual-transfer', correlationId: correlation,
+    files: ['result.bin'], fileAllowed: () => true, bytes,
+    liveGates: () => ({ artifactTransfer: true, codeTransfer: false, codeConsent: false, emergencyStop: false }),
+    nextSequence: () => sequence++ }, request);
+  assert.deepEqual(seen.map((value) => value.type), ['artifact_offer', 'artifact_chunk', 'artifact_chunk']);
+  assert.equal(declared.sha256, sha(bytes));
+  assert.equal(declared.size, bytes.length);
+});
+
+test('t799 H2: gate revocation after offer or between chunks stops further bytes', async () => {
+  const bytes = Buffer.alloc(W.ARTIFACT_WIRE_CHUNK_BYTES * 2 + 1, 0x42);
+  for (const [revoked, expected] of [['artifactTransfer', /artifact-transfer-disabled/], ['codeTransfer', /code-transfer-disabled/],
+    ['codeConsent', /code-consent-required/], ['emergencyStop', /emergency-stop/]]) {
+    const gates = { artifactTransfer: true, codeTransfer: true, codeConsent: true, emergencyStop: false };
+    let calls = 0, sequence = 50;
+    const request = async (_host, _port, envelope) => {
+      calls += 1;
+      gates[revoked] = revoked === 'emergencyStop';
+      return signedReply(envelope, { kind: 'artifact_request', message_id: envelope.message_id,
+        transfer_id: envelope.payload.transfer_id });
+    };
+    const declared = T.makeTransferOffer({ transfer_id: randomUUID(), origin, destination, content_type: 'bundle',
+      project: 'project-root', correlation_id: correlation, files: ['repo.bundle'] }, bytes, () => true);
+    await assert.rejects(W.sendArtifactTransfer({ host: '127.0.0.1', port: 1, peerPublicKey: publicKeyPem,
+      privateKeyPem, offer: declared, bytes, liveGates: () => gates, nextSequence: () => sequence++ }, request), expected);
+    assert.equal(calls, 1, `${revoked} after the offer must prevent the first chunk`);
+  }
+
+  const gates = { artifactTransfer: true, codeTransfer: true, codeConsent: true, emergencyStop: false };
+  let chunks = 0, sequence = 80;
+  const request = async (_host, _port, envelope) => {
+    if (envelope.type === 'artifact_offer') return signedReply(envelope, { kind: 'artifact_request',
+      message_id: envelope.message_id, transfer_id: envelope.payload.transfer_id });
+    chunks += 1;
+    if (chunks === 1) gates.emergencyStop = true;
+    return signedReply(envelope, { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq });
+  };
+  await assert.rejects(W.sendArtifactTransfer({ host: '127.0.0.1', port: 1, peerPublicKey: publicKeyPem,
+    privateKeyPem, offer: offer(bytes), bytes, liveGates: () => gates, nextSequence: () => sequence++ }, request), /emergency-stop/);
+  assert.equal(chunks, 1, 'STOP after the first ACK must prevent the second chunk');
+});
+
 test('t799 C6: chunk identity and signature tampering fail before inert bytes are accepted', () => {
   const bytes = Buffer.from('do not execute'), declared = offer(bytes);
   const [chunk] = [...W.artifactWireChunks(declared.transfer_id, bytes)];
@@ -136,7 +225,7 @@ test('t799 D9: code-transfer consent is persisted per peer and gates the sender 
     files: ['repo.bundle'] }, bytes, () => true);
   await assert.rejects(W.sendArtifactTransfer({ host: '127.0.0.1', port: 1, peerPublicKey: publicKeyPem,
     privateKeyPem, offer: declared, bytes, nextSequence: () => 1,
-    gates: { artifactTransfer: true, codeTransfer: true, codeConsent: false, emergencyStop: false } }),
+    liveGates: () => ({ artifactTransfer: true, codeTransfer: true, codeConsent: false, emergencyStop: false }) }),
   /code-consent-required/);
 });
 
@@ -145,11 +234,15 @@ test('t799 production wiring publishes gated C5 and accepts C6 only through curr
   assert.match(source, /capabilities: \[STATUS_FEATURE\]/);
   assert.match(source, /statusForPeer\(local, link\.peerSharing\(peer\.team_id\), new Set\(peer\.capabilities\)\)/);
   assert.match(source, /setInterval\([^]*STATUS_PUBLISH_MS/);
-  assert.match(source, /envelope\.type === 'status'[^]*teamStatus\.accept\(envelope\.origin_team, envelope\.payload\)/);
+  assert.match(source, /envelope\.type === 'status'[^]*acceptInboundStatus\(teamStatus, envelope\.origin_team, envelope\.payload, cfg\.emergencyStop === true\)/);
   assert.match(source, /envelope\.type === 'artifact_offer'[^]*teamTransfers\.offer\(offer, transferGates\)[^]*teamTransfers\.request\(offer\.transfer_id, transferGates\)/);
   assert.match(source, /envelope\.type === 'artifact_chunk'[^]*transfer\.offer\.origin !== envelope\.origin_team[^]*receiveChunk\(chunk, transferGates\)/);
   assert.match(source, /artifactTransfer: cfg\.artifactTransfer === true[^]*codeTransfer: cfg\.codeTransfer === true[^]*emergencyStop: cfg\.emergencyStop === true/);
   assert.match(source, /codeConsent: peer\.codeTransferConsent === true/);
+  assert.match(source, /teamArtifactSender = async[^]*sendOutboundArtifact\(/);
+  assert.match(source, /ipcMain\.handle\('teams:sendArtifact'/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'src/preload/index.ts'), 'utf8'), /teamsSendArtifact[^]*teams:sendArtifact/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSettings.tsx'), 'utf8'), /teamsSendArtifact\(peer\.team_id\)/);
   assert.doesNotMatch(source, /codeConsent: peer\.orchestrationConsent/);
   assert.match(source, /codeTransferConsent: Boolean\(p\.codeTransferConsent\)/);
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'src/main/teamlink/statusTransferWire.ts'), 'utf8'),
