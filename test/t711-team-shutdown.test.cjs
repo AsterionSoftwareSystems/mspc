@@ -12,6 +12,7 @@ const loadTs = require('./load-ts.cjs');
 const ROOT = path.resolve(__dirname, '..');
 const teamlink = loadTs('src/main/teamlink/teamlink.ts');
 const envelope = loadTs('src/main/teamlink/envelope.ts');
+const roleProof = loadTs('src/main/teamlink/roleProof.ts');
 
 class FakeSocket extends EventEmitter {
   constructor() { super(); this.destroyed = false; this.replies = []; this.remoteAddress = 'fixture'; }
@@ -39,6 +40,8 @@ function loadGateway() {
     if (id === 'node:net') return net;
     if (id === './teamlink') return teamlink;
     if (id === './envelope') return envelope;
+    // t-776: gateway now judges a role proof through the shared verdict module.
+    if (id === './roleProof') return roleProof;
     return require(id);
   });
   return { gateway: mod.exports, server, accepted: (socket) => accept(socket), outbound: () => outbound };

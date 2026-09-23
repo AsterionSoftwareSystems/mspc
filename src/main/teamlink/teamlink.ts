@@ -9,6 +9,7 @@
  * `<userData>/team-key` and is never written into the hive or any payload (D2).
  */
 
+import { verifyRoleConfirmation, type RoleProofRefusal, type RoleProofVerdict, type StoredRoleConfirmation } from './roleProof';
 import { generateKeyPairSync, createHash, sign as cryptoSign, verify as cryptoVerify, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
@@ -174,11 +175,12 @@ export class TeamLink {
     if (!store) return false;
     if (role === 'orchestrator') {
       const peer = peerTeamId ? store.peers[peerTeamId] : undefined;
-      const proof = peer?.roleConfirmation;
-      const canonical = proof ? roleConfirmationCanonical(peer.team_id, proof.target_team_id, proof.role) : '';
-      if (!peer || peer.orchestrationConsent !== true || !proof
-        || proof.role !== 'orchestrator' || proof.target_team_id !== store.self.team_id
-        || !verifyCanonical(peer.pubkey, canonical, proof.sig)) return false;
+      if (!peer || peer.orchestrationConsent !== true) return false;
+      // t-776: local consent is still the authority; the proof is evidence the ceremony happened,
+      // and evidence expires. One verdict function for all three checks so they cannot drift.
+      const verdict = verifyRoleConfirmation({ verify: verifyCanonical }, { peerTeamId: peer.team_id,
+        peerPublicKey: peer.pubkey, selfTeamId: store.self.team_id, proof: peer.roleConfirmation, now: Date.now() });
+      if (!verdict.ok) { this.lastRoleProofRefusal = verdict.reason; return false; }
     }
     store.self = { ...store.self, role };
     if (!this.persist(root, store)) return false;
@@ -187,22 +189,31 @@ export class TeamLink {
   }
 
   /** Transport-only intake for the peer's signed half of the ritual. No preload/IPC writer. */
-  recordPeerRoleConfirmation(teamId: string, confirmation: { target_team_id: string; role: 'orchestrator'; sig: string }): boolean {
+  recordPeerRoleConfirmation(teamId: string, confirmation: StoredRoleConfirmation): RoleProofVerdict | { ok: false; reason: 'no-peer' } {
     const root = this.deps.hiveRoot();
-    if (!root) return false;
+    if (!root) return { ok: false, reason: 'no-peer' };
     const store = readTeamsStore(root), peer = store?.peers[teamId];
-    if (!store || !peer || confirmation.role !== 'orchestrator' || confirmation.target_team_id !== store.self.team_id
-      || !verifyCanonical(peer.pubkey, roleConfirmationCanonical(teamId, confirmation.target_team_id, confirmation.role), confirmation.sig)) return false;
-    peer.roleConfirmation = { ...confirmation };
+    if (!store || !peer) return { ok: false, reason: 'no-peer' };
+    // t-776: returns the VERDICT, not a boolean. god's condition on refusing v1 proofs outright was
+    // that the refusal be visible on both sides — and a boolean cannot tell an operator whether the
+    // peer needs updating or the ceremony needs re-running. Those are different actions.
+    const verdict = verifyRoleConfirmation({ verify: verifyCanonical }, { peerTeamId: teamId,
+      peerPublicKey: peer.pubkey, selfTeamId: store.self.team_id, proof: confirmation, now: Date.now() });
+    if (!verdict.ok) { this.lastRoleProofRefusal = verdict.reason; return verdict; }
+    peer.roleConfirmation = { ...verdict.proof };
     this.persist(root, store);
-    return true;
+    return verdict;
   }
+
+  /** t-776: why the last role proof was refused, for the caller that owns the operator surface. */
+  lastRoleProofRefusal: RoleProofRefusal | null = null;
 
   peerHasValidRoleConfirmation(teamId: string): boolean {
     const root = this.deps.hiveRoot();
-    const store = root ? readTeamsStore(root) : null, peer = store?.peers[teamId], proof = peer?.roleConfirmation;
-    return !!store && !!peer && !!proof && proof.role === 'orchestrator' && proof.target_team_id === store.self.team_id
-      && verifyCanonical(peer.pubkey, roleConfirmationCanonical(teamId, proof.target_team_id, proof.role), proof.sig);
+    const store = root ? readTeamsStore(root) : null, peer = store?.peers[teamId];
+    if (!store || !peer) return false;
+    return verifyRoleConfirmation({ verify: verifyCanonical }, { peerTeamId: teamId, peerPublicKey: peer.pubkey,
+      selfTeamId: store.self.team_id, proof: peer.roleConfirmation, now: Date.now() }).ok;
   }
 
   peerSharing(teamId: string): { shareCapabilities: boolean; shareResources: boolean } {
@@ -451,6 +462,8 @@ export class TeamLink {
   }
 }
 
+/** t-776: the v1 canonical. Kept ONLY so an old stored proof is still recognisable as v1;
+ *  nothing verifies against it any more — see roleProof.ts for why there is no fallback. */
 export function roleConfirmationCanonical(peerTeamId: string, targetTeamId: string, role: 'orchestrator'): string {
   return JSON.stringify({ kind: 'role-confirmation', peer_team_id: peerTeamId, role, target_team_id: targetTeamId });
 }

@@ -8,6 +8,7 @@ const test = require('node:test');
 const loadTs = require('./load-ts.cjs');
 const T = loadTs('src/main/teamlink/teamlink.ts');
 const S = loadTs('src/main/teamlink/store.ts');
+const RP = loadTs('src/main/teamlink/roleProof.ts');
 const ROOT = path.resolve(__dirname, '..');
 
 function temp(t) { const root = fs.mkdtempSync(path.join(os.tmpdir(), 't702-c8-')); t.after(() => fs.rmSync(root, { recursive: true, force: true })); return root; }
@@ -30,18 +31,20 @@ test('C8: orchestrator promotion rejects a caller boolean and requires a peer-si
   assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), false, 'peer consent is independently required');
   team.setPeerOrchestrationConsent(peer.team_id, true);
   assert.equal(team.setSelfRole('orchestrator', peer.team_id, true), false, 'renderer boolean is not bilateral evidence');
-  const wrongRoleCanonical = T.roleConfirmationCanonical(peer.team_id, self.team_id, 'normal');
-  const wrongRoleSig = require('node:crypto').sign(null, Buffer.from(wrongRoleCanonical), keys.privateKey).toString('base64');
-  assert.equal(team.recordPeerRoleConfirmation(peer.team_id, { target_team_id: self.team_id, role: 'normal', sig: wrongRoleSig }), false, 'runtime intake rejects a valid signature for the wrong action');
-  const canonical = T.roleConfirmationCanonical(peer.team_id, self.team_id, 'orchestrator');
-  const sig = require('node:crypto').sign(null, Buffer.from(canonical), keys.privateKey).toString('base64');
-  assert.equal(team.recordPeerRoleConfirmation(peer.team_id, { target_team_id: self.team_id, role: 'orchestrator', sig }), true);
+  // t-776: proofs are role-proof-v2 (nonce + expiry) and intake returns a VERDICT, not a boolean.
+  // Every assertion below is the one this test always made; only the proof format and the reply
+  // shape moved. A v1 proof is refused outright — that is t776-role-proof's own case.
+  const sign = (canonical) => require('node:crypto').sign(null, Buffer.from(canonical), keys.privateKey).toString('base64');
+  const wrongRole = RP.mintRoleConfirmation(sign, peer.team_id, self.team_id, Date.now());
+  assert.equal(team.recordPeerRoleConfirmation(peer.team_id, { ...wrongRole, role: 'normal' }).ok, false, 'runtime intake rejects a valid signature for the wrong action');
+  const minted = RP.mintRoleConfirmation(sign, peer.team_id, self.team_id, Date.now());
+  assert.equal(team.recordPeerRoleConfirmation(peer.team_id, minted).ok, true);
   assert.equal(team.peerHasValidRoleConfirmation(peer.team_id), true);
   assert.equal(team.setSelfRole('orchestrator', peer.team_id), true);
   assert.equal(S.readTeamsStore(root).self.role, 'orchestrator');
   assert.equal(team.setSelfRole('normal'), true, 'local demotion never needs remote permission');
   const tamperedStore = S.readTeamsStore(root);
-  tamperedStore.peers[peer.team_id].roleConfirmation = { target_team_id: self.team_id, role: 'normal', sig: wrongRoleSig };
+  tamperedStore.peers[peer.team_id].roleConfirmation = { ...minted, role: 'normal' };
   S.writeTeamsStore(root, tamperedStore);
   assert.equal(team.setSelfRole('orchestrator', peer.team_id), false, 'consumption revalidates the literal action even if storage was edited');
 });

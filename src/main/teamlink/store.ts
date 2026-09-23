@@ -10,6 +10,7 @@
  * is quarantined aside — never overwritten, never silently discarded (config.ts's
  * moveCorruptConfigAside, mirrored here for teams.json per D2/D11's "quarantine-aside idiom").
  */
+import type { StoredRoleConfirmation } from './roleProof';
 
 import { existsSync, mkdirSync, readFileSync, renameSync, chmodSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -52,8 +53,11 @@ export interface TeamRecord {
    *  absence is deliberately equivalent to false for stores written before C5. */
   shareCapabilities?: boolean;
   shareResources?: boolean;
-  /** Peer-signed approval for THIS team to take the stated role. */
-  roleConfirmation?: { target_team_id: string; role: 'orchestrator'; sig: string };
+  /** Peer-signed approval for THIS team to take the stated role.
+   *  t-776: v2 adds nonce/issued_at/expires_at. They are OPTIONAL here because a store
+   *  written by an older build still holds a v1 proof — their absence is what
+   *  `verifyRoleConfirmation` reports as `legacy-format` rather than silently accepting. */
+  roleConfirmation?: StoredRoleConfirmation;
 }
 
 export interface TeamsStore {

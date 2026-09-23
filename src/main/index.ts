@@ -61,6 +61,7 @@ import { TeamOffloadStore, drainOffloadPeer, proposalDigest } from './teamlink/o
 import { TeamConvergenceStore, joinConvergence, locallyImportedArtifacts, type ConvergenceResponse } from './teamlink/convergence';
 import { ArtifactTransferStore } from './teamlink/transfer';
 import { TeamQuarantine } from './teamlink/quarantine';
+import { roleProofRefusalNote } from './teamlink/roleProof';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -5344,8 +5345,20 @@ ipcMain.handle('teams:setRole', async (_evt, arg: unknown) => {
       const self = link.ensureSelf(), { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
       const request = signRoleRequest((canonical) => signCanonical(privateKeyPem, canonical), self.team_id, peerId);
       const confirmation = await requestRoleConfirmation(address.host, address.port, request, peer.pubkey, signal);
-      if (signal.aborted || generation !== teamLinkGeneration || link !== teamLink || !link.recordPeerRoleConfirmation(peerId,
-        { target_team_id: confirmation.target_team_id, role: confirmation.role, sig: confirmation.sig })) return { ok: false, error: 'role confirmation became stale' };
+      if (signal.aborted || generation !== teamLinkGeneration || link !== teamLink) return { ok: false, error: 'role confirmation became stale' };
+      // t-776: this used to be `!link.recordPeerRoleConfirmation(...)` on a boolean. It now returns
+      // a VERDICT, and `!someObject` is always false — the guard would have stopped firing without
+      // a single type error. Read `.ok`, and surface WHY: god's condition for refusing v1 proofs
+      // outright was that the operator on both sides can see it, never a silent nothing.
+      const recorded = link.recordPeerRoleConfirmation(peerId,
+        { target_team_id: confirmation.target_team_id, role: confirmation.role, sig: confirmation.sig,
+          nonce: confirmation.nonce, issued_at: confirmation.issued_at, expires_at: confirmation.expires_at });
+      if (!recorded.ok) {
+        const note = recorded.reason === 'no-peer' ? 'that peer is no longer paired' : roleProofRefusalNote(recorded.reason);
+        hive.appendLog({ kind: 'team-role-proof-refused', team_id: peerId, reason: recorded.reason, note });
+        broadcastTeamsChanged();
+        return { ok: false, error: note };
+      }
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
   }
   if (!teamLink.setSelfRole(value.role, value.peer_team_id as string | undefined)) return { ok: false, error: 'verified bilateral role confirmation and peer consent required' };

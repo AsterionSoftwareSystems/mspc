@@ -96,8 +96,16 @@ test('C9: bilateral role request and confirmation bind both team identities and 
   assert.equal(G.verifyRoleRequest(request, requester.publicKey.export({ type: 'spki', format: 'pem' })), true);
   assert.equal(G.verifyRoleRequest({ ...request, approver_team_id: randomUUID() }, requester.publicKey.export({ type: 'spki', format: 'pem' })), false);
   const confirmation = G.signRoleConfirmation(sign(approver.privateKey), approverId, requesterId);
-  assert.equal(G.roleConfirmationWireCanonical(confirmation.issuer_team_id, confirmation.target_team_id, confirmation.role),
-    T.roleConfirmationCanonical(approverId, requesterId, 'orchestrator'), 'wire proof is exactly the durable TeamLink proof');
+  // t-776: same invariant — the wire proof IS the durable proof — now stated over role-proof-v2.
+  // The wire record carries the lifetime fields, and its signature covers exactly the canonical the
+  // store verifies against, so the two halves cannot drift into different ideas of a valid proof.
+  const RP = require('./load-ts.cjs')('src/main/teamlink/roleProof.ts');
+  assert.ok(confirmation.nonce && confirmation.issued_at && confirmation.expires_at, 'the wire proof carries its lifetime');
+  const verdict = RP.verifyRoleConfirmation(
+    { verify: (pk, canonical, sig) => require('node:crypto').verify(null, Buffer.from(canonical), pk, Buffer.from(sig, 'base64')) },
+    { peerTeamId: approverId, peerPublicKey: approver.publicKey.export({ type: 'spki', format: 'pem' }),
+      selfTeamId: requesterId, proof: confirmation, now: Date.now() });
+  assert.equal(verdict.ok, true, 'wire proof verifies against the durable canonical');
 });
 
 test('C9: outbound policy behavior requires every STOP, consent, role, and measurement guard', () => {

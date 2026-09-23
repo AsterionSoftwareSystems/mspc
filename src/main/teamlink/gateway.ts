@@ -21,7 +21,8 @@
  */
 
 import { createServer, connect, type Server, type Socket } from 'node:net';
-import { fingerprintOf, roleConfirmationCanonical, verifyCanonical } from './teamlink';
+import { fingerprintOf, verifyCanonical } from './teamlink';
+import { mintRoleConfirmation, roleProofRefusalNote, verifyRoleConfirmation } from './roleProof';
 import { verifyEnvelope, type TeamEnvelope } from './envelope';
 
 /** RECEIVE is size-capped (D6's pipeline precedent, applied here even though the full §0.7
@@ -101,6 +102,12 @@ export interface RoleRequestRecord {
 export interface RoleConfirmationRecord {
   kind: 'role_confirmation'; issuer_team_id: string; target_team_id: string;
   role: 'orchestrator'; sig: string;
+  /** t-776 (role-proof-v2): the lifetime fields. OPTIONAL on the type because a record arriving
+   *  from an older build genuinely will not carry them — and that absence must reach
+   *  `verifyRoleConfirmation`, which reports it as `legacy-format` and REFUSES. Typing them as
+   *  required would make a v1 record fail to parse as "malformed" instead of as "old build",
+   *  which is the one diagnosis the operator actually needs. */
+  nonce?: string; issued_at?: number; expires_at?: number;
 }
 
 export function roleRequestCanonical(requesterTeamId: string, approverTeamId: string, role: 'orchestrator'): string {
@@ -328,11 +335,17 @@ export function requestRoleConfirmation(
     socket.on('end', () => {
       let value: unknown; try { value = JSON.parse(buf.split('\n')[0] ?? ''); } catch { reject(new Error('role reply malformed')); return; }
       const record = value as RoleConfirmationRecord;
-      const canonical = roleConfirmationWireCanonical(record?.issuer_team_id, record?.target_team_id, record?.role);
-      if (!record || record.kind !== 'role_confirmation' || record.role !== 'orchestrator'
-        || record.issuer_team_id !== request.approver_team_id || record.target_team_id !== request.requester_team_id
-        || typeof record.sig !== 'string' || !verifyCanonical(approverPublicKey, canonical, record.sig)) {
-        reject(new Error('role confirmation refused or invalid')); return;
+      // t-776: the reply is judged by the SAME verdict function the store uses, so the wire and
+      // the persisted copy cannot disagree about what a valid proof is. The refusal reason travels
+      // in the error, because a v1 peer must produce "update that machine", not a blank failure.
+      const verdict = !record || record.kind !== 'role_confirmation'
+        || record.issuer_team_id !== request.approver_team_id
+        ? { ok: false as const, reason: 'bad-signature' as const }
+        : verifyRoleConfirmation({ verify: verifyCanonical }, {
+            peerTeamId: record.issuer_team_id, peerPublicKey: approverPublicKey,
+            selfTeamId: request.requester_team_id, proof: record, now: Date.now() });
+      if (!verdict.ok) {
+        reject(new Error(`role confirmation refused: ${roleProofRefusalNote(verdict.reason)}`)); return;
       }
       resolve(record);
     });
@@ -340,13 +353,13 @@ export function requestRoleConfirmation(
   });
 }
 
-export function roleConfirmationWireCanonical(issuerTeamId: string, targetTeamId: string, role: 'orchestrator'): string {
-  return roleConfirmationCanonical(issuerTeamId, targetTeamId, role);
-}
-
-export function signRoleConfirmation(sign: (canonical: string) => string, issuerTeamId: string, targetTeamId: string): RoleConfirmationRecord {
+/** t-776: the wire carries the v2 lifetime fields. A receiver on an older build cannot verify
+ *  this, and that is intended — it degrades to "no orchestration", never to "trust it anyway". */
+export function signRoleConfirmation(sign: (canonical: string) => string, issuerTeamId: string, targetTeamId: string,
+  now: number = Date.now()): RoleConfirmationRecord {
+  const minted = mintRoleConfirmation(sign, issuerTeamId, targetTeamId, now);
   return { kind: 'role_confirmation', issuer_team_id: issuerTeamId, target_team_id: targetTeamId, role: 'orchestrator',
-    sig: sign(roleConfirmationWireCanonical(issuerTeamId, targetTeamId, 'orchestrator')) };
+    nonce: minted.nonce, issued_at: minted.issued_at, expires_at: minted.expires_at, sig: minted.sig };
 }
 
 /** Client half of the handshake: connect, send our signed handshake, read the peer's signed
