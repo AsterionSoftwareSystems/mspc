@@ -93,6 +93,18 @@ test('t764: a failed confirm exchange keeps consent retryable instead of disabli
   assert.equal(exchanges, 1, 'the same action can resend after the first transport failure');
 });
 
+test('t764: a confirm returned on the Pair round trip is recorded before persistence', async () => {
+  const state = new PairingState(), persisted = [];
+  state.recordHandshake(handshake('B', 'b'.repeat(64), 'Clever Briefcase', 'linux', 54002), '192.0.2.2', 53318);
+  await completeSymmetricPairing(
+    state,
+    'B',
+    async () => record('B', 'b'.repeat(64), 'Clever Briefcase', 'linux', 54002),
+    (id) => finalize(state, id, persisted)
+  );
+  assert.deepEqual(persisted.map((peer) => peer.team_id), ['B']);
+});
+
 test('t764+t710: signed handshake metadata supplies readable identity, platform and the real callback port', () => {
   const state = new PairingState();
   state.onAnnounce({ v: 1, app: 'mspc-teams', team_id: 'B', codename: 'stale discovery name', os: 'linux',
