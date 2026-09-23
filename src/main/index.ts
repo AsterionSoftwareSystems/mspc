@@ -5575,6 +5575,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           if (teamTransfers && teamQuarantine) {
             const staged = app.getPath('userData');
             for (const outcome of importClaimedArtifacts({
+              viewTransfer: (id) => teamTransfers!.view(id),
               readCompleted: (id) => teamTransfers!.readCompleted(id),
               stagePath: (id) => join(staged, `t803-in-${id}.bundle`),
               writeStaged: (p, bytes) => writeFileSync(p, bytes),
@@ -7780,9 +7781,16 @@ async function pollRemoteTaskResponsesOnce(
       // the transfer id is DERIVED FROM THE CORRELATION rather than random: if the response fails
       // to persist, the next tick re-sends the same transfer, and C6's receiver acks an id it
       // already holds instead of taking a second copy of the same bytes.
+      // t-803 B1 (first-pass): the repo and base come from `identity` — the DURABLE acceptance
+      // record — and never from `task.teamTask`, which is a card field any agent on this floor can
+      // edit through the ledger tool (the R4 note above says exactly that about this same object).
+      // With the card in charge, re-pointing `teamTask.projectId` at another REGISTERED repo made
+      // B bundle that repo's history and send it to the peer; A's join refused it, but the bytes
+      // had already left. Same rule as the signed identity beside it: authority from the durable
+      // record, never from the card.
       const convergence = await sendCandidateArtifact(
         remoteArtifactDeps(peer, address, self.team_id, accepted.originTeam,
-          origin.projectId, origin.correlationId, delivery), origin);
+          identity.projectId, identity.correlationId, delivery), identity);
       // The convergence block rides on the payload without changing t-797's type: the C11 receive
       // path already reads `envelope.payload.convergence` (see the `joinConvergence` call in
       // `onEnvelope`), and the envelope payload is the open record the wire carries.

@@ -47,6 +47,8 @@ export type ArtifactRefusal =
   | 'undeterminable'
   /** HEAD is the base: the card finished without committing anything. Not a failure. */
   | 'nothing-committed'
+  /** HEAD is not descended from the agreed base — an unrelated branch is checked out. */
+  | 'base-not-ancestor'
   /** The bundle is larger than the transfer layer will carry. */
   | 'too-large'
   /** git produced no usable bundle. */
@@ -83,6 +85,20 @@ export function bundleCandidate(deps: BundleDeps, repoPath: string, baseOid: str
   let known;
   try { known = deps.git(repoPath, ['cat-file', '-e', `${baseOid}^{commit}`]); } catch { return { ok: false, reason: 'undeterminable' }; }
   if (known.status !== 0) return { ok: false, reason: 'undeterminable' };
+
+  // t-803 S1 (first-pass): the base must be an ANCESTOR of HEAD, not merely present. Without
+  // this, a checkout sitting on an unrelated branch — the probe used an orphan branch with a
+  // `secret.txt` — still produced `ok:true` and would have shipped that branch's history as the
+  // card's result. `base..HEAD` being non-empty is not the same question: it is non-empty for any
+  // HEAD that simply is not the base.
+  //
+  // This narrows the hole; it does not close it. The candidate is still "HEAD of the registered
+  // repo at poll time", and nothing ties HEAD to THIS card — unrelated commits made on the same
+  // branch after the base still travel. Tying the candidate to the card needs a result-branch
+  // convention that does not exist yet, which the module header says is not mine to invent.
+  let ancestor;
+  try { ancestor = deps.git(repoPath, ['merge-base', '--is-ancestor', baseOid, 'HEAD']); } catch { return { ok: false, reason: 'undeterminable' }; }
+  if (ancestor.status !== 0) return { ok: false, reason: 'base-not-ancestor' };
 
   // Nothing committed on top of the base is a real, ordinary outcome — the card was prose, or the
   // worker never committed. git bundle refuses an empty range, so ask first and say so plainly.
@@ -197,6 +213,9 @@ export function bundleDigest(bytes: Buffer): string {
  * "missing/mismatched local state yields no binding". The caller logs the reason.
  */
 export interface ImportDeps {
+  /** The transfer's DURABLE record, as C6 stored it. The binding is read from here, never from
+   *  the wire — see `importClaimedArtifacts`. */
+  viewTransfer(transferId: string): { status: string; offer: { origin: string; correlation_id: string; project: string; sha256: string } } | undefined;
   /** Bytes of a COMPLETED transfer, or null. */
   readCompleted(transferId: string): Buffer | null;
   /** Where the bundle is staged for git. The caller owns cleanup. */
@@ -226,6 +245,25 @@ export function importClaimedArtifacts(
     if (typeof artifact?.transfer_id !== 'string' || !FULL_OID.test(artifact?.candidate_oid ?? '')
       || !SHA256_HEX.test(artifact?.transfer_digest ?? '')) {
       out.push({ transfer_id: String(artifact?.transfer_id ?? ''), ok: false, reason: 'malformed-claim' });
+      continue;
+    }
+    // t-803 B2 (first-pass): the wire chooses WHICH transfer id to claim, so the transfer's own
+    // durable record has to be bound to THIS peer, correlation and project BEFORE anything is
+    // written. `locallyImportedArtifacts` makes exactly this comparison — but only AFTER the
+    // import has already persisted a quarantine ref and an `imports[correlation]` entry. That
+    // ordering let a response claim a transfer completed from ANOTHER peer under another
+    // correlation: the join still refused it, but a durable ref bound to a foreign peer's bytes
+    // was left behind, and the legitimate import for that correlation would then hit
+    // `correlation-conflict`. Transfer ids are derivable (`artifactTransferId` is deterministic
+    // and public), so the id is not a secret and must not be treated as one.
+    const record = deps.viewTransfer(artifact.transfer_id);
+    if (!record || record.status !== 'complete') {
+      out.push({ transfer_id: artifact.transfer_id, ok: false, reason: 'transfer-not-complete' });
+      continue;
+    }
+    if (record.offer.origin !== identity.peer_team_id || record.offer.correlation_id !== identity.correlation_id
+      || record.offer.project !== identity.project_id || record.offer.sha256 !== artifact.transfer_digest.toLowerCase()) {
+      out.push({ transfer_id: artifact.transfer_id, ok: false, reason: 'transfer-not-bound-to-this-response' });
       continue;
     }
     const bytes = deps.readCompleted(artifact.transfer_id);

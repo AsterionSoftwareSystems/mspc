@@ -84,6 +84,7 @@ function bundleDeps(root) {
 
 function importDeps(transfers, quarantine, root) {
   return {
+    viewTransfer: (id) => transfers.view(id),
     readCompleted: (id) => transfers.readCompleted(id),
     stagePath: (id) => path.join(root, `in-${id}.bundle`),
     writeStaged: (p, bytes) => fs.writeFileSync(p, bytes),
@@ -194,17 +195,80 @@ test('t-803 NEGATIVE CONTROL: without the convergence block there is nothing to 
   assert.deepEqual(joined.response.artifacts, [], '...it simply has no artifacts to converge');
 });
 
-test('t-803 NEGATIVE CONTROL: bytes that do not match the claimed digest are refused before quarantine', () => {
+test('t-803 NEGATIVE CONTROL: a claim whose digest is not the stored offer is refused by the BINDING check', () => {
   const env = setup();
   const answer = answerFromB(env);
   carry(env.transfers, answer.offer, answer.bytes);
 
-  // The claim names a digest the transferred bytes do not have.
+  // The claim names a digest the stored offer does not have. After the first-pass B2 fix this is
+  // caught by the binding check — the transfer's DURABLE record is compared to this response
+  // before anything is staged — rather than by the bytes comparison further down.
   const lying = [{ ...answer.block.artifacts[0], transfer_digest: 'a'.repeat(64) }];
   const outcome = importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage), env.identity, lying);
   assert.equal(outcome[0].ok, false);
-  assert.equal(outcome[0].reason, 'digest-does-not-match-bytes', 'named here, where both sides are visible');
+  assert.equal(outcome[0].reason, 'transfer-not-bound-to-this-response');
   assert.equal(locallyImportedArtifacts(env.identity, lying, env.transfers, env.quarantine).size, 0);
+});
+
+/**
+ * t-803 B2 (first-pass). The WIRE chooses which transfer id a response claims, and
+ * `artifactTransferId` is deterministic and public, so the id is not a secret. Before the fix the
+ * only gates were "is it complete" and "do the bytes hash to the claimed digest", and neither asks
+ * whether that transfer belongs to THIS peer, correlation and project. `locallyImportedArtifacts`
+ * does ask — but only after the import has already written a durable quarantine ref and an
+ * `imports[correlation]` entry bound to another peer's bytes, which then makes the legitimate
+ * import for that correlation fail as `correlation-conflict`.
+ */
+test('t-803 NEGATIVE CONTROL: a transfer completed for ANOTHER peer cannot be claimed by this response', () => {
+  const env = setup();
+  const answer = answerFromB(env);
+
+  // The same bytes, but transferred from a THIRD machine under a different correlation.
+  const TEAM_C = '44444444-4444-4444-8444-444444444444';
+  const OTHER_CORR = '55555555-5555-4555-8555-555555555555';
+  const foreign = makeTransferOffer({ transfer_id: artifactTransferId(OTHER_CORR), origin: TEAM_C,
+    destination: TEAM_A, content_type: 'bundle', project: env.projectId, correlation_id: OTHER_CORR,
+    files: ['candidate.bundle'] }, answer.bytes, () => true);
+  carry(env.transfers, foreign, answer.bytes);
+
+  // B's response claims C's completed transfer. The digest is genuine — it is the same bundle —
+  // so the bytes check alone would have let this through.
+  const claim = [{ transfer_id: foreign.transfer_id, transfer_digest: foreign.sha256,
+    candidate_oid: answer.candidate }];
+  const outcome = importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage), env.identity, claim);
+  assert.deepEqual(outcome, [{ transfer_id: foreign.transfer_id, ok: false,
+    reason: 'transfer-not-bound-to-this-response' }]);
+
+  // And NOTHING durable was written: no ref, no import record, so the legitimate import for this
+  // correlation can still happen afterwards.
+  assert.equal(env.quarantine.hasImported({ team_id: TEAM_B, correlation_id: CORRELATION,
+    project_id: env.projectId, transfer_digest: foreign.sha256, base_oid: env.base,
+    candidate_oid: answer.candidate }), false, 'no durable quarantine state was left behind');
+
+  carry(env.transfers, answer.offer, answer.bytes);
+  assert.equal(importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage),
+    env.identity, answer.block.artifacts)[0].ok, true, 'the real artifact still imports cleanly afterwards');
+});
+
+/**
+ * t-803 S1 (first-pass). `base..HEAD` being non-empty is not the same question as "is HEAD
+ * descended from base": it is non-empty for ANY head that is not the base, including an unrelated
+ * branch. The probe that found this checked out an orphan branch carrying a private file.
+ */
+test('t-803: an unrelated checkout is refused rather than shipped as the card result', () => {
+  const env = setup();
+  // B is sitting on an orphan branch with something that has nothing to do with the card.
+  git(env.onB, ['checkout', '-q', '--orphan', 'private']);
+  fs.writeFileSync(path.join(env.onB, 'secret.txt'), 'not the card result');
+  git(env.onB, ['add', '-A']); git(env.onB, ['commit', '-q', '-m', 'unrelated local work']);
+
+  assert.deepEqual(bundleCandidate(bundleDeps(env.work), env.onB, env.base, 64 * 1024 * 1024),
+    { ok: false, reason: 'base-not-ancestor' });
+
+  // Positive control: back on a descendant of the base, it produces an artifact again.
+  git(env.onB, ['checkout', '-q', 'main']);
+  workOnB(env.onB);
+  assert.equal(bundleCandidate(bundleDeps(env.work), env.onB, env.base, 64 * 1024 * 1024).ok, true);
 });
 
 test('t-803 NEGATIVE CONTROL: a transfer that never completed imports nothing', () => {
