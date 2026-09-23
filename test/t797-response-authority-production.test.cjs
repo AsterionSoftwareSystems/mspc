@@ -38,6 +38,9 @@ function extract(source, marker) {
 
 const R = loadTs('src/main/teamlink/remoteTaskResponse.ts');
 const { RemoteTaskMeter, remoteTaskMeterPath } = loadTs('src/main/teamlink/remoteTaskMeter.ts');
+// After t-776 R3 the authority for "did we accept this?" is the store the inbound GATE writes,
+// not the meter. Two records of one fact is one more thing that can disagree.
+const { AcceptedRequestStore, acceptedRequestsPath } = loadTs('src/main/teamlink/acceptedRequests.ts');
 const { usageTokens } = loadTs('src/shared/usageTokens.ts');
 
 /** Compile the real poller body with its collaborators injected. */
@@ -50,12 +53,12 @@ function productionPoller(w) {
   const names = ['hive', 'readConfig', 'usageProvider', 'usageTokens', 'taskResponseAllowed',
     'buildRemoteTaskResponse', 'settlementSpend', 'spendBetween', 'unsignedTaskResponse',
     'signTeamEnvelope', 'loadOrCreateTeamKey', 'app', 'requestEnvelope', 'teamLinkAbort',
-    'teamLink', 'teamEnvelopeFeatures', 'randomTeamMessageId'];
+    'teamLink', 'teamEnvelopeFeatures', 'randomTeamMessageId', 'teamAccepted'];
   const make = new Function(...names, `return ${js};`);
   return make(w.hive, w.readConfig, w.usageProvider, usageTokens, R.taskResponseAllowed,
     R.buildRemoteTaskResponse, R.settlementSpend, R.spendBetween, R.unsignedTaskResponse,
     (u) => ({ ...u, sig: 'signed' }), () => ({ privateKeyPem: 'k' }), { getPath: () => '/tmp' },
-    w.requestEnvelope, { signal: undefined }, w.link, new Set(['envelope-v1']), () => 'm-1');
+    w.requestEnvelope, { signal: undefined }, w.link, new Set(['envelope-v1']), () => 'm-1', w.accepted);
 }
 
 const CORR = 'corr-1', ORIGIN = 'team-alpha';
@@ -72,9 +75,10 @@ function world(t, over = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't797-auth-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const meter = new RemoteTaskMeter(remoteTaskMeterPath(dir));
+  const accepted = new AcceptedRequestStore(acceptedRequestsPath(dir));
   const sent = [];
   return {
-    meter, sent, dir, state,
+    meter, accepted, sent, dir, state,
     hive: { enabled: () => true, appendLog: () => {}, tasks: () => ({ tasks: over.tasks ?? [remoteCard()] }) },
     readConfig: () => ({ teams: { enabled: true, peerComm: true, emergencyStop: false } }),
     usageProvider: { getAgentUsage: () => state.usage },
@@ -87,8 +91,12 @@ function world(t, over = {}) {
   };
 }
 
-const accept = (w, over = {}) => w.meter.noteAccepted(CORR, {
-  originTeam: ORIGIN, ceiling: { tokens: 5000, usd: 2.5, wall_ms: 600_000 }, acceptedAt: 1, ...over });
+/** Record the acceptance the way the inbound gate does — and mark the card materialized, since a
+ *  card that was never written is not finished work however the ledger reads. */
+const accept = (w, over = {}) => {
+  w.accepted.record(CORR, { originTeam: ORIGIN, digest: 'd1',
+    ceiling: { tokens: 5000, usd: 2.5, wall_ms: 600_000 }, acceptedAt: 1, materialized: true, facts: {}, ...over });
+};
 
 /* ───────────────────────────── H1: the security one ───────────────────────────── */
 
