@@ -175,9 +175,13 @@ const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 
  * whole file) sits in RETURN POSITION of an `ipcMain.handle`, and require it to be wrapped in
  * `redactConfig`. Adding a fourth door without redacting it fails this on the day it is written.
  *
- * Two shapes count as a return: the expression form (`=> producer(...)`) and the named form
- * (`const next = writeConfig(p); ... return next;`) — F1 was the named one, which is exactly the
- * shape a regex for `=> writeConfig` would have missed.
+ * Three shapes count as handing a config back: the expression form (`=> producer(...)`), the
+ * named form (`const next = writeConfig(p); ... return next;`) — F1 was the named one, exactly
+ * the shape a regex for `=> writeConfig` would have missed — and the SYNCHRONOUS form,
+ * `ipcMain.on(ch, (evt) => { evt.returnValue = … })`, which is a door of its own and was still
+ * invisible to the first version of this enumerator. Nothing leaks through it today
+ * (`config:homeSync` hands back a path), but "there is no leak in this shape right now" and
+ * "this shape is checked" are different claims, and only the second one survives the next commit.
  */
 const PRODUCERS = ['readConfig', 'writeConfig', 'setAgentTokenCap'];
 
@@ -214,6 +218,14 @@ function classify(node, bound) {
   return null;
 }
 
+/** The right-hand side of `evt.returnValue = X`, or null for anything else. */
+function returnValueSource(node) {
+  const expr = node && ts.isExpressionStatement(node) ? node.expression : node;
+  if (!expr || !ts.isBinaryExpression(expr) || expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return null;
+  const target = expr.left;
+  return ts.isPropertyAccessExpression(target) && target.name.text === 'returnValue' ? expr.right : null;
+}
+
 /** Visit a function's OWN statements — never descending into a nested function. */
 function walkOwn(node, visit) {
   node.forEachChild((child) => {
@@ -232,16 +244,18 @@ function configReturns(source) {
   const sf = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
   const whole = [], slices = [];
   const visit = (node) => {
-    if (ts.isCallExpression(node) && calleeName(node) === 'handle' &&
+    const kind = ts.isCallExpression(node) ? calleeName(node) : '';
+    if ((kind === 'handle' || kind === 'on') &&
         ts.isPropertyAccessExpression(node.expression) &&
         node.expression.expression.getText() === 'ipcMain' &&
         node.arguments.length >= 2 && ts.isStringLiteral(node.arguments[0])) {
+      const isHandle = kind === 'handle';
       const channel = node.arguments[0].text;
       const fn = node.arguments[1];
       if (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) {
         const seen = [];
         if (ts.isArrowFunction(fn) && fn.body && !ts.isBlock(fn.body)) {
-          seen.push(classify(fn.body, new Set()));
+          seen.push(isHandle ? classify(fn.body, new Set()) : classify(returnValueSource(fn.body), new Set()));
         } else if (fn.body) {
           // Locals bound to a WHOLE config, then the returns that hand one back (F1's shape:
           // `const next = writeConfig(patch); … return next;`).
@@ -251,7 +265,11 @@ function configReturns(source) {
                 classify(n.initializer, new Set()) === 'whole') bound.add(n.name.text);
           });
           walkOwn(fn.body, (n) => {
-            if (ts.isReturnStatement(n) && n.expression) seen.push(classify(n.expression, bound));
+            // `ipcMain.handle` answers with a `return`; `ipcMain.on` answers by assigning
+            // `evt.returnValue`. A `return` inside an `on` handler goes nowhere, so the two
+            // are read separately rather than pooled.
+            if (isHandle && ts.isReturnStatement(n) && n.expression) seen.push(classify(n.expression, bound));
+            if (!isHandle) seen.push(classify(returnValueSource(n), bound));
           });
         }
         if (seen.includes('whole')) whole.push(channel);
@@ -277,7 +295,8 @@ function configReturns(source) {
 const KNOWN_CONFIG_SLICES = {
   'missions:list': 'ScheduledMission[] — no secret field in the type',
   'triggers:getContext': 'ContextTriggerConfig = { compact, clear } — thresholds and a message',
-  'org:getTrigger': 'KNOWN EXPOSURE: carries orgTrigger.apiKey, shown on purpose so the operator can copy it'
+  'org:getTrigger': 'KNOWN EXPOSURE: carries orgTrigger.apiKey, shown on purpose so the operator can copy it',
+  'config:homeSync': 'the harness home PATH (sendSync, read before the first async IPC can resolve)'
 };
 
 test('t-787 R2: no handler returns an un-redacted config — enumerated, not remembered', () => {
@@ -314,6 +333,19 @@ test('t-787 R2: the enumerator fires on EACH leak shape ALONE, and passes a clea
   // A slice is reported as a slice, not as a whole config.
   const sliced = configReturns("ipcMain.handle('missions:list', () => readConfig().missions ?? []);");
   assert.deepEqual(sliced, { whole: [], slices: ['missions:list'] });
+
+  // The SYNCHRONOUS door, both spellings. `ipcMain.on` answers by assigning `evt.returnValue`,
+  // so a guard that only reads `return` statements cannot see it at all — and a sendSync door is
+  // the easy one to add without thinking, because it does not look like the others.
+  assert.deepEqual(configReturns("ipcMain.on('config:getSync', (e) => { e.returnValue = readConfig(); });").whole,
+    ['config:getSync'], 'a sendSync door must be caught on its own');
+  assert.deepEqual(configReturns("ipcMain.on('config:getSync', (e) => e.returnValue = readConfig());").whole,
+    ['config:getSync'], 'including the concise-arrow spelling');
+  assert.deepEqual(configReturns("ipcMain.on('config:getSync', (e) => { e.returnValue = redactConfig(readConfig()); });").whole,
+    [], 'and a redacted one passes');
+  // A `return` inside an `on` handler answers nobody, so it must NOT be reported.
+  assert.deepEqual(configReturns("ipcMain.on('x:noop', () => { return readConfig(); });").whole, [],
+    'an ipcMain.on handler does not answer with its return value');
 });
 
 test('t-787: the named doors still redact — config:get, the broadcast, webhooks:list', () => {
