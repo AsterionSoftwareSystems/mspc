@@ -97,7 +97,12 @@ function world(over = {}) {
 const taskRequest = () => ({
   type: 'task_request', origin_team: 'team-alpha', message_id: 'm-1', seq: 1,
   destination_team: 'self', correlation_id: 'c-1',
-  provenance: { workflow_id: 'wf-1', budget: { tokens: 10_000, usd: 10, wall_ms: 60_000, bytes: 10 } },
+  // A realistic provenance: the REAL pipeline reads operator_policy.delegation_depth, which a
+  // thinner fixture would never have surfaced — the same class of gap as stubbing the pipeline
+  // itself. If the envelope is not shaped like a real one, neither is the test.
+  provenance: { workflow_id: 'wf-1', hop_count: 0, generation: 0, created_at: 1,
+    budget: { tokens: 10_000, usd: 10, wall_ms: 60_000, bytes: 10 },
+    operator_policy: { delegation_depth: 0 } },
   payload: { project_id: PROJECT, base_commit: OID,
     remote_budget_ceiling: { tokens: 100, usd: 1, wall_ms: 1000 },
     // Enough for remoteTaskFactsFrom to build a card — the H3 probes need the materialization
@@ -561,4 +566,145 @@ test('t776-R4: the PRODUCTION recovery loop pays a debt — a no-op payOwedCards
 
   payOwedCards();
   assert.equal(paid.length, 1, 'and a second run pays nothing, because nothing is owed');
+});
+
+/* ═════ R5 (Jim): through the REAL pipeline, because a stub let me declare a false equivalence ═════ */
+
+/**
+ * These drive the actual TeamInboundPipeline + TeamDeliveryStore instead of a stubbed
+ * receiveTaskEnvelope.
+ *
+ * That distinction is the whole reason this section exists. I declared the "pay with current
+ * facts" mutant EQUIVALENT and reasoned it out carefully — but the reasoning rested on my stub
+ * answering `duplicate` for a NEW message id, which the real pipeline never does: delivery dedupes
+ * on (origin, message_id), so a new id under an existing correlation arrives as ACCEPTED. The
+ * mutant was live on a path my tests could not reach.
+ *
+ * A stub that answers what the system never answers makes a path look safe that the case does not
+ * take. Before declaring a mutant equivalent, run the case through the real thing.
+ */
+
+const { TeamInboundPipeline } = loadTs('src/main/teamlink/pipeline.ts');
+const { TeamDeliveryStore } = loadTs('src/main/teamlink/delivery.ts');
+
+function realPipeline(t, allow = true) {
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-pipe-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const delivery = new TeamDeliveryStore(dir);
+  const ok = { allowed: true };
+  const no = { allowed: false, reason: 'refused', action: 'reject' };
+  return new TeamInboundPipeline(dir, delivery, {
+    authorize: () => (allow ? ok : no), policy: () => ok, budget: () => ok
+  });
+}
+
+test('t776-R5 (Jim R4-1): a NEW message id with an EDITED objective is REFUSED, via the real pipeline', (t) => {
+  // The exact case my stub could not produce. Delivery dedupes on (origin, message_id), so this
+  // arrives as ACCEPTED — not `duplicate` — and the accepted branch returned `materialize` without
+  // ever looking at the existing record. The peer was ACKed for work different from the one it sent.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-r5-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const accepted = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const pipeline = realPipeline(t);
+  const l = ledger();
+
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); accepted.markMaterialized(corr); return true; },
+    // production calls receiveTaskEnvelope(pipeline, workflows, envelope) — take the third.
+    receiveTaskEnvelope: (_p, _w, envelope) => ({ decision: pipeline.receive(envelope), settlement: null })
+  });
+
+  assert.equal(onEnvelope(taskRequest()).kind, 'ack');
+  assert.equal(l.cards.length, 1);
+
+  const edited = taskRequest();
+  edited.message_id = 'm-BRAND-NEW';                            // never seen -> ACCEPTED, not duplicate
+  edited.payload.card.objective = 'do something else entirely'; // same correlation, different work
+  const out = onEnvelope(edited);
+
+  assert.equal(out.kind, 'bounce', 'same correlation, different work — never an ack');
+  assert.match(out.reason, /differs from the one that was accepted/);
+  assert.equal(l.cards.length, 1);
+  assert.match(l.cards[0].description, /Port the parser/, 'the card still describes what was accepted');
+});
+
+test('t776-R5 (Jim R4-1): a faithful NEW message id for the same work is acked, creating nothing new', (t) => {
+  // The control. Refusing every new id under a known correlation would break ordinary
+  // retransmission-with-a-fresh-id and strand the requester.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-r5b-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const accepted = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const pipeline = realPipeline(t);
+  const l = ledger();
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); accepted.markMaterialized(corr); return true; },
+    // production calls receiveTaskEnvelope(pipeline, workflows, envelope) — take the third.
+    receiveTaskEnvelope: (_p, _w, envelope) => ({ decision: pipeline.receive(envelope), settlement: null })
+  });
+
+  assert.equal(onEnvelope(taskRequest()).kind, 'ack');
+  const again = taskRequest();
+  again.message_id = 'm-SECOND';
+  assert.equal(onEnvelope(again).kind, 'ack', 'same work, new id — still fine');
+  assert.equal(l.cards.length, 1, 'and exactly one card');
+});
+
+test('t776-R5 (Jim R4-2): the SAME id with an altered payload cannot be repaired into a card', (t) => {
+  // The frame proves an ID was accepted. Only its digest proves which BYTES were. Delivery never
+  // compares payloads, so an altered payload under the same id came back as a duplicate holding
+  // the ORIGINAL frame, and the repair built from whatever had just arrived.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-r5c-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const real = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const pipeline = realPipeline(t);
+  const l = ledger();
+  let journalWorks = false;
+  const accepted = {
+    get: (c) => real.get(c), record: (c, e) => (journalWorks ? real.record(c, e) : false),
+    markMaterialized: (c) => real.markMaterialized(c), owing: () => real.owing()
+  };
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); real.markMaterialized(corr); return true; },
+    // production calls receiveTaskEnvelope(pipeline, workflows, envelope) — take the third.
+    receiveTaskEnvelope: (_p, _w, envelope) => ({ decision: pipeline.receive(envelope), settlement: null })
+  });
+
+  assert.equal(onEnvelope(taskRequest()).kind, 'bounce', 'journal failed, so nothing is claimed');
+  assert.equal(l.cards.length, 0);
+
+  journalWorks = true;                                          // the disk heals
+  const altered = taskRequest();                                // SAME message id…
+  altered.payload.card.objective = 'do something else entirely'; // …different bytes
+  const out = onEnvelope(altered);
+
+  assert.equal(out.kind, 'bounce');
+  assert.match(out.reason, /differs from the one that was accepted/);
+  assert.equal(l.cards.length, 0, 'the repair path is not a way in for altered work');
+});
+
+test('t776-R5 (Jim R4-2 control): the same id with the SAME payload still repairs', (t) => {
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-r5d-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const real = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const pipeline = realPipeline(t);
+  const l = ledger();
+  let journalWorks = false;
+  const accepted = {
+    get: (c) => real.get(c), record: (c, e) => (journalWorks ? real.record(c, e) : false),
+    markMaterialized: (c) => real.markMaterialized(c), owing: () => real.owing()
+  };
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); real.markMaterialized(corr); return true; },
+    // production calls receiveTaskEnvelope(pipeline, workflows, envelope) — take the third.
+    receiveTaskEnvelope: (_p, _w, envelope) => ({ decision: pipeline.receive(envelope), settlement: null })
+  });
+
+  assert.equal(onEnvelope(taskRequest()).kind, 'bounce');
+  journalWorks = true;
+  assert.equal(onEnvelope(taskRequest()).kind, 'ack', 'faithful replay repairs the journal');
+  assert.equal(l.cards.length, 1);
 });

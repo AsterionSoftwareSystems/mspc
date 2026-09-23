@@ -6,6 +6,7 @@
  * and explicitly repairs or clears the state; the pipeline never resets counters on its own.
  */
 import { createHash } from 'node:crypto';
+import { payloadDigest } from './acceptedRequests';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TeamDeliveryStore, type InboxItem } from './delivery';
@@ -40,6 +41,16 @@ export interface FramedRemoteInbox {
   workflowId: string;
   envelopeType: TeamEnvelope['type'];
   body: string;
+  /**
+   * t-776 R5 (Jim R4-2): a digest of the payload that was ACCEPTED under this message id.
+   *
+   * The frame was the only durable evidence of acceptance the recovery path could consult, and it
+   * recorded WHAT was rendered, not WHICH BYTES were agreed to. Delivery dedupes on the id alone
+   * and never compares payloads, so the same id carrying an altered payload came back as a
+   * duplicate holding the ORIGINAL frame — and the repair then built from the CURRENT envelope.
+   * Evidence of acceptance has to say what was accepted.
+   */
+  digest: string;
 }
 
 interface WorkflowLedger {
@@ -117,7 +128,8 @@ export function frameRemoteContent(envelope: TeamEnvelope): FramedRemoteInbox {
     messageId: envelope.message_id,
     workflowId: envelope.provenance.workflow_id,
     envelopeType: envelope.type,
-    body: `${header}\n${data}\n═══ END UNTRUSTED REMOTE CONTENT ═══`
+    body: `${header}\n${data}\n═══ END UNTRUSTED REMOTE CONTENT ═══`,
+    digest: payloadDigest(envelope.payload, envelope.provenance.workflow_id)
   };
 }
 

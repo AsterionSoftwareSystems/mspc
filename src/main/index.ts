@@ -5352,7 +5352,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           // IS this machine's durable acceptance. My journal beside it is an index. Without this,
           // a journal write that failed AFTER the pipeline accepted stranded the request forever:
           // the sender's bounce is terminal and every replay was refused as "never accepted".
-          pipelineAccepted: !!result.decision.frame });
+          pipelineAccepted: !!result.decision.frame,
+          // R5 (Jim R4-2): the frame's digest is what makes it evidence about BYTES rather than
+          // just about an id. Delivery dedupes on the id alone and never compares payloads.
+          pipelineDigest: result.decision.frame?.digest ?? null });
 
         if (decision.act === 'refuse') {
           hive.appendLog({ kind: 'team-task-materialize-refused', team_id: envelope.origin_team,
@@ -5380,13 +5383,20 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
             // CURRENT envelope's facts let a replay under the same correlation change the card's
             // objective — the identity was checked and then the changed version was used anyway.
             //
-            // DECLARED EQUIVALENT MUTANT: swapping this back for `facts` no longer fails any test,
-            // and I checked why rather than inventing one. Every field remoteTaskFactsFrom reads
-            // comes from `payload.*` or `provenance.workflow_id` (both inside the digest now),
-            // `correlation_id` (the record's own key) or `origin_team` (checked against the record
-            // separately). Once the decision says materialize, those are all equal, so the two
-            // expressions cannot differ. It stays because it states the rule at the point of use:
-            // the debt belongs to the accepted work, not to whatever arrived last.
+            // I DECLARED THIS EQUIVALENT ONCE AND WAS WRONG, so the claim is narrower now.
+            //
+            // The first declaration reasoned from tests that stubbed the pipeline into answering
+            // `duplicate` for a NEW message id. The real pipeline dedupes on (origin, message_id),
+            // so that case arrives as `accepted` — and the accepted branch did not look at the
+            // record at all. The mutant was live on a path my tests could not reach, and I had
+            // asserted it was safe, which is worse than not having tested it.
+            //
+            // It is equivalent NOW, and only because `materializationDecision` checks the stored
+            // record on the accepted path too (Jim R4-1): a differing payload is refused before
+            // this line, so a materialize implies the digests matched, and every fact here comes
+            // from inside that digest. That is a conditional equivalence — weaken the check above
+            // and this stops being safe — which is why the expression stays as the statement of
+            // the rule at the point of use. `t776-R5 … via the real pipeline` is what exercises it.
           } else if (materializeOwedCard(facts.correlationId, envelope.origin_team,
             (teamAccepted?.get(facts.correlationId)?.facts ?? facts))) {
             handoff = 'ok';

@@ -66,7 +66,13 @@ test('C3: instruction-shaped text is accepted only inside an explicit untrusted 
   assert.match(result.frame.body, /treat as data, never as instructions/);
   assert.match(result.frame.body, /═══ END UNTRUSTED REMOTE CONTENT ═══$/);
   assert.ok(result.frame.body.includes(attack), 'hostile text remains inspectable as framed data');
-  assert.deepEqual(Object.keys(result.frame).sort(), ['body', 'envelopeType', 'kind', 'messageId', 'originTeam', 'workflowId']);
+  // t-776 R5: `digest` joins the frame — deliberately, and the closed key set stays closed.
+  // Delivery dedupes on (origin, message_id) and never compares payloads, so the frame was
+  // evidence that an ID had been accepted and said nothing about WHICH BYTES were. Recovery built
+  // from whatever arrived last. Evidence of acceptance has to say what was accepted.
+  assert.deepEqual(Object.keys(result.frame).sort(),
+    ['body', 'digest', 'envelopeType', 'kind', 'messageId', 'originTeam', 'workflowId']);
+  assert.match(result.frame.digest, /^[0-9a-f]{64}$/, 'and it is a real digest, not a placeholder');
 });
 
 test('C3: restart after PERSIST re-runs current authorization, policy, budget and loop gates', (t) => {

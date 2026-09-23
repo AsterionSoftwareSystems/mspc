@@ -85,6 +85,17 @@ export type MaterializeAct =
  * The whole of H3a in one pure function, so the rule is readable and testable rather than spread
  * through a callback.
  */
+/** The three identity checks, in one place so `accepted` and `duplicate` cannot drift apart. */
+function sameWork(record: AcceptedRequest, digest: string, originTeam: string): MaterializeAct | null {
+  if (record.originTeam !== originTeam) {
+    return { act: 'refuse', reason: 'a request with this correlation was accepted from a different team' };
+  }
+  if (record.digest !== digest) {
+    return { act: 'refuse', reason: 'the payload differs from the one that was accepted' };
+  }
+  return null;
+}
+
 export function materializationDecision(args: {
   outcome: string;
   record: AcceptedRequest | null;
@@ -100,8 +111,29 @@ export function materializationDecision(args: {
    * "never accepted" because the only place we looked was the journal that failed.
    */
   pipelineAccepted: boolean;
+  /**
+   * R5 (Jim R4-2): the digest the PIPELINE recorded when it accepted this message id, if any.
+   *
+   * Needed because delivery dedupes on the id alone and never compares payloads, so a duplicate's
+   * frame proves only "this id was accepted", not "these bytes were".
+   */
+  pipelineDigest?: string | null;
 }): MaterializeAct {
-  if (args.outcome === 'accepted') return { act: 'materialize' };
+  // R5 (Jim R4-1). This used to return `materialize` for `accepted` before looking at the record
+  // at all, and that was not a shortcut — it was the hole. The real pipeline dedupes on
+  // (origin, message_id), so a NEW message id under an EXISTING correlation is never a duplicate:
+  // it arrives as `accepted`, walked straight past the identity checks, and the peer was ACKed for
+  // work different from the one it sent.
+  //
+  // I had declared the mutant on this path equivalent. It was not. My reasoning was sound given my
+  // test — which stubbed the pipeline into answering `duplicate` for a new message id, something
+  // the real one never does. A stub that answers what the system never answers makes a path look
+  // safe that the case does not take.
+  if (args.outcome === 'accepted') {
+    if (!args.record) return { act: 'materialize' };
+    return sameWork(args.record, args.digest, args.originTeam)
+      ?? (args.record.materialized ? { act: 'already' } : { act: 'materialize' });
+  }
   if (args.outcome !== 'duplicate') return { act: 'refuse', reason: 'the request was not accepted' };
 
   // From here the pipeline is only telling us it has seen this message id before. That alone is
@@ -109,17 +141,18 @@ export function materializationDecision(args: {
   if (!args.record) {
     // …unless the pipeline itself holds the acceptance, in which case our journal is what failed
     // and this replay is the chance to repair it.
-    return args.pipelineAccepted
-      ? { act: 'materialize' }
-      : { act: 'refuse', reason: 'this request was never accepted by this machine; resending it does not change that' };
+    if (!args.pipelineAccepted) {
+      return { act: 'refuse', reason: 'this request was never accepted by this machine; resending it does not change that' };
+    }
+    // R5 (Jim R4-2): the frame proves this ID was accepted. Only its digest proves these BYTES
+    // were. Without that comparison the repair path materialized whatever arrived last.
+    if (args.pipelineDigest && args.pipelineDigest !== args.digest) {
+      return { act: 'refuse', reason: 'the payload differs from the one that was accepted' };
+    }
+    return { act: 'materialize' };
   }
-  if (args.record.originTeam !== args.originTeam) {
-    return { act: 'refuse', reason: 'a request with this correlation was accepted from a different team' };
-  }
-  if (args.record.digest !== args.digest) {
-    return { act: 'refuse', reason: 'the payload differs from the one that was accepted' };
-  }
-  return args.record.materialized ? { act: 'already' } : { act: 'materialize' };
+  return sameWork(args.record, args.digest, args.originTeam)
+    ?? (args.record.materialized ? { act: 'already' } : { act: 'materialize' });
 }
 
 interface StoreState { version: 1; accepted: Record<string, AcceptedRequest> }
