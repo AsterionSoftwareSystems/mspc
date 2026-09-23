@@ -196,3 +196,105 @@ test('t797-M3 (control): the SAME agent through the window is measured', async (
   assert.equal(w.sent[0].payload.verification.spend_basis, 'measured-window');
   assert.equal(w.sent[0].payload.actual_remote_spend.tokens, 800);
 });
+
+/* ═══════════ R2 round 2 (Ryan): durability, verbatim bytes, drift, overlap ═══════════ */
+
+test('t797 R2b: nothing is SENT that is not on disk', async (t) => {
+  // The R2 version sent first and saved after, so a failed save left a response the peer had seen
+  // and this machine had no memory of — unanswerable after a restart, and the next attempt built a
+  // DIFFERENT one.
+  const w = world(t);
+  accept(w);
+  w.meter.rememberPending = () => false; // the disk refuses
+  await productionPoller(w)(w.link, w.meter, w.delivery);
+  assert.equal(w.sent.length, 0, 'not stored, not sent');
+});
+
+test('t797 R2b: a retry sends the SAME SIGNED ENVELOPE, not a reconstruction', async (t) => {
+  // "Verbatim" was true of the payload and false of the envelope: each retry minted a new message
+  // id, sequence and signature, so the peer received a different document every time and nothing
+  // downstream could recognise them as one answer.
+  const w = world(t, { reply: { kind: 'bounce', reason: 'nope' } });
+  accept(w);
+  const poll = productionPoller(w);
+  await poll(w.link, w.meter, w.delivery);
+  w.state.usage = { input: 900, output: 0, cacheRead: 0, cacheCreation: 0, usd: 1.5 };
+  await poll(w.link, w.meter, w.delivery);
+
+  assert.equal(w.sent.length, 2);
+  assert.equal(w.sent[0].message_id, w.sent[1].message_id, 'the same document, not a new one');
+  assert.equal(w.sent[0].seq, w.sent[1].seq);
+  assert.deepEqual(w.sent[0], w.sent[1], 'byte-for-byte the same envelope');
+});
+
+test('t797 R2b: an ACK we could not RECORD resends the same bytes, never a new envelope', async (t) => {
+  // The peer has the answer but this machine could not record the delivery. Minting a second
+  // envelope would give the peer a different document for one piece of work.
+  const w = world(t);
+  accept(w);
+  w.meter.noteResponded = () => false; // the disk refuses the mark
+  const poll = productionPoller(w);
+  await poll(w.link, w.meter, w.delivery);
+  await poll(w.link, w.meter, w.delivery);
+  assert.equal(w.sent.length, 2, 'it resends, because delivery was never durably recorded');
+  assert.deepEqual(w.sent[0], w.sent[1], 'and it is the same document both times');
+});
+
+test('t797 R2b: A -> B -> A is UNMEASURED, even though it ends on the original agent', async (t) => {
+  // Ryan (3). Comparing the baseline agent to the FINAL assignee passes here — the card came back
+  // to A — while B's work happened inside the window and never entered A's counter. The result is
+  // a number that is measured, plausible, and short.
+  const w = world(t, { usage: { input: 900, output: 0, cacheRead: 0, cacheCreation: 0, usd: 1.5 },
+    tasks: [remoteCard({ status: 'doing', assignee: 'dwight' })] });
+  accept(w);
+  const poll = productionPoller(w);
+
+  await poll(w.link, w.meter, w.delivery);                    // baseline on A
+  w.hive.tasks = () => ({ tasks: [remoteCard({ status: 'doing', assignee: 'pam' })] });
+  await poll(w.link, w.meter, w.delivery);                    // drifts to B
+  w.hive.tasks = () => ({ tasks: [remoteCard({ status: 'doing', assignee: 'dwight' })] });
+  await poll(w.link, w.meter, w.delivery);                    // back to A
+  w.hive.tasks = () => ({ tasks: [remoteCard()] });           // done, assignee dwight
+  await poll(w.link, w.meter, w.delivery);
+
+  assert.equal(w.sent.length, 1);
+  assert.equal(w.sent[0].payload.verification.spend_basis, 'unmeasured',
+    'the window drifted through another agent, so its delta measures nothing');
+  assert.equal(w.sent[0].payload.actual_remote_spend.tokens, 5000, 'and it settles at the ceiling');
+});
+
+test('t797 R2b: the drift flag is STICKY — returning to the original agent does not heal it', (t) => {
+  const w = world(t);
+  w.meter.noteStarted(CORR, { agentId: 'dwight', tokens: 1, usd: 1, startedAt: 1 });
+  w.meter.noteAssigneeDrift(CORR);
+  assert.equal(w.meter.baseline(CORR).drifted, true);
+  w.meter.noteAssigneeDrift(CORR);
+  assert.equal(w.meter.baseline(CORR).drifted, true, 'and it survives a reload');
+  assert.equal(new RemoteTaskMeter(remoteTaskMeterPath(w.dir)).baseline(CORR).drifted, true);
+});
+
+test('t797 R2b: THE OVERLAP GUARD, with two genuinely CONCURRENT polls', async (t) => {
+  // Ryan: removing the re-entrancy guard survived 8/8 because my test only ever ran one poll at a
+  // time. A guard against overlap has to be tested with an actual overlap — the 20s beat does not
+  // wait for the previous tick, and each was free to build and send its own answer.
+  const w = world(t);
+  accept(w);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  w.requestEnvelope = async (_h, _p, envelope) => { w.sent.push(envelope); await gate; return { kind: 'ack' }; };
+
+  // The real entry point, which owns the guard — not the inner body.
+  const fn = extract(SOURCE, 'async function pollRemoteTaskResponses(');
+  const js = ts.transpileModule(
+    `(function () { let remoteResponsePolling = false; ${fn}\n return { poll: pollRemoteTaskResponses, }; })()`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None } }).outputText;
+  const built = new Function('teamLink', 'teamTaskMeter', 'teamDelivery', 'hive', 'pollRemoteTaskResponsesOnce',
+    `return ${js};`)(w.link, w.meter, w.delivery, w.hive, productionPoller(w));
+
+  const a = built.poll();
+  const b = built.poll();            // fires while the first is still awaiting the network
+  release();
+  await Promise.all([a, b]);
+
+  assert.equal(w.sent.length, 1, 'two overlapping ticks produce ONE answer');
+});

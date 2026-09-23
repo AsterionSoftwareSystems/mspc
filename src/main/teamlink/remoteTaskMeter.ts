@@ -26,6 +26,15 @@ export interface MeterBaseline {
   usd: number | null;
   /** Epoch ms of the baseline, for wall_ms. */
   startedAt: number;
+  /**
+   * Ryan R2 (3): the card passed through a DIFFERENT assignee at some point in the window.
+   *
+   * Comparing the baseline agent to the assignee at the end is not enough — A→B→A ends where it
+   * started, so the comparison passes while B's work happened inside the window and never appears
+   * in A's counter. The result is a number that is measured, plausible, and short. Once the window
+   * has drifted it can never become measurable again, so this is sticky.
+   */
+  drifted?: boolean;
 }
 
 /**
@@ -83,21 +92,38 @@ export class RemoteTaskMeter {
     } catch { return empty(); } // an unreadable meter loses measurements, never correctness
   }
 
-  private save(): void {
+  /**
+   * Ryan R2 (2): this used to swallow the failure and return void, so every caller believed it had
+   * persisted. A meter that cannot persist still must not take the response path down — but it has
+   * to SAY SO, because the difference between "saved" and "not saved" is the difference between a
+   * response that can be honoured after a restart and one that vanishes with the process.
+   */
+  private save(): boolean {
     try {
       mkdirSync(dirname(this.file), { recursive: true });
       const temp = `${this.file}.tmp-${process.pid}`;
       writeFileSync(temp, JSON.stringify(this.state), { mode: 0o600 });
       renameSync(temp, this.file); // temp + rename: a crash leaves the old file or the new one
-    } catch { /* a meter that cannot persist must not take the response path down with it */ }
+      return true;
+    } catch { return false; }
   }
 
   /** First sighting of work starting. Deliberately idempotent: re-baselining a card already in
    *  flight would silently shorten its window and under-report the spend. */
-  noteStarted(correlationId: string, baseline: MeterBaseline): void {
-    if (this.state.baselines[correlationId]) return;
+  noteStarted(correlationId: string, baseline: MeterBaseline): boolean {
+    if (this.state.baselines[correlationId]) return true;
     this.state.baselines[correlationId] = baseline;
-    this.save();
+    if (this.save()) return true;
+    delete this.state.baselines[correlationId]; // memory must not claim what disk did not keep
+    return false;
+  }
+
+  /** Ryan R2 (3): the card is being worked by someone other than the baseline agent. Sticky. */
+  noteAssigneeDrift(correlationId: string): void {
+    const baseline = this.state.baselines[correlationId];
+    if (!baseline || baseline.drifted) return;
+    baseline.drifted = true;
+    if (!this.save()) baseline.drifted = false;
   }
 
   baseline(correlationId: string): MeterBaseline | null {
@@ -118,9 +144,24 @@ export class RemoteTaskMeter {
 
   /** Ryan H2: remember the exact answer, so a retransmission is the SAME answer and not a second,
    *  differently-measured one. */
-  rememberPending(correlationId: string, payload: unknown): void {
-    this.state.pending[correlationId] = payload;
-    this.save();
+  /**
+   * Ryan R2 (2): what is remembered is the SIGNED ENVELOPE, not the payload.
+   *
+   * "Persisted and retransmitted verbatim" was not true of the envelope: each retry minted a new
+   * message id, a new sequence and a new signature, so the peer received a different document
+   * every time and nothing downstream could recognise them as one answer. And it returned void, so
+   * a failed save was invisible — the response went out having never been stored, and the next
+   * attempt rebuilt a DIFFERENT one.
+   *
+   * Returns false when the disk refused. Nothing may be sent on a false.
+   */
+  rememberPending(correlationId: string, envelope: unknown): boolean {
+    const previous = this.state.pending[correlationId];
+    this.state.pending[correlationId] = envelope;
+    if (this.save()) return true;
+    if (previous === undefined) delete this.state.pending[correlationId];
+    else this.state.pending[correlationId] = previous;
+    return false;
   }
 
   pending(correlationId: string): unknown | null {
@@ -132,12 +173,19 @@ export class RemoteTaskMeter {
     return this.state.responded.includes(correlationId);
   }
 
-  noteResponded(correlationId: string): void {
-    if (this.state.responded.includes(correlationId)) return;
+  noteResponded(correlationId: string): boolean {
+    if (this.state.responded.includes(correlationId)) return true;
     this.state.responded.push(correlationId);
     delete this.state.baselines[correlationId]; // the window is closed; keeping it invites a second one
+    const keptPending = this.state.pending[correlationId];
     delete this.state.pending[correlationId];   // and the answer has landed; nothing left to resend
-    this.save();
+    if (this.save()) return true;
+    // The disk refused, so this machine has NOT durably recorded the answer as delivered. Roll
+    // back rather than pretend: the next tick resends the same stored bytes, which the peer can
+    // recognise, instead of losing the pending answer to a save that never happened.
+    this.state.responded = this.state.responded.filter((id) => id !== correlationId);
+    if (keptPending !== undefined) this.state.pending[correlationId] = keptPending;
+    return false;
   }
 }
 

@@ -67,7 +67,7 @@ import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, pa
 import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse } from './teamlink/remoteTaskResponse';
 import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter';
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
-import { signEnvelope as signTeamEnvelope } from './teamlink/envelope';
+import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
 import { usageTokens } from '../shared/usageTokens';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
@@ -7196,6 +7196,12 @@ async function pollRemoteTaskResponsesOnce(
     // Pass 1: work has started. The earliest moment we can name an agent AND say this card is
     // being worked, which is what makes the later delta about this card rather than the wait.
     if (task.status === 'doing' && task.assignee) {
+      // Ryan R2 (3): A -> B -> A ends where it started, so comparing the baseline agent to the
+      // FINAL assignee passes while B's work happened inside the window and never entered A's
+      // counter — a number that is measured, plausible and short. Drift is noticed as it happens
+      // and is sticky: a window that has drifted can never become measurable again.
+      const existing = meter.baseline(origin.correlationId);
+      if (existing && existing.agentId !== task.assignee) meter.noteAssigneeDrift(origin.correlationId);
       const sample = usageProvider.getAgentUsage(task.assignee);
       meter.noteStarted(origin.correlationId, {
         agentId: task.assignee,
@@ -7237,41 +7243,61 @@ async function pollRemoteTaskResponsesOnce(
     const address = peer?.addresses?.[0];
     if (!peer || !address) continue; // unpaired or unreachable — retry next tick, never drop the mark
 
-    // Ryan H2: build the answer ONCE and keep the bytes. A retransmission after a lost ACK must be
-    // the SAME answer — two independently measured responses for one card are two different claims
-    // about the same money.
-    let payload = meter.pending(origin.correlationId) as ReturnType<typeof buildRemoteTaskResponse> | null;
-    if (!payload) {
+    // Ryan H2 / R2 (2): build the answer ONCE, SIGN it, and put the signed envelope on disk
+    // BEFORE anything goes out. Two rules the R2 version broke:
+    //   - nothing is sent that is not stored. It sent first and saved after, so a failed save left
+    //     a response the peer had seen and this machine had no memory of.
+    //   - a retry sends the STORED BYTES, not a reconstruction. Re-minting meant a new message id,
+    //     sequence and signature every time: the peer received a different document each retry,
+    //     and nothing downstream could tell they were one answer.
+    let envelope = meter.pending(origin.correlationId) as TeamEnvelope | null;
+    if (!envelope) {
       const baseline = meter.baseline(origin.correlationId);
-      // Ryan M3: the baseline belongs to ONE agent. If the card was reassigned, the two readings
-      // are not two ends of one window — they are two different people's counters — so there is
-      // nothing to subtract and the honest answer is "unmeasured".
-      const sameAgent = !!baseline && !!task.assignee && baseline.agentId === task.assignee;
+      const sameAgent = !!baseline && !baseline.drifted
+        && !!task.assignee && baseline.agentId === task.assignee;
       const after = sameAgent ? usageProvider.getAgentUsage(baseline!.agentId) : null;
       const measured = spendBetween(
         sameAgent ? baseline : null,
         after ? { tokens: usageTokens(after), usd: after.costBasis !== 'none' ? after.usd : null } : null,
         baseline ? Date.now() - baseline.startedAt : 0
       );
-      // Ryan H4: an unmeasured window must not settle the requester's reservation at zero, which
-      // would hand back the entire ceiling as if the work had been free.
-      payload = buildRemoteTaskResponse(task as never, settlementSpend(measured, accepted.ceiling));
+      // Ryan H4: an unmeasured window must not settle the reservation at zero, which would hand
+      // back the entire ceiling as if the work had been free.
+      const payload = buildRemoteTaskResponse(task as never, settlementSpend(measured, accepted.ceiling));
       if (!payload) continue;
-      meter.rememberPending(origin.correlationId, payload);
+      try {
+        const unsigned = unsignedTaskResponse({ origin, selfTeamId: self.team_id, payload,
+          messageId: randomTeamMessageId(), seq: delivery.nextSequence(), now: Date.now(),
+          features: [...teamEnvelopeFeatures] });
+        envelope = signTeamEnvelope(unsigned as never, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, teamEnvelopeFeatures);
+      } catch (e) {
+        hive.appendLog({ kind: 'team-task-answer-failed', team_id: origin.originTeam,
+          correlation_id: origin.correlationId, error: e instanceof Error ? e.message : String(e) });
+        continue;
+      }
+      if (!meter.rememberPending(origin.correlationId, envelope)) {
+        // Not on disk, so it does not go out. Next tick tries again from the top.
+        hive.appendLog({ kind: 'team-task-answer-unsaved', team_id: origin.originTeam,
+          correlation_id: origin.correlationId, reason: 'the signed response could not be persisted, so it was not sent' });
+        continue;
+      }
     }
-    const spend = { basis: (payload.verification as { spend_basis?: string }).spend_basis ?? 'unmeasured' };
 
     try {
-      const unsigned = unsignedTaskResponse({ origin, selfTeamId: self.team_id, payload,
-        messageId: randomTeamMessageId(), seq: delivery.nextSequence(), now: Date.now(), features: [...teamEnvelopeFeatures] });
-      const envelope = signTeamEnvelope(unsigned as never, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, teamEnvelopeFeatures);
       const reply = await requestEnvelope(address.host, address.port, envelope, peer.pubkey, teamLinkAbort?.signal);
       if (reply.kind === 'ack') {
-        // Mark ONLY on a confirmed ack: an unacked send is a send that may not have arrived, and
-        // marking it would strand the requester's reservation permanently.
-        meter.noteResponded(origin.correlationId);
-        hive.appendLog({ kind: 'team-task-answered', team_id: origin.originTeam,
-          correlation_id: origin.correlationId, spend_basis: spend.basis });
+        // Mark ONLY on a confirmed ack, and only if the mark itself persisted: an unacked — or
+        // unrecorded — send would strand the requester's reservation permanently.
+        if (meter.noteResponded(origin.correlationId)) {
+          hive.appendLog({ kind: 'team-task-answered', team_id: origin.originTeam,
+            correlation_id: origin.correlationId,
+            spend_basis: (envelope.payload as { verification?: { spend_basis?: string } }).verification?.spend_basis ?? 'unmeasured' });
+        } else {
+          // The peer has the answer but we could not record that. The stored bytes stay pending, so
+          // the next tick resends the SAME document rather than minting a second one.
+          hive.appendLog({ kind: 'team-task-answer-unrecorded', team_id: origin.originTeam,
+            correlation_id: origin.correlationId, reason: 'delivery could not be recorded; the same bytes will be resent' });
+        }
       } else {
         hive.appendLog({ kind: 'team-task-answer-bounced', team_id: origin.originTeam,
           correlation_id: origin.correlationId, reason: reply.reason ?? 'bounced' });
