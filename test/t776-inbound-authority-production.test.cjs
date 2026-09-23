@@ -200,14 +200,29 @@ function productionOnEnvelope(w) {
   // t-797 added the acceptance record to this callback. `teamTaskMeter?.x` still throws on an
   // UNDECLARED identifier — optional chaining guards null, not absence — so the probe has to
   // inject it. A stub that counts what production recorded, since t-797's poller depends on it.
+  // t-799 put an AUTHORIZATION gate and three transport branches (status / artifact_offer /
+  // artifact_chunk) in front of the task path this file is about, so the probe has to inject what
+  // they read. `x?.y` still throws on an UNDECLARED identifier — optional chaining guards null, not
+  // absence — which is why every one of these has to be named rather than left out.
+  //
+  // The gate is deliberately SATISFIED by these stubs (the peer exists, peerComm is on, and the
+  // destination is this team): a fixture that failed it would bounce every envelope before the
+  // t-776 logic ran, and each test below would pass while measuring nothing.
   const names = ['layerIsCurrent', 'teamPipeline', 'teamWorkflows', 'receiveTaskEnvelope', 'teamOffload',
     'teamTransfers', 'teamQuarantine', 'locallyImportedArtifacts', 'joinConvergence', 'teamConvergence',
     'remoteTaskFactsFrom', 'buildRemoteTaskCard', 'hive', 'teamAccepted', 'materializationDecision',
-    'payloadDigest', 'materializeOwedCard'];
+    'payloadDigest', 'materializeOwedCard',
+    'link', 'self', 'readConfig', 'teamStatus', 'acceptInboundStatus', 'broadcastTeamsChanged',
+    'transferOfferFromEnvelope', 'transferChunkFromEnvelope'];
   const make = new Function(...names, `return ${js};`);
   return make(() => true, {}, {}, w.receiveTaskEnvelope, null, null, null,
     () => new Map(), () => ({ ok: false }), null, remoteTaskFactsFrom, buildRemoteTaskCard, w.hive,
-    w.accepted, materializationDecision, payloadDigest, w.materialize);
+    w.accepted, materializationDecision, payloadDigest, w.materialize,
+    { listPeers: () => ({ 'team-alpha': { codeTransferConsent: false } }) },
+    { team_id: 'self' },
+    () => ({ teams: { peerComm: true } }),
+    null, () => ({ accepted: false, reason: 'not a status probe' }), () => {},
+    () => null, () => null);
 }
 
 /** A hive whose ledger write can be told to fail, counting the cards that actually landed. */

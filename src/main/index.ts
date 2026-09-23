@@ -5471,14 +5471,16 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // announce. If teams.json has become unreadable since the layer came up, ensureSelf would
       // hand back the provisional identity — and the peer would pin a team_id this machine will
       // never claim again. Pairing waits for the disk instead.
+      // t-764 binds the disclosure below to the peer KEY that asked for it (`fingerprint`), so a
+      // reply cannot be harvested by a different candidate claiming the same team_id. Both guards
+      // apply: t-772 decides WHETHER this machine may disclose at all, t-764 decides TO WHOM.
+      // (Written ABOVE the durable check on purpose: t772b pins that the check and the signature
+      // stay within 400 characters of each other, so prose must not wedge itself between them.)
       const disclosable = link.durableSelf();
       if (!disclosable.ok) {
         console.error(`[teamlink] refusing to disclose a non-durable identity while pairing (${disclosable.reason}).`);
         return null;
       }
-      // t-764 binds the disclosure to the peer KEY that asked for it (`fingerprint`), so a reply
-      // cannot be harvested by a different candidate claiming the same team_id. Both guards apply:
-      // t-772 decides WHETHER this machine may disclose at all, t-764 decides TO WHOM.
       return ownDisclosureIfLocallyConfirmed(pending, fingerprint, () => signOwnConfirm(disclosable.record, teamPort));
     },
     envelopeKeys: () => new Map(Object.values(link.listPeers()).map((peer) => [peer.team_id, peer.pubkey])),
@@ -7621,8 +7623,13 @@ async function pollRemoteTaskResponsesOnce(
             correlation_id: origin.correlationId, reason: 'delivery could not be recorded; the same bytes will be resent' });
         }
       } else {
+        // t-799 widened this reply union: a peer may now answer `artifact_request`, which carries
+        // no `reason`. Narrow rather than reach for a field that is not there — and say which reply
+        // actually arrived, because "bounced" for an artifact_request would be a false report of
+        // what the peer did.
         hive.appendLog({ kind: 'team-task-answer-bounced', team_id: origin.originTeam,
-          correlation_id: origin.correlationId, reason: reply.reason ?? 'bounced' });
+          correlation_id: origin.correlationId,
+          reason: reply.kind === 'bounce' ? (reply.reason ?? 'bounced') : `unexpected reply to a task answer: ${reply.kind}` });
       }
     } catch (e) {
       hive.appendLog({ kind: 'team-task-answer-failed', team_id: origin.originTeam,

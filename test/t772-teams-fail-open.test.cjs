@@ -111,7 +111,7 @@ test('t-772 F1: a consent write refused halfway leaves NO switch changed — not
   // call reported a failure. One write carries all three, so the same fault changes nothing.
   refuseWrites(t, (data) => data.includes('"orchestrationConsent": true'));
 
-  const result = l.setPeerControls('team-a', { shareCapabilities: true, shareResources: true, orchestrationConsent: true });
+  const result = l.setPeerControls('team-a', { shareCapabilities: true, shareResources: true, orchestrationConsent: true, codeTransferConsent: true });
 
   assert.deepEqual(result, { ok: false, reason: 'write-refused' }, 'the verdict is the write\'s');
   const peer = read().peers['team-a'];
@@ -122,7 +122,7 @@ test('t-772 F1: a consent write refused halfway leaves NO switch changed — not
 
 test('t-772 F1 CONTROL: with nothing refused, one call applies all three switches together', (t) => {
   const { link: l, read } = seeded(t);
-  assert.deepEqual(l.setPeerControls('team-a', { shareCapabilities: true, shareResources: false, orchestrationConsent: true }), { ok: true });
+  assert.deepEqual(l.setPeerControls('team-a', { shareCapabilities: true, shareResources: false, orchestrationConsent: true, codeTransferConsent: true }), { ok: true });
   const peer = read().peers['team-a'];
   assert.equal(peer.orchestrationConsent, true);
   assert.equal(peer.shareCapabilities, true);
@@ -136,7 +136,7 @@ test('t-772 F2: a refused write is reported, not swallowed and not thrown', (t) 
   refuseWrites(t, () => true); // every teams.json write fails, the way a full or read-only disk does
 
   let controls;
-  assert.doesNotThrow(() => { controls = l.setPeerControls('team-a', { shareCapabilities: true, shareResources: true, orchestrationConsent: true }); },
+  assert.doesNotThrow(() => { controls = l.setPeerControls('team-a', { shareCapabilities: true, shareResources: true, orchestrationConsent: true, codeTransferConsent: true }); },
     'the throw used to travel up into the IPC handler and out as a rejected promise nobody caught');
   assert.deepEqual(controls, { ok: false, reason: 'write-refused' });
   assert.equal(l.setPeerSharing('team-a', { shareCapabilities: true, shareResources: true }), false, 'the boolean setters answer for the write too');
@@ -159,7 +159,7 @@ test('t-772 F2: a refused write leaves no half-written temp beside the trust fil
   };
   t.after(() => { fs.renameSync = realRename; });
 
-  assert.deepEqual(l.setPeerControls('team-a', { shareCapabilities: true, shareResources: true, orchestrationConsent: true }), { ok: false, reason: 'write-refused' });
+  assert.deepEqual(l.setPeerControls('team-a', { shareCapabilities: true, shareResources: true, orchestrationConsent: true, codeTransferConsent: true }), { ok: false, reason: 'write-refused' });
   assert.equal(fs.readFileSync(file, 'utf8'), before, 'the rename is what makes the change visible; it never happened');
   assert.deepEqual(fs.readdirSync(d.hiveRoot).filter((n) => n.includes('.tmp-')), [], 'and its temp was cleaned up');
 });
@@ -211,16 +211,24 @@ test('t-772: the unpair IPC answers with the store\'s verdict, not with a litera
 test('t-772: the peer-controls IPC refuses a partial payload without writing, and reports a refused write', (t) => {
   const { link: l, read } = seeded(t);
   // A missing switch is not `false`: reading it as one would revoke a permission nobody touched.
-  assert.deepEqual(CONTROLS.peerControlsRequest(l, { team_id: 'team-a', shareCapabilities: true, shareResources: true }),
-    { ok: false, error: 'invalid request' });
-  assert.equal(read().peers['team-a'].shareCapabilities, undefined, 'and nothing was written on the way to that answer');
+  // t-799 added a FOURTH switch (codeTransferConsent), so each of the four is checked for by its
+  // absence — the one most worth refusing by omission is the one that grants code bytes.
+  const whole = { team_id: 'team-a', shareCapabilities: true, shareResources: true, orchestrationConsent: true, codeTransferConsent: true };
+  for (const missing of ['shareCapabilities', 'shareResources', 'orchestrationConsent', 'codeTransferConsent']) {
+    const partial = { ...whole };
+    delete partial[missing];
+    assert.deepEqual(CONTROLS.peerControlsRequest(l, partial), { ok: false, error: 'invalid request' },
+      `a payload without ${missing} is refused, not read as false`);
+  }
+  assert.equal(read().peers['team-a'].shareCapabilities, undefined, 'and nothing was written on the way to those answers');
 
-  assert.deepEqual(CONTROLS.peerControlsRequest(l, { team_id: 'team-a', shareCapabilities: true, shareResources: true, orchestrationConsent: true }), { ok: true });
-  assert.deepEqual(CONTROLS.peerControlsRequest(l, { team_id: 'ghost', shareCapabilities: true, shareResources: true, orchestrationConsent: true }),
+  assert.deepEqual(CONTROLS.peerControlsRequest(l, whole), { ok: true });
+  assert.equal(read().peers['team-a'].codeTransferConsent, true, 't-799\'s switch rides the SAME single write as the other three');
+  assert.deepEqual(CONTROLS.peerControlsRequest(l, { ...whole, team_id: 'ghost' }),
     { ok: false, error: 'trusted peer not found' });
 
   refuseWrites(t, () => true);
-  const refused = CONTROLS.peerControlsRequest(l, { team_id: 'team-a', shareCapabilities: false, shareResources: false, orchestrationConsent: false });
+  const refused = CONTROLS.peerControlsRequest(l, { team_id: 'team-a', shareCapabilities: false, shareResources: false, orchestrationConsent: false, codeTransferConsent: false });
   assert.equal(refused.ok, false);
   assert.match(refused.error, /could not be written/);
   assert.equal(read().peers['team-a'].orchestrationConsent, true, 'the grant is still on disk, which is exactly what the message says');
