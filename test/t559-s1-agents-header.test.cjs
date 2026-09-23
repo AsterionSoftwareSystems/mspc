@@ -163,6 +163,10 @@ const CC_STUBS = Object.assign({}, COMMON, {
   // exists). FT_STUBS below has had it since t-704; this is the CC map's own copy — two loaders,
   // two maps, and only the one whose component gained the import needed the line.
   './TeamsSidebarSection': { TeamsSidebarSection: () => null },
+  // t-772: CommandCenterPanel's Teams switch now consumes its result through this helper, so the
+  // panel imports it as a VALUE and every harness that loads the panel needs it resolvable. The
+  // REAL module, not a stub: it is pure (no React, no window), so it costs nothing and cannot lie.
+  '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
   './SkillsTab': { SkillsTab: nothing },
   './MemoryGraphPanel': { MemoryGraphPanel: nothing, topicTotalOf: () => 0, topicsOf: () => [] },
   './restoreArchivedAgent': { restoreArchivedLive: async () => ({ ok: true }) },

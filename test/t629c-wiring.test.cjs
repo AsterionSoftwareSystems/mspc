@@ -97,6 +97,13 @@ test('index.ts: stopTeamLink tears down discovery and the pairing server (idempo
   const fnStart = src.indexOf('function stopTeamLink(');
   const fnEnd = src.indexOf('\nfunction ', fnStart + 1);
   const body = src.slice(fnStart, fnEnd);
-  assert.match(body, /teamDiscovery\?\.stop\(\)/);
-  assert.match(body, /teamPairingServer\?\.close\(\)/);
+  // t-772 R1/H1: teardown became DETACH-then-CLOSE, so the closers no longer read the module
+  // variables (already null by then) — each holds the handle it detached. Re-anchored to that
+  // shape, NOT loosened: this still demands a discovery stop() and a pairing-server close() inside
+  // stopTeamLink, and now additionally demands the detach each one depends on, which is the whole
+  // point of the rewrite (a closer that read the nulled module variable would close nothing).
+  assert.match(body, /const discovery = teamDiscovery; teamDiscovery = null;/);
+  assert.match(body, /const pairingServer = teamPairingServer; teamPairingServer = null;/);
+  assert.match(body, /\{ name: 'discovery', run: \(\) => discovery\?\.stop\(\) \}/);
+  assert.match(body, /\{ name: 'pairing server', run: \(\) => pairingServer\?\.close\(\) \}/);
 });

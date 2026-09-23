@@ -175,7 +175,11 @@ const STUBS = {
   './KnightRiderInfoCard': { KnightRiderInfoCard: nothing, hasKnightRiderCard: () => false },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: nothing },
   './UpdateBadge': { UpdateBadge: nothing },
-  './TeamsSidebarSection': { TeamsSidebarSection: nothing }
+  './TeamsSidebarSection': { TeamsSidebarSection: nothing },
+  // t-772: CommandCenterPanel's Teams switch now consumes its result through this helper, so the
+  // panel imports it as a VALUE and every harness that loads the panel needs it resolvable. The
+  // REAL module, not a stub: it is pure (no React, no window), so it costs nothing and cannot lie.
+  '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
 };
 function load(file, source) {
   const out = ts.transpileModule(source ?? fs.readFileSync(file, 'utf8'), {

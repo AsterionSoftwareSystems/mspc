@@ -56,7 +56,8 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // setFullscreen selector replaced by openAgentFromAgentsPage, and the card's Prompt onClick calling it.
 const PRE_T532_SHA256 = '69fe44996da40cec1f27782a9826e0074a2b39f721fcdda735ed5d3f120b5c24';
 
-const T709B = require('./t709b-source-edits.cjs'); // t-709 S2 (NEWEST, undone first): the Equipo page + the workers console's move into the Inbox
+const T772 = require('./t772-source-edits.cjs'); // t-772 (NEWEST, undone first): its edits live INSIDE the TeamsPage blob t709b recorded
+const T709B = require('./t709b-source-edits.cjs'); // t-709 S2: the Equipo page + the workers console's move into the Inbox
 const T669 = require('./t669-source-edits.cjs'); // t-669: the RoutedMessagesFeed scroll-anchor it added
 const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPanel text it added
 const T582 = require('./t582-source-edits.cjs'); // t-582: the CommandCenterPanel text it put in
@@ -126,7 +127,8 @@ function strip(s) {
     '          (usePtyParser.ts, `if (isGod)`), and AgentDetailPanel returns\n',
     '          (usePtyParser.ts:155, `if (isGod)`), and AgentDetailPanel returns\n'
   );
-  s = T709B.undo(s); // t-709 S2 FIRST: its title edit sits inside the line t-582 owns
+  s = T772.undo(s); // t-772 FIRST of all: it edits the inside of the TeamsPage function t-709 S2 recorded whole
+  s = T709B.undo(s); // t-709 S2 next: its title edit sits inside the line t-582 owns
   s = T669.undo(s);
   s = T697.undo(s);
   s = T644.undo(s);

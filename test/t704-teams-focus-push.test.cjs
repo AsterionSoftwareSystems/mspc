@@ -11,6 +11,11 @@ const loadTs = require('./load-ts.cjs');
 const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const { registerTeamRoutingExtension } = loadTs('src/main/teamlink/routing.ts');
+// t-772: the teardown became a guarded, retrying object instead of a straight line of calls,
+// so the slice of index.ts this harness evaluates now reaches for `teamTeardown` and
+// `teardownFailureSummary`. The REAL ones from the module that owns them — a stub here would
+// quietly turn 'every closer ran' into 'nothing ran', which is what this test is about.
+const { LayerTeardown, teardownFailureSummary } = loadTs('src/main/teamlink/layer.ts');
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.CommonJS,
@@ -33,6 +38,11 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     TEAM_DEFAULT_PORT: 53318,
     TeamLink: class {
       ensureSelf() { return self; }
+      // t-772 R2: startTeamLink now refuses to build any transport until the identity it is about
+      // to announce is DURABLY persisted (a provisional one used to go on the wire and change
+      // later). `{ ok: true }` is the healthy store this test's fixture has always implied — the
+      // refusal path has its own coverage in the t-772 suite, and is not what this file measures.
+      durableSelf() { return { ok: true, record: self }; }
       currentCodename() { return 'Self'; }
       listPeers() { return {}; }
     },
@@ -46,6 +56,8 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     process: { platform: 'linux' },
     readConfig: () => ({ teams: { autoRoute: false } }),
     registerTeamRoutingExtension,
+    teamTeardown: new LayerTeardown(),
+    teardownFailureSummary,
     hive: { root: () => '', appendLog() {}, setRouteExtension() {} },
     console,
     allWindows: [{ isDestroyed: () => false, webContents: {
@@ -55,7 +67,10 @@ test('t704: start and stop push their completed Teams snapshots', () => {
   });
 
   vm.runInContext(transpile(
-    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null, teamStatus=null, teamDelivery=null, teamWorkflows=null, teamPipeline=null; let currentTeamPort=53318, teamLinkGeneration=0;\n' + bodies
+    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null, teamStatus=null, teamDelivery=null, teamWorkflows=null, teamPipeline=null; let currentTeamPort=53318, teamLinkGeneration=0;\n'
+    // t-772: the layer grew these, and startTeamLink/stopTeamLink/teamsSnapshot all touch them.
+    + 'let teamOffload=null, teamConvergence=null, teamTransfers=null, teamQuarantine=null;\n'
+    + 'let teamsStopFailure=null, teamsStartFailure=null;\n' + bodies
   ), context);
 
   vm.runInContext('startTeamLink({enabled:true, discovery:false})', context);

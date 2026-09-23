@@ -105,6 +105,10 @@ const STUBS = {
   // already exists instead of a second copy of it). Stubbed to nothing: no assertion in this
   // file is about Teams, and without the stub the harness dies on the unresolved import.
   './TeamsSidebarSection': { TeamsSidebarSection: () => null },
+  // t-772: CommandCenterPanel's Teams switch now consumes its result through this helper, so the
+  // panel imports it as a VALUE and every harness that loads the panel needs it resolvable. The
+  // REAL module, not a stub: it is pure (no React, no window), so it costs nothing and cannot lie.
+  '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
   './ProEffectNote': { ProEffectNote: nothing }, // t-521: renders nothing in the office skin this suite stubs
   './Icon': { Icon: nothing }
 };

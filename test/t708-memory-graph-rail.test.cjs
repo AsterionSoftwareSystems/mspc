@@ -122,7 +122,11 @@ const STUBS = {
   // `unstubbed import ./TeamsSidebarSection` — the same line t-704 added to the four
   // harnesses that existed then. Stubbed to nothing: the rail assertions below are about
   // the nav SECTIONS, and the Teams section renders outside them.
-  './TeamsSidebarSection': { TeamsSidebarSection: nothing }
+  './TeamsSidebarSection': { TeamsSidebarSection: nothing },
+  // t-772: CommandCenterPanel's Teams switch now consumes its result through this helper, so the
+  // panel imports it as a VALUE and every harness that loads the panel needs it resolvable. The
+  // REAL module, not a stub: it is pure (no React, no window), so it costs nothing and cannot lie.
+  '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
 };
 
 function loadTsx(rel) {

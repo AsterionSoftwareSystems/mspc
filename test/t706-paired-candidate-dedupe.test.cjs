@@ -30,6 +30,11 @@ function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
   assert.ok(node);
   const context = vm.createContext({
     readConfig: () => ({ teams: { autoRoute: false } }),
+    // t-772: teamsSnapshot now rides the layer's last stop/start failure so the operator is told
+    // when the switch is off and something underneath did not obey. Null is "nothing went wrong",
+    // which is the state every assertion in this file is about — the dedupe, not the failure line.
+    teamsStopFailure: null,
+    teamsStartFailure: null,
     teamStatus: null,
     teamOffload: null,
     teamConvergence: null,

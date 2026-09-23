@@ -93,6 +93,10 @@ const STUBS = {
   // already exists instead of a second copy of it). Stubbed to nothing: no assertion in this
   // file is about Teams, and without the stub the harness dies on the unresolved import.
   './TeamsSidebarSection': { TeamsSidebarSection: () => null },
+  // t-772: CommandCenterPanel's Teams switch now consumes its result through this helper, so the
+  // panel imports it as a VALUE and every harness that loads the panel needs it resolvable. The
+  // REAL module, not a stub: it is pure (no React, no window), so it costs nothing and cannot lie.
+  '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
   './ProEffectNote': { ProEffectNote: nothing },
   './Icon': { Icon: nothing },
   './BlockedBanner': { BlockedBanner: nothing },
@@ -164,7 +168,8 @@ const has = {
 // ── t-582 ────────────────────────────────────────────────────────────────────
 const T582 = require('./t582-source-edits.cjs');
 const T582B = require('./t582b-source-edits.cjs'); // t-582b: tasks joined the pageFlows set
-const T709B = require('./t709b-source-edits.cjs'); // t-709 S2: undone FIRST — its title edit lives inside the very line t-582 owns
+const T709B = require('./t709b-source-edits.cjs'); // t-709 S2: undone before t-582 — its title edit lives inside the very line t-582 owns
+const T772 = require('./t772-source-edits.cjs'); // t-772 (NEWEST, undone first): its edits live INSIDE the TeamsPage blob t709b recorded
 const REAL = fs.readFileSync(CC, 'utf8');
 const AUTOMATIONS = fs.readFileSync(path.join(root, 'src/renderer/src/components/triggers/AutomationsScreen.tsx'), 'utf8');
 // t-588: 'human' left PAGES — under Pro it is now the Inbox screen (InboxScreen, its
@@ -294,7 +299,7 @@ test('CONTROL (Kelly\'s item 3): a hardcoded English literal in place of t(label
 });
 
 test('Office is byte-identical and keeps its frame (renders equal the source without t-582) (control: no skin gate → red)', () => {
-  const Before = loadPanel(T582.undo(T582B.undo(T709B.undo(REAL))));
+  const Before = loadPanel(T582.undo(T582B.undo(T709B.undo(T772.undo(REAL)))));
   for (const tab of [...PAGES, null, 'tasks', 'triggers', 'human']) {
     assert.equal(sha(renderTab('office', tab)), sha(renderTab('office', tab, Before)), `Office ${tab ?? 'terminal'}: byte-identical`);
     assert.equal(treeOf('office', tab).props.style.boxShadow, undefined, `Office ${tab ?? 'terminal'}: its frame stays`);
