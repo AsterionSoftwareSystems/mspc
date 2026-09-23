@@ -28,6 +28,7 @@ import {
   unlinkSync, mkdirSync, renameSync, createWriteStream, copyFileSync, lstatSync,
   readlinkSync, symlinkSync, writeSync, statfsSync
 } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
 import { homedir, hostname } from 'node:os';
@@ -155,6 +156,7 @@ import { listLocalSkills, skillsPerCwd, loadCatalog, installSkill, installCurate
 import { vendoredSkillIndex } from '../shared/vendoredSkills';
 import { revokeWebhook } from './webhookRevoke';
 import { saveMissions } from './missionsSave';
+import { hiveTextSearch } from './hiveTextSearch';
 import { saveContextTrigger } from './contextTriggerSave';
 import { reconcileWebhooks, stopServing } from './webhookReconcile';
 import { loadHero } from './hero';
@@ -5577,38 +5579,19 @@ ipcMain.handle('missions:save', (_evt, missions) =>
   }, missions));
 
 // ─── IPC: full-text search across hive files (board, tasks, memory) ──────────
-ipcMain.handle('hive:textSearch', (_evt, query: unknown) => {
-  if (typeof query !== 'string' || !query.trim()) return { ok: false, results: [] };
-  const root = hive.root();
-  if (!root) return { ok: false, results: [] };
-  const q = query.toLowerCase();
-  const results: Array<{ source: string; excerpt: string }> = [];
-  // Each target file is (path, readable label). agents/<id>/memory.md is expanded below.
-  const targets: Array<{ path: string; source: string }> = [
-    { path: join(root, 'board.md'), source: 'board.md' },
-    { path: join(root, 'tasks.json'), source: 'tasks.json' }
-  ];
-  const agentsDir = join(root, 'agents');
-  if (existsSync(agentsDir)) {
-    for (const id of readdirSync(agentsDir)) {
-      targets.push({ path: join(agentsDir, id, 'memory.md'), source: `${id}/memory.md` });
-    }
-  }
-  for (const { path, source } of targets) {
-    if (!existsSync(path)) continue;
-    let hits = 0;
-    for (const line of readFileSync(path, 'utf8').split('\n')) {
-      if (hits >= 3) break;
-      const idx = line.toLowerCase().indexOf(q);
-      if (idx === -1) continue;
-      // ~40 chars of context on either side of the match.
-      const excerpt = line.slice(Math.max(0, idx - 40), idx + q.length + 40).trim();
-      results.push({ source, excerpt });
-      hits++;
-    }
-  }
-  return { ok: true, results };
-});
+// t-783: the reads are async and live in hiveTextSearch.ts. They used to be readFileSync
+// over every agent memory.md — 2-3 MB of sync I/O on the main thread per search, blocking
+// every window, with no ceiling (memory.md is append-only). The `hits >= 3` guard capped
+// matches, never I/O: the file was already read whole before that loop ran.
+ipcMain.handle('hive:textSearch', (_evt, query: unknown) =>
+  hiveTextSearch(
+    {
+      listAgents: () => readdir(join(hive.root() ?? '', 'agents')).catch(() => []),
+      readText: (path) => readFile(path, 'utf8').catch(() => null)
+    },
+    hive.root(),
+    query
+  ));
 
 // ─── IPC: GitHub issue ingestion (gh CLI) ────────────────────────────────────
 ipcMain.handle('github:issues', (_evt, cwd: unknown) =>
