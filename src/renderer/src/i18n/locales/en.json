@@ -3407,6 +3407,7 @@
         "outbound-off": "sending work to other machines is off",
         "not-measurable": "this machine cannot account for tokens and cost, so it will not send work it cannot price",
         "peer-consent-revoked": "that machine is no longer accepting work",
+        "budget-unavailable": "the workflow's budget cap is below the ceiling you approved, so nothing was reserved",
         "unknown": "the reason is not known here"
       }
     }

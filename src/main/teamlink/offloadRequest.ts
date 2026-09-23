@@ -320,7 +320,12 @@ export function describeOffload(
  */
 export type DispatchRefusal =
   | 'emergency-stop' | 'peer-communication-off' | 'outbound-off' | 'not-measurable'
-  | 'peer-consent-revoked' | 'unknown';
+  | 'peer-consent-revoked'
+  /** Every gate said yes and the seam still refused: the workflow cap (default $5) is below the
+   *  ceiling the operator approved. This used to fall out as `unknown`, which sends the operator
+   *  looking at switches that are all correctly on. */
+  | 'budget-unavailable'
+  | 'unknown';
 
 export function dispatchRefusalReason(facts: {
   emergencyStop: boolean;
@@ -328,22 +333,55 @@ export function dispatchRefusalReason(facts: {
   remoteTaskOut: boolean;
   measurable: { tokens: boolean; usd: boolean };
   peerConsent: boolean;
+  /**
+   * Three-valued on purpose. `true`: a reservation is held, so money was never the problem.
+   * `false`: the ceiling PROVABLY does not fit the cap. `undefined`: neither could be established
+   * — which is not the same as "no reservation", because a `signEnvelope` throw leaves that same
+   * absence. Only a `false` may print a budget refusal; the unknown must stay `unknown`.
+   */
+  budgetReserved?: boolean;
 }): DispatchRefusal {
   if (facts.emergencyStop) return 'emergency-stop';
   if (!facts.peerComm) return 'peer-communication-off';
   if (!facts.remoteTaskOut) return 'outbound-off';
   if (!facts.measurable.tokens || !facts.measurable.usd) return 'not-measurable';
   if (!facts.peerConsent) return 'peer-consent-revoked';
+  // Everything the operator can see is correct, so the refusal came from inside the seam. The
+  // reservation is the one post-approval gate with a name worth printing: `workflows.reserve`
+  // returns `budget-unavailable` when the ceiling exceeds the workflow cap.
+  if (facts.budgetReserved === false) return 'budget-unavailable';
   return 'unknown';
 }
 
 /**
- * Did the seam actually take it? `queued` (and anything past it) means the signed bytes are
- * durably enqueued; still `approved` means nothing left. A proposal that vanished from the store
- * is not a success either.
+ * Did the signed bytes actually LEAVE?
+ *
+ * This replaces `wasDispatched(state)`, whose premise was false. That helper read `queued` as "the
+ * signed bytes are durably enqueued", but `offload.beforeDispatch` sets `queued` at the TOP of the
+ * seam — before signing, before `workflows.reserve`, before `delivery.enqueue` (taskWire.ts). Every
+ * refusal after that point left the proposal `queued` with an EMPTY outbox, and the approve handler
+ * answered `{ok:true}` for work that had gone nowhere: the exact "looked like it worked, sits
+ * forever" shape the card exists to close. The reachable case is not exotic — the default workflow
+ * cap is $5 and `describeOffload` happily accepts a larger ceiling.
+ *
+ * A state is a record of what we TRIED. The outbox is the record of what we DID, so that is what
+ * gets asked. `dispatched_at` covers the one case where the envelope has legitimately already left
+ * the outbox (a drain that completed), so a success is never reported as a refusal.
  */
-export function wasDispatched(state: string | null | undefined): boolean {
-  return state !== null && state !== undefined && state !== 'approved';
+export interface DispatchEvidence {
+  /** The proposal as the store holds it after the attempt; null/undefined (it vanished) is not success. */
+  proposal: { state: string; dispatched_at: number | null } | null | undefined;
+  /** The delivery outbox — where `delivery.enqueue` durably puts a signed envelope. */
+  outbox: readonly { envelope: { type: string; correlation_id: string } }[];
+  proposalId: string;
+}
+
+export function dispatchLanded(evidence: DispatchEvidence): boolean {
+  const { proposal } = evidence;
+  if (!proposal) return false;
+  if (typeof proposal.dispatched_at === 'number') return true; // already drained and marked
+  return evidence.outbox.some((item) =>
+    item.envelope.type === 'task_request' && item.envelope.correlation_id === evidence.proposalId);
 }
 
 /**

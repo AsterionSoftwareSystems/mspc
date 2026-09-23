@@ -26,7 +26,7 @@ const { spawnSync } = require('node:child_process');
 const loadTs = require('./load-ts.cjs');
 
 const { describeOffload, offloadFactsFor, isOpenAsk, machineMeasurable, liveMachineMeasurable,
-  MEASURABLE_SAMPLE_MAX_AGE_MS, dispatchRefusalReason, wasDispatched, teamTaskBody, proposalIdFor,
+  MEASURABLE_SAMPLE_MAX_AGE_MS, dispatchRefusalReason, dispatchLanded, teamTaskBody, proposalIdFor,
   workflowIdForCard } = loadTs('src/main/teamlink/offloadRequest.ts');
 const { outboundTaskAllowed } = loadTs('src/main/teamlink/taskWire.ts');
 const { realGit } = loadTs('src/main/teamlink/baseVerify.ts');
@@ -214,6 +214,16 @@ test('t-798: "waiting on the human" is the floor\'s predicate, including the two
   assert.equal(isOpenAsk({ q: 'which columns?', a: 'all of them' }), false, 'answered → closed');
   // An entry with no question is not an ask at all — the floor requires `typeof q === 'string'`.
   assert.equal(isOpenAsk({ a: '' }), false);
+
+  // god's delta: reverting only the CALL SITE (offloadFactsFor's `asks.some(isOpenAsk)`) to the old
+  // inline `!('a' in e)` predicate survived every test here — because nothing sent an `a: ''` ask
+  // THROUGH offloadFactsFor. Testing a predicate is not testing that the predicate is the one being
+  // called. `a: ''` is the whole difference between the two: present-but-empty is how ASK ME stores
+  // a question nobody has answered, and the old predicate read it as answered.
+  assert.equal(offloadFactsFor({ has_human_qa: false }, { humanQA: [{ q: 'which columns?', a: '' }] }).has_human_qa, true,
+    'an EMPTY answer reaching the real call site must still count as waiting on the human');
+  assert.equal(offloadFactsFor({ has_human_qa: false }, { humanQA: [{ q: 'x', a: 'done' }] }).has_human_qa, false,
+    'and an answered ask must not — or the fact would be stuck on for every card that ever asked');
   for (const junk of [null, undefined, 'string', 42, []]) assert.equal(isOpenAsk(junk), false, String(junk));
 
   // The twin lives in a .tsx that cannot be required from here (JSX), so this pins the SOURCE of
@@ -409,19 +419,50 @@ test('t-798: a dead agent\'s leftovers do not vouch for this machine', () => {
  * nothing said why: the t-770 shape inside the entry point this card adds.
  */
 test('t-798: an approval the seam refused is NOT reported as dispatched', () => {
-  // `queued` and everything past it mean the signed bytes are durably enqueued.
-  for (const state of ['queued', 'accepted', 'running', 'completed', 'overdue', 'cancelled']) {
-    assert.equal(wasDispatched(state), true, state);
-  }
+  // god's delta on R2: this used to be `wasDispatched(state)`, reading `queued` as "the signed
+  // bytes are durably enqueued". FALSE — `beforeDispatch` sets `queued` at the TOP of the seam, so
+  // a refusal after it (a ceiling above the $5 workflow cap, a duplicate correlation, a signing or
+  // enqueue throw) leaves exactly this: state `queued`, outbox EMPTY. The old helper called that a
+  // dispatch. The question is now asked of the outbox, which is the durable record of what left.
+  const envelope = (correlation_id, type = 'task_request') => ({ envelope: { type, correlation_id } });
+  const queued = { state: 'queued', dispatched_at: null };
+
+  assert.equal(dispatchLanded({ proposal: queued, outbox: [], proposalId: 'p-1' }), false,
+    'THE CASE: queued with an empty outbox is a refusal the seam has already recorded as a try');
+  assert.equal(dispatchLanded({ proposal: queued, outbox: [envelope('p-1')], proposalId: 'p-1' }), true,
+    'and the same state IS a dispatch once the signed envelope is actually there');
+
+  // The envelope has to be OURS. Another proposal's dispatch is not evidence for this one.
+  assert.equal(dispatchLanded({ proposal: queued, outbox: [envelope('p-2')], proposalId: 'p-1' }), false);
+  assert.equal(dispatchLanded({ proposal: queued, outbox: [envelope('p-1', 'task_response')], proposalId: 'p-1' }), false,
+    'and it has to be the outbound request, not some other envelope that shares the correlation');
+
+  // A drain that already completed removes the envelope from the outbox and stamps the proposal.
+  // Without this, a success would be reported as a refusal the moment the drain won the race.
+  assert.equal(dispatchLanded({ proposal: { state: 'accepted', dispatched_at: 17 }, outbox: [], proposalId: 'p-1' }), true);
+
   // Still `approved` means nothing left. A vanished proposal is not a success either.
-  assert.equal(wasDispatched('approved'), false, 'the state the seam leaves behind when it refuses');
-  assert.equal(wasDispatched(null), false, 'a proposal that is not there did not dispatch');
-  assert.equal(wasDispatched(undefined), false);
+  assert.equal(dispatchLanded({ proposal: { state: 'approved', dispatched_at: null }, outbox: [], proposalId: 'p-1' }), false,
+    'the state the seam leaves behind when it refuses before beforeQueue');
+  assert.equal(dispatchLanded({ proposal: null, outbox: [envelope('p-1')], proposalId: 'p-1' }), false,
+    'a proposal that is not there did not dispatch, whatever the outbox holds');
+  assert.equal(dispatchLanded({ proposal: undefined, outbox: [], proposalId: 'p-1' }), false);
 });
 
 test('t-798: the undispatched reason names the FIRST gate that would refuse, and admits when it cannot', () => {
   const ok = { emergencyStop: false, peerComm: true, remoteTaskOut: true,
     measurable: { tokens: true, usd: true }, peerConsent: true };
+
+  // god's delta: every visible gate is correct and the seam still refused. That is the $5 workflow
+  // cap against a larger approved ceiling, and it used to print "the reason is not known here" —
+  // sending the operator to re-check switches that were never the problem.
+  assert.equal(dispatchRefusalReason({ ...ok, budgetReserved: false }), 'budget-unavailable');
+  assert.equal(dispatchRefusalReason({ ...ok, budgetReserved: true }), 'unknown',
+    'a reservation that IS held means the refusal came from somewhere else — do not name a budget');
+  assert.equal(dispatchRefusalReason({ ...ok }), 'unknown',
+    'and "we could not look" is NOT "there is no reservation": undefined must not print a budget refusal');
+  assert.equal(dispatchRefusalReason({ ...ok, emergencyStop: true, budgetReserved: false }), 'emergency-stop',
+    'a visible gate still wins — it is the one the operator can act on');
 
   // The one Jim asked for by name: measurability false must not answer a bare ok.
   assert.equal(dispatchRefusalReason({ ...ok, measurable: { tokens: false, usd: false } }), 'not-measurable');

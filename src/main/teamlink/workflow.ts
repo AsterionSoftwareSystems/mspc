@@ -42,6 +42,23 @@ function validAccount(v: WorkflowAccount): boolean {
 }
 const copy = <T>(v: T): T => structuredClone(v);
 
+/**
+ * The reserve decision, WITHOUT the write.
+ *
+ * t-798 (god's delta): the approve handler has to NAME why a dispatch failed, and the absence of a
+ * reservation cannot do it — a signing throw leaves exactly the same absence as a refused reserve.
+ * Extracted so the dry run and the real thing can never disagree about what "fits" means.
+ */
+function refuseReserve(account: WorkflowAccount, correlationId: string, ceiling: WorkSpend,
+  measurable: { tokens: boolean; usd: boolean }): 'budget-unverifiable' | 'duplicate-correlation' | 'budget-unavailable' | null {
+  if (!measurable.tokens || !measurable.usd || !validSpend(ceiling)) return 'budget-unverifiable';
+  if (account.reservations[correlationId]) return 'duplicate-correlation';
+  const active = Object.values(account.reservations).filter((r) => r.status === 'reserved');
+  const used = (key: keyof WorkSpend) => account.local_spend[key] + account.remote_spend[key] + active.reduce((n, r) => n + r.ceiling[key], 0);
+  if ((['tokens', 'usd', 'wall_ms'] as const).some((key) => used(key) + ceiling[key] > account.cap[key])) return 'budget-unavailable';
+  return null;
+}
+
 export class TeamWorkflowStore {
   private readonly dir: string;
   private readonly path: string;
@@ -69,13 +86,23 @@ export class TeamWorkflowStore {
     binding?: { peer_team_id: string; project_id: string; destination_team_id: string }): ReserveResult {
     if (!this.state.workflows[workflowId]) this.create(workflowId);
     const account = this.state.workflows[workflowId];
-    if (!measurable.tokens || !measurable.usd || !validSpend(ceiling)) return { ok: false, reason: 'budget-unverifiable' };
-    if (account.reservations[correlationId]) return { ok: false, reason: 'duplicate-correlation' };
-    const active = Object.values(account.reservations).filter((r) => r.status === 'reserved');
-    const used = (key: keyof WorkSpend) => account.local_spend[key] + account.remote_spend[key] + active.reduce((n, r) => n + r.ceiling[key], 0);
-    if ((['tokens', 'usd', 'wall_ms'] as const).some((key) => used(key) + ceiling[key] > account.cap[key])) return { ok: false, reason: 'budget-unavailable' };
+    const refusal = refuseReserve(account, correlationId, ceiling, measurable);
+    if (refusal) return { ok: false, reason: refusal };
     account.reservations[correlationId] = { correlation_id: correlationId, ceiling: copy(ceiling), status: 'reserved', settled: null, violation: false, ...binding };
     this.save(); return { ok: true, account: copy(account) };
+  }
+
+  /**
+   * Would this ceiling fit? Asked by the approve handler when a dispatch did not land, so it can
+   * say "the workflow cap is below the ceiling you approved" instead of "the reason is not known
+   * here". Reads only: a diagnosis must not create an account or move any money.
+   */
+  wouldReserve(workflowId: string, correlationId: string, ceiling: WorkSpend,
+    measurable: { tokens: boolean; usd: boolean }): { ok: true } | { ok: false; reason: 'budget-unverifiable' | 'duplicate-correlation' | 'budget-unavailable' } {
+    const account = this.state.workflows[workflowId]
+      ?? { workflow_id: workflowId, cap: DEFAULT_CAP(), local_spend: ZERO(), remote_spend: { tokens: 0, usd: 0, wall_ms: 0 }, reservations: {} };
+    const refusal = refuseReserve(account, correlationId, ceiling, measurable);
+    return refusal ? { ok: false, reason: refusal } : { ok: true };
   }
 
   /** Settlement identity is correlation_id, never message_id. Late/rejected results use this

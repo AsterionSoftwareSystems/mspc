@@ -3407,6 +3407,7 @@
         "outbound-off": "向其他机器发送工作已关闭",
         "not-measurable": "本机无法核算令牌与成本，因此不会发送无法计价的工作",
         "peer-consent-revoked": "那台机器不再接收工作",
+        "budget-unavailable": "工作流的预算上限低于你批准的上限，因此未预留任何额度",
         "unknown": "此处无法得知原因"
       }
     }

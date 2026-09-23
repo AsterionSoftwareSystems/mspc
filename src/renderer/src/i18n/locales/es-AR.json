@@ -3407,6 +3407,7 @@
         "outbound-off": "mandar trabajo a otras máquinas está apagado",
         "not-measurable": "esta máquina no puede rendir cuentas de tokens y costo, así que no manda trabajo al que no puede ponerle precio",
         "peer-consent-revoked": "esa máquina ya no acepta trabajo",
+        "budget-unavailable": "el tope de presupuesto del flujo es menor al techo que aprobaste, asi que no se reservo nada",
         "unknown": "acá no se sabe el motivo"
       }
     }

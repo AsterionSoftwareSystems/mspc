@@ -75,7 +75,7 @@ import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/
 import { usageTokens } from '../shared/usageTokens';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
-import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, wasDispatched, type OffloadRequest } from './teamlink/offloadRequest';
+import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
 import type { ClassifierFacts } from './teamlink/offload';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
@@ -5783,14 +5783,35 @@ ipcMain.handle('teams:offloadDecision', (_evt, arg: unknown) => {
       // extension synchronously, so the state here is the seam's verdict. A refusal used to answer
       // `{ ok: true }` while the message died on the unknown-recipient path and the proposal sat
       // `approved` forever with nothing on screen saying why — the t-770 shape.
+      // t-798 (stanley, god's delta): ask the OUTBOX, not the state. `beforeDispatch` sets `queued`
+      // at the top of the seam, so a budget/signing/enqueue refusal after it left the proposal
+      // `queued` with nothing enqueued — and this handler answered `{ok:true}` for work that never
+      // left. "Dispatched" is the signed envelope being durably in the outbox; anything else is a
+      // record of what we tried.
       const after = teamOffload.snapshot(approved.proposal_id);
-      if (!wasDispatched(after?.state)) {
+      if (!dispatchLanded({ proposal: after, proposalId: approved.proposal_id,
+        outbox: teamDelivery ? teamDelivery.snapshot().outbox : [] })) {
         const cfg = readConfig().teams;
         const peer = teamLink ? teamLink.listPeers()[approved.destination_team_id] : undefined;
+        // Naming the budget requires ESTABLISHING it, not inferring it from an absence. A refused
+        // `workflows.reserve` and a `signEnvelope` throw leave the identical evidence — no
+        // reservation — so "there is no reservation" cannot tell them apart. Three distinct answers:
+        //   true      a reservation is held, so the money was never the problem;
+        //   false     the ceiling provably does not fit the cap (the $5 default vs a larger ceiling);
+        //   undefined we could not establish either, which must stay `unknown` rather than guess.
+        const budgetReserved = ((): boolean | undefined => {
+          if (!teamWorkflows) return undefined;
+          const held = teamWorkflows.snapshot(approved.workflow_id)?.reservations[approved.proposal_id];
+          if (held?.status === 'reserved') return true;
+          const dry = teamWorkflows.wouldReserve(approved.workflow_id, approved.proposal_id,
+            approved.remote_budget_ceiling, localMeasurable());
+          return !dry.ok && dry.reason === 'budget-unavailable' ? false : undefined;
+        })();
         const reason = dispatchRefusalReason({
           emergencyStop: cfg?.emergencyStop === true, peerComm: cfg?.peerComm === true,
           remoteTaskOut: cfg?.remoteTaskOut === true, measurable: localMeasurable(),
-          peerConsent: peer?.orchestrationConsent === true
+          peerConsent: peer?.orchestrationConsent === true,
+          budgetReserved
         });
         hive.appendLog({ kind: 'team-offload-not-dispatched', team_id: approved.destination_team_id,
           card_id: approved.card_id, proposal_id: approved.proposal_id, reason });

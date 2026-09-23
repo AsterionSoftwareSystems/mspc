@@ -376,7 +376,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // answer `{ok:true}` while the message died on the unknown-recipient path. `notDispatched` plus
   // one sentence per local reason it can refuse for — the same argument as the block above: "could
   // not send" and "this machine cannot price the work" send an operator to different places. +7.
-  assert.equal(EN_KEYS.length, 2738, 'the key count is pinned so a silent gain or loss is visible');
+  // 2738 -> 2739 (t-798, god's delta): `undispatched.budget-unavailable`. Every switch the
+  // operator can see is ON and the seam still refused, because the workflow cap ($5 by default) is
+  // below the ceiling they approved. That fell out as `unknown` — "the reason is not known here" —
+  // which sends someone to re-check settings that were never the problem. +1.
+  assert.equal(EN_KEYS.length, 2739, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
