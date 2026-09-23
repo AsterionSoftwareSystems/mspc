@@ -407,6 +407,10 @@ test('t-800b WIRING: the IPC refuses to guess a repository until the t-776 resol
   assert.match(body, /incorporateRequest\(/, 'and it decides through the committed function, not inline');
   assert.match(body, /resolver: teamProjectResolver/, 'with the resolver as a dependency');
   assert.match(body, /desk: teamReviewDesk/, 'and the binding from the desk, never from the renderer');
-  // The declaration is null here on purpose; the adapter commit is what fills it.
-  assert.match(source, /let teamProjectResolver: ProjectResolver \| null = null;/);
+  // The adapter commit fills it, through t-776's root-commit contract and the operator's own
+  // registeredRepos — never a path from the wire, and never a guess between two clones.
+  assert.match(source, /const teamProjectResolver: ProjectResolver = \{/);
+  assert.match(source, /resolveProjectByRootCommit\(\{ git: realGit \}, projectId, readConfig\(\)\.registeredRepos \?\? \[\]\)/);
+  assert.match(source, /reason: match\.reason === 'absent' \? 'project-absent' : 'project-undeterminable'/,
+    'both of t-776\'s refusals stay refusals');
 });

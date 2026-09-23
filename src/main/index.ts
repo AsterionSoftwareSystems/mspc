@@ -52,6 +52,7 @@ import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairin
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LocalReviewDesk } from './teamlink/review';
 import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
+import { resolveProjectByRootCommit } from './teamlink/projectId';
 import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 import type { TeamRecord } from './teamlink/store';
 import { TeamStatusStore } from './teamlink/status';
@@ -4922,9 +4923,19 @@ let teamQuarantine: TeamQuarantine | null = null;
 /** t-800a: the local review ritual's desk. In memory on purpose — an approval never outlives the
  *  session that read the diff, so turning Teams off or restarting means reading it again. */
 let teamReviewDesk: LocalReviewDesk | null = null;
-/** t-800b: which local clone a project_id names. Filled by the t-776 adapter commit (Stanley owns
- *  the root-commit helper); until that lands, incorporate refuses rather than guessing a path. */
-let teamProjectResolver: ProjectResolver | null = null;
+/** t-800b: which local clone a project_id names, through t-776's contract — the OID of the
+ *  repository's ROOT commit, matched against the operator's own registeredRepos and nothing else.
+ *  Stanley's helper does the work; this only renames its answer into the shape the landing step
+ *  takes. `absent` and `undeterminable` both stay refusals: two clones of the same repository is
+ *  an ordinary thing to have, and picking one would make "which was registered first" into a
+ *  decision about where a stranger's commit lands. */
+const teamProjectResolver: ProjectResolver = {
+  resolve: (projectId) => {
+    const match = resolveProjectByRootCommit({ git: realGit }, projectId, readConfig().registeredRepos ?? []);
+    return match.ok ? { ok: true, repo: match.path }
+      : { ok: false, reason: match.reason === 'absent' ? 'project-absent' : 'project-undeterminable' };
+  }
+};
 let teamPipeline: TeamInboundPipeline | null = null;
 /** t-776 R3: what this machine accepted, and the cards it still owes for it. */
 let teamAccepted: AcceptedRequestStore | null = null;
