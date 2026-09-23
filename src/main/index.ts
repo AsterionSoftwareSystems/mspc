@@ -64,6 +64,7 @@ import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit } from './teamlink/baseVerify';
 import { buildRemoteTaskCard, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
+import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -4895,6 +4896,9 @@ let teamConvergence: TeamConvergenceStore | null = null;
 let teamTransfers: ArtifactTransferStore | null = null;
 let teamQuarantine: TeamQuarantine | null = null;
 let teamPipeline: TeamInboundPipeline | null = null;
+/** t-776 R3: what this machine accepted, and the cards it still owes for it. */
+let teamAccepted: AcceptedRequestStore | null = null;
+let teamOwedCardsTimer: ReturnType<typeof setInterval> | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
@@ -5058,6 +5062,45 @@ function pinnedIdentityConflict(a: TeamAnnounce): TeamRecord | null {
   return pinned && pinned.fingerprint !== a.fingerprint ? pinned : null;
 }
 
+/**
+ * t-776 R3: pay a card debt — create the card for work already accepted, and record that we did.
+ *
+ * Returns false when the ledger refuses; the debt stays owed and the next beat tries again.
+ * `addTask` is idempotent by id, so paying twice is a no-op rather than a duplicate card.
+ */
+function materializeOwedCard(correlationId: string, originTeam: string, facts: unknown): boolean {
+  if (!facts) return false;
+  try {
+    const card = buildRemoteTaskCard(facts as never, new Date());
+    const created = hive.addTask({ ...card, priority: card.priority });
+    teamAccepted?.markMaterialized(correlationId);
+    hive.appendLog({ kind: created ? 'team-task-carded' : 'team-task-replay',
+      team_id: originTeam, correlation_id: correlationId, card_id: card.id });
+    return true;
+  } catch (e) {
+    hive.appendLog({ kind: 'team-task-card-deferred', team_id: originTeam,
+      correlation_id: correlationId, error: e instanceof Error ? e.message : String(e) });
+    return false;
+  }
+}
+
+/**
+ * t-776 R3 (Ryan H3b): the receiver-side recovery the sender does not provide.
+ *
+ * My R2 fix bounced so the sender would retransmit. Ryan checked the real sending
+ * TeamDeliveryStore: a bounce there is TERMINAL — heal the disk, restart the app, and it is one
+ * send and zero cards. The recovery story depended on someone else's retry policy that I had never
+ * verified. So recovery lives here, where it depends on nothing but this machine, and it runs at
+ * startup too: a restart mid-debt is exactly when it matters.
+ */
+function payOwedCards(): void {
+  const store = teamAccepted;
+  if (!store || !hive.enabled()) return;
+  for (const { correlationId, entry } of store.owing()) {
+    materializeOwedCard(correlationId, entry.originTeam, entry.facts);
+  }
+}
+
 function startTeamLink(teams: TeamsConfig | undefined): void {
   stopTeamLink(); // idempotent: a config re-save re-derives from scratch, never layers state
   if (!teams?.enabled) {
@@ -5143,6 +5186,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       budget: (envelope) => inboundTaskBudgetAllowed(envelope)
         ? { allowed: true } : { allowed: false, reason: 'signed task budget exceeds envelope budget', action: 'reject' }
     });
+    teamAccepted = new AcceptedRequestStore(acceptedRequestsPath(statusRoot));
     teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamConvergence = convergence;
     teamTransfers = transfers; teamQuarantine = quarantine; teamPipeline = pipeline;
     const drain = (peerId: string) => {
@@ -5281,39 +5325,54 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       //
       // Idempotent by CORRELATION, not message id: a lost ACK means the peer redelivers the same
       // work under a new message id, and hive.addTask already refuses an id it holds.
-      // t-776 R2 (Ryan H3): materialize on ACCEPTED *or* DUPLICATE, and make the ACK depend on it.
+      // t-776 R3 (Ryan H3a/H3b). Two rules, both learned the hard way:
       //
-      // The first version created the card only on `accepted` and acked `duplicate` unconditionally.
-      // So a ledger write that failed after acceptance — EIO, a full disk — lost the card, and the
-      // peer's identical retry came back `duplicate`, skipped the card branch entirely, and was
-      // ACKED. The work was acknowledged and had ceased to exist: a receipt for nothing, and the
-      // requester with no way to discover it.
+      // 1. The MESSAGE ID is not authority. A request `authorize` REJECTED comes back as an
+      //    identical replay, the pipeline calls it a duplicate, and my R2 branch materialized it —
+      //    a refusal turned into work simply by being resent. And an ALTERED payload under the same
+      //    id materialized bytes never accepted. So "duplicate" must mean duplicate of something
+      //    THIS machine accepted, with the SAME bytes, which is what the digest is for.
       //
-      // Acking is a promise that the handoff landed, so it must not be made before the handoff has.
-      // `addTask` is idempotent by id, so retrying materialization is free and a replay is a no-op.
+      // 2. Acceptance is recorded DURABLY FIRST, and a card we could not write stays a debt this
+      //    machine retries on its own beat. My R2 story was that a bounce made the sender retry;
+      //    Ryan checked the real sender and a bounce there is TERMINAL. Recovery cannot depend on
+      //    someone else's retry policy that I never verified.
       let handoff: 'ok' | 'failed' | 'not-applicable' = 'not-applicable';
       if (envelope.type === 'task_request'
         && (result.decision.outcome === 'accepted' || result.decision.outcome === 'duplicate')) {
         const facts = remoteTaskFactsFrom(envelope as never);
+        const digest = payloadDigest(envelope.payload);
+        const decision = materializationDecision({ outcome: result.decision.outcome,
+          record: teamAccepted?.get(facts?.correlationId ?? '') ?? null, digest, originTeam: envelope.origin_team });
+
+        if (decision.act === 'refuse') {
+          hive.appendLog({ kind: 'team-task-materialize-refused', team_id: envelope.origin_team,
+            message_id: envelope.message_id, reason: decision.reason });
+          return { kind: 'bounce', message_id: envelope.message_id, reason: decision.reason };
+        }
         if (!facts) {
-          // Nothing an agent could act on. Ack it anyway: the peer must stop retransmitting a
-          // payload that will never become a card, and the log is where an operator finds out.
+          // Nothing an agent could act on. Ack so the peer stops resending a payload that will
+          // never become a card; the log is where an operator finds out.
           hive.appendLog({ kind: 'team-task-unusable', team_id: envelope.origin_team,
             message_id: envelope.message_id, reason: 'accepted payload was missing fields a card needs' });
-        } else {
-          const card = buildRemoteTaskCard(facts, new Date());
-          try {
-            const created = hive.addTask({ ...card, priority: card.priority });
-            handoff = 'ok';
-            hive.appendLog({ kind: created ? 'team-task-carded' : 'team-task-replay',
-              team_id: envelope.origin_team, correlation_id: facts.correlationId, card_id: card.id });
-          } catch (e) {
-            // Do NOT ack. Bouncing keeps the peer retransmitting, which is what drives recovery
-            // here and after a restart — the retry is the retry mechanism.
+        } else if (decision.act === 'materialize') {
+          // Durable acceptance BEFORE the ack. If this cannot be written we know nothing, so we
+          // must not acknowledge — that is the one case where the peer resending is all we have.
+          const recorded = teamAccepted?.record(facts.correlationId, {
+            originTeam: envelope.origin_team, digest,
+            ceiling: (envelope.payload.remote_budget_ceiling as { tokens: number; usd: number; wall_ms: number } | undefined) ?? null,
+            acceptedAt: Date.now(), materialized: false, facts
+          }) ?? false;
+          if (!recorded) {
             handoff = 'failed';
-            hive.appendLog({ kind: 'team-task-card-failed', team_id: envelope.origin_team,
-              correlation_id: facts.correlationId, card_id: card.id,
-              error: e instanceof Error ? e.message : String(e) });
+            hive.appendLog({ kind: 'team-task-accept-unrecorded', team_id: envelope.origin_team,
+              correlation_id: facts.correlationId, reason: 'acceptance could not be persisted' });
+          } else if (materializeOwedCard(facts.correlationId, envelope.origin_team, facts)) {
+            handoff = 'ok';
+          } else {
+            // The card is a debt now, not a loss: recorded, retried locally, and the ack is honest
+            // because this machine has durably taken responsibility for it.
+            handoff = 'ok';
           }
         }
       }
@@ -5333,9 +5392,18 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // t-776 R2 (Ryan H2): REMEMBER what we just granted. Issuing authority and forgetting it is
       // how an expiry becomes decorative — the proof goes out, the peer keeps it, and nothing
       // local can ever decide it has lapsed. This record is what the inbound gate consults.
-      if (confirmation.nonce && typeof confirmation.issued_at === 'number' && typeof confirmation.expires_at === 'number') {
-        link.recordIssuedRoleGrant(request.requester_team_id, { role: 'orchestrator',
+      // Ryan M6: if the grant could not be RECORDED, it must not be ISSUED. Returning a
+      // cryptographically valid proof while our own authority record says 'normal' is precisely
+      // the defect H2 fixed, re-entering through the failure path: the peer holds something that
+      // verifies and we have no memory of granting it, so nothing local can ever expire it.
+      const recorded = confirmation.nonce
+        && typeof confirmation.issued_at === 'number' && typeof confirmation.expires_at === 'number'
+        && link.recordIssuedRoleGrant(request.requester_team_id, { role: 'orchestrator',
           nonce: confirmation.nonce, issued_at: confirmation.issued_at, expires_at: confirmation.expires_at });
+      if (!recorded) {
+        hive.appendLog({ kind: 'team-role-grant-not-recorded', team_id: request.requester_team_id,
+          reason: 'the grant could not be persisted, so it was not issued' });
+        return null;
       }
       return confirmation;
     }
@@ -7127,6 +7195,11 @@ function armAlwaysOnBeats(): void {
   fleetTimer = setInterval(writeFleetSnapshot, 8_000);
   if (breakerBeatTimer) clearInterval(breakerBeatTimer);
   breakerBeatTimer = setInterval(() => { try { timedIpc('runBreakerBeat', () => runBreakerBeat(300_000)); } catch (e) { console.error('[breaker beat]', e); } }, 30_000);
+  // t-776 R3: pay any card debts from a failed ledger write, now and on a cadence. Guarded
+  // clear-then-set like its neighbours so a re-bootstrap cannot stack a second one.
+  if (teamOwedCardsTimer) clearInterval(teamOwedCardsTimer);
+  try { payOwedCards(); } catch (e) { console.error('[owed cards]', e); }
+  teamOwedCardsTimer = setInterval(() => { try { payOwedCards(); } catch (e) { console.error('[owed cards]', e); } }, 30_000);
   if (workerWakeTimer) clearInterval(workerWakeTimer);
   workerWakeTimer = setInterval(() => { try { runWorkerWakeBeat(); } catch (e) { console.error('[worker-wake beat]', e); } }, WORKER_WAKE_POLL_MS);
   runWorkerWakeBeat(); // catch-up on arm — power-resume re-arms and drains the backlog

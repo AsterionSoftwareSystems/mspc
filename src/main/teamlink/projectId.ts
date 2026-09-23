@@ -54,13 +54,29 @@ const OID_LINE = /^[0-9a-f]{7,64}$/i;
  */
 const cache = new Map<string, RootCommit>();
 
-/** The cheap half: which commit HEAD is at right now. `null` when git cannot say. */
-function headOid(deps: BaseVerifyDeps, repoPath: string): string | null {
-  let run: GitRun;
-  try { run = deps.git(repoPath, ['rev-parse', 'HEAD']); } catch { return null; }
-  if (run.status !== 0) return null;
-  const oid = run.stdout.trim().toLowerCase();
-  return OID_LINE.test(oid) ? oid : null;
+/**
+ * The cheap half of the key: which commit HEAD is at, and whether the history is TRUNCATED.
+ *
+ * Ryan M4 (round 2): (path, HEAD) was still not enough. `git fetch --unshallow` deepens a shallow
+ * clone WITHOUT moving HEAD, and the roots reachable from that same HEAD change — a shallow clone's
+ * "root" is just the oldest commit it happens to have. Same key, different answer.
+ *
+ * So shallowness joins the key. It is one more constant-time lookup, and getting this wrong means
+ * serving a project identity that no longer matches what the peer computes.
+ */
+function repoKeyParts(deps: BaseVerifyDeps, repoPath: string): string | null {
+  let head: GitRun, shallow: GitRun;
+  try {
+    head = deps.git(repoPath, ['rev-parse', 'HEAD']);
+    shallow = deps.git(repoPath, ['rev-parse', '--is-shallow-repository']);
+  } catch { return null; }
+  if (head.status !== 0) return null;
+  const oid = head.stdout.trim().toLowerCase();
+  if (!OID_LINE.test(oid)) return null;
+  // An older git without --is-shallow-repository answers non-zero; treat the unknown as its own
+  // key rather than guessing, so it simply does not share a cache entry with a known state.
+  const truncated = shallow.status === 0 ? shallow.stdout.trim() : 'unknown';
+  return `${oid}\n${truncated}`;
 }
 
 /** Exposed for tests: a cache that survived a test would make the next one lie. */
@@ -69,9 +85,9 @@ export function clearRootCommitCache(): void { cache.clear(); }
 export function rootCommitOf(deps: BaseVerifyDeps, repoPath: string): RootCommit {
   // No HEAD means git could not answer at all — there is nothing to key a cache on, and nothing
   // to report but "we could not find out".
-  const head = headOid(deps, repoPath);
-  if (!head) return { ok: false, reason: 'undeterminable' };
-  const key = `${repoPath}\n${head}`;
+  const parts = repoKeyParts(deps, repoPath);
+  if (!parts) return { ok: false, reason: 'undeterminable' };
+  const key = `${repoPath}\n${parts}`;
   const hit = cache.get(key);
   if (hit) return hit;
 

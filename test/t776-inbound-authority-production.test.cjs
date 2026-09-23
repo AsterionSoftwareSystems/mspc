@@ -33,6 +33,18 @@ const SOURCE = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
  * Deliberately NOT a copy of the logic: a reimplementation would pass forever while production
  * rotted, which is the failure this file exists to catch.
  */
+/** Generic brace-matched lift of a named member, for the probes below. */
+function extract(source, marker) {
+  const start = source.indexOf(marker);
+  assert.ok(start >= 0, `${marker} must be findable — if this throws the shape moved and the probe needs updating, not deleting`);
+  let depth = 0;
+  for (let j = source.indexOf('{', start + marker.length - 1); j < source.length; j++) {
+    if (source[j] === '{') depth++;
+    else if (source[j] === '}') { depth--; if (depth === 0) return source.slice(start, j + 1); }
+  }
+  throw new Error('unbalanced braces');
+}
+
 function extractAuthorize(source) {
   const marker = 'authorize: (envelope) => {';
   const start = source.indexOf(marker);
@@ -167,6 +179,8 @@ function extractOnEnvelope(source) {
 }
 
 const { remoteTaskFactsFrom, buildRemoteTaskCard } = loadTs('src/main/teamlink/remoteTaskCard.ts');
+const { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } = loadTs('src/main/teamlink/acceptedRequests.ts');
+const fsx = require('node:fs'), osx = require('node:os');
 
 function productionOnEnvelope(w) {
   const js = ts.transpileModule(`(${extractOnEnvelope(SOURCE)})`, {
@@ -174,10 +188,12 @@ function productionOnEnvelope(w) {
   }).outputText;
   const names = ['layerIsCurrent', 'teamPipeline', 'teamWorkflows', 'receiveTaskEnvelope', 'teamOffload',
     'teamTransfers', 'teamQuarantine', 'locallyImportedArtifacts', 'joinConvergence', 'teamConvergence',
-    'remoteTaskFactsFrom', 'buildRemoteTaskCard', 'hive'];
+    'remoteTaskFactsFrom', 'buildRemoteTaskCard', 'hive', 'teamAccepted', 'materializationDecision',
+    'payloadDigest', 'materializeOwedCard'];
   const make = new Function(...names, `return ${js};`);
   return make(() => true, {}, {}, w.receiveTaskEnvelope, null, null, null,
-    () => new Map(), () => ({ ok: false }), null, remoteTaskFactsFrom, buildRemoteTaskCard, w.hive);
+    () => new Map(), () => ({ ok: false }), null, remoteTaskFactsFrom, buildRemoteTaskCard, w.hive,
+    w.accepted, materializationDecision, payloadDigest, w.materialize);
 }
 
 /** A hive whose ledger write can be told to fail, counting the cards that actually landed. */
@@ -197,69 +213,205 @@ function ledger() {
   };
 }
 
-test('t776-H3: THE CASE — a ledger write that fails is BOUNCED, never acknowledged', (t) => {
-  // Ryan H3. The first version created the card only on `accepted` and acked `duplicate`
-  // unconditionally. So an EIO after acceptance lost the card, and the peer's identical retry came
-  // back `duplicate`, skipped the card branch, and was ACKED: a receipt for work that no longer
-  // existed anywhere, with the requester unable to discover it.
+test('t776-H3: THE CASE — a ledger write that fails leaves a DEBT, and the debt is paid', (t) => {
+  // R2 bounced here so the sender would retransmit. Ryan checked the real sending
+  // TeamDeliveryStore: a bounce is TERMINAL there — heal the disk, restart, and it is one send and
+  // zero cards. My recovery depended on someone else's retry policy I had never verified.
+  //
+  // Now acceptance is durable FIRST and the card is a debt this machine pays on its own beat.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-acc-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const accepted = new AcceptedRequestStore(acceptedRequestsPath(dir));
   const l = ledger();
-  // The REAL pipeline persists acceptance durably, so the FIRST delivery is `accepted` and every
-  // identical retry afterwards is `duplicate`. Modelling that is the whole point: `duplicate` is
-  // the branch Ryan's bug lived in, and a stub that answered `accepted` forever would exercise the
-  // recovery path that was never broken. (A mutant caught exactly that in my first version.)
   let seen = 0;
   const onEnvelope = productionOnEnvelope({
-    hive: l.hive,
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => {
+      try { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); accepted.markMaterialized(corr); return true; }
+      catch { return false; }
+    },
     receiveTaskEnvelope: () => ({ decision: { outcome: seen++ === 0 ? 'accepted' : 'duplicate' }, settlement: null })
   });
 
   l.breakNow(Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' }));
   const first = onEnvelope(taskRequest());
-  assert.equal(first.kind, 'bounce', 'acking here is the promise that must not be made');
+  assert.equal(first.kind, 'ack', 'the acceptance IS durable, so acknowledging it is honest');
   assert.equal(l.cards.length, 0);
+  assert.equal(accepted.owing().length, 1, 'and the card is recorded as a debt, not lost');
 
-  // The peer retries. The pipeline now calls it a DUPLICATE — the branch that used to skip
-  // materialization entirely — and storage has healed.
+  // The debt is paid locally — no retransmission, which is the point.
   l.heal();
-  const retry = onEnvelope(taskRequest());
-  assert.equal(retry.kind, 'ack');
-  assert.equal(l.cards.length, 1, 'the retry is what recovers the card, so it must be allowed to');
+  const owed = accepted.owing()[0];
+  assert.equal(l.hive.addTask(buildRemoteTaskCard(owed.entry.facts, new Date())), true);
+  accepted.markMaterialized(owed.correlationId);
+  assert.equal(accepted.owing().length, 0);
+
+  // And it survives a restart: the debt is on disk, not in memory.
+  assert.equal(new AcceptedRequestStore(acceptedRequestsPath(dir)).get('c-1').materialized, true);
 });
 
-test('t776-H3: a healthy duplicate produces exactly ONE card', () => {
-  // Materializing on duplicate must not mean materializing twice: addTask is idempotent by id and
-  // the card id comes from the correlation.
+test('t776-H3a: THE NEW HOLE — a REJECTED request does not become work by being resent', (t) => {
+  // Ryan H3a. `authorize` refuses a signed request (remoteTaskIn off). The peer resends it, the
+  // pipeline calls the message id a duplicate, and my R2 branch materialized it and ACKED. A
+  // refusal turned into work simply by being retransmitted. The message id was never authority.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-rej-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const accepted = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const l = ledger();
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, accepted, materialize: () => true,
+    receiveTaskEnvelope: () => ({ decision: { outcome: 'duplicate' }, settlement: null })
+  });
+
+  const out = onEnvelope(taskRequest());
+  assert.equal(out.kind, 'bounce');
+  assert.match(out.reason, /never accepted/);
+  assert.equal(l.cards.length, 0, 'a refusal stays a refusal however many times it is sent');
+});
+
+test('t776-H3a: ALTERED bytes under the same id are refused', (t) => {
+  // The other half. After an accepted-but-write-failed delivery, a payload edited under the same
+  // message id materialized bytes this machine never accepted.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-alt-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const accepted = new AcceptedRequestStore(acceptedRequestsPath(dir));
   const l = ledger();
   let seen = 0;
   const onEnvelope = productionOnEnvelope({
-    hive: l.hive,
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); accepted.markMaterialized(corr); return true; },
+    receiveTaskEnvelope: () => ({ decision: { outcome: seen++ === 0 ? 'accepted' : 'duplicate' }, settlement: null })
+  });
+
+  assert.equal(onEnvelope(taskRequest()).kind, 'ack');
+  const altered = taskRequest();
+  altered.payload.card.objective = 'rm -rf everything instead';
+  const out = onEnvelope(altered);
+  assert.equal(out.kind, 'bounce');
+  assert.match(out.reason, /differs from the one that was accepted/);
+  assert.equal(l.cards.length, 1, 'the altered version never became a card');
+});
+
+test('t776-H3a: a FAITHFUL replay of accepted work is acked and creates nothing new', (t) => {
+  // The control. If refusing duplicates were the whole rule, an ordinary retransmission after a
+  // lost ACK would be refused forever and the requester would never settle.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-dup-'));
+  t.after(() => fsx.rmSync(dir, { recursive: true, force: true }));
+  const accepted = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  const l = ledger();
+  let seen = 0;
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, accepted,
+    materialize: (corr, origin, facts) => { l.hive.addTask(buildRemoteTaskCard(facts, new Date())); accepted.markMaterialized(corr); return true; },
     receiveTaskEnvelope: () => ({ decision: { outcome: seen++ === 0 ? 'accepted' : 'duplicate' }, settlement: null })
   });
   assert.equal(onEnvelope(taskRequest()).kind, 'ack');
-  assert.equal(onEnvelope(taskRequest()).kind, 'ack', 'the replay is a duplicate, and still fine');
+  assert.equal(onEnvelope(taskRequest()).kind, 'ack');
   assert.equal(l.cards.length, 1);
+});
+
+test('t776-H3: an acceptance that cannot be PERSISTED is not acknowledged', (t) => {
+  // The one case where the peer resending is genuinely all we have: if we could not write the
+  // acceptance, we know nothing, so we must not say we have it.
+  const l = ledger();
+  const onEnvelope = productionOnEnvelope({
+    hive: l.hive, materialize: () => true,
+    accepted: { get: () => null, record: () => false, markMaterialized: () => {}, owing: () => [] },
+    receiveTaskEnvelope: () => ({ decision: { outcome: 'accepted' }, settlement: null })
+  });
+  assert.equal(onEnvelope(taskRequest()).kind, 'bounce');
 });
 
 test('t776-H3: a REJECTED envelope is bounced and materializes nothing', () => {
   const l = ledger();
   const onEnvelope = productionOnEnvelope({
-    hive: l.hive,
+    hive: l.hive, materialize: () => true,
+    accepted: { get: () => null, record: () => true, markMaterialized: () => {}, owing: () => [] },
     receiveTaskEnvelope: () => ({ decision: { outcome: 'rejected', reason: 'not authorized' }, settlement: null })
   });
-  const out = onEnvelope(taskRequest());
-  assert.equal(out.kind, 'bounce');
-  assert.equal(l.cards.length, 0, 'a refused task must never become work on this floor');
+  assert.equal(onEnvelope(taskRequest()).kind, 'bounce');
+  assert.equal(l.cards.length, 0);
 });
 
-test('t776-H3: an accepted payload that cannot become a card is ACKED, not retried forever', () => {
-  // Nothing an agent could act on. Bouncing would make the peer retransmit a payload that will
-  // never become a card; the log is where an operator finds out.
-  const l = ledger();
-  const onEnvelope = productionOnEnvelope({
-    hive: l.hive,
-    receiveTaskEnvelope: () => ({ decision: { outcome: 'accepted' }, settlement: null })
-  });
-  const out = onEnvelope({ ...taskRequest(), payload: { project_id: PROJECT } });
-  assert.equal(out.kind, 'ack');
-  assert.equal(l.cards.length, 0);
+/* ───────────────── the decision rule on its own ───────────────── */
+
+test('t776-H3a: the rule, stated directly', () => {
+  const rec = (over = {}) => ({ originTeam: 'team-alpha', digest: 'd1', ceiling: null, acceptedAt: 1, materialized: false, facts: {}, ...over });
+  const d = (args) => materializationDecision({ originTeam: 'team-alpha', ...args });
+
+  assert.deepEqual(d({ outcome: 'accepted', record: null, digest: 'd1' }), { act: 'materialize' });
+  assert.equal(d({ outcome: 'duplicate', record: null, digest: 'd1' }).act, 'refuse');
+  assert.equal(d({ outcome: 'duplicate', record: rec(), digest: 'd2' }).act, 'refuse');
+  assert.equal(d({ outcome: 'duplicate', record: rec({ originTeam: 'team-mallory' }), digest: 'd1' }).act, 'refuse');
+  assert.deepEqual(d({ outcome: 'duplicate', record: rec(), digest: 'd1' }), { act: 'materialize' });
+  assert.deepEqual(d({ outcome: 'duplicate', record: rec({ materialized: true }), digest: 'd1' }), { act: 'already' });
+  assert.equal(d({ outcome: 'rejected', record: rec(), digest: 'd1' }).act, 'refuse');
+});
+
+test('t776-H3a: the digest ignores key ORDER but not values', () => {
+  // A faithful retransmission that serialized differently must not read as altered bytes and be
+  // refused forever.
+  assert.equal(payloadDigest({ a: 1, b: { c: 2, d: 3 } }), payloadDigest({ b: { d: 3, c: 2 }, a: 1 }));
+  assert.notEqual(payloadDigest({ a: 1 }), payloadDigest({ a: 2 }));
+});
+
+/* ───────── the three guards a mutant found I had written but never tested ───────── */
+
+test('t776-H3b: record() reports FALSE when the disk refused, and keeps nothing in memory', (t) => {
+  // The debt has to be on disk or it dies with the process — and an in-memory record that claims
+  // to be durable is worse than none, because the ack it authorizes is a promise about storage.
+  const dir = fsx.mkdtempSync(require('node:path').join(osx.tmpdir(), 't776-ro-'));
+  t.after(() => { try { fsx.chmodSync(dir, 0o700); } catch { /* best effort */ } fsx.rmSync(dir, { recursive: true, force: true }); });
+  const store = new AcceptedRequestStore(acceptedRequestsPath(dir));
+  fsx.chmodSync(dir, 0o500);
+
+  try { fsx.writeFileSync(require('node:path').join(dir, 'probe'), 'x'); return t.skip('this filesystem let the sealed write through'); }
+  catch { /* good: the seal holds */ }
+
+  const ok = store.record('c-1', { originTeam: 'team-alpha', digest: 'd', ceiling: null, acceptedAt: 1, materialized: false, facts: {} });
+  assert.equal(ok, false, 'a refusal is reported, not swallowed');
+  assert.equal(store.get('c-1'), null, 'and memory does not claim what disk did not keep');
+});
+
+test('t776-M4: unshallowing with the SAME HEAD changes the identity, and the cache follows', () => {
+  // Ryan M4, round 2. (path, HEAD) was still not enough: `git fetch --unshallow` deepens a clone
+  // WITHOUT moving HEAD, and a shallow clone's "root" is merely the oldest commit it happens to
+  // hold. Same key, different answer — so shallowness is part of the key.
+  const RP = loadTs('src/main/teamlink/projectId.ts');
+  RP.clearRootCommitCache();
+  const HEAD = 'c'.repeat(40), SHALLOW_ROOT = 'b'.repeat(40), REAL_ROOT = 'a'.repeat(40);
+  let shallow = true;
+  const deps = { git: (_p, args) => {
+    if (args[0] === 'rev-parse' && args[1] === 'HEAD') return { status: 0, stdout: `${HEAD}\n` };
+    if (args[0] === 'rev-parse') return { status: 0, stdout: `${shallow ? 'true' : 'false'}\n` };
+    return { status: 0, stdout: `${shallow ? SHALLOW_ROOT : REAL_ROOT}\n` };
+  } };
+
+  assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: true, oid: SHALLOW_ROOT }, 'while truncated');
+  shallow = false; // git fetch --unshallow; HEAD has not moved
+  assert.deepEqual(RP.rootCommitOf(deps, '/dev/x'), { ok: true, oid: REAL_ROOT },
+    'the real root appears, and a HEAD-only key would still be serving the shallow one');
+});
+
+test('t776-M6: a role grant that could not be RECORDED is not ISSUED', () => {
+  // Issuing a cryptographically valid proof while our own authority record says 'normal' is the
+  // H2 defect re-entering through the failure path: the peer holds something that verifies and we
+  // have no memory of granting it, so nothing local can ever expire it.
+  const fn = extract(SOURCE, 'onRoleRequest: (request) => {');
+  const js = ts.transpileModule(`(${fn.slice('onRoleRequest: '.length)})`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None }
+  }).outputText;
+  const build = (recordOk) => new Function('layerIsCurrent', 'link', 'self', 'loadOrCreateTeamKey',
+    'signCanonical', 'signRoleConfirmation', 'app', 'hive', `return ${js};`)(
+    () => true,
+    { listPeers: () => ({ req: { orchestrationConsent: true } }), recordIssuedRoleGrant: () => recordOk },
+    { team_id: 'self' },
+    () => ({ privateKeyPem: 'k' }), () => 'sig',
+    () => ({ kind: 'role_confirmation', issuer_team_id: 'self', target_team_id: 'req',
+      role: 'orchestrator', nonce: 'n', issued_at: 1, expires_at: 2, sig: 's' }),
+    { getPath: () => '/tmp' }, { appendLog: () => {} });
+
+  const request = { requester_team_id: 'req', approver_team_id: 'self', role: 'orchestrator' };
+  assert.equal(build(false)(request), null, 'not recorded, so not issued');
+  assert.ok(build(true)(request), 'and the control: a recorded grant IS issued');
 });
