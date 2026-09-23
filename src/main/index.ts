@@ -74,6 +74,7 @@ import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
 import { usageTokens } from '../shared/usageTokens';
+import { redactConfig, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
@@ -4038,7 +4039,10 @@ ipcMain.handle('integrations:test', async (_evt, payload: unknown) => {
 });
 
 // ─── IPC: config ────────────────────────────────────────────────────────────
-ipcMain.handle('config:get', (): HarnessConfig => readConfig());
+// t-787: the renderer gets the config MINUS every secret. Both doors go through the same
+// `redactConfig` — this one and the `config:changed` broadcast — because a redaction applied at
+// one door and forgotten at the other is how this kind of fix passes review and still leaks.
+ipcMain.handle('config:get', (): RedactedHarnessConfig => redactConfig(readConfig()));
 ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
   // FIRST RUN: every hive-bound service is started by bootstrapHiveServices(),
   // which runs once at app-ready and early-returns on `!hive.enabled()` — i.e.
@@ -6352,11 +6356,24 @@ ipcMain.handle('slack:setConfig', (_evt, patch: unknown) => {
   const p = (patch ?? {}) as {
     signingSecret?: unknown; botToken?: unknown; channelId?: unknown; port?: unknown; enabled?: unknown;
     proactivePosting?: unknown; mode?: unknown;
+    /** t-787: explicit removal, because a blank field now means "keep" rather than "clear". */
+    clearSigningSecret?: unknown; clearBotToken?: unknown;
   };
   const next: Partial<HarnessConfig> = {};
-  // Trim string fields; an emptied field clears back to undefined.
-  if (typeof p.signingSecret === 'string') next.slackSigningSecret = p.signingSecret.trim() || undefined;
-  if (typeof p.botToken === 'string') next.slackBotToken = p.botToken.trim() || undefined;
+  // t-787: BLANK NOW KEEPS THE STORED SECRET, and clearing takes an explicit flag.
+  //
+  // This is the hazard the redaction itself creates, so it ships with it. Before, the renderer
+  // was handed the real secret, pre-filled the input with it, and posted it straight back — so
+  // "emptied field clears" meant what it said. Now the field starts EMPTY because the renderer is
+  // never told the value, and the same save that changes the port or flips a toggle would have
+  // wiped the signing secret and stopped the Slack server on the next reconcile below.
+  //
+  // The convention is already the product's own: `integrations.blankKeepsKey` — blank keeps the
+  // stored key, and removal is its own deliberate action.
+  if (typeof p.signingSecret === 'string' && p.signingSecret.trim()) next.slackSigningSecret = p.signingSecret.trim();
+  if (typeof p.botToken === 'string' && p.botToken.trim()) next.slackBotToken = p.botToken.trim();
+  if (p.clearSigningSecret === true) next.slackSigningSecret = undefined;
+  if (p.clearBotToken === true) next.slackBotToken = undefined;
   if (typeof p.channelId === 'string') next.slackChannelId = p.channelId.trim() || undefined;
   if (typeof p.port === 'number' && Number.isFinite(p.port)) next.slackPort = p.port;
   if (typeof p.enabled === 'boolean') next.slackEnabled = p.enabled;
@@ -6411,7 +6428,9 @@ function sanitizeContextRule(patch: Partial<ContextRule> | undefined, current: C
 }
 
 // ─── IPC: Triggers — webhooks (many endpoints, one server, one tunnel) ──────
-ipcMain.handle('webhooks:list', () => readConfig().webhookTriggers ?? []);
+// t-787: the per-endpoint secrets never come back out. `redactConfig` owns the shape so this list
+// and the config the renderer already holds cannot disagree about what a webhook trigger looks like.
+ipcMain.handle('webhooks:list', () => redactConfig(readConfig()).webhookTriggers ?? []);
 ipcMain.handle('webhooks:save', (_evt, arg: unknown) => {
   const incoming = Array.isArray(arg) ? arg : [];
   const existing = readConfig().webhookTriggers ?? [];
@@ -8166,9 +8185,12 @@ app.on('before-quit', (e) => {
 // Every window loads the config once at start-up, so tell them all when a
 // setting is saved — a floor left out would keep showing what it opened with.
 onConfigWritten((config) => {
+  // t-787: redacted through the SAME function `config:get` uses. This broadcast was the wider
+  // hole of the two — it fires on every save, to every window, for the life of the session.
+  const safe = redactConfig(config);
   for (const w of allWindows) {
     if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
-    w.webContents.send('config:changed', config);
+    w.webContents.send('config:changed', safe);
   }
 });
 

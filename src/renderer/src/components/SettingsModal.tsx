@@ -394,8 +394,13 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
 
   // --- Slack integration ---
   const [slackEnabled, setSlackEnabled] = useState(config.slackEnabled ?? false);
-  const [slackSecret, setSlackSecret] = useState(config.slackSigningSecret ?? '');
-  const [slackBotToken, setSlackBotToken] = useState(config.slackBotToken ?? '');
+  // t-787: the secret values never reach this process, so the inputs start EMPTY and the
+  // stored ones are shown as PRESENCE. Leaving a box blank keeps what is stored — the same
+  // rule the Integrations registry already uses (`integrations.blankKeepsKey`).
+  const [slackSecret, setSlackSecret] = useState('');
+  const [slackBotToken, setSlackBotToken] = useState('');
+  const [hasSlackSecret, setHasSlackSecret] = useState(config.hasSlackSigningSecret === true);
+  const [hasSlackBotToken, setHasSlackBotToken] = useState(config.hasSlackBotToken === true);
   const [slackChannel, setSlackChannel] = useState(config.slackChannelId ?? '');
   const [slackPort, setSlackPort] = useState(String(config.slackPort ?? 3847));
   // App/voice-initiated proactive posting (the "queued" ack). Default OFF —
@@ -587,8 +592,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       setVelocityCeiling(cc.circuitBreaker?.tokenVelocityPerMin != null ? String(cc.circuitBreaker.tokenVelocityPerMin) : '');
       setWindowTrip(cc.circuitBreaker?.windowTripPercent != null ? String(cc.circuitBreaker.windowTripPercent) : '');
       setSlackEnabled(cc.slackEnabled ?? false);
-      setSlackSecret(cc.slackSigningSecret ?? '');
-      setSlackBotToken(cc.slackBotToken ?? '');
+      // t-787: a push tells us WHETHER a secret is stored, never what it is. Typed-but-unsaved
+      // input is deliberately left alone: a background save elsewhere must not wipe it.
+      setHasSlackSecret(cc.hasSlackSigningSecret === true);
+      setHasSlackBotToken(cc.hasSlackBotToken === true);
       setSlackChannel(cc.slackChannelId ?? '');
       setSlackPort(String(cc.slackPort ?? 3847));
       setSlackProactivePosting(cc.slackProactivePosting ?? false);
@@ -1746,7 +1753,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                   type="password"
                                   value={slackSecret}
                                   onChange={(e) => setSlackSecret(e.target.value)}
-                                  placeholder={t('settings.connections.signingSecretPlaceholder')}
+                                  placeholder={hasSlackSecret ? t('integrations.blankKeepsKey') : t('settings.connections.signingSecretPlaceholder')}
                                   className="cth-input"
                                   style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                 />
@@ -1758,11 +1765,20 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                   type="password"
                                   value={slackBotToken}
                                   onChange={(e) => setSlackBotToken(e.target.value)}
-                                  placeholder="xoxb-..."
+                                  placeholder={hasSlackBotToken ? t('integrations.blankKeepsKey') : 'xoxb-...'}
                                   className="cth-input"
                                   style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
                                 />
                               </label>
+                            </div>
+
+                            {/* t-787: say the rule out loud, with the strings the Integrations
+                                registry already uses for the same write-only contract. Without
+                                this an operator sees two empty boxes and cannot tell "nothing
+                                saved" from "saved, and not shown back". */}
+                            <div data-slack-write-only style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                              <b style={{ color: 'var(--cth-ink-700)' }}>{t('integrations.writeOnly')}.</b>{' '}
+                              {t('integrations.secretDesc')}
                             </div>
 
                             <div style={{ display: 'flex', gap: 16 }}>

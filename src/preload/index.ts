@@ -343,13 +343,16 @@ export interface HarnessConfig {
    *  Mirrors main + renderer HarnessConfig. */
   telemetryEnabled?: boolean;
   slackEnabled?: boolean;
-  slackSigningSecret?: string;
-  slackBotToken?: string;
+  /** t-787: the secret VALUES never cross IPC. Presence only, the same `has*` shape
+   *  `IntegrationRecordView` uses; main redacts through `redactConfig`. */
+  hasSlackSigningSecret?: boolean;
+  hasSlackBotToken?: boolean;
   slackChannelId?: string;
   slackPort?: number;
   slackProactivePosting?: boolean;
   webhookEnabled?: boolean;
-  webhookSecret?: string;
+  /** t-787: presence only; the value stays in main. */
+  hasWebhookSecret?: boolean;
   webhookPort?: number;
   /** Free Flow voice dictation — master flag (default off), user Groq key, model.
    *  Entry point B (hold-Option-to-talk) is handled in the renderer, no hotkey. */

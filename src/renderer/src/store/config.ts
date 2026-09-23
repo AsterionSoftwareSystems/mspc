@@ -129,8 +129,10 @@ export interface HarnessConfig {
    *  Mirrors the main-process field (src/main/config.ts). */
   telemetryEnabled?: boolean;
   slackEnabled?: boolean;
-  slackSigningSecret?: string;
-  slackBotToken?: string;
+  /** t-787: presence, never the value — main strips these in `redactConfig` before the
+   *  config reaches any window, through both `config:get` and `config:changed`. */
+  hasSlackSigningSecret?: boolean;
+  hasSlackBotToken?: boolean;
   slackChannelId?: string;
   slackPort?: number;
   /** Opt-in app/voice-initiated proactive Slack posting (default OFF). Mirrors
@@ -190,7 +192,8 @@ export interface HarnessConfig {
    *  @deprecated Use `webhookTriggers`. */
   webhookEnabled?: boolean;
   /** @deprecated Use `webhookTriggers[].secret`. */
-  webhookSecret?: string;
+  /** t-787: presence only; the value stays in main. */
+  hasWebhookSecret?: boolean;
   /** @deprecated The port belongs to the shared server, not to any one trigger. */
   webhookPort?: number;
   /** Auto-compaction / auto-clearing of agent terminal context. Main deep-fills
