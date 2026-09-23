@@ -194,8 +194,11 @@ test('C9: production lifecycle actively registers route/delivery, receives respo
   // the sampled helper, and a hardcoded `true` in either field is banned outright. `false,false`
   // is no longer required, but nothing may assert a capability without a sample behind it.
   assert.match(source, /measurable: localMeasurable/, 'the seam is wired to the sampled meter, not to a literal');
-  assert.match(source, /function localMeasurable\(\)[\s\S]*?machineMeasurable\([\s\S]*?usageProvider\.getAgentUsage/,
-    'the sample comes from this machine\'s real usage provider');
+  // R2 (Jim N1): the aggregate is now the LIVE one — archived agents excluded, stale readings
+  // excluded — so the seam cannot be opened by a long-dead agent's leftover transcript.
+  assert.match(source, /function localMeasurable\(\)[\s\S]*?liveMachineMeasurable\([\s\S]*?usageProvider\.getAgentUsage/,
+    'the sample comes from this machine\'s real usage provider, through the live aggregate');
+  assert.match(source, /archived: agent\?\.archived === true/, 'archived agents do not vouch for this machine');
   assert.match(source, /sample\.costBasis !== 'none' \? sample\.usd : null/,
     'no cost basis is NULL, never zero — a Codex zero means unknown, not free (t-797)');
   assert.doesNotMatch(source, /measurable: \(\) => \(\{ tokens: true/, 'measurability is never declared');

@@ -369,7 +369,14 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // is "your git is broken", `repo-not-registered` is "register this repo first", `human-qa` is
   // "this card is waiting on you". Collapsing them into one "could not offload" is how an
   // operator concludes the feature is broken. +35, one new section under the existing `teams`.
-  assert.equal(EN_KEYS.length, 2731, 'the key count is pinned so a silent gain or loss is visible');
+  // (Rebase note, stanley: this pin has now been rebased across t-772, t-800 and t-764/t-799. Every
+  // delta is SUMMED onto whatever main already carries, with each provenance kept, rather than one
+  // side's total silently winning — a clobbered pin hides exactly what pinning it exists to show.)
+  // 2731 -> 2738 (t-798 R2, Jim's required change): an approval the route seam REFUSED used to
+  // answer `{ok:true}` while the message died on the unknown-recipient path. `notDispatched` plus
+  // one sentence per local reason it can refuse for — the same argument as the block above: "could
+  // not send" and "this machine cannot price the work" send an operator to different places. +7.
+  assert.equal(EN_KEYS.length, 2738, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

@@ -131,8 +131,21 @@ export function TeamsSidebarSection() {
     setUnpairError(outcome.ok ? '' : outcome.error);
   };
   const cancelPending = (team_id: string) => { void window.cth.teamsCancelPairing(team_id); };
+  // t-798 R2 (Jim, required): an approval that the route seam REFUSED used to answer `{ok:true}`
+  // while the message died on the unknown-recipient path — the operator saw "approved", the
+  // proposal sat approved forever, and nothing said why. The reason is kept per proposal and
+  // rendered on its own row; it is cleared when a new decision is taken on that proposal.
+  const [undispatched, setUndispatched] = useState<Record<string, string>>({});
   const decideOffload = (action: 'approve' | 'reject' | 'cancel', p: NonNullable<typeof snapshot.offload>[number]) => {
-    void window.cth.teamsOffloadDecision(action, { proposal_id: p.proposal_id, revision: p.revision, digest: p.digest });
+    setUndispatched((prev) => { const next = { ...prev }; delete next[p.proposal_id]; return next; });
+    void window.cth.teamsOffloadDecision(action, { proposal_id: p.proposal_id, revision: p.revision, digest: p.digest })
+      .then((result) => {
+        const reason = (result as { reason?: string }).reason;
+        if (action === 'approve' && result.ok === false && reason) {
+          setUndispatched((prev) => ({ ...prev, [p.proposal_id]: reason }));
+        }
+      })
+      .catch(() => { /* the row keeps its current state; the snapshot push is the source of truth */ });
   };
 
   const label = { fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--cth-ink-500)', marginBottom: 4 } as const;
@@ -163,6 +176,14 @@ export function TeamsSidebarSection() {
           </>}
           {['approved','queued','accepted','running','overdue','deadline-uncertain'].includes(p.state)
             && <button type="button" style={btn} onClick={() => decideOffload('cancel', p)}>{t('common.cancel')}</button>}
+          {undispatched[p.proposal_id] && (
+            <div role="alert" data-team-offload-undispatched={p.proposal_id}
+              style={{ flex: '1 1 100%', color: 'var(--cth-status-danger, #a11)' }}>
+              {t('teams.offload.notDispatched', {
+                reason: t([`teams.offload.undispatched.${undispatched[p.proposal_id]}`, 'teams.offload.undispatched.unknown'])
+              })}
+            </div>
+          )}
         </div>
       ))}
 

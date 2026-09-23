@@ -25,8 +25,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const loadTs = require('./load-ts.cjs');
 
-const { describeOffload, offloadFactsFor, machineMeasurable, teamTaskBody, proposalIdFor, workflowIdForCard } =
-  loadTs('src/main/teamlink/offloadRequest.ts');
+const { describeOffload, offloadFactsFor, isOpenAsk, machineMeasurable, liveMachineMeasurable,
+  MEASURABLE_SAMPLE_MAX_AGE_MS, dispatchRefusalReason, wasDispatched, teamTaskBody, proposalIdFor,
+  workflowIdForCard } = loadTs('src/main/teamlink/offloadRequest.ts');
 const { outboundTaskAllowed } = loadTs('src/main/teamlink/taskWire.ts');
 const { realGit } = loadTs('src/main/teamlink/baseVerify.ts');
 const { clearRootCommitCache, rootCommitOf } = loadTs('src/main/teamlink/projectId.ts');
@@ -197,6 +198,33 @@ test('t-798: every classifier refusal passes through UNDER ITS OWN NAME', () => 
   assert.equal(describeOffload(DEPS, REQUEST(repo), FACTS(), [repo]).ok, true);
 });
 
+/**
+ * R2 (Jim N2). My first predicate was `!('a' in entry)`, which disagreed with the floor's own
+ * `openQuestion` twice. One way was harmless: a DISMISSED ask blocked offload here while ASK ME
+ * treats it as resolved — stricter, and stricter is safe. The other pointed the WRONG WAY: an
+ * entry with `a: ''` read as ANSWERED here and as OPEN on the ASK ME board, so a card the floor
+ * was still showing as waiting on the human could have been shipped to another machine.
+ */
+test('t-798: "waiting on the human" is the floor\'s predicate, including the two it used to disagree on', () => {
+  // The case that pointed the wrong way: a malformed empty answer.
+  assert.equal(isOpenAsk({ q: 'which columns?', a: '' }), true, 'a:"" is still an OPEN ask, as ASK ME shows it');
+  // The case that was merely stricter, kept: a dismissed ask is resolved.
+  assert.equal(isOpenAsk({ q: 'which columns?', dismissedAt: '2026-09-23T00:00:00Z' }), false, 'dismissed counts as resolved');
+  assert.equal(isOpenAsk({ q: 'which columns?' }), true, 'no answer, not dismissed → open');
+  assert.equal(isOpenAsk({ q: 'which columns?', a: 'all of them' }), false, 'answered → closed');
+  // An entry with no question is not an ask at all — the floor requires `typeof q === 'string'`.
+  assert.equal(isOpenAsk({ a: '' }), false);
+  for (const junk of [null, undefined, 'string', 42, []]) assert.equal(isOpenAsk(junk), false, String(junk));
+
+  // The twin lives in a .tsx that cannot be required from here (JSX), so this pins the SOURCE of
+  // the floor's predicate. Honest limit: it proves the expression is still spelled that way, not
+  // that it behaves that way — but it is exactly what goes red if the floor changes its mind, and
+  // a drift that this misses is one the behavioural table above would have to miss too.
+  const floor = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/TasksKanban.tsx'), 'utf8');
+  assert.match(floor, /export function openQuestion[\s\S]*?typeof e\.q === 'string' && !e\.a && !e\.dismissedAt/,
+    'the floor still uses this predicate — if it changed, isOpenAsk must be re-synced with it');
+});
+
 test('t-798: an unanswered human ask on the card beats a renderer that says otherwise', () => {
   // The renderer asserts false; the ledger says there is an open ask. Strict wins.
   const open = offloadFactsFor({ has_human_qa: false, result_verifiable: true }, { humanQA: [{ q: 'which columns?', askedAt: 'x' }] });
@@ -332,4 +360,91 @@ test('t-798: measurability is never assembled from two different agents', () => 
   // Non-finite readings are not readings.
   assert.deepEqual(machineMeasurable([{ tokens: NaN, usd: 1 }, { tokens: 1, usd: Infinity }]),
     { tokens: false, usd: false });
+});
+
+/**
+ * R2 (Jim N1). The first cut walked EVERY registry entry and never looked at a sample's age, so a
+ * machine could be "measurable" on the strength of one long-archived agent's transcript from weeks
+ * ago. The comment claimed "an agent HERE, NOW can account for this"; the code only showed that
+ * one once did. These pin the gap between those two sentences.
+ */
+test('t-798: a dead agent\'s leftovers do not vouch for this machine', () => {
+  const now = 1_700_000_000_000;
+  const good = { tokens: 100, usd: 1, ts: now - 60_000 };
+
+  // Control: one live, fresh, fully accountable agent opens it.
+  assert.deepEqual(liveMachineMeasurable([{ archived: false, sample: good }], now), { tokens: true, usd: true });
+
+  // The same agent, archived: it no longer speaks for the machine.
+  assert.deepEqual(liveMachineMeasurable([{ archived: true, sample: good }], now), { tokens: false, usd: false });
+
+  // The same reading, from weeks ago.
+  const stale = { tokens: 100, usd: 1, ts: now - MEASURABLE_SAMPLE_MAX_AGE_MS - 1 };
+  assert.deepEqual(liveMachineMeasurable([{ archived: false, sample: stale }], now), { tokens: false, usd: false });
+  // Exactly at the boundary still counts — the cutoff is "older than", not "as old as".
+  assert.deepEqual(liveMachineMeasurable([{ archived: false, sample: { tokens: 100, usd: 1, ts: now - MEASURABLE_SAMPLE_MAX_AGE_MS } }], now),
+    { tokens: true, usd: true });
+
+  // An UNDATED reading is refused rather than trusted: the whole point of deriving this from a
+  // sample is that the evidence is real, and an undated one cannot be shown to be recent.
+  assert.deepEqual(liveMachineMeasurable([{ archived: false, sample: { tokens: 100, usd: 1 } }], now), { tokens: false, usd: false });
+  // And a reading from the FUTURE is a clock nobody can vouch for.
+  assert.deepEqual(liveMachineMeasurable([{ archived: false, sample: { tokens: 100, usd: 1, ts: now + 60_000 } }], now),
+    { tokens: false, usd: false });
+
+  // One live fresh agent among archived and stale ones is still enough — the OR survives N1.
+  assert.deepEqual(liveMachineMeasurable([
+    { archived: true, sample: good }, { archived: false, sample: stale }, { archived: false, sample: good }
+  ], now), { tokens: true, usd: true });
+
+  assert.deepEqual(liveMachineMeasurable([], now), { tokens: false, usd: false });
+  assert.deepEqual(liveMachineMeasurable([{ archived: false, sample: null }], now), { tokens: false, usd: false });
+});
+
+/**
+ * R2, Jim's REQUIRED change. Approving used to flip the state, send the hive message and answer
+ * `{ok:true}` without looking. When the seam refused, `michael@<team>` matched no registry id, so
+ * the message ended as delivered-to-nobody with a notify to `'teams'` — a pseudo-sender with no
+ * inbox that no human reads. The operator saw "approved", the proposal sat `approved` forever, and
+ * nothing said why: the t-770 shape inside the entry point this card adds.
+ */
+test('t-798: an approval the seam refused is NOT reported as dispatched', () => {
+  // `queued` and everything past it mean the signed bytes are durably enqueued.
+  for (const state of ['queued', 'accepted', 'running', 'completed', 'overdue', 'cancelled']) {
+    assert.equal(wasDispatched(state), true, state);
+  }
+  // Still `approved` means nothing left. A vanished proposal is not a success either.
+  assert.equal(wasDispatched('approved'), false, 'the state the seam leaves behind when it refuses');
+  assert.equal(wasDispatched(null), false, 'a proposal that is not there did not dispatch');
+  assert.equal(wasDispatched(undefined), false);
+});
+
+test('t-798: the undispatched reason names the FIRST gate that would refuse, and admits when it cannot', () => {
+  const ok = { emergencyStop: false, peerComm: true, remoteTaskOut: true,
+    measurable: { tokens: true, usd: true }, peerConsent: true };
+
+  // The one Jim asked for by name: measurability false must not answer a bare ok.
+  assert.equal(dispatchRefusalReason({ ...ok, measurable: { tokens: false, usd: false } }), 'not-measurable');
+  assert.equal(dispatchRefusalReason({ ...ok, measurable: { tokens: true, usd: false } }), 'not-measurable',
+    'tokens without a cost basis is still unpriceable — the Codex machine');
+
+  assert.equal(dispatchRefusalReason({ ...ok, emergencyStop: true }), 'emergency-stop');
+  assert.equal(dispatchRefusalReason({ ...ok, peerComm: false }), 'peer-communication-off');
+  assert.equal(dispatchRefusalReason({ ...ok, remoteTaskOut: false }), 'outbound-off');
+  assert.equal(dispatchRefusalReason({ ...ok, peerConsent: false }), 'peer-consent-revoked');
+
+  // Order matters: with several gates shut, the operator is sent to the one the seam hits first.
+  assert.equal(dispatchRefusalReason({ emergencyStop: true, peerComm: false, remoteTaskOut: false,
+    measurable: { tokens: false, usd: false }, peerConsent: false }), 'emergency-stop');
+
+  // And when every local gate is open, it says so rather than inventing a plausible reason.
+  assert.equal(dispatchRefusalReason(ok), 'unknown');
+
+  // Every reason has a sentence in English — a key that resolves to nothing is a blank alert.
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
+  for (const reason of ['emergency-stop', 'peer-communication-off', 'outbound-off', 'not-measurable',
+    'peer-consent-revoked', 'unknown']) {
+    assert.equal(typeof en.teams.offload.undispatched[reason], 'string', `missing teams.offload.undispatched.${reason}`);
+  }
+  assert.match(en.teams.offload.notDispatched, /\{\{reason\}\}/, 'the sentence carries the reason');
 });

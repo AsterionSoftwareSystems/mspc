@@ -3399,6 +3399,15 @@
         "release-cut": "Un corte de release no se delega.",
         "unverifiable-result": "Sin criterios de aceptación ni evidencia esperada no hay forma de saber si el resultado volvió bien.",
         "unknown": "La delegación fue rechazada y no se informó el motivo."
+      },
+      "notDispatched": "Aprobada, pero no se mandó: {{reason}}",
+      "undispatched": {
+        "emergency-stop": "el trabajo distribuido está detenido",
+        "peer-communication-off": "la comunicación con máquinas emparejadas está apagada",
+        "outbound-off": "mandar trabajo a otras máquinas está apagado",
+        "not-measurable": "esta máquina no puede rendir cuentas de tokens y costo, así que no manda trabajo al que no puede ponerle precio",
+        "peer-consent-revoked": "esa máquina ya no acepta trabajo",
+        "unknown": "acá no se sabe el motivo"
       }
     }
   },

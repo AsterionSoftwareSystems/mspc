@@ -163,6 +163,66 @@ export function machineMeasurable(samples: Iterable<UsageSnapshot | null>): { to
 }
 
 /**
+ * How stale a usage reading may be and still count as evidence that this machine can account.
+ *
+ * Jim's N1: the first cut walked EVERY registry entry and never looked at the sample's age, so a
+ * machine could be "measurable" on the strength of one long-archived agent's transcript from weeks
+ * ago. The comment said "an agent here, now, can account for this"; the code said "an agent once
+ * did". Seven days is deliberately generous — this is a liveness floor against a dead agent's
+ * leftovers, not a rate limit, and a machine idle over a long weekend must not lose the ability
+ * to send work.
+ */
+export const MEASURABLE_SAMPLE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** A sample with the age the freshness rule needs. `ts` is epoch ms, as `AgentUsageSample` has it. */
+export interface DatedUsageSnapshot extends UsageSnapshot { ts?: number | null }
+
+/**
+ * The same OR-of-full-measurability, restricted to agents that are HERE and NOW (Jim's N1).
+ *
+ * `archived` is taken from the registry rather than inferred, and a sample with no `ts` at all is
+ * refused rather than trusted: an undated reading cannot be shown to be recent, and the whole
+ * point of deriving this from a sample instead of a declaration is that the evidence has to be
+ * real. Same direction as every other refusal on this card — absence is not a permissive default.
+ */
+export function liveMachineMeasurable(
+  entries: Iterable<{ archived?: boolean; sample: DatedUsageSnapshot | null }>,
+  now: number,
+  maxAgeMs: number = MEASURABLE_SAMPLE_MAX_AGE_MS
+): { tokens: boolean; usd: boolean } {
+  const fresh: Array<UsageSnapshot | null> = [];
+  for (const entry of entries) {
+    if (entry.archived === true) continue;
+    const ts = entry.sample?.ts;
+    if (typeof ts !== 'number' || !Number.isFinite(ts)) continue;
+    // A reading from the future is not fresh either — it is a clock nobody can vouch for.
+    if (ts > now || now - ts > maxAgeMs) continue;
+    fresh.push(entry.sample);
+  }
+  return machineMeasurable(fresh);
+}
+
+/**
+ * "This card is waiting on the human" — THE SAME PREDICATE THE FLOOR USES.
+ *
+ * Jim's N2: my first cut asked `!('a' in entry)`, and that disagreed with the floor's own
+ * `openQuestion` (`TasksKanban.tsx`) in two places. One was harmless (a DISMISSED ask blocked
+ * offload here while ASK ME considers it resolved — stricter). The other pointed the wrong way:
+ * an entry with `a: ''` read as ANSWERED here and as OPEN on the ASK ME board, so a card the floor
+ * was still showing as waiting on the human could have been shipped to another machine.
+ *
+ * It is duplicated rather than imported for the process-boundary reason `teamsFormat.ts` and
+ * `PEER_OFFLINE_AFTER_MS` are duplicated — main cannot import a renderer module. The test pins the
+ * two against each other over a table of entries, so a future change to either side that makes
+ * them disagree is loud rather than silent.
+ */
+export function isOpenAsk(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  const e = entry as { q?: unknown; a?: unknown; dismissedAt?: unknown };
+  return typeof e.q === 'string' && !e.a && !e.dismissedAt;
+}
+
+/**
  * The classifier facts, with the ONE bit the renderer does not get to assert.
  *
  * A card waiting on the human must never be shipped to another machine, and the floor already
@@ -175,7 +235,7 @@ export function machineMeasurable(samples: Iterable<UsageSnapshot | null>): { to
 export function offloadFactsFor(given: Partial<ClassifierFacts> | null | undefined,
   card: { humanQA?: unknown } | null | undefined): ClassifierFacts {
   const asks = Array.isArray(card?.humanQA) ? card.humanQA as Array<unknown> : [];
-  const awaitsHuman = asks.some((entry) => !!entry && typeof entry === 'object' && !('a' in (entry as object)));
+  const awaitsHuman = asks.some(isOpenAsk);
   return {
     has_credentials: given?.has_credentials === true,
     has_human_qa: given?.has_human_qa === true || awaitsHuman,
@@ -239,6 +299,51 @@ export function describeOffload(
   if (!classified.ok) return { ok: false, reason: classified.reason };
 
   return { ok: true, proposal_id: proposalIdFor(request.card_id, request.destination_team_id), workflow_id: fields.workflow_id, fields };
+}
+
+/**
+ * WHY AN APPROVED PROPOSAL DID NOT LEAVE (Jim's required change).
+ *
+ * Approving used to flip the state, send the hive message and answer `{ ok: true }` without
+ * looking at what happened. The route seam can refuse — `enabled()` false because this machine
+ * cannot account for what it reserves, per-peer consent revoked since the proposal, emergency
+ * stop, a digest that no longer matches — and when it does, `michael@<team>` is no registry id, so
+ * the message ends as delivered-to-nobody in the log with a `notifySender` to `'teams'`, a
+ * pseudo-sender with no inbox that no human reads. The operator saw "approved", the proposal sat
+ * `approved` forever, and nothing said why. That is the t-770 shape — a control that looked like
+ * it worked — inside the one entry point this release adds.
+ *
+ * Every input is LOCAL and knowable at that moment, so the reason is not a guess. The order is the
+ * order the seam itself applies them, so the reason names the FIRST gate that would refuse rather
+ * than an arbitrary one. `unknown` is kept as a real answer: if none of these explains it, saying
+ * so is honest, and inventing a plausible reason would be worse than admitting the gap.
+ */
+export type DispatchRefusal =
+  | 'emergency-stop' | 'peer-communication-off' | 'outbound-off' | 'not-measurable'
+  | 'peer-consent-revoked' | 'unknown';
+
+export function dispatchRefusalReason(facts: {
+  emergencyStop: boolean;
+  peerComm: boolean;
+  remoteTaskOut: boolean;
+  measurable: { tokens: boolean; usd: boolean };
+  peerConsent: boolean;
+}): DispatchRefusal {
+  if (facts.emergencyStop) return 'emergency-stop';
+  if (!facts.peerComm) return 'peer-communication-off';
+  if (!facts.remoteTaskOut) return 'outbound-off';
+  if (!facts.measurable.tokens || !facts.measurable.usd) return 'not-measurable';
+  if (!facts.peerConsent) return 'peer-consent-revoked';
+  return 'unknown';
+}
+
+/**
+ * Did the seam actually take it? `queued` (and anything past it) means the signed bytes are
+ * durably enqueued; still `approved` means nothing left. A proposal that vanished from the store
+ * is not a success either.
+ */
+export function wasDispatched(state: string | null | undefined): boolean {
+  return state !== null && state !== undefined && state !== 'approved';
 }
 
 /**

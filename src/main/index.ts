@@ -75,7 +75,7 @@ import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/
 import { usageTokens } from '../shared/usageTokens';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
-import { describeOffload, machineMeasurable, offloadFactsFor, teamTaskBody, type OffloadRequest } from './teamlink/offloadRequest';
+import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, wasDispatched, type OffloadRequest } from './teamlink/offloadRequest';
 import type { ClassifierFacts } from './teamlink/offload';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
@@ -5146,11 +5146,20 @@ function finalizeAndPinIfReady(team_id: string): void {
  * a real cost would enable sending work this machine cannot price.
  */
 function localMeasurable(): { tokens: boolean; usd: boolean } {
-  return machineMeasurable(Object.keys(hive.registry().agents).map((id) => {
+  // t-798 R2 (Jim N1): archived agents and stale readings are excluded. The first cut walked
+  // every registry entry and ignored the sample's age, so one long-archived agent's transcript
+  // from weeks ago could make the machine "measurable" — the comment claimed "an agent here, now,
+  // can account for this" while the code only showed that one once did.
+  const agents = hive.registry().agents;
+  return liveMachineMeasurable(Object.entries(agents).map(([id, agent]) => {
     const sample = usageProvider.getAgentUsage(id);
-    if (!sample) return null;
-    return { tokens: usageTokens(sample), usd: sample.costBasis !== 'none' ? sample.usd : null };
-  }));
+    return {
+      archived: agent?.archived === true,
+      sample: sample
+        ? { tokens: usageTokens(sample), usd: sample.costBasis !== 'none' ? sample.usd : null, ts: sample.ts }
+        : null
+    };
+  }), Date.now());
 }
 
 /** A pinned team_id changing keys is an identity conflict even when it arrives from a new
@@ -5770,6 +5779,24 @@ ipcMain.handle('teams:offloadDecision', (_evt, arg: unknown) => {
       hive.send({ to: `michael@${approved.destination_team_id}`, act: 'request',
         subject: `Offload ${approved.card_id}`, body: teamTaskBody(approved, approved.proposal_id),
         requires_reply: true }, 'teams');
+      // t-798 R2 (Jim, required): and now we look at whether it LEFT. `hive.send` runs the route
+      // extension synchronously, so the state here is the seam's verdict. A refusal used to answer
+      // `{ ok: true }` while the message died on the unknown-recipient path and the proposal sat
+      // `approved` forever with nothing on screen saying why — the t-770 shape.
+      const after = teamOffload.snapshot(approved.proposal_id);
+      if (!wasDispatched(after?.state)) {
+        const cfg = readConfig().teams;
+        const peer = teamLink ? teamLink.listPeers()[approved.destination_team_id] : undefined;
+        const reason = dispatchRefusalReason({
+          emergencyStop: cfg?.emergencyStop === true, peerComm: cfg?.peerComm === true,
+          remoteTaskOut: cfg?.remoteTaskOut === true, measurable: localMeasurable(),
+          peerConsent: peer?.orchestrationConsent === true
+        });
+        hive.appendLog({ kind: 'team-offload-not-dispatched', team_id: approved.destination_team_id,
+          card_id: approved.card_id, proposal_id: approved.proposal_id, reason });
+        broadcastTeamsChanged();
+        return { ok: false, error: `approved, but not dispatched: ${reason}`, reason };
+      }
     }
     else if (value.action === 'reject') teamOffload.reject(value.proposal_id, value.revision as number, value.digest);
     else teamOffload.requestCancel(value.proposal_id, value.revision as number, value.digest);

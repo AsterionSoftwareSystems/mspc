@@ -3399,6 +3399,15 @@
         "release-cut": "发布切分不会被转交。",
         "unverifiable-result": "没有验收标准和预期证据，就无法判断返回的结果是否正确。",
         "unknown": "转交被拒绝，且未说明原因。"
+      },
+      "notDispatched": "已批准，但未发送：{{reason}}",
+      "undispatched": {
+        "emergency-stop": "分布式工作已停止",
+        "peer-communication-off": "与已配对机器的通信已关闭",
+        "outbound-off": "向其他机器发送工作已关闭",
+        "not-measurable": "本机无法核算令牌与成本，因此不会发送无法计价的工作",
+        "peer-consent-revoked": "那台机器不再接收工作",
+        "unknown": "此处无法得知原因"
       }
     }
   },
