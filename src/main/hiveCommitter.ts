@@ -71,36 +71,40 @@ const MAX_PENDING_MESSAGES = 500;
 const MAX_BODY_CHARS = 60_000;
 
 /**
- * t-813: top-level paths `add -A` must NEVER stage. The router's job is the narrow one — keep
- * message/task/registry/memory STATE consistent — not act as a general "commit everything" wrapper
- * for a human or agent's own code. On 2026-09-23 this swept an agent's in-progress edits to
- * `bin/update-mspc.sh` into 5 unattributed "hive: routed N message(s)" commits before the agent could
- * commit them on their own branch (t-812's own report). `bin/` and `release/` are executable code;
- * `doctrine/` and the two files are hand-authored reference docs, the same genre as PROTOCOL.md/
- * COMMANDS.md (which the app itself (re)writes into the hive on startup — see ensureHive — and which
- * do not need a per-message commit either). Exported so HiveManager.commitSync() (the sync fallback
- * path) uses the exact same list — the two paths must never drift apart.
+ * t-813: top-level paths `add -A` must NEVER stage, and — same list, on purpose (god's decision on
+ * Jim's gate note) — the ones a local, still-dirty change under is worth REPORTING. The router's job
+ * is the narrow one — keep message/task/registry/memory STATE consistent — not act as a general
+ * "commit everything" wrapper for a human's own code. On 2026-09-23 this swept an agent's in-progress
+ * edits to `bin/update-mspc.sh` into 5 unattributed "hive: routed N message(s)" commits before the
+ * agent could commit them on their own branch (t-812's own report). `bin/` and `release/` are
+ * executable code; `doctrine/` is hand-authored reference material — none of the three wants a
+ * per-message commit from the router.
+ *
+ * PROTOCOL.md/COMMANDS.md are deliberately NOT here (R1 of this fix excluded them too; god reverted
+ * that on Jim's R1 gate note): measured on the real floor, both are already tracked and the app's own
+ * regeneration is byte-identical day to day — excluding them would only matter the day their CONTENT
+ * actually changes (a new god, a template update), and god's call is that auto-committing that real
+ * change is the CORRECT behaviour to keep, not something to silence.
+ *
+ * `bin/` IS reported (not silenced) even though it also holds CLI hook shims the app regenerates on
+ * every hive open (cth-hook.cjs, hive-proxy.cjs, hive-node, agy-hook.cjs, grok-hook.cjs, runtime): a
+ * shim that regenerates to DIFFERENT bytes needs to be visible, per god's call, not swallowed forever —
+ * and measured on the real floor, that regeneration is normally byte-identical (so `bin/` is not
+ * perpetually dirty in practice; a fresh, never-yet-committed hive is the one case where it would be,
+ * which is exactly the case where a human's own first commit should see it too).
+ *
+ * Exported so HiveManager.commitSync() (the sync fallback path) uses the exact same list for both
+ * staging and reporting — the two commit paths, and the two purposes, must never drift apart.
  */
-export const HIVE_COMMIT_EXCLUDED_PATHS = ['bin', 'release', 'doctrine', 'PROTOCOL.md', 'COMMANDS.md'];
-
-/** Of HIVE_COMMIT_EXCLUDED_PATHS, the ones worth REPORTING when dirty — hand-authored content that
- *  presumably wants a deliberate commit from its author. PROTOCOL.md, COMMANDS.md, and — measured,
- *  not assumed — `bin/` are deliberately NOT here: the app itself (re)writes all three on every hive
- *  open (ensureHive writes PROTOCOL.md/COMMANDS.md directly; `bin/` also holds its own generated CLI
- *  hook shims — cth-hook.cjs, hive-proxy.cjs, hive-node, agy-hook.cjs, grok-hook.cjs, runtime — mixed
- *  in alongside an agent's own scripts). All three are untracked from the very first hive commit a
- *  fresh install ever makes, so reporting them would not be a signal an agent could act on, just
- *  permanent noise. `release/` and `doctrine/` have no such app-managed content (checked against
- *  ensureHive: neither path is ever written by it) — a change there really is someone's own work. */
-export const HIVE_COMMIT_REPORTED_PATHS = ['release', 'doctrine'];
+export const HIVE_COMMIT_EXCLUDED_PATHS = ['bin', 'release', 'doctrine'];
 
 /** `git add -A -- <this>` stages everything except HIVE_COMMIT_EXCLUDED_PATHS. */
 export function addAllPathspec(): string[] {
   return ['.', ...HIVE_COMMIT_EXCLUDED_PATHS.map((p) => `:(exclude)${p}`)];
 }
 
-/** Parses `git status --porcelain -- HIVE_COMMIT_REPORTED_PATHS` output into the distinct top-level
- *  reported names that have a local change (staged or not) — e.g. `M  bin/update-mspc.sh` -> `bin`.
+/** Parses `git status --porcelain -- HIVE_COMMIT_EXCLUDED_PATHS` output into the distinct top-level
+ *  excluded names that have a local change (staged or not) — e.g. `M  bin/update-mspc.sh` -> `bin`.
  *  Exported so hive.ts's sync path can share this parsing, not just the path list. */
 export function excludedDirtyTopLevel(statusPorcelain: string): string[] {
   const names = new Set<string>();
@@ -108,7 +112,7 @@ export function excludedDirtyTopLevel(statusPorcelain: string): string[] {
     const p = line.slice(3); // porcelain: 2-char status + space, then the path
     if (!p) continue;
     const top = p.split('/')[0];
-    if (HIVE_COMMIT_REPORTED_PATHS.includes(top)) names.add(top);
+    if (HIVE_COMMIT_EXCLUDED_PATHS.includes(top)) names.add(top);
   }
   return [...names].sort();
 }
@@ -245,7 +249,7 @@ export class HiveCommitter {
    *  failed status check is silently skipped, never blocks or fails the commit. */
   private async reportExcludedChanges(root: string): Promise<void> {
     try {
-      const status = await this.deps.runGit(['status', '--porcelain', '--', ...HIVE_COMMIT_REPORTED_PATHS], root, this.watchdogMs);
+      const status = await this.deps.runGit(['status', '--porcelain', '--', ...HIVE_COMMIT_EXCLUDED_PATHS], root, this.watchdogMs);
       if (!status.ok) return;
       const dirty = excludedDirtyTopLevel(status.out);
       const summary = dirty.join(',');

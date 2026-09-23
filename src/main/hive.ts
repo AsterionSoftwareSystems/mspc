@@ -33,7 +33,7 @@ import { homedir } from 'node:os';
 import { mainT } from './i18n';
 import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
 import { ASYNC_STALE_LOCK_MS, COMMIT_WATCHDOG_MS, HiveCommitter, isStaleLock, type GitResult,
-  HIVE_COMMIT_REPORTED_PATHS, addAllPathspec, excludedDirtyTopLevel } from './hiveCommitter';
+  HIVE_COMMIT_EXCLUDED_PATHS, addAllPathspec, excludedDirtyTopLevel } from './hiveCommitter';
 import { randomBytes, createHash } from 'node:crypto';
 import { JSONL_ROTATE_BYTES, jsonlArchiveNumbers, jsonlArchivePath, rotateJsonlIfLarge } from './jsonlRotate';
 import type { AgentUsageSample } from './usage';
@@ -4519,7 +4519,7 @@ export class HiveManager {
   /** t-813: sync-path twin of HiveCommitter.reportExcludedChanges — see that method's doc comment. */
   private reportExcludedChangesSync(root: string): void {
     try {
-      const status = this.git(['status', '--porcelain', '--', ...HIVE_COMMIT_REPORTED_PATHS], root);
+      const status = this.git(['status', '--porcelain', '--', ...HIVE_COMMIT_EXCLUDED_PATHS], root);
       if (!status.ok) return;
       const dirty = excludedDirtyTopLevel(status.out);
       const summary = dirty.join(',');
