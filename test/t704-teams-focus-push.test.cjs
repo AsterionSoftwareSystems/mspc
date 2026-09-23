@@ -47,6 +47,7 @@ test('t704: start and stop push their completed Teams snapshots', () => {
       listPeers() { return {}; }
     },
     PairingState: class { listCandidates() { return []; } listPending() { return []; } },
+    sessionForTransportRestart: (pairing, enabled) => enabled ? pairing?.snapshotSession?.() : undefined,
     TeamStatusStore: class { view() { return undefined; } },
     Discovery: class { start() {} stop() {} },
     startPairingServer: () => ({ close() {} }),
