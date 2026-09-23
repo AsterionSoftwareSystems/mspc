@@ -66,7 +66,7 @@ import { acceptInboundStatus, makeStatusEnvelope, sendOutboundArtifact, transfer
 import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit, resolveProjectRepo } from './teamlink/baseVerify';
-import { convergenceVerification, sendCandidateArtifact } from './teamlink/remoteArtifact';
+import { convergenceVerification, importClaimedArtifacts, sendCandidateArtifact } from './teamlink/remoteArtifact';
 import { buildRemoteTaskCard, remoteTaskCardId, remoteTaskFactsFrom } from './teamlink/remoteTaskCard';
 import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
 import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse, type RemoteTaskResponsePayload } from './teamlink/remoteTaskResponse';
@@ -5567,6 +5567,26 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
             verification: envelope.payload.verification as ConvergenceResponse['verification'] };
           const identity = { peer_team_id: proposal.destination_team_id, correlation_id: proposal.proposal_id,
             project_id: proposal.project_id, base_oid: proposal.base_commit };
+          // t-803 (A side): import the claimed bundles into quarantine before asking whether they
+          // are locally held. `importBundle` had NO production caller anywhere, so a completed C6
+          // transfer never became an imported one and `locallyImportedArtifacts` was always empty
+          // — C11 was complete and unreachable. This grants no execution authority: C7 still
+          // revalidates its review binding before any run.
+          if (teamTransfers && teamQuarantine) {
+            const staged = app.getPath('userData');
+            for (const outcome of importClaimedArtifacts({
+              readCompleted: (id) => teamTransfers!.readCompleted(id),
+              stagePath: (id) => join(staged, `t803-in-${id}.bundle`),
+              writeStaged: (p, bytes) => writeFileSync(p, bytes),
+              removeStaged: (p) => rmSync(p, { force: true }),
+              importBundle: (file, qid) => teamQuarantine!.importBundle(file, qid)
+            }, identity, wire.artifacts)) {
+              if (!outcome.ok) {
+                hive.appendLog({ kind: 'team-artifact-import-refused', team_id: identity.peer_team_id,
+                  correlation_id: identity.correlation_id, transfer_id: outcome.transfer_id, reason: outcome.reason });
+              }
+            }
+          }
           const local = teamTransfers && teamQuarantine ? locallyImportedArtifacts(identity, wire.artifacts, teamTransfers, teamQuarantine) : new Map();
           const joined = joinConvergence(identity, response, local, proposal.state === 'completed');
           if (joined.ok) teamConvergence?.record(response, joined.late, true);

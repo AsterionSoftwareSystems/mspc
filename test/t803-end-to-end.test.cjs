@@ -1,0 +1,253 @@
+'use strict';
+
+/**
+ * t-803 — A -> B -> A, end to end: an artifact PRODUCED on B reaches A and C11 joins it.
+ *
+ * This is the test god asked for, and the one the card exists for. Everything in it is real
+ * except the socket: real git repositories on both sides, a real `git bundle` made from B's
+ * commits, the real `ArtifactTransferStore` on A ingesting real chunks, the real `TeamQuarantine`
+ * importing the real bundle, and the real `joinConvergence` deciding. Nothing about git,
+ * transfers, quarantine or convergence is re-created here (t-778) — the only thing standing in
+ * for the network is handing A the bytes B produced.
+ *
+ * WHY THE WHOLE CHAIN AND NOT THREE UNIT TESTS. Each link was already correct in isolation before
+ * this card: C6 carried bytes, C7 could import a bundle, C11 could join a response. The defect was
+ * that NOTHING CONNECTED THEM — `artifacts: []` on one end and no caller of `importBundle` on the
+ * other. A test that stubbed either neighbour would have passed on the broken tree.
+ *
+ * The negative controls are the point of the file: each one removes exactly one link and shows the
+ * join going red, so a future change that quietly breaks a link cannot leave this green.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const loadTs = require('./load-ts.cjs');
+
+const { bundleCandidate, convergenceBlock, convergenceVerification, importClaimedArtifacts,
+  artifactTransferId } = loadTs('src/main/teamlink/remoteArtifact.ts');
+const { realGit } = loadTs('src/main/teamlink/baseVerify.ts');
+const { joinConvergence, locallyImportedArtifacts } = loadTs('src/main/teamlink/convergence.ts');
+const { ArtifactTransferStore, makeTransferOffer } = loadTs('src/main/teamlink/transfer.ts');
+const { TeamQuarantine } = loadTs('src/main/teamlink/quarantine.ts');
+const { artifactWireChunks } = loadTs('src/main/teamlink/statusTransferWire.ts');
+
+const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: 't803', GIT_AUTHOR_EMAIL: 't@803',
+  GIT_COMMITTER_NAME: 't803', GIT_COMMITTER_EMAIL: 't@803',
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+const git = (cwd, args) => {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: GIT_ENV });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr || r.stdout}`);
+  return r.stdout.trim();
+};
+const tmp = (label) => fs.mkdtempSync(path.join(os.tmpdir(), `t803-${label}-`));
+
+// The transfer layer validates every id as a UUID (validateTransferOffer), so the fixtures use
+// real ones rather than readable labels — a readable label is exactly what it refuses.
+const TEAM_A = '11111111-1111-4111-8111-111111111111';
+const TEAM_B = '22222222-2222-4222-8222-222222222222';
+const CORRELATION = '33333333-3333-4333-8333-333333333333';
+const GATES = { artifactTransfer: true, codeTransfer: true, codeConsent: true, emergencyStop: false };
+
+/** The shared project, cloned to BOTH machines at different paths — as the real thing is. */
+function shared() {
+  const origin = tmp('origin');
+  git(origin, ['init', '-q', '-b', 'main']);
+  fs.writeFileSync(path.join(origin, 'base.txt'), 'base');
+  git(origin, ['add', '-A']); git(origin, ['commit', '-q', '-m', 'base']);
+  const base = git(origin, ['rev-parse', 'HEAD']);
+  const projectId = git(origin, ['rev-list', '--max-parents=0', 'HEAD']);
+
+  const onB = tmp('machine-b');
+  assert.equal(spawnSync('git', ['clone', '-q', origin, onB], { encoding: 'utf8', env: GIT_ENV }).status, 0);
+  const onA = tmp('machine-a');
+  assert.equal(spawnSync('git', ['clone', '-q', origin, onA], { encoding: 'utf8', env: GIT_ENV }).status, 0);
+  return { base, projectId, onA, onB };
+}
+
+/** B does the work: a real commit on top of the agreed base. */
+function workOnB(repo, message = 'the remote result') {
+  fs.writeFileSync(path.join(repo, 'result.txt'), message);
+  git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', message]);
+  return git(repo, ['rev-parse', 'HEAD']);
+}
+
+function bundleDeps(root) {
+  let n = 0;
+  return { git: realGit, bundlePath: () => path.join(root, `out-${n++}.bundle`),
+    readBundle: (p) => fs.readFileSync(p), removeBundle: (p) => fs.rmSync(p, { force: true }) };
+}
+
+function importDeps(transfers, quarantine, root) {
+  return {
+    readCompleted: (id) => transfers.readCompleted(id),
+    stagePath: (id) => path.join(root, `in-${id}.bundle`),
+    writeStaged: (p, bytes) => fs.writeFileSync(p, bytes),
+    removeStaged: (p) => fs.rmSync(p, { force: true }),
+    importBundle: (file, qid) => quarantine.importBundle(file, qid)
+  };
+}
+
+/**
+ * The wire, minus the socket: B's real offer and real chunks into A's real store, in C6's own
+ * order — offer, EXPLICIT request, then bytes. The request step is not a formality: C6 sends no
+ * byte until the receiver has asked for the blob it was offered.
+ */
+function carry(transfers, offer, bytes) {
+  assert.equal(transfers.offer(offer, GATES).accepted, true, 'A accepted the offer');
+  assert.equal(transfers.request(offer.transfer_id, GATES).accepted, true, 'A explicitly requested the blob');
+  for (const chunk of artifactWireChunks(offer.transfer_id, bytes)) {
+    const got = transfers.receiveChunk(chunk, GATES);
+    assert.equal(got.accepted, true, `A accepted chunk ${chunk.index}: ${got.reason ?? ''}`);
+  }
+  assert.equal(transfers.view(offer.transfer_id).status, 'complete', 'the transfer completed on A');
+}
+
+/** Everything B does to answer, producing the bytes and the signed-response claim. */
+function answerFromB(env) {
+  const candidate = workOnB(env.onB);
+  const made = bundleCandidate(bundleDeps(env.work), env.onB, env.base, 64 * 1024 * 1024);
+  assert.equal(made.ok, true, JSON.stringify(made));
+  assert.equal(made.candidate_oid, candidate);
+
+  const offer = makeTransferOffer({ transfer_id: artifactTransferId(CORRELATION), origin: TEAM_B,
+    destination: TEAM_A, content_type: 'bundle', project: env.projectId, correlation_id: CORRELATION,
+    files: ['candidate.bundle'] }, made.bytes, (f) => f === 'candidate.bundle');
+
+  const block = convergenceBlock(env.base, offer, made.candidate_oid);
+  assert.ok(block, 'B built a well-formed convergence block');
+  return { offer, bytes: made.bytes, block, candidate };
+}
+
+function setup() {
+  const env = shared();
+  env.work = tmp('work');
+  env.stage = tmp('stage');
+  env.transfers = new ArtifactTransferStore(tmp('transfers'));
+  env.quarantine = new TeamQuarantine(env.onA);
+  env.identity = { peer_team_id: TEAM_B, correlation_id: CORRELATION, project_id: env.projectId, base_oid: env.base };
+  return env;
+}
+
+const respond = (env, block) => ({
+  ...env.identity, status: 'done', artifacts: block.artifacts,
+  verification: convergenceVerification({ self_reported: true, spend_basis: 'measured-window' },
+    [`bundle:${block.artifacts[0].transfer_digest.slice(0, 12)}`])
+});
+
+test('t-803 A->B->A: an artifact produced on B reaches A and C11 joins it', () => {
+  const env = setup();
+  const answer = answerFromB(env);
+
+  carry(env.transfers, answer.offer, answer.bytes);
+
+  // THE STEP THAT DID NOT EXIST: a completed transfer becomes an imported one.
+  const imported = importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage),
+    env.identity, answer.block.artifacts);
+  assert.deepEqual(imported, [{ transfer_id: answer.offer.transfer_id, ok: true }], JSON.stringify(imported));
+
+  // A's two independent local authorities now both hold it, and C11 joins.
+  const local = locallyImportedArtifacts(env.identity, answer.block.artifacts, env.transfers, env.quarantine);
+  assert.equal(local.size, 1, 'the artifact is locally held by BOTH C6 and C7');
+  const joined = joinConvergence(env.identity, respond(env, answer.block), local, false);
+  assert.equal(joined.ok, true, `C11 joined: ${JSON.stringify(joined)}`);
+
+  // And B's actual commit is really on A — in the QUARANTINE's own bare repo under the calculated
+  // ref, NOT in A's working clone. That separation is the point of C7: the bytes arrive somewhere
+  // a human can read them before anything can run, and A's checkout is untouched until Incorporate.
+  const ref = `refs/heads/teams/${TEAM_B}/${CORRELATION}`;
+  const quarantineRepo = path.join(env.onA, 'team', 'quarantine', 'objects.git');
+  assert.equal(git(quarantineRepo, ['rev-parse', ref]), answer.candidate, 'B\'s commit is under the quarantine ref');
+  assert.equal(git(quarantineRepo, ['show', `${ref}:result.txt`]), 'the remote result', 'and its CONTENT arrived');
+  // The working clone is deliberately NOT advanced by an import.
+  assert.equal(git(env.onA, ['rev-parse', 'HEAD']), env.base, 'A\'s own checkout is untouched');
+});
+
+test('t-803 NEGATIVE CONTROL: without the import step the join is artifact-mismatch', () => {
+  const env = setup();
+  const answer = answerFromB(env);
+  carry(env.transfers, answer.offer, answer.bytes);
+
+  // Everything except importClaimedArtifacts — which is exactly the tree before this card.
+  const local = locallyImportedArtifacts(env.identity, answer.block.artifacts, env.transfers, env.quarantine);
+  assert.equal(local.size, 0, 'a completed transfer alone is NOT a local binding');
+  assert.deepEqual(joinConvergence(env.identity, respond(env, answer.block), local, false),
+    { ok: false, reason: 'artifact-mismatch' }, 'this is what C11 did for every response before t-803');
+});
+
+test('t-803 NEGATIVE CONTROL: without the convergence block there is nothing to join at all', () => {
+  const env = setup();
+  const answer = answerFromB(env);
+  carry(env.transfers, answer.offer, answer.bytes);
+  importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage), env.identity, answer.block.artifacts);
+
+  // t-797's shipped response: `artifacts: []` and no convergence block. The join "succeeds"
+  // vacuously and carries NOTHING — which is why the empty list was never enough.
+  const empty = { ...env.identity, status: 'done', artifacts: [],
+    verification: convergenceVerification({ self_reported: true }, []) };
+  const joined = joinConvergence(env.identity, empty, new Map(), false);
+  assert.equal(joined.ok, true, 'an empty response is not a FAILURE...');
+  assert.deepEqual(joined.response.artifacts, [], '...it simply has no artifacts to converge');
+});
+
+test('t-803 NEGATIVE CONTROL: bytes that do not match the claimed digest are refused before quarantine', () => {
+  const env = setup();
+  const answer = answerFromB(env);
+  carry(env.transfers, answer.offer, answer.bytes);
+
+  // The claim names a digest the transferred bytes do not have.
+  const lying = [{ ...answer.block.artifacts[0], transfer_digest: 'a'.repeat(64) }];
+  const outcome = importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage), env.identity, lying);
+  assert.equal(outcome[0].ok, false);
+  assert.equal(outcome[0].reason, 'digest-does-not-match-bytes', 'named here, where both sides are visible');
+  assert.equal(locallyImportedArtifacts(env.identity, lying, env.transfers, env.quarantine).size, 0);
+});
+
+test('t-803 NEGATIVE CONTROL: a transfer that never completed imports nothing', () => {
+  const env = setup();
+  const answer = answerFromB(env);
+  // The offer arrives; the chunks never do.
+  assert.equal(env.transfers.offer(answer.offer, GATES).accepted, true);
+  assert.notEqual(env.transfers.view(answer.offer.transfer_id).status, 'complete');
+
+  const outcome = importClaimedArtifacts(importDeps(env.transfers, env.quarantine, env.stage),
+    env.identity, answer.block.artifacts);
+  assert.deepEqual(outcome, [{ transfer_id: answer.offer.transfer_id, ok: false, reason: 'transfer-not-complete' }]);
+  assert.deepEqual(joinConvergence(env.identity, respond(env, answer.block),
+    locallyImportedArtifacts(env.identity, answer.block.artifacts, env.transfers, env.quarantine), false),
+  { ok: false, reason: 'artifact-mismatch' });
+});
+
+test('t-803: the same answer sent twice imports once and still joins (a lost ACK is not two results)', () => {
+  const env = setup();
+  const answer = answerFromB(env);
+  carry(env.transfers, answer.offer, answer.bytes);
+  const deps = importDeps(env.transfers, env.quarantine, env.stage);
+
+  assert.equal(importClaimedArtifacts(deps, env.identity, answer.block.artifacts)[0].ok, true);
+  // The redelivery: same correlation, same derived transfer id, same bytes.
+  const again = importClaimedArtifacts(deps, env.identity, answer.block.artifacts);
+  assert.equal(again[0].ok, true, `a replay is not an error: ${JSON.stringify(again)}`);
+
+  assert.equal(locallyImportedArtifacts(env.identity, answer.block.artifacts, env.transfers, env.quarantine).size, 1);
+  assert.equal(joinConvergence(env.identity, respond(env, answer.block),
+    locallyImportedArtifacts(env.identity, answer.block.artifacts, env.transfers, env.quarantine), false).ok, true);
+  // The transfer id is derived from the correlation precisely so the retry is the SAME transfer.
+  assert.equal(answer.offer.transfer_id, artifactTransferId(CORRELATION));
+});
+
+test('t-803: a card that committed nothing answers with no artifacts, and that is not a failure', () => {
+  const env = setup();
+  // B finishes the card without committing: HEAD is still the base.
+  const made = bundleCandidate(bundleDeps(env.work), env.onB, env.base, 64 * 1024 * 1024);
+  assert.deepEqual(made, { ok: false, reason: 'nothing-committed' });
+
+  // The answer still goes, with the honest empty list t-797 already shipped.
+  const empty = { ...env.identity, status: 'done', artifacts: [],
+    verification: convergenceVerification({ self_reported: true }, []) };
+  assert.equal(joinConvergence(env.identity, empty, new Map(), false).ok, true);
+});

@@ -213,7 +213,11 @@ function productionOnEnvelope(w) {
     'remoteTaskFactsFrom', 'buildRemoteTaskCard', 'hive', 'teamAccepted', 'materializationDecision',
     'payloadDigest', 'materializeOwedCard',
     'link', 'self', 'readConfig', 'teamStatus', 'acceptInboundStatus', 'broadcastTeamsChanged',
-    'transferOfferFromEnvelope', 'transferChunkFromEnvelope'];
+    'transferOfferFromEnvelope', 'transferChunkFromEnvelope',
+    // t-803 (A side): the callback now imports a claimed bundle into quarantine before asking
+    // whether it is locally held, so it names these too. Inert here — every case in this file
+    // drives a task_request, never an artifact one.
+    'app', 'join', 'writeFileSync', 'rmSync', 'importClaimedArtifacts'];
   const make = new Function(...names, `return ${js};`);
   return make(() => true, {}, {}, w.receiveTaskEnvelope, null, null, null,
     () => new Map(), () => ({ ok: false }), null, remoteTaskFactsFrom, buildRemoteTaskCard, w.hive,
@@ -222,7 +226,8 @@ function productionOnEnvelope(w) {
     { team_id: 'self' },
     () => ({ teams: { peerComm: true } }),
     null, () => ({ accepted: false, reason: 'not a status probe' }), () => {},
-    () => null, () => null);
+    () => null, () => null,
+    { getPath: () => '/tmp' }, (...parts) => parts.join('/'), () => {}, () => {}, () => []);
 }
 
 /** A hive whose ledger write can be told to fail, counting the cards that actually landed. */

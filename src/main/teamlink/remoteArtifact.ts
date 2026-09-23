@@ -173,6 +173,92 @@ export function bundleDigest(bytes: Buffer): string {
 }
 
 /**
+ * t-803, A side — the step nothing performed: a completed transfer becoming an IMPORTED one.
+ *
+ * `TeamQuarantine.importBundle` existed, was tested by C7 and C11, and had **no production caller
+ * anywhere** — I checked main, t-797 and t-799. `locallyImportedArtifacts` demands BOTH a
+ * completed C6 transfer AND `quarantine.hasImported(...)`, so until something imports, any
+ * non-empty artifact list joins as `artifact-mismatch` no matter how correct the response is.
+ * C11 was complete and unreachable.
+ *
+ * WHY IT RUNS HERE AND NOT WHEN THE LAST CHUNK LANDS. The quarantine identity needs `base_oid` and
+ * `candidate_oid`, and neither exists at chunk time: the base is the requester's own offload
+ * proposal and the candidate only arrives in the response's claim. Importing earlier would mean
+ * inventing one of them, so the import waits until the bytes and the claim are both in hand —
+ * which is also the first moment the pair can be checked against each other.
+ *
+ * IT GRANTS NO EXECUTION AUTHORITY. `importBundle` puts the commits behind a quarantine ref and
+ * nothing else; C7 still revalidates the locally minted review binding immediately before any run,
+ * and C11 still treats the remote `outcome` as a claim. What this adds is the ability for a
+ * correct response to be *joinable at all*.
+ *
+ * Failure is per-artifact and silent to the join: an artifact that cannot be imported simply does
+ * not appear in the local map, which is exactly what `locallyImportedArtifacts` already means by
+ * "missing/mismatched local state yields no binding". The caller logs the reason.
+ */
+export interface ImportDeps {
+  /** Bytes of a COMPLETED transfer, or null. */
+  readCompleted(transferId: string): Buffer | null;
+  /** Where the bundle is staged for git. The caller owns cleanup. */
+  stagePath(transferId: string): string;
+  writeStaged(path: string, bytes: Buffer): void;
+  removeStaged(path: string): void;
+  importBundle(bundleFile: string, identity: {
+    team_id: string; correlation_id: string; project_id: string;
+    transfer_digest: string; base_oid: string; candidate_oid: string;
+  }): { ok: true; ref: string } | { ok: false; reason: string };
+}
+
+export interface ImportOutcome {
+  transfer_id: string;
+  ok: boolean;
+  /** Set when the import did not happen; `already-imported` is a success, not a failure. */
+  reason?: string;
+}
+
+export function importClaimedArtifacts(
+  deps: ImportDeps,
+  identity: { peer_team_id: string; correlation_id: string; project_id: string; base_oid: string },
+  claimed: readonly ConvergenceArtifact[]
+): ImportOutcome[] {
+  const out: ImportOutcome[] = [];
+  for (const artifact of claimed) {
+    if (typeof artifact?.transfer_id !== 'string' || !FULL_OID.test(artifact?.candidate_oid ?? '')
+      || !SHA256_HEX.test(artifact?.transfer_digest ?? '')) {
+      out.push({ transfer_id: String(artifact?.transfer_id ?? ''), ok: false, reason: 'malformed-claim' });
+      continue;
+    }
+    const bytes = deps.readCompleted(artifact.transfer_id);
+    if (!bytes) { out.push({ transfer_id: artifact.transfer_id, ok: false, reason: 'transfer-not-complete' }); continue; }
+
+    // The claim says these bytes hash to this digest. Check it HERE, against the bytes actually on
+    // disk, rather than letting a mismatch travel on as a quarantine identity: importBundle would
+    // refuse it anyway, but as `transfer-digest-mismatch` with no statement of which side was wrong.
+    if (createHash('sha256').update(bytes).digest('hex') !== artifact.transfer_digest.toLowerCase()) {
+      out.push({ transfer_id: artifact.transfer_id, ok: false, reason: 'digest-does-not-match-bytes' });
+      continue;
+    }
+
+    const staged = deps.stagePath(artifact.transfer_id);
+    try {
+      deps.writeStaged(staged, bytes);
+      const result = deps.importBundle(staged, {
+        team_id: identity.peer_team_id, correlation_id: identity.correlation_id,
+        project_id: identity.project_id, transfer_digest: artifact.transfer_digest.toLowerCase(),
+        base_oid: identity.base_oid, candidate_oid: artifact.candidate_oid.toLowerCase()
+      });
+      out.push(result.ok ? { transfer_id: artifact.transfer_id, ok: true }
+        : { transfer_id: artifact.transfer_id, ok: false, reason: result.reason });
+    } catch (e) {
+      out.push({ transfer_id: artifact.transfer_id, ok: false, reason: e instanceof Error ? e.message : String(e) });
+    } finally {
+      try { deps.removeStaged(staged); } catch { /* a leftover staged bundle is not a failure */ }
+    }
+  }
+  return out;
+}
+
+/**
  * The WHOLE artifact step of B's answer, as one call.
  *
  * It is one function rather than a dozen lines inlined in the poller for a reason this card
