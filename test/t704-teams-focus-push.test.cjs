@@ -70,7 +70,10 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null, teamStatus=null, teamDelivery=null, teamWorkflows=null, teamPipeline=null; let currentTeamPort=53318, teamLinkGeneration=0;\n'
     // t-772: the layer grew these, and startTeamLink/stopTeamLink/teamsSnapshot all touch them.
     + 'let teamOffload=null, teamConvergence=null, teamTransfers=null, teamQuarantine=null;\n'
-    + 'let teamsStopFailure=null, teamsStartFailure=null;\n' + bodies
+    + 'let teamsStopFailure=null, teamsStartFailure=null;\n'
+    // t-800a: the local C7 review desk is a module-level handle like the rest, and stopTeamLink
+    // clears it, so the slice this harness evaluates reads it on every teardown.
+    + 'let teamReviewDesk=null;\n' + bodies
   ), context);
 
   vm.runInContext('startTeamLink({enabled:true, discovery:false})', context);
