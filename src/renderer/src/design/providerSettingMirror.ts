@@ -1,0 +1,105 @@
+/**
+ * t-773 phase 3 (pilot) — the `providerBaseUrls` / `providerDefaultModels` mirror.
+ *
+ * `AiEnginesSettings` saved both on blur like this:
+ *
+ *     const next = { ...baseUrls, [id]: value.trim() || undefined };
+ *     setBaseUrls(next);                                            // adopt on screen FIRST
+ *     try { await window.cth.updateConfig({ providerBaseUrls: next }); } catch { }
+ *
+ * The field takes the new value and the write is swallowed whole, so a refused save leaves a
+ * base URL (or a default model) on screen that is not on disk, permanently and silently — and
+ * the next agent spawns against the old one. This is case 2 of the card's equivalence standard
+ * in its purest remaining form: refused -> return to the PERSISTED value and give a reason.
+ *
+ * ─── Why this re-reads, same as phase 2 ─────────────────────────────────────────────
+ *
+ * `config:update` is fail-closed for the write (measured in phase 2: `persistConfig` throws on
+ * every failure it knows about and returns only once the bytes are on disk). The failure is a
+ * REJECTION, and a rejection carries an `Error`, never the config — so what is actually stored
+ * has to be asked for.
+ *
+ * ─── Three outcomes, and `undefined` is a VALUE here ────────────────────────────────
+ *
+ *   mirrored  the write landed; `persisted` is what this field now holds.
+ *   refused   it did not, AND the re-read told us what is stored. `persisted: undefined` is a
+ *             MEASUREMENT — "no override is stored for this provider" — which is a legal and
+ *             meaningful value of this field, not an absence of knowledge.
+ *   unknown   it did not, and we could not find out. Carries NO `persisted` key at all.
+ *
+ * That last distinction is the one Kelly's M12 caught in phase 2 when it was pinned on only one
+ * of the two paths that produce it. Here BOTH unknown paths are pinned from the start.
+ *
+ * NOT generalised with `terminalThemeMirror` yet, deliberately: two uses is not a shape. When a
+ * third site needs it, the common core is worth extracting; doing it at n=2 would fix the
+ * abstraction to whatever these two happen to share.
+ */
+
+export type ProviderMap = Record<string, string | undefined>;
+
+export type FieldMirrorOutcome =
+  | { state: 'mirrored'; persisted: string | undefined }
+  | { state: 'refused'; persisted: string | undefined; cause: string }
+  | { state: 'unknown'; cause: string };
+
+export interface FieldMirrorDeps {
+  /** `window.cth.updateConfig`, already bound to the right config key. */
+  write: (next: ProviderMap) => unknown;
+  /** `window.cth.getConfig`. Asked ONLY after a refusal. */
+  read: () => unknown;
+  /** The config key holding the map — 'providerBaseUrls' or 'providerDefaultModels'. */
+  configKey: string;
+  /** Which provider's entry this field is. */
+  field: string;
+}
+
+function causeOf(e: unknown): string {
+  if (e instanceof Error && e.message) return e.message;
+  const s = typeof e === 'string' ? e : String(e ?? '');
+  return s === '' || s === 'undefined' || s === 'null' ? 'unknown' : s;
+}
+
+/** `{ known: false }` means we could not find out — never "nothing is stored", which is
+ *  `{ known: true, value: undefined }` and is a different thing to tell someone. */
+function persistedIn(cfg: unknown, configKey: string, field: string):
+  { known: true; value: string | undefined } | { known: false } {
+  if (!cfg || typeof cfg !== 'object') return { known: false };
+  const map = (cfg as Record<string, unknown>)[configKey];
+  // The key being absent is a readable config that simply stores no overrides: measured.
+  if (map === undefined || map === null) return { known: true, value: undefined };
+  if (typeof map !== 'object') return { known: false };
+  const v = (map as Record<string, unknown>)[field];
+  if (v === undefined || v === null) return { known: true, value: undefined };
+  return typeof v === 'string' ? { known: true, value: v } : { known: false };
+}
+
+export async function mirrorProviderSetting(
+  next: ProviderMap,
+  deps: FieldMirrorDeps
+): Promise<FieldMirrorOutcome> {
+  let cause: string;
+  try {
+    await deps.write(next);
+    return { state: 'mirrored', persisted: next[deps.field] };
+  } catch (e) {
+    cause = causeOf(e);
+  }
+  try {
+    const found = persistedIn(await deps.read(), deps.configKey, deps.field);
+    if (!found.known) return { state: 'unknown', cause };
+    return { state: 'refused', persisted: found.value, cause };
+  } catch {
+    return { state: 'unknown', cause };
+  }
+}
+
+/** The copy key for an outcome, or `undefined` when there is nothing to say. Flat keys rather
+ *  than one sentence with the value interpolated: the value is a URL or a model id, and
+ *  dropping it mid-sentence is the t-437 hazard. */
+export function fieldNoticeKey(outcome: FieldMirrorOutcome): string | undefined {
+  if (outcome.state === 'mirrored') return undefined;
+  if (outcome.state === 'unknown') return 'aiEngines.mirror.unknown';
+  return outcome.persisted === undefined
+    ? 'aiEngines.mirror.refusedNone'
+    : 'aiEngines.mirror.refused';
+}

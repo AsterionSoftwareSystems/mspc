@@ -395,7 +395,14 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // (Rebase note, stanley: written against 2739, rebased onto main's 2740 from t-787. The +4 is
   // SUMMED onto whatever main already carries and t-787's provenance above is kept intact —
   // a clobbered pin hides exactly what pinning it exists to show.)
-  assert.equal(EN_KEYS.length, 2744, 'the key count is pinned so a silent gain or loss is visible');
+  // 2744 -> 2747 (t-773 phase 3): `aiEngines.mirror.*`. The base-URL and default-model fields
+  // saved on blur with `try { await updateConfig(...) } catch { /* noop */ }` under a setState
+  // that had already put the typed value on screen, so a refused save showed a value that was
+  // never stored and the next agent spawned against the old one. Three sentences, matching the
+  // three things that can be true after a refusal: a value IS stored, NOTHING is stored (the
+  // built-in default applies — a measurement, not an absence of one), or the stored value could
+  // not be read at all. The middle one is the one that must not be folded into the last. +3.
+  assert.equal(EN_KEYS.length, 2747, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

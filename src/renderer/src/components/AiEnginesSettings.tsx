@@ -6,6 +6,7 @@ import { PixelButton } from './PixelButton';
 import { ProviderLogo } from './ProviderLogo';
 import { OSS_BLOG_LINKS } from '@shared/ossModels';
 import { useStore } from '@/store/store';
+import { mirrorProviderSetting, fieldNoticeKey, type ProviderMap } from '@/design/providerSettingMirror';
 
 /**
  * AiEnginesSettings — the v0.3.1 per-provider config surface for the BYOK CLI
@@ -80,6 +81,13 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
   const [models, setModels] = useState<Partial<Record<AgentProvider, string>>>(
     config.providerDefaultModels ?? {}
   );
+  /** t-773 phase 3: bumped only when a refused save has to put a field back to the persisted
+   *  value. The inputs are uncontrolled, so this remount is the only thing that repaints them. */
+  const [fieldRevision, setFieldRevision] = useState<Partial<Record<AgentProvider, number>>>({});
+  /** Kept apart from `note` on purpose: that one is keyed by BACKEND id (anthropic, openai…)
+   *  and this by CLI id (opencode, crush…). The two sets are disjoint today, so sharing one
+   *  map would work and would collide silently the first time they were not. */
+  const [fieldNote, setFieldNote] = useState<Partial<Record<AgentProvider, string>>>({});
 
   // Reseed set/not-set flags on mount (write-only — only the boolean is fetched).
   useEffect(() => {
@@ -123,15 +131,53 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
     if (backend === 'openai' && outcome.cleared) setHasOpenAiKey(false);
   };
 
+  /** t-773 phase 3: both of these awaited updateConfig inside a try whose catch was empty,
+   *  under a `set…(next)` that had already put the typed value on screen — so a refused save
+   *  left a base URL or a model id showing that was never stored, with nothing said, and the
+   *  next agent spawned against the old one.
+   *
+   *  On a refusal the field now RETURNS TO WHAT IS PERSISTED, which has to be re-read: the
+   *  rejection carries an Error, not the config. `fieldRevision` is what makes that visible —
+   *  the inputs are uncontrolled (`defaultValue`), so React will not repaint them from state
+   *  alone; bumping the key remounts the one field that has to snap back. It is bumped ONLY on
+   *  a refusal, so ordinary typing and saving are untouched, and by then the field has already
+   *  lost focus (this is an onBlur save), so no keystroke can be interrupted. */
+  const applyOutcome = (
+    id: AgentProvider,
+    outcome: Awaited<ReturnType<typeof mirrorProviderSetting>>,
+    apply: (value: string | undefined) => void
+  ): void => {
+    // Narrow on the state, not on the key: a landed save has nothing to say and nothing to undo,
+    // and saying so here is what lets the compiler prove `cause` exists on everything below.
+    if (outcome.state === 'mirrored') return;
+    const key = fieldNoticeKey(outcome);
+    if (!key) return;
+    if (outcome.state === 'refused') apply(outcome.persisted);
+    setFieldRevision((r) => ({ ...r, [id]: (r[id] ?? 0) + 1 }));
+    setFieldNote((n) => ({ ...n, [id]: t(key, { cause: outcome.cause }) }));
+  };
+
   const saveBaseUrl = async (id: AgentProvider, value: string) => {
-    const next = { ...baseUrls, [id]: value.trim() || undefined };
+    const next: ProviderMap = { ...baseUrls, [id]: value.trim() || undefined };
     setBaseUrls(next);
-    try { await window.cth.updateConfig({ providerBaseUrls: next }); } catch { /* noop */ }
+    const outcome = await mirrorProviderSetting(next, {
+      write: (patch) => window.cth.updateConfig({ providerBaseUrls: patch }),
+      read: () => window.cth.getConfig(),
+      configKey: 'providerBaseUrls',
+      field: id
+    });
+    applyOutcome(id, outcome, (v) => setBaseUrls((m) => ({ ...m, [id]: v })));
   };
   const saveModel = async (id: AgentProvider, value: string) => {
-    const next = { ...models, [id]: value.trim() || undefined };
+    const next: ProviderMap = { ...models, [id]: value.trim() || undefined };
     setModels(next);
-    try { await window.cth.updateConfig({ providerDefaultModels: next }); } catch { /* noop */ }
+    const outcome = await mirrorProviderSetting(next, {
+      write: (patch) => window.cth.updateConfig({ providerDefaultModels: patch }),
+      read: () => window.cth.getConfig(),
+      configKey: 'providerDefaultModels',
+      field: id
+    });
+    applyOutcome(id, outcome, (v) => setModels((m) => ({ ...m, [id]: v })));
   };
 
   return (
@@ -180,18 +226,26 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
             </label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
+                key={`base:${c.id}:${fieldRevision[c.id] ?? 0}`}
                 placeholder={t('aiEngines.baseUrlPlaceholder', { hint: t(c.hintKey) })}
                 defaultValue={baseUrls[c.id] ?? ''}
                 onBlur={(e) => saveBaseUrl(c.id, e.target.value)}
                 style={inputStyle}
               />
               <input
+                key={`model:${c.id}:${fieldRevision[c.id] ?? 0}`}
                 placeholder={t('aiEngines.defaultModelPlaceholder')}
                 defaultValue={models[c.id] ?? ''}
                 onBlur={(e) => saveModel(c.id, e.target.value)}
                 style={{ ...inputStyle, maxWidth: 220 }}
               />
             </div>
+            {/* t-773 phase 3: the reason a refused save gives. `role="alert"` so it is not a
+                colour change only — this is the same surface the key rows above already use. */}
+            {fieldNote[c.id] && (
+              <div data-ai-engine-note={c.id} role="alert"
+                style={{ fontSize: 11, color: 'var(--cth-status-warning, #b26a00)' }}>{fieldNote[c.id]}</div>
+            )}
           </div>
         ))}
         {/* Local-setup guides (ondev-c part-3) — link the two how-to blogs. */}

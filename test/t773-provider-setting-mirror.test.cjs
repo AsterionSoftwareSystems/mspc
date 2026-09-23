@@ -1,0 +1,320 @@
+'use strict';
+
+/**
+ * t-773 phase 3 (pilot) — `AiEnginesSettings`'s two blur-saves.
+ *
+ * Before: `set…(next)` put the typed value on screen, then
+ * `try { await window.cth.updateConfig(...) } catch { /* noop *​/ }` threw the failure away. A
+ * refused save left a base URL or a model id showing that was never stored — permanently,
+ * silently — and the next agent spawned against the old one.
+ *
+ * The equivalence standard (order doc §3), per site:
+ *   case 1  confirmed        show the new value, no warning
+ *   case 2  refused          return to the PERSISTED value and give a reason
+ *   case 3  unreadable       claim NEITHER value — explicit unknown
+ *
+ * Case 2 is why this re-reads: `config:update` is fail-closed, so a failure is a REJECTION, and
+ * a rejection carries an Error, not the config.
+ *
+ * PHASE-2 LESSON APPLIED FROM THE START (Kelly's M12): `unknown` is produced on TWO paths — the
+ * re-read throws, and the re-read returns something uninterpretable. The structural promise that
+ * an unknown carries no value is pinned on BOTH, not on whichever was written first.
+ *
+ * `undefined` IS A MEASURED VALUE HERE, unlike phase 2's `'none'`: an empty field is a legal,
+ * meaningful state ("no override stored; the built-in default applies"). So `refused` with
+ * `persisted: undefined` and `unknown` are different answers and get different sentences.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const Module = require('node:module');
+
+const ROOT = path.resolve(__dirname, '..');
+const MODULE = path.join(ROOT, 'src/renderer/src/design/providerSettingMirror.ts');
+const SITE = path.join(ROOT, 'src/renderer/src/components/AiEnginesSettings.tsx');
+
+function load(mutate) {
+  const original = fs.readFileSync(MODULE, 'utf8');
+  const text = mutate ? mutate(original) : original;
+  assert.ok(!mutate || text !== original, 'the mutation matched nothing — its anchor has moved');
+  const out = ts.transpileModule(text, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, strict: true, esModuleInterop: true
+    },
+    fileName: MODULE, reportDiagnostics: true
+  });
+  if (out.diagnostics?.length) {
+    throw new Error(`the mutant does not compile:\n${ts.formatDiagnostics(out.diagnostics, {
+      getCurrentDirectory: () => ROOT, getCanonicalFileName: (n) => n, getNewLine: () => '\n'
+    })}`);
+  }
+  const m = new Module(MODULE, null);
+  m.filename = MODULE;
+  m.paths = Module._nodeModulePaths(path.dirname(MODULE));
+  m._compile(out.outputText, MODULE);
+  return m.exports;
+}
+
+/** Records the CALL ORDER, so "did it re-read?" is measured, not inferred from the answer. */
+function bridge({ writeFails, config, readFails } = {}) {
+  const trace = [];
+  return {
+    trace,
+    deps: {
+      configKey: 'providerBaseUrls',
+      field: 'opencode',
+      write(next) {
+        trace.push(['write', next.opencode]);
+        return writeFails ? Promise.reject(writeFails) : Promise.resolve(next);
+      },
+      read() {
+        trace.push(['read']);
+        if (readFails) throw readFails;
+        return Promise.resolve(config);
+      }
+    }
+  };
+}
+
+const EACCES = Object.assign(new Error('EACCES: permission denied, open config.json'), { code: 'EACCES' });
+const typed = { opencode: 'http://localhost:11434' };
+
+/* ───────────────────────────── case 1 — confirmed ───────────────────────────── */
+
+test('t-773 p3 case 1: a confirmed save reports the new value and says nothing', async () => {
+  const { mirrorProviderSetting, fieldNoticeKey } = load();
+  const b = bridge({ config: { providerBaseUrls: { opencode: 'old' } } });
+  const out = await mirrorProviderSetting(typed, b.deps);
+  assert.deepEqual(out, { state: 'mirrored', persisted: 'http://localhost:11434' });
+  assert.equal(fieldNoticeKey(out), undefined, 'a save that landed must raise no warning');
+  // PARENT-TRACE EQUIVALENCE: the pre-migration code called updateConfig exactly once and never
+  // read. The success path must stay trace-identical — a blur that costs two IPC round trips is
+  // a different program, not the same one told the truth.
+  assert.deepEqual(b.trace, [['write', 'http://localhost:11434']],
+    'the success path must not consult the config');
+});
+
+/* ────────────── case 2 — refused: go back to what is actually stored ────────── */
+
+test('t-773 p3 case 2: a refused save re-reads and returns the STORED value', async () => {
+  const { mirrorProviderSetting, fieldNoticeKey } = load();
+  const b = bridge({ writeFails: EACCES, config: { providerBaseUrls: { opencode: 'http://stored:1234' } } });
+  const out = await mirrorProviderSetting(typed, b.deps);
+  assert.deepEqual(out, { state: 'refused', persisted: 'http://stored:1234', cause: EACCES.message });
+  assert.deepEqual(b.trace, [['write', 'http://localhost:11434'], ['read']],
+    'the stored value cannot come from the rejection — it has to be re-read');
+  assert.equal(fieldNoticeKey(out), 'aiEngines.mirror.refused');
+});
+
+test('t-773 p3 case 2: NOTHING stored is a MEASUREMENT, and gets its own sentence', async () => {
+  const { mirrorProviderSetting, fieldNoticeKey } = load();
+  for (const config of [{ providerBaseUrls: {} }, { providerBaseUrls: { crush: 'x' } }, { autoMode: true }]) {
+    const b = bridge({ writeFails: EACCES, config });
+    const out = await mirrorProviderSetting(typed, b.deps);
+    assert.deepEqual(out, { state: 'refused', persisted: undefined, cause: EACCES.message },
+      `${JSON.stringify(config)} is a readable config that stores no override`);
+    assert.equal(fieldNoticeKey(out), 'aiEngines.mirror.refusedNone',
+      '"nothing is stored, the default applies" and "could not read it" send someone elsewhere');
+  }
+});
+
+/* ───────────────── case 3 — unreadable: claim NEITHER value ─────────────────── */
+
+test('t-773 p3 case 3: the re-read THROWING yields an unknown carrying no value', async () => {
+  const { mirrorProviderSetting, fieldNoticeKey } = load();
+  const b = bridge({ writeFails: EACCES, readFails: new Error('config.json is unreadable') });
+  const out = await mirrorProviderSetting(typed, b.deps);
+  assert.equal(out.state, 'unknown');
+  assert.equal(out.cause, EACCES.message, "the cause is the WRITE's — that is what failed");
+  assert.deepEqual(Object.keys(out).sort(), ['cause', 'state']);
+  assert.equal(fieldNoticeKey(out), 'aiEngines.mirror.unknown');
+});
+
+test('t-773 p3 case 3: an uninterpretable config is ALSO unknown, and also carries no value', async () => {
+  // Kelly's M12 in phase 2 survived because this second path went unpinned. Pinned here first.
+  const { mirrorProviderSetting } = load();
+  for (const config of [null, undefined, 'not a config', { providerBaseUrls: 'not a map' },
+                        { providerBaseUrls: { opencode: 42 } }]) {
+    const b = bridge({ writeFails: EACCES, config });
+    const out = await mirrorProviderSetting(typed, b.deps);
+    assert.equal(out.state, 'unknown', `${JSON.stringify(config)} is not a value we may claim`);
+    assert.deepEqual(Object.keys(out).sort(), ['cause', 'state'],
+      `an unknown from ${JSON.stringify(config)} must not carry a value either`);
+  }
+});
+
+test('t-773 p3: a write that throws SYNCHRONOUSLY is a refusal like any other', async () => {
+  const { mirrorProviderSetting } = load();
+  const out = await mirrorProviderSetting(typed, {
+    configKey: 'providerBaseUrls', field: 'opencode',
+    write() { throw new Error('bridge exploded'); },
+    read: () => Promise.resolve({ providerBaseUrls: { opencode: 'http://stored:1234' } })
+  });
+  assert.deepEqual(out, { state: 'refused', persisted: 'http://stored:1234', cause: 'bridge exploded' });
+});
+
+/* ───────────────────────── the wiring, at the real site ─────────────────────── */
+
+test('t-773 p3 wiring: neither save swallows its failure any more', () => {
+  const src = fs.readFileSync(SITE, 'utf8');
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '');   // comments describe the OLD shape on purpose
+  assert.ok(!/catch\s*\{\s*\}/.test(code) && !/updateConfig\([^)]*\)\s*;\s*\}\s*catch/.test(code),
+    'the swallowed catch is the defect itself');
+  assert.match(code, /mirrorProviderSetting\(/, 'both saves go through the mirror');
+  assert.equal((code.match(/mirrorProviderSetting\(/g) || []).length, 2,
+    'BOTH sites — base URL and default model; migrating one and not the other is the silent half');
+});
+
+test('t-773 p3 wiring: a refusal puts the field back AND is repainted AND is spoken', () => {
+  const src = fs.readFileSync(SITE, 'utf8');
+  assert.match(src, /if \(outcome\.state === 'refused'\) apply\(outcome\.persisted\)/,
+    'case 2 has to actually return the field to the stored value');
+  // The inputs are UNCONTROLLED (`defaultValue`), so state alone repaints nothing. Measured at
+  // migration time; without the remount the revert would be invisible and the test would pass.
+  assert.match(src, /defaultValue=\{baseUrls\[c\.id\]/, 'still uncontrolled — the premise of the remount');
+  assert.match(src, /key=\{`base:\$\{c\.id\}:\$\{fieldRevision\[c\.id\] \?\? 0\}`\}/,
+    'so the field has to be remounted to show the value it went back to');
+  assert.match(src, /setFieldNote\(/, 'and the reason has to be said');
+  assert.match(src, /data-ai-engine-note=\{c\.id\}[\s\S]{0,120}role="alert"/,
+    'in a live region, not a colour change');
+});
+
+/* ───────────────────────────── removal-red controls ─────────────────────────── */
+
+async function redsUnder(mutate) {
+  const { mirrorProviderSetting, fieldNoticeKey } = load(mutate);
+  const red = [];
+  const check = async (label, fn) => { try { await fn(); } catch { red.push(label); } };
+
+  await check('case1', async () => {
+    const b = bridge({ config: { providerBaseUrls: { opencode: 'old' } } });
+    const out = await mirrorProviderSetting(typed, b.deps);
+    assert.deepEqual(out, { state: 'mirrored', persisted: 'http://localhost:11434' });
+    assert.deepEqual(b.trace, [['write', 'http://localhost:11434']]);
+  });
+  await check('case2-value', async () => {
+    const b = bridge({ writeFails: EACCES, config: { providerBaseUrls: { opencode: 'http://stored:1234' } } });
+    const out = await mirrorProviderSetting(typed, b.deps);
+    assert.equal(out.state, 'refused');
+    assert.equal(out.persisted, 'http://stored:1234');
+    assert.equal(fieldNoticeKey(out), 'aiEngines.mirror.refused');
+  });
+  // "nothing is stored" is reached by TWO paths and they are NOT the same line: the map exists
+  // and this provider has no entry, or the map is absent entirely. Phase 2's M12 was exactly this
+  // shape — one promise, two paths, one of them unpinned — so both get a case here.
+  await check('case2-none-field', async () => {
+    const b = bridge({ writeFails: EACCES, config: { providerBaseUrls: {} } });
+    const out = await mirrorProviderSetting(typed, b.deps);
+    assert.equal(out.state, 'refused');
+    assert.equal(out.persisted, undefined);
+    assert.equal(fieldNoticeKey(out), 'aiEngines.mirror.refusedNone');
+  });
+  await check('case2-none-map', async () => {
+    const b = bridge({ writeFails: EACCES, config: { autoMode: true } });
+    const out = await mirrorProviderSetting(typed, b.deps);
+    assert.equal(out.state, 'refused');
+    assert.equal(out.persisted, undefined);
+    assert.equal(fieldNoticeKey(out), 'aiEngines.mirror.refusedNone');
+  });
+  await check('case3-throws', async () => {
+    const b = bridge({ writeFails: EACCES, readFails: new Error('unreadable') });
+    const out = await mirrorProviderSetting(typed, b.deps);
+    assert.equal(out.state, 'unknown');
+    assert.deepEqual(Object.keys(out).sort(), ['cause', 'state']);
+  });
+  await check('case3-uninterpretable', async () => {
+    const b = bridge({ writeFails: EACCES, config: { providerBaseUrls: 'not a map' } });
+    const out = await mirrorProviderSetting(typed, b.deps);
+    assert.equal(out.state, 'unknown');
+    assert.deepEqual(Object.keys(out).sort(), ['cause', 'state']);
+  });
+  return red.sort();
+}
+
+test('t-773 p3 REMOVAL-RED: deleting the re-read fells the two case-2s ONLY', async () => {
+  const reds = await redsUnder((text) => text.replace(
+    `  try {
+    const found = persistedIn(await deps.read(), deps.configKey, deps.field);
+    if (!found.known) return { state: 'unknown', cause };
+    return { state: 'refused', persisted: found.value, cause };
+  } catch {
+    return { state: 'unknown', cause };
+  }
+}`,
+    `  return { state: 'unknown', cause };
+}`));
+  assert.deepEqual(reds, ['case2-none-field', 'case2-none-map', 'case2-value'],
+    'cases 1 and 3 must stay green — only the answers that need the re-read may fall');
+});
+
+test('t-773 p3 REMOVAL-RED: collapsing "nothing stored" into unknown is caught on BOTH its paths', async () => {
+  // Written as two mutants, not one, because they are two lines. The first draft of this test
+  // mutated the map-absent line and expected the field-absent case to fall; it fell nothing, and
+  // the anchor guard did not save me there — only asserting WHICH tests go red did.
+  const mapAbsent = await redsUnder((text) => text.replace(
+    "  if (map === undefined || map === null) return { known: true, value: undefined };",
+    "  if (map === undefined || map === null) return { known: false };"));
+  assert.deepEqual(mapAbsent, ['case2-none-map'], 'a config storing no overrides at all');
+
+  const fieldAbsent = await redsUnder((text) => text.replace(
+    "  if (v === undefined || v === null) return { known: true, value: undefined };",
+    "  if (v === undefined || v === null) return { known: false };"));
+  assert.deepEqual(fieldAbsent, ['case2-none-field'], 'a map that simply has no entry for this engine');
+});
+
+test('t-773 p3 REMOVAL-RED: an unknown smuggling a value is caught on BOTH paths', async () => {
+  const onThrowPath = await redsUnder((text) => text.replace(
+    "    return { state: 'unknown', cause };\n  }\n}",
+    "    return { state: 'unknown', cause, persisted: undefined } as FieldMirrorOutcome;\n  }\n}"));
+  assert.deepEqual(onThrowPath, ['case3-throws'], 'the THROWS path is pinned');
+  const onUninterpretable = await redsUnder((text) => text.replace(
+    "    if (!found.known) return { state: 'unknown', cause };",
+    "    if (!found.known) return { state: 'unknown', cause, persisted: undefined } as FieldMirrorOutcome;"));
+  assert.deepEqual(onUninterpretable, ['case3-uninterpretable'],
+    'and so is the uninterpretable one — the path phase 2 left open until Kelly found it');
+});
+
+test('t-773 p3 REMOVAL-RED: a success that pays for a re-read fells case 1 ONLY', async () => {
+  const reds = await redsUnder((text) => text.replace(
+    "    await deps.write(next);\n    return { state: 'mirrored', persisted: next[deps.field] };",
+    "    await deps.write(next);\n    await deps.read();\n    return { state: 'mirrored', persisted: next[deps.field] };"));
+  assert.deepEqual(reds, ['case1']);
+});
+
+test('t-773 p3 REMOVAL-RED: the OLD swallowing catch, restored at the site, is caught', () => {
+  // god's required mutant: put `catch { /* noop */ }` back and confirm the wiring test fails.
+  const src = fs.readFileSync(SITE, 'utf8')
+    .replace(/const outcome = await mirrorProviderSetting\([\s\S]*?\n    \}\);/,
+      'try { await window.cth.updateConfig({ providerBaseUrls: next }); } catch {}');
+  assert.ok(!/mirrorProviderSetting\([\s\S]*?configKey: 'providerBaseUrls'/.test(src),
+    'the mutant must actually remove the mirror from the base-URL save, or it controls nothing');
+  assert.ok(/catch\s*\{\s*\}/.test(src), 'and it must reintroduce the swallow');
+  assert.notEqual((src.match(/mirrorProviderSetting\(/g) || []).length, 2,
+    'so the wiring test that counts BOTH migrated saves now fails');
+});
+
+/* ───────────────────────── the copy, in every locale ────────────────────────── */
+
+test('t-773 p3: every outcome has a sentence in every locale, carrying the cause', () => {
+  const dir = path.join(ROOT, 'src/renderer/src/i18n/locales');
+  const locales = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+  assert.ok(locales.length >= 4, 'the four shipped locales');
+  const { fieldNoticeKey } = load();
+  const keys = [
+    fieldNoticeKey({ state: 'refused', persisted: 'x', cause: 'c' }),
+    fieldNoticeKey({ state: 'refused', persisted: undefined, cause: 'c' }),
+    fieldNoticeKey({ state: 'unknown', cause: 'c' })
+  ];
+  assert.equal(new Set(keys).size, 3, 'three outcomes, three distinct sentences');
+  for (const f of locales) {
+    const json = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    for (const k of keys) {
+      const v = k.split('.').reduce((o, p) => (o == null ? undefined : o[p]), json);
+      assert.equal(typeof v, 'string', `${f} is missing ${k}`);
+      assert.ok(v.includes('{{cause}}'), `${f}'s ${k} must carry the cause`);
+    }
+  }
+});

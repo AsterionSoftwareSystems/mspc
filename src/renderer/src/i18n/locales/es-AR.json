@@ -1083,7 +1083,12 @@
     "baseUrlPlaceholder": "URL base — {{hint}}",
     "hintOpencode": "http://localhost:11434/v1 (Ollama) — se inyecta como proveedor local",
     "hintProxy": "endpoint compatible con OpenAI — se usa como upstream del proxy",
-    "hintPi": "los modelos locales van por archivo (models.json); la URL base queda reservada"
+    "hintPi": "los modelos locales van por archivo (models.json); la URL base queda reservada",
+    "mirror": {
+      "refused": "No se guardó: el campo volvió a lo que está almacenado. Los agentes nuevos van a seguir usando eso. ({{cause}})",
+      "refusedNone": "No se guardó: no hay nada almacenado para este motor, así que el campo volvió a quedar vacío y los agentes nuevos van a usar el valor por defecto. ({{cause}})",
+      "unknown": "No se guardó, y no se pudo leer lo almacenado, así que no se sabe qué valor van a usar los agentes nuevos. ({{cause}})"
+    }
   },
   "mcpDefaults": {
     "title": "Servidores MCP por defecto",

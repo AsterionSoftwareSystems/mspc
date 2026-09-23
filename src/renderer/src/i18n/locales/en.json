@@ -1083,7 +1083,12 @@
     "baseUrlPlaceholder": "base-URL — {{hint}}",
     "hintOpencode": "http://localhost:11434/v1 (Ollama) — injected as a local provider",
     "hintProxy": "OpenAI-compatible endpoint — used as the proxy upstream",
-    "hintPi": "local models are file-based (models.json); base-URL reserved"
+    "hintPi": "local models are file-based (models.json); base-URL reserved",
+    "mirror": {
+      "refused": "Not saved — this field has gone back to what is stored. New agents will keep using that. ({{cause}})",
+      "refusedNone": "Not saved — nothing is stored for this engine, so this field is back to empty and new agents will use the built-in default. ({{cause}})",
+      "unknown": "Not saved, and what is stored could not be read, so which value new agents will use is not known. ({{cause}})"
+    }
   },
   "mcpDefaults": {
     "title": "Default MCP servers",
