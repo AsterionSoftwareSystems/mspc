@@ -562,12 +562,14 @@ function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
 // the big stage instead of the narrow side panel. Exported for App's
 // TaskDetailOverlay; opened via the store's openTaskDetail from anywhere.
 
-export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose }: {
+export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onOffload, onClose }: {
   task: HiveTask;
   all: HiveTask[];
   assigneeName?: string;
   onMove: (s: Status) => void;
   onAssign: () => void;
+  /** t-798: absent while the Teams layer is off, which is the "layer off ⇒ zero UI" contract. */
+  onOffload?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -713,6 +715,13 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
                   <Icon name="arrow-right" /> {t('kanban.assign')}
                 </span>
               </PixelButton>
+              {onOffload && (
+                <PixelButton variant="secondary" size="sm" onClick={onOffload}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <Icon name="arrow-right" /> {t('teams.offload.action')}
+                  </span>
+                </PixelButton>
+              )}
               <PixelButton variant="ghost" size="sm" onClick={onClose}>{t('common.close')}</PixelButton>
             </div>
           </div>

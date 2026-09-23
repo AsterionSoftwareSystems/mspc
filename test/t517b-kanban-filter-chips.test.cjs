@@ -136,7 +136,14 @@ test('t517b (contract changed by t-566 S1): TasksKanban() reads skin ONCE, only 
 
 // ── reconstruction: stripping every t-517b edit reconstructs HEAD byte-for-byte ──
 
-const PRE_T517B_SHA256 = 'f9b197232b8422b272772bf3ef8126e9a1d329f330b2440554d47ea25672e86a';
+// t-798 moved this pin DELIBERATELY, which is what the assertion below asks for when a later
+// legitimate change lands in the same region. What changed in TaskDetail: an optional `onOffload`
+// prop and the "Offload to…" button beside Assign, so a card can be proposed to another machine.
+// Neither is a t-517b edit, so neither is stripped by reconstructPreT517b() — they are simply part
+// of the file now, and the reconstruction of the pre-t-517b text is correspondingly different.
+// The guard still does its job: a t-517b edit that went missing would move this hash too.
+// f9b19723… -> fdd6e6bd…
+const PRE_T517B_SHA256 = 'fdd6e6bd299347d1133b2d6f934e4cfb406968615e0b75635ad416225cca8ed2';
 
 /**
  * t-681 (THIRD consumer of test/replace-once.cjs, after t532's strip() and t517a's

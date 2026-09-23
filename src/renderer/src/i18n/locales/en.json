@@ -3359,6 +3359,47 @@
       "waitingForPeer": "Waiting for the other side to confirm",
       "peerAlreadyConfirmed": "The other side has already confirmed",
       "cancelButton": "Cancel"
+    },
+    "offload": {
+      "action": "Offload to…",
+      "title": "Offload this card to another machine",
+      "peer": "Machine",
+      "noPeers": "No paired machine has consented to receive work yet.",
+      "repo": "Repository",
+      "noRepos": "No repository is registered. Register one first so the other machine can identify it.",
+      "objective": "Objective",
+      "output": "Expected output",
+      "tools": "Tools it may use",
+      "boundaries": "Boundaries",
+      "acceptance": "Acceptance criteria",
+      "evidence": "Expected evidence",
+      "listHint": "One per line",
+      "tokens": "Tokens",
+      "usd": "USD",
+      "wallMinutes": "Minutes",
+      "deadlineHours": "Deadline (h)",
+      "submit": "Propose",
+      "submitting": "Proposing…",
+      "proposed": "Proposed. It is waiting for your approval in the Teams inbox — nothing has been sent yet.",
+      "facts": {
+        "has_credentials": "This work needs credentials",
+        "requires_local_paths": "This work needs paths on this machine",
+        "is_release_cut": "This is a release cut",
+        "result_verifiable": "The result can be verified from here"
+      },
+      "refused": {
+        "invalid-request": "Something in the form is missing or malformed.",
+        "repo-not-registered": "That repository is not registered here. Register it first, or the other machine cannot tell which repository this is.",
+        "project-undeterminable": "Git could not identify that repository. That is a broken or unreadable repo, not a missing commit.",
+        "base-undeterminable": "Git could not read the current commit of that repository.",
+        "not-self-contained": "The description is incomplete. An objective, an expected output, at least one tool and one boundary are required.",
+        "credentials": "Work that needs credentials is not sent to another machine.",
+        "human-qa": "This card is waiting on an answer from you. Answer it first.",
+        "local-paths": "Work that needs paths on this machine cannot run on another one.",
+        "release-cut": "A release cut is not offloaded.",
+        "unverifiable-result": "Without acceptance criteria and expected evidence there is no way to tell whether the result came back right.",
+        "unknown": "The offload was refused and no reason was given."
+      }
     }
   },
   "pairingConfirm": {

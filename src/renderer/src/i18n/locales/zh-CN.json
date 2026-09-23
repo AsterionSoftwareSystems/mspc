@@ -3359,6 +3359,47 @@
       "waitingForPeer": "等待对方确认",
       "peerAlreadyConfirmed": "对方已确认",
       "cancelButton": "取消"
+    },
+    "offload": {
+      "action": "转交给…",
+      "title": "将此卡片转交给另一台机器",
+      "peer": "机器",
+      "noPeers": "尚无已配对的机器同意接收工作。",
+      "repo": "代码仓库",
+      "noRepos": "尚未注册任何代码仓库。请先注册一个，否则另一台机器无法识别它。",
+      "objective": "目标",
+      "output": "预期产出",
+      "tools": "可使用的工具",
+      "boundaries": "边界",
+      "acceptance": "验收标准",
+      "evidence": "预期证据",
+      "listHint": "每行一项",
+      "tokens": "令牌",
+      "usd": "美元",
+      "wallMinutes": "分钟",
+      "deadlineHours": "期限（小时）",
+      "submit": "提议",
+      "submitting": "正在提议…",
+      "proposed": "已提议。它正在“团队”收件箱中等待你的批准——尚未发送任何内容。",
+      "facts": {
+        "has_credentials": "此工作需要凭据",
+        "requires_local_paths": "此工作需要本机上的路径",
+        "is_release_cut": "这是一次发布切分",
+        "result_verifiable": "可以从这里验证结果"
+      },
+      "refused": {
+        "invalid-request": "表单中有内容缺失或格式不正确。",
+        "repo-not-registered": "该代码仓库未在此注册。请先注册，否则另一台机器无法判断这是哪个仓库。",
+        "project-undeterminable": "Git 无法识别该代码仓库。这是仓库损坏或不可读，而不是缺少提交。",
+        "base-undeterminable": "Git 无法读取该代码仓库的当前提交。",
+        "not-self-contained": "描述不完整。需要目标、预期产出，以及至少一项工具和一条边界。",
+        "credentials": "需要凭据的工作不会发送到另一台机器。",
+        "human-qa": "此卡片正在等待你的回答。请先回答。",
+        "local-paths": "需要本机路径的工作无法在另一台机器上运行。",
+        "release-cut": "发布切分不会被转交。",
+        "unverifiable-result": "没有验收标准和预期证据，就无法判断返回的结果是否正确。",
+        "unknown": "转交被拒绝，且未说明原因。"
+      }
     }
   },
   "pairingConfirm": {

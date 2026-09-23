@@ -35,6 +35,10 @@ function flat(node, prefix = '') {
 // identical in Spanish (General, Color, terminal, monitor, auto, Plan,
 // experimental, Director, ok). See t590-es-gaps-jim.md (a.2).
 const ALLOWED_IDENTICAL = new Set([
+  // t-798: both are used verbatim in Argentine Spanish. "Tokens" is the word the app already
+  // uses everywhere (common.tokens), and "USD" is a currency code, not a word to translate.
+  'teams.offload.tokens',
+  'teams.offload.usd',
   'themeTitles.friends', // t-590n S15: released under its English title in this market (show-titles.json)
   'themeTitles.brooklyn99',
   'themeTitles.siliconvalley',

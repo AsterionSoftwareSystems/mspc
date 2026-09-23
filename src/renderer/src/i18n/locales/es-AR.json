@@ -3359,6 +3359,47 @@
       "waitingForPeer": "Esperando que confirme el otro lado",
       "peerAlreadyConfirmed": "El otro lado ya confirmó",
       "cancelButton": "Cancelar"
+    },
+    "offload": {
+      "action": "Delegar a…",
+      "title": "Delegar esta tarjeta a otra máquina",
+      "peer": "Máquina",
+      "noPeers": "Todavía ninguna máquina emparejada aceptó recibir trabajo.",
+      "repo": "Repositorio",
+      "noRepos": "No hay ningún repositorio registrado. Registrá uno primero para que la otra máquina pueda identificarlo.",
+      "objective": "Objetivo",
+      "output": "Resultado esperado",
+      "tools": "Herramientas que puede usar",
+      "boundaries": "Límites",
+      "acceptance": "Criterios de aceptación",
+      "evidence": "Evidencia esperada",
+      "listHint": "Uno por línea",
+      "tokens": "Tokens",
+      "usd": "USD",
+      "wallMinutes": "Minutos",
+      "deadlineHours": "Plazo (h)",
+      "submit": "Proponer",
+      "submitting": "Proponiendo…",
+      "proposed": "Propuesta creada. Está esperando tu aprobación en la bandeja de Equipos — todavía no se mandó nada.",
+      "facts": {
+        "has_credentials": "Este trabajo necesita credenciales",
+        "requires_local_paths": "Este trabajo necesita rutas de esta máquina",
+        "is_release_cut": "Es un corte de release",
+        "result_verifiable": "El resultado se puede verificar desde acá"
+      },
+      "refused": {
+        "invalid-request": "Falta algo en el formulario, o está mal formado.",
+        "repo-not-registered": "Ese repositorio no está registrado acá. Registralo primero, o la otra máquina no puede saber de qué repositorio se trata.",
+        "project-undeterminable": "Git no pudo identificar ese repositorio. Es un repo roto o ilegible, no un commit que falta.",
+        "base-undeterminable": "Git no pudo leer el commit actual de ese repositorio.",
+        "not-self-contained": "La descripción está incompleta. Hacen falta un objetivo, un resultado esperado, y al menos una herramienta y un límite.",
+        "credentials": "Un trabajo que necesita credenciales no se manda a otra máquina.",
+        "human-qa": "Esta tarjeta está esperando una respuesta tuya. Contestala primero.",
+        "local-paths": "Un trabajo que necesita rutas de esta máquina no puede correr en otra.",
+        "release-cut": "Un corte de release no se delega.",
+        "unverifiable-result": "Sin criterios de aceptación ni evidencia esperada no hay forma de saber si el resultado volvió bien.",
+        "unknown": "La delegación fue rechazada y no se informó el motivo."
+      }
     }
   },
   "pairingConfirm": {

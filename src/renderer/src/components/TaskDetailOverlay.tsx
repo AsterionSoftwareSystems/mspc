@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '@/store/store';
 import { TaskDetail, useLedgerTasks, refreshHiveTasks, type HiveTask } from './TasksKanban';
+import { OffloadDialog } from './OffloadDialog';
 
 /**
  * App-wide host for the task detail: whoever calls store.openTaskDetail(id) —
@@ -23,6 +24,13 @@ export function TaskDetailOverlay() {
   // parsed cards, so TaskDetail is never fed unparsed entries.
   const [tasks, setTasks] = useLedgerTasks(!!taskDetailId);
   const refresh = refreshHiveTasks;
+  const [offloading, setOffloading] = useState(false);
+  // t-798: whether the Teams layer is on at all. Asked once per open card, not per render.
+  const [teamsOn, setTeamsOn] = useState(false);
+  useEffect(() => {
+    if (!taskDetailId) { setOffloading(false); return; }
+    void window.cth.teamsSnapshot().then((s) => setTeamsOn(s?.enabled === true)).catch(() => setTeamsOn(false));
+  }, [taskDetailId]);
 
   if (!taskDetailId) return null;
   const task = tasks.find((t) => t.id === taskDetailId);
@@ -58,13 +66,22 @@ export function TaskDetailOverlay() {
   };
 
   return (
-    <TaskDetail
-      task={task}
-      all={tasks}
-      assigneeName={nameFor(task.assignee)}
-      onMove={(s) => void move(s)}
-      onAssign={assign}
-      onClose={closeTaskDetail}
-    />
+    <>
+      <TaskDetail
+        task={task}
+        all={tasks}
+        assigneeName={nameFor(task.assignee)}
+        onMove={(s) => void move(s)}
+        onAssign={assign}
+        // t-798: the action appears only once the Teams layer is actually on — the same
+        // "layer off ⇒ zero UI" contract TeamsSidebarSection keeps. A button whose only
+        // possible outcome is a refusal is worse than no button.
+        onOffload={teamsOn ? () => setOffloading(true) : undefined}
+        onClose={closeTaskDetail}
+      />
+      {offloading && (
+        <OffloadDialog cardId={task.id} cardTitle={task.title} onClose={() => setOffloading(false)} />
+      )}
+    </>
   );
 }
