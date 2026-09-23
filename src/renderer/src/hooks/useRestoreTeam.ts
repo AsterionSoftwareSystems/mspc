@@ -18,10 +18,22 @@ let note: string | null = null;
  *  "this is happening on its own" rather than looking like a click you don't
  *  remember making. */
 let autoRestoring = false;
-/** Latched the moment the automatic restore starts. Module-level, not per
- *  component: `useRestoreTeam` is mounted from both the floor strip and the
- *  fullscreen rail, and without this each of them would kick off its own. */
+/** Latched the moment the automatic restore FLOW starts (not the moment it succeeds), so no
+ *  second mount point can EVER start its own independent flow. Module-level, not per component:
+ *  `useRestoreTeam` is mounted from both the floor strip and the fullscreen rail. Never reset
+ *  after that — see `attempt()`'s retry, which recurses inside the SAME flow instead. */
 let autoStarted = false;
+/** t-758 root cause #2 (confirmed: research/munder-difflin/t758-root-cause-ryan.md §2):
+ *  `autoStarted` used to mean "never try again automatically", latched the instant the FIRST
+ *  attempt started — so one spawn that genuinely failed (not "already live"; a real refusal) left
+ *  that agent on the restorable list for the rest of the session, with no further automatic try,
+ *  only a manual click. `attempt()` now retries the SAME `restoreTeam()` call — no second launcher,
+ *  nothing typed into any dialog — while agents remain restorable, up to this many TOTAL attempts.
+ *  Bounded on purpose (Ryan's note: never retry forever, and a wedge Codex needs a human to clear
+ *  will keep failing the same way regardless — this does not attempt to tell that case apart, so a
+ *  human is still the last line, same as ever, just after a few tries instead of after only one). */
+const MAX_AUTO_RESTORE_ATTEMPTS = 3;
+let autoAttempts = 0;
 const listeners = new Set<() => void>();
 
 /** How long to wait after boot before restoring on our own.
@@ -233,6 +245,25 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
     if (autoStarted || !config?.onboardingComplete) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
+    // t-758 root cause #2: one restoreTeam() run, and — while agents remain restorable and the
+    // bound is not spent — another, after the same delay as the first. This is the ONE mount that
+    // won the race below (autoStarted stays true throughout, so no other mount ever starts its own
+    // parallel flow); the retry is entirely this closure recursing on itself, not a second latch.
+    const attempt = (): void => {
+      if (restoring) return;
+      if (!useStore.getState().restorableAgents.length) return;
+      autoRestoring = true;
+      emit();
+      void restoreTeam().finally(() => {
+        autoRestoring = false;
+        autoAttempts++;
+        if (useStore.getState().restorableAgents.length && autoAttempts < MAX_AUTO_RESTORE_ATTEMPTS) {
+          timer = setTimeout(() => { timer = null; attempt(); }, AUTO_RESTORE_DELAY_MS);
+        }
+        emit();
+      });
+    };
+
     const check = (): void => {
       if (autoStarted || restoring || timer) return;
       if (!useStore.getState().restorableAgents.length) return;
@@ -241,11 +272,9 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
         if (autoStarted || restoring) return;
         if (!useStore.getState().restorableAgents.length) return;
         // Latch BEFORE the await so the other mount point's timer, which may
-        // fire in this same tick, sees it.
+        // fire in this same tick, sees it. Never reset — see attempt() above.
         autoStarted = true;
-        autoRestoring = true;
-        emit();
-        void restoreTeam().finally(() => { autoRestoring = false; emit(); });
+        attempt();
       }, AUTO_RESTORE_DELAY_MS);
     };
 

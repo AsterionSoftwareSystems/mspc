@@ -6827,7 +6827,7 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
       log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
     } else {
       // t-653: it took the text, so the screen is a prompt again: drop the back-off and the mark.
-      if (agentId) { workerWake.noteDelivered(agentId); availability.clear(agentId, 'terminal'); }
+      if (agentId) { workerWake.noteDelivered(agentId); availability.clear(agentId, 'terminal'); resolveTerminalWedgeAsk(agentId); }
       log('deliver', { outcome: r.outcome, enters: r.enters });
     }
   }, (e: unknown) => {
@@ -6845,6 +6845,50 @@ function noteBlockedDelivery(agentId: string, reason: string | undefined): void 
   // cannot disagree about whether this agent is wedged (god's correction on t-653).
   if (isWedged(st, Date.now())) {
     availability.mark(agentId, 'terminal', reason ?? 'its terminal is not at a prompt', st.firstAt);
+    askAboutTerminalWedge(agentId, reason ?? 'its terminal is not at a prompt', st.firstAt);
+  }
+}
+
+/**
+ * t-758 root cause #3 (confirmed: research/munder-difflin/t758-root-cause-ryan.md §3):
+ * BlockedBackoff stops retrying and AvailabilityBook marks the agent NOT ACCEPTING once a wedge
+ * outlives TERMINAL_BLOCKED_MARK_MS, but neither ever told a human — the whole delivery chain has
+ * no ASK ME writer, so a wedged terminal was a dead end nobody heard about.
+ *
+ * One card per wedge EPISODE, keyed by the episode's own first-blocked timestamp (`st.firstAt`
+ * from `noteBlockedDelivery`): `addTask` is idempotent by id, so repeated blocks against the SAME
+ * ongoing episode never duplicate the card, while a LATER, separate wedge (a new `firstAt`, after
+ * this one resolved) gets its own new one rather than reopening the old, already-answered card.
+ * Never types into the menu it is reporting — it only ever writes what the app already refused
+ * to touch.
+ */
+function askAboutTerminalWedge(agentId: string, reason: string, firstAt: number): void {
+  const name = hive.registry().agents[agentId]?.name ?? agentId;
+  hive.addTask({
+    id: `ask-terminal-wedge-${agentId}-${firstAt}`,
+    title: `${name}'s terminal is stuck`,
+    description: `Delivery to ${name} (${agentId}) has been refused since ${new Date(firstAt).toISOString()}: ${reason}`,
+    status: 'blocked',
+    dependsOn: [],
+    priority: 2,
+    createdAt: new Date().toISOString(),
+    humanQA: [{
+      q: `**${name}'s terminal looks stuck, and the app has stopped trying to type into it.**\n\n`
+        + `- What it saw: \`${reason}\`\n`
+        + `- Open ${name}'s tab, resolve whatever is on screen (answer the prompt, close the dialog, or restart the agent).`,
+      askedAt: new Date().toISOString()
+    }]
+  });
+}
+
+/** The other half of askAboutTerminalWedge: once delivery succeeds again for this agent, resolve
+ *  any wedge card still open for it — "preserve queued work, clear/resolve it when delivery
+ *  readiness returns" (t-758). Idempotent: nothing open is a silent no-op. */
+function resolveTerminalWedgeAsk(agentId: string): void {
+  const ledger = hive.tasks() as { tasks?: HiveTask[] };
+  const prefix = `ask-terminal-wedge-${agentId}-`;
+  for (const t of Array.isArray(ledger?.tasks) ? ledger.tasks : []) {
+    if (t?.id?.startsWith(prefix) && t.status === 'blocked') hive.patchTask(t.id, { status: 'done' });
   }
 }
 

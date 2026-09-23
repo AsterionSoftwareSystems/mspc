@@ -202,6 +202,48 @@ export function seedReasoningEffort(config: string, effort: string): string {
   return `${preamble}${lead}${line}\n${rest}`;
 }
 
+/**
+ * t-758 root cause #1 (confirmed: research/munder-difflin/t758-root-cause-ryan.md §1):
+ * `installCodexHooks` regenerates each agent's `config.toml` FROM THE GLOBAL one on every spawn —
+ * seeding it fresh is right (that is how a global model/provider change reaches every worker), but
+ * doing so DISCARDS whatever the agent's own, agent-local config.toml had accumulated, including a
+ * project trust decision Codex itself writes there the moment a real session accepts one. Measured:
+ * a session that accepted `/stable/hive` as trusted lost that trust on the very next respawn, no
+ * AppImage-mount-path change required.
+ *
+ * Codex records a decision as a whole `[projects."<path>"]` TABLE (today just `trust_level`,
+ * possibly more keys later) — carried over as a block, never as one key this file happens to know
+ * about, so an unrelated per-project setting under the same header is never orphaned from its own
+ * trust_level.
+ *
+ * For each such table the OLD agent-local config has that the NEW (freshly-seeded-from-global)
+ * config does NOT already have a table for, append it unchanged. A project path the GLOBAL config
+ * now explicitly lists WINS over a stale local entry for that SAME path — this only ever ADDS a
+ * table for a path the new config is silent about, never replaces one it already has an opinion
+ * on, so an explicit global revocation is never silently overridden by an old local `trusted`.
+ */
+export function preserveProjectTrust(newConfig: string, previousAgentConfig: string): string {
+  const TABLE = /^\[projects\.[^\]\n]*\]\r?\n(?:(?!^\[)[^\n]*\r?\n?)*/gm;
+  const HEADER = /^\[projects\.([^\]]*)\]/;
+  const blocks = (s: string): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const m of s.match(TABLE) ?? []) {
+      const key = m.match(HEADER)?.[1] ?? m;
+      out.set(key, m);
+    }
+    return out;
+  };
+  const already = blocks(newConfig);
+  const previous = blocks(previousAgentConfig);
+  let out = newConfig;
+  for (const [path, block] of previous) {
+    if (already.has(path)) continue;
+    const lead = out.length && !out.endsWith('\n') ? '\n' : '';
+    out = `${out}${lead}\n${block}`;
+  }
+  return out;
+}
+
 export interface HiveTask {
   id: string;
   title: string;
@@ -3682,11 +3724,18 @@ export class HiveManager {
       // `codex app-server` → initialize → `hooks/list` reports the normalized
       // timeoutSec per event.
       const shim = this.shimPath();
+      const agentConfigPath = join(home, 'config.toml');
+      // t-758 root cause #1: read what this agent's OWN config.toml already has — a real Codex
+      // session may have written a project trust decision there — BEFORE it is overwritten below.
+      const previousAgentConfig = existsSync(agentConfigPath) ? readFileSync(agentConfigPath, 'utf8') : '';
       let config = existsSync(join(userHome, 'config.toml'))
         ? readFileSync(join(userHome, 'config.toml'), 'utf8') : '';
       // t-792 (C): before the hooks tables go on the end — a bare key after a table header
       // would belong to that table, not the top level.
       config = seedReasoningEffort(config, CODEX_REASONING_EFFORT);
+      // t-758 root cause #1: carry over any project trust the freshly-seeded config is silent
+      // about, so regenerating this file every spawn does not erase what Codex itself decided.
+      config = preserveProjectTrust(config, previousAgentConfig);
       if (shim) {
         const events = ['PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop',
           'SessionStart', 'UserPromptSubmit', 'PreCompact', 'PostCompact'];

@@ -1,0 +1,154 @@
+'use strict';
+
+/**
+ * t-758 root cause #3 (confirmed: research/munder-difflin/t758-root-cause-ryan.md §3, reproduced
+ * by Ryan's own blocked.cjs probe before this fix): `noteBlockedDelivery`'s whole dependency chain
+ * (BlockedBackoff + AvailabilityBook) marks a sustained terminal wedge NOT ACCEPTING and stops
+ * retrying, but nothing in that chain ever creates an ASK ME item — a wedged terminal was a dead
+ * end nobody heard about.
+ *
+ * "removal-red conductual": drives the REAL `noteBlockedDelivery` / `askAboutTerminalWedge` /
+ * `resolveTerminalWedgeAsk`, extracted from the real source by AST (Ryan's technique in
+ * blocked.cjs, extended here to the two new functions), against a real `BlockedBackoff` and
+ * `AvailabilityBook` — no stub of the decision logic itself, only of `hive` (the disk-backed task
+ * ledger writer, which has its own tests elsewhere).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const loadTs = require('./load-ts.cjs');
+
+const root = path.join(__dirname, '..');
+const INDEX_FILE = path.join(root, 'src/main/index.ts');
+const { BlockedBackoff, isWedged } = loadTs('src/shared/deliveryBackoff.ts');
+const { AvailabilityBook, resolveAvailability, availabilityFields } = loadTs('src/main/availability.ts');
+
+/** A minimal in-memory stand-in for HiveManager's task ledger — just enough of addTask/patchTask/
+ *  tasks/registry's real (idempotent-by-id, merge-not-replace) contract to prove the CALLS this
+ *  fix makes are correct, not to re-test hive.ts's own disk-write logic (covered elsewhere). */
+function fakeHive() {
+  const store = new Map();
+  return {
+    registry: () => ({ agents: { fixture: { name: 'Fixture' } } }),
+    addTask: (t) => { if (store.has(t.id)) return false; store.set(t.id, t); return true; },
+    patchTask: (id, patch) => { if (!store.has(id)) return false; store.set(id, { ...store.get(id), ...patch }); return true; },
+    tasks: () => ({ tasks: [...store.values()] }),
+    _store: store
+  };
+}
+
+/** The real noteBlockedDelivery + askAboutTerminalWedge + resolveTerminalWedgeAsk, extracted
+ *  together (noteBlockedDelivery calls the other two by name, so they must be defined in the same
+ *  scope) from the real AST — same technique as Ryan's blocked.cjs, extended to three functions.
+ *  `mutate` lets the control below delete the fix's own call and prove the test catches it. */
+function loadFns(mutate) {
+  const src = fs.readFileSync(INDEX_FILE, 'utf8');
+  const sourceFile = ts.createSourceFile('index.ts', src, ts.ScriptTarget.Latest, true);
+  const names = ['noteBlockedDelivery', 'askAboutTerminalWedge', 'resolveTerminalWedgeAsk'];
+  const found = {};
+  for (const stmt of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(stmt) && stmt.name && names.includes(stmt.name.text)) found[stmt.name.text] = stmt;
+  }
+  for (const n of names) assert.ok(found[n], `${n} not found by AST — has it moved or been renamed?`);
+  let text = names.map((n) => found[n].getText(sourceFile)).join('\n');
+  if (mutate) text = mutate(text);
+  const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  // `Date` is deliberately NOT a parameter here: askAboutTerminalWedge/resolveTerminalWedgeAsk
+  // construct `new Date(...)`, and a plain {now: () => now} stand-in (fine for Date.now()) is not
+  // a constructor. Leaving `Date` unbound resolves it through the real global, and the tests below
+  // control time by patching Date.now itself for the duration of each call.
+  return new Function('workerWake', 'availability', 'isWedged', 'hive',
+    `${js};return { noteBlockedDelivery, askAboutTerminalWedge, resolveTerminalWedgeAsk };`);
+}
+
+const realDateNow = Date.now;
+function world() {
+  let now = 0;
+  Date.now = () => now;
+  const backoff = new BlockedBackoff();
+  const availability = new AvailabilityBook();
+  const hive = fakeHive();
+  // The extracted noteBlockedDelivery calls `workerWake.noteBlocked`, not a bare `backoff` — match
+  // that exact call shape (Ryan's own probe did the same).
+  const fns = loadFns()({ noteBlocked: (id) => backoff.blocked(id, now) }, availability, isWedged, hive);
+  return { backoff, availability, hive, tick: (ms) => { now = ms; }, ...fns };
+}
+test.after(() => { Date.now = realDateNow; });
+
+test('t758 #3: six refused blocks (t-653\'s own wedge threshold) create ONE ASK ME card naming the agent', () => {
+  const w = world();
+  w.noteBlockedDelivery('fixture', 'interactive menu');
+  for (const ms of [30000, 120000, 240000, 480000, 960000]) { w.tick(ms); w.noteBlockedDelivery('fixture', 'interactive menu'); }
+  const status = availabilityFields(resolveAvailability(w.availability.marksFor('fixture'), false));
+  assert.equal(status.accepting, false, 'sanity: the pre-existing t-653 behaviour is unchanged');
+  const cards = w.hive.tasks().tasks;
+  assert.equal(cards.length, 1, 'exactly one card for this episode');
+  assert.equal(cards[0].status, 'blocked');
+  assert.match(cards[0].humanQA[0].q, /Fixture/, 'the ask names the agent by its registry label');
+  assert.match(cards[0].humanQA[0].q, /interactive menu/, 'the ask carries the actual reason the app saw');
+});
+
+test('t758 #3: the SAME ongoing episode never duplicates its card (addTask is idempotent by id)', () => {
+  const w = world();
+  for (let i = 0; i < 10; i++) { w.tick(i * 30000); w.noteBlockedDelivery('fixture', 'interactive menu'); }
+  assert.equal(w.hive.tasks().tasks.length, 1, 'ten blocks, one card');
+});
+
+test('t758 #3: delivery succeeding again resolves the card ("preserve queued work, clear it when readiness returns")', () => {
+  const w = world();
+  for (const ms of [0, 30000, 120000, 240000, 480000, 960000]) { w.tick(ms); w.noteBlockedDelivery('fixture', 'interactive menu'); }
+  assert.equal(w.hive.tasks().tasks[0].status, 'blocked');
+  w.resolveTerminalWedgeAsk('fixture');
+  assert.equal(w.hive.tasks().tasks[0].status, 'done', 'the card is resolved once delivery is healthy again');
+});
+
+test('t758 #3: a LATER, separate wedge (after the first resolved) gets its OWN new card, not the old one reopened', () => {
+  const w = world();
+  const blocksAt = (base) => { for (const d of [0, 30000, 120000, 240000, 480000, 960000]) { w.tick(base + d); w.noteBlockedDelivery('fixture', 'interactive menu'); } };
+  blocksAt(0);
+  const firstId = w.hive.tasks().tasks[0].id;
+  // The real success path clears BOTH the backoff (workerWake.noteDelivered) and the ASK ME card
+  // (resolveTerminalWedgeAsk, this fix) — a healthy delivery in between is what makes this a
+  // genuinely SEPARATE later episode, not a continuation of the same one.
+  w.backoff.clear('fixture');
+  w.resolveTerminalWedgeAsk('fixture');
+  blocksAt(10_000_000);
+  const cards = w.hive.tasks().tasks;
+  assert.equal(cards.length, 2, 'two episodes, two cards');
+  assert.notEqual(cards[1].id, firstId, 'the new episode is a NEW card id');
+  assert.equal(cards[0].status, 'done', 'the old, resolved episode stays resolved — never reopened');
+  assert.equal(cards[1].status, 'blocked');
+});
+
+test('t758 #3: a transient block that never reaches the wedge threshold creates no card at all', () => {
+  const w = world();
+  w.noteBlockedDelivery('fixture', 'interactive menu');
+  assert.equal(w.hive.tasks().tasks.length, 0, 'isWedged is false before t-653\'s own threshold; no ask yet');
+});
+
+test('t758 #3 control: removing the fix\'s own askAboutTerminalWedge call reopens the defect (removal-red)', () => {
+  const anchor = "askAboutTerminalWedge(agentId, reason ?? 'its terminal is not at a prompt', st.firstAt);";
+  const mutate = (text) => {
+    assert.equal(text.split(anchor).length - 1, 1, 'mutation anchor must match exactly once');
+    return text.replace(anchor, '');
+  };
+  let now = 0;
+  Date.now = () => now;
+  const backoff = new BlockedBackoff();
+  const availability = new AvailabilityBook();
+  const hive = fakeHive();
+  const fn = loadFns(mutate)({ noteBlocked: (id) => backoff.blocked(id, now) }, availability, isWedged, hive);
+  for (const ms of [0, 30000, 120000, 240000, 480000, 960000]) { now = ms; fn.noteBlockedDelivery('fixture', 'interactive menu'); }
+  Date.now = realDateNow;
+  const status = availabilityFields(resolveAvailability(availability.marksFor('fixture'), false));
+  assert.equal(status.accepting, false, 'the pre-existing t-653 marking must still fire (this control isolates ONLY the ask)');
+  assert.throws(
+    () => assert.equal(hive.tasks().tasks.length, 1, 'exactly one card for this episode'),
+    (e) => e instanceof assert.AssertionError,
+    'with the fix removed, no card is ever written and the check must fail with its own message'
+  );
+  assert.equal(hive.tasks().tasks.length, 0, 'and it is really the pre-fix bug: no ASK ME writer runs at all');
+});
