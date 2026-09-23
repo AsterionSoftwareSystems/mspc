@@ -90,6 +90,7 @@ export interface TeamPeerView {
   pairedAt?: number;
   last_seen?: number;
   orchestrationConsent: boolean;
+  codeTransferConsent: boolean;
   orchestratorConfirmed: boolean;
   shareCapabilities: boolean;
   shareResources: boolean;
@@ -133,6 +134,7 @@ export interface TeamOffloadDecision { proposal_id: string; revision: number; di
 export interface TeamPeerControls {
   team_id: string;
   orchestrationConsent: boolean;
+  codeTransferConsent: boolean;
   shareCapabilities: boolean;
   shareResources: boolean;
 }

@@ -8,7 +8,7 @@ export const MAX_STRING_BYTES = 16 * 1024;
 
 export const ENVELOPE_TYPES = [
   'task_request', 'task_response', 'finding', 'audit_request', 'audit_result',
-  'dependency_notice', 'code_change_notice', 'artifact_offer', 'artifact_request',
+  'dependency_notice', 'code_change_notice', 'artifact_offer', 'artifact_request', 'artifact_chunk',
   'autoreturn', 'status', 'heartbeat', 'cancellation', 'ack', 'bounce'
 ] as const;
 export type EnvelopeType = typeof ENVELOPE_TYPES[number];
@@ -32,6 +32,7 @@ const PAYLOAD_KEYS: Record<EnvelopeType, readonly string[]> = {
   code_change_notice: ['summary', 'project_id', 'base_commit', 'candidate_commit'],
   artifact_offer: ['transfer_id', 'content_type', 'project_id', 'digest', 'size', 'ttl_ms', 'files'],
   artifact_request: ['transfer_id'],
+  artifact_chunk: ['transfer_id', 'index', 'offset', 'data', 'sha256'],
   autoreturn: ['finding_id', 'summary', 'generation', 'evidence_refs'],
   status: ['snapshot_seq', 'measured_at', 'inventory', 'resources', 'projects'],
   heartbeat: ['status'],
@@ -148,6 +149,8 @@ function validPayload(type: EnvelopeType, payload: Record<string, unknown>): boo
     case 'code_change_notice': return text(payload.summary) && text(payload.project_id) && text(payload.base_commit) && text(payload.candidate_commit);
     case 'artifact_offer': return uuid(payload.transfer_id) && text(payload.content_type) && text(payload.project_id) && text(payload.digest) && count(payload.size) && count(payload.ttl_ms) && textList(payload.files);
     case 'artifact_request': return uuid(payload.transfer_id);
+    case 'artifact_chunk': return uuid(payload.transfer_id) && count(payload.index) && count(payload.offset)
+      && text(payload.data) && typeof payload.sha256 === 'string' && SHA256.test(payload.sha256);
     case 'autoreturn': return uuid(payload.finding_id) && text(payload.summary) && count(payload.generation) && textList(payload.evidence_refs);
     case 'status': return count(payload.snapshot_seq) && count(payload.measured_at) && !!record(payload.inventory) && Array.isArray(payload.projects);
     case 'heartbeat': return text(payload.status);

@@ -36,6 +36,7 @@ test('t704: start and stop push their completed Teams snapshots', () => {
   const self = { team_id: 'self', fingerprint: 'fp', codename: 'Self', host_name: 'fixture' };
   const context = vm.createContext({
     TEAM_DEFAULT_PORT: 53318,
+    STATUS_FEATURE: 'agent-capabilities-v1',
     TeamLink: class {
       ensureSelf() { return self; }
       // t-772 R2: startTeamLink now refuses to build any transport until the identity it is about
@@ -68,7 +69,7 @@ test('t704: start and stop push their completed Teams snapshots', () => {
   });
 
   vm.runInContext(transpile(
-    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null, teamStatus=null, teamDelivery=null, teamWorkflows=null, teamPipeline=null; let currentTeamPort=53318, teamLinkGeneration=0;\n'
+    'let teamLink=null, teamPairing=null, teamDiscovery=null, teamPairingServer=null, teamLinkAbort=null, teamStatus=null, teamStatusTimer=null, teamDelivery=null, teamWorkflows=null, teamPipeline=null; let currentTeamPort=53318, teamLinkGeneration=0;\n'
     // t-772: the layer grew these, and startTeamLink/stopTeamLink/teamsSnapshot all touch them.
     + 'let teamOffload=null, teamConvergence=null, teamTransfers=null, teamQuarantine=null;\n'
     + 'let teamsStopFailure=null, teamsStartFailure=null;\n'

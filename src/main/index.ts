@@ -30,7 +30,7 @@ import {
 import { readFile, readdir } from 'node:fs/promises';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
-import { homedir, hostname } from 'node:os';
+import { freemem, homedir, hostname, totalmem } from 'node:os';
 import { request as httpsRequest } from 'node:https';
 import { PtyManager, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, isSafeCommandName, claudeNpmPackageOf } from './shellEnv';
@@ -55,13 +55,14 @@ import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate
 import { resolveProjectByRootCommit } from './teamlink/projectId';
 import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 import type { TeamRecord } from './teamlink/store';
-import { TeamStatusStore } from './teamlink/status';
+import { buildLocalStatusPayload, STATUS_FEATURE, STATUS_PUBLISH_MS, statusForPeer, TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
 import { TeamInboundPipeline } from './teamlink/pipeline';
 import { TeamWorkflowStore } from './teamlink/workflow';
 import { TeamOffloadStore, drainOffloadPeer, proposalDigest } from './teamlink/offload';
 import { TeamConvergenceStore, joinConvergence, locallyImportedArtifacts, type ConvergenceResponse } from './teamlink/convergence';
 import { ArtifactTransferStore } from './teamlink/transfer';
+import { makeStatusEnvelope, transferChunkFromEnvelope, transferOfferFromEnvelope } from './teamlink/statusTransferWire';
 import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
 import { baseFactsFor, realGit } from './teamlink/baseVerify';
@@ -4949,6 +4950,7 @@ let remoteResponseTimer: ReturnType<typeof setInterval> | null = null;
 let currentTeamPort = TEAM_DEFAULT_PORT;
 let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
+let teamStatusTimer: ReturnType<typeof setInterval> | null = null;
 
 /** t-772: the last teardown's report, kept for the snapshot so the operator who flipped the
  *  switch can be told that something under it refused to stop. Cleared by a clean stop. */
@@ -4978,6 +4980,9 @@ function stopTeamLink(): TeardownOutcome {
   const pairingServer = teamPairingServer; teamPairingServer = null;
   const delivery = teamDelivery; teamDelivery = null;
   const desk = teamReviewDesk; teamReviewDesk = null;
+  // t-799's status beat, detached on the same rule: a timer left armed after the layer is gone
+  // keeps writing status for a generation that no longer exists.
+  const statusTimer = teamStatusTimer; teamStatusTimer = null;
   teamWorkflows = null;
   teamOffload = null;
   teamConvergence = null;
@@ -4989,6 +4994,7 @@ function stopTeamLink(): TeardownOutcome {
 
   const outcome = teamTeardown.run([
     { name: 'in-flight requests', run: () => abort?.abort() },
+    { name: 'status beat', run: () => { if (statusTimer) clearInterval(statusTimer); } },
     { name: 'discovery', run: () => discovery?.stop() },
     { name: 'pairing server', run: () => pairingServer?.close() },
     { name: 'routing extension', run: () => registerTeamRoutingExtension(hive, false, () => false) },
@@ -5037,6 +5043,7 @@ function teamsSnapshot(): TeamsSnapshot {
       team_id: p.team_id, team_name: p.team_name, codename: p.codename, host_name: p.host_name,
       os: p.os, fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen,
       orchestrationConsent: Boolean(p.orchestrationConsent),
+      codeTransferConsent: Boolean(p.codeTransferConsent),
       orchestratorConfirmed: link.peerHasValidRoleConfirmation(p.team_id),
       shareCapabilities: Boolean(p.shareCapabilities), shareResources: Boolean(p.shareResources),
       status: teamStatus?.view(p.team_id)
@@ -5156,6 +5163,30 @@ function payOwedCards(): void {
   }
 }
 
+/** C5 publishes only the allowlisted, percentage/opaque-slot snapshot. Provider account ids stay
+ * local as the hash input; quota remains honestly unavailable until a real provider meter exists. */
+function buildCurrentTeamStatus(snapshotSeq: number) {
+  const label = (value: string, fallback: string) => /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/.test(value) ? value : fallback;
+  const tag = (value: string) => /^[a-z0-9][a-z0-9._-]{0,63}$/.test(value);
+  const agents = Object.values(hive.registry().agents).filter((agent) => !agent.archived).map((agent, index) => {
+    const provider = label(agent.provider ?? 'claude', 'unknown');
+    const accepting = availabilityFields(resolveAvailability(availability.marksFor(agent.id), !!agent.onHold)).accepting
+      && !agent.disconnected && agent.status !== 'gone';
+    return { accountKey: `${provider}:${agent.account ?? 'default'}`,
+      agent_label: label(agent.name, `Agent ${index + 1}`), skills: (agent.capabilities ?? []).filter(tag),
+      provider, plan_tier: 'Unavailable', accepting, quota: { kind: 'unavailable' as const } };
+  });
+  const resources: { ram_free_pct?: number; disk_free_pct?: number } = {};
+  const ram = totalmem();
+  if (ram > 0) resources.ram_free_pct = Math.max(0, Math.min(100, Math.round(freemem() * 10_000 / ram) / 100));
+  const root = hive.root();
+  if (root) try {
+    const disk = statfsSync(root), blocks = Number(disk.blocks), available = Number(disk.bavail);
+    if (blocks > 0) resources.disk_free_pct = Math.max(0, Math.min(100, Math.round(available * 10_000 / blocks) / 100));
+  } catch { /* an unavailable disk sample is omitted, never invented */ }
+  return buildLocalStatusPayload(snapshotSeq, Date.now(), agents, [], resources);
+}
+
 function startTeamLink(teams: TeamsConfig | undefined): void {
   // Config writes rebuild the transport, but must not erase an operator's in-flight pairing.
   // Carry only process-local ceremony state when Teams remains enabled; completed trust is
@@ -5174,7 +5205,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     userDataDir: () => app.getPath('userData'),
     hostName: hostname(),
     mspcVersion: app.getVersion(),
-    capabilities: []
+    capabilities: [STATUS_FEATURE]
   });
   // t-772 R2/H2 (Ryan): the identity reaches the LAN through discovery's announce and the pairing
   // handshake, and those closures hold whatever they were given for the life of the layer. A
@@ -5201,6 +5232,11 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   const self = identity.record; // durable by construction: durableSelf() refused above otherwise
   const envelopeFeatures = new Set(['envelope-v1']);
   teamEnvelopeFeatures = envelopeFeatures; // t-797: the response leg signs with the same set
+  // t-799 announces one MORE feature on the gateway than the envelope set signs with, on purpose:
+  // STATUS_FEATURE says "this peer can serve status", which is a capability, not something the
+  // response leg signs. Keeping the two sets separate is what lets t-797's signing set stay exact.
+  const gatewayFeatures = new Set(['envelope-v1', STATUS_FEATURE]);
+  let publishStatus: (() => Promise<void>) | null = null;
   if (statusRoot) {
     const delivery = new TeamDeliveryStore(statusRoot);
     delivery.setStopped(false);
@@ -5267,8 +5303,33 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           remote_task_out: cfg?.remoteTaskOut === true, budget_available: reservation?.status === 'reserved' }; },
         send: async (envelope, livePeer) => { const address = livePeer.addresses[0];
           const reply = await requestEnvelope(address.host, address.port, envelope, livePeer.pubkey, abort.signal);
-          return reply.kind === 'ack' ? { kind: 'acked' } : { kind: 'bounced', reason: reply.reason }; }
+          return reply.kind === 'ack' ? { kind: 'acked' }
+            : reply.kind === 'bounce' ? { kind: 'bounced', reason: reply.reason }
+              : { kind: 'no-ack', error: 'unexpected artifact request reply' }; }
       });
+    };
+    let statusPublishing = false;
+    publishStatus = async () => {
+      if (statusPublishing || !layerIsCurrent()) return;
+      const cfg = readConfig().teams;
+      if (cfg?.peerComm !== true || cfg.emergencyStop === true) return;
+      statusPublishing = true;
+      try {
+        const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
+        for (const peer of Object.values(link.listPeers())) {
+          if (!layerIsCurrent()) return;
+          const address = peer.addresses[0];
+          if (!address) continue;
+          const seq = delivery.nextSequence(), local = buildCurrentTeamStatus(seq);
+          if (!local) continue;
+          const payload = statusForPeer(local, link.peerSharing(peer.team_id), new Set(peer.capabilities));
+          if (!payload) continue;
+          const envelope = makeStatusEnvelope({ originTeam: self.team_id, destinationTeam: peer.team_id,
+            seq, privateKeyPem, payload });
+          try { await requestEnvelope(address.host, address.port, envelope, peer.pubkey, abort.signal); }
+          catch { /* status is a periodic hint; the next fresh snapshot retries naturally */ }
+        }
+      } finally { statusPublishing = false; }
     };
     registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true && teams.emergencyStop !== true,
       createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
@@ -5375,10 +5436,49 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       return ownDisclosureIfLocallyConfirmed(pending, fingerprint, () => signOwnConfirm(disclosable.record, teamPort));
     },
     envelopeKeys: () => new Map(Object.values(link.listPeers()).map((peer) => [peer.team_id, peer.pubkey])),
-    envelopeFeatures,
+    envelopeFeatures: gatewayFeatures,
     signEnvelopeReply: (canonical) => signCanonical(loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, canonical),
     onEnvelope: (envelope) => {
       if (!layerIsCurrent() || !teamPipeline || !teamWorkflows) return { kind: 'bounce', message_id: envelope.message_id, reason: 'teams disabled' };
+      const peer = link.listPeers()[envelope.origin_team], cfg = readConfig().teams;
+      if (!peer || cfg?.peerComm !== true || envelope.destination_team !== self.team_id) {
+        return { kind: 'bounce', message_id: envelope.message_id, reason: 'peer communication is not authorized' };
+      }
+      if (envelope.type === 'status') {
+        if (!teamStatus || !teamStatus.accept(envelope.origin_team, envelope.payload)) {
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'invalid or stale status snapshot' };
+        }
+        broadcastTeamsChanged();
+        return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
+      }
+      const transferGates = { artifactTransfer: cfg.artifactTransfer === true, codeTransfer: cfg.codeTransfer === true,
+        codeConsent: peer.codeTransferConsent === true, emergencyStop: cfg.emergencyStop === true };
+      if (envelope.type === 'artifact_offer') {
+        const offer = transferOfferFromEnvelope(envelope);
+        if (!teamTransfers || !offer) return { kind: 'bounce', message_id: envelope.message_id, reason: 'invalid artifact offer' };
+        const offered = teamTransfers.offer(offer, transferGates);
+        if (!offered.accepted) return { kind: 'bounce', message_id: envelope.message_id, reason: offered.reason ?? 'artifact offer refused' };
+        const existing = teamTransfers.view(offer.transfer_id);
+        if (existing?.status === 'complete') return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
+        if (existing?.status === 'requested') {
+          return { kind: 'artifact_request', message_id: envelope.message_id, transfer_id: offer.transfer_id };
+        }
+        const requested = teamTransfers.request(offer.transfer_id, transferGates);
+        return requested.accepted
+          ? { kind: 'artifact_request', message_id: envelope.message_id, transfer_id: offer.transfer_id }
+          : { kind: 'bounce', message_id: envelope.message_id, reason: requested.reason ?? 'artifact request refused' };
+      }
+      if (envelope.type === 'artifact_chunk') {
+        const chunk = transferChunkFromEnvelope(envelope), transfer = chunk && teamTransfers?.view(chunk.transfer_id);
+        if (!chunk || !transfer || transfer.offer.origin !== envelope.origin_team || transfer.offer.destination !== self.team_id
+          || transfer.offer.correlation_id !== envelope.correlation_id || transfer.offer.project !== envelope.project) {
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'artifact chunk identity mismatch' };
+        }
+        const received = teamTransfers!.receiveChunk(chunk, transferGates);
+        return received.accepted
+          ? { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq }
+          : { kind: 'bounce', message_id: envelope.message_id, reason: received.reason ?? 'artifact chunk refused' };
+      }
       const result = receiveTaskEnvelope(teamPipeline, teamWorkflows, envelope);
       if (envelope.type === 'task_response' && envelope.payload.convergence && result.settlement?.ok) {
         const proposal = teamOffload?.snapshot(envelope.correlation_id), wire = envelope.payload.convergence as { base_oid: string; artifacts: ConvergenceResponse['artifacts'] };
@@ -5514,6 +5614,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       return confirmation;
     }
   });
+  if (publishStatus) {
+    teamStatusTimer = setInterval(() => { void publishStatus?.(); }, STATUS_PUBLISH_MS);
+    void publishStatus();
+  }
   // Do not make an already-open window wait for the first candidate or pairing
   // event before it learns that the layer is enabled.
   broadcastTeamsChanged();
@@ -5574,6 +5678,10 @@ ipcMain.handle('teams:setPeerSharing', (_evt, arg: unknown) => {
 // not found" for a store that had just changed. The decision itself lives in controls.ts, where
 // a test can drive it without an app; this stays the channel binding it always was.
 ipcMain.handle('teams:setPeerControls', (_evt, arg: unknown) => {
+  // t-772 + t-799: the decision (including t-799's codeTransferConsent) lives in controls.ts and
+  // reaches teams.json as ONE write behind ONE verdict. The three-call form this replaces could
+  // apply some switches, fail on the next, and still answer with a single "trusted peer not
+  // found" — the operator's screen and their disk disagreeing, which is the bug t-772 closed.
   const result = peerControlsRequest(teamLink, arg);
   // Broadcast on failure too: the panel's switches are drawn from this snapshot, so after a
   // refusal they must be re-drawn from what teams.json actually says, not left where the click

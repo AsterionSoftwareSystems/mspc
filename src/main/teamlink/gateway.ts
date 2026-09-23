@@ -104,7 +104,8 @@ export interface PairingServerDeps {
 }
 
 export type EnvelopeReply = ({ kind: 'ack'; message_id: string; seq: number }
-  | { kind: 'bounce'; message_id: string; reason: string }) & { sig?: string };
+  | { kind: 'bounce'; message_id: string; reason: string }
+  | { kind: 'artifact_request'; message_id: string; transfer_id: string }) & { sig?: string };
 
 export interface RoleRequestRecord {
   kind: 'role_request'; requester_team_id: string; approver_team_id: string;
@@ -297,9 +298,11 @@ export function envelopeReplyCanonical(reply: Omit<EnvelopeReply, 'sig'>): strin
 export function verifyEnvelopeReply(reply: unknown, envelope: TeamEnvelope, peerPublicKey: string): reply is EnvelopeReply {
   if (!reply || typeof reply !== 'object') return false;
   const value = reply as Partial<EnvelopeReply>;
-  if (value.message_id !== envelope.message_id || (value.kind !== 'ack' && value.kind !== 'bounce')
+  if (value.message_id !== envelope.message_id || (value.kind !== 'ack' && value.kind !== 'bounce' && value.kind !== 'artifact_request')
     || (value.kind === 'ack' && value.seq !== envelope.seq)
-    || (value.kind === 'bounce' && typeof value.reason !== 'string')) return false;
+    || (value.kind === 'bounce' && typeof value.reason !== 'string')
+    || (value.kind === 'artifact_request' && (envelope.type !== 'artifact_offer' || typeof value.transfer_id !== 'string'
+      || value.transfer_id !== envelope.payload.transfer_id))) return false;
   const { sig, ...unsigned } = value as EnvelopeReply;
   return typeof sig === 'string' && verifyCanonical(peerPublicKey, envelopeReplyCanonical(unsigned), sig);
 }

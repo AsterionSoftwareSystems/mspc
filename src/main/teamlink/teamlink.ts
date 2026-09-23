@@ -26,11 +26,15 @@ export type PeerWriteResult = { ok: true } | { ok: false; reason: PeerWriteFailu
  *  new one when it persisted, the STORED one when it did not. */
 export type SelfPatchResult = { ok: true; record: TeamRecord } | { ok: false; reason: PeerWriteFailure; record: TeamRecord };
 
-/** The three operator-owned per-peer switches, always written together (see setPeerControls). */
+/** The four operator-owned per-peer switches, always written together (see setPeerControls).
+ *  t-799 added `codeTransferConsent` (D9 code bytes are separate authority). It joins the same
+ *  single write rather than getting a second one: the panel changes these in ONE gesture, and
+ *  two writes behind one verdict is exactly the fail-open t-772 closed. */
 export interface PeerControls {
   shareCapabilities: boolean;
   shareResources: boolean;
   orchestrationConsent: boolean;
+  codeTransferConsent: boolean;
 }
 
 /** `v` in the announce/pairing schema (D4/D6) — bumps only on a breaking wire change. */
@@ -162,7 +166,19 @@ export class TeamLink {
     return this.mutatePeer(teamId, (peer) => ({ ...peer,
       shareCapabilities: controls.shareCapabilities,
       shareResources: controls.shareResources,
-      orchestrationConsent: controls.orchestrationConsent }));
+      orchestrationConsent: controls.orchestrationConsent,
+      codeTransferConsent: controls.codeTransferConsent }));
+  }
+
+  /** D9 code bytes are separate authority: pairing or orchestration consent cannot imply it. */
+  setPeerCodeTransferConsent(teamId: string, consent: boolean): boolean {
+    const root = this.deps.hiveRoot();
+    if (!root) return false;
+    const store = readTeamsStore(root), peer = store?.peers[teamId];
+    if (!store || !peer) return false;
+    peer.codeTransferConsent = consent;
+    this.persist(root, store);
+    return true;
   }
 
   /** C8 role ritual: promotion requires an existing trusted peer, that peer's explicit

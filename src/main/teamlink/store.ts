@@ -51,6 +51,8 @@ export interface TeamRecord {
    *  no task_request exists before Phase 4), but the field lives in the record now so a later
    *  phase never needs a peer-record migration for it. */
   orchestrationConsent?: boolean;
+  /** D9: independent local consent for code-class (patch/bundle/repro) bytes. */
+  codeTransferConsent?: boolean;
   /** C5: operator-owned disclosure gates. Pairing and role never imply either permission;
    *  absence is deliberately equivalent to false for stores written before C5. */
   shareCapabilities?: boolean;

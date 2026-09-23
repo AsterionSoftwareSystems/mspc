@@ -3299,6 +3299,7 @@
     "staticPeersRemove": "Quitar",
     "peerControlsTitle": "Permisos por equipo",
     "orchestrationConsentLabel": "Permitir que este equipo coordine trabajo",
+    "codeTransferConsentLabel": "Permitir transferencias de código desde este equipo",
     "shareCapabilitiesLabel": "Compartir capacidades y porcentajes de cuota",
     "shareResourcesLabel": "Compartir porcentajes de recursos",
     "roleConfirm": "¿Confirmar el rol de orquestador con este equipo que dio consentimiento?",

@@ -169,10 +169,11 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
             {(snapshot.peers ?? []).map((peer) => {
               // t-772: the reply was discarded, so a refused write (or a thrown handler, which
               // left `busy` stuck forever with no try) looked exactly like a granted permission.
-              const save = async (patch: Partial<{ orchestrationConsent: boolean; shareCapabilities: boolean; shareResources: boolean }>) => {
+              const save = async (patch: Partial<{ orchestrationConsent: boolean; codeTransferConsent: boolean; shareCapabilities: boolean; shareResources: boolean }>) => {
                 setBusy(true);
                 const outcome = await applyTeamsAction(() => window.cth.teamsSetPeerControls({ team_id: peer.team_id,
                   orchestrationConsent: patch.orchestrationConsent ?? peer.orchestrationConsent,
+                  codeTransferConsent: patch.codeTransferConsent ?? peer.codeTransferConsent,
                   shareCapabilities: patch.shareCapabilities ?? peer.shareCapabilities,
                   shareResources: patch.shareResources ?? peer.shareResources }), t('teams.changeFailed'));
                 // t-772 R1/M5 (Ryan): the refresh below is a SECOND call that can fail on its own.
@@ -192,6 +193,9 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
               return <div key={peer.team_id} style={{ padding: '6px 0' }}>
                 <div style={label}>{peer.team_name ?? peer.codename ?? peer.team_id}</div>
                 <label style={toggleRow}><input type="checkbox" data-peer-control="orchestrationConsent" disabled={busy} checked={peer.orchestrationConsent} onChange={(e) => void save({ orchestrationConsent: e.target.checked })} /><span>{t('teams.orchestrationConsentLabel')}</span></label>
+                {/* t-799's switch, carrying t-772's `data-peer-control` hook like its siblings: the
+                    tests that prove a refused write is REPORTED find each switch by that attribute. */}
+                <label style={toggleRow}><input type="checkbox" data-peer-control="codeTransferConsent" disabled={busy} checked={peer.codeTransferConsent} onChange={(e) => void save({ codeTransferConsent: e.target.checked })} /><span>{t('teams.codeTransferConsentLabel')}</span></label>
                 <label style={toggleRow}><input type="checkbox" data-peer-control="shareCapabilities" disabled={busy} checked={peer.shareCapabilities} onChange={(e) => void save({ shareCapabilities: e.target.checked })} /><span>{t('teams.shareCapabilitiesLabel')}</span></label>
                 <label style={toggleRow}><input type="checkbox" data-peer-control="shareResources" disabled={busy} checked={peer.shareResources} onChange={(e) => void save({ shareResources: e.target.checked })} /><span>{t('teams.shareResourcesLabel')}</span></label>
               </div>;

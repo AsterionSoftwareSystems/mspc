@@ -34,20 +34,23 @@ export function peerWriteErrorMessage(reason: PeerWriteFailure): string {
 
 const verdict = (r: PeerWriteResult): IpcResult => (r.ok ? { ok: true } : { ok: false, error: peerWriteErrorMessage(r.reason) });
 
-/** C5/C8's shape check, unchanged: three real booleans and a team_id, or nothing happens. A
- *  missing switch is NOT read as `false` — that would let a partial payload revoke a permission
- *  the operator never touched. */
+/** C5/C8's shape check, now FOUR real booleans and a team_id (t-799 added codeTransferConsent),
+ *  or nothing happens. A missing switch is NOT read as `false` — that would let a partial payload
+ *  revoke a permission the operator never touched, and code-transfer consent is the last one that
+ *  should be revocable by omission. */
 export function peerControlsRequest(link: PeerControlWriter | null, arg: unknown): IpcResult {
   if (!link || !arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
-  const value = arg as { team_id?: unknown; orchestrationConsent?: unknown; shareCapabilities?: unknown; shareResources?: unknown };
+  const value = arg as { team_id?: unknown; orchestrationConsent?: unknown; codeTransferConsent?: unknown; shareCapabilities?: unknown; shareResources?: unknown };
   if (typeof value.team_id !== 'string' || typeof value.orchestrationConsent !== 'boolean'
+    || typeof value.codeTransferConsent !== 'boolean'
     || typeof value.shareCapabilities !== 'boolean' || typeof value.shareResources !== 'boolean') {
     return { ok: false, error: 'invalid request' };
   }
   return verdict(link.setPeerControls(value.team_id, {
     shareCapabilities: value.shareCapabilities,
     shareResources: value.shareResources,
-    orchestrationConsent: value.orchestrationConsent
+    orchestrationConsent: value.orchestrationConsent,
+    codeTransferConsent: value.codeTransferConsent
   }));
 }
 
