@@ -62,6 +62,7 @@ import { TeamWorkflowStore } from './teamlink/workflow';
 import { TeamOffloadStore, drainOffloadPeer, proposalDigest } from './teamlink/offload';
 import { TeamConvergenceStore, joinConvergence, locallyImportedArtifacts, type ConvergenceResponse } from './teamlink/convergence';
 import { ArtifactTransferStore, MAX_TRANSFER_BYTES, type TransferContentType } from './teamlink/transfer';
+import { secretContentKind } from './teamlink/secretScan';
 import { acceptInboundStatus, makeStatusEnvelope, sendOutboundArtifact, transferChunkFromEnvelope, transferOfferFromEnvelope } from './teamlink/statusTransferWire';
 import { TeamQuarantine } from './teamlink/quarantine';
 import { roleProofRefusalNote } from './teamlink/roleProof';
@@ -5368,6 +5369,11 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       if (!manualTransferFileAllowed(file)) throw new Error('file name was refused by the secret scanner');
       const bytes = readFileSync(selectedPath);
       if (bytes.length !== selected.size || bytes.length > MAX_TRANSFER_BYTES) throw new Error('file changed while it was being selected');
+      // t-806: the name check above cannot see a credential pasted into an innocently named file.
+      // Refuse by CONTENT too, before the signing key is even loaded. The kind is reported; the
+      // matched text never is.
+      const secretKind = secretContentKind(bytes);
+      if (secretKind) throw new Error(`file contents were refused by the secret scanner (${secretKind})`);
       const { privateKeyPem } = loadOrCreateTeamKey(app.getPath('userData'));
       const offer = await sendOutboundArtifact({ host: address.host, port: address.port,
         peerPublicKey: peer.pubkey, privateKeyPem, originTeam: self.team_id, destinationTeam: peer.team_id,
