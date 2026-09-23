@@ -7162,6 +7162,9 @@ function resolveTerminalWedgeAsk(agentId: string): void {
  *    window cannot start at card creation);
  *  - a card in `done` gets the response.
  */
+/** R4: the identity fields an acceptance record carries, as the poller needs them. */
+interface RemoteTaskFactsLike { workflowId?: string; projectId?: string; baseCommit?: string }
+
 /** Ryan H2: one poll at a time. Two overlapping 20s ticks were each free to build and send their
  *  own answer for the same card, which is how "duplicate" became "two DIFFERENT answers". */
 let remoteResponsePolling = false;
@@ -7189,6 +7192,14 @@ async function pollRemoteTaskResponsesOnce(
   } catch { return; } // unreadable ledger → skip this tick, same as the other pollers
 
   const self = link.ensureSelf();
+  // R4 (Ryan b): a meter whose stored history did not load is NOT a machine that has answered
+  // nobody — it is a machine that cannot tell. Re-answering work already ACKed on the strength of
+  // an empty list read out of a corrupt file is the same "absence of evidence as evidence" this
+  // whole card has been removing.
+  if (!meter.healthy()) {
+    hive.appendLog({ kind: 'team-task-answer-held', reason: 'the response history could not be read; not resending anything until it is repaired' });
+    return;
+  }
   for (const task of tasks) {
     const origin = task.teamTask;
     if (!origin?.correlationId) continue; // not a remote card — nobody else's business
@@ -7229,6 +7240,21 @@ async function pollRemoteTaskResponsesOnce(
     if (!accepted) continue;
     // Work whose card was never materialized is not finished work, whatever the ledger says.
     if (!accepted.materialized) continue;
+
+    // R4 (Ryan a): the response's IDENTITY comes from the durable acceptance record, never from
+    // the card. `teamTask` is an ordinary card field that any agent can edit through the ledger
+    // tool, and the workflow inside it was being SIGNED — so an edited card made this machine put
+    // its signature on a workflow it had never accepted, and the requester's settlement then
+    // failed against a workflow it had never heard of. The card is allowed to say what happened
+    // (its result); it is not allowed to say WHOSE work it was.
+    const truth = accepted.facts as RemoteTaskFactsLike | undefined;
+    if (!truth?.workflowId || !truth.projectId) {
+      hive.appendLog({ kind: 'team-task-answer-refused', team_id: accepted.originTeam,
+        correlation_id: origin.correlationId, reason: 'the acceptance record carries no usable identity' });
+      continue;
+    }
+    const identity = { correlationId: origin.correlationId, originTeam: accepted.originTeam,
+      workflowId: truth.workflowId, projectId: truth.projectId, baseCommit: truth.baseCommit ?? '' };
     // …and the card must not be able to redirect an answer we owe to someone else.
     if (accepted.originTeam !== origin.originTeam) {
       hive.appendLog({ kind: 'team-task-answer-refused', team_id: origin.originTeam,
@@ -7266,7 +7292,7 @@ async function pollRemoteTaskResponsesOnce(
       const payload = buildRemoteTaskResponse(task as never, settlementSpend(measured, accepted.ceiling));
       if (!payload) continue;
       try {
-        const unsigned = unsignedTaskResponse({ origin, selfTeamId: self.team_id, payload,
+        const unsigned = unsignedTaskResponse({ origin: identity, selfTeamId: self.team_id, payload,
           messageId: randomTeamMessageId(), seq: delivery.nextSequence(), now: Date.now(),
           features: [...teamEnvelopeFeatures] });
         envelope = signTeamEnvelope(unsigned as never, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, teamEnvelopeFeatures);

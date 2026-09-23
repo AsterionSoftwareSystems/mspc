@@ -82,14 +82,28 @@ export class RemoteTaskMeter {
     this.state = this.load();
   }
 
+  /**
+   * R4 (Ryan b): did the stored history load cleanly?
+   *
+   * A corrupt or unreadable meter loads as EMPTY, and an empty `responded` list is
+   * indistinguishable from "we have never answered anyone" — so after a corruption the machine
+   * would cheerfully re-answer work it had already answered and been ACKed for. An empty history
+   * is not evidence of nothing having happened; it is the absence of evidence. Fail closed.
+   *
+   * A file that does not exist yet is a genuine empty history, not a damaged one.
+   */
+  private loadedCleanly = true;
+  healthy(): boolean { return this.loadedCleanly; }
+
   private load(): MeterState {
     try {
       if (!existsSync(this.file)) return empty();
       const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as MeterState;
       if (!parsed || parsed.version !== 1 || typeof parsed.baselines !== 'object') return empty();
+      if (!parsed || parsed.version !== 1) { this.loadedCleanly = false; return empty(); }
       return { version: 1, baselines: parsed.baselines ?? {}, accepted: parsed.accepted ?? {},
         responded: Array.isArray(parsed.responded) ? parsed.responded : [], pending: parsed.pending ?? {} };
-    } catch { return empty(); } // an unreadable meter loses measurements, never correctness
+    } catch { this.loadedCleanly = false; return empty(); } // an unreadable meter loses measurements, never correctness
   }
 
   /**

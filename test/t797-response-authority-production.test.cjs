@@ -93,9 +93,17 @@ function world(t, over = {}) {
 
 /** Record the acceptance the way the inbound gate does — and mark the card materialized, since a
  *  card that was never written is not finished work however the ledger reads. */
+/**
+ * Record the acceptance the way the inbound gate does.
+ *
+ * `facts` carries the identity since R4: the response signs the workflow from THIS record, never
+ * from the card, because a card field is editable by any agent on the floor.
+ */
 const accept = (w, over = {}) => {
   w.accepted.record(CORR, { originTeam: ORIGIN, digest: 'd1',
-    ceiling: { tokens: 5000, usd: 2.5, wall_ms: 600_000 }, acceptedAt: 1, materialized: true, facts: {}, ...over });
+    ceiling: { tokens: 5000, usd: 2.5, wall_ms: 600_000 }, acceptedAt: 1, materialized: true,
+    facts: { correlationId: CORR, originTeam: ORIGIN, workflowId: 'wf-1', projectId: PROJECT, baseCommit: BASE },
+    ...over });
 };
 
 /* ───────────────────────────── H1: the security one ───────────────────────────── */
@@ -297,4 +305,73 @@ test('t797 R2b: THE OVERLAP GUARD, with two genuinely CONCURRENT polls', async (
   await Promise.all([a, b]);
 
   assert.equal(w.sent.length, 1, 'two overlapping ticks produce ONE answer');
+});
+
+/* ═══════════ R4 (Ryan): signed identity, corrupt history, and the real guard ═══════════ */
+
+test('t797-R4 (a): an EDITED card cannot make this machine sign a workflow it never accepted', async (t) => {
+  // The response took its workflow from `task.teamTask` — an ordinary card field any agent can
+  // edit through the ledger tool — and SIGNED it. So an edited card put this machine's signature
+  // on a workflow it had never accepted, and the requester's settlement then failed against a
+  // workflow it had never heard of. The card may say what happened; it may not say whose work
+  // it was.
+  const w = world(t, { tasks: [remoteCard({ teamTask: { correlationId: CORR, originTeam: ORIGIN,
+    workflowId: 'wf-FORGED', projectId: 'p-forged', baseCommit: 'b'.repeat(40) } })] });
+  accept(w); // the durable record says wf-1 / PROJECT
+
+  await productionPoller(w)(w.link, w.meter, w.delivery);
+
+  assert.equal(w.sent.length, 1);
+  assert.equal(w.sent[0].provenance.workflow_id, 'wf-1',
+    'the signed workflow is the ACCEPTED one, not the edited one');
+  assert.equal(w.sent[0].project, PROJECT);
+  assert.notEqual(w.sent[0].provenance.workflow_id, 'wf-FORGED');
+});
+
+test('t797-R4 (a): an acceptance record with no usable identity answers nothing', async (t) => {
+  const w = world(t);
+  accept(w, { facts: {} });
+  await productionPoller(w)(w.link, w.meter, w.delivery);
+  assert.equal(w.sent.length, 0, 'better silent than signing an identity we cannot vouch for');
+});
+
+test('t797-R4 (b): a CORRUPT history does not resend work already answered', async (t) => {
+  // A corrupt meter loads as empty, and an empty `responded` list is indistinguishable from "we
+  // have never answered anyone" — so after a corruption the machine re-answered work it had
+  // already been ACKed for. An empty history is not evidence of nothing; it is the absence of
+  // evidence.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't797-corrupt-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(remoteTaskMeterPath(dir), '{ not json at all');
+  const meter = new RemoteTaskMeter(remoteTaskMeterPath(dir));
+  assert.equal(meter.healthy(), false, 'the meter knows its own history did not load');
+
+  const w = world(t);
+  accept(w);
+  await productionPoller(w)(w.link, meter, w.delivery);
+  assert.equal(w.sent.length, 0, 'nothing goes out until the history can be read again');
+});
+
+test('t797-R4 (b) control: a MISSING history is a genuine empty one, and answering proceeds', (t) => {
+  // A file that does not exist yet is not damage — treating it as damage would mean a fresh
+  // install could never answer anybody.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't797-fresh-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.equal(new RemoteTaskMeter(remoteTaskMeterPath(dir)).healthy(), true);
+});
+
+test('t797-R4 (c): the MATERIALIZED guard, through the real inbound + poll path', async (t) => {
+  // Ryan: removing this guard survived my 8/8 committed tests, because none of them drove the
+  // real poller with a record whose card was still owed. A card that was accepted but never
+  // written is not finished work, whatever status the ledger carries — answering it reports a
+  // result for something nobody did.
+  const w = world(t);
+  accept(w, { materialized: false });
+  await productionPoller(w)(w.link, w.meter, w.delivery);
+  assert.equal(w.sent.length, 0, 'the card is still owed, so there is nothing to report');
+
+  // The debt is paid; now the answer may go.
+  w.accepted.markMaterialized(CORR);
+  await productionPoller(w)(w.link, w.meter, w.delivery);
+  assert.equal(w.sent.length, 1);
 });
