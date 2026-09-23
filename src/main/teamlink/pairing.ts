@@ -60,8 +60,23 @@ export function sessionForTransportRestart(pairing: PairingState | null, nextEna
 
 /** The production disclosure boundary: receiving the peer's record is not enough. Only this
  * operator's prior confirmation permits building/sending our private post-trust record. */
-export function ownDisclosureIfLocallyConfirmed<T>(pending: Pick<PendingPairing, 'confirmedByMe'> | null | undefined, build: () => T): T | null {
-  return pending?.confirmedByMe ? build() : null;
+export function ownDisclosureIfLocallyConfirmed<T>(
+  pending: Pick<PendingPairing, 'confirmedByMe' | 'fingerprint'> | null | undefined,
+  verifiedFingerprint: string,
+  build: () => T
+): T | null {
+  return pending?.confirmedByMe && pending.fingerprint === verifiedFingerprint ? build() : null;
+}
+
+export type PairingSelection = { kind: 'pending'; pending: PendingPairing } | { kind: 'candidate'; candidate: CandidateRow };
+
+/** Resolve the row the operator actually pressed by team_id AND displayed fingerprint. A
+ * competing row that merely reuses the team_id never inherits the click. */
+export function resolvePairingSelection(pairing: PairingState, teamId: string, expectedFingerprint: string): PairingSelection | null {
+  const pending = pairing.getPending(teamId);
+  if (pending?.fingerprint === expectedFingerprint) return { kind: 'pending', pending };
+  const candidate = pairing.listCandidates().find((row) => row.team_id === teamId && row.fingerprint === expectedFingerprint);
+  return candidate ? { kind: 'candidate', candidate } : null;
 }
 
 export class PairingState {

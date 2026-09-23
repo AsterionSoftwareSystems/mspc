@@ -52,7 +52,7 @@ function pinProductionOrder() {
   const main = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   const pairing = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/pairing.ts'), 'utf8');
   const server = gateway.slice(gateway.indexOf("if ((parsed as { kind?: unknown }).kind === 'confirm')"), gateway.indexOf('const handshake = parsed as PairingHandshake'));
-  assert.ok(server.indexOf('deps.ownConfirmIfReady(record.team_id)') < server.indexOf('deps.onConfirm(record, remoteAddress)'), 'server must snapshot reply before finalization deletes pending');
+  assert.ok(server.indexOf('deps.ownConfirmIfReady(record.team_id, record.fingerprint)') < server.indexOf('deps.onConfirm(record, remoteAddress)'), 'server must snapshot identity-bound reply before finalization deletes pending');
   const handler = main.slice(main.indexOf('async function pairTeam'), main.indexOf("ipcMain.handle('teams:cancelPairing'"));
   assert.match(handler, /completeSymmetricPairing\(pairing, teamId!/);
   const helper = pairing.slice(pairing.indexOf('export async function completeSymmetricPairing'));

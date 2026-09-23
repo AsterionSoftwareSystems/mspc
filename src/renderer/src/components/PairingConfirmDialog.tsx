@@ -36,11 +36,14 @@ export function PairingConfirmDialog({ teamId, onClose }: { teamId: string; onCl
   const confirm = async () => {
     setBusy(true);
     setError('');
-    const r = await window.cth.teamsPair({ team_id: teamId });
-    await refresh();
-    setBusy(false);
-    if (!r.ok) { setError(t('pairingConfirm.error', { error: r.error })); return; }
-    onClose();
+    try {
+      const r = await window.cth.teamsPair({ team_id: teamId, fingerprint: pending?.fingerprint ?? '' });
+      await refresh();
+      if (!r.ok) { setError(t('pairingConfirm.error', { error: r.error })); return; }
+      onClose();
+    } catch (e) {
+      setError(t('pairingConfirm.error', { error: e instanceof Error ? e.message : String(e) }));
+    } finally { setBusy(false); }
   };
 
   const cancel = async () => {

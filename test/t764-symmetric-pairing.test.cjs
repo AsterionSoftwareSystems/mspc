@@ -7,7 +7,8 @@ const test = require('node:test');
 const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
-const { PairingState, completeSymmetricPairing, recordCandidateHandshake, sessionForTransportRestart } = loadTs('src/main/teamlink/pairing.ts');
+const { PairingState, completeSymmetricPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } = loadTs('src/main/teamlink/pairing.ts');
+const { runPairAction } = loadTs('src/renderer/src/teams/pairAction.ts');
 const { listLanInterfaces } = loadTs('src/main/teamlink/discovery.ts');
 const { signHandshake, verifyHandshake } = loadTs('src/main/teamlink/gateway.ts');
 const { fingerprintOf } = loadTs('src/main/teamlink/teamlink.ts');
@@ -130,6 +131,44 @@ test('t764+t710: name, platform and callback port are covered by the peer handsh
   assert.equal(verifyHandshake({ ...signed, codename: 'Imposter Desk' }), false);
   assert.equal(verifyHandshake({ ...signed, os: 'linux' }), false);
   assert.equal(verifyHandshake({ ...signed, port: 53318 }), false);
+});
+
+test('t764 R2: a verified wrong key sharing a consented team_id receives no local disclosure', () => {
+  let builds = 0;
+  const pending = { confirmedByMe: true, fingerprint: 'a'.repeat(64) };
+  assert.equal(ownDisclosureIfLocallyConfirmed(pending, 'b'.repeat(64), () => { builds++; return { private: true }; }), null);
+  assert.deepEqual(ownDisclosureIfLocallyConfirmed(pending, pending.fingerprint, () => { builds++; return { private: true }; }), { private: true });
+  assert.equal(builds, 1);
+  const gateway = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/gateway.ts'), 'utf8');
+  const main = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  assert.match(gateway, /ownConfirmIfReady\(record\.team_id, record\.fingerprint\)/);
+  assert.match(main, /ownDisclosureIfLocallyConfirmed\(pending, fingerprint,/);
+});
+
+test('t764 R2: Pair selection stays bound to the displayed fingerprint with competing rows', () => {
+  const state = new PairingState();
+  state.onAnnounce({ v: 1, app: 'mspc-teams', team_id: 'B', codename: 'Legitimate', os: 'linux',
+    fingerprint: 'a'.repeat(64), port: 53318, team_protocol: 1 }, '192.0.2.10');
+  state.recordHandshake(handshake('B', 'b'.repeat(64), 'Wrong pending', 'linux', 54444), '192.0.2.20', 54444);
+  assert.equal(resolvePairingSelection(state, 'B', 'a'.repeat(64)).kind, 'candidate');
+  assert.equal(resolvePairingSelection(state, 'B', 'b'.repeat(64)).kind, 'pending');
+  assert.equal(resolvePairingSelection(state, 'B', 'c'.repeat(64)), null, 'stale UI identity is refused');
+  const main = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
+  assert.match(main, /resolvePairingSelection\(pairing, teamId,[^)]*fingerprint/);
+  assert.match(ui, /pair\(c\.team_id, c\.fingerprint\)/);
+  assert.match(ui, /pair\(p\.team_id, p\.fingerprint\)/);
+});
+
+test('t764 R2: rejected Pair bridge calls surface error and always release busy for retry', async () => {
+  const busy = [], errors = [];
+  const ok = await runPairAction({ team_id: 'B', fingerprint: 'a'.repeat(64) }, async () => { throw new Error('bridge offline'); },
+    (value) => busy.push(value), (value) => errors.push(value), (value) => `visible: ${value}`);
+  assert.equal(ok, false);
+  assert.deepEqual(busy, ['B', null]);
+  assert.deepEqual(errors, ['', 'visible: bridge offline']);
+  const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
+  assert.match(ui, /runPairAction\(\{ team_id, fingerprint \}/);
 });
 
 test('t764: discovery considers every eligible physical LAN interface, not whichever one enumerates first', () => {

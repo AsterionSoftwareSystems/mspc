@@ -166,3 +166,4 @@ export interface TeamReviewApproval {
   timeout_ms: number;
   confirm_candidate_oid: string;
 }
+export type TeamPairTarget = { team_id: string; fingerprint: string } | { host: string; port: number };

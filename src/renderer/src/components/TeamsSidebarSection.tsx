@@ -6,6 +6,7 @@ import { withDuplicateSuffix, shortFingerprint } from '@/teams/teamsFormat';
 import { applyTeamsAction } from '@/teams/applyChange';
 import type { TeamReviewView } from '@shared/teamsIpc';
 import { splitCommandLine } from '@/teams/commandLine';
+import { runPairAction } from '@/teams/pairAction';
 
 /** Mirrors discovery.ts's OFFLINE_AFTER_MS (3 missed 30s announce beats, D4) — duplicated here
  *  rather than imported for the same process-boundary reason as teamsFormat.ts's own header. */
@@ -69,12 +70,9 @@ export function TeamsSidebarSection() {
   );
   const pending = snapshot.pending ?? [];
 
-  const pair = async (team_id: string) => {
-    setPairingBusy(team_id); setPairingError('');
-    const r = await window.cth.teamsPair({ team_id });
-    setPairingBusy(null);
-    if (!r.ok) setPairingError(t('pairingConfirm.error', { error: r.error }));
-  };
+  const pair = (team_id: string, fingerprint: string) => runPairAction({ team_id, fingerprint },
+    window.cth.teamsPair, setPairingBusy, setPairingError,
+    (error) => t('pairingConfirm.error', { error }));
   const ignore = (team_id: string) => { void window.cth.teamsIgnoreCandidate(team_id); };
   // t-766/t-772: this was `void window.cth.teamsUnpair(team_id)`. The row vanished from the
   // sidebar on the next snapshot whether or not the peer had actually been unpinned, so a refused
@@ -286,7 +284,7 @@ export function TeamsSidebarSection() {
                 {!p.confirmedByMe && p.hasPeerRecord && ` · ${t('teams.pending.peerAlreadyConfirmed')}`}
               </span>
               <button type="button" data-team-pair={p.team_id} disabled={pairingBusy === p.team_id}
-                style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void pair(p.team_id); }}>
+                style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void pair(p.team_id, p.fingerprint); }}>
                 {pairingBusy === p.team_id ? t('pairingConfirm.confirming') : t('teams.pairButton')}
               </button>
               <button type="button" style={btn} onClick={() => cancelPending(p.team_id)}>{t('teams.pending.cancelButton')}</button>
@@ -304,7 +302,7 @@ export function TeamsSidebarSection() {
               <strong>{c.display}</strong>
               <span style={{ color: 'var(--cth-ink-500)' }}>· {c.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')} · {shortFingerprint(c.fingerprint)}</span>
               <button type="button" data-team-pair={c.team_id} disabled={pairingBusy === c.team_id}
-                style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void pair(c.team_id); }}>
+                style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void pair(c.team_id, c.fingerprint); }}>
                 {pairingBusy === c.team_id ? t('pairingConfirm.confirming') : t('teams.pairButton')}
               </button>
               <button type="button" style={btn} onClick={() => ignore(c.team_id)}>{t('teams.ignoreButton')}</button>

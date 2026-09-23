@@ -1208,7 +1208,7 @@ const api = {
   teamsConvergenceDecision: (correlation_id: string, choice: 'ignore' | 'review'): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:convergenceDecision', { correlation_id, choice }),
   /** Single symmetric Pair action. Each operator presses it once; retrying is idempotent. */
-  teamsPair: (target: { team_id: string } | { host: string; port: number }): Promise<TeamsActionResult> =>
+  teamsPair: (target: import('../shared/teamsIpc').TeamPairTarget): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:pair', target),
   /** Rolling-upgrade aliases retained for older renderer bundles. */
   teamsBeginPairing: (target: { team_id: string } | { host: string; port: number }): Promise<TeamsActionResult> =>

@@ -61,12 +61,12 @@ test('C8 A-F6: production disclosure boundary emits only after local confirmatio
   const pairing = fs.readFileSync(path.join(ROOT, 'src/shared/teamsIpc.ts'), 'utf8');
   const pairingLogic = loadTs('src/main/teamlink/pairing.ts');
   let builds = 0; const build = () => { builds += 1; return { private: true }; };
-  assert.equal(pairingLogic.ownDisclosureIfLocallyConfirmed(undefined, build), null);
-  assert.equal(pairingLogic.ownDisclosureIfLocallyConfirmed({ confirmedByMe: false }, build), null, 'peer-only confirmation discloses nothing');
-  assert.deepEqual(pairingLogic.ownDisclosureIfLocallyConfirmed({ confirmedByMe: true }, build), { private: true });
+  assert.equal(pairingLogic.ownDisclosureIfLocallyConfirmed(undefined, 'fp', build), null);
+  assert.equal(pairingLogic.ownDisclosureIfLocallyConfirmed({ confirmedByMe: false, fingerprint: 'fp' }, 'fp', build), null, 'peer-only confirmation discloses nothing');
+  assert.deepEqual(pairingLogic.ownDisclosureIfLocallyConfirmed({ confirmedByMe: true, fingerprint: 'fp' }, 'fp', build), { private: true });
   assert.equal(builds, 1);
   const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
-  assert.match(index, /ownConfirmIfReady:[\s\S]*?ownDisclosureIfLocallyConfirmed\(pending,[\s\S]*?signOwnConfirm/);
+  assert.match(index, /ownConfirmIfReady:[\s\S]*?ownDisclosureIfLocallyConfirmed\(pending, fingerprint,[\s\S]*?signOwnConfirm/);
   for (const secret of ['host_name', 'mspc_version', 'capabilities', 'role']) assert.equal(/interface TeamCandidateView[\s\S]*?\n}/.exec(pairing)[0].includes(secret), false);
   assert.match(discovery, /no team_name, no\s+\*\s+host_name, no mspc_version, no capabilities, no role/);
   assert.match(pairing, /hasPeerRecord: boolean/);

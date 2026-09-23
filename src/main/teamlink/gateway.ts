@@ -93,7 +93,7 @@ export interface PairingServerDeps {
   /** Returns our own signed confirm record IF this operator has already clicked Pair for that
    * team_id, else null. The server snapshots it before `onConfirm` can finalize and erase the
    * pending row; the local-consent gate has already run, so this never discloses early. */
-  ownConfirmIfReady: (team_id: string) => PairingConfirmRecord | null;
+  ownConfirmIfReady: (team_id: string, fingerprint: string) => PairingConfirmRecord | null;
   /** C9 authenticated DATA path. Optional preserves the pairing-only layer byte-for-byte for
    * callers that have not enabled peer communication. Keys must come from the pinned trust store. */
   envelopeKeys?: () => ReadonlyMap<string, string>;
@@ -249,7 +249,7 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
         // Snapshot our already-authorized disclosure BEFORE onConfirm can finalize trust and
         // delete the pending row. Otherwise the side whose operator clicked first pins the peer
         // but replies `pending`, permanently stranding the second confirmer.
-        const ownReady = deps.ownConfirmIfReady(record.team_id);
+        const ownReady = deps.ownConfirmIfReady(record.team_id, record.fingerprint);
         deps.onConfirm(record, remoteAddress);
         if (closed) { socket.destroy(); return; }
         const reply: PendingReply = ownReady ?? { kind: 'pending' };

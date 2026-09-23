@@ -48,7 +48,7 @@ import {
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
-import { PairingState, completeSymmetricPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, sessionForTransportRestart } from './teamlink/pairing';
+import { PairingState, completeSymmetricPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LocalReviewDesk } from './teamlink/review';
 import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
@@ -5357,7 +5357,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       hive.appendLog({ kind: 'team-confirm-received', team_id: record.team_id, addr });
       broadcastTeamsChanged();
     },
-    ownConfirmIfReady: (team_id: string) => {
+    ownConfirmIfReady: (team_id: string, fingerprint: string) => {
       if (!layerIsCurrent()) return null;
       const pending = pairing.getPending(team_id);
       // t-772 R2/H2: this record is SIGNED and pinned by the peer, so it is a publication like the
@@ -5369,7 +5369,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         console.error(`[teamlink] refusing to disclose a non-durable identity while pairing (${disclosable.reason}).`);
         return null;
       }
-      return ownDisclosureIfLocallyConfirmed(pending, () => signOwnConfirm(disclosable.record, teamPort));
+      // t-764 binds the disclosure to the peer KEY that asked for it (`fingerprint`), so a reply
+      // cannot be harvested by a different candidate claiming the same team_id. Both guards apply:
+      // t-772 decides WHETHER this machine may disclose at all, t-764 decides TO WHOM.
+      return ownDisclosureIfLocallyConfirmed(pending, fingerprint, () => signOwnConfirm(disclosable.record, teamPort));
     },
     envelopeKeys: () => new Map(Object.values(link.listPeers()).map((peer) => [peer.team_id, peer.pubkey])),
     envelopeFeatures,
@@ -5625,11 +5628,8 @@ async function pairTeam(arg: unknown): Promise<{ ok: true } | { ok: false; error
   if (!signal) return { ok: false, error: 'teams is not enabled' };
   const stillCurrent = () => !signal.aborted && generation === teamLinkGeneration && link === teamLink && pairing === teamPairing;
   let teamId: string | undefined;
-  let pending = typeof (arg as { team_id?: unknown } | null)?.team_id === 'string'
-    ? pairing.getPending((arg as { team_id: string }).team_id) : undefined;
-  if (pending) {
-    teamId = pending.team_id;
-  } else if (arg && typeof arg === 'object' && typeof (arg as { host?: unknown }).host === 'string' && typeof (arg as { port?: unknown }).port === 'number') {
+  let pending;
+  if (arg && typeof arg === 'object' && typeof (arg as { host?: unknown }).host === 'string' && typeof (arg as { port?: unknown }).port === 'number') {
     const { host, port } = arg as { host: string; port: number };
     try {
       const reply = await requestHandshake(host, port, signOwnHandshake(link.ensureSelf()), signal);
@@ -5637,11 +5637,14 @@ async function pairTeam(arg: unknown): Promise<{ ok: true } | { ok: false; error
       pending = pairing.recordHandshake(reply, host, reply.port ?? port, reply.codename, reply.os);
       teamId = pending.team_id;
     } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
-  } else if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string') {
+  } else if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string'
+    && typeof (arg as { fingerprint?: unknown }).fingerprint === 'string') {
     teamId = (arg as { team_id: string }).team_id;
-    const candidate = pairing.listCandidates().find((c) => c.team_id === teamId);
-    if (!candidate) return { ok: false, error: 'that team is no longer visible and has no pending pairing' };
-    try {
+    const selection = resolvePairingSelection(pairing, teamId, (arg as { fingerprint: string }).fingerprint);
+    if (!selection) return { ok: false, error: 'pairing identity changed; select the team again' };
+    if (selection.kind === 'pending') pending = selection.pending;
+    else try {
+      const candidate = selection.candidate;
       const reply = await requestHandshake(candidate.host, candidate.port, signOwnHandshake(link.ensureSelf()), signal);
       if (!stillCurrent()) return { ok: false, error: 'teams was disabled or reconfigured' };
       pending = recordCandidateHandshake(pairing, candidate, reply) ?? undefined;
@@ -5666,8 +5669,18 @@ async function pairTeam(arg: unknown): Promise<{ ok: true } | { ok: false; error
 
 ipcMain.handle('teams:pair', (_evt, arg: unknown) => pairTeam(arg));
 // Compatibility aliases for older renderer bundles during a rolling app update.
-ipcMain.handle('teams:beginPairing', (_evt, arg: unknown) => pairTeam(arg));
-ipcMain.handle('teams:confirmPairing', (_evt, teamId: unknown) => pairTeam({ team_id: teamId }));
+ipcMain.handle('teams:beginPairing', (_evt, arg: unknown) => {
+  if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string') {
+    const team_id = (arg as { team_id: string }).team_id;
+    const candidate = teamPairing?.listCandidates().find((row) => row.team_id === team_id);
+    return pairTeam({ team_id, fingerprint: candidate?.fingerprint ?? '' });
+  }
+  return pairTeam(arg);
+});
+ipcMain.handle('teams:confirmPairing', (_evt, teamId: unknown) => {
+  const fingerprint = typeof teamId === 'string' ? teamPairing?.getPending(teamId)?.fingerprint : undefined;
+  return pairTeam({ team_id: teamId, fingerprint });
+});
 
 // ─── t-800a: the local review ritual (C7) ───────────────────────────────────
 // Three channels because they are three operator decisions: looking at untrusted work is not
