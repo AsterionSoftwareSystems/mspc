@@ -101,6 +101,18 @@ export function TeamsSidebarSection() {
     else setReviewError(ran.error);
   };
 
+  /** t-800b: the last step. Deliberately its own button: running a stranger's code in a sandbox is
+   *  not the same decision as keeping it, and the operator makes the second one after reading the
+   *  output of the first. A failure that says "verified, not landed" is shown as it comes — the two
+   *  facts are different and the operator needs both. */
+  const incorporate = async (opened: TeamReviewView) => {
+    setReviewError(''); setRunOutput(null);
+    const reply = await window.cth.teamsConvergenceIncorporate(opened.correlation_id).catch((e: unknown) =>
+      ({ ok: false as const, error: e instanceof Error ? e.message : t('teams.changeFailed') }));
+    if (reply.ok) { setRunOutput(t('teams.incorporateLanded', { branch: reply.branch, repo: reply.repo })); setReview(null); }
+    else setReviewError(reply.error);
+  };
+
   const unpair = async (team_id: string) => {
     const outcome = await applyTeamsAction(() => window.cth.teamsUnpair(team_id), t('teams.changeFailed'));
     setUnpairError(outcome.ok ? '' : outcome.error);
@@ -180,6 +192,8 @@ export function TeamsSidebarSection() {
               </label>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button type="button" style={btn} onClick={() => { void approveAndRun(review); }}>{t('teams.reviewApproveButton')}</button>
+                <button type="button" style={btn} data-teams-incorporate={review.correlation_id}
+                  onClick={() => { void incorporate(review); }}>{t('teams.incorporateButton')}</button>
                 <button type="button" style={btn} onClick={() => { setReview(null); setRunOutput(null); setReviewError(''); }}>{t('common.cancel')}</button>
               </div>
               {reviewError && <span style={{ fontSize: 11, color: 'var(--cth-coral)' }} role="alert">{reviewError}</span>}

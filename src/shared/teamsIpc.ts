@@ -150,6 +150,12 @@ export interface TeamReviewView {
 }
 export type TeamReviewOpenResult = { ok: true; review: TeamReviewView } | { ok: false; error: string };
 export type TeamReviewRunResult = { ok: true; stdout: string; stderr: string } | { ok: false; error: string };
+/** t-800b: where the reviewed work landed, or why it did not. `verified` says the isolated run DID
+ *  pass even though the branch was not created — the two are different facts and the operator needs
+ *  both. */
+export type TeamIncorporateResult =
+  | { ok: true; repo: string; branch: string; oid: string; alreadyLanded: boolean }
+  | { ok: false; error: string; verified?: boolean };
 /** The operator's explicit approval: the command line they chose, and the candidate oid they were
  *  shown and are confirming. Both are required; neither has a default. */
 export interface TeamReviewApproval {

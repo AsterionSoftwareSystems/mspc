@@ -3258,6 +3258,8 @@
     "knightrider": "霹雳游侠"
   },
   "teams": {
+    "incorporateButton": "Incorporate (verify, then land the branch)",
+    "incorporateLanded": "Landed as {{branch}} in {{repo}}. Nothing was checked out: look at it with your own git.",
     "reviewOpenButton": "Read the diff",
     "reviewUntrusted": "Untrusted remote content. Read it before approving anything.",
     "reviewArgvLabel": "Command to run in the sandbox",

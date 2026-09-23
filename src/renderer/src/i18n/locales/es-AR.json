@@ -3258,6 +3258,8 @@
     "knightrider": "El auto fantástico"
   },
   "teams": {
+    "incorporateButton": "Incorporar (verificar y crear la rama)",
+    "incorporateLanded": "Quedó como {{branch}} en {{repo}}. No se hizo checkout de nada: miralo con tu propio git.",
     "reviewOpenButton": "Leer el diff",
     "reviewUntrusted": "Contenido remoto no confiable. Leelo antes de aprobar nada.",
     "reviewArgvLabel": "Comando a correr en el sandbox",

@@ -1230,6 +1230,10 @@ const api = {
     ipcRenderer.invoke('teams:reviewApprove', approval),
   teamsReviewRun: (correlation_id: string): Promise<import('../shared/teamsIpc').TeamReviewRunResult> =>
     ipcRenderer.invoke('teams:reviewRun', correlation_id),
+  /** t-800b: verify locally once more and land the branch. Separate from the run above because it
+   *  is a separate decision: running a stranger's code in a sandbox is not agreeing to keep it. */
+  teamsConvergenceIncorporate: (correlation_id: string): Promise<import('../shared/teamsIpc').TeamIncorporateResult> =>
+    ipcRenderer.invoke('teams:convergenceIncorporate', correlation_id),
   teamsSetRole: (role: 'normal' | 'orchestrator', peerTeamId?: string): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:setRole', { role, peer_team_id: peerTeamId }),
   teamsRenameCodename: (next: string): Promise<{ ok: boolean; codename?: string; error?: string }> =>

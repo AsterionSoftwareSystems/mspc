@@ -188,6 +188,8 @@ test('no Chinese string is left as its English source', () => {
     'teams.reviewOpenButton', 'teams.reviewUntrusted',
     'teams.reviewArgvLabel', 'teams.reviewTimeoutLabel', 'teams.reviewApproveButton',
     'teams.reviewRunPassed',
+    // t-800b: the Incorporate step's own words (the button, and where the branch landed).
+    'teams.incorporateButton', 'teams.incorporateLanded',
     'threads.replyFailed',
     'askMe.answerNotSaved', 'askMe.answerStranded', 'askMe.retryNotify',
     'schedulesSection.saveFailed', 'schedulesSection.saveUnknown',

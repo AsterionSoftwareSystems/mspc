@@ -51,6 +51,7 @@ import {
 import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairing';
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LocalReviewDesk } from './teamlink/review';
+import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
 import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 import type { TeamRecord } from './teamlink/store';
 import { TeamStatusStore } from './teamlink/status';
@@ -4921,6 +4922,9 @@ let teamQuarantine: TeamQuarantine | null = null;
 /** t-800a: the local review ritual's desk. In memory on purpose — an approval never outlives the
  *  session that read the diff, so turning Teams off or restarting means reading it again. */
 let teamReviewDesk: LocalReviewDesk | null = null;
+/** t-800b: which local clone a project_id names. Filled by the t-776 adapter commit (Stanley owns
+ *  the root-commit helper); until that lands, incorporate refuses rather than guessing a path. */
+let teamProjectResolver: ProjectResolver | null = null;
 let teamPipeline: TeamInboundPipeline | null = null;
 /** t-776 R3: what this machine accepted, and the cards it still owes for it. */
 let teamAccepted: AcceptedRequestStore | null = null;
@@ -5666,6 +5670,22 @@ ipcMain.handle('teams:reviewApprove', (_evt, arg: unknown) => {
 ipcMain.handle('teams:reviewRun', (_evt, correlationId: unknown) => {
   if (!teamReviewDesk) return { ok: false, error: 'teams is not enabled' };
   return teamReviewDesk.run(correlationId);
+});
+
+// t-800b: the Incorporate click. The isolated run happens again HERE, through C7's own
+// incorporate (it re-validates the binding and the ref immediately before executing), and only a
+// run that passed is followed by the landing. The binding comes from the desk, never from the
+// renderer, so what lands is what was reviewed.
+ipcMain.handle('teams:convergenceIncorporate', (_evt, correlationId: unknown) => {
+  const result = incorporateRequest({
+    desk: teamReviewDesk,
+    convergence: teamConvergence,
+    quarantine: teamQuarantine,
+    quarantineRepo: hive.root() ? join(hive.root()!, 'team', 'quarantine', 'objects.git') : null,
+    resolver: teamProjectResolver
+  }, correlationId);
+  broadcastTeamsChanged();
+  return result;
 });
 
 ipcMain.handle('teams:cancelPairing', (_evt, teamId: unknown) => {

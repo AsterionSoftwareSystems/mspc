@@ -388,3 +388,25 @@ test('t-800b: with no resolver at all, it refuses rather than guessing a reposit
   assert.match(reply.error, /cannot resolve which repository/);
   assert.equal(w.backend.runs.length, 0, 'and it does not even run: a verification it cannot land is not worth a sandbox');
 });
+
+test('t-800b WIRING: the IPC refuses to guess a repository until the t-776 resolver is in place', () => {
+  // The adapter that fills `teamProjectResolver` is its own commit on top of t-776 (god, 2026-09-23:
+  // do not duplicate Stanley's root-commit helper). Until it lands, the handler must answer the
+  // honest refusal rather than pick a path — and the refusal is the one incorporateRequest gives.
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const sf = ts.createSourceFile('index.ts', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+  let handler = null;
+  const visit = (n) => {
+    if (ts.isCallExpression(n) && n.expression.getText(sf) === 'ipcMain.handle'
+      && ts.isStringLiteral(n.arguments[0]) && n.arguments[0].text === 'teams:convergenceIncorporate') handler = n;
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  assert.ok(handler, 'the Incorporate channel exists');
+  const body = handler.getText(sf);
+  assert.match(body, /incorporateRequest\(/, 'and it decides through the committed function, not inline');
+  assert.match(body, /resolver: teamProjectResolver/, 'with the resolver as a dependency');
+  assert.match(body, /desk: teamReviewDesk/, 'and the binding from the desk, never from the renderer');
+  // The declaration is null here on purpose; the adapter commit is what fills it.
+  assert.match(source, /let teamProjectResolver: ProjectResolver \| null = null;/);
+});
