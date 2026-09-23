@@ -31,12 +31,16 @@ const { AvailabilityBook, resolveAvailability, availabilityFields } = loadTs('sr
  *  fix makes are correct, not to re-test hive.ts's own disk-write logic (covered elsewhere). */
 function fakeHive() {
   const store = new Map();
+  const calls = { tasks: 0, tasksShared: 0, patchTask: 0 };
   return {
     registry: () => ({ agents: { fixture: { name: 'Fixture' } } }),
     addTask: (t) => { if (store.has(t.id)) return false; store.set(t.id, t); return true; },
-    patchTask: (id, patch) => { if (!store.has(id)) return false; store.set(id, { ...store.get(id), ...patch }); return true; },
-    tasks: () => ({ tasks: [...store.values()] }),
-    _store: store
+    patchTask: (id, patch) => { calls.patchTask++; if (!store.has(id)) return false; store.set(id, { ...store.get(id), ...patch }); return true; },
+    tasks: () => { calls.tasks++; return { tasks: [...store.values()] }; },
+    // t-802 N2: resolveTerminalWedgeAsk reads the CACHED ledger, not tasks()'s fresh parse.
+    tasksShared: () => { calls.tasksShared++; return { tasks: [...store.values()] }; },
+    _store: store,
+    _calls: calls
   };
 }
 
@@ -73,7 +77,7 @@ function world() {
   const hive = fakeHive();
   // The extracted noteBlockedDelivery calls `workerWake.noteBlocked`, not a bare `backoff` — match
   // that exact call shape (Ryan's own probe did the same).
-  const fns = loadFns()({ noteBlocked: (id) => backoff.blocked(id, now) }, availability, isWedged, hive);
+  const fns = loadFns()({ noteBlocked: (id) => backoff.blocked(id, now), blockedState: (id) => backoff.state(id) }, availability, isWedged, hive);
   return { backoff, availability, hive, tick: (ms) => { now = ms; }, ...fns };
 }
 test.after(() => { Date.now = realDateNow; });
@@ -110,11 +114,12 @@ test('t758 #3: a LATER, separate wedge (after the first resolved) gets its OWN n
   const blocksAt = (base) => { for (const d of [0, 30000, 120000, 240000, 480000, 960000]) { w.tick(base + d); w.noteBlockedDelivery('fixture', 'interactive menu'); } };
   blocksAt(0);
   const firstId = w.hive.tasks().tasks[0].id;
-  // The real success path clears BOTH the backoff (workerWake.noteDelivered) and the ASK ME card
-  // (resolveTerminalWedgeAsk, this fix) — a healthy delivery in between is what makes this a
-  // genuinely SEPARATE later episode, not a continuation of the same one.
-  w.backoff.clear('fixture');
+  // The real success path resolves the card FIRST, then clears the backoff (t-802 N2: reading
+  // blockedState after the clear would always see "never blocked" and skip resolving anything) —
+  // a healthy delivery in between is what makes this a genuinely SEPARATE later episode, not a
+  // continuation of the same one.
   w.resolveTerminalWedgeAsk('fixture');
+  w.backoff.clear('fixture');
   blocksAt(10_000_000);
   const cards = w.hive.tasks().tasks;
   assert.equal(cards.length, 2, 'two episodes, two cards');
@@ -129,6 +134,48 @@ test('t758 #3: a transient block that never reaches the wedge threshold creates 
   assert.equal(w.hive.tasks().tasks.length, 0, 'isWedged is false before t-653\'s own threshold; no ask yet');
 });
 
+test('t758 #3 / t-802 N2: a delivery with no open episode never parses the ledger at all', () => {
+  const w = world();
+  // No noteBlockedDelivery ever ran for this agent: workerWake.blockedState('fixture') is null from
+  // the start — the common case on every healthy delivery.
+  w.resolveTerminalWedgeAsk('fixture');
+  assert.equal(w.hive._calls.tasks, 0, 'the fresh-parse accessor must not run when there is no episode');
+  assert.equal(w.hive._calls.tasksShared, 0, 'not even the cached accessor — blockedState alone rules it out');
+  assert.equal(w.hive._calls.patchTask, 0);
+});
+
+test('t758 #3 / t-802 N2: WITH an open episode, the cached ledger is read, never the fresh-parse one', () => {
+  const w = world();
+  for (const ms of [0, 30000, 120000, 240000, 480000, 960000]) { w.tick(ms); w.noteBlockedDelivery('fixture', 'interactive menu'); }
+  assert.equal(w.hive._calls.tasks, 0, 'sanity: askAboutTerminalWedge itself never reads the ledger, only addTask writes it');
+  w.resolveTerminalWedgeAsk('fixture');
+  assert.equal(w.hive._calls.tasksShared, 1, 'the scan for a matching card uses the CACHED ledger');
+  assert.equal(w.hive._calls.tasks, 0, 'never the fresh-parse accessor for the scan itself');
+  assert.equal(w.hive._calls.patchTask, 1, 'the actual write still goes through patchTask (always fresh, by construction)');
+});
+
+test('t758 #3 / t-802 N2 control: removing the blockedState early-exit makes every delivery parse the ledger again (removal-red)', () => {
+  const anchor = "  if (!workerWake.blockedState(agentId)) return;\n";
+  const mutate = (text) => {
+    assert.equal(text.split(anchor).length - 1, 1, 'mutation anchor must match exactly once');
+    return text.replace(anchor, '');
+  };
+  let now = 0;
+  Date.now = () => now;
+  const backoff = new BlockedBackoff();
+  const availability = new AvailabilityBook();
+  const hive = fakeHive();
+  const fn = loadFns(mutate)({ noteBlocked: (id) => backoff.blocked(id, now), blockedState: (id) => backoff.state(id) }, availability, isWedged, hive);
+  fn.resolveTerminalWedgeAsk('fixture'); // no episode at all — the case the fix exists to skip
+  Date.now = realDateNow;
+  assert.throws(
+    () => assert.equal(hive._calls.tasksShared, 0, 'the cached accessor must not run when there is no episode'),
+    (e) => e instanceof assert.AssertionError,
+    'with the early-exit removed, a no-episode delivery must parse the ledger again and the check must fail with its own message'
+  );
+  assert.equal(hive._calls.tasksShared, 1, 'and it really did parse it — the N2 cost, reopened');
+});
+
 test('t758 #3 control: removing the fix\'s own askAboutTerminalWedge call reopens the defect (removal-red)', () => {
   const anchor = "askAboutTerminalWedge(agentId, reason ?? 'its terminal is not at a prompt', st.firstAt);";
   const mutate = (text) => {
@@ -140,7 +187,7 @@ test('t758 #3 control: removing the fix\'s own askAboutTerminalWedge call reopen
   const backoff = new BlockedBackoff();
   const availability = new AvailabilityBook();
   const hive = fakeHive();
-  const fn = loadFns(mutate)({ noteBlocked: (id) => backoff.blocked(id, now) }, availability, isWedged, hive);
+  const fn = loadFns(mutate)({ noteBlocked: (id) => backoff.blocked(id, now), blockedState: (id) => backoff.state(id) }, availability, isWedged, hive);
   for (const ms of [0, 30000, 120000, 240000, 480000, 960000]) { now = ms; fn.noteBlockedDelivery('fixture', 'interactive menu'); }
   Date.now = realDateNow;
   const status = availabilityFields(resolveAvailability(availability.marksFor('fixture'), false));

@@ -137,11 +137,17 @@ test('F2: readJsonCached parses once per change — the same object on a repeat,
   assert.deepEqual(H.readJsonCached(p, { tasks: [] }), { tasks: [] }, 'a missing file is the fallback');
 });
 
-test('F2: only the two READ-ONLY callers get the shared ledger; every mutator keeps a fresh parse; writeTasks drops the cache', () => {
+test('F2: only the named READ-ONLY-shaped callers get the shared ledger; every mutator keeps a fresh parse; writeTasks drops the cache', () => {
   const idx = code('src/main/index.ts');
   assert.match(idx, /ipcMain\.handle\('hive:tasks', \(\) => hive\.tasksShared\(\)\);/);
   assert.match(idx, /tasks: \(\) => hive\.tasksShared\(\),/, 'the realtime floor watcher');
-  assert.equal(idx.split('hive.tasksShared()').length - 1, 2, 'exactly the IPC poll and the floor watcher');
+  // t-802 N2 (Jim's review): resolveTerminalWedgeAsk also reads it, to decide WHETHER there is a
+  // wedge card to resolve — but the actual write always goes through patchTask, which re-reads
+  // fresh (hive.tasks()) before writing, so a stale shared read here only ever delays noticing a
+  // just-created card by one cache tick; it can never clobber one (same shape as the two below:
+  // read cheap, write through the always-fresh mutator).
+  assert.match(idx, /if \(!workerWake\.blockedState\(agentId\)\) return;\n  const ledger = hive\.tasksShared\(\)/, 'resolveTerminalWedgeAsk (t-802 N2)');
+  assert.equal(idx.split('hive.tasksShared()').length - 1, 3, 'exactly the IPC poll, the floor watcher, and resolveTerminalWedgeAsk\'s scan');
   assert.ok(idx.split('hive.tasks()').length - 1 >= 6, 'the slack/webhook observers, appendTasks and the voice tools keep a fresh parse');
   const hv = code('src/main/hive.ts');
   // t-529 keeps this pin's INTENT (the ledger write is immediately followed by the

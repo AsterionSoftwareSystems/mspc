@@ -7075,7 +7075,9 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
       log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
     } else {
       // t-653: it took the text, so the screen is a prompt again: drop the back-off and the mark.
-      if (agentId) { workerWake.noteDelivered(agentId); availability.clear(agentId, 'terminal'); resolveTerminalWedgeAsk(agentId); }
+      // resolveTerminalWedgeAsk first: it reads workerWake.blockedState(agentId), which
+      // noteDelivered (next) clears — checking after would always see "never blocked".
+      if (agentId) { resolveTerminalWedgeAsk(agentId); workerWake.noteDelivered(agentId); availability.clear(agentId, 'terminal'); }
       log('deliver', { outcome: r.outcome, enters: r.enters });
     }
   }, (e: unknown) => {
@@ -7131,9 +7133,20 @@ function askAboutTerminalWedge(agentId: string, reason: string, firstAt: number)
 
 /** The other half of askAboutTerminalWedge: once delivery succeeds again for this agent, resolve
  *  any wedge card still open for it — "preserve queued work, clear/resolve it when delivery
- *  readiness returns" (t-758). Idempotent: nothing open is a silent no-op. */
+ *  readiness returns" (t-758). Idempotent: nothing open is a silent no-op.
+ *
+ *  t-802 N2 (Jim's review): this ran on EVERY successful delivery — `hive.tasks()` is a fresh
+ *  parse of the whole ledger (2.4 MB), ~2,947/day on main's own line alone (once every ~30s).
+ *  Almost every call has no episode to resolve at all, so: (1) skip entirely when
+ *  `workerWake.blockedState(agentId)` is null — an agent never blocked cannot have an open wedge
+ *  card, no parse needed. MUST be checked here, before the caller's `noteDelivered` clears that
+ *  same state (the caller now calls this FIRST for exactly that reason). (2) When a state DOES
+ *  exist, scan `tasksShared()` (t-514's ledger, cached per tasks.json CHANGE, not per call) rather
+ *  than the fresh-parse `tasks()` — only `patchTask` (necessarily a fresh write) touches the
+ *  always-current ledger, and only when a matching blocked card is actually found. */
 function resolveTerminalWedgeAsk(agentId: string): void {
-  const ledger = hive.tasks() as { tasks?: HiveTask[] };
+  if (!workerWake.blockedState(agentId)) return;
+  const ledger = hive.tasksShared() as { tasks?: HiveTask[] };
   const prefix = `ask-terminal-wedge-${agentId}-`;
   for (const t of Array.isArray(ledger?.tasks) ? ledger.tasks : []) {
     if (t?.id?.startsWith(prefix) && t.status === 'blocked') hive.patchTask(t.id, { status: 'done' });

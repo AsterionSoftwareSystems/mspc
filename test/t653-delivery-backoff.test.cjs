@@ -160,8 +160,9 @@ test('b2: main marks it on the SHARED wedge rule, dated from the first refusal, 
   assert.match(src, /if \(agentId\) noteBlockedDelivery\(agentId, r\.reason\);/);
   // t-758: extended to also resolve any open "terminal wedge" ASK ME card for this agent — see
   // t758-ask-me-on-wedge.test.cjs for that behaviour; this pin only confirms the ORIGINAL clear
-  // survives verbatim inside the same line.
-  assert.match(src, /if \(agentId\) \{ workerWake\.noteDelivered\(agentId\); availability\.clear\(agentId, 'terminal'\); resolveTerminalWedgeAsk\(agentId\); \}/);
+  // survives verbatim inside the same line. t-802 N2: resolveTerminalWedgeAsk moved FIRST — it reads
+  // workerWake.blockedState, which noteDelivered (right after) clears.
+  assert.match(src, /if \(agentId\) \{ resolveTerminalWedgeAsk\(agentId\); workerWake\.noteDelivered\(agentId\); availability\.clear\(agentId, 'terminal'\); \}/);
   assert.match(src, /terminalBlocked: \(id\) => workerWake\.blockedState\(id\), \/\/ t-653: UNSTICK reads the wedge too/);
 });
 

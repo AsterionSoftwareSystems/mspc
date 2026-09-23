@@ -101,49 +101,60 @@ function mount(hookFn, configArg) {
     throw new Error('render loop');
   };
   render();
-  return { render, get result() { return result; } };
+  // Kelly's t758-gate finding: a mutant that removes the retry bound turns this into an endless
+  // zero-delay setTimeout chain (each test below overrides global.setTimeout to fire at 0ms) — the
+  // test's own bounded
+  // `for` loop still returns, but the DANGLING effect keeps rescheduling itself forever and the
+  // node:test PROCESS never exits, "the SUITE would hang rather than go red" (killed by hand after
+  // ~10 min in her run). `unmount()` calls the effect's own cleanup — the SAME `clearTimeout` React
+  // calls on a real unmount — stopping the chain for real, not just failing the test after a wait.
+  const unmount = () => { for (const ef of effects) if (ef && ef.cleanup) ef.cleanup(); };
+  return { render, unmount, get result() { return result; } };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
 const AGENT = (id) => ({ id, name: id, cwd: `/repo/${id}`, command: 'claude', ptyId: `pty-${id}` });
 
-test('t758 #2: a failed spawn is retried automatically — bounded, no manual click needed (the confirmed defect, closed)', async () => {
+test('t758 #2: a failed spawn is retried automatically — bounded, no manual click needed (the confirmed defect, closed)', { timeout: 5000 }, async () => {
   const realSetTimeout = global.setTimeout;
   global.setTimeout = (fn, _ms, ...a) => realSetTimeout(fn, 0, ...a); // collapse the real 2.5s delay for the test
+  let h;
   try {
     const store = makeStore({ agents: [], restorableAgents: [AGENT('a')], selectedId: null, select: () => {}, addAgent: () => {}, removeRestorableAgent: () => {} });
     let calls = 0;
     const spawnPty = async () => { calls++; return calls < 3 ? { ok: false, error: 'spawn refused (transient)' } : { ok: true, seedPrompt: undefined }; };
     const useRestoreTeam = loadUseRestoreTeam(store, spawnPty);
-    const h = mount(useRestoreTeam, { onboardingComplete: true });
+    h = mount(useRestoreTeam, { onboardingComplete: true });
     // Up to MAX_AUTO_RESTORE_ATTEMPTS (3) automatic tries, each after the collapsed delay, each an
     // async spawnPty call plus a re-render — a handful of ticks covers all of it comfortably.
     for (let n = 0; n < 30; n++) { await tick(); h.render(); }
     assert.ok(calls >= 3, `spawnPty must have been retried automatically at least 3 times (got ${calls}) — no manual click ever happened`);
-  } finally { global.setTimeout = realSetTimeout; }
+  } finally { h?.unmount(); global.setTimeout = realSetTimeout; }
 });
 
-test('t758 #2: the retry is BOUNDED — it gives up after MAX_AUTO_RESTORE_ATTEMPTS, never forever, and never a second launcher', async () => {
+test('t758 #2: the retry is BOUNDED — it gives up after MAX_AUTO_RESTORE_ATTEMPTS, never forever, and never a second launcher', { timeout: 5000 }, async () => {
   const realSetTimeout = global.setTimeout;
   global.setTimeout = (fn, _ms, ...a) => realSetTimeout(fn, 0, ...a);
+  let h;
   try {
     const store = makeStore({ agents: [], restorableAgents: [AGENT('a')], selectedId: null, select: () => {}, addAgent: () => {}, removeRestorableAgent: () => {} });
     let calls = 0;
     // Always fails — a persistent wedge (e.g. an unaccepted trust prompt) that a blind retry cannot fix.
     const spawnPty = async () => { calls++; return { ok: false, error: 'spawn refused (persistent)' }; };
     const useRestoreTeam = loadUseRestoreTeam(store, spawnPty);
-    const h = mount(useRestoreTeam, { onboardingComplete: true });
+    h = mount(useRestoreTeam, { onboardingComplete: true });
     for (let n = 0; n < 40; n++) { await tick(); h.render(); }
     assert.equal(calls, 3, `exactly MAX_AUTO_RESTORE_ATTEMPTS (3) tries, never more — got ${calls}`);
     // Give it a further, generous wait: no further calls must ever arrive.
     for (let n = 0; n < 20; n++) { await tick(); h.render(); }
     assert.equal(calls, 3, 'no attempt beyond the bound, ever — this is not "retry forever"');
-  } finally { global.setTimeout = realSetTimeout; }
+  } finally { h?.unmount(); global.setTimeout = realSetTimeout; }
 });
 
-test('t758 #2: once every agent resolves, no further attempt runs (bounded by outcome, not just by count)', async () => {
+test('t758 #2: once every agent resolves, no further attempt runs (bounded by outcome, not just by count)', { timeout: 5000 }, async () => {
   const realSetTimeout = global.setTimeout;
   global.setTimeout = (fn, _ms, ...a) => realSetTimeout(fn, 0, ...a);
+  let h;
   try {
     let restorable = [AGENT('a')];
     const store = makeStore({
@@ -156,15 +167,16 @@ test('t758 #2: once every agent resolves, no further attempt runs (bounded by ou
     let calls = 0;
     const spawnPty = async () => { calls++; restorable = []; return { ok: true, seedPrompt: undefined }; }; // succeeds on the FIRST try
     const useRestoreTeam = loadUseRestoreTeam(store, spawnPty);
-    const h = mount(useRestoreTeam, { onboardingComplete: true });
+    h = mount(useRestoreTeam, { onboardingComplete: true });
     for (let n = 0; n < 30; n++) { await tick(); h.render(); }
     assert.equal(calls, 1, `a first-try success must not be retried again — got ${calls} calls`);
-  } finally { global.setTimeout = realSetTimeout; }
+  } finally { h?.unmount(); global.setTimeout = realSetTimeout; }
 });
 
-test('t758 #2 control: reverting to the pre-fix single-shot latch reopens the defect (removal-red)', async () => {
+test('t758 #2 control: reverting to the pre-fix single-shot latch reopens the defect (removal-red)', { timeout: 5000 }, async () => {
   const realSetTimeout = global.setTimeout;
   global.setTimeout = (fn, _ms, ...a) => realSetTimeout(fn, 0, ...a);
+  let h;
   try {
     const store = makeStore({ agents: [], restorableAgents: [AGENT('a')], selectedId: null, select: () => {}, addAgent: () => {}, removeRestorableAgent: () => {} });
     let calls = 0;
@@ -191,7 +203,7 @@ test('t758 #2 control: reverting to the pre-fix single-shot latch reopens the de
     new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, localRequire);
     global.window = global.window || {};
     global.window.cth = { spawnPty, gitIsRepo: async () => false };
-    const h = mount(mod.exports.useRestoreTeam, { onboardingComplete: true });
+    h = mount(mod.exports.useRestoreTeam, { onboardingComplete: true });
     for (let n = 0; n < 30; n++) { await tick(); h.render(); }
     assert.throws(
       () => assert.ok(calls >= 3, 'spawnPty must have been retried automatically at least 3 times'),
@@ -199,5 +211,60 @@ test('t758 #2 control: reverting to the pre-fix single-shot latch reopens the de
       'with the fix reverted, the retry must not happen and the check must fail with its own message'
     );
     assert.equal(calls, 1, 'and it is really the pre-fix bug: exactly one attempt, ever, automatically');
-  } finally { global.setTimeout = realSetTimeout; }
+  } finally { h?.unmount(); global.setTimeout = realSetTimeout; }
+});
+
+test('t758 #2 control (Kelly\'s t758-gate MB1): dropping the attempts bound reopens "retry forever" — and unmount() is what actually stops the chain, not just the timeout', { timeout: 5000 }, async () => {
+  const anchor = 'useStore.getState().restorableAgents.length && autoAttempts < MAX_AUTO_RESTORE_ATTEMPTS';
+  const mutate = (text) => {
+    assert.equal(text.split(anchor).length - 1, 1, 'mutation anchor must match exactly once');
+    return text.replace(anchor, 'useStore.getState().restorableAgents.length');
+  };
+  const realSetTimeout = global.setTimeout;
+  global.setTimeout = (fn, _ms, ...a) => realSetTimeout(fn, 0, ...a);
+  let h;
+  try {
+    const store = makeStore({ agents: [], restorableAgents: [AGENT('a')], selectedId: null, select: () => {}, addAgent: () => {}, removeRestorableAgent: () => {} });
+    let calls = 0;
+    const spawnPty = async () => { calls++; return { ok: false, error: 'spawn refused (persistent)' }; };
+    const file = path.resolve(root, FILE);
+    const src = mutate(fs.readFileSync(file, 'utf8'));
+    const out = ts.transpileModule(src, {
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+      fileName: file
+    });
+    const STUBS = {
+      react: REACT,
+      '@/store/store': { useStore: store },
+      '@/store/config': { buildSpawnCommand: () => 'claude', inferAgentProvider: () => 'claude', tokenizeCommand: (c) => c.split(' ') },
+      '@shared/agentRole': { roleForHiveSpawn: () => 'worker' },
+      '@/i18n': { t: (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key) }
+    };
+    const mod = { exports: {} };
+    const localRequire = (request) => (STUBS[request] ? STUBS[request] : require(request));
+    new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, localRequire);
+    global.window = global.window || {};
+    global.window.cth = { spawnPty, gitIsRepo: async () => false };
+    h = mount(mod.exports.useRestoreTeam, { onboardingComplete: true });
+    // A BOUNDED number of ticks (unlike the removed test's premise, this loop itself can never
+    // hang — it is bounded by iteration count, not by the retry chain) still proves the chain is
+    // unbounded: with the real fix this would settle at 3 calls; here it keeps climbing. More ticks
+    // than the bounded tests need (each retry round costs several event-loop turns).
+    for (let n = 0; n < 150; n++) { await tick(); h.render(); }
+    assert.throws(
+      () => assert.ok(calls <= 3, 'the mutant premise: without the bound, calls climb well past MAX_AUTO_RESTORE_ATTEMPTS'),
+      (e) => e instanceof assert.AssertionError,
+      'with the bound removed, retries must NOT stop at 3 and the check must fail with its own message'
+    );
+    assert.ok(calls > 3, `and they really did keep climbing (${calls} calls) — the unbounded chain Kelly's gate found`);
+    // The point of this test: unmount() (React's own real cleanup path — clearTimeout on the
+    // pending timer) is what actually stops it. Without calling it, this dangling chain would be
+    // exactly what "hangs the whole test FILE for ~10 minutes" in Kelly's run (a real setTimeout
+    // callback keeps firing, keeps rescheduling, keeps the event loop — and node:test's process —
+    // alive long after this test function has returned).
+    h.unmount();
+    const after = calls;
+    for (let n = 0; n < 10; n++) { await tick(); h.render(); }
+    assert.equal(calls, after, 'once unmounted, the chain is truly stopped — not just outpaced by the timeout');
+  } finally { h?.unmount(); global.setTimeout = realSetTimeout; }
 });
