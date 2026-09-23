@@ -103,3 +103,23 @@ export function fieldNoticeKey(outcome: FieldMirrorOutcome): string | undefined 
     ? 'aiEngines.mirror.refusedNone'
     : 'aiEngines.mirror.refused';
 }
+
+/**
+ * What the field's warning should say AFTER this outcome, given what it says now.
+ *
+ * R1 (Angela, phase-3 first-pass) was a note with one writer and no eraser: a refusal set
+ * "Not saved", a later successful save returned early, and the warning stayed beside a value
+ * that was now on disk until the view unmounted. The same class of lie this card removes, only
+ * pointing the other way.
+ *
+ * It is a FUNCTION, not two `setState` calls in a component, so the sequence that produced the
+ * bug — refused THEN mirrored — can be tested as a sequence and mutated by name. The first pin
+ * for this was a source regex, which is the weaker thing god asked to replace.
+ */
+export function noteAfter(outcome: FieldMirrorOutcome, current: string | undefined,
+                          say: (key: string, cause: string) => string): string | undefined {
+  // It landed: whatever the warning said is now false, so it goes — whether or not one was there.
+  if (outcome.state === 'mirrored') return undefined;
+  const key = fieldNoticeKey(outcome);
+  return key ? say(key, outcome.cause) : current;
+}

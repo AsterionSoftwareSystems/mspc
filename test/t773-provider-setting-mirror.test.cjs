@@ -36,6 +36,23 @@ const ROOT = path.resolve(__dirname, '..');
 const MODULE = path.join(ROOT, 'src/renderer/src/design/providerSettingMirror.ts');
 const SITE = path.join(ROOT, 'src/renderer/src/components/AiEnginesSettings.tsx');
 
+/**
+ * A mutation anchor that must match EXACTLY ONCE.
+ *
+ * `String.replace(string, …)` silently takes the first hit. This card hit that three times: a
+ * mutant changed real text and felled nothing, because the anchor also matched somewhere
+ * harmless — here `fieldNoticeKey` and `noteAfter` open with the same line. The text-changed
+ * guard cannot see it (the text DID change) and a red COUNT cannot either; only "which tests
+ * went red, by name" can, and only after the time is spent. So the anchor proves its own
+ * uniqueness instead.
+ */
+function replaceOnce(text, from, to) {
+  const hits = text.split(from).length - 1;
+  assert.equal(hits, 1,
+    `the mutation anchor matched ${hits} places, not 1 — it cannot control anything:\n${from}`);
+  return text.replace(from, to);
+}
+
 function load(mutate) {
   const original = fs.readFileSync(MODULE, 'utf8');
   const text = mutate ? mutate(original) : original;
@@ -200,23 +217,65 @@ test('t-773 p3 wiring: a refusal puts the field back AND is repainted AND is spo
 
 /* ───────── Angela's phase-3 first-pass: R1 (stale note), R2 (race), R3 (trim) ──── */
 
-test("t-773 p3 R1: a landed save CLEARS the warning a previous refusal left", () => {
-  // Angela's R1, deterministic: `fieldNote` had one writer and no eraser, so refuse-then-succeed
-  // left "Not saved" beside a value that WAS on disk until the view unmounted. The same class of
-  // lie this card removes, pointing the other way — so it is pinned the same way.
-  const src = fs.readFileSync(SITE, 'utf8');
-  assert.match(src, /if \(outcome\.state === 'mirrored'\) \{[\s\S]{0,260}setFieldNote\(/,
-    'the mirrored branch must erase the note, not just return early');
-  assert.match(src, /setFieldNote\(\(n\) => \(n\[id\] === undefined \? n : \{ \.\.\.n, \[id\]: undefined \}\)\)/,
-    'and erase it for THIS field, leaving the others alone');
+test('t-773 p3 R1: the SEQUENCE refused -> mirrored leaves no warning behind', () => {
+  // Angela's R1, as the sequence that produced it rather than a shape a regex looks for: the
+  // note had one writer and no eraser, so a refusal followed by a successful re-save left
+  // "Not saved" beside a value that WAS on disk until the view unmounted.
+  const { noteAfter } = load();
+  const say = (key, cause) => `${key}|${cause}`;
+
+  let note = noteAfter({ state: 'refused', persisted: 'http://stored:1234', cause: 'EACCES' }, undefined, say);
+  assert.equal(note, 'aiEngines.mirror.refused|EACCES', 'the refusal speaks');
+
+  note = noteAfter({ state: 'mirrored', persisted: 'http://localhost:11434' }, note, say);
+  assert.equal(note, undefined,
+    'and the save that fixes it must ERASE the warning, not leave it beside a stored value');
 });
 
-test('t-773 p3 R1 REMOVAL-RED: dropping the clear reinstates the stale warning', () => {
-  const src = fs.readFileSync(SITE, 'utf8').replace(
-    /if \(outcome\.state === 'mirrored'\) \{[\s\S]*?\n      return;\n    \}/,
-    "if (outcome.state === 'mirrored') return;");
-  assert.ok(!/if \(outcome\.state === 'mirrored'\) \{[\s\S]{0,260}setFieldNote\(/.test(src),
-    'the mutant must actually remove the erase, or it controls nothing');
+test('t-773 p3 R1: a landed save with nothing to erase stays silent', () => {
+  const { noteAfter } = load();
+  assert.equal(noteAfter({ state: 'mirrored', persisted: 'x' }, undefined, () => 'NOPE'), undefined,
+    'the ordinary path must not invent a message');
+});
+
+test('t-773 p3 R1: an unknown replaces a previous warning rather than stacking on it', () => {
+  const { noteAfter } = load();
+  const say = (key, cause) => `${key}|${cause}`;
+  const first = noteAfter({ state: 'refused', persisted: undefined, cause: 'EACCES' }, undefined, say);
+  const second = noteAfter({ state: 'unknown', cause: 'EIO' }, first, say);
+  assert.equal(second, 'aiEngines.mirror.unknown|EIO', 'the newest reason is the one shown');
+});
+
+test('t-773 p3 R1 REMOVAL-RED: without the erase, the stale warning survives the fix', () => {
+  // By NAME: only the sequence test may fall. A mutant that felled the neighbours too would be
+  // telling us nothing about WHICH property is pinned.
+  const red = [];
+  const { noteAfter } = load((text) => replaceOnce(text,
+    "  // It landed: whatever the warning said is now false, so it goes — whether or not one was there.\n"
+    + "  if (outcome.state === 'mirrored') return undefined;",
+    "  if (outcome.state === 'mirrored') return current;"));
+  const say = (key, cause) => `${key}|${cause}`;
+  const check = (label, fn) => { try { fn(); } catch { red.push(label); } };
+
+  check('r1-sequence', () => {
+    const n1 = noteAfter({ state: 'refused', persisted: 'v', cause: 'EACCES' }, undefined, say);
+    assert.equal(noteAfter({ state: 'mirrored', persisted: 'w' }, n1, say), undefined);
+  });
+  check('r1-silent', () => {
+    assert.equal(noteAfter({ state: 'mirrored', persisted: 'x' }, undefined, say), undefined);
+  });
+  check('r1-replace', () => {
+    const n1 = noteAfter({ state: 'refused', persisted: undefined, cause: 'EACCES' }, undefined, say);
+    assert.equal(noteAfter({ state: 'unknown', cause: 'EIO' }, n1, say), 'aiEngines.mirror.unknown|EIO');
+  });
+  assert.deepEqual(red.sort(), ['r1-sequence'],
+    'exactly the sequence that carried the defect, and no neighbour');
+});
+
+test('t-773 p3 R1 wiring: the site routes its note through that decision', () => {
+  const src = fs.readFileSync(SITE, 'utf8');
+  assert.match(src, /setFieldNote\(\(n\) => \(\{ \.\.\.n, \[id\]: noteAfter\(outcome, n\[id\]/,
+    'the component must not re-derive the rule it is supposed to be using');
 });
 
 test('t-773 p3 R2: each field gets its OWN sequence, and a superseded answer is dropped', () => {
@@ -331,23 +390,23 @@ test('t-773 p3 REMOVAL-RED: collapsing "nothing stored" into unknown is caught o
   // Written as two mutants, not one, because they are two lines. The first draft of this test
   // mutated the map-absent line and expected the field-absent case to fall; it fell nothing, and
   // the anchor guard did not save me there — only asserting WHICH tests go red did.
-  const mapAbsent = await redsUnder((text) => text.replace(
+  const mapAbsent = await redsUnder((text) => replaceOnce(text,
     "  if (map === undefined || map === null) return { known: true, value: undefined };",
     "  if (map === undefined || map === null) return { known: false };"));
   assert.deepEqual(mapAbsent, ['case2-none-map'], 'a config storing no overrides at all');
 
-  const fieldAbsent = await redsUnder((text) => text.replace(
+  const fieldAbsent = await redsUnder((text) => replaceOnce(text,
     "  if (v === undefined || v === null) return { known: true, value: undefined };",
     "  if (v === undefined || v === null) return { known: false };"));
   assert.deepEqual(fieldAbsent, ['case2-none-field'], 'a map that simply has no entry for this engine');
 });
 
 test('t-773 p3 REMOVAL-RED: an unknown smuggling a value is caught on BOTH paths', async () => {
-  const onThrowPath = await redsUnder((text) => text.replace(
+  const onThrowPath = await redsUnder((text) => replaceOnce(text,
     "    return { state: 'unknown', cause };\n  }\n}",
     "    return { state: 'unknown', cause, persisted: undefined } as FieldMirrorOutcome;\n  }\n}"));
   assert.deepEqual(onThrowPath, ['case3-throws'], 'the THROWS path is pinned');
-  const onUninterpretable = await redsUnder((text) => text.replace(
+  const onUninterpretable = await redsUnder((text) => replaceOnce(text,
     "    if (!found.known) return { state: 'unknown', cause };",
     "    if (!found.known) return { state: 'unknown', cause, persisted: undefined } as FieldMirrorOutcome;"));
   assert.deepEqual(onUninterpretable, ['case3-uninterpretable'],
@@ -355,7 +414,7 @@ test('t-773 p3 REMOVAL-RED: an unknown smuggling a value is caught on BOTH paths
 });
 
 test('t-773 p3 REMOVAL-RED: a success that pays for a re-read fells case 1 ONLY', async () => {
-  const reds = await redsUnder((text) => text.replace(
+  const reds = await redsUnder((text) => replaceOnce(text,
     "    await deps.write(next);\n    return { state: 'mirrored', persisted: next[deps.field] };",
     "    await deps.write(next);\n    await deps.read();\n    return { state: 'mirrored', persisted: next[deps.field] };"));
   assert.deepEqual(reds, ['case1']);

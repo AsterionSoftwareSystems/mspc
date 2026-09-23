@@ -6,7 +6,7 @@ import { PixelButton } from './PixelButton';
 import { ProviderLogo } from './ProviderLogo';
 import { OSS_BLOG_LINKS } from '@shared/ossModels';
 import { useStore } from '@/store/store';
-import { mirrorProviderSetting, fieldNoticeKey, type ProviderMap } from '@/design/providerSettingMirror';
+import { mirrorProviderSetting, noteAfter, type ProviderMap } from '@/design/providerSettingMirror';
 import { createMirrorSequence } from '@/design/mirrorSequence';
 
 /**
@@ -165,16 +165,12 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
     // writer and no eraser, so a refusal followed by a successful re-save left "Not saved" sitting
     // next to a value that was now on disk, until the view unmounted. Deterministic, and exactly
     // the class of lie this card is about — only pointing the other way.
-    if (outcome.state === 'mirrored') {
-      setFieldNote((n) => (n[id] === undefined ? n : { ...n, [id]: undefined }));
-      return;
-    }
-    // Narrowing on the state above is also what lets the compiler prove `cause` exists below.
-    const key = fieldNoticeKey(outcome);
-    if (!key) return;
+    // R1: what the warning says next is `noteAfter`'s decision, so refused-then-mirrored is a
+    // sequence a test can run rather than a shape a regex can look for.
+    setFieldNote((n) => ({ ...n, [id]: noteAfter(outcome, n[id], (k, cause) => t(k, { cause })) }));
+    if (outcome.state === 'mirrored') return;
     if (outcome.state === 'refused') apply(outcome.persisted);
     setFieldRevision((r) => ({ ...r, [id]: (r[id] ?? 0) + 1 }));
-    setFieldNote((n) => ({ ...n, [id]: t(key, { cause: outcome.cause }) }));
   };
 
   const saveBaseUrl = async (id: AgentProvider, value: string) => {
