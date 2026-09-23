@@ -47,7 +47,11 @@ export function TeamsSidebarSection() {
   // asked for; nothing is approved until they have it on screen and type a command line.
   const [review, setReview] = useState<TeamReviewView | null>(null);
   const [reviewError, setReviewError] = useState('');
-  const [commandLine, setCommandLine] = useState('/bin/sh -c "true"');
+  // t-800b R1 (Jim): this used to start at `/bin/sh -c "true"`. That command always passes, so the
+  // default turned the whole C7 ritual into a formality — the operator could approve and "verify"
+  // a stranger's commit without ever writing a check that could fail. Empty, and Approve stays
+  // disabled until they have written one.
+  const [commandLine, setCommandLine] = useState('');
   const [timeoutMs, setTimeoutMs] = useState('60000');
   const [runOutput, setRunOutput] = useState<string | null>(null);
 
@@ -90,6 +94,9 @@ export function TeamsSidebarSection() {
   const approveAndRun = async (opened: TeamReviewView) => {
     setReviewError(''); setRunOutput(null);
     const argv = splitCommandLine(commandLine);
+    // t-800b R1 (Jim): the disabled button is what the operator sees; this is what actually holds.
+    // An approval with no command would ask C7 to "verify" a stranger's commit by running nothing.
+    if (argv.length === 0) { setReviewError(t('teams.reviewArgvRequired')); return; }
     const approved = await applyTeamsAction(() => window.cth.teamsReviewApprove({
       correlation_id: opened.correlation_id, transfer_id: opened.transfer_id, argv,
       timeout_ms: Number(timeoutMs), confirm_candidate_oid: opened.candidate_oid
@@ -179,9 +186,13 @@ export function TeamsSidebarSection() {
                 fontFamily: 'var(--cth-font-mono)', whiteSpace: 'pre-wrap', wordBreak: 'break-all',
                 border: '1px solid var(--cth-ink-200)', padding: 6 }}>{review.diff}</pre>
               <label style={{ fontSize: 11 }}>{t('teams.reviewArgvLabel')}
-                <input value={commandLine} onChange={(e) => setCommandLine(e.target.value)}
+                <input value={commandLine} data-teams-argv placeholder={t('teams.reviewArgvPlaceholder')}
+                  onChange={(e) => setCommandLine(e.target.value)}
                   style={{ width: '100%', fontFamily: 'var(--cth-font-mono)', fontSize: 11 }} />
               </label>
+              {splitCommandLine(commandLine).length === 0 && (
+                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('teams.reviewArgvRequired')}</span>
+              )}
               {/* What will actually be executed, token by token: the input is split on spaces and
                 *  quotes, and showing the result keeps that from being a guess. */}
               <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
@@ -191,8 +202,10 @@ export function TeamsSidebarSection() {
                 <input value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} inputMode="numeric" style={{ width: 90, fontSize: 11 }} />
               </label>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" style={btn} onClick={() => { void approveAndRun(review); }}>{t('teams.reviewApproveButton')}</button>
+                <button type="button" style={btn} data-teams-approve disabled={splitCommandLine(commandLine).length === 0}
+                  onClick={() => { void approveAndRun(review); }}>{t('teams.reviewApproveButton')}</button>
                 <button type="button" style={btn} data-teams-incorporate={review.correlation_id}
+                  disabled={splitCommandLine(commandLine).length === 0}
                   onClick={() => { void incorporate(review); }}>{t('teams.incorporateButton')}</button>
                 <button type="button" style={btn} onClick={() => { setReview(null); setRunOutput(null); setReviewError(''); }}>{t('common.cancel')}</button>
               </div>

@@ -3258,6 +3258,8 @@
     "knightrider": "Knight Rider"
   },
   "teams": {
+    "reviewArgvPlaceholder": "e.g. npm test, or the check that would catch this change going wrong",
+    "reviewArgvRequired": "Write the command that verifies this change. There is no default: a command that always passes verifies nothing.",
     "incorporateButton": "Incorporate (verify, then land the branch)",
     "incorporateLanded": "Landed as {{branch}} in {{repo}}. Nothing was checked out: look at it with your own git.",
     "reviewOpenButton": "Read the diff",

@@ -3258,6 +3258,8 @@
     "knightrider": "El auto fantástico"
   },
   "teams": {
+    "reviewArgvPlaceholder": "ej. npm test, o la verificación que agarraría este cambio si está mal",
+    "reviewArgvRequired": "Escribí el comando que verifica este cambio. No hay default: un comando que siempre pasa no verifica nada.",
     "incorporateButton": "Incorporar (verificar y crear la rama)",
     "incorporateLanded": "Quedó como {{branch}} en {{repo}}. No se hizo checkout de nada: miralo con tu propio git.",
     "reviewOpenButton": "Leer el diff",

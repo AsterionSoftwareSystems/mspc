@@ -369,6 +369,7 @@ test('no Arabic string is left as its English source', () => {
     'teams.reviewRunPassed',
     // t-800b: the Incorporate step's own words (the button, and where the branch landed).
     'teams.incorporateButton', 'teams.incorporateLanded',
+    'teams.reviewArgvPlaceholder', 'teams.reviewArgvRequired',
     'threads.replyFailed',
     'askMe.answerNotSaved', 'askMe.answerStranded', 'askMe.retryNotify',
     'schedulesSection.saveFailed', 'schedulesSection.saveUnknown',

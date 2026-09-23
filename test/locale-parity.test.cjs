@@ -354,7 +354,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // the duplicate is deleted rather than carried, and the component reads C11's key.
   // 2686 -> 2688 (t-800b): the Incorporate button and the line that says where the branch landed —
   // the operator has to be told which repo it is in, since nothing is checked out. +2.
-  assert.equal(EN_KEYS.length, 2688, 'the key count is pinned so a silent gain or loss is visible');
+  // 2688 -> 2690 (t-800b R1, Jim): the execution surface has no default any more — a command that
+  // always passes verifies nothing — so the field needs a placeholder and a line saying why it is
+  // empty. +2.
+  assert.equal(EN_KEYS.length, 2690, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
