@@ -413,4 +413,10 @@ test('t-800b WIRING: the IPC refuses to guess a repository until the t-776 resol
   assert.match(source, /resolveProjectByRootCommit\(\{ git: realGit \}, projectId, readConfig\(\)\.registeredRepos \?\? \[\]\)/);
   assert.match(source, /reason: match\.reason === 'absent' \? 'project-absent' : 'project-undeterminable'/,
     'both of t-776\'s refusals stay refusals');
+  // god, 2026-09-23: t-776 is still moving, so the adapter takes its public answer and nothing
+  // else. Anything more imported from that module here would have to be rebased with it.
+  const imported = /import \{([^}]*)\} from '\.\/teamlink\/projectId'/.exec(source);
+  assert.ok(imported, 'index.ts imports the resolver');
+  assert.deepEqual(imported[1].split(',').map((n) => n.trim()).filter(Boolean), ['resolveProjectByRootCommit'],
+    'only the public answer: not the cache, not its keys, not its internals');
 });

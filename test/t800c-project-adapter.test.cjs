@@ -8,6 +8,11 @@
  * helper; it pins the join — that the landing step consumes it, that the two refusals stay
  * refusals, and that a clone reached by a different path and a different remote still resolves,
  * which is the whole reason the key is a root commit instead of a name.
+ *
+ * DEPENDS ON THE PUBLIC ANSWER ONLY (god, 2026-09-23): `resolveProjectByRootCommit` and nothing
+ * else — not its cache, not its keys, not its internals. t-776 is still moving (its R3 caches by
+ * (path, HEAD)), and an adapter that reached past the API would have to move with it. Every repo
+ * here is a fresh temp directory, so no cache management is needed to keep the cases apart.
  */
 
 const test = require('node:test');
@@ -64,7 +69,6 @@ function world(t) {
 
 test('t-800c: a clone registered under another name and path is still the same project', (t) => {
   const w = world(t);
-  PROJECT.clearRootCommitCache();
   const resolver = resolverOver([w.other, w.clone]);
   assert.deepEqual(resolver.resolve(w.rootOid), { ok: true, repo: w.clone },
     'the root commit is the identity: the directory name and the remote URL are not');
@@ -73,19 +77,16 @@ test('t-800c: a clone registered under another name and path is still the same p
 
 test('t-800c: a project nobody registered is absent, and two copies of it are undeterminable', (t) => {
   const w = world(t);
-  PROJECT.clearRootCommitCache();
   assert.deepEqual(resolverOver([w.other]).resolve(w.rootOid), { ok: false, reason: 'project-absent' },
     'not registered here: a definite no, never a guess');
   const second = path.join(w.base, 'second-copy');
   git(w.base, 'clone', '-q', w.origin, second);
-  PROJECT.clearRootCommitCache();
   assert.deepEqual(resolverOver([w.clone, second]).resolve(w.rootOid), { ok: false, reason: 'project-undeterminable' },
     'two clones of the same repository is ordinary; picking one would make registration order a decision about where a stranger\'s commit lands');
 });
 
 test('t-800c: garbage, an empty registry and an unreadable repo all refuse', (t) => {
   const w = world(t);
-  PROJECT.clearRootCommitCache();
   for (const id of ['', 'not-an-oid', '../../etc/passwd', 'z'.repeat(40)]) {
     assert.equal(resolverOver([w.clone]).resolve(id).ok, false, `id ${JSON.stringify(id)}`);
   }
@@ -95,7 +96,6 @@ test('t-800c: garbage, an empty registry and an unreadable repo all refuse', (t)
 
 test('t-800c: the landing step consumes exactly this answer', (t) => {
   const w = world(t);
-  PROJECT.clearRootCommitCache();
   // Not a re-test of the landing (t800-incorporate-landing owns that): the point here is that the
   // adapter's shape is the one landReviewedCandidate takes, refusals included. The candidate has
   // to exist first, since the landing checks quarantine BEFORE it asks where the project is —
