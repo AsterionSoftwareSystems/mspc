@@ -3258,6 +3258,12 @@
     "knightrider": "السائق نايت"
   },
   "teams": {
+    "reviewOpenButton": "Read the diff",
+    "reviewUntrusted": "Untrusted remote content. Read it before approving anything.",
+    "reviewArgvLabel": "Command to run in the sandbox",
+    "reviewTimeoutLabel": "Timeout (ms)",
+    "reviewApproveButton": "Approve and run isolated",
+    "reviewRunPassed": "The isolated run passed.",
     "changeFailed": "The change was not applied.",
     "navTitle": "الفرق",
     "title": "فرق الشبكة المحلية",

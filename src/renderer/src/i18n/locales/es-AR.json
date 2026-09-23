@@ -3258,6 +3258,12 @@
     "knightrider": "El auto fantástico"
   },
   "teams": {
+    "reviewOpenButton": "Leer el diff",
+    "reviewUntrusted": "Contenido remoto no confiable. Leelo antes de aprobar nada.",
+    "reviewArgvLabel": "Comando a correr en el sandbox",
+    "reviewTimeoutLabel": "Tiempo límite (ms)",
+    "reviewApproveButton": "Aprobar y correr aislado",
+    "reviewRunPassed": "La corrida aislada pasó.",
     "changeFailed": "El cambio no se aplicó.",
     "navTitle": "Equipos",
     "title": "Equipos en la red local",

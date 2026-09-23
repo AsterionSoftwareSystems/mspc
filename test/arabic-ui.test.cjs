@@ -362,6 +362,11 @@ test('no Arabic string is left as its English source', () => {
     // t-772: the Teams fail-opens needed a line to SAY a change was refused; it carries the
     // English until a native speaker translates it.
     'teams.changeFailed',
+    // t-800a: the local C7 review ritual (read the untrusted diff, approve a command line,
+    // run it isolated) needed words of its own; English until a native speaker translates them.
+    'teams.reviewOpenButton', 'teams.reviewUntrusted',
+    'teams.reviewArgvLabel', 'teams.reviewTimeoutLabel', 'teams.reviewApproveButton',
+    'teams.reviewRunPassed',
     'threads.replyFailed',
     'askMe.answerNotSaved', 'askMe.answerStranded', 'askMe.retryNotify',
     'schedulesSection.saveFailed', 'schedulesSection.saveUnknown',

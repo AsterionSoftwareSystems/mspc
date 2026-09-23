@@ -347,7 +347,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2679 -> 2680 (t-772): teams.changeFailed — the Teams switches (consent, unpair, on/off)
   // could not SAY that a change had been refused, which is half of why a refusal looked like
   // success. +1, existing section.
-  assert.equal(EN_KEYS.length, 2680, 'the key count is pinned so a silent gain or loss is visible');
+  // 2680 -> 2686 (t-800a): the C7 review ritual finally has a UI, and it needed words — the
+  // untrusted-content warning, the command line, the timeout, the two buttons. +7 when this was
+  // written, +6 here: one of those seven was `teams.reviewRequired`, which said exactly what C11's
+  // `teams.convergenceReviewRequired` already says. C11 landed first and owns that sentence, so
+  // the duplicate is deleted rather than carried, and the component reads C11's key.
+  assert.equal(EN_KEYS.length, 2686, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 85, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

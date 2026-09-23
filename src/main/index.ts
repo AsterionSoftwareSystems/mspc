@@ -50,6 +50,7 @@ import {
 } from './teamlink/gateway';
 import { PairingState, ownDisclosureIfLocallyConfirmed } from './teamlink/pairing';
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
+import { LocalReviewDesk } from './teamlink/review';
 import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 import type { TeamRecord } from './teamlink/store';
 import { TeamStatusStore } from './teamlink/status';
@@ -4917,6 +4918,9 @@ let teamOffload: TeamOffloadStore | null = null;
 let teamConvergence: TeamConvergenceStore | null = null;
 let teamTransfers: ArtifactTransferStore | null = null;
 let teamQuarantine: TeamQuarantine | null = null;
+/** t-800a: the local review ritual's desk. In memory on purpose — an approval never outlives the
+ *  session that read the diff, so turning Teams off or restarting means reading it again. */
+let teamReviewDesk: LocalReviewDesk | null = null;
 let teamPipeline: TeamInboundPipeline | null = null;
 /** t-776 R3: what this machine accepted, and the cards it still owes for it. */
 let teamAccepted: AcceptedRequestStore | null = null;
@@ -4958,6 +4962,7 @@ function stopTeamLink(): TeardownOutcome {
   const discovery = teamDiscovery; teamDiscovery = null;
   const pairingServer = teamPairingServer; teamPairingServer = null;
   const delivery = teamDelivery; teamDelivery = null;
+  const desk = teamReviewDesk; teamReviewDesk = null;
   teamWorkflows = null;
   teamOffload = null;
   teamConvergence = null;
@@ -4972,7 +4977,8 @@ function stopTeamLink(): TeardownOutcome {
     { name: 'discovery', run: () => discovery?.stop() },
     { name: 'pairing server', run: () => pairingServer?.close() },
     { name: 'routing extension', run: () => registerTeamRoutingExtension(hive, false, () => false) },
-    { name: 'delivery', run: () => delivery?.setStopped(true) }
+    { name: 'delivery', run: () => delivery?.setStopped(true) },
+    { name: 'review desk', run: () => desk?.clear() }
   ]);
   // A stop that closed nothing cannot clear the warning: `run` re-reports everything still
   // unresolved, so an unrelated config save (startTeamLink runs on every config write) can no
@@ -5219,6 +5225,16 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     teamTaskMeter = new RemoteTaskMeter(remoteTaskMeterPath(statusRoot));
     teamDelivery = delivery; teamWorkflows = workflows; teamOffload = offload; teamConvergence = convergence;
     teamTransfers = transfers; teamQuarantine = quarantine; teamPipeline = pipeline;
+    // t-800a: C7's review ritual finally has a caller. The label is display-only (the UNTRUSTED
+    // banner); identity stays the pinned team_id.
+    teamReviewDesk = new LocalReviewDesk({
+      quarantine,
+      convergence,
+      teamLabel: (teamId) => {
+        const peer = link.listPeers()[teamId];
+        return peer?.team_name ?? peer?.codename ?? teamId;
+      }
+    });
     const drain = (peerId: string) => {
       void drainOffloadPeer({ delivery, offload, peerId, peer: () => currentPeer(peerId),
         facts: (envelope) => { const cfg = readConfig().teams; const reservation = workflows.snapshot(envelope.provenance.workflow_id)?.reservations[envelope.correlation_id]; return {
@@ -5629,6 +5645,27 @@ ipcMain.handle('teams:confirmPairing', async (_evt, teamId: unknown) => {
     // reaches our server, can still complete this without the operator confirming twice.
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+});
+
+// ─── t-800a: the local review ritual (C7) ───────────────────────────────────
+// Three channels because they are three operator decisions: looking at untrusted work is not
+// approving it, and approving a command line is not running it. The desk owns every refusal;
+// these handlers only carry the answer back. A remote `passed` reaches none of them.
+ipcMain.handle('teams:reviewOpen', (_evt, arg: unknown) => {
+  if (!teamReviewDesk || !arg || typeof arg !== 'object') return { ok: false, error: 'teams is not enabled' };
+  const value = arg as { correlation_id?: unknown; transfer_id?: unknown };
+  return teamReviewDesk.open(value.correlation_id, value.transfer_id);
+});
+
+ipcMain.handle('teams:reviewApprove', (_evt, arg: unknown) => {
+  if (!teamReviewDesk) return { ok: false, error: 'teams is not enabled' };
+  const result = teamReviewDesk.approve(arg);
+  return result.ok ? { ok: true } : result;
+});
+
+ipcMain.handle('teams:reviewRun', (_evt, correlationId: unknown) => {
+  if (!teamReviewDesk) return { ok: false, error: 'teams is not enabled' };
+  return teamReviewDesk.run(correlationId);
 });
 
 ipcMain.handle('teams:cancelPairing', (_evt, teamId: unknown) => {

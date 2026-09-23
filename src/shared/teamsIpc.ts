@@ -137,3 +137,25 @@ export interface TeamPeerControls {
 }
 
 export type TeamsActionResult = { ok: true } | { ok: false; error: string };
+
+/** t-800a: the local review ritual (C7). `diff` is UNTRUSTED remote text carrying its own banner —
+ *  rendered verbatim as text, never as markup, and never trusted as a verdict. */
+export interface TeamReviewView {
+  correlation_id: string;
+  transfer_id: string;
+  candidate_oid: string;
+  project_id: string;
+  peer_team_id: string;
+  diff: string;
+}
+export type TeamReviewOpenResult = { ok: true; review: TeamReviewView } | { ok: false; error: string };
+export type TeamReviewRunResult = { ok: true; stdout: string; stderr: string } | { ok: false; error: string };
+/** The operator's explicit approval: the command line they chose, and the candidate oid they were
+ *  shown and are confirming. Both are required; neither has a default. */
+export interface TeamReviewApproval {
+  correlation_id: string;
+  transfer_id: string;
+  argv: string[];
+  timeout_ms: number;
+  confirm_candidate_oid: string;
+}

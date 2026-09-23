@@ -4,6 +4,8 @@ import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
 import { withDuplicateSuffix, shortFingerprint } from '@/teams/teamsFormat';
 import { applyTeamsAction } from '@/teams/applyChange';
+import type { TeamReviewView } from '@shared/teamsIpc';
+import { splitCommandLine } from '@/teams/commandLine';
 
 /** Mirrors discovery.ts's OFFLINE_AFTER_MS (3 missed 30s announce beats, D4) — duplicated here
  *  rather than imported for the same process-boundary reason as teamsFormat.ts's own header. */
@@ -41,6 +43,13 @@ export function TeamsSidebarSection() {
   const setPairingDialogTeamId = useStore((s) => s.setPairingDialogTeamId);
   const [expandedPeerId, setExpandedPeerId] = useState<string | null>(null);
   const [unpairError, setUnpairError] = useState('');
+  // t-800a: the C7 ritual, one result at a time. `review` holds the untrusted diff the operator
+  // asked for; nothing is approved until they have it on screen and type a command line.
+  const [review, setReview] = useState<TeamReviewView | null>(null);
+  const [reviewError, setReviewError] = useState('');
+  const [commandLine, setCommandLine] = useState('/bin/sh -c "true"');
+  const [timeoutMs, setTimeoutMs] = useState('60000');
+  const [runOutput, setRunOutput] = useState<string | null>(null);
 
   if (!snapshot?.enabled) return null;
 
@@ -66,6 +75,32 @@ export function TeamsSidebarSection() {
       t('teams.changeFailed'));
     setUnpairError(outcome.ok ? '' : outcome.error);
   };
+  /** Step 1: read it. The diff never arrives unasked — opening is the operator's own action, and
+   *  C7 records it as a read. */
+  const openReview = async (correlation_id: string, transfer_id: string) => {
+    setRunOutput(null); setReviewError('');
+    const reply = await window.cth.teamsReviewOpen(correlation_id, transfer_id).catch((e: unknown) =>
+      ({ ok: false as const, error: e instanceof Error ? e.message : t('teams.changeFailed') }));
+    if (reply.ok) setReview(reply.review); else { setReview(null); setReviewError(reply.error); }
+  };
+
+  /** Steps 2 and 3: approve exactly what is on screen, then run it isolated. They are one button
+   *  because they are one sentence for the operator ("run this, in the sandbox"), but two IPC
+   *  decisions: an approval that is refused never reaches the run. */
+  const approveAndRun = async (opened: TeamReviewView) => {
+    setReviewError(''); setRunOutput(null);
+    const argv = splitCommandLine(commandLine);
+    const approved = await applyTeamsAction(() => window.cth.teamsReviewApprove({
+      correlation_id: opened.correlation_id, transfer_id: opened.transfer_id, argv,
+      timeout_ms: Number(timeoutMs), confirm_candidate_oid: opened.candidate_oid
+    }), t('teams.changeFailed'));
+    if (!approved.ok) { setReviewError(approved.error); return; }
+    const ran = await window.cth.teamsReviewRun(opened.correlation_id).catch((e: unknown) =>
+      ({ ok: false as const, error: e instanceof Error ? e.message : t('teams.changeFailed') }));
+    if (ran.ok) setRunOutput(`${t('teams.reviewRunPassed')}\n${ran.stdout}${ran.stderr}`);
+    else setReviewError(ran.error);
+  };
+
   const unpair = async (team_id: string) => {
     const outcome = await applyTeamsAction(() => window.cth.teamsUnpair(team_id), t('teams.changeFailed'));
     setUnpairError(outcome.ok ? '' : outcome.error);
@@ -114,7 +149,44 @@ export function TeamsSidebarSection() {
             <button type="button" style={btn} onClick={() => { void window.cth.teamsConvergenceDecision(result.identity.correlation_id, 'review'); }}>{t('teams.convergenceReview')}</button>
             <button type="button" style={btn} onClick={() => { void window.cth.teamsConvergenceDecision(result.identity.correlation_id, 'ignore'); }}>{t('teams.convergenceIgnore')}</button>
           </>}
-          {result.choice === 'review' && <span style={{ color: 'var(--cth-ink-500)' }}>{t('teams.convergenceReviewRequired')}</span>}
+          {result.choice === 'review' && <>
+            <span style={{ color: 'var(--cth-ink-500)' }}>{t('teams.convergenceReviewRequired')}</span>
+            {result.artifacts.map((a) => (
+              <button key={a.transfer_id} type="button" style={btn}
+                onClick={() => { void openReview(result.identity.correlation_id, a.transfer_id); }}>
+                {t('teams.reviewOpenButton')}
+              </button>
+            ))}
+          </>}
+          {review?.correlation_id === result.identity.correlation_id && (
+            <div style={{ flex: '1 1 100%', display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+              <strong style={{ color: 'var(--cth-coral)' }}>{t('teams.reviewUntrusted')}</strong>
+              {/* Remote text, rendered as TEXT. The banner C7 puts on top of it is part of the
+                *  string, so what the operator reads is exactly what was measured. */}
+              <pre style={{ margin: 0, maxHeight: 220, overflow: 'auto', fontSize: 11,
+                fontFamily: 'var(--cth-font-mono)', whiteSpace: 'pre-wrap', wordBreak: 'break-all',
+                border: '1px solid var(--cth-ink-200)', padding: 6 }}>{review.diff}</pre>
+              <label style={{ fontSize: 11 }}>{t('teams.reviewArgvLabel')}
+                <input value={commandLine} onChange={(e) => setCommandLine(e.target.value)}
+                  style={{ width: '100%', fontFamily: 'var(--cth-font-mono)', fontSize: 11 }} />
+              </label>
+              {/* What will actually be executed, token by token: the input is split on spaces and
+                *  quotes, and showing the result keeps that from being a guess. */}
+              <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
+                {splitCommandLine(commandLine).map((token, i) => <span key={i}>[{token}] </span>)}
+              </div>
+              <label style={{ fontSize: 11 }}>{t('teams.reviewTimeoutLabel')}
+                <input value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} inputMode="numeric" style={{ width: 90, fontSize: 11 }} />
+              </label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" style={btn} onClick={() => { void approveAndRun(review); }}>{t('teams.reviewApproveButton')}</button>
+                <button type="button" style={btn} onClick={() => { setReview(null); setRunOutput(null); setReviewError(''); }}>{t('common.cancel')}</button>
+              </div>
+              {reviewError && <span style={{ fontSize: 11, color: 'var(--cth-coral)' }} role="alert">{reviewError}</span>}
+              {runOutput !== null && <pre style={{ margin: 0, maxHeight: 160, overflow: 'auto', fontSize: 11,
+                fontFamily: 'var(--cth-font-mono)', whiteSpace: 'pre-wrap' }}>{runOutput}</pre>}
+            </div>
+          )}
         </div>
       ))}
 

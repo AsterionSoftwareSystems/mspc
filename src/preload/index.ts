@@ -1222,6 +1222,14 @@ const api = {
     ipcRenderer.invoke('teams:unpair', teamId),
   teamsSetPeerControls: (controls: import('../shared/teamsIpc').TeamPeerControls): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:setPeerControls', controls),
+  /** t-800a, the C7 review ritual in three deliberate steps. They are separate channels because
+   *  they are separate operator decisions: looking is not approving, and approving is not running. */
+  teamsReviewOpen: (correlation_id: string, transfer_id: string): Promise<import('../shared/teamsIpc').TeamReviewOpenResult> =>
+    ipcRenderer.invoke('teams:reviewOpen', { correlation_id, transfer_id }),
+  teamsReviewApprove: (approval: import('../shared/teamsIpc').TeamReviewApproval): Promise<TeamsActionResult> =>
+    ipcRenderer.invoke('teams:reviewApprove', approval),
+  teamsReviewRun: (correlation_id: string): Promise<import('../shared/teamsIpc').TeamReviewRunResult> =>
+    ipcRenderer.invoke('teams:reviewRun', correlation_id),
   teamsSetRole: (role: 'normal' | 'orchestrator', peerTeamId?: string): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:setRole', { role, peer_team_id: peerTeamId }),
   teamsRenameCodename: (next: string): Promise<{ ok: boolean; codename?: string; error?: string }> =>
