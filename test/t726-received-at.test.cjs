@@ -35,7 +35,7 @@ async function floor(t) {
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 test('the common case: a normal message arrives with received_at stamped by the router', async (t) => {
-  const { hive } = await floor(t);
+  const { home, hive } = await floor(t);
   const before = Date.now();
 
   hive.send({ to: 'jim-1', act: 'inform', subject: 'plain mail' }, 'god-1');
@@ -45,6 +45,16 @@ test('the common case: a normal message arrives with received_at stamped by the 
   assert.match(got[0].received_at, ISO, 'received_at is router-time ISO-8601');
   const at = Date.parse(got[0].received_at);
   assert.ok(at >= before && at <= Date.now() + 1_000, 'received_at is THIS delivery, not a reused value');
+
+  // Kelly's delta-gate survivor: nothing above reads the persisted bytes, so an
+  // implementation fabricating received_at at READ time passes the whole set.
+  // The card claims a durable attestation ON the delivered copy — pin that.
+  const raw = JSON.parse(fs.readFileSync(
+    path.join(home, 'hive', 'agents', 'jim-1', 'inbox', `${got[0].id}.json`), 'utf8'));
+  assert.match(raw.received_at, ISO, 'received_at is persisted in the delivered file, not fabricated per read');
+  assert.equal(raw.received_at, got[0].received_at);
+  const reread = hive.inbox('jim-1');
+  assert.equal(reread[0].received_at, got[0].received_at, 'stable across reads — written once, at delivery');
 });
 
 test('a sender-forged received_at is overwritten on the delivered copy', async (t) => {
