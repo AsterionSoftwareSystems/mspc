@@ -2432,8 +2432,19 @@ export class HiveManager {
     const COLLECTIVE_ALIASES = new Set(['all', 'everyone', 'floor', 'team', 'agents']);
     const rawTo = partial.to ?? 'god';
     const to = COLLECTIVE_ALIASES.has(rawTo.trim().toLowerCase()) ? 'broadcast' : rawTo;
+    const id = partial.id ?? `${stamp()}-${shortRand()}`;
+    // t-732: the id becomes a FILENAME in the recipient's inbox (deliver writes
+    // `<id>.json`) and a field in the router log. A sender-supplied id used to
+    // pass through verbatim, so `../esc-probe` escaped the inbox (angela, measured)
+    // and embedded newlines could forge log lines. Generated ids above already
+    // match this shape; a provided one must too. The throw lands in routeOnce's
+    // existing quarantine path (loud record, nothing delivered) or back at a
+    // send() caller — never in a silent rename.
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id)) {
+      throw new Error(`unsafe message id (t-732): the id is a filename in the recipient's inbox — allowed [A-Za-z0-9_-] up to 128 chars, got ${JSON.stringify(id)}`);
+    }
     return {
-      id: partial.id ?? `${stamp()}-${shortRand()}`,
+      id,
       conversation: partial.conversation ?? `conv-${shortRand()}`,
       in_reply_to: partial.in_reply_to ?? null,
       from: partial.from ?? from,
@@ -2460,7 +2471,26 @@ export class HiveManager {
     // the sender's bytes untouched. created_at stays sender-declared (t-725:
     // the harness respects it); received_at is the measurement that cannot be
     // declared by the sender. The mtime of this copy agrees by construction.
-    this.atomicWriteJson(join(inbox, `${msg.id}.json`), { ...msg, received_at: new Date().toISOString() });
+    // t-732: a same-id re-delivery of the SAME message must stay idempotent (the
+    // t-673 D4c retry re-hands a work order whose overwrite is load-bearing), but
+    // a DIFFERENT message reusing an id used to silently clobber the earlier copy
+    // (angela, measured). Keep both, under a suffixed name, and say so in the log.
+    const target = join(inbox, `${msg.id}.json`);
+    if (existsSync(target)) {
+      let same = false;
+      try {
+        const prev = JSON.parse(readFileSync(target, 'utf8'));
+        same = prev.id === msg.id && prev.from === msg.from && prev.to === msg.to
+          && prev.act === msg.act && prev.subject === msg.subject && prev.body === msg.body;
+      } catch { /* unreadable copy: overwrite below, as before */ }
+      if (!same) {
+        const alt = join(inbox, `${msg.id}-${shortRand()}.json`);
+        this.appendLog({ kind: 'id-collision', from: msg.from, to: toId, id: msg.id, kept: alt });
+        this.atomicWriteJson(alt, { ...msg, received_at: new Date().toISOString() });
+        return true;
+      }
+    }
+    this.atomicWriteJson(target, { ...msg, received_at: new Date().toISOString() });
     return true;
   }
 
