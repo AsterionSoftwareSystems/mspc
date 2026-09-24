@@ -2884,16 +2884,25 @@ export class HiveManager {
       mkdirSync(join(agentsDir, '.stray'), { recursive: true });
       for (const f of strays) {
         const full = join(agentsDir, f);
-        let partial: Partial<HiveMessage> | null = null;
-        try { partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>; } catch { /* unparseable stray — still quarantine + log */ }
-        this.appendLog({ kind: 'stray', file: f, to: partial?.to ?? null, subject: partial?.subject ?? null });
-        if (partial) {
-          const recovered = this.normalize(partial, 'unknown-sender');
-          this.deliver({
-            ...recovered,
-            to: godId,
-            subject: `[stray — message found loose in agents/, not in any outbox; quarantined to agents/.stray/] ${recovered.subject}`
-          }, godId);
+        try {
+          let partial: Partial<HiveMessage> | null = null;
+          try { partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>; } catch { /* unparseable stray — still quarantine + log */ }
+          this.appendLog({ kind: 'stray', file: f, to: partial?.to ?? null, subject: partial?.subject ?? null });
+          if (partial) {
+            const recovered = this.normalize(partial, 'unknown-sender');
+            this.deliver({
+              ...recovered,
+              to: godId,
+              subject: `[stray — message found loose in agents/, not in any outbox; quarantined to agents/.stray/] ${recovered.subject}`
+            }, godId);
+          }
+        } catch (e) {
+          // t-732 R1 (angela): one bad stray — e.g. an unsafe id, which normalize()
+          // now refuses — used to throw into the outer catch, killing the WHOLE
+          // sweep: the file was never quarantined so the next tick hit it again,
+          // and every stray sorting after it starved. Quarantine the bad file WITH
+          // its reason (the rename below still runs) and keep sweeping.
+          this.appendLog({ kind: 'stray-rejected', file: f, reason: String((e as Error)?.message ?? e) });
         }
         const dest = join(agentsDir, '.stray', f);
         try { renameSync(full, dest); } catch { try { renameSync(full, join(agentsDir, '.stray', `${stamp()}-${f}`)); } catch { /* leave in place; next tick retries */ } }

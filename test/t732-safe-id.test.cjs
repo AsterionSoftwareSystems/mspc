@@ -126,3 +126,40 @@ test('a same-id re-delivery of the same message stays an idempotent overwrite', 
     .filter((f) => f.startsWith('retry-id-1'));
   assert.equal(files.length, 1, 'the D4c retry overwrite is load-bearing: one file, no duplicate');
 });
+
+test('a bad stray quarantines with its reason and the sweep still recovers later strays', async (t) => {
+  const { home, hive } = await floor(t);
+  const agentsDir = path.join(home, 'hive', 'agents');
+
+  // Sorts FIRST: the traversal id normalize() refuses. Without the per-file
+  // guard, the throw killed the whole sweep and zzz-good starved behind it,
+  // tick after tick (angela's R1, probe-stray.cjs).
+  fs.writeFileSync(path.join(agentsDir, 'aaa-bad.json'), JSON.stringify({
+    id: '../../esc-probe', to: 'god-1', act: 'inform', subject: 'traversal stray', body: 'x'
+  }));
+  fs.writeFileSync(path.join(agentsDir, 'zzz-good.json'), JSON.stringify({
+    to: 'god-1', act: 'inform', subject: 'legit correction recovered', body: 'real'
+  }));
+
+  hive.routeOnce();
+  hive.routeOnce(); // second tick must be a no-op, not a re-throw on the same file
+
+  const loose = fs.readdirSync(agentsDir).filter((f) => f.endsWith('.json'));
+  assert.deepEqual(loose, [], 'nothing loose: the bad file was quarantined too');
+  const quarantined = fs.readdirSync(path.join(agentsDir, '.stray'));
+  assert.ok(quarantined.some((f) => f.includes('aaa-bad')), 'bad stray preserved in .stray/');
+  assert.ok(quarantined.some((f) => f.includes('zzz-good')), 'good stray recovered and archived');
+  const badBytes = JSON.parse(fs.readFileSync(
+    path.join(agentsDir, '.stray', quarantined.find((f) => f.includes('aaa-bad'))), 'utf8'));
+  assert.equal(badBytes.id, '../../esc-probe', 'the bad file keeps its original bytes (forensic)');
+
+  const delivered = hive.inbox('god-1');
+  assert.equal(delivered.length, 1, 'exactly the good stray reached god');
+  assert.match(delivered[0].subject, /^\[stray/);
+  assert.match(delivered[0].subject, /legit correction recovered/);
+  assert.ok(!delivered.some((m) => m.subject.includes('traversal stray')), 'the bad one was never delivered');
+
+  const log = fs.readFileSync(path.join(home, 'hive', 'log.jsonl'), 'utf8');
+  assert.match(log, /"kind":"stray-rejected"/, 'the rejection is loud in the log');
+  assert.match(log, /unsafe message id/, 'with the reason');
+});
