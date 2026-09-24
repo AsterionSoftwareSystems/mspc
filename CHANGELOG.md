@@ -6,6 +6,107 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.655] — 2026-09-24
+
+**Español.** Todo lo que llegó desde la 0.4.654 (d262407). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Ningún secreto vuelve a cruzar hacia la interfaz.** La configuración que la app le entrega a su
+  propia pantalla ya no lleva los valores de tus credenciales — token de Slack, secreto de webhook,
+  claves de proveedores y tres campos más. La pantalla sigue mostrando si algo *está puesto o no*,
+  porque eso es lo que necesitás para operar, pero el valor ya no viaja. **Omitir no es borrar:**
+  guardar desde una pantalla que nunca vio el secreto lo deja intacto en disco, así que ajustar
+  cualquier otra cosa no te vacía una credencial por el costado. Cuatro rondas de revisión, porque
+  las primeras dos puertas que cerramos no eran todas las que había.
+- **Lo que mandás a mano a otra máquina se revisa por CONTENIDO, no por el nombre del archivo.** Un
+  archivo que contiene una clave se rechaza aunque se llame `notas.txt`; el scanner mira la forma de
+  lo que hay adentro. Y si una transferencia repite un pedazo con bytes distintos en la misma
+  posición, eso ya no se acepta en silencio como "repetido": es corrupción y se trata como tal.
+- **El tema de la terminal deja de mentir cuando no se pudo guardar.** Cambiar el tema escribe también
+  la paleta con la que arrancan los agentes nuevos. Si esa escritura se rechaza, antes no pasaba
+  absolutamente nada y el siguiente agente arrancaba con los colores viejos sin decirlo. Ahora la app
+  **relee** qué quedó guardado y te dice con cuál van a arrancar — o te dice que no pudo averiguarlo,
+  que es una respuesta distinta de "quedó el de antes" y te manda a otro lado.
+- **Los campos de Motores de IA ya no muestran un valor que no se guardó.** La URL local y el modelo
+  por defecto de cada motor se guardaban tragándose el error: el campo quedaba mostrando lo que
+  escribiste aunque nunca hubiera llegado al disco, para siempre y sin avisar. Ahora, si el guardado
+  se rechaza, **el campo vuelve al valor que está realmente almacenado y te explica por qué**. Si no
+  hay nada almacenado, lo dice así — que aplica el valor por defecto — en vez de confundirlo con "no
+  se pudo leer".
+- **Dos cambios rápidos en el mismo campo ya no se pisan.** Si editás dos veces seguidas, la respuesta
+  del intento viejo ya no puede repintar la pantalla por encima del nuevo: sólo se atiende la
+  respuesta a lo último que pediste. Sin eso, la pantalla y el disco podían quedar diciendo cosas
+  distintas sin ningún aviso.
+- **Una tarjeta delegada ya no puede llevarse trabajo que no es suyo.** Lo que se empaqueta para la
+  otra máquina queda atado a ESA tarjeta, en vez de mandar lo que estuviera en la cabeza del repo en
+  ese momento. Cierra un riesgo que la 0.4.654 ya había declarado por escrito.
+- **La hora de llegada de un mensaje entre agentes ya no la declara quien lo manda.** El piso la
+  sella sobre el ejemplar entregado, en el momento de entregarlo, y esa marca pisa cualquier valor que
+  el emisor hubiera puesto. La hora de *creación* sigue siendo del emisor; la de *llegada* es una
+  medición que el emisor no puede hacer. Un mensaje viejo que no la tiene se lee como **desconocida**
+  en vez de rellenarse con una hora que nadie midió.
+
+- **Herramientas internas, sin efecto visible para vos:** la infraestructura de pruebas dejó de
+  repetir a mano la lista de lo que cada pantalla importa (una sola tabla, y una prueba que falla en
+  el momento en que se queda corta), la firma de las respuestas entre máquinas se mide por lo que
+  realmente lleva en la mano al momento de firmar, y el enrutador del piso dejó de auto-commitear
+  archivos de herramientas que no le correspondían.
+
+**Pendientes declarados**, para que no se lean como olvidos: la pantalla de Ajustes todavía no
+distingue, después de un guardado fallido, qué valores quedaron persistidos y cuáles siguen sólo
+escritos en el formulario (t-815); el detector de guardas de texto de todo el repo no reconoce una de
+las formas de listar directorios y puede dejar una guarda sin registrar (t-816); y el corredor de
+suites nombra como dueño del lock a un proceso que pudo haber muerto, porque lee el archivo sin
+comprobar que el pid siga vivo (t-817).
+
+**English.** Everything that landed since 0.4.654 (d262407). How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **No secret crosses over to the interface any more.** The configuration the app hands its own
+  screen no longer carries your credential values — Slack token, webhook secret, provider keys and
+  three more fields. The screen still shows whether something *is set*, because that is what you need
+  in order to operate, but the value no longer travels. **Omitting is not clearing:** saving from a
+  screen that never saw the secret leaves it untouched on disk, so changing anything else cannot
+  empty a credential sideways. Four review rounds, because the first two doors we closed were not all
+  the doors there were.
+- **What you hand to another machine is checked by CONTENT, not by file name.** A file holding a key
+  is refused even when it is called `notes.txt`; the scanner looks at the shape of what is inside.
+  And when a transfer repeats a chunk with different bytes at the same position, that is no longer
+  accepted quietly as "a repeat": it is corruption and is treated as such.
+- **The terminal theme stops lying when it could not be saved.** Changing the theme also writes the
+  palette that newly started agents come up in. When that write was refused, absolutely nothing
+  happened and the next agent started in the old colours without saying so. The app now **re-reads**
+  what is actually stored and tells you which palette new agents will use — or tells you it could not
+  find out, which is a different answer from "the old one is stored" and sends you somewhere else.
+- **The AI Engines fields no longer show a value that was not saved.** Each engine's local base URL
+  and default model were saved with the error swallowed: the box kept showing what you typed even
+  when it never reached disk, permanently and silently. Now a refused save **puts the field back to
+  the value that is actually stored and explains why**. If nothing is stored, it says so — the
+  built-in default applies — rather than confusing that with "could not be read".
+- **Two quick edits to the same field no longer overwrite each other.** Edit twice in a row and the
+  answer to the older attempt can no longer repaint the screen over the newer one: only the answer to
+  the last thing you asked for is used. Without that, the screen and the disk could end up saying
+  different things with no warning at all.
+- **A delegated card can no longer carry work that is not its own.** What gets bundled for the other
+  machine is tied to THAT card, instead of shipping whatever happened to be at the head of the repo
+  at that moment. This closes a risk 0.4.654 had already written down.
+- **A message's arrival time between agents is no longer declared by its sender.** The floor stamps
+  it on the delivered copy, at the moment of delivery, and that stamp overwrites whatever the sender
+  had put there. The *created* time is still the sender's; the *arrival* time is a measurement the
+  sender cannot make. An older message without one reads as **unknown** rather than being backfilled
+  with a time nobody measured.
+
+- **Internal tooling, with no visible effect for you:** the test infrastructure stopped hand-copying
+  the list of what each screen imports (one table, and a test that fails the moment it falls short),
+  the signature on machine-to-machine replies is measured by what it actually holds at signing time,
+  and the floor's router stopped auto-committing tool files that were never its business.
+
+**Declared pending**, so they do not read as oversights: after a failed save the Settings screen still
+does not distinguish which values were persisted from those that are only typed into the form (t-815);
+the repo-wide text-guard detector does not recognise one of the directory-listing forms and can leave
+a guard unregistered (t-816); and the suite runner names a lock holder that may have died, because it
+reads the holder file without checking the pid is still alive (t-817).
+
 ## [0.4.654] — 2026-09-23
 
 **Español.** Todo lo que llegó desde la 0.4.653 (1f01f4e), 147 commits. Cómo actualizar otra

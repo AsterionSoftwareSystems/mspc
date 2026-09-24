@@ -1,19 +1,19 @@
-# Actualizar Munder Difflin a 0.4.654 · Updating Munder Difflin to 0.4.654
+# Actualizar Munder Difflin a 0.4.655 · Updating Munder Difflin to 0.4.655
 
 > Este archivo se publica en el repositorio como `docs/UPDATING.md` y viaja con la release.
 > Español primero; English below.
 
-> **Versión:** esta release **sube el número a 0.4.654** (Linux). Podés verificar la actualización
-> por el **número de versión** que muestra la app (0.4.654) y, además, por el **nombre del archivo**
-> (lleva el hash del commit, `MSPC-0.4.654-<hash>-…`) y su **sha256**.
-> **Esta tanda es solo Linux:** el único artefacto de 0.4.654 es el **AppImage x86_64**. Para esta
+> **Versión:** esta release **sube el número a 0.4.655** (Linux). Podés verificar la actualización
+> por el **número de versión** que muestra la app (0.4.655) y, además, por el **nombre del archivo**
+> (lleva el hash del commit, `MSPC-0.4.655-<hash>-…`) y su **sha256**.
+> **Esta tanda es solo Linux:** el único artefacto de 0.4.655 es el **AppImage x86_64**. Para esta
 > versión **no se construyó ningún artefacto de Windows** — ver el Escenario C.
 
 ---
 
 # Español
 
-Munder Difflin 0.4.654 es una **actualización en el mismo lugar** de tu instalación existente. Usa la
+Munder Difflin 0.4.655 es una **actualización en el mismo lugar** de tu instalación existente. Usa la
 **misma carpeta de configuración, la misma base de datos y los mismos secretos** que la versión
 anterior: no migra ni copia nada, solo reemplaza el ejecutable. La app nueva y la vieja comparten
 identidad, así que **nunca deben correr las dos a la vez**.
@@ -50,19 +50,19 @@ con dos botones.
    con el `.sha256` publicado):
    ```bash
    cd ~/Descargas
-   sha256sum -c MSPC-0.4.654-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
+   sha256sum -c MSPC-0.4.655-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
    ```
    Recién ahí instalá:
    ```bash
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage             # respaldo del viejo
-   cp -f ~/Descargas/MSPC-0.4.654-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage     # el build nuevo
+   cp -f ~/Descargas/MSPC-0.4.655-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage     # el build nuevo
    chmod +x Munder-Difflin.AppImage
    ```
    Al reemplazar **en el mismo path**, tu lanzador y el handler `munderdifflin://` siguen igual.
 4. **Primer arranque**: abrí la app desde el mismo lanzador/ícono de siempre.
 5. **Verificá**:
-   - La app muestra la versión **0.4.654** (Ajustes / Acerca de).
+   - La app muestra la versión **0.4.655** (Ajustes / Acerca de).
    - Tus agentes vuelven **reanudados** (retoman su sesión, no empiezan de cero).
 6. **Rollback** (si algo salió mal):
    ```bash
@@ -72,21 +72,21 @@ con dos botones.
    # reabrí la app
    ```
 
-## Escenario B — Desde MSPC 0.4.653 en Linux
+## Escenario B — Desde MSPC 0.4.654 en Linux
 
-Es una actualización de versión normal (**0.4.653 → 0.4.654**). MSPC ya usa
+Es una actualización de versión normal (**0.4.654 → 0.4.655**). MSPC ya usa
 `~/.config/munder-difflin`, así que solo reemplazás el AppImage en el mismo path. Este escenario
 cubre ese salto y nada más.
 
 1. **Respaldo de la config** (igual comando que en A). Este respaldo es la otra mitad del rollback:
-   guardalo hasta confirmar que 0.4.654 quedó bien.
-2. **Cerrá 0.4.653** con **«closing time»**.
+   guardalo hasta confirmar que 0.4.655 quedó bien.
+2. **Cerrá 0.4.654** con **«closing time»**.
 3. **Verificá la descarga, guardá el viejo (con fecha) y poné el nuevo en el mismo path**:
    ```bash
-   cd ~/Descargas && sha256sum -c MSPC-0.4.654-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
+   cd ~/Descargas && sha256sum -c MSPC-0.4.655-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage
-   cp -f ~/Descargas/MSPC-0.4.654-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage
+   cp -f ~/Descargas/MSPC-0.4.655-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage
    chmod +x Munder-Difflin.AppImage
    ```
    > **Si tu máquina tiene el canal firmado** (existe
@@ -95,8 +95,8 @@ cubre ese salto y nada más.
    > `verify-and-update.sh <carpeta-recibida>` (solo verifica, no cambia nada) y después con
    > `--run` (hace este mismo reemplazo, con firma verificada y respaldo automático). Si el script
    > no está, usá los comandos de arriba.
-4. **Arrancá y verificá**: la app muestra **0.4.654** y los **agentes se reanudan**.
-5. **Rollback** (si algo salió mal) — te devuelve a **0.4.653** (el respaldo con fecha del paso 3
+4. **Arrancá y verificá**: la app muestra **0.4.655** y los **agentes se reanudan**.
+5. **Rollback** (si algo salió mal) — te devuelve a **0.4.654** (el respaldo con fecha del paso 3
    ES tu versión anterior):
    ```bash
    cd ~/Applications && cp -f Munder-Difflin-prev-<FECHA>.AppImage Munder-Difflin.AppImage && chmod +x Munder-Difflin.AppImage
@@ -104,11 +104,11 @@ cubre ese salto y nada más.
    Usá el **nombre exacto** del respaldo que creaste en el paso 3 (una máquina que viene
    actualizando puede tener varios `Munder-Difflin-prev-*.AppImage`; el glob del rollback de A
    sirve solo cuando hay uno). Si después del rollback la app no arranca limpia, restaurá también
-   el respaldo de config del paso 1: 0.4.653 puede no entender estado que 0.4.654 ya escribió.
+   el respaldo de config del paso 1: 0.4.654 puede no entender estado que 0.4.655 ya escribió.
 
 ## Escenario C — Windows (portable o instalador NSIS)
 
-> ⚠️ **Para 0.4.654 no hay artefactos de Windows.** Esta tanda se construyó solo para Linux, así que
+> ⚠️ **Para 0.4.655 no hay artefactos de Windows.** Esta tanda se construyó solo para Linux, así que
 > los pasos de abajo **no aplican a esta versión**: quedan como el procedimiento para cuando se corte
 > un build de Windows. Cuando se corte serán **dos** artefactos, ambos **sin firmar** (SmartScreen te
 > va a advertir → **«More info» → «Run anyway»**): un **portable**
@@ -130,7 +130,7 @@ cubre ese salto y nada más.
    anyway»**). Guardá el ejecutable/instalador anterior por si necesitás revertir.
    - **Instalador NSIS** (`…-setup.exe`): ejecutalo; actualiza en el mismo lugar.
    - **Portable** (`…-portable.exe`): renombrá el viejo y poné el nuevo en su lugar; no instala nada.
-5. **Arrancá y verificá**: la app muestra la versión **0.4.654** y los agentes se reanudan.
+5. **Arrancá y verificá**: la app muestra la versión **0.4.655** y los agentes se reanudan.
 6. **Rollback**: reinstalá/reemplazá con el ejecutable anterior y restaurá `%APPDATA%\munder-difflin`
    desde el respaldo.
 
@@ -170,13 +170,13 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 
 # English
 
-> **Version:** this release **bumps the number to 0.4.654** on **Linux**. Verify the update by the
-> **version** the app shows (0.4.654) and also by the **file name** (it carries the commit hash,
-> `MSPC-0.4.654-<hash>-…`) and its **sha256**. **This batch is Linux only:** the one artifact for
-> 0.4.654 is the **x86_64 AppImage**, and **no Windows artifact was built** for this version — see
+> **Version:** this release **bumps the number to 0.4.655** on **Linux**. Verify the update by the
+> **version** the app shows (0.4.655) and also by the **file name** (it carries the commit hash,
+> `MSPC-0.4.655-<hash>-…`) and its **sha256**. **This batch is Linux only:** the one artifact for
+> 0.4.655 is the **x86_64 AppImage**, and **no Windows artifact was built** for this version — see
 > Scenario C.
 
-Munder Difflin 0.4.654 is an **in-place update** of your existing install. It uses the **same config
+Munder Difflin 0.4.655 is an **in-place update** of your existing install. It uses the **same config
 folder, database and secrets** as the previous version — it migrates and copies nothing, it only
 replaces the executable. The new and old apps share one identity, so **they must never run at once**.
 
@@ -212,19 +212,19 @@ buttons.
    `.sha256`):
    ```bash
    cd ~/Downloads
-   sha256sum -c MSPC-0.4.654-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
+   sha256sum -c MSPC-0.4.655-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
    ```
    Only then install:
    ```bash
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage          # back up the old one
-   cp -f ~/Downloads/MSPC-0.4.654-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage  # the new build
+   cp -f ~/Downloads/MSPC-0.4.655-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage  # the new build
    chmod +x Munder-Difflin.AppImage
    ```
    Replacing **at the same path** keeps your launcher and the `munderdifflin://` handler intact.
 4. **First launch**: open the app from your usual launcher/icon.
 5. **Verify**:
-   - The app shows version **0.4.654** (Settings / About).
+   - The app shows version **0.4.655** (Settings / About).
    - Your agents come back **resumed** (they pick up their session, not a fresh one).
 6. **Roll back** (if something went wrong):
    ```bash
@@ -234,21 +234,21 @@ buttons.
    # reopen the app
    ```
 
-## Scenario B — From MSPC 0.4.653 on Linux
+## Scenario B — From MSPC 0.4.654 on Linux
 
-A normal version update (**0.4.653 → 0.4.654**). MSPC already uses
+A normal version update (**0.4.654 → 0.4.655**). MSPC already uses
 `~/.config/munder-difflin`, so you just replace the AppImage at the same path. This scenario
 covers that one jump and nothing else.
 
 1. **Back up the config** (same command as A). This backup is the other half of the rollback:
-   keep it until you have confirmed 0.4.654 is good.
-2. **Close 0.4.653** with **"closing time"**.
+   keep it until you have confirmed 0.4.655 is good.
+2. **Close 0.4.654** with **"closing time"**.
 3. **Verify the download, keep the old (dated), put the new at the same path**:
    ```bash
-   cd ~/Downloads && sha256sum -c MSPC-0.4.654-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
+   cd ~/Downloads && sha256sum -c MSPC-0.4.655-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage
-   cp -f ~/Downloads/MSPC-0.4.654-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage
+   cp -f ~/Downloads/MSPC-0.4.655-<hash>-linux-x86_64.AppImage Munder-Difflin.AppImage
    chmod +x Munder-Difflin.AppImage
    ```
    > **If your machine has the signed channel** (i.e.
@@ -257,8 +257,8 @@ covers that one jump and nothing else.
    > `verify-and-update.sh <received-folder>` (verify only, changes nothing), then with `--run`
    > (performs this same replacement, signature-verified, with an automatic backup). If the
    > script is not there, use the commands above.
-4. **Launch and verify**: the app shows **0.4.654** and the **agents resume**.
-5. **Roll back** (if something went wrong) — it returns you to **0.4.653** (the dated backup
+4. **Launch and verify**: the app shows **0.4.655** and the **agents resume**.
+5. **Roll back** (if something went wrong) — it returns you to **0.4.654** (the dated backup
    from step 3 IS your previous version):
    ```bash
    cd ~/Applications && cp -f Munder-Difflin-prev-<DATE>.AppImage Munder-Difflin.AppImage && chmod +x Munder-Difflin.AppImage
@@ -266,11 +266,11 @@ covers that one jump and nothing else.
    Use the **exact name** of the backup you created in step 3 (a machine that has been updating
    for a while may hold several `Munder-Difflin-prev-*.AppImage`; A's glob-style rollback is only
    safe when there is exactly one). If the app does not come up clean after the rollback, also
-   restore the config backup from step 1: 0.4.653 may not understand state 0.4.654 already wrote.
+   restore the config backup from step 1: 0.4.654 may not understand state 0.4.655 already wrote.
 
 ## Scenario C — Windows (portable or NSIS installer)
 
-> ⚠️ **There is no Windows artifact for 0.4.654.** This batch was built for Linux only, so the steps
+> ⚠️ **There is no Windows artifact for 0.4.655.** This batch was built for Linux only, so the steps
 > below **do not apply to this version**: they stand as the procedure for when a Windows build is cut.
 > When it is, two artifacts ship, both **unsigned** (SmartScreen will warn → **"More info" → "Run
 > anyway"**): a **portable** `MSPC-<version>-<hash>-win-x64-portable.exe` and an **NSIS installer**
@@ -292,7 +292,7 @@ covers that one jump and nothing else.
    - **NSIS installer** (`…-setup.exe`): run it; it updates in place.
    - **Portable** (`…-portable.exe`): rename the old one and drop the new one in its place; nothing is
      installed.
-5. **Launch and verify**: the app shows version **0.4.654** and the agents resume.
+5. **Launch and verify**: the app shows version **0.4.655** and the agents resume.
 6. **Roll back**: reinstall/replace with the previous executable and restore `%APPDATA%\munder-difflin`
    from the backup.
 

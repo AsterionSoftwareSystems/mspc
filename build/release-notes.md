@@ -1,5 +1,5 @@
-- **Two machines can now share work end to end.**
-- **A handed-over card says why it did not send.**
-- **Your work is not lost when a save fails.**
-- **Third-party skills ship with licence and consent.**
-- **Settings shows which build you are running.**
+- **No secret crosses over to the interface.**
+- **Handed files are checked by content, not name.**
+- **The terminal theme says when it was not saved.**
+- **AI Engines fields never show an unsaved value.**
+- **A delegated card carries only its own work.**
