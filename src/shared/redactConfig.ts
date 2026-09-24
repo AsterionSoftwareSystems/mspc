@@ -51,6 +51,35 @@ export type RedactedHarnessConfig =
 const present = (v: unknown): boolean => typeof v === 'string' && v.trim().length > 0;
 
 /**
+ * t-821 — A FIELD TYPED AS AN ARRAY IS NOT ONE ON DISK, AND THIS FUNCTION MUST NOT BE THE PLACE
+ * THAT FINDS OUT. `config.json` is a file: a hand edit, an older writer, or a harness that seeds a
+ * fixture can put an object where `HarnessConfig` promises `IntegrationRecord[]`, and the type
+ * says nothing at runtime. `redactConfig` sits on `config:get`, which the renderer awaits before
+ * it can paint, so a `TypeError` here is not a bad field — it is an app that never reaches
+ * `renderer-ready`. That is a catastrophic failure mode for a cosmetic input problem.
+ *
+ * Coerce, do not validate: a non-array is treated as empty rather than rejected, because the job
+ * of this module is to make a config SAFE to hand to a renderer, not to police the file. Whoever
+ * wrote the wrong shape still has it on disk; nothing here rewrites it.
+ */
+const asArray = <T>(value: unknown): readonly T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+/**
+ * t-821 R2 (Angela's review): COERCING THE CONTAINER LEFT THE ELEMENTS UNCOVERED. `asArray` fixed
+ * `integrations: {}`, and `integrations: [null]` went straight on throwing — the destructuring
+ * `({ secretRef, ...record })` cannot take `null`, so the crash and its blast radius were exactly
+ * the same one field deeper. That is the t-787 mistake repeated: patch the shape the report named
+ * and leave the class alive one level down. `[42, 'junk']` never threw; only `null`/`undefined`
+ * elements do, which is precisely why eyeballing the array "looking fine" proves nothing.
+ *
+ * Non-objects are DROPPED rather than mapped to empty records: an entry that is not an object is
+ * not a redactable record, and inventing a `{hasSecret:false}` row for it would put a phantom
+ * integration in front of the operator. A shorter list is honest; a fabricated row is not.
+ */
+const asRecords = <T>(value: unknown): T[] =>
+  asArray<unknown>(value).filter((entry): entry is T => !!entry && typeof entry === 'object');
+
+/**
  * Strip every secret from a config before it crosses to a renderer.
  *
  * Deliberately total and boring: it never throws, never consults state, and never depends on
@@ -73,13 +102,19 @@ export function redactConfig(config: HarnessConfig): RedactedHarnessConfig {
   // `slackBotToken` → `hasSlackBotToken`, the same spelling the mirrors and the guard derive.
   for (const key of secretKeys) redacted[`has${key[0].toUpperCase()}${key.slice(1)}`] = present(config[key as keyof HarnessConfig]);
 
-  if (orgTrigger) {
+  // A truthy NON-OBJECT does not throw here, it spreads into junk — a string becomes {0:'a',...}
+  // and `hasApiKey:false`, a shape no consumer expects. Absent is the honest answer.
+  if (orgTrigger && typeof orgTrigger === 'object') {
     const { apiKey, ...org } = orgTrigger;
     redacted.orgTrigger = { ...org, hasApiKey: present(apiKey) };
   }
   if (webhookTriggers) redacted.webhookTriggers = redactWebhookTriggers(webhookTriggers);
+  // The truthiness test is KEPT, so an absent field stays absent — omission is the round-trip
+  // rule this module is built on. `asArray` only changes what happens when the field is PRESENT
+  // and the wrong shape, which is the crash: `{}` is truthy, and `{}.map` is not a function.
   if (integrations) {
-    redacted.integrations = integrations.map(({ secretRef, ...record }) => ({ ...record, hasSecret: present(secretRef) }));
+    redacted.integrations = asRecords<NonNullable<HarnessConfig['integrations']>[number]>(integrations)
+      .map(({ secretRef, ...record }) => ({ ...record, hasSecret: present(secretRef) }));
   }
   return redacted as unknown as RedactedHarnessConfig;
 }
@@ -94,7 +129,9 @@ export function redactConfig(config: HarnessConfig): RedactedHarnessConfig {
  * shape as config:get versus config:update, one file over. All three now answer through here.
  */
 export function redactWebhookTriggers(list: readonly WebhookTrigger[]): WebhookTriggerView[] {
-  return list.map(({ secret, ...trigger }) => ({ ...trigger, hasSecret: present(secret) }));
+  // Hardened for the same reason: `webhooks:save`/`webhooks:delete` reach this directly, so it is
+  // its own door, not merely a helper of `redactConfig`.
+  return asRecords<WebhookTrigger>(list).map(({ secret, ...trigger }) => ({ ...trigger, hasSecret: present(secret) }));
 }
 
 /**

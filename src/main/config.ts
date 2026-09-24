@@ -681,6 +681,15 @@ function withTriggerDefaults(cfg: HarnessConfig): HarnessConfig {
     webhookTriggers: Array.isArray(cfg.webhookTriggers)
       ? cfg.webhookTriggers.map((t) => ({ ...t }))
       : [],
+    // t-821: `integrations` is typed `IntegrationRecord[]` and defaulted to `[]`, but a stored
+    // value WINS over that default (`{...DEFAULTS, ...parsed}`), and nothing here normalized it
+    // the way its two neighbours above and below already do. A config.json holding an object —
+    // a hand edit, an older writer, the updater smoke's own fixture — therefore reached every
+    // consumer as a non-array, and `redactConfig` (on `config:get`, awaited before the renderer
+    // can paint) died on `.map`. Normalizing HERE makes the reader the single source of truth,
+    // so no consumer has to know the field can lie; `redactConfig` keeps its own guard because
+    // it is `shared/` and is also handed configs that never came through this function.
+    integrations: Array.isArray(cfg.integrations) ? cfg.integrations : [],
     // t-629c: same one-level-merge problem — a persisted `teams` object missing a toggle
     // (an older build, or a patch that only touched `enabled`) must not read that toggle as
     // `undefined`; every capability gate needs a real boolean to compare against (§0.1).

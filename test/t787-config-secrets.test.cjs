@@ -295,6 +295,9 @@ function configReturns(source) {
 const KNOWN_CONFIG_SLICES = {
   'missions:list': 'ScheduledMission[] — no secret field in the type',
   'triggers:getContext': 'ContextTriggerConfig = { compact, clear } — thresholds and a message',
+  // `org:setTrigger` is the SECOND DOOR of this same deliberate exposure: it answers with the
+  // trigger it just stored, apiKey included. Named here so the next reader does not "discover"
+  // one door, redact it, and leave its twin — which is the exact shape of the t-787 defect.
   'org:getTrigger': 'KNOWN EXPOSURE: carries orgTrigger.apiKey, shown on purpose so the operator can copy it',
   'config:homeSync': 'the harness home PATH (sendSync, read before the first async IPC can resolve)'
 };
@@ -466,7 +469,13 @@ test('t-787 R2d: the integrations family answers in ONE shape, from every door',
   assert.match(integrations, /return \{ ok: true, record: redactRecord\(record\) \};/,
     'upsert must answer in the same shape list answers in');
   assert.doesNotMatch(integrations, /return \{ ok: true, record \};/, 'the raw spelling must not come back');
-  assert.match(integrations, /export function listRecordsRedacted\(\): IntegrationRecordView\[\] \{\n  return listRecords\(\)\.map\(redactRecord\);/,
+  // t-821: this pinned the function's WHOLE BODY verbatim, so adding a null-element filter to it
+  // broke a guard whose invariant the filter never touched. A pin that spells out an
+  // implementation fails on every edit to it, which trains the next person to loosen it in a
+  // hurry — the opposite of what a guard is for. It now asserts the INVARIANT: whatever else
+  // this function does, it projects through `redactRecord`. Verified still removal-red: replacing
+  // that projection with a hand-rolled one fails this.
+  assert.match(integrations, /export function listRecordsRedacted\(\): IntegrationRecordView\[\] \{[\s\S]{0,400}?\.map\(redactRecord\)/,
     'both doors must go through ONE projection, or they drift again');
 
   const preload = fs.readFileSync(path.join(__dirname, '..', 'src/preload/index.ts'), 'utf8');
@@ -491,4 +500,31 @@ test('t-787: the renderer-side mirrors no longer CLAIM to hold the secrets', () 
       assert.match(text, new RegExp(String.raw`${has}\?: boolean;`), `${file} must expose ${has} instead`);
     }
   }
+});
+
+/**
+ * t-821 (god's item 2): the guard above seeds a config where EVERY secret family is populated,
+ * which is the right fixture for "does anything leak" and the wrong one for "does this survive an
+ * install that has configured nothing". The 0.4.655 deploy died on the second question: the field
+ * shapes a fresh or externally-written config actually carries. So the same assertions run again
+ * over a config that has never been through Settings.
+ */
+test('t-787 + t-821: the redaction holds on a FRESH config, not only on the seeded one', () => {
+  const fresh = redactConfig({});
+  assert.equal(findSecretLeak(fresh, ALL_SECRETS), null);
+  for (const key of REDACTED_CONFIG_KEYS) {
+    assert.equal(key in fresh, false, `${key} must be omitted even when nothing is configured`);
+    assert.equal(fresh[`has${key[0].toUpperCase()}${key.slice(1)}`], false);
+  }
+  // An install that configured NOTHING must not be handed empty sections that look configured.
+  assert.equal('orgTrigger' in fresh, false);
+  assert.equal('integrations' in fresh, false);
+  assert.equal('webhookTriggers' in fresh, false);
+});
+
+test('t-787 + t-821: a config whose optional lists are the WRONG SHAPE still redacts every secret', () => {
+  // The hardening in t-821 takes a different branch through this function. If that branch skipped
+  // the redaction instead of the crash, every assertion in the seeded test above would still pass.
+  const malformed = { ...fullConfig(), integrations: {}, webhookTriggers: {} };
+  assert.equal(findSecretLeak(redactConfig(malformed), ALL_SECRETS), null);
 });

@@ -48,6 +48,10 @@ export function getRecord(id: string): IntegrationRecord | undefined {
  *  every ephemeral worker. */
 export function enabledIds(): string[] {
   return listRecords()
+    // t-821 R2: the SAME null element that took out `config:get` reads `.enabled` off null here.
+    // This one is not a redaction door, which is exactly why it was easy to miss: the defect is a
+    // property of the stored array, so it reaches every reader of it, redacting or not.
+    .filter((r) => !!r && typeof r === 'object')
     .filter((r) => r.enabled && (!authTypeNeedsSecret(r.authType) || hasSecret(r.secretRef)))
     .map((r) => r.id);
 }
@@ -93,7 +97,9 @@ export function redactRecord(r: IntegrationRecord): IntegrationRecordView {
 
 /** Records with the secretRef redacted to a boolean — the renderer-safe shape. */
 export function listRecordsRedacted(): IntegrationRecordView[] {
-  return listRecords().map(redactRecord);
+  // t-821 R2: `redactRecord` destructures its argument, so ONE null element in the stored array
+  // takes out `integrations:list` the same way it took out `config:get`. Same guard, same reason.
+  return listRecords().filter((r): r is IntegrationRecord => !!r && typeof r === 'object').map(redactRecord);
 }
 
 // ─── Secret store (encrypted at rest) ────────────────────────────────────────
