@@ -205,21 +205,22 @@ test('t-773 p3 wiring: a refusal puts the field back AND is repainted AND is spo
   const src = fs.readFileSync(SITE, 'utf8');
   assert.match(src, /if \(outcome\.state === 'refused'\) apply\(outcome\.persisted\)/,
     'case 2 has to actually return the field to the stored value');
-  // The inputs are UNCONTROLLED (`defaultValue`), so state alone repaints nothing. Measured at
-  // migration time; without the remount the revert would be invisible and the test would pass.
-  assert.match(src, /defaultValue=\{baseUrls\[c\.id\]/, 'still uncontrolled — the premise of the remount');
-  // S7/S9 (Kelly's mutant run): a separate revision counter meant TWO things had to agree and
-  // only one was pinned — deleting the bump left every test green while the input kept showing
-  // the rejected text. The counter is gone; each key IS its own field's value, so it cannot
-  // disagree with the state it comes from, and BOTH fields are pinned rather than just the first.
-  // Comments stripped: the doc above the handlers explains why the counter went, and an
-  // assertion that cannot tell an explanation from the thing it explains is not a guard.
-  assert.ok(!/fieldRevision/.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')),
-    'no second thing left to forget');
-  assert.match(src, /key=\{`base:\$\{c\.id\}:\$\{baseUrls\[c\.id\] \?\? ''\}`\}/,
-    'the base-URL field remounts when ITS stored value changes');
-  assert.match(src, /key=\{`model:\$\{c\.id\}:\$\{models\[c\.id\] \?\? ''\}`\}/,
-    'and so does the default-model field — S9 survived because only the first was pinned');
+  // The inputs WERE uncontrolled (`defaultValue`), which is what made "put the field back"
+  // something this component had to arrange — and every arrangement left a half nobody pinned
+  // (Kelly's S7, S9, S10). They are controlled now, so the premise itself is gone.
+  // S7/S9/S10 (three rounds of Kelly's mutants, the same property each time one line further
+  // up): a revision counter, then a key derived from the value, then the optimistic write that
+  // made the key change. Every one of those left TWO writes that had to agree by hand. The
+  // inputs are CONTROLLED now, so putting the field back is React's rule rather than something
+  // this component arranges — and none of those three mechanisms exists to be deleted.
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  for (const gone of ['fieldRevision', 'defaultValue', 'key={`base:', 'key={`model:']) {
+    assert.ok(!code.includes(gone), `${gone} is a mechanism this no longer needs — and cannot forget`);
+  }
+  assert.match(code, /value=\{baseUrls\[c\.id\] \?\? ''\}[\s\S]{0,160}onChange=/,
+    'the base-URL box renders the state, so a restored value is on screen by construction');
+  assert.match(code, /value=\{models\[c\.id\] \?\? ''\}[\s\S]{0,160}onChange=/,
+    'and so does the default-model box — S9 survived because only the first was ever pinned');
   assert.match(src, /setFieldNote\(/, 'and the reason has to be said');
   assert.match(src, /data-ai-engine-note=\{c\.id\}[\s\S]{0,120}role="alert"/,
     'in a live region, not a colour change');
@@ -342,6 +343,14 @@ test("t-773 p3 R3: the site still deletes the key on an empty field rather than 
  * `mirrorProviderSetting`, and a stand-in for `applyOutcome` that mirrors the component line for
  * line. A unit test of the guard alone would not have caught it — the bug lives in the ORDER two
  * of them settle in, which only shows when they are run together.
+ *
+ * WHY `screen` IS JUST A VARIABLE, and why that is now honest. It was not before: while the
+ * inputs were uncontrolled, the component needed a counter (S7/S9) and then an optimistic write
+ * (S10) to get a restored value onto the screen, and this driver modelled NONE of that — which
+ * is precisely why Kelly's mutants against those mechanisms survived every test in this file. A
+ * stand-in that skips the step the bug lives in cannot find the bug. With the boxes controlled,
+ * `screen = state` is the actual rendering rule, so the stand-in is faithful rather than
+ * convenient.
  */
 async function driveInterleaved({ strictOrder = true } = {}) {
   const { mirrorProviderSetting, noteAfter } = load();
@@ -520,21 +529,35 @@ test('t-773 p3 REMOVAL-RED: the OLD swallowing catch, restored at the site, is c
 
 /* ─────────── S7 / S9 (Kelly's mutant run): the field must actually REPAINT ─────── */
 
-test("t-773 p3 S7/S9 REMOVAL-RED: a key that ignores its value stops the field repainting", () => {
-  // Kelly's two survivors were the same property: the field is REPAINTED with the stored value
-  // after a refusal. Her S7 deleted the revision bump and her S9 dropped the model field's
-  // revision — both left 22/22 green. The counter that made those possible is gone, so here are
-  // the mutants that replace them: freeze either key and the pin above must fail.
+test('t-773 p3 S7/S9/S10 REMOVAL-RED: an uncontrolled box cannot show a restored value', () => {
+  // Kelly\'s three survivors all needed the component to ARRANGE the repaint. Going back to an
+  // uncontrolled box is the one mutation that reopens all three at once, so it is the control
+  // that replaces her S7, S9, S10a and S10b — whose own targets no longer exist.
   const src = fs.readFileSync(SITE, 'utf8');
-  for (const [field, frozen] of [['base', 'key={`base:${c.id}`}'], ['model', 'key={`model:${c.id}`}']]) {
-    const live = new RegExp('key=\\{`' + field + ':\\$\\{c\\.id\\}:');
-    assert.match(src, live, `${field} must be keyed on its value to begin with`);
-    const mutant = src.replace(live, 'key={`' + field + ':${c.id}`}#');
-    assert.notEqual(mutant, src, `the ${field} mutant must change something`);
-    assert.ok(!live.test(mutant),
-      `and freezing the ${field} key must break the pin — otherwise S${field === 'base' ? 7 : 9} is still open`);
-    assert.ok(frozen.length > 0);
+  for (const state of ['baseUrls', 'models']) {
+    const live = new RegExp('value=\\{' + state + '\\[c\\.id\\] \\?\\? \'\''); 
+    assert.match(src, live, `${state} must be bound to its box to begin with`);
+    const mutant = src.replace(live, 'defaultValue={' + state + "[c.id] ?? ''");
+    assert.notEqual(mutant, src, `the ${state} mutant must change something`);
+    assert.ok(!live.test(mutant) && /defaultValue=/.test(mutant),
+      `and making ${state} uncontrolled must break the pin above — otherwise the repaint is ` +
+      'arranged again and the next mutant finds the half nobody pinned');
   }
+});
+
+test('t-773 p3 S10: a save writes NORMALISED values, not whatever is being typed elsewhere', () => {
+  // Dropping the optimistic write means the state now holds in-progress text. A save writes the
+  // WHOLE map, so trusting "the other fields blurred first" would be an ordering assumption —
+  // the kind R4 already punished. `normalised` removes it instead of relying on it.
+  const src = fs.readFileSync(SITE, 'utf8');
+  assert.equal((src.match(/\.\.\.normalised\(/g) || []).length, 2,
+    'both saves must normalise the map they write, not just their own field');
+  // Comments stripped: the doc above the handlers NAMES the optimistic write it removed, and an
+  // assertion that cannot tell an explanation from the thing it explains is not a guard. This
+  // exact mistake already failed once in this file, on the fieldRevision pin.
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert.ok(!/setBaseUrls\(next\)|setModels\(next\)/.test(code),
+    'and the optimistic write is gone — S10a and S10b have no target left');
 });
 
 /* ───────────────────────── the copy, in every locale ────────────────────────── */

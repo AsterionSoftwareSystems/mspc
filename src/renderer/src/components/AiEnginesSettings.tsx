@@ -151,18 +151,32 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
    *  On a refusal the field now RETURNS TO WHAT IS PERSISTED, which has to be re-read: the
    *  rejection carries an Error, not the config.
    *
-   *  HOW THAT BECOMES VISIBLE: the inputs are uncontrolled (`defaultValue`), so React will not
-   *  repaint them from state alone — the field has to be REMOUNTED. This first used a separate
-   *  `fieldRevision` counter bumped on refusal, and Kelly's mutant run found the hole that
-   *  leaves: deleting the bump kept every test green while the input went on showing the
-   *  rejected text over a state that had already gone back. Two things had to agree and only
-   *  one of them was pinned.
+   *  HOW THAT BECOMES VISIBLE — and this took three rounds of Kelly's mutants to get right, each
+   *  one finding the same property one line further up:
    *
-   *  So the counter is gone. The key IS the value (`base:opencode:http://…`), which cannot
-   *  disagree with the state it is derived from: whenever the stored value changes — a save
-   *  landing, or a refusal putting it back — the key changes and the field repaints. There is
-   *  no second thing left to forget. By then the field has also lost focus, since this is an
-   *  onBlur save, so no keystroke is interrupted. */
+   *    S7/S9  a `fieldRevision` counter bumped on refusal. Deleting the bump kept every test
+   *           green while the input went on showing the rejected text.
+   *    S10    the counter replaced by a key derived from the value. Deleting the OPTIMISTIC
+   *           `setBaseUrls(next)` did the same, because it was what made the key change at all.
+   *
+   *  Each fix left a different pair of writes that had to agree by hand, so each had a hole in
+   *  the half nobody pinned. The cause underneath all three was that these inputs were
+   *  UNCONTROLLED, which is what made "put the field back" something the component had to
+   *  arrange rather than something React does.
+   *
+   *  So they are controlled now. The box renders the state and nothing else: `apply(persisted)`
+   *  puts the stored value back and it is on screen because that IS the rendering rule. No
+   *  counter, no remount key, no optimistic write — nothing left that has to agree with
+   *  anything. `onChange` holds what is being typed and the save still happens on blur. */
+  /** Every entry normalised the way a save normalises its own. With controlled inputs the state
+   *  holds what is being TYPED, and a save writes the WHOLE map, so leaning on "the other fields
+   *  blurred first" would be an ordering assumption — exactly the kind R4 punished. */
+  const normalised = (m: Partial<Record<AgentProvider, string>>): ProviderMap => {
+    const out: ProviderMap = {};
+    for (const [k, v] of Object.entries(m)) out[k] = v?.trim() || undefined;
+    return out;
+  };
+
   const applyOutcome = (
     id: AgentProvider,
     outcome: Awaited<ReturnType<typeof mirrorProviderSetting>>,
@@ -180,8 +194,7 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
   };
 
   const saveBaseUrl = async (id: AgentProvider, value: string) => {
-    const next: ProviderMap = { ...baseUrls, [id]: value.trim() || undefined };
-    setBaseUrls(next);
+    const next: ProviderMap = { ...normalised(baseUrls), [id]: value.trim() || undefined };
     const ticket = sequenceFor(`providerBaseUrls:${id}`).issue();
     const outcome = await mirrorProviderSetting(next, {
       write: (patch) => window.cth.updateConfig({ providerBaseUrls: patch }),
@@ -193,8 +206,7 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
     applyOutcome(id, outcome, (v) => setBaseUrls((m) => ({ ...m, [id]: v })));
   };
   const saveModel = async (id: AgentProvider, value: string) => {
-    const next: ProviderMap = { ...models, [id]: value.trim() || undefined };
-    setModels(next);
+    const next: ProviderMap = { ...normalised(models), [id]: value.trim() || undefined };
     const ticket = sequenceFor(`providerDefaultModels:${id}`).issue();
     const outcome = await mirrorProviderSetting(next, {
       write: (patch) => window.cth.updateConfig({ providerDefaultModels: patch }),
@@ -252,16 +264,16 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
             </label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
-                key={`base:${c.id}:${baseUrls[c.id] ?? ''}`}
                 placeholder={t('aiEngines.baseUrlPlaceholder', { hint: t(c.hintKey) })}
-                defaultValue={baseUrls[c.id] ?? ''}
+                value={baseUrls[c.id] ?? ''}
+                onChange={(e) => setBaseUrls((m) => ({ ...m, [c.id]: e.target.value }))}
                 onBlur={(e) => saveBaseUrl(c.id, e.target.value)}
                 style={inputStyle}
               />
               <input
-                key={`model:${c.id}:${models[c.id] ?? ''}`}
                 placeholder={t('aiEngines.defaultModelPlaceholder')}
-                defaultValue={models[c.id] ?? ''}
+                value={models[c.id] ?? ''}
+                onChange={(e) => setModels((m) => ({ ...m, [c.id]: e.target.value }))}
                 onBlur={(e) => saveModel(c.id, e.target.value)}
                 style={{ ...inputStyle, maxWidth: 220 }}
               />
