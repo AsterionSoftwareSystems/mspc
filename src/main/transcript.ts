@@ -23,8 +23,25 @@ function legacyProjectKey(cwd: string): string {
     : cwd.replace(/^\//, '').replaceAll('/', '-');
 }
 
+/** t-835: the `projects` root to resolve against — `<configDir>/projects`, where
+ *  `configDir` is the CLAUDE_CONFIG_DIR the spawn will actually run the CLI with.
+ *  Omitted — every caller that is not the resume path — it falls back to the default
+ *  `~/.claude`, which is what this module assumed unconditionally before.
+ *
+ *  That assumption is the whole of t-833: an agent on a second Claude account runs with
+ *  CLAUDE_CONFIG_DIR=~/.claude-alt (`index.ts` puts it in the PTY env), so its transcripts
+ *  are written under `~/.claude-alt/projects` — a directory this module never looked in.
+ *  The seeder found nothing, `--resume` was never attached, and that agent opened a FRESH
+ *  session on EVERY start from the day the account was assigned. Nothing errored, because
+ *  here "not found" and "no transcripts yet" are the same answer — the same shape of silent
+ *  miss the project-key regression below cost us, for the same reason: one rule, two spellings. */
+function projectsRoot(configDir?: string): string {
+  const dir = typeof configDir === 'string' && configDir.trim() ? configDir.trim() : path.join(os.homedir(), '.claude');
+  return path.join(dir, 'projects');
+}
+
 /** Resolve the Claude Code transcript directory for a given working directory:
- *  ~/.claude/projects keyed by cwd.
+ *  `<configDir>/projects` keyed by cwd (`~/.claude/projects` when not given).
  *
  *  We used to emit the legacy key unconditionally on POSIX, which silently
  *  stopped matching once Claude Code moved to dashing every non-alphanumeric.
@@ -40,8 +57,8 @@ function legacyProjectKey(cwd: string): string {
  *  our own stale copies forever. When neither exists we return the CURRENT
  *  spelling, because callers that go on to create the directory must create the
  *  one Claude Code will actually read. */
-export function projectDir(cwd: string): string {
-  const root = path.join(os.homedir(), '.claude/projects');
+export function projectDir(cwd: string, configDir?: string): string {
+  const root = projectsRoot(configDir);
   const current = path.join(root, projectKey(cwd));
   if (existsSync(current)) return current;
   // For cwd '/' the legacy key is the empty string, and path.join(root, '')
@@ -72,15 +89,20 @@ export function projectDir(cwd: string): string {
  *  crafted id like `../../x` would otherwise traverse out of the project dirs). */
 const VALID_SESSION_ID = /^[A-Za-z0-9_-]+$/;
 
-export function seedSessionTranscript(cwd: string, sessionId: string): boolean {
+export function seedSessionTranscript(cwd: string, sessionId: string, configDir?: string): boolean {
   try {
     if (!sessionId || !VALID_SESSION_ID.test(sessionId)) return false;
-    const target = path.join(projectDir(cwd), `${sessionId}.jsonl`);
+    // Both halves take the SAME `configDir`, and that is load-bearing rather than tidy:
+    // `target` is where we would COPY TO. Teaching only the scan about the config dir
+    // would find the transcript under ~/.claude-alt and then `cpSync` it into the default
+    // account's project dir — resume still broken, and another account's directory polluted
+    // with our file. The lookup root and the seed destination are one decision.
+    const root = projectsRoot(configDir);
+    const target = path.join(projectDir(cwd, configDir), `${sessionId}.jsonl`);
     if (existsSync(target)) return true;
-    const projectsRoot = path.join(os.homedir(), '.claude/projects');
-    if (!existsSync(projectsRoot)) return false;
-    for (const dir of readdirSync(projectsRoot)) {
-      const candidate = path.join(projectsRoot, dir, `${sessionId}.jsonl`);
+    if (!existsSync(root)) return false;
+    for (const dir of readdirSync(root)) {
+      const candidate = path.join(root, dir, `${sessionId}.jsonl`);
       if (existsSync(candidate)) {
         mkdirSync(path.dirname(target), { recursive: true });
         cpSync(candidate, target);
@@ -100,14 +122,14 @@ export function seedSessionTranscript(cwd: string, sessionId: string): boolean {
  *  every `~/.claude/projects/<dir>/<sessionId>.jsonl`; if more than one matches
  *  (shouldn't — session ids are unique UUIDs) the most-recently-modified wins.
  *  Returns the cwd string, or null if not found / unreadable / no cwd record. */
-export function resolveSessionCwd(sessionId: string): string | null {
+export function resolveSessionCwd(sessionId: string, configDir?: string): string | null {
   try {
     if (!sessionId || !VALID_SESSION_ID.test(sessionId)) return null;
-    const projectsRoot = path.join(os.homedir(), '.claude/projects');
-    if (!existsSync(projectsRoot)) return null;
+    const root = projectsRoot(configDir);
+    if (!existsSync(root)) return null;
     let best: { file: string; mtime: number } | null = null;
-    for (const dir of readdirSync(projectsRoot)) {
-      const candidate = path.join(projectsRoot, dir, `${sessionId}.jsonl`);
+    for (const dir of readdirSync(root)) {
+      const candidate = path.join(root, dir, `${sessionId}.jsonl`);
       try {
         const st = statSync(candidate);
         if (!best || st.mtimeMs > best.mtime) best = { file: candidate, mtime: st.mtimeMs };
@@ -127,6 +149,15 @@ export function resolveSessionCwd(sessionId: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** t-835: the directories `seedSessionTranscript` looks in, in order, for a session's
+ *  transcript. Exported so the resume path can NAME them when it reports falling back to
+ *  a fresh session, rather than re-deriving the paths at the call site: a second spelling
+ *  of this rule is exactly how the module broke twice (the legacy project key, the config
+ *  dir), so the report and the lookup read from one source. */
+export function sessionSearchDirs(cwd: string, configDir?: string): string[] {
+  return [projectDir(cwd, configDir), projectsRoot(configDir)];
 }
 
 /** t-591b: the transcript files in `cwd`'s Claude project dir right now (names). */
