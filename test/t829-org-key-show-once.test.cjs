@@ -147,6 +147,59 @@ test('a key of only spaces is TYPED NOTHING, not a delete (god\'s O2 ruling)', (
   assert.match(settings, /disabled=\{orgBusy \|\| enteredOrgKey\.trim\(\) === ''\}/);
 });
 
+// ─── Removing the key: the capability O2 would otherwise have taken away ─────
+
+/**
+ * O2 made a whitespace-only buffer a no-op and an empty buffer never reach the door. That closed
+ * the ACCIDENTAL route to deletion — and it was the only route there was, because before this card
+ * the way to clear the key was to empty the box. Without an explicit act the card would have
+ * REMOVED a capability while claiming only to make the screen truthful.
+ *
+ * `{ apiKey: '' }` is the one thing that deletes: a PRESENT empty string, which main trims to
+ * nothing and stores. An omitted `apiKey` means "leave the stored one alone" — the same
+ * omission-is-not-deletion rule everything else here rests on — so a button that sent `undefined`
+ * or omitted the field would look identical and do nothing at all.
+ */
+
+test('removing the key sends a PRESENT empty string, the only thing that deletes', () => {
+  assert.match(code(ORG), /const removeKey = \(\) => \{ setEnteredDraft\(''\); saveKey\(''\); \};/,
+    'and it clears the buffer too, so the field does not keep a draft for a key that is gone');
+  assert.match(code(SETTINGS), /onClick=\{\(\) => \{ setEnteredOrgKey\(''\); void saveOrgKey\(''\); \}\}/);
+});
+
+test('REMOVAL-RED: a remove button that omits apiKey deletes nothing', () => {
+  // The mutant that looks right and does nothing: main keeps the stored key for every omitted
+  // field, so the operator clicks Remove, sees no error, and the key is still there.
+  const org = code(ORG).replace("saveKey('')", 'saveKey(undefined as unknown as string)');
+  assert.equal(/const removeKey = \(\) => \{ setEnteredDraft\(''\); saveKey\(''\); \};/.test(org), false,
+    'the pin above must be what fails when the button stops sending a present empty string');
+  // And the rule it would violate, stated where the test can see it.
+  assert.match(code(MAIN), /apiKey:\s*typeof p\.apiKey === 'string' \? p\.apiKey\.trim\(\) : current\.apiKey/);
+});
+
+test('the button exists only when there IS a key to remove', () => {
+  // Offering to delete nothing is a lie about state, on the one surface this card exists to make
+  // truthful. Both surfaces gate on the disk fact, not on the buffer.
+  assert.match(code(ORG), /\{hasKey && \(\s*\n\s*<MiniButton onClick=\{removeKey\}>/);
+  assert.match(code(SETTINGS), /\{orgTrigger\.hasApiKey && \(/);
+  assert.match(code(SETTINGS), /data-org-remove-key/, 'observable from outside');
+});
+
+test('removing is not behind a confirm — it is reversible by typing another key', () => {
+  const org = code(ORG);
+  const settings = code(SETTINGS);
+  assert.equal(/removeKey[\s\S]{0,120}window\.confirm/.test(org), false);
+  assert.equal(/saveOrgKey\(''\)[\s\S]{0,120}window\.confirm/.test(settings), false);
+});
+
+test('the remove label is a real key in every locale', () => {
+  for (const loc of ['en', 'es-AR', 'ar', 'zh-CN']) {
+    const d = JSON.parse(fs.readFileSync(path.join(ROOT, `src/renderer/src/i18n/locales/${loc}.json`), 'utf8'));
+    assert.equal(typeof d.orgSection.removeKey, 'string', `${loc}: orgSection.removeKey is missing`);
+    assert.ok(d.orgSection.removeKey.trim().length > 0, `${loc}: orgSection.removeKey is empty`);
+  }
+});
+
 // ─── The show-once precedent is followed, not reinvented ─────────────────────
 
 test('the entered key lives beside mintedWebhookSecrets and under the same rule', () => {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useStore } from '@/store/store';
 import type { OrgTriggerConfig, TriggerMode } from '@shared/triggers';
 import { getOrgTrigger, setOrgTrigger as persistOrgTrigger } from './api';
-import { Callout, Field, Hint, ModePicker, SecretField, Toggle } from './ui';
+import { Callout, Field, Hint, MiniButton, ModePicker, SecretField, Toggle } from './ui';
 
 /**
  * ORGANISATION — peer messaging between teammates' clone nodes.
@@ -23,6 +23,7 @@ import { Callout, Field, Hint, ModePicker, SecretField, Toggle } from './ui';
 export function useOrgTrigger() {
   const cfg = useStore((s) => s.orgTrigger);
   const mirror = useStore((s) => s.setOrgTrigger);
+  const setEnteredDraft = useStore((s) => s.setEnteredOrgKey);
 
   // t-829: adopt unconditionally. The old version skipped the fetch when the mirror already held
   // a key, to avoid clobbering one being typed in Settings — a precaution that only existed
@@ -47,13 +48,21 @@ export function useOrgTrigger() {
 
   /** Save the key the operator typed. The answer carries presence, which is what the mirror holds. */
   const saveKey = (apiKey: string) => { void persistOrgTrigger({ apiKey }).then((view) => { if (view) mirror(view); }); };
+  /**
+   * The one path that DELETES. t-829 O2 made whitespace a no-op and an empty buffer never reaches
+   * the door, which closed the accidental route to deletion — and with it the only route there
+   * was, since before this card emptying the box cleared the key. An explicit act restores the
+   * capability without restoring the accident: `{ apiKey: '' }` is a PRESENT empty string, which
+   * is the one thing main trims to nothing and stores.
+   */
+  const removeKey = () => { setEnteredDraft(''); saveKey(''); };
 
-  return { cfg, apply, saveKey };
+  return { cfg, apply, saveKey, removeKey };
 }
 
 export function OrgSection({ onSummary }: { onSummary?: (s: string) => void }) {
   const { t } = useTranslation();
-  const { cfg, apply, saveKey } = useOrgTrigger();
+  const { cfg, apply, saveKey, removeKey } = useOrgTrigger();
   const entered = useStore((s) => s.enteredOrgKey);
   const setEntered = useStore((s) => s.setEnteredOrgKey);
   const [revealed, setRevealed] = useState(false);
@@ -90,6 +99,13 @@ export function OrgSection({ onSummary }: { onSummary?: (s: string) => void }) {
           onBlur={() => { if (entered.trim() !== '') saveKey(entered); }}
         />
         <Hint>{storedElsewhere ? t('orgSection.keySetHint') : t('orgSection.cloneNodeBlurb')}</Hint>
+        {/* Only when there IS one to remove: a button offering to delete nothing is a lie about
+            state, and this is the surface whose whole job this card is to make truthful. No
+            confirm — it is reversible by typing another key, and a modal for a reversible act
+            trains people to dismiss modals. */}
+        {hasKey && (
+          <MiniButton onClick={removeKey}>{t('orgSection.removeKey')}</MiniButton>
+        )}
       </Field>
 
       <Field label={t('orgSection.trust')}>

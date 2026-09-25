@@ -1234,7 +1234,8 @@
     "noKey": "no key",
     "cloneNodeBlurb": "Set an organisation key and your teammates can message your clone node — the copy of Munder Difflin running on your machine. Each teammate runs their own, so an org key is how two installs find each other.",
     "keySetPlaceholder": "a key is saved — type a new one to replace it",
-    "keySetHint": "A key is saved. It is never sent back to this screen, so it cannot be shown or copied here — type a new one to replace it."
+    "keySetHint": "A key is saved. It is never sent back to this screen, so it cannot be shown or copied here — type a new one to replace it.",
+    "removeKey": "Remove key"
   },
   "contextSection": {
     "loading": "One sec…",

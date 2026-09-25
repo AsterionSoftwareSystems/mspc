@@ -408,7 +408,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // read it" field are DIFFERENT STATES and get different sentences — neutralising them into one
   // placeholder would tell an operator with a working key that they have none, which is the t-437
   // hazard exactly. +2, summed onto whatever main carries; every provenance above kept intact.
-  assert.equal(EN_KEYS.length, 2749, 'the key count is pinned so a silent gain or loss is visible');
+  // 2749 -> 2750 (t-829, god's ruling on O2): `orgSection.removeKey`. Treating a whitespace-only
+  // key as "typed nothing" closed the ACCIDENTAL route to deletion — and that was the only route
+  // there was, since emptying the box used to clear the key. Restoring the capability as an
+  // explicit act needs its own label; without it the card would quietly REMOVE a capability. +1.
+  assert.equal(EN_KEYS.length, 2750, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

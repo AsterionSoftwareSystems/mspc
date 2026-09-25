@@ -835,7 +835,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     } finally { setOrgBusy(false); }
   };
 
-  /** The only call that sends a key, and only because the operator just typed it. */
+  /** The only call that sends a key: because the operator just typed one, or asked to remove it. */
   const saveOrgKey = async (apiKey: string) => {
     setOrgBusy(true); setOrgNote('');
     try {
@@ -2193,6 +2193,20 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             >
                               {showOrgKey ? t('common.hide') : t('common.show')}
                             </PixelButton>
+                            {/* t-829: O2 closed the accidental route to deletion (emptying the box
+                                used to clear the key), so the capability comes back as an explicit
+                                act. `{ apiKey: '' }` is a PRESENT empty string — the one thing main
+                                trims to nothing and stores. Shown only when there is a key to
+                                remove; no confirm, because typing another undoes it. */}
+                            {orgTrigger.hasApiKey && (
+                              <PixelButton
+                                variant="secondary"
+                                size="sm"
+                                data-org-remove-key
+                                onClick={() => { setEnteredOrgKey(''); void saveOrgKey(''); }}
+                                disabled={orgBusy}
+                              >{t('orgSection.removeKey')}</PixelButton>
+                            )}
                           </div>
                         </label>
 
