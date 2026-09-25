@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useStore, selectedAgent } from '@/store/store';
 import { startMockLoop, stopMockLoop } from '@/store/mockEvents';
 import type { HarnessConfig } from '@/store/config';
-import { DEFAULT_ORG_TRIGGER } from '@shared/triggers';
+import { DEFAULT_ORG_TRIGGER_VIEW } from '@shared/triggers';
+import type { RedactedHarnessConfig } from '@shared/redactConfig';
 import { useHive } from '@/hooks/useHive';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { useGodNameSync } from '@/i18n/useGodNameSync';
@@ -186,11 +187,16 @@ export function App() {
       // saves calls these same setters and the other repaints. No extra IPC: main
       // deep-fills both fields on every config read (withTriggerDefaults), so
       // getConfig() already serves what listWebhooks()/getOrgTrigger() would.
-      // `c` is typed as the PRELOAD's HarnessConfig, which hasn't picked the two
-      // fields up yet (another lane's file); the renderer mirror type declares them.
-      const withTriggers = c as HarnessConfig;
+      // t-825/t-829: this used to cast to the PRELOAD's unredacted `HarnessConfig`, and that cast
+      // is precisely what took the renderer down at boot — it asserted an `apiKey` the payload had
+      // stopped carrying, and `triggerHistoryVisible` trimmed the `undefined`. The payload IS a
+      // RedactedHarnessConfig, so it says so now and tsc checks the rest.
+      const withTriggers = c as RedactedHarnessConfig;
       useStore.getState().setWebhookTriggers(withTriggers.webhookTriggers ?? []);
-      useStore.getState().setOrgTrigger(withTriggers.orgTrigger ?? DEFAULT_ORG_TRIGGER);
+      // t-829: `config:get` answers `OrgTriggerView` (presence, never the key). The `??` default
+      // stays for a config that has no orgTrigger at all — which is exactly the case the updater's
+      // smoke seeds, and exactly the case that hid t-825 until a real machine ran it.
+      useStore.getState().setOrgTrigger(withTriggers.orgTrigger ?? DEFAULT_ORG_TRIGGER_VIEW);
       useStore.getState().setSlackEnabled(withTriggers.slackEnabled === true); // t-588s S2
     });
     // Mirror BYOK OpenAI key presence (boolean only; the key never leaves main) so the
@@ -230,7 +236,7 @@ export function App() {
   // A SECOND subscriber, so the skin/theme listener above stays exactly as floor-backup-e2 pins it.
   // Each mirror is refreshed only when the payload carries its field: a partial payload never wipes one.
   useEffect(() => window.cth.onConfigChanged((cfg) => {
-    const withTriggers = cfg as HarnessConfig;
+    const withTriggers = cfg as RedactedHarnessConfig;
     if (Array.isArray(withTriggers.webhookTriggers)) useStore.getState().setWebhookTriggers(withTriggers.webhookTriggers);
     if (withTriggers.orgTrigger) useStore.getState().setOrgTrigger(withTriggers.orgTrigger);
     if (typeof withTriggers.slackEnabled === 'boolean') useStore.getState().setSlackEnabled(withTriggers.slackEnabled);

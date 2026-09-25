@@ -14,6 +14,7 @@ import {
   type WebhookTriggerDraft,
   type WebhookTriggerView
 } from '@shared/triggers';
+import type { OrgTriggerView } from '@shared/redactConfig';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { UpdatesSection } from './UpdatesSection';
@@ -66,8 +67,12 @@ interface TriggersApi {
   deleteWebhook: (id: string) => Promise<{ ok: boolean; list?: WebhookTriggerView[]; error?: string }>;
   generateWebhookSecret: () => Promise<{ ok: boolean; secret?: string }>;
   webhooksStatus: () => Promise<{ running: boolean; url?: string }>;
-  getOrgTrigger: () => Promise<OrgTriggerConfig>;
-  setOrgTrigger: (cfg: OrgTriggerConfig) => Promise<{ ok: boolean; error?: string }>;
+  // t-829: this local shadow of the preload declared `setOrgTrigger` answering `{ ok, error }`.
+  // The handler has never answered that — it returns the stored trigger — so the `ok === false`
+  // branch below it was dead code guarding a failure shape that does not exist. That is this
+  // card's own defect in miniature: a hand-written type beside a door, disagreeing with it.
+  getOrgTrigger: () => Promise<OrgTriggerView>;
+  setOrgTrigger: (patch: Partial<OrgTriggerConfig>) => Promise<OrgTriggerView>;
 }
 const triggersApi = (): TriggersApi => window.cth as unknown as TriggersApi;
 
@@ -440,6 +445,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
 
   // --- Organisation trigger (peer messaging; configuration only for now) ------
   const orgTrigger = useStore((s) => s.orgTrigger);
+  const enteredOrgKey = useStore((s) => s.enteredOrgKey);
+  const setEnteredOrgKey = useStore((s) => s.setEnteredOrgKey);
   const setOrgTriggerStore = useStore((s) => s.setOrgTrigger);
   const [showOrgKey, setShowOrgKey] = useState(false);
   const [orgBusy, setOrgBusy] = useState(false);
@@ -644,6 +651,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       } catch { /* keep the mirror App seeded from getConfig() */ }
       try {
         const org = await triggersApi().getOrgTrigger();
+        // t-829: presence, never the key. This used to be the door that handed the raw key back.
         if (alive && org) useStore.getState().setOrgTrigger(org);
       } catch { /* ditto */ }
       try {
@@ -805,15 +813,33 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   const copyTunnel = () => { void window.cth.copyToClipboard(tunnelUrl); };
 
   // --- Organisation trigger handlers ---
-  /** Same contract as webhooks: mirror first (so the Triggers tab is live), then
-   *  persist. Keystroke edits pass `persist: false` and commit on blur. */
-  const applyOrg = async (next: OrgTriggerConfig, persist = true) => {
-    setOrgTriggerStore(next);
+  /**
+   * Same contract as webhooks: mirror first (so the Triggers tab is live), then persist.
+   *
+   * t-829: the argument is a PATCH of the SETTINGS and never carries the key. `org:setTrigger`
+   * keeps the stored key for every field omitted, so a surface that no longer holds it cannot
+   * erase it by flipping a toggle. `saveOrgKey` below is the one call that sends a key, and only
+   * because the operator just typed one.
+   */
+  const applyOrg = async (patch: Partial<Omit<OrgTriggerConfig, 'apiKey'>>, persist = true) => {
+    setOrgTriggerStore({ ...orgTrigger, ...patch });
     if (!persist) return;
     setOrgBusy(true); setOrgNote('');
     try {
-      const res = await triggersApi().setOrgTrigger(next);
-      if (res && res.ok === false) { setOrgNote(res.error ?? t('settingsNotes.couldNotSave')); return; }
+      // A rejected write throws; there is no `{ ok: false }` shape to inspect.
+      setOrgTriggerStore(await triggersApi().setOrgTrigger(patch));
+      setOrgNote(t('settingsNotes.saved'));
+      setTimeout(() => setOrgNote(''), 1500);
+    } catch (e) {
+      setOrgNote(e instanceof Error ? e.message : String(e));
+    } finally { setOrgBusy(false); }
+  };
+
+  /** The only call that sends a key, and only because the operator just typed it. */
+  const saveOrgKey = async (apiKey: string) => {
+    setOrgBusy(true); setOrgNote('');
+    try {
+      setOrgTriggerStore(await triggersApi().setOrgTrigger({ apiKey }));
       setOrgNote(t('settingsNotes.saved'));
       setTimeout(() => setOrgNote(''), 1500);
     } catch (e) {
@@ -2140,7 +2166,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <PixelButton
                             variant={orgTrigger.enabled ? 'primary' : 'secondary'}
                             size="sm"
-                            onClick={() => { void applyOrg({ ...orgTrigger, enabled: !orgTrigger.enabled }); }}
+                            onClick={() => { void applyOrg({ enabled: !orgTrigger.enabled }); }}
                             disabled={orgBusy}
                           >
                             {orgTrigger.enabled ? t('common.on') : t('common.off')}
@@ -2152,9 +2178,9 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <div style={{ display: 'flex', gap: 6 }}>
                             <input
                               type={showOrgKey ? 'text' : 'password'}
-                              value={orgTrigger.apiKey}
-                              onChange={(e) => { void applyOrg({ ...orgTrigger, apiKey: e.target.value }, false); }}
-                              onBlur={() => { void applyOrg(orgTrigger); }}
+                              value={enteredOrgKey}
+                              onChange={(e) => setEnteredOrgKey(e.target.value)}
+                              onBlur={() => { if (enteredOrgKey !== '') void saveOrgKey(enteredOrgKey); }}
                               placeholder={t('settings.connections.orgKeyPlaceholder')}
                               className="cth-input"
                               style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
@@ -2163,7 +2189,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                               variant="secondary"
                               size="sm"
                               onClick={() => setShowOrgKey((v) => !v)}
-                              disabled={!orgTrigger.apiKey}
+                              disabled={!enteredOrgKey}
                             >
                               {showOrgKey ? t('common.hide') : t('common.show')}
                             </PixelButton>
@@ -2178,7 +2204,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <span style={slackLabelStyle}>{t('settings.connections.mode')}</span>
                           <select
                             value={orgTrigger.mode}
-                            onChange={(e) => { void applyOrg({ ...orgTrigger, mode: e.target.value as TriggerMode }); }}
+                            onChange={(e) => { void applyOrg({ mode: e.target.value as TriggerMode }); }}
                             className="cth-input"
                             style={slackInputStyle}
                           >
@@ -2192,7 +2218,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </span>
 
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                          <PixelButton variant="ghost" size="sm" onClick={() => { void applyOrg(orgTrigger); }} disabled={orgBusy}>
+                          <PixelButton variant="ghost" size="sm" onClick={() => { if (enteredOrgKey !== '') void saveOrgKey(enteredOrgKey); }} disabled={orgBusy || enteredOrgKey === ''}>
                             {t('common.save')}
                           </PixelButton>
                           {orgNote && (

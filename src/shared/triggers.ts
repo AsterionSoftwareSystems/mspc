@@ -228,6 +228,20 @@ export const DEFAULT_ORG_TRIGGER: OrgTriggerConfig = {
   mode: DEFAULT_TRIGGER_MODE
 };
 
+/**
+ * The same default as the renderer sees it: presence, never the key (t-829).
+ *
+ * Spelled out rather than derived, so `redactConfig.ts` keeps importing nothing at runtime — it is
+ * loaded standalone by the redaction guards. A test pins the two together
+ * (`redactOrgTrigger(DEFAULT_ORG_TRIGGER)` must equal this), so the relationship is MEASURED
+ * instead of trusted to whoever edits one of them next.
+ */
+export const DEFAULT_ORG_TRIGGER_VIEW: { enabled: boolean; mode: TriggerMode; hasApiKey: boolean } = {
+  enabled: DEFAULT_ORG_TRIGGER.enabled,
+  mode: DEFAULT_ORG_TRIGGER.mode,
+  hasApiKey: false
+};
+
 /** The copy shown under the org key field is `orgSection.cloneNodeBlurb` (t-590), one key
  *  for both Settings and Triggers so they still agree. */
 

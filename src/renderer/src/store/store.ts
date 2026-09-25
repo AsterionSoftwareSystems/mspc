@@ -12,8 +12,8 @@ import {
   finishCurrentHire,
   type HireReviewQueue
 } from '@shared/hireQueue';
-import { DEFAULT_ORG_TRIGGER, type OrgTriggerConfig, type WebhookTriggerView } from '@shared/triggers';
-import { mirrorOrgTrigger, type RedactedOrgTrigger } from './orgTriggerMirror';
+import { DEFAULT_ORG_TRIGGER, type WebhookTriggerView } from '@shared/triggers';
+import type { OrgTriggerView } from '@shared/redactConfig';
 import type { TeamsSnapshot } from '@shared/teamsIpc';
 import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
@@ -385,16 +385,32 @@ interface State {
    */
   mintedWebhookSecrets: Record<string, string>;
   rememberMintedSecret: (id: string, secret: string) => void;
-  /** Mirror of config.orgTrigger (peer messaging between teammates' clone nodes).
-   *  Same two-way contract as `webhookTriggers`, and the same handling for
-   *  `apiKey` — in memory for the two surfaces that display it masked, nowhere
-   *  else. Configuration only for now: no transport reads the key yet. */
-  orgTrigger: OrgTriggerConfig;
-  /** t-825: accepts EITHER shape, because both doors are real — `org:getTrigger` answers with the
-   *  key, `config:get` answers redacted. Declaring only the first is what let a redacted payload
-   *  in under a cast and take the renderer down at boot. `mirrorOrgTrigger` reconciles them, so
-   *  the field above keeps its promise no matter which door knocked. */
-  setOrgTrigger: (cfg: OrgTriggerConfig | RedactedOrgTrigger) => void;
+  /**
+   * WHAT IS ON DISK — never the key. Peer messaging between teammates' clone nodes.
+   *
+   * t-829: this was `OrgTriggerConfig`, whose `apiKey: string` was carrying TWO different facts —
+   * what main has stored, and what the operator is typing right now. That conflation is what made
+   * every echo ambiguous (Angela's O2 on t-825): a payload without the key could mean "no key is
+   * stored" or "this transport does not carry keys", and one slot had to answer both. They are
+   * two fields now: presence lives here, the typed value in `enteredOrgKey`.
+   *
+   * With `org:getTrigger`, `org:setTrigger` and `config:get` all answering `OrgTriggerView`, there
+   * is exactly ONE shape in play, so nothing needs reconciling — the t-825 mirror is deleted
+   * rather than kept as a no-op that would imply a second shape still exists.
+   */
+  orgTrigger: OrgTriggerView;
+  setOrgTrigger: (view: OrgTriggerView) => void;
+  /**
+   * The organisation key THIS renderer holds, because the operator typed it here — the only place
+   * one may live on this side, exactly like `mintedWebhookSecrets` above.
+   *
+   * In memory only: it does not survive a reload, is never persisted or logged, and no other
+   * session can see it. Main answers every org door with presence, so after a reload the operator
+   * sees THAT a key is set and can replace it, never read it back. That is what "shown once"
+   * means for a key that is TYPED rather than generated.
+   */
+  enteredOrgKey: string;
+  setEnteredOrgKey: (key: string) => void;
   /** t-588s S2: mirrors config.slackEnabled. Slack messages land in the same trigger
    *  ledger, so the history (and the Inbox's Outside row) shows once Slack is on. */
   slackEnabled: boolean;
@@ -1114,8 +1130,11 @@ export const useStore = create<State>((set, get) => ({
   // A copy, not the shared DEFAULT_ORG_TRIGGER instance — main takes the same
   // care (withTriggerDefaults), and handing the module-level default out is how
   // one careless mutation rewrites the default for everyone.
-  orgTrigger: { ...DEFAULT_ORG_TRIGGER },
-  setOrgTrigger: (cfg) => set((s) => ({ orgTrigger: mirrorOrgTrigger(cfg, s.orgTrigger) })),
+  // `hasApiKey: false` is the honest default: nothing measured yet, and no key held.
+  orgTrigger: { enabled: DEFAULT_ORG_TRIGGER.enabled, mode: DEFAULT_ORG_TRIGGER.mode, hasApiKey: false },
+  setOrgTrigger: (view) => set({ orgTrigger: view }),
+  enteredOrgKey: '',
+  setEnteredOrgKey: (key) => set({ enteredOrgKey: key }),
   slackEnabled: false,
   setSlackEnabled: (on) => set({ slackEnabled: on }),
   enqueueMessage: (agentId, text, meta) =>
@@ -1312,5 +1331,8 @@ export function selectedAgent(s: State): Agent | undefined {
  *  with the thing it describes. Use as `useStore(triggerHistoryVisible)`. */
 export function triggerHistoryVisible(s: State): boolean {
   // t-588s S2: or Slack is on — its messages land in the same ledger.
-  return s.webhookTriggers.length > 0 || s.orgTrigger.apiKey.trim() !== '' || s.slackEnabled === true;
+  // t-829: a boolean, not a string to be trimmed. The t-825 boot crash lived on this exact line
+  // because the field could arrive without `apiKey`; the field never carries one at all now, so
+  // the class is gone by construction rather than held off by a guard at the boundary.
+  return s.webhookTriggers.length > 0 || s.orgTrigger.hasApiKey || s.slackEnabled === true;
 }

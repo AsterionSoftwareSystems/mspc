@@ -24,33 +24,48 @@ export function useOrgTrigger() {
   const cfg = useStore((s) => s.orgTrigger);
   const mirror = useStore((s) => s.setOrgTrigger);
 
-  useEffect(() => {
-    // Only when the mirror looks unseeded — adopting unconditionally could
-    // clobber a key being typed in Settings this second.
-    if (useStore.getState().orgTrigger.apiKey) return;
-    void getOrgTrigger().then((c) => {
-      if (c && !useStore.getState().orgTrigger.apiKey) mirror(c);
-    });
-  }, [mirror]);
+  // t-829: adopt unconditionally. The old version skipped the fetch when the mirror already held
+  // a key, to avoid clobbering one being typed in Settings — a precaution that only existed
+  // because the typed key and the stored state shared a field. They do not any more: this fetch
+  // carries presence and settings, `enteredOrgKey` carries what is being typed, and neither can
+  // overwrite the other. Answering with the freshest disk state is now simply correct.
+  useEffect(() => { void getOrgTrigger().then((view) => { if (view) mirror(view); }); }, [mirror]);
 
-  const apply = (next: OrgTriggerConfig, persist = true) => {
-    mirror(next);
-    if (persist) persistOrgTrigger(next);
+  /**
+   * Persist a change to the SETTINGS, never to the key.
+   *
+   * The patch deliberately omits `apiKey`, and `org:setTrigger` keeps the stored one when it is
+   * omitted (`typeof p.apiKey === 'string' ? … : current.apiKey`). So a renderer that no longer
+   * holds the key cannot erase it by toggling a switch — the same omission-is-not-deletion rule
+   * `redactConfig` is built on, now load-bearing on the write leg too.
+   */
+  const apply = (patch: Partial<Omit<OrgTriggerConfig, 'apiKey'>>, persist = true) => {
+    mirror({ ...cfg, ...patch });
+    // A refused write answers `null`: keep the optimistic mirror rather than invent a state.
+    if (persist) void persistOrgTrigger(patch).then((view) => { if (view) mirror(view); });
   };
 
-  return { cfg, apply };
+  /** Save the key the operator typed. The answer carries presence, which is what the mirror holds. */
+  const saveKey = (apiKey: string) => { void persistOrgTrigger({ apiKey }).then((view) => { if (view) mirror(view); }); };
+
+  return { cfg, apply, saveKey };
 }
 
 export function OrgSection({ onSummary }: { onSummary?: (s: string) => void }) {
   const { t } = useTranslation();
-  const { cfg, apply } = useOrgTrigger();
+  const { cfg, apply, saveKey } = useOrgTrigger();
+  const entered = useStore((s) => s.enteredOrgKey);
+  const setEntered = useStore((s) => s.setEnteredOrgKey);
   const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
-    onSummary?.(!cfg.apiKey.trim() ? t('orgSection.noKey') : cfg.enabled ? t('common.on') : t('common.off'));
+    onSummary?.(!cfg.hasApiKey ? t('orgSection.noKey') : cfg.enabled ? t('common.on') : t('common.off'));
   }, [cfg, onSummary, t]);
 
-  const hasKey = cfg.apiKey.trim().length > 0;
+  // PRESENCE, not the value. After a reload `entered` is empty and `hasApiKey` is still true:
+  // a key IS set, this renderer simply cannot read it back.
+  const hasKey = cfg.hasApiKey;
+  const storedElsewhere = hasKey && entered === '';
 
   return (
     <>
@@ -58,23 +73,23 @@ export function OrgSection({ onSummary }: { onSummary?: (s: string) => void }) {
         <span style={{ flex: 1, fontSize: 12, color: 'var(--cth-ink-700)' }}>
           {t('orgSection.acceptMessages')}
         </span>
-        <Toggle on={cfg.enabled} onClick={() => apply({ ...cfg, enabled: !cfg.enabled })} />
+        <Toggle on={cfg.enabled} onClick={() => apply({ enabled: !cfg.enabled })} />
       </div>
 
       <Field label={t('orgSection.key')}>
         <SecretField
-          value={cfg.apiKey}
+          value={entered}
           revealed={revealed}
           onReveal={() => setRevealed((r) => !r)}
-          placeholder={t('orgSection.keyPlaceholder')}
-          onChange={(apiKey) => apply({ ...cfg, apiKey }, false)}
-          onBlur={() => apply(cfg)}
+          placeholder={storedElsewhere ? t('orgSection.keySetPlaceholder') : t('orgSection.keyPlaceholder')}
+          onChange={setEntered}
+          onBlur={() => { if (entered !== '') saveKey(entered); }}
         />
-        <Hint>{t('orgSection.cloneNodeBlurb')}</Hint>
+        <Hint>{storedElsewhere ? t('orgSection.keySetHint') : t('orgSection.cloneNodeBlurb')}</Hint>
       </Field>
 
       <Field label={t('orgSection.trust')}>
-        <ModePicker value={cfg.mode} onChange={(mode: TriggerMode) => apply({ ...cfg, mode })} />
+        <ModePicker value={cfg.mode} onChange={(mode: TriggerMode) => apply({ mode })} />
       </Field>
 
       <Callout tone="note">

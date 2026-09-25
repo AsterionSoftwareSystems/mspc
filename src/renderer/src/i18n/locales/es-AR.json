@@ -1232,7 +1232,9 @@
     "settingsOnly": "Por ahora es sólo un ajuste. El servicio de mensajería de la organización todavía no existe, así que una clave acá no abre ninguna conexión y no se manda ni se recibe nada. Queda guardada para cuando exista.",
     "noKeyWarning": "Esto está activado sin clave, así que todavía ningún compañero te puede llegar.",
     "noKey": "sin clave",
-    "cloneNodeBlurb": "Configurá una clave de organización y tus compañeros van a poder escribirle a tu nodo clon — la copia de Munder Difflin que corre en tu máquina. Cada compañero corre la suya, así que la clave de organización es cómo se encuentran dos instalaciones."
+    "cloneNodeBlurb": "Configurá una clave de organización y tus compañeros van a poder escribirle a tu nodo clon — la copia de Munder Difflin que corre en tu máquina. Cada compañero corre la suya, así que la clave de organización es cómo se encuentran dos instalaciones.",
+    "keySetPlaceholder": "hay una clave guardada — escribí una nueva para reemplazarla",
+    "keySetHint": "Hay una clave guardada. Nunca vuelve a esta pantalla, así que acá no se puede ver ni copiar — escribí una nueva para reemplazarla."
   },
   "contextSection": {
     "loading": "Un segundo…",

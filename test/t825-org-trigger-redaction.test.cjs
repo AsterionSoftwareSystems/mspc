@@ -138,90 +138,65 @@ test('the field is PRESENT in a real config, so the ?? default never fires', () 
   assert.ok(redacted.orgTrigger, 'present — which is exactly why `?? DEFAULT_ORG_TRIGGER` missed it');
 });
 
-// ─── 2. The boot crash, end to end ───────────────────────────────────────────
+// ─── 2. The crash class is now IMPOSSIBLE, not guarded ──────────────────────
 
-test('boot: real redacted config through hydration and the real selector does not throw', () => {
-  const mirror = loadMirror();
+/**
+ * t-829 CHANGED THE ANSWER HERE, AND ON PURPOSE.
+ *
+ * t-825 fixed the boot crash at the boundary: `mirrorOrgTrigger` guaranteed `apiKey` was a string
+ * whatever a door delivered, and a test in this file deliberately pinned that the selector STILL
+ * read it unguarded — the boundary was what made that safe.
+ *
+ * Once `org:getTrigger` and `org:setTrigger` were redacted too (t-827), every door answered ONE
+ * shape, and a reconciler between two shapes had nothing left to reconcile. So the store holds
+ * `OrgTriggerView` and the selector reads a BOOLEAN. There is no string to trim and no `apiKey`
+ * to be missing: the class is gone by construction rather than held off by a guard.
+ *
+ * That is the t-773 rule applied one level up — eliminate the second state instead of pinning
+ * that two states agree. The mirror is deleted, not kept as a no-op that would imply a second
+ * shape still exists.
+ */
+
+test('the store type cannot carry a key at all', () => {
+  const store = code(STORE);
+  assert.match(store, /orgTrigger:\s*OrgTriggerView;/,
+    'the mirror is the REDACTED type; declaring the unredacted one is what let the crash in');
+  assert.match(store, /setOrgTrigger:\s*\(view:\s*OrgTriggerView\)\s*=>\s*void;/);
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/renderer/src/store/orgTriggerMirror.ts')), false,
+    'one shape needs no reconciler; a no-op one would imply a second shape still exists');
+});
+
+test('the selector reads presence, so there is nothing to trim', () => {
+  const store = code(STORE);
+  assert.match(store, /s\.orgTrigger\.hasApiKey/);
+  assert.equal(/orgTrigger\.apiKey/.test(store), false,
+    'the field this crashed on does not exist on the store type any more');
+  // The real selector, over the real redacted payload, with no boundary in the way at all.
   const redacted = redactConfig(realConfig('sk-live-not-a-real-key'));
-  const stored = hydrate(mirror, redacted, FRESH);
-  assert.equal(typeof stored.apiKey, 'string', 'the structural promise every reader assumed');
-  assert.equal(triggerHistoryVisible({ ...redacted, orgTrigger: stored, webhookTriggers: [], slackEnabled: false }), false);
+  assert.equal(triggerHistoryVisible({ orgTrigger: redacted.orgTrigger, webhookTriggers: [], slackEnabled: false }), true);
+  assert.equal(triggerHistoryVisible({ orgTrigger: redactConfig(realConfig()).orgTrigger, webhookTriggers: [], slackEnabled: false }), false);
 });
 
-test('REMOVAL-RED: without the guard, the real selector throws the crash verbatim', () => {
-  // The mutant is the code as it was before this card: whatever the payload carried, stored as-is.
-  const mirror = loadMirror((s) => replaceOnce(s,
-    "    apiKey: typeof carried === 'string' ? carried : current.apiKey",
-    '    apiKey: carried as string'));
+test('the payload that crashed 0.4.655 now feeds the selector untouched', () => {
+  // No hydration step, no reconciler: whatever `config:get` answers goes straight in. If this can
+  // be done safely, the crash cannot come back through a door nobody thought to guard.
   const redacted = redactConfig(realConfig('sk-live-not-a-real-key'));
-  const stored = hydrate(mirror, redacted, FRESH);
-  assert.equal(stored.apiKey, undefined, 'the mutant reproduces the shape that shipped');
-  assert.throws(
-    () => triggerHistoryVisible({ ...redacted, orgTrigger: stored, webhookTriggers: [], slackEnabled: false }),
-    (e) => e instanceof TypeError && /reading 'trim'/.test(e.message),
-    'this is the 0.4.655 boot crash; if it stops reproducing, this test has stopped testing it'
-  );
+  assert.equal('apiKey' in redacted.orgTrigger, false);
+  assert.doesNotThrow(() =>
+    triggerHistoryVisible({ orgTrigger: redacted.orgTrigger, webhookTriggers: [], slackEnabled: false }));
 });
 
-test('a config WITHOUT orgTrigger never crashed — which is why the smoke-open passed', () => {
-  const mirror = loadMirror();
-  const noOrg = realConfig();
-  delete noOrg.orgTrigger;
-  const stored = hydrate(mirror, redactConfig(noOrg), FRESH);
-  assert.equal(stored.apiKey, '');
-  assert.equal(triggerHistoryVisible({ orgTrigger: stored, webhookTriggers: [], slackEnabled: false }), false);
+test('the default the ?? falls back to is the redaction of the real default', () => {
+  // A config with no orgTrigger at all — the shape the updater smoke seeds, and the reason t-825
+  // reached a real machine. The default is spelled out in triggers.ts so redactConfig stays
+  // standalone-loadable, so the two are pinned together here rather than trusted to stay in step.
+  const { DEFAULT_ORG_TRIGGER, DEFAULT_ORG_TRIGGER_VIEW } = compile(
+    path.join(ROOT, 'src/shared/triggers.ts'), fs.readFileSync(path.join(ROOT, 'src/shared/triggers.ts'), 'utf8'));
+  const { redactOrgTrigger } = compile(REDACT + '.k2.ts', REDACTED_SRC);
+  assert.deepEqual(redactOrgTrigger(DEFAULT_ORG_TRIGGER), DEFAULT_ORG_TRIGGER_VIEW);
 });
 
-// ─── 3. `mirrorOrgTrigger` on its own ────────────────────────────────────────
-
-test('a carried key wins — org:getTrigger still answers with the real one', () => {
-  const { mirrorOrgTrigger } = loadMirror();
-  const out = mirrorOrgTrigger({ apiKey: 'typed-by-the-operator', enabled: true, mode: 'strict' }, FRESH);
-  assert.equal(out.apiKey, 'typed-by-the-operator');
-  assert.equal(out.enabled, true);
-});
-
-test('silence keeps the current key rather than blanking the field being typed in', () => {
-  const { mirrorOrgTrigger } = loadMirror();
-  const current = { apiKey: 'typed-by-the-operator', enabled: false, mode: 'strict' };
-  // The echo of the operator's own save: applyOrg writes config, config:changed comes back redacted.
-  const out = mirrorOrgTrigger({ enabled: true, mode: 'strict', hasApiKey: true }, current);
-  assert.equal(out.apiKey, 'typed-by-the-operator',
-    'an omitted key is silence, not a measurement that the key is empty');
-  assert.equal(out.enabled, true, 'the fields the payload DID carry still win');
-});
-
-test('REMOVAL-RED: blanking on silence wipes the key the operator just typed', () => {
-  const { mirrorOrgTrigger } = loadMirror((s) => replaceOnce(s,
-    "typeof carried === 'string' ? carried : current.apiKey",
-    "typeof carried === 'string' ? carried : ''"));
-  const current = { apiKey: 'typed-by-the-operator', enabled: false, mode: 'strict' };
-  assert.equal(mirrorOrgTrigger({ enabled: true, mode: 'strict', hasApiKey: true }, current).apiKey, '');
-});
-
-test('the redacted presence marker does not ride into a value typed OrgTriggerConfig', () => {
-  const { mirrorOrgTrigger } = loadMirror();
-  const out = mirrorOrgTrigger({ enabled: false, mode: 'strict', hasApiKey: true }, FRESH);
-  assert.equal('hasApiKey' in out, false, 'the object must be exactly what its type says');
-  assert.deepEqual(Object.keys(out).sort(), ['apiKey', 'enabled', 'mode']);
-});
-
-test('REMOVAL-RED: spreading the payload wholesale carries hasApiKey through', () => {
-  const { mirrorOrgTrigger } = loadMirror((s) => replaceOnce(s,
-    '    ...(rest as Omit<OrgTriggerConfig, \'apiKey\'>),',
-    '    ...(incoming as Omit<OrgTriggerConfig, \'apiKey\'>),'));
-  const out = mirrorOrgTrigger({ enabled: false, mode: 'strict', hasApiKey: true }, FRESH);
-  assert.equal('hasApiKey' in out, true);
-});
-
-test('an empty string is a MEASURED value and is kept, not mistaken for silence', () => {
-  const { mirrorOrgTrigger } = loadMirror();
-  const current = { apiKey: 'was-here', enabled: false, mode: 'strict' };
-  assert.equal(mirrorOrgTrigger({ apiKey: '', enabled: false, mode: 'strict' }, current).apiKey, '',
-    'the operator clearing the box must clear it');
-});
-
-// ─── 4. Every door goes through the one place ────────────────────────────────
+// ─── 3. Every door still goes through the one setter ─────────────────────────
 
 /** Comments explain removed mechanisms, so a source assertion that reads them measures prose. */
 function code(file) {
@@ -230,24 +205,18 @@ function code(file) {
     .replace(/^\s*\/\/.*$/gm, '');
 }
 
-test('the store setter is the single choke point, and it routes through the mirror', () => {
-  const store = code(STORE);
-  assert.match(store, /setOrgTrigger:\s*\(cfg\)\s*=>\s*set\(\(s\)\s*=>\s*\(\{\s*orgTrigger:\s*mirrorOrgTrigger\(cfg,\s*s\.orgTrigger\)\s*\}\)\)/);
-  assert.equal(store.split('set({ orgTrigger:').length - 1, 0,
-    'a direct assignment would be a door that bypasses the mirror');
-});
-
 test('both App.tsx hydration doors go through setOrgTrigger', () => {
   const app = code(APP);
-  const doors = app.split('setOrgTrigger(').length - 1;
-  assert.equal(doors, 2, 'config:get on load, and config:changed — both, or the class is half-closed');
+  assert.equal(app.split('setOrgTrigger(').length - 1, 2,
+    'config:get on load, and config:changed — both, or the class is half-closed');
   assert.equal(app.split('orgTrigger =').length - 1, 0, 'nothing writes the store field directly');
 });
 
-test('the selector still reads apiKey unguarded — the boundary is what keeps it safe', () => {
-  // Pinned deliberately: if someone "fixes" this with `?.` the boundary stops being load-bearing
-  // and the next reader of apiKey inherits the hole. Two other files call .trim() on it today.
-  assert.match(code(STORE), /s\.orgTrigger\.apiKey\.trim\(\)/);
+test('App.tsx no longer casts the redacted payload to the unredacted type', () => {
+  const app = code(APP);
+  assert.equal(/as HarnessConfig\b/.test(app), false,
+    'that cast asserted a key the payload had stopped carrying — it IS the t-825 bug');
+  assert.match(app, /as RedactedHarnessConfig/);
 });
 
 // ─── 5. The FAMILY (god's widening): every other field t-787 redacts ─────────
@@ -383,13 +352,15 @@ test('the webhook mirror is declared with the REDACTED type — why it never cra
   assert.match(store, /setWebhookTriggers:\s*\(list:\s*WebhookTriggerView\[\]\)\s*=>\s*void/);
 });
 
-test('orgTrigger was the only mirror typed as the unredacted shape', () => {
-  // The store field still reads `OrgTriggerConfig`, and that is now HONEST: `mirrorOrgTrigger`
-  // makes the value true to it. What must never come back is the SETTER accepting only that type,
-  // because that is the signature that let a redacted payload in under a cast.
+test('no renderer mirror of a redacted family is declared with the unredacted type', () => {
+  // t-825's root cause in one sentence, as a standing rule. `orgTrigger` was the only mirror that
+  // broke it — `webhookTriggers` was already declared as its View — and t-829 brought it into
+  // line, so the rule now holds for every family rather than for all but one.
   const store = code(STORE);
-  assert.match(store, /setOrgTrigger:\s*\(cfg:\s*OrgTriggerConfig\s*\|\s*RedactedOrgTrigger\)\s*=>\s*void/,
-    'the setter must keep admitting BOTH real shapes; narrowing it re-opens the crash');
+  assert.match(store, /orgTrigger:\s*OrgTriggerView;/);
+  assert.match(store, /webhookTriggers:\s*WebhookTriggerView\[\]/);
+  assert.equal(/:\s*OrgTriggerConfig[;,)]/.test(store), false,
+    'the unredacted type must not name a store field or setter parameter again');
 });
 
 test('the integrations draft never spreads a record over its secret buffer', () => {

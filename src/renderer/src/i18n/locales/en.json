@@ -1232,7 +1232,9 @@
     "settingsOnly": "Settings only, for now. The org messaging service does not exist yet, so a key here starts no connection and nothing is sent or received. It is stored ready for when it does.",
     "noKeyWarning": "This is switched on with no key set, so no teammate can reach you yet.",
     "noKey": "no key",
-    "cloneNodeBlurb": "Set an organisation key and your teammates can message your clone node — the copy of Munder Difflin running on your machine. Each teammate runs their own, so an org key is how two installs find each other."
+    "cloneNodeBlurb": "Set an organisation key and your teammates can message your clone node — the copy of Munder Difflin running on your machine. Each teammate runs their own, so an org key is how two installs find each other.",
+    "keySetPlaceholder": "a key is saved — type a new one to replace it",
+    "keySetHint": "A key is saved. It is never sent back to this screen, so it cannot be shown or copied here — type a new one to replace it."
   },
   "contextSection": {
     "loading": "One sec…",

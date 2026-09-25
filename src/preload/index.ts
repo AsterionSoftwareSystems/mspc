@@ -1590,8 +1590,12 @@ const api = {
   // Stating `OrgTriggerConfig` on the way back was the same mistake t-787 named one file over —
   // a preload that declares the rule beside a type that breaks it.
   getOrgTrigger: (): Promise<OrgTriggerView> => ipcRenderer.invoke('org:getTrigger'),
-  setOrgTrigger: (cfg: OrgTriggerConfig): Promise<OrgTriggerView> =>
-    ipcRenderer.invoke('org:setTrigger', cfg),
+  // t-829: the ARGUMENT is a PATCH, which is what the handler has always implemented — it keeps
+  // the stored value of every field the caller omits (`typeof p.apiKey === 'string' ? … :
+  // current.apiKey`). Declaring a whole `OrgTriggerConfig` forced a renderer that no longer holds
+  // the key to invent one in order to flip a toggle, and inventing it is how a key gets erased.
+  setOrgTrigger: (patch: Partial<OrgTriggerConfig>): Promise<OrgTriggerView> =>
+    ipcRenderer.invoke('org:setTrigger', patch),
 
   // ─── Triggers: history ledger + approval gate ───────────────────────────────
   /** The whole ledger, newest first (both directions, both sources). */

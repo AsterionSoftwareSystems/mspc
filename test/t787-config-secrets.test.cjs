@@ -315,14 +315,16 @@ function configReturns(source) {
 const KNOWN_CONFIG_SLICES = {
   'missions:list': 'ScheduledMission[] — no secret field in the type',
   'triggers:getContext': 'ContextTriggerConfig = { compact, clear } — thresholds and a message',
-  'org:getTrigger': 'KNOWN EXPOSURE: carries orgTrigger.apiKey, shown on purpose so the operator can copy it',
-  // t-827: this line used to be a COMMENT above its twin, and that is the whole lesson. t-787 knew
-  // about this door, described it exactly right, and wrote it where only a human reading the file
-  // would find it — while the enumerator, which is the part that does not forget, could not see it
-  // at all (it answers with an object rebuilt field-by-field, a shape the walker did not classify).
-  // Prose ages and guards do not, so the door is now an ENTRY: if it stops being an exposure, this
-  // test fails and somebody has to say so.
-  'org:setTrigger': 'KNOWN EXPOSURE, same as its twin above: answers with the orgTrigger it just persisted, apiKey included',
+  // t-829: `org:getTrigger` and `org:setTrigger` USED TO BE ENTRIES HERE, both marked KNOWN
+  // EXPOSURE — they answered with the raw `orgTrigger`, `apiKey` and all, so the operator could
+  // copy their key back out of Settings. Both now answer through `redactOrgTrigger`, so neither
+  // returns a config slice any more and the enumerator no longer finds them.
+  //
+  // They are DELETED rather than left with a softened description, because that entry's own
+  // comment said what to do: "if it stops being an exposure, this test fails and somebody has to
+  // say so." It failed, and this is saying so. Leaving a stale KNOWN-EXPOSURE line for a door that
+  // no longer leaks would put the guard back into the business of describing the past — the exact
+  // failure t-827 recorded when the same fact lived in a comment nothing executed.
   'config:homeSync': 'the harness home PATH (sendSync, read before the first async IPC can resolve)'
 };
 

@@ -147,11 +147,11 @@ export function AutomationsScreen() {
       name: t('triggersTab.orgRowName'),
       descriptor: [
         t('triggersTab.filterOrganisation'),
-        ...(org.cfg.apiKey.trim() ? [] : [t('orgSection.noKey')]),
+        ...(org.cfg.hasApiKey ? [] : [t('orgSection.noKey')]),
         modeLabel(org.cfg.mode)
       ],
       on: org.cfg.enabled,
-      onToggle: () => org.apply({ ...org.cfg, enabled: !org.cfg.enabled })
+      onToggle: () => org.apply({ enabled: !org.cfg.enabled })
     },
     editor: () => <OrgSection />
   });

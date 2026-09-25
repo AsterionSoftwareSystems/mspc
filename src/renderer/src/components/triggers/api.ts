@@ -8,6 +8,7 @@ import {
   type WebhookTriggerDraft,
   type WebhookTriggerView
 } from '@shared/triggers';
+import type { OrgTriggerView } from '@shared/redactConfig';
 import type { WebhookRevokeReply } from './revokeFlow';
 
 /**
@@ -183,8 +184,8 @@ export function newWebhook(secret: string, index: number): WebhookTriggerDraft {
 
 /* ───────────────────────────── organisation ──────────────────────────────── */
 
-/** `null` on failure; the store mirror stands. */
-export async function getOrgTrigger(): Promise<OrgTriggerConfig | null> {
+/** `null` on failure; the store mirror stands. Presence, never the key (t-827). */
+export async function getOrgTrigger(): Promise<OrgTriggerView | null> {
   try {
     return (await window.cth.getOrgTrigger()) ?? null;
   } catch {
@@ -192,6 +193,12 @@ export async function getOrgTrigger(): Promise<OrgTriggerConfig | null> {
   }
 }
 
-export function setOrgTrigger(cfg: OrgTriggerConfig): void {
-  void window.cth.setOrgTrigger(cfg).catch(() => { /* optimistic */ });
+/** Persist a PATCH. Resolves with the stored state as main reports it — presence, never the key.
+ *  `null` on failure, so a caller can tell "main said so" from "main never answered". */
+export async function setOrgTrigger(patch: Partial<OrgTriggerConfig>): Promise<OrgTriggerView | null> {
+  try {
+    return (await window.cth.setOrgTrigger(patch)) ?? null;
+  } catch {
+    return null;
+  }
 }
