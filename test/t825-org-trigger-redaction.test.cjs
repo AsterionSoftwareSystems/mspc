@@ -249,3 +249,97 @@ test('the selector still reads apiKey unguarded — the boundary is what keeps i
   // and the next reader of apiKey inherits the hole. Two other files call .trim() on it today.
   assert.match(code(STORE), /s\.orgTrigger\.apiKey\.trim\(\)/);
 });
+
+// ─── 5. The FAMILY (god's widening): every other field t-787 redacts ─────────
+
+/**
+ * The audit god asked for, written so it cannot expire.
+ *
+ * Checking the other redacted families by hand answers "are they safe today?". The universe below
+ * is DERIVED FROM `redactConfig.ts` ITSELF, so the question it answers is "is every field this
+ * module redacts accounted for?" — and a fifth family added later with no entry here fails, in the
+ * same breath as it is written.
+ *
+ * WHAT THE AUDIT FOUND, AND IT IS STRUCTURAL RATHER THAN LUCKY: `orgTrigger` was the ONLY renderer
+ * mirror declared with the UNREDACTED type. `webhookTriggers` is declared `WebhookTriggerView[]` —
+ * the redacted type — so tsc was watching it all along. `integrations` never spreads a record:
+ * `draftFromRecord(r: IntegrationRecordView)` builds field by field with `secret: ''`, a write-only
+ * buffer beside `hasSecret`. The four top-level secrets are mirrored as booleans. One mirror lied
+ * about its type, and it is the one that crashed.
+ */
+
+const REDACTED_SRC = fs.readFileSync(REDACT, 'utf8');
+const { REDACTED_CONFIG_KEYS } = compile(REDACT + '.keys.ts', REDACTED_SRC);
+
+/** Each redacted-away field, with the reason it is safe — or, for `apiKey`, was not. */
+const DECIDED = {
+  slackSigningSecret: 'top-level: mirrored as the boolean hasSlackSigningSecret; never read by value',
+  slackBotToken: 'top-level: SettingsModal holds a LOCAL useState(\'\') write-only buffer, never seeded from config',
+  webhookSecret: 'top-level: mirrored as the boolean hasWebhookSecret; never read by value',
+  groqApiKey: 'top-level: App.tsx mirrors presence only — setHasGroqKey(c.hasGroqApiKey === true)',
+  apiKey: 'THE CRASH: store declared OrgTriggerConfig (unredacted). Now reconciled by mirrorOrgTrigger',
+  secret: 'webhookTriggers: the store field is declared WebhookTriggerView[] — the REDACTED type, so tsc sees it',
+  secretRef: 'integrations: draftFromRecord(r: IntegrationRecordView) builds field by field with secret: \'\''
+};
+
+test('every field redactConfig removes has a decision recorded here', () => {
+  // Top-level keys come from the runtime export; nested ones from the `Omit<…, 'field'>` clauses
+  // in the type declaration — the two ways this module takes a field away.
+  // Two mechanisms take a nested field away, and the universe is the union of BOTH — deriving
+  // from either alone under-counts. `Omit<…, 'x'>` is the TYPE saying so; `{ x, ...rest }` is the
+  // runtime actually doing it. `webhookTriggers[].secret` is stripped by destructuring and appears
+  // in no `Omit` here, so a type-only reading would have declared the family complete without it.
+  const byType = [...REDACTED_SRC.matchAll(/Omit<[^;\n]*?,\s*'([A-Za-z]+)'>/g)].map((m) => m[1]);
+  const byStrip = [...REDACTED_SRC.matchAll(/\{\s*([A-Za-z]+)\s*,\s*\.\.\.[A-Za-z]+\s*\}/g)].map((m) => m[1]);
+  const universe = [...new Set([...REDACTED_CONFIG_KEYS, ...byType, ...byStrip])].sort();
+  assert.ok(universe.length >= 7, `expected the whole family, found ${universe.length}: ${universe}`);
+  const undecided = universe.filter((f) => !(f in DECIDED));
+  assert.deepEqual(undecided, [],
+    `redactConfig takes these away and nothing here says what the renderer does instead:\n  ${undecided.join('\n  ')}`);
+});
+
+test('the webhook mirror is declared with the REDACTED type — why it never crashed', () => {
+  const store = code(STORE);
+  assert.match(store, /webhookTriggers:\s*WebhookTriggerView\[\]/);
+  assert.match(store, /setWebhookTriggers:\s*\(list:\s*WebhookTriggerView\[\]\)\s*=>\s*void/);
+});
+
+test('orgTrigger was the only mirror typed as the unredacted shape', () => {
+  // The store field still reads `OrgTriggerConfig`, and that is now HONEST: `mirrorOrgTrigger`
+  // makes the value true to it. What must never come back is the SETTER accepting only that type,
+  // because that is the signature that let a redacted payload in under a cast.
+  const store = code(STORE);
+  assert.match(store, /setOrgTrigger:\s*\(cfg:\s*OrgTriggerConfig\s*\|\s*RedactedOrgTrigger\)\s*=>\s*void/,
+    'the setter must keep admitting BOTH real shapes; narrowing it re-opens the crash');
+});
+
+test('the integrations draft never spreads a record over its secret buffer', () => {
+  const src = code(path.join(ROOT, 'src/renderer/src/components/IntegrationsRegistry.tsx'));
+  assert.match(src, /function draftFromRecord\(r: IntegrationRecordView\): Draft \{[\s\S]*?secret: ''/,
+    'field-by-field with an explicit empty buffer is what keeps `draft.secret.trim()` safe');
+  assert.equal(/\.\.\.r[,\s}]/.test(src.slice(src.indexOf('function draftFromRecord'), src.indexOf('function draftFromRecord') + 400)), false,
+    'a spread would carry the View shape into a Draft and put undefined under .secret');
+});
+
+test('no top-level redacted secret is read by value off the config mirror', () => {
+  const renderer = path.join(ROOT, 'src/renderer/src');
+  const files = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(e.name)) files.push(p);
+    }
+  })(renderer);
+  const offenders = [];
+  for (const f of files) {
+    const src = code(f);
+    for (const key of REDACTED_CONFIG_KEYS) {
+      // A read off the config object: `c.groqApiKey`, `config.slackBotToken`, `cfg.webhookSecret`.
+      const re = new RegExp(`\\b(c|cfg|config|withTriggers)\\.${key}\\b`);
+      if (re.test(src)) offenders.push(`${path.relative(ROOT, f)}: ${key}`);
+    }
+  }
+  assert.deepEqual(offenders, [],
+    `redactConfig never sends these, so reading one by value is the t-825 crash again:\n  ${offenders.join('\n  ')}`);
+});
