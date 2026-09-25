@@ -183,10 +183,26 @@ test('REMOVAL-RED: unwrapping the box makes a measured absence indistinguishable
 
 test('the component names NO outcome state — so a return cannot be slipped in above one', () => {
   // The structural half of S3. A pure-function test cannot see an early `return` added to the
-  // COMPONENT, so the component must hold no state logic at all to hide one behind: any
-  // `outcome.state` appearing here is itself the defect.
+  // COMPONENT, so the component must hold no state logic at all to hide one behind: any mention
+  // of the outcome's state here is itself the defect.
+  //
+  // THIS PIN WAS ITSELF EVADED THREE WAYS, which is why it forbids the WORD and not a form:
+  //   - `const res = outcome; if (res.state == 'mirrored') return;`  (Angela, O1) — survived a
+  //     count of the literal `outcome.state` with 42/42 green;
+  //   - `outcome['state']`                                           (Kelly, S3b) — survived the
+  //     tightened `/\b\w+\.state\b/` too;
+  //   - `const { state } = outcome;`                                 (Kelly) — likewise.
+  // Enumerating evasions loses: the fourth spelling is the one nobody listed. Every way of reading
+  // that field has to write the identifier, so the identifier is what is forbidden. The declared
+  // limit is a computed key (`outcome['st' + 'ate']`), which is not a shape refactoring drifts into.
+  //
+  // If a legitimate `state` ever needs to live in this file, that is NOT a reason to loosen this
+  // line: move the decision into providerSettingMirror where a test can execute it, or narrow the
+  // pin deliberately and say so here. A false positive is a red build somebody reads; a false
+  // negative is Kelly's bug back, in green.
   const src = code(SITE);
-  assert.equal((src.match(/outcome\.state/g) || []).length, 0,
+  const named = src.match(/\bstate\b/g) || [];
+  assert.deepEqual(named, [],
     'every state decision belongs in providerSettingMirror, where a test can execute it');
   assert.match(src, /const toApply = valueToApply\(outcome\);\s*\n\s*if \(toApply\) apply\(toApply\.value\);/);
 });
