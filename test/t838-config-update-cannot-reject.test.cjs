@@ -92,7 +92,15 @@ function block() {
 // ─── The guarantee, executed ─────────────────────────────────────────────────
 
 test('the block runs its side effects when nothing goes wrong', () => {
-  assert.doesNotThrow(() => runBlock(block(), null));
+  let logged;
+  assert.doesNotThrow(() => { logged = runBlock(block(), null); });
+  // NOT just "it did not throw". The block catches everything by design, so a ReferenceError from
+  // a collaborator this file forgot to stub is swallowed and logged exactly like a real failure —
+  // and then every test below goes green while the collaborator it names is never reached. The
+  // happy path is the only place that can detect it: here, nothing at all should have gone wrong.
+  const failures = logged.filter((a) => String(a[0]).includes('post-write side effect failed'));
+  assert.deepEqual(failures, [],
+    'the stubs are incomplete: the block hit something this test does not provide');
 });
 
 for (const which of ['setEnabled', 'track', 'spawn', 'bootstrap']) {
@@ -102,7 +110,11 @@ for (const which of ['setEnabled', 'track', 'spawn', 'bootstrap']) {
     // not happen while the file on disk says it did.
     let logged;
     assert.doesNotThrow(() => { logged = runBlock(block(), which); });
-    assert.ok(logged.some((a) => String(a[0]).includes('post-write side effect failed')),
+    // The cause has to be THE ONE THIS TEST ARMED. Matching only the headline would accept any
+    // throw at all, including a ReferenceError from an unstubbed name, which is how all four of
+    // these passed while measuring nothing (see the happy-path test above).
+    assert.ok(logged.some((a) => String(a[0]).includes('post-write side effect failed')
+      && String(a[1]).includes(`${which} exploded`)),
       'swallowed, but not in silence — the operator is told the truth, the log keeps the cause');
   });
 }
