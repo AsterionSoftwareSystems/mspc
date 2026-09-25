@@ -203,8 +203,15 @@ test('t-773 p3 wiring: neither save swallows its failure any more', () => {
 
 test('t-773 p3 wiring: a refusal puts the field back AND is repainted AND is spoken', () => {
   const src = fs.readFileSync(SITE, 'utf8');
-  assert.match(src, /if \(outcome\.state === 'refused'\) apply\(outcome\.persisted\)/,
-    'case 2 has to actually return the field to the stored value');
+  // t-820 REWROTE THIS ASSERTION, and the reason is worth keeping. It pinned the exact spelling
+  // `if (outcome.state === 'refused') apply(outcome.persisted)`, so it went red when t-820 changed
+  // the SHAPE of the same decision while keeping its meaning — a source assertion measures
+  // spelling, not behaviour, and that is its standing weakness. What case 2 needs is that a
+  // refusal returns the field to the stored value; what t-820 added is that the SUCCESS path does
+  // too. Both now fall out of one rule, which is what gets pinned:
+  //   unknown carries no value, so it applies nothing; every other outcome applies what it measured.
+  assert.match(src, /if \(outcome\.state === 'unknown'\) return;\s*\n\s*apply\(outcome\.persisted\);/,
+    'case 2 has to actually return the field to the stored value, and case 1 to the value stored');
   // The inputs WERE uncontrolled (`defaultValue`), which is what made "put the field back"
   // something this component had to arrange — and every arrangement left a half nobody pinned
   // (Kelly's S7, S9, S10). They are controlled now, so the premise itself is gone.

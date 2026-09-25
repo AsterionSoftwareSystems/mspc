@@ -37,6 +37,27 @@
 
 export type ProviderMap = Record<string, string | undefined>;
 
+/**
+ * Every entry of a provider map, normalised the way a save normalises its own field.
+ *
+ * t-820 (Kelly's N3, t-773 phase-3 gate): this lived inside `AiEnginesSettings` as a closure, and
+ * the only thing pinning it was a source assertion counting `...normalised(` — which measures
+ * SPELLING, not behaviour. Kelly removed the `.trim()` and the whole suite stayed green; measured
+ * again here before touching anything: 101/101 across every suite that reads that file. A decision
+ * a mutation test cannot reach is a decision nothing is defending, which is the reason this card's
+ * pilot moved decisions out of the component in the first place — this one was simply missed.
+ *
+ * Whitespace-only collapses to `undefined`, not `''`: the map's absent-entry spelling is
+ * `undefined` (`persistedIn` reads a missing key as "no override stored"), so a field the operator
+ * blanked and a field they filled with spaces have to arrive at the same answer. Storing `''`
+ * would invent a third state that every reader would then have to know about.
+ */
+export function normalised(m: Partial<Record<string, string>>): ProviderMap {
+  const out: ProviderMap = {};
+  for (const [k, v] of Object.entries(m)) out[k] = v?.trim() || undefined;
+  return out;
+}
+
 export type FieldMirrorOutcome =
   | { state: 'mirrored'; persisted: string | undefined }
   | { state: 'refused'; persisted: string | undefined; cause: string }

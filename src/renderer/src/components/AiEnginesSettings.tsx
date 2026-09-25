@@ -6,7 +6,7 @@ import { PixelButton } from './PixelButton';
 import { ProviderLogo } from './ProviderLogo';
 import { OSS_BLOG_LINKS } from '@shared/ossModels';
 import { useStore } from '@/store/store';
-import { mirrorProviderSetting, noteAfter, type ProviderMap } from '@/design/providerSettingMirror';
+import { mirrorProviderSetting, noteAfter, normalised, type ProviderMap } from '@/design/providerSettingMirror';
 import { createMirrorSequence } from '@/design/mirrorSequence';
 
 /**
@@ -168,15 +168,6 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
    *  puts the stored value back and it is on screen because that IS the rendering rule. No
    *  counter, no remount key, no optimistic write — nothing left that has to agree with
    *  anything. `onChange` holds what is being typed and the save still happens on blur. */
-  /** Every entry normalised the way a save normalises its own. With controlled inputs the state
-   *  holds what is being TYPED, and a save writes the WHOLE map, so leaning on "the other fields
-   *  blurred first" would be an ordering assumption — exactly the kind R4 punished. */
-  const normalised = (m: Partial<Record<AgentProvider, string>>): ProviderMap => {
-    const out: ProviderMap = {};
-    for (const [k, v] of Object.entries(m)) out[k] = v?.trim() || undefined;
-    return out;
-  };
-
   const applyOutcome = (
     id: AgentProvider,
     outcome: Awaited<ReturnType<typeof mirrorProviderSetting>>,
@@ -189,8 +180,19 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
     // R1: what the warning says next is `noteAfter`'s decision, so refused-then-mirrored is a
     // sequence a test can run rather than a shape a regex can look for.
     setFieldNote((n) => ({ ...n, [id]: noteAfter(outcome, n[id], (k, cause) => t(k, { cause })) }));
-    if (outcome.state === 'mirrored') return;
-    if (outcome.state === 'refused') apply(outcome.persisted);
+    // t-820 (mine, from the phase-3 gate): the SUCCESS path used to `return` here and apply
+    // nothing, so the happy path was the one that lied. The inputs are controlled, so the state
+    // holds what was TYPED while the save writes `value.trim()`: typing "  x  " and blurring
+    // stored `x` and left `  x  ` on screen, permanently, with no warning — the same
+    // screen-disagrees-with-disk defect this pilot exists to remove, pointing the other way.
+    //
+    // The rule is structural rather than a list of states: an outcome that CARRIES a measured
+    // value applies it, and `unknown` carries none because it has no `persisted` field at all.
+    // That is the card's own invariant ("an unknown must not share a representation with a
+    // measured value") used as the apply rule, so a fourth state cannot be added without
+    // deciding this question.
+    if (outcome.state === 'unknown') return;
+    apply(outcome.persisted);
   };
 
   const saveBaseUrl = async (id: AgentProvider, value: string) => {
