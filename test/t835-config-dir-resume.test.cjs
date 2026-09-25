@@ -191,7 +191,7 @@ test("t7: Jim's guard — a FOREIGN transcript sitting in the default dir change
 test('t9: the trim is load-bearing for the ENV route, which has no second belt', () => {
   withHome(({ def, alt, write }) => {
     // Angela's O2: her mutant of the trim survived, because she reached projectsRoot through a
-    // PROFILE, and addClaudeProfile (claudeProfiles.ts:100) already trims what it stores — a
+    // PROFILE, and `addClaudeProfile` already trims the configDir it stores — a
     // second belt. But a profile is only ONE of the three sources of resumeConfigDir; the other
     // two are opts.env.CLAUDE_CONFIG_DIR and process.env.CLAUDE_CONFIG_DIR, and nothing trims an
     // environment variable. A stray space in a shell export is exactly how this arrives.
