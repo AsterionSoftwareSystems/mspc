@@ -14,6 +14,12 @@
  * the t-673 D4c retry re-hands a work order whose overwrite is load-bearing.
  * A DIFFERENT message reusing an id is kept under a suffixed name instead of
  * clobbering, and the collision is said out loud in the router log.
+ *
+ * t-830 (Kelly's G3 survivor, test-only): every traversal id pinned here used
+ * to start with '.', so the FIRST character class of the whitelist rejected it
+ * and a mutant loosening only the SECOND class survived the gate. The
+ * letter-leading 'a/../../esc-probe' passes the first class and dies solely on
+ * the second — pinned in send() and in the strays sweep below.
  */
 
 const test = require('node:test');
@@ -58,6 +64,15 @@ test('send() refuses a traversal id before anything is written', async (t) => {
     () => hive.send({ id: '../../esc-probe', to: 'jim-1', act: 'inform', subject: 'escape' }, 'god-1'),
     /unsafe message id/,
     'a ../ id must never reach deliver()'
+  );
+  // t-830: a traversal id LEADING with a letter passes the first class of the
+  // whitelist; only the second class ([A-Za-z0-9_-] after the first char)
+  // rejects it. Removal-red: loosen just the second class to admit '/' and '.'
+  // and this throw disappears while the one above still fires.
+  assert.throws(
+    () => hive.send({ id: 'a/../../esc-probe', to: 'jim-1', act: 'inform', subject: 'escape' }, 'god-1'),
+    /unsafe message id/,
+    'a letter-leading traversal id must die on the second class of the whitelist'
   );
   assert.equal(hive.inbox('jim-1').length, 0, 'nothing was delivered');
 });
@@ -137,6 +152,12 @@ test('a bad stray quarantines with its reason and the sweep still recovers later
   fs.writeFileSync(path.join(agentsDir, 'aaa-bad.json'), JSON.stringify({
     id: '../../esc-probe', to: 'god-1', act: 'inform', subject: 'traversal stray', body: 'x'
   }));
+  // t-830: the G3 class — traversal LEADING with a letter ('a/../../esc-probe').
+  // Sorts between the two, so the sweep must survive TWO rejections (one per
+  // whitelist class) and still recover the good stray behind them.
+  fs.writeFileSync(path.join(agentsDir, 'aab-bad.json'), JSON.stringify({
+    id: 'a/../../esc-probe', to: 'god-1', act: 'inform', subject: 'letter-led traversal stray', body: 'x'
+  }));
   fs.writeFileSync(path.join(agentsDir, 'zzz-good.json'), JSON.stringify({
     to: 'god-1', act: 'inform', subject: 'legit correction recovered', body: 'real'
   }));
@@ -148,18 +169,38 @@ test('a bad stray quarantines with its reason and the sweep still recovers later
   assert.deepEqual(loose, [], 'nothing loose: the bad file was quarantined too');
   const quarantined = fs.readdirSync(path.join(agentsDir, '.stray'));
   assert.ok(quarantined.some((f) => f.includes('aaa-bad')), 'bad stray preserved in .stray/');
+  assert.ok(quarantined.some((f) => f.includes('aab-bad')), 'letter-led bad stray preserved too');
   assert.ok(quarantined.some((f) => f.includes('zzz-good')), 'good stray recovered and archived');
   const badBytes = JSON.parse(fs.readFileSync(
     path.join(agentsDir, '.stray', quarantined.find((f) => f.includes('aaa-bad'))), 'utf8'));
   assert.equal(badBytes.id, '../../esc-probe', 'the bad file keeps its original bytes (forensic)');
+  const letterBadBytes = JSON.parse(fs.readFileSync(
+    path.join(agentsDir, '.stray', quarantined.find((f) => f.includes('aab-bad'))), 'utf8'));
+  assert.equal(letterBadBytes.id, 'a/../../esc-probe', 'the letter-led bad file keeps its bytes too');
 
   const delivered = hive.inbox('god-1');
   assert.equal(delivered.length, 1, 'exactly the good stray reached god');
   assert.match(delivered[0].subject, /^\[stray/);
   assert.match(delivered[0].subject, /legit correction recovered/);
-  assert.ok(!delivered.some((m) => m.subject.includes('traversal stray')), 'the bad one was never delivered');
+  assert.ok(!delivered.some((m) => m.subject.includes('traversal stray')), 'neither bad one was ever delivered');
+  // t-830: the letter-led id escapes via path.join's lexical '..' collapse —
+  // 'a/../../esc-probe' resolves OUTSIDE god's inbox to god-1/esc-probe.json.
+  // A mutant loosening only the second whitelist class delivers it there
+  // silently; the pin is that the escaped path stays empty.
+  assert.ok(!fs.existsSync(path.join(agentsDir, 'god-1', 'esc-probe.json')),
+    'the letter-led id never wrote outside the inbox');
 
   const log = fs.readFileSync(path.join(home, 'hive', 'log.jsonl'), 'utf8');
   assert.match(log, /"kind":"stray-rejected"/, 'the rejection is loud in the log');
   assert.match(log, /unsafe message id/, 'with the reason');
+  // t-830: both rejections must come FROM THE WHITELIST (normalize), one per
+  // class — not from a downstream write accident. Under the G3 mutant aab-bad
+  // is never rejected at all: it "delivers" to the escaped path above.
+  const rejections = log.split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .filter((l) => l.kind === 'stray-rejected');
+  assert.equal(rejections.length, 2, 'both bad strays rejected loudly, one per whitelist class');
+  const letterRejection = rejections.find((l) => l.file === 'aab-bad.json');
+  assert.ok(letterRejection, 'the letter-led stray got its own rejection line');
+  assert.match(letterRejection.reason, /unsafe message id/, 'rejected by the whitelist itself');
+  assert.match(letterRejection.reason, /a\/\.\.\/\.\.\/esc-probe/, 'the reason names the offending id');
 });
