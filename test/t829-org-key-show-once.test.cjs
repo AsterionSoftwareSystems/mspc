@@ -136,3 +136,52 @@ test('the entered key lives beside mintedWebhookSecrets and under the same rule'
   assert.match(doc, /in memory only/i);
   assert.match(doc, /reload/i, 'the promise that it does not survive a reload is stated where it is declared');
 });
+
+// ─── The reload case, named in full ──────────────────────────────────────────
+
+/**
+ * AFTER A RELOAD, THREE THINGS MUST BE TRUE AT ONCE, and they are easy to collapse into one.
+ *
+ * A key IS saved; this screen cannot show or copy it; it CAN be replaced. Collapsing the first two
+ * gives "no key" — which tells an operator with a working key to go set one. Collapsing the last
+ * gives a dead end — a key they can neither read nor change. Each is asserted separately here.
+ */
+test('reload: a key is saved, cannot be read back, and can still be replaced', () => {
+  const org = code(ORG);
+  const store = code(STORE);
+
+  // 1. A KEY IS SAVED. The buffer starts empty on every load, so presence cannot come from it —
+  //    it comes from main, and `hasApiKey` survives the reload that `enteredOrgKey` does not.
+  assert.match(store, /enteredOrgKey:\s*''/);
+  assert.match(org, /const hasKey = cfg\.hasApiKey;/);
+  assert.match(org, /const storedElsewhere = hasKey && entered === '';/,
+    'saved-but-unreadable is its own state: a key on disk with nothing in this session buffer');
+
+  // 2. IT CANNOT BE READ OR COPIED HERE. The field renders the buffer, which is empty, and
+  //    `SecretField`'s copy button only exists when an `onCopy` is passed — this call passes none,
+  //    so there is no affordance to copy a value the renderer does not have.
+  assert.match(org, /value=\{entered\}/);
+  assert.equal(/onCopy=/.test(org), false, 'there is nothing to copy — offering it would be a lie');
+  assert.match(org, /t\('orgSection\.keySetHint'\)/, 'and the screen says why, rather than looking broken');
+
+  // 3. IT CAN BE REPLACED. Typing writes the buffer and blur saves it as a new key.
+  assert.match(org, /onChange=\{setEntered\}/);
+  assert.match(org, /if \(entered !== ''\) saveKey\(entered\)/);
+});
+
+test('the reload sentences are real keys in every locale, and distinct from the empty-field ones', () => {
+  const LOCALES = ['en', 'es-AR', 'ar', 'zh-CN'];
+  for (const loc of LOCALES) {
+    const d = JSON.parse(fs.readFileSync(path.join(ROOT, `src/renderer/src/i18n/locales/${loc}.json`), 'utf8'));
+    const s = d.orgSection;
+    for (const k of ['keySetPlaceholder', 'keySetHint', 'keyPlaceholder', 'noKey']) {
+      assert.equal(typeof s[k], 'string', `${loc}: orgSection.${k} is missing`);
+      assert.ok(s[k].trim().length > 0, `${loc}: orgSection.${k} is empty`);
+    }
+    // t-437: the saved-but-unreadable field and the empty field are different states. If one
+    // string served both, an operator WITH a key would read the sentence written for someone
+    // without one.
+    assert.notEqual(s.keySetPlaceholder, s.keyPlaceholder, `${loc}: the two placeholders collapsed into one`);
+    assert.notEqual(s.keySetHint, s.cloneNodeBlurb, `${loc}: the saved-key hint collapsed into the generic blurb`);
+  }
+});
