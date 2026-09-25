@@ -1,0 +1,125 @@
+'use strict';
+
+/**
+ * t-838 — once the bytes are on disk, `config:update` must not reject.
+ *
+ * THE CARD ASKED FOR SOMETHING ELSE, AND MEASURING ITS PREMISE IS WHY THIS IS SMALLER.
+ * It asked the renderer to RE-READ the config after a failed save and report what was actually
+ * persisted. That premise was mine, declared in t-815: "config:update runs analytics and hive
+ * bootstrap AFTER writeConfig, so a late throw could mean the file DID change."
+ *
+ * Measured at 7aa29dced, none of the four can throw:
+ *
+ *   analytics.setEnabled          `this.enabled = on` — a field assignment
+ *   analytics.track               its only risky call (`client.capture`) is already wrapped
+ *   hive.setOrchestratorMaySpawn  `this._maySpawn = on` — a field assignment
+ *   openHiveServices              → `openHiveGuarded`, total by construction (try/catch, and
+ *                                   nested try/catch on both its log and its releaseLock)
+ *
+ * So the ambiguity the card exists to resolve cannot arise today. But "cannot today" is a property
+ * of four call sites, not a guarantee, and the next line added there would quietly restore it —
+ * silently, because the failure only shows up as Settings claiming a save did not happen while the
+ * file on disk says it did.
+ *
+ * A renderer that re-reads after every failure would be paying, forever and on every save, to
+ * discover something main is in a position to simply not do. So the guarantee is made where it
+ * stays true: the post-write block cannot reject. That makes the re-read unnecessary rather than
+ * cheap.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const MAIN = path.join(ROOT, 'src/main/index.ts');
+
+/**
+ * The REAL post-write block, lifted out of `config:update` by its own marker.
+ *
+ * Running the actual text is the point: a hand-written imitation of a try/catch would prove that
+ * try/catch works, which nobody doubts. This proves that THIS block, as written in the file,
+ * swallows a throw from the side effects it wraps.
+ */
+function liftPostWriteBlock(src) {
+  const marker = '  // t-838 — ONCE THE BYTES ARE ON DISK, THIS HANDLER MUST NOT REJECT.';
+  assert.equal(src.split(marker).length - 1, 1, 'the t-838 marker must appear exactly once');
+  const from = src.indexOf('  try {', src.indexOf(marker));
+  assert.ok(from > 0, 'no `try {` after the marker — the block is not wrapped');
+  const end = src.indexOf('\n  }\n', src.indexOf('} catch (e) {', from));
+  assert.ok(end > from, 'could not find the end of the catch');
+  return src.slice(from, end + 4);
+}
+
+/** Run the lifted block with every collaborator stubbed; `boom` picks which one throws. */
+function runBlock(blockText, boom) {
+  const logged = [];
+  const fail = (name) => () => { if (boom === name) throw new Error(`${name} exploded`); };
+  const scope = {
+    patch: { telemetryEnabled: true, orchestratorMaySpawn: true },
+    next: { onboardingComplete: true, godProvider: 'claude' },
+    wasOnboarded: false,
+    hiveWasEnabled: false,
+    analytics: { setEnabled: fail('setEnabled'), track: fail('track') },
+    hive: { setOrchestratorMaySpawn: fail('spawn'), enabled: () => true },
+    openHiveServices: () => { if (boom === 'bootstrap') throw new Error('bootstrap exploded'); return { ok: true }; },
+    console: { log: (...a) => logged.push(a), error: (...a) => logged.push(a) }
+  };
+  const body = blockText.replace(/^\s*\/\/.*$/gm, '');
+  const fn = new Function(...Object.keys(scope), body);
+  fn(...Object.values(scope));
+  return logged;
+}
+
+const SRC = fs.readFileSync(MAIN, 'utf8');
+const BLOCK = liftPostWriteBlock(SRC);
+
+// ─── The guarantee, executed ─────────────────────────────────────────────────
+
+test('the block runs its side effects when nothing goes wrong', () => {
+  assert.doesNotThrow(() => runBlock(BLOCK, null));
+});
+
+for (const which of ['setEnabled', 'track', 'spawn', 'bootstrap']) {
+  test(`a throw from ${which} does not escape the post-write block`, () => {
+    // Every one of these runs AFTER persistConfig has renamed the new file into place. Letting it
+    // escape would reject the IPC call, and the renderer would tell the operator their save did
+    // not happen while the file on disk says it did.
+    let logged;
+    assert.doesNotThrow(() => { logged = runBlock(BLOCK, which); });
+    assert.ok(logged.some((a) => String(a[0]).includes('post-write side effect failed')),
+      'swallowed, but not in silence — the operator is told the truth, the log keeps the cause');
+  });
+}
+
+test('REMOVAL-RED: without the guard a side-effect throw rejects the save', () => {
+  // The mutant is the code as it was: the same statements, no try/catch around them.
+  const bare = BLOCK
+    .replace(/^\s*try \{\n/, '')
+    .replace(/\n\s*\} catch \(e\) \{[\s\S]*$/, '\n');
+  assert.equal(/try \{/.test(bare), false, 'the mutant must really be unwrapped');
+  assert.throws(() => runBlock(bare, 'track'), /track exploded/,
+    'this is the ambiguity t-815 had to leave open: a rejection that does not mean "not saved"');
+});
+
+// ─── Nothing escaped the block by being written above it ─────────────────────
+
+test('every post-write statement is inside the guard, not just the first ones', () => {
+  const between = SRC.slice(
+    SRC.indexOf('const next = writeConfig(patch);'),
+    SRC.indexOf('return redactConfig(next);', SRC.indexOf('const next = writeConfig(patch);'))
+  ).replace(/^\s*\/\/.*$/gm, '');
+  const tryAt = between.indexOf('try {');
+  assert.ok(tryAt > 0, 'the guard must exist between the write and the return');
+  const before = between.slice(0, tryAt).replace(/\s/g, '');
+  assert.equal(before, 'constnext=writeConfig(patch);',
+    `a statement sits between the write and the guard, so it can still reject:\n${before}`);
+});
+
+test('the catch logs and does not rethrow', () => {
+  const tail = BLOCK.slice(BLOCK.indexOf('} catch (e) {'));
+  assert.match(tail, /console\.error\(/, 'the cause must survive somewhere');
+  assert.equal(/throw\b/.test(tail.replace(/^\s*\/\/.*$/gm, '')), false,
+    'rethrowing would put the ambiguity straight back');
+});
