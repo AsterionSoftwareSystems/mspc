@@ -73,12 +73,26 @@ function runBlock(blockText, boom) {
 }
 
 const SRC = fs.readFileSync(MAIN, 'utf8');
-const BLOCK = liftPostWriteBlock(SRC);
+
+/**
+ * Lifted lazily, and that is not a style choice.
+ *
+ * At module scope, a missing marker threw while the file was still loading, so the whole suite
+ * reported as ONE failure and said nothing about which properties had gone. A broken-tree control
+ * (running this file against the pre-fix tree, Angela's practice on t-815) is exactly the case
+ * that hits it: every property should go red separately and name itself. A test file that cannot
+ * fail informatively on the tree it is meant to fail on is measuring less than it looks.
+ */
+let cachedBlock;
+function block() {
+  if (cachedBlock === undefined) cachedBlock = liftPostWriteBlock(SRC);
+  return cachedBlock;
+}
 
 // ─── The guarantee, executed ─────────────────────────────────────────────────
 
 test('the block runs its side effects when nothing goes wrong', () => {
-  assert.doesNotThrow(() => runBlock(BLOCK, null));
+  assert.doesNotThrow(() => runBlock(block(), null));
 });
 
 for (const which of ['setEnabled', 'track', 'spawn', 'bootstrap']) {
@@ -87,7 +101,7 @@ for (const which of ['setEnabled', 'track', 'spawn', 'bootstrap']) {
     // escape would reject the IPC call, and the renderer would tell the operator their save did
     // not happen while the file on disk says it did.
     let logged;
-    assert.doesNotThrow(() => { logged = runBlock(BLOCK, which); });
+    assert.doesNotThrow(() => { logged = runBlock(block(), which); });
     assert.ok(logged.some((a) => String(a[0]).includes('post-write side effect failed')),
       'swallowed, but not in silence — the operator is told the truth, the log keeps the cause');
   });
@@ -95,7 +109,7 @@ for (const which of ['setEnabled', 'track', 'spawn', 'bootstrap']) {
 
 test('REMOVAL-RED: without the guard a side-effect throw rejects the save', () => {
   // The mutant is the code as it was: the same statements, no try/catch around them.
-  const bare = BLOCK
+  const bare = block()
     .replace(/^\s*try \{\n/, '')
     .replace(/\n\s*\} catch \(e\) \{[\s\S]*$/, '\n');
   assert.equal(/try \{/.test(bare), false, 'the mutant must really be unwrapped');
@@ -118,7 +132,8 @@ test('every post-write statement is inside the guard, not just the first ones', 
 });
 
 test('the catch logs and does not rethrow', () => {
-  const tail = BLOCK.slice(BLOCK.indexOf('} catch (e) {'));
+  const b = block();
+  const tail = b.slice(b.indexOf('} catch (e) {'));
   assert.match(tail, /console\.error\(/, 'the cause must survive somewhere');
   assert.equal(/throw\b/.test(tail.replace(/^\s*\/\/.*$/gm, '')), false,
     'rethrowing would put the ambiguity straight back');
