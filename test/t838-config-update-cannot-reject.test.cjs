@@ -119,22 +119,56 @@ test('REMOVAL-RED: without the guard a side-effect throw rejects the save', () =
 
 // ─── Nothing escaped the block by being written above it ─────────────────────
 
-test('every post-write statement is inside the guard, not just the first ones', () => {
-  const between = SRC.slice(
-    SRC.indexOf('const next = writeConfig(patch);'),
-    SRC.indexOf('return redactConfig(next);', SRC.indexOf('const next = writeConfig(patch);'))
-  ).replace(/^\s*\/\/.*$/gm, '');
+/**
+ * I TRIED TO EVADE MY OWN PINS BEFORE A REVIEWER HAD TO, and both of these were open.
+ *
+ * Three times in a row a source assertion of mine matched concrete TEXT while the defect could be
+ * written another way: a spelling pin walked around by a `return` inserted above it (Kelly, S3),
+ * an anchor matching two sites so deleting one left the other matching (Angela, t-829 R2), and a
+ * pin counting a literal `outcome.state` that an alias slipped past (Angela, t-820 O1).
+ *
+ * So the check is a habit now: after writing a source assertion, try to break the thing it guards
+ * WHILE KEEPING THE MATCHED TEXT ALIVE. Here that found two more:
+ *
+ *   A. the catch rejecting WITHOUT the word `throw` — `return Promise.reject(e)`. All eight named
+ *      tests passed; it surfaced only as an unhandled-rejection artifact, which is luck, not a
+ *      guard.
+ *   B. a side effect added AFTER the catch closes but BEFORE the return. Undetected outright:
+ *      8 pass, 0 fail. It rejects the handler after a successful write — the exact defect.
+ *
+ * Both are pinned by FORM now rather than by keyword.
+ */
+
+test('the guard covers the WHOLE span between the write and the return', () => {
+  const from = SRC.indexOf('const next = writeConfig(patch);');
+  const to = SRC.indexOf('return redactConfig(next);', from);
+  const between = SRC.slice(from, to).replace(/^\s*\/\/.*$/gm, '');
   const tryAt = between.indexOf('try {');
   assert.ok(tryAt > 0, 'the guard must exist between the write and the return');
-  const before = between.slice(0, tryAt).replace(/\s/g, '');
-  assert.equal(before, 'constnext=writeConfig(patch);',
-    `a statement sits between the write and the guard, so it can still reject:\n${before}`);
+
+  // NOTHING BEFORE the guard: a statement there rejects before the guard can catch it.
+  assert.equal(between.slice(0, tryAt).replace(/\s/g, ''), 'constnext=writeConfig(patch);',
+    'a statement sits between the write and the guard, so it can still reject');
+
+  // NOTHING AFTER it either — the half that was missing. A side effect appended once the catch has
+  // closed is outside the guard just as surely as one written above it, and reads as though it
+  // were covered because it sits inside the same handler.
+  const catchAt = between.indexOf('} catch (e) {');
+  assert.ok(catchAt > tryAt, 'the catch must follow the try');
+  const afterGuard = between.slice(between.indexOf('\n  }', catchAt) + 4).replace(/\s/g, '');
+  assert.equal(afterGuard, '',
+    `a statement sits between the guard and the return, where nothing catches it: ${afterGuard}`);
 });
 
-test('the catch logs and does not rethrow', () => {
+test('the catch cannot leave except by falling out of the bottom', () => {
   const b = block();
-  const tail = b.slice(b.indexOf('} catch (e) {'));
+  const tail = b.slice(b.indexOf('} catch (e) {')).replace(/^\s*\/\/.*$/gm, '');
   assert.match(tail, /console\.error\(/, 'the cause must survive somewhere');
-  assert.equal(/throw\b/.test(tail.replace(/^\s*\/\/.*$/gm, '')), false,
-    'rethrowing would put the ambiguity straight back');
+  // `throw` was the only spelling pinned before, and `return Promise.reject(e)` walked past it with
+  // every named test green. Rejecting is rejecting however it is spelled, so what is pinned is the
+  // FORM: nothing that transfers control out of the catch.
+  for (const escape of [/\bthrow\b/, /\breturn\b/, /\breject\b/]) {
+    assert.equal(escape.test(tail), false,
+      `the catch can leave via ${escape} — the handler would reject after a successful write`);
+  }
 });
