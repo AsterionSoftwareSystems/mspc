@@ -241,7 +241,11 @@ test('t-810 (4) REMOVAL-RED: a bundle advertising an unrelated head is refused, 
 
   const q1 = new TeamQuarantine(fs.mkdtempSync(path.join(os.tmpdir(), 't810-qa-')));
   assert.deepEqual(q1.importBundle(both, identity(both)), { ok: false, reason: 'bundle-unrelated-history' },
-    'the stowaway head does not descend from the base, so nothing in that file is imported');
+    // t-819: this message used to say "nothing in that file is imported". It is not true — the
+    // ancestry check runs after `unbundle`, so the objects ARE here and only the ref is withheld.
+    // The wrong belief was written in two places at once (here and in quarantine.ts), which is
+    // how a wrong belief survives review: each copy looks like corroboration of the other.
+    'the stowaway head does not descend from the base, so no ref is created for it');
 
   // POSITIVE CONTROL — without this the assertion above would pass against a check that refuses
   // every bundle, which is the only way a "refused" test can lie.

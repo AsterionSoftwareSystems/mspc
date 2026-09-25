@@ -85,10 +85,25 @@ export class TeamQuarantine {
       // sender that advertised a second head — an unrelated branch of theirs — would have it
       // imported into this quarantine and reachable, with only `candidate_oid` ever checked.
       //
-      // So every head the bundle advertises must descend from the base A agreed to. Read BEFORE
-      // unbundling: a refusal should not leave objects behind, and `list-heads` needs only the
-      // file. `rev-list --count base..<head>` is deliberately NOT the test — it is non-zero for
-      // any head that merely differs from the base, including an unrelated root.
+      // So every head the bundle advertises must descend from the base A agreed to.
+      //
+      // t-819 — WHAT READING THE HEADS EARLY DOES AND DOES NOT BUY, because this comment used to
+      // claim the opposite and the claim was never checked. `list-heads` is read before
+      // unbundling only because it needs nothing but the FILE, which lets the one refusal above
+      // (a bundle advertising no head at all) answer without importing anything. The ancestry
+      // test itself CANNOT run here: `merge-base --is-ancestor` needs the commits to exist in
+      // this repo, so it necessarily comes after `unbundle`.
+      //
+      // Therefore an ancestry refusal DOES leave the objects behind — the stowaway history is in
+      // this quarantine repo when we return `bundle-unrelated-history`, measured, not assumed
+      // (t819-quarantine-refusal). What the refusal withholds is the REF: nothing points at those
+      // objects, so they are unreachable, collectable, and invisible to every reader that goes
+      // through `calculatedRef`. The ref is the boundary, not the object store — and a future
+      // change that starts trusting "the objects are not here" would be trusting something that
+      // was never true.
+      //
+      // `rev-list --count base..<head>` is deliberately NOT the test — it is non-zero for any
+      // head that merely differs from the base, including an unrelated root.
       const heads = this.git(['bundle', 'list-heads', bundleFile]).stdout.trim();
       const tips = heads ? heads.split('\n').map((line) => line.trim().split(/\s+/)[0].toLowerCase()) : [];
       // Only the ancestry rule, deliberately. Also demanding that `candidate_oid` be one of the
