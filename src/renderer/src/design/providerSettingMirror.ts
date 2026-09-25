@@ -114,6 +114,33 @@ export async function mirrorProviderSetting(
   }
 }
 
+/**
+ * What the field should show after an outcome — or nothing at all.
+ *
+ * t-820 S3 (Kelly, re-measuring my own t-820 fix): the apply decision lived in the component as
+ * `if (outcome.state === 'unknown') return; apply(outcome.persisted);`, and the only thing holding
+ * it was a regex looking for that spelling. She inserted `if (outcome.state == 'mirrored') return;`
+ * ABOVE it — the shipped bug, restored — and 111/111 stayed green, because the regex still found
+ * the line it was looking for further down. **That is exactly my own N3 diagnosis turned on my own
+ * fix**: a decision left in a component is reachable only by spelling, and spelling survives a line
+ * inserted above it.
+ *
+ * So the decision moves here, where a test can execute it.
+ *
+ * THE RETURN IS A BOX, not a bare value, and that is the whole point. `refused` with
+ * `persisted: undefined` is a MEASURED absence — "nothing is stored, the built-in default
+ * applies" — and it must be applied. `unknown` is "we could not find out" and must apply nothing.
+ * A bare `string | undefined` would spell those two identically and force the caller to ask the
+ * state again, which is the coupling this function exists to remove. `{ value }` vs `undefined`
+ * keeps the card's founding invariant: an unknown must not share a representation with a measured
+ * value.
+ */
+export function valueToApply(outcome: FieldMirrorOutcome): { value: string | undefined } | undefined {
+  // Read off the SHAPE, not the state name: an outcome that carries a `persisted` field carries a
+  // measurement, and `unknown` has no such field. A fourth state gets this right by construction.
+  return 'persisted' in outcome ? { value: outcome.persisted } : undefined;
+}
+
 /** The copy key for an outcome, or `undefined` when there is nothing to say. Flat keys rather
  *  than one sentence with the value interpolated: the value is a URL or a model id, and
  *  dropping it mid-sentence is the t-437 hazard. */

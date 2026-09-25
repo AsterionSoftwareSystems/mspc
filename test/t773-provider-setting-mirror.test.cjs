@@ -210,8 +210,11 @@ test('t-773 p3 wiring: a refusal puts the field back AND is repainted AND is spo
   // refusal returns the field to the stored value; what t-820 added is that the SUCCESS path does
   // too. Both now fall out of one rule, which is what gets pinned:
   //   unknown carries no value, so it applies nothing; every other outcome applies what it measured.
-  assert.match(src, /if \(outcome\.state === 'unknown'\) return;\s*\n\s*apply\(outcome\.persisted\);/,
-    'case 2 has to actually return the field to the stored value, and case 1 to the value stored');
+  // t-820 S3: this pinned a SPELLING, and Kelly put the bug back by inserting a return ABOVE the
+  // line it matched — 111/111 green. The decision lives in `valueToApply` now and is tested by
+  // BEHAVIOUR in t820; what belongs here is that the site delegates and keeps no state logic.
+  assert.match(src, /const toApply = valueToApply\(outcome\);\s*\n\s*if \(toApply\) apply\(toApply\.value\);/,
+    'case 1 and case 2 both apply what was measured; unknown applies nothing');
   // The inputs WERE uncontrolled (`defaultValue`), which is what made "put the field back"
   // something this component had to arrange — and every arrangement left a half nobody pinned
   // (Kelly's S7, S9, S10). They are controlled now, so the premise itself is gone.

@@ -125,15 +125,70 @@ test('the component imports normalised rather than keeping its own closure', () 
 
 // ─── The happy path applies what was stored ──────────────────────────────────
 
-test('the apply rule is structural: only an unknown applies nothing', () => {
+/**
+ * t-820 S3 (Kelly, re-measuring MY fix) — the decision was pinned by SPELLING, so it did not hold.
+ *
+ * The component decided with `if (outcome.state === 'unknown') return; apply(outcome.persisted);`
+ * and the only guard was a regex looking for that text. She inserted
+ * `if (outcome.state == 'mirrored') return;` ABOVE it — the shipped bug, restored — and 111/111
+ * stayed green: the regex still found its line further down. **My own N3 diagnosis, turned on my
+ * own fix.** A regex cannot see a `return` inserted above the line it matches.
+ *
+ * The decision is `valueToApply` now, and these tests EXECUTE it in all three states.
+ */
+
+test('valueToApply: a success applies the value that was stored', () => {
+  const { valueToApply } = load();
+  assert.deepEqual(valueToApply({ state: 'mirrored', persisted: 'x' }), { value: 'x' });
+});
+
+test('valueToApply: a refusal applies the value that IS stored', () => {
+  const { valueToApply } = load();
+  assert.deepEqual(valueToApply({ state: 'refused', persisted: 'old', cause: 'EACCES' }), { value: 'old' });
+});
+
+test('valueToApply: a refusal with nothing stored applies that — a MEASURED absence', () => {
+  // `{ value: undefined }`, not `undefined`. "No override is stored, the built-in default applies"
+  // is a measurement and must reach the field; collapsing it into "apply nothing" would leave the
+  // rejected text on screen, which is the defect this whole pilot exists to remove.
+  const { valueToApply } = load();
+  assert.deepEqual(valueToApply({ state: 'refused', persisted: undefined, cause: 'EACCES' }), { value: undefined });
+});
+
+test('valueToApply: an unknown applies NOTHING, and is distinguishable from the above', () => {
+  const { valueToApply } = load();
+  assert.equal(valueToApply({ state: 'unknown', cause: 'read failed' }), undefined);
+  // The two must not share a spelling — that is the card's founding invariant.
+  assert.notDeepEqual(
+    valueToApply({ state: 'unknown', cause: 'x' }),
+    valueToApply({ state: 'refused', persisted: undefined, cause: 'x' }));
+});
+
+test('REMOVAL-RED: deciding by state name instead of shape re-opens the success path', () => {
+  const { valueToApply } = load((s) => replaceOnce(s,
+    "return 'persisted' in outcome ? { value: outcome.persisted } : undefined;",
+    "return outcome.state === 'refused' ? { value: outcome.persisted } : undefined;"));
+  assert.equal(valueToApply({ state: 'mirrored', persisted: 'x' }), undefined,
+    'this is the bug that shipped: the happy path applying nothing');
+});
+
+test('REMOVAL-RED: unwrapping the box makes a measured absence indistinguishable from unknown', () => {
+  const { valueToApply } = load((s) => replaceOnce(s,
+    "return 'persisted' in outcome ? { value: outcome.persisted } : undefined;",
+    "return 'persisted' in outcome ? outcome.persisted : undefined;"));
+  assert.equal(valueToApply({ state: 'refused', persisted: undefined, cause: 'x' }),
+    valueToApply({ state: 'unknown', cause: 'x' }),
+    'both become `undefined`, and the caller can no longer tell them apart');
+});
+
+test('the component names NO outcome state — so a return cannot be slipped in above one', () => {
+  // The structural half of S3. A pure-function test cannot see an early `return` added to the
+  // COMPONENT, so the component must hold no state logic at all to hide one behind: any
+  // `outcome.state` appearing here is itself the defect.
   const src = code(SITE);
-  // An outcome that CARRIES a measured value applies it; `unknown` has no `persisted` field at
-  // all, so it cannot. Pinning the rule rather than a list of states means a fourth state cannot
-  // be added without answering this question — and it is the same invariant the module is built
-  // on, reused as the apply rule.
-  assert.match(src, /if \(outcome\.state === 'unknown'\) return;\s*\n\s*apply\(outcome\.persisted\);/);
-  assert.equal(/outcome\.state === 'mirrored'\) return/.test(src), false,
-    'returning on success is the bug: it left the typed value on screen and the trimmed one on disk');
+  assert.equal((src.match(/outcome\.state/g) || []).length, 0,
+    'every state decision belongs in providerSettingMirror, where a test can execute it');
+  assert.match(src, /const toApply = valueToApply\(outcome\);\s*\n\s*if \(toApply\) apply\(toApply\.value\);/);
 });
 
 test('mirrored carries the value that was actually written, so applying it is truthful', () => {
