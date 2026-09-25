@@ -206,7 +206,22 @@ function classify(node, bound) {
   if (!node) return null;
   if (ts.isBinaryExpression(node)) return classify(node.left, bound) || classify(node.right, bound);
   if (ts.isConditionalExpression(node)) return classify(node.whenTrue, bound) || classify(node.whenFalse, bound);
-  if (ts.isIdentifier(node)) return bound.has(node.text) ? 'whole' : null;
+  if (ts.isIdentifier(node)) return bound.get(node.text) ?? null;
+  // t-827: AN OBJECT REASSEMBLED FROM A CONFIG SLICE WAS INVISIBLE, and that is how `org:setTrigger`
+  // stayed off this list while its twin `org:getTrigger` sat on it. It answers with `next`, an
+  // object literal built field-by-field from `readConfig().orgTrigger` — so nothing in it is a call
+  // to a producer, and every earlier rule here looked only at calls and property accesses. A
+  // handler that rebuilds a config section by hand hands out exactly the same bytes as one that
+  // returns it directly; the enumerator has to read it that way too. Assembled objects are always
+  // a SLICE, never 'whole': you cannot rebuild the entire config in a literal by accident.
+  if (ts.isObjectLiteralExpression(node)) {
+    for (const prop of node.properties) {
+      if (ts.isPropertyAssignment(prop) && classify(prop.initializer, bound)) return 'slice';
+      if (ts.isShorthandPropertyAssignment(prop) && bound.get(prop.name.text)) return 'slice';
+      if (ts.isSpreadAssignment(prop) && classify(prop.expression, bound)) return 'slice';
+    }
+    return null;
+  }
   if (ts.isCallExpression(node)) {
     const name = calleeName(node);
     if (name === 'redactConfig') return null;         // the wrap is the whole point
@@ -255,14 +270,19 @@ function configReturns(source) {
       if (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) {
         const seen = [];
         if (ts.isArrowFunction(fn) && fn.body && !ts.isBlock(fn.body)) {
-          seen.push(isHandle ? classify(fn.body, new Set()) : classify(returnValueSource(fn.body), new Set()));
+          seen.push(isHandle ? classify(fn.body, new Map()) : classify(returnValueSource(fn.body), new Map()));
         } else if (fn.body) {
           // Locals bound to a WHOLE config, then the returns that hand one back (F1's shape:
           // `const next = writeConfig(patch); … return next;`).
-          const bound = new Set();
+          // t-827: locals bound to a SLICE are tracked too, not only to a whole config. Tracking
+          // only 'whole' meant `const current = readConfig().orgTrigger` taught the walker nothing,
+          // so everything built out of `current` downstream read as unrelated to the config.
+          const bound = new Map();
           walkOwn(fn.body, (n) => {
-            if (ts.isVariableDeclaration(n) && n.initializer && ts.isIdentifier(n.name) &&
-                classify(n.initializer, new Set()) === 'whole') bound.add(n.name.text);
+            if (ts.isVariableDeclaration(n) && n.initializer && ts.isIdentifier(n.name)) {
+              const what = classify(n.initializer, bound);
+              if (what) bound.set(n.name.text, what);
+            }
           });
           walkOwn(fn.body, (n) => {
             // `ipcMain.handle` answers with a `return`; `ipcMain.on` answers by assigning
@@ -295,10 +315,14 @@ function configReturns(source) {
 const KNOWN_CONFIG_SLICES = {
   'missions:list': 'ScheduledMission[] — no secret field in the type',
   'triggers:getContext': 'ContextTriggerConfig = { compact, clear } — thresholds and a message',
-  // `org:setTrigger` is the SECOND DOOR of this same deliberate exposure: it answers with the
-  // trigger it just stored, apiKey included. Named here so the next reader does not "discover"
-  // one door, redact it, and leave its twin — which is the exact shape of the t-787 defect.
   'org:getTrigger': 'KNOWN EXPOSURE: carries orgTrigger.apiKey, shown on purpose so the operator can copy it',
+  // t-827: this line used to be a COMMENT above its twin, and that is the whole lesson. t-787 knew
+  // about this door, described it exactly right, and wrote it where only a human reading the file
+  // would find it — while the enumerator, which is the part that does not forget, could not see it
+  // at all (it answers with an object rebuilt field-by-field, a shape the walker did not classify).
+  // Prose ages and guards do not, so the door is now an ENTRY: if it stops being an exposure, this
+  // test fails and somebody has to say so.
+  'org:setTrigger': 'KNOWN EXPOSURE, same as its twin above: answers with the orgTrigger it just persisted, apiKey included',
   'config:homeSync': 'the harness home PATH (sendSync, read before the first async IPC can resolve)'
 };
 
@@ -313,6 +337,67 @@ test('t-787 R2: no handler returns an un-redacted config — enumerated, not rem
   assert.deepEqual(unclassified, [],
     `a handler returns a slice of the config that nobody has classified: ${unclassified.join(', ')}. ` +
     'Read the type it returns and add it to KNOWN_CONFIG_SLICES, or redact it.');
+});
+
+test('t-827: an object REBUILT from a config slice is a slice — the shape that hid org:setTrigger', () => {
+  // The defect this closes: `org:setTrigger` reads `readConfig().orgTrigger` into a local, builds a
+  // new object out of it field by field, and returns that. Nothing in the returned expression is a
+  // call to a producer and nothing is a property access on one, so every rule the enumerator had
+  // said "not config" — while the bytes handed to the renderer were the same ones `org:getTrigger`
+  // was allowlisted for. Each half of the fix gets its own case, because a set-only control would
+  // pass with either half missing.
+  const viaLocal =
+    "ipcMain.handle('org:setTrigger', (_e, a) => {\n" +
+    "  const current = readConfig().orgTrigger ?? DEFAULT_ORG_TRIGGER;\n" +
+    "  const next = { apiKey: current.apiKey, enabled: true, mode: current.mode };\n" +
+    "  return next;\n});";
+  assert.deepEqual(configReturns(viaLocal), { whole: [], slices: ['org:setTrigger'] },
+    'a local bound to a SLICE, reassembled into a literal, must still read as a slice');
+
+  // The literal returned DIRECTLY, with no local in between — the same shape one refactor away.
+  const direct = "ipcMain.handle('org:x', () => ({ apiKey: readConfig().orgTrigger.apiKey, enabled: true }));";
+  assert.deepEqual(configReturns(direct).slices, ['org:x'], 'and without the local hop');
+
+  // Spread, which is how this gets written the second time.
+  const spread = "ipcMain.handle('org:y', () => {\n  const c = readConfig().orgTrigger;\n  return { ...c, enabled: false };\n});";
+  assert.deepEqual(configReturns(spread).slices, ['org:y'], 'including the spread spelling');
+
+  // Shorthand — `{ current }` rather than `{ current: current }`, which is how it gets written the
+  // third time. Angela's first-pass caught that the shorthand rule shipped with NO TEST: removing
+  // the rule left the suite fully green, so the rule proved nothing and was on its way to being
+  // read as decorative. That is the same standard t-824 applied to its own redundant guards — a
+  // rule the belt already covers either gets pinned or gets deleted — and it had to be applied to
+  // MY rule by somebody else, which is the honest record of how it went.
+  const shorthand = "ipcMain.handle('org:z', () => {\n  const c = readConfig().orgTrigger;\n  return { c };\n});";
+  assert.deepEqual(configReturns(shorthand).slices, ['org:z'], 'including the shorthand spelling');
+
+  // THE PASS CASE, without which this guard could simply always report a slice. A guard that only
+  // shows its successful probes is not showing its error rate.
+  const redacted =
+    "ipcMain.handle('org:setTrigger', (_e, a) => {\n" +
+    "  const current = readConfig().orgTrigger ?? DEFAULT_ORG_TRIGGER;\n" +
+    "  const next = { apiKey: current.apiKey, enabled: true, mode: current.mode };\n" +
+    "  return redactOrgTrigger(next);\n});";
+  // Stated precisely, because an over-claiming comment is the same sin this card is about: the
+  // walker reports nothing once the return is wrapped in ANY non-producer call, not because it
+  // recognises `redactOrgTrigger` as a redactor. That looseness predates t-827 (`redactConfig`
+  // gets an explicit case, everything else is clean by default) and is left alone here rather
+  // than widened silently — raised to the card instead.
+  //
+  // TWO MORE SHAPES THE WALKER DOES NOT SEE, measured by Angela on this commit by injecting each
+  // into the real `index.ts` (the suite stayed green with both present): a handler returning a
+  // TEMPLATE LITERAL with the key interpolated, and one returning an ARRAY with the slice inside.
+  // Both predate this commit and NEITHER occurs anywhere today. They are recorded rather than
+  // fixed on purpose: a rule with no caller has no way to earn a test, and an unpinned rule is
+  // exactly what this round had to correct. If a handler ever answers with arrays of slices, that
+  // is the moment for the rule AND its teeth, together.
+  assert.deepEqual(configReturns(redacted), { whole: [], slices: [] },
+    'a wrapped return reports nothing, which is what keeps the guard from always firing');
+
+  // An object with NOTHING from the config must not be dragged in by the new rule.
+  const unrelated = "ipcMain.handle('app:ping', () => ({ ok: true, at: Date.now() }));";
+  assert.deepEqual(configReturns(unrelated), { whole: [], slices: [] },
+    'an ordinary literal is not a config slice');
 });
 
 test('t-787 R2: the enumerator fires on EACH leak shape ALONE, and passes a clean file', () => {
