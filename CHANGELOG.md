@@ -52,6 +52,24 @@ All notable changes to this project are documented here. The format is based on
   realmente lleva en la mano al momento de firmar, y el enrutador del piso dejó de auto-commitear
   archivos de herramientas que no le correspondían.
 
+**Arreglos posteriores al corte**, incluidos en este mismo 0.4.655: un paquete armado en el commit
+del corte NO los tiene, así que el número de versión solo no alcanza para saber si están.
+
+- **La app volvía a arrancar, pero con una configuración de verdad se quedaba en la nada.** El
+  cambio de arriba (que la pantalla ya no recibe los valores de tus credenciales) dejó una pantalla
+  leyendo una de esas claves *por valor*, y con cualquier configuración real la interfaz se caía al
+  arrancar: los agentes no volvían y la actualización se revertía sola. La instalación limpia no lo
+  mostraba porque justamente no tiene esa sección configurada (t-825).
+- **Un campo del archivo de configuración con la forma equivocada ya no impide arrancar.** Si algo
+  quedó guardado como un objeto donde iba una lista — una edición a mano, un escritor más viejo — la
+  app lo trata como vacío y sigue, en vez de morirse antes de dibujar nada. Nadie te reescribe el
+  archivo: sigue en disco tal cual estaba (t-821).
+- **El identificador de un mensaje entre agentes se valida como lo que es: un nombre de archivo.**
+  Un id con `..` o con saltos de línea podía escribir fuera del buzón del destinatario o ensuciar el
+  registro del enrutador; ahora se rechaza. Y si dos mensajes distintos reclaman el mismo id, ya no
+  se pisan en silencio: se guardan los dos y queda anotado. Un archivo suelto que no se puede leer se
+  aparta con el motivo y el barrido sigue con el resto, en vez de frenarse ahí (t-732).
+
 **Pendientes declarados**, para que no se lean como olvidos: la pantalla de Ajustes todavía no
 distingue, después de un guardado fallido, qué valores quedaron persistidos y cuáles siguen sólo
 escritos en el formulario (t-815); el detector de guardas de texto de todo el repo no reconoce una de
@@ -100,6 +118,24 @@ comprobar que el pid siga vivo (t-817).
   the list of what each screen imports (one table, and a test that fails the moment it falls short),
   the signature on machine-to-machine replies is measured by what it actually holds at signing time,
   and the floor's router stopped auto-committing tool files that were never its business.
+
+**Fixes made after the cut**, included in this same 0.4.655: a package built at the cut commit does
+NOT have them, so the version number alone does not tell you whether they are in.
+
+- **The app would start again, and then go nowhere on a real configuration.** The change above — the
+  screen no longer receiving your credential values — left one screen reading one of those keys *by
+  value*, and on any real configuration the interface died at startup: agents did not come back and
+  the update rolled itself back. A clean install did not show it precisely because it has no such
+  section configured (t-825).
+- **A configuration field with the wrong shape no longer stops the app from starting.** If something
+  was stored as an object where a list belonged — a hand edit, an older writer — the app treats it as
+  empty and carries on instead of dying before it draws anything. Nothing rewrites your file: it
+  stays on disk exactly as it was (t-821).
+- **A message id between agents is validated as what it is: a filename.** An id containing `..` or
+  newlines could write outside the recipient's inbox or forge lines in the router's log; it is now
+  refused. And when two different messages claim the same id they no longer clobber each other in
+  silence: both are kept and the event is recorded. A loose file that cannot be read is set aside
+  with its reason and the sweep continues with the rest, instead of stalling there (t-732).
 
 **Declared pending**, so they do not read as oversights: after a failed save the Settings screen still
 does not distinguish which values were persisted from those that are only typed into the form (t-815);

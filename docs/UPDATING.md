@@ -8,6 +8,12 @@
 > (lleva el hash del commit, `MSPC-0.4.655-<hash>-…`) y su **sha256**.
 > **Esta tanda es solo Linux:** el único artefacto de 0.4.655 es el **AppImage x86_64**. Para esta
 > versión **no se construyó ningún artefacto de Windows** — ver el Escenario C.
+>
+> **Dos paquetes pueden decir 0.4.655 y no ser el mismo.** Después del corte entraron tres arreglos
+> (ver *Arreglos posteriores al corte* en el CHANGELOG), y **el número de versión no cambió**. Uno de
+> ellos es el que hace que la app arranque con una configuración real, así que la diferencia no es
+> cosmética. **El hash del commit en el nombre del archivo es lo que los distingue**, no la versión:
+> si tenés un 0.4.655 más viejo que ese, volvé a bajarlo o reconstruilo.
 
 ---
 
@@ -175,6 +181,12 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 > `MSPC-0.4.655-<hash>-…`) and its **sha256**. **This batch is Linux only:** the one artifact for
 > 0.4.655 is the **x86_64 AppImage**, and **no Windows artifact was built** for this version — see
 > Scenario C.
+>
+> **Two packages can both say 0.4.655 and not be the same build.** Three fixes landed after the cut
+> (see *Fixes made after the cut* in the CHANGELOG) and **the version number did not change**. One of
+> them is what lets the app start on a real configuration, so the difference is not cosmetic. **The
+> commit hash in the file name is what tells them apart**, not the version: if your 0.4.655 predates
+> it, download or rebuild it.
 
 Munder Difflin 0.4.655 is an **in-place update** of your existing install. It uses the **same config
 folder, database and secrets** as the previous version — it migrates and copies nothing, it only
