@@ -271,7 +271,57 @@ test('the selector still reads apiKey unguarded — the boundary is what keeps i
 const REDACTED_SRC = fs.readFileSync(REDACT, 'utf8');
 const { REDACTED_CONFIG_KEYS } = compile(REDACT + '.keys.ts', REDACTED_SRC);
 
-/** Each redacted-away field, with the reason it is safe — or, for `apiKey`, was not. */
+/**
+ * t-832 (Jim, gating d8e759fc2) — MY MUTANT WAS SHAPED SO MY OWN DETECTOR COULD SEE IT.
+ *
+ * The first version of `byStrip` matched `{ x, ...rest }`: exactly ONE name before the rest. I
+ * then "proved" it by adding `const { bearerToken, ...restCfg } = config` — a NEW single-key
+ * statement, which is the one shape that regex could already find. It went red, and I read that as
+ * the guard working.
+ *
+ * `redactConfig` does not strip fields that way. It strips them here:
+ *
+ *     const { orgTrigger, webhookTriggers, integrations, ...rest } =
+ *       config as HarnessConfig & Record<string, unknown>;
+ *
+ * — multi-key, and split across two lines. Jim added `bearerToken` to THAT list, the way a real
+ * new redaction would be written, and the suite stayed green at 19/19. The guard was blind to the
+ * only destructuring in the file it was supposed to be watching.
+ *
+ * THE LESSON IS ABOUT THE MUTANT, NOT THE REGEX. A mutant proves the detector catches THAT mutant.
+ * Mine was written to fit the detector instead of to imitate the code, so it measured nothing. A
+ * mutation has to be written in the shape the real code uses — ideally by editing the construct
+ * that is actually there, rather than adding a new one beside it.
+ *
+ * So the derivation is a named function now, exercised BOTH against the real module and against
+ * synthetic sources. A parser tested only through the file it parses cannot be shown to handle a
+ * form that file does not currently contain.
+ */
+
+/**
+ * Every field name `redactConfig` takes away, by BOTH mechanisms.
+ *
+ * `Omit<…, 'x'>` is the TYPE saying a field is gone; `{ a, b, ...rest }` is the runtime doing it.
+ * Either alone under-counts: `webhookTriggers[].secret` appears in no `Omit` in that module, so a
+ * type-only reading would call the family complete while missing it.
+ */
+function redactedFieldNames(src, runtimeKeys = []) {
+  const byType = [...src.matchAll(/Omit<[^;\n]*?,\s*'([A-Za-z]+)'>/g)].map((m) => m[1]);
+  const byStrip = [];
+  // `[^{}]` spans newlines and stops at a nested brace, so a destructuring written across lines is
+  // still one match. Requiring `...rest }` at the END is what keeps object LITERALS out: those
+  // spread first (`{ ...org, hasApiKey: … }`) and so never end this way.
+  for (const m of src.matchAll(/\{([^{}]*?),?\s*\.\.\.[A-Za-z_$][\w$]*\s*\}/g)) {
+    for (const part of m[1].split(',')) {
+      // `{ a: alias, … }` renames on binding; the SOURCE key is the field being taken away.
+      const name = part.trim().split(':')[0].trim();
+      if (/^[A-Za-z_$][\w$]*$/.test(name)) byStrip.push(name);
+    }
+  }
+  return [...new Set([...runtimeKeys, ...byType, ...byStrip])].sort();
+}
+
+/** Each redacted-away name, with the reason it is safe — or, for `apiKey`, was not. */
 const DECIDED = {
   slackSigningSecret: 'top-level: mirrored as the boolean hasSlackSigningSecret; never read by value',
   slackBotToken: 'top-level: SettingsModal holds a LOCAL useState(\'\') write-only buffer, never seeded from config',
@@ -279,23 +329,52 @@ const DECIDED = {
   groqApiKey: 'top-level: App.tsx mirrors presence only — setHasGroqKey(c.hasGroqApiKey === true)',
   apiKey: 'THE CRASH: store declared OrgTriggerConfig (unredacted). Now reconciled by mirrorOrgTrigger',
   secret: 'webhookTriggers: the store field is declared WebhookTriggerView[] — the REDACTED type, so tsc sees it',
-  secretRef: 'integrations: draftFromRecord(r: IntegrationRecordView) builds field by field with secret: \'\''
+  secretRef: 'integrations: draftFromRecord(r: IntegrationRecordView) builds field by field with secret: \'\'',
+  // The three containers lifted off `config` by the multi-key destructuring. Each is re-emitted in
+  // its redacted form below it, so the decision is the same one its inner field records.
+  orgTrigger: 'container: re-emitted without apiKey; the store reconciles it through mirrorOrgTrigger',
+  webhookTriggers: 'container: re-emitted as WebhookTriggerView[] by redactWebhookTriggers, its own door',
+  integrations: 'container: re-emitted as IntegrationRecordView[]; asRecords drops non-object entries'
 };
 
 test('every field redactConfig removes has a decision recorded here', () => {
-  // Top-level keys come from the runtime export; nested ones from the `Omit<…, 'field'>` clauses
-  // in the type declaration — the two ways this module takes a field away.
-  // Two mechanisms take a nested field away, and the universe is the union of BOTH — deriving
-  // from either alone under-counts. `Omit<…, 'x'>` is the TYPE saying so; `{ x, ...rest }` is the
-  // runtime actually doing it. `webhookTriggers[].secret` is stripped by destructuring and appears
-  // in no `Omit` here, so a type-only reading would have declared the family complete without it.
-  const byType = [...REDACTED_SRC.matchAll(/Omit<[^;\n]*?,\s*'([A-Za-z]+)'>/g)].map((m) => m[1]);
-  const byStrip = [...REDACTED_SRC.matchAll(/\{\s*([A-Za-z]+)\s*,\s*\.\.\.[A-Za-z]+\s*\}/g)].map((m) => m[1]);
-  const universe = [...new Set([...REDACTED_CONFIG_KEYS, ...byType, ...byStrip])].sort();
-  assert.ok(universe.length >= 7, `expected the whole family, found ${universe.length}: ${universe}`);
+  const universe = redactedFieldNames(REDACTED_SRC, REDACTED_CONFIG_KEYS);
+  assert.ok(universe.length >= 10, `expected the whole family, found ${universe.length}: ${universe}`);
   const undecided = universe.filter((f) => !(f in DECIDED));
   assert.deepEqual(undecided, [],
     `redactConfig takes these away and nothing here says what the renderer does instead:\n  ${undecided.join('\n  ')}`);
+});
+
+test('the detector reads the MULTI-KEY destructuring, not just single-key', () => {
+  // Measured against the real module: these three are only reachable through the multi-key form.
+  const universe = redactedFieldNames(REDACTED_SRC, REDACTED_CONFIG_KEYS);
+  for (const name of ['orgTrigger', 'webhookTriggers', 'integrations']) {
+    assert.ok(universe.includes(name),
+      `${name} is stripped by the multi-key destructuring and the detector cannot see it`);
+  }
+});
+
+test('the detector handles the destructuring forms the module does not happen to contain', () => {
+  // A parser exercised only through one file is pinned to that file's current shape.
+  assert.deepEqual(redactedFieldNames('const { a, b, c, ...rest } = x;'), ['a', 'b', 'c']);
+  assert.deepEqual(redactedFieldNames('const {\n  a,\n  b,\n  ...rest\n} = x;'), ['a', 'b'],
+    'a destructuring split across lines is still one strip');
+  assert.deepEqual(redactedFieldNames('const { a: alias, ...rest } = x;'), ['a'],
+    'a rename binds a new name; the SOURCE key is the field taken away');
+  assert.deepEqual(redactedFieldNames('const x = { ...org, hasApiKey: true };'), [],
+    'an object LITERAL spreads first and is not a strip — no false positives');
+});
+
+test('REMOVAL-RED: a key added to the MULTI-KEY destructuring is caught (Jim\'s mutant)', () => {
+  // The mutation Jim ran, in the shape a real new redaction would be written: a name added to the
+  // list that is already there, not a new statement beside it.
+  const mutated = replaceOnce(REDACTED_SRC,
+    'const { orgTrigger, webhookTriggers, integrations, ...rest } =',
+    'const { orgTrigger, webhookTriggers, integrations, bearerToken, ...rest } =');
+  const universe = redactedFieldNames(mutated, REDACTED_CONFIG_KEYS);
+  assert.ok(universe.includes('bearerToken'), 'the detector must see it at all');
+  assert.deepEqual(universe.filter((f) => !(f in DECIDED)), ['bearerToken'],
+    'and it must land as undecided, which is what turns the guard red');
 });
 
 test('the webhook mirror is declared with the REDACTED type — why it never crashed', () => {
