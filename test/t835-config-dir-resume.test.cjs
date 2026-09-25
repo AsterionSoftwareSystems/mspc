@@ -188,6 +188,28 @@ test("t7: Jim's guard — a FOREIGN transcript sitting in the default dir change
   });
 });
 
+test('t9: the trim is load-bearing for the ENV route, which has no second belt', () => {
+  withHome(({ def, alt, write }) => {
+    // Angela's O2: her mutant of the trim survived, because she reached projectsRoot through a
+    // PROFILE, and addClaudeProfile (claudeProfiles.ts:100) already trims what it stores — a
+    // second belt. But a profile is only ONE of the three sources of resumeConfigDir; the other
+    // two are opts.env.CLAUDE_CONFIG_DIR and process.env.CLAUDE_CONFIG_DIR, and nothing trims an
+    // environment variable. A stray space in a shell export is exactly how this arrives.
+    // So the guard is not redundant — it is unbelted on the route this case uses, and the fix is
+    // to pin it THERE rather than to delete it (t-824 deletes a guard the belt covers; this belt
+    // does not reach here) or to pin it on the route where the other belt would mask the mutant.
+    write(alt, KEY, SID);
+    assert.equal(seedSessionTranscript(CWD, SID, `  ${alt}  `), true, 'a padded env value still resolves');
+
+    // And the other half of the same trim: whitespace-only is ABSENT, not a root named " ".
+    // Untrimmed, path.join(' ', 'projects') is a real relative path, so this would silently
+    // resolve against the process cwd instead of falling back to the default account.
+    write(def, KEY, SID);
+    assert.equal(seedSessionTranscript(CWD, SID, '   '), true, 'whitespace-only falls back to the default');
+    assert.deepEqual(sessionSearchDirs(CWD, '   '), sessionSearchDirs(CWD));
+  });
+});
+
 // ------------------------------------------------- index.ts wiring (SOURCE TEXT, weaker)
 
 const indexSrc = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
