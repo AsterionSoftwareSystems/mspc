@@ -81,7 +81,10 @@ test('a failed save is not painted in the success colour', () => {
 
 test('a failed save no longer hides the unsaved-changes hint', () => {
   const site = code(SITE);
-  assert.match(site, /dirty && saveNote\?\.kind !== 'saved'/,
+  // The WHOLE condition, up to the `&& (` that opens the hint — not a fragment of it. A substring
+  // pin on `dirty && saveNote?.kind !== 'saved'` is passed by `... && !saveNote && (`, which puts
+  // the old bug back while staying green.
+  assert.match(site, /\{dirty && saveNote\?\.kind !== 'saved' && \(/,
     'the old `!saveNote` read "something was said" as "it went through"');
   assert.equal(/dirty && !saveNote/.test(site), false);
 });
@@ -112,4 +115,56 @@ test('the failure sentence names the cause without claiming what reached disk', 
     assert.ok(!/nothing was (written|saved to disk)/i.test(s.saveFailed),
       `${loc}: this renderer cannot know that — config:update does work after writeConfig`);
   }
+});
+
+// ─── The fade must not outlive the state it was scheduled for ────────────────
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Lifts the two REAL statements out of the component and runs them on real timers. Nothing here
+ *  paraphrases the source: if the component stops holding the handle, or stops cancelling it, the
+ *  text below stops existing and the extraction fails before any behaviour is measured. */
+function liftFade(site) {
+  const cancel = /const cancelSaveNoteFade = \(\): void => \{([\s\S]*?)\n  \};/.exec(site);
+  assert.ok(cancel, 'the success fade is scheduled with nothing able to cancel it');
+  const schedule = /saveNoteFade\.current = setTimeout\(\(\) => setSaveNote\(null\), (\d+)\);/.exec(site);
+  assert.ok(schedule, 'the success fade no longer keeps its handle, so it cannot be cancelled');
+  const box = { note: null, fade: { current: null } };
+  const setSaveNote = (v) => { box.note = v; };
+  box.cancel = new Function('saveNoteFade', 'clearTimeout', `return () => {${cancel[1]}\n};`)(box.fade, clearTimeout);
+  box.schedule = new Function('saveNoteFade', 'setTimeout', 'setSaveNote',
+    `return () => { ${schedule[0]} };`)(box.fade, setTimeout, setSaveNote);
+  box.ms = Number(schedule[1]);
+  return box;
+}
+
+test('a pending success fade cannot wipe the failure note that replaced it', async () => {
+  const b = liftFade(code(SITE));
+
+  // CONTROL, so this test is known to measure something: the same sequence without the cancel is
+  // the bug itself — the failure note vanishes on the previous success's deadline.
+  b.note = { kind: 'saved', text: 'Saved' };
+  b.schedule();
+  b.note = { kind: 'failed', text: 'ENOSPC' };
+  await sleep(b.ms + 60);
+  assert.equal(b.note, null, 'control: an uncancelled fade does erase whatever came after it');
+
+  // And with the cancel `saveAll` performs, it survives its own deadline.
+  b.note = { kind: 'saved', text: 'Saved' };
+  b.schedule();
+  b.cancel();
+  b.note = { kind: 'failed', text: 'ENOSPC' };
+  await sleep(b.ms + 60);
+  assert.deepEqual(b.note, { kind: 'failed', text: 'ENOSPC' },
+    'a save that failed 1.8s after one that worked lost its only record');
+});
+
+test('the cancel runs where it has to: before the save, and on the way out', () => {
+  const site = code(SITE);
+  // Before the save — the whole opening statement, so a reordering that puts the cancel after the
+  // next note is set cannot pass by substring.
+  assert.match(site, /setSaveBusy\(true\); setSaveNote\(null\); cancelSaveNoteFade\(\);/,
+    'saveAll must drop the previous fade before it can schedule a new one');
+  assert.match(site, /useEffect\(\(\) => cancelSaveNoteFade, \[\]\)/,
+    'and closing Settings mid-fade must not leave a timer pointing at a dead component');
 });

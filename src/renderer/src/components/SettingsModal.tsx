@@ -1,4 +1,4 @@
-import { useState, useEffect, type CSSProperties } from 'react';
+import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revokeOutcome } from './triggers/revokeFlow';
 import { AGENT_MODELS, type HarnessConfig } from '@/store/config';
@@ -361,10 +361,18 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       }
     } as Partial<HarnessConfig>;
   };
+  // A success fades after a moment. That fade must not outlive the state it was scheduled for:
+  // if the NEXT save fails while it is still pending, it fires and wipes the failure note —
+  // restoring exactly the silence this card removed. So the handle is kept and cancelled.
+  const saveNoteFade = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelSaveNoteFade = (): void => {
+    if (saveNoteFade.current !== null) { clearTimeout(saveNoteFade.current); saveNoteFade.current = null; }
+  };
+  useEffect(() => cancelSaveNoteFade, []);
   /** The one writer. Commits what the form currently shows, in a single
    *  updateConfig, so a half-applied save is not a state the app can reach. */
   const saveAll = async (): Promise<void> => {
-    setSaveBusy(true); setSaveNote(null);
+    setSaveBusy(true); setSaveNote(null); cancelSaveNoteFade();
     try {
       const patch: Partial<HarnessConfig> = {
         ...maxTurnsPatch(),
@@ -383,7 +391,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       setPending({});
       setAutoCompactPending(null);
       setSaveNote({ kind: 'saved', text: t('settings.saved') });
-      setTimeout(() => setSaveNote(null), 1800);
+      saveNoteFade.current = setTimeout(() => setSaveNote(null), 1800);
     } catch (e) {
       // The cause, and then the one thing we can state with certainty. NOT "nothing was written":
       // `config:update` runs analytics and hive bootstrap AFTER `writeConfig`, so a late throw
