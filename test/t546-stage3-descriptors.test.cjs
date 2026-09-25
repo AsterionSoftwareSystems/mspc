@@ -46,8 +46,12 @@ const MISSIONS = [
 const CTX = { compact: { enabled: true, everyMs: 2400000, minContextPct: 35, minContextPctLargeWindow: 30, message: '' },
   clear: { enabled: false, everyMs: 7200000, minContextPct: 90, minContextPctLargeWindow: 80, message: '' } };
 const HOOKS = [{ id: 'wh1', name: 'CI', secret: 's', enabled: true, mode: 'strict', schema: '{}', createdAt: 0 }];
-const ORG = { enabled: false, apiKey: '', mode: 'strict' };
+// t-829: the org doors answer an OrgTriggerView — presence, never the key. A fixture still
+// shaped like the old config is a harness modelling a contract that no longer exists.
+const ORG = { enabled: false, mode: 'strict', hasApiKey: false };
 const STATE = { agents: [{ id: 'god', name: 'Michael', isGod: true }, { id: 'pam', name: 'Pam' }], webhookTriggers: HOOKS, orgTrigger: ORG, setWebhookTriggers() {}, setOrgTrigger() {},
+  // t-829: the typed key lives beside the disk fact now, so a store stub carries both.
+  enteredOrgKey: '', setEnteredOrgKey() {},
   // t-787: the webhook editor reads a just-minted secret from the store (main never
   // hands a stored one back), so every store stub that renders it carries the map.
   mintedWebhookSecrets: {}, rememberMintedSecret() {} };
@@ -59,12 +63,17 @@ let skin = 'office';
 global.window = { cth: { listMissions: async () => MISSIONS, onMissionsUpdated: () => () => {}, saveMissions: async (l) => { saved.push(l); return { ok: true, missions: l }; },
   getConfig: async () => ({ slackEnabled: false }), copyToClipboard: async () => {} } };
 const passthrough = (tag) => (p) => React.createElement(tag, { 'data-stub': tag, disabled: p.disabled }, p.children ?? null);
-const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.apiKey.trim() !== '' },
+const STUBS = { react: REACT, 'react-i18next': { useTranslation: () => ({ t: (k, o) => (o ? k + JSON.stringify(o) : k) }) }, '@/store/store': { useStore, triggerHistoryVisible: (st) => st.webhookTriggers.length > 0 || st.orgTrigger.hasApiKey },
   '../ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: AutomationsScreen's new local import
   '../PixelButton': { PixelButton: passthrough('button') }, '../Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) }, '@/i18n/useDirection': { useRtl: () => false }, '@/design/skin': { useAppSkin: () => skin },
   './api': { getContextTrigger: async () => CTX, async setContextTrigger(c) { calls.push(['setContextTrigger', c]); return { ok: true, config: c }; }, listWebhooks: async () => HOOKS, saveWebhooks: async (l) => { calls.push(['saveWebhooks', l]); return l; }, deleteWebhook: async (id) => { calls.push(['deleteWebhook', id]); return HOOKS; },
     webhooksStatus: async () => ({ running: true, endpoints: [{ id: 'wh1', url: 'https://x/wh1' }] }), generateWebhookSecret: async () => 's',
-    newWebhook: (s, i) => ({ id: 'n' + i, name: '', secret: s, enabled: false, mode: 'strict', schema: '{}', createdAt: 0 }), getOrgTrigger: async () => ORG, setOrgTrigger(c) { calls.push(['setOrgTrigger', c]); } },
+    newWebhook: (s, i) => ({ id: 'n' + i, name: '', secret: s, enabled: false, mode: 'strict', schema: '{}', createdAt: 0 }), getOrgTrigger: async () => ORG,
+    // t-774's lesson, applied to this door: api.ts:setOrgTrigger now answers
+    // Promise<OrgTriggerView|null> and useOrgTrigger.apply() reads that reply with .then,
+    // so a sync-void stub blew up on `.then`. A stub that does not keep its module's
+    // contract is a weakened harness, not a passing test.
+    async setOrgTrigger(c) { calls.push(['setOrgTrigger', c]); return { ...ORG, ...c, hasApiKey: 'apiKey' in c ? c.apiKey.trim() !== '' : ORG.hasApiKey }; } },
   '@shared/triggers': loadTs('src/shared/triggers.ts'), '@shared/weeklySchedule': loadTs('src/shared/weeklySchedule.ts') };
 const cache = {};
 function load(abs) {
@@ -125,15 +134,15 @@ test('every descriptor part is exactly what the automation\'s own fields give (n
 });
 
 test('the descriptor FOLLOWS the fields: change them and it changes (not a hard-coded line)', async () => {
-  const keep = { i: MISSIONS[0].intervalMs, to: MISSIONS[0].to, pct: CTX.compact.minContextPct, key: ORG.apiKey };
-  MISSIONS[0].intervalMs = 7200000; MISSIONS[0].to = 'pam'; CTX.compact.minContextPct = 60; ORG.apiKey = 'k';
+  const keep = { i: MISSIONS[0].intervalMs, to: MISSIONS[0].to, pct: CTX.compact.minContextPct, key: ORG.hasApiKey };
+  MISSIONS[0].intervalMs = 7200000; MISSIONS[0].to = 'pam'; CTX.compact.minContextPct = 60; ORG.hasApiKey = true;
   try {
     const L = lines((await pro()).tree);
     assert.equal(L['scheduled:m1'].descriptor[1], `triggersTab.descEvery${JSON.stringify({ interval: fmtInterval(7200000) })}`);
     assert.equal(L['scheduled:m1'].descriptor[2], 'Pam');
     assert.match(L['context:compact'].descriptor[2], /"pct":60/);
     assert.deepEqual(L['organisation'].descriptor, ['triggersTab.filterOrganisation', modeLabel('strict')], 'with a key there is no "no key"');
-  } finally { MISSIONS[0].intervalMs = keep.i; MISSIONS[0].to = keep.to; CTX.compact.minContextPct = keep.pct; ORG.apiKey = keep.key; }
+  } finally { MISSIONS[0].intervalMs = keep.i; MISSIONS[0].to = keep.to; CTX.compact.minContextPct = keep.pct; ORG.hasApiKey = keep.key; }
 });
 
 test('a stamp only where a fire time exists: schedules; context, webhooks and the organisation show none', async () => {

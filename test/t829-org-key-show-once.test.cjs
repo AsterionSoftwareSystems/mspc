@@ -121,8 +121,30 @@ test('no settings write carries a key, and the one that does is the one the oper
 test('an empty buffer never reaches the door — blur on an untouched field is not a save', () => {
   // Saving `''` would CLEAR the stored key (main trims a present string), so "the operator did not
   // type anything" must not be spelled the same way as "the operator cleared it".
-  assert.match(code(ORG), /onBlur=\{\(\) => \{ if \(entered !== ''\) saveKey\(entered\); \}\}/);
-  assert.match(code(SETTINGS), /if \(enteredOrgKey !== ''\) void saveOrgKey\(enteredOrgKey\)/);
+  assert.match(code(ORG), /onBlur=\{\(\) => \{ if \(entered\.trim\(\) !== ''\) saveKey\(entered\); \}\}/);
+  // ANCHORED TO ITS OWN SITE. The previous spelling matched a bare `if (enteredOrgKey !== '')`,
+  // and SettingsModal has TWO of them — the blur and the Save button. Deleting the guard from the
+  // blur left the button's copy matching, so the assertion stayed green while the defect was
+  // back. That is the `replaceOnce` hazard in a source assertion: an anchor that matches more
+  // than one place controls none of them. Each site is pinned separately now.
+  assert.match(code(SETTINGS), /onBlur=\{\(\) => \{ if \(enteredOrgKey\.trim\(\) !== ''\) void saveOrgKey\(enteredOrgKey\); \}\}/,
+    'the blur guard');
+  assert.match(code(SETTINGS), /onClick=\{\(\) => \{ if \(enteredOrgKey\.trim\(\) !== ''\) void saveOrgKey\(enteredOrgKey\); \}\} disabled=\{orgBusy \|\| enteredOrgKey\.trim\(\) === ''\}/,
+    'and the Save button, which is a second door to the same write');
+});
+
+test('a key of only spaces is TYPED NOTHING, not a delete (god\'s O2 ruling)', () => {
+  // `''` reaches main as a PRESENT string and main trims it, so saving whitespace would CLEAR the
+  // stored key. Walking away from a field the operator fumbled a space into must not destroy
+  // their key; deleting stays an explicit act. `!== ''` let exactly that through.
+  const org = code(ORG);
+  const settings = code(SETTINGS);
+  assert.match(org, /if \(entered\.trim\(\) !== ''\) saveKey/);
+  assert.equal(/if \(entered !== ''\) saveKey/.test(org), false, 'the untrimmed test saved "   " and cleared the key');
+  assert.match(settings, /if \(enteredOrgKey\.trim\(\) !== ''\) void saveOrgKey/);
+  assert.equal(/if \(enteredOrgKey !== ''\) void saveOrgKey/.test(settings), false);
+  // And the Save button cannot be the way round it.
+  assert.match(settings, /disabled=\{orgBusy \|\| enteredOrgKey\.trim\(\) === ''\}/);
 });
 
 // ─── The show-once precedent is followed, not reinvented ─────────────────────
@@ -166,7 +188,7 @@ test('reload: a key is saved, cannot be read back, and can still be replaced', (
 
   // 3. IT CAN BE REPLACED. Typing writes the buffer and blur saves it as a new key.
   assert.match(org, /onChange=\{setEntered\}/);
-  assert.match(org, /if \(entered !== ''\) saveKey\(entered\)/);
+  assert.match(org, /if \(entered\.trim\(\) !== ''\) saveKey\(entered\)/);
 });
 
 test('the reload sentences are real keys in every locale, and distinct from the empty-field ones', () => {

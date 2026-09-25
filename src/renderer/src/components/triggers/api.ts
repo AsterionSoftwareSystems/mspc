@@ -184,7 +184,8 @@ export function newWebhook(secret: string, index: number): WebhookTriggerDraft {
 
 /* ───────────────────────────── organisation ──────────────────────────────── */
 
-/** `null` on failure; the store mirror stands. Presence, never the key (t-827). */
+/** `null` on failure; the store mirror stands. Presence, never the key — t-827 closed this door,
+ *  t-829 made the renderer stop wanting what it used to hand back. */
 export async function getOrgTrigger(): Promise<OrgTriggerView | null> {
   try {
     return (await window.cth.getOrgTrigger()) ?? null;

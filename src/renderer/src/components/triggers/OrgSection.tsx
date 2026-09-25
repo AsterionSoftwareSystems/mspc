@@ -83,7 +83,11 @@ export function OrgSection({ onSummary }: { onSummary?: (s: string) => void }) {
           onReveal={() => setRevealed((r) => !r)}
           placeholder={storedElsewhere ? t('orgSection.keySetPlaceholder') : t('orgSection.keyPlaceholder')}
           onChange={setEntered}
-          onBlur={() => { if (entered !== '') saveKey(entered); }}
+          // t-829 O2 (god's ruling): a buffer of only spaces is TYPED NOTHING, not a delete.
+          // `''` reaches main as a present string and main trims it, so saving whitespace would
+          // CLEAR the stored key — a destructive act arrived at by walking away from a field.
+          // Deleting stays an explicit action.
+          onBlur={() => { if (entered.trim() !== '') saveKey(entered); }}
         />
         <Hint>{storedElsewhere ? t('orgSection.keySetHint') : t('orgSection.cloneNodeBlurb')}</Hint>
       </Field>

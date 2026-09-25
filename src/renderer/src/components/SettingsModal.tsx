@@ -2180,7 +2180,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                               type={showOrgKey ? 'text' : 'password'}
                               value={enteredOrgKey}
                               onChange={(e) => setEnteredOrgKey(e.target.value)}
-                              onBlur={() => { if (enteredOrgKey !== '') void saveOrgKey(enteredOrgKey); }}
+                              onBlur={() => { if (enteredOrgKey.trim() !== '') void saveOrgKey(enteredOrgKey); }}
                               placeholder={t('settings.connections.orgKeyPlaceholder')}
                               className="cth-input"
                               style={{ ...slackInputStyle, fontFamily: 'var(--cth-font-mono)' }}
@@ -2218,7 +2218,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </span>
 
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                          <PixelButton variant="ghost" size="sm" onClick={() => { if (enteredOrgKey !== '') void saveOrgKey(enteredOrgKey); }} disabled={orgBusy || enteredOrgKey === ''}>
+                          <PixelButton variant="ghost" size="sm" onClick={() => { if (enteredOrgKey.trim() !== '') void saveOrgKey(enteredOrgKey); }} disabled={orgBusy || enteredOrgKey.trim() === ''}>
                             {t('common.save')}
                           </PixelButton>
                           {orgNote && (
