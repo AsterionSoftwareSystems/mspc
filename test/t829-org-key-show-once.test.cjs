@@ -170,8 +170,19 @@ test('removing the key sends a PRESENT empty string, the only thing that deletes
 test('REMOVAL-RED: a remove button that omits apiKey deletes nothing', () => {
   // The mutant that looks right and does nothing: main keeps the stored key for every omitted
   // field, so the operator clicks Remove, sees no error, and the key is still there.
-  const org = code(ORG).replace("saveKey('')", 'saveKey(undefined as unknown as string)');
-  assert.equal(/const removeKey = \(\) => \{ setEnteredDraft\(''\); saveKey\(''\); \};/.test(org), false,
+  //
+  // This test asserts that the pin above DISCRIMINATES, and a discrimination claim needs both
+  // sides. Without the first half it was vacuous in the worst way available to a meta-test: on a
+  // tree with no Remove button at all there is nothing to replace, the regex fails to match the
+  // untouched source, and `false === false` passes — a test whose whole job is to prove another
+  // test cannot pass vacuously, passing vacuously.
+  const PIN = /const removeKey = \(\) => \{ setEnteredDraft\(''\); saveKey\(''\); \};/;
+  const real = code(ORG);
+  assert.equal(PIN.test(real), true,
+    'the premise: the pin matches the button that is actually there');
+  const org = real.replace("saveKey('')", 'saveKey(undefined as unknown as string)');
+  assert.notEqual(org, real, 'the mutation must actually change something to be a mutation');
+  assert.equal(PIN.test(org), false,
     'the pin above must be what fails when the button stops sending a present empty string');
   // And the rule it would violate, stated where the test can see it.
   assert.match(code(MAIN), /apiKey:\s*typeof p\.apiKey === 'string' \? p\.apiKey\.trim\(\) : current\.apiKey/);
