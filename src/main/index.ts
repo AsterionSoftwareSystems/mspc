@@ -18,7 +18,7 @@ import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
-import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
+import { legacyClaudeAltDir, listClaudeProfiles, registerClaudeProfileIpc } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { registerCodexAccountIpc } from './codexAccounts';
 import { spawn } from 'node:child_process';
@@ -3887,8 +3887,28 @@ ipcMain.handle('analytics:messageSent', (_evt, surface: unknown) => {
 // Resolve a pasted Claude session id to the cwd it originally ran in, so the Add
 // Agent dialog can auto-fill the folder for a resume (#2 zero-step resume). Reads
 // the cwd from a transcript record; null when the id is invalid/unknown.
+/** t-835: every Claude config dir this install knows about — the built-in login, each
+ *  registered account profile, and an unregistered ~/.claude-alt if it is there. The id
+ *  reaching `session:resolveCwd` was PASTED by hand, so there is no agent and no profile
+ *  to read an account off: the only honest answer is to look everywhere we could have
+ *  written a transcript. Searching the default alone is what made a second-account id
+ *  auto-fill nothing at all, silently, which is the same defect as t-833 one dialog over.
+ *  Best-effort: an unreadable config yields the default root rather than throwing into IPC. */
+function knownClaudeConfigDirs(): string[] {
+  try {
+    const listing = listClaudeProfiles(readConfig(), { legacyDir: legacyClaudeAltDir() });
+    return [
+      listing.builtin.configDir,
+      ...listing.profiles.map((p) => p.configDir),
+      ...(listing.legacy ? [listing.legacy.configDir] : [])
+    ];
+  } catch {
+    return [];
+  }
+}
+
 ipcMain.handle('session:resolveCwd', (_evt, sessionId: unknown) =>
-  (typeof sessionId === 'string' ? resolveSessionCwd(sessionId) : null));
+  (typeof sessionId === 'string' ? resolveSessionCwd(sessionId, knownClaudeConfigDirs()) : null));
 
 // ─── IPC: clipboard ─────────────────────────────────────────────────────────
 ipcMain.handle('app:copyToClipboard', (_evt, text: unknown) => {

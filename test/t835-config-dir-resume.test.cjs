@@ -123,7 +123,29 @@ test('t4: resolveSessionCwd reads the alt root too — the Add Agent auto-fill h
   withHome(({ alt, write }) => {
     write(alt, '-somewhere-else', SID);
     assert.equal(resolveSessionCwd(SID, alt), CWD);
-    assert.equal(resolveSessionCwd(SID), null, 'still blind without the config dir');
+    assert.equal(resolveSessionCwd(SID), null, 'still blind when told nothing');
+  });
+});
+
+test('t8: resolveSessionCwd searches EVERY root it is handed, and the newest wins across accounts', () => {
+  withHome(({ def, alt, write }) => {
+    // The Add Agent case the single-dir signature could not serve: the id is PASTED, so
+    // there is no agent and no profile to read an account off. Handing the function one
+    // dir means guessing which account the operator's id came from.
+    write(alt, '-from-cuenta-2', SID);
+    assert.equal(resolveSessionCwd(SID, [def, alt]), CWD, 'found in the second root');
+    assert.equal(resolveSessionCwd(SID, [def]), null, 'and genuinely absent from the first');
+
+    // Same id in two accounts (ids are UUIDs, so this should not happen — but the function
+    // already promised most-recent-mtime wins, and that promise now spans accounts too).
+    const older = write(def, '-from-cuenta-1', SID);
+    fs.utimesSync(older, new Date(0), new Date(0));
+    assert.equal(resolveSessionCwd(SID, [def, alt]), CWD);
+
+    // An empty list is "I know of no accounts", not "search nothing": fall back to the
+    // default root, which is exactly what the handler's catch-path hands over.
+    write(def, KEY, 'aaaaaaaa-0000-4000-8000-000000000001');
+    assert.equal(resolveSessionCwd('aaaaaaaa-0000-4000-8000-000000000001', []), CWD);
   });
 });
 
@@ -179,6 +201,14 @@ test('c2: the config dir prefers the ACCOUNT PROFILE, the same order the PTY env
   // seeder must decide the same way or it looks in a dir the CLI will not use.
   const block = indexSrc.slice(indexSrc.indexOf('const resumeConfigDir'));
   assert.match(block.slice(0, 260), /claudeAccount\?\.profile\?\.configDir[\s\S]*opts\.env\?\.CLAUDE_CONFIG_DIR[\s\S]*process\.env\.CLAUDE_CONFIG_DIR/);
+});
+
+test('c4: session:resolveCwd hands over every known config dir (call site, not executed)', () => {
+  // A parameter with no caller is the mirror of a rule with no caller: it looks like the
+  // fix is in and the dialog still auto-fills nothing for a second-account id.
+  assert.match(indexSrc, /resolveSessionCwd\(sessionId, knownClaudeConfigDirs\(\)\)/);
+  const fn = indexSrc.slice(indexSrc.indexOf('function knownClaudeConfigDirs'));
+  assert.match(fn.slice(0, 420), /listing\.builtin\.configDir[\s\S]*listing\.profiles\.map[\s\S]*listing\.legacy/);
 });
 
 test('c3: the restore-on-restart fall-back is no longer silent: warn + resume-fresh event', () => {

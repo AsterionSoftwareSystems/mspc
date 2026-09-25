@@ -115,6 +115,17 @@ export function seedSessionTranscript(cwd: string, sessionId: string, configDir?
   }
 }
 
+/** t-835: the roots to search when the caller knows about SEVERAL Claude accounts.
+ *  Given nothing it is the default root alone, which is the old behaviour exactly.
+ *  Given a list it searches precisely that list and nothing else — including or omitting
+ *  the default is the CALLER's decision, because only the caller knows whether the id it
+ *  holds could have come from the built-in login. */
+function projectsRoots(configDirs?: string | readonly string[]): string[] {
+  const list = typeof configDirs === 'string' ? [configDirs] : configDirs ?? [];
+  const roots = list.filter((d) => typeof d === 'string' && d.trim()).map((d) => projectsRoot(d));
+  return roots.length ? [...new Set(roots)] : [projectsRoot(undefined)];
+}
+
 /** Resolve a session id to the ORIGINAL working directory it ran in, for the Add
  *  Agent "resume session" auto-fill. The cwd is read from a transcript RECORD
  *  (every line carries a `cwd` field) — deliberately NOT by un-dashing the
@@ -122,18 +133,22 @@ export function seedSessionTranscript(cwd: string, sessionId: string, configDir?
  *  every `~/.claude/projects/<dir>/<sessionId>.jsonl`; if more than one matches
  *  (shouldn't — session ids are unique UUIDs) the most-recently-modified wins.
  *  Returns the cwd string, or null if not found / unreadable / no cwd record. */
-export function resolveSessionCwd(sessionId: string, configDir?: string): string | null {
+export function resolveSessionCwd(sessionId: string, configDirs?: string | readonly string[]): string | null {
   try {
     if (!sessionId || !VALID_SESSION_ID.test(sessionId)) return null;
-    const root = projectsRoot(configDir);
-    if (!existsSync(root)) return null;
     let best: { file: string; mtime: number } | null = null;
-    for (const dir of readdirSync(root)) {
-      const candidate = path.join(root, dir, `${sessionId}.jsonl`);
-      try {
-        const st = statSync(candidate);
-        if (!best || st.mtimeMs > best.mtime) best = { file: candidate, mtime: st.mtimeMs };
-      } catch { /* not present in this project dir */ }
+    // Across ALL known roots, not just one: the id here was PASTED, so the account it came
+    // from is not knowable at this point — there is no agent yet to read a profile from.
+    // Most-recently-modified still wins, now between accounts as well as between cwds.
+    for (const root of projectsRoots(configDirs)) {
+      if (!existsSync(root)) continue;
+      for (const dir of readdirSync(root)) {
+        const candidate = path.join(root, dir, `${sessionId}.jsonl`);
+        try {
+          const st = statSync(candidate);
+          if (!best || st.mtimeMs > best.mtime) best = { file: candidate, mtime: st.mtimeMs };
+        } catch { /* not present in this project dir */ }
+      }
     }
     if (!best) return null;
     const text = readFileSync(best.file, 'utf8');
