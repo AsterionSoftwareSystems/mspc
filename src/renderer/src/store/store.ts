@@ -13,6 +13,7 @@ import {
   type HireReviewQueue
 } from '@shared/hireQueue';
 import { DEFAULT_ORG_TRIGGER, type OrgTriggerConfig, type WebhookTriggerView } from '@shared/triggers';
+import { mirrorOrgTrigger, type RedactedOrgTrigger } from './orgTriggerMirror';
 import type { TeamsSnapshot } from '@shared/teamsIpc';
 import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
@@ -389,7 +390,11 @@ interface State {
    *  `apiKey` — in memory for the two surfaces that display it masked, nowhere
    *  else. Configuration only for now: no transport reads the key yet. */
   orgTrigger: OrgTriggerConfig;
-  setOrgTrigger: (cfg: OrgTriggerConfig) => void;
+  /** t-825: accepts EITHER shape, because both doors are real — `org:getTrigger` answers with the
+   *  key, `config:get` answers redacted. Declaring only the first is what let a redacted payload
+   *  in under a cast and take the renderer down at boot. `mirrorOrgTrigger` reconciles them, so
+   *  the field above keeps its promise no matter which door knocked. */
+  setOrgTrigger: (cfg: OrgTriggerConfig | RedactedOrgTrigger) => void;
   /** t-588s S2: mirrors config.slackEnabled. Slack messages land in the same trigger
    *  ledger, so the history (and the Inbox's Outside row) shows once Slack is on. */
   slackEnabled: boolean;
@@ -1110,7 +1115,7 @@ export const useStore = create<State>((set, get) => ({
   // care (withTriggerDefaults), and handing the module-level default out is how
   // one careless mutation rewrites the default for everyone.
   orgTrigger: { ...DEFAULT_ORG_TRIGGER },
-  setOrgTrigger: (cfg) => set({ orgTrigger: cfg }),
+  setOrgTrigger: (cfg) => set((s) => ({ orgTrigger: mirrorOrgTrigger(cfg, s.orgTrigger) })),
   slackEnabled: false,
   setSlackEnabled: (on) => set({ slackEnabled: on }),
   enqueueMessage: (agentId, text, meta) =>

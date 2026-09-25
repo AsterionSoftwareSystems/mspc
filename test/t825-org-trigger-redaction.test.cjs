@@ -1,0 +1,251 @@
+'use strict';
+
+/**
+ * t-825 — the 0.4.655 boot crash: `Cannot read properties of undefined (reading 'trim')`.
+ *
+ * t-787 put `redactConfig` on `config:get`. It strips `orgTrigger.apiKey` and answers with
+ * `hasApiKey` instead. `App.tsx` cast that payload back to the UNREDACTED `HarnessConfig` and
+ * handed `orgTrigger` to a store field typed `OrgTriggerConfig`; `triggerHistoryVisible` then read
+ * `s.orgTrigger.apiKey.trim()` during first paint. The renderer died, the team restore never ran,
+ * no agent came back, and the updater rolled the machine back to 0.4.654.
+ *
+ * WHY THE UPDATER'S SMOKE-OPEN PASSED AND THE REAL MACHINE DID NOT — and why this file feeds the
+ * REAL config shape: the smoke seeds a config with NO `orgTrigger`, so
+ * `withTriggers.orgTrigger ?? DEFAULT_ORG_TRIGGER` fired and `apiKey` was `''`. Every real config
+ * has an `orgTrigger`. The `??` answers "is it there?", and the field was there — and lying.
+ * A fixture without the field cannot reproduce this, which is the whole lesson of the incident.
+ *
+ * NOTHING HERE IS A STAND-IN FOR THE STEP THE BUG LIVES IN. The redaction is the REAL
+ * `redactConfig`, run over a config with the real machine's `orgTrigger` shape; the selector is
+ * the REAL `triggerHistoryVisible`, lifted verbatim out of `store.ts`. A hand-written imitation of
+ * either would have passed happily while the app kept crashing.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const Module = require('node:module');
+
+const ROOT = path.resolve(__dirname, '..');
+const MIRROR = path.join(ROOT, 'src/renderer/src/store/orgTriggerMirror.ts');
+const STORE = path.join(ROOT, 'src/renderer/src/store/store.ts');
+const APP = path.join(ROOT, 'src/renderer/src/App.tsx');
+const REDACT = path.join(ROOT, 'src/shared/redactConfig.ts');
+
+/**
+ * A mutation anchor that must match EXACTLY ONCE. `String.replace(string, …)` silently takes the
+ * first hit, so an anchor that also matches somewhere harmless changes real text and fells
+ * nothing — indistinguishable from a survived mutant. The anchor proves its own uniqueness.
+ */
+function replaceOnce(text, from, to) {
+  const hits = text.split(from).length - 1;
+  assert.equal(hits, 1, `the mutation anchor matched ${hits} places, not 1:\n${from}`);
+  return text.replace(from, to);
+}
+
+function compile(file, text) {
+  const out = ts.transpileModule(text, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, strict: true, esModuleInterop: true
+    },
+    fileName: file, reportDiagnostics: true
+  });
+  if (out.diagnostics?.length) {
+    throw new Error(`does not compile:\n${ts.formatDiagnostics(out.diagnostics, {
+      getCurrentDirectory: () => ROOT, getCanonicalFileName: (n) => n, getNewLine: () => '\n'
+    })}`);
+  }
+  const m = new Module(file, null);
+  m.filename = file;
+  m.paths = Module._nodeModulePaths(path.dirname(file));
+  m._compile(out.outputText, file);
+  return m.exports;
+}
+
+function loadMirror(mutate) {
+  const original = fs.readFileSync(MIRROR, 'utf8');
+  const text = mutate ? mutate(original) : original;
+  assert.ok(!mutate || text !== original, 'the mutation matched nothing — its anchor has moved');
+  return compile(MIRROR, text);
+}
+
+/** The real redaction. Its only imports are `import type`, so it loads standalone. */
+const { redactConfig } = compile(REDACT, fs.readFileSync(REDACT, 'utf8'));
+
+/**
+ * The REAL `triggerHistoryVisible`, lifted out of `store.ts` by its own declaration text.
+ *
+ * `store.ts` pulls in zustand, i18n and a dozen siblings, so importing it whole would mean
+ * stubbing the world — and every stub is a chance to model away the defect. The selector's body
+ * uses nothing but its argument, so lifting it is faithful rather than convenient. The slice must
+ * match exactly once, or the extraction is not pinned to anything.
+ */
+function realSelector() {
+  const src = fs.readFileSync(STORE, 'utf8');
+  const open = 'export function triggerHistoryVisible(s: State): boolean {';
+  assert.equal(src.split(open).length - 1, 1, 'triggerHistoryVisible is not declared exactly once');
+  const body = src.slice(src.indexOf(open) + open.length);
+  const end = body.indexOf('\n}');
+  assert.ok(end > 0, 'could not find the end of triggerHistoryVisible');
+  const fn = compile(STORE + '.selector.ts', `export function sel(s: any): boolean {${body.slice(0, end)}\n}`);
+  return fn.sel;
+}
+const triggerHistoryVisible = realSelector();
+
+/**
+ * The real machine's config, with the two fields this card is about kept EXACTLY as
+ * `cutover/20260923T232055/config-old.tar` had them and every identifying value replaced.
+ * `orgTrigger` present (that is the crash), `webhookTriggers` empty, Slack off — so the selector's
+ * other two terms are false and `apiKey` is the only thing that can answer.
+ */
+function realConfig(apiKey = '') {
+  return {
+    appTheme: 'dark',
+    harnessHome: '/home/example/HarnessAgents',
+    orgTrigger: { apiKey, enabled: false, mode: 'strict' },
+    webhookTriggers: [],
+    integrations: [],
+    slackEnabled: false
+  };
+}
+
+/** `App.tsx`'s hydration rule, both doors, as the store now applies it. */
+function hydrate(mirror, payload, current) {
+  return payload.orgTrigger
+    ? mirror.mirrorOrgTrigger(payload.orgTrigger, current)
+    : { apiKey: '', enabled: false, mode: 'strict' };
+}
+
+const FRESH = { apiKey: '', enabled: false, mode: 'strict' };
+
+// ─── 1. The redaction really does remove the field ───────────────────────────
+
+test('redactConfig strips orgTrigger.apiKey and answers with hasApiKey', () => {
+  const redacted = redactConfig(realConfig('sk-live-not-a-real-key'));
+  assert.equal('apiKey' in redacted.orgTrigger, false,
+    'the premise of this whole card: config:get does not carry the key');
+  assert.equal(redacted.orgTrigger.hasApiKey, true);
+  assert.equal(redacted.orgTrigger.enabled, false);
+  // Omitted, not blanked — `writeConfig` merges, so a present `undefined` would erase the stored
+  // secret on the renderer's next write-back.
+  assert.equal(Object.prototype.hasOwnProperty.call(redacted.orgTrigger, 'apiKey'), false);
+});
+
+test('the field is PRESENT in a real config, so the ?? default never fires', () => {
+  const redacted = redactConfig(realConfig());
+  assert.ok(redacted.orgTrigger, 'present — which is exactly why `?? DEFAULT_ORG_TRIGGER` missed it');
+});
+
+// ─── 2. The boot crash, end to end ───────────────────────────────────────────
+
+test('boot: real redacted config through hydration and the real selector does not throw', () => {
+  const mirror = loadMirror();
+  const redacted = redactConfig(realConfig('sk-live-not-a-real-key'));
+  const stored = hydrate(mirror, redacted, FRESH);
+  assert.equal(typeof stored.apiKey, 'string', 'the structural promise every reader assumed');
+  assert.equal(triggerHistoryVisible({ ...redacted, orgTrigger: stored, webhookTriggers: [], slackEnabled: false }), false);
+});
+
+test('REMOVAL-RED: without the guard, the real selector throws the crash verbatim', () => {
+  // The mutant is the code as it was before this card: whatever the payload carried, stored as-is.
+  const mirror = loadMirror((s) => replaceOnce(s,
+    "    apiKey: typeof carried === 'string' ? carried : current.apiKey",
+    '    apiKey: carried as string'));
+  const redacted = redactConfig(realConfig('sk-live-not-a-real-key'));
+  const stored = hydrate(mirror, redacted, FRESH);
+  assert.equal(stored.apiKey, undefined, 'the mutant reproduces the shape that shipped');
+  assert.throws(
+    () => triggerHistoryVisible({ ...redacted, orgTrigger: stored, webhookTriggers: [], slackEnabled: false }),
+    (e) => e instanceof TypeError && /reading 'trim'/.test(e.message),
+    'this is the 0.4.655 boot crash; if it stops reproducing, this test has stopped testing it'
+  );
+});
+
+test('a config WITHOUT orgTrigger never crashed — which is why the smoke-open passed', () => {
+  const mirror = loadMirror();
+  const noOrg = realConfig();
+  delete noOrg.orgTrigger;
+  const stored = hydrate(mirror, redactConfig(noOrg), FRESH);
+  assert.equal(stored.apiKey, '');
+  assert.equal(triggerHistoryVisible({ orgTrigger: stored, webhookTriggers: [], slackEnabled: false }), false);
+});
+
+// ─── 3. `mirrorOrgTrigger` on its own ────────────────────────────────────────
+
+test('a carried key wins — org:getTrigger still answers with the real one', () => {
+  const { mirrorOrgTrigger } = loadMirror();
+  const out = mirrorOrgTrigger({ apiKey: 'typed-by-the-operator', enabled: true, mode: 'strict' }, FRESH);
+  assert.equal(out.apiKey, 'typed-by-the-operator');
+  assert.equal(out.enabled, true);
+});
+
+test('silence keeps the current key rather than blanking the field being typed in', () => {
+  const { mirrorOrgTrigger } = loadMirror();
+  const current = { apiKey: 'typed-by-the-operator', enabled: false, mode: 'strict' };
+  // The echo of the operator's own save: applyOrg writes config, config:changed comes back redacted.
+  const out = mirrorOrgTrigger({ enabled: true, mode: 'strict', hasApiKey: true }, current);
+  assert.equal(out.apiKey, 'typed-by-the-operator',
+    'an omitted key is silence, not a measurement that the key is empty');
+  assert.equal(out.enabled, true, 'the fields the payload DID carry still win');
+});
+
+test('REMOVAL-RED: blanking on silence wipes the key the operator just typed', () => {
+  const { mirrorOrgTrigger } = loadMirror((s) => replaceOnce(s,
+    "typeof carried === 'string' ? carried : current.apiKey",
+    "typeof carried === 'string' ? carried : ''"));
+  const current = { apiKey: 'typed-by-the-operator', enabled: false, mode: 'strict' };
+  assert.equal(mirrorOrgTrigger({ enabled: true, mode: 'strict', hasApiKey: true }, current).apiKey, '');
+});
+
+test('the redacted presence marker does not ride into a value typed OrgTriggerConfig', () => {
+  const { mirrorOrgTrigger } = loadMirror();
+  const out = mirrorOrgTrigger({ enabled: false, mode: 'strict', hasApiKey: true }, FRESH);
+  assert.equal('hasApiKey' in out, false, 'the object must be exactly what its type says');
+  assert.deepEqual(Object.keys(out).sort(), ['apiKey', 'enabled', 'mode']);
+});
+
+test('REMOVAL-RED: spreading the payload wholesale carries hasApiKey through', () => {
+  const { mirrorOrgTrigger } = loadMirror((s) => replaceOnce(s,
+    '    ...(rest as Omit<OrgTriggerConfig, \'apiKey\'>),',
+    '    ...(incoming as Omit<OrgTriggerConfig, \'apiKey\'>),'));
+  const out = mirrorOrgTrigger({ enabled: false, mode: 'strict', hasApiKey: true }, FRESH);
+  assert.equal('hasApiKey' in out, true);
+});
+
+test('an empty string is a MEASURED value and is kept, not mistaken for silence', () => {
+  const { mirrorOrgTrigger } = loadMirror();
+  const current = { apiKey: 'was-here', enabled: false, mode: 'strict' };
+  assert.equal(mirrorOrgTrigger({ apiKey: '', enabled: false, mode: 'strict' }, current).apiKey, '',
+    'the operator clearing the box must clear it');
+});
+
+// ─── 4. Every door goes through the one place ────────────────────────────────
+
+/** Comments explain removed mechanisms, so a source assertion that reads them measures prose. */
+function code(file) {
+  return fs.readFileSync(file, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+}
+
+test('the store setter is the single choke point, and it routes through the mirror', () => {
+  const store = code(STORE);
+  assert.match(store, /setOrgTrigger:\s*\(cfg\)\s*=>\s*set\(\(s\)\s*=>\s*\(\{\s*orgTrigger:\s*mirrorOrgTrigger\(cfg,\s*s\.orgTrigger\)\s*\}\)\)/);
+  assert.equal(store.split('set({ orgTrigger:').length - 1, 0,
+    'a direct assignment would be a door that bypasses the mirror');
+});
+
+test('both App.tsx hydration doors go through setOrgTrigger', () => {
+  const app = code(APP);
+  const doors = app.split('setOrgTrigger(').length - 1;
+  assert.equal(doors, 2, 'config:get on load, and config:changed — both, or the class is half-closed');
+  assert.equal(app.split('orgTrigger =').length - 1, 0, 'nothing writes the store field directly');
+});
+
+test('the selector still reads apiKey unguarded — the boundary is what keeps it safe', () => {
+  // Pinned deliberately: if someone "fixes" this with `?.` the boundary stops being load-bearing
+  // and the next reader of apiKey inherits the hole. Two other files call .trim() on it today.
+  assert.match(code(STORE), /s\.orgTrigger\.apiKey\.trim\(\)/);
+});
