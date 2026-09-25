@@ -76,7 +76,7 @@ import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
 import { usageTokens } from '../shared/usageTokens';
-import { redactConfig, redactWebhookTriggers, type RedactedHarnessConfig } from '../shared/redactConfig';
+import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension } from './teamlink/routing';
 import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
@@ -6545,7 +6545,11 @@ function isTriggerMode(v: unknown): v is TriggerMode {
 }
 
 // ─── IPC: Triggers — organisation (persistence only; no transport yet) ──────
-ipcMain.handle('org:getTrigger', () => readConfig().orgTrigger ?? DEFAULT_ORG_TRIGGER);
+// t-827: this answered with the RAW config section, `apiKey` included, while `config:get` one
+// file over had been redacting the very same field since t-787. Same object, two shapes, and the
+// unredacted one was the easier to reach. Both `org:*` handlers now answer through the shared
+// `redactOrgTrigger` door, so a renderer learns THAT a key is set and never what it is.
+ipcMain.handle('org:getTrigger', (): OrgTriggerView => redactOrgTrigger(readConfig().orgTrigger ?? DEFAULT_ORG_TRIGGER));
 ipcMain.handle('org:setTrigger', (_evt, arg: unknown) => {
   const current = readConfig().orgTrigger ?? DEFAULT_ORG_TRIGGER;
   const p = (arg ?? {}) as Partial<OrgTriggerConfig>;
@@ -6558,7 +6562,10 @@ ipcMain.handle('org:setTrigger', (_evt, arg: unknown) => {
     mode: isTriggerMode(p.mode) ? p.mode : current.mode
   };
   writeConfig({ orgTrigger: next });
-  return next;
+  // t-827: the write sibling answered with the object it had just persisted — so the round trip
+  // handed the key straight back, and a caller that never read `org:getTrigger` still received it.
+  // This is the t-787 R2c shape exactly: the read door was the one everybody looked at.
+  return redactOrgTrigger(next);
 });
 
 // ─── IPC: Triggers — history ledger + the approval gate ─────────────────────

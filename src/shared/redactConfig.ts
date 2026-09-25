@@ -36,6 +36,10 @@ import type { WebhookTrigger, WebhookTriggerView } from './triggers';
 /** The secret-bearing top-level keys, named once so the type and the function cannot drift. */
 export const REDACTED_CONFIG_KEYS = ['slackSigningSecret', 'slackBotToken', 'webhookSecret', 'groqApiKey'] as const;
 
+/** The renderer-safe shape of the organisation trigger: the key replaced by its presence.
+ *  Named (rather than spelled inline) so every door can state the shape it answers in. */
+export type OrgTriggerView = Omit<NonNullable<HarnessConfig['orgTrigger']>, 'apiKey'> & { hasApiKey: boolean };
+
 export type RedactedHarnessConfig =
   Omit<HarnessConfig, typeof REDACTED_CONFIG_KEYS[number] | 'orgTrigger' | 'webhookTriggers' | 'integrations'> & {
     /** Presence, never the value — the same `has*` shape `IntegrationRecordView` uses. */
@@ -43,7 +47,7 @@ export type RedactedHarnessConfig =
     hasSlackBotToken: boolean;
     hasWebhookSecret: boolean;
     hasGroqApiKey: boolean;
-    orgTrigger?: Omit<NonNullable<HarnessConfig['orgTrigger']>, 'apiKey'> & { hasApiKey: boolean };
+    orgTrigger?: OrgTriggerView;
     webhookTriggers?: WebhookTriggerView[];
     integrations?: Array<Omit<NonNullable<HarnessConfig['integrations']>[number], 'secretRef'> & { hasSecret: boolean }>;
   };
@@ -104,10 +108,7 @@ export function redactConfig(config: HarnessConfig): RedactedHarnessConfig {
 
   // A truthy NON-OBJECT does not throw here, it spreads into junk — a string becomes {0:'a',...}
   // and `hasApiKey:false`, a shape no consumer expects. Absent is the honest answer.
-  if (orgTrigger && typeof orgTrigger === 'object') {
-    const { apiKey, ...org } = orgTrigger;
-    redacted.orgTrigger = { ...org, hasApiKey: present(apiKey) };
-  }
+  if (orgTrigger && typeof orgTrigger === 'object') redacted.orgTrigger = redactOrgTrigger(orgTrigger);
   if (webhookTriggers) redacted.webhookTriggers = redactWebhookTriggers(webhookTriggers);
   // The truthiness test is KEPT, so an absent field stays absent — omission is the round-trip
   // rule this module is built on. `asArray` only changes what happens when the field is PRESENT
@@ -117,6 +118,27 @@ export function redactConfig(config: HarnessConfig): RedactedHarnessConfig {
       .map(({ secretRef, ...record }) => ({ ...record, hasSecret: present(secretRef) }));
   }
   return redacted as unknown as RedactedHarnessConfig;
+}
+
+/**
+ * The organisation trigger a renderer may hold.
+ *
+ * t-827: THIS PROJECTION WAS INLINE IN `redactConfig`, AND THAT IS PRECISELY WHY `org:getTrigger`
+ * LEAKED. `redactWebhookTriggers` below was extracted for exactly this reason in t-787 R2c — its
+ * siblings reach it directly — but `orgTrigger`'s projection stayed a few lines inside the only
+ * function that performed it, so the two `org:*` handlers had nowhere to go and answered with the
+ * raw config section, `apiKey` and all. A redaction that exists only inside one caller is a
+ * redaction the next door cannot use, and the next door is always written by someone who did not
+ * read this file.
+ *
+ * Both `org:getTrigger` (read) and `org:setTrigger` (which answered with the object it had just
+ * persisted) now come through here, so the family answers in ONE shape. That is the same defect
+ * t-787 R2c found in the webhook family, one file over: the read door redacted, the write sibling
+ * forgotten.
+ */
+export function redactOrgTrigger(trigger: NonNullable<HarnessConfig['orgTrigger']>): OrgTriggerView {
+  const { apiKey, ...org } = trigger;
+  return { ...org, hasApiKey: present(apiKey) };
 }
 
 /**

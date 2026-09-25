@@ -30,6 +30,7 @@ import type {
   ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger,
   WebhookTriggerDraft, WebhookTriggerView
 } from '../shared/triggers';
+import type { OrgTriggerView } from '../shared/redactConfig';
 export type {
   ContextRule, ContextTriggerConfig, OrgTriggerConfig, TriggerHistoryEntry, WebhookTrigger,
   WebhookTriggerDraft, WebhookTriggerView
@@ -1585,8 +1586,11 @@ const api = {
   // ─── Triggers: organisation (clone-node peer messaging) ─────────────────────
   /** PERSISTENCE ONLY — the peer transport does not exist yet, so setting this
    *  stores the key and mode and starts nothing. */
-  getOrgTrigger: (): Promise<OrgTriggerConfig> => ipcRenderer.invoke('org:getTrigger'),
-  setOrgTrigger: (cfg: OrgTriggerConfig): Promise<OrgTriggerConfig> =>
+  // t-827: the ARGUMENT still carries the key (that is how it is set); the ANSWER does not.
+  // Stating `OrgTriggerConfig` on the way back was the same mistake t-787 named one file over —
+  // a preload that declares the rule beside a type that breaks it.
+  getOrgTrigger: (): Promise<OrgTriggerView> => ipcRenderer.invoke('org:getTrigger'),
+  setOrgTrigger: (cfg: OrgTriggerConfig): Promise<OrgTriggerView> =>
     ipcRenderer.invoke('org:setTrigger', cfg),
 
   // ─── Triggers: history ledger + approval gate ───────────────────────────────
