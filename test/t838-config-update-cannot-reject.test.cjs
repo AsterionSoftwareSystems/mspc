@@ -49,7 +49,24 @@ function liftPostWriteBlock(src) {
   assert.ok(from > 0, 'no `try {` after the marker — the block is not wrapped');
   const end = src.indexOf('\n  }\n', src.indexOf('} catch (e) {', from));
   assert.ok(end > from, 'could not find the end of the catch');
-  return src.slice(from, end + 4);
+  const lifted = src.slice(from, end + 4);
+  // The cut is textual: it ends at the first `} catch (e) {` after the opening `try`. Nest another
+  // try/catch inside the guarded block and that lands on the INNER one, so the lift silently
+  // returns a truncated block — and the tests below would then execute a fragment while reporting
+  // on the whole. They do go red today (the span and REMOVAL-RED tests catch it), but red in a
+  // place that does not name the cause is a bad way to learn this. Balanced braces say it here.
+  assert.equal((lifted.match(/catch\s*\(/g) || []).length, 1,
+    'a second catch inside the guarded block makes every `} catch (e) {` anchor in this file ' +
+    'ambiguous — the lift and the span test would both point at the wrong one. Give the nested ' +
+    'one its own helper outside this block, or re-anchor both deliberately.');
+  const open = (lifted.match(/\{/g) || []).length;
+  const close = (lifted.match(/\}/g) || []).length;
+  assert.equal(open, close,
+    `the lifted block does not close (${open} { vs ${close} }): the cut landed somewhere other ` +
+    'than the end of the guard, so everything below would be measuring a fragment. Declared ' +
+    'limit: braces are counted textually, so a template literal with a placeholder in this block ' +
+    'would skew it — then fix the cut, do not delete this check.');
+  return lifted;
 }
 
 /** Run the lifted block with every collaborator stubbed; `boom` picks which one throws. */
@@ -165,6 +182,12 @@ test('the guard covers the WHOLE span between the write and the return', () => {
   // NOTHING AFTER it either — the half that was missing. A side effect appended once the catch has
   // closed is outside the guard just as surely as one written above it, and reads as though it
   // were covered because it sits inside the same handler.
+  // Measured, not assumed: with a nested try/catch in the block, the anchor below lands on the
+  // INNER catch and this test fails claiming "a statement sits between the guard and the return",
+  // which is not what went wrong. A test that fails for the wrong reason sends the next person
+  // looking in the wrong place, so the ambiguity is named here before it can be inherited.
+  assert.equal((between.match(/catch\s*\(/g) || []).length, 1,
+    'more than one catch in this span makes the anchor below ambiguous');
   const catchAt = between.indexOf('} catch (e) {');
   assert.ok(catchAt > tryAt, 'the catch must follow the try');
   const afterGuard = between.slice(between.indexOf('\n  }', catchAt) + 4).replace(/\s/g, '');
