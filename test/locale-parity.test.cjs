@@ -402,7 +402,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // three things that can be true after a refusal: a value IS stored, NOTHING is stored (the
   // built-in default applies — a measurement, not an absence of one), or the stored value could
   // not be read at all. The middle one is the one that must not be folded into the last. +3.
-  assert.equal(EN_KEYS.length, 2747, 'the key count is pinned so a silent gain or loss is visible');
+  // 2747 -> 2748 (t-815): `settings.saveFailed`. A failed Settings save reused `saveNote` — one
+  // string that also had to mean "it worked", because the footer painted EVERY note in the success
+  // colour and hid the unsaved-changes hint as soon as one existed. A failure needs its own
+  // sentence, not the raw exception text wearing the success sentence's clothes. The cause is
+  // interpolated at the END: an error string dropped mid-sentence is the t-437 hazard. +1, summed
+  // onto whatever main carries; every provenance above kept intact.
+  assert.equal(EN_KEYS.length, 2748, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

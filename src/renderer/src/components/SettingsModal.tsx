@@ -249,7 +249,19 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
    *  time against the config on disk rather than staged as a whole array. */
   const [autoCompactPending, setAutoCompactPending] = useState<boolean | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
-  const [saveNote, setSaveNote] = useState('');
+  /**
+   * t-815 — WHAT HAPPENED, not just what to say.
+   *
+   * This was `useState('')`: one string answering two questions at once — "what should the footer
+   * read?" and "did the save work?" — and the footer GUESSED the second from the first by painting
+   * every note in `--cth-mint`, the success colour. So a failed save showed its error message in
+   * green, and `dirty && !saveNote` then hid the "unsaved changes" hint because a note existed at
+   * all. Both signals said fine while nothing had been committed and every edit was still staged.
+   *
+   * The kind is carried now and the presentation is DERIVED from it, so the footer cannot guess
+   * wrong. Same defect as t-829 one screen over: a single field carrying two facts.
+   */
+  const [saveNote, setSaveNote] = useState<{ kind: 'saved' | 'failed'; text: string } | null>(null);
   /** True once a control that USED to persist on click has been changed. Only
    *  those need the close guard: the text fields always needed a Save. */
   const dirty = Object.keys(pending).length > 0 || autoCompactPending !== null;
@@ -352,7 +364,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   /** The one writer. Commits what the form currently shows, in a single
    *  updateConfig, so a half-applied save is not a state the app can reach. */
   const saveAll = async (): Promise<void> => {
-    setSaveBusy(true); setSaveNote('');
+    setSaveBusy(true); setSaveNote(null);
     try {
       const patch: Partial<HarnessConfig> = {
         ...maxTurnsPatch(),
@@ -370,10 +382,17 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       await window.cth.updateConfig(patch);
       setPending({});
       setAutoCompactPending(null);
-      setSaveNote(t('settings.saved'));
-      setTimeout(() => setSaveNote(''), 1800);
+      setSaveNote({ kind: 'saved', text: t('settings.saved') });
+      setTimeout(() => setSaveNote(null), 1800);
     } catch (e) {
-      setSaveNote(e instanceof Error ? e.message : String(e));
+      // The cause, and then the one thing we can state with certainty. NOT "nothing was written":
+      // `config:update` runs analytics and hive bootstrap AFTER `writeConfig`, so a late throw
+      // could mean the file DID change. What this renderer knows for sure is that the save did not
+      // complete and every edit is still staged here — `pending` is untouched on this path.
+      const cause = e instanceof Error ? e.message : String(e);
+      setSaveNote({ kind: 'failed', text: t('settings.saveFailed', { cause }) });
+      // Deliberately no auto-clear: a success may fade, a failure must not. The note is the only
+      // record that the click did not take, and it has to outlive the glance that missed it.
     } finally { setSaveBusy(false); }
   };
 
@@ -2454,9 +2473,16 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                 background: 'var(--cth-cream-50)'
               }}>
                 {saveNote && (
-                  <span style={{ fontSize: 12, color: 'var(--cth-mint)' }}>{saveNote}</span>
+                  <span
+                    data-settings-save-note={saveNote.kind}
+                    role={saveNote.kind === 'failed' ? 'alert' : undefined}
+                    style={{ fontSize: 12, color: saveNote.kind === 'failed' ? 'var(--cth-coral)' : 'var(--cth-mint)' }}
+                  >{saveNote.text}</span>
                 )}
-                {dirty && !saveNote && (
+                {/* t-815: a FAILED note no longer hides this. The edits are still staged, which is
+                    exactly when the operator most needs to be told — the old `!saveNote` treated
+                    "something was said" as "it went through". */}
+                {dirty && saveNote?.kind !== 'saved' && (
                   <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.unsavedChanges')}</span>
                 )}
                 <PixelButton variant="secondary" size="md" onClick={requestClose}>{t('settings.close')}</PixelButton>
