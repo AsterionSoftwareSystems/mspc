@@ -58,9 +58,20 @@ function transformedKeys() {
   assert.ok(end > open, 'PREMISE: writeConfig must be brace-balanced for this measurement to mean anything');
   const body = src.slice(open, end);
   const out = new Set();
-  for (const m of body.matchAll(/next\.([A-Za-z0-9_]+)\s*=\s*([^\n;]+)/g)) {
+  // R1 (Angela): the RHS runs to the SEMICOLON, not to the end of the line, and whitespace is
+  // normalised before the plain-copy comparison. Stopping at the newline made a MULTI-LINE chain read
+  // as a plain copy, and that is not hypothetical — writeConfig really contains
+  //     next.registeredRepos = patch.registeredRepos
+  //       .map((r) => expandTilde(r))
+  //       .filter(...)
+  // whose first line is textually `patch.registeredRepos` while the statement expands `~` and dedupes.
+  // So `registeredRepos` was MISSING from this set, and her mutant showed the cost: the same violation
+  // written as a multi-line chain (`next.providerBaseUrls = patch.providerBaseUrls\n  .filter(...)`)
+  // left this test 3/3 GREEN. Mirror registeredRepos tomorrow and the invariant would pass while the
+  // screen lied — the test asserting about the future exactly what the code asserted about the disk.
+  for (const m of body.matchAll(/next\.([A-Za-z0-9_]+)\s*=\s*([^;]+)/g)) {
     const [, key, rhs] = m;
-    if (rhs.trim() === `patch.${key}`) continue;   // a plain copy cannot change the value
+    if (rhs.replace(/\s+/g, ' ').trim() === `patch.${key}`) continue;   // a plain copy cannot change the value
     out.add(key);
   }
   return out;
@@ -77,6 +88,12 @@ test('PREMISE: both sets are actually found — a vacuous pass is the failure mo
     `writeConfig transforms nothing at all? found ${[...transformed].join(', ') || 'NONE'} — the \`next.x =\` shape probably changed`);
   assert.ok(transformed.has('providerPlans'),
     `providerPlans is sanitised by sanitizeProviderPlans and must be detected; found: ${[...transformed].join(', ')}`);
+  // R1 (Angela): registeredRepos is the MULTI-LINE form — `= patch.registeredRepos` on the first line,
+  // then `.map(expandTilde).filter(...)`. It is the only transform in the file whose first line looks
+  // like a plain copy, so it is the one that proves the extractor spans statements rather than lines.
+  // Without this the fix could regress to a line-based capture and nothing would notice.
+  assert.ok(transformed.has('registeredRepos'),
+    `the multi-line transform must be detected or this test is blind to the shape it exists for; found: ${[...transformed].join(', ')}`);
 });
 
 test('THE INVARIANT: no key that the mirror reports as saved is transformed on the way to disk', () => {
