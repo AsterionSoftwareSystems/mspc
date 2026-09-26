@@ -121,6 +121,10 @@ test('(f) the log fields are validated like every other: bounded, typed, and dro
   // insufficient — and nothing was red. An instant echo is a real, meaningful measurement.
   assert.equal(SV.sanitizeDeliveryLog({ ...base, echoMs: 0, echoTimedOut: false }, 'queue').echoMs, 0,
     'a 0 ms echo must be RECORDED, not dropped: it is the fastest real sample, and losing it skews what t-866 reads');
+  // S7 (her minor): the boundary itself. 60_000 is IN, 60_001 is OUT — an off-by-one here would
+  // silently drop the slowest samples, which are the ones a decision about raising the cap needs most.
+  assert.equal(SV.sanitizeDeliveryLog({ ...base, echoMs: 60_000 }, 'queue').echoMs, 60_000,
+    'the cap is inclusive: 60_000 must be recorded, or the slowest echoes vanish from the distribution');
   for (const bad of [-1, 1.5, '1000', null, 60_001, NaN]) {
     assert.equal(SV.sanitizeDeliveryLog({ ...base, echoMs: bad }, 'queue').echoMs, undefined,
       `echoMs ${JSON.stringify(bad)} must be dropped, not stored`);
@@ -145,6 +149,22 @@ test('(g) withEcho: the observation becomes fields, and the timed-out POLARITY i
     SV.withEcho(base, { ms: 1000, echoed: false }),
     { outcome: 'submitted', enters: 1, echoMs: 1000, echoTimedOut: true },
     'an echo that did NOT arrive is timed out — invert this and the whole measurement lies'
+  );
+  // U7 (Kelly's re-gate): `if (!echo || !echo.ms) return result` SURVIVED, because this test only
+  // used 250 and 1000. A 0 ms echo would then be dropped one step BEFORE echoLogFields, which (h)
+  // already pins — the same bias as S6, losing exactly the instant echoes. The rule has to be pinned
+  // at every step that can discard a sample, not only at the last one.
+  assert.deepEqual(
+    SV.withEcho(base, { ms: 0, echoed: true }),
+    { outcome: 'submitted', enters: 1, echoMs: 0, echoTimedOut: false },
+    'a 0 ms echo is a SAMPLE: an instant draw is the fastest real measurement, and dropping it skews the distribution UP'
+  );
+  // U6 (her minor): the fields must OVERRIDE what the result already carries, i.e. the spread comes
+  // first. Reversed, a stale echo from an earlier attempt would win over the one just observed.
+  assert.deepEqual(
+    SV.withEcho({ outcome: 'submitted', enters: 1, echoMs: 999, echoTimedOut: true }, { ms: 10, echoed: true }),
+    { outcome: 'submitted', enters: 1, echoMs: 10, echoTimedOut: false },
+    'the observation just made must win over any echo already on the result — put the spread first'
   );
   // And the original is not mutated: the caller keeps a clean result if it needs one.
   assert.deepEqual(base, { outcome: 'submitted', enters: 1 }, 'withEcho must not mutate its input');
