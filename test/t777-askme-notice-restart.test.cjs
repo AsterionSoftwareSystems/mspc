@@ -179,10 +179,10 @@ test('t-777 (11) a corrupt or absent sidecar reads as "first run", never as a fl
 /* ───────────── 12 · the index is what the timestamp alone cannot do ───────────── */
 
 test('t-777 (12) two asks on one card in the SAME millisecond stay separate', () => {
-  // This is the whole reason the key carries an index. It is not hypothetical arithmetic: the live
-  // ledger already holds a pair of entries with an identical askedAt (on two cards that wrongly
-  // SHARE an id — reported separately, since a key cannot unpick two cards the ledger calls one).
-  // Without the index, telling the god about the first answer would silence the second.
+  // This is the whole reason the key carries an index, and it is not hypothetical arithmetic: the
+  // ledger held a pair of entries with an identical askedAt when this was written (on two cards
+  // that wrongly SHARED an id — reported, and fixed at the root the same day). Without the index,
+  // telling the god about the first answer would silence the second.
   const at = '2026-09-26T09:00:00.000Z';
   const tasks = [{ id: 't-1', title: 'card', humanQA: [
     { q: 'first ask', askedAt: at, a: 'first', answeredAt: at },

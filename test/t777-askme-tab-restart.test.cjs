@@ -100,6 +100,7 @@ function loadWith(entry, stubs) {
   return load(entry);
 }
 
+let PIXEL = null;
 const settle = async (turns = 8) => { for (let i = 0; i < turns; i += 1) await Promise.resolve(); };
 
 /** Every node of a given element type in the tree the component returned. */
@@ -174,6 +175,7 @@ function askMeTab(t, bridge, task = TASK) {
     if (!mod) mod = loadWith(path.join(COMPONENTS, 'AskMeTab.tsx'), { ...stubs, react });
     return mod.AskMeTab({});
   });
+  calls.Pixel = Button; PIXEL = Button;
   return { handle, calls, store, Pixel: Button };
 }
 
@@ -211,6 +213,24 @@ test('t-777 (R3) a bridge that REJECTS leaves the board working and remembers no
   assert.deepEqual(calls.remembered, [], 'and a main that cannot answer invents no notices');
   assert.ok(handle.get(), 'the board still renders: this list is a warning, not the page');
   assert.ok(findTag(handle.get(), 'textarea').length, 'and the open ask is still answerable');
+});
+
+test('t-777 (R6) a bridge WITHOUT these methods costs the marker, never the tab', async (t) => {
+  // A renderer can load against an older preload while a packaged app is mid-upgrade. Calling a
+  // method that is not there throws inside the effect and takes the whole tab down over a warning
+  // list — which is exactly what my first version did to t-774's own harness: six red cases in
+  // the full suite that no focused run of mine could see, because they mount this component with
+  // their own `cth`.
+  const { handle, calls } = askMeTab(t, { owed: [] });
+  delete global.window.cth.askMePendingNotices;
+  delete global.window.cth.askMeMarkNotified;
+  handle.rerender();
+  await settle();
+
+  assert.ok(findTag(handle.get(), 'textarea').length, 'the board still renders and still answers');
+  answerAndSend(handle, calls.Pixel ?? PIXEL, 'yes, go');
+  await settle(12);
+  assert.equal(calls.sent.length, 1, 'the god is still told — only the marker is skipped');
 });
 
 /* ───────────── R4–R5 · recording what was delivered ───────────── */

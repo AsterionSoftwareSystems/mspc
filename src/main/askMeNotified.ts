@@ -49,11 +49,13 @@ export interface NotifiedDeps {
  * One entry's identity. `askedAt` is written by the god once per ask and never changes; the index
  * disambiguates two asks on the same card in the same millisecond.
  *
- * KNOWN LIMIT, measured and reported rather than engineered around: `tasks.json` currently holds
- * two pairs of cards that SHARE an id (`t-058`, `t-562q`), so entries on those cards collapse into
- * one key. Today's only colliding pair is byte-identical and both are answered, so seeding marks
- * both together and nothing is lost. A duplicate id is a defect in the ledger, not something this
- * key can fix — a key cannot separate two things the ledger says are the same thing.
+ * WHY THE KEY IS ENOUGH, and what it rests on: card ids are unique. Checking that before trusting
+ * it turned up two pairs that were NOT (`t-058`, `t-562q`, 2026-09-26) — entries on cards sharing
+ * an id collapse into one key, and a key cannot separate two things the ledger calls the same
+ * thing. Reported rather than worked around, and god fixed it at the root the same day (renamed
+ * to `t-058b` / `t-562q2`; 940 cards, 940 unique ids). If duplicate ids ever come back, this key
+ * degrades in the UNSAFE direction — one card's mark silencing another's notice — so that is the
+ * thing to keep true, here or in whatever writes the ledger.
  */
 export function entryKey(cardId: string, askedAt: string, index: number): string {
   return `${cardId}\u0000${askedAt}\u0000${index}`;

@@ -86,7 +86,13 @@ export function AskMeTab() {
    */
   useEffect(() => {
     let alive = true;
-    window.cth.askMePendingNotices()
+    // The bridge may not carry this yet — a renderer can load against an older preload while a
+    // packaged app is mid-upgrade, and a missing method would throw HERE, inside the effect, and
+    // take the whole tab down over a warning list. Found by the full suite: t-774's own harness
+    // mounts this component with its own `cth`, and my first version broke six of its cases.
+    const owedFrom = window.cth.askMePendingNotices;
+    if (typeof owedFrom !== 'function') return;
+    owedFrom()
       .then((owed) => {
         if (!alive) return;
         for (const n of owed) {
@@ -111,6 +117,13 @@ export function AskMeTab() {
   const waiting = tasks
     .filter(waitsOnHuman)
     .sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)));
+
+  /** Record a delivery, when the bridge can. Same reason as the hydration above: an older preload
+   *  must cost the marker, never the answer — the notice simply stays owed. */
+  const markDelivered = (id: string, askedAt: string, index: number): void => {
+    const mark = window.cth.askMeMarkNotified;
+    if (typeof mark === 'function') void mark(id, askedAt, index);
+  };
 
   /** Which humanQA entry this is, for the notice marker. `indexOf` on the card's own array is the
    *  identity main keys by, so both sides agree without inventing an id the god never wrote. */
@@ -209,7 +222,7 @@ export function AskMeTab() {
     } else if (outcome.kind === 'none') {
       // t-777: the god knows. Record it so a restart does not rebuild this as an unsent notice —
       // the marker goes to a local sidecar, never onto the card's humanQA entry.
-      void window.cth.askMeMarkNotified(task.id, open.askedAt ?? '', entryIndex(task, open));
+      void markDelivered(task.id, open.askedAt ?? '', entryIndex(task, open));
     } else if (outcome.kind === 'savedNotNotified') {
       // The card itself is about to leave this board (it is answered now), so the warning
       // cannot live inside it — it goes above the board, where it stays until the
@@ -233,7 +246,7 @@ export function AskMeTab() {
     if (reply?.ok) {
       // t-777: same marker as the first-try success path, so the retry that finally lands is also
       // the thing that stops this notice coming back after a restart.
-      void window.cth.askMeMarkNotified(entry.id, entry.askedAt ?? '', entry.index ?? 0);
+      void markDelivered(entry.id, entry.askedAt ?? '', entry.index ?? 0);
       forgetAnswerNotice(entry.id);
     }
     else rememberAnswerNotice({ ...entry, reason: reply?.error ?? entry.reason });
