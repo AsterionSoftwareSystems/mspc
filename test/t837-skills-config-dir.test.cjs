@@ -103,6 +103,36 @@ test('no config dirs given: the default home root is read, exactly as before', (
   assert.deepEqual(names, ['alpha'], 'omitting configDirs must not change what a single-account install sees');
 });
 
+/**
+ * J3 (Kelly's gate). "None" had TWO reachable values and I pinned one.
+ *
+ * The dimension was named correctly — no config dirs, one, several — and then `undefined` and `[]`
+ * were treated as the same case. They are not: `knownClaudeConfigDirs()` returns `[]` from its own
+ * catch when the config cannot be read, so the empty list is the SHAPE THE ERROR PATH PRODUCES, not a
+ * theoretical input. With `skillsRoots` returning `[]` for it, the skills screen loses every user-scope
+ * entry and the uninstall guard stops recognising `~/.claude/skills` — silently, because an empty list
+ * of roots reads exactly like a machine with no skills installed.
+ *
+ * The code was already right. What made the hole invisible was being TOLD it was right: "undefined and
+ * [] both fall back by construction" is an explanation, and an explanation is not a test.
+ */
+test('an EMPTY config-dir list is not "no answer": the default root is still read', (t) => {
+  const home = temp(t);
+  skill(path.join(home, '.claude'), 'alpha');
+  const { listLocalSkills } = load(home);
+  assert.deepEqual(listLocalSkills({ cwds: [], bundledDir: null, configDirs: [] }).map((s) => s.name),
+    ['alpha'], 'an unreadable config must degrade to the default root, not to no roots at all');
+});
+
+test('an EMPTY config-dir list still lets the guard recognise the default root', (t) => {
+  const home = temp(t);
+  const dir = skill(path.join(home, '.claude'), 'gone');
+  const { uninstallSkill } = load(home);
+  assert.deepEqual(uninstallSkill(dir, { cwds: [], configDirs: [] }), { ok: true },
+    'otherwise an unreadable config makes every installed skill unremovable');
+  assert.equal(fs.existsSync(dir), false);
+});
+
 test('one config dir: THAT profile is read, and the default home is not assumed', (t) => {
   const home = temp(t);
   skill(path.join(home, '.claude'), 'builtin-only');
