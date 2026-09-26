@@ -193,12 +193,15 @@ export function registerClaudeProfileIpc(d: ClaudeProfileIpcDeps): void {
  *  would put a load-bearing guard in two places and silently change which source wins. */
 export function resolveResumeConfigDir(
   profileConfigDir: string | undefined,
-  // An index signature, not `{ CLAUDE_CONFIG_DIR?: string }`: an all-optional shape is a WEAK TYPE,
-  // and `process.env` (NodeJS.ProcessEnv) shares no declared property with it, so TS2559 rejects the
-  // real caller while every test double satisfies it. The narrow shape typechecked in isolation and
-  // failed at the call site — which is where the value actually comes from.
-  spawnEnv: { readonly [key: string]: string | undefined } | undefined,
-  processEnv: { readonly [key: string]: string | undefined }
+  // Named key AND an index signature, not `{ CLAUDE_CONFIG_DIR?: string }` alone: an all-optional
+  // shape is a WEAK TYPE, and the weak-type check demands overlapping properties, which
+  // `process.env` (a pure index signature) cannot give — so TS2559 rejected the real caller while
+  // every test double satisfied it. The narrow shape typechecked in isolation and failed at the
+  // call site, which is where the value actually comes from. The intersection keeps the type
+  // saying WHICH key this function reads, which a bare index signature throws away.
+  // (Angela's form, from the t-840 review; she verified it applied before proposing it.)
+  spawnEnv: ({ CLAUDE_CONFIG_DIR?: string | undefined } & Record<string, string | undefined>) | undefined,
+  processEnv: { CLAUDE_CONFIG_DIR?: string | undefined } & Record<string, string | undefined>
 ): string | undefined {
   return profileConfigDir || spawnEnv?.CLAUDE_CONFIG_DIR || processEnv.CLAUDE_CONFIG_DIR || undefined;
 }
