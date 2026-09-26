@@ -660,7 +660,7 @@ const api = {
   /** t-591b: record a queue delivery event (nudge / deliver / deliver-unsubmitted)
    *  in log.jsonl. Main validates every field; the message text is never sent. */
   hiveDeliveryLog: (ev: {
-    kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck';
+    kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up';
     agentId: string;
     messageId?: string;
     nudge?: boolean;
@@ -671,6 +671,8 @@ const api = {
     reason?: string;
     attempts?: number;
     dropped?: boolean;
+    /** t-851: the verb of the slash command occupying the prompt, never its arguments. */
+    verb?: string;
   }): Promise<{ ok: boolean }> => ipcRenderer.invoke('hive:deliveryLog', ev),
   /** t-591b: the main-process watchdog left a nudge on this pty's prompt unsubmitted. */
   onPtyAutomationDraft: (cb: (ptyId: string) => void): (() => void) => {
