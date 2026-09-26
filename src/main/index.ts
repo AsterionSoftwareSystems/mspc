@@ -18,7 +18,7 @@ import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
-import { legacyClaudeAltDir, listClaudeProfiles, registerClaudeProfileIpc } from './claudeProfiles';
+import { configDirsFromListing, legacyClaudeAltDir, listClaudeProfiles, registerClaudeProfileIpc, resolveResumeConfigDir } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { registerCodexAccountIpc } from './codexAccounts';
 import { spawn } from 'node:child_process';
@@ -3471,10 +3471,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // stands in when there is no profile. Before this, an agent on a non-default account
     // (CLAUDE_CONFIG_DIR=~/.claude-alt) had its transcript looked up in ~/.claude/projects,
     // found none, and started a FRESH session on every restart — silently (t-833).
-    const resumeConfigDir = claudeAccount?.profile?.configDir
-      || opts.env?.CLAUDE_CONFIG_DIR
-      || process.env.CLAUDE_CONFIG_DIR
-      || undefined;
+    const resumeConfigDir = resolveResumeConfigDir(claudeAccount?.profile?.configDir, opts.env, process.env);
     if (sid && !args.includes('--resume')) {
       if (seedSessionTranscript(opts.cwd, sid, resumeConfigDir)) {
         args.push('--resume', sid);
@@ -3913,12 +3910,7 @@ ipcMain.handle('analytics:messageSent', (_evt, surface: unknown) => {
  *  Best-effort: an unreadable config yields the default root rather than throwing into IPC. */
 function knownClaudeConfigDirs(): string[] {
   try {
-    const listing = listClaudeProfiles(readConfig(), { legacyDir: legacyClaudeAltDir() });
-    return [
-      listing.builtin.configDir,
-      ...listing.profiles.map((p) => p.configDir),
-      ...(listing.legacy ? [listing.legacy.configDir] : [])
-    ];
+    return configDirsFromListing(listClaudeProfiles(readConfig(), { legacyDir: legacyClaudeAltDir() }));
   } catch {
     return [];
   }

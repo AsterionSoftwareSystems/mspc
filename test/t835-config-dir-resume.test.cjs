@@ -218,19 +218,26 @@ test('c1: the spawn passes the effective config dir to the seeder (call site, no
   assert.match(indexSrc, /seedSessionTranscript\(opts\.cwd, sid, resumeConfigDir\)/);
 });
 
-test('c2: the config dir prefers the ACCOUNT PROFILE, the same order the PTY env ends up in', () => {
+test('c2: the spawn hands the chooser the three sources it has (call site, not executed)', () => {
   // buildPtyEnv's layer 3 lets the profile win over an inherited CLAUDE_CONFIG_DIR, so the
   // seeder must decide the same way or it looks in a dir the CLI will not use.
-  const block = indexSrc.slice(indexSrc.indexOf('const resumeConfigDir'));
-  assert.match(block.slice(0, 260), /claudeAccount\?\.profile\?\.configDir[\s\S]*opts\.env\?\.CLAUDE_CONFIG_DIR[\s\S]*process\.env\.CLAUDE_CONFIG_DIR/);
+  // THE ORDER ITSELF IS NO LONGER PINNED HERE. This case used to assert the inline `||` chain
+  // by regex, and t-840 moved the decision into a pure function precisely because three
+  // mutants of that chain survived every behavioural test and died only against the spelling.
+  // What is left here is the only part a source pin can honestly make: the caller passes all
+  // three sources. The order they are weighed in is pinned by behaviour in
+  // t840-resume-config-dir.
+  assert.match(indexSrc, /resolveResumeConfigDir\(claudeAccount\?\.profile\?\.configDir, opts\.env, process\.env\)/);
 });
 
 test('c4: session:resolveCwd hands over every known config dir (call site, not executed)', () => {
   // A parameter with no caller is the mirror of a rule with no caller: it looks like the
   // fix is in and the dialog still auto-fills nothing for a second-account id.
   assert.match(indexSrc, /resolveSessionCwd\(sessionId, knownClaudeConfigDirs\(\)\)/);
-  const fn = indexSrc.slice(indexSrc.indexOf('function knownClaudeConfigDirs'));
-  assert.match(fn.slice(0, 420), /listing\.builtin\.configDir[\s\S]*listing\.profiles\.map[\s\S]*listing\.legacy/);
+  // The CONTENTS of that list moved to a pure function in t-840 (emptying the profile list
+  // used to survive everything but a regex); what remains here is that the handler still
+  // builds its list through it.
+  assert.match(indexSrc, /configDirsFromListing\(listClaudeProfiles\(/);
 });
 
 test('c3: the restore-on-restart fall-back is no longer silent: warn + resume-fresh event', () => {
