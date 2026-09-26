@@ -232,3 +232,80 @@ test('t782: renaming an agent with the SAME tasks re-reads the roster', () => {
   assert.match(text, /After/, 'a renamed agent must show its new name on the next render');
   assert.doesNotMatch(text, /Before/, 'the old name must not survive the roster change');
 });
+
+/**
+ * Angela turned the rule from the case above back on the whole file and found that it had three
+ * more dep-drop mutants alive, not one: `nameById` without `restorable`, `rows` without `columns`,
+ * `colByStatus` with no deps at all. Her point is the sharp one — the rule is not "add the case for
+ * the dep that just bit you", it is per-dependency, and a file that states the rule and then fails
+ * it is worse than one that never stated it.
+ *
+ * Her proposed narrowing was to apply it only where staleness is reachable by a real update path,
+ * which would keep the `restorable` case and drop the two `columns` ones (COLUMNS is a module const
+ * in today's only caller). I am keeping all of them, for the reason Z7 is written down: "unreachable"
+ * is a statement about today's callers, and `columns` is a PROP — accepting it and then ignoring a
+ * change to it is a broken contract whoever calls it next. The narrowing is right for deps of
+ * internal state; a prop is cheaper to just cover.
+ */
+
+test('t782: renaming a RESTORABLE agent with the SAME tasks re-reads that roster too', () => {
+  // The mirror of case 4 on the memo's other input: here `agents` keeps its identity and only
+  // `restorable` is replaced. This is a real path, not a hypothetical — the two slices come from
+  // different parts of the store, and quarantine changes the restorable one on its own.
+  const tally = { columns: 0, agents: 0, restorable: 0 };
+  const columns = counted(COLUMNS, tally, 'columns');
+  const tasks = [{ id: 'a', title: 'a', status: 'todo', priority: 1, assignee: 'gone-0' }];
+  const agents = counted([{ id: 'agent-0', name: 'Unchanged' }], tally, 'agents');
+
+  STATE = { agents, restorableAgents: counted([{ id: 'gone-0', name: 'Before' }], tally, 'restorable'), officeTheme: 'office' };
+  const ctx = load({ value: null }, new Map());
+  const show = () => {
+    ctx.reset();
+    return JSON.stringify(
+      ctx.mod.exports.TasksListPro({ tasks, columns, needsYou: () => false, onOpen: () => {}, onDismiss: () => {} }),
+      (_k, v) => (typeof v === 'function' ? undefined : v)
+    );
+  };
+
+  assert.match(show(), /Before/, 'the first render shows the restorable roster it was given');
+
+  // Same `agents` array object, same `tasks` array object; only the restorable slice is new.
+  STATE = { ...STATE, restorableAgents: counted([{ id: 'gone-0', name: 'After' }], tally, 'restorable') };
+  const text = show();
+  assert.match(text, /After/, 'a renamed restorable agent must show its new name');
+  assert.doesNotMatch(text, /Before/, 'the old name must not survive');
+});
+
+test('t782: new COLUMNS with the same tasks re-rank the rows and re-colour the dots', () => {
+  // One case for both column memos: `rows` (order) and `colByStatus` (what the dot shows). Dropping
+  // `columns` from either leaves the previous answer standing, and each is a separate assertion here
+  // so a failure says which memo went stale.
+  const mk = (order, todoAccent) =>
+    order.map((k) => ({ key: k, labelKey: `col.${k}`, accent: k === 'todo' ? todoAccent : '#done' }));
+  const tally = { columns: 0, agents: 0, restorable: 0 };
+  const tasks = [
+    { id: 'zz-todo', title: 'the todo one', status: 'todo', priority: 1 },
+    { id: 'aa-done', title: 'the done one', status: 'done', priority: 1 }
+  ];
+  STATE = { agents: counted([], tally, 'agents'), restorableAgents: counted([], tally, 'restorable'), officeTheme: 'office' };
+
+  const ctx = load({ value: null }, new Map());
+  const show = (columns) => {
+    ctx.reset();
+    return JSON.stringify(
+      ctx.mod.exports.TasksListPro({ tasks, columns, needsYou: () => false, onOpen: () => {}, onDismiss: () => {} }),
+      (_k, v) => (typeof v === 'function' ? undefined : v)
+    );
+  };
+  const order = (text) => [...text.matchAll(/"data-list-row":"([^"]+)"/g)].map((m) => m[1]);
+
+  const before = show(counted(mk(['todo', 'done'], '#old'), tally, 'columns'));
+  assert.deepEqual(order(before), ['zz-todo', 'aa-done'], 'todo ranks first under the first order');
+  assert.match(before, /"#old"/, 'the dot uses the accent it was given');
+
+  // Same `tasks` array object; a new columns array that both re-orders and re-colours.
+  const after = show(counted(mk(['done', 'todo'], '#new'), tally, 'columns'));
+  assert.deepEqual(order(after), ['aa-done', 'zz-todo'], 'a new column order must re-rank the rows');
+  assert.match(after, /"#new"/, 'a new accent must reach the dot');
+  assert.doesNotMatch(after, /"#old"/, 'the previous accent must not survive');
+});
