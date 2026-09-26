@@ -432,9 +432,14 @@ const telemetry = new TelemetryCollector({
     return root ? join(root, 'agents', agentId, '.codex', 'sessions') : null;
   },
   // t-836: the transcript fallback has to read where this agent's CLI WRITES — its account profile's
-  // config dir, resolved exactly as spawn resolves it (the recorded account, else the default profile),
-  // then an inherited CLAUDE_CONFIG_DIR, as t-835 does for resume. Best-effort: an unreadable config
-  // means the default login, never a throw into the usage poll.
+  // config dir, resolved as spawn resolves it (the recorded account, else the default profile). The
+  // profile WINS over an inherited CLAUDE_CONFIG_DIR, because spawn applies it as the last env write;
+  // the inherited value only stands in when there is no profile, as t-835 does for resume.
+  // Not reached, and stated rather than implied: spawn also passes the COMMAND, so a legacy claude-alt
+  // wrapper agent with no recorded account and an unregistered ~/.claude-alt runs on that legacy dir,
+  // while this resolves the default. The registry does not keep the command, so it cannot be reached
+  // from here; that class reads as it did before t-836. Best-effort: an unreadable config means the
+  // default login, never a throw into the usage poll.
   resolveConfigDir: (agentId) => {
     try {
       const account = hive.registeredAccount(agentId);

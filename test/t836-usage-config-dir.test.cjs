@@ -9,7 +9,7 @@
  * default `~/.claude`, found nothing, and reported null: no usage at all for every second-account
  * agent without OTel. Not inflated — absent, which is why nothing ever looked wrong.
  *
- * Three levels, each red without the fix:
+ * Three levels (the cases marked CONTROL are green by design; every other case is red without the fix):
  *   A. transcript: readAgentUsage honours the config dir it is given;
  *   B. collector: the fallback asks resolveConfigDir and reads that account's transcript;
  *   C. wiring: the REAL resolver lifted out of index.ts, run through the REAL resolveClaudeAccount,
@@ -97,17 +97,19 @@ const INDEX = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), '
 function realResolver({ account, config, configThrows = false, env }) {
   const sf = ts.createSourceFile('index.ts', INDEX, ts.ScriptTarget.Latest, true);
   let arrow = null;
+  let found = 0;
   const visit = (n) => {
     if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'TelemetryCollector'
       && n.arguments && n.arguments[0] && ts.isObjectLiteralExpression(n.arguments[0])) {
       for (const p of n.arguments[0].properties) {
-        if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === 'resolveConfigDir') arrow = p.initializer;
+        if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === 'resolveConfigDir') { arrow = p.initializer; found += 1; }
       }
     }
     ts.forEachChild(n, visit);
   };
   visit(sf);
   assert.ok(arrow, 'index.ts no longer passes resolveConfigDir to the TelemetryCollector — the fallback is unwired');
+  assert.equal(found, 1, 'exactly one resolveConfigDir is wired into a TelemetryCollector — two would make this test measure one of them');
   const js = ts.transpileModule(`resolver = ${arrow.getText(sf)};`, { compilerOptions: {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
   const context = vm.createContext({
@@ -139,6 +141,16 @@ test('t-836 C: no recorded account → the DEFAULT profile, the same fallback sp
 test('t-836 C: no profile at all → the inherited CLAUDE_CONFIG_DIR, else undefined (the default login)', () => {
   assert.equal(realResolver({ account: undefined, config: {}, env: { CLAUDE_CONFIG_DIR: '/inherited' } })('worker-cuenta2'), '/inherited');
   assert.equal(realResolver({ account: undefined, config: {} })('worker-cuenta2'), undefined);
+});
+
+// R1 (Angela's first pass): the ORDER is the property. Spawn applies the profile's config dir as the LAST
+// env write, so the agent's CLI sees the profile OVER an inherited CLAUDE_CONFIG_DIR. Swap the two and,
+// whenever the app itself runs with CLAUDE_CONFIG_DIR set, telemetry reads the env's dir while the CLI
+// writes to the profile's — the card's defect through the other door. Every other case set only one of them.
+test('t-836 C: with a profile AND an inherited CLAUDE_CONFIG_DIR, the PROFILE wins, as it does for the CLI', () => {
+  const altDir = fs.mkdtempSync(path.join(os.tmpdir(), 't836-cuenta2-'));
+  const resolve = realResolver({ account: 'cuenta-2', config: { claudeProfiles: profiles(altDir) }, env: { CLAUDE_CONFIG_DIR: '/inherited' } });
+  assert.equal(resolve('worker-cuenta2'), altDir, 'the inherited dir must not outrank the profile spawn applies last');
 });
 
 test('t-836 C: an unreadable config degrades to the env/default instead of throwing into the usage poll', () => {
