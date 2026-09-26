@@ -59,6 +59,9 @@ export interface CommitterDeps {
 
 /** The watchdog: the longest a single git call may run before it is killed as hung. */
 export const COMMIT_WATCHDOG_MS = 5 * 60_000;
+/** Normal history cadence: coalesce bursts for 30 s, but never postpone a busy hive beyond 60 s. */
+export const HIVE_COMMIT_DEBOUNCE_MS = 30_000;
+export const HIVE_COMMIT_MAX_WAIT_MS = 60_000;
 /** An index.lock older than this, with no live git in the repo, is abandoned. It must exceed the watchdog: with no short
  *  kill, a LIVE long commit's lock crosses 10 s while git is still writing (its mtime does not advance), so the old
  *  10 s rule would delete a lock that is in use. Only sync mode, which kills git at 8 s, may keep 10 s (Kelly's review). */
@@ -144,9 +147,12 @@ export class HiveCommitter {
   private lastExcludedLogged = '';
 
   constructor(private readonly deps: CommitterDeps) {
-    this.debounceMs = deps.debounceMs ?? 1500;
-    this.expediteMs = deps.expediteMs ?? 250;
-    this.maxWaitMs = deps.maxWaitMs ?? 10_000;
+    this.debounceMs = deps.debounceMs ?? HIVE_COMMIT_DEBOUNCE_MS;
+    // Task/usage writes remain versioned, but they share the same batching
+    // floor: "expedite" may preserve scheduling priority without restoring the
+    // hundreds-of-commits-per-day behaviour this debounce replaces.
+    this.expediteMs = deps.expediteMs ?? HIVE_COMMIT_DEBOUNCE_MS;
+    this.maxWaitMs = deps.maxWaitMs ?? HIVE_COMMIT_MAX_WAIT_MS;
     this.watchdogMs = deps.watchdogMs ?? COMMIT_WATCHDOG_MS;
     this.backoffMinMs = deps.backoffMinMs ?? 60_000;
     this.backoffMaxMs = deps.backoffMaxMs ?? 15 * 60_000;
