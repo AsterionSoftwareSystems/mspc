@@ -21,7 +21,7 @@ import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
-import { typeAndSubmit, shouldVerifySubmit, SUBMIT_EVIDENCE_EVENTS, type SubmitResult } from '../../../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult } from '../../../shared/submitVerify';
 import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
 import {
@@ -629,7 +629,11 @@ export function useHive(config: HarnessConfig | null): void {
                 logDelivery({
                   kind: 'delivery-gave-up', agentId: GOD_ID, chars: p.text.length, outcome: 'unsubmitted',
                   reason: 'boot slash still on the prompt after its Enter retries',
-                  ...(r.boxVerb ? { verb: r.boxVerb } : {})
+                  // t-851 (Jim's nit, correct): `boxVerb` is only set on a BLOCKED outcome — it names
+                  // a command that was in the way — so spreading it here, where the outcome is always
+                  // 'unsubmitted', could never add anything. The stuck command is OURS, so its verb
+                  // comes from our own text instead of from the result.
+                  ...(slashVerb(p.text) ? { verb: slashVerb(p.text) } : {})
                 });
               }
               return r;
@@ -1023,7 +1027,7 @@ export function useHive(config: HarnessConfig | null): void {
       srcId: string,
       target: Agent | undefined,
       wrap?: (m: QueuedMessage) => string
-    ): Promise<{ sent: boolean; message?: QueuedMessage }> => {
+    ): Promise<{ sent: boolean; message?: QueuedMessage; submitted?: boolean }> => {
       const { messageQueues, removeQueuedMessage } = useStore.getState();
       const next = messageQueues[srcId]?.[0];
       if (!next || !target?.ptyId) return { sent: false };
@@ -1074,7 +1078,8 @@ export function useHive(config: HarnessConfig | null): void {
         if (isLateSubmitted(takeLateSubmitted(target.ptyId), next.id)) {
           removeQueuedMessage(srcId, next.id);
           logDelivery({ kind: 'deliver', agentId: target.id, messageId: next.id, nudge: isInboxNudge(next.text), late: true });
-          return { sent: true, message: next };
+          // A submit hook settled this text: it genuinely went in, so it may latch (t-851 C2).
+          return { sent: true, message: next, submitted: true };
         }
         // `instruction` (when present) is the authoritative text to type into
         // the PTY; UI/card surfaces continue to show the readable `text`.
@@ -1113,7 +1118,13 @@ export function useHive(config: HarnessConfig | null): void {
             kind: 'deliver', agentId: target.id, messageId: next.id, nudge,
             outcome: result?.outcome, enters: result?.enters, chars: typed.length
           });
-          return { sent: true, message: next };
+          // t-851 C2 (Jim + Angela, same finding from two sides): 'delivered' is not 'submitted'.
+          // `unverified` lands here too — after the C1 fix that is an UNREADABLE box or SOMEONE
+          // ELSE's text — and a person who replaced our /compact inside the verify window would
+          // otherwise latch a compaction that never ran, which is E5's cascade reached by a second
+          // road. Acknowledging stays (the providers we never verify depend on it); the LATCH now
+          // needs the submit itself.
+          return { sent: true, message: next, submitted: result?.outcome === 'submitted' };
         }
         if (verdict === 'unsubmitted') {
           // The text is on the prompt, unsent (its Enter was absorbed, and the
@@ -1227,11 +1238,13 @@ export function useHive(config: HarnessConfig | null): void {
         // the one inside dispatch would have changed nothing.
         if (!a.ptyId || !canDeliverToAgent(a.status, ptyQuietMs(a.ptyId, now), QUIESCE_IDLE_MS)) continue;
         if (!messageQueues[a.id]?.length) continue;
-                void dispatch(a.id, a).then(({ sent, message }) => {
+                void dispatch(a.id, a).then(({ sent, message, submitted }) => {
           if (sent && message?.slack) void ensureSlackCard(message);
-          // Write the compact latch only once delivery genuinely happened — see
-          // the comment in fire() above.
-          if (sent && message?.compactUsed !== undefined) {
+          // Write the compact latch only once the compaction was SUBMITTED — see the comment in
+          // fire() above, and t-851 C2. It used to be enough that delivery "happened", but a
+          // /compact that was typed and not submitted freezes the very token count this latch
+          // compares against, so latching it out is permanent.
+          if (submitted && message?.compactUsed !== undefined) {
             lastCompactUsed.current[a.id] = message.compactUsed;
           }
         });

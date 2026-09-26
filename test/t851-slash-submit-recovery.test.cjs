@@ -156,7 +156,10 @@ test('1g. a whitespace-only box is empty, recognised AT ONCE — not after burni
   const elapsed = {};
   for (const box of ['', '   ', '\n', ' \n ']) {
     const t = slashTui();
-    t.io.promptBlock = () => (t.writes.some((w) => w !== '\r') ? box : '');
+    // The ECHO first (C1): before the Enter the box must show our command, otherwise its emptiness
+    // afterwards proves nothing. Only then is `box` the post-submit reading under test.
+    const entered = () => t.writes.some((w) => w === '\r');
+    t.io.promptBlock = () => (entered() ? box : (t.writes.some((w) => w !== '\r') ? COMPACT : ''));
     const r = await SV.typeAndSubmit(t.io, COMPACT);
     assert.equal(r.outcome, 'submitted', `box=${JSON.stringify(box)} is empty and means submitted`);
     assert.equal(r.enters, 1);
@@ -168,6 +171,90 @@ test('1g. a whitespace-only box is empty, recognised AT ONCE — not after burni
     `a whitespace-only box must settle as fast as an empty one, not a verify window later: ${JSON.stringify(elapsed)}`);
   assert.ok(times[0] < SV.SUBMIT_VERIFY_MS,
     `the submit is seen on the first check, before the ${SV.SUBMIT_VERIFY_MS} ms window elapses (got ${times[0]} ms)`);
+});
+
+/**
+ * An ASYNCHRONOUS TUI, which is the only kind that can show C1. The box is xterm's buffer: it
+ * changes when pty OUTPUT arrives, not when we write. A fake that appends to the box inside write()
+ * is a TUI that echoes instantly, and no such fake can see a stall — which is why my first cut of
+ * this fix passed its own tests while reporting success for a command that never went in.
+ *   drawAfterMs: when the TUI gets round to drawing what we typed.
+ */
+function asyncTui({ drawAfterMs = 0, submitOnEnter = true } = {}) {
+  const t = { now: 0, writes: [], box: '', sent: [], typedAt: null };
+  t.io = {
+    write(d) {
+      t.writes.push(d);
+      if (d !== '\r') { t.typedAt = t.now; return { ok: true }; }
+      // An Enter submits only what the TUI has actually taken in (i.e. what it has drawn).
+      if (submitOnEnter && t.box) { t.sent.push(t.box); t.box = ''; }
+      return { ok: true };
+    },
+    sleep(ms) {
+      t.now += ms;
+      if (t.typedAt !== null && t.now >= t.typedAt + drawAfterMs) t.box = t.writes.find((w) => w !== '\r') ?? '';
+      return Promise.resolve();
+    },
+    screen: () => 'a plain input prompt',
+    promptBlock: () => t.box
+  };
+  return t;
+}
+
+test('1h. C1: the Enter waits for the ECHO, so it cannot be read in the same chunk as the text', async () => {
+  // A TUI that draws 300 ms after we type — longer than the 140 ms gap, which is the measured
+  // 20-30 % case. Before C1 this reported submitted/enters=1 with NOTHING sent (Jim's probe).
+  const t = asyncTui({ drawAfterMs: 300 });
+  const r = await SV.typeAndSubmit(t.io, COMPACT);
+  assert.equal(r.outcome, 'submitted');
+  assert.deepEqual(t.sent, [COMPACT], 'the command actually went in');
+  const enterAt = t.now;
+  assert.ok(enterAt >= 300, `the Enter waited for the echo (${enterAt} ms), it did not fire at the 140 ms gap`);
+});
+
+test('1i. C1: a TUI that NEVER echoes is never reported submitted, and never latches', async () => {
+  const t = asyncTui({ drawAfterMs: 10_000 });   // far beyond ECHO_WAIT_MS
+  const r = await SV.typeAndSubmit(t.io, COMPACT);
+  assert.equal(r.outcome, 'unverified', 'no echo means the box is not evidence, in either direction');
+  assert.deepEqual(t.sent, [], 'and nothing was submitted, which is what makes "submitted" a lie here');
+  assert.equal(t.writes.filter((w) => w === COMPACT).length, 1, 'still typed once');
+  // The whole point of the outcome: with C2 this can never write the compaction latch.
+  assert.notEqual(r.outcome, 'submitted');
+});
+
+test('1j. C1 costs the happy path nothing: a TUI that echoes at once still sends one Enter', async () => {
+  const t = asyncTui({ drawAfterMs: 0 });
+  const r = await SV.typeAndSubmit(t.io, COMPACT);
+  assert.deepEqual(r, { outcome: 'submitted', enters: 1 });
+  assert.ok(t.now <= SV.ENTER_GAP_MS + SV.SUBMIT_POLL_MS,
+    `an instant echo must not add a poll cycle beyond the gap (took ${t.now} ms)`);
+});
+
+test("1k. the loop's empty-box branch is REACHABLE: the box can empty between the last poll and the guard", async () => {
+  // Jim flagged this branch as dead. It is not — but my first attempt to show that FAILED (the
+  // mutant survived), because I guessed the read index and flipped the box one read too early,
+  // inside the verify window, where `settled` catches it and the guard is never reached. So the
+  // index is DERIVED from the constants rather than guessed:
+  //   read 1            the pre-check, before the text is typed
+  //   read 2            the echo wait (C1)
+  //   reads 3 .. 2+N    `settled`, polled N = verifyMs/pollMs + 1 times across the verify window
+  //   read 3+N          the retry guard — the first read AFTER that window, with no sleep between
+  // In production the gap between those last two reads is real time in which pty output can land,
+  // so a command that submitted just barely too late lands exactly here. Without the branch, that
+  // success is reported 'unverified', because an empty box does not `include` our text.
+  const POLLS = SV.SUBMIT_VERIFY_MS / SV.SUBMIT_POLL_MS + 1;
+  const GUARD_READ = 2 + POLLS + 1;
+  let reads = 0;
+  const t = slashTui({ absorb: 99 });
+  t.io.promptBlock = () => {
+    reads++;
+    if (!t.writes.some((w) => w !== '\r')) return '';   // before the text: the empty prompt
+    return reads >= GUARD_READ ? '' : COMPACT;           // ours through the window, empty at the guard
+  };
+  const r = await SV.typeAndSubmit(t.io, COMPACT);
+  assert.equal(reads, GUARD_READ, 'PREMISE: the run must stop exactly at the guard read, or this measures the wrong branch');
+  assert.equal(r.outcome, 'submitted', 'a box that emptied late is a submit, not an unknown');
+  assert.equal(t.writes.filter((w) => w === '\r').length, 1, 'and no retry Enter fired onto the empty box');
 });
 
 // ---------------------------------------------------------------- 2. unverified != delivered
@@ -196,8 +283,14 @@ test('2b. and a real submit IS delivered, so the queue and the latch still advan
 
 test('2c. the latch is still written ONLY behind `sent`, and `sent` only on a delivered verdict', () => {
   const hive = src('src/renderer/src/hooks/useHive.ts');
-  assert.match(hive, /if \(sent && message\?\.compactUsed !== undefined\) \{\s*\n\s*lastCompactUsed\.current\[a\.id\] = message\.compactUsed;/,
-    'the compaction latch must stay behind the delivered check');
+  // t-851 C2: the latch used to ride `sent` — i.e. "delivery happened" — and `unverified` counts as
+  // delivered. After C1 that is an unreadable box or someone else's text, and a person who replaced
+  // our /compact inside the verify window would latch a compaction that never ran. The latch now
+  // needs the submit itself, which is the one thing that cannot be true while the command sits there.
+  assert.match(hive, /if \(submitted && message\?\.compactUsed !== undefined\) \{\s*\n\s*lastCompactUsed\.current\[a\.id\] = message\.compactUsed;/,
+    'the compaction latch must sit behind the SUBMIT, not behind delivery');
+  assert.match(hive, /submitted: result\?\.outcome === 'submitted'/, 'and dispatch must report it from the outcome');
+  assert.equal(/if \(sent && message\?\.compactUsed/.test(hive), false, 'the old `sent`-gated latch must be gone');
   const qd = src('src/renderer/src/hooks/queueDelivery.ts');
   assert.match(qd, /if \(result\.outcome === 'unsubmitted'\) return 'unsubmitted';/,
     "'unsubmitted' must keep returning before acknowledge() — that is what keeps the latch unwritten");
@@ -273,6 +366,17 @@ test('4b. the give-up event is NOT behind the reason-changed dedupe that hid who
   const all = hive.match(/kind: 'delivery-gave-up'/g) ?? [];
   assert.equal(all.length, 2, 'exactly two: the boot chain and the queue drain');
   assert.ok(hive.indexOf("kind: 'delivery-gave-up'", end) > end, "the drain's one is logged after that block closes");
+});
+
+test('4d. the boot give-up names ITS OWN command, since boxVerb is only set on a blocked outcome', () => {
+  const hive = src('src/renderer/src/hooks/useHive.ts');
+  // Jim's nit: the boot give-up fires on outcome 'unsubmitted', and boxVerb is only ever set when a
+  // refusal names a command that was IN THE WAY. So `r.boxVerb` there could never be anything but
+  // undefined. The stuck command is ours, so the verb comes from our own text.
+  assert.match(hive, /\.\.\.\(slashVerb\(p\.text\) \? \{ verb: slashVerb\(p\.text\) \} : \{\}\)/);
+  assert.equal(/kind: 'delivery-gave-up'[\s\S]{0,400}?\.\.\.\(r\.boxVerb/.test(hive), false,
+    'the dead spread must be gone, not left beside the working one');
+  assert.equal(SV.slashVerb('/remote-control Michael'), '/remote-control', 'and that is what it yields for the boot prompt');
 });
 
 test("4c. the boot /remote-control no longer reports a real wedge as 'unverifiable-slash'", () => {

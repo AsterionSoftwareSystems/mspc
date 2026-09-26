@@ -673,15 +673,27 @@ function slashTui(boxAfter) {
 }
 const SLASH = '/remote-control Michael';
 
-test('t-593f (A) / t-851: our slash ran and the box is now EMPTY -> no extra Enter, and that IS the submit', async () => {
+test('t-593f (A) / t-851: a box that NEVER showed our text is not evidence -> unverified, one Enter', async () => {
+  // This fixture's box is empty before AND after the text is typed, i.e. the TUI never echoed —
+  // which is precisely the stalled case Jim's review found (C1). An empty box only means "it
+  // submitted" once we have SEEN our text in it; without the echo, emptiness says nothing, and
+  // calling it 'submitted' is what reported success for a command sitting unsent on the prompt.
   const t = slashTui('');
   const r = await SV.typeAndSubmit(t.io, SLASH);
-  // t-851: this used to assert 'unverified'. A slash command fires no UserPromptSubmit, so the
-  // hook can never prove it — but an EMPTY box after it can: our text left the prompt and nothing
-  // replaced it. While a real success and a stuck prompt both reported 'unverified' the caller had
-  // to treat them the same, and it chose to treat both as delivered.
-  assert.deepEqual(r, { outcome: 'submitted', enters: 1 });
+  assert.deepEqual(r, { outcome: 'unverified', enters: 1 });
   assert.deepEqual(t.writes, [SLASH, '\r'], 'the command + ONE Enter — no blind retry onto the empty box');
+});
+
+test('t-593f (A2) / t-851: ECHOED and then empty -> that IS the submit', async () => {
+  // The success path the assertion above used to stand in for: the box shows our command (the TUI
+  // drew it), and after the Enter it is empty. Our text left the prompt and nothing replaced it.
+  const t = slashTui('');
+  let entered = false;
+  t.io.write = ((orig) => (d) => { if (d === '\r') entered = true; return orig(d); })(t.io.write);
+  t.io.promptBlock = () => (entered ? '' : (t.writes.some((w) => w !== '\r') ? SLASH : ''));
+  const r = await SV.typeAndSubmit(t.io, SLASH);
+  assert.deepEqual(r, { outcome: 'submitted', enters: 1 });
+  assert.deepEqual(t.writes, [SLASH, '\r'], 'still no blind retry');
 });
 
 test('t-593f (B): our slash ran and a PERSON is now typing -> their text is never submitted', async () => {

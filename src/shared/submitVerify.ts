@@ -102,6 +102,11 @@ export const ENTER_GAP_MS = 140;
 /** How long after the Enter to wait for the submit hook. */
 export const SUBMIT_VERIFY_MS = 1500;
 export const SUBMIT_POLL_MS = 100;
+/** t-851 (Jim's review): how long to wait for the TUI to ECHO our text into the input box before
+ *  sending its Enter. The box is xterm's buffer and only pty OUTPUT updates it, so a busy TUI has
+ *  drawn nothing yet and the box still reads as the EMPTY prompt it was BEFORE we typed — which an
+ *  "empty box means submitted" check reads as success for a command that never went in. */
+export const ECHO_WAIT_MS = 1000;
 /** Extra Enters when the first one did not submit (the text is never retyped). */
 export const ENTER_RETRIES = 2;
 /** Wait after each extra Enter. */
@@ -133,6 +138,7 @@ export function slashVerb(box: string): string {
 
 export interface SubmitOptions {
   enterGapMs?: number;
+  echoWaitMs?: number;
   verifyMs?: number;
   pollMs?: number;
   retries?: number;
@@ -181,6 +187,7 @@ export async function typeAndSubmit(
   opts: SubmitOptions = {}
 ): Promise<SubmitResult> {
   const enterGapMs = opts.enterGapMs ?? ENTER_GAP_MS;
+  const echoWaitMs = opts.echoWaitMs ?? ECHO_WAIT_MS;
   const verifyMs = opts.verifyMs ?? SUBMIT_VERIFY_MS;
   const pollMs = opts.pollMs ?? SUBMIT_POLL_MS;
   const retries = opts.retries ?? ENTER_RETRIES;
@@ -264,12 +271,37 @@ export async function typeAndSubmit(
   }
   if (reason) return { outcome: 'blocked', enters: 0, reason, typed: false, ...(boxVerb ? { boxVerb } : {}) };
   await must(payload);
+  // t-851 C1 (Jim's review — a real bug in the first cut of this fix): the box is xterm's BUFFER,
+  // and only pty OUTPUT updates it; in raw mode the TUI is the only echo. In the very trigger this
+  // card documents — the TUI reads the text and its Enter as ONE chunk — the TUI has drawn nothing
+  // by the 140 ms gap, so the box still reads as the EMPTY prompt it was BEFORE we typed. "Empty
+  // box means submitted" then reports SUCCESS for a command sitting unsent on the prompt, the
+  // caller acknowledges it and writes the compaction latch: the same hole, moved one step along.
+  // (Jim's probe: a 300 ms stall > the 140 ms gap gave outcome=submitted, enters=1, nothing sent.)
+  // So an empty box only counts once we have SEEN our text in it. Waiting for the echo also
+  // attacks the TRIGGER, because an Enter sent after it cannot be read in the same chunk as the
+  // text. A fake that writes the box synchronously inside write() cannot see any of this.
+  const waitForEcho = async (): Promise<boolean> => {
+    let waited = 0;
+    for (;;) {
+      const box = await readBlock();
+      if (box !== null && squash(box).includes(ourSquashed)) return true;
+      if (waited >= echoWaitMs) return false;
+      const step = Math.min(pollMs, echoWaitMs - waited);
+      await io.sleep(step);
+      waited += step;
+    }
+  };
+  const echoed = settled === ourSlashSubmitted ? await waitForEcho() : true;
   await io.sleep(enterGapMs);
   reason = await beforeEnter();
   if (reason) return { outcome: 'blocked', enters: 0, reason, typed: true, ...(foreignVerb ? { boxVerb: foreignVerb } : {}) };
   await must('\r');
   let enters = 1;
   if (!settled) return { outcome: 'unverified', enters };
+  // No echo: the box never showed our text, so its emptiness says nothing about our command. Not
+  // evidence either way — and NOT a success the caller may acknowledge and latch.
+  if (!echoed) return { outcome: 'unverified', enters };
   if (await waitForSubmit(settled, io, verifyMs, pollMs)) return { outcome: 'submitted', enters };
   while (enters <= retries) {
     reason = await beforeEnter();
