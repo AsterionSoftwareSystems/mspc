@@ -109,35 +109,49 @@ test('(b) CONTROL, per site: reverting the bump at each doc site makes the gate 
   }
 });
 
+/** The pin itself, as a function of a tree, so the control below can run THIS EXACT CODE against a
+ *  mutated copy instead of re-implementing it. Angela's R1: the first version of the control mutated
+ *  an in-memory object and asserted the object had changed — a tautology that never touched these
+ *  assertions, so with the real defect installed (c) went red and the control stayed GREEN. A control
+ *  that survives the defect it exists for is decoration that reads as coverage. */
+function assertLockMatches(root, version) {
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(lock.version, version,
+    `package-lock.json "version" is ${lock.version} but package.json says ${version} — bump the lock (root and packages[""]), do not edit this test`);
+  assert.equal(lock.packages[''].version, version,
+    `package-lock.json packages[""]."version" is ${lock.packages[''].version} but package.json says ${version} — the lock records the version TWICE and a cut must move both`);
+}
+
 test('(c) package-lock.json carries the SAME version as package.json — covered by nothing else', () => {
   // The 0.4.657 cut had lock lines 3 and 9 still on 0.4.656 with package.json on 0.4.657, and the
   // whole suite was green. In a cut package.json is edited by hand, so the lock does not follow;
   // `npm install --package-lock-only` or a two-line edit is the fix, never a change to this test.
-  const lock = readJson(path.join(ROOT, 'package-lock.json'));
-  assert.equal(lock.version, VERSION,
-    `package-lock.json "version" is ${lock.version} but package.json says ${VERSION} — bump the lock (root and packages[""]), do not edit this test`);
-  assert.equal(lock.packages[''].version, VERSION,
-    `package-lock.json packages[""]."version" is ${lock.packages[''].version} but package.json says ${VERSION} — the lock records the version TWICE and a cut must move both`);
+  assertLockMatches(ROOT, VERSION);
 });
 
-test('(d) CONTROL for (c): the pin really is what catches a stale lock, in either field', () => {
-  // Without this, (c) could be green because both fields happen to be read from the same place.
-  const lock = readJson(path.join(ROOT, 'package-lock.json'));
-  for (const mutate of [
-    (l) => { l.version = '0.0.0'; },
-    (l) => { l.packages[''].version = '0.0.0'; }
-  ]) {
-    const copy = JSON.parse(JSON.stringify(lock));
-    mutate(copy);
-    assert.notEqual(
-      `${copy.version}|${copy.packages[''].version}`,
-      `${VERSION}|${VERSION}`,
-      'the mutant did not actually change a version field'
-    );
-    assert.ok(
-      copy.version !== VERSION || copy.packages[''].version !== VERSION,
-      'a stale field must be distinguishable — (c) asserts both, separately'
-    );
+test('(d) CONTROL for (c): the pin is what catches a stale lock — proved by running it on one', () => {
+  // Angela R1. The control writes the mutation to a real tree and runs assertLockMatches against
+  // it, per field, and REQUIRES a throw. That is the only version of this test that can fail when
+  // the pin stops working: delete either assertion inside assertLockMatches and one case below goes
+  // red, because mutating that field stops being detected.
+  const FIELDS = [
+    { label: 'root "version"', mutate: (l) => { l.version = '0.0.0'; }, names: /"version" is 0\.0\.0/ },
+    { label: 'packages[""]."version"', mutate: (l) => { l.packages[''].version = '0.0.0'; }, names: /packages\[""\]/ }
+  ];
+  for (const f of FIELDS) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't863-lock-'));
+    try {
+      const lock = readJson(path.join(ROOT, 'package-lock.json'));
+      f.mutate(lock);
+      fs.writeFileSync(path.join(tmp, 'package-lock.json'), JSON.stringify(lock, null, 2), 'utf8');
+      assert.throws(
+        () => assertLockMatches(tmp, VERSION),
+        (e) => e instanceof assert.AssertionError && f.names.test(e.message),
+        `a stale ${f.label} was NOT caught by the pin — (c) passing therefore proves nothing about that field`
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   }
 });
 
