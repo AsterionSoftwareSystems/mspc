@@ -1,5 +1,5 @@
-- **No secret crosses over to the interface.**
-- **Handed files are checked by content, not name.**
-- **The terminal theme says when it was not saved.**
-- **AI Engines fields never show an unsaved value.**
-- **A delegated card carries only its own work.**
+- **Second-account agents stop starting blank.**
+- **The org key is write-once, and removable.**
+- **Settings says truthfully whether a save worked.**
+- **An AI Engines field shows what was saved.**
+- **A malformed integration cannot crash the app.**

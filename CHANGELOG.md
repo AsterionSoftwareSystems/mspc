@@ -6,6 +6,131 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.656] — 2026-09-26
+
+**Español.** Todo lo que llegó desde la 0.4.655 (`fb5ad8e`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Los agentes de una segunda cuenta de Claude dejan de arrancar en blanco.** Si a un agente le
+  asignaste una cuenta que no es la predeterminada, **cada arranque de la app le abría una sesión
+  nueva y dejaba atrás su conversación anterior** — desde el 17 de septiembre, en la 0.4.651, .652,
+  .653, .654 y .655. La app guardaba el historial en la carpeta de *esa* cuenta y lo buscaba en la de
+  la predeterminada, así que no encontraba nada y empezaba de cero. **Desde esta versión busca donde
+  corresponde**, y si no encuentra el historial **lo dice en voz alta** en vez de arrancar en silencio
+  como si no hubiera ninguno. Lo mismo vale para el campo de carpeta que se auto-completa en *Agregar
+  agente*: si pegás un identificador de sesión de otra cuenta, ahora la busca en todas.
+  **Las conversaciones anteriores no se reanudan solas, pero no están perdidas — y conviene rescatarlas
+  pronto.** La app recuerda **una sola** sesión por agente, y cada arranque en blanco sobreescribió ese
+  dato, así que ya no queda registro de cuál era el hilo viejo de cada uno. Los archivos siguen
+  intactos en la carpeta de esa cuenta, y **ésta es la primera versión en la que reanudarlos a mano
+  funciona de verdad**: pegás el identificador de la sesión vieja en *resume session* y el agente
+  arranca ahí. Antes ni eso servía — un identificador escrito a mano también terminaba en una sesión
+  nueva. **Hacelo cuanto antes:** esos archivos los administra la herramienta de Claude y no esta app,
+  y no viven para siempre. **Por qué tardó cinco versiones en aparecer:** nada fallaba. "El historial no
+  está acá" y "este agente todavía no tiene historial" eran la misma respuesta, así que la pérdida no
+  tenía forma de notarse.
+- **La clave de organización ya no vuelve a la pantalla, y ahora se puede quitar.** El campo de la
+  clave dejó de mostrarla: se escribe una vez, se guarda, y la pantalla solamente te dice **que hay
+  una puesta** sin poder leerla — así que al recargar ves el campo vacío con una leyenda que explica
+  por qué, en vez de un campo vacío que parece decir que no tenés ninguna. Como emptiar el campo ya
+  no la borra, **hay un botón "Quitar clave"** que sí lo hace, y aparece únicamente cuando hay una
+  clave para quitar. Borrarla es un acto explícito, no un descuido: dejar el campo con espacios ya no
+  cuenta como pedir que se borre.
+- **Un guardado que falló deja de parecerse a uno que funcionó.** En Configuración, cuando el
+  guardado se rechazaba, el mensaje de error salía **del mismo color que el de éxito** y además hacía
+  desaparecer el aviso de "cambios sin guardar": las dos señales decían que todo estaba bien mientras
+  nada se había escrito y todas tus ediciones seguían ahí sin guardar. Ahora el fallo se ve como un
+  fallo, se anuncia para quien usa lector de pantalla, y el aviso de cambios pendientes se queda
+  donde tiene que estar. Además, **el mensaje de éxito ya no se lleva por delante al de error**: el
+  de éxito se desvanece solo, y si mientras se desvanecía un segundo guardado falla, el aviso del
+  fallo se queda — antes lo borraba el reloj del guardado anterior.
+- **Un guardado que sí funcionó ya no puede reportarse como fallido.** Después de escribir la
+  configuración en disco, la app hace todavía algunas cosas (registro de uso, arranque del piso de
+  agentes). Si alguna de ellas fallaba, el error salía como si hubiera fallado **el guardado**, que ya
+  se había hecho bien. Ahora, una vez que los bytes están en disco, eso se te confirma siempre; lo que
+  falle después se anota en el registro sin mentirte sobre lo que quedó guardado.
+- **Un campo de Motores de IA ya no se queda mostrando algo distinto de lo guardado.** La URL local y
+  el modelo por defecto se guardan sin los espacios de los extremos. Si escribías `  x  ` y salías
+  del campo, se guardaba `x` y **la pantalla seguía mostrando `  x  ` para siempre, sin avisar**.
+  Ahora el campo se acomoda a lo que realmente quedó guardado.
+
+- **Una integración guardada con una forma inválida ya no puede voltear la app.** Si en la
+  configuración quedó una integración mal formada — editando el archivo a mano, o por un arrastre de
+  una versión vieja — leerla, agregar otra o quitar una podía tirar la aplicación. La 0.4.655 ya había
+  tapado los dos lugares donde eso *se había visto*; ahora el filtro está en **la única puerta por la
+  que pasan los cinco lectores**, así que no queda un sexto lugar por descubrir. No es un problema de
+  arranque: hace falta un archivo editado a mano y además una acción tuya.
+
+- **Herramientas internas, sin efecto visible para vos:** un comentario en el traspaso de trabajo
+  entre máquinas afirmaba lo contrario de lo que pasa (y la misma frase equivocada estaba en dos
+  lugares, cada uno leyéndose como confirmación del otro) — lo que un rechazo retiene es la
+  *referencia*, no los objetos, y eso ahora lo fija una prueba en vez de una frase; y una protección
+  contra que la rama se mueva en medio de un empaquetado, que se podía borrar sin que nada se pusiera
+  rojo, quedó con su propia prueba. Y tres redes de pruebas que se habían quedado cortas se
+  endurecieron: la que audita qué partes de la configuración se limpian antes de llegar a la pantalla,
+  la que cubre los identificadores que no se aceptan en una ruta, y la que verifica que un detector
+  realmente detecta lo que dice.
+
+**English.** Everything that landed since 0.4.655 (`fb5ad8e`). How to update another install:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Agents on a second Claude account stop starting blank.** If you assigned an agent a non-default
+  account, **every app start opened a fresh session and left its previous conversation behind** —
+  since September 17th, through 0.4.651, .652, .653, .654 and .655. The app wrote the history into
+  *that* account's folder and looked for it in the default one, found nothing, and began from
+  scratch. **From this version it looks in the right place**, and when it cannot find the history it
+  **says so out loud** instead of starting over in silence. The same goes for the folder field that
+  auto-fills in *Add agent*: paste a session id belonging to another account and it now searches
+  across all of them.
+  **Earlier conversations do not resume on their own, but they are not lost — and they are worth
+  rescuing soon.** The app remembers **one** session per agent, and every blank start overwrote that
+  record, so there is no longer a note of which old thread belonged to which agent. The files are still
+  intact in that account's folder, and **this is the first version in which resuming them by hand
+  actually works**: paste the old session id into *resume session* and the agent starts there. Before,
+  not even that worked — an id typed by hand also ended up in a fresh session. **Do it sooner rather
+  than later:** those files are managed by the Claude tool and not by this app, and they do not live
+  forever. **Why it took five releases to surface:** nothing errored. "The history is not here" and
+  "this agent has no history yet" were the same answer, so the loss had no shape.
+- **The organisation key no longer comes back to the screen, and can now be removed.** The key field
+  stopped showing it: you type it once, it is saved, and the screen only tells you **that one is set**
+  without being able to read it — so after a reload you see an empty field with a line explaining why,
+  rather than an empty field that looks like you have none. Since emptying the field no longer deletes
+  it, **there is a "Remove key" button** that does, and it appears only when there is a key to remove.
+  Deleting is an explicit act, not a slip: leaving the field full of spaces no longer counts as asking
+  for it to be erased.
+- **A failed save stops looking like one that worked.** In Settings, when a save was refused, the
+  error came out **in the same colour as success** and also hid the "unsaved changes" hint: both
+  signals said everything was fine while nothing had been written and every edit was still staged.
+  A failure now looks like a failure, is announced to screen readers, and the pending-changes hint
+  stays where it belongs. On top of that, **the success message no longer runs over the error one**:
+  success fades on its own, and if a second save fails while it is fading, the failure notice stays —
+  it used to be erased by the previous save's timer.
+- **A save that did work can no longer be reported as failed.** After writing the configuration to
+  disk the app still does a few things (usage logging, starting the agent floor). If one of those
+  failed, the error surfaced as though **the save** had failed, when it had already succeeded. Once
+  the bytes are on disk that is now always confirmed to you; whatever fails afterwards is logged
+  without lying to you about what was saved.
+- **An AI Engines field no longer keeps showing something other than what was saved.** The local URL
+  and the default model are stored without surrounding spaces. Typing `  x  ` and leaving the field
+  stored `x` while **the screen kept showing `  x  ` for good, with no warning**. The field now
+  settles on what was actually saved.
+
+- **A stored integration with an invalid shape can no longer take the app down.** If a malformed
+  integration ended up in your configuration — from hand-editing the file, or carried over from an
+  older version — reading it, adding another or removing one could crash the app. 0.4.655 already
+  covered the two places where that had *been seen*; the filter now sits at **the single door all five
+  readers come through**, so there is no sixth place left to discover. This is not a start-up problem:
+  it takes a hand-edited file and an action of yours as well.
+
+- **Internal tooling, with no effect you can see:** a comment in the machine-to-machine handoff
+  asserted the opposite of what happens (and the same wrong sentence sat in two places, each reading
+  as corroboration of the other) — what a refusal withholds is the *ref*, not the objects, and that is
+  now pinned by a test rather than by a sentence; and a guard against the branch moving mid-bundle,
+  which could be deleted without anything turning red, got a test of its own. Three test nets that had
+  fallen short were also tightened: the one auditing which parts of the configuration are scrubbed
+  before reaching the screen, the one covering identifiers a path must refuse, and the one checking
+  that a detector really detects what it claims.
+
 - **Los agentes que corren en una segunda cuenta de Claude vuelven a retomar su sesión.** Si a un
   agente le asignaste una cuenta distinta de la predeterminada, la app guardaba bien su historial
   pero lo buscaba en la carpeta de la cuenta *predeterminada*, no en la suya. No lo encontraba nunca,
