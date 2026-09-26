@@ -22,7 +22,7 @@ import { unavailableText, type Unavailability } from './availability';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, readSync, closeSync,
   readdirSync, readlinkSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
-  symlinkSync, unlinkSync, copyFileSync, cpSync, chmodSync
+  symlinkSync, unlinkSync, copyFileSync, cpSync, chmodSync, type Dirent
 } from 'node:fs';
 // t-588 (Kelly's BLOCK on the Inbox EVERYONE feed): async, off the main thread's
 // event loop — see routedMessagesFeed()'s own doc comment for why voiceMessages()
@@ -2789,12 +2789,38 @@ export class HiveManager {
     const root = this.root();
     if (!root) return 0;
     const agentsDir = join(root, 'agents');
-    if (!existsSync(agentsDir)) return 0;
+    // t-784: ONE listing of agents/ per tick, shared with scanInboxes and sweepStrays, which
+    // used to read the same directory again each. The old `existsSync(agentsDir)` guard is
+    // folded into this read: a missing directory is the only case it answered, and the reason
+    // anything else is rethrown is that it was rethrown before — an unreadable agents/ must
+    // still reach startRouter's catch rather than look like an empty floor.
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(agentsDir, { withFileTypes: true });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return 0;
+      throw e;
+    }
+    // t-784: read once per tick instead of once in scanInboxes and once in sweepStrays. Both
+    // used to call registry() on the same tick, so this is the same file, read half as often.
+    const reg = this.registry();
     let routed = 0;
-    for (const id of readdirSync(agentsDir)) {
+    for (const ent of entries) {
+      const id = ent.name;
       const outbox = join(agentsDir, id, 'outbox');
-      if (!existsSync(outbox)) continue;
-      for (const f of readdirSync(outbox)) {
+      // t-784: the listing below answers "does it exist" by itself. ENOENT is the absent
+      // outbox the old existsSync skipped; ENOTDIR is a STRAY FILE sitting in agents/ (its
+      // "outbox" path resolves under a file), which the old guard also skipped and which
+      // sweepStrays handles later in this same tick. Anything else still throws, as before.
+      let outboxFiles: string[];
+      try {
+        outboxFiles = readdirSync(outbox);
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException)?.code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') continue;
+        throw e;
+      }
+      for (const f of outboxFiles) {
         if (!f.endsWith('.json')) continue;
         const full = join(outbox, f);
         let msg: HiveMessage | null = null;
@@ -2847,8 +2873,8 @@ export class HiveManager {
       }
     }
     if (routed > 0) { this.routerStats.routed += routed; this.commit(`hive: routed ${routed} message(s)`); }
-    this.scanInboxes(agentsDir); // t-673 (D2b/T-A/T2-D): staleness, cursor poison, shown-unhandled
-    this.sweepStrays(agentsDir); // t-673 (D1): messages loose in agents/, outside any outbox
+    this.scanInboxes(agentsDir, entries, reg); // t-673 (D2b/T-A/T2-D): staleness, cursor poison, shown-unhandled
+    this.sweepStrays(agentsDir, entries, reg); // t-673 (D1): messages loose in agents/, outside any outbox
     this.routerTick();           // t-673: heartbeat — log silence IS the alarm
     return routed;
   }
@@ -2875,11 +2901,13 @@ export class HiveManager {
    *  null `from`) is outside every outbox, so routeOnce never saw it — the t-634
    *  correction sat undeivered for a day. Find, log, bounce to god, quarantine
    *  (never delete). */
-  private sweepStrays(agentsDir: string): void {
+  private sweepStrays(agentsDir: string, entries: Dirent[], reg: Registry): void {
     try {
       const root = this.root()!;
-      const godId = this.registry().godId ?? 'god';
-      const strays = readdirSync(agentsDir).filter((f) => f.endsWith('.json'));
+      const godId = reg.godId ?? 'god';
+      // t-784: the tick's one listing, filtered by NAME exactly as before — deliberately not by
+      // type, so a directory called `x.json` is still swept, which is what the old code did.
+      const strays = entries.map((e) => e.name).filter((f) => f.endsWith('.json'));
       if (!strays.length) return;
       mkdirSync(join(agentsDir, '.stray'), { recursive: true });
       for (const f of strays) {
@@ -2914,13 +2942,20 @@ export class HiveManager {
    *  router tick that already runs every 1.5s. Emits a log line per finding; every
    *  finding is re-derivable by hand (ls + cat against cursor.json), so the scans
    *  are self-auditing — a finding they miss is visible to anyone who looks. */
-  private scanInboxes(agentsDir: string): void {
+  private scanInboxes(agentsDir: string, entries: Dirent[], reg: Registry): void {
     try {
-      const reg = this.registry();
       const now = Date.now();
-      for (const id of readdirSync(agentsDir)) {
+      for (const ent of entries) {
+        const id = ent.name;
         const dir = join(agentsDir, id);
-        if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
+        // t-784: the listing already knows the type, so the per-agent statSync is gone — but a
+        // Dirent answers about the LINK and statSync answered about its TARGET. An agent dir
+        // that is a symlink to a directory was accepted before and must still be, so the stat
+        // survives for symlinks only: the common case pays nothing, the rare case is unchanged.
+        if (!ent.isDirectory()) {
+          if (!ent.isSymbolicLink()) continue;
+          if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
+        }
         const meta = reg.agents[id];
         if (meta?.archived) continue; // archived inboxes are dead by definition; T-B guards the send side
         // T-A: a poisoned cursor (non-timestamp lastProcessed) silently blinds the
@@ -2932,14 +2967,14 @@ export class HiveManager {
         let cursorLp: string | null = null;
         try {
           const cursorPath = join(dir, 'cursor.json');
-          if (existsSync(cursorPath)) {
-            const cursor = this.readJson<{ lastProcessed: string | null }>(cursorPath, { lastProcessed: null });
-            cursorLp = cursor.lastProcessed;
-            if (cursorLp !== null && !/^\d{4}-\d{2}-\d{2}T/.test(cursorLp)) {
-              this.appendLog({ kind: 'cursor-poisoned', agentId: id, lastProcessed: cursorLp });
-              this.atomicWriteJson(cursorPath, { lastProcessed: null });
-              cursorLp = null; // the post-reset value is what this tick's compare must use
-            }
+          // t-784: the existsSync that used to guard this read is gone. readJson answers a
+          // missing OR unparseable file with the fallback, and `lastProcessed: null` takes the
+          // same branch the absent file took — so an agent with no cursor still writes nothing.
+          cursorLp = this.readJson<{ lastProcessed: string | null }>(cursorPath, { lastProcessed: null }).lastProcessed;
+          if (cursorLp !== null && !/^\d{4}-\d{2}-\d{2}T/.test(cursorLp)) {
+            this.appendLog({ kind: 'cursor-poisoned', agentId: id, lastProcessed: cursorLp });
+            this.atomicWriteJson(cursorPath, { lastProcessed: null });
+            cursorLp = null; // the post-reset value is what this tick's compare must use
           }
         } catch { /* next tick */ }
         // D2b: age of the oldest unprocessed inbox file. A count (fleet.json's
