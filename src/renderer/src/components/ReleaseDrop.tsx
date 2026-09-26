@@ -143,8 +143,8 @@ export function ReleaseDrop({ version, html, onDismiss }: ReleaseDropProps) {
         }}>
           <span aria-hidden style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
             <i style={{ width: 10, height: 10, background: YELLOW, display: 'block' }} />
-            <i style={{ width: 10, height: 10, background: '#72C2DF', display: 'block' }} />
-            <i style={{ width: 10, height: 10, background: '#B23A4E', display: 'block' }} />
+            <i style={{ width: 10, height: 10, background: SKY, display: 'block' }} />
+            <i style={{ width: 10, height: 10, background: MAROON, display: 'block' }} />
           </span>
           <span style={{
             flex: 1, minWidth: 0, fontSize: 12, fontWeight: 700, letterSpacing: '.08em',
