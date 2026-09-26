@@ -57,8 +57,8 @@ test('Pro re-expands from the rail\'s OWN chevron on the collapsed edge (t-541, 
   const ccSrc = read('src/renderer/src/components/CommandCenterPanel.tsx');
   const ftSrc = read(FS_TERM);
   assert.doesNotMatch(ccSrc, /onToggleRoster|rosterCollapsed/, 'CommandCenterPanel carries no roster toggle any more');
-  const headerFnStart = ftSrc.indexOf('function Header({ agent, onEdit }');
-  assert.ok(headerFnStart >= 0, 'Header() takes only agent + onEdit again');
+  const headerFnStart = ftSrc.indexOf('function Header({ agent, onEdit, onToggleFullscreen }');
+  assert.ok(headerFnStart >= 0, 'Header() takes agent + onEdit (+ t-876\'s onToggleFullscreen), never a roster toggle');
   assert.doesNotMatch(ftSrc.slice(headerFnStart), /onToggleRoster/);
   const edgeIdx = ftSrc.indexOf("{rosterCollapsed && skin === 'professional' && (");
   assert.ok(edgeIdx >= 0, 'the collapsed edge must exist under Pro');

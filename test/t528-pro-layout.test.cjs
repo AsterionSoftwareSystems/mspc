@@ -123,8 +123,8 @@ test('t528 D, superseded by t-541 (Nicolás\'s markup #2, R1): CommandCenterPane
   assert.doesNotMatch(ccSrc, /rosterCollapsed|onToggleRoster/);
 });
 
-test('t-541: the non-god Header() has no ⧉ in Pro either; it takes agent + onEdit only', () => {
-  const fnIdx = fsSrc.indexOf('function Header({ agent, onEdit }');
+test('t-541: the non-god Header() has no ⧉ in Pro either (t-876 adds onToggleFullscreen for its own zoom control, not a roster toggle)', () => {
+  const fnIdx = fsSrc.indexOf('function Header({ agent, onEdit, onToggleFullscreen }');
   assert.ok(fnIdx !== -1);
   assert.doesNotMatch(fsSrc.slice(fnIdx), /onToggleRoster/);
 });
@@ -161,5 +161,5 @@ test('t-541 NEGATIVE CONTROL: removing the collapsed edge would strand roster-ex
   // roster, and neither header carries ⧉ any more.
   assert.doesNotMatch(without, /\{rosterCollapsed && skin === 'professional' && \(/);
   assert.doesNotMatch(ccSrc, /onToggleRoster/);
-  assert.doesNotMatch(without.slice(without.indexOf('function Header({ agent, onEdit }')), /onToggleRoster|toggleRoster/);
+  assert.doesNotMatch(without.slice(without.indexOf('function Header({ agent, onEdit, onToggleFullscreen }')), /onToggleRoster|toggleRoster/);
 });

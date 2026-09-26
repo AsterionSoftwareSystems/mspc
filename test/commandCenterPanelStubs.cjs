@@ -74,10 +74,10 @@ const PANEL_STUBS = {
   // ── terminal plumbing ──────────────────────────────────────────────────────────────────────
   './terminalPool': { acquireTerminal: noop, disposeTerminal: noop, resetTerminal: noop },
   './terminalRecovery': { terminalInstanceKey: (id) => String(id) },
-  './terminalFontSize': {
-    DEFAULT_TERMINAL_FONT_SIZE: 12, MAX_TERMINAL_FONT_SIZE: 40, MIN_TERMINAL_FONT_SIZE: 8,
-    getTerminalFontSize: () => 12, setTerminalFontSize: noop, useTerminalFontSize: () => 12
-  },
+  // t-876/W1: the zoom control (and the terminalFontSize store it used to read directly) moved to
+  // its own shared component, TerminalZoomControl — see FullscreenTerminal's Header, which now
+  // mounts the same one.
+  './TerminalZoomControl': { TerminalZoomControl: none },
   '@/hooks/usePtyParser': { usePtyParser: () => noop },
   '@/hooks/useTerminalTails': { useTerminalTails: () => ({}) },
 

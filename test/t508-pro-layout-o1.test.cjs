@@ -70,6 +70,7 @@ const STUBS = {
   '@shared/claudeProfiles': { agentAccountLabel: () => null },
   '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character },
   './terminalFontSize': { useTerminalFontSize: () => 13 },
+  './TerminalZoomControl': { TerminalZoomControl: () => null },
   '@/hooks/whenVisible': { whenVisible: (f) => f }, // t-516 C2
   './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
     clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },

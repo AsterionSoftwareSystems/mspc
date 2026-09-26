@@ -61,17 +61,10 @@ import { isComposingKey } from '@shared/imeGuard';
 import { useRtl } from '@/i18n/useDirection';
 import { useAppSkin } from '@/design/skin';
 import { osVariant } from '@/i18n/platformCopy';
-// t-644: the terminal’s zoom now lives on this page’s header row, so the panel reads and writes the
-// same font size the terminal itself does (one source of truth: composer, terminal and this control
-// all scale together). Plain .ts module, no xterm pulled in.
-import {
-  DEFAULT_TERMINAL_FONT_SIZE,
-  MAX_TERMINAL_FONT_SIZE,
-  MIN_TERMINAL_FONT_SIZE,
-  getTerminalFontSize,
-  setTerminalFontSize,
-  useTerminalFontSize
-} from './terminalFontSize';
+// t-876/W1: the control itself (and the terminalFontSize store it reads/writes) moved to
+// TerminalZoomControl so the worker fullscreen Header can mount the identical zoom without
+// duplicating it — one source of truth: composer, terminal and every zoom control scale together.
+import { TerminalZoomControl } from './TerminalZoomControl';
 
 /** Michael's control surface. Shown instead of the plain terminal/files panel
  *  when the god agent is selected: terminal + queue, the floor roster (with
@@ -292,48 +285,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: {
   // PtyTerminalView below, so the foot toolbar is gone and exactly one zoom exists on the screen. The
   // toolbar's exit-fullscreen button came with it (he asked for both): it sits after the + here, in
   // fullscreen only, because a docked page has nothing to exit.
-  const ccFontSize = useTerminalFontSize();
-  const ccZoomStep = (delta: number): void => { setTerminalFontSize(getTerminalFontSize() + delta); };
-  const ccZoomBtnStyle: React.CSSProperties = {
-    width: 18, height: 18, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px', border: 'none',
-    background: 'transparent', color: 'var(--cth-ink-900)', cursor: 'pointer'
-  };
-  const ccZoom = skin === 'professional' ? (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-      <button
-        onClick={() => ccZoomStep(-1)}
-        disabled={ccFontSize <= MIN_TERMINAL_FONT_SIZE}
-        title={t('terminal.zoomOut')}
-        className="cth-hoverable"
-        style={ccZoomBtnStyle}
-      >−</button>
-      <button
-        onClick={() => setTerminalFontSize(DEFAULT_TERMINAL_FONT_SIZE)}
-        title={t('terminal.zoomReset')}
-        className="cth-hoverable"
-        style={{ ...ccZoomBtnStyle, width: 'auto', padding: '0 4px', minWidth: 28 }}
-      >{ccFontSize}px</button>
-      <button
-        onClick={() => ccZoomStep(1)}
-        disabled={ccFontSize >= MAX_TERMINAL_FONT_SIZE}
-        title={t('terminal.zoomIn')}
-        className="cth-hoverable"
-        style={ccZoomBtnStyle}
-      >+</button>
-      {fullscreen && (
-        <button
-          onClick={() => setFullscreen(null)}
-          title={t('fullscreenTerminal.exitFullscreen')}
-          aria-label={t('fullscreenTerminal.exitFullscreen')}
-          className="cth-hoverable"
-          style={{ ...ccZoomBtnStyle, width: 22, height: 22, marginLeft: 4 }}
-        >
-          <Icon name="minimize" />
-        </button>
-      )}
-    </div>
-  ) : null;
+  // t-876/W1: the control itself now lives in TerminalZoomControl, shared with the worker
+  // fullscreen Header — same gating as before (Pro only; the exit button only in fullscreen).
+  const ccZoom = skin === 'professional'
+    ? <TerminalZoomControl onExitFullscreen={fullscreen ? () => setFullscreen(null) : undefined} />
+    : null;
 
   const ccNav = skin === 'professional' ? (
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>

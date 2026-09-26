@@ -151,7 +151,8 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-559 S5 (Prompt opens the agent with its composer focused): re-pinned. The reconstructions of
 // cc284e0's file and of this one differ by exactly two hunks: FloorTab's setFullscreen selector replaced
 // by openAgentFromAgentsPage (+ a comment), and the card's Prompt onClick calling it (checked with a line diff).
-const T772 = require('./t772-source-edits.cjs'); // t-772 (NEWEST, undone first): its edits live INSIDE the TeamsPage blob t709b recorded
+const T876 = require('./t876-source-edits.cjs'); // t-876/W1 (NEWEST, undone first): the terminal zoom moved out to TerminalZoomControl
+const T772 = require('./t772-source-edits.cjs'); // t-772: its edits live INSIDE the TeamsPage blob t709b recorded
 const T709B = require('./t709b-source-edits.cjs'); // t-709 S2: the Equipo page + the workers console's move into the Inbox
 const T669 = require('./t669-source-edits.cjs'); // t-669: the RoutedMessagesFeed scroll-anchor it added
 const T574 = require('./t574-source-edits.cjs'); // t-574: the CommandCenterPanel text it added
@@ -256,7 +257,8 @@ function reconstructPreT517a(source) {
   // 9 sites; this one, in a file t-590 doesn't own, waited for t-588's own next commit).
   s = replaceOnce(s, "agents.find((a) => a.isGod)?.name ?? t('common.orchestrator');", "agents.find((a) => a.isGod)?.name ?? 'the orchestrator';");
   // R12 (t-582b, newest first): tasks leaves the pageFlows set (and its comment reverts to t-582's).
-  s = T697.undo(s); // t-697 FIRST (newest): the fullscreen zoom + exit leave the header row, the toolbar returns
+  s = T876.undo(s); // t-876/W1 FIRST (newest): the header-row zoom returns to its own inline ccZoom block
+  s = T697.undo(s); // then t-697: the fullscreen zoom + exit leave the header row, the toolbar returns
   s = T644.undo(s); // then t-644: the header-row zoom goes, and the pair returns to its t-641 shape
   s = T641.undo(s); // then t-641: the Inbox/Terminal pair leaves the header row
   s = T582B.undo(s);

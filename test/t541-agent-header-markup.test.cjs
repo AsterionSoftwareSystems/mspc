@@ -38,7 +38,8 @@ if (typeof globalThis.window === 'undefined') {
 // ── the fixture: a god plus two workers in one repository, a worker focused ──
 
 const GOD = { id: 'god', name: 'Michael', isGod: true, character: 'michael', accent: 'coral', cwd: '/w/hive', status: 'idle', ptyId: 'p0' };
-const W1 = { id: 'w1', name: 'Stanley', isGod: false, character: 'stanley', accent: 'sky', cwd: '/w/docs', status: 'idle', ptyId: 'p1', model: 'claude-fable-5' };
+const LONG_QUOTE = 'A note so long it would wrap onto a second line and grow the header if nothing stopped it';
+const W1 = { id: 'w1', name: 'Stanley', isGod: false, character: 'stanley', accent: 'sky', cwd: '/w/docs', status: 'idle', ptyId: 'p1', model: 'claude-fable-5', description: LONG_QUOTE };
 const W2 = { id: 'w2', name: 'Kevin', isGod: false, character: 'kevin', accent: 'mint', cwd: '/w/docs', status: 'working', ptyId: 'p2' };
 const STATE = {
   // t-805: one shared table of what CommandCenterPanel imports, so a new VALUE import in the
@@ -118,9 +119,11 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 // ── recording stubs: where each piece lands, and with which props ────────────
 STUBS['./AgentControlStrip'] = { AgentControlStrip: (p) => React.createElement('div', { 'data-stub': 'strip', 'data-buttons-only': p.buttonsOnly ? 'yes' : 'no' }) };
-STUBS['./PtyTerminalView'] = { PtyTerminalView: (p) => React.createElement('div', { 'data-stub': 'pty', 'data-foot': p.toolbarAtFoot ? 'yes' : 'no' }) };
+STUBS['./PtyTerminalView'] = { PtyTerminalView: (p) => React.createElement('div', { 'data-stub': 'pty', 'data-foot': p.toolbarAtFoot ? 'yes' : 'no', 'data-hide': p.hideToolbar ? 'yes' : 'no' }) };
 STUBS['./MessageQueueComposer'] = { MessageQueueComposer: (p) => React.createElement('div', { 'data-stub': 'composer' }, p.trailing ?? null) };
 STUBS['./RealtimeMichaelToggle'] = { RealtimeMichaelToggle: () => React.createElement('span', { 'data-stub': 'talk' }) };
+// t-876/W1: records whether the worker Header actually wires the exit-fullscreen callback through.
+STUBS['./TerminalZoomControl'] = { TerminalZoomControl: (p) => React.createElement('span', { 'data-stub': 'zoom', 'data-exit': typeof p.onExitFullscreen === 'function' ? 'yes' : 'no' }) };
 STUBS['./CommandCenterPanel'] = { CommandCenterPanel: (p) => React.createElement('div', { 'data-stub': 'cc', 'data-props': Object.keys(p).sort().join(',') }), GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'grid', labelKey: 'cc.floor' }] };
 
 const FT_SRC = read('src/renderer/src/components/FullscreenTerminal.tsx');
@@ -165,6 +168,52 @@ test('G3 (Pro): the terminal is asked for its live·pty toolbar at the FOOT; Pty
   assert.ok(head > 0 && head < host && host < foot, 'head slot, then the terminal host, then the foot slot');
   // god's terminal tab (CommandCenterPanel) asks for the same under Pro
   assert.match(read('src/renderer/src/components/CommandCenterPanel.tsx'), /toolbarAtFoot=\{skin === 'professional'\}/);
+});
+
+test('t-876/W1 (Pro, a worker): the foot toolbar is hidden and the SAME zoom control moves into the Header, wired to exit fullscreen', () => {
+  const html = view({ as: 'professional' });
+  assert.match(html, /data-stub="pty"[^>]*data-hide="yes"/, 'the worker terminal must ask PtyTerminalView to hide its own toolbar under Pro');
+  assert.equal(count(html, /data-stub="zoom"/g), 1, 'exactly one zoom control on screen (the one this card moved, not a duplicate)');
+  assert.match(html, /data-stub="zoom" data-exit="yes"/, 'it must be able to exit fullscreen from here — that button used to live on the toolbar it just lost');
+  assert.ok(html.indexOf('data-stub="zoom"') < html.indexOf('data-stub="pty"'), 'the zoom sits in the header, above the terminal, matching the god page');
+});
+
+test('t-876/W1 (Office, a worker): unaffected — toolbar stays, no zoom control duplicated into the header', () => {
+  const html = view({ as: 'office' });
+  assert.match(html, /data-stub="pty"[^>]*data-hide="no"/, 'Office never hides the toolbar (its own zoom copy stays there)');
+  assert.equal(count(html, /data-stub="zoom"/g), 0, 'no zoom control in the header outside Pro — the toolbar still owns it');
+});
+
+test('t-876/W4 (a worker, any skin): the quote never wraps and always carries the full text as a title', () => {
+  const html = view({ as: 'professional' });
+  const i = html.indexOf(LONG_QUOTE);
+  assert.ok(i > 0, 'the quote text must actually render');
+  const tagStart = html.lastIndexOf('<span', i);
+  const tag = html.slice(tagStart, html.indexOf('>', tagStart) + 1);
+  assert.match(tag, /white-space:nowrap/, 'nowrap: never lets the quote wrap to a 2nd line');
+  assert.match(tag, /overflow:hidden/);
+  assert.match(tag, /text-overflow:ellipsis/);
+  assert.match(tag, new RegExp(`title="${LONG_QUOTE}"`), 'the FULL text stays reachable on hover once it visually truncates');
+});
+
+test('t-876/T1+W3+G1 (Pro only — t-508 pins Office byte-for-byte): body padding is 4px top+sides / 12px bottom for BOTH branches, worker gap is 6', () => {
+  const src = read('src/renderer/src/components/FullscreenTerminal.tsx');
+  assert.match(src, /padding:\s*skin === 'professional' \? '4px 4px 12px' : \(agent\.isGod \? '12px 4px' : 12\),\s*\n\s*gap:\s*skin === 'professional' \? \(agent\.isGod \? 10 : 6\) : 10/,
+    'under Pro, god and worker share the same padding now (T1 lowered god\'s top, G1+W3 lowered the worker\'s sides+top); Office/Chill must keep the exact pre-t-876 values (t-508\'s own invariant)');
+});
+
+test('t-876/G2+O2: a worker\'s OWN fullscreen terminal gets the smaller 4px gutter (never the docked/CC alignment t-641/t-697 pinned), and O2 anchors content to the bottom everywhere', () => {
+  const ptv = read('src/renderer/src/components/PtyTerminalView.tsx');
+  // G2: the embedded (docked/CommandCenterPanel) case is UNTOUCHED — shrinking it without also
+  // moving the composer would un-level them, which is the "recolocar el composer" this card's
+  // boundary forbids. The worker's fullscreen root gets its own opt-in flag instead.
+  assert.match(ptv, /padding:\s*embedded \? '0 8px' : 0/, 'embedded stays at 8 — t-641/t-697\'s alignment with the composer is untouched');
+  assert.match(ptv, /padding:\s*embedded \? 0 : \(compactPadding \? 4 : 8\),/, 'a non-embedded caller gets 4 only by opting in with compactPadding');
+  const ft = read('src/renderer/src/components/FullscreenTerminal.tsx');
+  assert.match(ft, /compactPadding\s*$/m, 'the worker\'s own fullscreen call is the one that opts in');
+  const hostStart = ptv.indexOf('<div ref={hostRef}');
+  const hostBlock = ptv.slice(hostStart, ptv.indexOf('}} />', hostStart));
+  assert.match(hostBlock, /justifyContent:\s*'flex-end'/, 'O2: any leftover height sits above the terminal, not below it');
 });
 
 test('R1 (Pro): no ⧉ in any header; with the rail collapsed, the rail\'s own chevron stays on its edge, for a worker AND for god', () => {

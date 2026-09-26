@@ -87,6 +87,7 @@ const STUBS = {
   '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
   '@shared/imeGuard': { isComposingKey: () => false },
   './terminalFontSize': { useTerminalFontSize: () => 13 },
+  './TerminalZoomControl': { TerminalZoomControl: () => null },
   '@/hooks/whenVisible': { whenVisible: (f) => f },
   './terminalPool': { useHasTerminalDraft: () => false, disposeTerminal() {}, reflowTerminal() {}, notifyThemeChangeAll() {},
     clearTerminalDraft: () => '', dismissTerminalPicker() {}, terminalAutomationBlockFor: () => null },
@@ -239,15 +240,21 @@ test('S2 + t-644: only AgentDetailPanel (docked worker) passes zoomInline; the g
   // its terminal to drop the toolbar that carries the other copy. Removing either half alone is the R1
   // regression — the header zoom without hideToolbar draws two, hideToolbar without it draws none.
   const CCP = read('src/renderer/src/components/CommandCenterPanel.tsx');
-  assert.match(CCP, /const ccZoom = skin === 'professional' \? \(/,
+  assert.match(CCP, /const ccZoom = skin === 'professional'/,
     't-697: the header-row zoom renders docked AND fullscreen');
   assert.match(CCP, /hideToolbar=\{skin === 'professional' && fullscreen\}/,
     "R1 (t-644), kept by t-697: the fullscreen instance MUST hide its terminal toolbar, or its zoom renders twice");
   assert.match(PTV, /hideToolbar \|\| \(embedded && pro && !fullscreen\)/,
     'R1: PtyTerminalView must honour hideToolbar, or the pin above guards a prop nothing reads');
-  // Exactly one caller asks: a WORKER in Pro fullscreen (FullscreenTerminal) and Office keep the toolbar.
-  assert.ok(!read('src/renderer/src/components/FullscreenTerminal.tsx').includes('hideToolbar'),
-    "a worker's fullscreen terminal keeps its own toolbar zoom — nothing on that screen replaces it");
+  // t-876/W1 extends the SAME pair to a worker's OWN fullscreen overlay (FullscreenTerminal.tsx), which
+  // used to be the one context R1 left alone (its 33px foot toolbar was the only zoom on that screen, so
+  // no duplicate was possible). Now that its Header also mounts a header-row zoom, it needs the SAME
+  // hideToolbar half of the pair, or IT would draw two.
+  const FT = read('src/renderer/src/components/FullscreenTerminal.tsx');
+  assert.match(FT, /hideToolbar=\{skin === 'professional'\}/,
+    "t-876/W1: the worker's own fullscreen terminal must also hide its toolbar zoom under Pro, now that its Header draws one");
+  assert.match(FT, /<TerminalZoomControl onExitFullscreen={onToggleFullscreen} \/>/,
+    "t-876/W1: … and the Header it hides the toolbar for must be the one drawing the replacement");
 });
 
 // ══ t-697 (Nicolás): the composer is not cut off, and its text still lines up with the terminal ══
@@ -268,7 +275,11 @@ const cardStyle = (html) => { const m = /<div[^>]*style="([^"]*border-radius:var
 const TERMINAL_INSET = 8;
 test('t-697: under Pro the composer text still starts level with the terminal (wrapper + card side padding == the terminal inset)', () => {
   assert.match(PTV, /padding: embedded \? '0 8px' : 0/, 'the embedded terminal host is inset 8px (the number this pin is measured against)');
-  assert.match(PTV, /padding: embedded \? 0 : 8,/, 'the fullscreen terminal root is inset 8px too');
+  // t-876/G2: the fullscreen root's inset is now conditional (a worker's OWN fullscreen call
+  // asks for a tighter 4 via a separate `compactPadding` prop — see PtyTerminalView's own doc
+  // comment); CommandCenterPanel's call (what `composer('professional')` below renders) never
+  // passes that prop, so it still gets the plain 8 this test measures against.
+  assert.match(PTV, /padding: embedded \? 0 : \(compactPadding \? 4 : 8\),/, 'the fullscreen terminal root defaults to inset 8px too');
   const html = composer('professional');
   const card = cardStyle(html);
   assert.ok(card, 'the Pro composer renders its card');

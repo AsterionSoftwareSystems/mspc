@@ -26,9 +26,11 @@ import {
   classifyPathToken, isPathToken, pathTokenMatcher, stripPathToken, type PathAction
 } from '@shared/terminalPaths';
 import {
+  cancelPtyRedraw,
   createTerminalRecoveryState,
   normalizePtyChunk,
   requestInitialPtyRedraw,
+  schedulePtyRedraw,
   scheduleWebglRecovery,
   type TerminalRecoveryState
 } from './terminalRecovery';
@@ -957,6 +959,10 @@ export function reflowTerminal(ptyId: string): void {
     // the TUI and pushes a frame into scrollback).
     if (entry.term.cols !== before.cols || entry.term.rows !== before.rows) {
       window.cth.resizePty(ptyId, entry.term.cols, entry.term.rows);
+      // t-876/O1: same deferred nudge tryFit's own grid-changed branch uses —
+      // reflowTerminal is the wake/focus/webgl-loss path, which changes the grid
+      // just as often (a laptop reopened mid-resize is exactly a "busy TUI").
+      schedulePtyRedraw(entry.recovery, () => window.cth.redrawPty(ptyId));
     }
     entry.term.refresh(0, Math.max(0, entry.term.rows - 1));
   } catch { /* host may not be sized yet */ }
@@ -1009,6 +1015,7 @@ export function resetTerminal(
 export function disposeTerminal(ptyId: string): void {
   const entry = pool.get(ptyId);
   if (!entry) return;
+  cancelPtyRedraw(entry.recovery); // t-876/O1: no pending poke should outlive the pty it targets
   entry.unsub.forEach((u) => { try { u(); } catch { /* noop */ } });
   // Release the GPU context the webgl addon leaves behind; dispose() alone leaks
   // it (see webglContextOf). Captured before dispose in case it detaches the canvas.
