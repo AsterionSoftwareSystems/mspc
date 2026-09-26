@@ -143,15 +143,30 @@ function tab(live, stopImpl) {
     '@/hooks/whenVisible': { whenVisible: (f) => f },
     './PixelButton': { PixelButton: Pixel }
   };
+  ticks.length = 0;
   const m = mount('src/renderer/src/components/WorkersTab.tsx', 'WorkersTab', stubs);
   return { m, Pixel, calls };
 }
 
-// The component polls; the interval must not outlive the test.
+/**
+ * The component polls every POLL_MS. Real timers would make the tests racy, so the interval is
+ * captured instead of scheduled and `tick()` fires it by hand — the poll is part of the behaviour
+ * here (it is what re-reads main's listing), so it has to be drivable, not merely suppressed.
+ */
+const ticks = [];
 const realInterval = global.setInterval;
 const realClear = global.clearInterval;
-test.before(() => { global.setInterval = () => 0; global.clearInterval = () => {}; });
+test.before(() => {
+  global.setInterval = (fn) => { ticks.push(fn); return 0; };
+  global.clearInterval = () => {};
+});
 test.after(() => { global.setInterval = realInterval; global.clearInterval = realClear; });
+
+async function tick(m) {
+  for (const fn of ticks) fn();
+  await flush(); await flush();
+  return m.render();
+}
 
 /* ───────────── 1–2 · the two shapes of failure, both asserted exactly ───────────── */
 
@@ -264,9 +279,32 @@ test('t-785 (7) `{ ok: false }` with no error text still tells the operator it f
   assert.match(text(m.render()), /workersTab\.stopFailed/, 'silence from main is still a failure to show');
 });
 
-/* ───────────── 8 · the two strings this card adds ───────────── */
+/* ───────────── 8 · worker ids REPEAT, so an error must not outlive its worker ───────────── */
 
-test('t-785 (8) the failure strings exist, and the reason main sent reaches the sentence', () => {
+test('t-785 (8) a new worker with a REUSED id does not inherit the old one\'s failure', async () => {
+  // `workerId` is `worker-<request id>` and main only refuses a duplicate that is live right now,
+  // so the same id comes back on a later request. An error map keyed by that id must be pruned to
+  // what the listing still carries, or the new worker's row opens already accusing itself.
+  let live = [worker('w1')];
+  const { m, Pixel } = tab(() => live, () => ({ ok: false, error: 'first life failed' }));
+  m.render(); await flush();
+  click(buttons(m.render(), Pixel)[0]);
+  await flush(); await flush();
+  assert.match(text(m.render()), /first life failed/, 'precondition: the failure is on screen');
+
+  live = [];                       // the worker finishes on its own and leaves the listing
+  await tick(m);                   // …and the next poll is what notices
+  live = [worker('w1')];           // a later request reuses the id
+  await tick(m);
+
+  assert.doesNotMatch(text(m.render()), /first life failed/,
+    "a fresh worker must not open showing the previous life's error");
+  assert.equal(buttons(m.render(), Pixel)[0].props.disabled, false);
+});
+
+/* ───────────── 9 · the two strings this card adds ───────────── */
+
+test('t-785 (9) the failure strings exist, and the reason main sent reaches the sentence', () => {
   // SCOPED TO en.json ON PURPOSE. Propagation to the other locales is `locale-parity`'s job — it
   // asserts every locale carries EXACTLY en's key tree, so a key present here is present there or
   // that guard is red. Enumerating the locale directory HERE would make this a repo-wide guard

@@ -75,7 +75,20 @@ export function WorkersTab() {
   const [stopError, setStopError] = useState<Record<string, string>>({});
 
   const refresh = useCallback(() => {
-    window.cth.listWorkers().then(setData).catch(() => { /* main not ready */ });
+    window.cth.listWorkers().then((next) => {
+      setData(next);
+      // t-785: a stop error belongs to the worker that is STILL THERE. `workerId` is
+      // `worker-<request id>`, and the spawn guard only refuses a duplicate that is live RIGHT
+      // NOW — so the same id comes back on a later request, and a leftover error would greet a
+      // brand-new worker with the previous one's failure. Dropping ids the listing no longer
+      // carries also keeps the map from growing for the length of the session.
+      const listed = new Set(next.live.map((w) => w.workerId));
+      const prune = (m: Record<string, string>) => {
+        const keep = Object.keys(m).filter((id) => listed.has(id));
+        return keep.length === Object.keys(m).length ? m : Object.fromEntries(keep.map((id) => [id, m[id]]));
+      };
+      setStopError(prune);
+    }).catch(() => { /* main not ready */ });
   }, []);
 
   useEffect(() => {
