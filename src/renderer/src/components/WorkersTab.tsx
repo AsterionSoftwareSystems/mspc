@@ -70,6 +70,9 @@ export function WorkersTab() {
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? t('common.orchestrator');
   const [data, setData] = useState<WorkersData | null>(null);
   const [stopping, setStopping] = useState<Record<string, boolean>>({});
+  /** t-785: why a stop did NOT happen, per worker. Empty is the only "it worked" — the flag above
+   *  is optimistic and short-lived, and the authoritative state is `releasing` from the listing. */
+  const [stopError, setStopError] = useState<Record<string, string>>({});
 
   const refresh = useCallback(() => {
     window.cth.listWorkers().then(setData).catch(() => { /* main not ready */ });
@@ -81,12 +84,36 @@ export function WorkersTab() {
     return () => clearInterval(timer);
   }, [refresh]);
 
+  /**
+   * t-785 — STOPPING IS VERIFIED, NOT ASSERTED.
+   *
+   * The old version set `stopping[workerId]` and never cleared it. On the happy path that is
+   * invisible (the worker dies and the row leaves the next listing); on any failure the button
+   * stayed disabled and mislabelled "stopping…" until the tab was remounted, with the error
+   * swallowed by a catch that claimed the row vanishing would surface it.
+   *
+   * AND THE FAILURE THAT MATTERS DOES NOT REJECT: `workers:stop` RESOLVES `{ ok: false, error }`
+   * for every declared refusal — unknown id, no such live worker, a kill that threw — so the
+   * result has to be READ. Only a handler that throws reaches `catch`. Both shapes end the same
+   * way: the flag is cleared, the reason is shown, and the button is clickable again.
+   */
   const stop = useCallback((workerId: string) => {
     setStopping((s) => ({ ...s, [workerId]: true }));
+    setStopError((e) => { if (!(workerId in e)) return e; const rest = { ...e }; delete rest[workerId]; return rest; });
+    const failed = (detail: string) => setStopError((e) => ({ ...e, [workerId]: detail }));
     window.cth.stopWorker(workerId)
-      .catch(() => { /* surfaced by the row vanishing or not */ })
-      .finally(() => { refresh(); });
-  }, [refresh]);
+      .then((r) => {
+        if (r?.ok) return;
+        failed(r?.error ? t('workersTab.stopFailed', { error: r.error }) : t('workersTab.stopFailedUnknown'));
+      })
+      .catch((err: unknown) => failed(t('workersTab.stopFailed', {
+        error: err instanceof Error ? err.message : String(err)
+      })))
+      .finally(() => {
+        setStopping((s) => { const rest = { ...s }; delete rest[workerId]; return rest; });
+        refresh();
+      });
+  }, [refresh, t]);
 
   const live = data?.live ?? [];
   const preserved = data?.preserved ?? [];
@@ -134,6 +161,11 @@ export function WorkersTab() {
                     {w.releasing || stopping[w.workerId] ? t('workersTab.stoppingEllipsis') : t('workersTab.stop')}
                   </PixelButton>
                 </div>
+                {stopError[w.workerId] && (
+                  <div role="alert" style={{
+                    fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-danger, #6E1423)'
+                  }}>{stopError[w.workerId]}</div>
+                )}
                 <div style={metaRow}>
                   <span title={t('workersTab.workerIdTitle')}>{w.workerId}</span>
                   <span title={t('workersTab.baseBranchTitle')}>{t('workersTab.base', { branch: w.baseBranch })}</span>

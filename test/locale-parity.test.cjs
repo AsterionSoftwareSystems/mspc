@@ -418,7 +418,14 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // sentence, not the raw exception text wearing the success sentence's clothes. The cause is
   // interpolated at the END: an error string dropped mid-sentence is the t-437 hazard. +1, summed
   // onto whatever main carries; every provenance above kept intact.
-  assert.equal(EN_KEYS.length, 2751, 'the key count is pinned so a silent gain or loss is visible');
+  // 2751 -> 2753 (t-785): `workersTab.stopFailed` / `workersTab.stopFailedUnknown`. The Stop button
+  // had NO failure sentence at all — the catch swallowed the error and the button stayed disabled
+  // reading "stopping…", so a stop that never happened looked exactly like one in progress. Same
+  // family as `settings.saveFailed` above, and the same two states kept apart: main NAMED a reason
+  // (interpolated at the END, t-437) or main gave none, which is still a failure and says so
+  // rather than borrowing the success path's silence. +2, summed onto whatever main carries; every
+  // provenance above kept intact.
+  assert.equal(EN_KEYS.length, 2753, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
