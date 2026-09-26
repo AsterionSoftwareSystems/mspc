@@ -199,3 +199,36 @@ test('t782: the assignee name keeps the original precedence — agents win over 
   assert.match(text, /"noname"/, 'a hit with no name falls back to the id');
   assert.match(text, /"ghost"/, 'an unknown id falls back to the id');
 });
+
+test('t782: renaming an agent with the SAME tasks re-reads the roster', () => {
+  // Kelly's gate on f859a1535 found a mutant the three cases above let live: the name Map memoised
+  // WITHOUT `agents` in its deps. Every case above holds the roster fixed, so a memo that never
+  // re-reads it looks identical to one that does. The stale name only appears when the roster
+  // changes while `tasks` keeps its identity — which is the ordinary case, since the board and the
+  // agent list arrive from different stores and are not re-created together.
+  const tally = { columns: 0, agents: 0, restorable: 0 };
+  const columns = counted(COLUMNS, tally, 'columns');
+  const tasks = [{ id: 'a', title: 'a', status: 'todo', priority: 1, assignee: 'agent-0' }];
+
+  STATE = {
+    agents: counted([{ id: 'agent-0', name: 'Before' }], tally, 'agents'),
+    restorableAgents: counted([], tally, 'restorable'),
+    officeTheme: 'office'
+  };
+  const ctx = load({ value: null }, new Map());
+  const show = () => {
+    ctx.reset();
+    return JSON.stringify(
+      ctx.mod.exports.TasksListPro({ tasks, columns, needsYou: () => false, onOpen: () => {}, onDismiss: () => {} }),
+      (_k, v) => (typeof v === 'function' ? undefined : v)
+    );
+  };
+
+  assert.match(show(), /Before/, 'the first render shows the roster it was given');
+
+  // The SAME `tasks` array object, a NEW roster array: only the names changed.
+  STATE = { ...STATE, agents: counted([{ id: 'agent-0', name: 'After' }], tally, 'agents') };
+  const text = show();
+  assert.match(text, /After/, 'a renamed agent must show its new name on the next render');
+  assert.doesNotMatch(text, /Before/, 'the old name must not survive the roster change');
+});
