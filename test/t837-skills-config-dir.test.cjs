@@ -186,3 +186,55 @@ test('with no config dirs, the guard still recognises the default root', (t) => 
   assert.deepEqual(uninstallSkill(dir, { cwds: [] }), { ok: true },
     'a single-account install must keep working with no configDirs passed');
 });
+
+// ─── Collisions: the whole space of "how do two same-named skills relate" ────
+
+/**
+ * Found measuring my own fix rather than waiting for the reviewer, and it is NOT mine: two entries at
+ * the SAME scope were already being collapsed, with the survivor reporting `shadows: ['project']` —
+ * a sentence claiming a thing shadowed itself. Two registered repos each holding `.claude/skills/x`
+ * reach it without any of this card's changes. What t-837 did was make the same shape reachable one
+ * scope up, where it matters more: a second account's skill with a name cuenta-1 also uses would have
+ * stayed invisible, which is the very thing this card exists to fix.
+ *
+ * Precedence is a claim about which copy ONE agent loads. Entries at equal scope are not in that
+ * relation, so both belong in the list.
+ */
+test('different scopes: the higher one wins and says what it beat', (t) => {
+  const home = temp(t);
+  const repo = path.join(home, 'repo');
+  skill(path.join(home, '.claude'), 'both');
+  skill(path.join(repo, '.claude'), 'both');
+  const { listLocalSkills } = load(home);
+  const out = listLocalSkills({ cwds: [repo], bundledDir: null });
+  assert.equal(out.length, 1, 'project over user is real precedence, so one entry');
+  assert.equal(out[0].scope, 'project');
+  assert.deepEqual(out[0].shadows, ['user'], 'and it names the scope it beat');
+});
+
+test('same scope, two profiles: BOTH survive and neither claims to shadow the other', (t) => {
+  const home = temp(t);
+  const builtin = path.join(home, '.claude');
+  const alt = path.join(home, '.claude-alt');
+  skill(builtin, 'dup');
+  skill(alt, 'dup');
+  const { listLocalSkills } = load(home);
+  const out = listLocalSkills({ cwds: [], bundledDir: null, configDirs: [builtin, alt] });
+  assert.equal(out.length, 2, 'two accounts each with their own copy is not one skill hiding another');
+  assert.deepEqual(out.map((s) => s.path).sort(),
+    [path.join(builtin, 'skills', 'dup'), path.join(alt, 'skills', 'dup')].sort(),
+    'and each entry points at the account it belongs to, which is how the UI tells them apart');
+  assert.deepEqual(out.flatMap((s) => s.shadows), [], 'neither beat anything, so neither may say it did');
+});
+
+test('same scope, two project dirs: BOTH survive — this one needed no config dirs at all', (t) => {
+  const home = temp(t);
+  const one = path.join(home, 'repo-one');
+  const two = path.join(home, 'repo-two');
+  skill(path.join(one, '.claude'), 'shared');
+  skill(path.join(two, '.claude'), 'shared');
+  const { listLocalSkills } = load(home);
+  const out = listLocalSkills({ cwds: [one, two], bundledDir: null });
+  assert.equal(out.length, 2, 'the pre-existing face of the same defect');
+  assert.deepEqual(out.flatMap((s) => s.shadows), []);
+});

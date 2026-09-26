@@ -501,10 +501,18 @@ export function listLocalSkills(
   }
   const out: LocalSkill[] = [];
   for (const entries of byKey.values()) {
-    let best = entries[0];
-    for (const s of entries) if (rank[s.scope] > rank[best.scope]) best = s;
-    const shadows = [...new Set(entries.filter((s) => s !== best).map((s) => s.scope))];
-    out.push(shadows.length ? { ...best, shadows } : best);
+    // EQUAL SCOPE IS NOT PRECEDENCE. The rule is project > user > bundled, and it decides which copy
+    // an agent loads when one agent can see both. Two entries at the SAME scope are not in that
+    // relation at all — two registered repos each with `.claude/skills/x`, or (since t-837) two
+    // accounts each with one — so collapsing them hid one and reported `shadows: ['project']`, a
+    // sentence that says a thing shadowed itself. Both survive now; `shadows` keeps its real meaning,
+    // the scopes this entry genuinely beat, and the UI can still tell them apart by their path.
+    const top = Math.max(...entries.map((s) => rank[s.scope]));
+    const shadows = [...new Set(entries.filter((s) => rank[s.scope] < top).map((s) => s.scope))];
+    for (const w of entries) {
+      if (rank[w.scope] < top) continue;
+      out.push(shadows.length ? { ...w, shadows } : w);
+    }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
