@@ -111,9 +111,15 @@ test('1d. an UNREADABLE box is not evidence either way: no blind Enter, reported
 });
 
 test("1e. someone ELSE's text in the box is not proof our command ran, and never gets an Enter", async () => {
+  // t-851 C4 (Jim's delta review): this test USED to pin "empty means submitted, different does not".
+  // C1 silently took that away — with a box that never shows our text, the run now exits on the
+  // no-echo path and never consults the box-based settle check at all. The test stayed green for a
+  // NEW reason, which is the worst kind of green. So it echoes first now, and the distinction it is
+  // named for is the one it actually measures.
   const t = slashTui({ absorb: 99 });
-  let reads = 0;
-  t.io.promptBlock = () => (reads++ === 0 ? '' : 'can you check the failing build');
+  const entered = () => t.writes.includes('\r');
+  const typed = () => t.writes.some((w) => w !== '\r');
+  t.io.promptBlock = () => (!typed() ? '' : entered() ? 'can you check the failing build' : COMPACT);
   const r = await SV.typeAndSubmit(t.io, COMPACT);
   assert.equal(r.outcome, 'unverified', 'a person may have replaced our text: not a submit');
   assert.deepEqual(t.writes, [COMPACT, '\r'], "no retry Enter onto a person's half-typed line");

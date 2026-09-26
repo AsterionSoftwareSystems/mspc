@@ -697,7 +697,12 @@ test('t-593f (A2) / t-851: ECHOED and then empty -> that IS the submit', async (
 });
 
 test('t-593f (B): our slash ran and a PERSON is now typing -> their text is never submitted', async () => {
+  // t-851 C4: the box must show OUR command first (the echo), or the run exits on the no-echo path
+  // and this stops measuring "different is not empty" — which is the distinction it exists for.
   const t = slashTui('can you check the failing build');
+  const entered = () => t.writes.includes('\r');
+  const typed = () => t.writes.some((w) => w !== '\r');
+  t.io.promptBlock = () => (!typed() ? '' : entered() ? 'can you check the failing build' : SLASH);
   const r = await SV.typeAndSubmit(t.io, SLASH);
   assert.equal(r.outcome, 'unverified');
   assert.equal(r.enters, 1);
