@@ -1,5 +1,5 @@
-- **Second-account agents stop starting blank.**
-- **The org key is write-once, and removable.**
-- **Settings says truthfully whether a save worked.**
-- **An AI Engines field shows what was saved.**
-- **A malformed integration cannot crash the app.**
+- **The standup and /compact no longer sit unsent.**
+- **Second-account skills now appear in the list.**
+- **Usage shows an agent's own numbers.**
+- **Teams stops inventing a cause when git never ran.**
+- **The router reads less from disk per pass.**
