@@ -4150,8 +4150,9 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>): RedactedH
       console.log('[hive] harnessHome configured — bootstrapping hive services');
       // t-562m: a refused OR thrown bootstrap used to vanish into the console here. It
       // still does not block this write (the config is saved either way): the renderer asks
-      // hive:lockStatus right after onboarding and shows the locked screen, and a throw
-      // released any half-taken lock, so its Try again is a real retry.
+      // hive:lockStatus right after onboarding and shows the locked screen. t-562t: its Try again
+      // is a real retry because the bootstrap RESUMES the steps under the lock it still holds —
+      // not, as this comment said until t-562t, because the throw released a half-taken lock.
       const gate = openHiveServices();
       if (!gate.ok) console.error('[hive] bootstrap after onboarding refused:', gate.reason === 'error' ? gate.message : gate.reason);
     }
@@ -7493,9 +7494,12 @@ function legacyCfgDir(): string {
  *  already bootstrapped this session, it is a one-line no-op, never a second service start.
  *  No-op (well, gate-only) without a home. */
 /** t-562t: the app-start marker is logged ONCE PER LAUNCH, not once per bootstrap.
- *  A bootstrap that throws releases the hive lock (hiveOpen.ts), so the locked screen's
- *  "Try again" re-acquires it and re-runs this whole body — appending a SECOND app-start
- *  event inside one launch. That event is how every agent reading log.jsonl detects a
+ *  A bootstrap that throws KEEPS the hive lock (hiveOpen.ts), so the locked screen's "Try again"
+ *  RESUMES under the lock we still hold and re-runs this whole body — appending a SECOND app-start
+ *  event inside one launch. (Before this card the lock was released and the retry re-ACQUIRED it;
+ *  the body re-ran either way, so the guard is needed under both, but naming the old mechanism in
+ *  the present tense would describe exactly what this card removed.)
+ *  That event is how every agent reading log.jsonl detects a
  *  restart or a switch between a packaged build and a local one, so a spurious one does
  *  not just add noise: it asserts a restart that never happened, and the umask/env
  *  differences agents reason about from it would be attributed to the wrong process.

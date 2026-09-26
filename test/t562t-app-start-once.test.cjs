@@ -4,9 +4,11 @@
  * t-562t: the app-start marker is logged ONCE PER LAUNCH, not once per bootstrap.
  *
  * bootstrapHiveServices() takes the hive lock first, then starts everything else. A throw
- * part-way through releases the lock (openHiveGuarded in hiveOpen.ts), so the locked screen's
- * "Try again" re-acquires it and re-runs the WHOLE body — appending a second `app-start` event
- * inside a single launch.
+ * part-way through KEEPS the lock (openHiveGuarded in hiveOpen.ts, as of this same card), so the
+ * locked screen's "Try again" RESUMES under it and re-runs the WHOLE body — appending a second
+ * `app-start` event inside a single launch. It re-ran under the old release-and-re-acquire path
+ * too, so this guard is needed either way; the point of saying which is that a comment naming the
+ * released lock in the present tense would describe the world this card deleted.
  *
  * That event is not decoration. It is how every agent reading log.jsonl detects a restart, and
  * above all a switch between a packaged build and a local one — the distinction that cost a
