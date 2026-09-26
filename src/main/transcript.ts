@@ -242,6 +242,11 @@ export interface ReadUsageOptions {
    *  every `.jsonl` under the shared project dir. When unset, all are summed
    *  (the legacy behavior, used when the agent's session id isn't yet known). */
   sessionId?: string;
+  /** t-836: the Claude config dir the agent's CLI actually runs with (its account profile's
+   *  CLAUDE_CONFIG_DIR). Transcripts live under `<configDir>/projects`, so reading the default
+   *  `~/.claude` for an agent on a second account finds nothing and reports zero. Unset = the
+   *  default login, exactly as before. */
+  configDir?: string;
 }
 
 /** The process-wide usage index (usageIndex.ts). Memory-only until `configureUsageIndex` gives it a cache file. */
@@ -277,7 +282,7 @@ export function closeUsageIndex(): void {
  *  when the background parse has caught up. */
 export function readAgentUsage(cwd: string, opts: ReadUsageOptions = {}): AgentUsage {
   try {
-    const dir = projectDir(cwd);
+    const dir = projectDir(cwd, opts.configDir);
     if (!existsSync(dir)) return zero();
     const files = readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
     const { totals, pending } = index.read(dir, files, opts.sessionId);
