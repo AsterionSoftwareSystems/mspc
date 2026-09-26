@@ -46,17 +46,37 @@ const SELF = path.basename(__filename);
  *  REVIEW DECISION — "this self-read was inspected and its assertions are scoped" — which exists
  *  nowhere else and cannot be derived from anything. An entry is a claim a person made, so it is the
  *  right thing to store by hand, and test (c) below still checks the claim mechanically. */
+/* A constraint this file accepts on itself: no line here may LOOK like a self-read, because the
+ * detector runs over this file too — there is deliberately no self-exemption (the first version had
+ * one, and that exemption is exactly where a self-satisfying test appeared). The reason strings below
+ * therefore describe the pattern without writing a read call and `__filename` on one line: the first
+ * draft of the t775 entry did, and this guard correctly flagged ITSELF for it. Carving an exception
+ * would have been the easy fix and the wrong one. */
 const ALLOWED = new Map([
   ['t773p4-mirror-write-intersection.test.cjs',
     'Reads itself to assert that the INVARIANT MESSAGE explains the cast false positive. Every ' +
     'assertion goes through `message`, a slice of the message block, never the whole file — the ' +
-    'first version asserted against the whole source and its own regex literal satisfied it.']
+    'first version asserted against the whole source and its own regex literal satisfied it.'],
+  ['t775-shared-process-isolation.test.cjs',
+    'Reads itself through __filename to assert that the test ABOVE it really runs both ' +
+    'orders, instead of trusting that it does. Inspected: it slices from the other test\'s name and ' +
+    'asserts against that slice, never the whole source — the correctly scoped shape. Found by this ' +
+    'guard once the detector learned about __filename (Angela R1); it predates the guard.']
 ]);
 
-/** A line both names a file and READS it. `readFileSync`/`read(`/`readFile` plus the basename, which
- *  is what separates a real self-read from the dozen tests that merely print `Run: node test/x.cjs`
- *  in a comment, or list their own name in a Set to exclude themselves from a sweep (t814). */
+/** A line both READS and identifies THIS file. Two forms count:
+ *   - the basename on the read line — what separates a real self-read from the dozen tests that
+ *     merely print `Run: node test/x.cjs` in a comment, or list their own name in a Set to exclude
+ *     themselves from a sweep (t814);
+ *   - `__filename` on the read line, which is the IDIOMATIC way to read yourself.
+ *
+ *  R1 (Angela) and she proved it live rather than arguing it: the first version required the
+ *  basename, so `readFileSync(__filename, 'utf8')` was invisible. She added exactly that to a
+ *  DECLARED reader plus a self-satisfiable `assert.ok(self.includes(...))` and this file stayed 4/4
+ *  GREEN — it never even reached (b). A tripwire that catches the form I happened to write and
+ *  misses the form most people would write is worse than none: it reports the class as covered. */
 const READS = /read(?:FileSync|File)?\s*\(/;
+const SELF_REF = (name) => new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|__filename`);
 
 function selfReaders() {
   const out = new Map();
@@ -68,9 +88,14 @@ function selfReaders() {
     // therefore does not read its own source at all, and `SELF` is kept only to say so.
     void SELF;
     const src = fs.readFileSync(path.join(TEST_DIR, name), 'utf8');
+    const ref = SELF_REF(name);
     const hits = src.split('\n')
       .map((line, i) => ({ line, n: i + 1 }))
-      .filter(({ line }) => line.includes(name) && READS.test(line));
+      // Skip comment lines. Without this the guard flags PROSE that merely quotes a self-read — it
+      // flagged this very file for the sentence explaining Angela's R1, which is the guard firing on
+      // correct content, the failure mode that gets a guard silenced.
+      .filter(({ line }) => !/^\s*(?:\*|\/\/|\/\*)/.test(line))
+      .filter(({ line }) => READS.test(line) && ref.test(line));
     if (hits.length) out.set(name, { src, hits });
   }
   return out;
@@ -129,7 +154,10 @@ test('(b) a declared self-reader must not assert against the WHOLE self — only
       .map((m) => m[1]);
     assert.ok(vars.length, `${name}: reads itself but not into a named variable — cannot check how it is used`);
     for (const v of vars) {
-      const direct = new RegExp(`assert\\.[A-Za-z]+\\(\\s*${v}\\s*,`, 'g');
+      // Angela's second door: `assert.ok(self.includes(...))` has no comma after the variable, so a
+      // regex ending in `\s*,` missed it. `[,.)]` covers the comma form, the method-call form and
+      // the bare `assert.ok(self)` form.
+      const direct = new RegExp(`assert\\.[A-Za-z]+\\(\\s*${v}\\s*[,.)]`, 'g');
       const found = src.match(direct) || [];
       assert.deepEqual(
         found,
