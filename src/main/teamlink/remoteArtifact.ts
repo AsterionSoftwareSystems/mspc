@@ -144,7 +144,14 @@ export function bundleCandidate(deps: BundleDeps, repoPath: string, baseOid: str
     // raw oid is not a ref and a bundle with nothing to advertise is empty by git's definition.
     // So the range is the REF, exactly as the old code passed `HEAD`. The tip was resolved from
     // this same ref a few lines up, and the check below closes the gap between the two reads.
-    const made = deps.git(repoPath, ['bundle', 'create', path, ref]);
+    // t-852: this was the ONE seam without a catch, and the asymmetry was invisible until the
+    // contract was written down for all six: the other five turn a throwing `deps.git` into a named
+    // refusal, while a throw here left `bundleCandidate` through the outer finally and past
+    // `sendCandidateArtifact`'s unguarded call site. `bundle-failed` is the same answer the status
+    // check below already gives, so the caller's handling does not change — only whether it is
+    // reached at all.
+    let made;
+    try { made = deps.git(repoPath, ['bundle', 'create', path, ref]); } catch { return { ok: false, reason: 'bundle-failed' }; }
     if (made.status !== 0) return { ok: false, reason: 'bundle-failed' };
     // The branch could have moved between the rev-parse above and the bundle just written. Cheap
     // to rule out, and the alternative is claiming a `candidate_oid` the bytes do not contain —

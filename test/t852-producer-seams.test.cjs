@@ -13,7 +13,9 @@
  * `if (result.error) return { status: null, stdout: '' }`. It does not throw: a spawn failure
  * (ENOENT, EPERM, the 10s timeout, a fork failure, output past the 4MB maxBuffer) comes back as a
  * NULL STATUS. So the `try/catch` at each seam cannot fire from the production dep — those are
- * CONTRACT pins, worth having because the dep is injectable, but honestly labelled as such.
+ * CONTRACT pins, worth having because the dep is injectable, but honestly labelled as such. Writing
+ * that contract out for all six is what exposed `bundle create` as the one seam that had no catch
+ * at all: the case for it failed, and the asymmetry it found is the second fix in this card.
  *
  * AND WHAT IT UNCOVERED. `status: null` is the failure that IS reachable, and two seams misread it.
  * `if (x.status !== 0)` is true for null, so a git that never ran was reported as
@@ -165,6 +167,7 @@ for (const [seam, reason] of [
   ['rev-parse', 'undeterminable'],
   ['merge-base', 'undeterminable'],
   ['rev-list', 'undeterminable'],
+  ['bundle create', 'bundle-failed'],
   ['bundle list-heads', 'bundle-failed']
 ]) {
   test(`t-852 CONTRACT: a throwing git at \`${seam}\` becomes ${reason}, never an escape`, () => {
@@ -184,20 +187,24 @@ test('t-852 CONTRACT: a throwing readBundle becomes bundle-failed', () => {
     r.dir, r.base, BRANCH, MAX), { ok: false, reason: 'bundle-failed' });
 });
 
-test('t-852: `bundle create` is the ONE seam with no catch — a throw ESCAPES, and this pins TODAY', () => {
-  // Found by writing the contract case for it and watching it fail. Every other seam converts a
-  // throwing dep into a named refusal; this one has no try/catch, so the error leaves
-  // bundleCandidate through the outer finally.
+test('t-852 FIX: a throwing `bundle create` no longer ESCAPES the function', () => {
+  // This case began life asserting the opposite. Writing the contract for all six seams and letting
+  // the code answer showed `bundle create` was the one without a catch: the throw left
+  // bundleCandidate through the outer finally and past sendCandidateArtifact's unguarded call site.
+  // It was pinned as it behaved, reported, and fixed — so now it asserts the contract for real.
   //
-  // This asserts what the code DOES, not the contract I would prefer: a test asserting a contract
-  // the code does not have is worse than no test, because it reads as coverage of a promise nobody
-  // made. Reported for a scope decision; out of this card's two-line boundary. If it is ever given
-  // a catch, this case moves into the loop above and the assertion flips — one line in both places.
+  // Kept as its own case rather than folded into the loop above: the loop says "this seam honours
+  // the contract", while this one says "and it does not escape", which is the specific regression
+  // that would return if the catch were removed. `assert.doesNotThrow` is the half the loop cannot
+  // express, because a throw there would fail the case without naming why.
   const r = repo('create');
-  assert.throws(
-    () => bundleCandidate(deps(tmp('create'), 'bundle create', () => { throw new Error('EIO on create'); }),
-      r.dir, r.base, BRANCH, MAX),
-    /EIO on create/, 'today a throwing `bundle create` propagates out of bundleCandidate');
+  let made;
+  assert.doesNotThrow(() => {
+    made = bundleCandidate(deps(tmp('create'), 'bundle create', () => { throw new Error('EIO on create'); }),
+      r.dir, r.base, BRANCH, MAX);
+  }, 'a throwing `bundle create` must not propagate out of bundleCandidate');
+  assert.deepEqual(made, { ok: false, reason: 'bundle-failed' },
+    'it becomes the same named refusal the status check already returns');
 });
 
 /* ─────── why the contract cases are contract and not live guards: measured ─────── */
