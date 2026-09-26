@@ -20,7 +20,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const loadTs = require('./load-ts.cjs');
 
 const { HiveManager } = loadTs('src/main/hive.ts');
@@ -123,6 +123,247 @@ test('ensureHive writes an executable bundled-node launcher', async (t) => {
   assert.match(body, /ELECTRON_RUN_AS_NODE=1/, 'without this the binary opens a second app window');
   assert.ok(body.includes(process.execPath), 'execPath is re-baked each bootstrap so an app move/update heals');
   if (POSIX) assert.ok(fs.statSync(launcher).mode & 0o111, 'must be executable');
+});
+
+test('the launcher prefers a real system node, with an existence fallback if it later disappears (t-867/H5)', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const fakeNodeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-fake-node-'));
+  t.after(() => fs.rmSync(fakeNodeDir, { recursive: true, force: true }));
+  const fakeNode = path.join(fakeNodeDir, 'node');
+  fs.writeFileSync(fakeNode, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "v20.0.0"; exit 0; fi\nexit 0\n', 'utf8');
+  fs.chmodSync(fakeNode, 0o755);
+
+  const realPath = process.env.PATH;
+  process.env.PATH = `${fakeNodeDir}${path.delimiter}${realPath}`;
+  t.after(() => { process.env.PATH = realPath; });
+
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
+
+  const launcher = launcherIn(home);
+  const body = fs.readFileSync(launcher, 'utf8');
+  if (!POSIX) { t.skip('POSIX-only: the .cmd form is covered by hive-runtime-path.test.cjs'); return; }
+  assert.ok(body.includes(fakeNode), 'the detected system node path must be baked into the launcher');
+  assert.match(body, /^if \[ -x /m, 'must re-check the path still exists at hook-fire time, not just at bootstrap');
+
+  // The fake node disappears after bootstrap (uninstalled mid-session) — the
+  // launcher must still fall through to Electron-as-node, not exit 127.
+  fs.rmSync(fakeNode);
+  const out = spawnSync(launcher, ['-e', 'process.exit(0)'], { encoding: 'utf8' });
+  assert.equal(out.status, 0, `launcher must survive its cached system node vanishing: ${out.stderr}`);
+});
+
+test('t-867/R1 (Angela\'s gate): rejects a candidate path containing a double-quote — it would break the wrapper\'s own quoting', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (!POSIX) { t.skip('POSIX-only: the .cmd wrapper has its own quoting, covered by hive-runtime-path.test.cjs'); return; }
+
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'md-quote-node-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const fakeNodeDir = path.join(parent, 'we"ird');
+  fs.mkdirSync(fakeNodeDir);
+  const fakeNode = path.join(fakeNodeDir, 'node');
+  fs.writeFileSync(fakeNode, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "v20.0.0"; exit 0; fi\nexit 0\n', 'utf8');
+  fs.chmodSync(fakeNode, 0o755);
+
+  const realPath = process.env.PATH;
+  process.env.PATH = `${fakeNodeDir}${path.delimiter}${realPath}`;
+  t.after(() => { process.env.PATH = realPath; });
+
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
+  const body = fs.readFileSync(launcherIn(home), 'utf8');
+  assert.ok(!body.includes(fakeNode), 'a `"` in the path must never be baked in — a quoted `"${path}"` around it would be syntactically broken');
+  assert.match(body, /ELECTRON_RUN_AS_NODE=1/);
+});
+
+test('t-867/R2 (Angela\'s gate): rejects a relative match — `command -v` off a relative PATH entry resolves against a cwd the wrapper cannot share', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (!POSIX) { t.skip('POSIX-only: `where` on Windows always answers with an absolute path'); return; }
+
+  const fakeNodeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-rel-node-'));
+  t.after(() => fs.rmSync(fakeNodeDir, { recursive: true, force: true }));
+  const fakeNode = path.join(fakeNodeDir, 'node');
+  fs.writeFileSync(fakeNode, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "v20.0.0"; exit 0; fi\nexit 0\n', 'utf8');
+  fs.chmodSync(fakeNode, 0o755);
+
+  const relDir = path.relative(process.cwd(), fakeNodeDir);
+  const realPath = process.env.PATH;
+  process.env.PATH = `${relDir}${path.delimiter}${realPath}`;
+  t.after(() => { process.env.PATH = realPath; });
+
+  // What `command -v` will ACTUALLY answer with — a relative string, not `fakeNode` (the
+  // absolute path built above). Asserting against `fakeNode` here would be vacuous: it would
+  // never appear in the launcher body whether or not the fix is present, since the candidate
+  // that's ever considered is this relative one.
+  const relNode = path.join(relDir, 'node');
+  const probe = spawnSync('/bin/sh', ['-c', 'command -v node']).stdout.toString().trim();
+  assert.equal(probe, relNode, 'precondition: `command -v` must answer with the relative form this test means to reject');
+
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
+  const body = fs.readFileSync(launcherIn(home), 'utf8');
+  assert.ok(!body.includes(relNode), 'a relative `command -v` match must never be baked in — the main process\'s cwd and a hook\'s cwd can differ');
+  assert.match(body, /ELECTRON_RUN_AS_NODE=1/);
+});
+
+test('t-867 (Kelly\'s gate, minor): rejects a candidate path containing `$` or a backtick — POSIX sh would expand/execute it inside the wrapper\'s own "${path}"', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (!POSIX) { t.skip('POSIX-only: the .cmd wrapper has its own quoting rules'); return; }
+
+  for (const badSegment of ['we$rd', 'we`rd']) {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'md-expand-node-'));
+    t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+    const fakeNodeDir = path.join(parent, badSegment);
+    fs.mkdirSync(fakeNodeDir);
+    const fakeNode = path.join(fakeNodeDir, 'node');
+    fs.writeFileSync(fakeNode, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "v20.0.0"; exit 0; fi\nexit 0\n', 'utf8');
+    fs.chmodSync(fakeNode, 0o755);
+
+    const realPath = process.env.PATH;
+    process.env.PATH = `${fakeNodeDir}${path.delimiter}${realPath}`;
+    try {
+      const hive = new HiveManager(() => home);
+      await hive.ensureAgent({ id: `a-${badSegment}`, name: 'A', provider: 'claude', cwd: home });
+      const body = fs.readFileSync(launcherIn(home), 'utf8');
+      assert.ok(!body.includes(fakeNode), `a path containing ${JSON.stringify(badSegment)} must never be baked in — it would expand/execute inside the wrapper's own double quotes`);
+      assert.match(body, /ELECTRON_RUN_AS_NODE=1/);
+    } finally {
+      process.env.PATH = realPath;
+    }
+  }
+});
+
+test('the launcher never uses a system node older than the minimum supported major (opt-in only per the human)', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (!POSIX) { t.skip('POSIX-only: the .cmd form is covered by hive-runtime-path.test.cjs'); return; }
+
+  const fakeNodeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-old-node-'));
+  t.after(() => fs.rmSync(fakeNodeDir, { recursive: true, force: true }));
+  const fakeNode = path.join(fakeNodeDir, 'node');
+  fs.writeFileSync(fakeNode, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "v8.0.0"; exit 0; fi\nexit 0\n', 'utf8');
+  fs.chmodSync(fakeNode, 0o755);
+
+  const realPath = process.env.PATH;
+  process.env.PATH = `${fakeNodeDir}${path.delimiter}${realPath}`;
+  t.after(() => { process.env.PATH = realPath; });
+
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
+
+  const body = fs.readFileSync(launcherIn(home), 'utf8');
+  assert.ok(!body.includes(fakeNode), 'a too-old system node must never be baked in — the default stays Electron-as-node');
+  assert.match(body, /ELECTRON_RUN_AS_NODE=1/, 'the unconditional Electron fallback must still be there, unforced');
+});
+
+test('t-867/N10 (Kelly\'s gate): a v14 node clears the OLD floor but must be rejected under the raised one — hive-node also runs md-slack-reply.cjs/kg-core.cjs, which need >=16', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (!POSIX) { t.skip('POSIX-only: the .cmd form is covered by hive-runtime-path.test.cjs'); return; }
+
+  const fakeNodeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-v14-node-'));
+  t.after(() => fs.rmSync(fakeNodeDir, { recursive: true, force: true }));
+  const fakeNode = path.join(fakeNodeDir, 'node');
+  fs.writeFileSync(fakeNode, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "v14.20.0"; exit 0; fi\nexit 0\n', 'utf8');
+  fs.chmodSync(fakeNode, 0o755);
+
+  const realPath = process.env.PATH;
+  process.env.PATH = `${fakeNodeDir}${path.delimiter}${realPath}`;
+  t.after(() => { process.env.PATH = realPath; });
+
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
+
+  const body = fs.readFileSync(launcherIn(home), 'utf8');
+  assert.ok(!body.includes(fakeNode), 'v14 clears the pre-gate minimum (12) but not the raised one (16) — must stay rejected');
+  assert.match(body, /ELECTRON_RUN_AS_NODE=1/);
+});
+
+test('t-867/N8 (Kelly\'s gate): a node whose --version prints garbage is rejected, not trusted', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (!POSIX) { t.skip('POSIX-only: the .cmd form is covered by hive-runtime-path.test.cjs'); return; }
+
+  const fakeNodeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-garbage-node-'));
+  t.after(() => fs.rmSync(fakeNodeDir, { recursive: true, force: true }));
+  const fakeNode = path.join(fakeNodeDir, 'node');
+  // Prints something that never matches `/^v?(\d+)\./` — a broken/misbehaving binary,
+  // not merely an old one. `Number(undefined)` is NaN, and `NaN < MIN_SYSTEM_NODE_MAJOR`
+  // is ALWAYS false, so a mutant that drops the `!Number.isFinite(major) ||` guard would
+  // let this candidate through unless a test actually exercises this exact shape.
+  fs.writeFileSync(fakeNode, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "not a version"; exit 0; fi\nexit 0\n', 'utf8');
+  fs.chmodSync(fakeNode, 0o755);
+
+  const realPath = process.env.PATH;
+  process.env.PATH = `${fakeNodeDir}${path.delimiter}${realPath}`;
+  t.after(() => { process.env.PATH = realPath; });
+
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
+
+  const body = fs.readFileSync(launcherIn(home), 'utf8');
+  assert.ok(!body.includes(fakeNode), 'an unparseable --version must be treated as "no usable system node", not silently trusted');
+  assert.match(body, /ELECTRON_RUN_AS_NODE=1/);
+});
+
+test('t-867/N6 (Kelly\'s gate): detection that throws mid-check (e.g. a candidate vanishing between existsSync and realpathSync) never breaks the launcher', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (!POSIX) { t.skip('POSIX-only: exercises the sh-wrapper detection path directly'); return; }
+
+  const fakeNodeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-throw-node-'));
+  t.after(() => fs.rmSync(fakeNodeDir, { recursive: true, force: true }));
+  const fakeNode = path.join(fakeNodeDir, 'node');
+  fs.writeFileSync(fakeNode, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "v20.0.0"; exit 0; fi\nexit 0\n', 'utf8');
+  fs.chmodSync(fakeNode, 0o755);
+
+  const realPath = process.env.PATH;
+  process.env.PATH = `${fakeNodeDir}${path.delimiter}${realPath}`;
+  t.after(() => { process.env.PATH = realPath; });
+
+  // Targets ONLY the candidate this test cares about — every other realpathSync call
+  // the bootstrap makes (home resolution, Codex exposure, its own shim comparison on
+  // an unrelated path) must keep working normally, or this would test nothing but its
+  // own collateral damage.
+  const realRealpathSync = fs.realpathSync;
+  fs.realpathSync = (p, ...rest) => {
+    if (p === fakeNode) throw new Error('t-867/N6: simulated ELOOP/EACCES mid-detection');
+    return realRealpathSync(p, ...rest);
+  };
+  t.after(() => { fs.realpathSync = realRealpathSync; });
+
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
+
+  const body = fs.readFileSync(launcherIn(home), 'utf8');
+  assert.ok(!body.includes(fakeNode), 'a throwing detection must be treated exactly like "no system node found", never a hard failure');
+  assert.match(body, /ELECTRON_RUN_AS_NODE=1/, 'the unconditional Electron fallback must still be there');
+});
+
+test('the launcher does not mistake its own runtime shim for a real system node', async (t) => {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  if (!POSIX) { t.skip('POSIX-only: uses the shell PATH lookup directly'); return; }
+
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'a1', name: 'A', provider: 'claude', cwd: home });
+  const runtimeNode = path.join(home, 'hive', 'bin', 'runtime', 'node');
+  assert.equal(fs.existsSync(runtimeNode), true, 'precondition: the runtime shim must exist');
+
+  const realPath = process.env.PATH;
+  process.env.PATH = `${path.dirname(runtimeNode)}${path.delimiter}${realPath}`;
+  t.after(() => { process.env.PATH = realPath; });
+
+  // Re-bootstrap with ONLY our own shim newly ahead on PATH — must not "detect"
+  // itself as a real system node and bake in a self-reference.
+  await hive.ensureAgent({ id: 'a2', name: 'B', provider: 'claude', cwd: home });
+  const body = fs.readFileSync(launcherIn(home), 'utf8');
+  assert.ok(!body.includes(runtimeNode), 'must never bake its own runtime shim in as "the system node"');
 });
 
 test('the claude hook + statusLine commands run through the launcher', async (t) => {
