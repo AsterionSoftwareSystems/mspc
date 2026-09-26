@@ -193,8 +193,12 @@ export function registerClaudeProfileIpc(d: ClaudeProfileIpcDeps): void {
  *  would put a load-bearing guard in two places and silently change which source wins. */
 export function resolveResumeConfigDir(
   profileConfigDir: string | undefined,
-  spawnEnv: { CLAUDE_CONFIG_DIR?: string } | undefined,
-  processEnv: { CLAUDE_CONFIG_DIR?: string }
+  // An index signature, not `{ CLAUDE_CONFIG_DIR?: string }`: an all-optional shape is a WEAK TYPE,
+  // and `process.env` (NodeJS.ProcessEnv) shares no declared property with it, so TS2559 rejects the
+  // real caller while every test double satisfies it. The narrow shape typechecked in isolation and
+  // failed at the call site — which is where the value actually comes from.
+  spawnEnv: { readonly [key: string]: string | undefined } | undefined,
+  processEnv: { readonly [key: string]: string | undefined }
 ): string | undefined {
   return profileConfigDir || spawnEnv?.CLAUDE_CONFIG_DIR || processEnv.CLAUDE_CONFIG_DIR || undefined;
 }
