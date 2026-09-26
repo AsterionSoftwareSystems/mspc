@@ -32,6 +32,28 @@ const digest = (value: unknown) => createHash('sha256').update(canonical(value))
 const validIdentity = (v: QuarantineIdentity) => UUID.test(v.team_id) && UUID.test(v.correlation_id)
   && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(v.project_id) && DIGEST.test(v.transfer_digest) && OID.test(v.base_oid) && OID.test(v.candidate_oid);
 
+/**
+ * t-841: the oids a bundle advertises, from `git bundle list-heads` output.
+ *
+ * Pure and exported because the EMPTY answer is a real case, not a defensive one. Our own
+ * producer always writes exactly one ref, which is why "zero heads" looked unreachable and the
+ * refusal guarding it survived every mutant — but the file being parsed here did not come from
+ * our producer. It came from another team. A bundle carrying no refs at all is a valid bundle:
+ * real git verifies it and lists nothing, measured in t841-quarantine-heads, and it is the
+ * refusal below that keeps it from reaching `unbundle`.
+ *
+ * One line per head, `<oid> <refname>`; the oid is the first field. Lower-cased so the ancestry
+ * loop compares against the same alphabet git prints, and blank lines are dropped rather than
+ * becoming an empty oid that would fail the shape test further down for the wrong reason.
+ */
+export function parseBundleHeads(stdout: string): string[] {
+  const text = stdout.trim();
+  if (!text) return [];
+  return text.split('\n')
+    .map((line) => line.trim().split(/\s+/)[0].toLowerCase())
+    .filter((oid) => oid.length > 0);
+}
+
 export class TeamQuarantine {
   private readonly root: string;
   private readonly repo: string;
@@ -104,8 +126,20 @@ export class TeamQuarantine {
       //
       // `rev-list --count base..<head>` is deliberately NOT the test — it is non-zero for any
       // head that merely differs from the base, including an unrelated root.
-      const heads = this.git(['bundle', 'list-heads', bundleFile]).stdout.trim();
-      const tips = heads ? heads.split('\n').map((line) => line.trim().split(/\s+/)[0].toLowerCase()) : [];
+      // t-841: a `list-heads` that FAILS is never a statement about the sender's history. It
+      // means the file went away, or git could not run, or our own invocation is wrong — and the
+      // honest answer for all three is `bundle-invalid`. Without this branch the failure still
+      // reached that reason, but only by falling through the catch-all at the bottom, and the
+      // gate on t-819 showed what that is worth: swallowing the throw here and carrying on with
+      // no heads turned the refusal into `bundle-unrelated-history` — an accusation about the
+      // PEER — and every test stayed green, because the tests only ever asked whether the import
+      // was refused, never which of the two things we were claiming. The two must not collapse.
+      let tips: string[];
+      try {
+        tips = parseBundleHeads(this.git(['bundle', 'list-heads', bundleFile]).stdout);
+      } catch {
+        return { ok: false, reason: 'bundle-invalid' };
+      }
       // Only the ancestry rule, deliberately. Also demanding that `candidate_oid` be one of the
       // advertised heads was tried and REVERTED: it is not what this check is for, and it turned
       // C7's precise `correlation-conflict` (a claim on an already-imported correlation) into a
