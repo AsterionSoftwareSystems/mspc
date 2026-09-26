@@ -26,9 +26,14 @@ const T = { useTranslation: () => ({ t: (k, o) => (o ? `${k}${JSON.stringify(o)}
 const STATE = { agents: [{ id: 'jim-1', name: 'Jim', character: 'jim' }], restorableAgents: [], officeTheme: 'office' };
 
 // useState is stubbed so the components can also be CALLED outside a render (to reach the ✕'s onClick).
+// t-782 added useMemo to TasksListPro, and a real hook thrown outside a renderer takes the direct
+// call above down with it — so it is stubbed here for the same reason and in the same spirit as
+// useState. Recomputing every time is the correct stub for these cases: they render once, and a
+// stub that CACHED could hide a dependency bug rather than expose one. What the memo is for is
+// pinned by behaviour in t782-list-hover-rescan, not here.
 const B = (() => {
   const stubs = {
-    react: { ...React, useState: (v) => [typeof v === 'function' ? v() : v, () => {}] },
+    react: { ...React, useState: (v) => [typeof v === 'function' ? v() : v, () => {}], useMemo: (fn) => fn() },
     'react-i18next': T, '@/store/store': { useStore: (sel) => sel(STATE) },
     './SpritePortrait': { SpritePortrait: (p) => React.createElement('i', { 'data-portrait': p.character }) },
     '@/scene/office/pickableCast': { drawnCharacterFor: (_t, a) => a.character }

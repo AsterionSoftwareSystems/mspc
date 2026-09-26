@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '@/store/store';
 import { SpritePortrait } from './SpritePortrait';
@@ -178,9 +178,29 @@ export function TasksListPro({ tasks, columns, needsYou, onOpen, onDismiss, noth
   const restorable = useStore((s) => s.restorableAgents);
   const [hot, setHot] = useState<string | null>(null); // t-566 S4c: the hovered row shows its ✕
   const [focused, setFocused] = useState<string | null>(null); // … and so does a keyboard-focused ✕
-  const rank = (s: HiveTask['status']) => columns.findIndex((c) => c.key === s);
-  const rows = [...tasks].sort((a, b) => rank(a.status) - rank(b.status));
-  const nameOf = (id?: string) => (id ? (agents.find((a) => a.id === id) ?? restorable.find((a) => a.id === id))?.name ?? id : '');
+  // t-782: everything below depends on `tasks`, `columns` and the roster — NOT on `hot`/`focused`.
+  // Hovering a row writes `hot`, which is read in exactly one place: the opacity of that row's ✕.
+  // Before this, each of those writes re-ran all three scans, measured on the live board (911 tasks,
+  // 20 agents, 4 columns) at 38,329 array elements visited per render: 28,411 from `rank` inside the
+  // sort (two linear findIndex per comparison), 3,443 from the per-row column lookup and 6,475 from
+  // the per-row agent lookup. A row-to-row move fires mouseleave then mouseenter, so up to twice that,
+  // to change one button's opacity. Memoised on the data they actually read, a hover now re-runs none
+  // of them. The two per-row `find`s become Map lookups in the same pass, because leaving them linear
+  // would keep 9,918 of those visits on the FIRST render for no reason.
+  const rows = useMemo(() => {
+    const rank = (s: HiveTask['status']) => columns.findIndex((c) => c.key === s);
+    return [...tasks].sort((a, b) => rank(a.status) - rank(b.status));
+  }, [tasks, columns]);
+  const colByStatus = useMemo(() => new Map(columns.map((c) => [c.key, c])), [columns]);
+  // Order matters and is the original's: `agents` is searched first and wins, so it is written last.
+  // A hit with no name still resolves to the id, exactly as `?.name ?? id` did on the found object.
+  const nameById = useMemo(() => {
+    const m = new Map<string, string | undefined>();
+    for (const a of restorable) m.set(a.id, a.name);
+    for (const a of agents) m.set(a.id, a.name);
+    return m;
+  }, [agents, restorable]);
+  const nameOf = (id?: string) => (id ? nameById.get(id) ?? id : '');
   const head = { textAlign: 'left' as const, padding: '6px 10px', fontSize: 11, fontWeight: 700, color: 'var(--cth-ink-500)', textTransform: 'uppercase' as const };
   const cell = { padding: '8px 10px', fontSize: 12, color: 'var(--cth-ink-900)', borderTop: '1px solid var(--cth-border-hairline, var(--cth-ink-300))' };
   return (
@@ -197,7 +217,7 @@ export function TasksListPro({ tasks, columns, needsYou, onOpen, onDismiss, noth
           </tr></thead>
           <tbody>
             {rows.map((task) => {
-              const col = columns.find((c) => c.key === task.status);
+              const col = colByStatus.get(task.status);
               return (
                 <tr key={task.id} data-list-row={task.id} onClick={() => onOpen(task.id)} onMouseEnter={() => setHot(task.id)} onMouseLeave={() => setHot(null)} style={{ cursor: 'pointer' }}>
                   <td style={{ ...cell, fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{task.id}</td>
