@@ -142,7 +142,7 @@ function askMeTab(t, bridge, task = TASK) {
     forgetAnswerNotice: (id) => { calls.forgotten.push(id); delete store.pendingAnswerNotices[id]; }
   };
   const had = 'window' in global; const prior = global.window;
-  global.window = { cth: {
+  const cth = {
     askMePendingNotices: async () => {
       calls.pending += 1;
       if (bridge.owedFails) throw new Error('main not ready');
@@ -152,7 +152,12 @@ function askMeTab(t, bridge, task = TASK) {
     hivePatchTask: async (id, patch) => { calls.patched.push([id, patch]); return bridge.patch ?? { ok: true }; },
     hiveSend: async (msg) => { calls.sent.push(msg); return bridge.send ?? { ok: true }; },
     hiveTasks: async () => ({ tasks: [task] })
-  } };
+  };
+  // t-777 R6: an older preload simply does not CARRY these, so they have to be absent before the
+  // component mounts. Deleting them afterwards proves nothing — the effect has already run, which
+  // is the same trap R3 had and the reason that case now arms its failure before mounting.
+  if (bridge.without) { delete cth.askMePendingNotices; delete cth.askMeMarkNotified; }
+  global.window = { cth };
   t.after(() => { if (had) global.window = prior; else delete global.window; });
 
   const Button = (p) => React.createElement('button', null, p.children);
@@ -221,16 +226,15 @@ test('t-777 (R6) a bridge WITHOUT these methods costs the marker, never the tab'
   // list — which is exactly what my first version did to t-774's own harness: six red cases in
   // the full suite that no focused run of mine could see, because they mount this component with
   // their own `cth`.
-  const { handle, calls } = askMeTab(t, { owed: [] });
-  delete global.window.cth.askMePendingNotices;
-  delete global.window.cth.askMeMarkNotified;
-  handle.rerender();
+  const { handle, calls, Pixel } = askMeTab(t, { without: true });
   await settle();
 
+  assert.equal(calls.pending, 0, 'there was nothing to call');
   assert.ok(findTag(handle.get(), 'textarea').length, 'the board still renders and still answers');
-  answerAndSend(handle, calls.Pixel ?? PIXEL, 'yes, go');
+  answerAndSend(handle, Pixel, 'yes, go');
   await settle(12);
   assert.equal(calls.sent.length, 1, 'the god is still told — only the marker is skipped');
+  assert.deepEqual(calls.marked, []);
 });
 
 /* ───────────── R4–R5 · recording what was delivered ───────────── */
