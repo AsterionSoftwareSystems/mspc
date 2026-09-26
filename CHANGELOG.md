@@ -57,6 +57,12 @@ All notable changes to this project are documented here. The format is based on
   problema de entorno no se disfraza de problema del repositorio. En el mismo lote entra una mejora
   de eficiencia del router (menos lecturas de disco por vuelta, sin cambiar lo que garantiza) y la
   eliminación de un camino de medición de uso que ya no se usaba.
+- **Un mensaje a un agente que no existe ya no se pierde en silencio.** Cuando un agente mandaba un
+  mensaje a un id que no está en el piso, **sólo se enteraba el orquestador**: el que lo había
+  mandado seguía creyendo que salió, y el pedido se perdía sin que nadie lo dijera. Ahora se le avisa
+  al **remitente**, con su mensaje original, y si el nombre corto coincide con **exactamente un**
+  agente activo el aviso lo propone **como pregunta** (*¿querías decir X?*) en vez de afirmarlo. Los
+  archivados no se sugieren nunca: volver a mandarle a uno no habría llegado tampoco.
 
 **English.** Everything since 0.4.656 (`fb45e53e`). How to update another installation:
 [`docs/UPDATING.md`](docs/UPDATING.md).
@@ -106,6 +112,12 @@ All notable changes to this project are documented here. The format is based on
   itself as a repository problem. The same batch includes a router efficiency improvement (fewer
   disk reads per pass, with its guarantees unchanged) and the removal of a usage-measurement path
   that was no longer used.
+- **A message to an agent that does not exist no longer disappears quietly.** When an agent sent to
+  an id that is not on the floor, **only the orchestrator was told**: the sender went on believing it
+  had gone out, and the request was lost with nobody saying so. Now the **sender** is told, with its
+  original message, and when the short name matches **exactly one** active agent the note offers it
+  **as a question** (*did you mean X?*) rather than asserting it. Archived agents are never
+  suggested: resending to one would not have arrived either.
 
 ## [0.4.656] — 2026-09-26
 
