@@ -257,6 +257,36 @@ test("1k. the loop's empty-box branch is REACHABLE: the box can empty between th
   assert.equal(t.writes.filter((w) => w === '\r').length, 1, 'and no retry Enter fired onto the empty box');
 });
 
+test('1l. C1 costs the OTHER two writers nothing: no box, no echo wait, no change at all', async () => {
+  // The main-process watchdog (index.ts) and the hidden sessions (hiddenClaude.ts) pass `screen` but
+  // NOT `promptBlock` — the main process has no rendered grid to read a box from. So the echo wait,
+  // which exists only to make the box trustworthy, must not apply to them: otherwise every nudge on
+  // those paths would pay up to ECHO_WAIT_MS before its Enter. Measured on the clock, not argued.
+  const noBox = () => {
+    const t = { now: 0, writes: [], box: '', hook: false };
+    t.io = {
+      write(d) { t.writes.push(d); if (d === '\r') t.hook = true; return { ok: true }; },
+      sleep(ms) { t.now += ms; return Promise.resolve(); },
+      screen: () => 'a plain input prompt',
+      submitted: () => t.hook
+    };
+    return t;
+  };
+  // A nudge (not a slash) — the only thing those two writers send.
+  const a = noBox();
+  const ra = await SV.typeAndSubmit(a.io, 'You have new hive inbox message(s).');
+  assert.deepEqual(ra, { outcome: 'submitted', enters: 1 });
+  assert.equal(a.now, SV.ENTER_GAP_MS, 'exactly the old 140 ms gap: not one poll more');
+  // And even a slash on such a caller keeps its old path, because without a box there is nothing to
+  // wait for and nothing to verify.
+  const b = noBox();
+  const { submitted: _none, ...io } = b.io;
+  const rb = await SV.typeAndSubmit(io, COMPACT);
+  assert.equal(rb.outcome, 'unverified', 'no box, no evidence — unchanged');
+  assert.equal(b.now, SV.ENTER_GAP_MS, 'and still no echo wait');
+  assert.deepEqual(b.writes, [COMPACT, '\r']);
+});
+
 // ---------------------------------------------------------------- 2. unverified != delivered
 
 test('2a. a stuck slash reaches the caller as NOT delivered, so it is neither acknowledged nor latched', async () => {
