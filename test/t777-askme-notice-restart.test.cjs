@@ -1,0 +1,208 @@
+'use strict';
+
+/**
+ * t-777 — AFTER A RESTART, "NOBODY WAS TOLD" MUST STILL BE TRUE ON SCREEN.
+ *
+ * t-774 separated the two steps of answering an AskMe card: the answer is written on the card, and
+ * then the god is told, which is what unblocks it. A failed second step leaves an answer nobody
+ * knows about, so the tab shows a pending notice with a retry. That notice lived in the renderer
+ * store — it survived navigation (t-774 level 1) and died with the process.
+ *
+ * The marker does NOT go on the card. Whether THIS machine told the god is local state, and the
+ * shared humanQA schema is one the god reads and floor packages carry: measured, its export path
+ * drops unknown keys and its import path REFUSES them. god signed the semantics and chose the
+ * sidecar, so `tasks.json` keeps exactly q / a / askedAt / answeredAt / dismissedAt.
+ *
+ * THE FIRST RUN SEEDS. Measured on the live ledger before any code: 180 humanQA entries, 131 of
+ * them answered. "Answered and unmarked = pending" would have fired 131 notices the first time it
+ * ran, so the first run marks today's answered entries as told — they were — and the sidecar is
+ * the authority from then on. Case 3 is that measurement, at scale, as a test.
+ *
+ * WHAT THIS DOES NOT PIN: no React, no IPC, no real Electron. These drive the main-side rules that
+ * decide what is owed and what is recorded. The renderer's hydration is pinned by case 9 against
+ * the real store, and how a browser paints it is nobody's test here.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const loadTs = require('./load-ts.cjs');
+
+const { pendingNotices, markNotified, entryKey } =
+  loadTs('src/main/askMeNotified.ts');
+
+/** A ledger with the cards given, and a sidecar that starts absent unless one is passed. */
+function world(tasks, file = null) {
+  const state = { file, writes: 0, ledgerReads: 0 };
+  const deps = {
+    read: () => state.file,
+    write: (next) => { state.writes += 1; state.file = JSON.parse(JSON.stringify(next)); },
+    tasks: () => { state.ledgerReads += 1; return tasks === null ? null : { tasks }; }
+  };
+  return { deps, state };
+}
+
+const card = (id, qa, title) => ({ id, title: title ?? `card ${id}`, humanQA: qa });
+const asked = (askedAt, over = {}) => ({ q: `question at ${askedAt}`, askedAt, ...over });
+const answeredAt = (askedAt, answer = 'the answer') =>
+  asked(askedAt, { a: answer, answeredAt: '2026-09-26T10:00:00.000Z' });
+
+/* ───────────── 1–2 · the card's two requirements ───────────── */
+
+test('t-777 (1) after a restart, an answered-but-untold entry is owed again', () => {
+  // The sidecar says it has migrated and holds nothing: this answer landed after the seeding, and
+  // the notice died with the process. Rebuilding it from the ledger + sidecar IS the card.
+  const { deps } = world([card('t-1', [answeredAt('2026-09-26T09:00:00.000Z', 'yes, ship it')])],
+    { seeded: true, notified: [] });
+  assert.deepEqual(pendingNotices(deps), [{
+    id: 't-1', title: 'card t-1', question: 'question at 2026-09-26T09:00:00.000Z',
+    answer: 'yes, ship it', askedAt: '2026-09-26T09:00:00.000Z', index: 0
+  }]);
+});
+
+test('t-777 (2) what was already told is NEVER told again', () => {
+  const key = entryKey('t-1', '2026-09-26T09:00:00.000Z', 0);
+  const { deps } = world([card('t-1', [answeredAt('2026-09-26T09:00:00.000Z')])],
+    { seeded: true, notified: [key] });
+  assert.deepEqual(pendingNotices(deps), []);
+});
+
+/* ───────────── 3 · the migration, at the size that made it necessary ───────────── */
+
+test('t-777 (3) the FIRST run seeds instead of flooding — 131 old answers, zero notices', () => {
+  // The live ledger's shape when this was written: 180 entries, 131 answered. Without the seed
+  // every one of them would have been announced as owed on the first start after the upgrade.
+  const tasks = [];
+  for (let i = 0; i < 131; i += 1) tasks.push(card(`t-old-${i}`, [answeredAt(`2026-09-0${(i % 9) + 1}T0${i % 10}:00:00.000Z`)]));
+  for (let i = 0; i < 49; i += 1) tasks.push(card(`t-open-${i}`, [asked(`2026-09-10T0${i % 10}:00:00.000Z`)]));
+  const { deps, state } = world(tasks);
+
+  assert.deepEqual(pendingNotices(deps), [], 'a first run owes nothing: history was told long ago');
+  assert.equal(state.writes, 1, 'and it records that it migrated, exactly once');
+  assert.equal(state.file.seeded, true);
+  assert.equal(state.file.notified.length, 131, 'the 131 answered entries, and only those');
+});
+
+test('t-777 (4) seeding does not blind the NEXT failure', () => {
+  // The risk of a migration that marks everything: it could swallow what comes after. It does not
+  // — an answer that arrives post-seed and is not recorded as told is owed.
+  const tasks = [card('t-old', [answeredAt('2026-09-01T09:00:00.000Z')])];
+  const { deps, state } = world(tasks);
+  assert.deepEqual(pendingNotices(deps), []);
+
+  tasks.push(card('t-new', [answeredAt('2026-09-26T11:00:00.000Z', 'the fresh one')]));
+  const owed = pendingNotices(deps);
+  assert.equal(owed.length, 1);
+  assert.equal(owed[0].id, 't-new');
+  assert.equal(state.writes, 1, 'and the seed happened once, not again');
+});
+
+/* ───────────── 5–6 · what counts as owed ───────────── */
+
+test('t-777 (5) an unanswered ask is not owed — there is nothing to tell yet', () => {
+  const { deps } = world([card('t-1', [asked('2026-09-26T09:00:00.000Z')])], { seeded: true, notified: [] });
+  assert.deepEqual(pendingNotices(deps), []);
+});
+
+test('t-777 (6) a dismissed entry is not owed, even if it carries an answer', () => {
+  // Dismissal takes the ask off the board without answering; a leftover answer on a dismissed
+  // entry is not a message anyone is waiting for.
+  const entry = answeredAt('2026-09-26T09:00:00.000Z');
+  const { deps } = world([card('t-1', [{ ...entry, dismissedAt: '2026-09-26T09:30:00.000Z' }])],
+    { seeded: true, notified: [] });
+  assert.deepEqual(pendingNotices(deps), []);
+});
+
+/* ───────────── 7 · entries are told apart, not lumped by card ───────────── */
+
+test('t-777 (7) two asks on the SAME card are independent', () => {
+  const tasks = [card('t-1', [
+    answeredAt('2026-09-26T09:00:00.000Z', 'first'),
+    answeredAt('2026-09-26T09:05:00.000Z', 'second')
+  ])];
+  const { deps } = world(tasks, { seeded: true, notified: [] });
+  assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['first', 'second']);
+
+  markNotified(deps, 't-1', '2026-09-26T09:00:00.000Z', 0);
+  assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['second'],
+    'telling the god about one answer must not silence the other');
+});
+
+/* ───────────── 8 · recording, pruning, and the two ledger-failure directions ───────────── */
+
+test('t-777 (8) recording twice records once — the retry button is safe to hammer', () => {
+  const tasks = [card('t-1', [answeredAt('2026-09-26T09:00:00.000Z')])];
+  const { deps, state } = world(tasks, { seeded: true, notified: [] });
+  markNotified(deps, 't-1', '2026-09-26T09:00:00.000Z', 0);
+  markNotified(deps, 't-1', '2026-09-26T09:00:00.000Z', 0);
+  assert.equal(state.file.notified.length, 1);
+  assert.deepEqual(pendingNotices(deps), []);
+});
+
+test('t-777 (9) a mark for an entry the ledger no longer has is PRUNED', () => {
+  // Same hazard as t-785's worker ids: a map keyed by something reusable, never swept, eventually
+  // greets a new thing with an old answer. Here the sweep also keeps the file the size of the work.
+  const tasks = [card('t-live', [answeredAt('2026-09-26T09:00:00.000Z')])];
+  const stale = entryKey('t-gone', '2026-01-01T00:00:00.000Z', 0);
+  const { deps, state } = world(tasks, { seeded: true, notified: [stale] });
+  markNotified(deps, 't-live', '2026-09-26T09:00:00.000Z', 0);
+  assert.deepEqual(state.file.notified, [entryKey('t-live', '2026-09-26T09:00:00.000Z', 0)],
+    'the vanished entry leaves with its card');
+});
+
+test('t-777 (10) a ledger that cannot be READ prunes nothing and seeds nothing', () => {
+  // Both directions of the same mistake. A failed read is not an empty ledger: pruning on it would
+  // wipe every mark and re-announce everything, and seeding on it would claim a migration that
+  // marked nothing — after which every real entry looks owed forever.
+  const told = [entryKey('t-1', '2026-09-26T09:00:00.000Z', 0)];
+  const { deps: pruneDeps, state: pruneState } = world(null, { seeded: true, notified: told });
+  markNotified(pruneDeps, 't-2', '2026-09-26T10:00:00.000Z', 0);
+  assert.deepEqual(pruneState.file.notified, [...told, entryKey('t-2', '2026-09-26T10:00:00.000Z', 0)],
+    'nothing is swept away on a read failure');
+
+  const { deps: seedDeps, state: seedState } = world(null);
+  assert.deepEqual(pendingNotices(seedDeps), []);
+  assert.equal(seedState.writes, 0, 'and no sidecar is written claiming a migration that never happened');
+});
+
+test('t-777 (11) a corrupt or absent sidecar reads as "first run", never as a flood', () => {
+  const tasks = [card('t-1', [answeredAt('2026-09-26T09:00:00.000Z')])];
+  for (const broken of [null, {}, { seeded: false, notified: [] }, { notified: 'not an array' }]) {
+    const { deps } = world(tasks, broken);
+    assert.deepEqual(pendingNotices(deps), [], `sidecar ${JSON.stringify(broken)} must seed, not flood`);
+  }
+  // …and a seeded file whose list is junk owes everything ONCE rather than throwing.
+  const { deps } = world(tasks, { seeded: true, notified: 'not an array' });
+  assert.equal(pendingNotices(deps).length, 1);
+});
+
+/* ───────────── 12 · the index is what the timestamp alone cannot do ───────────── */
+
+test('t-777 (12) two asks on one card in the SAME millisecond stay separate', () => {
+  // This is the whole reason the key carries an index. It is not hypothetical arithmetic: the live
+  // ledger already holds a pair of entries with an identical askedAt (on two cards that wrongly
+  // SHARE an id — reported separately, since a key cannot unpick two cards the ledger calls one).
+  // Without the index, telling the god about the first answer would silence the second.
+  const at = '2026-09-26T09:00:00.000Z';
+  const tasks = [{ id: 't-1', title: 'card', humanQA: [
+    { q: 'first ask', askedAt: at, a: 'first', answeredAt: at },
+    { q: 'second ask', askedAt: at, a: 'second', answeredAt: at }
+  ] }];
+  const { deps } = world(tasks, { seeded: true, notified: [] });
+  assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['first', 'second']);
+
+  markNotified(deps, 't-1', at, 0);
+  assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['second'],
+    'the second answer is still owed — same card, same timestamp, different ask');
+});
+
+/* ───────────── 13 · the shared schema is untouched, which was god's condition ───────────── */
+
+test('t-777 (13) nothing in this card writes to the humanQA entry', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/askMeNotified.ts'), 'utf8');
+  assert.doesNotMatch(src, /notifiedAt/, 'the marker lives in the sidecar, not on the card');
+  // And the floor package's whitelist stays exactly what the god writes today.
+  const { FLOOR_TASK_QA_FIELDS } = loadTs('src/shared/floorPackage.ts');
+  assert.deepEqual([...FLOOR_TASK_QA_FIELDS], ['q', 'a', 'askedAt', 'answeredAt', 'dismissedAt']);
+});

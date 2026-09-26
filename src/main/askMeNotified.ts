@@ -1,0 +1,123 @@
+/**
+ * t-777 — THE BREADCRUMB "NOBODY WAS TOLD" HAS TO SURVIVE A RESTART.
+ *
+ * t-774 split the AskMe answer into its two real steps: the answer is WRITTEN on the card, and
+ * then the god is TOLD, which is what unblocks it. When the second step fails the answer is
+ * recorded and nobody knows, so the tab keeps a pending notice with a retry. Stanley moved that
+ * notice from the tab to the store (level 1), so it survives navigation — and said plainly it did
+ * not survive an app restart, because that needs a marker that outlives the process.
+ *
+ * WHERE THE MARKER LIVES, and why it is NOT on the card. "Did THIS machine tell the god" is local
+ * state, not a fact about the card that another machine should believe. Measured rather than
+ * assumed: a floor package's export path drops unknown humanQA keys, and its import path REFUSES
+ * them (`notAField`) — so a marker on the entry would either be silently dropped or would have to
+ * join the shared allowlist and travel. god signed the semantics and chose the cleaner mechanism:
+ * the marker never enters `tasks.json` at all. It lives in a sidecar under `userData`, beside
+ * `slack-done-notified.json`, which solves the same problem for Slack summaries.
+ *
+ * THE FAILURE DIRECTION IS CHOSEN, not inherited: if the sidecar is lost (new machine, wiped
+ * profile) nothing is marked, so the state reads as "first run" and seeds — the same direction as
+ * the migration below. Losing the sidecar loses breadcrumbs; it never invents a notice that was
+ * never sent, and it never floods.
+ *
+ * THE MIGRATION IS PART OF THE DESIGN. Measured on the live ledger before a line was written: 180
+ * humanQA entries, 131 of them already answered. "Answered and unmarked = pending" would therefore
+ * fire 131 notices on the first run, so the first run SEEDS instead: everything already answered
+ * counts as told, because it was — those cards moved on long ago. From then on the sidecar is the
+ * authority.
+ */
+
+/** A humanQA entry as this module needs to read it. Exactly the fields the god writes. */
+export interface QAEntry { q?: unknown; a?: unknown; askedAt?: unknown; answeredAt?: unknown; dismissedAt?: unknown }
+export interface LedgerTask { id?: unknown; title?: unknown; humanQA?: unknown }
+
+/** What the renderer needs to show one pending notice and retry it. */
+export interface PendingNotice { id: string; title: string; question: string; answer: string; askedAt: string; index: number }
+
+/** The sidecar's contents. `seeded` is what makes the first run a migration and not a flood. */
+export interface NotifiedFile { seeded?: boolean; notified?: unknown }
+
+export interface NotifiedDeps {
+  /** The sidecar as parsed JSON, or null when it is absent or unreadable — both mean "first run". */
+  read(): NotifiedFile | null;
+  write(next: { seeded: true; notified: string[] }): void;
+  /** The ledger, already parsed. Null when it could not be read. */
+  tasks(): { tasks?: unknown } | null;
+}
+
+/**
+ * One entry's identity. `askedAt` is written by the god once per ask and never changes; the index
+ * disambiguates two asks on the same card in the same millisecond.
+ *
+ * KNOWN LIMIT, measured and reported rather than engineered around: `tasks.json` currently holds
+ * two pairs of cards that SHARE an id (`t-058`, `t-562q`), so entries on those cards collapse into
+ * one key. Today's only colliding pair is byte-identical and both are answered, so seeding marks
+ * both together and nothing is lost. A duplicate id is a defect in the ledger, not something this
+ * key can fix — a key cannot separate two things the ledger says are the same thing.
+ */
+export function entryKey(cardId: string, askedAt: string, index: number): string {
+  return `${cardId}\u0000${askedAt}\u0000${index}`;
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** Every answered, undismissed entry in the ledger, with its identity. */
+function answered(ledger: { tasks?: unknown } | null): Array<PendingNotice & { key: string }> {
+  const rows = Array.isArray(ledger?.tasks) ? (ledger?.tasks as LedgerTask[]) : [];
+  const out: Array<PendingNotice & { key: string }> = [];
+  for (const t of rows) {
+    const id = str(t?.id);
+    if (!id || !Array.isArray(t?.humanQA)) continue;
+    (t.humanQA as QAEntry[]).forEach((e, index) => {
+      if (!e || typeof e !== 'object') return;
+      const answer = str(e.a);
+      if (!answer || str(e.dismissedAt)) return;
+      const askedAt = str(e.askedAt);
+      out.push({ id, title: str(t.title) || id, question: str(e.q), answer, askedAt, index,
+        key: entryKey(id, askedAt, index) });
+    });
+  }
+  return out;
+}
+
+/**
+ * The notices this machine still owes the god, rebuilt from the ledger and the sidecar — the whole
+ * point of the card, since after a restart the store starts empty.
+ *
+ * FIRST RUN SEEDS AND RETURNS NOTHING. That is the migration, and it is also what makes a lost
+ * sidecar harmless.
+ */
+export function pendingNotices(deps: NotifiedDeps): PendingNotice[] {
+  const ledger = deps.tasks();
+  const rows = answered(ledger);
+  const file = deps.read();
+  if (!file || file.seeded !== true) {
+    // A ledger that could not be read is NOT an empty ledger: seeding on it would mark nothing and
+    // leave the sidecar claiming it had migrated, so the real entries would look pending forever
+    // after. Refuse to seed rather than seed a lie.
+    if (ledger === null) return [];
+    deps.write({ seeded: true, notified: rows.map((r) => r.key) });
+    return [];
+  }
+  const told = new Set((Array.isArray(file.notified) ? file.notified : []).filter((k): k is string => typeof k === 'string'));
+  return rows.filter((r) => !told.has(r.key)).map(({ key: _key, ...notice }) => notice);
+}
+
+/**
+ * Record that the god was told about this entry. Idempotent: telling twice writes one key, which is
+ * what makes the retry button safe to press as often as someone likes.
+ *
+ * It also PRUNES keys whose entry is no longer in the ledger, so the file stays the size of the
+ * open work and a card id that comes back cannot inherit an old mark. Pruning is skipped when the
+ * ledger could not be read — a transient read failure must not be mistaken for "every card is
+ * gone", which would re-notify everything at once.
+ */
+export function markNotified(deps: NotifiedDeps, cardId: string, askedAt: string, index: number): void {
+  const file = deps.read();
+  const had = new Set((Array.isArray(file?.notified) ? file?.notified : []).filter((k): k is string => typeof k === 'string'));
+  had.add(entryKey(cardId, askedAt, index));
+  const ledger = deps.tasks();
+  const live = ledger === null ? null : new Set(answered(ledger).map((r) => r.key));
+  const kept = live === null ? [...had] : [...had].filter((k) => live.has(k));
+  deps.write({ seeded: true, notified: kept });
+}
