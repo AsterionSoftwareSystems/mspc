@@ -79,11 +79,11 @@ function checkWiring(indexSource) {
   const count = (needle) => indexSource.split(needle).length - 1;
   assert.equal(count("import { timedSync } from './ipcSlow';"), 1, 'index.ts imports timedSync from ./ipcSlow');
   assert.equal(count('function timedIpc<T>(channel: string, fn: () => T): T {\n  return timedSync(channel, fn, { append: (e) => hive.appendLog(e) });\n}'), 1, 'timedIpc logs through hive.appendLog');
-  for (const channel of ['telemetry:snapshot', 'hive:agentUsage', 'runBreakerBeat']) {
+  // t-847 removed hive:agentUsage (no caller); the two that remain are still measured here.
+  for (const channel of ['telemetry:snapshot', 'runBreakerBeat']) {
     assert.equal(count(`timedIpc('${channel}',`), 1, `the ${channel} handler is wrapped in timedIpc, once`);
   }
   assert.equal(count("ipcMain.handle('telemetry:snapshot', () =>\n  timedIpc("), 1, 'telemetry:snapshot registers its wrapped body');
-  assert.equal(count("ipcMain.handle('hive:agentUsage', (_evt, cwd: unknown) =>\n  timedIpc("), 1, 'hive:agentUsage registers its wrapped body');
   assert.equal(count("timedIpc('runBreakerBeat', () => runBreakerBeat(300_000))"), 1, 'the 30 s beat runs wrapped');
   assert.equal(count('resolveProvider: (agentId) => hive.registry().agents[agentId]?.provider'), 1, 'the F4 provider resolver is wired into the collector');
 }
@@ -92,7 +92,7 @@ test('t-752: ipc-slow logs a handler over 500 ms exactly once, and only measures
   checkBehavior(loadSlow(SLOW_SOURCE));
 });
 
-test('t-752: index.ts wraps telemetry:snapshot, hive:agentUsage and the breaker beat, and wires the provider resolver', () => {
+test('t-752: index.ts wraps telemetry:snapshot and the breaker beat, and wires the provider resolver', () => {
   checkWiring(INDEX_SOURCE);
 });
 
