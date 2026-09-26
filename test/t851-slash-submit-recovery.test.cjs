@@ -30,6 +30,10 @@ const src = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 const SV = loadTs('src/shared/submitVerify.ts');
 const { deliverVerified } = loadTs('src/renderer/src/hooks/queueDelivery.ts');
+// The REAL box reader: what the renderer actually passes as promptBlock (useHive ->
+// terminalPromptBlock -> promptBlockFromRows). Tests that invent the box string cannot see what it
+// does to a WRAPPED payload, which is the shape the live /compact always has.
+const TA = loadTs('src/renderer/src/components/terminalAutomation.ts');
 
 const COMPACT = '/compact Keep the current task, recent decisions, open questions, and file paths in play. Drop resolved tangents.';
 
@@ -113,6 +117,57 @@ test("1e. someone ELSE's text in the box is not proof our command ran, and never
   const r = await SV.typeAndSubmit(t.io, COMPACT);
   assert.equal(r.outcome, 'unverified', 'a person may have replaced our text: not a submit');
   assert.deepEqual(t.writes, [COMPACT, '\r'], "no retry Enter onto a person's half-typed line");
+});
+
+test('1f. THE REAL PAYLOAD WRAPS: a wrapped command is still OURS, and still gets its retry', async () => {
+  // The box is not a string we choose — it is what promptBlockFromRows returns, which joins the
+  // box's rows with a space and squashes whitespace. A 113-character /compact wraps at any width
+  // below 114, and the wrap can fall mid-word: at 80 columns the real payload reads back as
+  // "…and file pat hs in play…" (measured with the real function, below). An equality test calls
+  // that someone else's text and refuses to retry — losing exactly the payload this card is about.
+  const RULE = '\u2500'.repeat(80);
+  const rows = (text, cols) => {
+    const body = [];
+    const line = '\u276f ' + text;
+    for (let i = 0; i < line.length; i += cols) body.push(line.slice(i, i + cols));
+    return { screen: ['output above', RULE, ...body, RULE, '? for shortcuts'], cursor: 1 + body.length };
+  };
+  // First: the premise. The real reader must actually disagree with our text, or this test is moot.
+  const { screen, cursor } = rows(COMPACT, 80);
+  const realBox = TA.promptBlockFromRows(screen, cursor);
+  assert.ok(realBox, 'the box must be readable for this to measure anything');
+  assert.notEqual(realBox.trim(), COMPACT.trim(), 'PREMISE: a wrapped payload does NOT equal what we typed');
+  assert.ok(realBox.includes('file pat hs'), 'PREMISE: the wrap fell mid-word and inserted a space');
+
+  // Now the behaviour: the retry must still fire, and the text must never be retyped.
+  const t = slashTui({ absorb: 99 });
+  t.io.promptBlock = () => (t.writes.some((w) => w !== '\r') ? realBox : '');
+  const r = await SV.typeAndSubmit(t.io, COMPACT);
+  assert.equal(r.outcome, 'unsubmitted', 'a wrapped command still on the prompt is NOT a delivery');
+  assert.ok(r.enters > 1, `the Enter is retried on the wrapped box (enters=${r.enters})`);
+  assert.equal(t.writes.filter((w) => w === COMPACT).length, 1, 'and the text is never retyped');
+});
+
+test('1g. a whitespace-only box is empty, recognised AT ONCE — not after burning the verify window', async () => {
+  // Every one of these is "the box is empty", and the outcome alone cannot tell them apart: the
+  // retry loop re-checks emptiness too, so a version that only ignored whitespace THERE would also
+  // report 'submitted' with one Enter — just 1.5 s later, on every compaction, fleet-wide. The
+  // clock is the only thing that distinguishes them, so the clock is what this asserts.
+  const elapsed = {};
+  for (const box of ['', '   ', '\n', ' \n ']) {
+    const t = slashTui();
+    t.io.promptBlock = () => (t.writes.some((w) => w !== '\r') ? box : '');
+    const r = await SV.typeAndSubmit(t.io, COMPACT);
+    assert.equal(r.outcome, 'submitted', `box=${JSON.stringify(box)} is empty and means submitted`);
+    assert.equal(r.enters, 1);
+    assert.equal(t.writes.filter((w) => w === '\r').length, 1, 'and no extra Enter fires');
+    elapsed[JSON.stringify(box)] = t.now;
+  }
+  const times = Object.values(elapsed);
+  assert.ok(times.every((n) => n === times[0]),
+    `a whitespace-only box must settle as fast as an empty one, not a verify window later: ${JSON.stringify(elapsed)}`);
+  assert.ok(times[0] < SV.SUBMIT_VERIFY_MS,
+    `the submit is seen on the first check, before the ${SV.SUBMIT_VERIFY_MS} ms window elapses (got ${times[0]} ms)`);
 });
 
 // ---------------------------------------------------------------- 2. unverified != delivered

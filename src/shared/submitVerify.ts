@@ -233,9 +233,20 @@ export async function typeAndSubmit(
   // prove our command ran: a person can select-all and replace it, and then reporting 'submitted'
   // would acknowledge a compaction that never happened and latch out every future one, which is
   // the very bug this card is about. Empty means our text left and nothing took its place.
+  // The box is COMPARED WITHOUT WHITESPACE, for the reason pendingStillOnPrompt already gives
+  // ("a wrapped prompt breaks its lines anywhere"): promptBlockFromRows joins the box's rows with a
+  // space and squashes runs of whitespace, so a payload that WRAPPED comes back with a space the
+  // text never had. Measured at 80 columns: `/compact Keep the current task…` reads back as
+  // "…and file pat hs in play…", because the wrap fell inside "paths". An equality test calls that
+  // someone else's text and refuses to retry — which loses the one payload that matters, since the
+  // real compaction is 113 characters and wraps at any width below 114. (The same equality in
+  // t-593f's loop is why that retry could only ever have worked for the 23-character boot
+  // /remote-control.)
+  const squash = (t: string): string => t.replace(/\s+/g, '');
+  const ourSquashed = squash(typedText);
   const ourSlashSubmitted = async (): Promise<boolean> => {
     const box = await readBlock();
-    return box !== null && box.trim() === '';
+    return box !== null && squash(box) === '';
   };
   // For our own slash the box OUTRANKS the hook, because the hook provably never fires for one
   // (t-593f logged a real success as 'unsubmitted' for exactly this reason). Everything else
@@ -281,10 +292,12 @@ export async function typeAndSubmit(
       // An EMPTY box is the submit (t-851): our command left the prompt and nothing replaced it.
       // Reporting 'unverified' here is what made a real success indistinguishable from a stuck
       // prompt, so the caller acknowledged both and wrote the compaction latch for both.
-      if (box.trim() === '') return { outcome: 'submitted', enters };
-      // Someone else's text: our command is gone but we cannot prove it RAN, and an Enter here
-      // would submit their half-typed line. Unchanged (t-593f B).
-      if (box.trim() !== typedText.trim()) return { outcome: 'unverified', enters };
+      if (squash(box) === '') return { outcome: 'submitted', enters };
+      // Our command is STILL there — wrapped, or carrying the absorbed Enter's newline, or with the
+      // command menu's rows drawn under it. CONTAINS, whitespace-insensitive, for the reason above.
+      // Anything else is someone ELSE's text: our command is gone but we cannot prove it RAN, and
+      // an Enter here would submit their half-typed line (t-593f B, unchanged).
+      if (!squash(box).includes(ourSquashed)) return { outcome: 'unverified', enters };
     }
     // ONLY the Enter. The text is still on the prompt; typing it again is the pile-up.
     await must('\r');
