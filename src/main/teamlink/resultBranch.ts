@@ -65,10 +65,14 @@ export function resultBranchRef(correlationId: string): string | null {
 /** What `prepareResultBranch` can say. Every refusal is a name, not a false `ok`. */
 export type PrepareResult =
   | { ok: true; branch: string; repo: string; created: boolean }
-  | { ok: false; reason: 'unnameable' | 'repo-unresolved' | 'base-missing' | 'branch-conflict' | 'git-failed' };
+  | { ok: false; reason: 'unnameable' | 'repo-unresolved' | 'base-missing' | 'branch-conflict'
+      | 'undeterminable' | 'git-failed' };
 
 /** Reuses the floor's git shape rather than declaring a second one — `status` is `number | null`
- *  there, and a null (killed, timed out) must read as failure, which `!== 0` gives for free. */
+ *  there. t-857: a null (spawn failed, killed, timed out, output past maxBuffer) is git NOT HAVING
+ *  RUN, which `!== 0` silently folded into "the repository says no". The two are different answers
+ *  and are now told apart at every seam that makes a claim about the repo: `undeterminable`, the
+ *  word `verifyBase` and `bundleCandidate` already use for it. */
 export interface PrepareDeps extends BaseVerifyDeps {
   resolveRepo(projectId: string): { ok: true; path: string } | { ok: false; reason: string };
 }
@@ -102,18 +106,28 @@ export function prepareResultBranch(
   const base = baseOid.toLowerCase();
   const ref = `refs/heads/${branch}`;
   try {
-    if (deps.git(repo.path, ['cat-file', '-e', `${base}^{commit}`]).status !== 0) return { ok: false, reason: 'base-missing' };
+    const known = deps.git(repo.path, ['cat-file', '-e', `${base}^{commit}`]);
+    if (known.status === null) return { ok: false, reason: 'undeterminable' };
+    if (known.status !== 0) return { ok: false, reason: 'base-missing' };
+    // NO null guard here, deliberately (t-857, measured both ways). An unanswered `rev-parse`
+    // falls through to the atomic create below, and a zero old-value is a compare-and-swap against
+    // "no ref at all" — so it performs the very check this call could not: absent, and the branch
+    // is created honestly; present, and the create FAILS instead of rewinding the card's work.
+    // Guarding the null here would swap a refusal that cannot destroy anything for one more name.
     const existing = deps.git(repo.path, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]);
     if (existing.status === 0) {
       const tip = existing.stdout.trim().toLowerCase();
       if (tip === base) return { ok: true, branch, repo: repo.path, created: false };
       const descends = deps.git(repo.path, ['merge-base', '--is-ancestor', base, tip]);
+      if (descends.status === null) return { ok: false, reason: 'undeterminable' };
       return descends.status === 0
         ? { ok: true, branch, repo: repo.path, created: false }
         : { ok: false, reason: 'branch-conflict' };
     }
     // `update-ref` with a zero old-value creates only if the ref is still absent, so two sweeps
     // racing cannot both "create" it and the loser fails loudly instead of overwriting.
+    // `git-failed` covers a null here too, and honestly: it says the WRITE did not happen, which
+    // is true whether git refused it or never ran. Nothing is claimed about the repository.
     if (deps.git(repo.path, ['update-ref', ref, base, '0'.repeat(40)]).status !== 0) return { ok: false, reason: 'git-failed' };
     return { ok: true, branch, repo: repo.path, created: true };
   } catch {
