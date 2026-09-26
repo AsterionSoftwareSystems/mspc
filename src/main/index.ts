@@ -4066,25 +4066,49 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>): RedactedH
   const wasOnboarded = readConfig().onboardingComplete;
   const next = writeConfig(patch);
   // Live opt-in/out from Settings → Privacy (TELEMETRY.md).
-  if (typeof patch?.telemetryEnabled === 'boolean') analytics.setEnabled(patch.telemetryEnabled);
-  // Activation funnel (v0.4.6): onboarding just finished (false → true) — the top of
-  // the launch → first-agent funnel. `provider` is the engine chosen in the wizard.
-  // Fired here (main), not in the renderer, so it rides the same allowlist as the rest.
-  if (!wasOnboarded && next.onboardingComplete) {
-    analytics.track('onboarding_completed', { provider: next.godProvider ?? 'claude' });
-  }
-  // Keep the hive's mirror of the spawn gate current. The queue itself reads
-  // config per tick so it gates immediately; this is for the PROMPT, which is
-  // built per spawn, so flipping the toggle reaches god the next time he starts.
-  if (typeof patch?.orchestratorMaySpawn === 'boolean') hive.setOrchestratorMaySpawn(patch.orchestratorMaySpawn);
-  if (!hiveWasEnabled && hive.enabled()) {
-    console.log('[hive] harnessHome configured — bootstrapping hive services');
-    // t-562m: a refused OR thrown bootstrap used to vanish into the console here. It
-    // still does not block this write (the config is saved either way): the renderer asks
-    // hive:lockStatus right after onboarding and shows the locked screen, and a throw
-    // released any half-taken lock, so its Try again is a real retry.
-    const gate = openHiveServices();
-    if (!gate.ok) console.error('[hive] bootstrap after onboarding refused:', gate.reason === 'error' ? gate.message : gate.reason);
+  // t-838 — ONCE THE BYTES ARE ON DISK, THIS HANDLER MUST NOT REJECT.
+  //
+  // Everything below is a best-effort side effect of a save that has ALREADY happened:
+  // `persistConfig` commits by temp + rename and returns only once the new file is in place. A
+  // throw from any of it would reject the IPC call, and a renderer cannot tell "the write was
+  // refused" from "the write landed and something afterwards fell over" — the rejection carries an
+  // Error, never the config. Settings would then say the save did not happen while the file on disk
+  // said otherwise: the screen-disagrees-with-disk defect t-773/t-815 exist to remove, reached from
+  // the other side.
+  //
+  // Measured at 7aa29dced: none of the four CAN throw today — two are field assignments,
+  // `analytics.track` wraps its only risky call, and `openHiveServices` goes through
+  // `openHiveGuarded`, which is total by construction. So this belt is redundant TODAY and
+  // load-bearing for the next line somebody adds here. The alternative on the table was a renderer
+  // that re-reads the config after every failure to learn what it could already have been told.
+  //
+  // t-815 declared this uncertainty instead of guessing; this is the answer, put where it stays
+  // true rather than where it has to be re-derived.
+  try {
+    if (typeof patch?.telemetryEnabled === 'boolean') analytics.setEnabled(patch.telemetryEnabled);
+    // Activation funnel (v0.4.6): onboarding just finished (false → true) — the top of
+    // the launch → first-agent funnel. `provider` is the engine chosen in the wizard.
+    // Fired here (main), not in the renderer, so it rides the same allowlist as the rest.
+    if (!wasOnboarded && next.onboardingComplete) {
+      analytics.track('onboarding_completed', { provider: next.godProvider ?? 'claude' });
+    }
+    // Keep the hive's mirror of the spawn gate current. The queue itself reads
+    // config per tick so it gates immediately; this is for the PROMPT, which is
+    // built per spawn, so flipping the toggle reaches god the next time he starts.
+    if (typeof patch?.orchestratorMaySpawn === 'boolean') hive.setOrchestratorMaySpawn(patch.orchestratorMaySpawn);
+    if (!hiveWasEnabled && hive.enabled()) {
+      console.log('[hive] harnessHome configured — bootstrapping hive services');
+      // t-562m: a refused OR thrown bootstrap used to vanish into the console here. It
+      // still does not block this write (the config is saved either way): the renderer asks
+      // hive:lockStatus right after onboarding and shows the locked screen, and a throw
+      // released any half-taken lock, so its Try again is a real retry.
+      const gate = openHiveServices();
+      if (!gate.ok) console.error('[hive] bootstrap after onboarding refused:', gate.reason === 'error' ? gate.message : gate.reason);
+    }
+  } catch (e) {
+    // Logged, never rethrown: the config IS saved, and saying otherwise would be a lie about the
+    // one thing the operator asked for.
+    console.error('[config] post-write side effect failed (the save itself succeeded):', e);
   }
   // t-787 R2: `next` is the RAW config — writeConfig returns the whole file — and this handler runs
   // on EVERY settings save, so returning it un-redacted handed the renderer every secret again the
