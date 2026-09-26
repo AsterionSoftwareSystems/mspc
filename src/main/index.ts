@@ -12,7 +12,7 @@ import { installQuitSignals } from './quitSignals';
 import { createExitLog, installExitLog, platformExitHardPath } from './exitLog';
 import { startStallWatch } from './mainStall';
 import { timedSync } from './ipcSlow';
-import { openHiveGuarded } from './hiveOpen';
+import { openHiveGuarded, bootstrapPlan } from './hiveOpen';
 import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
@@ -4536,15 +4536,17 @@ ipcMain.handle('hive:startupProbe', () => {
   return { current: startupHomeProbe, pinned: pref.mode === 'hive' ? probeHive(pref.home) : null };
 });
 /** t-564: is the CURRENT home's hive lock ours? Re-attempts every call (never just a
- *  cached read) — `bootstrapHiveServices()` is idempotent once already held, so the
- *  common case is a one-line no-op; a still-refused hive is retried fresh, which is
+ *  cached read) — `bootstrapHiveServices()` skips once the lock is ours AND its services are
+ *  up, so the common case is a one-line no-op; a still-refused hive is retried fresh, which is
  *  exactly what "Try again" on the locked screen needs, and it is also the FIRST check
  *  the renderer makes (the boot-time attempt at app.whenReady already ran, but this is
  *  what tells the renderer, and what post-relaunch "skip the picker once" waits on). */
-/** t-562m: bootstrapHiveServices, with a THROW turned into a gate the locked screen shows
- *  (and any half-taken lock released, so its Try again re-runs the whole bootstrap). */
+/** t-562m/t-562t: bootstrapHiveServices, with a THROW turned into a gate the locked screen
+ *  shows. The lock is KEPT (t-562t): the services that already started are not lock-gated, so
+ *  freeing it would let a second instance take the hive alongside them — two routers. Its Try
+ *  again RESUMES the remaining steps under the lock we still hold. */
 function openHiveServices(): HiveOpenGate {
-  return openHiveGuarded(bootstrapHiveServices, () => hive.releaseLock(), (e) => console.error('[hive] bootstrap failed:', e));
+  return openHiveGuarded(bootstrapHiveServices, (e) => console.error('[hive] bootstrap failed:', e));
 }
 ipcMain.handle('hive:lockStatus', (): HiveOpenGate => openHiveServices());
 ipcMain.handle('hive:bootEvent', (_evt, kind: unknown) => {
@@ -7490,22 +7492,48 @@ function legacyCfgDir(): string {
  *  idempotent (`hive.holdsLock()`) specifically so that repeat call is always safe: once
  *  already bootstrapped this session, it is a one-line no-op, never a second service start.
  *  No-op (well, gate-only) without a home. */
+/** t-562t: the app-start marker is logged ONCE PER LAUNCH, not once per bootstrap.
+ *  A bootstrap that throws releases the hive lock (hiveOpen.ts), so the locked screen's
+ *  "Try again" re-acquires it and re-runs this whole body — appending a SECOND app-start
+ *  event inside one launch. That event is how every agent reading log.jsonl detects a
+ *  restart or a switch between a packaged build and a local one, so a spurious one does
+ *  not just add noise: it asserts a restart that never happened, and the umask/env
+ *  differences agents reason about from it would be attributed to the wrong process.
+ *  Module scope, deliberately: the flag must outlive the bootstrap call, and survive a
+ *  resumed one, for exactly as long as the process. */
+let hiveAppStartLogged = false;
+
+/** t-562t: have this launch's hive services finished starting at least once? With the lock
+ *  KEPT on a throw, `holdsLock()` alone can no longer mean "everything is up" — that
+ *  conflation is what made every "Try again" answer ok over a hive whose services were dead.
+ *  Set only after the last step, so a bootstrap that threw leaves it false and the next call
+ *  RESUMES under the lock we still hold. */
+let hiveServicesReady = false;
+
 function bootstrapHiveServices(): HiveOpenGate {
-  if (!hive.enabled()) return { ok: true };
-  if (hive.holdsLock()) return { ok: true };
-  const gate = hive.acquireLock({
-    legacyCfgDir: legacyCfgDir(),
-    appIdentity: appIdentity.name,
-    isolated: appIdentity.isolated,
-    version: app.getVersion()
-  });
-  if (!gate.ok) {
-    console.log('[hive] lock refused:', gate.reason);
-    return gate;
-  }
-  hive.ensureHive();
-  if (gate.reclaimed) {
-    hive.appendLog({ kind: 'hive-lock-reclaimed', reason: gate.reclaimed.reason, previousPid: gate.reclaimed.previousPid });
+  const plan = bootstrapPlan(hive.enabled(), hive.holdsLock(), hiveServicesReady);
+  if (plan === 'skip') return { ok: true };
+  if (plan === 'acquire') {
+    const gate = hive.acquireLock({
+      legacyCfgDir: legacyCfgDir(),
+      appIdentity: appIdentity.name,
+      isolated: appIdentity.isolated,
+      version: app.getVersion()
+    });
+    if (!gate.ok) {
+      console.log('[hive] lock refused:', gate.reason);
+      return gate;
+    }
+    hive.ensureHive();
+    if (gate.reclaimed) {
+      hive.appendLog({ kind: 'hive-lock-reclaimed', reason: gate.reclaimed.reason, previousPid: gate.reclaimed.previousPid });
+    }
+  } else {
+    // 'resume': the lock is already ours, so we must NOT re-acquire it. ensureHive() still
+    // runs — the throw that sent us here may have landed inside it — and it is idempotent by
+    // construction (mkdir recursive, a generated PROTOCOL.md its own comment refreshes every
+    // bootstrap, and an existsSync guard on registry.json).
+    hive.ensureHive();
   }
   // Tell the hive what it is running inside, BEFORE anything spawns: the prompt
   // builder reads this, so an agent spawned earlier would never learn it.
@@ -7517,20 +7545,23 @@ function bootstrapHiveServices(): HiveOpenGate {
   // reading the feed. That gap cost a multi-hour investigation whose answer was
   // exactly this: a local build inherits the launching shell's umask, a
   // Finder-launched app does not.
-  hive.appendLog({
-    kind: 'app-start',
-    version: app.getVersion(),
-    packaged: app.isPackaged,
-    // WHICH bundle, not just which version. Version plus packaged is not enough
-    // to tell two builds apart: a stale copy in /Applications and a fresh one in
-    // dist/ can report the same version and both be packaged, and picking the
-    // wrong one by habit looks exactly like the new build being broken. Cost us
-    // twice before this line existed.
-    appPath: app.getAppPath(),
-    exePath: process.execPath,
-    electron: process.versions.electron,
-    platform: process.platform
-  });
+  if (!hiveAppStartLogged) {
+    hiveAppStartLogged = true;
+    hive.appendLog({
+      kind: 'app-start',
+      version: app.getVersion(),
+      packaged: app.isPackaged,
+      // WHICH bundle, not just which version. Version plus packaged is not enough
+      // to tell two builds apart: a stale copy in /Applications and a fresh one in
+      // dist/ can report the same version and both be packaged, and picking the
+      // wrong one by habit looks exactly like the new build being broken. Cost us
+      // twice before this line existed.
+      appPath: app.getAppPath(),
+      exePath: process.execPath,
+      electron: process.versions.electron,
+      platform: process.platform
+    });
+  }
   control.replaceAutoDeliveryPauses(readConfig().autoDeliveryPausedAgents ?? []);
   try { hive.migrateTransientRoles(); } catch (e) { console.error('[startup] migrateTransientRoles failed:', e); } // t-620 S3: a placeholder role never persists as the durable job
   disconnectOrphanedAgents(); // #57/#58, t-545: PTY-less entries are marked disconnected, never archived
@@ -7565,6 +7596,9 @@ function bootstrapHiveServices(): HiveOpenGate {
   reflector.start(); // bound oversized memory.md files on a timer (no-op until threshold)
 
   armAlwaysOnBeats();
+  // Last line, deliberately: anything that throws above leaves this false, which is exactly
+  // what makes the next call 'resume' instead of answering ok over a half-started hive.
+  hiveServicesReady = true;
   return { ok: true };
 }
 

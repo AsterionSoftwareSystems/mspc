@@ -13,8 +13,9 @@
  *   analytics.setEnabled          `this.enabled = on` — a field assignment
  *   analytics.track               its only risky call (`client.capture`) is already wrapped
  *   hive.setOrchestratorMaySpawn  `this._maySpawn = on` — a field assignment
- *   openHiveServices              → `openHiveGuarded`, total by construction (try/catch, and
- *                                   nested try/catch on both its log and its releaseLock)
+ *   openHiveServices              → `openHiveGuarded`, total by construction (try/catch, and a
+ *                                   nested try/catch on its log; t-562t removed the releaseLock
+ *                                   argument, so the log is the only nested guard left)
  *
  * So the ambiguity the card exists to resolve cannot arise today. But "cannot today" is a property
  * of four call sites, not a guarantee, and the next line added there would quietly restore it —
