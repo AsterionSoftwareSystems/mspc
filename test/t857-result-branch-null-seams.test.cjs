@@ -91,6 +91,20 @@ function nulling(repoPath, match) {
   return box;
 }
 
+/**
+ * Real git everywhere, nothing faked — but counting. A positive control that passes because some
+ * OTHER guard refused first proves nothing about the seam it claims to be about, and `base-missing`
+ * in particular has a second source (the oid format check above the try block).
+ */
+function counting(repoPath, match) {
+  const box = { reached: 0 };
+  box.deps = {
+    git: (dir, args) => { if (match(args)) box.reached += 1; return git(dir, args); },
+    resolveRepo: () => ({ ok: true, path: repoPath })
+  };
+  return box;
+}
+
 const isCatFile = (a) => a[0] === 'cat-file';
 const isRevParse = (a) => a[0] === 'rev-parse' && a[1] === '--verify';
 const isMergeBase = (a) => a[0] === 'merge-base';
@@ -112,9 +126,12 @@ test('t-857 (2) a base git really CANNOT find is still `base-missing`', () => {
   // The positive control, and the half that blocks the lazy fix: mapping every non-zero to
   // `undeterminable` would lose a definite answer that an operator can act on.
   const repo = repoWithBase('catfile-real');
-  const deps = { git, resolveRepo: () => ({ ok: true, path: repo.dir }) };
-  assert.deepEqual(prepareResultBranch(deps, CORR, 'p', 'b'.repeat(40)),
+  const box = counting(repo.dir, isCatFile);
+  assert.deepEqual(prepareResultBranch(box.deps, CORR, 'p', 'b'.repeat(40)),
     { ok: false, reason: 'base-missing' });
+  // 40 hex characters, so the format check above the try block passes it through: this refusal
+  // really is git's answer and not the cheaper guard's.
+  assert.equal(box.reached, 1, 'the refusal must come from the seam this case is about');
 });
 
 /* ───────────── 3–4 · merge-base: silence is not an accusation ───────────── */
@@ -132,9 +149,10 @@ test('t-857 (3) merge-base that never ran is `undeterminable`, not "the branch d
 test('t-857 (4) a branch that really does NOT descend from the base is still `branch-conflict`', () => {
   const repo = repoWithBase('mergebase-real');
   const tip = withOrphanBranch(repo);
-  const deps = { git, resolveRepo: () => ({ ok: true, path: repo.dir }) };
-  assert.deepEqual(prepareResultBranch(deps, CORR, 'p', repo.base),
+  const box = counting(repo.dir, isMergeBase);
+  assert.deepEqual(prepareResultBranch(box.deps, CORR, 'p', repo.base),
     { ok: false, reason: 'branch-conflict' });
+  assert.equal(box.reached, 1, 'the refusal must come from the seam this case is about');
   // The conflict is real, not an artifact of the fixture: no ancestry either way.
   assert.notEqual(git(repo.dir, ['merge-base', '--is-ancestor', repo.base, tip]).status, 0);
 });
