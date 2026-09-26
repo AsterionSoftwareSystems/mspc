@@ -39,6 +39,10 @@ const loadTs = require('./load-ts.cjs');
 
 const { HiveManager } = loadTs('src/main/hive.ts');
 
+const LEAKED = [];
+const t_after = (d) => LEAKED.push(d);
+process.on('exit', () => { for (const d of LEAKED) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* best effort */ } } });
+
 const SYNC_OPS = ['existsSync', 'readdirSync', 'statSync', 'readFileSync', 'writeFileSync',
   'appendFileSync', 'renameSync', 'mkdirSync', 'unlinkSync'];
 
@@ -211,4 +215,21 @@ test('t784: a poisoned cursor is still detected and reset', (t) => {
     'the poison check still runs without its existsSync guard');
   const log = fs.readFileSync(path.join(h.hiveRoot, 'log.jsonl'), 'utf8');
   assert.match(log, /"kind":"cursor-poisoned"/, 'and it is still recorded');
+});
+
+test('t784: a hive with NO agents/ returns 0 — the ENOENT the old existsSync used to answer', () => {
+  // Kelly's R5, undeclared by me. Folding `existsSync(agentsDir)` into the listing made ENOENT the
+  // one swallowed case and everything else a rethrow — and I wrote exactly that in the commit
+  // message without testing it. Case 6 covers the OTHER swallowed code (ENOTDIR, a stray file); the
+  // per-clause rule applies to a catch's error codes just as much as to a memo's deps.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't784-noagents-'));
+  t_after(home);
+  fs.mkdirSync(path.join(home, 'hive'), { recursive: true });   // a hive root with no agents/ at all
+  fs.writeFileSync(path.join(home, 'hive', 'registry.json'), JSON.stringify({ godId: null, agents: {} }));
+
+  const hive = new HiveManager(() => home);
+  let routed;
+  assert.doesNotThrow(() => { routed = hive.routeOnce(); },
+    'a hive that has no agents/ yet is an ordinary state — a new or half-built floor, not an error');
+  assert.equal(routed, 0, 'and it routes nothing');
 });
