@@ -126,11 +126,35 @@ export interface SubmitResult {
    *  attributed to the compaction or to god's boot `/remote-control`. The verb is the smallest
    *  thing that separates them and carries no message content. */
   boxVerb?: string;
-  /** t-858: what the echo observer saw, attached by the CALLER (see useHive's submitToPty) rather
-   *  than by any return path in this function — instrumentation must not reshape the decisions.
-   *  Nothing in submitVerify reads either field. */
+  /** t-858: what the echo observer saw. Attached by `withEcho` — which the CALLER invokes (see
+   *  useHive's submitToPty) — and never by a return path of typeAndSubmit: a measurement must not
+   *  reshape the decisions of the function it measures, and threading a field through ten verified
+   *  exits to carry a duration is the wrong trade.
+   *  Nothing in the DELIVERY logic reads either field. `echoLogFields` reads `echoMs`, but only to
+   *  decide whether a sample exists at all; no branch that types, submits, retries or gives up ever
+   *  consults them. (This sentence used to say "nothing in submitVerify reads either field", which
+   *  Kelly's gate made false when the conversion moved in here as a testable helper.) */
   echoMs?: number;
   echoTimedOut?: boolean;
+}
+
+/** t-858 (Kelly's gate): attach an echo observation to a result. Pure and exported because the
+ *  CONVERSION from observation to logged fact had no pin at all: submitToPty is not exported and
+ *  useHive's tests are text pins that never touched these lines, so inverting `echoTimedOut` — the
+ *  single field that says whether the wait ran out — survived the whole suite, 92/92. t-866 would
+ *  then decide whether 1000 ms is enough from data that means the opposite of what it says.
+ *  `!echo.echoed` is written once, here, where a test can reach it. */
+export function withEcho(result: SubmitResult, echo: { ms: number; echoed: boolean } | undefined): SubmitResult {
+  if (!echo) return result;
+  return { ...result, echoMs: echo.ms, echoTimedOut: !echo.echoed };
+}
+
+/** t-858: the echo fields of a delivery log event, or nothing when the wait never ran. Absent is NOT
+ *  the same as 0 ms: 0 means an instant echo, absent means there was no wait to measure, and the
+ *  shape of that distribution is what t-866 reads. */
+export function echoLogFields(result: SubmitResult | undefined): { echoMs?: number; echoTimedOut?: boolean } {
+  if (!result || result.echoMs === undefined) return {};
+  return { echoMs: result.echoMs, echoTimedOut: result.echoTimedOut };
 }
 
 /** The leading verb of a slash command, safe to log: no arguments (they are message content),

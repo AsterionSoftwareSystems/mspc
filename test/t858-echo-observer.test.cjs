@@ -25,6 +25,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
 const SV = loadTs('src/shared/submitVerify.ts');
@@ -114,9 +116,78 @@ test('(f) the log fields are validated like every other: bounded, typed, and dro
   // this card might recommend must not silently stop being measurable.
   assert.equal(SV.sanitizeDeliveryLog({ ...base, echoMs: 5000 }, 'queue').echoMs, 5000,
     'a raised ECHO_WAIT_MS must still be recordable, or the next measurement is blind');
+  // S6 (Kelly's gate): mutating the sanitizer's `>= 0` to `> 0` survived, silently DROPPING every
+  // 0 ms sample. That biases the distribution UPWARD — the direction that makes 1000 ms look
+  // insufficient — and nothing was red. An instant echo is a real, meaningful measurement.
+  assert.equal(SV.sanitizeDeliveryLog({ ...base, echoMs: 0, echoTimedOut: false }, 'queue').echoMs, 0,
+    'a 0 ms echo must be RECORDED, not dropped: it is the fastest real sample, and losing it skews what t-866 reads');
   for (const bad of [-1, 1.5, '1000', null, 60_001, NaN]) {
     assert.equal(SV.sanitizeDeliveryLog({ ...base, echoMs: bad }, 'queue').echoMs, undefined,
       `echoMs ${JSON.stringify(bad)} must be dropped, not stored`);
   }
   assert.equal(SV.sanitizeDeliveryLog({ ...base, echoTimedOut: 'yes' }, 'queue').echoTimedOut, undefined);
+});
+
+
+test('(g) withEcho: the observation becomes fields, and the timed-out POLARITY is pinned', () => {
+  // U2 (Kelly's gate): inverting echoTimedOut survived the whole suite, 92/92. It is the one field
+  // that says whether the wait ran out, so with it inverted t-866 would decide whether 1000 ms is
+  // enough from data meaning the opposite of what it says. `!echo.echoed` now lives in ONE place a
+  // test can reach, and both polarities are asserted so an inversion cannot pass.
+  const base = { outcome: 'submitted', enters: 1 };
+  assert.deepEqual(SV.withEcho(base, undefined), base, 'no observation must leave the result untouched');
+  assert.deepEqual(
+    SV.withEcho(base, { ms: 250, echoed: true }),
+    { outcome: 'submitted', enters: 1, echoMs: 250, echoTimedOut: false },
+    'an echo that ARRIVED is not timed out'
+  );
+  assert.deepEqual(
+    SV.withEcho(base, { ms: 1000, echoed: false }),
+    { outcome: 'submitted', enters: 1, echoMs: 1000, echoTimedOut: true },
+    'an echo that did NOT arrive is timed out — invert this and the whole measurement lies'
+  );
+  // And the original is not mutated: the caller keeps a clean result if it needs one.
+  assert.deepEqual(base, { outcome: 'submitted', enters: 1 }, 'withEcho must not mutate its input');
+});
+
+test('(h) echoLogFields: absent when there was no wait, and 0 ms is NOT absent', () => {
+  // U3 (Kelly's gate): logDelivery discarding the fields survived. This is the conversion, testable.
+  assert.deepEqual(SV.echoLogFields(undefined), {}, 'no result, no fields');
+  assert.deepEqual(SV.echoLogFields({ outcome: 'submitted', enters: 1 }), {}, 'no wait ran, so no sample');
+  assert.deepEqual(
+    SV.echoLogFields({ outcome: 'submitted', enters: 1, echoMs: 0, echoTimedOut: false }),
+    { echoMs: 0, echoTimedOut: false },
+    'a 0 ms echo is a SAMPLE, not an absence — this is the distinction the whole measurement rests on'
+  );
+  assert.deepEqual(
+    SV.echoLogFields({ outcome: 'unverified', enters: 1, echoMs: 1000, echoTimedOut: true }),
+    { echoMs: 1000, echoTimedOut: true },
+    "the card's own case must reach the log"
+  );
+});
+
+test('(i) submitToPty actually WIRES the observer and the helpers — pinned inside its own body', () => {
+  // U1/U4 (Kelly's gate): the caller discarding `echo`, or never passing onEcho at all, survived —
+  // submitToPty is not exported, so this is a source pin. Scoped to that function's BODY by brace
+  // counting, never the whole file: an unscoped search is how a pin ends up matching text that has
+  // nothing to do with the call it names (t-864, twice).
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'src', 'hooks', 'useHive.ts'), 'utf8');
+  const at = src.indexOf('function submitToPty(');
+  assert.ok(at > 0, 'submitToPty is gone — re-check where the echo observation is wired');
+  let depth = 0;
+  let i = src.indexOf('{', at);
+  for (; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) break;
+  }
+  const body = src.slice(at, i);
+  assert.match(body, /onEcho: \(info\) => \{ echo = info; \}/, 'submitToPty no longer passes onEcho — nothing would be measured at all');
+  assert.match(body, /return withEcho\(result, echo\)/, 'submitToPty no longer attaches the observation to the result');
+  assert.doesNotMatch(body, /echoTimedOut/, 'the polarity must be computed in withEcho, where (g) can reach it — not restated here');
+
+  // And the log line consumes it through the helper, so U3 cannot pass either.
+  const logAt = src.indexOf("kind: 'deliver', agentId: target.id, messageId: next.id, nudge,");
+  assert.ok(logAt > 0, 'the deliver log call moved — re-check that it still carries the echo fields');
+  const logBlock = src.slice(logAt, src.indexOf('});', logAt));
+  assert.match(logBlock, /\.\.\.echoLogFields\(result\)/, 'the delivery log no longer carries the echo fields — the measurement would never be written');
 });

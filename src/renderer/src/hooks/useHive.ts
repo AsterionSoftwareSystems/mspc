@@ -21,7 +21,7 @@ import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
-import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult } from '../../../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields } from '../../../shared/submitVerify';
 import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
 import {
@@ -258,7 +258,7 @@ function submitToPty(
     await new Promise((r) => setTimeout(r, settleMs));
     // t-858: carry the observation out with the result. Attached here, not inside typeAndSubmit, so
     // none of its ten return paths had to change for a measurement.
-    return echo ? { ...result, echoMs: echo.ms, echoTimedOut: !echo.echoed } : result;
+    return withEcho(result, echo);
   });
   writeChains.set(ptyId, next.then(() => undefined));
   return next;
@@ -1125,7 +1125,7 @@ export function useHive(config: HarnessConfig | null): void {
             outcome: result?.outcome, enters: result?.enters, chars: typed.length,
             // t-858: only when the echo wait actually ran. Absent means it did not (no prompt block,
             // or not the slash path), which is itself the distinction the measurement needs.
-            ...(result?.echoMs !== undefined ? { echoMs: result.echoMs, echoTimedOut: result.echoTimedOut } : {})
+            ...echoLogFields(result)
           });
           // t-851 C2 (Jim + Angela, same finding from two sides): 'delivered' is not 'submitted'.
           // `unverified` lands here too — after the C1 fix that is an UNREADABLE box or SOMEONE
