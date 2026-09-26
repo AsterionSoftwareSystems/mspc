@@ -198,7 +198,7 @@ traba bajo carga pesada (se vio **justo después de restaurar un equipo grande**
 
 ## Nota para instalaciones con agentes en más de una cuenta de Claude
 
-Hasta la 0.4.656 inclusive, un agente al que le asignaste una **cuenta que no es la predeterminada**
+Hasta la 0.4.655 inclusive, un agente al que le asignaste una **cuenta que no es la predeterminada**
 empezaba **sesión nueva en cada arranque** de la app: su historial se guardaba en la carpeta de su
 cuenta, pero la app lo buscaba en la de la cuenta predeterminada. No había ningún mensaje de error.
 Desde la 0.4.656 se busca en la carpeta correcta y esos agentes retoman su sesión como el resto.
@@ -422,7 +422,7 @@ vanishes.**
 
 ## Note for installs with agents on more than one Claude account
 
-Up to and including 0.4.656, an agent assigned a **non-default account** started a **fresh session on
+Up to and including 0.4.655, an agent assigned a **non-default account** started a **fresh session on
 every app start**: its history was written under its own account's directory, but the app looked for
 it under the default account's. Nothing errored. From 0.4.656 the lookup uses the right directory and
 those agents resume like everyone else.

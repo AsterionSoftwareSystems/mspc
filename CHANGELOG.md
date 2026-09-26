@@ -21,8 +21,9 @@ All notable changes to this project are documented here. The format is based on
   agente*: si pegás un identificador de sesión de otra cuenta, ahora la busca en todas.
   **Las conversaciones anteriores no se reanudan solas, pero no están perdidas — y conviene rescatarlas
   pronto.** La app recuerda **una sola** sesión por agente, y cada arranque en blanco sobreescribió ese
-  dato, así que ya no queda registro de cuál era el hilo viejo de cada uno. Los archivos siguen
-  intactos en la carpeta de esa cuenta, y **ésta es la primera versión en la que reanudarlos a mano
+  dato, así que ya no queda registro de cuál era el hilo viejo de cada uno. Esta app no borró nada:
+  los archivos siguen en la carpeta de esa cuenta **mientras la herramienta de Claude los conserve**,
+  y **ésta es la primera versión en la que reanudarlos a mano
   funciona de verdad**: pegás el identificador de la sesión vieja en *resume session* y el agente
   arranca ahí. Antes ni eso servía — un identificador escrito a mano también terminaba en una sesión
   nueva. **Hacelo cuanto antes:** esos archivos los administra la herramienta de Claude y no esta app,
@@ -84,8 +85,9 @@ All notable changes to this project are documented here. The format is based on
   across all of them.
   **Earlier conversations do not resume on their own, but they are not lost — and they are worth
   rescuing soon.** The app remembers **one** session per agent, and every blank start overwrote that
-  record, so there is no longer a note of which old thread belonged to which agent. The files are still
-  intact in that account's folder, and **this is the first version in which resuming them by hand
+  record, so there is no longer a note of which old thread belonged to which agent. This app deleted
+  nothing: the files are still in that account's folder **for as long as the Claude tool keeps them**,
+  and **this is the first version in which resuming them by hand
   actually works**: paste the old session id into *resume session* and the agent starts there. Before,
   not even that worked — an id typed by hand also ended up in a fresh session. **Do it sooner rather
   than later:** those files are managed by the Claude tool and not by this app, and they do not live
