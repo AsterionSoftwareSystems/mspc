@@ -83,8 +83,18 @@ test('(a) fire() refuses an undeliverable agent BEFORE it enqueues', () => {
   assert.ok(enqueue > gate, 'the gate runs before the enqueue it protects');
 });
 
-test('(b) the latch is written ONLY on a delivery that happened', () => {
-  assert.match(hive, /if \(sent && message\?\.compactUsed !== undefined\) \{/);
+test('(b) the latch is written ONLY on a delivery that was SUBMITTED', () => {
+  // t-851 C2: this pinned `sent`, i.e. "a delivery happened" — and 'unverified' counts as delivered.
+  // A /compact typed but not submitted freezes the very token count this latch compares against, so
+  // latching it out is permanent; and after t-851's C1 an 'unverified' our-slash means an unreadable
+  // box or SOMEONE ELSE's text, which is precisely when the command probably never ran. The gate is
+  // now the submit itself. Both reviewers of t-851 reached this from opposite directions (Jim as a
+  // required change, Angela as a registered question), which is why it moved.
+  assert.match(hive, /if \(submitted && message\?\.compactUsed !== undefined\) \{/);
+  assert.equal(/if \(sent && message\?\.compactUsed/.test(hive), false,
+    'the old delivery-gated write must be gone, not merely shadowed by a second one');
+  // dispatch has to report the submit for that gate to be readable at all.
+  assert.match(hive, /submitted: result\?\.outcome === 'submitted'/);
   // and there is no second, ungated write that would defeat it
   const writes = hive.match(/lastCompactUsed\.current\[[^\]]+\] = /g) ?? [];
   assert.equal(writes.length, 1, 'exactly one place writes the latch');
