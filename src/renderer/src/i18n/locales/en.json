@@ -475,6 +475,7 @@
       "idleDisconnectDesc": "How long the voice session stays open with no talking before it auto-closes. The spend cap still stops a runaway session even when this is off."
     },
     "saved": "Saved",
+    "saveFailed": "Not saved — your changes are still here. {{cause}}",
     "saving": "Saving…",
     "unsavedChanges": "unsaved changes",
     "unsavedWarning": "You have unsaved settings. Close anyway and lose them?"

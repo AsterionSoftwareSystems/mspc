@@ -475,6 +475,7 @@
       "idleDisconnectDesc": "语音会话在无人说话时保持多久后自动关闭。即使此项关闭，支出上限仍能阻止失控的会话。"
     },
     "saved": "已保存",
+    "saveFailed": "未保存 — 你的更改仍在这里。{{cause}}",
     "saving": "保存中…",
     "unsavedChanges": "有未保存的更改",
     "unsavedWarning": "你有未保存的设置。仍要关闭并放弃这些更改吗？"

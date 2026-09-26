@@ -475,6 +475,7 @@
       "idleDisconnectDesc": "Cuánto tiempo se queda abierta la sesión de voz sin que nadie hable antes de cerrarse sola. El tope de gasto igual frena una sesión desbocada aunque esto esté desactivado."
     },
     "saved": "Guardado",
+    "saveFailed": "No se guardó — tus cambios siguen acá. {{cause}}",
     "saving": "Guardando…",
     "unsavedChanges": "cambios sin guardar",
     "unsavedWarning": "Tenés ajustes sin guardar. ¿Cerrás igual y los perdés?"

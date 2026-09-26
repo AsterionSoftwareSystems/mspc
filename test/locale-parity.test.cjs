@@ -412,7 +412,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // key as "typed nothing" closed the ACCIDENTAL route to deletion — and that was the only route
   // there was, since emptying the box used to clear the key. Restoring the capability as an
   // explicit act needs its own label; without it the card would quietly REMOVE a capability. +1.
-  assert.equal(EN_KEYS.length, 2750, 'the key count is pinned so a silent gain or loss is visible');
+  // 2750 -> 2751 (t-815): `settings.saveFailed`. A failed Settings save reused `saveNote` — one
+  // string that also had to mean "it worked", because the footer painted EVERY note in the success
+  // colour and hid the unsaved-changes hint as soon as one existed. A failure needs its own
+  // sentence, not the raw exception text wearing the success sentence's clothes. The cause is
+  // interpolated at the END: an error string dropped mid-sentence is the t-437 hazard. +1, summed
+  // onto whatever main carries; every provenance above kept intact.
+  assert.equal(EN_KEYS.length, 2751, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
