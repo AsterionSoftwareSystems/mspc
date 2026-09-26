@@ -449,17 +449,41 @@ function scanPluginDir(dir: string, provider: LocalSkill['provider'], scope: Loc
 }
 
 /**
+ * `<configDir>/skills`, and `~/.claude/skills` when no config dir is given.
+ *
+ * t-837, the same class as t-833/t-835: a Claude config dir is a ROOT, and skills live inside it like
+ * everything else. Measured on this machine rather than reasoned: `~/.claude-alt/skills` exists,
+ * created by the CLI beside that profile's own `projects/`, `sessions/`, `settings.json` and
+ * `plugins/`. So an agent spawned with `CLAUDE_CONFIG_DIR` pointing there reads its skills from there,
+ * and the hardcoded home below meant this app looked in, wrote to, and guarded a directory that agent
+ * never consults. The question was never "per machine or per profile" — it is "where does the tool
+ * look", and the tool answered before we asked.
+ */
+function skillsRoot(configDir?: string): string {
+  const dir = typeof configDir === 'string' && configDir.trim() ? configDir.trim() : join(homedir(), '.claude');
+  return join(dir, 'skills');
+}
+
+/** Every known profile's skills root, deduped; today's single home root when none is given. */
+function skillsRoots(configDirs?: readonly string[]): string[] {
+  const list = (configDirs ?? []).filter((d) => typeof d === 'string' && d.trim()).map((d) => skillsRoot(d));
+  return list.length ? [...new Set(list)] : [skillsRoot(undefined)];
+}
+
+/**
  * Everything installed, deduped by (provider, name) with the most specific scope
  * winning — a project skill shadows the user's, which shadows the bundled copy,
  * which is the same precedence the CLIs themselves apply. t-616: the winning
  * entry carries `shadows`, the scopes of any same-named entries it beat, so the
  * UI can say so instead of the precedence rule silently hiding them.
  */
-export function listLocalSkills(opts: { cwds: string[]; bundledDir: string | null }): LocalSkill[] {
+export function listLocalSkills(
+  opts: { cwds: string[]; bundledDir: string | null; configDirs?: readonly string[] }
+): LocalSkill[] {
   const home = homedir();
   const found: LocalSkill[] = [
     ...(opts.bundledDir ? scanSkillDir(opts.bundledDir, 'claude', 'bundled') : []),
-    ...scanSkillDir(join(home, '.claude', 'skills'), 'claude', 'user'),
+    ...skillsRoots(opts.configDirs).flatMap((r) => scanSkillDir(r, 'claude', 'user')),
     ...scanPluginDir(join(home, '.config', 'opencode', 'plugin'), 'opencode', 'user'),
     ...scanPluginDir(join(home, '.codex', 'plugins'), 'codex', 'user')
   ];
@@ -750,7 +774,8 @@ export async function installSkill(
   entryUrl: string,
   entryName: string,
   pin?: InstallPin,
-  io: InstallIO = realInstallIO
+  io: InstallIO = realInstallIO,
+  configDir?: string
 ): Promise<{ ok: true; path: string } | { ok: false; error: string; unsupported?: boolean }> {
   const source = await resolveSourceUrl(entryUrl, io);
   if (!source) {
@@ -765,7 +790,7 @@ export async function installSkill(
   const dirName = safeSkillDirName(gh.path || entryName);
   if (!dirName) return { ok: false, error: 'That skill has a name this app will not create a folder for.' };
 
-  const root = join(homedir(), '.claude', 'skills');
+  const root = skillsRoot(configDir);
   const dest = join(root, dirName);
   if (existsSync(dest)) return { ok: false, error: `Already installed at ${dest}` };
 
@@ -1085,14 +1110,14 @@ export async function installCuratedSkill(
  */
 export function uninstallSkill(
   skillPath: string,
-  opts: { cwds: string[] }
+  opts: { cwds: string[]; configDirs?: readonly string[] }
 ): { ok: true } | { ok: false; error: string } {
   if (typeof skillPath !== 'string' || !skillPath.trim()) return { ok: false, error: 'no path given' };
   let target: string;
   try { target = resolve(skillPath); } catch { return { ok: false, error: 'unreadable path' }; }
 
   const roots = [
-    join(homedir(), '.claude', 'skills'),
+    ...skillsRoots(opts.configDirs),
     join(homedir(), '.config', 'opencode', 'plugin'),
     join(homedir(), '.codex', 'plugins'),
     ...opts.cwds.filter(Boolean).flatMap((c) => [

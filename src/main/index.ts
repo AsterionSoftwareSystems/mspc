@@ -4589,7 +4589,9 @@ ipcMain.handle('skills:local', (_evt, cwd: unknown): LocalSkill[] => {
     ...(cfg.registeredRepos ?? [])
   ];
   try {
-    return listLocalSkills({ cwds, bundledDir: skillsResourceDir() });
+    // t-837: every known profile's skills root, not just the builtin one — a cuenta-2 agent's skills
+    // live under ITS config dir and were invisible here.
+    return listLocalSkills({ cwds, bundledDir: skillsResourceDir(), configDirs: knownClaudeConfigDirs() });
   } catch (e) {
     console.error('[skills] local scan failed:', e);
     return [];
@@ -4675,7 +4677,9 @@ ipcMain.handle('skills:installCurated', async (_evt, id: unknown) => {
 ipcMain.handle('skills:uninstall', (_evt, path: unknown) => {
   if (typeof path !== 'string') return { ok: false as const, error: 'bad request' };
   const cfg = readConfig();
-  return uninstallSkill(path, { cwds: cfg.registeredRepos ?? [] });
+  // t-837: the guard has to recognise every profile's root, or a cuenta-2 skill cannot be removed
+  // from the screen that shows it.
+  return uninstallSkill(path, { cwds: cfg.registeredRepos ?? [], configDirs: knownClaudeConfigDirs() });
 });
 /** Reveal a skill on disk. `openExternal` is deliberately https-only, so a
  *  file:// URL cannot (and should not) be smuggled through it. */
