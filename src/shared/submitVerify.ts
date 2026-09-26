@@ -126,6 +126,11 @@ export interface SubmitResult {
    *  attributed to the compaction or to god's boot `/remote-control`. The verb is the smallest
    *  thing that separates them and carries no message content. */
   boxVerb?: string;
+  /** t-858: what the echo observer saw, attached by the CALLER (see useHive's submitToPty) rather
+   *  than by any return path in this function — instrumentation must not reshape the decisions.
+   *  Nothing in submitVerify reads either field. */
+  echoMs?: number;
+  echoTimedOut?: boolean;
 }
 
 /** The leading verb of a slash command, safe to log: no arguments (they are message content),
@@ -143,6 +148,15 @@ export interface SubmitOptions {
   pollMs?: number;
   retries?: number;
   retryGapMs?: number;
+  /** t-858: observe the ECHO wait. Called exactly once, and only when the wait actually ran (the
+   *  slash path with a readable prompt block), with how long it took and whether the text appeared.
+   *  PURELY an observer: optional, its result is discarded, and nothing in this function reads it —
+   *  so instrumentation cannot change what the function decides. It exists because the question
+   *  t-858 asks (is ECHO_WAIT_MS = 1000 enough, or should the wait be dynamic?) has no data behind
+   *  it: the echo wait ships in 0.4.657 and no build that has ever run contains it, so the 14259
+   *  `unverified` events in log.jsonl are all from the PRE-fix blind-Enter path and say nothing
+   *  about this one. A log written by a build that lacks the condition cannot speak about it. */
+  onEcho?: (info: { ms: number; echoed: boolean }) => void;
 }
 
 /** Hook events that prove the agent took a turn, i.e. a pending prompt was
@@ -281,12 +295,23 @@ export async function typeAndSubmit(
   // So an empty box only counts once we have SEEN our text in it. Waiting for the echo also
   // attacks the TRIGGER, because an Enter sent after it cannot be read in the same chunk as the
   // text. A fake that writes the box synchronously inside write() cannot see any of this.
+  /** t-858: hand the observer one sample, and never let a throw from it reach the delivery.
+   *  No once-guard: waitForEcho is called from exactly ONE place and each report below is followed
+   *  immediately by a return, so a second call is unreachable. A guard was written first and a
+   *  mutant proved it dead — removing it did not move a single test. If a second wait is ever added,
+   *  reinstate it, because two samples per delivery would double-count the distribution this exists
+   *  to measure. The try/catch, by contrast, IS reachable and test (d) kills its removal. */
+  const report = (ms: number, ok: boolean): void => {
+    try { opts.onEcho?.({ ms, echoed: ok }); } catch { /* an observer must never break a delivery */ }
+  };
   const waitForEcho = async (): Promise<boolean> => {
     let waited = 0;
     for (;;) {
       const box = await readBlock();
-      if (box !== null && squash(box).includes(ourSquashed)) return true;
-      if (waited >= echoWaitMs) return false;
+      // t-858: report, then answer exactly as before. The two `report` calls are the only addition;
+      // the returned value and every path below it are untouched.
+      if (box !== null && squash(box).includes(ourSquashed)) { report(waited, true); return true; }
+      if (waited >= echoWaitMs) { report(waited, false); return false; }
       const step = Math.min(pollMs, echoWaitMs - waited);
       await io.sleep(step);
       waited += step;
@@ -365,6 +390,12 @@ export interface DeliveryLogEvent {
   /** t-751 'deliver-failed': the message's failed writes so far (persisted across launches), and whether it was dropped. */
   attempts?: number;
   dropped?: boolean;
+  /** t-858: how many ms the ECHO wait took, and whether it timed out. Present only when the wait
+   *  actually ran. `echoMs` at the cap with `echoTimedOut: true` IS the case t-858 exists to decide:
+   *  the TUI had not drawn our text within ECHO_WAIT_MS, so the Enter went out blind. Carries no
+   *  message content — a duration and a boolean. */
+  echoMs?: number;
+  echoTimedOut?: boolean;
   /** t-851: the VERB of the slash command occupying the prompt (`/compact`), never its arguments.
    *  Without it a refusal cannot be attributed to the compaction or to the boot `/remote-control`. */
   verb?: string;
@@ -393,6 +424,10 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
     if (ids.length) out.ids = ids;
   }
   if (typeof r.late === 'boolean') out.late = r.late;
+  // t-858: a duration, bounded well above ECHO_WAIT_MS so a raised cap still logs, and rejected if
+  // negative or absurd. The renderer's copy arrives over IPC, so it is validated like every field.
+  if (Number.isInteger(r.echoMs) && (r.echoMs as number) >= 0 && (r.echoMs as number) <= 60_000) out.echoMs = r.echoMs as number;
+  if (typeof r.echoTimedOut === 'boolean') out.echoTimedOut = r.echoTimedOut;
   if (Number.isInteger(r.attempts) && (r.attempts as number) >= 1 && (r.attempts as number) <= 100) out.attempts = r.attempts as number;
   if (typeof r.dropped === 'boolean') out.dropped = r.dropped;
   if (typeof r.verb === 'string') {
