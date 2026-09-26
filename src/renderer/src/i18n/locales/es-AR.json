@@ -1599,6 +1599,8 @@
     "noneRunning": "No hay trabajadores corriendo ahora.",
     "repliesToSlack": "responde a un hilo de Slack",
     "stoppingEllipsis": "frenando…",
+    "stopFailed": "no se pudo frenar: {{error}}",
+    "stopFailedUnknown": "no se pudo frenar — main no dio motivo",
     "stop": "frenar",
     "workerIdTitle": "id de trabajador / PTY",
     "baseBranchTitle": "rama base de la que se cortó el worktree",

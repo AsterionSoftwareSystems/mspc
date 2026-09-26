@@ -1599,6 +1599,8 @@
     "noneRunning": "لا عمّال يعملون الآن.",
     "repliesToSlack": "يردّ على موضوع في Slack",
     "stoppingEllipsis": "جارٍ الإيقاف…",
+    "stopFailed": "تعذّر الإيقاف: {{error}}",
+    "stopFailedUnknown": "تعذّر الإيقاف — لم يذكر السبب",
     "stop": "إيقاف",
     "workerIdTitle": "معرّف العامل / PTY",
     "baseBranchTitle": "الفرع الأساس الذي قُطعت منه شجرة العمل",

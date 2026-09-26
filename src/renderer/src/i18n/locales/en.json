@@ -1599,6 +1599,8 @@
     "noneRunning": "No workers running right now.",
     "repliesToSlack": "replies to a Slack thread",
     "stoppingEllipsis": "stopping…",
+    "stopFailed": "could not stop: {{error}}",
+    "stopFailedUnknown": "could not stop — main gave no reason",
     "stop": "stop",
     "workerIdTitle": "worker / PTY id",
     "baseBranchTitle": "base branch the worktree was cut from",

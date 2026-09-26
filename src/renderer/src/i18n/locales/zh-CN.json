@@ -1599,6 +1599,8 @@
     "noneRunning": "当前没有运行中的工人。",
     "repliesToSlack": "回复到 Slack 会话线程",
     "stoppingEllipsis": "停止中…",
+    "stopFailed": "无法停止：{{error}}",
+    "stopFailedUnknown": "无法停止 — 主进程未给出原因",
     "stop": "停止",
     "workerIdTitle": "工人 / PTY ID",
     "baseBranchTitle": "工作树所基于的分支",
