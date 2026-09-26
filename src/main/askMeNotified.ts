@@ -40,7 +40,7 @@ export interface NotifiedFile { seeded?: boolean; notified?: unknown }
 export interface NotifiedDeps {
   /** The sidecar as parsed JSON, or null when it is absent or unreadable — both mean "first run". */
   read(): NotifiedFile | null;
-  write(next: { seeded: true; notified: string[] }): void;
+  write(next: { seeded: boolean; notified: string[] }): void;
   /** The ledger, already parsed. Null when it could not be read. */
   tasks(): { tasks?: unknown } | null;
 }
@@ -116,10 +116,22 @@ export function pendingNotices(deps: NotifiedDeps): PendingNotice[] {
  */
 export function markNotified(deps: NotifiedDeps, cardId: string, askedAt: string, index: number): void {
   const file = deps.read();
-  const had = new Set((Array.isArray(file?.notified) ? file?.notified : []).filter((k): k is string => typeof k === 'string'));
-  had.add(entryKey(cardId, askedAt, index));
   const ledger = deps.tasks();
   const live = ledger === null ? null : new Set(answered(ledger).map((r) => r.key));
+  const had = new Set((Array.isArray(file?.notified) ? file?.notified : []).filter((k): k is string => typeof k === 'string'));
+
+  // IT CAN BE THE FIRST RUN HERE TOO, and getting that wrong turns this into the flood the seeding
+  // exists to prevent (Angela's R1, measured on the real module). A sidecar deleted mid-session is
+  // gone for BOTH functions; if the next thing that happens is a retry rather than a mount, writing
+  // `seeded: true` with one key in it would tell the next start that everything else answered was
+  // never announced — up to 130 invented notices on today's ledger. So the same rule applies:
+  // seeding is what a first run does, whichever door it comes through.
+  const firstRun = file?.seeded !== true;
+  if (firstRun && live !== null) for (const k of live) had.add(k);
+  had.add(entryKey(cardId, askedAt, index));
+
   const kept = live === null ? [...had] : [...had].filter((k) => live.has(k));
-  deps.write({ seeded: true, notified: kept });
+  // A first run that could not read the ledger records the mark but does NOT claim to have
+  // migrated: the next start with a readable ledger has to seed, or that same flood arrives late.
+  deps.write({ seeded: !firstRun || live !== null, notified: kept });
 }

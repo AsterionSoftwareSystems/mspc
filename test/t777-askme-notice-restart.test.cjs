@@ -176,6 +176,35 @@ test('t-777 (11) a corrupt or absent sidecar reads as "first run", never as a fl
   assert.equal(pendingNotices(deps).length, 1);
 });
 
+/* ───────────── 11b · the sidecar can go missing at the OTHER door too ───────────── */
+
+test('t-777 (11b) a mark on an ABSENT sidecar seeds too — or the next start floods', () => {
+  // Angela's R1. A sidecar deleted mid-session is gone for `markNotified` as well, and the next
+  // thing to happen can be a retry rather than a mount. Writing `seeded: true` with one key would
+  // tell the next start that every other answered entry was never announced.
+  const tasks = [card('t-old', [answeredAt('2026-09-01T09:00:00.000Z')]),
+    card('t-new', [answeredAt('2026-09-26T11:00:00.000Z', 'fresh')])];
+  const { deps, state } = world(tasks, null);
+  markNotified(deps, 't-new', '2026-09-26T11:00:00.000Z', 0);
+
+  assert.equal(state.file.seeded, true);
+  assert.deepEqual(pendingNotices(deps), [], 'the history must not come back as owed');
+});
+
+test('t-777 (11c) a first-run mark with an UNREADABLE ledger does not claim to have migrated', () => {
+  // The same refusal as case 10, on this side: seeding needs a ledger, so a mark taken without one
+  // records itself and leaves the migration for a start that can actually read the cards.
+  const { deps, state } = world(null, null);
+  markNotified(deps, 't-new', '2026-09-26T11:00:00.000Z', 0);
+  assert.equal(state.file.seeded, false, 'nothing was seeded, so nothing may say it was');
+
+  const tasks = [card('t-old', [answeredAt('2026-09-01T09:00:00.000Z')])];
+  const later = { deps: { ...deps, tasks: () => ({ tasks }) }, state };
+  later.deps.read = () => state.file;
+  later.deps.write = (next) => { state.file = JSON.parse(JSON.stringify(next)); };
+  assert.deepEqual(pendingNotices(later.deps), [], 'and the late start seeds instead of flooding');
+});
+
 /* ───────────── 12 · the index is what the timestamp alone cannot do ───────────── */
 
 test('t-777 (12) two asks on one card in the SAME millisecond stay separate', () => {

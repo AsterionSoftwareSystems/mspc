@@ -112,6 +112,13 @@ function findTag(node, tag, out = []) {
   return out;
 }
 
+/** Press the retry button on a stranded notice — the path a failed notice actually leaves by. */
+function pressRetry(handle, Pixel) {
+  const retry = findTag(handle.get(), Pixel).find((b) => b.props.children === 'askMe.retryNotify');
+  assert.ok(retry, 'precondition: the stranded notice offers a retry');
+  retry.props.onClick();
+}
+
 /** Type an answer and press the card's own send button, the way a person would. A PixelButton is
  *  a component, so it is found by its stub's TYPE — searching for the host tag 'button' finds only
  *  the raw ones and would quietly miss every real control on the card. */
@@ -238,6 +245,41 @@ test('t-777 (R6) a bridge WITHOUT these methods costs the marker, never the tab'
 });
 
 /* ───────────── R4–R5 · recording what was delivered ───────────── */
+
+test('t-777 (R7) a RETRY that lands records the marker with the notice\'s own identity', async (t) => {
+  // Angela's R2: nothing pressed this button, so both halves of the retry could have been dead or
+  // lying and the suite would not have moved. It is the half that matters — a notice only ever
+  // leaves by this door, and if the delivery is not recorded the restart brings it straight back.
+  const owed = [{ id: 't-9', title: 'stranded', question: 'go?', answer: 'yes',
+    askedAt: '2026-09-25T08:00:00.000Z', index: 2 }];
+  const { handle, calls, Pixel } = askMeTab(t, { owed });
+  await settle();
+  handle.rerender();
+
+  pressRetry(handle, Pixel);
+  await settle(12);
+
+  assert.equal(calls.sent.length, 1, 'the notice is re-sent (and only the notice)');
+  assert.deepEqual(calls.patched, [], 'the answer is never re-saved');
+  assert.deepEqual(calls.marked, [['t-9', '2026-09-25T08:00:00.000Z', 2]],
+    "with THIS entry's identity — not the ('', 0) a defaulted notice would send");
+  assert.deepEqual(calls.forgotten, ['t-9']);
+});
+
+test('t-777 (R8) a RETRY that fails records nothing and keeps the notice', async (t) => {
+  const owed = [{ id: 't-9', title: 'stranded', question: 'go?', answer: 'yes',
+    askedAt: '2026-09-25T08:00:00.000Z', index: 2 }];
+  const { handle, calls, Pixel } = askMeTab(t, { owed, send: { ok: false, error: 'still down' } });
+  await settle();
+  handle.rerender();
+
+  pressRetry(handle, Pixel);
+  await settle(12);
+
+  assert.deepEqual(calls.marked, [], 'marking here is how a still-undelivered notice disappears');
+  assert.deepEqual(calls.forgotten, [], 'and it stays on screen');
+  assert.equal(calls.remembered.at(-1).reason, 'still down', 'with the reason it failed for');
+});
 
 test('t-777 (R4) answering successfully records the marker with this entry\'s identity', async (t) => {
   const { handle, calls, Pixel } = askMeTab(t, { owed: [] });
