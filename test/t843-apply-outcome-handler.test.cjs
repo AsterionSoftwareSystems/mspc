@@ -114,40 +114,67 @@ ${lifted}
   return { handler, notes };
 }
 
-/** Drives the real handler with one outcome and reports exactly what reached `apply`. */
+/**
+ * Drives the real handler with one outcome and reports BOTH of its outputs: what reached `apply`, and
+ * what it wrote as the field's note.
+ *
+ * R1 (Angela). The first version of this file returned only `applied`, and said so in its own header —
+ * "I assert nothing about the note" — which turned out to be the hole rather than a caveat. The
+ * handler has two outputs and one of them carried another card's fix: she built a mutant that MOVES
+ * the note line out of the handler into a dead sibling, keeping its exact spelling, and it survived
+ * everything — my five drives (the apply decision is untouched), my four extraction guards (the early
+ * close still balances), and t-773's wiring regex, because that regex matches the spelling anywhere in
+ * the FILE rather than inside this handler. What ships is her own t-773 finding restored: refused
+ * leaves "Not saved", a successful re-save never clears it.
+ *
+ * Asserting one output of a two-output function is a sample wearing the word "exhaustive". The same
+ * five inputs pin both, which is why the fix is six lines and not a new file.
+ */
 function drive(outcome, mutate) {
-  const { handler } = liftHandler(mutate);
+  const { handler, notes } = liftHandler(mutate);
   const applied = [];
   handler('opencode', outcome, (value) => { applied.push(value); });
-  return applied;
+  return { applied, notes: notes.map((m) => (m && typeof m === 'object' ? m.opencode : m)) };
 }
 
 // ─── The whole input space, one case at a time ───────────────────────────────
 
 test('mirrored with a value: that exact value is applied', () => {
-  assert.deepEqual(drive({ state: 'mirrored', persisted: 'https://local/v1' }), ['https://local/v1']);
+  const r = drive({ state: 'mirrored', persisted: 'https://local/v1' });
+  assert.deepEqual(r.applied, ['https://local/v1']);
+  assert.deepEqual(r.notes, [undefined], 'it landed, so any standing warning is now false and must go');
 });
 
 test('mirrored with nothing stored: the ABSENCE is applied, not skipped', () => {
   // `{ value: undefined }` is a measurement — "nothing is stored, so the default applies". A
   // handler that treats it as "no answer" leaves the cleared field showing the old value.
-  assert.deepEqual(drive({ state: 'mirrored', persisted: undefined }), [undefined]);
+  const r = drive({ state: 'mirrored', persisted: undefined });
+  assert.deepEqual(r.applied, [undefined]);
+  assert.deepEqual(r.notes, [undefined], 'nothing stored is still a landing — the warning goes');
 });
 
 test('refused with a value: the STORED value is applied, not what was typed', () => {
   // The whole point of the mirror: a refused save must put back what is really on disk.
-  assert.deepEqual(drive({ state: 'refused', persisted: 'https://stored/v1', cause: 'EACCES' }),
-    ['https://stored/v1']);
+  const r = drive({ state: 'refused', persisted: 'https://stored/v1', cause: 'EACCES' });
+  assert.deepEqual(r.applied, ['https://stored/v1']);
+  assert.deepEqual(r.notes, ['aiEngines.mirror.refused:EACCES'],
+    'and it says so, with the cause — a refusal the screen does not mention is the t-773 lie');
 });
 
 test('refused with nothing stored: the absence is applied too', () => {
-  assert.deepEqual(drive({ state: 'refused', persisted: undefined, cause: 'EACCES' }), [undefined]);
+  const r = drive({ state: 'refused', persisted: undefined, cause: 'EACCES' });
+  assert.deepEqual(r.applied, [undefined]);
+  assert.deepEqual(r.notes, ['aiEngines.mirror.refusedNone:EACCES'],
+    'refused with nothing stored is its own sentence, not the one above');
 });
 
 test('unknown: nothing is applied at all', () => {
   // The one case where silence is correct — we could not find out what is stored, so the screen
   // must not be rewritten with a guess.
-  assert.deepEqual(drive({ state: 'unknown', cause: 'EACCES' }), []);
+  const r = drive({ state: 'unknown', cause: 'EACCES' });
+  assert.deepEqual(r.applied, [], 'we could not find out, so the screen is not rewritten with a guess');
+  assert.deepEqual(r.notes, ['aiEngines.mirror.unknown:EACCES'],
+    'silence about the VALUE, not about the failure — the note is how the operator learns');
 });
 
 test('every reachable outcome is covered, so a return has nowhere to hide', () => {
