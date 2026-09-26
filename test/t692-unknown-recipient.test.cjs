@@ -21,10 +21,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
 const { suggestActiveId, bareName, noSuchAgentBody } = loadTs('src/main/hiveRecipient.ts');
+const { HiveManager } = loadTs('src/main/hive.ts');
 const hive = fs.readFileSync(path.join(__dirname, '..', 'src/main/hive.ts'), 'utf8');
 
 /** The measured shape of this floor: every ambiguous bare name has exactly one live id. */
@@ -83,6 +85,12 @@ test('4. the failed token is never suggested back to the sender', () => {
     'the only active andy IS the token: nothing left to suggest');
   assert.equal(bareName('andy-mu30np03'), 'andy');
   assert.equal(bareName('god'), 'god', 'an id with no dash is its own bare name');
+  // t-692 R2 (Angela): the FIRST dash, not the last. Her M7 (indexOf -> lastIndexOf) survived my
+  // whole set, because every id in the fixture has exactly one dash — so the fixture could not tell
+  // the two partitions apart. It is a measured choice (this floor has no multi-dash id today), but a
+  // choice nobody pinned is a choice the next edit is free to reverse.
+  assert.equal(bareName('prep-assistant-1'), 'prep', 'the bare name stops at the FIRST dash');
+  assert.equal(bareName('a-b-c-d'), 'a');
 });
 
 test('5. the body offers the suggestion as a QUESTION, and says plainly when it will not guess', () => {
@@ -111,4 +119,43 @@ test('6. wiring: the no-inbox branch notifies the SENDER, not only god', () => {
   // The suggestion must come from the registry, never from a directory listing — a directory
   // listing includes archived agents, which is the trap.
   assert.equal(/suggestActiveId\([^)]*readdir/.test(hive), false);
+});
+
+/**
+ * R1 (Angela, blocking): the defect this card fixes is that the branch never told the SENDER, and
+ * the only test guarding that was a regex over hive.ts. Her M6 measured it — deleting the whole
+ * notifySender block left every executable test green and reddened the regex alone. So the fix that
+ * IS the card was not executably pinned, while tests 1-5 (the decision) were.
+ *
+ * That also broke the floor precedent for this very family: t673 and t674 are 100% `new HiveManager`
+ * over a tmpdir, and hive-unknown-recipient.test.cjs — the pre-existing test of THIS branch — already
+ * has the harness. And the regex is fragile in both directions: its 2600-char window breaks when the
+ * branch legitimately grows, and an early `return` between the guard and the call would leave it
+ * green over dead behaviour.
+ *
+ * This runs the seam: a real registry in a tmpdir, a real send, a real inbox read. The suggestion is
+ * therefore proved to come from the registry — which is exactly what a regex cannot show.
+ */
+test('7. WIRING, EXECUTED: the sender is told, with the right suggestion, and the archived sibling is never named', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'md-t692-wire-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => home);
+  await hive.ensureAgent({ id: 'god-1', name: 'Michael', provider: 'claude', cwd: home, isGod: true });
+  await hive.ensureAgent({ id: 'oscar-mtwysxdo', name: 'Oscar', provider: 'claude', cwd: home });
+  await hive.ensureAgent({ id: 'oscar-mthl9k2x', name: 'OscarOld', provider: 'claude', cwd: home });
+  const regPath = path.join(hive.root(), 'registry.json');
+  const reg = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+  reg.agents['oscar-mthl9k2x'].archived = true;   // the trap: a live sibling and a dead one
+  fs.writeFileSync(regPath, JSON.stringify(reg, null, 2));
+
+  // A bare name, from a live agent: exactly the mistake that cost god three manual re-sends.
+  hive.send({ to: 'oscar', act: 'request', subject: 'review t-1', body: 'please' }, 'oscar-mtwysxdo');
+
+  const mine = hive.inbox('oscar-mtwysxdo');
+  assert.equal(mine.length, 1, 'the SENDER is told — this is the defect, and it is now executed');
+  assert.match(mine[0].subject, /\[undelivered — no agent "oscar" on this floor\]/);
+  assert.match(mine[0].body, /Did you mean "oscar-mtwysxdo"\?/, 'and the suggestion comes from the REAL registry');
+  assert.equal(/oscar-mthl9k2x/.test(mine[0].body), false, 'the archived sibling is never named');
+  assert.match(mine[0].body, /please/, 'the original body travels with the bounce');
+  assert.equal(hive.inbox('god-1').length, 1, 'god keeps his single copy: the t-620 contract holds');
 });
