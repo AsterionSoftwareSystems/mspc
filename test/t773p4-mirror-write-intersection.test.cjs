@@ -50,9 +50,20 @@ function mirroredKeys() {
  *  clamp, a merge, a computed value. A plain `next.x = patch.x` is not a transform and is excluded,
  *  because it cannot make disk differ from what was sent. */
 function transformedKeys() {
-  const src = read(CONFIG);
+  return transformedKeysIn(read(CONFIG), CONFIG);
+}
+
+/** The extractor, over ANY source text. Split out for t-864 (Kelly's gate): the cast false positive
+ *  has to be asserted THROUGH this function, against a synthetic writeConfig, or the assertion is
+ *  about a copy of the comparison rather than the comparison itself — and a copy stays green when
+ *  the real parser is narrowed, which is exactly the mutant that survived. */
+function transformedKeysIn(src, label) {
   const start = src.indexOf('export function writeConfig');
-  assert.ok(start > 0, `PREMISE: writeConfig not found in ${CONFIG} — this test cannot measure anything`);
+  // `>= 0`, not `> 0`: a source whose FIRST characters are the declaration is at index 0, and the old
+  // `> 0` rejected it as "not found". The real config.ts never starts with it, so the off-by-one sat
+  // here harmlessly until t-864 ran this extractor over a synthetic source — which is itself the
+  // argument for running the real code on new input instead of re-implementing it for the test.
+  assert.ok(start >= 0, `PREMISE: writeConfig not found in ${label} — this test cannot measure anything`);
   // Balance braces from the function's opening brace: a body is COUNTED, not matched.
   const open = src.indexOf('{', start);
   let depth = 0, end = -1;
@@ -60,7 +71,7 @@ function transformedKeys() {
     if (src[i] === '{') depth++;
     else if (src[i] === '}') { depth--; if (depth === 0) { end = i; break; } }
   }
-  assert.ok(end > open, 'PREMISE: writeConfig must be brace-balanced for this measurement to mean anything');
+  assert.ok(end > open, `PREMISE: writeConfig in ${label} must be brace-balanced for this measurement to mean anything`);
   const body = src.slice(open, end);
   const out = new Set();
   // R1 (Angela): the RHS runs to the SEMICOLON, not to the end of the line, and whitespace is
@@ -172,14 +183,6 @@ test('t-864: the cast false positive is named where it will be read, and cannot 
   assert.ok(to > from, 'could not find the end of the invariant message block');
   const message = self.slice(from, to);
 
-  // The behaviour: a plain copy is skipped by exact text match, which is precisely what a trailing
-  // cast defeats. If someone narrows this, the message below must change with it.
-  assert.match(
-    self,
-    /rhs\.replace\(\/\\s\+\/g, ' '\)\.trim\(\) === `patch\.\$\{key\}`/,
-    'the plain-copy comparison changed shape — if it now tolerates a cast, update the failure message and this test together'
-  );
-
   // The documentation, in the place a person actually reads: the assertion message they just hit.
   assert.match(message, /counts as a transformation/, 'the failure message no longer explains the cast case');
   assert.match(message, /patch\.x as Foo/, 'the failure message no longer shows the cast shape a reader would be looking at');
@@ -189,13 +192,30 @@ test('t-864: the cast false positive is named where it will be read, and cannot 
     'the failure message no longer says WHY a false positive must not be silenced — that is the half that keeps the guard alive'
   );
 
-  // And the consequence stated as an executable fact, so the claim above is not just prose: with the
-  // comparison as written, a cast is NOT recognised as a plain copy.
-  const isPlainCopy = (rhs, key) => rhs.replace(/\s+/g, ' ').trim() === `patch.${key}`;
-  assert.equal(isPlainCopy('patch.providerPlans', 'providerPlans'), true, 'a bare copy must be skipped');
+  // THE BEHAVIOUR, asserted through the REAL extractor (Kelly's gate on t-864). The previous version
+  // did two things that could not fail: it matched the comparison's TEXT against the whole file —
+  // where this test's own regex literal satisfied it — and then re-implemented the comparison as a
+  // local `isPlainCopy` and asserted about THAT. Both stayed green when the real parser was narrowed
+  // to tolerate `as T`, which is the one change this test exists to notice. Same root as the message
+  // half, one assertion lower: an assertion about a copy of the code is not an assertion about the
+  // code.
+  const synthetic = [
+    'export function writeConfig(patch: Partial<Config>): Config {',
+    '  const next = { ...readConfig() };',
+    '  next.plainCopy = patch.plainCopy;',
+    '  next.castOnly = patch.castOnly as ProviderPlans;',
+    '  next.realTransform = sanitizeProviderPlans(patch.realTransform);',
+    '  return next;',
+    '}'
+  ].join('\n');
+  const keys = transformedKeysIn(synthetic, '<synthetic writeConfig>');
+  assert.equal(keys.has('plainCopy'), false, 'a bare copy must be excluded — it cannot change the value');
+  assert.equal(keys.has('realTransform'), true, 'a real sanitiser must be detected, or the extractor sees nothing');
   assert.equal(
-    isPlainCopy('patch.providerPlans as ProviderPlans', 'providerPlans'),
-    false,
-    'this is the N10 false positive itself: if it ever becomes true, the parser was widened and the message must stop promising otherwise'
+    keys.has('castOnly'),
+    true,
+    'THIS is the N10 false positive, measured through the real extractor: a cast counts as a transformation. ' +
+      'If this is ever false, the parser was narrowed to tolerate `as T` — which is fine, but then the failure ' +
+      'message above still promises the old behaviour and must be updated in the same commit.'
   );
 });
