@@ -198,6 +198,8 @@ test('t-785 (2) a stop that RESOLVES { ok: false } does the same — and this is
   assert.equal(after.props.disabled, false);
   assert.equal(after.props.children, 'workersTab.stop');
   assert.match(text(m.render()), /no such live worker/, 'the reason main NAMED must be the one shown');
+  assert.doesNotMatch(text(m.render()), /workersTab\.stopFailedUnknown/,
+    'and a named reason must NOT come out as the reasonless sentence — the other half of W4');
 });
 
 /* ───────────── 3 · retry without a remount ───────────── */
@@ -276,7 +278,15 @@ test('t-785 (7) `{ ok: false }` with no error text still tells the operator it f
   await flush(); await flush();
 
   assert.equal(buttons(m.render(), Pixel)[0].props.disabled, false);
-  assert.match(text(m.render()), /workersTab\.stopFailed/, 'silence from main is still a failure to show');
+  // The UNKNOWN sentence by name, not by prefix. `workersTab.stopFailed` is a prefix of
+  // `workersTab.stopFailedUnknown`, so matching the shorter key accepts BOTH branches and leaves
+  // the reasonless one with no executable pin — Kelly's W4, and the same prefix class as t-564's.
+  // Both directions are asserted: the unknown sentence is there, and the named one (which this
+  // harness renders with its interpolation payload) is not.
+  assert.match(text(m.render()), /workersTab\.stopFailedUnknown/,
+    'silence from main is still a failure, and it has its OWN sentence');
+  assert.doesNotMatch(text(m.render()), /workersTab\.stopFailed\|/,
+    'and it must not be the named sentence carrying an undefined reason');
 });
 
 /* ───────────── 8 · worker ids REPEAT, so an error must not outlive its worker ───────────── */
