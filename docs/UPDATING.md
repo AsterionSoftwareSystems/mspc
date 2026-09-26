@@ -145,7 +145,7 @@ directo a 0.4.657.
 Los pasos son los cinco del Escenario B, con estos comandos:
 
 1. **Respaldo de la config** (igual comando que en A). Guardalo hasta confirmar que 0.4.657 quedó bien.
-2. **Cerrá 0.4.654** con **«closing time»**.
+2. **Cerrá la versión que tenés** (0.4.654 o 0.4.655) con **«closing time»**.
 3. **Verificá la descarga, guardá el viejo (con fecha) y poné el nuevo en el mismo path**:
    ```bash
    cd ~/Descargas && sha256sum -c MSPC-0.4.657-<hash>-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
@@ -157,12 +157,12 @@ Los pasos son los cinco del Escenario B, con estos comandos:
    > El canal firmado (`~/.local/share/mspc-release/verify-and-update.sh`) sirve igual acá; ver la
    > nota del Escenario B.
 4. **Arrancá y verificá**: la app muestra **0.4.657** y los **agentes se reanudan**.
-5. **Rollback** — te devuelve a **0.4.654** (el respaldo con fecha del paso 3 ES tu versión anterior):
+5. **Rollback** — te devuelve a **la versión que tenías** (el respaldo con fecha del paso 3 ES tu versión anterior):
    ```bash
    cd ~/Applications && cp -f Munder-Difflin-prev-<FECHA>.AppImage Munder-Difflin.AppImage && chmod +x Munder-Difflin.AppImage
    ```
    Usá el **nombre exacto** de tu respaldo. Y acá el respaldo de config del paso 1 pesa más que en el
-   Escenario B: al volver a 0.4.654 estás retrocediendo **dos versiones** de estado escrito, no una,
+   Escenario B: al volver estás retrocediendo **una o dos versiones** de estado escrito según de dónde vengas,
    así que si la app no arranca limpia restaurá también la config.
 
 ## Escenario C — Windows (portable o instalador NSIS)
@@ -339,7 +339,7 @@ covers that one jump and nothing else.
    > (performs this same replacement, signature-verified, with an automatic backup). If the
    > script is not there, use the commands above.
 4. **Launch and verify**: the app shows **0.4.657** and the **agents resume**.
-5. **Roll back** (if something went wrong) — it returns you to **0.4.655** (the dated backup
+5. **Roll back** (if something went wrong) — it returns you to **0.4.656** (the dated backup
    from step 3 IS your previous version):
    ```bash
    cd ~/Applications && cp -f Munder-Difflin-prev-<DATE>.AppImage Munder-Difflin.AppImage && chmod +x Munder-Difflin.AppImage
@@ -377,7 +377,7 @@ tell them apart. Go straight to 0.4.657.
 The steps are Scenario B's five, with these commands:
 
 1. **Back up the config** (same command as in A). Keep it until 0.4.657 is confirmed good.
-2. **Close 0.4.654** with **"closing time"**.
+2. **Close the version you are on** (0.4.654 or 0.4.655) with **"closing time"**.
 3. **Verify the download, keep the old one (dated), put the new one at the same path**:
    ```bash
    cd ~/Downloads && sha256sum -c MSPC-0.4.657-<hash>-linux-x86_64.AppImage.sha256   # must print: ... OK
@@ -389,12 +389,12 @@ The steps are Scenario B's five, with these commands:
    > The signed channel (`~/.local/share/mspc-release/verify-and-update.sh`) works here too; see the
    > note in Scenario B.
 4. **Start it and check**: the app shows **0.4.657** and the **agents resume**.
-5. **Rollback** — takes you back to **0.4.654** (the dated backup from step 3 IS your previous version):
+5. **Rollback** — takes you back to **the version you were on** (the dated backup from step 3 IS your previous version):
    ```bash
    cd ~/Applications && cp -f Munder-Difflin-prev-<DATE>.AppImage Munder-Difflin.AppImage && chmod +x Munder-Difflin.AppImage
    ```
    Use your backup's **exact name**. And here the step-1 config backup matters more than in Scenario B:
-   going back to 0.4.654 rewinds **two releases** of written state, not one, so if the app does not
+   going back rewinds **one or two releases** of written state depending on where you came from, so if the app does not
    start clean, restore the config as well.
 
 ## Scenario C — Windows (portable or NSIS installer)
