@@ -103,7 +103,7 @@ import { MemoryManager } from './memory';
 import { KnowledgeManager } from './knowledge';
 import { MemoryReflector, type ReflectSettings } from './reflect';
 import { PersistStore } from './db';
-import { readAgentUsage, readContextTokens, seedSessionTranscript, sessionSearchDirs, resolveSessionCwd, configureUsageIndex, closeUsageIndex } from './transcript';
+import { readContextTokens, seedSessionTranscript, sessionSearchDirs, resolveSessionCwd, configureUsageIndex, closeUsageIndex } from './transcript';
 import { listIssues, listCIRuns } from './github';
 import { SlackWebhookServer, SlackReplyServer, postSlackReply, type SlackEventFile } from './slack';
 import {
@@ -450,8 +450,7 @@ const telemetry = new TelemetryCollector({
     }
   }
 });
-// Usage provider (Seam 1) — the INTEGRATION swap: Oscar's telemetry collector (#7)
-// IS the provider, replacing Lane A's interim StubUsageProvider. Same
+// Usage provider (Seam 1): Oscar's telemetry collector (#7) IS the provider. Same
 // getAgentUsage(agentId) pull seam, so the breaker + cost ledger consumers are
 // untouched; telemetry has a transcript fallback built in, so it works before any
 // live OTel arrives.
@@ -6229,10 +6228,6 @@ ipcMain.handle('app:resetAll', () => {
 });
 
 // ─── IPC: token telemetry (real usage + est. cost from CC transcripts) ───────
-// Reconciler/fallback path: per-cwd transcript sum, now priced PER MODEL (cost
-// bug #1 fixed in pricing.ts). Kept for back-compat with the existing UsageRow.
-ipcMain.handle('hive:agentUsage', (_evt, cwd: unknown) =>
-  timedIpc('hive:agentUsage', () => (typeof cwd === 'string' ? readAgentUsage(cwd) : null)));
 // Current context size (tokens) of an agent's LIVE session — the transcript
 // path is learned from the agent's hook payloads (SessionStart fires right at
 // spawn), so this works even when several agents share one cwd. Null until the

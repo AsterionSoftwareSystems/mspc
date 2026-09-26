@@ -206,6 +206,13 @@
         "tree-scan"
       ],
       "note": "enumerates every test/*.cjs to find harnesses that keep their own copy of FullscreenTerminal's stubs instead of the shared table — a harness added anywhere in test/ is inside its subject"
+    },
+    {
+      "file": "test/t847-dead-usage-path-removed.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "walks every source file under src/ to prove nothing constructs, imports or names the removed StubUsageProvider — a file added anywhere in src/ is inside its subject"
     }
   ]
 }
