@@ -19,6 +19,7 @@
  * Everything here runs in the Electron main process.
  */
 import { unavailableText, type Unavailability } from './availability';
+import { suggestActiveId, noSuchAgentBody } from './hiveRecipient';
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, openSync, readSync, closeSync,
   readdirSync, readlinkSync, statSync, fstatSync, lstatSync, realpathSync, rmSync, appendFileSync,
@@ -2653,6 +2654,22 @@ export class HiveManager {
           subject: `[undeliverable — no agent "${t}" on this floor; check the id against the roster] ${msg.subject}`
         }, godId);
         senderNotified = true; // t-673: preserves the t-620 contract (one bounce, to god)
+        // t-692 (god's decision (b)): and now the SENDER is told too. This branch used to set the
+        // flag above and stop — a variable named `senderNotified` while only god was notified, so
+        // the code asserted the opposite of what it did, which is how the gap survived being read.
+        // Every rebound therefore landed on god and cost a manual re-send (three measured in one
+        // day: kelly, breaker, angela). The suggestion is offered ONLY when exactly one ACTIVE
+        // agent answers to the name (hiveRecipient.ts): archived agents keep their directories, so
+        // several ids share a bare name, and a guess that hits an archived one loses the message
+        // SILENTLY — worse than the rebound it would be fixing (Dwight's reframing, t-692).
+        // Skipped when god is the sender: the bounce copy above is already his.
+        if (msg.from !== godId) {
+          this.notifySender(
+            msg,
+            `no agent "${t}" on this floor`,
+            noSuchAgentBody(t, suggestActiveId(t, reg.agents), msg.body)
+          );
+        }
       }
     }
     // t-673 (D2a): a non-broadcast that HAD targets, reached none, and was never
