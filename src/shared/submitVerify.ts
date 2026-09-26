@@ -115,6 +115,20 @@ export interface SubmitResult {
   reason?: string;
   /** 'blocked': whether the text had already been typed (it then sits on the screen, unsent). */
   typed?: boolean;
+  /** t-851 'blocked' by a slash command on the prompt: that command's VERB (`/compact`), bounded.
+   *  The log never carries message text, and without this the reason says a slash command is in
+   *  the way while naming neither which one nor whose — so 19 measured episodes could not be
+   *  attributed to the compaction or to god's boot `/remote-control`. The verb is the smallest
+   *  thing that separates them and carries no message content. */
+  boxVerb?: string;
+}
+
+/** The leading verb of a slash command, safe to log: no arguments (they are message content),
+ *  no control characters, 32 chars at most. `''` when the text is not a slash command. */
+export function slashVerb(box: string): string {
+  const first = box.trimStart().split(/[\s\u00a0]/, 1)[0] ?? '';
+  if (!first.startsWith('/')) return '';
+  return first.replace(/[^A-Za-z0-9/_:.-]/g, '').slice(0, 32);
 }
 
 export interface SubmitOptions {
@@ -142,10 +156,15 @@ export function shouldVerifySubmit(provider: AgentProvider | undefined, text: st
   return provider === 'claude' && t.length > 0 && !t.startsWith('/');
 }
 
-async function waitForSubmit(io: SubmitIO, windowMs: number, pollMs: number): Promise<boolean> {
+async function waitForSubmit(
+  settled: () => boolean | Promise<boolean>,
+  io: SubmitIO,
+  windowMs: number,
+  pollMs: number
+): Promise<boolean> {
   let waited = 0;
   for (;;) {
-    if (await io.submitted!()) return true;
+    if (await settled()) return true;
     if (waited >= windowMs) return false;
     const step = Math.min(pollMs, windowMs - waited);
     await io.sleep(step);
@@ -194,30 +213,56 @@ export async function typeAndSubmit(
     if (!io.promptBlock) return null;
     try { return await io.promptBlock(); } catch { return null; }
   };
+  let foreignVerb = '';
   const beforeEnter = async (): Promise<string | null> => {
     const blocked = await blockedBy();
     if (blocked) return blocked;
     if (ourSlash) return null;
     const box = await readBlock();
-    return box && box.startsWith('/') ? 'the prompt starts with a slash command that is not ours' : null;
+    if (!box || !box.startsWith('/')) return null;
+    foreignVerb = slashVerb(box);
+    return 'the prompt starts with a slash command that is not ours';
   };
+  // t-851: OUR OWN slash command fires no UserPromptSubmit, so the hook can never prove it
+  // submitted — and that is why verification was switched off for the whole class
+  // (shouldVerifySubmit), which also switched off the ONLY thing that recovers an absorbed
+  // Enter. The box is the evidence the hook cannot give: a slash command that submitted is no
+  // longer in the input box. An UNREADABLE box proves nothing either way, so it never counts as
+  // submitted — the loop below then stops rather than fire an Enter it cannot justify.
+  // EMPTY, specifically — not merely "different". A box holding someone ELSE's text does not
+  // prove our command ran: a person can select-all and replace it, and then reporting 'submitted'
+  // would acknowledge a compaction that never happened and latch out every future one, which is
+  // the very bug this card is about. Empty means our text left and nothing took its place.
+  const ourSlashSubmitted = async (): Promise<boolean> => {
+    const box = await readBlock();
+    return box !== null && box.trim() === '';
+  };
+  // For our own slash the box OUTRANKS the hook, because the hook provably never fires for one
+  // (t-593f logged a real success as 'unsubmitted' for exactly this reason). Everything else
+  // keeps the hook, and a caller that gives neither keeps the old unverified path.
+  const settled: (() => boolean | Promise<boolean>) | undefined =
+    ourSlash && io.promptBlock ? ourSlashSubmitted : io.submitted;
   let reason = await blockedBy();
+  let boxVerb = '';
   if (!reason) {
     const box = await readBlock();
-    if (box && box.startsWith('/')) reason = 'a slash command is already on the prompt';
+    if (box && box.startsWith('/')) {
+      reason = 'a slash command is already on the prompt';
+      boxVerb = slashVerb(box);
+    }
   }
-  if (reason) return { outcome: 'blocked', enters: 0, reason, typed: false };
+  if (reason) return { outcome: 'blocked', enters: 0, reason, typed: false, ...(boxVerb ? { boxVerb } : {}) };
   await must(payload);
   await io.sleep(enterGapMs);
   reason = await beforeEnter();
-  if (reason) return { outcome: 'blocked', enters: 0, reason, typed: true };
+  if (reason) return { outcome: 'blocked', enters: 0, reason, typed: true, ...(foreignVerb ? { boxVerb: foreignVerb } : {}) };
   await must('\r');
   let enters = 1;
-  if (!io.submitted) return { outcome: 'unverified', enters };
-  if (await waitForSubmit(io, verifyMs, pollMs)) return { outcome: 'submitted', enters };
+  if (!settled) return { outcome: 'unverified', enters };
+  if (await waitForSubmit(settled, io, verifyMs, pollMs)) return { outcome: 'submitted', enters };
   while (enters <= retries) {
     reason = await beforeEnter();
-    if (reason) return { outcome: 'blocked', enters, reason, typed: true };
+    if (reason) return { outcome: 'blocked', enters, reason, typed: true, ...(foreignVerb ? { boxVerb: foreignVerb } : {}) };
     // t-593f (Kelly's BLOCK on ce181cb): OUR OWN slash command is never hook-verified — no
     // UserPromptSubmit fires for one — so waitForSubmit above always times out and this loop
     // would otherwise fire BLIND Enters onto whatever is on the prompt now: an empty box after
@@ -228,17 +273,33 @@ export async function typeAndSubmit(
     // (Non-slash text is settled by its hook and never reaches here in that state.)
     if (ourSlash) {
       const box = await readBlock();
-      if (box === null || box.trim() !== typedText.trim()) return { outcome: 'unverified', enters };
+      // t-851: an unreadable box still stops the loop (an Enter we cannot justify), but a box
+      // that no longer shows our text is the SUBMIT, not an unknown: reporting 'unverified'
+      // there is what made a real success indistinguishable from a stuck prompt, so the caller
+      // acknowledged both and wrote the compaction latch for both.
+      if (box === null) return { outcome: 'unverified', enters };
+      // An EMPTY box is the submit (t-851): our command left the prompt and nothing replaced it.
+      // Reporting 'unverified' here is what made a real success indistinguishable from a stuck
+      // prompt, so the caller acknowledged both and wrote the compaction latch for both.
+      if (box.trim() === '') return { outcome: 'submitted', enters };
+      // Someone else's text: our command is gone but we cannot prove it RAN, and an Enter here
+      // would submit their half-typed line. Unchanged (t-593f B).
+      if (box.trim() !== typedText.trim()) return { outcome: 'unverified', enters };
     }
     // ONLY the Enter. The text is still on the prompt; typing it again is the pile-up.
     await must('\r');
+    // t-851: BACKOFF, not the same gap twice. The first retry waits retryGapMs, the next twice
+    // that: a TUI that was busy when our Enter arrived is usually busy 400 ms later too, and the
+    // old fixed gap spent both retries inside the same stall. The text is never retyped, so a
+    // longer wait costs nothing but time.
+    const gap = retryGapMs * 2 ** (enters - 1);
     enters++;
-    if (await waitForSubmit(io, retryGapMs, pollMs)) return { outcome: 'submitted', enters };
+    if (await waitForSubmit(settled, io, gap, pollMs)) return { outcome: 'submitted', enters };
   }
   return { outcome: 'unsubmitted', enters };
 }
 
-export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck';
+export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up';
 export type DeliveryPath = 'renderer' | 'watchdog';
 
 /** One log.jsonl delivery event. Never the message text: its length and whether it
@@ -259,9 +320,12 @@ export interface DeliveryLogEvent {
   /** t-751 'deliver-failed': the message's failed writes so far (persisted across launches), and whether it was dropped. */
   attempts?: number;
   dropped?: boolean;
+  /** t-851: the VERB of the slash command occupying the prompt (`/compact`), never its arguments.
+   *  Without it a refusal cannot be attributed to the compaction or to the boot `/remote-control`. */
+  verb?: string;
 }
 
-const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'deliver-failed', 'god-boot-draft-stuck']);
+const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'deliver-failed', 'god-boot-draft-stuck', 'delivery-gave-up']);
 const OUTCOMES: ReadonlySet<string> = new Set(['submitted', 'unsubmitted', 'unverified', 'blocked']);
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,120}$/;
 
@@ -286,6 +350,11 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
   if (typeof r.late === 'boolean') out.late = r.late;
   if (Number.isInteger(r.attempts) && (r.attempts as number) >= 1 && (r.attempts as number) <= 100) out.attempts = r.attempts as number;
   if (typeof r.dropped === 'boolean') out.dropped = r.dropped;
+  if (typeof r.verb === 'string') {
+    // Same shape slashVerb produces, re-checked here because this arrives over IPC.
+    const verb = r.verb.replace(/[^A-Za-z0-9/_:.-]/g, '').slice(0, 32);
+    if (verb.startsWith('/')) out.verb = verb;
+  }
   if (typeof r.reason === 'string') {
     const reason = r.reason.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (reason) out.reason = reason;

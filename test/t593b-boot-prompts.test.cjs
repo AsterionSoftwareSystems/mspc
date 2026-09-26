@@ -253,9 +253,14 @@ test('t-593f (A): the boot chain verifies /remote-control (verifySlash), but sla
   assert.equal(SV.shouldVerifySubmit('claude', 'a normal nudge'), true);
 });
 
-test('t-593f (A): a verified slash that comes back unsubmitted is logged as "unverifiable-slash", not a failure', () => {
+test('t-593f (A) / t-851: a verified slash that comes back unsubmitted is now logged as a REAL wedge', () => {
   const hive = code('src/renderer/src/hooks/useHive.ts');
-  assert.match(hive, /if \(p\.verifySlash && r\.outcome === 'unsubmitted'\) \{[\s\S]*?reason: 'unverifiable-slash'/);
+  // t-851: 'unverifiable-slash' was the honest label while a real success and a stuck prompt both
+  // arrived as 'unsubmitted'. The EMPTY box now tells them apart (a submitted slash is reported
+  // 'submitted'), so 'unsubmitted' on a boot prompt means it is STILL THERE — and calling that a
+  // known limitation would hide the wedge this card exists to fix.
+  assert.match(hive, /if \(p\.verifySlash && r\.outcome === 'unsubmitted'\) \{[\s\S]*?kind: 'delivery-gave-up'[\s\S]*?reason: 'boot slash still on the prompt after its Enter retries'/);
+  assert.equal(/reason: 'unverifiable-slash'/.test(hive), false, 'the old label must be gone, not merely unused');
 });
 
 test('t-593f (1): a blocked prompt with NOTHING typed does not mark a draft (Kelly\'s nit)', () => {

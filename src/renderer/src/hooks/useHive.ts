@@ -173,7 +173,7 @@ const lastPromptSubmitAt = new Map<string, number>();
 /** t-591b: a queue delivery event for log.jsonl. Best-effort: logging never blocks
  *  or breaks a delivery. */
 function logDelivery(ev: {
-  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck';
+  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up';
   agentId: string;
   messageId?: string;
   nudge?: boolean;
@@ -184,6 +184,8 @@ function logDelivery(ev: {
   reason?: string;
   attempts?: number;
   dropped?: boolean;
+  /** t-851: the verb of the slash command occupying the prompt, never its arguments. */
+  verb?: string;
 }): void {
   try { void window.cth.hiveDeliveryLog(ev).catch(() => { /* best-effort */ }); } catch { /* best-effort */ }
 }
@@ -200,10 +202,13 @@ function submitToPty(
   /** t-593f: verify even a SLASH command — used ONLY for god's own boot /remote-control,
    *  never for slash commands globally (god's decision A). It rides typeAndSubmit's
    *  menu-guarded Enter retry: the retry fires only while the box still shows OUR slash,
-   *  and the t-591c blocker refuses the Enter under any menu. A slash fires no
-   *  UserPromptSubmit hook, so a real success is reported 'unsubmitted' — the caller
-   *  logs that as unverifiable-slash, not a failure, and the readable-empty screen
-   *  settles the draft on its own. */
+   *  and the t-591c blocker refuses the Enter under any menu.
+   *  t-851: this used to add that a real success arrives as 'unsubmitted', because a slash fires
+   *  no UserPromptSubmit and the two were indistinguishable. They are not any more — an EMPTY
+   *  input box after our own slash is reported 'submitted' — so 'unsubmitted' here now means the
+   *  command is genuinely still on the prompt. The flag itself is kept for the boot chain, but it
+   *  no longer decides whether a slash is verified: typeAndSubmit verifies one whenever it can
+   *  read the box. */
   verifySlash = false
 ): Promise<SubmitResult> {
   const prev = writeChains.get(ptyId) ?? Promise.resolve();
@@ -614,11 +619,18 @@ export function useHive(config: HarnessConfig | null): void {
               } else if (r.outcome === 'submitted') {
                 heldBootText = '';
               }
-              // t-593f: a VERIFIED slash (our own /remote-control) fires no UserPromptSubmit
-              // hook, so a real success is reported 'unsubmitted'. Log the REASON so nobody
-              // reads it as a failure; the readable-empty screen settles the draft on its own.
+              // t-851: this used to log 'unverifiable-slash', because a slash fires no
+              // UserPromptSubmit and a real success therefore arrived as 'unsubmitted' — the two
+              // were indistinguishable, so the honest label was "we cannot tell". Now the BOX
+              // proves it (typeAndSubmit: our own slash that left the input box IS submitted), so
+              // an 'unsubmitted' boot prompt means genuinely STILL ON THE PROMPT. Saying
+              // 'unverifiable-slash' now would report a real wedge as a known limitation.
               if (p.verifySlash && r.outcome === 'unsubmitted') {
-                logDelivery({ kind: 'deliver-unsubmitted', agentId: GOD_ID, chars: p.text.length, outcome: 'unsubmitted', reason: 'unverifiable-slash' });
+                logDelivery({
+                  kind: 'delivery-gave-up', agentId: GOD_ID, chars: p.text.length, outcome: 'unsubmitted',
+                  reason: 'boot slash still on the prompt after its Enter retries',
+                  ...(r.boxVerb ? { verb: r.boxVerb } : {})
+                });
               }
               return r;
             },
@@ -1131,7 +1143,23 @@ export function useHive(config: HarnessConfig | null): void {
             logDelivery({
               kind: 'deliver-blocked', agentId: target.id, messageId: next.id, nudge,
               outcome: 'blocked', enters: result?.enters, chars: typed.length,
-              reason: st.gaveUp ? `${result?.reason} — given up after ${st.attempts} blocked attempts` : result?.reason
+              reason: st.gaveUp ? `${result?.reason} — given up after ${st.attempts} blocked attempts` : result?.reason,
+              // t-851: WHICH slash command is in the way. Measured on 0.4.656: 19+ episodes of a
+              // refused delivery whose reason named no command, so none of them could be
+              // attributed to the compaction or to god's boot /remote-control.
+              ...(result?.boxVerb ? { verb: result.boxVerb } : {})
+            });
+          }
+          // t-851: the give-up gets its OWN kind. It used to be a SUFFIX inside another event's
+          // reason string, and `deliver-blocked` is written only when the reason CHANGES — so a
+          // run that gave up with the same reason as the previous one left no findable record at
+          // all (two of the five ask-terminal-wedge cards have no matching log event). This event
+          // is never deduped: giving up is the end of a run, and there is exactly one per run.
+          if (st.gaveUp) {
+            logDelivery({
+              kind: 'delivery-gave-up', agentId: target.id, messageId: next.id, nudge,
+              outcome: 'blocked', chars: typed.length, attempts: st.attempts,
+              reason: result?.reason, ...(result?.boxVerb ? { verb: result.boxVerb } : {})
             });
           }
           return { sent: false };

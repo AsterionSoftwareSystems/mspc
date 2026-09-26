@@ -440,7 +440,13 @@ test('the fork, BEFORE vs AFTER: the boot slash command still on the prompt hold
 test('typeAndSubmit: a slash command already on the prompt -> nothing is typed (even with no pending mark)', async () => {
   const t = fakeTui();
   const r = await SV.typeAndSubmit({ ...t.io, promptBlock: () => '/remote-control Michael' }, NUDGE);
-  assert.deepEqual(r, { outcome: 'blocked', enters: 0, reason: 'a slash command is already on the prompt', typed: false });
+  // t-851: the shape now also names WHICH command is in the way (boxVerb), so a refusal in
+  // log.jsonl can be attributed to the compaction or to god's boot /remote-control. Kept as a
+  // whole-shape assertion on purpose: a new field must be declared here, not slip in unnoticed.
+  assert.deepEqual(r, {
+    outcome: 'blocked', enters: 0, reason: 'a slash command is already on the prompt',
+    typed: false, boxVerb: '/remote-control'
+  });
   assert.deepEqual(t.writes, []);
 });
 
@@ -450,15 +456,29 @@ test('typeAndSubmit: a slash line that is not ours at Enter time -> no Enter; ou
   const r = await SV.typeAndSubmit({ ...t.io, promptBlock: () => (reads++ === 0 ? '' : '/model' + NUDGE) }, NUDGE);
   assert.equal(r.outcome, 'blocked');
   assert.equal(r.typed, true);
+  // t-851: the leading whitespace-delimited token, verbatim — here the fixture glues the nudge
+  // straight onto the command, so the verb comes out glued too ('/modelYou…'). That is deliberate:
+  // the glue is the stacking failure this module exists to prevent, and a verb invented by
+  // stopping at the first "implausible" character would hide it (and would mangle a legitimate
+  // mixed-case custom command). Real payloads have a space: '/compact …' -> '/compact'.
+  assert.equal(r.boxVerb, '/modelYou', 't-851: the foreign command is named, not just "a slash command"');
+  assert.equal(SV.slashVerb('/compact Keep the current task, recent decisions'), '/compact');
+  assert.equal(SV.slashVerb('/remote-control Michael'), '/remote-control');
+  assert.equal(SV.slashVerb('not a command at all'), '', 'non-slash text yields no verb');
+  assert.equal(SV.slashVerb('/x'.padEnd(80, 'y')).length, 32, 'bounded at 32 chars');
   assert.deepEqual(t.writes, [NUDGE], 'no "\\r" under someone else\'s slash command');
-  // Our own slash command, as submitToPty sends it: no evidence source (shouldVerifySubmit
-  // excludes slash commands), so it is sent and reported unverified.
+  // t-851: THIS HALF USED TO PIN THE BUG. Our own /compact is sent with no hook evidence
+  // (shouldVerifySubmit excludes slash commands) and the box below STILL SHOWS IT, and the old
+  // code reported 'unverified' after exactly one Enter — the caller then acknowledged it, dropped
+  // it from the queue and wrote the compaction latch for a command that never ran. Measured on
+  // 0.4.656: 123/123 real /compact deliveries came out exactly like this. Now the box is the
+  // evidence the hook cannot give, so a stuck command is RETRIED and reported unsubmitted.
   const t2 = fakeTui();
   const { submitted: _noEvidence, ...io2 } = t2.io;
-  let reads2 = 0;
-  const own = await SV.typeAndSubmit({ ...io2, promptBlock: () => (reads2++ === 0 ? '' : '/compact') }, '/compact');
-  assert.equal(own.outcome, 'unverified', 'our own slash command is sent (and not verified)');
-  assert.deepEqual(t2.writes, ['/compact', '\r']);
+  const own = await SV.typeAndSubmit({ ...io2, promptBlock: () => (t2.writes.some((w) => w !== '\r') ? '/compact' : '') }, '/compact');
+  assert.equal(own.outcome, 'unsubmitted', 'a slash command still on the prompt is NOT a delivery');
+  assert.ok(own.enters > 1, `the Enter is retried while our command sits there (enters=${own.enters})`);
+  assert.equal(t2.writes.filter((w) => w === '/compact').length, 1, 'the text is never retyped');
 });
 
 test('wiring: the renderer passes the input box and marks every unverified Claude type as pending', () => {
@@ -653,10 +673,14 @@ function slashTui(boxAfter) {
 }
 const SLASH = '/remote-control Michael';
 
-test('t-593f (A): our slash ran and the box is now EMPTY -> no extra Enter, outcome unverified', async () => {
+test('t-593f (A) / t-851: our slash ran and the box is now EMPTY -> no extra Enter, and that IS the submit', async () => {
   const t = slashTui('');
   const r = await SV.typeAndSubmit(t.io, SLASH);
-  assert.deepEqual(r, { outcome: 'unverified', enters: 1 });
+  // t-851: this used to assert 'unverified'. A slash command fires no UserPromptSubmit, so the
+  // hook can never prove it — but an EMPTY box after it can: our text left the prompt and nothing
+  // replaced it. While a real success and a stuck prompt both reported 'unverified' the caller had
+  // to treat them the same, and it chose to treat both as delivered.
+  assert.deepEqual(r, { outcome: 'submitted', enters: 1 });
   assert.deepEqual(t.writes, [SLASH, '\r'], 'the command + ONE Enter — no blind retry onto the empty box');
 });
 
