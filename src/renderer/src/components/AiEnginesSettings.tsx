@@ -6,7 +6,7 @@ import { PixelButton } from './PixelButton';
 import { ProviderLogo } from './ProviderLogo';
 import { OSS_BLOG_LINKS } from '@shared/ossModels';
 import { useStore } from '@/store/store';
-import { mirrorProviderSetting, noteAfter, type ProviderMap } from '@/design/providerSettingMirror';
+import { mirrorProviderSetting, noteAfter, normalised, valueToApply, type ProviderMap } from '@/design/providerSettingMirror';
 import { createMirrorSequence } from '@/design/mirrorSequence';
 
 /**
@@ -168,15 +168,6 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
    *  puts the stored value back and it is on screen because that IS the rendering rule. No
    *  counter, no remount key, no optimistic write — nothing left that has to agree with
    *  anything. `onChange` holds what is being typed and the save still happens on blur. */
-  /** Every entry normalised the way a save normalises its own. With controlled inputs the state
-   *  holds what is being TYPED, and a save writes the WHOLE map, so leaning on "the other fields
-   *  blurred first" would be an ordering assumption — exactly the kind R4 punished. */
-  const normalised = (m: Partial<Record<AgentProvider, string>>): ProviderMap => {
-    const out: ProviderMap = {};
-    for (const [k, v] of Object.entries(m)) out[k] = v?.trim() || undefined;
-    return out;
-  };
-
   const applyOutcome = (
     id: AgentProvider,
     outcome: Awaited<ReturnType<typeof mirrorProviderSetting>>,
@@ -189,8 +180,16 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
     // R1: what the warning says next is `noteAfter`'s decision, so refused-then-mirrored is a
     // sequence a test can run rather than a shape a regex can look for.
     setFieldNote((n) => ({ ...n, [id]: noteAfter(outcome, n[id], (k, cause) => t(k, { cause })) }));
-    if (outcome.state === 'mirrored') return;
-    if (outcome.state === 'refused') apply(outcome.persisted);
+    // t-820 S3 (Kelly): this component names NO outcome state any more. It used to decide with
+    // `if (outcome.state === 'unknown') return;`, which only a regex could defend — and a regex
+    // cannot see a second `return` inserted above it, which is exactly how she put the bug back
+    // with the suite still green. `valueToApply` holds the decision where a test can run it.
+    //
+    // The box matters: `{ value: undefined }` means "nothing is stored, apply that", while
+    // `undefined` means "we could not find out, apply nothing". Unwrapping it here would put the
+    // two back into one spelling.
+    const toApply = valueToApply(outcome);
+    if (toApply) apply(toApply.value);
   };
 
   const saveBaseUrl = async (id: AgentProvider, value: string) => {

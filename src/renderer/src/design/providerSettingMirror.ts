@@ -37,6 +37,27 @@
 
 export type ProviderMap = Record<string, string | undefined>;
 
+/**
+ * Every entry of a provider map, normalised the way a save normalises its own field.
+ *
+ * t-820 (Kelly's N3, t-773 phase-3 gate): this lived inside `AiEnginesSettings` as a closure, and
+ * the only thing pinning it was a source assertion counting `...normalised(` — which measures
+ * SPELLING, not behaviour. Kelly removed the `.trim()` and the whole suite stayed green; measured
+ * again here before touching anything: 101/101 across every suite that reads that file. A decision
+ * a mutation test cannot reach is a decision nothing is defending, which is the reason this card's
+ * pilot moved decisions out of the component in the first place — this one was simply missed.
+ *
+ * Whitespace-only collapses to `undefined`, not `''`: the map's absent-entry spelling is
+ * `undefined` (`persistedIn` reads a missing key as "no override stored"), so a field the operator
+ * blanked and a field they filled with spaces have to arrive at the same answer. Storing `''`
+ * would invent a third state that every reader would then have to know about.
+ */
+export function normalised(m: Partial<Record<string, string>>): ProviderMap {
+  const out: ProviderMap = {};
+  for (const [k, v] of Object.entries(m)) out[k] = v?.trim() || undefined;
+  return out;
+}
+
 export type FieldMirrorOutcome =
   | { state: 'mirrored'; persisted: string | undefined }
   | { state: 'refused'; persisted: string | undefined; cause: string }
@@ -91,6 +112,33 @@ export async function mirrorProviderSetting(
   } catch {
     return { state: 'unknown', cause };
   }
+}
+
+/**
+ * What the field should show after an outcome — or nothing at all.
+ *
+ * t-820 S3 (Kelly, re-measuring my own t-820 fix): the apply decision lived in the component as
+ * `if (outcome.state === 'unknown') return; apply(outcome.persisted);`, and the only thing holding
+ * it was a regex looking for that spelling. She inserted `if (outcome.state == 'mirrored') return;`
+ * ABOVE it — the shipped bug, restored — and 111/111 stayed green, because the regex still found
+ * the line it was looking for further down. **That is exactly my own N3 diagnosis turned on my own
+ * fix**: a decision left in a component is reachable only by spelling, and spelling survives a line
+ * inserted above it.
+ *
+ * So the decision moves here, where a test can execute it.
+ *
+ * THE RETURN IS A BOX, not a bare value, and that is the whole point. `refused` with
+ * `persisted: undefined` is a MEASURED absence — "nothing is stored, the built-in default
+ * applies" — and it must be applied. `unknown` is "we could not find out" and must apply nothing.
+ * A bare `string | undefined` would spell those two identically and force the caller to ask the
+ * state again, which is the coupling this function exists to remove. `{ value }` vs `undefined`
+ * keeps the card's founding invariant: an unknown must not share a representation with a measured
+ * value.
+ */
+export function valueToApply(outcome: FieldMirrorOutcome): { value: string | undefined } | undefined {
+  // Read off the SHAPE, not the state name: an outcome that carries a `persisted` field carries a
+  // measurement, and `unknown` has no such field. A fourth state gets this right by construction.
+  return 'persisted' in outcome ? { value: outcome.persisted } : undefined;
 }
 
 /** The copy key for an outcome, or `undefined` when there is nothing to say. Flat keys rather
