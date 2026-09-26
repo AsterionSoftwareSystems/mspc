@@ -6,6 +6,119 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.657] — 2026-09-26
+
+**Español.** Todo lo que llegó desde la 0.4.656 (`fb45e53e`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Los agentes dejan de quedarse esperando horas con un comando escrito en la terminal sin
+  enviarse.** El standup automático y su `/compact`, y el primer `/remote-control` que la app le
+  manda a Michael al arrancar, **quedaban tipeados en el prompt sin que nadie los enviara**: el
+  agente figuraba como *no acepta trabajo* hasta que una persona apretaba Enter a mano. Pasaba cada
+  vez más seguido — el 25 de septiembre costó unas 30 horas de Michael, y el 26 unas 4 más.
+  **Qué pasaba.** La app escribe el texto, espera 140 ms y manda un Enter. Ese Enter **no siempre
+  entra**: medido en el registro de esta instalación, el primer Enter falla entre el **20 % y el
+  30 %** de las veces (897 de 4441 entregas necesitaron más de uno). Para el texto normal la app ya
+  se daba cuenta y reintentaba el Enter — y así rescató 388 entregas. Para un **comando que empieza
+  con `/`** no lo hacía **a propósito**: un Enter repetido podría elegir una opción en el menú que
+  esos comandos abren. El problema es que apagar el reintento apagó también lo único que podía
+  darse cuenta, así que el comando se anotaba como entregado sin que nadie hubiera mirado si salió.
+  **Por qué se convertía en horas y no en un reintento.** Un `/compact` que no se envió **no gasta
+  contexto**, y la app decide compactar comparando ese número. Al anotarlo como hecho, se quedaba
+  con "ya compacté en N", y como N no se podía mover sin que el agente tomara un turno, **no volvía
+  a intentarlo nunca**. Encima, el texto ahí parado hacía que la app se negara a escribir cualquier
+  otra cosa en ese prompt — incluidos los avisos de mensajes nuevos.
+  **Qué cambia.** Ahora la app **espera a ver el comando dibujado en la terminal** antes de mandar
+  el Enter (de paso, así el Enter no puede leerse junto con el texto, que es lo que lo hacía
+  fallar), y después **confirma que el comando se fue del prompt**. Si sigue ahí, manda el Enter
+  otra vez — **nunca vuelve a escribir el texto** — y si no puede confirmar nada, **lo dice** en vez
+  de dar el comando por entregado. Y la marca de "ya compacté" ahora se escribe **sólo** cuando el
+  comando realmente se envió, así que una compactación perdida se vuelve a intentar en el ciclo
+  siguiente en lugar de quedar cancelada para siempre.
+  **Por qué tardó en aparecer.** En el registro, "lo escribí" y "se envió" eran **la misma línea**:
+  el fallo quedaba anotado como un éxito. Cuando la app se rendía después de seis intentos
+  bloqueados sí se abría una tarjeta para avisarle a la persona — eso funcionaba —, pero **nada
+  actuaba sobre ese aviso**, así que el desbloqueo seguía siendo el Enter a mano. Además, ahora
+  cuando un comando bloquea el prompt el registro **dice cuál**, que antes no se sabía.
+- **Sigue el trabajo de la segunda cuenta de Claude, ahora en skills y en el uso.** La 0.4.656
+  arregló que a esos agentes no se les perdiera la conversación; esta versión sigue con dos cosas
+  que se veían mal por el mismo motivo — la app miraba la carpeta de la cuenta predeterminada en
+  vez de la del agente. **Skills:** las que instalaste bajo un perfil que no es el predeterminado
+  **ya aparecen en la lista** y se pueden desinstalar desde ahí; antes la pantalla las ignoraba y
+  parecía que no existían. Cuando dos perfiles traen una skill con el mismo nombre, la lista dice
+  **cuál gana y a cuál le está tapando el lugar**, en vez de mostrar una sola sin explicar nada.
+  **Uso:** el cálculo de consumo leía el historial de la cuenta predeterminada, así que a un agente
+  de otra cuenta le mostraba números que no eran los suyos.
+- **La capa de equipos deja de dar una causa inventada cuando una consulta nunca llegó a correr.**
+  Varias piezas del enlace entre instancias (armado de paquetes, resolución de ramas de resultado,
+  el ruteo) trataban "no pude averiguarlo" como si fuera una respuesta concreta: decían *falta la
+  base* o *la rama está en conflicto* cuando en realidad la consulta a git **no se ejecutó**. Ahora
+  ese caso tiene su propio nombre — *indeterminable* — y se reporta como lo que es, de modo que un
+  problema de entorno no se disfraza de problema del repositorio. En el mismo lote entra una mejora
+  de eficiencia del router (menos lecturas de disco por vuelta, sin cambiar lo que garantiza) y la
+  eliminación de un camino de medición de uso que ya no se usaba.
+- **Un mensaje a un agente que no existe ya no se pierde en silencio.** Cuando un agente mandaba un
+  mensaje a un id que no está en el piso, **sólo se enteraba el orquestador**: el que lo había
+  mandado seguía creyendo que salió, y el pedido se perdía sin que nadie lo dijera. Ahora se le avisa
+  al **remitente**, con su mensaje original, y si el nombre corto coincide con **exactamente un**
+  agente activo el aviso lo propone **como pregunta** (*¿querías decir X?*) en vez de afirmarlo. Los
+  archivados no se sugieren nunca: volver a mandarle a uno no habría llegado tampoco.
+
+**English.** Everything since 0.4.656 (`fb45e53e`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Agents no longer sit for hours with a command typed into the terminal and never sent.** The
+  automatic standup and its `/compact`, and the first `/remote-control` the app sends Michael at
+  startup, **were left typed on the prompt with nobody submitting them**: the agent showed as *not
+  accepting work* until a person pressed Enter by hand. It was happening more and more often —
+  about 30 hours of Michael on 25 September, and about 4 more on the 26th.
+  **What was happening.** The app writes the text, waits 140 ms and sends one Enter. That Enter
+  **does not always land**: measured in this installation's own log, the first Enter fails **20 % to
+  30 %** of the time (897 of 4441 deliveries needed more than one). For ordinary text the app
+  already noticed and retried the Enter — that rescued 388 deliveries. For a command starting with
+  `/` it **deliberately did not**: a repeated Enter could pick an item in the menu those commands
+  open. But switching off the retry also switched off the only thing that could notice, so the
+  command was recorded as delivered without anyone checking whether it went in.
+  **Why it became hours instead of a retry.** A `/compact` that was never sent **uses no context**,
+  and the app decides when to compact by comparing that number. Having recorded it as done, it kept
+  "already compacted at N" — and since N could not move without the agent taking a turn, **it never
+  tried again**. On top of that, the text sitting there made the app refuse to write anything else
+  into that prompt, including new-message notices.
+  **What changes.** The app now **waits until it can see the command drawn in the terminal** before
+  sending the Enter (which also stops the Enter being read together with the text, the thing that
+  made it fail), and then **confirms the command left the prompt**. If it is still there, it sends
+  the Enter again — **it never retypes the text** — and if it cannot confirm anything, it **says
+  so** instead of calling the command delivered. The "already compacted" mark is now written
+  **only** when the command really was submitted, so a lost compaction is retried on the next cycle
+  instead of being cancelled for good.
+  **Why it took so long to surface.** In the log, "I typed it" and "it was submitted" were **the
+  same line**: the failure was recorded as a success. When the app gave up after six blocked
+  attempts it did open a card to tell the human — that part worked — but **nothing acted on that
+  card**, so unblocking still meant a manual Enter. Also, when a command now blocks the prompt, the
+  log **says which one**, which it previously did not.
+- **The second-Claude-account work continues, now in skills and usage.** 0.4.656 stopped those
+  agents losing their conversation; this version continues with two more things that looked wrong
+  for the same reason — the app read the default account's folder instead of the agent's own.
+  **Skills:** ones installed under a non-default profile **now appear in the list** and can be
+  uninstalled from there; the screen used to ignore them, so they looked absent. When two profiles
+  carry a skill of the same name, the list says **which one wins and which it is shadowing**,
+  instead of showing one with no explanation. **Usage:** the consumption figures read the default
+  account's history, so an agent on another account was shown numbers that were not its own.
+- **The teams layer stops inventing a cause when a query never ran.** Several parts of the
+  instance-to-instance link (bundle assembly, result-branch resolution, routing) treated "I could
+  not find out" as a concrete answer: they said *the base is missing* or *the branch conflicts*
+  when in fact the git call **never executed**. That case now has its own name —
+  *undeterminable* — and is reported as itself, so an environment problem no longer disguises
+  itself as a repository problem. The same batch includes a router efficiency improvement (fewer
+  disk reads per pass, with its guarantees unchanged) and the removal of a usage-measurement path
+  that was no longer used.
+- **A message to an agent that does not exist no longer disappears quietly.** When an agent sent to
+  an id that is not on the floor, **only the orchestrator was told**: the sender went on believing it
+  had gone out, and the request was lost with nobody saying so. Now the **sender** is told, with its
+  original message, and when the short name matches **exactly one** active agent the note offers it
+  **as a question** (*did you mean X?*) rather than asserting it. Archived agents are never
+  suggested: resending to one would not have arrived either.
+
 ## [0.4.656] — 2026-09-26
 
 **Español.** Todo lo que llegó desde la 0.4.655 (`fb5ad8e`). Cómo actualizar otra instalación:
