@@ -97,6 +97,13 @@ export function bundleCandidate(deps: BundleDeps, repoPath: string, baseOid: str
   // own branch, so a commit the worker made anywhere else on this machine cannot travel.
   let tip;
   try { tip = deps.git(repoPath, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]); } catch { return { ok: false, reason: 'undeterminable' }; }
+  // t-852: `status === null` is realGit saying git NEVER RAN (spawn failed: ENOENT, EPERM, the 10s
+  // timeout, a fork failure, output past maxBuffer) — it is the absence of an answer, not an answer.
+  // `!== 0` alone reported that as `result-branch-missing`, which ASSERTS the branch is not there:
+  // the same mistake the order-of-checks comment above was written to prevent, one step later. The
+  // two neighbours in this function (`cat-file`, `rev-list`) and `verifyBase` next door already
+  // split these; this line did not.
+  if (tip.status === null) return { ok: false, reason: 'undeterminable' };
   if (tip.status !== 0) return { ok: false, reason: 'result-branch-missing' };
   const candidate = tip.stdout.trim().toLowerCase();
   if (!FULL_OID.test(candidate)) return { ok: false, reason: 'result-branch-missing' };
@@ -107,6 +114,9 @@ export function bundleCandidate(deps: BundleDeps, repoPath: string, baseOid: str
   // commits A never agreed to build on.
   let ancestor;
   try { ancestor = deps.git(repoPath, ['merge-base', '--is-ancestor', baseOid, candidate]); } catch { return { ok: false, reason: 'undeterminable' }; }
+  // t-852: and here the wrong label is worse than unhelpful — `result-branch-diverged` ACCUSES the
+  // peer's history of being a different line of work. A git that never ran has not told us that.
+  if (ancestor.status === null) return { ok: false, reason: 'undeterminable' };
   if (ancestor.status !== 0) return { ok: false, reason: 'result-branch-diverged' };
 
   // Nothing committed on top of the base is a real, ordinary outcome — the card was prose, or the
@@ -134,7 +144,14 @@ export function bundleCandidate(deps: BundleDeps, repoPath: string, baseOid: str
     // raw oid is not a ref and a bundle with nothing to advertise is empty by git's definition.
     // So the range is the REF, exactly as the old code passed `HEAD`. The tip was resolved from
     // this same ref a few lines up, and the check below closes the gap between the two reads.
-    const made = deps.git(repoPath, ['bundle', 'create', path, ref]);
+    // t-852: this was the ONE seam without a catch, and the asymmetry was invisible until the
+    // contract was written down for all six: the other five turn a throwing `deps.git` into a named
+    // refusal, while a throw here left `bundleCandidate` through the outer finally and past
+    // `sendCandidateArtifact`'s unguarded call site. `bundle-failed` is the same answer the status
+    // check below already gives, so the caller's handling does not change — only whether it is
+    // reached at all.
+    let made;
+    try { made = deps.git(repoPath, ['bundle', 'create', path, ref]); } catch { return { ok: false, reason: 'bundle-failed' }; }
     if (made.status !== 0) return { ok: false, reason: 'bundle-failed' };
     // The branch could have moved between the rev-parse above and the bundle just written. Cheap
     // to rule out, and the alternative is claiming a `candidate_oid` the bytes do not contain —
