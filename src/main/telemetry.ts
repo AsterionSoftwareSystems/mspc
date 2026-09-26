@@ -145,6 +145,11 @@ export interface TelemetryCollectorOptions {
    *  or null when it is not a Codex worker / has no home yet. The usage lives in its rollout
    *  and nothing in the app read it before. */
   resolveCodexSessions?: (agentId: string) => string | null;
+  /** t-836: the Claude config dir this agent's CLI runs with — its account profile's, the same one
+   *  spawn applies as CLAUDE_CONFIG_DIR. The transcript fallback reads `<configDir>/projects`; without
+   *  this it read the default `~/.claude`, so every agent on a second account had no OTel-free usage
+   *  at all (null, never an inflated number). Undefined = the default login, as before. */
+  resolveConfigDir?: (agentId: string) => string | undefined;
 }
 
 export class TelemetryCollector {
@@ -157,6 +162,7 @@ export class TelemetryCollector {
   private readonly resolveSessionId?: (agentId: string) => string | undefined;
   private readonly resolveProvider?: (agentId: string) => AgentProvider | undefined;
   private readonly resolveCodexSessions?: (agentId: string) => string | null;
+  private readonly resolveConfigDir?: (agentId: string) => string | undefined;
 
   /** sessionId → running accumulation. */
   private readonly sessions = new Map<string, SessionAccum>();
@@ -178,6 +184,7 @@ export class TelemetryCollector {
     this.resolveSessionId = opts.resolveSessionId;
     this.resolveProvider = opts.resolveProvider;
     this.resolveCodexSessions = opts.resolveCodexSessions;
+    this.resolveConfigDir = opts.resolveConfigDir;
   }
 
   /** Bind the loopback OTLP listener. The handler is live the instant this
@@ -518,7 +525,7 @@ export class TelemetryCollector {
     if (!cwd) return null;
     const sessionId = this.resolveSessionId?.(agentId);
     if (!sessionId) return null;
-    const u = readAgentUsage(cwd, { sessionId });
+    const u = readAgentUsage(cwd, { sessionId, configDir: this.resolveConfigDir?.(agentId) });
     // t-753: a transcript still being parsed in the background gives a partial total; "no data yet" is honest, a wrong number is not.
     // The index calls back when it has caught up (index.ts republishes the fallback samples then).
     if (u.pending) return null;

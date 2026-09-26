@@ -430,6 +430,19 @@ const telemetry = new TelemetryCollector({
     if (hive.registry().agents[agentId]?.provider !== 'codex') return null;
     const root = hive.root();
     return root ? join(root, 'agents', agentId, '.codex', 'sessions') : null;
+  },
+  // t-836: the transcript fallback has to read where this agent's CLI WRITES — its account profile's
+  // config dir, resolved exactly as spawn resolves it (the recorded account, else the default profile),
+  // then an inherited CLAUDE_CONFIG_DIR, as t-835 does for resume. Best-effort: an unreadable config
+  // means the default login, never a throw into the usage poll.
+  resolveConfigDir: (agentId) => {
+    try {
+      const account = hive.registeredAccount(agentId);
+      const resolved = resolveClaudeAccount(readConfig(), { account, command: '' }, legacyClaudeAltDir());
+      return resolved.profile?.configDir || process.env.CLAUDE_CONFIG_DIR || undefined;
+    } catch {
+      return process.env.CLAUDE_CONFIG_DIR || undefined;
+    }
   }
 });
 // Usage provider (Seam 1) — the INTEGRATION swap: Oscar's telemetry collector (#7)
