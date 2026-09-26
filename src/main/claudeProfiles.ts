@@ -177,3 +177,36 @@ export function registerClaudeProfileIpc(d: ClaudeProfileIpcDeps): void {
     return d.spawnLogin(evt, { id: p.id, configDir: p.configDir });
   });
 }
+
+/** t-840: the config dir the RESUME lookup must search, chosen from the three sources a spawn
+ *  has, in the order the PTY env ends up in — the account profile wins, then a value handed to
+ *  this spawn, then whatever the process inherited.
+ *
+ *  Pure and exported so the ORDER is pinned by BEHAVIOUR. It used to be an inline `||` chain at
+ *  the call site, and the gate on t-835 showed what that costs: inverting the precedence,
+ *  disabling the profile route, and emptying the profile list all survived every behavioural
+ *  test and died only against a regex over the source. A rule that only a spelling test can see
+ *  is a rule that moves the day somebody reformats the line.
+ *
+ *  It deliberately does NOT trim. A whitespace-only value is truthy here and stays the winner,
+ *  to be resolved downstream where the trim already lives and is already pinned; trimming here
+ *  would put a load-bearing guard in two places and silently change which source wins. */
+export function resolveResumeConfigDir(
+  profileConfigDir: string | undefined,
+  spawnEnv: { CLAUDE_CONFIG_DIR?: string } | undefined,
+  processEnv: { CLAUDE_CONFIG_DIR?: string }
+): string | undefined {
+  return profileConfigDir || spawnEnv?.CLAUDE_CONFIG_DIR || processEnv.CLAUDE_CONFIG_DIR || undefined;
+}
+
+/** t-840: every config dir this install knows about — the built-in login, each registered
+ *  profile, and an unregistered legacy dir when one is there. The pure half of the caller that
+ *  answers `session:resolveCwd`, so "every profile is offered" is a behavioural claim rather
+ *  than a regex over the function that builds the list. */
+export function configDirsFromListing(listing: ClaudeProfilesListing): string[] {
+  return [
+    listing.builtin.configDir,
+    ...listing.profiles.map((p) => p.configDir),
+    ...(listing.legacy ? [listing.legacy.configDir] : [])
+  ];
+}
