@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+- **Los agentes que corren en una segunda cuenta de Claude vuelven a retomar su sesión.** Si a un
+  agente le asignaste una cuenta distinta de la predeterminada, la app guardaba bien su historial
+  pero lo buscaba en la carpeta de la cuenta *predeterminada*, no en la suya. No lo encontraba nunca,
+  así que en **cada arranque** ese agente empezaba una sesión **nueva** y perdía todo lo hablado —
+  sin un solo mensaje de error, porque "no está" y "todavía no tiene nada" eran la misma respuesta.
+  Venía pasando desde el 17/09 en las versiones 0.4.651 a 0.4.655. Ahora se busca en la carpeta de
+  **la cuenta con la que ese agente realmente arranca**.
+- **Y cuando aun así no aparece, la app lo dice.** Antes el único caso que avisaba era el de un id de
+  sesión tecleado a mano; el camino normal —el que toma cada agente en cada arranque— se caía a
+  sesión nueva **en silencio**. Ahora queda un aviso en el log **nombrando las carpetas donde buscó**,
+  que es lo que convierte un "no lo encontré" en algo que se puede arreglar.
+
 ## [0.4.655] — 2026-09-24
 
 **Español.** Todo lo que llegó desde la 0.4.654 (d262407). Cómo actualizar otra instalación:

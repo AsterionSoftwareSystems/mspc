@@ -18,7 +18,7 @@ import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
 import { registerFloorContentIpc } from './floorContent';
 import { resolveClaudeAccount } from '../shared/claudeProfiles';
-import { legacyClaudeAltDir, registerClaudeProfileIpc } from './claudeProfiles';
+import { legacyClaudeAltDir, listClaudeProfiles, registerClaudeProfileIpc } from './claudeProfiles';
 import { registerProviderAccountIpc } from './providerAccounts';
 import { registerCodexAccountIpc } from './codexAccounts';
 import { spawn } from 'node:child_process';
@@ -103,7 +103,7 @@ import { MemoryManager } from './memory';
 import { KnowledgeManager } from './knowledge';
 import { MemoryReflector, type ReflectSettings } from './reflect';
 import { PersistStore } from './db';
-import { readAgentUsage, readContextTokens, seedSessionTranscript, resolveSessionCwd, configureUsageIndex, closeUsageIndex } from './transcript';
+import { readAgentUsage, readContextTokens, seedSessionTranscript, sessionSearchDirs, resolveSessionCwd, configureUsageIndex, closeUsageIndex } from './transcript';
 import { listIssues, listCIRuns } from './github';
 import { SlackWebhookServer, SlackReplyServer, postSlackReply, type SlackEventFile } from './slack';
 import {
@@ -3447,8 +3447,19 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // session rather than launching a `--resume` against a missing id.
     const explicitSid = typeof opts.resumeSessionId === 'string' ? opts.resumeSessionId.trim() : '';
     const sid = explicitSid || (opts.resume === true ? hive.lastSession(opts.hive.id) : undefined);
+    // t-835: look for the transcript under the config dir this spawn will actually run the
+    // CLI with, not under the default one. Same order the PTY ends up with: the account
+    // profile is applied as the LAST env write below and buildPtyEnv's layer 3 lets it win
+    // over anything inherited, so the profile decides first and an inherited value only
+    // stands in when there is no profile. Before this, an agent on a non-default account
+    // (CLAUDE_CONFIG_DIR=~/.claude-alt) had its transcript looked up in ~/.claude/projects,
+    // found none, and started a FRESH session on every restart — silently (t-833).
+    const resumeConfigDir = claudeAccount?.profile?.configDir
+      || opts.env?.CLAUDE_CONFIG_DIR
+      || process.env.CLAUDE_CONFIG_DIR
+      || undefined;
     if (sid && !args.includes('--resume')) {
-      if (seedSessionTranscript(opts.cwd, sid)) {
+      if (seedSessionTranscript(opts.cwd, sid, resumeConfigDir)) {
         args.push('--resume', sid);
         didResume = true;
       } else if (explicitSid) {
@@ -3458,6 +3469,16 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         // the renderer so the dialog can tell the user 'started fresh'.
         console.warn(`[resume] session "${explicitSid}" not found in any Claude project dir — starting a fresh session`);
         resumeNotFound = true;
+      } else {
+        // t-835: the restore-on-restart path (#1 / #6.6a). This used to be the SILENT one —
+        // only an explicitly typed id got a warning — so an agent whose transcript we could
+        // not find lost its session history on every start with nothing on the floor to see.
+        // t-833 ran that way from 2026-09-17 to 2026-09-25 across five releases, and was
+        // only ever caught because a deploy gate happened to sample the session id.
+        // Name the dirs actually searched: "not found" without them is unactionable.
+        const searched = sessionSearchDirs(opts.cwd, resumeConfigDir);
+        console.warn(`[resume] ${opts.hive.id}: session "${sid}" not found in ${searched.join(', ')} — starting a fresh session`);
+        hive.appendLog({ kind: 'resume-fresh', agentId: opts.hive.id, sessionId: sid, dirs: searched });
       }
     }
     opts.args = args;
@@ -3866,8 +3887,28 @@ ipcMain.handle('analytics:messageSent', (_evt, surface: unknown) => {
 // Resolve a pasted Claude session id to the cwd it originally ran in, so the Add
 // Agent dialog can auto-fill the folder for a resume (#2 zero-step resume). Reads
 // the cwd from a transcript record; null when the id is invalid/unknown.
+/** t-835: every Claude config dir this install knows about — the built-in login, each
+ *  registered account profile, and an unregistered ~/.claude-alt if it is there. The id
+ *  reaching `session:resolveCwd` was PASTED by hand, so there is no agent and no profile
+ *  to read an account off: the only honest answer is to look everywhere we could have
+ *  written a transcript. Searching the default alone is what made a second-account id
+ *  auto-fill nothing at all, silently, which is the same defect as t-833 one dialog over.
+ *  Best-effort: an unreadable config yields the default root rather than throwing into IPC. */
+function knownClaudeConfigDirs(): string[] {
+  try {
+    const listing = listClaudeProfiles(readConfig(), { legacyDir: legacyClaudeAltDir() });
+    return [
+      listing.builtin.configDir,
+      ...listing.profiles.map((p) => p.configDir),
+      ...(listing.legacy ? [listing.legacy.configDir] : [])
+    ];
+  } catch {
+    return [];
+  }
+}
+
 ipcMain.handle('session:resolveCwd', (_evt, sessionId: unknown) =>
-  (typeof sessionId === 'string' ? resolveSessionCwd(sessionId) : null));
+  (typeof sessionId === 'string' ? resolveSessionCwd(sessionId, knownClaudeConfigDirs()) : null));
 
 // ─── IPC: clipboard ─────────────────────────────────────────────────────────
 ipcMain.handle('app:copyToClipboard', (_evt, text: unknown) => {

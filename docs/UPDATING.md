@@ -153,6 +153,18 @@ traba bajo carga pesada (se vio **justo después de restaurar un equipo grande**
 - **Workaround opcional**: agregá `--ozone-platform=x11` a la línea `Exec=` del lanzador (corre bajo
   XWayland). **Costo**: se pierde el HiDPI/escalado fraccional nativo.
 
+## Nota para instalaciones con agentes en más de una cuenta de Claude
+
+Hasta la 0.4.655 inclusive, un agente al que le asignaste una **cuenta que no es la predeterminada**
+empezaba **sesión nueva en cada arranque** de la app: su historial se guardaba en la carpeta de su
+cuenta, pero la app lo buscaba en la de la cuenta predeterminada. No había ningún mensaje de error.
+Desde la 0.4.656 se busca en la carpeta correcta y esos agentes retoman su sesión como el resto.
+
+Esto **no requiere ninguna acción tuya** y no migra ni mueve archivos: cambia dónde mira la app. Las
+sesiones que ya se perdieron no se recuperan — lo que se arregla es de acá en adelante. Si querés
+confirmarlo, después de actualizar buscá en el log líneas que empiecen con `[resume]`: si alguna
+sigue apareciendo, ahora **nombra las carpetas donde buscó**, y ese dato es el que hay que reportar.
+
 ## Vía automatizada (opcional, herramienta interna del proyecto)
 
 Dos scripts hacen todo esto sin manos, pensados para **este** entorno (reanudan una colmena de
@@ -320,6 +332,18 @@ vanishes.**
 - Since 0.4.647, the app **logs these stalls** (`main-stall` in `log.jsonl`) to find the cause.
 - **Optional workaround**: add `--ozone-platform=x11` to the launcher's `Exec=` line (runs under
   XWayland). **Cost**: you lose native HiDPI / fractional scaling.
+
+## Note for installs with agents on more than one Claude account
+
+Up to and including 0.4.655, an agent assigned a **non-default account** started a **fresh session on
+every app start**: its history was written under its own account's directory, but the app looked for
+it under the default account's. Nothing errored. From 0.4.656 the lookup uses the right directory and
+those agents resume like everyone else.
+
+This needs **no action from you** and migrates nothing — it changes where the app looks. Sessions
+already lost stay lost; what is fixed is from here on. To confirm after updating, look for `[resume]`
+lines in the log: if one still appears, it now **names the directories it searched**, and that is the
+detail worth reporting.
 
 ## Automated path (optional, project-internal tooling)
 
