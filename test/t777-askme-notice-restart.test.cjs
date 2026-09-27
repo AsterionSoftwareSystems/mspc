@@ -277,6 +277,24 @@ test('t-777 (17) an ATTEMPT for an entry the ledger no longer has is pruned too'
     'the vanished entry leaves with its card, on this list as well');
 });
 
+test('t-777 (18) the FIRST run does not swallow an attempt this machine is still making', () => {
+  // Brand-new profile: the sidecar is absent, so `seeded` is still false when the person answers
+  // and the notify fails. Measured before the fix: the seed on the next start marked every answered
+  // entry as told — including that one — and the only notice genuinely owed vanished. The migration
+  // now marks the history told EXCEPT what is still being tried.
+  const tasks = [card('t-old', [answeredAt('2026-09-01T09:00:00.000Z')]),
+    card('t-mine', [answeredAt('2026-09-26T11:00:00.000Z', 'just answered')])];
+  const { deps, state } = world(tasks, null);
+  markAttempted(deps, 't-mine', '2026-09-26T11:00:00.000Z', 0);
+  assert.equal(state.file.seeded, false, 'an attempt does not claim a migration');
+
+  assert.deepEqual(pendingNotices(deps).map((n) => n.id), ['t-mine'],
+    'the restart owes the answer nobody was told about, and only that one');
+  assert.deepEqual(state.file.notified, [entryKey('t-old', '2026-09-01T09:00:00.000Z', 0)],
+    'the history is told; the one still being tried is NOT marked told');
+  assert.deepEqual(state.file.attempted, [entryKey('t-mine', '2026-09-26T11:00:00.000Z', 0)]);
+});
+
 /* ───────────── 12 · the index is what the timestamp alone cannot do ───────────── */
 
 test('t-777 (12) two asks on one card in the SAME millisecond stay separate', () => {

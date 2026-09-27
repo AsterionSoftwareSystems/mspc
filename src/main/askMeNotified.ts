@@ -118,8 +118,19 @@ export function pendingNotices(deps: NotifiedDeps): PendingNotice[] {
     // leave the sidecar claiming it had migrated, so the real entries would look pending forever
     // after. Refuse to seed rather than seed a lie.
     if (ledger === null) return [];
-    deps.write({ seeded: true, notified: rows.map((r) => r.key), attempted: [] });
-    return [];
+    // THE SEED MUST NOT SWALLOW AN ATTEMPT THIS MACHINE IS STILL MAKING. Measured on a brand-new
+    // profile: answer a card, the notify fails (the attempt is recorded while `seeded` is still
+    // false), restart — and a seed that marked everything answered as told erased the one notice
+    // that was genuinely owed. So the migration marks the history told EXCEPT what is still being
+    // tried, and those keys stay owed. Third time in this module that a rule needed guarding at its
+    // second door (Angela's R1, markNotified's carry-through, this).
+    const pending = keysOf(file?.attempted);
+    deps.write({
+      seeded: true,
+      notified: rows.map((r) => r.key).filter((k) => !pending.has(k)),
+      attempted: [...pending]
+    });
+    return rows.filter((r) => pending.has(r.key)).map(({ key: _key, ...notice }) => notice);
   }
   const told = keysOf(file.notified);
   // ATTEMPTED-HERE is the half that keeps this from inventing notices for answers this machine
