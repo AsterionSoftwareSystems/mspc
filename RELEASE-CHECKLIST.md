@@ -24,8 +24,16 @@ successful release never touches.
   `npm run check:links -- --artifacts dist` (or the directory the release was copied into) additionally
   requires every artifact `RELEASE.md` advertises to EXIST there, each with a `.sha256` sidecar whose
   digest is the file's — the same check `RELEASE.md` tells a user to run.
-- [ ] **`package.json` version is the real release version** (not an `-rc` string), and `RELEASE.md`,
-  `build/release-notes.md` and `CHANGELOG.md` all name that same version.
+- [ ] **`package.json` version is the real release version** (not an `-rc` string), and `RELEASE.md`
+  and `CHANGELOG.md` name that same version. `build/release-notes.md` carries **no** version — it is
+  the toast body and the app renders the number around it; no cut since 0.4.652 has put one there, so
+  do not add one.
+- [ ] **`package-lock.json` is bumped too — BOTH fields.** Its root `"version"` and
+  `packages[""]."version"` must equal `package.json`'s. A cut edits `package.json` by hand, so the
+  lock does not follow on its own: `npm install --package-lock-only`, or edit the two lines. This was
+  missed in 0.4.657 and **nothing caught it** — not the suite, not `npm run check:links` (it does not
+  read the lock), not CI, and not this checklist, which never asked for it. `t863-release-version-sites`
+  now pins it, but the pin exists because the step was invisible here first.
 
 ## The proving hop (rehearse on prereleases, before the real release)
 
