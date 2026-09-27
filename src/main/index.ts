@@ -5239,7 +5239,10 @@ function teamsSnapshot(): TeamsSnapshot {
       // t-916 TIP 1: the LIVE sighting wins over the stored one, which only ever holds pairing time.
       // `Math.max` rather than a plain override so a stored value that is somehow newer (a peer
       // re-paired in this session) is never moved backwards.
-      last_seen: Math.max(p.last_seen ?? 0, teamPeerSeen.get(p.team_id) ?? 0) || undefined,
+      // `?.` because t-778's derivation seeds every module handle to null in the harnesses that
+      // slice this file: a new handle must not redden unrelated suites, which is the whole point of
+      // deriving them. In production this Map is initialised at its declaration and never null.
+      last_seen: Math.max(p.last_seen ?? 0, teamPeerSeen?.get(p.team_id) ?? 0) || undefined,
       orchestrationConsent: Boolean(p.orchestrationConsent),
       codeTransferConsent: Boolean(p.codeTransferConsent),
       orchestratorConfirmed: link.peerHasValidRoleConfirmation(p.team_id),
@@ -5675,7 +5678,9 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         // be discarded because the candidate list drops anyone already paired. Record it, and move
         // the durable address only when it actually changed (see markPeerAddress for why).
         if (link.listPeers()[a.team_id]) {
-          teamPeerSeen.set(a.team_id, Date.now());
+          // `?.` for the same reason as the snapshot read: a harness slicing this handler gets the
+          // null seed, and a new module handle must not be able to redden someone else's suite.
+          teamPeerSeen?.set(a.team_id, Date.now());
           if (link.markPeerAddress(a.team_id, { host: addr, port: a.port })) broadcastTeamsChanged();
         }
         hive.appendLog({ kind: 'team-candidate', team_id: a.team_id, codename: a.codename, addr });
