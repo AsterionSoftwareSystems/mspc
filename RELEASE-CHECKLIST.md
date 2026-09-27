@@ -46,7 +46,7 @@ successful release never touches.
   catches this** — it is prose. Three things go wrong quietly: the version throughout; the artifact
   list (which platforms this batch actually built); and the **file names**, which come from
   `electron-builder.yml` `artifactName` and carry **no commit hash** — Windows is
-  `Munder-Difflin-<version>-win-x64-{setup,portable}.exe`, Linux is
+  `MSPC-<version>-win-x64-{setup,portable}.exe`, Linux is
   `MSPC-<version>-linux-x86_64.AppImage`. Read them from the config, never from the previous release's
   text. Scenario B/B2 are version-relative and shift by one; the warnings about specific broken
   versions (0.4.655's pre-addendum packages) are HISTORY and must not shift.

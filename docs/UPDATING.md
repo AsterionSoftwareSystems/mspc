@@ -8,10 +8,10 @@
 > el **nombre del archivo** y su **sha256**.
 > **Esta tanda trae tres artefactos**, los tres **sin firmar**: para Linux el **AppImage x86_64**
 > (`MSPC-0.4.658-linux-x86_64.AppImage`), y para Windows un **instalador NSIS**
-> (`Munder-Difflin-0.4.658-win-x64-setup.exe`) y un **portable**
-> (`Munder-Difflin-0.4.658-win-x64-portable.exe`) — ver el **Escenario C**.
-> **Los nombres no llevan hash del commit:** son exactamente los de arriba. (Los de Windows empiezan
-> con `Munder-Difflin-` y el de Linux con `MSPC-`; no es un error de tipeo.)
+> (`MSPC-0.4.658-win-x64-setup.exe`) y un **portable**
+> (`MSPC-0.4.658-win-x64-portable.exe`) — ver el **Escenario C**.
+> **Los nombres no llevan hash del commit:** son exactamente los de arriba, y los tres empiezan
+> con `MSPC-`.
 >
 > **El Escenario B asume que ya estás en 0.4.657.** Si venís de **0.4.656 o de 0.4.655** te estás
 > salteando una o dos secciones del [`CHANGELOG`](../CHANGELOG.md), y para ese caso está el
@@ -176,16 +176,16 @@ Los pasos son los cinco del Escenario B, con estos comandos:
 
 > ✅ **0.4.658 sí trae Windows**, así que los pasos de abajo **aplican a esta versión**. Son **dos**
 > artefactos, los dos **sin firmar** (SmartScreen te va a advertir → **«More info» → «Run anyway»**):
-> un **instalador NSIS** `Munder-Difflin-0.4.658-win-x64-setup.exe` —**no** es de un solo clic: te
+> un **instalador NSIS** `MSPC-0.4.658-win-x64-setup.exe` —**no** es de un solo clic: te
 > deja **elegir el directorio** y se instala **para tu usuario**, no para toda la máquina— y un
-> **portable** `Munder-Difflin-0.4.658-win-x64-portable.exe`, que no instala nada.
+> **portable** `MSPC-0.4.658-win-x64-portable.exe`, que no instala nada.
 > ⚠️ **No se prueban en Windows real:** se construyen y verifican en Linux, así que lo de abajo es el
 > procedimiento, no una prueba de campo. Tus datos viven en `%APPDATA%\munder-difflin` y **ninguno de
 > los dos artefactos los toca**.
 
 1. **Descargá y verificá** el artefacto contra su checksum, en PowerShell:
    ```powershell
-   Get-FileHash Munder-Difflin-0.4.658-win-x64-setup.exe -Algorithm SHA256    # o …-portable.exe
+   Get-FileHash MSPC-0.4.658-win-x64-setup.exe -Algorithm SHA256    # o …-portable.exe
    # comparalo con el hash dentro del .sha256 publicado
    ```
 2. **Respaldo de la config**:
@@ -254,10 +254,10 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 > name** and its **sha256**.
 > **This batch ships three artifacts**, all three **unsigned**: for Linux the **x86_64 AppImage**
 > (`MSPC-0.4.658-linux-x86_64.AppImage`), and for Windows an **NSIS installer**
-> (`Munder-Difflin-0.4.658-win-x64-setup.exe`) and a **portable**
-> (`Munder-Difflin-0.4.658-win-x64-portable.exe`) — see **Scenario C**.
-> **The names carry no commit hash:** they are exactly the ones above. (The Windows ones start with
-> `Munder-Difflin-` and the Linux one with `MSPC-`; that is not a typo.)
+> (`MSPC-0.4.658-win-x64-setup.exe`) and a **portable**
+> (`MSPC-0.4.658-win-x64-portable.exe`) — see **Scenario C**.
+> **The names carry no commit hash:** they are exactly the ones above, and all three start
+> with `MSPC-`.
 >
 > **Scenario B assumes you are already on 0.4.657.** If you are coming from **0.4.656 or 0.4.655**
 > you are skipping one or two [`CHANGELOG`](../CHANGELOG.md) sections, and **Scenario B2** is the one
@@ -415,16 +415,16 @@ The steps are Scenario B's five, with these commands:
 
 > ✅ **0.4.658 does ship Windows**, so the steps below **do apply to this version**. Two artifacts,
 > both **unsigned** (SmartScreen will warn → **"More info" → "Run anyway"**): an **NSIS installer**
-> `Munder-Difflin-0.4.658-win-x64-setup.exe` — **not** one-click: it lets you **choose the directory**
+> `MSPC-0.4.658-win-x64-setup.exe` — **not** one-click: it lets you **choose the directory**
 > and installs **for your user**, not machine-wide — and a **portable**
-> `Munder-Difflin-0.4.658-win-x64-portable.exe`, which installs nothing.
+> `MSPC-0.4.658-win-x64-portable.exe`, which installs nothing.
 > ⚠️ **They are not tested on real Windows:** they are built and verified on Linux, so what follows is
 > the procedure, not a field test. Your data lives in `%APPDATA%\munder-difflin` and **neither
 > artifact touches it**.
 
 1. **Download and verify** the artifact against its checksum, in PowerShell:
    ```powershell
-   Get-FileHash Munder-Difflin-0.4.658-win-x64-setup.exe -Algorithm SHA256    # or …-portable.exe
+   Get-FileHash MSPC-0.4.658-win-x64-setup.exe -Algorithm SHA256    # or …-portable.exe
    # compare it to the hash inside the published .sha256
    ```
 2. **Back up the config**:

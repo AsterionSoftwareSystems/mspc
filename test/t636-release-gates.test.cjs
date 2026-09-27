@@ -10,9 +10,9 @@
  *      wildcard name, which is how 'Munder-Difflin-*.AppImage' survived the
  *      gate in First launch until t-632's review (kelly's note). MSPC
  *      wildcards (the :339 fix) must stay green. t-901: the names come from
- *      electron-builder.yml, where Munder-Difflin- is the REAL Windows prefix,
- *      not a legacy one — so the Linux AppImage under that prefix is rejected
- *      (it used to be accepted "across the rename"); test/t901 pins the rest.
+ *      electron-builder.yml (all MSPC- since t-909), so the Linux AppImage under
+ *      Munder-Difflin- is rejected (it used to be accepted "across the
+ *      rename"); test/t901 pins the rest.
  *      The gate runs here end-to-end against throwaway trees: the tool reads
  *      paths relative to its own location, so each case gets a tmp dir with a
  *      copy of the real tool and the real electron-builder.yml, plus a
@@ -91,7 +91,7 @@ test('(b) an unversioned legacy wildcard reference fails the gate and names it',
   assert.match(r.stderr, /Munder-Difflin-\*\.AppImage/);
 });
 
-test('(b) the Linux AppImage under the Windows prefix is rejected — no build makes it (t-901)', () => {
+test('(b) the Linux AppImage under Munder-Difflin- is rejected — no build makes it (t-901)', () => {
   const r = runGateIn({
     version: V,
     releaseMd: `## Downloads\n\n${LEGACY_VERSIONED_ASSET}\n`,

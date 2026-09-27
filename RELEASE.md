@@ -296,15 +296,15 @@ that used to sit here pointed at upstream's `releases/latest`, which would hand 
 *upstream's* app, not this fork (and 404 besides, since upstream never ships this fork's
 version numbers). Every artifact is **built locally** with electron-builder; the names in the tables below are
 exactly what `artifactName` in `electron-builder.yml` produces at the current version, and
-**none of them carries a commit hash** (see [`docs/UPDATING.md`](docs/UPDATING.md)). The two
-Windows files and the Linux one do **not** share a prefix — read each name off its own row
-rather than deriving it from the other platform. There is no macOS build.
+**none of them carries a commit hash** (see [`docs/UPDATING.md`](docs/UPDATING.md)). All three
+share the `MSPC-` prefix; read each name off its own row rather than deriving it from another
+platform's. There is no macOS build.
 
 ### 🪟 Windows
 | Build | File (`npm run dist:win`) |
 |---|---|
-| Installer (x64), *recommended* | `Munder-Difflin-0.4.658-win-x64-setup.exe` |
-| Portable (x64, no install) | `Munder-Difflin-0.4.658-win-x64-portable.exe` |
+| Installer (x64), *recommended* | `MSPC-0.4.658-win-x64-setup.exe` |
+| Portable (x64, no install) | `MSPC-0.4.658-win-x64-portable.exe` |
 
 ### 🐧 Linux
 | Build | File (`npm run dist:linux`) |
