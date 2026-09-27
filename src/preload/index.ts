@@ -1393,6 +1393,9 @@ const api = {
   /** Record that the god now knows about this answer. Idempotent. */
   askMeMarkNotified: (id: string, askedAt: string, index: number): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('askme:markNotified', id, askedAt, index),
+  /** Record that THIS machine tried to tell the god, before the attempt can fail. */
+  askMeMarkAttempted: (id: string, askedAt: string, index: number): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('askme:markAttempted', id, askedAt, index),
   /** Atomically patch one named card without replacing unrelated cards/fields. */
   hivePatchTask: (
     id: string,

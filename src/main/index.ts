@@ -73,7 +73,8 @@ import { prepareResultBranch } from './teamlink/resultBranch';
 import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
 import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse, type RemoteTaskResponsePayload } from './teamlink/remoteTaskResponse';
 import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter';
-import { markNotified as markAskMeNotified, pendingNotices as askMePendingNotices,
+import { markAttempted as markAskMeAttempted, markNotified as markAskMeNotified,
+  pendingNotices as askMePendingNotices,
   type NotifiedDeps as AskMeNotifiedDeps } from './askMeNotified';
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
@@ -4554,6 +4555,17 @@ ipcMain.handle('askme:markNotified', (_evt, id: unknown, askedAt: unknown, index
     return { ok: false, error: 'invalid notice marker' };
   }
   try { markAskMeNotified(askMeNotifiedDeps(), id, askedAt, index); return { ok: true }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+
+/** The other half of the marker: this machine TRIED. An answer that reaches the ledger any other
+ *  way (a floor package import, another machine) never passes through here, which is what stops it
+ *  becoming a notice nobody ever owed. */
+ipcMain.handle('askme:markAttempted', (_evt, id: unknown, askedAt: unknown, index: unknown) => {
+  if (typeof id !== 'string' || !id || typeof askedAt !== 'string' || typeof index !== 'number') {
+    return { ok: false, error: 'invalid notice marker' };
+  }
+  try { markAskMeAttempted(askMeNotifiedDeps(), id, askedAt, index); return { ok: true }; }
   catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 });
 

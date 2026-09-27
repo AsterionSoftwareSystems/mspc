@@ -18,6 +18,12 @@
  * ran, so the first run marks today's answered entries as told — they were — and the sidecar is
  * the authority from then on. Case 3 is that measurement, at scale, as a test.
  *
+ * OWED MEANS ANSWERED **AND ATTEMPTED HERE** AND NOT TOLD. Storing only the deliveries could not
+ * tell "answered here and the notify failed" from "the answer arrived some other way" — and the
+ * other way is a product feature: the restore/import path carries `a` and `answeredAt`. Those came
+ * back as notices nobody was owed, and a retry would have sent the god a duplicate. Cases 14–16 are
+ * that rule; 15 is the one that keeps 14 honest, because "owe nothing, ever" would also pass 14.
+ *
  * WHAT THIS DOES NOT PIN: no React, no IPC, no real Electron. These drive the main-side rules that
  * decide what is owed and what is recorded. The renderer's hydration is pinned by case 9 against
  * the real store, and how a browser paints it is nobody's test here.
@@ -28,8 +34,12 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const loadTs = require('./load-ts.cjs');
 
-const { pendingNotices, markNotified, entryKey } =
+const { pendingNotices, markNotified, markAttempted, entryKey } =
   loadTs('src/main/askMeNotified.ts');
+
+/** The keys of the entries THIS machine answered. Owing a notice needs one: an answer that reached
+ *  the ledger any other way was never attempted here and must stay silent (Kelly, in the gate). */
+const triedHere = (...keys) => keys;
 
 /** A ledger with the cards given, and a sidecar that starts absent unless one is passed. */
 function world(tasks, file = null) {
@@ -53,7 +63,7 @@ test('t-777 (1) after a restart, an answered-but-untold entry is owed again', ()
   // The sidecar says it has migrated and holds nothing: this answer landed after the seeding, and
   // the notice died with the process. Rebuilding it from the ledger + sidecar IS the card.
   const { deps } = world([card('t-1', [answeredAt('2026-09-26T09:00:00.000Z', 'yes, ship it')])],
-    { seeded: true, notified: [] });
+    { seeded: true, notified: [], attempted: triedHere(entryKey('t-1', '2026-09-26T09:00:00.000Z', 0)) });
   assert.deepEqual(pendingNotices(deps), [{
     id: 't-1', title: 'card t-1', question: 'question at 2026-09-26T09:00:00.000Z',
     answer: 'yes, ship it', askedAt: '2026-09-26T09:00:00.000Z', index: 0
@@ -91,10 +101,11 @@ test('t-777 (4) seeding does not blind the NEXT failure', () => {
   assert.deepEqual(pendingNotices(deps), []);
 
   tasks.push(card('t-new', [answeredAt('2026-09-26T11:00:00.000Z', 'the fresh one')]));
+  markAttempted(deps, 't-new', '2026-09-26T11:00:00.000Z', 0);   // answered HERE, notify failed
   const owed = pendingNotices(deps);
   assert.equal(owed.length, 1);
   assert.equal(owed[0].id, 't-new');
-  assert.equal(state.writes, 1, 'and the seed happened once, not again');
+  assert.equal(state.file.seeded, true, 'and the seed still stands');
 });
 
 /* ───────────── 5–6 · what counts as owed ───────────── */
@@ -120,7 +131,8 @@ test('t-777 (7) two asks on the SAME card are independent', () => {
     answeredAt('2026-09-26T09:00:00.000Z', 'first'),
     answeredAt('2026-09-26T09:05:00.000Z', 'second')
   ])];
-  const { deps } = world(tasks, { seeded: true, notified: [] });
+  const { deps } = world(tasks, { seeded: true, notified: [],
+    attempted: triedHere(entryKey('t-1', '2026-09-26T09:00:00.000Z', 0), entryKey('t-1', '2026-09-26T09:05:00.000Z', 1)) });
   assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['first', 'second']);
 
   markNotified(deps, 't-1', '2026-09-26T09:00:00.000Z', 0);
@@ -172,7 +184,8 @@ test('t-777 (11) a corrupt or absent sidecar reads as "first run", never as a fl
     assert.deepEqual(pendingNotices(deps), [], `sidecar ${JSON.stringify(broken)} must seed, not flood`);
   }
   // …and a seeded file whose list is junk owes everything ONCE rather than throwing.
-  const { deps } = world(tasks, { seeded: true, notified: 'not an array' });
+  const { deps } = world(tasks, { seeded: true, notified: 'not an array',
+    attempted: triedHere(entryKey('t-1', '2026-09-26T09:00:00.000Z', 0)) });
   assert.equal(pendingNotices(deps).length, 1);
 });
 
@@ -205,6 +218,65 @@ test('t-777 (11c) a first-run mark with an UNREADABLE ledger does not claim to h
   assert.deepEqual(pendingNotices(later.deps), [], 'and the late start seeds instead of flooding');
 });
 
+/* ───────────── 14–16 · an answer this machine never handled is not a notice ───────────── */
+
+test('t-777 (14) an answer that arrives from ELSEWHERE is never owed', () => {
+  // Kelly's probe, as a test. The restore/import path (`floor:applyContent` -> `taskFrom`) carries
+  // `a` and `answeredAt`, so a package can bring answers this machine never saw. Deriving pending
+  // from "answered and unmarked" alone announced them as "nobody was told", and a retry would have
+  // sent the god a DUPLICATE of an answer he already has.
+  const mine = entryKey('t-mine', '2026-09-26T09:00:00.000Z', 0);
+  const tasks = [card('t-mine', [answeredAt('2026-09-26T09:00:00.000Z', 'answered here')]),
+    card('t-imported', [answeredAt('2026-09-20T09:00:00.000Z', 'answered somewhere else')])];
+  const { deps } = world(tasks, { seeded: true, notified: [], attempted: triedHere(mine) });
+
+  assert.deepEqual(pendingNotices(deps).map((n) => n.id), ['t-mine'],
+    'the imported answer belongs to a machine that already told whoever it tells');
+});
+
+test('t-777 (15) a LOCAL answer whose notify failed is STILL owed after a restart', () => {
+  // The half that keeps case 14 honest: a "fix" that simply owed nothing would pass 14 perfectly
+  // and delete the entire point of this card. The attempt is what separates them.
+  const tasks = [card('t-mine', [answeredAt('2026-09-26T09:00:00.000Z', 'yes, ship it')])];
+  const { deps, state } = world(tasks, { seeded: true, notified: [], attempted: [] });
+  assert.deepEqual(pendingNotices(deps), [], 'nothing attempted yet, so nothing is owed');
+
+  markAttempted(deps, 't-mine', '2026-09-26T09:00:00.000Z', 0);   // the send starts…
+  // …the process dies before the god answers, and the app comes back:
+  assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['yes, ship it']);
+  assert.deepEqual(state.file.notified, [], 'and nothing claims it was ever delivered');
+});
+
+test('t-777 (16) telling the god about ONE notice leaves the OTHER still owed', () => {
+  // The invariant that is easy to lose: `markNotified` writes the whole file, so dropping
+  // `attempted` from that write would erase every other notice's attempt and silence them all.
+  // Measured before it was written — the same shape as the flood through markNotified's door.
+  const tasks = [card('t-a', [answeredAt('2026-09-26T09:00:00.000Z', 'first')]),
+    card('t-b', [answeredAt('2026-09-26T09:30:00.000Z', 'second')])];
+  const { deps, state } = world(tasks, { seeded: true, notified: [], attempted: [] });
+  markAttempted(deps, 't-a', '2026-09-26T09:00:00.000Z', 0);
+  markAttempted(deps, 't-b', '2026-09-26T09:30:00.000Z', 0);
+  assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['first', 'second']);
+
+  markNotified(deps, 't-a', '2026-09-26T09:00:00.000Z', 0);
+  assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['second'],
+    'delivering one must not erase the attempt that keeps the other owed');
+  assert.deepEqual(state.file.attempted, [entryKey('t-a', '2026-09-26T09:00:00.000Z', 0),
+    entryKey('t-b', '2026-09-26T09:30:00.000Z', 0)], 'both attempts survive the delivery');
+});
+
+test('t-777 (17) an ATTEMPT for an entry the ledger no longer has is pruned too', () => {
+  // Case 9's hazard on the new list: without this, `attempted` grows forever and a card id that
+  // comes back (the ledger held duplicate ids once) inherits an attempt nobody made. Found by the
+  // mutant that removes the sweep — it survived the other sixteen cases.
+  const tasks = [card('t-live', [answeredAt('2026-09-26T09:00:00.000Z')])];
+  const stale = entryKey('t-gone', '2026-01-01T00:00:00.000Z', 0);
+  const { deps, state } = world(tasks, { seeded: true, notified: [], attempted: [stale] });
+  markAttempted(deps, 't-live', '2026-09-26T09:00:00.000Z', 0);
+  assert.deepEqual(state.file.attempted, [entryKey('t-live', '2026-09-26T09:00:00.000Z', 0)],
+    'the vanished entry leaves with its card, on this list as well');
+});
+
 /* ───────────── 12 · the index is what the timestamp alone cannot do ───────────── */
 
 test('t-777 (12) two asks on one card in the SAME millisecond stay separate', () => {
@@ -217,7 +289,8 @@ test('t-777 (12) two asks on one card in the SAME millisecond stay separate', ()
     { q: 'first ask', askedAt: at, a: 'first', answeredAt: at },
     { q: 'second ask', askedAt: at, a: 'second', answeredAt: at }
   ] }];
-  const { deps } = world(tasks, { seeded: true, notified: [] });
+  const { deps } = world(tasks, { seeded: true, notified: [],
+    attempted: triedHere(entryKey('t-1', at, 0), entryKey('t-1', at, 1)) });
   assert.deepEqual(pendingNotices(deps).map((n) => n.answer), ['first', 'second']);
 
   markNotified(deps, 't-1', at, 0);

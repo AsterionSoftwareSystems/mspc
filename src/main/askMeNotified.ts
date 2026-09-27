@@ -20,12 +20,29 @@
  * the migration below. Losing the sidecar loses breadcrumbs; it never invents a notice that was
  * never sent, and it never floods.
  *
+ * "NEVER INVENTS" NEEDED A SECOND KEY TO BE TRUE (Kelly, in the gate; reproduced against this
+ * module). Storing only "I told them" and deriving pending as "answered AND unmarked" cannot tell
+ * "answered here and the notify failed" from "the answer arrived some other way" — and the other
+ * way is a real product path, not a thought experiment: `floor:applyContent` (the restore/import
+ * UI) goes through `taskFrom`, and `a`/`answeredAt` are in FLOOR_TASK_QA_FIELDS, so an imported
+ * package can carry answers this machine never handled. They came back as "nobody was told", and
+ * a retry would have sent the god a DUPLICATE. So the local ATTEMPT is recorded too, and pending
+ * means ANSWERED and ATTEMPTED-HERE and NOT TOLD. An answer that arrives any other way was never
+ * attempted here, so it can never be invented into a notice. god chose this over storing the
+ * failure instead of the success, because that would have inverted the direction above: a lost
+ * sidecar would start SILENCING notices rather than only forgetting breadcrumbs.
+ *
  * THE MIGRATION IS PART OF THE DESIGN. Measured on the live ledger before a line was written: 180
  * humanQA entries, 131 of them already answered. "Answered and unmarked = pending" would therefore
  * fire 131 notices on the first run, so the first run SEEDS instead: everything already answered
  * counts as told, because it was — those cards moved on long ago. From then on the sidecar is the
  * authority.
  */
+
+/** Read one of the sidecar's two key lists. Anything that is not a string is not a key. */
+function keysOf(value: unknown): Set<string> {
+  return new Set((Array.isArray(value) ? value : []).filter((k): k is string => typeof k === 'string'));
+}
 
 /** A humanQA entry as this module needs to read it. Exactly the fields the god writes. */
 export interface QAEntry { q?: unknown; a?: unknown; askedAt?: unknown; answeredAt?: unknown; dismissedAt?: unknown }
@@ -35,7 +52,7 @@ export interface LedgerTask { id?: unknown; title?: unknown; humanQA?: unknown }
 export interface PendingNotice { id: string; title: string; question: string; answer: string; askedAt: string; index: number }
 
 /** The sidecar's contents. `seeded` is what makes the first run a migration and not a flood. */
-export interface NotifiedFile { seeded?: boolean; notified?: unknown }
+export interface NotifiedFile { seeded?: boolean; notified?: unknown; attempted?: unknown }
 
 export interface NotifiedDeps {
   /** The sidecar as parsed JSON, or null when it is absent or unreadable — both mean "first run". */
@@ -101,8 +118,12 @@ export function pendingNotices(deps: NotifiedDeps): PendingNotice[] {
     deps.write({ seeded: true, notified: rows.map((r) => r.key) });
     return [];
   }
-  const told = new Set((Array.isArray(file.notified) ? file.notified : []).filter((k): k is string => typeof k === 'string'));
-  return rows.filter((r) => !told.has(r.key)).map(({ key: _key, ...notice }) => notice);
+  const told = keysOf(file.notified);
+  // ATTEMPTED-HERE is the half that keeps this from inventing notices for answers this machine
+  // never handled. An imported answer is in `rows` and in no list, and that is exactly the case
+  // that must stay silent.
+  const tried = keysOf(file.attempted);
+  return rows.filter((r) => tried.has(r.key) && !told.has(r.key)).map(({ key: _key, ...notice }) => notice);
 }
 
 /**
@@ -118,7 +139,7 @@ export function markNotified(deps: NotifiedDeps, cardId: string, askedAt: string
   const file = deps.read();
   const ledger = deps.tasks();
   const live = ledger === null ? null : new Set(answered(ledger).map((r) => r.key));
-  const had = new Set((Array.isArray(file?.notified) ? file?.notified : []).filter((k): k is string => typeof k === 'string'));
+  const had = keysOf(file?.notified);
 
   // IT CAN BE THE FIRST RUN HERE TOO, and getting that wrong turns this into the flood the seeding
   // exists to prevent (Angela's R1, measured on the real module). A sidecar deleted mid-session is
@@ -131,7 +152,30 @@ export function markNotified(deps: NotifiedDeps, cardId: string, askedAt: string
   had.add(entryKey(cardId, askedAt, index));
 
   const kept = live === null ? [...had] : [...had].filter((k) => live.has(k));
+  // THE ATTEMPTS OF EVERY OTHER NOTICE HAVE TO SURVIVE THIS WRITE. Measured before it was written:
+  // drop `attempted` here and telling ONE notice erases the attempt of all the others, so they stop
+  // being owed — the same shape as Angela's R1, a rule guarded at one of its two doors.
+  const tried = keysOf(file?.attempted);
+  const triedKept = live === null ? [...tried] : [...tried].filter((k) => live.has(k));
   // A first run that could not read the ledger records the mark but does NOT claim to have
   // migrated: the next start with a readable ledger has to seed, or that same flood arrives late.
-  deps.write({ seeded: !firstRun || live !== null, notified: kept });
+  deps.write({ seeded: !firstRun || live !== null, notified: kept, attempted: triedKept });
+}
+
+/**
+ * Record that THIS machine tried to tell the god about this entry. Written when the answer is saved
+ * and BEFORE the notify is awaited: a process killed mid-notify must still leave the attempt, since
+ * that restart is the whole reason this file exists.
+ *
+ * It prunes exactly like `markNotified`, and for the same reason — and it leaves `seeded` and
+ * `notified` alone, because recording an attempt is not a migration and is not a delivery.
+ */
+export function markAttempted(deps: NotifiedDeps, cardId: string, askedAt: string, index: number): void {
+  const file = deps.read();
+  const ledger = deps.tasks();
+  const live = ledger === null ? null : new Set(answered(ledger).map((r) => r.key));
+  const tried = keysOf(file?.attempted);
+  tried.add(entryKey(cardId, askedAt, index));
+  const kept = live === null ? [...tried] : [...tried].filter((k) => live.has(k));
+  deps.write({ seeded: file?.seeded === true, notified: [...keysOf(file?.notified)], attempted: kept });
 }

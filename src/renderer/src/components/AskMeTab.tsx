@@ -125,6 +125,14 @@ export function AskMeTab() {
     if (typeof mark === 'function') void mark(id, askedAt, index);
   };
 
+  /** Record that this machine TRIED, before the try can fail. Without it, an answer that reaches
+   *  the ledger some other way (an imported floor package, another machine) would be read as one
+   *  this machine never announced, and the tab would invent a notice nobody is owed. */
+  const markAttemptedHere = (id: string, askedAt: string, index: number): void => {
+    const mark = window.cth.askMeMarkAttempted;
+    if (typeof mark === 'function') void mark(id, askedAt, index);
+  };
+
   /** Which humanQA entry this is, for the notice marker. `indexOf` on the card's own array is the
    *  identity main keys by, so both sides agree without inventing an id the god never wrote. */
   const entryIndex = (task: HiveTask, entry: HumanQA): number => (task.humanQA ?? []).indexOf(entry);
@@ -209,6 +217,9 @@ export function AskMeTab() {
     let notify: HiveSendReply | null | undefined;
     if (patch?.ok) {
       setTasks(next);
+      // BEFORE the await on purpose: a process killed mid-notify has to leave the attempt behind,
+      // because that restart is exactly what this marker exists to survive.
+      markAttemptedHere(task.id, open.askedAt ?? '', entryIndex(task, open));
       notify = await notifyGod(task, open.q, text);
     }
 

@@ -116,6 +116,10 @@ function findTag(node, tag, out = []) {
 function pressRetry(handle, Pixel) {
   const retry = findTag(handle.get(), Pixel).find((b) => b.props.children === 'askMe.retryNotify');
   assert.ok(retry, 'precondition: the stranded notice offers a retry');
+  // Kelly, in the gate: calling onClick on a DISABLED control presses a button no person could.
+  // Today the label flips with the state so the finder above would miss it — that is incidental
+  // protection, and incidental protection is not a guard. This one is the guard.
+  assert.equal(retry.props.disabled, false, 'and a person could actually press it');
   retry.props.onClick();
 }
 
@@ -139,7 +143,7 @@ const TASK = { id: 't-1', title: 'the blocked card', status: 'blocked', humanQA:
 
 /** Mount AskMeTab over a scripted bridge, and keep every call it makes. */
 function askMeTab(t, bridge, task = TASK) {
-  const calls = { pending: 0, marked: [], sent: [], patched: [], remembered: [], forgotten: [] };
+  const calls = { pending: 0, marked: [], attempted: [], sent: [], patched: [], remembered: [], forgotten: [] };
   const store = {
     agents: [], restorableAgents: [], pendingAnswerNotices: {},
     answerDrafts: {},
@@ -156,6 +160,7 @@ function askMeTab(t, bridge, task = TASK) {
       return bridge.owed ?? [];
     },
     askMeMarkNotified: async (id, askedAt, index) => { calls.marked.push([id, askedAt, index]); return { ok: true }; },
+    askMeMarkAttempted: async (id, askedAt, index) => { calls.attempted.push([id, askedAt, index]); return { ok: true }; },
     hivePatchTask: async (id, patch) => { calls.patched.push([id, patch]); return bridge.patch ?? { ok: true }; },
     hiveSend: async (msg) => { calls.sent.push(msg); return bridge.send ?? { ok: true }; },
     hiveTasks: async () => ({ tasks: [task] })
@@ -163,7 +168,9 @@ function askMeTab(t, bridge, task = TASK) {
   // t-777 R6: an older preload simply does not CARRY these, so they have to be absent before the
   // component mounts. Deleting them afterwards proves nothing — the effect has already run, which
   // is the same trap R3 had and the reason that case now arms its failure before mounting.
-  if (bridge.without) { delete cth.askMePendingNotices; delete cth.askMeMarkNotified; }
+  if (bridge.without) {
+    delete cth.askMePendingNotices; delete cth.askMeMarkNotified; delete cth.askMeMarkAttempted;
+  }
   global.window = { cth };
   t.after(() => { if (had) global.window = prior; else delete global.window; });
 
@@ -302,4 +309,33 @@ test('t-777 (R5) a notify that fails records NOTHING — that is what keeps the 
   assert.equal(calls.remembered.length, 1, 'it becomes a pending notice instead');
   assert.equal(calls.remembered[0].askedAt, '2026-09-26T09:00:00.000Z');
   assert.equal(calls.remembered[0].index, 0);
+});
+
+/* ───────────── R9 · the attempt is what stops an imported answer becoming a notice ───────────── */
+
+test('t-777 (R9) sending records the ATTEMPT, whether or not the god answers', async (t) => {
+  // Kelly's gate finding, on the renderer side. Main decides pending from "answered AND attempted
+  // HERE AND not told"; if the tab never records the attempt, a locally answered card that fails
+  // to notify stops being owed — the card's whole point — while an imported answer, which never
+  // passes through here, correctly stays silent. Both halves ride on this one call.
+  const { handle, calls, Pixel } = askMeTab(t, { owed: [], send: { ok: false, error: 'god unreachable' } });
+  await settle();
+  answerAndSend(handle, Pixel, 'yes, go');
+  await settle(12);
+
+  assert.deepEqual(calls.attempted, [['t-1', '2026-09-26T09:00:00.000Z', 0]],
+    'the attempt is recorded against THIS entry, with the identity main keys by');
+  assert.deepEqual(calls.marked, [], 'and a failed send still records no delivery');
+});
+
+test('t-777 (R10) the attempt is recorded even when the send SUCCEEDS', async (t) => {
+  // Recorded before the await, not after the reply: a process killed mid-notify has to leave the
+  // attempt behind, and "only on failure" would be a rule the code cannot know at the time.
+  const { handle, calls, Pixel } = askMeTab(t, { owed: [] });
+  await settle();
+  answerAndSend(handle, Pixel, 'yes, go');
+  await settle(12);
+
+  assert.deepEqual(calls.attempted, [['t-1', '2026-09-26T09:00:00.000Z', 0]]);
+  assert.deepEqual(calls.marked, [['t-1', '2026-09-26T09:00:00.000Z', 0]], 'and the delivery too');
 });
