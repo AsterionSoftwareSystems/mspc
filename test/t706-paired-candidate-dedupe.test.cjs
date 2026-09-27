@@ -35,6 +35,11 @@ function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
   // failure line. The entries below still say what this file actually cares about.
   const context = createIndexContext({
     readConfig: () => ({ teams: { autoRoute: false } }),
+    // t-889: `teamsSnapshot` now reports which LAN interfaces discovery is announcing on, and it
+    // calls the `listLanInterfaces` import to do it. Per indexTeamModuleVars.cjs, imports are the
+    // harness's job (a derived `let` would turn the call into 'not a function'), and a fixed list
+    // keeps this file deterministic — the real one answers differently on every machine.
+    listTeamLanInterfaces: () => [{ name: 'eth0', address: '192.0.2.10' }],
     teamPairing: pairing,
     teamLink: {
       ensureSelf: () => ({ team_id: 'self', fingerprint: 'self-fp', host_name: 'fixture' }),

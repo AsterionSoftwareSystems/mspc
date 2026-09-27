@@ -583,6 +583,10 @@
     "restartContinue": "reiniciar y seguir",
     "restartContinueTitle": "Cierra y reabre a {{name}} retomando su conversación actual — arregla una terminal trabada o con caracteres raros sin perder el contexto",
     "engine": "motor:",
+    "ctxMeter": {
+      "none": "sin medidor de ctx%",
+      "unmeasured": "ctx% sin probar"
+    },
     "apply": "aplicar",
     "confirmRestartEngine": "Esto reinicia a {{name}}; una conversación en otro motor no se puede retomar.",
     "restartFailed": "No se pudo reiniciar.",
@@ -872,6 +876,12 @@
       "cliAgentPlain": "Un <strong>agente de CLI</strong> es un asistente de IA para programar que corre en tu computadora — los más conocidos son Claude Code (Anthropic), Codex (OpenAI) y Antigravity (Google Gemini). <strong>Tu clon</strong> es el que está siempre prendido y maneja toda tu oficina. Recomendamos Claude Code con Opus 5 (1M). Los otros los podés agregar o cambiar después.",
       "cliAgent": "Cada opción es un <strong>motor de CLI</strong> (Claude Code, Codex, Antigravity/Gemini, o un proxy local como Qwen). Los motores marcados INSTALADO ya están en esta máquina; SE INSTALA AL PRIMER ARRANQUE quiere decir que la app lo configura cuando {{godName}} arranca por primera vez. <strong>Tu clon</strong> ({{godName}}) es el motor que orquesta toda la colmena. Recomendado: Claude Code · Opus 5 · 1M. Los otros proveedores se pueden cablear por agente más adelante.",
       "recommended": "RECOMENDADO",
+      "ctxMeter": {
+        "none": "SIN CTX%",
+        "noneTitle": "Este motor no puede reportar su ventana de contexto, así que el ctx% de tu clon queda vacío y no vas a poder ver qué tan lleno está. Igual puede orquestar.",
+        "unmeasured": "CTX% SIN PROBAR",
+        "unmeasuredTitle": "Nadie corrió este motor para saber si reporta su ventana de contexto. Puede mostrar un ctx% o ninguno."
+      },
       "workersOnly": "SÓLO TRABAJADORES",
       "workersOnlyHint": "Todavía no puede drenar el correo de la colmena, así que no puede ser tu clon — igual está disponible para contratar trabajadores.",
       "workersOnlyHintNoContext": "Todavía no reporta su ventana de contexto, así que no puede ser tu clon — igual está disponible para contratar trabajadores.",
@@ -2031,7 +2041,13 @@
       "line1": "Abrí un agente desde la tira de abajo.",
       "line2": "La terminal y la barra de comandos van a aparecer acá."
     },
-    "loadingIde": "cargando el IDE…"
+    "loadingIde": "cargando el IDE…",
+    "errorBoundary": {
+      "title": "ALGO SALIÓ MAL",
+      "body": "La app tuvo un error del que no pudo recuperarse sola. Tus agentes y su trabajo están intactos — recargar trae la ventana de vuelta.",
+      "detailsLabel": "Qué se rompió (copiá esto si lo vas a reportar)",
+      "reload": "Recargar"
+    }
   },
   "editAgent": {
     "title": "EDITAR AGENTE",
@@ -3347,6 +3363,26 @@
     "stopHint": "Congela de inmediato toda actividad entre equipos. Nada se reanuda solo — vos revisás y elegís reanudar o cancelar.",
     "stopButton": "Frenar el trabajo distribuido",
     "candidatesTitle": "Descubiertos",
+    "noCandidates": "Todavia no se detecta ningun equipo.",
+    "noCandidatesBoth": "El descubrimiento tiene que estar encendido en LAS DOS maquinas: esta solo se anuncia mientras esta prendido.",
+    "noCandidatesNetwork": "Las dos maquinas tienen que estar en la misma red y en la misma subred.",
+    "noCandidatesFirewall": "El firewall tiene que permitir UDP (descubrimiento) y TCP (emparejado) en el puerto {{port}}.",
+    "noCandidatesMulticast": "El descubrimiento usa multicast: las redes de invitados y el \"aislamiento de clientes\" lo bloquean, y muchos routers hogareños lo filtran.",
+    "noCandidatesStatic": "Si tu red bloquea multicast, agrega la otra maquina como peer estatico en la configuracion de Equipos: tambien necesita el descubrimiento encendido.",
+    "announcingOn": "Anunciando por: {{interfaces}}",
+    "announcingNowhere": "Ninguna interfaz de LAN resulto elegible, asi que no se esta anunciando nada.",
+    "pairByAddressTitle": "Emparejar por direccion IP",
+    "pairByAddressHint": "Se conecta directo a la otra maquina por TCP. No necesita descubrimiento de ningun lado, asi que funciona en redes que filtran multicast.",
+    "pairByAddressHostPlaceholder": "192.168.1.42",
+    "pairByAddressPortPlaceholder": "Puerto",
+    "pairByAddressButton": "Emparejar por direccion",
+    "pairByAddressPairing": "Conectando…",
+    "pairAddressHostRequired": "Escribi la direccion IP o el nombre de la otra maquina.",
+    "pairAddressPortInvalid": "El puerto tiene que ser un numero entero entre 1 y 65535.",
+    "pairAddressRefused": "La otra maquina rechazo la conexion. Fijate que Equipos este activado alla y que el puerto coincida: {{target}}",
+    "pairAddressTimeout": "No hubo respuesta antes del tiempo limite. Revisa el firewall (TCP) y que la otra maquina este despierta: {{target}}",
+    "pairAddressUnreachable": "No se puede llegar a esa direccion desde aca. Revisa la direccion y que las dos maquinas esten en la misma red: {{target}}",
+    "pairAddressFailed": "Fallo el emparejado: {{error}}",
     "candidatesEmpty": "Todavía no se descubrió ningún equipo.",
     "trustButton": "Confiar",
     "pairButton": "Emparejar",

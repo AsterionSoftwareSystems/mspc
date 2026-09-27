@@ -1386,6 +1386,16 @@ const api = {
   /** Atomically append one card against the latest main-process ledger. */
   hiveAddTask: (task: HiveTask): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:addTask', task),
+  /** t-777 — AskMe answers this machine recorded but never managed to tell the god about.
+   *  Rebuilt from a local sidecar, so the warning survives a restart and not just navigation. */
+  askMePendingNotices: (): Promise<Array<{ id: string; title: string; question: string; answer: string; askedAt: string; index: number }>> =>
+    ipcRenderer.invoke('askme:pendingNotices'),
+  /** Record that the god now knows about this answer. Idempotent. */
+  askMeMarkNotified: (id: string, askedAt: string, index: number): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('askme:markNotified', id, askedAt, index),
+  /** Record that THIS machine tried to tell the god, before the attempt can fail. */
+  askMeMarkAttempted: (id: string, askedAt: string, index: number): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('askme:markAttempted', id, askedAt, index),
   /** Atomically patch one named card without replacing unrelated cards/fields. */
   hivePatchTask: (
     id: string,

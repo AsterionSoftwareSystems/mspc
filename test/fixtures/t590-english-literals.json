@@ -1300,6 +1300,41 @@
    "pair": "src/shared/codexAccounts.ts | The Codex account \"…\" this agent was assigned no longer exists (~/.codex-accounts/… is gone);",
    "class": "model",
    "reason": "Account-fallback warning/note, only console.warn + hive log (main) and console.warn (renderer)"
+  },
+  {
+   "pair": "src/renderer/src/teams/pairAddress.ts | ECONNREFUSED",
+   "class": "data",
+   "reason": "t-889: a node errno matched against main's error text to choose WHICH translated sentence to show. Never rendered — translating it would stop it matching, which is the one thing it has to do."
+  },
+  {
+   "pair": "src/renderer/src/teams/pairAddress.ts | ETIMEDOUT",
+   "class": "data",
+   "reason": "t-889: a node errno matched against main's error text to choose WHICH translated sentence to show. Never rendered — translating it would stop it matching, which is the one thing it has to do."
+  },
+  {
+   "pair": "src/renderer/src/teams/pairAddress.ts | TIMEOUT",
+   "class": "data",
+   "reason": "t-889: a node errno matched against main's error text to choose WHICH translated sentence to show. Never rendered — translating it would stop it matching, which is the one thing it has to do."
+  },
+  {
+   "pair": "src/renderer/src/teams/pairAddress.ts | ABORT",
+   "class": "data",
+   "reason": "t-889: a node errno matched against main's error text to choose WHICH translated sentence to show. Never rendered — translating it would stop it matching, which is the one thing it has to do."
+  },
+  {
+   "pair": "src/renderer/src/teams/pairAddress.ts | EHOSTUNREACH",
+   "class": "data",
+   "reason": "t-889: a node errno matched against main's error text to choose WHICH translated sentence to show. Never rendered — translating it would stop it matching, which is the one thing it has to do."
+  },
+  {
+   "pair": "src/renderer/src/teams/pairAddress.ts | ENETUNREACH",
+   "class": "data",
+   "reason": "t-889: a node errno matched against main's error text to choose WHICH translated sentence to show. Never rendered — translating it would stop it matching, which is the one thing it has to do."
+  },
+  {
+   "pair": "src/renderer/src/teams/pairAddress.ts | ENOTFOUND",
+   "class": "data",
+   "reason": "t-889: a node errno matched against main's error text to choose WHICH translated sentence to show. Never rendered — translating it would stop it matching, which is the one thing it has to do."
   }
  ]
 }

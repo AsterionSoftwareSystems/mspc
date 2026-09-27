@@ -73,6 +73,37 @@ export function AskMeTab() {
   // t-516 C1: and now the same READ too. The shared ledger (useLedgerTasks)
   // polls once for every subscriber and parses with that same parseTasks.
 
+  /**
+   * t-777 — REBUILD THE UNSENT NOTICES AFTER A RESTART.
+   *
+   * The store survives navigation and dies with the process, so an answer recorded while the god
+   * could not be reached came back invisible: the card is answered, it has left this board, and
+   * nothing says it is still stuck. Main rebuilds the list from the ledger and a local sidecar —
+   * "we told the god" is this machine's business, so it is NOT written on the card.
+   *
+   * Merged into the store, never assigned over it: a notice created in this session is newer than
+   * anything main can know about, and this runs once per mount.
+   */
+  useEffect(() => {
+    let alive = true;
+    // The bridge may not carry this yet — a renderer can load against an older preload while a
+    // packaged app is mid-upgrade, and a missing method would throw HERE, inside the effect, and
+    // take the whole tab down over a warning list. Found by the full suite: t-774's own harness
+    // mounts this component with its own `cth`, and my first version broke six of its cases.
+    const owedFrom = window.cth.askMePendingNotices;
+    if (typeof owedFrom !== 'function') return;
+    owedFrom()
+      .then((owed) => {
+        if (!alive) return;
+        for (const n of owed) {
+          rememberAnswerNotice({ id: n.id, title: n.title, question: n.question, answer: n.answer,
+            reason: '', askedAt: n.askedAt, index: n.index });
+        }
+      })
+      .catch(() => { /* main not ready: the board still works, this list is a warning */ });
+    return () => { alive = false; };
+  }, [rememberAnswerNotice]);
+
   const nameFor = (id?: string): string | undefined =>
     id ? (agents.find((a) => a.id === id)?.name ?? restorable.find((a) => a.id === id)?.name ?? id) : undefined;
 
@@ -86,6 +117,25 @@ export function AskMeTab() {
   const waiting = tasks
     .filter(waitsOnHuman)
     .sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)));
+
+  /** Record a delivery, when the bridge can. Same reason as the hydration above: an older preload
+   *  must cost the marker, never the answer — the notice simply stays owed. */
+  const markDelivered = (id: string, askedAt: string, index: number): void => {
+    const mark = window.cth.askMeMarkNotified;
+    if (typeof mark === 'function') void mark(id, askedAt, index);
+  };
+
+  /** Record that this machine TRIED, before the try can fail. Without it, an answer that reaches
+   *  the ledger some other way (an imported floor package, another machine) would be read as one
+   *  this machine never announced, and the tab would invent a notice nobody is owed. */
+  const markAttemptedHere = (id: string, askedAt: string, index: number): void => {
+    const mark = window.cth.askMeMarkAttempted;
+    if (typeof mark === 'function') void mark(id, askedAt, index);
+  };
+
+  /** Which humanQA entry this is, for the notice marker. `indexOf` on the card's own array is the
+   *  identity main keys by, so both sides agree without inventing an id the god never wrote. */
+  const entryIndex = (task: HiveTask, entry: HumanQA): number => (task.humanQA ?? []).indexOf(entry);
 
   /**
    * Step 2 on its own, because it is the step that can be RETRIED alone: once the answer
@@ -167,6 +217,9 @@ export function AskMeTab() {
     let notify: HiveSendReply | null | undefined;
     if (patch?.ok) {
       setTasks(next);
+      // BEFORE the await on purpose: a process killed mid-notify has to leave the attempt behind,
+      // because that restart is exactly what this marker exists to survive.
+      markAttemptedHere(task.id, open.askedAt ?? '', entryIndex(task, open));
       notify = await notifyGod(task, open.q, text);
     }
 
@@ -177,12 +230,17 @@ export function AskMeTab() {
       // failed" — storing the copy here as a fallback printed the same sentence twice,
       // because the render already prefixes it.
       setAnswerNotes((n) => ({ ...n, [task.id]: outcome.reason }));
+    } else if (outcome.kind === 'none') {
+      // t-777: the god knows. Record it so a restart does not rebuild this as an unsent notice —
+      // the marker goes to a local sidecar, never onto the card's humanQA entry.
+      void markDelivered(task.id, open.askedAt ?? '', entryIndex(task, open));
     } else if (outcome.kind === 'savedNotNotified') {
       // The card itself is about to leave this board (it is answered now), so the warning
       // cannot live inside it — it goes above the board, where it stays until the
       // notification actually gets through.
       rememberAnswerNotice({
-        id: task.id, title: task.title, question: open.q, answer: text, reason: outcome.reason
+        id: task.id, title: task.title, question: open.q, answer: text, reason: outcome.reason,
+        askedAt: open.askedAt ?? '', index: entryIndex(task, open)
       });
     }
     setSending(null);
@@ -196,7 +254,12 @@ export function AskMeTab() {
     // Removed ONLY on confirmed delivery. The answer is never re-saved — this resends the
     // notice alone, so a retry can be pressed as many times as it takes without risking a
     // second answer on the card.
-    if (reply?.ok) forgetAnswerNotice(entry.id);
+    if (reply?.ok) {
+      // t-777: same marker as the first-try success path, so the retry that finally lands is also
+      // the thing that stops this notice coming back after a restart.
+      void markDelivered(entry.id, entry.askedAt ?? '', entry.index ?? 0);
+      forgetAnswerNotice(entry.id);
+    }
     else rememberAnswerNotice({ ...entry, reason: reply?.error ?? entry.reason });
     setRetrying(null);
   };

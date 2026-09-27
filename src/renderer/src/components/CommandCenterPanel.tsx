@@ -1027,9 +1027,38 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
       >
         {/* isGodEligible, NOT canReceiveInbox: this Select PERSISTS godProvider
             (Apply, below), so it is one of the real god pickers. Receiving mail
-            is necessary but not sufficient to run the floor — a provider with no
-            ctx% signal cannot be routed against. Same filter as the models
-            dropdown above (modelProvidersForAgent) and the onboarding radios. */}
+            is necessary but not sufficient to run the floor. Same filter as the
+            models dropdown above (modelProvidersForAgent) and the onboarding
+            radios.
+
+            THE FILTER SAYS NOTHING ABOUT ctx%. Until t-387 this comment ended
+            by describing the ctx% signal as something the filter required, which
+            reads as if it were enforced here; it never was. (The old sentence is
+            paraphrased, not quoted: t387-reports-context (j) forbids the claim as
+            a string, and a verbatim quote would trip it.) Five of the ten
+            eligible engines report no context meter and every one of them is in
+            this list. They stay — Nicolas' ruling — and the onboarding
+            picker discloses the missing meter per engine. The same note HERE is
+            deferred to t-880, where it is the SUBJECT and gets reviewed as such:
+            it touches four other cards' suites, which is not something to smuggle
+            through here.
+
+            WHAT IT COSTS, MEASURED — an earlier version of this comment guessed, and
+            guessed WRONG. The badge needs `contextMeterNote` taught to five stub
+            tables (test/commandCenterPanelStubs.cjs plus the four private ones in
+            t559-s1/s2/s3/s4), and the registered pair below extended so t532 and
+            t517a reconstruct again: about six one-line edits. **Zero render hashes
+            move.** The badge renders nothing when the engine HAS a meter, and the
+            pinned fixtures' engine has one. What the wrong guess rested on: the first
+            probe showed 14 reds that looked like broken pins and were not — they were
+            `contextMeterNote is not a function`, the renders dying before any hash was
+            computed. A fixture with a METERLESS engine would move a render, but that
+            is a NEW pin for a new state rather than a re-record of t-559's, and it is
+            probably what t-880 should add, since without it the badge lands
+            unexercised by any render.
+
+            A COMMENT here, by contrast, costs exactly two file-hash registrations —
+            which is why this block is registered in t387-source-edits.cjs. */}
         {AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => (
           <option key={p.id} value={p.id}>
             {p.label}{p.id === 'claude' ? ' ★' : ''}
