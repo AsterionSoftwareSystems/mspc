@@ -295,6 +295,24 @@ test('t-777 (18) the FIRST run does not swallow an attempt this machine is still
   assert.deepEqual(state.file.attempted, [entryKey('t-mine', '2026-09-26T11:00:00.000Z', 0)]);
 });
 
+test('t-777 (19) the first-run seed inside markNotified does not swallow an attempt either', () => {
+  // Case 18's hole through the OTHER door, and the fourth time this module needed the same guard.
+  // New profile: A is answered and its notify FAILS (the attempt is recorded while `seeded` is still
+  // false), then B is answered and its notify LANDS. This seed marked every live answered key as
+  // told — A included — and A's notice was gone for good.
+  const tasks = [card('t-A', [answeredAt('2026-09-26T09:00:00.000Z', 'answer A')]),
+    card('t-B', [answeredAt('2026-09-26T10:00:00.000Z', 'answer B')])];
+  const { deps, state } = world(tasks, null);
+  markAttempted(deps, 't-A', '2026-09-26T09:00:00.000Z', 0);
+  markAttempted(deps, 't-B', '2026-09-26T10:00:00.000Z', 0);
+  markNotified(deps, 't-B', '2026-09-26T10:00:00.000Z', 0);
+
+  assert.deepEqual(state.file.notified, [entryKey('t-B', '2026-09-26T10:00:00.000Z', 0)],
+    'B was delivered so B is told; A is still being tried, so the seed leaves it alone');
+  assert.deepEqual(pendingNotices(deps).map((n) => n.id), ['t-A'],
+    'and after the restart A is still owed, which is the whole point of the card');
+});
+
 /* ───────────── 12 · the index is what the timestamp alone cannot do ───────────── */
 
 test('t-777 (12) two asks on one card in the SAME millisecond stay separate', () => {

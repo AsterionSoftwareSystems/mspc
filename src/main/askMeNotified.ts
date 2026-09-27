@@ -20,6 +20,14 @@
  * the migration below. Losing the sidecar loses breadcrumbs; it never invents a notice that was
  * never sent, and it never floods.
  *
+ * FOUR TIMES THE SAME SHAPE, so it is written here rather than left for the fifth: every rule in
+ * this file governs a state that MORE THAN ONE function can create, and each time the rule was
+ * added at one door and forgotten at the other. The seeding (Angela's R1: `markNotified` had to seed
+ * too), the `attempted` carry-through (a delivery must not erase everyone else's attempt), and the
+ * two first-run seeds, which both had to stop marking as told an entry this machine is still trying
+ * to tell. Before adding a rule here, enumerate every function that can produce the state it talks
+ * about — and measure it, because all four were found by a probe and none by reading this file.
+ *
  * "NEVER INVENTS" NEEDED A SECOND KEY TO BE TRUE (Kelly, in the gate; reproduced against this
  * module). Storing only "I told them" and deriving pending as "answered AND unmarked" cannot tell
  * "answered here and the notify failed" from "the answer arrived some other way" — and the other
@@ -162,14 +170,19 @@ export function markNotified(deps: NotifiedDeps, cardId: string, askedAt: string
   // never announced — up to 130 invented notices on today's ledger. So the same rule applies:
   // seeding is what a first run does, whichever door it comes through.
   const firstRun = file?.seeded !== true;
-  if (firstRun && live !== null) for (const k of live) had.add(k);
-  had.add(entryKey(cardId, askedAt, index));
+  const tried = keysOf(file?.attempted);
+  // …and the seeding through THIS door must not swallow an attempt either. Measured: on a new
+  // profile, answer A (notify fails, attempt recorded while `seeded` is still false), then answer B
+  // whose notify LANDS — this seed marked every live answered key as told, A included, and A's
+  // notice was gone forever. Same exclusion as the seed in pendingNotices: the history is told, what
+  // is still being tried is not. FOURTH time this rule needed its other door (see the header).
+  if (firstRun && live !== null) for (const k of live) if (!tried.has(k)) had.add(k);
+  had.add(entryKey(cardId, askedAt, index));   // this one WAS delivered, attempted or not
 
   const kept = live === null ? [...had] : [...had].filter((k) => live.has(k));
   // THE ATTEMPTS OF EVERY OTHER NOTICE HAVE TO SURVIVE THIS WRITE. Measured before it was written:
   // drop `attempted` here and telling ONE notice erases the attempt of all the others, so they stop
   // being owed — the same shape as Angela's R1, a rule guarded at one of its two doors.
-  const tried = keysOf(file?.attempted);
   const triedKept = live === null ? [...tried] : [...tried].filter((k) => live.has(k));
   // A first run that could not read the ledger records the mark but does NOT claim to have
   // migrated: the next start with a readable ledger has to seed, or that same flood arrives late.
