@@ -18,6 +18,7 @@ import { describeUpdateSettings, manualDownloadUrl, manualInstallSteps, pendingV
 import { PixelButton } from './PixelButton';
 import { FORK_NAME } from '@shared/fork';
 import { cleanBuildInfo, formatBuildStamp } from '@shared/buildInfo';
+import { UPDATES_DISABLED } from '@shared/buildFlags';
 
 declare const __APP_VERSION__: string;
 declare const __BUILD_SHA__: string | undefined;
@@ -27,6 +28,10 @@ export function UpdatesSection() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  /** t-911: what main said when it REFUSED the last action. Every update IPC answers
+   *  { ok, error? }; this block used to await it and drop a refusal on the floor, so a
+   *  click that did nothing looked exactly like a check that found nothing. */
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   useEffect(() => {
     // Subscribe before pulling: main may have emitted while this modal was
@@ -108,7 +113,8 @@ export function UpdatesSection() {
       default:
         return {
           headline: t('updatesSection.onVersion', { v }),
-          detail: t('updatesSection.idleDetail'),
+          // t-911: this build never checks (UPDATES_DISABLED), so it must not promise it does.
+          detail: UPDATES_DISABLED ? t('updatesSection.disabledDetail') : t('updatesSection.idleDetail'),
           button: t('updatesSection.checkBtn')
         };
     }
@@ -127,16 +133,20 @@ export function UpdatesSection() {
   const onClick = useCallback(async () => {
     if (view.action === 'none' || busy) return;
     setBusy(true);
+    setRefusal(null);
+    let res: { ok: boolean; error?: string } | undefined;
     try {
-      if (view.action === 'restart') await window.cth.updateRestartAndInstall();
-      else if (view.action === 'download') await window.cth.updateDownload();
-      else if (view.action === 'check') await window.cth.updateCheckNow();
+      if (view.action === 'restart') res = await window.cth.updateRestartAndInstall();
+      else if (view.action === 'download') res = await window.cth.updateDownload();
+      else if (view.action === 'check') res = await window.cth.updateCheckNow();
       else if (view.action === 'open-release') {
-        await window.cth.updateOpenRelease(status?.state === 'available-manual' ? status.url : undefined);
+        res = await window.cth.updateOpenRelease(status?.state === 'available-manual' ? status.url : undefined);
       }
     } catch { /* the emitted status carries the failure — nothing to do here */ }
+    // A refusal emits no status (main returns before doing anything), so it is shown here or nowhere.
+    if (res && res.ok === false) setRefusal(t('updatesSection.refused', { message: res.error || t('updatesSection.refusedUnknown') }));
     setBusy(false);
-  }, [view.action, busy, status]);
+  }, [view.action, busy, status, t]);
 
   return (
     <div>
@@ -161,7 +171,8 @@ export function UpdatesSection() {
           </span>
         </div>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0, alignItems: 'center' }}>
-          {pending && (
+          {/* t-911: the manual download goes through update:openRelease, which this build refuses. */}
+          {pending && !UPDATES_DISABLED && (
             <PixelButton
               variant="secondary"
               size="sm"
@@ -177,7 +188,11 @@ export function UpdatesSection() {
               variant={viewText.tone === 'ready' ? 'primary' : 'secondary'}
               size="sm"
               onClick={() => { void onClick(); }}
-              disabled={busy || viewText.busy}
+              // t-911: every action this button can take is refused by main while updates are
+              // disabled, so it is drawn disabled with the reason as its tooltip (and in the detail line).
+              disabled={UPDATES_DISABLED || busy || viewText.busy}
+              title={UPDATES_DISABLED ? t('updatesSection.disabledDetail') : undefined}
+              data-testid="update-action"
               // The label is a phrase ("Check for updates", "Restart to update"),
               // and this row is a flex line whose left column carries two lines of
               // prose. Without these the button is the flexible item: it gets
@@ -192,6 +207,11 @@ export function UpdatesSection() {
           )}
         </div>
       </div>
+      {refusal && (
+        <div data-testid="update-refusal" role="status" style={{ marginTop: 6, fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-900)' }}>
+          {refusal}
+        </div>
+      )}
       {buildStamp && (
         <div
           data-testid="build-stamp"

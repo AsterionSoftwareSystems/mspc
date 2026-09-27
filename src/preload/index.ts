@@ -1762,7 +1762,7 @@ const api = {
   updateDownload: (): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('update:download'),
   /** Open the project's releases page for a notify-only update. */
-  updateOpenRelease: (url?: string): Promise<{ ok: boolean }> =>
+  updateOpenRelease: (url?: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('update:openRelease', url),
   /** Which OS this window runs on, for platform-specific copy. */
   platform: process.platform as string,
