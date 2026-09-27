@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const ts = require('typescript');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const loadTs = require('./load-ts.cjs');
+const { teamsSidebarSectionStubs } = require('./teamsSidebarSectionStubs.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const FILE = 'src/renderer/src/components/TeamsSidebarSection.tsx';
@@ -29,17 +29,13 @@ function translate(key, vars) {
 }
 
 let snapshot = null;
-const STUBS = {
+// t-900: the table is DERIVED from the component's own imports; only BEHAVIOUR this file controls is
+// listed. This file was named in t-900's header as the fourth hand-written copy waiting to happen —
+// it is not one. A new import on the component now needs no edit here at all.
+const STUBS = teamsSidebarSectionStubs({
   'react-i18next': { useTranslation: () => ({ t: translate }) },
-  '@/store/store': { useStore: (sel) => sel({ teamsSnapshot: snapshot }) },
-  '@/teams/teamsFormat': loadTs('src/renderer/src/teams/teamsFormat.ts'),
-  '@/teams/applyChange': loadTs('src/renderer/src/teams/applyChange.ts'),
-  '@/teams/commandLine': loadTs('src/renderer/src/teams/commandLine.ts'),
-  '@/teams/pairAction': loadTs('src/renderer/src/teams/pairAction.ts'),
-  '@/teams/pairAddress': loadTs('src/renderer/src/teams/pairAddress.ts'),
-  '@/teams/linkState': loadTs('src/renderer/src/teams/linkState.ts'),
-  '@shared/teamsIpc': {}
-};
+  '@/store/store': { useStore: (sel) => sel({ teamsSnapshot: snapshot }) }
+});
 
 function loadComponent() {
   const file = path.join(ROOT, FILE);
