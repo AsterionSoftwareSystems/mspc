@@ -56,6 +56,7 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // setFullscreen selector replaced by openAgentFromAgentsPage, and the card's Prompt onClick calling it.
 const PRE_T532_SHA256 = '69fe44996da40cec1f27782a9826e0074a2b39f721fcdda735ed5d3f120b5c24';
 
+const T387 = require('./t387-source-edits.cjs'); // t-387 (NEWEST, undone first): the engine Select's ctx% comment
 const T876 = require('./t876-source-edits.cjs'); // t-876/W1 (NEWEST, undone first): the terminal zoom moved out to TerminalZoomControl
 const T772 = require('./t772-source-edits.cjs'); // t-772: its edits live INSIDE the TeamsPage blob t709b recorded
 const T709B = require('./t709b-source-edits.cjs'); // t-709 S2: the Equipo page + the workers console's move into the Inbox
@@ -124,6 +125,11 @@ function strip(s) {
   // Exact reverse replacement, never a skip: a skip would stop the harness from looking at this
   // line forever, which is the lax direction, and it would be papering over a red rather than
   // reconstructing the bytes. replaceOnce THROWS on 0 or 2 matches, so this cannot rot silently.
+  // t-387 is the newest edit to this file, so its undo runs FIRST. One comment: the engine
+  // Select's docstring described the ctx% signal as something the god filter required, which
+  // reads as enforcement; it never was. Its module explains the pair, why there is only one,
+  // and why the labels above are not the order — the order of these calls is.
+  s = T387.undo(s);
   s = replaceOnce(s,
     '          (usePtyParser.ts, `if (isGod)`), and AgentDetailPanel returns\n',
     '          (usePtyParser.ts:155, `if (isGod)`), and AgentDetailPanel returns\n'

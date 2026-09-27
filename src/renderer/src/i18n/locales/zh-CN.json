@@ -583,6 +583,10 @@
     "restartContinue": "重启并继续",
     "restartContinueTitle": "终止并重新生成{{name}}，恢复其当前会话——修复损坏/花屏的终端而不丢失上下文",
     "engine": "引擎：",
+    "ctxMeter": {
+      "none": "无 ctx% 计量",
+      "unmeasured": "ctx% 未测试"
+    },
     "apply": "应用",
     "confirmRestartEngine": "这会重启 {{name}}；不同引擎上的会话无法恢复。",
     "restartFailed": "重启失败。",
@@ -872,6 +876,12 @@
       "cliAgentPlain": "一个<strong>CLI 智能体</strong>是运行在你电脑上的 AI 编程助手 —— 常见的有 Claude Code（Anthropic）、Codex（OpenAI）和 Antigravity（Google Gemini）。<strong>你的克隆体</strong>是常驻运行、打理整个办公室的那一个。我们推荐使用 Opus 5（1M）的 Claude Code。其他引擎之后可以随时添加或切换。",
       "cliAgent": "每个选项都是一个<strong>CLI 引擎</strong>（Claude Code、Codex、Antigravity/Gemini，或本地代理如 Qwen）。标记为“已安装”的引擎已在本机就绪；“首次运行时安装”表示应用会在 {{godName}} 首次启动时进行安装。<strong>你的克隆体</strong>（{{godName}}）是统筹整个 hive 的引擎。推荐：Claude Code · Opus 5 · 1M。其他提供方之后可按智能体逐一接入。",
       "recommended": "推荐",
+      "ctxMeter": {
+        "none": "无 CTX%",
+        "noneTitle": "该引擎无法上报自己的上下文窗口，因此你的克隆体的 ctx% 会一直是空的，你也无法看出它的上下文有多满。它仍然可以做编排。",
+        "unmeasured": "CTX% 未测试",
+        "unmeasuredTitle": "还没有人运行过该引擎来确认它是否上报上下文窗口。它可能显示 ctx%，也可能完全不显示。"
+      },
       "workersOnly": "仅限雇员",
       "workersOnlyHint": "暂时无法接收蜂巢邮件，因此不能运行你的分身——但雇佣工作智能体时仍然可用。",
       "workersOnlyHintNoContext": "暂时不会报告上下文窗口用量，因此不能运行你的分身——但雇佣工作智能体时仍然可用。",

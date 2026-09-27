@@ -583,6 +583,10 @@
     "restartContinue": "reiniciar y seguir",
     "restartContinueTitle": "Cierra y reabre a {{name}} retomando su conversación actual — arregla una terminal trabada o con caracteres raros sin perder el contexto",
     "engine": "motor:",
+    "ctxMeter": {
+      "none": "sin medidor de ctx%",
+      "unmeasured": "ctx% sin probar"
+    },
     "apply": "aplicar",
     "confirmRestartEngine": "Esto reinicia a {{name}}; una conversación en otro motor no se puede retomar.",
     "restartFailed": "No se pudo reiniciar.",
@@ -872,6 +876,12 @@
       "cliAgentPlain": "Un <strong>agente de CLI</strong> es un asistente de IA para programar que corre en tu computadora — los más conocidos son Claude Code (Anthropic), Codex (OpenAI) y Antigravity (Google Gemini). <strong>Tu clon</strong> es el que está siempre prendido y maneja toda tu oficina. Recomendamos Claude Code con Opus 5 (1M). Los otros los podés agregar o cambiar después.",
       "cliAgent": "Cada opción es un <strong>motor de CLI</strong> (Claude Code, Codex, Antigravity/Gemini, o un proxy local como Qwen). Los motores marcados INSTALADO ya están en esta máquina; SE INSTALA AL PRIMER ARRANQUE quiere decir que la app lo configura cuando {{godName}} arranca por primera vez. <strong>Tu clon</strong> ({{godName}}) es el motor que orquesta toda la colmena. Recomendado: Claude Code · Opus 5 · 1M. Los otros proveedores se pueden cablear por agente más adelante.",
       "recommended": "RECOMENDADO",
+      "ctxMeter": {
+        "none": "SIN CTX%",
+        "noneTitle": "Este motor no puede reportar su ventana de contexto, así que el ctx% de tu clon queda vacío y no vas a poder ver qué tan lleno está. Igual puede orquestar.",
+        "unmeasured": "CTX% SIN PROBAR",
+        "unmeasuredTitle": "Nadie corrió este motor para saber si reporta su ventana de contexto. Puede mostrar un ctx% o ninguno."
+      },
       "workersOnly": "SÓLO TRABAJADORES",
       "workersOnlyHint": "Todavía no puede drenar el correo de la colmena, así que no puede ser tu clon — igual está disponible para contratar trabajadores.",
       "workersOnlyHintNoContext": "Todavía no reporta su ventana de contexto, así que no puede ser tu clon — igual está disponible para contratar trabajadores.",

@@ -151,6 +151,7 @@ test('t517a: FloorTab receives the SAME tasks array the header polls — no seco
 // t-559 S5 (Prompt opens the agent with its composer focused): re-pinned. The reconstructions of
 // cc284e0's file and of this one differ by exactly two hunks: FloorTab's setFullscreen selector replaced
 // by openAgentFromAgentsPage (+ a comment), and the card's Prompt onClick calling it (checked with a line diff).
+const T387 = require('./t387-source-edits.cjs'); // t-387 (NEWEST, undone first): the engine Select's ctx% comment
 const T876 = require('./t876-source-edits.cjs'); // t-876/W1 (NEWEST, undone first): the terminal zoom moved out to TerminalZoomControl
 const T772 = require('./t772-source-edits.cjs'); // t-772: its edits live INSIDE the TeamsPage blob t709b recorded
 const T709B = require('./t709b-source-edits.cjs'); // t-709 S2: the Equipo page + the workers console's move into the Inbox
@@ -184,6 +185,12 @@ function reconstructPreT517a(source) {
   // reconstructed file by sha, so any byte in the file breaks it, comment included. Exact reverse
   // replacement to rebuild the historical bytes - never a skip, which would blind the harness to
   // this line permanently. replaceOnce THROWS on 0 or 2 matches, so it cannot drift in silence.
+  // t-387 is the newest edit to this file, so its undo runs FIRST, ahead of every literal below.
+  // One comment in the engine Select: it described the ctx% signal as something the god filter
+  // required, which reads as enforcement; it never was. Same module t532 uses, which is where
+  // the pair and the reason live. Registering an edit does not weaken this pin, it makes the
+  // reconstruction true again.
+  s = T387.undo(s);
   s = replaceOnce(s,
     '          (usePtyParser.ts, `if (isGod)`), and AgentDetailPanel returns\n',
     '          (usePtyParser.ts:155, `if (isGod)`), and AgentDetailPanel returns\n'
