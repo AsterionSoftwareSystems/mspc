@@ -37,13 +37,50 @@ const INDEX_REL = 'src/main/index.ts';
  * Correctness first, but a guard nobody can afford to run is a guard that gets deleted.
  */
 const stripCache = new Map();
+
+/**
+ * The source with comments blanked — everything else byte-for-byte, and newlines kept, so offsets and
+ * line numbers survive. Memoised.
+ *
+ * t-905 (Kelly's CHANGES — a REGRESSION I shipped): the first version drove `ts.createScanner` WITHOUT
+ * the parser. A bare scanner cannot rescan template continuations (`reScanTemplateToken`) or regex
+ * literals (`reScanSlashToken`), so after the first `${...}` it desyncs and stops recognising comments —
+ * reopening the t-902 P1 hole and doing it WORSE than the regex strip it replaced. Not a corner case:
+ * `${root}/src/main/index.ts` is how a harness normally reads index.ts, and 2 of the 6 real harnesses
+ * have one. This walk is Jim's recipe from that review.
+ *
+ * COST, measured over all 543 .cjs under test/, because correctness alone was not shippable:
+ *   node.getChildren() per node  >120s (it builds token arrays; my first attempt, the worst of the three)
+ *   ts.transpileModule            45.2s
+ *   forEachChild + comment ranges 30.7s  <- this one, and it also preserves offsets
+ * ALL THREE are unshippable for a guard that runs in every suite, so the fix was never a faster parser:
+ * it was asking FEWER FILES. `mayBeHarness` below is a cheap raw-source superset with no parse, and only
+ * the handful it admits reach this function. Sweep: 68s -> under 3s.
+ */
 function stripComments(src) {
   const hit = stripCache.get(src);
   if (hit !== undefined) return hit;
-  const out = ts.transpileModule(src, {
-    fileName: 'harness.js',
-    compilerOptions: { removeComments: true, target: ts.ScriptTarget.Latest, module: ts.ModuleKind.CommonJS }
-  }).outputText;
+  const sf = ts.createSourceFile('harness.js', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const ranges = [];
+  const seen = new Set();
+  const add = (found) => {
+    for (const r of found || []) {
+      const key = `${r.pos}:${r.end}`;
+      if (!seen.has(key)) { seen.add(key); ranges.push(r); }
+    }
+  };
+  add(ts.getLeadingCommentRanges(src, 0));
+  const visit = (node) => {
+    add(ts.getLeadingCommentRanges(src, node.getFullStart()));
+    add(ts.getTrailingCommentRanges(src, node.getEnd()));
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(sf, visit);
+  // back to front, so earlier ranges keep their offsets
+  let out = src;
+  for (const r of ranges.sort((a, b) => b.pos - a.pos)) {
+    out = out.slice(0, r.pos) + out.slice(r.pos, r.end).replace(/[^\n]/g, ' ') + out.slice(r.end);
+  }
   stripCache.set(src, out);
   return out;
 }
