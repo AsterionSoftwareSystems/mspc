@@ -302,13 +302,13 @@ name and the short hash of the commit they were built from — `MSPC-<version>-<
 ### 🪟 Windows
 | Build | File (`npm run dist:win`) |
 |---|---|
-| Installer (x64), *recommended* | `MSPC-0.4.658-<hash>-win-x64-setup.exe` |
-| Portable (x64, no install) | `MSPC-0.4.658-<hash>-win-x64-portable.exe` |
+| Installer (x64), *recommended* | `Munder-Difflin-0.4.658-win-x64-setup.exe` |
+| Portable (x64, no install) | `Munder-Difflin-0.4.658-win-x64-portable.exe` |
 
 ### 🐧 Linux
 | Build | File (`npm run dist:linux`) |
 |---|---|
-| AppImage (x86_64) | `MSPC-0.4.658-<hash>-linux-x86_64.AppImage` |
+| AppImage (x86_64) | `MSPC-0.4.658-linux-x86_64.AppImage` |
 
 ### 📦 Source
 The source is this private repository itself — clone it; there is no public tarball. The

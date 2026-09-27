@@ -34,6 +34,22 @@ successful release never touches.
   missed in 0.4.657 and **nothing caught it** — not the suite, not `npm run check:links` (it does not
   read the lock), not CI, and not this checklist, which never asked for it. `t863-release-version-sites`
   now pins it, but the pin exists because the step was invisible here first.
+- [ ] **`src/shared/releaseDrop.ts` `DROP_VERSION` is bumped too, and the t-590 `SAME` entry with
+  it.** It is the release deck's cover number, so a stale one ships a deck that contradicts the app.
+  `check:links` does not look at it and `t863-release-version-sites` does not either — only
+  `t636-release-gates` case (a) does. The `SAME` set in `test/t590-release-drop-i18n.test.cjs` tracks
+  it because the cover number is identical in both languages, and its provenance comment is
+  **extended**, never overwritten (precedent: `9df8ce117`). This was missed in the 0.4.658 cut, whose
+  own recipe ran only one of the three version gates and therefore reported 54/54 while red.
+- [ ] **`docs/UPDATING.md` is rewritten for the new version.** It is the document `CHANGELOG.md`
+  sends the user to, so a stale one hands them instructions for the previous release. **No test
+  catches this** — it is prose. Three things go wrong quietly: the version throughout; the artifact
+  list (which platforms this batch actually built); and the **file names**, which come from
+  `electron-builder.yml` `artifactName` and carry **no commit hash** — Windows is
+  `Munder-Difflin-<version>-win-x64-{setup,portable}.exe`, Linux is
+  `MSPC-<version>-linux-x86_64.AppImage`. Read them from the config, never from the previous release's
+  text. Scenario B/B2 are version-relative and shift by one; the warnings about specific broken
+  versions (0.4.655's pre-addendum packages) are HISTORY and must not shift.
 
 ## The proving hop (rehearse on prereleases, before the real release)
 

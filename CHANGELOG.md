@@ -13,12 +13,13 @@ All notable changes to this project are documented here. The format is based on
 
 - **Desactivar el trabajo entre equipos ya no te deja la app en negro.** Al apagar el
   descubrimiento entre equipos, **toda la ventana se ponía en negro** y no había forma de volver sin
-  reiniciar. La causa no era el interruptor en sí: la interfaz **no tenía red de contención**, así
+  reiniciar. Lo que lo volvía fatal no era el interruptor en sí: la interfaz **no tenía red de contención**, así
   que cualquier error en cualquier parte se llevaba puesta la pantalla completa en lugar de quedar
   contenido donde ocurrió. Ahora la tiene: si algo falla sin arreglo posible, ves **una pantalla que
   te dice qué se rompió** —con el detalle listo para copiar si lo vas a reportar— y un botón para
   **recargar**, en lugar de un rectángulo negro. Y ese apagado en particular quedó **medido**: los
-  tres paneles de equipos que eran sospechosos no fallan hoy, ni cuando el backend contesta más
+  tres paneles de equipos que eran sospechosos no fallan en las pruebas automáticas de hoy, ni cuando
+  el backend contesta más
   lento que la interfaz y quedan datos viejos a mitad de camino.
 - **Ahora podés emparejar con otra máquina escribiendo su IP.** Hasta ahora el único camino era el
   descubrimiento automático, y en muchas redes **no funciona**: las de invitados, las que tienen
@@ -51,8 +52,9 @@ All notable changes to this project are documented here. The format is based on
   nunca ocurrió.
 - **Al elegir orquestador, la app te dice cuáles motores no pueden informar cuánto contexto les
   queda.** Varios motores elegibles no tienen de dónde sacar ese número; antes se los ofrecía sin
-  aclararlo. Ahora la lista lo **dice**, en vez de dejarte descubrirlo con el medidor vacío.
-- **Arranque más liviano y menos ruido en disco.** Si el sistema ya tiene una versión de Node
+  aclararlo. Ahora **esos motores ya no se ofrecen como orquestador**: la lista los muestra aparte,
+  **dice por qué** y los deja disponibles para **contratar trabajadores**.
+- **Menos carga en segundo plano y menos ruido en disco.** Si el sistema ya tiene una versión de Node
   compatible, la app la usa en lugar de levantar la suya, y el repositorio interno que mantiene dejó
   de crecer sin control (un archivo de registro que se versionaba por error ya no se versiona, y los
   bloqueos internos fallan cerrado en vez de quedarse tomados). No cambian lo que ves: la máquina
@@ -65,13 +67,13 @@ All notable changes to this project are documented here. The format is based on
 [`docs/UPDATING.md`](docs/UPDATING.md).
 
 - **Turning cross-team work off no longer leaves the app black.** Switching cross-team discovery off
-  **blanked the entire window**, with no way back except a restart. The toggle itself was not the
-  cause: the interface had **no containment net**, so an error anywhere took the whole screen down
+  **blanked the entire window**, with no way back except a restart. What made it fatal was not the toggle
+  itself: the interface had **no containment net**, so an error anywhere took the whole screen down
   instead of staying where it happened. Now it has one: if something fails beyond recovery you get
   **a screen that tells you what broke** — with the detail ready to copy if you are reporting it —
   and a **Reload** button, instead of a black rectangle. And that specific switch-off is now
-  **measured**: the three team panels that were the suspects do not fail today, not even when the
-  backend answers slower than the interface and stale values are left mid-flight.
+  **measured**: the three team panels that were the suspects do not fail in today's automated tests, not
+  even when the backend answers slower than the interface and stale values are left mid-flight.
 - **You can now pair with another machine by typing its IP.** Until now the only way in was
   automatic discovery, and on many networks that simply **does not work**: guest networks, networks
   with “client isolation” and plenty of home routers **filter multicast**, so the other machine
@@ -100,8 +102,9 @@ All notable changes to this project are documented here. The format is based on
   never happened here.
 - **When you pick an orchestrator, the app tells you which engines cannot report how much context is
   left.** Several eligible engines have nowhere to read that number from; they used to be offered
-  without saying so. The list now **says it**, instead of letting you find out from an empty gauge.
-- **Lighter startup and less disk churn.** When the system already has a compatible Node, the app
+  without saying so. Now **those engines are no longer offered as orchestrator**: the list shows them
+  apart, **says why**, and keeps them available for **hiring workers**.
+- **Less background load and less disk churn.** When the system already has a compatible Node, the app
   uses it instead of starting its own, and the internal repository it maintains stopped growing
   without bound (a log file that was being versioned by mistake no longer is, and internal locks fail
   closed rather than staying held). None of this changes what you see: the machine simply breathes
