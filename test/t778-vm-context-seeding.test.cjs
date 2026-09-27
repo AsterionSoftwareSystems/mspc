@@ -28,6 +28,54 @@ const path = require('node:path');
 
 const INDEX_REL = 'src/main/index.ts';
 
+/**
+ * t-902 — the two predicates, NOT bound to how the vm module was named, and exported so a synthetic
+ * source can be fed to them without writing a probe file into test/.
+ *
+ * Jim's review of t-778 found this guard deciding on TEXT when the question is syntactic, and three
+ * evasions were then measured:
+ *   1. `vm2.createContext(` — an ALIAS escaped `/vm\.createContext/`, so the offender check went blind;
+ *   2. the same alias escaped the POPULATION filter too, so the file never even became a candidate —
+ *      one rename, invisible twice;
+ *   3. `!src.includes('teamModuleVarPrelude')` exempted any file that merely MENTIONED the helper, so
+ *      a file explaining in a comment why it does NOT use it exempted itself. No bad faith needed.
+ *
+ * The prefix is dropped and the exemption now requires a CALL. Widening was measured before it was
+ * written: the only other `.createContext(` under test/ is `_GlContextSystem.createContext(` in
+ * office-gl-recovery.test.cjs, which neither slices index.ts nor runs a vm — so it cannot become a
+ * false positive through this door.
+ */
+/**
+ * t-902 (Kelly's CHANGES) — the predicates read CODE, not prose.
+ *
+ * Requiring a call was not enough. `usesSeedHelper` ran on the raw source, so a comment saying
+ * `createIndexContext()` — WITH the parentheses — still exempted a hand-built scope. And that is not
+ * a contrived string: it is the sentence THIS GUARD'S OWN failure message tells the author to use
+ * ("Use createIndexContext() from ./indexTeamModuleVars.cjs"), i.e. exactly what somebody pastes into
+ * a comment while justifying an exception. The fix I shipped first only looked fixed because my
+ * fixture wrote the name without parentheses — my test's NAME was false in the general case.
+ */
+/**
+ * Files whose SUBJECT is this guard. They necessarily contain every string it searches for — this one
+ * quotes them in regexes, and t-902's cases quote them in template-literal FIXTURES — so both land in
+ * the population on text alone. Stripping comments does not help: a fixture is a string, not a
+ * comment. t-902's own file was exempt only because one fixture says `createIndexContext(`, which is
+ * the very accident this card exists to remove, one level further out. Excluded by NAME, with the
+ * reason, rather than left to an exemption that happens to hold.
+ */
+const SELF_REFERENTIAL = new Set([
+  't778-vm-context-seeding.test.cjs',
+  't902-guard-is-syntactic.test.cjs'
+]);
+
+const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+
+const slicesInVm = (src) => /\.runInContext\s*\(|\.runInNewContext\s*\(/.test(stripComments(src));
+const usesSeedHelper = (src) => /\b(?:teamModuleVarPrelude|createIndexContext)\s*\(/.test(stripComments(src));
+const buildsOwnScope = (src) => /\.createContext\s*\(/.test(stripComments(src)) && !usesSeedHelper(src);
+
+module.exports = { slicesInVm, usesSeedHelper, buildsOwnScope, harnesses, stripComments, SELF_REFERENTIAL };
+
 function harnesses() {
   // `__dirname` straight into readdirSync, not through an alias: this sweep IS a repo-wide guard
   // (a harness added anywhere under test/ is inside its subject), so it belongs in
@@ -38,8 +86,16 @@ function harnesses() {
   return fs.readdirSync(__dirname)
     .filter((f) => f.endsWith('.cjs'))
     .map((f) => ({ name: f, src: fs.readFileSync(path.join(__dirname, f), 'utf8') }))
+    // THIS file is excluded by name, not by an exemption. Its source necessarily contains every
+    // string it searches for — including `src/main/index.ts` and a `.runInContext(` — so it lands in
+    // its own population and then exempts itself because its ERROR MESSAGE says
+    // `teamModuleVarPrelude()`. t-902: a guard that passes because of its own prose is not measuring
+    // anything. A guard is not a harness of index.ts; say so once, here.
+    .filter((h) => !SELF_REFERENTIAL.has(h.name))
     // Slices index.ts AND runs code in a vm: the two halves that make the drift possible.
-    .filter((h) => h.src.includes(INDEX_REL) && /vm\.runInContext|vm\.runInNewContext/.test(h.src));
+    // INDEX_REL is checked on stripped source for the same reason: a file that merely NAMES
+    // src/main/index.ts in a comment is not slicing it.
+    .filter((h) => stripComments(h.src).includes(INDEX_REL) && slicesInVm(h.src));
 }
 
 test('t778: every index.ts-slicing harness seeds the derived module handles', () => {
@@ -51,7 +107,7 @@ test('t778: every index.ts-slicing harness seeds the derived module handles', ()
     + 'place or the detection stopped matching. A guard that measures nothing passes.');
 
   const offenders = found
-    .filter((h) => /vm\.createContext\s*\(/.test(h.src) && !h.src.includes('teamModuleVarPrelude'))
+    .filter((h) => buildsOwnScope(h.src))
     .map((h) => h.name);
   assert.deepEqual(offenders, [],
     'these harnesses evaluate a slice of src/main/index.ts but build the vm scope themselves:\n  '
