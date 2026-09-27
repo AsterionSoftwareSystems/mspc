@@ -1,0 +1,13 @@
+{
+  "_why": "Fixtures for t874-no-self-satisfying-test. They live HERE, as data, and not as string literals inside the test, because the test's own detector scans test/*.cjs for lines that both READ and name themselves — and an example of that pattern IS such a line. Inlined, these fixtures made the guard flag itself (a fourth time). A .json file is invisible to the detector and the examples stay readable, which is what a fixture is for.",
+  "name": "q-shape.test.cjs",
+  "shapes": [
+    { "label": "Q1  one line, __filename", "src": "const s = fs.readFileSync(__filename, 'utf8');", "detected": true },
+    { "label": "Q1b one line, basename", "src": "const s = read('test/q-shape.test.cjs');", "detected": true },
+    { "label": "Q2  two lines via __filename", "src": "const me = __filename;\nconst s = fs.readFileSync(me, 'utf8');", "detected": true },
+    { "label": "Q2b two lines via path.join", "src": "const SELF = path.join(__dirname, 'q-shape.test.cjs');\nconst s = fs.readFileSync(SELF);", "detected": true },
+    { "label": "N1  only a comment", "src": " * Run: node test/q-shape.test.cjs", "detected": false },
+    { "label": "N2  own name in a Set", "src": "const OWN = new Set(['q-shape.test.cjs']);", "detected": false },
+    { "label": "N3  reads ANOTHER file", "src": "const s = fs.readFileSync(path.join(__dirname, 'other.test.cjs'), 'utf8');", "detected": false }
+  ]
+}

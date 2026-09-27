@@ -19,6 +19,13 @@
  *  3. require that none of them asserts against the whole-self variable — assertions must go through
  *     a narrowed slice, which is what makes the file's own text unable to satisfy them.
  *
+ * DECLARED LIMITS, so nobody reads this file as cover for more than it checks:
+ *  - aliasing deeper than ONE hop (`const a = __filename; const b = a; read(b)`) is not tracked. One
+ *    hop covers the idiom and the honest mistake; two hops is someone working around the guard, and a
+ *    tripwire is not an adversary.
+ *  - `self.slice(...)` inside an assert is deliberately NOT flagged: that is the remedy, not the
+ *    defect.
+ *
  * The second half — a control that asserts about an object which did not come from running the code
  * under test — is not machine-detectable and lives in the review guide, not here. A reader must not
  * mistake this file for cover against the whole class.
@@ -76,7 +83,49 @@ const ALLOWED = new Map([
  *  GREEN — it never even reached (b). A tripwire that catches the form I happened to write and
  *  misses the form most people would write is worse than none: it reports the class as covered. */
 const READS = /read(?:FileSync|File)?\s*\(/;
-const SELF_REF = (name) => new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|__filename`);
+const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SELF_REF = (name) => new RegExp(`${esc(name)}|__filename`);
+
+/** Names that HOLD this file's path, one hop out. Kelly's gate: the detector required the read and the
+ *  self-reference on ONE line, so the split form went undetected —
+ *      const me = __filename;            // or path.join(__dirname, 'this.test.cjs')
+ *      fs.readFileSync(me, 'utf8');
+ *  and that is not evasion, it is the IDIOM: a SELF/FILE constant at the top, read further down. Same
+ *  shape as her earlier R1 about `__filename`: a guard that misses the form people actually write
+ *  reports the class as covered. One hop is enough for the honest mistake; deeper aliasing is declared
+ *  below as a limit rather than pretended away. */
+function selfAliases(src, name) {
+  const ref = SELF_REF(name);
+  const out = new Set();
+  for (const line of src.split('\n')) {
+    if (/^\s*(?:\*|\/\/|\/\*)/.test(line)) continue;
+    // Anchored to the START of the line. Unanchored, a declaration appearing INSIDE A STRING is read
+    // as code: this file's own Q-shape fixtures are literals like "const s = read('…')", and that
+    // invented an alias `s` — a one-letter alias then matches nearly every read line and the guard
+    // flagged ITSELF, a fourth time. Stripping string literals instead is not an option: a genuine
+    // basename self-read lives inside one (`read('test/x.test.cjs')`), so stripping would blind the
+    // detector to the very form it must catch.
+    const m = /^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=([^;]*)/.exec(line);
+    if (m && ref.test(m[2])) out.add(m[1]);
+  }
+  return out;
+}
+
+/** The detector over ONE source text. Split out so the premise can run THIS EXACT FUNCTION over
+ *  synthetic sources instead of re-implementing it — an assertion about a copy of the detector is not
+ *  an assertion about the detector (Kelly's gate on t-864, one card over, same day).
+ *  Comment lines are skipped here: without that the guard flags PROSE that merely quotes a self-read,
+ *  which is the guard firing on correct content — how a guard gets silenced. */
+function selfReadHits(src, name) {
+  const aliases = selfAliases(src, name);
+  const ref = aliases.size
+    ? new RegExp(`${SELF_REF(name).source}|\\b(?:${[...aliases].map(esc).join('|')})\\b`)
+    : SELF_REF(name);
+  return src.split('\n')
+    .map((line, i) => ({ line, n: i + 1 }))
+    .filter(({ line }) => !/^\s*(?:\*|\/\/|\/\*)/.test(line))
+    .filter(({ line }) => READS.test(line) && ref.test(line));
+}
 
 function selfReaders() {
   const out = new Map();
@@ -88,14 +137,7 @@ function selfReaders() {
     // therefore does not read its own source at all, and `SELF` is kept only to say so.
     void SELF;
     const src = fs.readFileSync(path.join(TEST_DIR, name), 'utf8');
-    const ref = SELF_REF(name);
-    const hits = src.split('\n')
-      .map((line, i) => ({ line, n: i + 1 }))
-      // Skip comment lines. Without this the guard flags PROSE that merely quotes a self-read — it
-      // flagged this very file for the sentence explaining Angela's R1, which is the guard firing on
-      // correct content, the failure mode that gets a guard silenced.
-      .filter(({ line }) => !/^\s*(?:\*|\/\/|\/\*)/.test(line))
-      .filter(({ line }) => READS.test(line) && ref.test(line));
+    const hits = selfReadHits(src, name);
     if (hits.length) out.set(name, { src, hits });
   }
   return out;
@@ -121,6 +163,23 @@ test('(premise/control) the detector really detects — proven on a known positi
   // And t814 lists its own basename in a Set to exclude itself from a coverage sweep: named, not read.
   assert.equal(found.has('t814-fullscreen-stub-coverage.test.cjs'), false,
     'naming your own file in a data structure is not reading it');
+
+  // Kelly's gate: the SHAPES, run through the real detector. They live in a JSON fixture, not in this
+  // file, and that is not tidiness: an EXAMPLE of a self-read is itself a line that reads and names
+  // itself, so inlining them made this guard flag ITSELF a fourth time. Stripping string literals
+  // before scanning is not an option either — a genuine basename self-read lives inside one. Fixtures
+  // are data; a .json file is invisible to a detector that scans test/*.cjs.
+  const fx = JSON.parse(fs.readFileSync(path.join(TEST_DIR, 'fixtures', 't874-self-read-shapes.json'), 'utf8'));
+  assert.ok(fx.shapes.some((x) => x.detected) && fx.shapes.some((x) => !x.detected),
+    'the fixture must carry BOTH positives and negatives, or this loop proves only one direction');
+  for (const { label, src, detected } of fx.shapes) {
+    assert.equal(
+      selfReadHits(src, fx.name).length > 0,
+      detected,
+      `${label}: the detector must ${detected ? 'FIND' : 'IGNORE'} this shape. A detector that misses the ` +
+        'idiomatic form reports the class as covered while leaving the likely case open (Kelly, t-874 gate).'
+    );
+  }
 });
 
 test('(a) every test that reads its own source is declared here, with a reason', () => {
@@ -154,11 +213,20 @@ test('(b) a declared self-reader must not assert against the WHOLE self — only
       .map((m) => m[1]);
     assert.ok(vars.length, `${name}: reads itself but not into a named variable — cannot check how it is used`);
     for (const v of vars) {
-      // Angela's second door: `assert.ok(self.includes(...))` has no comma after the variable, so a
-      // regex ending in `\s*,` missed it. `[,.)]` covers the comma form, the method-call form and
-      // the bare `assert.ok(self)` form.
-      const direct = new RegExp(`assert\\.[A-Za-z]+\\(\\s*${v}\\s*[,.)]`, 'g');
-      const found = src.match(direct) || [];
+      // What makes an assertion self-satisfiable is asking whether the WHOLE source CONTAINS
+      // something — the thing asked about is then in the file doing the asking. Three forms:
+      //   assert.X(self, ...)              the whole source as the subject
+      //   assert.X(self.includes|match|test(...))
+      //   assert.X(/re/.test(self))        Kelly's gate: this one escaped the argument-position regex
+      // A NARROWING use is the opposite and must NOT be flagged: `assert.ok(self.slice(a,b)...)`
+      // asserts about a slice, which is exactly the fix this test asks for. Flagging it would make
+      // the guard fire on the remedy — Kelly marked that as a false positive and she is right.
+      const patterns = [
+        new RegExp(`assert\\.[A-Za-z]+\\(\\s*${v}\\s*[,)]`, 'g'),
+        new RegExp(`assert\\.[A-Za-z]+\\(\\s*${v}\\.(?:includes|match|test|search|indexOf)\\s*\\(`, 'g'),
+        new RegExp(`assert\\.[A-Za-z]+\\([^)]*\\.test\\(\\s*${v}\\s*\\)`, 'g')
+      ];
+      const found = patterns.flatMap((re) => src.match(re) || []);
       assert.deepEqual(
         found,
         [],
