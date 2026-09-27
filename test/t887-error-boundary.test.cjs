@@ -149,6 +149,15 @@ test('t-887: a copy button is offered only once there is something to copy', () 
   assert.ok(renderToStaticMarkup(crashed.render()).includes('common.copy'), 'reuses the existing generic key, same convention as SetupPanel.tsx');
 });
 
+test('t-887: AppErrorFallback itself omits the copy button when message and componentStack are both empty', () => {
+  // The two branches above never actually exercise AppErrorFallback with empty details -- the
+  // "clean" boundary returns `children`, not the fallback, so it never renders AppErrorFallback at
+  // all. Pinning the fallback component directly closes that gap (found in review: a
+  // `{true && <PixelButton copy>}` mutant survived the test above 9/9).
+  const html = renderToStaticMarkup(React.createElement(AppErrorFallback, { message: '', componentStack: '' }));
+  assert.ok(!html.includes('common.copy'), 'an empty message + empty stack is nothing to copy, even called directly');
+});
+
 test('t-887: main.tsx wraps <App /> in the boundary, passing the caught error through to the fallback', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src/renderer/src/main.tsx'), 'utf8');
   assert.match(src, /import \{ ErrorBoundary, AppErrorFallback \} from '\.\/components\/ErrorBoundary';/);
