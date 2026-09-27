@@ -66,6 +66,30 @@ test('t-876/O1: repeated fits (e.g. dragging the composer) coalesce into one pok
   assert.equal(redraws, 1, 'a burst of fits must reschedule the SAME poke, never queue several');
 });
 
+test('t-897: schedulePtyRedraw RESCHEDULES on every call — a first-wins timer (no reschedule) fires too early', async () => {
+  // Jim's review of t-882 flagged this preexisting gap: the coalescing test above only pins "at
+  // most one redraw fires," which a "first-wins" mutant (`if (state.pendingRedrawTimer) return;`,
+  // never clearing/resetting the timer) ALSO satisfies — it just fires ~delayMs after the FIRST
+  // call instead of the LAST one, and a burst that starts early then keeps landing new fits would
+  // poke Ink too soon, while it's still mid-resize. This measures WHEN it fires relative to the
+  // LAST schedule call, not just that it fired exactly once.
+  const state = createTerminalRecoveryState();
+  const DELAY = 150;
+  let firedAt = null;
+  let lastCallAt = 0;
+  for (let i = 0; i < 5; i++) {
+    schedulePtyRedraw(state, () => { firedAt = Date.now(); }, DELAY);
+    lastCallAt = Date.now();
+    await tick(20); // spaced well inside DELAY so all 5 calls still coalesce into one timer
+  }
+  await tick(DELAY + 100);
+  assert.ok(firedAt !== null, 'must fire eventually');
+  const sinceLastCall = firedAt - lastCallAt;
+  assert.ok(sinceLastCall >= DELAY - 40,
+    `must fire ~${DELAY}ms after the LAST call (got ${sinceLastCall}ms) -- a first-wins timer would ` +
+    `fire only ~${DELAY - 80}ms after the last call here, since it counts from the FIRST call instead`);
+});
+
 test('t-876/O1: cancelPtyRedraw stops a pending poke (detach/dispose before it fires)', async () => {
   const state = createTerminalRecoveryState();
   let redraws = 0;
