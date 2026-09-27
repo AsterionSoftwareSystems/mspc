@@ -37,7 +37,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const net = require('node:net');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -128,9 +131,9 @@ test('t387 (a) every preset declares reportsContext, and the union is the honest
   assert.deepEqual(by("'status'"), ['claude']);
   assert.deepEqual(by("'synthesized'"), ['crush', 'qwen']);
   assert.deepEqual(by("'transcript'"), ['antigravity']);
-  assert.deepEqual(by("'unknown'"), ['codex']);
+  assert.deepEqual(by("'unknown'"), ['codex', 'gemini']);
   assert.deepEqual(by('false'),
-    ['copilot', 'cursor', 'custom', 'gemini', 'grok', 'kimi', 'opencode', 'pi']);
+    ['copilot', 'cursor', 'custom', 'grok', 'kimi', 'opencode', 'pi']);
 });
 
 test('t387 (b) reportsContext is REQUIRED in the type, not optional', () => {
@@ -198,15 +201,161 @@ test('t387 (d) a false is only honest while its shim carries no context field', 
   }
 });
 
+/** ── (d2)'s harness: run the REAL shim and watch what reaches the socket ──────
+ *  Prior art, not a new dialect: t392b-kimi-snake-case.test.cjs and
+ *  hive-hook-node.test.cjs already extract a shim, evaluate its template, spawn it and
+ *  answer it over a unix socket on HIVE_SOCK. This reuses that shape.
+ *
+ *  WHY BEHAVIOURAL AND NOT A REGEX. (d) asks "does the shim NAME a context field", the
+ *  right question for a payload we write field by field. It is blind to a shim that
+ *  forwards whatever the CLI sent: `{ ...gemini }` names nothing. The obvious patch —
+ *  grep for the spread — was MEASURED and rejected: rewriting that same shim as
+ *  `Object.assign({}, gemini, {…})` leaves zero spread tokens and keeps forwarding, so a
+ *  syntax guard goes blind while the behaviour is unchanged. So ask the shim instead of
+ *  reading it; structuredClone, a JSON round-trip or whatever gets invented next all
+ *  answer this the same way.
+ */
+const CANARY = '__ctx_canary_9f3a';
+
+function shimCode(name) {
+  const raw = shimSource(name);
+  assert.doesNotMatch(raw, /\$\{/,
+    `${name} now interpolates — evaluating its template would capture this file's scope. `
+    + 'Extract it differently before trusting the run below.');
+  // Evaluated, never written raw: the source carries an ESCAPED newline and the socket
+  // protocol is line-delimited, so raw text would post a literal backslash-n, no line
+  // would ever complete, and every shim would read as a silent "closed".
+  return new Function('return `' + raw + '`;')();
+}
+
+function probeForwards(name, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't387-canary-'));
+    const file = path.join(dir, 'shim.cjs');
+    fs.writeFileSync(file, shimCode(name), 'utf8');
+    const sock = path.join(dir, 's.sock');
+    let received = '';
+    let settled = false;
+    let child = null;
+    const server = net.createServer((c) => {
+      c.setEncoding('utf8');
+      c.on('data', (d) => {
+        received += d;
+        // Close as soon as a full line lands: these shims wait for the server before
+        // exiting, so a server that never answers makes every probe pay its whole
+        // timeout. A guard whose normal path is a timeout is one people learn to
+        // distrust, and a slow suite is how a real red gets misread as a hang.
+        if (received.includes('\n')) { try { c.end(); } catch (_) { /* closing */ } }
+      });
+      c.on('error', () => { /* the shim exiting mid-write is not a result */ });
+    });
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { if (child) child.kill('SIGKILL'); } catch (_) { /* already gone */ }
+      try { server.close(); } catch (_) { /* already closed */ }
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* tmp */ }
+      if (err) reject(err); else resolve(received.includes(CANARY));
+    };
+    const timer = setTimeout(
+      () => finish(new Error(`${name} never answered the socket within ${timeoutMs}ms. That `
+        + 'is not a "closed payload" result — it is NO result, and it must never be read as '
+        + 'one.')),
+      timeoutMs
+    );
+    server.on('error', finish);
+    server.listen(sock, () => {
+      child = spawn(process.execPath, [file], {
+        env: { ...process.env, HIVE_SOCK: sock, AGENT_ID: 'canary-agent' },
+        stdio: ['pipe', 'ignore', 'ignore']
+      });
+      child.on('error', finish);
+      child.on('exit', () => setTimeout(() => finish(null), 150));
+      // One payload every dialect accepts: each of these shims posts unconditionally once
+      // AGENT_ID and HIVE_SOCK are set, so an event name it does not recognise still
+      // reaches the socket as 'Unknown' — which is all this measures.
+      child.stdin.end(JSON.stringify({
+        hook_event_name: 'Status',
+        hookEventName: 'stop',
+        session_id: 'canary-session',
+        sessionId: 'canary-session',
+        [CANARY]: 'if-this-arrives-the-CLI-decides-the-payload'
+      }) + '\n');
+    });
+  });
+}
+
+test('t387 (d2) a shim that FORWARDS the CLI payload refutes false — measured, not grepped', async () => {
+  const all = presets();
+  // THE CANARY'S NAME IS LOAD-BEARING and this asserts it instead of trusting it. If the
+  // canary were called context_window or transcript_path, a shim that emits a field of
+  // that name ITSELF would echo it back and read as "forwards" when it forwards nothing.
+  // Renaming the canary to context_window was mutated and survived green in this tree
+  // (no verdict flipped, because the only shims naming it also forward) — a latent trap
+  // rather than a live bug, and cheaper to close than to leave for whoever trips it.
+  for (const name of Object.values(SHIM_OF)) {
+    assert.doesNotMatch(shimSource(name), new RegExp(CANARY),
+      `${name} itself contains the canary name '${CANARY}', so a forwarded canary can no `
+      + 'longer be told from one the shim emits. Rename the canary to something no shim '
+      + 'says.');
+  }
+  const cache = new Map();
+  const forwards = async (constName) => {
+    if (!cache.has(constName)) cache.set(constName, await probeForwards(constName));
+    return cache.get(constName);
+  };
+  const measured = [];
+  for (const p of all) {
+    const constName = SHIM_OF[p.shim];
+    // A preset that NAMES no shim is out of this guard's reach BY DERIVATION, not by
+    // omission: there is no shim text to run. claude is the one that matters — it declares
+    // 'status' and names no shim, so its claim rests on the statusLine WE write, which (f)
+    // derives. Do not read a skip here as "measured and fine": (a) is what catches a wrong
+    // value on a shimless row (verified — flipping claude to false reddens (a), not this).
+    if (!constName) continue;
+    const fwd = await forwards(constName);
+    measured.push(p.id);
+    // The two directions are ASYMMETRIC on purpose. Forwarding refutes `false`; it does
+    // NOT prove 'unknown'. claude rides the same generic shim and forwards too, yet
+    // 'status' is exactly right for it, because the emitter of its context_window is a
+    // statusLine WE write — a claim (f) derives that owes nothing to what the CLI sent. A
+    // rule reading "forwards ⇒ unknown" would redden claude, which is why this one does
+    // not say what the value should BECOME.
+    if (fwd) {
+      assert.notEqual(p.reportsContext, 'false',
+        `'${p.id}' declares reportsContext: false, but ${constName} FORWARDS the CLI's own `
+        + `payload: a field this suite injected (${CANARY}) came straight back out on the `
+        + 'socket, and the harness reads context off any payload shape it is handed '
+        + '(hooks.ts). `false` asserts a CLOSED set of fields and this set is not closed. '
+        + 'What the honest value is depends on what we emit ourselves — derive it and let '
+        + '(d)/(e)/(f) check it. This guard only says what it refutes.');
+    } else {
+      assert.notEqual(p.reportsContext, "'unknown'",
+        `'${p.id}' declares 'unknown', but ${constName} did NOT forward the canary: it builds `
+        + 'its payload from an enumerated set of fields, so nothing the CLI writes can reach '
+        + "the harness through it. 'unknown' asserts an openness that is not there — with a "
+        + 'closed set the answer is knowable from our own source.');
+    }
+  }
+  // The measured SET, not a count: a loose `>= 5` keeps passing while a row silently stops
+  // resolving, the same failure (a) pins its distribution to avoid.
+  assert.deepEqual(measured.sort(), ['antigravity', 'codex', 'gemini', 'grok', 'kimi'],
+    'the set of presets measured behaviourally changed. If a preset gained or lost a shim '
+    + 'that is real news — update this list deliberately. If it resolved to nothing by '
+    + 'accident then this guard just stopped covering it, and a guard that measures nothing '
+    + 'passes quietly.');
+});
+
 test('t387 (e) unknown means WE do not author the payload — not "probably not"', () => {
   const all = presets();
-  for (const p of all.filter((x) => x.reportsContext === "'unknown'")) {
-    assert.equal(SHIM_OF[p.shim], 'HOOK_SHIM',
-      `'${p.id}' declares 'unknown', which is only honest for a provider on the GENERIC `
-      + 'shim: that shim forwards the CLI payload verbatim, so what arrives is the CLI\'s '
-      + 'decision and cannot be read off our source. A provider whose payload we write has '
-      + 'a knowable answer and must state it.');
-  }
+  // The 'unknown' direction used to be asserted HERE as `SHIM_OF[p.shim] === 'HOOK_SHIM'`:
+  // 'unknown' is only honest on the GENERIC forwarder. That was not merely narrow, it was
+  // WRONG — gemini's own shim forwards the CLI payload just as verbatim (MEASURED in (d2)),
+  // so the honest question is never "is this the generic shim" but "does the CLI's content
+  // reach the server". A map of shim names cannot answer that; asking the shim can. (d2)
+  // asks it and subsumes this direction, which is also why no new row was hand-added to a
+  // table here: a hand-declared row is the hole, not the fix.
   // The other side of the same coin, and the reason this test exists: pi and
   // opencode are NOT on the forwarder, so their `false` is ours to assert rather
   // than a guess about someone else's CLI.
