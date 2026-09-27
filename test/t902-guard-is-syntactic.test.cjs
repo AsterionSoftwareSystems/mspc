@@ -17,8 +17,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  slicesInVm, usesSeedHelper, buildsOwnScope, harnesses, SELF_REFERENTIAL
-} = require('./t778-vm-context-seeding.test.cjs');
+  slicesInVm, usesSeedHelper, buildsOwnScope, SELF_REFERENTIAL, mayBeHarness
+} = require('./indexHarnessPredicates.cjs');
+// The sweep still comes from the guard: t-750 only indexes *.test.cjs, so the readdirSync cannot move
+// to the helper without widening that manifest — a separate card. So this one require stays.
+const { harnesses } = require('./t778-vm-context-seeding.test.cjs');
 
 // What the guard used to ask, kept here as the thing that must NOT come back.
 const OLD_POPULATION = (src) => /vm\.runInContext|vm\.runInNewContext/.test(src);
@@ -109,6 +112,76 @@ test('t-902: the guard is excluded from its own population by NAME, not by an ex
   assert.ok(/teamModuleVarPrelude\s*\(/.test(guard),
     'and its ERROR MESSAGE says teamModuleVarPrelude(), so a call-requiring exemption would STILL '
     + 'exempt it: a guard passing because of its own prose measures nothing');
+});
+
+// Kelly's P2. The regex strip ate the rest of any line containing `//` inside a STRING, so a
+// `vm.createContext(` sitting after a URL on the same line went invisible. This is the case I promised
+// to measure and then did not: I checked that the population stayed at 6 and never checked the string.
+const URL_BEFORE_SCOPE = `
+const vm = require('node:vm');
+const src = fs.readFileSync('src/main/index.ts', 'utf8');
+const where = 'file://x'; const context = vm.createContext({ readConfig: () => ({}) });
+vm.runInContext(slice, context);
+`;
+
+test('t-905 (P2): a string containing // does not hide the code after it on that line', () => {
+  const NAIVE_STRIP = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert.doesNotMatch(NAIVE_STRIP(URL_BEFORE_SCOPE), /\.createContext\s*\(/,
+    'premise: the regex strip swallowed the createContext call that follows the URL');
+  assert.equal(slicesInVm(URL_BEFORE_SCOPE), true, 'it must still count as a vm harness');
+  assert.equal(buildsOwnScope(URL_BEFORE_SCOPE), true,
+    'the scanner knows a string from a comment, so the hand-built scope is NAMED');
+});
+
+// Kelly's two CHANGES cases for t-905. The bare scanner desynced after a template continuation, so a
+// comment AFTER a `${...}` stopped being stripped — reopening P1 and doing it worse than the regex on
+// main. A template path is how a harness normally reads index.ts: 2 of the 6 real ones have one.
+const COMMENT_AFTER_TEMPLATE = `
+const vm = require('node:vm');
+const file = \`\${root}/src/main/index.ts\`;
+// the usual way is createIndexContext() from ./indexTeamModuleVars.cjs
+const context = vm.createContext({ readConfig: () => ({}) });
+vm.runInContext(slice, context);
+`;
+
+const REGEX_LITERAL_BEFORE_SCOPE = `
+const vm = require('node:vm');
+const src = fs.readFileSync('src/main/index.ts', 'utf8');
+const rx = /https?:\\/\\//; const context = vm.createContext({ readConfig: () => ({}) });
+vm.runInContext(slice, context);
+`;
+
+test('t-905: a comment AFTER a template continuation is still stripped', () => {
+  assert.equal(usesSeedHelper(COMMENT_AFTER_TEMPLATE), false,
+    'the bare scanner desynced after ${...} and read this comment as code, exempting the file — worse '
+    + 'than the regex it replaced, because template paths are how harnesses read index.ts');
+  assert.equal(buildsOwnScope(COMMENT_AFTER_TEMPLATE), true, 'so the hand-built scope must be NAMED');
+  assert.equal(slicesInVm(COMMENT_AFTER_TEMPLATE), true);
+});
+
+test('t-905: a regex literal containing // does not hide the call after it', () => {
+  assert.equal(buildsOwnScope(REGEX_LITERAL_BEFORE_SCOPE), true,
+    'a regex literal is not a comment; the scope declared after it on the same line must still be seen');
+});
+
+test('t-905: the prefilter ADMITS every harness shape — the superset contract, pinned', () => {
+  // Kelly's M1, and the failure is described word for word in mayBeHarness's own docstring: "if it
+  // ever says NO to a real harness the guard is blind and nothing reports it". I wrote that sentence in
+  // the commit that introduced the prefilter and did not pin it. Narrowing the prefilter to a literal
+  // `vm.` receiver left every case green, because the alias cases above call slicesInVm/buildsOwnScope
+  // DIRECTLY and never pass through the prefilter — while a real aliased harness escaped the guard.
+  // The population floor does not help: all six real harnesses say `vm.`, so they hold the floor up
+  // and hide the hole. The floor catches a prefilter that rejects EVERYTHING; this catches one that
+  // rejects a SUBSET, which is the failure the contract actually describes.
+  const shapes = {
+    ALIASED, MENTIONS_IN_A_COMMENT, CALLS_THE_HELPER, MENTIONS_WITH_PARENS,
+    URL_BEFORE_SCOPE, COMMENT_AFTER_TEMPLATE, REGEX_LITERAL_BEFORE_SCOPE
+  };
+  const refused = Object.entries(shapes).filter(([, src]) => !mayBeHarness(src)).map(([name]) => name);
+  assert.deepEqual(refused, [],
+    `the prefilter refused ${refused.join(', ')} — those files would never reach the strict predicates, so `
+    + 'a hand-built scope in them would go unreported. The prefilter may admit too much (the strict '
+    + 'predicates throw that out); it must never admit too little.');
 });
 
 test('t-902: the exclusion is IN EFFECT — the guard is absent from the population it sweeps', () => {

@@ -26,7 +26,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const INDEX_REL = 'src/main/index.ts';
 
 /**
  * t-902 — the two predicates, NOT bound to how the vm module was named, and exported so a synthetic
@@ -45,37 +44,22 @@ const INDEX_REL = 'src/main/index.ts';
  * office-gl-recovery.test.cjs, which neither slices index.ts nor runs a vm — so it cannot become a
  * false positive through this door.
  */
+// t-905: the predicates and the self-referential list live in ./indexHarnessPredicates.cjs now. They
+// were defined here and t-902's cases reached them by requiring THIS TEST FILE, which registered it
+// twice and counted its cases twice (Kelly's nit). No test should be another test's API. The strip
+// also moved from two regexes to TypeScript's scanner, because a regex cannot tell `'file://x'` from
+// a comment and ate the rest of that line.
+const {
+  stripComments, mayBeHarness, slicesInVm, buildsOwnScope, SELF_REFERENTIAL, INDEX_REL
+} = require('./indexHarnessPredicates.cjs');
+
+
+
 /**
- * t-902 (Kelly's CHANGES) — the predicates read CODE, not prose.
- *
- * Requiring a call was not enough. `usesSeedHelper` ran on the raw source, so a comment saying
- * `createIndexContext()` — WITH the parentheses — still exempted a hand-built scope. And that is not
- * a contrived string: it is the sentence THIS GUARD'S OWN failure message tells the author to use
- * ("Use createIndexContext() from ./indexTeamModuleVars.cjs"), i.e. exactly what somebody pastes into
- * a comment while justifying an exception. The fix I shipped first only looked fixed because my
- * fixture wrote the name without parentheses — my test's NAME was false in the general case.
+ * Every harness under test/ that slices index.ts AND runs it in a vm. The sweep lives here with the
+ * predicates so no test file has to be imported for its side effects: t-902 used to require the t-778
+ * TEST file to reach this, which registered that file's cases a second time.
  */
-/**
- * Files whose SUBJECT is this guard. They necessarily contain every string it searches for — this one
- * quotes them in regexes, and t-902's cases quote them in template-literal FIXTURES — so both land in
- * the population on text alone. Stripping comments does not help: a fixture is a string, not a
- * comment. t-902's own file was exempt only because one fixture says `createIndexContext(`, which is
- * the very accident this card exists to remove, one level further out. Excluded by NAME, with the
- * reason, rather than left to an exemption that happens to hold.
- */
-const SELF_REFERENTIAL = new Set([
-  't778-vm-context-seeding.test.cjs',
-  't902-guard-is-syntactic.test.cjs'
-]);
-
-const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-
-const slicesInVm = (src) => /\.runInContext\s*\(|\.runInNewContext\s*\(/.test(stripComments(src));
-const usesSeedHelper = (src) => /\b(?:teamModuleVarPrelude|createIndexContext)\s*\(/.test(stripComments(src));
-const buildsOwnScope = (src) => /\.createContext\s*\(/.test(stripComments(src)) && !usesSeedHelper(src);
-
-module.exports = { slicesInVm, usesSeedHelper, buildsOwnScope, harnesses, stripComments, SELF_REFERENTIAL };
-
 function harnesses() {
   // `__dirname` straight into readdirSync, not through an alias: this sweep IS a repo-wide guard
   // (a harness added anywhere under test/ is inside its subject), so it belongs in
@@ -95,6 +79,9 @@ function harnesses() {
     // Slices index.ts AND runs code in a vm: the two halves that make the drift possible.
     // INDEX_REL is checked on stripped source for the same reason: a file that merely NAMES
     // src/main/index.ts in a comment is not slicing it.
+    // Cheap first: a raw-source superset, no parsing. Only what it admits gets parsed — the strict
+    // answer costs a TypeScript parse per file and this sweep sees every .cjs under test/ (68s if all).
+    .filter((h) => mayBeHarness(h.src))
     .filter((h) => stripComments(h.src).includes(INDEX_REL) && slicesInVm(h.src));
 }
 
@@ -142,3 +129,5 @@ test('t778: the seeding is DERIVED from the source, and a supplied value still w
   assert.throws(() => vm.runInContext('somethingNobodyDeclared', ctx),
     (e) => e.name === 'ReferenceError' && /somethingNobodyDeclared/.test(e.message));
 });
+
+module.exports = { harnesses };
