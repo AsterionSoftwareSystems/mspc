@@ -304,3 +304,9 @@ export interface SettleStamp { generation: number; port: number; op: number }
 export function settlementIsCurrent(started: SettleStamp, now: SettleStamp): boolean {
   return started.generation === now.generation && started.port === now.port && started.op === now.op;
 }
+
+/** The same question for a plain re-measure: same layer and port. (`op` does not matter here — a
+ *  newer elevated action publishes its own result, and a refresh of the same layer is still true.) */
+export function layerIsCurrent(started: SettleStamp, now: SettleStamp): boolean {
+  return started.generation === now.generation && started.port === now.port;
+}

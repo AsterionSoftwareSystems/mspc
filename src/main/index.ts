@@ -46,6 +46,7 @@ import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, listLanInterfaces as list
   type Announce as TeamAnnounce } from './teamlink/discovery';
 import { checkFirewall as checkTeamFirewall, repairFirewall as repairTeamFirewall, ruleProgramFor as teamFirewallProgram,
   setNetworkPrivate as setTeamNetworkPrivate, settlementIsCurrent as teamFirewallSettlementIsCurrent,
+  layerIsCurrent as teamFirewallLayerIsCurrent,
   type FirewallEvaluation, type RunProcess as FirewallRunProcess } from './teamlink/firewall';
 import type { TeamFirewallView } from '../shared/teamsIpc';
 import {
@@ -5132,8 +5133,10 @@ function runFirewallProcess(timeoutMs?: number): FirewallRunProcess {
 }
 
 /** t-915: measure the rule for `port` and publish it. Windows only; `isCurrent` drops a result that
- *  lands after the layer it was measured for has been torn down or restarted. */
-async function refreshTeamFirewall(port: number, isCurrent: () => boolean = () => true): Promise<void> {
+ *  lands after the layer it was measured for has been torn down or restarted. REQUIRED, with no
+ *  default: a default of "always current" is exactly how a late refresh overwrote a newer layer
+ *  (Ryan, M5 residual on 91adefc35). */
+async function refreshTeamFirewall(port: number, isCurrent: () => boolean): Promise<void> {
   if (process.platform !== 'win32') return;
   const evaluation = await checkTeamFirewall(runFirewallProcess(30_000), port, teamFirewallTarget());
   if (!isCurrent()) return;
@@ -5162,7 +5165,12 @@ async function runTeamFirewallAction(
   try {
     const { outcome, after } = await action(started.port);
     if (teamFirewallSettlementIsCurrent(started, teamFirewallStamp())) settleTeamFirewall(started.port, outcome, after, prev);
-    else if (teamLink) void refreshTeamFirewall(currentTeamPort);
+    else if (teamLink) {
+      // The re-measure of the CURRENT layer is itself asynchronous: stamp it now, so that if Teams
+      // restarts or changes port again before it lands, it is dropped like the action was.
+      const refreshing = teamFirewallStamp();
+      void refreshTeamFirewall(refreshing.port, () => teamFirewallLayerIsCurrent(refreshing, teamFirewallStamp()));
+    }
     return { outcome };
   } finally { teamFirewallElevating = false; }
 }

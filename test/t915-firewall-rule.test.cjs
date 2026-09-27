@@ -319,6 +319,21 @@ test('Ryan M5: a result is published only onto the layer, port and operation tha
   const runner = src.slice(src.indexOf('async function runTeamFirewallAction('), src.indexOf('} finally { teamFirewallElevating = false; }'));
   assert.ok(runner.includes('if (teamFirewallSettlementIsCurrent(started, teamFirewallStamp())) settleTeamFirewall('));
   assert.ok(runner.includes('if (teamFirewallElevating'), 'one elevation at a time, across restarts');
+  // Ryan's residual on 91adefc35: the stale branch re-measures the current layer — and that refresh
+  // is async too. gen1/53318 action -> gen2/53400 -> action ends, refresh(53400) starts -> gen3/53500
+  // -> the 53400 refresh must be dropped, not published over gen3.
+  const refreshAt = { generation: 2, port: 53400, op: 7 };
+  assert.equal(fw.layerIsCurrent(refreshAt, { generation: 3, port: 53500, op: 7 }), false, 'second transition');
+  assert.equal(fw.layerIsCurrent(refreshAt, { generation: 3, port: 53400, op: 7 }), false, 'restart on the same port');
+  assert.equal(fw.layerIsCurrent(refreshAt, { generation: 2, port: 53401, op: 7 }), false);
+  assert.equal(fw.layerIsCurrent(refreshAt, { generation: 2, port: 53400, op: 8 }), true, 'a newer action does not void a same-layer refresh');
+  assert.ok(runner.includes('void refreshTeamFirewall(refreshing.port, () => teamFirewallLayerIsCurrent(refreshing, teamFirewallStamp()));'),
+    'the stale branch\'s refresh is stamped');
+  assert.match(src, /async function refreshTeamFirewall\(port: number, isCurrent: \(\) => boolean\): Promise<void>/,
+    'no default isCurrent: every caller must say which layer it measures for');
+  for (const call of src.match(/refreshTeamFirewall\([^)]*\)/g).filter((c) => !c.includes('port: number'))) {
+    assert.ok(call.includes(','), `every call passes a comparator: ${call}`);
+  }
 });
 
 test('portable build and unquotable paths get a port-only rule instead of a program path that will not match', () => {
