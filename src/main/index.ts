@@ -5234,6 +5234,15 @@ function teamsSnapshot(): TeamsSnapshot {
       port: currentTeamPort,
       interfaces: listTeamLanInterfaces()
     }
+    // t-890: the two switches that block a PAIRED peer from exchanging anything. Measured live:
+    // with `peerComm` false the routing extension is never registered at all (see the
+    // `registerTeamRoutingExtension` call), so core falls through its ordinary unknown-recipient
+    // path and the operator is told the agent does not exist — not that a local switch is off.
+    // The sidebar's dot meanwhile stayed green, because it only ever measured announce freshness.
+    , gates: {
+      peerComm: readConfig().teams?.peerComm === true,
+      emergencyStop: readConfig().teams?.emergencyStop === true
+    }
   };
 }
 

@@ -467,7 +467,14 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // t-881 (merge of t-889 with main): t-889 was written against 2760 and main had already
   // reached 2764 via t-887, so t-889's two transitions were renumbered (+8 then +12, the same
   // deltas) to keep this chain continuous. Both provenances above are intact, word for word.
-  assert.equal(EN_KEYS.length, 2784, 'the key count is pinned so a silent gain or loss is visible');
+  // 2784 -> 2789 (t-890): `teams.link{Talking,EmergencyStop,CommOff,NoConsent,Silent}`. The peer
+  // dot was announce freshness alone, so a peer we could HEAR but not talk to looked identical to
+  // a working one — measured live: perfect 30s announces, green dot, and `peerComm=false` blocking
+  // every exchange. One sentence per blocking reason, because the two that produce the SAME
+  // unknown-recipient symptom (local peerComm vs this peer's orchestration consent) need
+  // DIFFERENT fixes. None of the five interpolate. (Written against 2780 and renumbered onto
+  // main's 2784 by the same continuous-chain rule the note above states.)
+  assert.equal(EN_KEYS.length, 2789, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

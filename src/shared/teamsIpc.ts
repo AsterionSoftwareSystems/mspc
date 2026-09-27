@@ -98,6 +98,18 @@ export interface TeamPeerView {
   status?: TeamStatusView;
 }
 
+/**
+ * t-890: the machine-wide switches that decide whether a PAIRED peer can exchange anything at all.
+ * They are already in the renderer's config store, but `TeamsSidebarSection` takes no props and
+ * has four call sites, so they ride the snapshot the sidebar already reads rather than being
+ * threaded through all four. Only the two that BLOCK are published — this is a diagnosis surface,
+ * not a mirror of the settings page.
+ */
+export interface TeamLinkGatesView {
+  peerComm: boolean;
+  emergencyStop: boolean;
+}
+
 export interface TeamsSnapshot {
   enabled: boolean;
   /** t-772: set when turning Teams OFF did not fully succeed — a socket that refused to close
@@ -116,6 +128,8 @@ export interface TeamsSnapshot {
    *  can say why instead of rendering nothing. `on` is the live socket, not the config flag: a
    *  layer that failed to start must not claim to be listening. */
   discovery?: TeamDiscoveryView;
+  /** t-890: absent on an older main, exactly like `discovery`. */
+  gates?: TeamLinkGatesView;
 }
 
 /** t-889 — diagnosis, never identity: NIC names and the local port are what a person needs to see
