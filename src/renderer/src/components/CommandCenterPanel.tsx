@@ -1039,15 +1039,24 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
             eligible engines report no context meter and every one of them is in
             this list. They stay — Nicolas' ruling — and the onboarding
             picker discloses the missing meter per engine. The same note HERE is
-            deferred: it changes what the roster renders, and that is pinned by the
-            FOUR t-559 stage suites (s1-s4) and by t805-panel-stub-coverage, which
-            requires the panel stub to export whatever this file imports. Among those
-            pins are the three OFFICE render hashes t559-s3 holds against 6cb0a54 as
-            its evidence that stage 3 was a pure refactor, plus stage 4's Pro card
-            renders. Re-recording pins that carry other cards' claims is a human's
-            call, so the notice waits. (The affected SUITES were identified by name;
-            no assertion count is quoted here, because the run that had the notice in
-            place was read through a `tail` and its first failures were cut off.)
+            deferred to t-880, where it is the SUBJECT and gets reviewed as such:
+            it touches four other cards' suites, which is not something to smuggle
+            through here.
+
+            WHAT IT COSTS, MEASURED — an earlier version of this comment guessed, and
+            guessed WRONG. The badge needs `contextMeterNote` taught to five stub
+            tables (test/commandCenterPanelStubs.cjs plus the four private ones in
+            t559-s1/s2/s3/s4), and the registered pair below extended so t532 and
+            t517a reconstruct again: about six one-line edits. **Zero render hashes
+            move.** The badge renders nothing when the engine HAS a meter, and the
+            pinned fixtures' engine has one. What the wrong guess rested on: the first
+            probe showed 14 reds that looked like broken pins and were not — they were
+            `contextMeterNote is not a function`, the renders dying before any hash was
+            computed. A fixture with a METERLESS engine would move a render, but that
+            is a NEW pin for a new state rather than a re-record of t-559's, and it is
+            probably what t-880 should add, since without it the badge lands
+            unexercised by any render.
+
             A COMMENT here, by contrast, costs exactly two file-hash registrations —
             which is why this block is registered in t387-source-edits.cjs. */}
         {AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => (

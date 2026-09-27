@@ -436,8 +436,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // both god pickers now disclose instead of filtering. FOUR keys, not two, because 'unmeasured'
   // (codex: nobody has run it) is a different sentence from 'none' — collapsing them would state
   // a measurement no one took. TWO of the six have no consumer yet: the Command Center notice is
-  // t-880, because it changes what the roster renders and other cards pin those renders. So the
-  // onboarding picker discloses TODAY and the Command Center's keys are staged — said precisely
+  // t-880, because adding it touches four other cards' suites (t559-s1..s4) and the shared panel
+  // stub — NOT, as an earlier draft of this line said, because it moves render hashes; measured, it
+  // moves none. So the onboarding picker discloses TODAY and the Command Center's keys are staged —
+  // said precisely
   // because an earlier draft of this comment claimed both pickers disclose, which is the exact
   // kind of sentence t-387 exists to delete. +6, summed onto whatever main carries; every
   // provenance above kept intact.

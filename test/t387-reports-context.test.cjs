@@ -262,22 +262,32 @@ test('t387 (h) the onboarding god picker DISCLOSES, and no picker filters on the
 test('t387 (k) the Command Center notice is DEFERRED, and the reason is in the file', () => {
   // A pinned decision, not a missing feature. The same notice beside the Command
   // Center's engine Select would be right — that Select persists godProvider, so it
-  // is a real god picker — but it adds a visible element to god's engine row, and
-  // that row is pinned by the FOUR t-559 stage suites and by t805-panel-stub-coverage.
-  // Among those pins are the three OFFICE render hashes t559-s3 holds against 6cb0a54
-  // as its evidence that t-559 stage 3 was a pure refactor, plus stage 4's Pro card
-  // renders. (t559-s3's own header still says "six renders" — stale since stage 4 moved
-  // Pro's to another suite. The suites here were identified by name, and no assertion
-  // count is quoted: the run that had the notice in place was read through a `tail`,
-  // which cut its first failures off.) Re-recording pins that carry other cards' claims
-  // is not a cost to pay silently on the way past, so it waits for a human. If you are
-  // here because this test is red: you added the notice. Good — then deal with those
-  // pins in the same change, or get the call first.
+  // is a real god picker — but adding it touches FOUR other cards' suites (t559-s1..s4)
+  // plus the shared panel stub, so it is t-880's subject and gets reviewed as such
+  // instead of riding along here.
+  //
+  // MEASURED, because an earlier version of this comment guessed and guessed wrong. It
+  // said the notice forces re-recording pins that carry other cards' claims — the three
+  // OFFICE render hashes t559-s3 holds against 6cb0a54. It does not. With the badge
+  // applied and `contextMeterNote` taught to the five stub tables, all four t-559 suites
+  // are GREEN and no render hash moves: the badge renders nothing when the engine HAS a
+  // meter, and the pinned fixtures' engine has one. The wrong guess came from reading a
+  // probe's 14 reds as broken pins when the error was `contextMeterNote is not a
+  // function` — the renders died before any hash existed. Read the `error:`, not the
+  // `not ok`.
+  //
+  // A fixture with a METERLESS engine would move a render, but that is a NEW pin for a
+  // new state, not a re-record — and probably what t-880 should add, since otherwise the
+  // badge lands unexercised by any render.
+  //
+  // If you are here because this test is red: you added the notice. Good — then do the
+  // five stub tables and the registered pair in the same change, and delete this test.
   const src = read(CCP_SRC);
   assert.doesNotMatch(src, /contextMeterNote\(/,
-    `${CCP_SRC} now calls contextMeterNote. See this test's comment: the notice was held `
-    + "for a human because it breaks t559-s3's byte-identical render pins. Deal with those "
-    + 'in the same change, then delete this test.');
+    `${CCP_SRC} now calls contextMeterNote. See this test's comment: the notice belongs to `
+    + 't-880 because it touches four other cards\' suites, NOT because it moves render hashes '
+    + '(measured: it moves none). Do the five stub tables and the registered pair in the same '
+    + 'change, then delete this test.');
   assert.match(src, /the onboarding\n            picker discloses the missing meter per engine\. The same note HERE is\n            deferred/,
     `${CCP_SRC} must keep saying that the notice is deferred and why. A deferral nobody `
     + 'wrote down is indistinguishable from an oversight, which is exactly how the silence '
