@@ -17,19 +17,47 @@
 
 const ts = require('typescript');
 
-/** Comments blanked, everything else byte-for-byte; newlines kept so line numbers still mean something. */
+const INDEX_REL = 'src/main/index.ts';
+
+/**
+ * The source with comments removed. Offsets are NOT preserved — this returns transpiler output, and the
+ * predicates only ask "does this text contain such a call", never "where".
+ *
+ * t-905 (Kelly's CHANGES, a REGRESSION I introduced): the first version drove `ts.createScanner`
+ * WITHOUT the parser. A bare scanner cannot rescan template continuations (`reScanTemplateToken`) or
+ * regex literals (`reScanSlashToken`), so after the first `${...}` in a file it desyncs and stops
+ * recognising comments at all — reopening the t-902 P1 hole and doing it WORSE than the regex strip it
+ * replaced. Not a corner case: a template path (`${root}/src/main/index.ts`) is the normal way a harness
+ * reads index.ts, and 2 of the 6 real harnesses contain one.
+ *
+ * So the parser finds the comments. I first wrote this as createSourceFile + blanking comment ranges,
+ * which was correct and preserved offsets — and was far too slow to ship: `getChildren()` builds token
+ * arrays on every node, and this runs over EVERY .cjs under test/ on each sweep. It blew a 120s budget.
+ * `transpileModule` is one pass per file; the sweep costs a few hundred ms, measured below in the test.
+ * Correctness first, but a guard nobody can afford to run is a guard that gets deleted.
+ */
+const stripCache = new Map();
 function stripComments(src) {
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, /* skipTrivia */ false,
-    ts.LanguageVariant.Standard, src);
-  let out = '';
-  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
-    const text = scanner.getTokenText();
-    out += (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia)
-      ? text.replace(/[^\n]/g, ' ')
-      : text;
-  }
+  const hit = stripCache.get(src);
+  if (hit !== undefined) return hit;
+  const out = ts.transpileModule(src, {
+    fileName: 'harness.js',
+    compilerOptions: { removeComments: true, target: ts.ScriptTarget.Latest, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  stripCache.set(src, out);
   return out;
 }
+
+/**
+ * COST, because correctness alone was not shippable. A TypeScript parse is ~1000x a regex, and this sweep
+ * sees every .cjs under test/ (hundreds): parsing them all took 68 SECONDS, measured. The fix was not a
+ * faster parser but asking fewer files. This is a cheap raw-source SUPERSET — no parse — and only what it
+ * admits gets parsed. It deliberately lets through files that merely mention these in a comment; the
+ * strict predicates then throw those out. Being a superset is the whole contract: if this ever says no to
+ * a real harness, the guard goes blind and nothing reports it.
+ */
+const mayBeHarness = (src) => src.includes(INDEX_REL)
+  && /\.runInContext\s*\(|\.runInNewContext\s*\(/.test(src);
 
 /**
  * Files whose SUBJECT is this guard. They necessarily contain every string it searches for — the guard
@@ -53,4 +81,6 @@ const buildsOwnScope = (src) => /\.createContext\s*\(/.test(stripComments(src)) 
 // *.test.cjs, so a plain .cjs helper can never BE a listed repo-wide guard, however honestly it
 // scans. Widening t-750's file set is its own card, not a thing to smuggle into this one. Measured
 // with the detector's own basesFor(): it attributes tree-scan to whichever file holds the readdirSync.
-module.exports = { stripComments, slicesInVm, usesSeedHelper, buildsOwnScope, SELF_REFERENTIAL };
+module.exports = {
+  stripComments, mayBeHarness, slicesInVm, usesSeedHelper, buildsOwnScope, SELF_REFERENTIAL, INDEX_REL
+};

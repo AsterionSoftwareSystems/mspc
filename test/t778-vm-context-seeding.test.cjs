@@ -26,7 +26,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const INDEX_REL = 'src/main/index.ts';
 
 /**
  * t-902 — the two predicates, NOT bound to how the vm module was named, and exported so a synthetic
@@ -51,7 +50,7 @@ const INDEX_REL = 'src/main/index.ts';
 // also moved from two regexes to TypeScript's scanner, because a regex cannot tell `'file://x'` from
 // a comment and ate the rest of that line.
 const {
-  stripComments, slicesInVm, buildsOwnScope, SELF_REFERENTIAL
+  stripComments, mayBeHarness, slicesInVm, buildsOwnScope, SELF_REFERENTIAL, INDEX_REL
 } = require('./indexHarnessPredicates.cjs');
 
 
@@ -80,6 +79,9 @@ function harnesses() {
     // Slices index.ts AND runs code in a vm: the two halves that make the drift possible.
     // INDEX_REL is checked on stripped source for the same reason: a file that merely NAMES
     // src/main/index.ts in a comment is not slicing it.
+    // Cheap first: a raw-source superset, no parsing. Only what it admits gets parsed — the strict
+    // answer costs a TypeScript parse per file and this sweep sees every .cjs under test/ (68s if all).
+    .filter((h) => mayBeHarness(h.src))
     .filter((h) => stripComments(h.src).includes(INDEX_REL) && slicesInVm(h.src));
 }
 
