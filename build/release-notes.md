@@ -1,5 +1,5 @@
-- **The standup and /compact no longer sit unsent.**
-- **Second-account skills now appear in the list.**
-- **Usage shows an agent's own numbers.**
-- **Teams stops inventing a cause when git never ran.**
-- **The router reads less from disk per pass.**
+- **Disabling Teams no longer blanks the whole app.**
+- **You can now pair with another machine by typing its IP.**
+- **One X per agent window, with a close/delete submenu.**
+- **Agent windows and the console use the screen better.**
+- **Stop on a worker reports failures and lets you retry.**
