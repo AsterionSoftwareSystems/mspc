@@ -92,3 +92,51 @@ test('t-889 (A9) each failure gets its OWN sentence, and every one of them exist
   }
   assert.match(pairAddressErrorKey('other'), /Failed$/, 'the unrecognised one carries the raw error');
 });
+
+/**
+ * t-899 (Jim's third finding on t-889, and he was right that it is a hole and not a nit): the
+ * BRACKETED IPv6 forms. t-889's header claimed to "leave IPv6 alone" but only the bare form was
+ * handled — `[fe80::1]:53318`, which is the standard notation and the shape a person copies out of
+ * a terminal, fell into the several-colons branch, went to the resolver whole, and came back as an
+ * unreachable. A parse error wearing a network error's clothes is the worst kind: it sends the
+ * operator to check their cabling.
+ */
+test('t-899 A10: [host]:port peels the brackets and takes the port', () => {
+  assert.deepEqual(parsePairAddress('[fe80::1]:53319', '', 53318), { ok: true, host: 'fe80::1', port: 53319 });
+});
+
+test('t-899 A11: [host] alone peels and falls back to the announced port', () => {
+  assert.deepEqual(parsePairAddress('[::1]', '', 53318), { ok: true, host: '::1', port: 53318 });
+});
+
+test('t-899 A12: the zone index survives — a link-local address is unusable without it', () => {
+  assert.deepEqual(parsePairAddress('[fe80::1%eth0]:5', '', 53318),
+    { ok: true, host: 'fe80::1%eth0', port: 5 });
+});
+
+test('t-899 A13: the port BOX still applies to a bracketed host that carries none', () => {
+  assert.deepEqual(parsePairAddress('[::1]', '9999', 53318), { ok: true, host: '::1', port: 9999 });
+});
+
+test('t-899 A14: empty brackets are a missing host, said so rather than resolved', () => {
+  assert.deepEqual(parsePairAddress('[]:53318', '', 53318), { ok: false, reason: 'host-empty' });
+});
+
+test('t-899 A15: a stray tail after ] is a typo, not a port', () => {
+  assert.deepEqual(parsePairAddress('[fe80::1]x', '', 53318), { ok: false, reason: 'port-invalid' });
+});
+
+test('t-899 A16: the bare IPv6 form is still left alone — brackets are optional, not required', () => {
+  assert.deepEqual(parsePairAddress('fe80::1', '', 53318), { ok: true, host: 'fe80::1', port: 53318 });
+});
+
+/**
+ * DECLARED LIMIT, measured rather than hidden: an UNCLOSED bracket (`[fe80::1`) is passed through
+ * as a host and fails at the socket as any typo'd hostname does. Naming it properly would need a
+ * new refusal reason and its own sentence in four locales, which is a copy decision rather than a
+ * parse one — raised for t-904's sibling instead of smuggled in here. This case exists so the
+ * behaviour is a decision on the record and not an accident someone rediscovers.
+ */
+test('t-899 A17: an UNCLOSED bracket is left to fail at the socket — declared, not fixed', () => {
+  assert.deepEqual(parsePairAddress('[fe80::1', '', 53318), { ok: true, host: '[fe80::1', port: 53318 });
+});
