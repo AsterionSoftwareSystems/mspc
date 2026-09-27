@@ -127,7 +127,14 @@ function selfReadHits(src, name) {
     .filter(({ line }) => READS.test(line) && ref.test(line));
 }
 
+/** Memoised: four tests below ask for this, and each call used to re-read all of test/ — 518 files and
+ *  4.8 MB, measured at ~200 ms for the first scan. Four scans is avoidable work in every suite run, and
+ *  the deploy is currently held for a perf audit, so adding needless I/O now would be poor timing.
+ *  Safe to cache: nothing in this process writes to test/, so the directory is static for the run. If a
+ *  future test ever needs to see a file created mid-run, it must not use this. */
+let _cache = null;
 function selfReaders() {
+  if (_cache) return _cache;
   const out = new Map();
   for (const name of fs.readdirSync(TEST_DIR).filter((f) => f.endsWith('.cjs')).sort()) {
     // No exemption for this file. The first version skipped itself "because it names them all on
@@ -140,6 +147,7 @@ function selfReaders() {
     const hits = selfReadHits(src, name);
     if (hits.length) out.set(name, { src, hits });
   }
+  _cache = out;
   return out;
 }
 
