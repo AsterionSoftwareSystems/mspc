@@ -34,16 +34,49 @@
  */
 
 /** What identifies an announce for logging purposes. */
+import { OFFLINE_AFTER_MS } from './discovery';
+
 export interface AnnounceIdentity {
   team_id: string;
   fingerprint: string;
   addr: string;
 }
 
-/** The last row we actually wrote for this peer. */
+/**
+ * What we remember about a peer between announces. TWO clocks, and they are not interchangeable —
+ * collapsing them is the bug this module was first written with:
+ *
+ *   `writtenAt` answers "have I already said this?"  -> it drives SUPPRESSION.
+ *   `seenAt`    answers "were they actually gone?"   -> it drives the RETURN and the SUMMARY.
+ *
+ * With one clock, a peer announcing every 30s without interruption looked like it "returned" every
+ * 90s: the written row kept aging while the heartbeats were correctly suppressed, so the gap from
+ * the last WRITTEN row crossed the offline threshold even though the peer never went quiet. The
+ * summary row was unreachable for the same reason — every gap long enough to deserve a summary had
+ * already been misread as a return.
+ */
 export interface LoggedAnnounce extends AnnounceIdentity {
-  at: number;
+  /** When we last WROTE a row for this peer. */
+  writtenAt: number;
+  /** When we last SAW an announce from it, whether or not a row was written. */
+  seenAt: number;
+  /** Beats suppressed since the last row. Rides ON the summary row, so a reader can tell "quiet
+   *  because nobody is there" from "quiet because we stopped repeating ourselves" — the one thing
+   *  the old one-row-per-beat log said implicitly and this must keep saying explicitly. */
+  heartbeats: number;
 }
+
+/**
+ * The policy in force, per god's decision on t-898: news plus one summary row per peer per hour.
+ * It lives here rather than at the call site so the rule and the numbers that justify it are read
+ * together — the summary interval is what keeps "I saw them at 14:35" derivable to the hour, which
+ * is the property that made plain change-only logging too lossy to accept.
+ */
+export const TEAM_ANNOUNCE_LOG_POLICY: AnnouncePolicy = {
+  kind: 'changes-with-summary',
+  offlineAfterMs: OFFLINE_AFTER_MS,
+  summaryMs: 3_600_000
+};
 
 export type AnnouncePolicy =
   /** (A) The card's letter: collapse repeats inside one window, log the rest. */
@@ -63,9 +96,8 @@ export interface LogDecision {
 }
 
 /**
- * The whole decision, pure. `previous` is the last row WRITTEN for this team_id (not the last
- * announce seen) — that distinction is the module's one subtlety: comparing against the last row
- * written is what makes a suppressed heartbeat stay suppressed instead of re-arming the next one.
+ * The whole decision, pure. `previous` carries both clocks (see {@link LoggedAnnounce}); the caller
+ * updates `seenAt` on EVERY accepted announce and `writtenAt` only when this function says to log.
  */
 export function shouldLogAnnounce(
   announce: AnnounceIdentity,
@@ -81,17 +113,22 @@ export function shouldLogAnnounce(
 
   if (policy.kind === 'dedup') {
     if (previous.addr !== announce.addr) return { log: true, reason: 'address-changed' };
-    return now - previous.at >= policy.windowMs
+    // Dedup is about how often we WRITE, so it reads the written clock.
+    return now - previous.writtenAt >= policy.windowMs
       ? { log: true, reason: 'window' }
       : { log: false };
   }
 
-  // Both change-based policies: a peer that went quiet past the offline threshold and came back is
-  // news, because that gap is exactly what the operator is trying to see when a link flaps.
-  if (now - previous.at >= policy.offlineAfterMs) return { log: true, reason: 'returned' };
+  // A peer that actually went quiet past the offline threshold and came back is news — that gap is
+  // what the operator is trying to see when a link flaps. It reads the SEEN clock: a peer we heard
+  // from 30s ago did not return, however long ago we last wrote about it.
+  if (now - previous.seenAt >= policy.offlineAfterMs) return { log: true, reason: 'returned' };
   if (previous.addr !== announce.addr) return { log: true, reason: 'address-changed' };
 
-  if (policy.kind === 'changes-with-summary' && now - previous.at >= policy.summaryMs) {
+  // The periodic summary keeps "I saw them at 14:35" derivable to the hour without the heartbeat
+  // volume. It reads the WRITTEN clock, because what it rate-limits is rows, not sightings — and
+  // it is reachable now only because the return above no longer fires on a peer that never left.
+  if (policy.kind === 'changes-with-summary' && now - previous.writtenAt >= policy.summaryMs) {
     return { log: true, reason: 'summary' };
   }
   return { log: false };
