@@ -22,7 +22,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const ts = require('typescript');
 const React = require('react');
-const loadTs = require('./load-ts.cjs');
+const { teamsSidebarSectionStubs } = require('./teamsSidebarSectionStubs.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const FILE = 'src/renderer/src/components/TeamsSidebarSection.tsx';
@@ -78,17 +78,22 @@ function loadComponent(react) {
       target: ts.ScriptTarget.ES2022, esModuleInterop: true },
     fileName: file
   });
+  // t-900: the table is DERIVED from the component's own imports; only the modules whose BEHAVIOUR
+  // this file controls are listed. Measured why this matters, and it is not tidiness: with a
+  // hand-written table this file was green alone and RED merged with t-890, whose new
+  // `@/teams/linkState` import it could not see — `unstubbed import`, four cases at once, on a
+  // tree neither card produces by itself. Deriving it means a new import needs no edit here.
   const STUBS = {
-    react: react,
-    'react/jsx-runtime': { jsx: react.createElement, jsxs: react.createElement, Fragment: react.Fragment },
-    'react-i18next': { useTranslation: () => ({ t: translate }) },
-    '@/store/store': { useStore: (sel) => sel({ teamsSnapshot: snapshot }) },
-    '@/teams/teamsFormat': loadTs('src/renderer/src/teams/teamsFormat.ts'),
-    '@/teams/applyChange': loadTs('src/renderer/src/teams/applyChange.ts'),
-    '@/teams/commandLine': loadTs('src/renderer/src/teams/commandLine.ts'),
-    '@/teams/pairAction': loadTs('src/renderer/src/teams/pairAction.ts'),
-    '@/teams/pairAddress': loadTs('src/renderer/src/teams/pairAddress.ts'),
-    '@shared/teamsIpc': {}
+    ...teamsSidebarSectionStubs({
+      'react-i18next': { useTranslation: () => ({ t: translate }) },
+      '@/store/store': { useStore: (sel) => sel({ teamsSnapshot: snapshot }) }
+    }),
+    // NOT part of the derived table, and the helper is right to refuse them: the component does not
+    // import either one. `react` is this file's own hooks runtime, and `react/jsx-runtime` is
+    // injected by the JSX transform rather than written in the source. Merged on top, so the
+    // derivation still owns every specifier the component actually names.
+    react,
+    'react/jsx-runtime': { jsx: react.createElement, jsxs: react.createElement, Fragment: react.Fragment }
   };
   const mod = { exports: {} };
   const localRequire = (r) => {
