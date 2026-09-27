@@ -57,7 +57,10 @@ export interface NotifiedFile { seeded?: boolean; notified?: unknown; attempted?
 export interface NotifiedDeps {
   /** The sidecar as parsed JSON, or null when it is absent or unreadable — both mean "first run". */
   read(): NotifiedFile | null;
-  write(next: { seeded: boolean; notified: string[] }): void;
+  /** `attempted` is REQUIRED on purpose: every write replaces the whole file, so a caller that
+   *  forgets it erases every other notice's attempt. The type refuses that; case 16 pins what the
+   *  list must still CONTAIN. */
+  write(next: { seeded: boolean; notified: string[]; attempted: string[] }): void;
   /** The ledger, already parsed. Null when it could not be read. */
   tasks(): { tasks?: unknown } | null;
 }
@@ -115,7 +118,7 @@ export function pendingNotices(deps: NotifiedDeps): PendingNotice[] {
     // leave the sidecar claiming it had migrated, so the real entries would look pending forever
     // after. Refuse to seed rather than seed a lie.
     if (ledger === null) return [];
-    deps.write({ seeded: true, notified: rows.map((r) => r.key) });
+    deps.write({ seeded: true, notified: rows.map((r) => r.key), attempted: [] });
     return [];
   }
   const told = keysOf(file.notified);
