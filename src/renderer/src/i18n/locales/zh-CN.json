@@ -2041,7 +2041,13 @@
       "line1": "Spawn an agent from the strip below.",
       "line2": "The terminal and command bar will land here."
     },
-    "loadingIde": "loading the IDE…"
+    "loadingIde": "loading the IDE…",
+    "errorBoundary": {
+      "title": "出错了",
+      "body": "应用遇到了一个无法自行恢复的错误。你的智能体及其工作未受影响——重新加载即可恢复窗口。",
+      "detailsLabel": "出了什么问题（如果要反馈，请复制这段内容）",
+      "reload": "重新加载"
+    }
   },
   "editAgent": {
     "title": "EDIT AGENT",
