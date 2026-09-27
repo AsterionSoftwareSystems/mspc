@@ -21,6 +21,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const loadTs = require('./load-ts.cjs');
 const RealReact = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
@@ -134,7 +135,13 @@ for (const [label, sequence] of Object.entries(SEQUENCES)) {
         '@/teams/teamsFormat': { withDuplicateSuffix: (list) => list, shortFingerprint: (fp) => (fp ? fp.slice(0, 8) : '') },
         '@/teams/applyChange': { applyTeamsAction: async () => ({ ok: true }) },
         '@/teams/commandLine': { splitCommandLine: () => [] },
-        '@/teams/pairAction': { runPairAction: async () => true }
+        '@/teams/pairAction': { runPairAction: async () => true },
+      // t-881 (merging t-889 into main): t-889 gave TeamsSidebarSection a new import, and this
+      // harness re-creates the module environment itself, so it went stale the moment the
+      // component grew a dependency -- MODULE_NOT_FOUND, not a throw. The REAL module is loaded
+      // rather than stubbed: it is pure (no imports, three functions), so a hand-written stub
+      // would add a way for this P0 guard to pass while the component throws.
+      '@/teams/pairAddress': loadTs('src/renderer/src/teams/pairAddress.ts')
       }, react).TeamsSidebarSection;
       return Comp();
     });

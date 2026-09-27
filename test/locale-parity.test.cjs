@@ -452,7 +452,22 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // reproduce the crash at will on their machine, so the fallback became the diagnostic surface —
   // it now shows the caught error's message + component stack with a copy button, and that block
   // needs a label saying what it is. +1.
-  assert.equal(EN_KEYS.length, 2764, 'the key count is pinned so a silent gain or loss is visible');
+  // 2764 -> 2772 (t-889): the Teams empty state. `teams.noCandidates` + five lines of advice
+  // (`noCandidatesBoth`/`Network`/`Firewall`/`Multicast`/`Static`) and the two announce-diagnosis
+  // lines (`announcingOn`/`announcingNowhere`). t-888 measured that a machine finding nobody
+  // rendered NOTHING, so discovery-on-with-no-peers and discovery-off looked the same; these are
+  // the words that tell those apart. `noCandidatesFirewall` and `announcingOn` interpolate
+  // ({{port}}, {{interfaces}}) AT THE END per t-437.
+  // 2772 -> 2784 (t-889 A2, god's decision): pairing BY ADDRESS. The title/hint/placeholders and
+  // button (`pairByAddress*`), the two validation refusals (`pairAddressHostRequired`,
+  // `pairAddressPortInvalid`) and the four failure sentences (`pairAddressRefused`/`Timeout`/
+  // `Unreachable`/`Failed`). main has accepted `{host, port}` since t-764 and no renderer ever
+  // sent it; this is the path that works on a network filtering multicast. `{{target}}`/`{{error}}`
+  // interpolate AT THE END per t-437.
+  // t-881 (merge of t-889 with main): t-889 was written against 2760 and main had already
+  // reached 2764 via t-887, so t-889's two transitions were renumbered (+8 then +12, the same
+  // deltas) to keep this chain continuous. Both provenances above are intact, word for word.
+  assert.equal(EN_KEYS.length, 2784, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

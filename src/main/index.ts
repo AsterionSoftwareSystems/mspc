@@ -42,7 +42,8 @@ import {
   type TeamsConfig
 } from './config';
 import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlink';
-import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, type Announce as TeamAnnounce } from './teamlink/discovery';
+import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, listLanInterfaces as listTeamLanInterfaces,
+  type Announce as TeamAnnounce } from './teamlink/discovery';
 import {
   startPairingServer, requestHandshake, requestPairingConfirm, signHandshake, signPairingConfirm,
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
@@ -5224,6 +5225,15 @@ function teamsSnapshot(): TeamsSnapshot {
       objective: p.card.objective, ceiling: p.remote_budget_ceiling, deadline_at: p.deadline_at,
       mode: p.mode, reason: p.reason, state: p.state, cancellation_requested: p.cancellation_requested })) ?? []
     , convergence: teamConvergence?.snapshot() ?? []
+    // t-889: the diagnosis half. `on` reads the LIVE socket rather than `teams.discovery`, because
+    // a config flag that is true over a layer that failed to start is exactly the state the hint
+    // exists to expose. The interfaces are recomputed here (os.networkInterfaces is cheap and a
+    // cached list would go stale the moment someone plugs in a cable).
+    , discovery: {
+      on: teamDiscovery !== null,
+      port: currentTeamPort,
+      interfaces: listTeamLanInterfaces()
+    }
   };
 }
 
