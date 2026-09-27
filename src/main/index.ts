@@ -5131,7 +5131,7 @@ async function refreshTeamFirewall(port: number, isCurrent: () => boolean = () =
   if (process.platform !== 'win32') return;
   const evaluation = await checkTeamFirewall(runFirewallProcess(15_000), port, teamFirewallExe(), teamLanAliases());
   if (!isCurrent()) return;
-  teamFirewall = { ...evaluation, port };
+  teamFirewall = { status: evaluation.status, publicNetworks: evaluation.publicNetworks, port };
   broadcastTeamsChanged();
 }
 
@@ -5141,8 +5141,8 @@ const teamLanAliases = (): string[] => listTeamLanInterfaces().map((i) => i.name
 /** t-915: publish the outcome of an elevated action. A measurement that could not be taken keeps the
  *  previous one rather than inventing `unknown` over a state we did measure. */
 function settleTeamFirewall(port: number, outcome: 'ok' | 'declined' | 'failed', after: FirewallEvaluation | null, prev: TeamFirewallView): void {
-  const measured = after ?? { status: prev.status, publicNetworks: prev.publicNetworks };
-  teamFirewall = { ...measured, port, ...(outcome === 'ok' ? {} : { repair: outcome }) };
+  const measured = after ?? prev;
+  teamFirewall = { status: measured.status, publicNetworks: measured.publicNetworks, port, ...(outcome === 'ok' ? {} : { repair: outcome }) };
   broadcastTeamsChanged();
 }
 

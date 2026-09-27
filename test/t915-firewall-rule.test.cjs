@@ -154,7 +154,7 @@ const windows = ({ netsh = [1, NOTHING], probe = [0, probeJson(PRIVATE_LAN, [])]
 test('sin regla -> pide: nothing found, the sidebar shows the reason and the button', async () => {
   const { run, calls } = windows();
   const ev = await fw.checkFirewall(run, 53318, 'C:\\p\\app.exe', ['Ethernet']);
-  assert.deepEqual(ev, { status: 'missing', publicNetworks: [] });
+  assert.deepEqual(ev, { status: 'missing', publicNetworks: [], probed: true });
   assert.deepEqual(calls[0], ['netsh', ['advfirewall', 'firewall', 'show', 'rule', `name="${fw.FIREWALL_RULE_NAME}"`]],
     'our rule is read with netsh, name quoted the way netsh documents it');
   assert.ok(!decode(calls[1][1]).includes('RunAs'), 'the check never elevates');
@@ -168,7 +168,7 @@ test('rule present, or netsh AND PowerShell both unavailable, or not on Windows 
   assert.equal(firewallNotice({ ...ev, port: 53318 }), null);
   const broken = fakeRun(() => { throw new Error('spawn ENOENT'); });
   const unknown = await fw.checkFirewall(broken.run, 53318, 'C:\\p\\app.exe', []);
-  assert.deepEqual(unknown, { status: 'unknown', publicNetworks: [] });
+  assert.deepEqual(unknown, { status: 'unknown', publicNetworks: [], probed: false });
   assert.equal(firewallNotice({ ...unknown, port: 53318 }), null);
   // A PowerShell that RAN and failed (non-zero exit, e.g. a cmdlet missing on a trimmed Windows) is
   // also no answer: reading it as "no profiles, no rules" would claim `missing` from nothing.
@@ -179,14 +179,14 @@ test('rule present, or netsh AND PowerShell both unavailable, or not on Windows 
 
 test('an Allow rule Windows\' own prompt made for this exe (Private or Any) counts as ours; a Public-only one does not', () => {
   const none = { udp: false, tcp: false };
-  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Private' }] }, []).status, 'ok');
-  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Domain, Private' }] }, []).status, 'ok');
-  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Any' }] }, []).status, 'ok');
-  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Public' }] }, []).status, 'missing');
+  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Private', protocol: 'Any', localPort: 'Any' }] }, [], 53318).status, 'ok');
+  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Domain, Private', protocol: 'Any', localPort: 'Any' }] }, [], 53318).status, 'ok');
+  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Any', protocol: 'Any', localPort: 'Any' }] }, [], 53318).status, 'ok');
+  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Public', protocol: 'Any', localPort: 'Any' }] }, [], 53318).status, 'missing');
 });
 
 test('a Block rule on this exe wins over our rule, exactly as it does in Windows', () => {
-  const ev = fw.evaluateFirewall({ udp: true, tcp: true }, { profiles: [], rules: [{ action: 'Allow', profile: 'Any' }, { action: 'Block', profile: 'Public' }] }, []);
+  const ev = fw.evaluateFirewall({ udp: true, tcp: true }, { profiles: [], rules: [{ action: 'Allow', profile: 'Any', protocol: 'Any', localPort: 'Any' }, { action: 'Block', profile: 'Private', protocol: 'Any', localPort: 'Any' }] }, [], 53318);
   assert.equal(ev.status, 'blocked');
   assert.equal(firewallNotice({ ...ev, port: 1 }).rule, 'blocked');
 });
@@ -195,8 +195,42 @@ test('a Public network Teams announces on is reported even when the rule is fine
   const { run } = windows({ netsh: [0, OURS], probe: [0, probeJson(
     [{ alias: 'Wi-Fi', category: 'Public' }, { alias: 'VPN', category: 'Public' }, { alias: 'Ethernet', category: 'DomainAuthenticated' }], [])] });
   const ev = await fw.checkFirewall(run, 53318, 'C:\\p\\app.exe', ['Wi-Fi', 'Ethernet']);
-  assert.deepEqual(ev, { status: 'ok', publicNetworks: ['Wi-Fi'] });
+  assert.deepEqual(ev, { status: 'ok', publicNetworks: ['Wi-Fi'], probed: true });
   assert.deepEqual(firewallNotice({ ...ev, port: 53318 }), { rule: null, attempt: null, publicNetworks: ['Wi-Fi'], port: 53318 });
+});
+
+// ---- Pam's three (partial first pass, 21:11Z) --------------------------------------------------
+
+const rule = (action, profile, protocol, localPort) => ({ action, profile, protocol, localPort });
+
+test('Pam 1: a native Allow counts per protocol and port — UDP-only, or the wrong port, is not coverage', () => {
+  const none = { udp: false, tcp: false };
+  const ev = (rules) => fw.evaluateFirewall(none, { profiles: [], rules }, [], 53318).status;
+  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any')]), 'missing', 'UDP alone');
+  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any'), rule('Allow', 'Private', 'TCP', '80')]), 'missing', 'TCP on another port');
+  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any'), rule('Allow', 'Private', 'TCP', 'Any')]), 'ok', 'what the Windows prompt creates');
+  assert.equal(ev([rule('Allow', 'Private', '17', '53318'), rule('Allow', 'Private', '6', '53000-54000')]), 'ok', 'protocols by number');
+  // Mixed: our rule has UDP only, the prompt's rule has TCP — together that IS coverage.
+  assert.equal(fw.evaluateFirewall({ udp: true, tcp: false }, { profiles: [], rules: [rule('Allow', 'Private', 'TCP', 'Any')] }, [], 53318).status, 'ok');
+});
+
+test('Pam 2: a Public-only Block does not block Teams on Private, and so does not trigger the per-exe delete', () => {
+  const ev = (rules) => fw.evaluateFirewall({ udp: true, tcp: true }, { profiles: [], rules }, [], 53318).status;
+  assert.equal(ev([rule('Block', 'Public', 'Any', 'Any')]), 'ok');
+  assert.equal(ev([rule('Block', 'Domain, Private', 'UDP', 'Any')]), 'blocked');
+  assert.equal(ev([rule('Block', 'Any', 'TCP', '80')]), 'ok', 'a block on a port Teams does not use is not Teams\' problem');
+  assert.equal(ev([rule('Block', 'Any', 'TCP', '53318')]), 'blocked');
+});
+
+test('Pam 3: "mark private" is not ok when the re-measure could not see the networks at all', async () => {
+  const { run } = fakeRun((file, args) => {
+    if (file === 'netsh') throw new Error('spawn ENOENT');
+    if (decode(args).includes('-Verb RunAs')) return { code: 1, stdout: '' };
+    throw new Error('spawn ENOENT');
+  });
+  const res = await fw.setNetworkPrivate(run, 'Wi-Fi', 53318, null, ['Wi-Fi']);
+  assert.equal(res.outcome, 'failed');
+  assert.equal(res.after.probed, false);
 });
 
 test('probe JSON: PowerShell 5.1 unwraps one-element arrays; anything off-shape is no probe at all', () => {
@@ -204,13 +238,14 @@ test('probe JSON: PowerShell 5.1 unwraps one-element arrays; anything off-shape 
     { profiles: [{ alias: 'Wi-Fi', category: 'Public' }], rules: [] });
   assert.equal(fw.parseProbe(''), null);
   assert.equal(fw.parseProbe('{"profiles":[{"alias":1,"category":"Public"}],"rules":[]}'), null);
-  assert.equal(fw.parseProbe('{"profiles":[],"rules":[{"action":"Block"}]}'), null);
+  assert.equal(fw.parseProbe('{"profiles":[],"rules":[{"action":"Block","profile":"Any","protocol":"UDP"}]}'), null);
 });
 
 test('the probe script names this exe once, quoted for PowerShell, and reads only enum NAMES', () => {
   const script = fw.probeScript("C:\\O'Brien\\app.exe");
   assert.ok(script.includes("-Program 'C:\\O''Brien\\app.exe'"));
   assert.ok(script.includes('[string]$_.NetworkCategory') && script.includes("[string]$_.Direction -eq 'Inbound'"));
+  assert.ok(script.includes('Get-NetFirewallPortFilter') && script.includes('protocol = [string]$pf.Protocol'), 'per-rule protocol and port are read');
   assert.ok(!fw.probeScript(null).includes('Get-NetFirewallApplicationFilter'), 'no exe (portable) -> no per-exe rules');
 });
 
