@@ -7,6 +7,7 @@ import { applyTeamsAction } from '@/teams/applyChange';
 import type { TeamReviewView } from '@shared/teamsIpc';
 import { splitCommandLine } from '@/teams/commandLine';
 import { runPairAction } from '@/teams/pairAction';
+import { parsePairAddress, pairFailureKind, pairAddressErrorKey } from '@/teams/pairAddress';
 
 /** Mirrors discovery.ts's OFFLINE_AFTER_MS (3 missed 30s announce beats, D4) — duplicated here
  *  rather than imported for the same process-boundary reason as teamsFormat.ts's own header. */
@@ -61,6 +62,12 @@ export function TeamsSidebarSection() {
   // because they report DIFFERENT actions: collapsing them would make one of the two silent.
   const [pairingBusy, setPairingBusy] = useState<string | null>(null);
   const [pairingError, setPairingError] = useState('');
+  // t-889 (god's A2): pairing by address. Its own busy/error, for the same reason the pair and
+  // unpair errors are separate above — one control's failure must never be reported by another's.
+  const [addressHost, setAddressHost] = useState('');
+  const [addressPort, setAddressPort] = useState('');
+  const [addressBusy, setAddressBusy] = useState(false);
+  const [addressError, setAddressError] = useState('');
 
   if (!snapshot?.enabled) return null;
 
@@ -79,6 +86,32 @@ export function TeamsSidebarSection() {
     window.cth.teamsPair, setPairingBusy, setPairingError,
     (error) => t('pairingConfirm.error', { error }));
   const ignore = (team_id: string) => { void window.cth.teamsIgnoreCandidate(team_id); };
+
+  /** t-889 (A2): the path that needs no discovery on either machine. main has accepted
+   *  `{host, port}` since t-764 and nothing in the renderer ever sent it, so a network that
+   *  filters multicast left the operator with no way in at all. A failure here is reported in
+   *  words that say what to try next: a silent failed connection would rebuild, one screen over,
+   *  exactly the blank-space bug this card was opened for. */
+  const pairByAddress = async () => {
+    const parsed = parsePairAddress(addressHost, addressPort, snapshot.discovery?.port ?? 53318);
+    if (!parsed.ok) {
+      setAddressError(t(parsed.reason === 'host-empty' ? 'teams.pairAddressHostRequired' : 'teams.pairAddressPortInvalid'));
+      return;
+    }
+    const target = `${parsed.host}:${parsed.port}`;
+    setAddressBusy(true); setAddressError('');
+    try {
+      const result = await window.cth.teamsPair({ host: parsed.host, port: parsed.port });
+      if (result.ok) { setAddressHost(''); setAddressPort(''); return; }
+      const kind = pairFailureKind(result.error);
+      setAddressError(t(pairAddressErrorKey(kind), { target, error: result.error }));
+    } catch (error) {
+      // A rejected bridge is a failed pairing like any other: never a success, never silence.
+      setAddressError(t('teams.pairAddressFailed', { error: error instanceof Error ? error.message : String(error) }));
+    } finally {
+      setAddressBusy(false);
+    }
+  };
   // t-766/t-772: this was `void window.cth.teamsUnpair(team_id)`. The row vanished from the
   // sidebar on the next snapshot whether or not the peer had actually been unpinned, so a refused
   // revoke read as a completed one — the worst direction for this particular button to lie in.
@@ -346,6 +379,40 @@ export function TeamsSidebarSection() {
                     interfaces: snapshot.discovery.interfaces.map((i) => `${i.name} ${i.address}`).join(', ')
                   })}
               </div>
+            </div>
+          )}
+          {/* t-889 (A2): the way in that does not depend on the network passing multicast. Rendered
+              with the discovery block because this is where a person looks when nobody appeared —
+              and it is the answer for the most likely reason nobody did. */}
+          {showDiscoveryHint && (
+            <div style={{ marginTop: 8 }} data-teams-pair-address="">
+              <div style={label}>{t('teams.pairByAddressTitle')}</div>
+              <div style={hint}>{t('teams.pairByAddressHint')}</div>
+              <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+                <input
+                  value={addressHost}
+                  onChange={(e) => setAddressHost(e.target.value)}
+                  placeholder={t('teams.pairByAddressHostPlaceholder')}
+                  aria-label={t('teams.pairByAddressTitle')}
+                  style={{ flex: 1, minWidth: 0, fontSize: 11, padding: '2px 4px' }}
+                />
+                <input
+                  value={addressPort}
+                  onChange={(e) => setAddressPort(e.target.value)}
+                  placeholder={t('teams.pairByAddressPortPlaceholder')}
+                  aria-label={t('teams.pairByAddressPortPlaceholder')}
+                  style={{ width: 56, fontSize: 11, padding: '2px 4px' }}
+                />
+                <button type="button" style={btn} disabled={addressBusy}
+                  data-teams-pair-address-submit="" onClick={() => { void pairByAddress(); }}>
+                  {addressBusy ? t('teams.pairByAddressPairing') : t('teams.pairByAddressButton')}
+                </button>
+              </div>
+              {addressError && (
+                <div style={{ ...hint, color: 'var(--cth-danger-600, #b00)' }} data-teams-pair-address-error="">
+                  {addressError}
+                </div>
+              )}
             </div>
           )}
           {candidates.map((c) => (

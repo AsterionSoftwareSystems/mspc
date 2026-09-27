@@ -42,6 +42,7 @@ const STUBS = {
   '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
   '@/teams/commandLine': require('./load-ts.cjs')('src/renderer/src/teams/commandLine.ts'),
   '@/teams/pairAction': require('./load-ts.cjs')('src/renderer/src/teams/pairAction.ts'),
+  '@/teams/pairAddress': require('./load-ts.cjs')('src/renderer/src/teams/pairAddress.ts'),
   '@shared/teamsIpc': {}
 };
 
@@ -129,4 +130,23 @@ test('t-889 (8) with candidates the list shows and the hint stays away', () => {
   assert.match(html, /red-fox/);
   assert.doesNotMatch(html, /data-teams-no-candidates/);
   assert.doesNotMatch(html, /No teams detected yet/);
+});
+
+/* ───────────── A2 · pairing by address, the way in when multicast never arrives ───────────── */
+
+test('t-889 (9) the pair-by-address form is offered exactly where nobody was found', () => {
+  // t-888: main has accepted {host, port} since t-764 and the renderer never sent it, so the one
+  // path that survives a network filtering multicast had no way in. It belongs HERE, next to the
+  // empty state, because that is the screen a person is staring at when it matters.
+  const html = render({ ...base, candidates: [], discovery: ON });
+  assert.match(html, /data-teams-pair-address=/);
+  assert.match(html, /Pair by IP address/);
+  assert.match(html, /needs no discovery on either side/,
+    'the label has to say WHY this path is different, or it reads as a duplicate of the list');
+});
+
+test('t-889 (10) it is not offered when candidates are already listed', () => {
+  const html = render({ ...base, discovery: ON,
+    candidates: [{ team_id: 't-9', codename: 'red-fox', os: 'linux', fingerprint: 'BB' }] });
+  assert.doesNotMatch(html, /data-teams-pair-address=/);
 });

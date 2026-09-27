@@ -35,6 +35,9 @@ function flat(node, prefix = '') {
 // identical in Spanish (General, Color, terminal, monitor, auto, Plan,
 // experimental, Director, ok). See t590-es-gaps-jim.md (a.2).
 const ALLOWED_IDENTICAL = new Set([
+  // t-889: an IPv4 example in a placeholder box. The same four digits in every locale on
+  // purpose — translating an address would make it a wrong address.
+  'teams.pairByAddressHostPlaceholder',
   // t-798: both are used verbatim in Argentine Spanish. "Tokens" is the word the app already
   // uses everywhere (common.tokens), and "USD" is a currency code, not a word to translate.
   'teams.offload.tokens',

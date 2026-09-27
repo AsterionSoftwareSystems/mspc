@@ -449,7 +449,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // rendered NOTHING, so discovery-on-with-no-peers and discovery-off looked the same; these are
   // the words that tell those apart. `noCandidatesFirewall` and `announcingOn` interpolate
   // ({{port}}, {{interfaces}}) AT THE END per t-437.
-  assert.equal(EN_KEYS.length, 2768, 'the key count is pinned so a silent gain or loss is visible');
+  // 2768 -> 2780 (t-889 A2, god's decision): pairing BY ADDRESS. The title/hint/placeholders and
+  // button (`pairByAddress*`), the two validation refusals (`pairAddressHostRequired`,
+  // `pairAddressPortInvalid`) and the four failure sentences (`pairAddressRefused`/`Timeout`/
+  // `Unreachable`/`Failed`). main has accepted `{host, port}` since t-764 and no renderer ever
+  // sent it; this is the path that works on a network filtering multicast. `{{target}}`/`{{error}}`
+  // interpolate AT THE END per t-437.
+  assert.equal(EN_KEYS.length, 2780, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
