@@ -184,6 +184,51 @@ function watcher({ enabled = true } = {}) {
   return { run: () => inst.run(), timer: () => inst.timer(), counts };
 }
 
+test('R11 (t-879): the resume path re-runs the boot sweep — safe for STATE, not silent', () => {
+  // The third repeated call on the resume path, and the one nobody had written down. t-562t pinned
+  // the decision NOT to guard `settleAfterRestart` and `ensureDefaultMissions` (t562t-app-start-once
+  // (c)) and named only those two; `disconnectOrphanedAgents()` runs on the same path and was left
+  // undeclared. Without a line somewhere, "is it safe to re-run?" is answered by whoever next reads
+  // the function, every time.
+  //
+  // MEASURED on the real `sweepDisconnectedAtBoot`, three passes over one registry that remembers
+  // the mark, rather than argued from the source:
+  //   - the marked SET is identical every pass, so the registry converges — it recomputes from
+  //     (registry x live PTYs) instead of accumulating, which is why re-running is safe;
+  //   - but `markDisconnected` and the summary line fire ONCE PER PASS. A resume after a part-way
+  //     bootstrap failure therefore writes again and says "N agents disconnected after restart"
+  //     again. On this path that is arguably right (it did sweep again) — it is recorded because it
+  //     is a REPEAT a reader would otherwise assume was guarded away, not because it is a bug.
+  //
+  // NOTE for whoever changes this: `SweepAgent.disconnected` is declared in the interface and never
+  // read. If you make the sweep skip already-disconnected agents, the second pass returns [] and
+  // this test goes red — that is a deliberate behaviour change, so update this pin with the new
+  // measurement instead of loosening it.
+  const { sweepDisconnectedAtBoot } = loadTs('src/main/disconnectSweep.ts');
+  const agents = { god: {}, w1: {}, w2: {}, arch: { archived: true } };
+  const marks = [];
+  const logs = [];
+  const deps = {
+    registry: () => ({ godId: 'god', agents }),
+    hasLivePty: () => false,
+    markDisconnected: (ids) => { marks.push([...ids]); for (const i of ids) agents[i].disconnected = true; },
+    log: (l) => logs.push(l)
+  };
+
+  const passes = [sweepDisconnectedAtBoot(deps), sweepDisconnectedAtBoot(deps), sweepDisconnectedAtBoot(deps)];
+  assert.deepEqual(passes[0], ['w1', 'w2'],
+    'premise: the first pass must mark the two PTY-less workers — never god, never the archived one. '
+    + 'If this changed, every comparison below is between the wrong things.');
+  assert.deepEqual(passes[1], passes[0], 'the second pass must mark the SAME set — convergent, so the registry state is repeat-safe');
+  assert.deepEqual(passes[2], passes[0], 'and the third');
+  assert.equal(marks.length, 3,
+    'the sweep no longer writes once per pass. If it now skips already-disconnected agents that is a '
+    + 'change worth making deliberately: re-measure and rewrite this pin, do not relax the number.');
+  assert.equal(logs.length, 3,
+    'the summary line no longer repeats per pass. Same as above: record the new behaviour, do not '
+    + 'weaken the assertion to fit it.');
+});
+
 test('(premise) the watcher harness knows EVERY dependency of startEphemeralWorkerWatcher', () => {
   const body = liftWatcher();
   const code = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/'(?:[^'\\]|\\.)*'/g, "''");
