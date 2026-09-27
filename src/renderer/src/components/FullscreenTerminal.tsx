@@ -12,6 +12,7 @@ import { useHiveTasks, waitsOnHuman } from './TasksKanban';
 import { EditAgentModal } from './EditAgentModal';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { RecoverAgentModal } from './RecoverAgentModal';
+import { PixelMenu } from './PixelMenu';
 import { StuckBanner } from './StuckBanner';
 import { TerminalZoomControl } from './TerminalZoomControl';
 import { Icon } from './Icon';
@@ -1535,7 +1536,51 @@ function Header({ agent, onEdit, onToggleFullscreen }: {
           status={typing ? 'typing' : agent.status}
           style={{ height: 24, padding: '0 8px', lineHeight: '24px' }}
         />
-        {!agent.isGod && (
+        {/* t-877 (t875-console-gap-jim.md 3b/M1), PRO ONLY — t-508 pins Office's focus
+            view byte-for-byte, exactly like the rest of Jim's t875 investigation (it
+            never once mentions Office either). Office keeps its original two separate
+            buttons below, untouched. An assistant only ever offers "cerrar" (no delete),
+            so its X stays a plain button — a 1-item menu would be pure friction for a
+            choice that isn't one. A worker has BOTH actions: one red X now opens a menu
+            between them instead of two separate buttons. The handlers are untouched:
+            onKill still runs its own confirm(), setDeleting(true) still opens the same
+            DeleteAgentModal below. */}
+        {skin === 'professional' && !agent.isGod && agent.isAssistant && (
+          <PixelButton variant="destructive" size="sm" onClick={onKill}>
+            <span
+              title={t('fullscreenTerminal.closeAgent', { name: agent.name })}
+              style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 0 }}
+            >
+              <Icon name="x" />
+            </span>
+          </PixelButton>
+        )}
+        {skin === 'professional' && !agent.isGod && !agent.isAssistant && (
+          <PixelMenu
+            align="right"
+            trigger={(bind) => (
+              <PixelButton
+                variant="destructive"
+                size="sm"
+                onClick={bind.onClick}
+                aria-haspopup={bind['aria-haspopup']}
+                aria-expanded={bind['aria-expanded']}
+              >
+                <span
+                  title={t('fullscreenTerminal.closeAgent', { name: agent.name })}
+                  style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 0 }}
+                >
+                  <Icon name="x" />
+                </span>
+              </PixelButton>
+            )}
+            items={[
+              { key: 'close', label: t('fullscreenTerminal.closeButton'), onSelect: onKill },
+              { key: 'delete', label: t('deleteAgent.button'), title: t('deleteAgent.buttonTip', { name: agent.name }), onSelect: () => setDeleting(true) }
+            ]}
+          />
+        )}
+        {skin !== 'professional' && !agent.isGod && (
           <PixelButton variant="destructive" size="sm" onClick={onKill}>
             {/* inline-flex + center: the other buttons hold TEXT, whose line box
                 the button centres for free. A bare <Icon> is replaced-content
@@ -1550,7 +1595,7 @@ function Header({ agent, onEdit, onToggleFullscreen }: {
             </span>
           </PixelButton>
         )}
-        {!agent.isGod && !agent.isAssistant && (
+        {skin !== 'professional' && !agent.isGod && !agent.isAssistant && (
           <PixelButton variant="ghost" size="sm" onClick={() => setDeleting(true)} title={t('deleteAgent.buttonTip', { name: agent.name })}>
             {t('deleteAgent.button')}
           </PixelButton>

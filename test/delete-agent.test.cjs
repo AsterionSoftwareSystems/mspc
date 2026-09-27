@@ -212,10 +212,37 @@ test('wiring: IPC, preload bridge, store, and the three sites', () => {
   const modal = read('src/renderer/src/components/DeleteAgentModal.tsx');
   assert.match(modal, /const \[alsoFolder, setAlsoFolder\] = useState\(false\);/, 'the folder box is off by default');
   assert.match(modal, /deleteFolder: alsoFolder && !!folder/);
-  for (const f of ['AgentDetailPanel', 'FullscreenTerminal']) {
-    const src = read(`src/renderer/src/components/${f}.tsx`);
-    assert.match(src, /\{!agent\.isGod && !agent\.isAssistant && \(\s*<PixelButton variant="ghost" size="sm" onClick=\{\(\) => setDeleting\(true\)\}/, `${f}: the delete button is not offered for god/assistant`);
+  {
+    const src = read('src/renderer/src/components/AgentDetailPanel.tsx');
+    assert.match(src, /\{!agent\.isGod && !agent\.isAssistant && \(\s*<PixelButton variant="ghost" size="sm" onClick=\{\(\) => setDeleting\(true\)\}/, 'AgentDetailPanel: the delete button is not offered for god/assistant');
     assert.match(src, /\{deleting && <DeleteAgentModal agent=\{agent\} onClose=\{\(\) => setDeleting\(false\)\} \/>\}/);
+  }
+  {
+    // t-877: FullscreenTerminal consolidated the standalone "borrar" ghost button into the
+    // same PixelMenu as "cerrar", for the one case that offers both (!isGod && !isAssistant).
+    const src = read('src/renderer/src/components/FullscreenTerminal.tsx');
+    assert.match(src, /\{skin === 'professional' && !agent\.isGod && !agent\.isAssistant && \(\s*<PixelMenu/, 'FullscreenTerminal: the consolidated menu is Pro-only (t-508 pins Office byte-identical) and not offered for god/assistant');
+    assert.match(src, /\{ key: 'delete', label: t\('deleteAgent\.button'\), title: t\('deleteAgent\.buttonTip', \{ name: agent\.name \}\), onSelect: \(\) => setDeleting\(true\) \}/, 'FullscreenTerminal: the delete item still calls setDeleting(true)');
+    assert.match(src, /\{deleting && <DeleteAgentModal agent=\{agent\} onClose=\{\(\) => setDeleting\(false\)\} \/>\}/);
+    // t-877/Angela review: PixelMenu itself only pins that it RESPECTS the caller's
+    // array order, not what that order is -- pin the caller's array literally so
+    // "cerrar" (close) stays first per the confirmed design (M1), not just "delete exists".
+    assert.match(
+      src,
+      /items=\{\[\s*\{ key: 'close', label: t\('fullscreenTerminal\.closeButton'\), onSelect: onKill \},\s*\{ key: 'delete', label: t\('deleteAgent\.button'\), title: t\('deleteAgent\.buttonTip', \{ name: agent\.name \}\), onSelect: \(\) => setDeleting\(true\) \}\s*\]\}/,
+      'FullscreenTerminal: PixelMenu items are ordered close-then-delete'
+    );
+    // t-877/Kelly gate P3: before this card every non-god agent got one plain X.
+    // The professional-skin assistant branch is now its OWN standalone condition
+    // (no PixelMenu, since an assistant only ever offers "cerrar") -- nothing pinned
+    // that this branch still calls onKill, so `agent.isAssistant` could be flipped
+    // to always-false and every OTHER test would stay green while the assistant
+    // silently lost its only way to close in the professional skin.
+    assert.match(
+      src,
+      /\{skin === 'professional' && !agent\.isGod && agent\.isAssistant && \(\s*<PixelButton variant="destructive" size="sm" onClick=\{onKill\}>/,
+      'FullscreenTerminal: the professional-skin assistant branch still renders a plain close X wired to onKill'
+    );
   }
   const cc = read('src/renderer/src/components/CommandCenterPanel.tsx');
   assert.match(cc, /\{!a\.isGod && !a\.isAssistant && \(\s*<PixelButton variant="ghost" size="sm" onClick=\{\(\) => setDeleting\(a\)\}/);

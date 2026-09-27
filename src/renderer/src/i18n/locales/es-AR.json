@@ -1451,6 +1451,7 @@
     "modelTitle": "Modelo: {{model}}",
     "cliDefault": "Por defecto de la CLI",
     "closeAgent": "Cerrar a {{name}} — termina el proceso y archiva el agente",
+    "closeButton": "cerrar",
     "ideTip": "Abrir el IDE: recorré y editá los archivos del espacio de trabajo de {{name}}, y mirá sus cambios sin commitear como diff.",
     "openIdeAria": "Abrir el IDE",
     "openTerminalTip": "Abrí la app de terminal de tu sistema en {{cwd}} — una shell común en la carpeta de este agente, aparte de la terminal propia del agente.",

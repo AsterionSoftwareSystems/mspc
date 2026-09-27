@@ -425,7 +425,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // (interpolated at the END, t-437) or main gave none, which is still a failure and says so
   // rather than borrowing the success path's silence. +2, summed onto whatever main carries; every
   // provenance above kept intact.
-  assert.equal(EN_KEYS.length, 2753, 'the key count is pinned so a silent gain or loss is visible');
+  // 2753 -> 2754 (t-877): `fullscreenTerminal.closeButton`. The consolidated X-menu's "cerrar" item
+  // needs a short label distinct from `closeAgent` (a full sentence, used as the trigger's tooltip)
+  // — same short-verb style as `deleteAgent.button`. +1, same section.
+  assert.equal(EN_KEYS.length, 2754, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
