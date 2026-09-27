@@ -20,13 +20,16 @@
  * PRECEDENCE is not a preference, it is the order the code refuses in. Each step cites the site
  * that enforces it, because a plausible-looking reordering would print a reason that is not the
  * one blocking:
- *   1. `emergencyStop`   index.ts:5576 returns early, and :5595 refuses to register.
- *   2. `peerComm`        index.ts:5500 / :5576 / :5707 — outbound, status and INBOUND all require
- *                        it, so with it off nothing moves in either direction.
- *   3. orchestrationConsent  index.ts:5597 — `resolvePeer` only matches a peer that has it, so
- *                        without it the lookup returns null and the caller sees the SAME
- *                        unknown-recipient message as case 2. Two causes, one symptom: that is
- *                        precisely why the indicator has to tell them apart.
+ *   1. `emergencyStop`   the outbound status publisher returns early on it, and the
+ *                        `registerTeamRoutingExtension` call refuses to register with it set.
+ *   2. `peerComm`        the inbound-message guard, the status publisher and the envelope
+ *                        acceptor in `index.ts` each require it, so with it off nothing moves in
+ *                        either direction.
+ *   3. orchestrationConsent  `resolvePeer` (the `registerTeamRoutingExtension` argument in
+ *                        `index.ts`) only matches a peer that has it, so without it the lookup
+ *                        returns null and the caller sees the SAME unknown-recipient message as
+ *                        case 2. Two causes, one symptom: that is precisely why the indicator has
+ *                        to tell them apart.
  *   4. announce freshness — the only thing the old dot measured, now last rather than only.
  *
  * `online` is returned ALONGSIDE the state rather than folded into it: a peer can be both
