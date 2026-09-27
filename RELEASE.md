@@ -294,10 +294,11 @@ pull request or filed the bug that led to one.
 **This is a private fork on the 0.4.6 line — it publishes no releases.** The download links
 that used to sit here pointed at upstream's `releases/latest`, which would hand you
 *upstream's* app, not this fork (and 404 besides, since upstream never ships this fork's
-version numbers). Every artifact is **built locally** with electron-builder; these are the
-exact filenames each target produces at the current version. Fork builds carry the MSPC
-name and the short hash of the commit they were built from — `MSPC-<version>-<hash>-…`
-(see [`docs/UPDATING.md`](docs/UPDATING.md)) — and there is no macOS build.
+version numbers). Every artifact is **built locally** with electron-builder; the names in the tables below are
+exactly what `artifactName` in `electron-builder.yml` produces at the current version, and
+**none of them carries a commit hash** (see [`docs/UPDATING.md`](docs/UPDATING.md)). The two
+Windows files and the Linux one do **not** share a prefix — read each name off its own row
+rather than deriving it from the other platform. There is no macOS build.
 
 ### 🪟 Windows
 | Build | File (`npm run dist:win`) |
@@ -324,8 +325,8 @@ chaitanyagiri/munder-difflin.
 > auto-update is off by design, so there is no updater channel file and no combined checksum
 > file to go looking for.
 
-> The version in the filenames above comes from `package.json` (each `<hash>` is the
-> build commit's short sha), and `npm run check:links` fails the build whenever this section
+> The version in the filenames above comes from `package.json`, and `npm run check:links`
+> fails the build whenever this section
 > drifts from it — the same gate upstream added after its download table sat three releases stale.
 
 ---
