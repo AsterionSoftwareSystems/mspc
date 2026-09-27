@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { firewallNotice } from '../teams/firewallNotice';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
@@ -82,6 +83,8 @@ export function TeamsSidebarSection() {
   // Gating it on `discovery.on` (my first cut) hid the one way in that needs no discovery at all
   // from precisely the person who has it switched off — or whose layer failed to open the socket.
   const showPairByAddress = candidates.length === 0;
+  // t-915: the Windows firewall rule, measured by main on every Teams start.
+  const firewall = firewallNotice(snapshot.firewall);
 
   const pair = (team_id: string, fingerprint: string) => runPairAction({ team_id, fingerprint },
     window.cth.teamsPair, setPairingBusy, setPairingError,
@@ -199,6 +202,22 @@ export function TeamsSidebarSection() {
       <div style={label}>{t('teams.sidebarSectionTitle')}</div>
       {(unpairError || snapshot.stopFailure) && (
         <div style={{ fontSize: 11, color: 'var(--cth-coral)', padding: '2px 0' }} role="alert">{unpairError || snapshot.stopFailure}</div>
+      )}
+      {/* t-915: above everything else on purpose — while this is showing, no other Windows machine
+          can see or pair with this one, so every list below it is explained by it. */}
+      {firewall && (
+        <div style={{ ...hint, display: 'grid', gap: 4 }} role="alert" data-teams-firewall={firewall.kind}>
+          <div><strong>{t('teams.firewall.missingTitle')}</strong></div>
+          <div>{t('teams.firewall.missingBody', { port: firewall.port })}</div>
+          {firewall.kind === 'declined' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.declined')}</div>}
+          {firewall.kind === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed', { port: firewall.port })}</div>}
+          <div>
+            <button type="button" style={btn} disabled={firewall.kind === 'running'} data-teams-firewall-fix=""
+              onClick={() => { void window.cth.teamsFixFirewall(); }}>
+              {firewall.kind === 'running' ? t('teams.firewall.running') : t('teams.firewall.fixButton')}
+            </button>
+          </div>
+        </div>
       )}
       <label style={{ ...row, cursor: 'pointer' }}>
         <input type="checkbox" checked={snapshot.autoRoute === true}

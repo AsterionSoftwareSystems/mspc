@@ -44,6 +44,9 @@ import {
 import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlink';
 import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, listLanInterfaces as listTeamLanInterfaces,
   type Announce as TeamAnnounce } from './teamlink/discovery';
+import { checkFirewall as checkTeamFirewall, repairFirewall as repairTeamFirewall, ruleProgramFor as teamFirewallProgram,
+  type RunProcess as FirewallRunProcess } from './teamlink/firewall';
+import type { TeamFirewallView } from '../shared/teamsIpc';
 import {
   startPairingServer, requestHandshake, requestPairingConfirm, signHandshake, signPairingConfirm,
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
@@ -5105,6 +5108,32 @@ let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
 let teamStatusTimer: ReturnType<typeof setInterval> | null = null;
 let teamArtifactSender: ((teamId: string, selectedPath: string) => Promise<string>) | null = null;
+/** t-915: the Windows firewall rule as last measured. null off Windows and before the first check. */
+let teamFirewall: TeamFirewallView | null = null;
+
+/** t-915: netsh/powershell runner. Arguments arrive pre-quoted for Windows (firewall.ts cmdArg), so
+ *  they go through verbatim — Node's own quoting would hand netsh `"name=a b"`. `timeoutMs` bounds the
+ *  read-only check; the elevated repair has none, because a person is reading the UAC prompt. */
+function runFirewallProcess(timeoutMs?: number): FirewallRunProcess {
+  return (file, args) => new Promise((resolve, reject) => {
+    const child = spawn(file, args, { windowsVerbatimArguments: true, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let stdout = '';
+    const timer = timeoutMs ? setTimeout(() => child.kill(), timeoutMs) : null;
+    child.stdout?.on('data', (d: Buffer) => { stdout += d.toString('latin1'); });
+    child.on('error', (e) => { if (timer) clearTimeout(timer); reject(e); });
+    child.on('close', (code) => { if (timer) clearTimeout(timer); resolve({ code, stdout }); });
+  });
+}
+
+/** t-915: measure the rule for `port` and publish it. Windows only; `isCurrent` drops a result that
+ *  lands after the layer it was measured for has been torn down or restarted. */
+async function refreshTeamFirewall(port: number, isCurrent: () => boolean = () => true): Promise<void> {
+  if (process.platform !== 'win32') return;
+  const status = await checkTeamFirewall(runFirewallProcess(15_000), port);
+  if (!isCurrent()) return;
+  teamFirewall = { status, port };
+  broadcastTeamsChanged();
+}
 
 /** Manual transfers expose only the basename selected by the operator. Refuse hidden and commonly
  * secret-bearing names before an offer exists; the receiver still stores the bytes inertly. */
@@ -5243,6 +5272,8 @@ function teamsSnapshot(): TeamsSnapshot {
       peerComm: readConfig().teams?.peerComm === true,
       emergencyStop: readConfig().teams?.emergencyStop === true
     }
+    // t-915: absent off Windows and until netsh has answered, so the sidebar never guesses.
+    , firewall: teamFirewall ?? undefined
   };
 }
 
@@ -5625,6 +5656,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   }
   const teamPort = teams.port ?? TEAM_DEFAULT_PORT;
   currentTeamPort = teamPort;
+  // t-915: every Teams start on Windows re-measures the firewall rule — the installer may never have
+  // been elevated (per-user install, portable build), and a rule can be deleted after install.
+  teamFirewall = null;
+  void refreshTeamFirewall(teamPort, layerIsCurrent);
   const os: 'linux' | 'win' = process.platform === 'win32' ? 'win' : 'linux';
 
   if (teams.discovery) {
@@ -5926,6 +5961,21 @@ startTeamLink(readConfig().teams);
 // port/staticPeers write reuses the existing single-writer `config:update` — teams.* is just
 // another HarnessConfig field, already merged correctly by writeConfig's `teams` special case.
 ipcMain.handle('teams:snapshot', () => teamsSnapshot());
+
+/** t-915: the ONE elevated repair the sidebar offers when the rule is missing. Never started by main
+ *  on its own: a UAC prompt appears only because the person pressed the button that explains it. */
+ipcMain.handle('teams:fixFirewall', async (): Promise<{ outcome: 'ok' | 'declined' | 'failed' }> => {
+  if (process.platform !== 'win32' || !teamLink) return { outcome: 'failed' };
+  if (teamFirewall?.repair === 'running') return { outcome: 'failed' };
+  const port = currentTeamPort;
+  teamFirewall = { status: teamFirewall?.status ?? 'unknown', port, repair: 'running' };
+  broadcastTeamsChanged();
+  const outcome = await repairTeamFirewall(runFirewallProcess(), teamFirewallProgram(process.execPath, process.env), port);
+  const status = await checkTeamFirewall(runFirewallProcess(15_000), port);
+  teamFirewall = { status, port, ...(outcome === 'ok' ? {} : { repair: outcome }) };
+  broadcastTeamsChanged();
+  return { outcome };
+});
 
 ipcMain.handle('teams:sendArtifact', async (event, arg: unknown) => {
   const teamId = arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string'

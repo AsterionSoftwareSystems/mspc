@@ -226,6 +226,10 @@ nsis:
   allowToChangeInstallationDirectory: true
   artifactName: MSPC-${version}-win-x64-setup.exe
   shortcutName: Munder Difflin
+  # t-915: the Windows Defender Firewall rule for Teams (UDP+TCP 53318, Private+Domain), added on
+  # install and deleted on uninstall. Named explicitly even though build/ is buildResources, so the
+  # dependency is visible here; test/t915-firewall-rule.test.cjs pins both this line and the script.
+  include: build/installer.nsh
 
 portable:
   artifactName: MSPC-${version}-win-x64-portable.exe

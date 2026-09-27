@@ -130,6 +130,17 @@ export interface TeamsSnapshot {
   discovery?: TeamDiscoveryView;
   /** t-890: absent on an older main, exactly like `discovery`. */
   gates?: TeamLinkGatesView;
+  /** t-915: Windows only, and only once netsh has answered. Absent everywhere else. */
+  firewall?: TeamFirewallView;
+}
+
+/** t-915 — whether Windows Defender Firewall lets Teams in (UDP announces + TCP pairing on `port`,
+ *  Private+Domain). `unknown` means netsh could not be asked; the sidebar says nothing then. `repair`
+ *  is the last elevated attempt that did NOT end with the rule in place, or the one still running. */
+export interface TeamFirewallView {
+  status: 'ok' | 'missing' | 'unknown';
+  port: number;
+  repair?: 'running' | 'declined' | 'failed';
 }
 
 /** t-889 — diagnosis, never identity: NIC names and the local port are what a person needs to see

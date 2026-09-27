@@ -1203,6 +1203,8 @@ const api = {
   // are plain `teams.*` HarnessConfig fields — write them through updateConfig above, same as
   // any other setting; these channels are only the read-only snapshot and the pairing actions.
   teamsSnapshot: (): Promise<TeamsSnapshot> => ipcRenderer.invoke('teams:snapshot'),
+  /** t-915: one elevated netsh repair of the Teams firewall rule (Windows only). */
+  teamsFixFirewall: (): Promise<{ outcome: 'ok' | 'declined' | 'failed' }> => ipcRenderer.invoke('teams:fixFirewall'),
   teamsOffloadDecision: (action: 'approve' | 'reject' | 'cancel', decision: import('../shared/teamsIpc').TeamOffloadDecision): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:offloadDecision', { action, ...decision }),
   /** t-798: the outbound entry point — a card + a peer + the operator's description become a proposal. */

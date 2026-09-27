@@ -3464,6 +3464,14 @@
         "budget-unavailable": "el tope de presupuesto del flujo es menor al techo que aprobaste, asi que no se reservo nada",
         "unknown": "acá no se sabe el motivo"
       }
+    },
+    "firewall": {
+      "missingTitle": "El Firewall de Windows está bloqueando Teams en esta computadora.",
+      "missingBody": "Las otras computadoras no pueden encontrar ni emparejarse con esta hasta que Windows deje entrar a esta app en el puerto {{port}} (UDP para descubrir, TCP para emparejar), solo en redes privadas y de trabajo.",
+      "fixButton": "Permitir en el Firewall de Windows (pide permiso de administrador una vez)",
+      "running": "Esperando el aviso de permiso de Windows…",
+      "declined": "No se concedió el permiso, así que no cambió nada. Teams sigue invisible para las otras computadoras Windows hasta que se permita la app.",
+      "failed": "Windows no agregó la regla. Un administrador puede permitir UDP y TCP en el puerto {{port}} para esta app en el Firewall de Windows Defender."
     }
   },
   "pairingConfirm": {

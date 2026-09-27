@@ -3464,6 +3464,14 @@
         "budget-unavailable": "the workflow's budget cap is below the ceiling you approved, so nothing was reserved",
         "unknown": "the reason is not known here"
       }
+    },
+    "firewall": {
+      "missingTitle": "Windows Firewall is blocking Teams on this computer.",
+      "missingBody": "Other computers cannot find or pair with this one until Windows allows this app in on port {{port}} (UDP for discovery, TCP for pairing), on private and work networks only.",
+      "fixButton": "Allow in Windows Firewall (asks for administrator permission once)",
+      "running": "Waiting for the Windows permission prompt…",
+      "declined": "Permission was not granted, so nothing changed. Teams stays invisible to other Windows computers until the app is allowed.",
+      "failed": "Windows did not add the rule. An administrator can allow UDP and TCP port {{port}} for this app in Windows Defender Firewall."
     }
   },
   "pairingConfirm": {
