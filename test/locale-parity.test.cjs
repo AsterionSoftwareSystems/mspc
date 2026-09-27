@@ -478,7 +478,16 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // With UPDATES_DISABLED the Settings block and the title-bar chip promised checks every 6 hours
   // and silently dropped main's refusal; these say updates are manual here and show a refusal.
   // `refused` interpolates {{message}} and `disabledBadgeTitle` {{v}}, both AT THE END per t-437.
-  assert.equal(EN_KEYS.length, 2793, 'the key count is pinned so a silent gain or loss is visible');
+  // 2793 -> 2810 (t-915): `teams.firewall.{missingTitle,missingBody,blockedTitle,blockedBody,nativePrompt,
+  // fixButton,running,declined,failed,publicTitle,publicBody,publicButton,publicHowTo}`. The Windows
+  // firewall state Teams depends on, stated above every other list in the sidebar with the button that
+  // fixes each part: the rule (elevated netsh repair) and a Public network (elevated
+  // Set-NetConnectionProfile, or the Settings path). `{{port}}`/`{{network}}` interpolate.
+  // Then +4 on god's decision (Pam's findings): `partialTitle`/`partialBody` (one of UDP/TCP let in),
+  // `blockedHowTo` (a Block is reported with the way to remove it, never deleted by the app) and
+  // `unverified` (the action ran but no probe could check it). Written against 2789 (2802, then 2806)
+  // and renumbered onto main's 2793 (t-911) by the continuous-chain rule above: +17 in all.
+  assert.equal(EN_KEYS.length, 2810, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

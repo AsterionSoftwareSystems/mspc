@@ -35,7 +35,10 @@ const transpile = (source) => ts.transpileModule(source, { compilerOptions: {
 test('t704: start and stop push their completed Teams snapshots', () => {
   const source = read('src/main/index.ts');
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
-  const names = ['stopTeamLink', 'teamsSnapshot', 'broadcastTeamsChanged', 'startTeamLink'];
+  // t-915: startTeamLink measures the Windows firewall rule on every start. The REAL function, so
+  // this fixture (platform 'linux') also pins that a Linux start never probes and never pushes an
+  // extra snapshot — the exact `pushed` lists below would grow if it did.
+  const names = ['stopTeamLink', 'teamsSnapshot', 'broadcastTeamsChanged', 'startTeamLink', 'refreshTeamFirewall'];
   const bodies = names.map((name) => {
     const node = ast.statements.find((entry) => ts.isFunctionDeclaration(entry) && entry.name?.text === name);
     assert.ok(node, `missing ${name}`);

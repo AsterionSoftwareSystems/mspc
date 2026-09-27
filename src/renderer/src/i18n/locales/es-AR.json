@@ -3468,6 +3468,25 @@
         "budget-unavailable": "el tope de presupuesto del flujo es menor al techo que aprobaste, asi que no se reservo nada",
         "unknown": "acá no se sabe el motivo"
       }
+    },
+    "firewall": {
+      "missingTitle": "El Firewall de Windows está bloqueando Teams en esta computadora.",
+      "missingBody": "Las otras computadoras no pueden encontrar, emparejarse ni enviarle nada a esta hasta que Windows deje entrar a esta app en el puerto {{port}}: UDP para el descubrimiento (encontrarse entre sí) y TCP para emparejar y enviar. La regla vale solo en redes privadas y de trabajo.",
+      "fixButton": "Permitir en el Firewall de Windows (pide permiso de administrador una vez)",
+      "running": "Esperando el aviso de permiso de Windows…",
+      "declined": "No se concedió el permiso, así que no cambió nada. Teams sigue invisible para las otras computadoras Windows hasta que se permita la app.",
+      "failed": "Windows no agregó la regla. Un administrador puede permitir UDP y TCP en el puerto {{port}} para esta app en el Firewall de Windows Defender.",
+      "blockedTitle": "El Firewall de Windows tiene una regla que bloquea Teams en esta computadora.",
+      "blockedBody": "Una regla de bloqueo para esta app gana sobre cualquier regla que permita, así que nada llega al puerto {{port}} (UDP para descubrir, TCP para emparejar y enviar). Suele quedar al cerrar el aviso \"Permitir acceso\" del propio Windows. Esta app no borra reglas de firewall que no creó.",
+      "nativePrompt": "Si Windows muestra su propia \"Alerta de seguridad de Windows\" para esta app, elegir Permitir con Redes privadas marcado hace lo mismo que este botón.",
+      "publicTitle": "Windows trata la red \"{{network}}\" como Pública.",
+      "publicBody": "En una red Pública Windows ignora la regla para redes privadas y de trabajo, así que las otras computadoras siguen sin poder llegar a esta por \"{{network}}\". Marcala como privada solo si es la red de tu casa o de tu oficina.",
+      "publicButton": "Marcar \"{{network}}\" como privada (pide permiso de administrador una vez)",
+      "publicHowTo": "O a mano: Configuración > Red e Internet > Wi-Fi o Ethernet > propiedades de esta red > Tipo de perfil de red: Privada.",
+      "partialTitle": "El Firewall de Windows deja entrar a Teams solo a medias en esta computadora.",
+      "partialBody": "Solo una de las dos está permitida en el puerto {{port}}: UDP para el descubrimiento (encontrarse entre sí) o TCP para emparejar y enviar. Teams necesita las dos; el botón agrega la que falta, solo en redes privadas y de trabajo.",
+      "blockedHowTo": "Para quitarla: abrí \"Firewall de Windows Defender con seguridad avanzada\" (wf.msc) > Reglas de entrada, buscá las reglas de esta app cuya Acción sea Bloquear y eliminalas o deshabilitalas. Después reiniciá Teams desde Configuración.",
+      "unverified": "Windows aplicó el cambio, pero esta app no pudo comprobar el resultado. Si las otras computadoras siguen sin ver a esta, reiniciá Teams desde Configuración para volver a comprobar."
     }
   },
   "pairingConfirm": {

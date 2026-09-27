@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { firewallNotice } from '../teams/firewallNotice';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
@@ -92,6 +93,8 @@ export function TeamsSidebarSection() {
   // Gating it on `discovery.on` (my first cut) hid the one way in that needs no discovery at all
   // from precisely the person who has it switched off — or whose layer failed to open the socket.
   const showPairByAddress = candidates.length === 0;
+  // t-915: the Windows firewall rule, measured by main on every Teams start.
+  const firewall = firewallNotice(snapshot.firewall);
 
   const pair = (team_id: string, fingerprint: string) => runPairAction({ team_id, fingerprint },
     window.cth.teamsPair, setPairingBusy, setPairingError,
@@ -204,6 +207,45 @@ export function TeamsSidebarSection() {
       <div style={label}>{t('teams.sidebarSectionTitle')}</div>
       {(unpairError || snapshot.stopFailure) && (
         <div style={{ fontSize: 11, color: 'var(--cth-coral)', padding: '2px 0' }} role="alert">{unpairError || snapshot.stopFailure}</div>
+      )}
+      {/* t-915: above everything else on purpose — while this is showing, no other Windows machine
+          can see or pair with this one, so every list below it is explained by it. */}
+      {firewall && (
+        <div style={{ ...hint, display: 'grid', gap: 4 }} role="alert" data-teams-firewall={firewall.rule ?? 'public'}>
+          {firewall.rule && (
+            <>
+              <div><strong>{t(`teams.firewall.${firewall.rule}Title`)}</strong></div>
+              <div>{t(`teams.firewall.${firewall.rule}Body`, { port: firewall.port })}</div>
+              {firewall.rule === 'blocked'
+                ? <div>{t('teams.firewall.blockedHowTo')}</div>
+                : <div>{t('teams.firewall.nativePrompt')}</div>}
+            </>
+          )}
+          {firewall.attempt === 'declined' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.declined')}</div>}
+          {firewall.attempt === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed', { port: firewall.port })}</div>}
+          {firewall.attempt === 'unverified' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.unverified')}</div>}
+          {(firewall.rule === 'missing' || firewall.rule === 'partial') && (
+            <div>
+              <button type="button" style={btn} disabled={firewall.attempt === 'running'} data-teams-firewall-fix=""
+                onClick={() => { void window.cth.teamsFixFirewall(); }}>
+                {firewall.attempt === 'running' ? t('teams.firewall.running') : t('teams.firewall.fixButton')}
+              </button>
+            </div>
+          )}
+          {firewall.publicNetworks.map((network) => (
+            <div key={network} style={{ display: 'grid', gap: 4 }} data-teams-firewall-public={network}>
+              <div><strong>{t('teams.firewall.publicTitle', { network })}</strong></div>
+              <div>{t('teams.firewall.publicBody', { network })}</div>
+              <div>
+                <button type="button" style={btn} disabled={firewall.attempt === 'running'}
+                  onClick={() => { void window.cth.teamsSetNetworkPrivate(network); }}>
+                  {firewall.attempt === 'running' ? t('teams.firewall.running') : t('teams.firewall.publicButton', { network })}
+                </button>
+              </div>
+              <div>{t('teams.firewall.publicHowTo')}</div>
+            </div>
+          ))}
+        </div>
       )}
       <label style={{ ...row, cursor: 'pointer' }}>
         <input type="checkbox" checked={snapshot.autoRoute === true}

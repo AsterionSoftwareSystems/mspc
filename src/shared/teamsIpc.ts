@@ -130,6 +130,22 @@ export interface TeamsSnapshot {
   discovery?: TeamDiscoveryView;
   /** t-890: absent on an older main, exactly like `discovery`. */
   gates?: TeamLinkGatesView;
+  /** t-915: Windows only, and only once netsh has answered. Absent everywhere else. */
+  firewall?: TeamFirewallView;
+}
+
+/** t-915 — whether Windows Defender Firewall lets Teams in (UDP announces + TCP pairing on `port`,
+ *  Private+Domain). `partial`: only one of UDP/TCP is let in. `blocked`: a Block rule names this exe (it
+ *  beats any allow; reported with how to remove it, never deleted by the app). `unknown`: neither
+ *  netsh nor PowerShell could be asked; the sidebar says nothing then. `publicNetworks`: the
+ *  interfaces Teams announces on that Windows treats as Public, where a Private+Domain rule does not
+ *  apply. `repair` is the last elevated attempt that did NOT end in the wanted state, or the one
+ *  still running. */
+export interface TeamFirewallView {
+  status: 'ok' | 'partial' | 'missing' | 'blocked' | 'unknown';
+  publicNetworks: string[];
+  port: number;
+  repair?: 'running' | 'declined' | 'failed' | 'unverified';
 }
 
 /** t-889 — diagnosis, never identity: NIC names and the local port are what a person needs to see

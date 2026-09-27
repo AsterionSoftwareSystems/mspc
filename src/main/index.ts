@@ -44,6 +44,11 @@ import {
 import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlink';
 import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, listLanInterfaces as listTeamLanInterfaces,
   type Announce as TeamAnnounce } from './teamlink/discovery';
+import { checkFirewall as checkTeamFirewall, repairFirewall as repairTeamFirewall, ruleProgramFor as teamFirewallProgram,
+  setNetworkPrivate as setTeamNetworkPrivate, settlementIsCurrent as teamFirewallSettlementIsCurrent,
+  layerIsCurrent as teamFirewallLayerIsCurrent,
+  type FirewallEvaluation, type RunProcess as FirewallRunProcess } from './teamlink/firewall';
+import type { TeamFirewallView } from '../shared/teamsIpc';
 import {
   startPairingServer, requestHandshake, requestPairingConfirm, signHandshake, signPairingConfirm,
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
@@ -5141,6 +5146,78 @@ let teamLinkGeneration = 0;
 let teamLinkAbort: AbortController | null = null;
 let teamStatusTimer: ReturnType<typeof setInterval> | null = null;
 let teamArtifactSender: ((teamId: string, selectedPath: string) => Promise<string>) | null = null;
+/** t-915: the Windows firewall rule as last measured. null off Windows and before the first check. */
+let teamFirewall: TeamFirewallView | null = null;
+/** t-915 (Ryan M5): ONE elevated firewall action at a time across Teams restarts — `teamFirewall` is
+ *  reset on every start, so its `repair: 'running'` alone could not hold the lock — and a counter
+ *  that stamps each action, so a result that outlived its layer or port is recognised as stale. */
+let teamFirewallElevating = false;
+let teamFirewallOp = 0;
+
+/** t-915: netsh/powershell runner. Arguments arrive pre-quoted for Windows (firewall.ts cmdArg), so
+ *  they go through verbatim — Node's own quoting would hand netsh `"name=a b"`. `timeoutMs` bounds the
+ *  read-only check; the elevated repair has none, because a person is reading the UAC prompt. */
+function runFirewallProcess(timeoutMs?: number): FirewallRunProcess {
+  return (file, args) => new Promise((resolve, reject) => {
+    const child = spawn(file, args, { windowsVerbatimArguments: true, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let stdout = '';
+    const timer = timeoutMs ? setTimeout(() => child.kill(), timeoutMs) : null;
+    child.stdout?.on('data', (d: Buffer) => { stdout += d.toString('latin1'); });
+    child.on('error', (e) => { if (timer) clearTimeout(timer); reject(e); });
+    child.on('close', (code) => { if (timer) clearTimeout(timer); resolve({ code, stdout }); });
+  });
+}
+
+/** t-915: measure the rule for `port` and publish it. Windows only; `isCurrent` drops a result that
+ *  lands after the layer it was measured for has been torn down or restarted. REQUIRED, with no
+ *  default: a default of "always current" is exactly how a late refresh overwrote a newer layer
+ *  (Ryan, M5 residual on 91adefc35). */
+async function refreshTeamFirewall(port: number, isCurrent: () => boolean): Promise<void> {
+  if (process.platform !== 'win32') return;
+  const evaluation = await checkTeamFirewall(runFirewallProcess(30_000), port, teamFirewallTarget());
+  if (!isCurrent()) return;
+  teamFirewall = { status: evaluation.status, publicNetworks: evaluation.publicNetworks, port };
+  broadcastTeamsChanged();
+}
+
+const teamFirewallExe = (): string | null => teamFirewallProgram(process.execPath, process.env);
+const teamLanAliases = (): string[] => listTeamLanInterfaces().map((i) => i.name);
+/** What a rule must cover is the RUNNING exe, even when the rule we create is port-only (portable). */
+const teamFirewallTarget = () => ({ exe: process.execPath, lanAliases: teamLanAliases() });
+const teamFirewallStamp = () => ({ generation: teamLinkGeneration, port: currentTeamPort, op: teamFirewallOp });
+
+/** t-915: run one elevated firewall action and publish its outcome — onto the layer that started
+ *  it only. A stale result (Teams restarted, port changed, another action since) is dropped and the
+ *  CURRENT layer is re-measured instead (Ryan M5). */
+async function runTeamFirewallAction(
+  action: (port: number) => Promise<{ outcome: 'ok' | 'declined' | 'failed' | 'unverified'; after: FirewallEvaluation | null }>
+): Promise<{ outcome: 'ok' | 'declined' | 'failed' | 'unverified' }> {
+  if (teamFirewallElevating || !teamFirewall) return { outcome: 'failed' };
+  teamFirewallElevating = true;
+  teamFirewallOp += 1;
+  const started = teamFirewallStamp(), prev = teamFirewall;
+  teamFirewall = { ...prev, repair: 'running' };
+  broadcastTeamsChanged();
+  try {
+    const { outcome, after } = await action(started.port);
+    if (teamFirewallSettlementIsCurrent(started, teamFirewallStamp())) settleTeamFirewall(started.port, outcome, after, prev);
+    else if (teamLink) {
+      // The re-measure of the CURRENT layer is itself asynchronous: stamp it now, so that if Teams
+      // restarts or changes port again before it lands, it is dropped like the action was.
+      const refreshing = teamFirewallStamp();
+      void refreshTeamFirewall(refreshing.port, () => teamFirewallLayerIsCurrent(refreshing, teamFirewallStamp()));
+    }
+    return { outcome };
+  } finally { teamFirewallElevating = false; }
+}
+
+/** t-915: publish the outcome of an elevated action. A measurement that could not be taken keeps the
+ *  previous one rather than inventing `unknown` over a state we did measure. */
+function settleTeamFirewall(port: number, outcome: 'ok' | 'declined' | 'failed' | 'unverified', after: FirewallEvaluation | null, prev: TeamFirewallView): void {
+  const measured = after ?? prev;
+  teamFirewall = { status: measured.status, publicNetworks: measured.publicNetworks, port, ...(outcome === 'ok' ? {} : { repair: outcome }) };
+  broadcastTeamsChanged();
+}
 
 /** Manual transfers expose only the basename selected by the operator. Refuse hidden and commonly
  * secret-bearing names before an offer exists; the receiver still stores the bytes inertly. */
@@ -5287,6 +5364,8 @@ function teamsSnapshot(): TeamsSnapshot {
       peerComm: readConfig().teams?.peerComm === true,
       emergencyStop: readConfig().teams?.emergencyStop === true
     }
+    // t-915: absent off Windows and until netsh has answered, so the sidebar never guesses.
+    , firewall: teamFirewall ?? undefined
   };
 }
 
@@ -5669,6 +5748,10 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   }
   const teamPort = teams.port ?? TEAM_DEFAULT_PORT;
   currentTeamPort = teamPort;
+  // t-915: every Teams start on Windows re-measures the firewall rule — the installer may never have
+  // been elevated (per-user install, portable build), and a rule can be deleted after install.
+  teamFirewall = null;
+  void refreshTeamFirewall(teamPort, layerIsCurrent);
   const os: 'linux' | 'win' = process.platform === 'win32' ? 'win' : 'linux';
 
   if (teams.discovery) {
@@ -5979,6 +6062,21 @@ startTeamLink(readConfig().teams);
 // port/staticPeers write reuses the existing single-writer `config:update` — teams.* is just
 // another HarnessConfig field, already merged correctly by writeConfig's `teams` special case.
 ipcMain.handle('teams:snapshot', () => teamsSnapshot());
+
+/** t-915: the ONE elevated repair the sidebar offers when the rule is missing. Never started by main
+ *  on its own: a UAC prompt appears only because the person pressed the button that explains it. */
+ipcMain.handle('teams:fixFirewall', async (): Promise<{ outcome: 'ok' | 'declined' | 'failed' | 'unverified' }> => {
+  if (process.platform !== 'win32' || !teamLink) return { outcome: 'failed' };
+  return runTeamFirewallAction((port) => repairTeamFirewall(runFirewallProcess(), teamFirewallExe(), port, teamFirewallTarget()));
+});
+
+/** t-915: "mark this network as private" — only for a network the last measurement reported as a
+ *  Public one Teams announces on; the renderer names it, main decides whether that name is allowed. */
+ipcMain.handle('teams:setNetworkPrivate', async (_evt, alias: unknown): Promise<{ outcome: 'ok' | 'declined' | 'failed' | 'unverified' }> => {
+  if (process.platform !== 'win32' || !teamLink || !teamFirewall) return { outcome: 'failed' };
+  if (typeof alias !== 'string' || !teamFirewall.publicNetworks.includes(alias)) return { outcome: 'failed' };
+  return runTeamFirewallAction((port) => setTeamNetworkPrivate(runFirewallProcess(), alias, port, teamFirewallTarget()));
+});
 
 ipcMain.handle('teams:sendArtifact', async (event, arg: unknown) => {
   const teamId = arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string'
