@@ -115,6 +115,7 @@ test('t-868: startup untracks runtime state, retains its files, keeps durable le
   for (const file of Object.values(runtime)) assert.equal(fs.existsSync(file), true, `${file} stays on disk`);
   assert.ok(tracked.includes('tasks.json'), 'the task ledger remains in history');
   assert.ok(tracked.includes('usage.json'), 'the usage ledger remains in history');
+  assert.equal(HIVE_GC_AUTO, '6700', 'the local maintenance threshold cannot disable automatic GC');
   assert.equal(git(root, 'config', '--local', '--get', 'gc.auto').stdout.trim(), HIVE_GC_AUTO);
   assert.deepEqual([...HIVE_TRANSIENT_GIT_PATHS], [
     'cost-ledger.jsonl', 'log.jsonl', 'owner.lock',
