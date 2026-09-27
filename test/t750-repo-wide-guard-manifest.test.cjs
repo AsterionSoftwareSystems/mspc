@@ -250,3 +250,42 @@ module.exports = DIRS.flatMap((dir) => walk(path.join(root, dir)));
   assert.deepEqual(detect(root).map((g) => [g.file, g.bases]), [['test/sweep.test.cjs', ['tree-scan']]]);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('t-816: a directory seed held in a plain ALIAS is followed (`const dir = __dirname`)', () => {
+  // The detector followed `const DIR = path.join(__dirname, 'x')` and every string/template form,
+  // but an initialiser that is just ANOTHER NAME was not "pathish", so the binding never entered
+  // pathNodes and scopeOf answered `rooted: false` for every use of it. The callee name matched
+  // perfectly; the ARGUMENT was what could not be followed. Two real guards were invisible because
+  // of it — t805-panel-stub-coverage and t874-no-self-satisfying-test, both enumerating test/ — and
+  // being invisible here means being absent from the manifest, which is the one place a human looks
+  // to know whether a guard covers a file they just added. (Dwight's finding, Jim verified it in
+  // t814-gate-jim.md; the second file was found by this fix rather than by the report.)
+  const aliased = fix('// enumerates test/ through an alias of __dirname', `
+const dir = __dirname;
+module.exports = require('node:fs').readdirSync(dir).filter((f) => f.endsWith('.test.cjs'));
+`);
+  const root = scratchRepo({ 'aliased.test.cjs': aliased });
+  assert.deepEqual(detect(root).map((g) => [g.file, g.bases]), [['test/aliased.test.cjs', ['tree-scan']]],
+    'an alias of __dirname must resolve, and the inline require() form must not hide the call');
+  // The reason it is written with `require('node:fs').readdirSync` inline: that is the exact
+  // spelling of the file that went missing, and a fixture that imports fs at the top would pass
+  // even with the bug present — the alias is the cause, but the inline form is what made the
+  // original report look like it was about require().
+  assert.deepEqual(detect(root)[0].why['tree-scan'], ['readdirSync(dir) → <root>/test'],
+    'and the reason names the seed it resolved, so a human can check the reduction');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('t-816 control: an alias that does NOT reach the repo root is still not a tree scan', () => {
+  // The fix must not turn every alias into a listing. A seed under the OS temp dir is a feature's
+  // own scratch space, not a shared root, and it stayed out before this change and must stay out.
+  const scratch = fix('// enumerates a temp dir through an alias: not a shared root', `
+const fs = require('node:fs');
+const os = require('node:os');
+const dir = os.tmpdir();
+module.exports = fs.readdirSync(dir);
+`);
+  const root = scratchRepo({ 'tmpscan.test.cjs': scratch });
+  assert.deepEqual(detect(root), [], 'an alias of a non-root seed must not become a repo-wide guard');
+  fs.rmSync(root, { recursive: true, force: true });
+});
