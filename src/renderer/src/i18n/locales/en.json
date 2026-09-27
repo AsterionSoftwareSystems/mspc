@@ -3467,11 +3467,18 @@
     },
     "firewall": {
       "missingTitle": "Windows Firewall is blocking Teams on this computer.",
-      "missingBody": "Other computers cannot find or pair with this one until Windows allows this app in on port {{port}} (UDP for discovery, TCP for pairing), on private and work networks only.",
+      "missingBody": "Other computers cannot find, pair with, or send to this one until Windows lets this app in on port {{port}}: UDP for discovery (finding each other) and TCP for pairing and sending. The rule covers private and work networks only.",
       "fixButton": "Allow in Windows Firewall (asks for administrator permission once)",
       "running": "Waiting for the Windows permission prompt…",
       "declined": "Permission was not granted, so nothing changed. Teams stays invisible to other Windows computers until the app is allowed.",
-      "failed": "Windows did not add the rule. An administrator can allow UDP and TCP port {{port}} for this app in Windows Defender Firewall."
+      "failed": "Windows did not add the rule. An administrator can allow UDP and TCP port {{port}} for this app in Windows Defender Firewall.",
+      "blockedTitle": "Windows Firewall has a rule that blocks Teams on this computer.",
+      "blockedBody": "A block rule for this app wins over any allow rule, so nothing reaches port {{port}} (UDP for discovery, TCP for pairing and sending). It usually comes from closing Windows' own \"Allow access\" prompt. The button below removes the rules Windows has for this app and adds the allow rule.",
+      "nativePrompt": "If Windows shows its own \"Windows Security Alert\" for this app, choosing Allow with Private networks ticked does the same as this button.",
+      "publicTitle": "Windows treats the network \"{{network}}\" as Public.",
+      "publicBody": "On a Public network Windows ignores the rule for private and work networks, so other computers still cannot reach this one through \"{{network}}\". Only mark it private if it is your home or office network.",
+      "publicButton": "Mark \"{{network}}\" as private (asks for administrator permission once)",
+      "publicHowTo": "Or by hand: Settings > Network & internet > Wi-Fi or Ethernet > this network's properties > Network profile type: Private."
     }
   },
   "pairingConfirm": {

@@ -135,10 +135,14 @@ export interface TeamsSnapshot {
 }
 
 /** t-915 — whether Windows Defender Firewall lets Teams in (UDP announces + TCP pairing on `port`,
- *  Private+Domain). `unknown` means netsh could not be asked; the sidebar says nothing then. `repair`
- *  is the last elevated attempt that did NOT end with the rule in place, or the one still running. */
+ *  Private+Domain). `blocked`: a Block rule names this exe (it beats any allow). `unknown`: neither
+ *  netsh nor PowerShell could be asked; the sidebar says nothing then. `publicNetworks`: the
+ *  interfaces Teams announces on that Windows treats as Public, where a Private+Domain rule does not
+ *  apply. `repair` is the last elevated attempt that did NOT end in the wanted state, or the one
+ *  still running. */
 export interface TeamFirewallView {
-  status: 'ok' | 'missing' | 'unknown';
+  status: 'ok' | 'missing' | 'blocked' | 'unknown';
+  publicNetworks: string[];
   port: number;
   repair?: 'running' | 'declined' | 'failed';
 }

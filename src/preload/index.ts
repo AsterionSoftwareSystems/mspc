@@ -1205,6 +1205,9 @@ const api = {
   teamsSnapshot: (): Promise<TeamsSnapshot> => ipcRenderer.invoke('teams:snapshot'),
   /** t-915: one elevated netsh repair of the Teams firewall rule (Windows only). */
   teamsFixFirewall: (): Promise<{ outcome: 'ok' | 'declined' | 'failed' }> => ipcRenderer.invoke('teams:fixFirewall'),
+  /** t-915: one elevated Set-NetConnectionProfile -NetworkCategory Private for a Public network Teams uses. */
+  teamsSetNetworkPrivate: (alias: string): Promise<{ outcome: 'ok' | 'declined' | 'failed' }> =>
+    ipcRenderer.invoke('teams:setNetworkPrivate', alias),
   teamsOffloadDecision: (action: 'approve' | 'reject' | 'cancel', decision: import('../shared/teamsIpc').TeamOffloadDecision): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:offloadDecision', { action, ...decision }),
   /** t-798: the outbound entry point — a card + a peer + the operator's description become a proposal. */

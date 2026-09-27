@@ -206,17 +206,37 @@ export function TeamsSidebarSection() {
       {/* t-915: above everything else on purpose — while this is showing, no other Windows machine
           can see or pair with this one, so every list below it is explained by it. */}
       {firewall && (
-        <div style={{ ...hint, display: 'grid', gap: 4 }} role="alert" data-teams-firewall={firewall.kind}>
-          <div><strong>{t('teams.firewall.missingTitle')}</strong></div>
-          <div>{t('teams.firewall.missingBody', { port: firewall.port })}</div>
-          {firewall.kind === 'declined' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.declined')}</div>}
-          {firewall.kind === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed', { port: firewall.port })}</div>}
-          <div>
-            <button type="button" style={btn} disabled={firewall.kind === 'running'} data-teams-firewall-fix=""
-              onClick={() => { void window.cth.teamsFixFirewall(); }}>
-              {firewall.kind === 'running' ? t('teams.firewall.running') : t('teams.firewall.fixButton')}
-            </button>
-          </div>
+        <div style={{ ...hint, display: 'grid', gap: 4 }} role="alert" data-teams-firewall={firewall.rule ?? 'public'}>
+          {firewall.rule && (
+            <>
+              <div><strong>{t(firewall.rule === 'blocked' ? 'teams.firewall.blockedTitle' : 'teams.firewall.missingTitle')}</strong></div>
+              <div>{t(firewall.rule === 'blocked' ? 'teams.firewall.blockedBody' : 'teams.firewall.missingBody', { port: firewall.port })}</div>
+              <div>{t('teams.firewall.nativePrompt')}</div>
+            </>
+          )}
+          {firewall.attempt === 'declined' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.declined')}</div>}
+          {firewall.attempt === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed', { port: firewall.port })}</div>}
+          {firewall.rule && (
+            <div>
+              <button type="button" style={btn} disabled={firewall.attempt === 'running'} data-teams-firewall-fix=""
+                onClick={() => { void window.cth.teamsFixFirewall(); }}>
+                {firewall.attempt === 'running' ? t('teams.firewall.running') : t('teams.firewall.fixButton')}
+              </button>
+            </div>
+          )}
+          {firewall.publicNetworks.map((network) => (
+            <div key={network} style={{ display: 'grid', gap: 4 }} data-teams-firewall-public={network}>
+              <div><strong>{t('teams.firewall.publicTitle', { network })}</strong></div>
+              <div>{t('teams.firewall.publicBody', { network })}</div>
+              <div>
+                <button type="button" style={btn} disabled={firewall.attempt === 'running'}
+                  onClick={() => { void window.cth.teamsSetNetworkPrivate(network); }}>
+                  {firewall.attempt === 'running' ? t('teams.firewall.running') : t('teams.firewall.publicButton', { network })}
+                </button>
+              </div>
+              <div>{t('teams.firewall.publicHowTo')}</div>
+            </div>
+          ))}
         </div>
       )}
       <label style={{ ...row, cursor: 'pointer' }}>

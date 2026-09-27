@@ -45,7 +45,7 @@ import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlin
 import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, listLanInterfaces as listTeamLanInterfaces,
   type Announce as TeamAnnounce } from './teamlink/discovery';
 import { checkFirewall as checkTeamFirewall, repairFirewall as repairTeamFirewall, ruleProgramFor as teamFirewallProgram,
-  type RunProcess as FirewallRunProcess } from './teamlink/firewall';
+  setNetworkPrivate as setTeamNetworkPrivate, type FirewallEvaluation, type RunProcess as FirewallRunProcess } from './teamlink/firewall';
 import type { TeamFirewallView } from '../shared/teamsIpc';
 import {
   startPairingServer, requestHandshake, requestPairingConfirm, signHandshake, signPairingConfirm,
@@ -5129,9 +5129,20 @@ function runFirewallProcess(timeoutMs?: number): FirewallRunProcess {
  *  lands after the layer it was measured for has been torn down or restarted. */
 async function refreshTeamFirewall(port: number, isCurrent: () => boolean = () => true): Promise<void> {
   if (process.platform !== 'win32') return;
-  const status = await checkTeamFirewall(runFirewallProcess(15_000), port);
+  const evaluation = await checkTeamFirewall(runFirewallProcess(15_000), port, teamFirewallExe(), teamLanAliases());
   if (!isCurrent()) return;
-  teamFirewall = { status, port };
+  teamFirewall = { ...evaluation, port };
+  broadcastTeamsChanged();
+}
+
+const teamFirewallExe = (): string | null => teamFirewallProgram(process.execPath, process.env);
+const teamLanAliases = (): string[] => listTeamLanInterfaces().map((i) => i.name);
+
+/** t-915: publish the outcome of an elevated action. A measurement that could not be taken keeps the
+ *  previous one rather than inventing `unknown` over a state we did measure. */
+function settleTeamFirewall(port: number, outcome: 'ok' | 'declined' | 'failed', after: FirewallEvaluation | null, prev: TeamFirewallView): void {
+  const measured = after ?? { status: prev.status, publicNetworks: prev.publicNetworks };
+  teamFirewall = { ...measured, port, ...(outcome === 'ok' ? {} : { repair: outcome }) };
   broadcastTeamsChanged();
 }
 
@@ -5966,14 +5977,26 @@ ipcMain.handle('teams:snapshot', () => teamsSnapshot());
  *  on its own: a UAC prompt appears only because the person pressed the button that explains it. */
 ipcMain.handle('teams:fixFirewall', async (): Promise<{ outcome: 'ok' | 'declined' | 'failed' }> => {
   if (process.platform !== 'win32' || !teamLink) return { outcome: 'failed' };
-  if (teamFirewall?.repair === 'running') return { outcome: 'failed' };
-  const port = currentTeamPort;
-  teamFirewall = { status: teamFirewall?.status ?? 'unknown', port, repair: 'running' };
+  if (!teamFirewall || teamFirewall.repair === 'running') return { outcome: 'failed' };
+  const port = currentTeamPort, prev = teamFirewall;
+  teamFirewall = { ...prev, port, repair: 'running' };
   broadcastTeamsChanged();
-  const outcome = await repairTeamFirewall(runFirewallProcess(), teamFirewallProgram(process.execPath, process.env), port);
-  const status = await checkTeamFirewall(runFirewallProcess(15_000), port);
-  teamFirewall = { status, port, ...(outcome === 'ok' ? {} : { repair: outcome }) };
+  const { outcome, after } = await repairTeamFirewall(runFirewallProcess(), teamFirewallExe(), port,
+    { blocked: prev.status === 'blocked', lanAliases: teamLanAliases() });
+  settleTeamFirewall(port, outcome, after, prev);
+  return { outcome };
+});
+
+/** t-915: "mark this network as private" — only for a network the last measurement reported as a
+ *  Public one Teams announces on; the renderer names it, main decides whether that name is allowed. */
+ipcMain.handle('teams:setNetworkPrivate', async (_evt, alias: unknown): Promise<{ outcome: 'ok' | 'declined' | 'failed' }> => {
+  if (process.platform !== 'win32' || !teamLink || !teamFirewall || teamFirewall.repair === 'running') return { outcome: 'failed' };
+  if (typeof alias !== 'string' || !teamFirewall.publicNetworks.includes(alias)) return { outcome: 'failed' };
+  const port = currentTeamPort, prev = teamFirewall;
+  teamFirewall = { ...prev, port, repair: 'running' };
   broadcastTeamsChanged();
+  const { outcome, after } = await setTeamNetworkPrivate(runFirewallProcess(), alias, port, teamFirewallExe(), teamLanAliases());
+  settleTeamFirewall(port, outcome, after, prev);
   return { outcome };
 });
 

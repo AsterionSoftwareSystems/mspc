@@ -3467,11 +3467,18 @@
     },
     "firewall": {
       "missingTitle": "Windows 防火墙正在阻止此电脑上的 Teams。",
-      "missingBody": "在 Windows 允许此应用使用端口 {{port}}（UDP 用于发现，TCP 用于配对，仅限专用和工作网络）之前，其他电脑无法发现此电脑或与之配对。",
+      "missingBody": "在 Windows 允许此应用使用端口 {{port}} 之前，其他电脑无法发现此电脑、与之配对或向其发送内容：UDP 用于发现（互相找到），TCP 用于配对和发送。该规则仅适用于专用和工作网络。",
       "fixButton": "在 Windows 防火墙中允许（只需一次管理员授权）",
       "running": "正在等待 Windows 授权提示…",
       "declined": "未获得授权，因此没有任何更改。在允许此应用之前，其他 Windows 电脑仍然看不到 Teams。",
-      "failed": "Windows 未能添加规则。管理员可以在 Windows Defender 防火墙中为此应用放行 UDP 和 TCP 端口 {{port}}。"
+      "failed": "Windows 未能添加规则。管理员可以在 Windows Defender 防火墙中为此应用放行 UDP 和 TCP 端口 {{port}}。",
+      "blockedTitle": "Windows 防火墙中有一条规则阻止了此电脑上的 Teams。",
+      "blockedBody": "针对此应用的阻止规则优先于任何允许规则，因此没有任何流量能到达端口 {{port}}（UDP 用于发现，TCP 用于配对和发送）。它通常是关闭 Windows 自己的“允许访问”提示后留下的。下方按钮会删除 Windows 为此应用保存的规则并添加允许规则。",
+      "nativePrompt": "如果 Windows 为此应用弹出自己的“Windows 安全警报”，勾选专用网络并选择允许，效果与此按钮相同。",
+      "publicTitle": "Windows 将网络“{{network}}”视为公用网络。",
+      "publicBody": "在公用网络上，Windows 会忽略适用于专用和工作网络的规则，因此其他电脑仍无法通过“{{network}}”访问此电脑。仅当它是你家或办公室的网络时才将其设为专用。",
+      "publicButton": "将“{{network}}”设为专用网络（只需一次管理员授权）",
+      "publicHowTo": "或手动设置：设置 > 网络和 Internet > WLAN 或以太网 > 此网络的属性 > 网络配置文件类型：专用。"
     }
   },
   "pairingConfirm": {

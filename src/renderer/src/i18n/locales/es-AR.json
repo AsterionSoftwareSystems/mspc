@@ -3467,11 +3467,18 @@
     },
     "firewall": {
       "missingTitle": "El Firewall de Windows está bloqueando Teams en esta computadora.",
-      "missingBody": "Las otras computadoras no pueden encontrar ni emparejarse con esta hasta que Windows deje entrar a esta app en el puerto {{port}} (UDP para descubrir, TCP para emparejar), solo en redes privadas y de trabajo.",
+      "missingBody": "Las otras computadoras no pueden encontrar, emparejarse ni enviarle nada a esta hasta que Windows deje entrar a esta app en el puerto {{port}}: UDP para el descubrimiento (encontrarse entre sí) y TCP para emparejar y enviar. La regla vale solo en redes privadas y de trabajo.",
       "fixButton": "Permitir en el Firewall de Windows (pide permiso de administrador una vez)",
       "running": "Esperando el aviso de permiso de Windows…",
       "declined": "No se concedió el permiso, así que no cambió nada. Teams sigue invisible para las otras computadoras Windows hasta que se permita la app.",
-      "failed": "Windows no agregó la regla. Un administrador puede permitir UDP y TCP en el puerto {{port}} para esta app en el Firewall de Windows Defender."
+      "failed": "Windows no agregó la regla. Un administrador puede permitir UDP y TCP en el puerto {{port}} para esta app en el Firewall de Windows Defender.",
+      "blockedTitle": "El Firewall de Windows tiene una regla que bloquea Teams en esta computadora.",
+      "blockedBody": "Una regla de bloqueo para esta app gana sobre cualquier regla que permita, así que nada llega al puerto {{port}} (UDP para descubrir, TCP para emparejar y enviar). Suele quedar al cerrar el aviso \"Permitir acceso\" del propio Windows. El botón de abajo quita las reglas que Windows tiene para esta app y agrega la que permite.",
+      "nativePrompt": "Si Windows muestra su propia \"Alerta de seguridad de Windows\" para esta app, elegir Permitir con Redes privadas marcado hace lo mismo que este botón.",
+      "publicTitle": "Windows trata la red \"{{network}}\" como Pública.",
+      "publicBody": "En una red Pública Windows ignora la regla para redes privadas y de trabajo, así que las otras computadoras siguen sin poder llegar a esta por \"{{network}}\". Marcala como privada solo si es la red de tu casa o de tu oficina.",
+      "publicButton": "Marcar \"{{network}}\" como privada (pide permiso de administrador una vez)",
+      "publicHowTo": "O a mano: Configuración > Red e Internet > Wi-Fi o Ethernet > propiedades de esta red > Tipo de perfil de red: Privada."
     }
   },
   "pairingConfirm": {

@@ -474,10 +474,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // unknown-recipient symptom (local peerComm vs this peer's orchestration consent) need
   // DIFFERENT fixes. None of the five interpolate. (Written against 2780 and renumbered onto
   // main's 2784 by the same continuous-chain rule the note above states.)
-  // 2789 -> 2795 (t-915): `teams.firewall.{missingTitle,missingBody,fixButton,running,declined,failed}`.
-  // The Windows firewall rule Teams needs, stated above every other list in the sidebar with the one
-  // button that fixes it (an elevated netsh repair). `missingBody` and `failed` interpolate `{{port}}`.
-  assert.equal(EN_KEYS.length, 2795, 'the key count is pinned so a silent gain or loss is visible');
+  // 2789 -> 2802 (t-915): `teams.firewall.{missingTitle,missingBody,blockedTitle,blockedBody,nativePrompt,
+  // fixButton,running,declined,failed,publicTitle,publicBody,publicButton,publicHowTo}`. The Windows
+  // firewall state Teams depends on, stated above every other list in the sidebar with the button that
+  // fixes each part: the rule (elevated netsh repair) and a Public network (elevated
+  // Set-NetConnectionProfile, or the Settings path). `{{port}}`/`{{network}}` interpolate.
+  assert.equal(EN_KEYS.length, 2802, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
