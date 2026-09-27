@@ -5,15 +5,18 @@
  *  (a) src/shared/releaseDrop.ts DROP_VERSION must equal package.json's version —
  *      the stale drop t-632 had to fix was caught only indirectly, via t590's
  *      SAME set, with a cryptic message (angela's t-632 review note).
- *  (b) tools/check-release-links.cjs must flag UNVERSIONED legacy
- *      'Munder-Difflin-*' references — the versioned pattern cannot see a
+ *  (b) tools/check-release-links.cjs must flag an UNVERSIONED wildcard
+ *      name that no build produces — the versioned pattern cannot see a
  *      wildcard name, which is how 'Munder-Difflin-*.AppImage' survived the
- *      gate in First launch until t-632's review (kelly's note). Versioned
- *      legacy names stay accepted on purpose: the gate holds on either side
- *      of the rename, and MSPC wildcards (the :339 fix) must stay green.
+ *      gate in First launch until t-632's review (kelly's note). MSPC
+ *      wildcards (the :339 fix) must stay green. t-901: the names come from
+ *      electron-builder.yml, where Munder-Difflin- is the REAL Windows prefix,
+ *      not a legacy one — so the Linux AppImage under that prefix is rejected
+ *      (it used to be accepted "across the rename"); test/t901 pins the rest.
  *      The gate runs here end-to-end against throwaway trees: the tool reads
  *      paths relative to its own location, so each case gets a tmp dir with a
- *      copy of the real tool plus a fixture RELEASE.md / package.json.
+ *      copy of the real tool and the real electron-builder.yml, plus a
+ *      fixture RELEASE.md / package.json.
  *  (c) t-648: RELEASE.md must not send a reader to a digest file we do not
  *      ship. Its "Verify your build" note claimed electron-builder writes a
  *      latest-*.yml beside each artifact carrying its sha512, and told the user
@@ -56,6 +59,7 @@ function runGateIn({ releaseMd, version }) {
       path.join(ROOT, 'tools', 'check-release-links.cjs'),
       path.join(tmp, 'tools', 'check-release-links.cjs')
     );
+    fs.copyFileSync(path.join(ROOT, 'electron-builder.yml'), path.join(tmp, 'electron-builder.yml'));
     fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ version }));
     fs.writeFileSync(path.join(tmp, 'RELEASE.md'), releaseMd);
     try {
@@ -74,7 +78,7 @@ function runGateIn({ releaseMd, version }) {
 }
 
 const V = '9.9.9';
-const MSPC_ASSET = `| AppImage (x86_64) | \`MSPC-${V}-<hash>-linux-x86_64.AppImage\` |`;
+const MSPC_ASSET = `| AppImage (x86_64) | \`MSPC-${V}-linux-x86_64.AppImage\` |`;
 const LEGACY_VERSIONED_ASSET = `| AppImage (x86_64) | \`Munder-Difflin-${V}-linux-x86_64.AppImage\` |`;
 
 test('(b) an unversioned legacy wildcard reference fails the gate and names it', () => {
@@ -83,16 +87,17 @@ test('(b) an unversioned legacy wildcard reference fails the gate and names it',
     releaseMd: `## Downloads\n\n${MSPC_ASSET}\n\n## First launch\n\n- make it executable: \`chmod +x Munder-Difflin-*.AppImage\`\n`,
   });
   assert.notEqual(r.code, 0, 'unversioned legacy reference must fail the gate');
-  assert.match(r.stderr, /legacy name/);
+  assert.match(r.stderr, /matches no name electron-builder\.yml builds/);
   assert.match(r.stderr, /Munder-Difflin-\*\.AppImage/);
 });
 
-test('(b) a versioned legacy artifact name stays accepted (gate holds across the rename)', () => {
+test('(b) the Linux AppImage under the Windows prefix is rejected — no build makes it (t-901)', () => {
   const r = runGateIn({
     version: V,
     releaseMd: `## Downloads\n\n${LEGACY_VERSIONED_ASSET}\n`,
   });
-  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.code, 1, 'Munder-Difflin-<ver>-linux-x86_64.AppImage is not an artifactName in electron-builder.yml');
+  assert.match(r.stderr, new RegExp(`Munder-Difflin-${V.replace(/\./g, '\\.')}-linux-x86_64\\.AppImage, which is not a name`));
 });
 
 test('(b) the MSPC wildcard in First launch (the t-632 :339 fix) stays green', () => {

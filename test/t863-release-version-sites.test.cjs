@@ -57,7 +57,7 @@ function gate(toolPath, cwd) {
  *  correct was emergent: leave one out and the suite goes red — but by two DIFFERENT mechanisms,
  *  neither written down. A set whose completeness nobody states is a set the next person adds to
  *  without noticing that nothing checks the new member. `(b2)` below turns that into an assertion. */
-const TREE_FILES = ['package.json', 'RELEASE.md', 'docs/index.html', 'docs/llms.txt'];
+const TREE_FILES = ['package.json', 'RELEASE.md', 'docs/index.html', 'docs/llms.txt', 'electron-builder.yml'];
 
 function realTreeCopy(omit = null) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't863-'));
@@ -130,6 +130,7 @@ test('(b2) MEASURED: which missing release files the gate reports, and which it 
   //   RELEASE.md       MISSING -> rc 1, named.
   //   docs/index.html  MISSING -> rc 0, SILENT.
   //   docs/llms.txt    MISSING -> rc 0, SILENT.
+  //   electron-builder.yml MISSING -> rc 1, named. t-901: the artifact names are read from it.
   //
   // THE ASYMMETRY IS THE POINT, and it is not obvious: the tool guards each doc with
   // `if (fs.existsSync(...))`, so for those two a DELETED file and a correct one are the same
@@ -144,7 +145,8 @@ test('(b2) MEASURED: which missing release files the gate reports, and which it 
     'package.json': { code: 1, named: true },
     'RELEASE.md': { code: 1, named: true },
     'docs/index.html': { code: 0, named: false },
-    'docs/llms.txt': { code: 0, named: false }
+    'docs/llms.txt': { code: 0, named: false },
+    'electron-builder.yml': { code: 1, named: true }
   };
   assert.deepEqual(Object.keys(EXPECTED).sort(), [...TREE_FILES].sort(),
     'TREE_FILES and this table disagree. A file added to the copy with no row here is a file whose '
