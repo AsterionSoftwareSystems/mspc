@@ -132,6 +132,14 @@ export class WorkerWakeWatchdog {
    *  watchdog stops nudging it at all: 1,277 re-nudges of one message id taught us that a screen
    *  that cannot take input does not start taking it because we typed again. */
   private blocked = new BlockedBackoff();
+  /** t-896: agentId → consecutive bounded holds that RELEASED with no positive evidence
+   *  (`awaitDraftConsumed` timed out). Reset to 0 by any confirmed settle, so one unlucky
+   *  message never counts toward the wedge alert alongside an unrelated later one. */
+  private unverifiedReleaseCount = new Map<string, number>();
+  /** t-896: agentId → when its CURRENT streak of unconfirmed releases started. Kept stable
+   *  across the streak so a repeated wedge-alert call is idempotent (same episode, same
+   *  card id) rather than opening a new "stuck" card on every third-plus release. */
+  private unverifiedReleaseFirstAt = new Map<string, number>();
 
   /** Record a PTY spawn so its boot sequence is left alone. */
   noteSpawn(ptyId: string, at = Date.now()): void {
@@ -152,9 +160,43 @@ export class WorkerWakeWatchdog {
     return this.lastPromptSubmitAt.get(agentId) ?? 0;
   }
 
-  /** t-591b: a nudge's Enter did not submit; its text is still on the prompt. */
+  /** t-591b: a nudge's Enter did not submit; its text is still on the prompt.
+   *  t-896: also the start of a bounded hold on a plain 'unverified' outcome (no hook, no
+   *  screen shape to trust) — same field, same screenReady gate, so a provider with no
+   *  verification at all (Codex, Kimi) is held exactly like a Claude retry-failure is. */
   noteUnsubmitted(agentId: string, at = Date.now()): void {
     this.unsubmittedAt.set(agentId, at);
+  }
+
+  /** t-896: release a bounded 'unverified' hold — on EITHER outcome (positive evidence
+   *  arrived, or the timeout won) the screenReady gate must lift so this agent can be
+   *  nudged again; which counter moves is the caller's job (noteUnverifiedSettled /
+   *  noteUnverifiedReleased), because only the caller knows which one happened. */
+  settleUnverifiedHold(agentId: string): void {
+    this.unsubmittedAt.delete(agentId);
+  }
+
+  /** t-896: a bounded hold found positive evidence (the generic screen check, or a hook)
+   *  before its timeout. Resets the consecutive-release counter: a real success, however
+   *  it arrived, means the streak of unconfirmed releases is over. */
+  noteUnverifiedSettled(agentId: string): void {
+    this.unverifiedReleaseCount.delete(agentId);
+    this.unverifiedReleaseFirstAt.delete(agentId);
+  }
+
+  /** t-896: a bounded hold's timeout won with no positive evidence either way. The queue
+   *  still moves on (an indefinite hold would make a no-verification provider undeliverable
+   *  — god's decision on t-896), but this is never a confirmed success: returns the new
+   *  consecutive count (and the streak's stable start time) so the caller can raise the
+   *  existing wedge alert once the count reaches the threshold (3), never for a single
+   *  unlucky message — and so a REPEATED alert for the same ongoing streak reuses the same
+   *  episode/card id instead of opening a new one each time. */
+  noteUnverifiedReleased(agentId: string, at = Date.now()): { count: number; firstAt: number } {
+    const count = (this.unverifiedReleaseCount.get(agentId) ?? 0) + 1;
+    this.unverifiedReleaseCount.set(agentId, count);
+    if (count === 1) this.unverifiedReleaseFirstAt.set(agentId, at);
+    const firstAt = this.unverifiedReleaseFirstAt.get(agentId) ?? at;
+    return { count, firstAt };
   }
 
   /** t-653: this agent's screen refused the delivery (a dialog). Returns the new back-off state. */
@@ -178,6 +220,8 @@ export class WorkerWakeWatchdog {
     this.lastAssignedNudgeAt.delete(agentId); // t-792: a new PTY is a new screen here too
     this.lastHumanNeedsAt.delete(agentId);
     this.unsubmittedAt.delete(agentId);
+    this.unverifiedReleaseCount.delete(agentId); // t-896: a new PTY is a new screen here too
+    this.unverifiedReleaseFirstAt.delete(agentId);
     this.blocked.clear(agentId); // a new PTY is a new screen
     if (ptyId) this.spawnedAt.delete(ptyId);
   }

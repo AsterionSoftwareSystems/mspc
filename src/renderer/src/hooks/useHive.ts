@@ -21,7 +21,7 @@ import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
-import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields } from '../../../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields, awaitDraftConsumed } from '../../../shared/submitVerify';
 import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
 import {
@@ -186,6 +186,12 @@ function logDelivery(ev: {
   dropped?: boolean;
   /** t-851: the verb of the slash command occupying the prompt, never its arguments. */
   verb?: string;
+  /** t-896: awaitDraftConsumed's measurement — how long, and whether the generic evidence
+   *  arrived within DRAFT_HOLD_TIMEOUT_MS. */
+  draftConsumed?: boolean;
+  draftConsumedMs?: number;
+  /** t-896: what a bounded hold decided — never present on an ordinary delivery. */
+  holdResolution?: 'consumed' | 'released';
 }): void {
   try { void window.cth.hiveDeliveryLog(ev).catch(() => { /* best-effort */ }); } catch { /* best-effort */ }
 }
@@ -1147,6 +1153,41 @@ export function useHive(config: HarnessConfig | null): void {
             outcome: 'unsubmitted', enters: result?.enters, chars: typed.length
           });
           console.warn(`[queue-drain] ${target.id}: Enter did not submit after ${result?.enters} tries; left on the prompt, not acknowledged`);
+          return { sent: false };
+        }
+        if (verdict === 'unverified') {
+          // t-896: no verification exists at all for this provider/text (Codex, Kimi, or a
+          // Claude slash outside its own echo path) — before this card an 'unverified' outcome
+          // fell straight through to 'delivered' above and was acknowledged immediately, which
+          // is the accumulation bug: if the Enter was actually absorbed, the next queued message
+          // got typed on top of the stuck one, forever. Hold it exactly like 'unsubmitted' —
+          // not acknowledged, not retyped — and poll for the generic "draft consumed" evidence
+          // (submitVerify's floor for a provider with no hook) up to a bounded timeout.
+          markAutomationDraft(target.ptyId, next.id);
+          logDelivery({
+            kind: 'deliver-unsubmitted', agentId: target.id, messageId: next.id, nudge,
+            outcome: 'unverified', enters: result?.enters, chars: typed.length
+          });
+          console.warn(`[queue-drain] ${target.id}: unverified, holding for confirmation`);
+          const ptyId = target.ptyId!;
+          void awaitDraftConsumed(() => peekTerminalTail(ptyId, 40).join('\n'), typed, {
+            sleep: (ms) => new Promise((r) => setTimeout(r, ms))
+          }).then(({ consumed, ms }) => {
+            // Either way the local hold lifts: settleAutomationDraft arms lateSubmittedId (it was
+            // set by markAutomationDraft above), so the NEXT drain pass's isLateSubmitted check
+            // acknowledges THIS item exactly once, never retyping it — the same existing late-ack
+            // path 'unsubmitted' already relies on, reused rather than duplicated.
+            settleAutomationDraft(ptyId);
+            // t-896: RELEASE (timeout, no evidence) still acknowledges — an unconditional hold
+            // would make a no-verification provider's delivery never complete, worse than the bug
+            // this fixes — but holdResolution:'released' keeps it honest: never confused with a
+            // real confirmed submit, which is exactly what phase A2's telemetry needs.
+            logDelivery({
+              kind: 'deliver', agentId: target.id, messageId: next.id, nudge,
+              outcome: 'unverified', draftConsumed: consumed, draftConsumedMs: ms,
+              holdResolution: consumed ? 'consumed' : 'released'
+            });
+          });
           return { sent: false };
         }
         if (verdict === 'blocked') {

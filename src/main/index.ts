@@ -171,7 +171,7 @@ import {
   type AgentProvider
 } from '../shared/agentProvider';
 import { pastePayloadFor } from '../shared/providerAutomation';
-import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, type DeliveryLogKind } from '../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
@@ -3701,6 +3701,12 @@ ipcMain.handle('hive:deliveryLog', (_evt, raw: unknown) => {
     // watchdog writes (workerWake's BlockedBackoff + the AvailabilityBook) instead of growing a
     // second writer: one episode, one card, one dedupe, whichever path saw the refusal.
     if (ev.kind === 'deliver-blocked') noteBlockedDelivery(ev.agentId, ev.reason);
+    // t-896: the renderer's OWN hold (now started for 'unverified' too, not just a retried-and-
+    // failed 'unsubmitted') never told the watchdog to back off — without this, the watchdog kept
+    // re-nudging an agent the renderer was already holding, exactly the ownership gap this card
+    // exists to close. `noteUnsubmitted` is idempotent (a Map.set), so it is safe even if the
+    // watchdog already independently holds the same agent.
+    else if (ev.kind === 'deliver-unsubmitted') workerWake.noteUnsubmitted(ev.agentId);
     // The other half, and the reason this has to be a pair: a book is only honest if the path that
     // can write "wedged" can also write "healthy again". Wiring only the refusal would leave main's
     // watchdog backed off for an agent the renderer alone recovered (WorkerWakeWatchdog.decide
@@ -3709,7 +3715,16 @@ ipcMain.handle('hive:deliveryLog', (_evt, raw: unknown) => {
     // IN ITS ORDER: t-758b made resolveTerminalWedgeAsk return early when there is no blocked
     // state, so it has to run BEFORE noteDelivered clears that state — reverse the two and the
     // card is never resolved, which is precisely the bug this half exists to prevent.
-    else if (ev.kind === 'deliver') { resolveTerminalWedgeAsk(ev.agentId); workerWake.noteDelivered(ev.agentId); availability.clear(ev.agentId, 'terminal'); }
+    // t-896: also releases the mirrored watchdog hold (settleUnverifiedHold) and resets the
+    // unconfirmed-release streak (noteUnverifiedSettled) — a renderer-side settle, whether from a
+    // hook, the generic screen check, or its own timeout-release, must free the watchdog too.
+    else if (ev.kind === 'deliver') {
+      resolveTerminalWedgeAsk(ev.agentId);
+      workerWake.noteDelivered(ev.agentId);
+      workerWake.settleUnverifiedHold(ev.agentId);
+      workerWake.noteUnverifiedSettled(ev.agentId);
+      availability.clear(ev.agentId, 'terminal');
+    }
   }
   return { ok: ev !== null };
 });
@@ -7752,6 +7767,41 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
       try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }
       console.warn(`[worker-wake] ${agentId}: Enter did not submit after ${r.enters} tries; nudge left on the prompt`);
       log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
+    } else if (r.outcome === 'unverified') {
+      // t-896: no hook, no retry evidence either way (Codex, Kimi, or any provider we do
+      // not verify) — the OLD behaviour treated this exactly like 'submitted' (fell into
+      // the final `else` below) and typed the NEXT nudge straight on top of whatever this
+      // one left behind if the Enter was actually absorbed. Hold it, synchronously, before
+      // anything async can race a second write in, then poll for the generic "draft
+      // consumed" evidence (submitVerify's floor for a provider with no hook) up to a
+      // bounded timeout — never indefinitely: an unconditional hold would make a
+      // no-verification provider's delivery never complete, worse than the bug this fixes.
+      if (agentId) {
+        workerWake.noteUnsubmitted(agentId);
+        try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }
+      }
+      log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
+      void awaitDraftConsumed(() => screenText(ptyManager.tail(ptyId)), text, {
+        sleep: (ms) => new Promise((res) => setTimeout(res, ms))
+      }).then(({ consumed, ms }) => {
+        if (!agentId) return;
+        workerWake.settleUnverifiedHold(agentId);
+        if (consumed) {
+          workerWake.noteUnverifiedSettled(agentId);
+          resolveTerminalWedgeAsk(agentId);
+          workerWake.noteDelivered(agentId);
+          availability.clear(agentId, 'terminal');
+          log('deliver', { outcome: r.outcome, draftConsumed: true, draftConsumedMs: ms });
+        } else {
+          // t-896: RELEASE, not silence: the queue still moves on (see above), but this is
+          // never logged as a real success — holdResolution:'released' is the honest marker
+          // phase A2 needs, and 3 unconfirmed releases IN A ROW for the same agent (never one)
+          // raises the same "terminal stuck?" alert a genuine block already does.
+          const { count, firstAt } = workerWake.noteUnverifiedReleased(agentId);
+          log('deliver', { outcome: r.outcome, draftConsumed: false, draftConsumedMs: ms, holdResolution: 'released' });
+          if (count >= 3) askAboutTerminalWedge(agentId, 'repeated unverified deliveries with no confirmation', firstAt);
+        }
+      });
     } else {
       // t-653: it took the text, so the screen is a prompt again: drop the back-off and the mark.
       // resolveTerminalWedgeAsk first: it reads workerWake.blockedState(agentId), which

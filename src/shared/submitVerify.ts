@@ -131,6 +131,16 @@ export const ECHO_WAIT_MS = 1000;
 export const ENTER_RETRIES = 2;
 /** Wait after each extra Enter. */
 export const ENTER_RETRY_GAP_MS = 400;
+/** t-896: how long a hold on an 'unverified' delivery waits for generic positive evidence
+ *  (see `awaitDraftConsumed`) before releasing it anyway. Claude's own hook-verified path
+ *  already spends up to SUBMIT_VERIFY_MS (1500) plus two backed-off retries (400 + 800 =
+ *  1200) in the worst case — about 2700 ms — before it knows the answer either way. This
+ *  gives a generic/slower TUI (no hook, only the screen) a bit more than double that
+ *  headroom, since a screen redraw can lag a hook by an unknown amount: rounded to 6000 ms.
+ *  Bounded on purpose (t-896, god's decision): an INDEFINITE hold for a provider with no
+ *  verification at all (Codex, Kimi) would make their delivery never complete, which is a
+ *  worse failure than the accumulation bug this exists to fix. */
+export const DRAFT_HOLD_TIMEOUT_MS = 6000;
 
 export type SubmitOutcome = 'submitted' | 'unsubmitted' | 'unverified' | 'blocked';
 export interface SubmitResult {
@@ -433,6 +443,57 @@ export async function typeAndSubmit(
   return { outcome: 'unsubmitted', enters };
 }
 
+/** t-896: the last 16 non-whitespace characters of `text`, for a loose "is this still
+ *  visible" match against a screen — the same bound `pendingTail` (terminalAutomation.ts,
+ *  renderer-only) already uses for the Claude-box case, duplicated here in bounded, plain
+ *  form so BOTH writers (renderer, main) can use it without either depending on the
+ *  other's xterm-flavored module. A wrapped or re-flowed line breaks anywhere, so the tail
+ *  is compared with whitespace squashed out, not verbatim. */
+export function draftTail(text: string): string {
+  return text.replace(/\s+/g, '').slice(-16);
+}
+
+/** t-896: generic, provider-agnostic positive evidence that a typed draft was taken —
+ *  the FLOOR evidence every TUI gets, since it needs no box layout, no rule rows, no
+ *  hook: does `screen` (whatever recent text the caller can offer — a rendered tail for
+ *  the renderer, a raw output tail for main) still contain what we typed? Once it does
+ *  not, the draft is "consumed": submitted, or scrolled away by new output — either way,
+ *  something happened after our Enter, so the next queued item may go out. An empty
+ *  `tail` (nothing meaningful was typed) is never "still visible": there is nothing to
+ *  find evidence for. */
+export function draftConsumedByScreen(screen: string, tail: string): boolean {
+  if (!tail) return true;
+  return !screen.replace(/\s+/g, '').includes(tail);
+}
+
+/** t-896: poll `screen()` until our typed text is no longer found in it (see
+ *  `draftConsumedByScreen`) or `timeoutMs` elapses. This is the FLOOR evidence behind
+ *  the bounded hold on an 'unverified' outcome (god's decision on t-896): Claude's own
+ *  hook remains the STRONGER evidence when it exists and is unaffected by this — this
+ *  function is what a provider with no hook (Codex, Kimi) gets instead. A `screen()`
+ *  that throws is treated as "still there" for that one poll (never let a broken screen
+ *  read manufacture false positive evidence), the same fail-safe direction the rest of
+ *  this module already takes for a screen it cannot read. */
+export async function awaitDraftConsumed(
+  screen: () => string | Promise<string>,
+  typedText: string,
+  opts: { timeoutMs?: number; pollMs?: number; sleep: (ms: number) => Promise<void> }
+): Promise<{ consumed: boolean; ms: number }> {
+  const timeoutMs = opts.timeoutMs ?? DRAFT_HOLD_TIMEOUT_MS;
+  const pollMs = opts.pollMs ?? SUBMIT_POLL_MS;
+  const tail = draftTail(typedText);
+  let waited = 0;
+  for (;;) {
+    let stillThere = true;
+    try { stillThere = !draftConsumedByScreen(await screen(), tail); } catch { /* fails safe: still there */ }
+    if (!stillThere) return { consumed: true, ms: waited };
+    if (waited >= timeoutMs) return { consumed: false, ms: waited };
+    const step = Math.min(pollMs, timeoutMs - waited);
+    await opts.sleep(step);
+    waited += step;
+  }
+}
+
 export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up';
 export type DeliveryPath = 'renderer' | 'watchdog';
 
@@ -470,6 +531,20 @@ export interface DeliveryLogEvent {
    *  are what separates them. */
   menuFooter?: string;
   inputBoxAfter?: boolean;
+  /** t-896: how long `awaitDraftConsumed` took, and whether it found positive evidence within
+   *  DRAFT_HOLD_TIMEOUT_MS. Present only when a bounded hold's poll actually ran (an 'unverified'
+   *  outcome with no stronger, hook-based evidence) — logged for ORDINARY messages too, not just
+   *  slash, so phase A2 can measure whether the first-Enter-loss theory holds across engines. */
+  draftConsumedMs?: number;
+  draftConsumed?: boolean;
+  /** t-896: what became of a bounded hold — 'consumed' (positive evidence arrived) or
+   *  'released' (the timeout won; the item is still acknowledged so the queue is not stalled
+   *  forever, but this MUST be read as "unconfirmed", never as a real submit). Absent for an
+   *  ordinary delivery that never needed a hold at all. Deliberately its own field rather than
+   *  a new `outcome` value: `outcome` stays exactly what `typeAndSubmit` returned (still
+   *  'unverified' here), and this field says what the LATER, separate hold decided — so a
+   *  reader can never mistake a released hold for a verified submit by only checking `outcome`. */
+  holdResolution?: 'consumed' | 'released';
 }
 
 const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'deliver-failed', 'god-boot-draft-stuck', 'delivery-gave-up']);
@@ -507,6 +582,12 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
     if (verb.startsWith('/')) out.verb = verb;
   }
   if (typeof r.inputBoxAfter === 'boolean') out.inputBoxAfter = r.inputBoxAfter;
+  // t-896: same treatment as echoMs/echoTimedOut, for the generic draft-consumed hold.
+  if (Number.isInteger(r.draftConsumedMs) && (r.draftConsumedMs as number) >= 0 && (r.draftConsumedMs as number) <= 60_000) {
+    out.draftConsumedMs = r.draftConsumedMs as number;
+  }
+  if (typeof r.draftConsumed === 'boolean') out.draftConsumed = r.draftConsumed;
+  if (r.holdResolution === 'consumed' || r.holdResolution === 'released') out.holdResolution = r.holdResolution;
   if (typeof r.menuFooter === 'string') {
     // Same treatment as `reason` below, and for the same reason: it arrives over IPC. Bounded well
     // under the pattern's own maximum, so a footer is never truncated in practice.
