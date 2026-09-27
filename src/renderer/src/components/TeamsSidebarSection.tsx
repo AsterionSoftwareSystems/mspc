@@ -81,6 +81,10 @@ export function TeamsSidebarSection() {
   // that failed to start does not get to tell anyone to go check their firewall. An older main
   // sends no `discovery` at all: no hint, and the rest of the section renders as before.
   const showDiscoveryHint = candidates.length === 0 && snapshot.discovery?.on === true;
+  // t-889 A2: the manual path is offered whenever nothing was found, INCLUDING with discovery off.
+  // Gating it on `discovery.on` (my first cut) hid the one way in that needs no discovery at all
+  // from precisely the person who has it switched off — or whose layer failed to open the socket.
+  const showPairByAddress = candidates.length === 0;
 
   const pair = (team_id: string, fingerprint: string) => runPairAction({ team_id, fingerprint },
     window.cth.teamsPair, setPairingBusy, setPairingError,
@@ -361,7 +365,7 @@ export function TeamsSidebarSection() {
           this blank space. Now the section exists whenever the discovery socket is actually up,
           and when it has nothing to list it says what to check — including the NIC it is
           announcing on, which is what distinguishes "wrong network" from "nobody is there". */}
-      {(candidates.length > 0 || showDiscoveryHint) && (
+      {(candidates.length > 0 || showDiscoveryHint || showPairByAddress) && (
         <div style={{ marginTop: 6 }}>
           <div style={label}>{t('teams.candidatesTitle')}</div>
           {showDiscoveryHint && snapshot.discovery && (
@@ -384,7 +388,7 @@ export function TeamsSidebarSection() {
           {/* t-889 (A2): the way in that does not depend on the network passing multicast. Rendered
               with the discovery block because this is where a person looks when nobody appeared —
               and it is the answer for the most likely reason nobody did. */}
-          {showDiscoveryHint && (
+          {showPairByAddress && (
             <div style={{ marginTop: 8 }} data-teams-pair-address="">
               <div style={label}>{t('teams.pairByAddressTitle')}</div>
               <div style={hint}>{t('teams.pairByAddressHint')}</div>

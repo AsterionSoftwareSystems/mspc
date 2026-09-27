@@ -108,12 +108,23 @@ test('t-889 (5) no eligible interface is its own answer, not an empty list', () 
   assert.doesNotMatch(html, /Announcing on/);
 });
 
-test('t-889 (6) discovery OFF renders no section and no hint', () => {
-  // The hint answers "it is on and finds nobody". With the socket down it would be noise, and
-  // worse, it would tell someone to check a firewall for a socket that never opened.
+test('t-889 (6) discovery OFF gets NO hint — but still gets the manual path', () => {
+  // The hint answers "it is on and finds nobody": with the socket down it would send someone to
+  // audit a firewall rule for a socket that never opened. Pairing by address is the opposite —
+  // it needs no discovery on either machine, so hiding it behind the switch would hide the one
+  // way in from exactly the person who has that switch off.
   const html = render({ ...base, candidates: [], discovery: { on: false, port: 53318, interfaces: [] } });
-  assert.doesNotMatch(html, /data-teams-no-candidates/);
+  assert.doesNotMatch(html, /data-teams-no-candidates/, 'no advice about a socket that is not open');
   assert.doesNotMatch(html, /No teams detected yet/);
+  assert.match(html, /data-teams-pair-address=/, 'the path that does not need discovery stays reachable');
+});
+
+test('t-889 (11) with no discovery field at all, the manual path is still offered', () => {
+  // An older main sends no `discovery`. Pairing by address does not depend on anything it would
+  // have carried, so it stays; the hint, which quotes the port and the interfaces, does not.
+  const html = render({ ...base, candidates: [] });
+  assert.match(html, /data-teams-pair-address=/);
+  assert.doesNotMatch(html, /data-teams-no-candidates/);
 });
 
 test('t-889 (7) an older main with no discovery field renders no hint and does not throw', () => {
