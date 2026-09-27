@@ -158,6 +158,17 @@ function index(file) {
       (ts.isCallExpression(init) && ts.isPropertyAccessExpression(init.expression) &&
         /^(join|resolve)$/.test(init.expression.name.text));
     if (isPathish) { pathBindings.set(n.name.text, textOf(init)); pathNodes.set(n.name.text, init); }
+    // t-816: an initialiser that is just ANOTHER NAME — `const dir = __dirname;` — was not
+    // "pathish", so the binding never entered pathNodes and scopeOf answered `rooted: false` for
+    // every use of it. That is how t805-panel-stub-coverage came to enumerate test/ with
+    // `require('node:fs').readdirSync(dir)` and appear in no guard listing at all: the callee name
+    // matched fine, the ARGUMENT was what the detector could not follow. scopeOf already knows how
+    // to resolve `__dirname` and any other path binding, so handing it the node is enough; a name
+    // it cannot resolve still answers `rooted: false`, exactly as before.
+    // Only pathNodes, deliberately: pathBindings feeds the locale fixed point below, which compares
+    // TEXT, and adding bare names there would change locale detection while fixing scope
+    // resolution. Two effects in one edit is how a guard's red stops attributing.
+    else if (ts.isIdentifier(init)) pathNodes.set(n.name.text, init);
   });
   for (;;) {
     let grew = false;

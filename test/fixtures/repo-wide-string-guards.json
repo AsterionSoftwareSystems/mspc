@@ -201,6 +201,13 @@
       "note": "enumerates test/ (readdirSync(__dirname)) — a harness added anywhere in it is inside its subject"
     },
     {
+      "file": "test/t805-panel-stub-coverage.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates test/ (readdirSync(dir), dir = __dirname) — a new panel-stub test anywhere in it is inside its subject; invisible to the detector until t-816"
+    },
+    {
       "file": "test/t814-fullscreen-stub-coverage.test.cjs",
       "bases": [
         "tree-scan"
@@ -213,6 +220,13 @@
         "tree-scan"
       ],
       "note": "walks every source file under src/ to prove nothing constructs, imports or names the removed StubUsageProvider — a file added anywhere in src/ is inside its subject"
+    },
+    {
+      "file": "test/t874-no-self-satisfying-test.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates test/ (readdirSync(TEST_DIR), TEST_DIR = __dirname) — a new test file anywhere in it is inside its subject; invisible to the detector until t-816"
     },
     {
       "file": "test/zh-cn-ui.test.cjs",
