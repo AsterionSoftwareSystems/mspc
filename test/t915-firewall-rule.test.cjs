@@ -281,6 +281,8 @@ test('mark private: one elevation, alias quoted inside the nested encoded script
 test('portable build and unquotable paths get a port-only rule instead of a program path that will not match', () => {
   assert.equal(fw.ruleProgramFor('C:\\Temp\\x\\app.exe', { PORTABLE_EXECUTABLE_FILE: 'D:\\MSPC-portable.exe' }), null);
   assert.equal(fw.ruleProgramFor('C:\\100%\\app.exe', {}), null);
+  // Jim M6: a `"` would close cmd.exe's quoting mid-path; Windows paths cannot hold one, but the guard is the contract.
+  assert.equal(fw.ruleProgramFor('C:\\a"b\\app.exe', {}), null);
   assert.equal(fw.ruleProgramFor('C:\\ok\\app.exe', {}), 'C:\\ok\\app.exe');
   assert.ok(!fw.elevatedRepairScript(null, 53318).includes('program='));
 });
