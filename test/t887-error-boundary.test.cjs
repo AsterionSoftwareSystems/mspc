@@ -29,7 +29,15 @@ const STUBS = {
   './PixelButton': { PixelButton: (p) => React.createElement('button', { 'data-stub': 'PixelButton', onClick: p.onClick }, p.children) }
 };
 
-global.navigator = global.navigator ?? { clipboard: { writeText: () => Promise.resolve() } };
+// Node >=21 ships its own getter-only global `navigator` (t-527's finding, test/language-startup.test.cjs
+// has the full writeup) — a plain assignment throws "Cannot set property navigator ... which has only a
+// getter" under 'use strict' on Node 22 (the floor's heavy node), even though it silently worked on Node 20.
+// `Object.defineProperty` with `configurable: true` overrides it on both.
+Object.defineProperty(globalThis, 'navigator', {
+  value: { clipboard: { writeText: () => Promise.resolve() } },
+  configurable: true,
+  writable: true
+});
 
 /** Compile the committed ErrorBoundary.tsx exactly as it ships, only its two leaf deps stubbed. */
 function load() {
