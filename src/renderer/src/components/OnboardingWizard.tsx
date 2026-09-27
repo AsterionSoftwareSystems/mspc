@@ -6,7 +6,7 @@ import { Icon, type IconName } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
 import { ProviderLogo } from './ProviderLogo';
 import { modelsForProvider, onboardingEngineChoices, type AgentProvider, type HarnessConfig } from '@/store/config';
-import { canReceiveInbox, providerPreset } from '@shared/agentProvider';
+import { canReceiveInbox, contextMeterNote, providerPreset } from '@shared/agentProvider';
 import type { TFunction } from 'i18next';
 import {
   classifyEngineAvailability, engineAvailabilityBadgeKey, engineBlocksOnboarding
@@ -469,7 +469,16 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   {/* The eligible group is `modelProvidersForAgent(true)`, which in this
                       fork filters by isGodEligible, NOT canReceiveInbox: this is the FIRST
                       god picker a user ever sees and "finish" persists godProvider straight
-                      from it, so a provider that reports no ctx% must not be selectable. */}
+                      from it, so the filter has to be the god one.
+
+                      IT DOES NOT FILTER BY ctx%, and this comment claimed it did until
+                      t-387. isGodEligible reads `godEligible ?? canReceiveInbox`, which
+                      says nothing about a context meter: FIVE of the ten eligible engines
+                      cannot report one and all five are listed here. Nicolas ruled that
+                      they stay listed and that the choice gets told the truth instead —
+                      hence the NO CTX% badge below, from `contextMeterNote`. If you ever
+                      want this filtered, that is a product decision about revoking a
+                      capability, not a tidy-up. */}
                   {onboardingEngineChoices().eligible.map((p) => {
                     const sel = godProvider === p.id;
                     return (
@@ -522,6 +531,22 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                               boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                               fontFamily: 'var(--cth-font-display)', flexShrink: 0
                             }}>{t(badgeKey)}</span>
+                          );
+                        })()}
+                        {(() => {
+                          // t-387: a provider can be chosen to ORCHESTRATE with no way to
+                          // report its own context occupancy. Disclosed, not filtered —
+                          // and in three states, because 'unmeasured' (codex, never run)
+                          // is not the same claim as 'none'.
+                          const note = contextMeterNote(p.id);
+                          if (!note) return null;
+                          return (
+                            <span title={t(`onboarding.orchestrator.ctxMeter.${note}Title`)} style={{
+                              fontSize: 10, padding: '1px 5px', lineHeight: '16px',
+                              background: 'var(--cth-paper-100)', color: 'var(--cth-ink-500)',
+                              boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                              fontFamily: 'var(--cth-font-display)', flexShrink: 0
+                            }}>{t(`onboarding.orchestrator.ctxMeter.${note}`)}</span>
                           );
                         })()}
                         {p.id === 'claude' && (

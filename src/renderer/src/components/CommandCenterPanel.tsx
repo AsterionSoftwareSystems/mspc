@@ -1027,9 +1027,29 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
       >
         {/* isGodEligible, NOT canReceiveInbox: this Select PERSISTS godProvider
             (Apply, below), so it is one of the real god pickers. Receiving mail
-            is necessary but not sufficient to run the floor — a provider with no
-            ctx% signal cannot be routed against. Same filter as the models
-            dropdown above (modelProvidersForAgent) and the onboarding radios. */}
+            is necessary but not sufficient to run the floor. Same filter as the
+            models dropdown above (modelProvidersForAgent) and the onboarding
+            radios.
+
+            THE FILTER SAYS NOTHING ABOUT ctx%. Until t-387 this comment ended
+            by describing the ctx% signal as something the filter required, which
+            reads as if it were enforced here; it never was. (The old sentence is
+            paraphrased, not quoted: t387-reports-context (j) forbids the claim as
+            a string, and a verbatim quote would trip it.) Five of the ten
+            eligible engines report no context meter and every one of them is in
+            this list. They stay — Nicolas' ruling — and the onboarding
+            picker discloses the missing meter per engine. The same note HERE is
+            deferred: it changes what the roster renders, and that is pinned by the
+            FOUR t-559 stage suites (s1-s4) and by t805-panel-stub-coverage, which
+            requires the panel stub to export whatever this file imports. Among those
+            pins are the three OFFICE render hashes t559-s3 holds against 6cb0a54 as
+            its evidence that stage 3 was a pure refactor, plus stage 4's Pro card
+            renders. Re-recording pins that carry other cards' claims is a human's
+            call, so the notice waits. (The affected SUITES were identified by name;
+            no assertion count is quoted here, because the run that had the notice in
+            place was read through a `tail` and its first failures were cut off.)
+            A COMMENT here, by contrast, costs exactly two file-hash registrations —
+            which is why this block is registered in t387-source-edits.cjs. */}
         {AGENT_PROVIDER_PRESETS.filter((p) => isGodEligible(p.id)).map((p) => (
           <option key={p.id} value={p.id}>
             {p.label}{p.id === 'claude' ? ' ★' : ''}
