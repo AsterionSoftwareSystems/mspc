@@ -9,7 +9,7 @@ const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const { HiveManager } = loadTs('src/main/hive.ts');
-const { registerTeamRoutingExtension } = loadTs('src/main/teamlink/routing.ts');
+const { registerTeamRoutingExtension, unregisterTeamRoutingExtension } = loadTs('src/main/teamlink/routing.ts');
 
 async function floor(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 't702-c4-'));
@@ -60,18 +60,52 @@ test('C4: an injected enabled hook owns michael@team without a local bounce', as
   assert.deepEqual(routed.delivered, ['michael@utica']);
 });
 
-test('C4: unregistering or declining the hook restores unknown-recipient behavior', async (t) => {
-  for (const mode of ['decline', 'unregister']) {
-    const { hive } = await floor(t);
-    let calls = 0;
-    const extension = () => { calls++; return false; };
-    registerTeamRoutingExtension(hive, true, extension);
-    if (mode === 'unregister') registerTeamRoutingExtension(hive, false, extension);
-    hive.send({ to: 'michael@x', act: 'inform', subject: mode, body: 'still local fallback' }, 'god-1');
-    assert.equal(calls, mode === 'decline' ? 1 : 0);
-    assert.equal(hive.logTail(500).filter((entry) => entry.kind === 'drop' && entry.reason === 'no-inbox').length, 1);
-    assert.match(hive.inbox('god-1')[0].subject, /^\[undeliverable — no agent "michael@x"/);
-  }
+/**
+ * t-916 (god's decision, folding in t-904) SPLIT THIS CASE IN TWO, and the split is the point.
+ *
+ * The C4 guarantee that matters is unchanged and is still asserted below: with NO layer registered,
+ * core behaves exactly as it always did. What changed is the OTHER half. A layer that is present
+ * and DECLINES used to be indistinguishable from no layer at all, so core reported a paired,
+ * consenting peer as a non-existent agent — measured: an operator got "discarded, no destination
+ * inbox" six times in a row and their agent concluded the product could not message another team.
+ *
+ * "Declining" and "absent" are different statements and now produce different answers.
+ */
+test('C4: a hook that DECLINES with a bare false still falls back to unknown-recipient', async (t) => {
+  const { hive } = await floor(t);
+  let calls = 0;
+  registerTeamRoutingExtension(hive, true, () => { calls++; return false; });
+  hive.send({ to: 'michael@x', act: 'inform', subject: 'decline', body: 'still local fallback' }, 'god-1');
+  assert.equal(calls, 1);
+  assert.equal(hive.logTail(500).filter((entry) => entry.kind === 'drop' && entry.reason === 'no-inbox').length, 1);
+  assert.match(hive.inbox('god-1')[0].subject, /^\[undeliverable — no agent "michael@x"/);
+});
+
+test('C4: UNREGISTERING restores unknown-recipient behavior exactly — core knows nothing again', async (t) => {
+  const { hive } = await floor(t);
+  let calls = 0;
+  registerTeamRoutingExtension(hive, true, () => { calls++; return false; });
+  unregisterTeamRoutingExtension(hive);
+  hive.send({ to: 'michael@x', act: 'inform', subject: 'unregister', body: 'still local fallback' }, 'god-1');
+  assert.equal(calls, 0, 'a removed layer is not consulted');
+  assert.equal(hive.logTail(500).filter((entry) => entry.kind === 'drop' && entry.reason === 'no-inbox').length, 1);
+  assert.match(hive.inbox('god-1')[0].subject, /^\[undeliverable — no agent "michael@x"/);
+});
+
+test('C4 (t-916): a DISABLED layer is still present and says WHY, instead of "no such agent"', async (t) => {
+  const { hive } = await floor(t);
+  let calls = 0;
+  registerTeamRoutingExtension(hive, false, () => { calls++; return true; },
+    () => 'peer communication is off on this machine');
+  hive.send({ to: 'michael@x', act: 'inform', subject: 'disabled', body: 'tell me why' }, 'god-1');
+  assert.equal(calls, 0, 'the real extension is not consulted while the switches refuse');
+  assert.equal(hive.logTail(500).filter((entry) => entry.kind === 'drop' && entry.reason === 'no-inbox').length, 0,
+    'a paired peer must never be reported as a missing inbox');
+  assert.deepEqual(hive.logTail(500).filter((e) => e.kind === 'route-refused')
+    .map(({ to, reason }) => ({ to, reason })),
+  [{ to: 'michael@x', reason: 'peer communication is off on this machine' }]);
+  assert.match(hive.inbox('god-1')[0].subject, /not delivered to michael@x — peer communication is off/);
+  assert.match(hive.inbox('god-1')[0].body, /this is not an unknown recipient/);
 });
 
 test('C4: a throwing optional hook cannot break core and falls back to unknown-recipient behavior', async (t) => {

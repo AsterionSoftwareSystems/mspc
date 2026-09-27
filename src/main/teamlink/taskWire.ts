@@ -21,6 +21,14 @@ export interface TaskWireDeps {
   enabled(): boolean; measurable(): { tokens: boolean; usd: boolean };
   beforeQueue?(task: TaskRouteMetadata, peerId: string): OffloadApprovalStamp | null;
   onQueued?(peerId: string): void;
+  /**
+   * t-916: the plain-message path. Separate from the task path on purpose — a message carries no
+   * budget, no workflow and no approval, so routing it through `beforeQueue`/`reserve` would demand
+   * a reservation for something that spends nothing. Returns the refusal reason, or null on success.
+   */
+  sendMessage?(peerId: string, message: Readonly<HiveMessage>): string | null;
+  /** Why this peer cannot be talked to at all (consent, unknown id). null = it can. */
+  peerRefusal?(label: string): string | null;
 }
 
 export function outboundTaskAllowed(facts: { stopped: boolean; peerConsent: boolean; selfRole: string; measurable: { tokens: boolean; usd: boolean } }): boolean {
@@ -62,6 +70,18 @@ export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension
   return ({ team, message }) => {
     if (!deps.enabled()) return false;
     const peer = deps.resolvePeer(team), task = parseTaskRouteMetadata(message);
+    // t-916: a message that is NOT a task request used to return a bare `false` here, and core then
+    // told the operator the agent did not exist — about a paired, consenting peer. Measured in
+    // t-912: that was the ONLY outcome a plain message could ever have, because `team_task` metadata
+    // is something only the Offload dialog produces. Now a plain message has its own path, and every
+    // way it can fail says which one it was.
+    if (!task && deps.sendMessage) {
+      const refusal = deps.peerRefusal?.(team);
+      if (refusal) return { ok: false as const, reason: refusal };
+      if (!peer) return { ok: false as const, reason: `no paired team answers to "${team}"` };
+      const sent = deps.sendMessage(peer, message);
+      return sent === null ? true : { ok: false as const, reason: sent };
+    }
     if (!peer || !task) return false;
     const approval = deps.beforeQueue?.(task, peer);
     if (!approval) return false;

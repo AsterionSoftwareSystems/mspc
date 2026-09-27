@@ -88,7 +88,7 @@ import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/
 import { usageTokens } from '../shared/usageTokens';
 import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
-import { registerTeamRoutingExtension } from './teamlink/routing';
+import { registerTeamRoutingExtension, unregisterTeamRoutingExtension } from './teamlink/routing';
 import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
 import type { ClassifierFacts } from './teamlink/offload';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -5293,7 +5293,9 @@ function stopTeamLink(): TeardownOutcome {
     { name: 'status beat', run: () => { if (statusTimer) clearInterval(statusTimer); } },
     { name: 'discovery', run: () => discovery?.stop() },
     { name: 'pairing server', run: () => pairingServer?.close() },
-    { name: 'routing extension', run: () => registerTeamRoutingExtension(hive, false, () => false) },
+    // t-916: tearing the layer DOWN is the one case that still unregisters — "there is no layer"
+    // is a different statement from "the layer is here and declines", and only the first is true here.
+    { name: 'routing extension', run: () => unregisterTeamRoutingExtension(hive) },
     { name: 'delivery', run: () => delivery?.setStopped(true) },
     { name: 'review desk', run: () => desk?.clear() }
   ]);
@@ -5734,6 +5736,8 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         }
       } finally { statusPublishing = false; }
     };
+    // t-916: the hook is registered whatever the switches say; when they refuse, it says WHICH one.
+    // A bare refusal made core report a paired peer as a non-existent agent (t-912).
     registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true && teams.emergencyStop !== true,
       createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
         resolvePeer: (label) => Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
@@ -5754,7 +5758,16 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         enabled: () => { const cfg = readConfig().teams, measurable = localMeasurable();
           return cfg?.peerComm === true && cfg.remoteTaskOut === true && outboundTaskAllowed({ stopped: cfg.emergencyStop === true,
             peerConsent: true, selfRole: link.ensureSelf().role, measurable }); },
-        measurable: localMeasurable, onQueued: drain }));
+        measurable: localMeasurable, onQueued: drain }),
+      () => {
+        // Read live, not captured: the operator may flip a switch after the layer started, and a
+        // stale sentence would send them to the wrong toggle. Named in the order the code refuses.
+        const cfg = readConfig().teams;
+        if (cfg?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
+        if (cfg?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
+        if (cfg?.remoteTaskOut !== true) return 'sending work to other teams is off on this machine (Settings > Team)';
+        return 'this machine is not currently routing to other teams';
+      });
   }
   const teamPort = teams.port ?? TEAM_DEFAULT_PORT;
   currentTeamPort = teamPort;
