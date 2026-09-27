@@ -17,8 +17,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  slicesInVm, usesSeedHelper, buildsOwnScope, harnesses, SELF_REFERENTIAL
-} = require('./t778-vm-context-seeding.test.cjs');
+  slicesInVm, usesSeedHelper, buildsOwnScope, SELF_REFERENTIAL
+} = require('./indexHarnessPredicates.cjs');
+// The sweep still comes from the guard: t-750 only indexes *.test.cjs, so the readdirSync cannot move
+// to the helper without widening that manifest — a separate card. So this one require stays.
+const { harnesses } = require('./t778-vm-context-seeding.test.cjs');
 
 // What the guard used to ask, kept here as the thing that must NOT come back.
 const OLD_POPULATION = (src) => /vm\.runInContext|vm\.runInNewContext/.test(src);
@@ -109,6 +112,25 @@ test('t-902: the guard is excluded from its own population by NAME, not by an ex
   assert.ok(/teamModuleVarPrelude\s*\(/.test(guard),
     'and its ERROR MESSAGE says teamModuleVarPrelude(), so a call-requiring exemption would STILL '
     + 'exempt it: a guard passing because of its own prose measures nothing');
+});
+
+// Kelly's P2. The regex strip ate the rest of any line containing `//` inside a STRING, so a
+// `vm.createContext(` sitting after a URL on the same line went invisible. This is the case I promised
+// to measure and then did not: I checked that the population stayed at 6 and never checked the string.
+const URL_BEFORE_SCOPE = `
+const vm = require('node:vm');
+const src = fs.readFileSync('src/main/index.ts', 'utf8');
+const where = 'file://x'; const context = vm.createContext({ readConfig: () => ({}) });
+vm.runInContext(slice, context);
+`;
+
+test('t-905 (P2): a string containing // does not hide the code after it on that line', () => {
+  const NAIVE_STRIP = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert.doesNotMatch(NAIVE_STRIP(URL_BEFORE_SCOPE), /\.createContext\s*\(/,
+    'premise: the regex strip swallowed the createContext call that follows the URL');
+  assert.equal(slicesInVm(URL_BEFORE_SCOPE), true, 'it must still count as a vm harness');
+  assert.equal(buildsOwnScope(URL_BEFORE_SCOPE), true,
+    'the scanner knows a string from a comment, so the hand-built scope is NAMED');
 });
 
 test('t-902: the exclusion is IN EFFECT — the guard is absent from the population it sweeps', () => {
