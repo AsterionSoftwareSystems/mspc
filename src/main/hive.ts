@@ -423,6 +423,18 @@ const PROXY_BIND_BACKOFF_MS = [250, 750];
 
 const MINE_IGNORE_LINES = ['settings.json', 'cursor.json', 'inbox/', 'outbox/', '.codex/'];
 
+/** t-867/H5, raised by Kelly's gate (t867-gate-kelly.md): `hive-node` is not only
+ *  `cth-hook.cjs` — it is `$HIVE_NODE`/`nodeCommand()`, which agents also run OTHER
+ *  scripts through verbatim, e.g. the Slack-reply command built with
+ *  `slackReplyScriptPath()` in `index.ts` (`md-slack-reply.cjs`) and `kg-core.cjs`,
+ *  both using `require('node:...')` (>=14.18) and `kg-core.cjs` also
+ *  using `??` (>=14). 16 is the floor that covers every script launched through
+ *  `hive-node` today — the NEXT helper that needs something newer must raise this
+ *  again, not just clear whatever `cth-hook.cjs` alone happens to need. A system
+ *  node below this is treated the same as "no system node" — never forced, always
+ *  Electron-as-node instead (which already ran all of them fine). */
+const MIN_SYSTEM_NODE_MAJOR = 16;
+
 /** Idempotently ensure `<agentDir>/.gitignore` excludes the non-memory files.
  *  Append-only: writes only the missing lines, leaving any existing entries. */
 function ensureMineIgnore(agentDir: string): void {
@@ -1098,7 +1110,21 @@ export class HiveManager {
    * agents a `$HIVE_NODE` they can invoke directly (running the Electron binary
    * WITHOUT the env var would launch a second app window, not a script).
    *
-   * Rewritten on every bootstrap, so an app update/move re-bakes execPath.
+   * Every hook of every agent runs through this file (t-867/H5): the Electron
+   * binary is a full desktop runtime under `ELECTRON_RUN_AS_NODE=1`, not a bare
+   * node, so each invocation costs ~2x the CPU/RSS of a real `node` for a shim
+   * that only does `net`+stdin. This is an OPT-IN optimization, gated by
+   * detection, never a replacement: the wrapper uses a real system `node` ONLY
+   * when one is actually on this machine AND clears `MIN_SYSTEM_NODE_MAJOR`
+   * (detected+version-checked once per bootstrap, in THIS process's own
+   * environment — never the hook's bare `PATH`, which is exactly the gap this
+   * launcher exists to cover). Anything short of that — no system node, too old,
+   * detection itself throwing — keeps the exact pre-fix Electron-as-node path,
+   * unconditionally. No hook may ever fail for lack of a system node.
+   *
+   * Rewritten on every bootstrap, so an app update/move re-bakes execPath, and a
+   * system node installed/removed/upgraded since the last bootstrap is re-detected
+   * — cheaply: once per bootstrap, never per hook.
    */
   private nodeLauncherPath(): string | null {
     const root = this.root();
@@ -1106,16 +1132,78 @@ export class HiveManager {
     return join(root, 'bin', process.platform === 'win32' ? 'hive-node.cmd' : 'hive-node');
   }
 
+  /** Best-effort absolute path to a real, VERSION-CHECKED system `node`, or
+   *  `null` if none is found or it doesn't clear `MIN_SYSTEM_NODE_MAJOR` —
+   *  callers treat `null` exactly like "no system node", i.e. keep using
+   *  Electron-as-node, never force a candidate that might not run the shim.
+   *  Must not "detect" our OWN generated `bin/runtime/node[.cmd]` shim (it's
+   *  appended to an agent's PATH, so once written it would otherwise happily
+   *  resolve right back to Electron-as-node through `command -v`/`where`,
+   *  defeating the whole point). Never throws. */
+  private detectSystemNode(): string | null {
+    try {
+      const out = process.platform === 'win32'
+        ? spawnSync('where', ['node'], { encoding: 'utf8' }).stdout
+        : spawnSync('/bin/sh', ['-c', 'command -v node'], { encoding: 'utf8' }).stdout;
+      const found = (out || '').split(/\r?\n/)[0].trim();
+      // A relative PATH entry (e.g. `PATH=./bin:...`) makes `command -v` answer with a
+      // relative path — an existsSync check on it below would resolve against THIS (main)
+      // process's cwd, while the wrapper's own `[ -x "…" ]` resolves it against whatever
+      // cwd the HOOK happens to run in. Two different answers for the same string; only
+      // an absolute path means the same thing in both places.
+      if (!found || !isAbsolute(found)) return null;
+      // A `"` inside the path breaks OUT of the wrapper's own quoted `"${path}"` —
+      // spawnSync here uses an argv array, so `--version` below still runs fine on a
+      // candidate like this, but the WRAPPER SCRIPT it gets baked into is syntactically
+      // broken, failing every hook of every agent. Worse than doing nothing, which the
+      // human explicitly forbade.
+      if (found.includes('"')) return null;
+      if (process.platform === 'win32') {
+        // cmd.exe's own quoting rule reads a `\` immediately before the closing `"`
+        // as escaping that quote, not ending the string — the same trap one character
+        // later.
+        if (found.endsWith('\\')) return null;
+      } else {
+        // Under POSIX sh, `$` and a backtick inside the wrapper's own double-quoted
+        // "${path}" would expand/execute rather than stay literal, and a bare `\`
+        // escapes whatever follows unpredictably — reject all three like `"` (Kelly's
+        // gate, t867-gate-kelly.md).
+        if (/[$`\\]/.test(found)) return null;
+      }
+      if (!existsSync(found)) return null;
+      const real = realpathSync(found);
+      const runtimeDir = this.runtimeBinDir();
+      const ownShims = [
+        this.nodeLauncherPath(),
+        runtimeDir ? join(runtimeDir, process.platform === 'win32' ? 'node.cmd' : 'node') : null,
+      ].filter((x): x is string => !!x);
+      if (ownShims.some((s) => existsSync(s) && realpathSync(s) === real)) return null;
+      const versionOut = spawnSync(found, ['--version'], { encoding: 'utf8' }).stdout || '';
+      const major = Number(versionOut.trim().match(/^v?(\d+)\./)?.[1]);
+      if (!Number.isFinite(major) || major < MIN_SYSTEM_NODE_MAJOR) return null;
+      return found;
+    } catch {
+      return null;
+    }
+  }
+
   /** Write the launcher described above. Best-effort: on failure callers fall
    *  back to bare `node`, i.e. exactly the pre-fix behavior. */
   private writeNodeLauncher(): void {
     const p = this.nodeLauncherPath();
     if (!p) return;
+    const sysNode = this.detectSystemNode();
     try {
       if (process.platform === 'win32') {
-        writeFileSync(p, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" %*\r\n`, 'utf8');
+        const body = sysNode
+          ? `@echo off\r\nif exist "${sysNode}" (\r\n  "${sysNode}" %*\r\n) else (\r\n  set ELECTRON_RUN_AS_NODE=1\r\n  "${process.execPath}" %*\r\n)\r\n`
+          : `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" %*\r\n`;
+        writeFileSync(p, body, 'utf8');
       } else {
-        writeFileSync(p, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"\n`, 'utf8');
+        const body = sysNode
+          ? `#!/bin/sh\nif [ -x "${sysNode}" ]; then\n  exec "${sysNode}" "$@"\nfi\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"\n`
+          : `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"\n`;
+        writeFileSync(p, body, 'utf8');
         chmodSync(p, 0o755);
       }
     } catch (e) {
