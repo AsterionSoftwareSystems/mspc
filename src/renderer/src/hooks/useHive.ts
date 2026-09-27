@@ -21,7 +21,7 @@ import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
-import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult } from '../../../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields } from '../../../shared/submitVerify';
 import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
 import {
@@ -234,6 +234,10 @@ function submitToPty(
     const since = Date.now();
     const verify = verifyAgentId !== undefined
       && (shouldVerifySubmit(provider, text) || (verifySlash && provider === 'claude' && text.trim() !== ''));
+    // t-858: observe how long the TUI took to echo our text. Purely a measurement — see submitVerify's
+    // onEcho. The question (is a fixed 1 s right, or should the wait be dynamic?) has no data behind
+    // it yet: the echo wait ships in 0.4.657 and no build that has run contains it.
+    let echo: { ms: number; echoed: boolean } | undefined;
     const result = await typeAndSubmit({
       write: (data) => window.cth.writePty(ptyId, data),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -244,7 +248,7 @@ function submitToPty(
       // send an Enter that would run one that is not ours.
       promptBlock: () => terminalPromptBlock(ptyId),
       ...(verify ? { submitted: () => (lastPromptSubmitAt.get(verifyAgentId!) ?? 0) >= since } : {})
-    }, payload);
+    }, payload, { onEcho: (info) => { echo = info; } });
     // Anything typed into a Claude prompt that is not VERIFIED submitted (a slash
     // command, a seed, an unverified nudge) stays pending until the box no longer shows
     // it: the next automated write waits instead of gluing onto it.
@@ -252,7 +256,9 @@ function submitToPty(
       markAutomationPending(ptyId, text);
     }
     await new Promise((r) => setTimeout(r, settleMs));
-    return result;
+    // t-858: carry the observation out with the result. Attached here, not inside typeAndSubmit, so
+    // none of its ten return paths had to change for a measurement.
+    return withEcho(result, echo);
   });
   writeChains.set(ptyId, next.then(() => undefined));
   return next;
@@ -1116,7 +1122,10 @@ export function useHive(config: HarnessConfig | null): void {
           blockedBackoff.current.clearPrefix(`${target.id}|`);
           logDelivery({
             kind: 'deliver', agentId: target.id, messageId: next.id, nudge,
-            outcome: result?.outcome, enters: result?.enters, chars: typed.length
+            outcome: result?.outcome, enters: result?.enters, chars: typed.length,
+            // t-858: only when the echo wait actually ran. Absent means it did not (no prompt block,
+            // or not the slash path), which is itself the distinction the measurement needs.
+            ...echoLogFields(result)
           });
           // t-851 C2 (Jim + Angela, same finding from two sides): 'delivered' is not 'submitted'.
           // `unverified` lands here too — after the C1 fix that is an UNREADABLE box or SOMEONE
