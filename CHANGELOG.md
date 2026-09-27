@@ -6,6 +6,100 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.659] — 2026-09-27
+
+**Español.** Todo lo que llegó desde la 0.4.658 (`36e40c37`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Apagar y volver a prender el trabajo entre equipos ya no deja la app en negro — esta vez de
+  verdad.** La 0.4.658 dijo que esto estaba resuelto y **no lo estaba**: en Windows, apagar el trabajo
+  entre equipos y volver a prenderlo seguía poniendo la ventana en negro (error #300 de React). La
+  causa era un estado de la lista de equipos declarado **después** de un `return` temprano, así que
+  React contaba una cantidad distinta de hooks de un render al siguiente. Se movió, y ahora una prueba
+  recorre exactamente tu camino —prender, apagar, prender— sobre el mismo componente, y otra impide
+  volver a poner un hook debajo de un `return`.
+- **Las máquinas emparejadas ya no pasan a «desconectado» a los pocos minutos.** La presencia de un
+  equipo emparejado se calculaba con una hora que **solo se escribía al emparejar** y nunca se
+  actualizaba, así que a los 90 segundos todo equipo emparejado figuraba desconectado, en cualquier
+  sistema, aunque sus anuncios siguieran llegando cada 30 segundos. Ahora cada anuncio de un equipo
+  emparejado renueva su presencia (en memoria; en disco solo se guarda la dirección, y solo si cambió).
+- **Windows: el Firewall ya no deja sordo al trabajo entre equipos sin avisar.** El instalador, cuando
+  instala **para todos los usuarios**, agrega la regla de entrada que hace falta (UDP para descubrir,
+  TCP para emparejar y enviar, en el puerto de equipos, solo en redes privadas y de trabajo) y la quita
+  al desinstalar. Cada vez que el trabajo entre equipos arranca en Windows, la app **comprueba** si esa
+  entrada está de verdad permitida —también en el portable y en instalaciones «solo para mí», que no
+  pueden agregar la regla solas— y, si falta o está a medias, te lo dice con **un botón que la agrega
+  pidiendo permiso de administrador una sola vez**. Si Windows trata tu red como **Pública** (donde
+  esa regla no aplica), te lo dice y ofrece marcarla como privada o te da la ruta exacta en
+  Configuración. Si hay una regla que **bloquea** la app, te dice dónde está y cómo quitarla: la app
+  nunca borra reglas que no creó. Y si no pudo comprobar nada, no inventa un diagnóstico.
+- **Los mensajes a Codex y Kimi ya no se apilan sobre un prompt trabado.** Estos agentes no confirman
+  que el Enter llegó, y la cola los daba por entregados igual: si el primer Enter se perdía, el texto
+  quedaba en el prompt y se seguían escribiendo mensajes encima. Ahora la entrega **espera** a ver que
+  el texto se consumió (hasta 6 segundos), no escribe el siguiente mientras tanto, y si pasa tres veces
+  seguidas con el mismo agente muestra la alerta de terminal trabada. Por qué a veces se pierde el
+  primer Enter sigue sin causa confirmada.
+- **Cada equipo emparejado muestra si de verdad se puede hablar con él, y si no, por qué.** El punto
+  verde solo medía si llegaban anuncios, así que un equipo al que **no** se le podía mandar nada se veía
+  igual que uno que funcionaba. Ahora distingue «se escucha» de «se habla», y cuando algo lo impide
+  nombra la causa real (comunicación entre equipos apagada en esta máquina, parada de emergencia, o el
+  otro equipo sin consentimiento), porque cada una se arregla distinto.
+- **Emparejar por dirección acepta IPv6 con zona**, como `[fe80::1%eth0]:53318`.
+- **Actualizaciones: la configuración ya no promete lo que no hace.** Las actualizaciones automáticas
+  están apagadas en esta versión, pero Configuración decía que se buscaban «cada 6 horas» y el botón no
+  hacía nada. Ahora dice que se actualiza a mano (con [`docs/UPDATING.md`](docs/UPDATING.md)), el botón
+  está deshabilitado con el motivo, y si algo se rechaza lo muestra. El botón de descarga ya no puede
+  abrir las publicaciones del proyecto original.
+- **Los archivos de Windows se llaman `MSPC-<versión>-…`**, igual que el de Linux.
+- **Mejoras internas de robustez.** Más verificaciones automáticas del proyecto se derivan del código
+  en lugar de listas escritas a mano, y las que recortan partes del programa para probarlas ya no se
+  rompen cuando aparece una pieza nueva.
+
+**English.** Everything since 0.4.658 (`36e40c37`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Turning cross-team work off and on no longer blanks the app — really, this time.** 0.4.658 said
+  this was fixed and **it was not**: on Windows, turning cross-team work off and back on still turned
+  the window black (React error #300). The cause was a piece of team-list state declared **after** an
+  early `return`, so React counted a different number of hooks from one render to the next. It moved,
+  and a test now walks your exact path — on, off, on — on the same component, with another that
+  forbids a hook below a `return`.
+- **Paired machines no longer turn "disconnected" after a few minutes.** A paired team's presence was
+  computed from a time **written only at pairing** and never refreshed, so after 90 seconds every
+  paired team read disconnected, on every platform, while its announcements kept arriving every 30
+  seconds. Each announcement from a paired team now refreshes its presence (in memory; on disk only
+  the address is saved, and only when it changed).
+- **Windows: the Firewall no longer leaves cross-team work deaf without telling you.** When it installs
+  **for all users**, the installer adds the inbound rule it needs (UDP for discovery, TCP for pairing
+  and sending, on the teams port, private and work networks only) and removes it on uninstall. Every
+  time cross-team work starts on Windows, the app **checks** that this traffic is really allowed — also
+  for the portable build and "only for me" installs, which cannot add the rule themselves — and if it
+  is missing or half there, says so with **one button that adds it, asking for administrator
+  permission once**. If Windows treats your network as **Public** (where that rule does not apply), it
+  says so and offers to mark it private, or gives the exact Settings path. If a rule **blocks** the
+  app, it tells you where it is and how to remove it: the app never deletes rules it did not create.
+  And when it could not check anything, it does not invent a diagnosis.
+- **Messages to Codex and Kimi no longer pile up on a stuck prompt.** These agents do not confirm
+  that Enter arrived, and the queue counted them as delivered anyway: if the first Enter was lost, the
+  text sat on the prompt and more messages were typed on top of it. Delivery now **waits** to see the
+  text consumed (up to 6 seconds), does not type the next one meanwhile, and three misses in a row for
+  the same agent raise the stuck-terminal alert. Why the first Enter is sometimes lost is still
+  unconfirmed.
+- **Each paired team shows whether you can actually talk to it, and if not, why.** The green dot only
+  measured whether announcements arrived, so a team you could **not** send anything to looked just
+  like one that worked. It now tells "heard" from "talking", and when something is in the way it names
+  the real cause (team communication off on this machine, emergency stop, or the other team has not
+  consented), because each one is fixed differently.
+- **Pairing by address accepts IPv6 with a zone**, like `[fe80::1%eth0]:53318`.
+- **Updates: Settings no longer promises what it does not do.** Automatic updates are off in this
+  build, yet Settings said it checked "every 6 hours" and the button did nothing. It now says updates
+  are manual (see [`docs/UPDATING.md`](docs/UPDATING.md)), the button is disabled with the reason, and
+  a refusal is shown. The download button can no longer open the original project's releases.
+- **Windows files are named `MSPC-<version>-…`**, like the Linux one.
+- **Internal robustness improvements.** More of the project's automatic checks are derived from the
+  code rather than hand-written lists, and the ones that cut out pieces of the program to test them no
+  longer break when a new piece appears.
+
 ## [0.4.658] — 2026-09-27
 
 **Español.** Todo lo que llegó desde la 0.4.657 (`4e8ea50a`). Cómo actualizar otra instalación:

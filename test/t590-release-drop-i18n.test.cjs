@@ -46,9 +46,9 @@ test('the es-AR deck carries no English sentence from the original', () => {
   const es = new Set(texts(drop.DEFAULT_DROP_HTML_ES_AR));
   // Runs that are the same in both languages on purpose: the product name,
   // numbers, and product/technical names es-AR keeps (Slack, Webhooks, Windows, …).
-  const SAME = new Set(['&larr;', '&rarr;', '0.4.658', '2', '6', '32', 'Bus', 'Michael',
-    'Michael Scott Paper Company']); // t-677: the 0.4.650 deck (cover number 0.4.658, t-881 —
-  // it was 0.4.657 for t-862, 0.4.656 for t-842, 0.4.655 for t-818, 0.4.654 for t-811 and 0.4.653
+  const SAME = new Set(['&larr;', '&rarr;', '0.4.659', '2', '6', '32', 'Bus', 'Michael',
+    'Michael Scott Paper Company']); // t-677: the 0.4.650 deck (cover number 0.4.659, t-918 —
+  // it was 0.4.658 for t-881, 0.4.657 for t-862, 0.4.656 for t-842, 0.4.655 for t-818, 0.4.654 for t-811 and 0.4.653
   // before that; the
   // entry tracks
   // DROP_VERSION, which is why it changes once per release and must never be widened to cover a

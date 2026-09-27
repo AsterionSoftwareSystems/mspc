@@ -1,5 +1,5 @@
-- **Disabling Teams no longer blanks the whole app.**
-- **You can now pair with another machine by typing its IP.**
-- **One X per agent window, with a close/delete submenu.**
-- **Agent windows and the console use the screen better.**
-- **Stop on a worker reports failures and lets you retry.**
+- **Turning Teams off and on no longer blanks the app.**
+- **Paired machines no longer show as disconnected.**
+- **Windows: Teams now opens and checks its firewall rule.**
+- **Messages to Codex and Kimi no longer pile up.**
+- **Updates: Settings no longer promises automatic checks.**
