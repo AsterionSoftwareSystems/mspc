@@ -484,8 +484,15 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     hiveAware: false,
     bridge: { kind: 'hooks', shim: 'gemini' },
     canReceiveInbox: true,
-    // OUR gap: bridge we wrote, emits nothing yet
-    reportsContext: false,
+    // NOT a gap of ours and NOT a limit of the engine: the question is genuinely open.
+    // GEMINI_HOOK_SHIM forwards the CLI's payload VERBATIM (`{ ...gemini, … }`), and the
+    // harness reads context off any payload shape it is handed, so whether a context field
+    // arrives is Gemini's decision, not ours — unknowable without running the real CLI,
+    // exactly like codex. This row said `false` with a comment claiming it emitted nothing,
+    // until t-426 MEASURED it: a canary field injected into the CLI payload came straight
+    // back out on the socket. `false` claims a closed set of fields; this set is not closed.
+    // Emitting a field of OUR OWN here is a different claim and would earn a mechanism.
+    reportsContext: 'unknown',
     // Keep the TUI alive after processing the hive protocol seed.
     initialPromptFlag: '-i',
     recommendedOrchestratorModel: 'pro',
