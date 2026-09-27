@@ -443,7 +443,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // because an earlier draft of this comment claimed both pickers disclose, which is the exact
   // kind of sentence t-387 exists to delete. +6, summed onto whatever main carries; every
   // provenance above kept intact.
-  assert.equal(EN_KEYS.length, 2760, 'the key count is pinned so a silent gain or loss is visible');
+  // 2760 -> 2768 (t-889): the Teams empty state. `teams.noCandidates` + five lines of advice
+  // (`noCandidatesBoth`/`Network`/`Firewall`/`Multicast`/`Static`) and the two announce-diagnosis
+  // lines (`announcingOn`/`announcingNowhere`). t-888 measured that a machine finding nobody
+  // rendered NOTHING, so discovery-on-with-no-peers and discovery-off looked the same; these are
+  // the words that tell those apart. `noCandidatesFirewall` and `announcingOn` interpolate
+  // ({{port}}, {{interfaces}}) AT THE END per t-437.
+  assert.equal(EN_KEYS.length, 2768, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

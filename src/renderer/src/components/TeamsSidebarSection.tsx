@@ -69,6 +69,11 @@ export function TeamsSidebarSection() {
     (snapshot.peers ?? []).map((p) => ({ ...p, codename: p.codename ?? p.team_name ?? p.team_id }))
   );
   const pending = snapshot.pending ?? [];
+  // t-889: ONE decision, named once. The hint belongs on screen exactly when this machine is
+  // actually listening and has nothing to show — `discovery.on` is the live socket, so a layer
+  // that failed to start does not get to tell anyone to go check their firewall. An older main
+  // sends no `discovery` at all: no hint, and the rest of the section renders as before.
+  const showDiscoveryHint = candidates.length === 0 && snapshot.discovery?.on === true;
 
   const pair = (team_id: string, fingerprint: string) => runPairAction({ team_id, fingerprint },
     window.cth.teamsPair, setPairingBusy, setPairingError,
@@ -152,6 +157,8 @@ export function TeamsSidebarSection() {
   const row = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '3px 0', color: 'var(--cth-ink-700)' } as const;
   const dot = (color: string) => ({ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }) as const;
   const btn = { fontSize: 11, padding: '2px 6px', border: '1px solid var(--cth-ink-300)', borderRadius: 3, background: 'var(--cth-paper-100)', cursor: 'pointer' } as const;
+  // t-889: the empty-state copy. Smaller and quieter than a row — it is an explanation, not a peer.
+  const hint = { fontSize: 11, lineHeight: 1.45, color: 'var(--cth-ink-500)', padding: '2px 0' } as const;
 
   return (
     <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--cth-ink-200)' }}>
@@ -314,9 +321,33 @@ export function TeamsSidebarSection() {
         </div>
       )}
 
-      {candidates.length > 0 && (
+      {/* t-889: this block used to be `candidates.length > 0 && (…)`, so a machine that found
+          nobody rendered NOTHING — discovery ON with zero peers and discovery OFF looked exactly
+          the same, and so did the two announces this app drops in silence (a cloned identity, a
+          pinned team_id whose fingerprint changed). The human who reported t-888 was looking at
+          this blank space. Now the section exists whenever the discovery socket is actually up,
+          and when it has nothing to list it says what to check — including the NIC it is
+          announcing on, which is what distinguishes "wrong network" from "nobody is there". */}
+      {(candidates.length > 0 || showDiscoveryHint) && (
         <div style={{ marginTop: 6 }}>
           <div style={label}>{t('teams.candidatesTitle')}</div>
+          {showDiscoveryHint && snapshot.discovery && (
+            <div style={{ ...hint, display: 'grid', gap: 2 }} data-teams-no-candidates="">
+              <div><strong>{t('teams.noCandidates')}</strong></div>
+              <div>{t('teams.noCandidatesBoth')}</div>
+              <div>{t('teams.noCandidatesNetwork')}</div>
+              <div>{t('teams.noCandidatesFirewall', { port: snapshot.discovery.port })}</div>
+              <div>{t('teams.noCandidatesMulticast')}</div>
+              <div>{t('teams.noCandidatesStatic')}</div>
+              <div data-teams-announcing="">
+                {snapshot.discovery.interfaces.length === 0
+                  ? t('teams.announcingNowhere')
+                  : t('teams.announcingOn', {
+                    interfaces: snapshot.discovery.interfaces.map((i) => `${i.name} ${i.address}`).join(', ')
+                  })}
+              </div>
+            </div>
+          )}
           {candidates.map((c) => (
             <div key={c.team_id} style={row}>
               <span style={dot('var(--cth-ink-400)')} />
