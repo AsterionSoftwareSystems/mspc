@@ -183,7 +183,7 @@ mac:
       arch: [universal]
     - target: zip
       arch: [universal]
-  artifactName: Munder-Difflin-${version}-mac-${arch}.${ext}
+  artifactName: MSPC-${version}-mac-${arch}.${ext}
 
 dmg:
   title: Munder Difflin ${version}
@@ -224,11 +224,11 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  artifactName: Munder-Difflin-${version}-win-x64-setup.exe
+  artifactName: MSPC-${version}-win-x64-setup.exe
   shortcutName: Munder Difflin
 
 portable:
-  artifactName: Munder-Difflin-${version}-win-x64-portable.exe
+  artifactName: MSPC-${version}-win-x64-portable.exe
 
 # ---- Linux ----
 linux:

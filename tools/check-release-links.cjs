@@ -45,9 +45,9 @@ const artifactProblems = [];
 
 // — 1. every pinned artifact name must carry the current version, and be a name we build —
 // The names are NOT this file's to decide: electron-builder.yml's `artifactName`
-// lines are, so they are read from there. Today Windows is
-// Munder-Difflin-<version>-win-x64-{setup,portable}.exe and Linux is
-// MSPC-<version>-linux-x86_64.AppImage — two prefixes, no commit hash in either.
+// lines are, so they are read from there. Today every platform is MSPC-<version>-…
+// (Windows win-x64-{setup,portable}.exe, Linux linux-x86_64.AppImage; Windows was
+// Munder-Difflin- until t-909) with no commit hash in any.
 // This rule used to be written from memory instead: it said real builds were
 // MSPC-<version>-<hash>-<target>, took any prefix on any platform, and called the
 // real Windows prefix "legacy" (t-901). A rule that encodes a belief about the
@@ -134,8 +134,8 @@ if (fs.existsSync(llms)) {
 // until t-632's review (angela, kelly). So every other MSPC-/Munder-Difflin- name
 // is read as a pattern (`*`, `<...>` placeholders and a trailing `…` stand for
 // anything; a bare prefix is a prefix) and must be able to name at least one
-// artifactName from section 1. That rejects the Linux AppImage under the Windows
-// prefix and accepts true prose such as `Munder-Difflin-<version>-…` for Windows,
+// artifactName from section 1. That rejects a name under a prefix no build uses
+// and accepts true prose such as `MSPC-<version>-…`,
 // which the old blanket "legacy name" rule rejected (t-901).
 //
 // Glob against glob, so the test is whether the two patterns INTERSECT: `*` on
