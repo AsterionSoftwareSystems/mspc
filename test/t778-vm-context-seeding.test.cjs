@@ -49,7 +49,7 @@ const slicesInVm = (src) => /\.runInContext\s*\(|\.runInNewContext\s*\(/.test(sr
 const usesSeedHelper = (src) => /\b(?:teamModuleVarPrelude|createIndexContext)\s*\(/.test(src);
 const buildsOwnScope = (src) => /\.createContext\s*\(/.test(src) && !usesSeedHelper(src);
 
-module.exports = { slicesInVm, usesSeedHelper, buildsOwnScope };
+module.exports = { slicesInVm, usesSeedHelper, buildsOwnScope, harnesses };
 
 function harnesses() {
   // `__dirname` straight into readdirSync, not through an alias: this sweep IS a repo-wide guard

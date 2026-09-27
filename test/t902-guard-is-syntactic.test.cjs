@@ -16,7 +16,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { slicesInVm, usesSeedHelper, buildsOwnScope } = require('./t778-vm-context-seeding.test.cjs');
+const { slicesInVm, usesSeedHelper, buildsOwnScope, harnesses } = require('./t778-vm-context-seeding.test.cjs');
 
 // What the guard used to ask, kept here as the thing that must NOT come back.
 const OLD_POPULATION = (src) => /vm\.runInContext|vm\.runInNewContext/.test(src);
@@ -83,4 +83,19 @@ test('t-902: the guard is excluded from its own population by NAME, not by an ex
   assert.ok(/teamModuleVarPrelude\s*\(/.test(guard),
     'and its ERROR MESSAGE says teamModuleVarPrelude(), so a call-requiring exemption would STILL '
     + 'exempt it: a guard passing because of its own prose measures nothing');
+});
+
+test('t-902: the exclusion is IN EFFECT — the guard is absent from the population it sweeps', () => {
+  // Jim's nit, and he is right: the case above pins the PREMISE (the guard does land in its own
+  // population on text alone) and never pinned the EXCLUSION. Deleting the exclusion left every case
+  // green, because the guard's own error message contains `createIndexContext()` — so without the
+  // exclusion it is counted as a SEEDED harness (population 7) and nothing goes red. A card about
+  // guards that pass on their own prose shipping an unpinned exclusion would have been the joke
+  // writing itself.
+  const names = harnesses().map((h) => h.name);
+  assert.ok(!names.includes('t778-vm-context-seeding.test.cjs'),
+    'the guard is sweeping itself: it would be counted as a harness of index.ts because its source '
+    + 'quotes the strings it searches for, and exempted because its message quotes the helper');
+  assert.ok(names.length >= 4,
+    `population is ${names.length}; the exclusion must remove exactly the guard, not shrink the sweep`);
 });
