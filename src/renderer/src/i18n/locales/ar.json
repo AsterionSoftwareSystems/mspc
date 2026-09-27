@@ -2041,7 +2041,12 @@
       "line1": "Spawn an agent from the strip below.",
       "line2": "The terminal and command bar will land here."
     },
-    "loadingIde": "loading the IDE…"
+    "loadingIde": "loading the IDE…",
+    "errorBoundary": {
+      "title": "حدث خطأ ما",
+      "body": "واجه التطبيق خطأً لم يتمكن من التعافي منه تلقائيًا. وكلاؤك وعملهم سالمون — إعادة التحميل تُعيد النافذة.",
+      "reload": "إعادة التحميل"
+    }
   },
   "editAgent": {
     "title": "EDIT AGENT",

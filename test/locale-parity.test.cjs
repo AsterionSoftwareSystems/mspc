@@ -443,7 +443,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // because an earlier draft of this comment claimed both pickers disclose, which is the exact
   // kind of sentence t-387 exists to delete. +6, summed onto whatever main carries; every
   // provenance above kept intact.
-  assert.equal(EN_KEYS.length, 2760, 'the key count is pinned so a silent gain or loss is visible');
+  // 2760 -> 2763 (t-887): `appShell.errorBoundary.{title,body,reload}`. The renderer had NO error
+  // boundary at all — any render-phase throw anywhere in the tree (measured trigger: disabling
+  // Teams/discovery) blanked the whole app to black with no fallback. The boundary's own fallback
+  // screen needs its own three strings, same section as its neighbors (`emptyFloor`/`noAgent`/
+  // `waking`). +3, summed onto whatever main carries; every provenance above kept intact.
+  assert.equal(EN_KEYS.length, 2763, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

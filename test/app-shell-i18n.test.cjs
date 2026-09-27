@@ -18,8 +18,11 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const locale = (code) => JSON.parse(read(`src/renderer/src/i18n/locales/${code}.json`));
-const SRC = read('src/renderer/src/App.tsx')
-  .replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+const stripComments = (s) => s.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+// t-887: the boundary wraps App at main.tsx's root (App itself cannot catch its OWN throw), so
+// its fallback screen's three appShell.errorBoundary.* keys live there instead of in App.tsx —
+// still the app shell's own placeholder screen, same family as emptyFloor/waking/noAgent above it.
+const SRC = stripComments(read('src/renderer/src/App.tsx')) + '\n' + stripComments(read('src/renderer/src/components/ErrorBoundary.tsx'));
 const leaves = (o, p = '') => Object.entries(o).flatMap(([k, v]) =>
   v && typeof v === 'object' ? leaves(v, `${p}${k}.`) : [[`${p}${k}`, v]]);
 

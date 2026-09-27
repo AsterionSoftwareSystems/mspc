@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { ErrorBoundary, AppErrorFallback } from './components/ErrorBoundary';
 import brandLogo from '@brand/logo.png?url';
 import { FORK_NAME } from '@shared/fork';
 import './design/global.css';
@@ -26,6 +27,12 @@ if (!root) throw new Error('No root element');
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    {/* t-887 (P0): no boundary here means one render-phase throw ANYWHERE below blanks the
+        window with nothing — measured cause of the 0.4.656 "disable Teams -> black screen"
+        bug. This is the top of the tree on purpose: whatever throws next, however deep, this
+        is the last stop before it. */}
+    <ErrorBoundary fallback={<AppErrorFallback />}>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 );
