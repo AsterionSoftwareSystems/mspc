@@ -17,7 +17,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  slicesInVm, usesSeedHelper, buildsOwnScope, SELF_REFERENTIAL
+  slicesInVm, usesSeedHelper, buildsOwnScope, SELF_REFERENTIAL, mayBeHarness
 } = require('./indexHarnessPredicates.cjs');
 // The sweep still comes from the guard: t-750 only indexes *.test.cjs, so the readdirSync cannot move
 // to the helper without widening that manifest — a separate card. So this one require stays.
@@ -162,6 +162,26 @@ test('t-905: a comment AFTER a template continuation is still stripped', () => {
 test('t-905: a regex literal containing // does not hide the call after it', () => {
   assert.equal(buildsOwnScope(REGEX_LITERAL_BEFORE_SCOPE), true,
     'a regex literal is not a comment; the scope declared after it on the same line must still be seen');
+});
+
+test('t-905: the prefilter ADMITS every harness shape — the superset contract, pinned', () => {
+  // Kelly's M1, and the failure is described word for word in mayBeHarness's own docstring: "if it
+  // ever says NO to a real harness the guard is blind and nothing reports it". I wrote that sentence in
+  // the commit that introduced the prefilter and did not pin it. Narrowing the prefilter to a literal
+  // `vm.` receiver left every case green, because the alias cases above call slicesInVm/buildsOwnScope
+  // DIRECTLY and never pass through the prefilter — while a real aliased harness escaped the guard.
+  // The population floor does not help: all six real harnesses say `vm.`, so they hold the floor up
+  // and hide the hole. The floor catches a prefilter that rejects EVERYTHING; this catches one that
+  // rejects a SUBSET, which is the failure the contract actually describes.
+  const shapes = {
+    ALIASED, MENTIONS_IN_A_COMMENT, CALLS_THE_HELPER, MENTIONS_WITH_PARENS,
+    URL_BEFORE_SCOPE, COMMENT_AFTER_TEMPLATE, REGEX_LITERAL_BEFORE_SCOPE
+  };
+  const refused = Object.entries(shapes).filter(([, src]) => !mayBeHarness(src)).map(([name]) => name);
+  assert.deepEqual(refused, [],
+    `the prefilter refused ${refused.join(', ')} — those files would never reach the strict predicates, so `
+    + 'a hand-built scope in them would go unreported. The prefilter may admit too much (the strict '
+    + 'predicates throw that out); it must never admit too little.');
 });
 
 test('t-902: the exclusion is IN EFFECT — the guard is absent from the population it sweeps', () => {
