@@ -77,6 +77,15 @@ const STUBS = {
   './terminalRecovery': { terminalInstanceKey: (id) => String(id) },
   './PixelBadge': { PixelBadge: passthrough('span') },
   './PixelButton': { PixelButton: passthrough('button') },
+  // t-877: a completeness scan needs every label/tooltip PixelMenu can show, not just its
+  // closed default — the shared FT_STUBS table hides it entirely (`none`), which would make
+  // the whole trigger (and its `closeAgent` tooltip) disappear from THIS test's render, not
+  // just the collapsed items. Render the trigger for real and dump every item unconditionally.
+  './PixelMenu': { PixelMenu: (p) => React.createElement(
+    'span', null,
+    p.trigger({ onClick: () => {}, 'aria-haspopup': 'menu', 'aria-expanded': false }),
+    ...p.items.map((it) => React.createElement('button', { key: it.key, title: it.title }, it.label))
+  ) },
   './Icon': { Icon: (p) => React.createElement('i', { 'data-icon': p.name }) },
   './PtyTerminalView': { PtyTerminalView: nothing },
   './MessageQueueComposer': { MessageQueueComposer: nothing },

@@ -12,6 +12,11 @@ export interface PixelButtonProps {
   fullWidth?: boolean;
   style?: CSSProperties;
   title?: string;
+  /** t-877: a menu trigger's own accessibility contract — optional, forwarded
+   *  as-is, so every existing call site that never passes these is unaffected. */
+  'aria-haspopup'?: 'menu' | 'true' | boolean;
+  'aria-expanded'?: boolean;
+  'aria-label'?: string;
 }
 
 const heightBySize: Record<Size, number> = { sm: 24, md: 32, lg: 40 };
@@ -25,7 +30,10 @@ export function PixelButton({
   disabled = false,
   fullWidth = false,
   style,
-  title
+  title,
+  'aria-haspopup': ariaHaspopup,
+  'aria-expanded': ariaExpanded,
+  'aria-label': ariaLabel
 }: PixelButtonProps) {
   const [pressed, setPressed] = useState(false);
   const [hover, setHover] = useState(false);
@@ -81,6 +89,9 @@ export function PixelButton({
   return (
     <button
       title={title}
+      aria-haspopup={ariaHaspopup}
+      aria-expanded={ariaExpanded}
+      aria-label={ariaLabel}
       onClick={disabled ? undefined : onClick}
       onMouseDown={() => setPressed(true)}
       onMouseUp={() => setPressed(false)}

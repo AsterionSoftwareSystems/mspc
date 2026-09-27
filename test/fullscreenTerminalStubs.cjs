@@ -60,6 +60,7 @@ const FT_STUBS = {
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: none },
   './AgentControlStrip': { AgentControlStrip: none },
   './TerminalZoomControl': { TerminalZoomControl: none },
+  './PixelMenu': { PixelMenu: none },
   './EditAgentModal': { EditAgentModal: none },
   './DeleteAgentModal': { DeleteAgentModal: none },
   './RecoverAgentModal': { RecoverAgentModal: none },

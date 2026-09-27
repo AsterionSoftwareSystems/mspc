@@ -1451,6 +1451,7 @@
     "modelTitle": "Model: {{model}}",
     "cliDefault": "CLI default",
     "closeAgent": "Close {{name}} — ends the process and archives the agent",
+    "closeButton": "close",
     "ideTip": "Open the IDE: browse and edit files in {{name}}'s workspace, and see their uncommitted changes as a diff.",
     "openIdeAria": "Open the IDE",
     "openTerminalTip": "Open your system terminal app in {{cwd}} — a normal shell in this agent's folder, separate from the agent's own terminal.",
