@@ -17,6 +17,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { createIndexContext } = require('./indexTeamModuleVars.cjs');
 const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
@@ -77,7 +78,8 @@ function signingSetAtHandOff(source = SOURCE) {
 
   const slice = stmts.slice(declAt, Math.max(aliasAt, gatewayAt) + 1).map((st) => st.getText(sf)).join('\n');
   const tail = '\ncaptured.signing = [...teamEnvelopeFeatures];\ncaptured.gateway = [...gatewayFeatures];';
-  const context = vm.createContext({ STATUS_FEATURE: 'status-v1', teamEnvelopeFeatures: null, captured: {}, Set, Date, console });
+  // t-778: seeded from index.ts's derived module handles; the named values below still win.
+  const context = createIndexContext({ STATUS_FEATURE: 'status-v1', teamEnvelopeFeatures: null, captured: {}, Set, Date, console });
   vm.runInContext(transpile(slice + tail), context);
   return context.captured;
 }
@@ -155,7 +157,8 @@ function reasonLoggedFor(reply, source = SOURCE) {
   const branch = poll.match(/\} else \{\s*(?:\/\/[^\n]*\n\s*)*hive\.appendLog\(\{ kind: 'team-task-answer-bounced'[\s\S]*?\}\);\s*\}/);
   assert.ok(branch, 'the not-acked logging branch must still be findable');
   const logged = [];
-  const context = vm.createContext({
+  // t-778: same seeding for the second context in this file.
+  const context = createIndexContext({
     reply,
     origin: { originTeam: 'team-alpha', correlationId: 'c-1' },
     hive: { appendLog: (e) => logged.push(e) }

@@ -7,9 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
 const loadTs = require('./load-ts.cjs');
-const { teamModuleVarNames } = require('./indexTeamModuleVars.cjs');
-/** Every derived handle as a null-valued context seed (t-805). */
-const teamModuleVarSeed = () => Object.fromEntries(teamModuleVarNames().map((n) => [n, null]));
+const { createIndexContext } = require('./indexTeamModuleVars.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -31,13 +29,11 @@ function snapshotFor(pairing, peers = { [peer.team_id]: peer }) {
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
   const node = ast.statements.find((entry) => ts.isFunctionDeclaration(entry) && entry.name?.text === 'teamsSnapshot');
   assert.ok(node);
-  const context = vm.createContext({
-    // t-805: every module-level Teams handle index.ts declares, seeded to null and DERIVED from the
-    // source. The hand-written list this replaces fell behind the layer three times, and the
-    // ReferenceError only ever surfaced in a gate's full suite. Null is "nothing went wrong", which
-    // is the state every assertion in this file is about — the dedupe, not the failure line. The
-    // entries after it still say what this file actually cares about.
-    ...teamModuleVarSeed(),
+  // t-805 derived the module handles and seeded them here; t-778 moved the seeding INTO
+  // createIndexContext, because this file had a second context that did not remember to do it.
+  // Null is "nothing went wrong", the state every assertion here is about — the dedupe, not a
+  // failure line. The entries below still say what this file actually cares about.
+  const context = createIndexContext({
     readConfig: () => ({ teams: { autoRoute: false } }),
     teamPairing: pairing,
     teamLink: {
@@ -97,7 +93,10 @@ test('t706: a pinned id with a changed fingerprint is surfaced and refused befor
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
   const node = ast.statements.find((entry) => ts.isFunctionDeclaration(entry) && entry.name?.text === 'pinnedIdentityConflict');
   assert.ok(node);
-  const context = vm.createContext({ teamLink: { listPeers: () => ({ [peer.team_id]: peer }) } });
+  // t-778: the file's SECOND context, the one t-805 did not reach — a bare scope for a slice of
+  // index.ts. Correct today only because pinnedIdentityConflict touches nothing but teamLink; one
+  // more module handle in that function and this would have failed in someone else's gate.
+  const context = createIndexContext({ teamLink: { listPeers: () => ({ [peer.team_id]: peer }) } });
   vm.runInContext(transpile(node.getText(ast)), context);
   const conflict = vm.runInContext(`pinnedIdentityConflict(${JSON.stringify({ ...announce, fingerprint: 'changed-fingerprint' })})`, context);
   assert.equal(conflict.team_id, peer.team_id);
