@@ -23,6 +23,29 @@ const git = (root, ...args) => spawnSync('git', args, {
   env: { ...process.env, LC_ALL: 'C' }
 });
 
+function legacyTrackedLog() {
+  const home = tmp();
+  process.env.CTH_TEST_CONFIG_DIR = tmp();
+  const first = new HiveManager(() => home);
+  first.ensureHive();
+  const root = path.join(home, 'hive');
+  fs.writeFileSync(path.join(root, 'log.jsonl'), 'legacy tracked runtime\n');
+  assert.equal(git(root, 'add', '-f', '--', 'log.jsonl').status, 0);
+  assert.equal(git(root, '-c', 'user.name=t', '-c', 'user.email=t@l', 'commit', '-q', '-m', 'legacy tracked runtime').status, 0);
+  fs.appendFileSync(path.join(root, 'log.jsonl'), 'new runtime churn\n');
+  return { home, root };
+}
+
+function lockIndex(root, ageMs = 0) {
+  const lock = path.join(root, '.git', 'index.lock');
+  fs.writeFileSync(lock, '');
+  if (ageMs > 0) {
+    const old = new Date(Date.now() - ageMs);
+    fs.utimesSync(lock, old, old);
+  }
+  return lock;
+}
+
 test('t-868: temp-object cleanup accepts only stale loose-object tmp_obj files', (t) => {
   const root = tmp();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -104,4 +127,48 @@ test('t-868: startup untracks runtime state, retains its files, keeps durable le
   }
   const mineIgnore = fs.readFileSync(path.join(agent, '.gitignore'), 'utf8').split('\n');
   assert.ok(mineIgnore.includes('.kimi-code/'), 'MemPalace also excludes Kimi session state');
+});
+
+test('t-868: sync maintenance fails closed under an index lock, then retries after stale-lock recovery', (t) => {
+  const { home, root } = legacyTrackedLog();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const before = git(root, 'rev-parse', 'HEAD').stdout.trim();
+  const lock = lockIndex(root);
+  const manager = new HiveManager(() => home);
+
+  manager.commit('hive: must fail closed');
+  assert.equal(git(root, 'rev-parse', 'HEAD').stdout.trim(), before, 'the locked maintenance attempt committed nothing');
+  assert.equal(git(root, 'ls-files', '--', 'log.jsonl').stdout.trim(), 'log.jsonl', 'the failed rm left the legacy index intact');
+  assert.equal(fs.existsSync(lock), true, 'a fresh lock was not stolen');
+
+  const stale = new Date(Date.now() - 20_000);
+  fs.utimesSync(lock, stale, stale);
+  manager.commit('hive: maintenance retry');
+  assert.equal(fs.existsSync(lock), false, 'the retry cleared the now-stale lock before maintenance');
+  assert.equal(git(root, 'ls-files', '--', 'log.jsonl').stdout.trim(), '', 'the retry untracked runtime state');
+  assert.notEqual(git(root, 'rev-parse', 'HEAD').stdout.trim(), before, 'the retry, not the failed attempt, committed');
+  assert.equal(fs.existsSync(path.join(root, 'log.jsonl')), true, 'untracking preserved the live file');
+});
+
+test('t-868: async first pass fails closed under an index lock, then retries instead of latching success', async (t) => {
+  const { home, root } = legacyTrackedLog();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const before = git(root, 'rev-parse', 'HEAD').stdout.trim();
+  const lock = lockIndex(root);
+  const manager = new HiveManager(() => home, undefined, { commitMode: 'async', isLiveGit: () => false });
+
+  manager.commit('hive: async must fail closed');
+  assert.equal(await manager.flushCommits(60_000), true);
+  assert.equal(git(root, 'rev-parse', 'HEAD').stdout.trim(), before, 'the locked first pass issued no add/commit');
+  assert.equal(git(root, 'ls-files', '--', 'log.jsonl').stdout.trim(), 'log.jsonl', 'the failed async rm left the legacy index intact');
+  assert.equal(fs.existsSync(lock), true, 'a fresh async lock was not stolen');
+
+  const stale = new Date(Date.now() - 7 * 60_000);
+  fs.utimesSync(lock, stale, stale);
+  manager.commit('hive: async maintenance retry');
+  assert.equal(await manager.flushCommits(60_000), true);
+  assert.equal(fs.existsSync(lock), false, 'the next request cleared the stale lock before retrying first pass');
+  assert.equal(git(root, 'ls-files', '--', 'log.jsonl').stdout.trim(), '', 'the retried first pass untracked runtime state');
+  assert.notEqual(git(root, 'rev-parse', 'HEAD').stdout.trim(), before, 'the retry committed after maintenance succeeded');
+  assert.equal(fs.existsSync(path.join(root, 'log.jsonl')), true, 'async untracking preserved the live file');
 });

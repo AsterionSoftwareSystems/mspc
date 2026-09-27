@@ -4573,37 +4573,47 @@ export class HiveManager {
    * enforced by cleanupStaleGitTempObjects, so packs and valid loose objects are
    * never candidates.
    */
-  private prepareRepoSync(root: string): void {
-    if (this.repoPrepared) return;
-    this.repoPrepared = true;
+  private prepareRepoSync(root: string): boolean {
+    if (this.repoPrepared) return true;
     this.ensureAgentIgnores(root);
     const cleanup = cleanupStaleGitTempObjects(root);
     const gc = this.git(['config', '--local', 'gc.auto', HIVE_GC_AUTO], root);
     const tracked = this.git(['ls-files', '--', ...HIVE_TRANSIENT_GIT_PATHS], root);
     let untracked = 0;
+    let untrackOk = tracked.ok;
     if (tracked.ok && tracked.out.trim()) {
       untracked = tracked.out.split('\n').filter(Boolean).length;
-      this.git(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...HIVE_TRANSIENT_GIT_PATHS], root);
+      untrackOk = this.git(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...HIVE_TRANSIENT_GIT_PATHS], root).ok;
     }
-    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'sync', gcAuto: gc.ok,
+    const ok = gc.ok && tracked.ok && untrackOk;
+    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'sync', ok, gcAuto: gc.ok, untrackOk,
       untracked, tmpRemoved: cleanup.removed, tmpBytes: cleanup.bytes, tmpFailed: cleanup.failed });
+    // A failed rm must not fall through to add -A: tracked ignored files are
+    // still staged by Git, which would copy the runtime churn into history again.
+    // Leave the latch open so the next commit request retries maintenance.
+    if (!ok) return false;
+    this.repoPrepared = true;
+    return true;
   }
 
   /** t-731 S1/t-868: the once-per-process maintenance pass is awaited before the first async add. */
   private async firstPassAsync(root: string, runGit: (a: string[], c: string, t: number) => Promise<GitResult>): Promise<void> {
     if (this.repoPrepared) return;
-    this.repoPrepared = true;
     this.ensureAgentIgnores(root);
     const cleanup = cleanupStaleGitTempObjects(root);
     const gc = await runGit(['config', '--local', 'gc.auto', HIVE_GC_AUTO], root, COMMIT_WATCHDOG_MS);
     const tracked = await runGit(['ls-files', '--', ...HIVE_TRANSIENT_GIT_PATHS], root, COMMIT_WATCHDOG_MS);
     let untracked = 0;
+    let untrackOk = tracked.ok;
     if (tracked.ok && tracked.out.trim()) {
       untracked = tracked.out.split('\n').filter(Boolean).length;
-      await runGit(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...HIVE_TRANSIENT_GIT_PATHS], root, COMMIT_WATCHDOG_MS);
+      untrackOk = (await runGit(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...HIVE_TRANSIENT_GIT_PATHS], root, COMMIT_WATCHDOG_MS)).ok;
     }
-    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'async', gcAuto: gc.ok,
+    const ok = gc.ok && tracked.ok && untrackOk;
+    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'async', ok, gcAuto: gc.ok, untrackOk,
       untracked, tmpRemoved: cleanup.removed, tmpBytes: cleanup.bytes, tmpFailed: cleanup.failed });
+    if (!ok) throw new Error('hive repository maintenance failed');
+    this.repoPrepared = true;
   }
 
   /** Commit all hive changes. No-op if there is nothing staged. t-731 S0: every call that reaches git is timed and logged as
@@ -4669,7 +4679,10 @@ export class HiveManager {
     let attempts = 0;
     let result: 'committed' | 'nothing' | 'gave-up' = 'gave-up';
     try {
-      this.prepareRepoSync(root);
+      // Startup maintenance needs the index too. Clear only a provably stale
+      // lock first; a fresh one makes preparation fail closed for this request.
+      this.clearStaleLock(root);
+      if (!this.prepareRepoSync(root)) return;
       for (let attempt = 0; attempt < 5; attempt++) {
         attempts = attempt + 1;
         this.clearStaleLock(root);

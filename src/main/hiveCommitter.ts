@@ -284,7 +284,17 @@ export class HiveCommitter {
     let timedOut = false;
     let error: string | undefined;
     try {
-      if (!this.started) { this.started = true; await this.deps.beforeFirstRun?.(root); }
+      if (!this.started) {
+        // Maintenance may need the index (today: the one-time transient-file
+        // untrack), so stale-lock recovery has to precede it rather than only
+        // the later add/commit loop. A live/fresh lock remains in place and the
+        // maintenance pass then fails closed.
+        this.deps.clearStaleLock(root);
+        await this.deps.beforeFirstRun?.(root);
+        // Latch only after success. If maintenance throws, this run commits
+        // nothing and the next request retries the whole first pass.
+        this.started = true;
+      }
       const subject = total > 1 ? `${batch[0]} (+${total - 1} more)` : batch[0];
       const body = total > 1 ? batch.join('\n').slice(0, MAX_BODY_CHARS) : '';
       for (let attempt = 0; attempt < this.maxAttempts; attempt++) {
