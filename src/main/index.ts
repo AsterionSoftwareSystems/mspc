@@ -7668,7 +7668,11 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
         try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }
       }
       console.warn(`[worker-wake] ${agentId}: not submitted, the screen is not a prompt: ${r.reason}`);
-      log('deliver-blocked', { outcome: r.outcome, enters: r.enters, reason: r.reason });
+      // t-853: the menu evidence rides the result, so both writers log the same two facts and
+      // neither re-reads the screen to get them.
+      log('deliver-blocked', { outcome: r.outcome, enters: r.enters, reason: r.reason,
+        ...(r.boxVerb ? { verb: r.boxVerb } : {}),
+        ...(r.menuFooter ? { menuFooter: r.menuFooter, inputBoxAfter: r.inputBoxAfter } : {}) });
     } else if (r.outcome === 'unsubmitted') {
       workerWake.noteUnsubmitted(agentId!);
       try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }

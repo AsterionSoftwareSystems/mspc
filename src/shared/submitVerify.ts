@@ -60,7 +60,21 @@ export type SubmitBlocker = (screen: string) => string | null;
  *  drawn AFTER it: the input box is its `❯` prompt row, its full-width `─` rule, or its
  *  "? for shortcuts" hint. On a rendered grid an open menu's footer is the last thing
  *  drawn, so nothing follows it and this still blocks. */
-export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
+export interface MenuScan {
+  /** The footer text that matched, bounded by the pattern itself (the fixed "Enter to … Esc to"
+   *  words plus at most 60 characters between them), so it can carry no message text. */
+  footer: string;
+  /** Whether an input box was drawn AFTER that footer — the single input to the verdict. */
+  inputBoxAfter: boolean;
+}
+
+/** t-853: the scan behind INTERACTIVE_MENU_BLOCKER, exported so the REFUSAL can be logged with the
+ *  evidence it was based on. Measured need: of 176 logged menu refusals, not one could be
+ *  attributed, because the event carried the reason and nothing else — and "the menu really is
+ *  open" and "the detector is wrong on an append-only stream" produce an identical record. The two
+ *  are told apart by exactly these two facts, so they travel with the refusal the way t-851's verb
+ *  does. Returns null when no footer matched, i.e. when this blocker has nothing to say. */
+export function scanInteractiveMenu(screen: string): MenuScan | null {
   const bottom = screen.split(/\r?\n/).slice(-12).join('\n');
   const footerRe = /Enter\s*to\s*(?:select|confirm|choose)[\s\S]{0,60}?Esc\s*to/gi;
   let footer: RegExpExecArray | null = null;
@@ -68,7 +82,13 @@ export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
   if (!footer) return null;
   const after = bottom.slice(footer.index + footer[0].length);
   const inputBoxAfter = /❯/.test(after) || /─{10,}/.test(after) || /\?\s*for\s+shortcuts/i.test(after);
-  return inputBoxAfter ? null : 'an interactive menu is open (an Enter would choose an option)';
+  return { footer: footer[0], inputBoxAfter };
+}
+
+export const INTERACTIVE_MENU_BLOCKER: SubmitBlocker = (screen) => {
+  const scan = scanInteractiveMenu(screen);
+  if (!scan) return null;
+  return scan.inputBoxAfter ? null : 'an interactive menu is open (an Enter would choose an option)';
 };
 
 /** The one shared list every automated submit consults (t-591b); a blocker added here
@@ -126,6 +146,12 @@ export interface SubmitResult {
    *  attributed to the compaction or to god's boot `/remote-control`. The verb is the smallest
    *  thing that separates them and carries no message content. */
   boxVerb?: string;
+  /** t-853 'blocked' by an interactive menu: the footer that matched and whether an input box was
+   *  drawn after it. Same purpose as boxVerb one field up — a refusal nobody can attribute is a
+   *  refusal nobody can fix. Present only when a footer was found, so an unrelated block (the
+   *  config-error dialog, a slash command) carries neither. */
+  menuFooter?: string;
+  inputBoxAfter?: boolean;
   /** t-858: what the echo observer saw. Attached by `withEcho` — which the CALLER invokes (see
    *  useHive's submitToPty) — and never by a return path of typeAndSubmit: a measurement must not
    *  reshape the decisions of the function it measures, and threading a field through ten verified
@@ -236,6 +262,11 @@ export async function typeAndSubmit(
   };
   // Is the screen a real input prompt? Asked before the text and before EVERY Enter.
   // A screen that cannot be read is not evidence of a dialog: the check fails open.
+  // t-853: the menu evidence for whatever refusal we are about to report, taken from the SAME text
+  // the blocker read rather than re-read afterwards — a second read of an append-only tail is a
+  // different screen, and evidence from a different screen is worse than none. Overwritten on each
+  // call because blockedBy runs before every Enter, so it always describes the reported refusal.
+  let menuScan: MenuScan | null = null;
   const blockedBy = async (): Promise<string | null> => {
     const list = io.blockers ?? SUBMIT_BLOCKERS;
     if (!io.screen || list.length === 0) return null;
@@ -243,10 +274,13 @@ export async function typeAndSubmit(
     try { text = await io.screen(); } catch { return null; }
     for (const blocker of list) {
       const reason = blocker(text);
-      if (reason) return reason;
+      if (reason) { menuScan = scanInteractiveMenu(text); return reason; }
     }
     return null;
   };
+  /** The evidence fields for a blocked return, empty unless a footer was found. */
+  const menuFields = (): { menuFooter?: string; inputBoxAfter?: boolean } =>
+    menuScan ? { menuFooter: menuScan.footer, inputBoxAfter: menuScan.inputBoxAfter } : {};
   // A prompt starting with '/' is a slash command (Claude Code opens its command menu,
   // and an Enter there runs or picks a command instead of submitting text).
   // Before the text: one already on the prompt means the prompt is NOT empty, so nothing
@@ -307,7 +341,7 @@ export async function typeAndSubmit(
       boxVerb = slashVerb(box);
     }
   }
-  if (reason) return { outcome: 'blocked', enters: 0, reason, typed: false, ...(boxVerb ? { boxVerb } : {}) };
+  if (reason) return { outcome: 'blocked', enters: 0, reason, typed: false, ...(boxVerb ? { boxVerb } : {}), ...menuFields() };
   await must(payload);
   // t-851 C1 (Jim's review — a real bug in the first cut of this fix): the box is xterm's BUFFER,
   // and only pty OUTPUT updates it; in raw mode the TUI is the only echo. In the very trigger this
@@ -344,7 +378,7 @@ export async function typeAndSubmit(
   const echoed = settled === ourSlashSubmitted ? await waitForEcho() : true;
   await io.sleep(enterGapMs);
   reason = await beforeEnter();
-  if (reason) return { outcome: 'blocked', enters: 0, reason, typed: true, ...(foreignVerb ? { boxVerb: foreignVerb } : {}) };
+  if (reason) return { outcome: 'blocked', enters: 0, reason, typed: true, ...(foreignVerb ? { boxVerb: foreignVerb } : {}), ...menuFields() };
   await must('\r');
   let enters = 1;
   if (!settled) return { outcome: 'unverified', enters };
@@ -354,7 +388,7 @@ export async function typeAndSubmit(
   if (await waitForSubmit(settled, io, verifyMs, pollMs)) return { outcome: 'submitted', enters };
   while (enters <= retries) {
     reason = await beforeEnter();
-    if (reason) return { outcome: 'blocked', enters, reason, typed: true, ...(foreignVerb ? { boxVerb: foreignVerb } : {}) };
+    if (reason) return { outcome: 'blocked', enters, reason, typed: true, ...(foreignVerb ? { boxVerb: foreignVerb } : {}), ...menuFields() };
     // t-593f (Kelly's BLOCK on ce181cb): OUR OWN slash command is never hook-verified — no
     // UserPromptSubmit fires for one — so waitForSubmit above always times out and this loop
     // would otherwise fire BLIND Enters onto whatever is on the prompt now: an empty box after
@@ -423,6 +457,13 @@ export interface DeliveryLogEvent {
   /** t-851: the VERB of the slash command occupying the prompt (`/compact`), never its arguments.
    *  Without it a refusal cannot be attributed to the compaction or to the boot `/remote-control`. */
   verb?: string;
+  /** t-853 'deliver-blocked' by an interactive menu: the footer that matched (bounded by its own
+   *  pattern, no control characters) and whether an input box was drawn after it. Of 176 logged menu
+   *  refusals none could be attributed, because "the menu is genuinely open" and "a closed menu's
+   *  footer is still the last thing in an append-only tail" write the same event. These two fields
+   *  are what separates them. */
+  menuFooter?: string;
+  inputBoxAfter?: boolean;
 }
 
 const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'deliver-failed', 'god-boot-draft-stuck', 'delivery-gave-up']);
@@ -458,6 +499,13 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
     // Same shape slashVerb produces, re-checked here because this arrives over IPC.
     const verb = r.verb.replace(/[^A-Za-z0-9/_:.-]/g, '').slice(0, 32);
     if (verb.startsWith('/')) out.verb = verb;
+  }
+  if (typeof r.inputBoxAfter === 'boolean') out.inputBoxAfter = r.inputBoxAfter;
+  if (typeof r.menuFooter === 'string') {
+    // Same treatment as `reason` below, and for the same reason: it arrives over IPC. Bounded well
+    // under the pattern's own maximum, so a footer is never truncated in practice.
+    const footer = r.menuFooter.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (footer) out.menuFooter = footer;
   }
   if (typeof r.reason === 'string') {
     const reason = r.reason.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
