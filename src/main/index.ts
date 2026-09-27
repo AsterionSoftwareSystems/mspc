@@ -5146,6 +5146,13 @@ let teamAnnounceLog = new Map<string, LoggedAnnounce>();
 let teamMessageRate: MessageRate | null = null;
 
 /**
+ * t-916 2f: the INBOUND ceiling, keyed by the sending team. Separate instance from the outbound
+ * one on purpose — they bound different things, and sharing one would let our own sending eat the
+ * budget a peer is allowed to use on us.
+ */
+let teamInboundRate: MessageRate | null = null;
+
+/**
  * t-916: the live send path, published for the IPC so the UI can report "sent" or the exact
  * reason. Set when the layer starts, null when it is down — declared null so no harness that
  * slices this file needs to know it exists.
@@ -5330,6 +5337,7 @@ function stopTeamLink(): TeardownOutcome {
   teamPeerSeen = new Map();   // t-916: liveness is per-layer; a restart re-learns it in one beat
   teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
   teamMessageRate = null;   // t-916: a torn-down layer keeps no ceiling
+  teamInboundRate = null;   // t-916 2f: same for the inbound ceiling
   teamSendMessage = null;   // t-916: with no layer there is no send path to publish
   const discovery = teamDiscovery; teamDiscovery = null;
   const pairingServer = teamPairingServer; teamPairingServer = null;
@@ -6078,7 +6086,29 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // Until now nothing of this shape could arrive at all: the only accepted type was a
       // fully-formed task_request, which is why "send them something" had no path (t-912).
       if (envelope.type === 'message') {
+        // t-916 2f (A, Kelly): emergency stop means "this floor stops talking to other teams" in
+        // BOTH directions. The status branch below already honoured it; this one did not, so a
+        // paired peer could still drop messages into local inboxes with the stop on. A stop that
+        // only holds one way is not a stop.
+        if (cfg.emergencyStop === true) {
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'emergency_stop' };
+        }
+        // t-916 2f (B, Kelly): the ceiling was on OUR sender only, which does nothing about a
+        // runaway peer — and I wrote it as "a cheap ceiling on a runaway sender", which is exactly
+        // the asymmetry she caught. Every accepted envelope becomes one hive.send, so without this
+        // a buggy peer floods local inboxes, bounded only by the 64 KB envelope cap and not by
+        // count. Keyed by origin_team so one noisy peer cannot mute another.
+        teamInboundRate = teamInboundRate ?? new MessageRate();
+        if (!teamInboundRate.take(envelope.origin_team, Date.now())) {
+          hive.appendLog({ kind: 'team-message-rate-limited', team_id: envelope.origin_team,
+            message_id: envelope.message_id });
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'rate_limited' };
+        }
         const payload = envelope.payload as { from?: unknown; to?: unknown; subject?: unknown; body?: unknown; conversation?: unknown };
+        // t-916 2f (C, confirmed by god): ANY local agent is addressable, god included. That is the
+        // human's own case — a Michael on one machine writing to a Michael on another — and the
+        // provenance tag from the trust store is what makes it safe to allow: the reader always
+        // sees which paired team it came from, never what the payload claimed.
         const localAgent = String(payload.to ?? '').split('@')[0].trim();
         if (!localAgent) {
           return { kind: 'bounce', message_id: envelope.message_id, reason: 'no local recipient in the address' };

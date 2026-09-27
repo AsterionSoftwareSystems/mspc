@@ -20,6 +20,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 const { createIndexContext } = require('./indexTeamModuleVars.cjs');
+const loadTs = require('./load-ts.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const ORIGIN = 'origin-team-id-1234';
@@ -50,18 +51,22 @@ const peerRecord = (over = {}) => ({ team_id: ORIGIN, codename: 'Graceful Chili'
   addresses: [{ host: '192.168.10.196', port: 53318, learned: 'discovery', ts: 1 }],
   orchestrationConsent: true, ...over });
 
-function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true } = {}) {
+function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergencyStop = false, outboundRate } = {}) {
   const sent = [];
   const logged = [];
   const context = createIndexContext({
     layerIsCurrent: () => true,
     teamPipeline: {}, teamWorkflows: {}, teamStatus: {},
-    readConfig: () => ({ teams: { peerComm, emergencyStop: false } }),
+    readConfig: () => ({ teams: { peerComm, emergencyStop } }),
     hive: {
       send: (partial, from) => { sent.push({ ...partial, from }); return partial; },
       appendLog: (row) => logged.push(row)
     },
     link: { listPeers: () => peers },
+    // t-778: imports are the harness's job. The handler CONSTRUCTS this one, so a null seed is not
+    // enough — it needs the real class. Fifth time this class has surfaced; the rule is the same.
+    MessageRate: loadTs('src/main/teamlink/messageWire.ts').MessageRate,
+    teamMessageRate: outboundRate ?? null,
     self: { team_id: SELF },
     broadcastTeamsChanged: () => {}
   });
@@ -150,4 +155,86 @@ test('t916d (10) the arrival is logged with the team and the local recipient', (
   h.fn(envelope(PAYLOAD));
   assert.deepEqual(h.logged.filter((r) => r.kind === 'team-message-received')
     .map(({ team_id, to }) => ({ team_id, to })), [{ team_id: ORIGIN, to: 'oscar' }]);
+});
+
+/**
+ * t-916 2f — Kelly's two findings on the receive path, both correct.
+ *
+ * (A) Emergency stop was honoured by the `status` branch right below this one and NOT by `message`,
+ * so a paired peer could still drop mail into local inboxes with the stop on. A stop that only
+ * holds in one direction is not a stop.
+ *
+ * (B) The ceiling existed only on OUR sender. I wrote it as "a cheap ceiling on a runaway sender"
+ * and then applied it to the wrong sender: a runaway PEER was bounded by nothing but the 64 KB
+ * envelope cap, and every accepted envelope becomes one local hive.send.
+ */
+test('t916d (11) EMERGENCY STOP refuses an inbound message — the stop holds both ways', () => {
+  const h = handler({ emergencyStop: true });
+  const reply = h.fn(envelope(PAYLOAD));
+  assert.equal(reply.kind, 'bounce');
+  assert.equal(reply.reason, 'emergency_stop');
+  assert.equal(h.sent.length, 0, 'nothing reaches a local inbox while the stop is on');
+});
+
+test('t916d (12) the stop is checked BEFORE the rate ceiling, so it cannot be starved', () => {
+  const h = handler({ emergencyStop: true });
+  for (let i = 0; i < 40; i += 1) h.fn(envelope(PAYLOAD));
+  assert.equal(h.sent.length, 0);
+  assert.equal(h.logged.some((r) => r.kind === 'team-message-rate-limited'), false,
+    'a stopped floor does not even spend the counter');
+});
+
+test('t916d (13) a runaway PEER is capped inbound, and the cap bounces with a reason', () => {
+  const h = handler();
+  const replies = [];
+  for (let i = 0; i < 40; i += 1) replies.push(h.fn(envelope(PAYLOAD)));
+  const limited = replies.filter((r) => r.kind === 'bounce' && r.reason === 'rate_limited');
+  assert.ok(limited.length > 0, 'the flood is stopped');
+  assert.ok(h.sent.length <= 30, `at most the per-window budget reached inboxes, got ${h.sent.length}`);
+});
+
+test('t916d (14) the rate-limit log carries NO body — a flood must not become a log flood of content', () => {
+  const h = handler();
+  for (let i = 0; i < 40; i += 1) h.fn(envelope(PAYLOAD));
+  const rows = h.logged.filter((r) => r.kind === 'team-message-rate-limited');
+  assert.ok(rows.length > 0);
+  for (const row of rows) {
+    assert.equal('body' in row, false);
+    assert.equal('subject' in row, false);
+    assert.equal(row.team_id, ORIGIN, 'it names who, not what');
+  }
+});
+
+test('t916d (15) the inbound cap is PER SENDING TEAM — one noisy peer cannot mute another', () => {
+  const OTHER = 'origin-team-id-9999';
+  const h = handler({ peers: { [ORIGIN]: peerRecord(), [OTHER]: peerRecord({ team_id: OTHER, codename: 'Quiet One' }) } });
+  for (let i = 0; i < 40; i += 1) h.fn(envelope(PAYLOAD));
+  const quiet = h.fn(envelope({ ...PAYLOAD, from: `michael@${OTHER}` }, { origin_team: OTHER }));
+  assert.equal(quiet.kind, 'ack', 'the quiet peer still gets through');
+});
+
+test('t916d (16) god IS addressable, deliberately, and still carries trust-store provenance', () => {
+  // Confirmed with god: Michael-to-Michael is the human's own case, and the provenance tag is what
+  // makes allowing it safe — the reader always sees which paired team it came from.
+  const h = handler();
+  h.fn(envelope({ ...PAYLOAD, to: 'god@self-team' }));
+  assert.equal(h.sent[0].to, 'god');
+  assert.match(h.sent[0].subject, /^\[Graceful Chili \(/, 'provenance is still stamped, not optional');
+});
+
+/**
+ * Added because a mutant survived: pointing the inbound check at the OUTBOUND counter changed
+ * nothing any case could see. The module comment claims the two are separate "so our own sending
+ * cannot eat the budget a peer is allowed to use on us" — a claim in prose that no test enforced,
+ * which is the same shape as t-890's unpinned precedence. Now it is measured.
+ */
+test('t916d (17) the inbound ceiling is SEPARATE from the outbound one', () => {
+  const { MessageRate } = loadTs('src/main/teamlink/messageWire.ts');
+  const spent = new MessageRate();
+  for (let i = 0; i < 30; i += 1) spent.take(ORIGIN, Date.now());   // our own sending, exhausted
+  const h = handler({ outboundRate: spent });
+  const reply = h.fn(envelope(PAYLOAD));
+  assert.equal(reply.kind, 'ack',
+    'a peer writing to us must not be refused because WE were busy sending');
+  assert.equal(h.sent.length, 1);
 });
