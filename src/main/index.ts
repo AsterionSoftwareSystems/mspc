@@ -85,6 +85,7 @@ import { markAttempted as markAskMeAttempted, markNotified as markAskMeNotified,
   type NotifiedDeps as AskMeNotifiedDeps } from './askMeNotified';
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
+import { buildMessagePayload, messageRefusalKey, MessageRate } from './teamlink/messageWire';
 import { usageTokens } from '../shared/usageTokens';
 import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
@@ -5116,6 +5117,35 @@ let teamPeerSeen = new Map<string, number>();
  * slice this file. Cleared with the layer, because a restart genuinely has nothing to suppress.
  */
 let teamAnnounceLog = new Map<string, LoggedAnnounce>();
+/**
+ * t-916: per-peer message ceiling, so a looping sender cannot flood a paired machine.
+ *
+ * Declared NULL and built when the layer starts, deliberately. An initialiser that calls an
+ * imported constructor breaks every harness that slices this file: t-778 seeds module handles to
+ * null, and the vm context has no `MessageRate` to call — measured, t704 died with
+ * "MessageRate is not defined". `new Map()` gets away with it because Map is a global; our own
+ * imports are not. A new module handle must not be able to redden someone else's suite.
+ */
+let teamMessageRate: MessageRate | null = null;
+
+/**
+ * The operator-facing sentence for a refusal the transport decided. Main has no translator — the
+ * renderer owns i18n — so these are the English fallbacks that ride to the SENDER's terminal, and
+ * `messageRefusalKey` keeps the renderer able to translate the same set when it shows them.
+ */
+function messageRefusalText(reason: Parameters<typeof messageRefusalKey>[0]): string {
+  switch (reason) {
+    case 'not-a-team-address': return 'that is not a <agent>@<team> address';
+    case 'agent-empty': return 'the address is missing the agent before the @';
+    case 'team-empty': return 'the address is missing the team after the @';
+    case 'unknown-team': return 'no paired team answers to that id';
+    case 'no-consent': return 'that team is paired but not allowed to coordinate from here';
+    case 'comm-off': return 'peer communication is off on this machine (Settings > Team)';
+    case 'emergency-stop': return 'emergency stop is on, so nothing leaves this machine';
+    case 'body-too-large': return 'the message body is larger than the 16 KiB limit';
+    case 'rate-limited': return 'too many messages to that team in the last minute';
+  }
+}
 let teamPairingServer: { close(): void } | null = null;
 let teamStatus: TeamStatusStore | null = null;
 let teamDelivery: TeamDeliveryStore | null = null;
@@ -5270,6 +5300,7 @@ function stopTeamLink(): TeardownOutcome {
   const abort = teamLinkAbort; teamLinkAbort = null;
   teamPeerSeen = new Map();   // t-916: liveness is per-layer; a restart re-learns it in one beat
   teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
+  teamMessageRate = null;   // t-916: a torn-down layer keeps no ceiling
   const discovery = teamDiscovery; teamDiscovery = null;
   const pairingServer = teamPairingServer; teamPairingServer = null;
   const delivery = teamDelivery; teamDelivery = null;
@@ -5736,6 +5767,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         }
       } finally { statusPublishing = false; }
     };
+    teamMessageRate = teamMessageRate ?? new MessageRate();
     // t-916: the hook is registered whatever the switches say; when they refuse, it says WHICH one.
     // A bare refusal made core report a paired peer as a non-existent agent (t-912).
     registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true && teams.emergencyStop !== true,
@@ -5744,6 +5776,54 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           .some((value) => value?.toLowerCase() === label.toLowerCase()) && p.orchestrationConsent === true)?.team_id ?? null,
         privateKey: () => loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem,
         features: envelopeFeatures, now: Date.now,
+        // t-916 TIP 2: why a message CANNOT be routed, said in words the operator can act on.
+        // `resolvePeer` returns null for both "unknown" and "no consent", which is precisely the
+        // collapse that made the core report a paired peer as a missing agent — so this tells the
+        // two apart against the trust store rather than re-using that null.
+        peerRefusal: (label) => {
+          const match = Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
+            .some((value) => value?.toLowerCase() === label.toLowerCase()));
+          if (!match) return null;   // unknown id — the extension says so with the label
+          return match.orchestrationConsent === true ? null
+            : `"${match.codename ?? match.team_id}" is paired but not allowed to coordinate from here `
+              + '(turn on "coordinate work" for that team in Settings > Team)';
+        },
+        // The plain-message path. Kept off the task machinery on purpose: a message reserves no
+        // budget and belongs to no workflow, so routing it through `reserve` would demand a
+        // reservation for something that spends nothing.
+        sendMessage: (peerId, message) => {
+          const peer = link.listPeers()[peerId];
+          if (!peer) return `no paired team with id ${peerId}`;
+          const address = peer.addresses[0];
+          if (!address) return `no reachable address for "${peer.codename ?? peerId}" yet`;
+          if (teamMessageRate && !teamMessageRate.take(peerId, Date.now())) {
+            return `too many messages to "${peer.codename ?? peerId}" in the last minute`;
+          }
+          const built = buildMessagePayload({ fromAgent: String(message.from ?? 'michael'),
+            selfTeam: self.team_id, to: String(message.to ?? ''), subject: String(message.subject ?? ''),
+            body: String(message.body ?? ''), conversation: String(message.conversation ?? '') });
+          if (!built.ok) return messageRefusalText(built.reason);
+          let envelope: TeamEnvelope;
+          try {
+            envelope = signTeamEnvelope({
+              team_protocol: 1, message_id: randomUUID(), seq: delivery.nextSequence(), type: 'message',
+              origin_team: self.team_id, destination_team: peerId, project: '',
+              // A message belongs to no workflow and no task chain: both are empty strings rather
+              // than null, because the envelope's shape requires strings here.
+              timestamp: Date.now(), correlation_id: '', parent_task_id: null,
+              features: [...envelopeFeatures],
+              provenance: { workflow_id: '', hop_count: 0, generation: 0, created_at: Date.now(),
+                budget: { tokens: 0, usd: 0, wall_ms: 0, bytes: Buffer.byteLength(built.payload.body, 'utf8') },
+                operator_policy: { routed_hive_message_id: message.id } },
+              payload: { ...built.payload }
+            }, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, envelopeFeatures);
+          } catch (e) { return `could not sign the message: ${e instanceof Error ? e.message : String(e)}`; }
+          try { delivery.enqueue(envelope); } catch (e) {
+            return `could not queue the message: ${e instanceof Error ? e.message : String(e)}`;
+          }
+          drain(peerId);
+          return null;
+        },
         beforeQueue: (task, peerId) => {
           const proposal = offload.snapshot(task.correlation_id);
           if (!proposal || proposal.destination_team_id !== peerId || proposal.workflow_id !== task.workflow_id) return null;
@@ -5899,6 +5979,29 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       const peer = link.listPeers()[envelope.origin_team], cfg = readConfig().teams;
       if (!peer || cfg?.peerComm !== true || envelope.destination_team !== self.team_id) {
         return { kind: 'bounce', message_id: envelope.message_id, reason: 'peer communication is not authorized' };
+      }
+      // t-916 TIP 2: a plain message from a paired team lands in this floor's inbox like any other
+      // message, with provenance the sender cannot forge — the peer's codename and team_id come
+      // from OUR trust store keyed by the VERIFIED origin_team, never from the payload's `from`.
+      // Until now nothing of this shape could arrive at all: the only accepted type was a
+      // fully-formed task_request, which is why "send them something" had no path (t-912).
+      if (envelope.type === 'message') {
+        const payload = envelope.payload as { from?: unknown; to?: unknown; subject?: unknown; body?: unknown; conversation?: unknown };
+        const localAgent = String(payload.to ?? '').split('@')[0].trim();
+        if (!localAgent) {
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'no local recipient in the address' };
+        }
+        const shownFrom = `${peer.codename ?? peer.team_id} (${envelope.origin_team.slice(0, 8)})`;
+        hive.send({
+          to: localAgent,
+          act: 'inform',
+          conversation: String(payload.conversation ?? 'teams'),
+          subject: `[${shownFrom}] ${String(payload.subject ?? '')}`.trim(),
+          body: String(payload.body ?? '')
+        }, `michael@${envelope.origin_team}`);
+        hive.appendLog({ kind: 'team-message-received', team_id: envelope.origin_team,
+          to: localAgent, message_id: envelope.message_id });
+        return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
       }
       if (envelope.type === 'status') {
         const accepted = acceptInboundStatus(teamStatus, envelope.origin_team, envelope.payload, cfg.emergencyStop === true);
