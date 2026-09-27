@@ -88,3 +88,37 @@ test('t-900: an override wins, and a STALE override is reported instead of ignor
   assert.throws(() => teamsSidebarSectionStubs({ '@/teams/goneAway': {} }), /does not\s+import them any more/,
     'an override for an import the component dropped is a harness describing a component that moved on');
 });
+
+// ── t-905: the two survivors Kelly declared in t-900's gate ─────────────────────────────────────
+
+const { loadRealModule, sourcePathFor } = require('./teamsSidebarSectionStubs.cjs');
+
+test('t-905 (U5): a module that cannot load for real produces the ACTIONABLE message', () => {
+  // Kelly's U5: the error branch had no test, so the only part that helps whoever broke something —
+  // the sentence telling them what to do — was unpinned. The failure used here is real, not invented:
+  // any sibling .tsx dies as `Unexpected token '<'` because load-ts.cjs transpiles as .ts. That is the
+  // same measured reason this table cannot be derived for CommandCenterPanel (26 of its 42 value
+  // imports are components).
+  let caught = null;
+  try { loadRealModule('@/components/PixelPanel'); } catch (err) { caught = err; }
+  assert.ok(caught, 'a .tsx component must NOT load silently — that would hand back a broken stub');
+  assert.match(caught.message, /'@\/components\/PixelPanel'/,
+    'the message must NAME the specifier: without it the author has to guess which import broke');
+  assert.match(caught.message, /Pass an override for '@\/components\/PixelPanel'/,
+    'and it must say what to DO; a message that only reports is a message that gets re-debugged');
+  assert.match(caught.message, /does not load for real/);
+  assert.match(caught.message, /Unexpected token/,
+    'the underlying cause travels with it, so the reader does not have to reproduce the load');
+});
+
+test('t-905 (U3): a RELATIVE specifier resolves against the component\'s own directory', () => {
+  // Kelly's U3: this branch is dead TODAY (the component imports nothing relatively) but it is
+  // defensive, not dead in principle — one `./TeamsPeerRow` and it is load-bearing. So it is pinned,
+  // not deleted. ErrorBoundary.tsx is a real sibling, which is what makes the case honest.
+  assert.equal(sourcePathFor('./ErrorBoundary'), 'src/renderer/src/components/ErrorBoundary.tsx',
+    'a relative import must resolve next to the component, with the extension the file really has');
+  assert.equal(sourcePathFor('@/teams/pairAddress'), 'src/renderer/src/teams/pairAddress.ts',
+    'and the alias branch keeps working — the two share the candidate list');
+  assert.equal(sourcePathFor('react'), null,
+    'a bare node module resolves to nothing: the harness supplies those itself');
+});
