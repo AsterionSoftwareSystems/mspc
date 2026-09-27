@@ -1167,7 +1167,12 @@ export function useHive(config: HarnessConfig | null): void {
               // t-851: WHICH slash command is in the way. Measured on 0.4.656: 19+ episodes of a
               // refused delivery whose reason named no command, so none of them could be
               // attributed to the compaction or to god's boot /remote-control.
-              ...(result?.boxVerb ? { verb: result.boxVerb } : {})
+              ...(result?.boxVerb ? { verb: result.boxVerb } : {}),
+              // t-853: and WHICH menu, plus whether an input box followed its footer. On this
+              // path the screen is a rendered grid, where a footer only exists while its menu is
+              // open; on the watchdog's append-only tail it can outlive the menu. Logging both
+              // facts is what lets the two paths be compared at all.
+              ...(result?.menuFooter ? { menuFooter: result.menuFooter, inputBoxAfter: result.inputBoxAfter } : {})
             });
           }
           // t-851: the give-up gets its OWN kind. It used to be a SUFFIX inside another event's
