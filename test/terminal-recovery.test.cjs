@@ -52,11 +52,17 @@ test('t-876/O1: a grid-changing fit schedules exactly one deferred redraw', asyn
 test('t-876/O1: repeated fits (e.g. dragging the composer) coalesce into one poke, not one per fit', async () => {
   const state = createTerminalRecoveryState();
   let redraws = 0;
+  // t-882: was window=5/tick=1 — a 5x margin real setTimeout can eat under load (event-loop
+  // lag pushes a tick(1) past 5ms), letting the previous poke fire before the next fit
+  // reschedules it and coalescing into 2 instead of 1. A 50x margin (window=50/tick=1) needs
+  // the same tick to blow past FIFTY milliseconds to flake, which isn't "under load", it's
+  // the process being starved outright — same real-timer pattern as its neighbors, just a
+  // margin actually sized for a shared CI box instead of a quiet laptop.
   for (let i = 0; i < 5; i++) {
-    schedulePtyRedraw(state, () => { redraws++; }, 5);
-    await tick(1); // each call lands well inside the previous one's 5ms window
+    schedulePtyRedraw(state, () => { redraws++; }, 50);
+    await tick(1); // each call lands well inside the previous one's 50ms window
   }
-  await tick(20);
+  await tick(70);
   assert.equal(redraws, 1, 'a burst of fits must reschedule the SAME poke, never queue several');
 });
 
