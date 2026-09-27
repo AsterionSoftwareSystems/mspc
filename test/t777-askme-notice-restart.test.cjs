@@ -321,6 +321,24 @@ test('t-777 (19) the first-run seed inside markNotified does not swallow an atte
     'and after the restart A is still owed, which is the whole point of the card');
 });
 
+test('t-777 (20) recording an ATTEMPT does not forget what was already delivered', () => {
+  // The fifth door, found by walking my own rule: `markAttempted` writes the whole file too, so if
+  // it dropped `notified`, every entry already told would become attempted-and-untold again — the
+  // duplicate notice to the god that this option exists to prevent. Measured: the mutant that
+  // writes `notified: []` there survived the other nineteen cases.
+  const tasks = [card('t-a', [answeredAt('2026-09-26T09:00:00.000Z', 'first')]),
+    card('t-b', [answeredAt('2026-09-26T09:30:00.000Z', 'second')])];
+  const { deps, state } = world(tasks, { seeded: true, notified: [], attempted: [] });
+  markAttempted(deps, 't-a', '2026-09-26T09:00:00.000Z', 0);
+  markNotified(deps, 't-a', '2026-09-26T09:00:00.000Z', 0);   // a is delivered
+  markAttempted(deps, 't-b', '2026-09-26T09:30:00.000Z', 0);  // then b is tried
+
+  assert.deepEqual(state.file.notified, [entryKey('t-a', '2026-09-26T09:00:00.000Z', 0)],
+    'the delivery survives a later attempt on a different entry');
+  assert.deepEqual(pendingNotices(deps).map((n) => n.id), ['t-b'],
+    'so only b is owed — a is not announced twice');
+});
+
 /* ───────────── 12 · the index is what the timestamp alone cannot do ───────────── */
 
 test('t-777 (12) two asks on one card in the SAME millisecond stay separate', () => {
