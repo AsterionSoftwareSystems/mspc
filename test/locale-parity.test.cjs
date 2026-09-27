@@ -474,7 +474,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // unknown-recipient symptom (local peerComm vs this peer's orchestration consent) need
   // DIFFERENT fixes. None of the five interpolate. (Written against 2780 and renumbered onto
   // main's 2784 by the same continuous-chain rule the note above states.)
-  assert.equal(EN_KEYS.length, 2789, 'the key count is pinned so a silent gain or loss is visible');
+  // 2789 -> 2793 (t-911): `updatesSection.{disabledDetail,disabledBadgeTitle,refused,refusedUnknown}`.
+  // With UPDATES_DISABLED the Settings block and the title-bar chip promised checks every 6 hours
+  // and silently dropped main's refusal; these say updates are manual here and show a refusal.
+  // `refused` interpolates {{message}} and `disabledBadgeTitle` {{v}}, both AT THE END per t-437.
+  assert.equal(EN_KEYS.length, 2793, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
