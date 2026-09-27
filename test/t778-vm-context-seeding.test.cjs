@@ -45,11 +45,36 @@ const INDEX_REL = 'src/main/index.ts';
  * office-gl-recovery.test.cjs, which neither slices index.ts nor runs a vm — so it cannot become a
  * false positive through this door.
  */
-const slicesInVm = (src) => /\.runInContext\s*\(|\.runInNewContext\s*\(/.test(src);
-const usesSeedHelper = (src) => /\b(?:teamModuleVarPrelude|createIndexContext)\s*\(/.test(src);
-const buildsOwnScope = (src) => /\.createContext\s*\(/.test(src) && !usesSeedHelper(src);
+/**
+ * t-902 (Kelly's CHANGES) — the predicates read CODE, not prose.
+ *
+ * Requiring a call was not enough. `usesSeedHelper` ran on the raw source, so a comment saying
+ * `createIndexContext()` — WITH the parentheses — still exempted a hand-built scope. And that is not
+ * a contrived string: it is the sentence THIS GUARD'S OWN failure message tells the author to use
+ * ("Use createIndexContext() from ./indexTeamModuleVars.cjs"), i.e. exactly what somebody pastes into
+ * a comment while justifying an exception. The fix I shipped first only looked fixed because my
+ * fixture wrote the name without parentheses — my test's NAME was false in the general case.
+ */
+/**
+ * Files whose SUBJECT is this guard. They necessarily contain every string it searches for — this one
+ * quotes them in regexes, and t-902's cases quote them in template-literal FIXTURES — so both land in
+ * the population on text alone. Stripping comments does not help: a fixture is a string, not a
+ * comment. t-902's own file was exempt only because one fixture says `createIndexContext(`, which is
+ * the very accident this card exists to remove, one level further out. Excluded by NAME, with the
+ * reason, rather than left to an exemption that happens to hold.
+ */
+const SELF_REFERENTIAL = new Set([
+  't778-vm-context-seeding.test.cjs',
+  't902-guard-is-syntactic.test.cjs'
+]);
 
-module.exports = { slicesInVm, usesSeedHelper, buildsOwnScope, harnesses };
+const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+
+const slicesInVm = (src) => /\.runInContext\s*\(|\.runInNewContext\s*\(/.test(stripComments(src));
+const usesSeedHelper = (src) => /\b(?:teamModuleVarPrelude|createIndexContext)\s*\(/.test(stripComments(src));
+const buildsOwnScope = (src) => /\.createContext\s*\(/.test(stripComments(src)) && !usesSeedHelper(src);
+
+module.exports = { slicesInVm, usesSeedHelper, buildsOwnScope, harnesses, stripComments, SELF_REFERENTIAL };
 
 function harnesses() {
   // `__dirname` straight into readdirSync, not through an alias: this sweep IS a repo-wide guard
@@ -66,9 +91,11 @@ function harnesses() {
     // its own population and then exempts itself because its ERROR MESSAGE says
     // `teamModuleVarPrelude()`. t-902: a guard that passes because of its own prose is not measuring
     // anything. A guard is not a harness of index.ts; say so once, here.
-    .filter((h) => h.name !== path.basename(__filename))
+    .filter((h) => !SELF_REFERENTIAL.has(h.name))
     // Slices index.ts AND runs code in a vm: the two halves that make the drift possible.
-    .filter((h) => h.src.includes(INDEX_REL) && slicesInVm(h.src));
+    // INDEX_REL is checked on stripped source for the same reason: a file that merely NAMES
+    // src/main/index.ts in a comment is not slicing it.
+    .filter((h) => stripComments(h.src).includes(INDEX_REL) && slicesInVm(h.src));
 }
 
 test('t778: every index.ts-slicing harness seeds the derived module handles', () => {

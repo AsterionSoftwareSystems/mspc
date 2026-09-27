@@ -16,7 +16,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { slicesInVm, usesSeedHelper, buildsOwnScope, harnesses } = require('./t778-vm-context-seeding.test.cjs');
+const {
+  slicesInVm, usesSeedHelper, buildsOwnScope, harnesses, SELF_REFERENTIAL
+} = require('./t778-vm-context-seeding.test.cjs');
 
 // What the guard used to ask, kept here as the thing that must NOT come back.
 const OLD_POPULATION = (src) => /vm\.runInContext|vm\.runInNewContext/.test(src);
@@ -45,6 +47,30 @@ const src = fs.readFileSync('src/main/index.ts', 'utf8');
 const context = vm.createContext({});
 vm.runInContext(teamModuleVarPrelude() + slice, context);
 `;
+
+// The sentence THIS GUARD's failure message tells the author to use. Kelly's find: requiring a call
+// was not enough while the predicates read raw source, and my first fixture only looked like it
+// covered this because it wrote the name WITHOUT parentheses.
+const MENTIONS_WITH_PARENS = `
+const vm = require('node:vm');
+const src = fs.readFileSync('src/main/index.ts', 'utf8');
+// Use createIndexContext() from ./indexTeamModuleVars.cjs — not here: this case is about one handle
+// and seeding the rest would hide which one it is about.
+const context = vm.createContext({ readConfig: () => ({}) });
+vm.runInContext(slice, context);
+`;
+
+test('t-902: a comment saying createIndexContext() WITH parentheses no longer exempts', () => {
+  // The old rule required a call and still lost, because it matched the comment. This is the exact
+  // failure Kelly reproduced, and the string is the guard's own advice — the likeliest comment there is.
+  const OLD_CALL_RULE = (src) => /\b(?:teamModuleVarPrelude|createIndexContext)\s*\(/.test(src);
+  assert.equal(OLD_CALL_RULE(MENTIONS_WITH_PARENS), true,
+    'premise: matching the raw source, the comment reads as a call and exempts the file');
+  assert.equal(usesSeedHelper(MENTIONS_WITH_PARENS), false,
+    'a call inside a comment is not a call — the predicates must read code, not prose');
+  assert.equal(buildsOwnScope(MENTIONS_WITH_PARENS), true,
+    'it hand-builds the scope and never calls the helper, so it must be NAMED');
+});
 
 test('t-902: an ALIASED vm no longer escapes the POPULATION filter', () => {
   assert.equal(OLD_POPULATION(ALIASED), false,
@@ -93,6 +119,11 @@ test('t-902: the exclusion is IN EFFECT — the guard is absent from the populat
   // guards that pass on their own prose shipping an unpinned exclusion would have been the joke
   // writing itself.
   const names = harnesses().map((h) => h.name);
+  for (const self of SELF_REFERENTIAL) {
+    assert.ok(!names.includes(self),
+      `${self} is being swept: a file whose subject is this guard quotes every string it searches for `
+      + '(regexes here, template-literal fixtures in t-902), so it lands in the population on text alone');
+  }
   assert.ok(!names.includes('t778-vm-context-seeding.test.cjs'),
     'the guard is sweeping itself: it would be counted as a harness of index.ts because its source '
     + 'quotes the strings it searches for, and exempted because its message quotes the helper');
