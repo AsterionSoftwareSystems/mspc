@@ -6,6 +6,110 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.658] — 2026-09-27
+
+**Español.** Todo lo que llegó desde la 0.4.657 (`4e8ea50a`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Desactivar el trabajo entre equipos ya no te deja la app en negro.** Al apagar el
+  descubrimiento entre equipos, **toda la ventana se ponía en negro** y no había forma de volver sin
+  reiniciar. La causa no era el interruptor en sí: la interfaz **no tenía red de contención**, así
+  que cualquier error en cualquier parte se llevaba puesta la pantalla completa en lugar de quedar
+  contenido donde ocurrió. Ahora la tiene: si algo falla sin arreglo posible, ves **una pantalla que
+  te dice qué se rompió** —con el detalle listo para copiar si lo vas a reportar— y un botón para
+  **recargar**, en lugar de un rectángulo negro. Y ese apagado en particular quedó **medido**: los
+  tres paneles de equipos que eran sospechosos no fallan hoy, ni cuando el backend contesta más
+  lento que la interfaz y quedan datos viejos a mitad de camino.
+- **Ahora podés emparejar con otra máquina escribiendo su IP.** Hasta ahora el único camino era el
+  descubrimiento automático, y en muchas redes **no funciona**: las de invitados, las que tienen
+  «aislamiento de clientes» y muchos routers domésticos **filtran multicast**, así que la otra
+  máquina simplemente nunca aparecía. Ahora hay un campo de **dirección y puerto** que conecta
+  **directo por TCP** —no necesita descubrimiento de ninguno de los dos lados— con validación y
+  errores que te dicen qué pasó (**conexión rechazada**, **sin respuesta antes del tiempo límite**,
+  **dirección inalcanzable**) en lugar de un fallo genérico. Y el formulario **está disponible
+  aunque el descubrimiento esté apagado**: el camino manual dejó de esconderse detrás del
+  interruptor que justamente no te servía.
+- **Cuando el descubrimiento no encuentra a nadie, el panel ahora te dice por qué.** Antes no
+  mostraba nada, así que no había forma de saber si faltaba un permiso, un puerto o la red entera.
+  Ahora **enumera las causas reales** —que el descubrimiento tiene que estar encendido en **las dos**
+  máquinas, que tienen que estar en la misma red y subred, que el firewall tiene que permitir UDP y
+  TCP en el puerto, que el multicast puede estar filtrado— y además te muestra **en qué interfaces
+  se está anunciando**, o te avisa cuando **ninguna** era elegible.
+- **La X de cada ventana de agente ahora abre un menú en vez de decidir por vos.** Antes había dos
+  controles separados y era fácil borrar un agente cuando lo único que querías era cerrarle la
+  ventana. Ahora hay **una sola X**, y al tocarla aparece un submenú con **cerrar** y **borrar** como
+  opciones distintas: la que destruye trabajo dejó de estar a un clic de la que no destruye nada.
+- **Las ventanas de agente y la consola aprovechan mejor la pantalla.** Se fueron las franjas vacías
+  de arriba y de abajo, la terminal quedó anclada donde corresponde y la barra naranja ya no ocupa
+  lugar en las ventanas donde no hacía falta. Con varios agentes abiertos se ve bastante más de cada
+  uno.
+- **El botón Stop de un agente ya no se queda colgado en «Stopping…».** Si la llamada fallaba, el
+  botón quedaba deshabilitado para siempre y había que recargar. Ahora **te muestra el error y te
+  deja reintentar** sin perder la vista.
+- **El aviso de «Preguntame» no se pierde ni aparece de la nada.** Un aviso pendiente **sobrevive**
+  al cierre de la app, y un intento hecho en otra instalación ya no hace aparecer un aviso que acá
+  nunca ocurrió.
+- **Al elegir orquestador, la app te dice cuáles motores no pueden informar cuánto contexto les
+  queda.** Varios motores elegibles no tienen de dónde sacar ese número; antes se los ofrecía sin
+  aclararlo. Ahora la lista lo **dice**, en vez de dejarte descubrirlo con el medidor vacío.
+- **Arranque más liviano y menos ruido en disco.** Si el sistema ya tiene una versión de Node
+  compatible, la app la usa en lugar de levantar la suya, y el repositorio interno que mantiene dejó
+  de crecer sin control (un archivo de registro que se versionaba por error ya no se versiona, y los
+  bloqueos internos fallan cerrado en vez de quedarse tomados). No cambian lo que ves: la máquina
+  respira mejor mientras trabajás.
+- **Mejoras internas de robustez.** Varias verificaciones automáticas del proyecto ahora describen el
+  código en lugar de repetir una lista escrita a mano, así que dejan de quedar viejas en silencio
+  cuando el producto cambia.
+
+**English.** Everything since 0.4.657 (`4e8ea50a`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Turning cross-team work off no longer leaves the app black.** Switching cross-team discovery off
+  **blanked the entire window**, with no way back except a restart. The toggle itself was not the
+  cause: the interface had **no containment net**, so an error anywhere took the whole screen down
+  instead of staying where it happened. Now it has one: if something fails beyond recovery you get
+  **a screen that tells you what broke** — with the detail ready to copy if you are reporting it —
+  and a **Reload** button, instead of a black rectangle. And that specific switch-off is now
+  **measured**: the three team panels that were the suspects do not fail today, not even when the
+  backend answers slower than the interface and stale values are left mid-flight.
+- **You can now pair with another machine by typing its IP.** Until now the only way in was
+  automatic discovery, and on many networks that simply **does not work**: guest networks, networks
+  with “client isolation” and plenty of home routers **filter multicast**, so the other machine
+  never showed up at all. There is now an **address and port** field that connects **straight over
+  TCP** — needing discovery on neither side — with validation and errors that tell you what happened
+  (**connection refused**, **no answer before the timeout**, **address unreachable**) instead of a
+  generic failure. And the form **is available even when discovery is off**: the manual path stopped
+  hiding behind the very switch that was not working for you.
+- **When discovery finds nobody, the panel now tells you why.** It used to render nothing, so there
+  was no way to tell whether a permission, a port, or the whole network was the problem. It now
+  **lists the real causes** — discovery has to be on **both** machines, they have to be on the same
+  network and subnet, the firewall has to allow UDP and TCP on the port, multicast may be filtered —
+  and it shows you **which interfaces it is announcing on**, or says when **none** was eligible.
+- **Each agent window's X now opens a menu instead of deciding for you.** There used to be two
+  separate controls, and it was easy to delete an agent when all you wanted was to close its window.
+  Now there is **one X**, and tapping it opens a submenu with **close** and **delete** as distinct
+  choices: the action that destroys work is no longer one click from the one that destroys nothing.
+- **Agent windows and the console use the screen better.** The empty strips at the top and bottom are
+  gone, the terminal is anchored where it belongs, and the orange bar no longer takes up room in the
+  windows that did not need it. With several agents open you see noticeably more of each one.
+- **An agent's Stop button no longer hangs on “Stopping…”.** If the call failed, the button stayed
+  disabled forever and you had to reload. It now **shows you the error and lets you retry** without
+  losing your place.
+- **The “Ask me” notice is neither lost nor invented.** A pending notice **survives** the app
+  closing, and an attempt made on another installation no longer raises a notice for something that
+  never happened here.
+- **When you pick an orchestrator, the app tells you which engines cannot report how much context is
+  left.** Several eligible engines have nowhere to read that number from; they used to be offered
+  without saying so. The list now **says it**, instead of letting you find out from an empty gauge.
+- **Lighter startup and less disk churn.** When the system already has a compatible Node, the app
+  uses it instead of starting its own, and the internal repository it maintains stopped growing
+  without bound (a log file that was being versioned by mistake no longer is, and internal locks fail
+  closed rather than staying held). None of this changes what you see: the machine simply breathes
+  easier while you work.
+- **Internal robustness improvements.** Several of the project's automatic checks now describe the
+  code instead of repeating a hand-written list, so they stop going quietly stale when the product
+  moves.
+
 ## [0.4.657] — 2026-09-26
 
 **Español.** Todo lo que llegó desde la 0.4.656 (`fb45e53e`). Cómo actualizar otra instalación:
