@@ -541,6 +541,13 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
     }
   }
   ipcMain.handle('update:openRelease', (_evt, url: unknown) => {
+    // t-911: this opener only ever points at UPSTREAM's releases (REPO), so with the fork's
+    // updater disabled it is refused like the other three actions, before any URL is built —
+    // the fork's updater never routes anyone to upstream's binaries.
+    if (UPDATES_DISABLED) {
+      logLine('update:openRelease refused — auto-update is disabled in this fork');
+      return { ok: false, error: 'auto-update is disabled in this fork (see UPDATES_DISABLED in updater.ts)' };
+    }
     const href = typeof url === 'string' ? url : `https://github.com/${REPO}/releases/latest`;
     // Only ever open the project's releases page — this is not a generic opener.
     if (!href.startsWith(`https://github.com/${REPO}/`)) return { ok: false };

@@ -228,6 +228,7 @@ function loadSection(mutate, mutateBuildInfo) {
     if (request === '@shared/updateState') return loadTs('src/shared/updateState.ts');
     if (request === '@shared/releaseNotes') return loadTs('src/shared/releaseNotes.ts');
     if (request === '@shared/fork') return loadTs('src/shared/fork.ts');
+    if (request === '@shared/buildFlags') return loadTs('src/shared/buildFlags.ts');
     if (request === '@shared/buildInfo') return mutateBuildInfo ? loadBuildInfo(mutateBuildInfo) : loadTs('src/shared/buildInfo.ts');
     return require(request);
   };

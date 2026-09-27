@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { describeUpdate, manualDownloadUrl, manualInstallSteps, pendingVersion, reduceStatus, type UpdateStatus } from '@shared/updateState';
 import { PixelButton } from './PixelButton';
 import { useAppSkin } from '@/design/skin';
+import { UPDATES_DISABLED } from '@shared/buildFlags';
 
 declare const __APP_VERSION__: string;
 
@@ -85,7 +86,10 @@ export function UpdateBadge() {
     setBusy(false);
   }, [view.action, busy, status]);
 
-  const interactive = view.action !== 'none' && !view.busy;
+  // t-911: with updates disabled every action is refused by main, so the chip is not a button that
+  // pretends to check; its tooltip says why instead.
+  const interactive = !UPDATES_DISABLED && view.action !== 'none' && !view.busy;
+  const disabledTitle = UPDATES_DISABLED ? t('updatesSection.disabledBadgeTitle', { v: __APP_VERSION__ }) : null;
   // The chip only earns colour when it wants something: ready = mint (act on
   // me), warn = amber (something went wrong), busy/idle stay in the titlebar's
   // own greys so a quiet app looks exactly like it did before.
@@ -111,8 +115,8 @@ export function UpdateBadge() {
       className="cth-titlebar-nodrag"
       onClick={() => { void onClick(); }}
       disabled={!interactive}
-      title={t(view.title.key, view.title.params)}
-      aria-label={view.label ? t(view.title.key, view.title.params) : t('updates.badge.ariaCheck', { version: __APP_VERSION__ })}
+      title={disabledTitle ?? t(view.title.key, view.title.params)}
+      aria-label={disabledTitle ?? (view.label ? t(view.title.key, view.title.params) : t('updates.badge.ariaCheck', { version: __APP_VERSION__ }))}
       aria-busy={view.busy || busy}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 6,

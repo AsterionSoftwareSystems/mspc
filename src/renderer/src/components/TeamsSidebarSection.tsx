@@ -66,6 +66,16 @@ export function TeamsSidebarSection() {
   const [addressPort, setAddressPort] = useState('');
   const [addressBusy, setAddressBusy] = useState(false);
   const [addressError, setAddressError] = useState('');
+  // t-798 R2 (Jim, required): an approval that the route seam REFUSED used to answer `{ok:true}`
+  // while the message died on the unknown-recipient path — the operator saw "approved", the
+  // proposal sat approved forever, and nothing said why. The reason is kept per proposal and
+  // rendered on its own row; it is cleared when a new decision is taken on that proposal.
+  //
+  // t-913: this lived BELOW the early return, which is why turning Teams off and on again blanked
+  // the app. React counts hooks per render: with `enabled` false the component returned before
+  // reaching it ("fewer hooks than expected"), and turning Teams back on reached it again ("more
+  // hooks"). Every hook must sit above EVERY early return, so it stays here with its neighbours.
+  const [undispatched, setUndispatched] = useState<Record<string, string>>({});
 
   if (!snapshot?.enabled) return null;
 
@@ -173,11 +183,6 @@ export function TeamsSidebarSection() {
     setUnpairError(outcome.ok ? '' : outcome.error);
   };
   const cancelPending = (team_id: string) => { void window.cth.teamsCancelPairing(team_id); };
-  // t-798 R2 (Jim, required): an approval that the route seam REFUSED used to answer `{ok:true}`
-  // while the message died on the unknown-recipient path — the operator saw "approved", the
-  // proposal sat approved forever, and nothing said why. The reason is kept per proposal and
-  // rendered on its own row; it is cleared when a new decision is taken on that proposal.
-  const [undispatched, setUndispatched] = useState<Record<string, string>>({});
   const decideOffload = (action: 'approve' | 'reject' | 'cancel', p: NonNullable<typeof snapshot.offload>[number]) => {
     setUndispatched((prev) => { const next = { ...prev }; delete next[p.proposal_id]; return next; });
     void window.cth.teamsOffloadDecision(action, { proposal_id: p.proposal_id, revision: p.revision, digest: p.digest })

@@ -176,6 +176,10 @@ test('no Chinese string is left as its English source', () => {
   // every entry must still BE the English, so the day a human translates one,
   // the anti-rot check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // t-911: the disabled-updater copy (Settings detail, chip tooltip) and the line that shows a
+    // refused update action carry the English until a native speaker translates them.
+    'updatesSection.disabledDetail', 'updatesSection.disabledBadgeTitle',
+    'updatesSection.refused', 'updatesSection.refusedUnknown',
     // t-774: the five content-loss P1s each needed a way to SAY what went wrong, and a
     // message that does not exist cannot be shown. These carry the English until a native
     // speaker translates them — declared here rather than invented, which is the whole

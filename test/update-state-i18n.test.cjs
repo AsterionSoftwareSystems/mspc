@@ -116,7 +116,8 @@ test('shared/ stays i18n-free, main still uses only the copy-free helpers, the r
   const main = read('src/main/updater.ts').match(/import \{([^}]*)\} from '\.\.\/shared\/updateState'/)[1];
   assert.doesNotMatch(main, /describeUpdate|manualInstallSteps/, 'main started consuming copy — it cannot translate');
   const badge = read('src/renderer/src/components/UpdateBadge.tsx');
-  assert.match(badge, /title=\{t\(view\.title\.key, view\.title\.params\)\}/);
+  // t-911: a disabled build shows its own tooltip first (`disabledTitle ?? …`); the chip's title is otherwise unchanged.
+  assert.match(badge, /title=\{(?:disabledTitle \?\? )?t\(view\.title\.key, view\.title\.params\)\}/);
   assert.match(badge, /\{t\(view\.label\.key, view\.label\.params\)\}/);
   for (const f of ['src/renderer/src/components/UpdateBadge.tsx', 'src/renderer/src/components/UpdatesSection.tsx']) {
     assert.match(read(f), /steps\.steps\.map\(\(step\) => <li key=\{step\.key\}>\{t\(step\.key, step\.params\)\}<\/li>\)/, f);

@@ -353,6 +353,10 @@ test('no Arabic string is left as its English source', () => {
   // must still BE the English, so the day a human translates one, the stale
   // check below demands it leave this list.
   const PENDING_HUMAN = new Set([
+    // t-911: the disabled-updater copy (Settings detail, chip tooltip) and the line that shows a
+    // refused update action carry the English until a native speaker translates them.
+    'updatesSection.disabledDetail', 'updatesSection.disabledBadgeTitle',
+    'updatesSection.refused', 'updatesSection.refusedUnknown',
     // t-771: the failed-revoke warning carries English until a native speaker translates it.
     'webhooksSection.revokeFailed',
     // t-774: the five content-loss P1s each needed a way to SAY what went wrong, and a

@@ -40,7 +40,11 @@ const passthrough = (tag) => (props) => React.createElement(tag, null, props.chi
 const STUBS = {
   'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
   '@/design/skin': { useAppSkin: () => SKIN },
-  './PixelButton': { PixelButton: passthrough('button') }
+  './PixelButton': { PixelButton: passthrough('button') },
+  // t-911 made the chip non-interactive (and re-titled) while UPDATES_DISABLED. This file pins the
+  // SKIN, not the updater policy, so it renders the updates-enabled chip — the one the 874eb0b hash
+  // was taken from. The disabled chip is test/t911-updater-ui-honest's.
+  '@shared/buildFlags': { UPDATES_DISABLED: false }
 };
 
 function loadTsx(relativePath) {
