@@ -22,9 +22,10 @@
  *  because a rename on one side only would make the app re-add a rule the uninstaller never removes. */
 export const FIREWALL_RULE_NAME = 'Michael Scott Paper Company (Teams)';
 
-/** `blocked`: an enabled inbound BLOCK rule names this exe — usually left by dismissing Windows' own
- *  "Allow access" prompt — and a block beats every allow, ours included. */
-export type FirewallStatus = 'ok' | 'missing' | 'blocked' | 'unknown';
+/** `partial`: UDP or TCP is let in, not both (Teams needs both). `blocked`: an enabled inbound BLOCK
+ *  rule names this exe — usually left by dismissing Windows' own "Allow access" prompt — and a block
+ *  beats every allow, ours included. It is REPORTED, never deleted: it is not our rule (god, t-915). */
+export type FirewallStatus = 'ok' | 'partial' | 'missing' | 'blocked' | 'unknown';
 
 export interface RuleCoverage { udp: boolean; tcp: boolean }
 
@@ -58,7 +59,8 @@ export function parseNetshShowRule(exitCode: number | null, stdout: string, port
 }
 
 export function firewallStatusFrom(coverage: RuleCoverage): FirewallStatus {
-  return coverage.udp && coverage.tcp ? 'ok' : 'missing';
+  if (coverage.udp && coverage.tcp) return 'ok';
+  return coverage.udp || coverage.tcp ? 'partial' : 'missing';
 }
 
 /**
@@ -76,16 +78,13 @@ export function ruleProgramFor(execPath: string, env: Record<string, string | un
 
 /** The netsh argument lists that (re)create the rule: delete by name first, so a stale port or an old
  *  program path does not linger next to the new rule. Same shape as build/installer.nsh. */
-export function ruleCommands(program: string | null, port: number, clearProgramRules = false): string[][] {
+export function ruleCommands(program: string | null, port: number): string[][] {
   const base = ['advfirewall', 'firewall'];
-  // t-915: a Block rule Windows left for this exe beats our Allow, so re-adding ours alone would
-  // "succeed" and change nothing. netsh cannot delete by action, so this clears every INBOUND rule
-  // on this exe (the prompt's Allow ones too — ours replaces them). Only with a program path: a
-  // port-only (portable) repair has no exe to scope the delete to, and must never delete by port.
-  const clear = clearProgramRules && program ? [[...base, 'delete', 'rule', 'name=all', 'dir=in', `program=${program}`]] : [];
+  // god (t-915, on Pam's finding): the ONLY rule this app ever deletes is its own, by name. A Block
+  // the person or Windows made for this exe is reported with the way to remove it, not removed.
   const add = (protocol: 'UDP' | 'TCP'): string[] => [...base, 'add', 'rule', `name=${FIREWALL_RULE_NAME}`, 'dir=in', 'action=allow',
     ...(program ? [`program=${program}`] : []), `protocol=${protocol}`, `localport=${port}`, 'profile=private,domain'];
-  return [...clear, [...base, 'delete', 'rule', `name=${FIREWALL_RULE_NAME}`], add('UDP'), add('TCP')];
+  return [[...base, 'delete', 'rule', `name=${FIREWALL_RULE_NAME}`], add('UDP'), add('TCP')];
 }
 
 /** cmd.exe/netsh quoting for one netsh argument: `key=value with spaces` → `key="value with spaces"` — the
@@ -104,11 +103,9 @@ export function cmdArg(arg: string): string {
  * and PowerShell. No temp .cmd file on purpose: a script in a user-writable directory, run as
  * administrator, is something any process of this user could swap before the prompt is accepted.
  */
-export function elevatedRepairScript(program: string | null, port: number, clearProgramRules = false): string {
-  const cmds = ruleCommands(program, port, clearProgramRules).map((args) => ['netsh', ...args.map(cmdArg)].join(' '));
-  const [udp, tcp] = cmds.slice(-2);
-  const deletes = cmds.slice(0, -2).map((d) => `${d} >nul 2>&1 & `).join('');
-  const line = `/d /s /c "${deletes}${udp} && ${tcp}"`;
+export function elevatedRepairScript(program: string | null, port: number): string {
+  const [del, udp, tcp] = ruleCommands(program, port).map((args) => ['netsh', ...args.map(cmdArg)].join(' '));
+  const line = `/d /s /c "${del} >nul 2>&1 & ${udp} && ${tcp}"`;
   return [
     '$ErrorActionPreference = "Stop"',
     'try {',
@@ -195,8 +192,9 @@ export interface FirewallEvaluation {
  *   - a Block on this exe wins — but only one that could meet Teams' traffic: a profile other than
  *     Public-only (Public is reported on its own below, and a Public block is what dismissing the
  *     prompt on a Public network leaves) and a protocol/port that is Teams' own;
- *   - otherwise UDP and TCP must each be let in on Private, by our named rule OR by an Allow the
- *     Windows prompt created for this exe — one UDP-only or wrong-port Allow is not coverage.
+ *   - otherwise UDP and TCP must each be let in on Private (inbound: the probe reads only inbound
+ *     rules, our rule is dir=in), by our named rule OR by an Allow the Windows prompt created for
+ *     this exe, on Teams' port. One of the two is `partial` — the repair completes it.
  * `publicNetworks` is separate on purpose: it is true whatever the rules say, and it is only the
  * networks Teams actually announces on (`lanAliases`) — a Public VPN adapter nobody uses is not the
  * user's problem. With no probe (PowerShell unavailable) the netsh answer stands alone.
@@ -252,17 +250,19 @@ export async function checkFirewall(run: RunProcess, port: number, program: stri
   return evaluateFirewall(ours, probe, lanAliases, port);
 }
 
-export type RepairOutcome = 'ok' | 'declined' | 'failed';
+/** `unverified`: Windows ran the action but neither probe could answer afterwards, so the app
+ *  cannot say whether it worked — reported as that, never as `ok` (god, t-915). */
+export type RepairOutcome = 'ok' | 'declined' | 'failed' | 'unverified';
 
-/** Runs the one elevated repair, then re-measures: the exit code alone is not taken as proof.
- *  `blocked` says whether the last measurement found a Block rule on this exe to clear first. */
+/** Runs the one elevated repair, then re-measures: the exit code alone is not taken as proof. */
 export async function repairFirewall(run: RunProcess, program: string | null, port: number,
-  opts: { blocked?: boolean; lanAliases?: string[] } = {}): Promise<{ outcome: RepairOutcome; after: FirewallEvaluation | null }> {
+  lanAliases: string[] = []): Promise<{ outcome: RepairOutcome; after: FirewallEvaluation | null }> {
   let code: number | null;
-  try { ({ code } = await run(...powershell(elevatedRepairScript(program, port, opts.blocked === true)))); }
+  try { ({ code } = await run(...powershell(elevatedRepairScript(program, port)))); }
   catch { return { outcome: 'failed', after: null }; }
   if (code === 1223) return { outcome: 'declined', after: null };
-  const after = await checkFirewall(run, port, program, opts.lanAliases ?? []);
+  const after = await checkFirewall(run, port, program, lanAliases);
+  if (after.status === 'unknown') return { outcome: 'unverified', after };
   return { outcome: after.status === 'ok' ? 'ok' : 'failed', after };
 }
 
@@ -274,6 +274,7 @@ export async function setNetworkPrivate(run: RunProcess, alias: string, port: nu
   catch { return { outcome: 'failed', after: null }; }
   if (code === 1223) return { outcome: 'declined', after: null };
   const after = await checkFirewall(run, port, program, lanAliases);
-  // Pam: an unanswered probe also yields an empty list — success needs the probe to have SAID so.
-  return { outcome: after.probed && !after.publicNetworks.includes(alias) ? 'ok' : 'failed', after };
+  // Pam/god: an unanswered probe also yields an empty list — `ok` needs the probe to have SAID so.
+  if (!after.probed) return { outcome: 'unverified', after };
+  return { outcome: after.publicNetworks.includes(alias) ? 'failed' : 'ok', after };
 }

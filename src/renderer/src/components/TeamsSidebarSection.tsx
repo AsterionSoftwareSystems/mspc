@@ -209,14 +209,17 @@ export function TeamsSidebarSection() {
         <div style={{ ...hint, display: 'grid', gap: 4 }} role="alert" data-teams-firewall={firewall.rule ?? 'public'}>
           {firewall.rule && (
             <>
-              <div><strong>{t(firewall.rule === 'blocked' ? 'teams.firewall.blockedTitle' : 'teams.firewall.missingTitle')}</strong></div>
-              <div>{t(firewall.rule === 'blocked' ? 'teams.firewall.blockedBody' : 'teams.firewall.missingBody', { port: firewall.port })}</div>
-              <div>{t('teams.firewall.nativePrompt')}</div>
+              <div><strong>{t(`teams.firewall.${firewall.rule}Title`)}</strong></div>
+              <div>{t(`teams.firewall.${firewall.rule}Body`, { port: firewall.port })}</div>
+              {firewall.rule === 'blocked'
+                ? <div>{t('teams.firewall.blockedHowTo')}</div>
+                : <div>{t('teams.firewall.nativePrompt')}</div>}
             </>
           )}
           {firewall.attempt === 'declined' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.declined')}</div>}
           {firewall.attempt === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed', { port: firewall.port })}</div>}
-          {firewall.rule && (
+          {firewall.attempt === 'unverified' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.unverified')}</div>}
+          {(firewall.rule === 'missing' || firewall.rule === 'partial') && (
             <div>
               <button type="button" style={btn} disabled={firewall.attempt === 'running'} data-teams-firewall-fix=""
                 onClick={() => { void window.cth.teamsFixFirewall(); }}>

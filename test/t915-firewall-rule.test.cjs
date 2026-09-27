@@ -124,7 +124,7 @@ test('non-zero exit (netsh: "No rules match", in any language) -> nothing, whate
 });
 
 test('half a rule, a stale port, or a blanket "Any" port is missing, not ok', () => {
-  assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', 53318)), 53318)), 'missing');
+  assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', 53318)), 53318)), 'partial');
   assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', 53318), block(EN, 'TCP', 53318)), 53400)), 'missing');
   assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', 'Any'), block(EN, 'TCP', 'Any')), 53318)), 'missing');
   assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', '53000-54000'), block(EN, 'TCP', '1,53318')), 53318)), 'ok');
@@ -206,15 +206,17 @@ const rule = (action, profile, protocol, localPort) => ({ action, profile, proto
 test('Pam 1: a native Allow counts per protocol and port — UDP-only, or the wrong port, is not coverage', () => {
   const none = { udp: false, tcp: false };
   const ev = (rules) => fw.evaluateFirewall(none, { profiles: [], rules }, [], 53318).status;
-  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any')]), 'missing', 'UDP alone');
-  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any'), rule('Allow', 'Private', 'TCP', '80')]), 'missing', 'TCP on another port');
+  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any')]), 'partial', 'UDP alone');
+  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any'), rule('Allow', 'Private', 'TCP', '80')]), 'partial', 'TCP on another port');
+  assert.equal(ev([rule('Allow', 'Private', 'TCP', '80')]), 'missing', 'nothing on Teams\' port');
+  assert.deepEqual(firewallNotice({ status: 'partial', publicNetworks: [], port: 53318 }).rule, 'partial', 'partial gets the repair button');
   assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any'), rule('Allow', 'Private', 'TCP', 'Any')]), 'ok', 'what the Windows prompt creates');
   assert.equal(ev([rule('Allow', 'Private', '17', '53318'), rule('Allow', 'Private', '6', '53000-54000')]), 'ok', 'protocols by number');
   // Mixed: our rule has UDP only, the prompt's rule has TCP — together that IS coverage.
   assert.equal(fw.evaluateFirewall({ udp: true, tcp: false }, { profiles: [], rules: [rule('Allow', 'Private', 'TCP', 'Any')] }, [], 53318).status, 'ok');
 });
 
-test('Pam 2: a Public-only Block does not block Teams on Private, and so does not trigger the per-exe delete', () => {
+test('Pam 2: a Public-only Block does not block Teams on Private; an off-port Block is not Teams\' problem', () => {
   const ev = (rules) => fw.evaluateFirewall({ udp: true, tcp: true }, { profiles: [], rules }, [], 53318).status;
   assert.equal(ev([rule('Block', 'Public', 'Any', 'Any')]), 'ok');
   assert.equal(ev([rule('Block', 'Domain, Private', 'UDP', 'Any')]), 'blocked');
@@ -222,14 +224,14 @@ test('Pam 2: a Public-only Block does not block Teams on Private, and so does no
   assert.equal(ev([rule('Block', 'Any', 'TCP', '53318')]), 'blocked');
 });
 
-test('Pam 3: "mark private" is not ok when the re-measure could not see the networks at all', async () => {
+test('Pam 3 / god: "mark private" is `unverified`, not ok, when the re-measure could not see the networks at all', async () => {
   const { run } = fakeRun((file, args) => {
     if (file === 'netsh') throw new Error('spawn ENOENT');
     if (decode(args).includes('-Verb RunAs')) return { code: 1, stdout: '' };
     throw new Error('spawn ENOENT');
   });
   const res = await fw.setNetworkPrivate(run, 'Wi-Fi', 53318, null, ['Wi-Fi']);
-  assert.equal(res.outcome, 'failed');
+  assert.equal(res.outcome, 'unverified');
   assert.equal(res.after.probed, false);
 });
 
@@ -265,7 +267,7 @@ test('repair is ONE elevation running delete + UDP + TCP, and success is re-meas
     return { code: 0, stdout: probeJson(PRIVATE_LAN, []) };
   });
   const program = 'C:\\Users\\a b\\AppData\\Local\\Programs\\Michael Scott Paper Company\\Michael Scott Paper Company.exe';
-  const res = await fw.repairFirewall(run, program, 53318, { lanAliases: ['Ethernet'] });
+  const res = await fw.repairFirewall(run, program, 53318, ['Ethernet']);
   assert.equal(res.outcome, 'ok');
   assert.equal(res.after.status, 'ok');
   const elevated = calls.filter(([f, a]) => f !== 'netsh' && decode(a).includes('-Verb RunAs'));
@@ -276,14 +278,27 @@ test('repair is ONE elevation running delete + UDP + TCP, and success is re-meas
   assert.ok(script.includes(`name="${fw.FIREWALL_RULE_NAME}"`));
   assert.ok(script.includes(`program="${program}"`), 'a path with spaces reaches netsh quoted');
   assert.match(script, /delete rule name="[^"]+" >nul 2>&1 & netsh [^&]*protocol=UDP[^&]* && netsh [^&]*protocol=TCP/);
-  assert.ok(!script.includes('name=all'), 'nothing blocked -> Windows\' own rules for this exe are left alone');
+  assert.ok(!script.includes('name=all'), 'only our own rule is ever deleted');
 });
 
-test('blocked -> the same one elevation first clears this exe\'s inbound rules; never by port, never without an exe', () => {
-  const script = fw.elevatedRepairScript('C:\\p\\app.exe', 53318, true);
-  assert.match(script, /netsh advfirewall firewall delete rule name=all dir=in program=C:\\p\\app\.exe >nul 2>&1 & netsh advfirewall firewall delete rule name="/);
-  assert.equal(script.match(/Start-Process/g).length, 1);
-  assert.ok(!fw.elevatedRepairScript(null, 53318, true).includes('name=all'), 'portable: no exe to scope the delete to');
+test('god: the app deletes ONLY its own rule, by name — never by exe, by port, or name=all, whatever the status', () => {
+  for (const program of ['C:\\p\\app.exe', null]) {
+    const cmds = fw.ruleCommands(program, 53318);
+    const deletes = cmds.filter((c) => c.includes('delete'));
+    assert.deepEqual(deletes, [['advfirewall', 'firewall', 'delete', 'rule', `name=${fw.FIREWALL_RULE_NAME}`]]);
+    assert.ok(!fw.elevatedRepairScript(program, 53318).includes('name=all'));
+  }
+  const src = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/firewall.ts'), 'utf8');
+  assert.equal(src.match(/'delete'/g).length, 1, 'firewall.ts builds exactly one delete command: ours, by name');
+  assert.ok(!/name=all/.test(src.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), 'no name=all anywhere in code');
+});
+
+test('blocked -> reported with the way out, and no repair button (our allow under a block changes nothing)', () => {
+  assert.deepEqual(firewallNotice({ status: 'blocked', publicNetworks: [], port: 53318 }),
+    { rule: 'blocked', attempt: null, publicNetworks: [], port: 53318 });
+  const tsx = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
+  assert.ok(tsx.includes("(firewall.rule === 'missing' || firewall.rule === 'partial') && ("), 'the fix button renders for missing/partial only');
+  assert.ok(tsx.includes("t('teams.firewall.blockedHowTo')"));
 });
 
 test('declined UAC -> declined with no re-measure; exit 0 but still not ok -> failed', async () => {
@@ -293,6 +308,14 @@ test('declined UAC -> declined with no re-measure; exit 0 but still not ok -> fa
   assert.equal(declined.calls.length, 1);
   const lied = windows({ elevated: [0, ''] });
   assert.equal((await fw.repairFirewall(lied.run, null, 53318)).outcome, 'failed');
+  // god: exit 0 and then NOTHING could be measured -> `unverified`, never `ok`, never a guessed `failed`.
+  const blind = fakeRun((file, args) => {
+    if (file !== 'netsh' && decode(args).includes('-Verb RunAs')) return { code: 0, stdout: '' };
+    throw new Error('spawn ENOENT');
+  });
+  assert.equal((await fw.repairFirewall(blind.run, null, 53318)).outcome, 'unverified');
+  assert.equal(firewallNotice({ status: 'unknown', publicNetworks: [], port: 1, repair: 'unverified' }).attempt, 'unverified',
+    'the honest answer stays on screen even though the status is unknown');
 });
 
 test('mark private: one elevation, alias quoted inside the nested encoded script, success re-measured', async () => {

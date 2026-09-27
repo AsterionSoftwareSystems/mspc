@@ -5140,7 +5140,7 @@ const teamLanAliases = (): string[] => listTeamLanInterfaces().map((i) => i.name
 
 /** t-915: publish the outcome of an elevated action. A measurement that could not be taken keeps the
  *  previous one rather than inventing `unknown` over a state we did measure. */
-function settleTeamFirewall(port: number, outcome: 'ok' | 'declined' | 'failed', after: FirewallEvaluation | null, prev: TeamFirewallView): void {
+function settleTeamFirewall(port: number, outcome: 'ok' | 'declined' | 'failed' | 'unverified', after: FirewallEvaluation | null, prev: TeamFirewallView): void {
   const measured = after ?? prev;
   teamFirewall = { status: measured.status, publicNetworks: measured.publicNetworks, port, ...(outcome === 'ok' ? {} : { repair: outcome }) };
   broadcastTeamsChanged();
@@ -5975,21 +5975,20 @@ ipcMain.handle('teams:snapshot', () => teamsSnapshot());
 
 /** t-915: the ONE elevated repair the sidebar offers when the rule is missing. Never started by main
  *  on its own: a UAC prompt appears only because the person pressed the button that explains it. */
-ipcMain.handle('teams:fixFirewall', async (): Promise<{ outcome: 'ok' | 'declined' | 'failed' }> => {
+ipcMain.handle('teams:fixFirewall', async (): Promise<{ outcome: 'ok' | 'declined' | 'failed' | 'unverified' }> => {
   if (process.platform !== 'win32' || !teamLink) return { outcome: 'failed' };
   if (!teamFirewall || teamFirewall.repair === 'running') return { outcome: 'failed' };
   const port = currentTeamPort, prev = teamFirewall;
   teamFirewall = { ...prev, port, repair: 'running' };
   broadcastTeamsChanged();
-  const { outcome, after } = await repairTeamFirewall(runFirewallProcess(), teamFirewallExe(), port,
-    { blocked: prev.status === 'blocked', lanAliases: teamLanAliases() });
+  const { outcome, after } = await repairTeamFirewall(runFirewallProcess(), teamFirewallExe(), port, teamLanAliases());
   settleTeamFirewall(port, outcome, after, prev);
   return { outcome };
 });
 
 /** t-915: "mark this network as private" — only for a network the last measurement reported as a
  *  Public one Teams announces on; the renderer names it, main decides whether that name is allowed. */
-ipcMain.handle('teams:setNetworkPrivate', async (_evt, alias: unknown): Promise<{ outcome: 'ok' | 'declined' | 'failed' }> => {
+ipcMain.handle('teams:setNetworkPrivate', async (_evt, alias: unknown): Promise<{ outcome: 'ok' | 'declined' | 'failed' | 'unverified' }> => {
   if (process.platform !== 'win32' || !teamLink || !teamFirewall || teamFirewall.repair === 'running') return { outcome: 'failed' };
   if (typeof alias !== 'string' || !teamFirewall.publicNetworks.includes(alias)) return { outcome: 'failed' };
   const port = currentTeamPort, prev = teamFirewall;

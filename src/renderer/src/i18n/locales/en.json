@@ -3473,12 +3473,16 @@
       "declined": "Permission was not granted, so nothing changed. Teams stays invisible to other Windows computers until the app is allowed.",
       "failed": "Windows did not add the rule. An administrator can allow UDP and TCP port {{port}} for this app in Windows Defender Firewall.",
       "blockedTitle": "Windows Firewall has a rule that blocks Teams on this computer.",
-      "blockedBody": "A block rule for this app wins over any allow rule, so nothing reaches port {{port}} (UDP for discovery, TCP for pairing and sending). It usually comes from closing Windows' own \"Allow access\" prompt. The button below removes the rules Windows has for this app and adds the allow rule.",
+      "blockedBody": "A block rule for this app wins over any allow rule, so nothing reaches port {{port}} (UDP for discovery, TCP for pairing and sending). It usually comes from closing Windows' own \"Allow access\" prompt. This app does not delete firewall rules it did not create.",
       "nativePrompt": "If Windows shows its own \"Windows Security Alert\" for this app, choosing Allow with Private networks ticked does the same as this button.",
       "publicTitle": "Windows treats the network \"{{network}}\" as Public.",
       "publicBody": "On a Public network Windows ignores the rule for private and work networks, so other computers still cannot reach this one through \"{{network}}\". Only mark it private if it is your home or office network.",
       "publicButton": "Mark \"{{network}}\" as private (asks for administrator permission once)",
-      "publicHowTo": "Or by hand: Settings > Network & internet > Wi-Fi or Ethernet > this network's properties > Network profile type: Private."
+      "publicHowTo": "Or by hand: Settings > Network & internet > Wi-Fi or Ethernet > this network's properties > Network profile type: Private.",
+      "partialTitle": "Windows Firewall lets Teams in only halfway on this computer.",
+      "partialBody": "Only one of the two is allowed on port {{port}}: UDP for discovery (finding each other) or TCP for pairing and sending. Teams needs both; the button adds the one that is missing, on private and work networks only.",
+      "blockedHowTo": "To remove it: open \"Windows Defender Firewall with Advanced Security\" (wf.msc) > Inbound Rules, find the rules for this app whose Action is Block, and delete or disable them. Then restart Teams from Settings.",
+      "unverified": "Windows ran the change, but this app could not check the result. If other computers still cannot see this one, restart Teams from Settings to check again."
     }
   },
   "pairingConfirm": {

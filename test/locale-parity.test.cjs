@@ -479,7 +479,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // firewall state Teams depends on, stated above every other list in the sidebar with the button that
   // fixes each part: the rule (elevated netsh repair) and a Public network (elevated
   // Set-NetConnectionProfile, or the Settings path). `{{port}}`/`{{network}}` interpolate.
-  assert.equal(EN_KEYS.length, 2802, 'the key count is pinned so a silent gain or loss is visible');
+  // Then +4 on god's decision (Pam's findings): `partialTitle`/`partialBody` (one of UDP/TCP let in),
+  // `blockedHowTo` (a Block is reported with the way to remove it, never deleted by the app) and
+  // `unverified` (the action ran but no probe could check it) -> 2806.
+  assert.equal(EN_KEYS.length, 2806, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
