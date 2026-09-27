@@ -488,6 +488,13 @@ export interface HarnessConfig {
  *  needs a config migration to add them — an operator who never touches Settings → Teams
  *  gets every one of them OFF via DEFAULTS below. */
 export interface TeamsConfig {
+  /**
+   * t-916: set once, when the "pairing is permission" grant has been applied to teams that were
+   * ALREADY paired under the old rules. It is a latch, not a preference: without it the grant would
+   * re-impose itself on every launch and a deliberate opt-out would never stick, which is the same
+   * disrespect as the original trap pointed the other way.
+   */
+  pairGrantMigrated?: boolean;
   enabled: boolean;
   discovery: boolean;
   peerComm: boolean;

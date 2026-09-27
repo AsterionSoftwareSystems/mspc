@@ -86,6 +86,7 @@ import { markAttempted as markAskMeAttempted, markNotified as markAskMeNotified,
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
 import { buildMessagePayload, messageRefusalKey, MessageRate } from './teamlink/messageWire';
+import { grantOnPair, grantOnUpgrade } from './teamlink/pairGrant';
 import { usageTokens } from '../shared/usageTokens';
 import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
@@ -5494,6 +5495,23 @@ function finalizeAndPinIfReady(team_id: string): void {
   const trusted = teamPairing.finalizeTrust(team_id, learned, (record) => link.pinPeer(record));
   if (trusted) {
     hive.appendLog({ kind: 'team-paired', team_id, team_name: trusted.team_name ?? null });
+    // t-916: pairing IS the permission. Measured on the shipped build: two machines paired and then
+    // could not exchange anything, because these default to false and nothing in the flow says so —
+    // the operator got "discarded, no destination inbox" six times and their agent concluded the
+    // product could not message another team. The switches remain, as opt-OUT.
+    // `emergencyStop` is never touched: that one is the operator saying "stop everything".
+    // Scope note: `remoteTaskIn` ("accept work from that machine") is a larger grant than the other
+    // two; it is included per god's decision, and pairGrant.ts keeps the list as DATA so narrowing
+    // it is one word.
+    const liveTeams = readConfig().teams;
+    const grant = grantOnPair(liveTeams, trusted.orchestrationConsent === true);
+    if (liveTeams && Object.keys(grant.config).length > 0) {
+      writeConfig({ teams: { ...liveTeams, ...grant.config } });
+    }
+    if (grant.peerConsent) link.setPeerOrchestrationConsent(team_id, true);
+    if (grant.granted.length > 0) {
+      hive.appendLog({ kind: 'team-pair-granted', team_id, granted: grant.granted });
+    }
   } else if (teamPairing.readyToTrust(team_id)) {
     hive.appendLog({ kind: 'team-pair-persist-failed', team_id });
   }
@@ -5618,6 +5636,33 @@ function buildCurrentTeamStatus(snapshotSeq: number) {
     if (blocks > 0) resources.disk_free_pct = Math.max(0, Math.min(100, Math.round(available * 10_000 / blocks) / 100));
   } catch { /* an unavailable disk sample is omitted, never invented */ }
   return buildLocalStatusPayload(snapshotSeq, Date.now(), agents, [], resources);
+}
+
+/**
+ * t-916: teams that paired under the old rules and have been unable to talk ever since.
+ *
+ * This is the case on the operator's own machines right now: two peers paired days ago, both with
+ * every switch off, both showing as unreachable for anything they tried to send. Runs ONCE, latched
+ * in config, and says what it changed rather than changing it silently.
+ */
+function applyPairGrantMigration(): void {
+  const cfg = readConfig().teams;
+  if (!cfg || !teamLink) return;
+  const peers = Object.values(teamLink.listPeers());
+  const out = grantOnUpgrade({
+    current: cfg,
+    pairedPeerIds: peers.map((p) => p.team_id),
+    peersWithoutConsent: peers.filter((p) => p.orchestrationConsent !== true).map((p) => p.team_id),
+    alreadyMigrated: cfg.pairGrantMigrated === true
+  });
+  if (!out.notify) {
+    // Latch even when nothing changed, so a machine that was already open never re-checks.
+    if (cfg.pairGrantMigrated !== true) writeConfig({ teams: { ...cfg, pairGrantMigrated: true } });
+    return;
+  }
+  writeConfig({ teams: { ...cfg, ...out.config, pairGrantMigrated: true } });
+  for (const id of out.peers) teamLink.setPeerOrchestrationConsent(id, true);
+  hive.appendLog({ kind: 'team-pair-grant-migrated', granted: out.granted, peers: out.peers.length });
 }
 
 function startTeamLink(teams: TeamsConfig | undefined): void {
@@ -5796,6 +5841,8 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         }
       } finally { statusPublishing = false; }
     };
+    // t-916: the already-paired case, once, now that teamLink is live.
+    applyPairGrantMigration();
     teamMessageRate = teamMessageRate ?? new MessageRate();
     // The one send path, published for the IPC. The route extension below uses the same closure,
     // so the UI and core can never disagree about whether a message was accepted or why not.

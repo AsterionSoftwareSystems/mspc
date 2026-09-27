@@ -1,0 +1,183 @@
+'use strict';
+
+/**
+ * t-916 — the pairing grant WIRED, not just decided.
+ *
+ * t916e pins the rule; this pins that the rule is actually applied at the two moments that matter.
+ * Written BEFORE the mutant matrix this time, because the same gap has been found in my work three
+ * times now — the producer in t-890, the wiring in t-898, the handler in t-916 tip 1 — always with
+ * the pure function well covered and the code that calls it untouched.
+ *
+ * Both sites are sliced out of index.ts and run for real: `finalizeAndPinIfReady` (a completed
+ * pairing) and `applyPairGrantMigration` (teams that paired under the old rules).
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const { createIndexContext } = require('./indexTeamModuleVars.cjs');
+const loadTs = require('./load-ts.cjs');
+
+const ROOT = path.resolve(__dirname, '..');
+const PEER = 'peer-1';
+
+const SOURCE = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+const SF = ts.createSourceFile('index.ts', SOURCE, ts.ScriptTarget.Latest, true);
+
+function fnSource(name) {
+  const node = SF.statements.find((e) => ts.isFunctionDeclaration(e) && e.name?.text === name);
+  assert.ok(node, `${name} must still be a top-level function declaration`);
+  return node.getText(SF);
+}
+
+const ALL_OFF = { enabled: true, discovery: true, peerComm: false, remoteTaskOut: false,
+  remoteTaskIn: false, emergencyStop: false };
+
+const peerRecord = (over = {}) => ({ team_id: PEER, team_name: 'Other', codename: 'Graceful Chili',
+  host_name: 'winbox', os: 'win', fingerprint: 'FP1', role: 'normal', pubkey: 'PK',
+  addresses: [{ host: '10.0.0.2', port: 53318, learned: 'discovery', ts: 1 }],
+  orchestrationConsent: false, ...over });
+
+/** A context with config + peers that record what was written to them. */
+function world({ teams = { ...ALL_OFF }, peers = { [PEER]: peerRecord() }, trusted = peerRecord() } = {}) {
+  const writes = [];
+  const consents = [];
+  const logged = [];
+  let cfg = { teams: { ...teams } };
+  const context = createIndexContext({
+    readConfig: () => cfg,
+    writeConfig: (patch) => { writes.push(patch); cfg = { ...cfg, ...patch }; },
+    hive: { appendLog: (row) => logged.push(row) },
+    teamLink: {
+      listPeers: () => peers,
+      setPeerOrchestrationConsent: (id, v) => { consents.push({ id, v }); return true; },
+      pinPeer: () => true
+    },
+    link: {
+      listPeers: () => peers,
+      setPeerOrchestrationConsent: (id, v) => { consents.push({ id, v }); return true; },
+      pinPeer: () => true
+    },
+    teamPairing: {
+      finalizeTrust: () => trusted,
+      readyToTrust: () => true,
+      getPending: () => ({ team_id: PEER, learned: 'discovery' }),
+      listPending: () => []
+    },
+    grantOnPair: loadTs('src/main/teamlink/pairGrant.ts').grantOnPair,
+    grantOnUpgrade: loadTs('src/main/teamlink/pairGrant.ts').grantOnUpgrade
+  });
+  return { context, writes, consents, logged, config: () => cfg };
+}
+
+function run(name, w) {
+  vm.runInContext(ts.transpileModule(fnSource(name), { compilerOptions: {
+    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS
+  }}).outputText, w.context);
+  return w.context;
+}
+
+test('t916f (1) completing a pairing turns the talking switches ON', () => {
+  const w = world();
+  run('finalizeAndPinIfReady', w);
+  vm.runInContext(`finalizeAndPinIfReady('${PEER}')`, w.context);
+  assert.equal(w.config().teams.peerComm, true, 'a paired peer must not be left mute');
+  assert.equal(w.config().teams.remoteTaskOut, true);
+});
+
+test('t916f (2) ...and grants consent for that peer', () => {
+  const w = world();
+  run('finalizeAndPinIfReady', w);
+  vm.runInContext(`finalizeAndPinIfReady('${PEER}')`, w.context);
+  assert.deepEqual(w.consents, [{ id: PEER, v: true }]);
+});
+
+test('t916f (3) emergency stop survives a pairing untouched', () => {
+  const w = world({ teams: { ...ALL_OFF, emergencyStop: true } });
+  run('finalizeAndPinIfReady', w);
+  vm.runInContext(`finalizeAndPinIfReady('${PEER}')`, w.context);
+  assert.equal(w.config().teams.emergencyStop, true, 'a routine pairing cannot undo "stop everything"');
+});
+
+test('t916f (4) what was granted is LOGGED, so the change is not silent', () => {
+  const w = world();
+  run('finalizeAndPinIfReady', w);
+  vm.runInContext(`finalizeAndPinIfReady('${PEER}')`, w.context);
+  const row = w.logged.find((r) => r.kind === 'team-pair-granted');
+  assert.ok(row, 'the operator can see what pairing changed');
+  assert.ok(row.granted.includes('peerComm'));
+});
+
+test('t916f (5) an already-open machine pairing again writes NOTHING', () => {
+  const w = world({ teams: { ...ALL_OFF, peerComm: true, remoteTaskOut: true, remoteTaskIn: true },
+    peers: { [PEER]: peerRecord({ orchestrationConsent: true }) },
+    trusted: peerRecord({ orchestrationConsent: true }) });
+  run('finalizeAndPinIfReady', w);
+  vm.runInContext(`finalizeAndPinIfReady('${PEER}')`, w.context);
+  assert.deepEqual(w.writes, [], 'no config churn when there is nothing to change');
+  assert.deepEqual(w.consents, []);
+});
+
+/** The migration: teams that paired under the old rules. */
+test('t916f (6) migration opens an already-paired machine and latches', () => {
+  const w = world();
+  run('applyPairGrantMigration', w);
+  vm.runInContext('applyPairGrantMigration()', w.context);
+  assert.equal(w.config().teams.peerComm, true);
+  assert.equal(w.config().teams.pairGrantMigrated, true, 'latched, so it never re-imposes');
+  assert.deepEqual(w.consents, [{ id: PEER, v: true }]);
+});
+
+test('t916f (7) migration runs ONCE — a later opt-out is respected', () => {
+  const w = world({ teams: { ...ALL_OFF, pairGrantMigrated: true } });
+  run('applyPairGrantMigration', w);
+  vm.runInContext('applyPairGrantMigration()', w.context);
+  assert.equal(w.config().teams.peerComm, false, 'the operator turned it back off and that stands');
+  assert.deepEqual(w.consents, []);
+});
+
+test('t916f (8) a machine with no paired peers is latched but not changed', () => {
+  const w = world({ peers: {} });
+  run('applyPairGrantMigration', w);
+  vm.runInContext('applyPairGrantMigration()', w.context);
+  assert.equal(w.config().teams.peerComm, false, 'nobody is paired, so nothing was promised');
+  assert.equal(w.config().teams.pairGrantMigrated, true, 'still latched, so it never re-checks');
+});
+
+test('t916f (9) the migration logs what it did', () => {
+  const w = world();
+  run('applyPairGrantMigration', w);
+  vm.runInContext('applyPairGrantMigration()', w.context);
+  assert.ok(w.logged.some((r) => r.kind === 'team-pair-grant-migrated'));
+});
+
+test('t916f (10) a migration that changes nothing stays quiet', () => {
+  const w = world({ teams: { ...ALL_OFF, peerComm: true, remoteTaskOut: true, remoteTaskIn: true },
+    peers: { [PEER]: peerRecord({ orchestrationConsent: true }) } });
+  run('applyPairGrantMigration', w);
+  vm.runInContext('applyPairGrantMigration()', w.context);
+  assert.equal(w.logged.some((r) => r.kind === 'team-pair-grant-migrated'), false,
+    'a notice about nothing trains people to ignore notices');
+});
+
+/**
+ * Added because a mutant survived: deleting the CALL to applyPairGrantMigration from startTeamLink
+ * changed nothing any case could see — they invoke the function directly, so the call site was
+ * unpinned. A migration that is never called is a migration that does not exist, and the machines
+ * this card is for are exactly the already-paired ones.
+ */
+test('t916f (11) startTeamLink actually CALLS the migration', () => {
+  const start = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'startTeamLink');
+  assert.ok(start, 'startTeamLink must still be a top-level function');
+  assert.match(start.getText(SF), /applyPairGrantMigration\(\)/,
+    'the already-paired case only gets fixed if the layer runs it');
+});
+
+test('t916f (12) ...and the pairing path actually calls the grant', () => {
+  const fin = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'finalizeAndPinIfReady');
+  assert.ok(fin);
+  assert.match(fin.getText(SF), /grantOnPair\(/, 'a completed pairing must consult the grant');
+});
