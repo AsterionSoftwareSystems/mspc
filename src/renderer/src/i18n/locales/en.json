@@ -2045,6 +2045,7 @@
     "errorBoundary": {
       "title": "SOMETHING WENT WRONG",
       "body": "The app hit an error it couldn't recover from on its own. Your agents and their work are untouched — reloading brings the window back.",
+      "detailsLabel": "What broke (copy this if you're reporting it)",
       "reload": "Reload"
     }
   },

@@ -30,8 +30,10 @@ createRoot(root).render(
     {/* t-887 (P0): no boundary here means one render-phase throw ANYWHERE below blanks the
         window with nothing — measured cause of the 0.4.656 "disable Teams -> black screen"
         bug. This is the top of the tree on purpose: whatever throws next, however deep, this
-        is the last stop before it. */}
-    <ErrorBoundary fallback={<AppErrorFallback />}>
+        is the last stop before it. `fallback` is a render prop (not a fixed element) so the
+        caught error's message + component stack reach the screen, not just devtools — the
+        human can reproduce this at will, so the fallback IS the diagnostic surface now. */}
+    <ErrorBoundary fallback={(caught) => <AppErrorFallback {...caught} />}>
       <App />
     </ErrorBoundary>
   </StrictMode>

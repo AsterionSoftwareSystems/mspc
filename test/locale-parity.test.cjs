@@ -448,7 +448,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // Teams/discovery) blanked the whole app to black with no fallback. The boundary's own fallback
   // screen needs its own three strings, same section as its neighbors (`emptyFloor`/`noAgent`/
   // `waking`). +3, summed onto whatever main carries; every provenance above kept intact.
-  assert.equal(EN_KEYS.length, 2763, 'the key count is pinned so a silent gain or loss is visible');
+  // 2763 -> 2764 (t-887, god's follow-up): `appShell.errorBoundary.detailsLabel`. The human can
+  // reproduce the crash at will on their machine, so the fallback became the diagnostic surface —
+  // it now shows the caught error's message + component stack with a copy button, and that block
+  // needs a label saying what it is. +1.
+  assert.equal(EN_KEYS.length, 2764, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

@@ -2045,6 +2045,7 @@
     "errorBoundary": {
       "title": "ALGO SALIÓ MAL",
       "body": "La app tuvo un error del que no pudo recuperarse sola. Tus agentes y su trabajo están intactos — recargar trae la ventana de vuelta.",
+      "detailsLabel": "Qué se rompió (copiá esto si lo vas a reportar)",
       "reload": "Recargar"
     }
   },
