@@ -146,6 +146,30 @@ export class TeamLink {
       shareResources: permissions.shareResources })).ok;
   }
 
+  /**
+   * t-916 TIP 1: refresh a paired peer's reachable ADDRESS when its announce arrives from somewhere
+   * new. Returns true only when something actually changed, so the caller can avoid a write.
+   *
+   * WHY ONLY THE ADDRESS AND NOT `last_seen`, which is the bug this card is about: `last_seen` had
+   * exactly one writer (pairing) and was never refreshed, so every paired peer read "disconnected"
+   * 90s after pairing forever. The fix for that is NOT to write it here — teams.json is the
+   * git-committed trust store (14 changes in its whole history; its own header says durability
+   * matters more than churn), and an announce arrives every 30s per peer. Persisting freshness here
+   * would turn the trust store into ~2,880 commits-worth of diff per peer per day. Liveness is
+   * therefore kept in memory by the layer and merged into the snapshot; only the address, which is
+   * rare and is what an outbound send needs after a restart, is durable.
+   */
+  markPeerAddress(teamId: string, address: { host: string; port: number }): boolean {
+    const current = this.listPeers()[teamId];
+    if (!current) return false;
+    const first = current.addresses[0];
+    if (first && first.host === address.host && first.port === address.port) return false;
+    return this.mutatePeer(teamId, (peer) => ({ ...peer,
+      addresses: [{ host: address.host, port: address.port, learned: 'discovery', ts: Date.now() },
+        ...peer.addresses.filter((a) => a.host !== address.host || a.port !== address.port)]
+    })).ok;
+  }
+
   /** C8: coordination is a separate, operator-owned grant. Trust, disclosure and a peer's
    * self-announced role never imply it. This is called only by the Settings IPC. */
   setPeerOrchestrationConsent(teamId: string, consent: boolean): boolean {
