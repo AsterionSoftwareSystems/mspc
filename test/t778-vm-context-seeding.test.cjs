@@ -26,13 +26,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const TEST_DIR = __dirname;
 const INDEX_REL = 'src/main/index.ts';
 
 function harnesses() {
-  return fs.readdirSync(TEST_DIR)
+  // `__dirname` straight into readdirSync, not through an alias: this sweep IS a repo-wide guard
+  // (a harness added anywhere under test/ is inside its subject), so it belongs in
+  // test/fixtures/repo-wide-string-guards.json — and t-816 found that the detector could not follow
+  // a seed held in an alias, which is how two existing sweeps came to be missing from that file.
+  // Written in the form the detector resolves today, so this guard is listed correctly whether or
+  // not t-816's fix has landed. The fix is still right; this just does not lean on it.
+  return fs.readdirSync(__dirname)
     .filter((f) => f.endsWith('.cjs'))
-    .map((f) => ({ name: f, src: fs.readFileSync(path.join(TEST_DIR, f), 'utf8') }))
+    .map((f) => ({ name: f, src: fs.readFileSync(path.join(__dirname, f), 'utf8') }))
     // Slices index.ts AND runs code in a vm: the two halves that make the drift possible.
     .filter((h) => h.src.includes(INDEX_REL) && /vm\.runInContext|vm\.runInNewContext/.test(h.src));
 }
