@@ -224,6 +224,14 @@ test('wiring: IPC, preload bridge, store, and the three sites', () => {
     assert.match(src, /\{skin === 'professional' && !agent\.isGod && !agent\.isAssistant && \(\s*<PixelMenu/, 'FullscreenTerminal: the consolidated menu is Pro-only (t-508 pins Office byte-identical) and not offered for god/assistant');
     assert.match(src, /\{ key: 'delete', label: t\('deleteAgent\.button'\), title: t\('deleteAgent\.buttonTip', \{ name: agent\.name \}\), onSelect: \(\) => setDeleting\(true\) \}/, 'FullscreenTerminal: the delete item still calls setDeleting(true)');
     assert.match(src, /\{deleting && <DeleteAgentModal agent=\{agent\} onClose=\{\(\) => setDeleting\(false\)\} \/>\}/);
+    // t-877/Angela review: PixelMenu itself only pins that it RESPECTS the caller's
+    // array order, not what that order is -- pin the caller's array literally so
+    // "cerrar" (close) stays first per the confirmed design (M1), not just "delete exists".
+    assert.match(
+      src,
+      /items=\{\[\s*\{ key: 'close', label: t\('fullscreenTerminal\.closeButton'\), onSelect: onKill \},\s*\{ key: 'delete', label: t\('deleteAgent\.button'\), title: t\('deleteAgent\.buttonTip', \{ name: agent\.name \}\), onSelect: \(\) => setDeleting\(true\) \}\s*\]\}/,
+      'FullscreenTerminal: PixelMenu items are ordered close-then-delete'
+    );
   }
   const cc = read('src/renderer/src/components/CommandCenterPanel.tsx');
   assert.match(cc, /\{!a\.isGod && !a\.isAssistant && \(\s*<PixelButton variant="ghost" size="sm" onClick=\{\(\) => setDeleting\(a\)\}/);
