@@ -32,6 +32,7 @@
  */
 
 const fs = require('node:fs');
+const vm = require('node:vm');
 const path = require('node:path');
 const ts = require('typescript');
 
@@ -68,4 +69,30 @@ function teamModuleVarPrelude({ values = {}, skip = [] } = {}) {
   return decls.join('\n') + '\n';
 }
 
-module.exports = { teamModuleVarNames, teamModuleVarPrelude, INDEX };
+/**
+ * t-778: the same derivation as a vm CONTEXT rather than a declaration prelude, and the reason it
+ * lives here instead of in one test file.
+ *
+ * Audited across the harnesses that evaluate a slice of index.ts in a vm: five such contexts, and
+ * only two were covered — t704 through the prelude above, and ONE of t706's two through a one-line
+ * `teamModuleVarSeed` it had defined privately. The other three (t799b x2, t836, t806) and t706's
+ * second context hand-build their scope, and are safe today only because their slices happen not to
+ * reach an unprovided handle. That is the same latent state the prelude was written to end: nothing
+ * is wrong until the layer grows one more `team*` variable, and then the red lands in a file the
+ * author of that variable never runs (Jim's point: these files only execute in the full suite).
+ *
+ * So the seeded context stops being something each harness remembers to assemble. `values` wins over
+ * the seed, so a harness that supplies a real object keeps it; everything it does not name is
+ * declared null, which is "nothing went wrong" — the state these fixtures are actually about.
+ */
+function createIndexContext(values = {}) {
+  return vm.createContext({ ...teamModuleVarSeed(), ...values });
+}
+
+/** The derived names as a context object, every one null. Promoted out of t706, where it was a
+ *  private one-liner: a convenience only one harness had is a convenience the next one re-invents. */
+function teamModuleVarSeed() {
+  return Object.fromEntries(teamModuleVarNames().map((name) => [name, null]));
+}
+
+module.exports = { teamModuleVarNames, teamModuleVarPrelude, teamModuleVarSeed, createIndexContext, INDEX };

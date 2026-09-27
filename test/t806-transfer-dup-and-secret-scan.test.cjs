@@ -26,6 +26,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
 const loadTs = require('./load-ts.cjs');
+const { createIndexContext } = require('./indexTeamModuleVars.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const T = loadTs('src/main/teamlink/transfer.ts');
@@ -150,7 +151,8 @@ function realSender() {
 
   const sent = [];
   const state = { keyLoads: 0 };
-  const context = vm.createContext({
+  // t-778: seeded from index.ts's derived module handles; the values below win.
+  const context = createIndexContext({
     layerIsCurrent: () => true,
     currentPeer: () => ({ fingerprint: 'fp', pubkey: 'pk', team_id: 'peer', addresses: [{ host: 'h', port: 1 }] }),
     lstatSync: fs.lstatSync, readFileSync: fs.readFileSync, basename: path.basename,

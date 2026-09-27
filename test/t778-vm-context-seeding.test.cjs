@@ -1,0 +1,88 @@
+'use strict';
+
+/**
+ * t-778: A HARNESS THAT EVALUATES A SLICE OF index.ts CANNOT QUIETLY FALL BEHIND IT.
+ *
+ * The failure this guards has cost three gates (t-772, the one after it, t-800), and it always
+ * arrives the same way: a harness extracts a function out of `src/main/index.ts` with the AST and
+ * hand-builds the module scope that slice expects. The layer then grows one more `team*` handle, the
+ * slice reads an identifier nobody declared, and `ReferenceError` lands — never for the author of
+ * the new handle, because these files only execute in a FULL suite (Jim's point on t-805), always
+ * for whoever is holding the next gate, in a file about something else entirely.
+ *
+ * t-805 derived the handle list from the source, which removed the drift where it was applied. The
+ * audit for this card found it was applied at two of six such contexts: t704 through the prelude,
+ * and ONE of t706's two through a private one-liner. The other four were correct only by luck —
+ * their slices happened not to reach an unprovided handle. So the seeding now lives in
+ * `createIndexContext`, and this test keeps the cheap path from coming back.
+ *
+ * The rule is deliberately about the FILE, not the call: a file that slices index.ts and still
+ * reaches for `vm.createContext` is one context away from the same bug, and t706 is the proof —
+ * it had a seeded context and an unseeded one, and nothing said so.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const INDEX_REL = 'src/main/index.ts';
+
+function harnesses() {
+  // `__dirname` straight into readdirSync, not through an alias: this sweep IS a repo-wide guard
+  // (a harness added anywhere under test/ is inside its subject), so it belongs in
+  // test/fixtures/repo-wide-string-guards.json — and t-816 found that the detector could not follow
+  // a seed held in an alias, which is how two existing sweeps came to be missing from that file.
+  // Written in the form the detector resolves today, so this guard is listed correctly whether or
+  // not t-816's fix has landed. The fix is still right; this just does not lean on it.
+  return fs.readdirSync(__dirname)
+    .filter((f) => f.endsWith('.cjs'))
+    .map((f) => ({ name: f, src: fs.readFileSync(path.join(__dirname, f), 'utf8') }))
+    // Slices index.ts AND runs code in a vm: the two halves that make the drift possible.
+    .filter((h) => h.src.includes(INDEX_REL) && /vm\.runInContext|vm\.runInNewContext/.test(h.src));
+}
+
+test('t778: every index.ts-slicing harness seeds the derived module handles', () => {
+  const found = harnesses();
+  // If this drops to nothing the guard has stopped measuring, which is the failure mode of a
+  // guard written against a moving population — say so instead of passing quietly.
+  assert.ok(found.length >= 4,
+    `only ${found.length} index.ts-slicing vm harnesses found; this guard is looking in the wrong `
+    + 'place or the detection stopped matching. A guard that measures nothing passes.');
+
+  const offenders = found
+    .filter((h) => /vm\.createContext\s*\(/.test(h.src) && !h.src.includes('teamModuleVarPrelude'))
+    .map((h) => h.name);
+  assert.deepEqual(offenders, [],
+    'these harnesses evaluate a slice of src/main/index.ts but build the vm scope themselves:\n  '
+    + offenders.join('\n  ')
+    + '\nUse createIndexContext() from ./indexTeamModuleVars.cjs (it seeds every module handle the '
+    + 'source declares, and your own values still win), or declare them in the code with '
+    + 'teamModuleVarPrelude(). Hand-building the scope is correct only until the layer grows one '
+    + 'more handle, and then it fails in someone else\'s gate.');
+});
+
+test('t778: the seeding is DERIVED from the source, and a supplied value still wins', () => {
+  const vm = require('node:vm');
+  const { createIndexContext, teamModuleVarNames } = require('./indexTeamModuleVars.cjs');
+  const names = teamModuleVarNames();
+  assert.ok(names.length >= 10,
+    `only ${names.length} module handles derived from ${INDEX_REL}; the derivation is the whole `
+    + 'point, so a near-empty list means it stopped reading the source.');
+
+  const ctx = createIndexContext({ teamLink: { real: true } });
+  const unsupplied = names.find((n) => n !== 'teamLink');
+  assert.equal(vm.runInContext(unsupplied, ctx), null,
+    `${unsupplied} must be declared null, so a slice that reads it gets "nothing went wrong" `
+    + 'instead of a ReferenceError');
+  assert.deepEqual(vm.runInContext('teamLink', ctx), { real: true },
+    'a value the harness supplies must beat the seed, or seeding would destroy the fixtures');
+  // And it is NOT a blanket global bag: an unknown name must still be a loud ReferenceError,
+  // because that is what catches a slice reaching for something nobody has thought about.
+  // Matched by NAME, not by constructor: a vm context is its own realm, so the error it throws has
+  // an identical name and a different prototype, and `assert.throws(fn, ReferenceError)` fails with
+  // "identical name but a different prototype". Fitting for this card — the harness's environment
+  // is not the code's environment, which is the whole class of bug being guarded here.
+  assert.throws(() => vm.runInContext('somethingNobodyDeclared', ctx),
+    (e) => e.name === 'ReferenceError' && /somethingNobodyDeclared/.test(e.message));
+});

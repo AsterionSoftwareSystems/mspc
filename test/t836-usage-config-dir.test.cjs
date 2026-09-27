@@ -33,6 +33,7 @@ process.env.USERPROFILE = FAKE_HOME;
 delete process.env.CLAUDE_CONFIG_DIR;
 
 const loadTs = require('./load-ts.cjs');
+const { createIndexContext } = require('./indexTeamModuleVars.cjs');
 const { TelemetryCollector } = loadTs('src/main/telemetry.ts');
 const { projectDir, readAgentUsage } = loadTs('src/main/transcript.ts');
 const { resolveClaudeAccount } = loadTs('src/shared/claudeProfiles.ts');
@@ -112,7 +113,8 @@ function realResolver({ account, config, configThrows = false, env }) {
   assert.equal(found, 1, 'exactly one resolveConfigDir is wired into a TelemetryCollector — two would make this test measure one of them');
   const js = ts.transpileModule(`resolver = ${arrow.getText(sf)};`, { compilerOptions: {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
-  const context = vm.createContext({
+  // t-778: seeded from index.ts's derived module handles; the values below win.
+  const context = createIndexContext({
     resolver: null,
     hive: { registeredAccount: (id) => (id === 'worker-cuenta2' ? account : undefined) },
     readConfig: () => { if (configThrows) throw new Error('config unreadable'); return config; },
