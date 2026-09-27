@@ -20,9 +20,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
-const { teamModuleVarNames } = require('./indexTeamModuleVars.cjs');
-
-const teamModuleVarSeed = () => Object.fromEntries(teamModuleVarNames().map((n) => [n, null]));
+const { createIndexContext } = require('./indexTeamModuleVars.cjs');
 const ROOT = path.resolve(__dirname, '..');
 
 const INTERFACES = [{ name: 'eth0', address: '192.0.2.10' }, { name: 'wlan0', address: '192.0.2.11' }];
@@ -40,8 +38,9 @@ function snapshotWith({ discoveryOn, port, interfaces = INTERFACES }) {
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
   const node = ast.statements.find((e) => ts.isFunctionDeclaration(e) && e.name?.text === 'teamsSnapshot');
   assert.ok(node, 'teamsSnapshot must still be a top-level function declaration');
-  const context = vm.createContext({
-    ...teamModuleVarSeed(),
+  // t-778: the seed lives in createIndexContext now, so a harness cannot forget it and cannot
+  // re-invent it privately (this file had its own one-line copy). `values` still win over the seed.
+  const context = createIndexContext({
     // The two handles this file is actually about, overriding the null seed.
     teamDiscovery: discoveryOn ? { stop() {} } : null,
     currentTeamPort: port,
