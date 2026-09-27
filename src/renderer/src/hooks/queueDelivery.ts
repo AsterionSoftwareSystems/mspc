@@ -17,8 +17,16 @@ export async function deliverWithAcknowledgement(
 
 /** t-591b: the verified twin of deliverWithAcknowledgement, for a send that reports
  *  whether its Enter actually SUBMITTED (shared/submitVerify.ts).
- *  - 'delivered': submitted, or not verifiable (the unverified paths keep the old
- *    rule), so it is acknowledged.
+ *  - 'delivered': genuinely submitted (hook-verified), so it is acknowledged.
+ *  - 'unverified' (t-896): no verification exists for this provider/text at all (Codex,
+ *    Kimi, or Claude's own slash outside its dedicated echo path) — NOT acknowledged
+ *    yet, same as 'unsubmitted' below; the caller holds it and polls for the generic
+ *    "draft consumed" evidence (submitVerify's awaitDraftConsumed) before acking it
+ *    late, or releasing it (still acked, but logged honestly, never as a real submit)
+ *    once a bounded timeout passes with no evidence either way. Before t-896 this was
+ *    folded into 'delivered' and acknowledged immediately — the accumulation bug: a
+ *    provider we can never verify always looked "delivered" even when the Enter never
+ *    actually went in.
  *  - 'unsubmitted': the text is on the prompt, unsent. NOT acknowledged, and NOT a
  *    write failure either: the caller must neither drop it nor type it again.
  *  - 'blocked': the screen was not an input prompt (a dialog); no Enter was sent.
@@ -28,7 +36,7 @@ type VerifiedOutcome = 'submitted' | 'unsubmitted' | 'unverified' | 'blocked';
 export async function deliverVerified(
   send: () => Promise<{ outcome: VerifiedOutcome }>,
   acknowledge: () => void
-): Promise<'delivered' | 'unsubmitted' | 'blocked' | 'failed'> {
+): Promise<'delivered' | 'unsubmitted' | 'unverified' | 'blocked' | 'failed'> {
   let result: { outcome: VerifiedOutcome };
   try {
     result = await send();
@@ -36,6 +44,7 @@ export async function deliverVerified(
     return 'failed';
   }
   if (result.outcome === 'unsubmitted') return 'unsubmitted';
+  if (result.outcome === 'unverified') return 'unverified';
   if (result.outcome === 'blocked') return 'blocked';
   acknowledge();
   return 'delivered';

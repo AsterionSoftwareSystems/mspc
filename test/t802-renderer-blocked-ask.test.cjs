@@ -98,7 +98,13 @@ function world(mutate) {
   const workerWake = {
     noteBlocked: (id) => backoff.blocked(id, now),
     noteDelivered: (id) => backoff.clear(id),
-    blockedState: (id) => backoff.state(id)
+    blockedState: (id) => backoff.state(id),
+    // t-896: the 'deliver' branch also releases/resets the unverified-hold bookkeeping this
+    // file does not otherwise exercise (no test here sends a 'deliver-unsubmitted'/'unverified'
+    // event) — no-ops are enough to keep the REAL handler body runnable.
+    noteUnsubmitted: () => {},
+    settleUnverifiedHold: () => {},
+    noteUnverifiedSettled: () => {}
   };
   const fns = loadHandler(mutate)(workerWake, availability, isWedged, hive, sanitizeDeliveryLog);
   /** What the renderer actually sends over this channel: the shape useHive.ts's queue drain logs
@@ -190,7 +196,13 @@ test('t-802 control: removing the forward reopens the N4 gap (removal-red)', () 
 });
 
 test('t-802 control: removing the success half strands the card and the back-off (removal-red)', () => {
-  const anchor = "else if (ev.kind === 'deliver') { resolveTerminalWedgeAsk(ev.agentId); workerWake.noteDelivered(ev.agentId); availability.clear(ev.agentId, 'terminal'); }";
+  const anchor = "else if (ev.kind === 'deliver') {\n"
+    + '      resolveTerminalWedgeAsk(ev.agentId);\n'
+    + '      workerWake.noteDelivered(ev.agentId);\n'
+    + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
+    + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
+    + "      availability.clear(ev.agentId, 'terminal');\n"
+    + '    }';
   const w = world((text) => {
     assert.equal(text.split(anchor).length - 1, 1, 'mutation anchor must match exactly once');
     return text.replace(anchor, '');
@@ -212,8 +224,20 @@ test('t-802 control: doing the three success calls in the WRONG order strands th
   // blocked state, so noteDelivered — which clears exactly that state — must run AFTER it. This
   // mutant keeps all three calls and only swaps their order, which is the mistake a reader who
   // thinks of them as "cleanup, in any order" would make.
-  const anchor = "else if (ev.kind === 'deliver') { resolveTerminalWedgeAsk(ev.agentId); workerWake.noteDelivered(ev.agentId); availability.clear(ev.agentId, 'terminal'); }";
-  const swapped = "else if (ev.kind === 'deliver') { workerWake.noteDelivered(ev.agentId); availability.clear(ev.agentId, 'terminal'); resolveTerminalWedgeAsk(ev.agentId); }";
+  const anchor = "else if (ev.kind === 'deliver') {\n"
+    + '      resolveTerminalWedgeAsk(ev.agentId);\n'
+    + '      workerWake.noteDelivered(ev.agentId);\n'
+    + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
+    + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
+    + "      availability.clear(ev.agentId, 'terminal');\n"
+    + '    }';
+  const swapped = "else if (ev.kind === 'deliver') {\n"
+    + '      workerWake.noteDelivered(ev.agentId);\n'
+    + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
+    + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
+    + "      availability.clear(ev.agentId, 'terminal');\n"
+    + '      resolveTerminalWedgeAsk(ev.agentId);\n'
+    + '    }';
   const w = world((text) => {
     assert.equal(text.split(anchor).length - 1, 1, 'mutation anchor must match exactly once');
     return text.replace(anchor, swapped);

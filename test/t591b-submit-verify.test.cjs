@@ -146,8 +146,12 @@ test('queue: an unsubmitted delivery is NOT acknowledged, and is not a write fai
   assert.equal(await deliverVerified(async () => { throw new Error('no pty'); }, ack), 'failed');
   assert.equal(acked, 0);
   assert.equal(await deliverVerified(async () => ({ outcome: 'submitted' }), ack), 'delivered');
-  assert.equal(await deliverVerified(async () => ({ outcome: 'unverified' }), ack), 'delivered');
-  assert.equal(acked, 2);
+  // t-896: BEFORE this card 'unverified' folded into 'delivered' and acked here too — the
+  // accumulation bug (research/munder-difflin/t896-enter-ryan.md). It is now held exactly
+  // like 'unsubmitted' (see the t-896 section below for the full hold/release/coalesce
+  // behaviour this enables).
+  assert.equal(await deliverVerified(async () => ({ outcome: 'unverified' }), ack), 'unverified');
+  assert.equal(acked, 1, 'submitted is still the only immediate ack among the four');
 });
 
 // ---------------------------------------------------------- no stacking (renderer)
@@ -722,4 +726,236 @@ test('t-593f (C2): an UNREADABLE box during a slash retry fails closed -> unveri
   const r = await SV.typeAndSubmit(t.io, SLASH);
   assert.equal(r.outcome, 'unverified');
   assert.deepEqual(t.writes, [SLASH, '\r'], 'an unreadable box stops the slash retry, never a blind Enter');
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// t-896: BOUNDED HOLD ON 'unverified' — the accumulation bug.
+//
+// Before this card, 'unverified' (the ONLY outcome a provider with no verification
+// at all — Codex, Kimi — can ever get) fell straight through deliverVerified's
+// acknowledge() and nudgeWorker's success `else` branch, exactly like 'submitted'.
+// If the Enter was actually absorbed, the stuck text sat on the prompt while the
+// queue kept ACKing "delivered" and typing MORE messages on top of it — the
+// reported bug (research/munder-difflin/t896-enter-ryan.md). god's decision:
+// - a generic, provider-agnostic positive signal (draftConsumedByScreen /
+//   awaitDraftConsumed): does our typed text still appear ANYWHERE in the recent
+//   screen/tail? No box-layout assumption (Claude's own hook stays the STRONGER
+//   evidence when it exists; this is the floor for everyone else).
+// - a BOUNDED hold: 'unverified' no longer retypes or acks immediately, coalesces
+//   further attempts (via the SAME automationDraft/unsubmittedAt gates 'unsubmitted'
+//   already used), and either settles on positive evidence or RELEASES anyway once
+//   DRAFT_HOLD_TIMEOUT_MS passes — an INDEFINITE hold was explicitly rejected
+//   (it would make Codex/Kimi delivery never complete, worse than the bug).
+// - a released hold is NEVER logged as 'submitted': holdResolution:'released' is
+//   its own honest marker, so phase A2's telemetry is never corrupted by a lucky
+//   guess masquerading as a confirmed delivery.
+// - a wedge alert only after 3 consecutive un-confirmed releases for the SAME
+//   agent, never for one unlucky message.
+// ═══════════════════════════════════════════════════════════════════════════
+
+test('t-896: DRAFT_HOLD_TIMEOUT_MS is a deliberate multiple of the measured Claude retry math, not a guess', () => {
+  // Claude's own hook-verified path already spends up to SUBMIT_VERIFY_MS plus two
+  // backed-off retries (retryGapMs, then double) in the worst case before it knows
+  // either way — the only measured reference this file has. The generic, no-hook
+  // hold gets more than double that, since a screen redraw can lag a hook by an
+  // amount nothing here has measured yet.
+  const claudeWorstCaseMs = SV.SUBMIT_VERIFY_MS + SV.ENTER_RETRY_GAP_MS + SV.ENTER_RETRY_GAP_MS * 2;
+  assert.ok(SV.DRAFT_HOLD_TIMEOUT_MS > claudeWorstCaseMs * 2,
+    `DRAFT_HOLD_TIMEOUT_MS (${SV.DRAFT_HOLD_TIMEOUT_MS}) should give a no-hook provider comfortably more headroom than Claude's own worst case (${claudeWorstCaseMs}), not less`);
+});
+
+test('t-896: draftTail is the last 16 non-whitespace characters (a wrapped line breaks anywhere)', () => {
+  assert.equal(SV.draftTail('hello world'), 'helloworld');
+  assert.equal(SV.draftTail('a'.repeat(30) + 'BBBBBBBBBBBBBBBB'), 'BBBBBBBBBBBBBBBB', 'exactly 16 chars, bounded, not the whole text');
+  assert.equal(SV.draftTail('  spread   across   lines  '), 'spreadacrosslines'.slice(-16));
+});
+
+test('t-896: draftConsumedByScreen — present tail is NOT consumed, absent tail IS, empty tail always is', () => {
+  assert.equal(SV.draftConsumedByScreen('still here: MYTAIL1234', 'MYTAIL1234'), false);
+  assert.equal(SV.draftConsumedByScreen('nothing relevant', 'MYTAIL1234'), true);
+  assert.equal(SV.draftConsumedByScreen('anything at all', ''), true, 'nothing typed -> nothing to find evidence for');
+  // Whitespace-insensitive, same reasoning as submitVerify's own internal `squash` (a
+  // wrapped/re-flowed line breaks anywhere).
+  assert.equal(SV.draftConsumedByScreen('MY   \n  TAIL1234 still wrapped', 'MYTAIL1234'), false);
+});
+
+test('t-896: awaitDraftConsumed resolves consumed:true promptly once the screen shows the tail gone', async () => {
+  let polls = 0;
+  const screen = () => { polls++; return polls < 3 ? 'still here MYTAIL' : 'gone now'; };
+  const r = await SV.awaitDraftConsumed(screen, 'MYTAIL', { pollMs: 10, timeoutMs: 1000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) });
+  assert.equal(r.consumed, true);
+  assert.ok(r.ms < 1000, 'must not wait out the full timeout once evidence arrives');
+});
+
+test('t-896: awaitDraftConsumed releases at the timeout when the tail never leaves the screen', async () => {
+  const r = await SV.awaitDraftConsumed(() => 'still here MYTAIL', 'MYTAIL', { pollMs: 20, timeoutMs: 100, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) });
+  assert.deepEqual(r, { consumed: false, ms: 100 });
+});
+
+test('t-896: awaitDraftConsumed fails safe (treats a throwing screen() as still-there, never a false positive)', async () => {
+  let calls = 0;
+  const screen = () => { calls++; if (calls === 1) throw new Error('boom'); return 'gone'; };
+  const r = await SV.awaitDraftConsumed(screen, 'MYTAIL', { pollMs: 10, timeoutMs: 1000, sleep: (ms) => new Promise((res) => setTimeout(res, ms)) });
+  assert.equal(r.consumed, true, 'the SECOND, working poll still finds the evidence');
+  assert.ok(calls >= 2);
+});
+
+test('t-896: sanitizeDeliveryLog carries draftConsumedMs/draftConsumed/holdResolution, bounded and never confused with outcome', () => {
+  const ev = SV.sanitizeDeliveryLog({
+    kind: 'deliver', agentId: 'ryan', outcome: 'unverified', draftConsumed: false, draftConsumedMs: 6000,
+    holdResolution: 'released'
+  }, 'watchdog');
+  assert.deepEqual(ev, {
+    kind: 'deliver', path: 'watchdog', agentId: 'ryan', outcome: 'unverified',
+    draftConsumed: false, draftConsumedMs: 6000, holdResolution: 'released'
+  });
+  assert.notEqual(ev.outcome, 'submitted', 'a released hold must never be logged as a real submit');
+  // Bounds and shape, same rigor as the existing echoMs/echoTimedOut fields just above this.
+  assert.equal(SV.sanitizeDeliveryLog({ kind: 'deliver', agentId: 'x', draftConsumedMs: -1 }, 'renderer').draftConsumedMs, undefined);
+  assert.equal(SV.sanitizeDeliveryLog({ kind: 'deliver', agentId: 'x', draftConsumedMs: 70_000 }, 'renderer').draftConsumedMs, undefined);
+  assert.equal(SV.sanitizeDeliveryLog({ kind: 'deliver', agentId: 'x', holdResolution: 'submitted' }, 'renderer').holdResolution, undefined, 'only the two real values pass');
+});
+
+// ---------------------------------------------------- deliverVerified: the classification
+
+test('t-896: deliverVerified reports \'unverified\' distinctly — NOT acknowledged, unlike the old fold-into-delivered behaviour', async () => {
+  let acked = false;
+  const verdict = await deliverVerified(async () => ({ outcome: 'unverified' }), () => { acked = true; });
+  assert.equal(verdict, 'unverified');
+  assert.equal(acked, false, 'the accumulation bug: acknowledging here means the queue moves on before we know anything went in');
+});
+
+test('t-896: deliverVerified still acknowledges a genuinely submitted delivery immediately, unaffected', async () => {
+  let acked = false;
+  const verdict = await deliverVerified(async () => ({ outcome: 'submitted' }), () => { acked = true; });
+  assert.equal(verdict, 'delivered');
+  assert.equal(acked, true);
+});
+
+// ------------------------------------------------------- the coalescing gate (Ryan's repro)
+
+test('t-896 Ryan\'s repro: a held unverified draft coalesces N further attempts — exactly ONE write, ZERO re-types, one held item', async () => {
+  // Composes the REAL pieces useHive.ts's dispatch() wires together: the automation-draft
+  // gate (terminalAutomation.ts's canAutomateTerminal, which is what isTerminalAutomationSafe
+  // — terminalPool.ts, xterm-dependent, not loadable here — reduces to for a plain state) and
+  // the draft bookkeeping (automationDraft.ts's markDraft/settleDraft/takeLate). This is their
+  // composition exactly as the drain performs it, without needing a live xterm pool.
+  const s = { automationDraft: false };
+  const automationSafe = () => TA.canAutomateTerminal({
+    exited: false, pickerOpen: false, inputDirty: false, settleUntil: 0, automationDraft: s.automationDraft
+  });
+  let writes = 0;
+  const attempt = async () => {
+    if (!automationSafe()) return 'coalesced'; // isTerminalAutomationSafe -> dispatch returns { sent: false }
+    const verdict = await deliverVerified(async () => { writes++; return { outcome: 'unverified' }; }, () => {});
+    if (verdict === 'unverified') AD.markDraft(s, 'q-1');
+    return verdict;
+  };
+
+  assert.equal(await attempt(), 'unverified');
+  assert.equal(writes, 1);
+
+  // A burst of further nudges/messages targeting the SAME pty while the draft is held —
+  // Ryan's exact repro shape (a stuck draft plus N later attempts).
+  for (let i = 0; i < 5; i++) {
+    assert.equal(await attempt(), 'coalesced', `attempt ${i + 2} must coalesce, never retype, while the draft is held`);
+  }
+  assert.equal(writes, 1, 'a burst of N further attempts must never retype — exactly the accumulation bug this card fixes');
+  assert.equal(s.automationDraft, true, 'still held');
+  assert.equal(AD.takeLate(s), undefined, 'nothing acknowledged yet — the item is still queued, not dropped');
+
+  // Positive evidence arrives (this is what awaitDraftConsumed resolving consumed:true, or a
+  // hook, triggers): settle, and the NEXT drain pass late-acks exactly this item, once.
+  AD.settleDraft(s);
+  assert.equal(automationSafe(), true, 'the pty is free again for the next queued item');
+  assert.equal(AD.takeLate(s), 'q-1', 'acknowledged exactly once, via the existing late-ack path — never retyped');
+});
+
+test('t-896: a held draft that times out with NO evidence still releases (never an indefinite hold)', async () => {
+  // Same composition as above, but the hold resolves via awaitDraftConsumed's timeout rather
+  // than a hook/screen settle. god's decision: release anyway (an indefinite hold would make a
+  // no-verification provider's delivery never complete) — but honestly, never as 'submitted'.
+  const s = { automationDraft: false };
+  AD.markDraft(s, 'q-2');
+  const { consumed, ms } = await SV.awaitDraftConsumed(() => 'still here MYTAIL', 'MYTAIL', {
+    pollMs: 10, timeoutMs: 50, sleep: (r) => new Promise((res) => setTimeout(res, r))
+  });
+  assert.equal(consumed, false);
+  AD.settleDraft(s); // the hold lifts either way — see useHive.ts's `.then` continuation
+  assert.equal(s.automationDraft, false, 'released, not stuck forever');
+  assert.equal(AD.takeLate(s), 'q-2', 'still acknowledged — an unconditional hold is worse than the bug it fixes');
+  const ev = SV.sanitizeDeliveryLog({
+    kind: 'deliver', agentId: 'a', outcome: 'unverified', draftConsumed: consumed, draftConsumedMs: ms, holdResolution: 'released'
+  }, 'renderer');
+  assert.equal(ev.holdResolution, 'released');
+  assert.notEqual(ev.outcome, 'submitted', 'never mislabeled as a real submit');
+});
+
+// ------------------------------------------------------------- the watchdog's release counter
+
+test('t-896: WorkerWakeWatchdog counts CONSECUTIVE unverified releases per agent, resets on any settle', () => {
+  const w = new WorkerWakeWatchdog();
+  const r1 = w.noteUnverifiedReleased('alice', 1000);
+  const r2 = w.noteUnverifiedReleased('alice', 2000);
+  const r3 = w.noteUnverifiedReleased('alice', 3000);
+  assert.deepEqual([r1.count, r2.count, r3.count], [1, 2, 3]);
+  assert.deepEqual([r1.firstAt, r2.firstAt, r3.firstAt], [1000, 1000, 1000], 'the streak keeps its ORIGINAL start time, so a repeated wedge-alert call is idempotent (same episode, same card id)');
+  w.noteUnverifiedSettled('alice');
+  const r4 = w.noteUnverifiedReleased('alice', 4000);
+  assert.equal(r4.count, 1, 'a confirmed settle resets the streak');
+  assert.equal(r4.firstAt, 4000, 'a NEW streak gets a NEW start time');
+});
+
+test('t-896: WorkerWakeWatchdog release-count and hold are independent per agent', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnverifiedReleased('alice');
+  assert.equal(w.noteUnverifiedReleased('bob').count, 1, 'bob is unaffected by alice\'s streak');
+});
+
+test('t-896: settleUnverifiedHold releases the screenReady gate (the pull check the watchdog uses before nudging again)', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnsubmitted('alice', 0);
+  assert.deepEqual(w.decide([fact()], 1_000_000), [], 'held, same gate 591b\'s unsubmitted case already used');
+  w.settleUnverifiedHold('alice');
+  assert.deepEqual(w.decide([fact()], 1_000_000), ['alice'], 'released — the watchdog may nudge alice again');
+});
+
+test('t-896: forget() also drops the unverified-release streak, not just the hold', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteUnverifiedReleased('alice');
+  w.forget('alice');
+  const r = w.noteUnverifiedReleased('alice', 5000);
+  assert.equal(r.count, 1, 'forgotten -> a fresh streak, not a continuation of the old one');
+});
+
+// -------------------------------------------------------------------- the wiring (source pins)
+
+test('t-896 wiring: queueDelivery distinguishes unverified from delivered', () => {
+  const qd = code('src/renderer/src/hooks/queueDelivery.ts');
+  assert.match(qd, /if \(result\.outcome === 'unverified'\) return 'unverified';/);
+});
+
+test('t-896 wiring: the renderer drain holds an unverified delivery exactly like unsubmitted, then polls for the generic evidence', () => {
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  assert.match(hive, /verdict === 'unverified'\) \{\s*markAutomationDraft\(target\.ptyId, next\.id\);/);
+  assert.match(hive, /awaitDraftConsumed\(\(\) => peekTerminalTail\(ptyId, 40\)\.join\('\\n'\), typed,/);
+  assert.match(hive, /settleAutomationDraft\(ptyId\);/);
+  assert.match(hive, /holdResolution: consumed \? 'consumed' : 'released'/);
+});
+
+test('t-896 wiring: nudgeWorker holds an unverified nudge, pushes the draft notice, and polls the SAME generic evidence', () => {
+  const main = code('src/main/index.ts');
+  const body = main.slice(main.indexOf('function nudgeWorker('), main.indexOf('function runWorkerWakeBeat('));
+  assert.match(body, /r\.outcome === 'unverified'\) \{/);
+  assert.match(body, /workerWake\.noteUnsubmitted\(agentId\)/);
+  assert.match(body, /awaitDraftConsumed\(\(\) => screenText\(ptyManager\.tail\(ptyId\)\), text,/);
+  assert.match(body, /workerWake\.settleUnverifiedHold\(agentId\)/);
+  assert.match(body, /workerWake\.noteUnverifiedReleased\(agentId\)/);
+  assert.match(body, /count >= 3\) askAboutTerminalWedge\(/, 'the wedge alert fires only after repeated unconfirmed releases, never one');
+});
+
+test('t-896 wiring: the renderer\'s OWN hold (unverified too, not just unsubmitted) reaches the watchdog\'s shared gate', () => {
+  const main = code('src/main/index.ts');
+  assert.match(main, /ev\.kind === 'deliver-unsubmitted'\) workerWake\.noteUnsubmitted\(ev\.agentId\)/, 'closes the ownership gap: the watchdog must learn about a hold the RENDERER started too');
+  assert.match(main, /workerWake\.settleUnverifiedHold\(ev\.agentId\)/, 'and a renderer-side settle releases the watchdog\'s mirrored hold');
 });
