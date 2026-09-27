@@ -583,6 +583,10 @@
     "restartContinue": "restart & continue",
     "restartContinueTitle": "Kill and respawn {{name}}, resuming its current conversation — fixes a corrupted/garbled terminal without losing context",
     "engine": "engine:",
+    "ctxMeter": {
+      "none": "no ctx% meter",
+      "unmeasured": "ctx% untested"
+    },
     "apply": "apply",
     "confirmRestartEngine": "This restarts {{name}}; a conversation on a different engine can't be resumed.",
     "restartFailed": "Restart failed.",
@@ -872,6 +876,12 @@
       "cliAgentPlain": "A <strong>CLI agent</strong> is an AI coding assistant that runs on your computer — popular ones are Claude Code (Anthropic), Codex (OpenAI) and Antigravity (Google Gemini). <strong>Your clone</strong> is the always-on one that runs your whole office. We recommend Claude Code on Opus 5 (1M). You can add or switch the others later.",
       "cliAgent": "Each option is a <strong>CLI engine</strong> (Claude Code, Codex, Antigravity/Gemini, or a local proxy like Qwen). Engines marked INSTALLED are already on this machine; INSTALLS ON FIRST RUN means the app sets it up when {{godName}} first starts. <strong>Your clone</strong> ({{godName}}) is the engine that orchestrates the whole hive. Recommended: Claude Code · Opus 5 · 1M. Other providers can be wired per agent later.",
       "recommended": "RECOMMENDED",
+      "ctxMeter": {
+        "none": "NO CTX%",
+        "noneTitle": "This engine can't report its context window, so your clone's ctx% stays blank and you won't be able to see how full its context is. It can still orchestrate.",
+        "unmeasured": "CTX% UNTESTED",
+        "unmeasuredTitle": "Nobody has run this engine to find out whether it reports its context window. It may show a ctx% or none at all."
+      },
       "workersOnly": "WORKERS ONLY",
       "workersOnlyHint": "Can't drain hive mail yet, so it can't run your clone — still available when hiring workers.",
       "workersOnlyHintNoContext": "Doesn't report its context window yet, so it can't run your clone — still available when hiring workers.",
@@ -2031,7 +2041,13 @@
       "line1": "Spawn an agent from the strip below.",
       "line2": "The terminal and command bar will land here."
     },
-    "loadingIde": "loading the IDE…"
+    "loadingIde": "loading the IDE…",
+    "errorBoundary": {
+      "title": "SOMETHING WENT WRONG",
+      "body": "The app hit an error it couldn't recover from on its own. Your agents and their work are untouched — reloading brings the window back.",
+      "detailsLabel": "What broke (copy this if you're reporting it)",
+      "reload": "Reload"
+    }
   },
   "editAgent": {
     "title": "EDIT AGENT",
@@ -3347,6 +3363,26 @@
     "stopHint": "Freezes every cross-team activity immediately. Nothing resumes automatically — you inspect and choose to resume or cancel.",
     "stopButton": "Stop distributed work",
     "candidatesTitle": "Discovered",
+    "noCandidates": "No teams detected yet.",
+    "noCandidatesBoth": "Discovery must be ON on BOTH machines — this one only announces itself while it is on.",
+    "noCandidatesNetwork": "Both machines have to be on the same network and subnet.",
+    "noCandidatesFirewall": "The firewall has to allow UDP (discovery) and TCP (pairing) on port {{port}}.",
+    "noCandidatesMulticast": "Discovery uses multicast: guest networks and \"client isolation\" block it, and many home routers filter it.",
+    "noCandidatesStatic": "If your network blocks multicast, add the other machine as a static peer in Teams settings — it needs discovery ON as well.",
+    "announcingOn": "Announcing on: {{interfaces}}",
+    "announcingNowhere": "No LAN interface was eligible, so nothing is being announced.",
+    "pairByAddressTitle": "Pair by IP address",
+    "pairByAddressHint": "Connects straight to the other machine over TCP. It needs no discovery on either side, so it works on networks that filter multicast.",
+    "pairByAddressHostPlaceholder": "192.168.1.42",
+    "pairByAddressPortPlaceholder": "Port",
+    "pairByAddressButton": "Pair by address",
+    "pairByAddressPairing": "Connecting…",
+    "pairAddressHostRequired": "Type the other machine's IP address or host name.",
+    "pairAddressPortInvalid": "The port has to be a whole number between 1 and 65535.",
+    "pairAddressRefused": "The other machine refused the connection. Check that Teams is enabled there and that the port matches: {{target}}",
+    "pairAddressTimeout": "No answer before the timeout. Check the firewall (TCP) and that the other machine is awake: {{target}}",
+    "pairAddressUnreachable": "That address cannot be reached from here. Check the address and that both machines are on the same network: {{target}}",
+    "pairAddressFailed": "Pairing failed: {{error}}",
     "candidatesEmpty": "No teams discovered yet.",
     "trustButton": "Trust",
     "pairButton": "Pair",

@@ -583,6 +583,10 @@
     "restartContinue": "أعِد التشغيل وتابع",
     "restartContinueTitle": "أنهِ {{name}} وأعِد إنشاءه مع استئناف محادثته الحالية — يُصلح طرفية تالفة أو مشوّشة دون فقدان السياق",
     "engine": "المحرّك:",
+    "ctxMeter": {
+      "none": "لا مقياس ctx%",
+      "unmeasured": "ctx% غير مُختبَر"
+    },
     "apply": "طبّق",
     "confirmRestartEngine": "هذا يُعيد تشغيل {{name}}؛ ولا يمكن استئناف محادثة على محرّك مختلف.",
     "restartFailed": "فشلت إعادة التشغيل.",
@@ -872,6 +876,12 @@
       "cliAgentPlain": "<strong>وكيل الـCLI</strong> مساعد برمجة ذكي يعمل على حاسوبك — وأشهرها Claude Code (من Anthropic) وCodex (من OpenAI) وAntigravity (من Google Gemini). و<strong>نسختك</strong> هي الوكيل الدائم الذي يُدير مكتبك كله. ننصح بـClaude Code على Opus 5 (1M). ويمكنك إضافة الباقي أو التبديل إليها لاحقًا.",
       "cliAgent": "كل خيار هو <strong>محرّك CLI</strong> (Claude Code أو Codex أو Antigravity/Gemini أو وسيط محلي مثل Qwen). المحرّكات المعلَّمة بـ«مثبّت» موجودة على هذا الجهاز؛ و«يُثبَّت عند أول تشغيل» يعني أن التطبيق يُعِدّها عند أول تشغيل لـ{{godName}}. و<strong>نسختك</strong> ({{godName}}) هي المحرّك الذي ينسّق الخلية كلها. الموصى به: Claude Code · Opus 5 · 1M. ويمكن ربط مزوّدين آخرين لكل وكيل لاحقًا.",
       "recommended": "موصى به",
+      "ctxMeter": {
+        "none": "لا ctx%",
+        "noneTitle": "لا يستطيع هذا المحرّك الإبلاغ عن نافذة سياقه، لذا سيبقى ctx% لنسختك فارغًا ولن تتمكّن من معرفة مدى امتلاء سياقه. ما زال قادرًا على التنسيق.",
+        "unmeasured": "ctx% غير مُختبَر",
+        "unmeasuredTitle": "لم يُشغّل أحد هذا المحرّك لمعرفة ما إذا كان يبلّغ عن نافذة سياقه. قد يُظهر ctx% أو لا يُظهر شيئًا."
+      },
       "workersOnly": "للعمّال فقط",
       "workersOnlyHint": "لا يستطيع تصريف بريد الخليّة بعد، لذا لا يمكنه تشغيل نسختك — لكنه يبقى متاحًا عند تعيين العمّال.",
       "workersOnlyHintNoContext": "لا يبلّغ عن نافذة سياقه بعد، لذا لا يمكنه تشغيل نسختك — لكنه يبقى متاحًا عند تعيين العمّال.",
@@ -2031,7 +2041,13 @@
       "line1": "Spawn an agent from the strip below.",
       "line2": "The terminal and command bar will land here."
     },
-    "loadingIde": "loading the IDE…"
+    "loadingIde": "loading the IDE…",
+    "errorBoundary": {
+      "title": "حدث خطأ ما",
+      "body": "واجه التطبيق خطأً لم يتمكن من التعافي منه تلقائيًا. وكلاؤك وعملهم سالمون — إعادة التحميل تُعيد النافذة.",
+      "detailsLabel": "ما الذي تعطّل (انسخ هذا إذا كنت ستبلّغ عنه)",
+      "reload": "إعادة التحميل"
+    }
   },
   "editAgent": {
     "title": "EDIT AGENT",
@@ -3347,6 +3363,26 @@
     "stopHint": "يُجمّد كل نشاط بين الفرق فورًا. لا شيء يُستأنف تلقائيًا — أنت من يراجع ويختار الاستئناف أو الإلغاء.",
     "stopButton": "إيقاف العمل الموزّع",
     "candidatesTitle": "المُكتشَفون",
+    "noCandidates": "لم يُعثر على أي فريق بعد.",
+    "noCandidatesBoth": "يجب تشغيل الاكتشاف على الجهازين معًا — هذا الجهاز لا يُعلن عن نفسه إلا أثناء تشغيله.",
+    "noCandidatesNetwork": "يجب أن يكون الجهازان على الشبكة نفسها وعلى الشبكة الفرعية نفسها.",
+    "noCandidatesFirewall": "يجب أن يسمح جدار الحماية بـ UDP (الاكتشاف) وTCP (الإقران) على المنفذ {{port}}.",
+    "noCandidatesMulticast": "يستخدم الاكتشاف البث المتعدد: شبكات الضيوف و\"عزل العملاء\" تحجبه، وكثير من أجهزة التوجيه المنزلية تُرشّحه.",
+    "noCandidatesStatic": "إذا كانت شبكتك تحجب البث المتعدد، أضف الجهاز الآخر كنظير ثابت في إعدادات الفِرق — ويحتاج هو أيضًا إلى تشغيل الاكتشاف.",
+    "announcingOn": "يُعلَن عبر: {{interfaces}}",
+    "announcingNowhere": "لا توجد واجهة شبكة محلية مؤهلة، لذلك لا يجري الإعلان عن أي شيء.",
+    "pairByAddressTitle": "الإقران عبر عنوان IP",
+    "pairByAddressHint": "يتصل مباشرة بالجهاز الآخر عبر TCP. لا يحتاج إلى الاكتشاف على أي من الجهازين، لذلك يعمل على الشبكات التي تُرشّح البث المتعدد.",
+    "pairByAddressHostPlaceholder": "192.168.1.42",
+    "pairByAddressPortPlaceholder": "المنفذ",
+    "pairByAddressButton": "إقران عبر العنوان",
+    "pairByAddressPairing": "جارٍ الاتصال…",
+    "pairAddressHostRequired": "اكتب عنوان IP أو اسم الجهاز الآخر.",
+    "pairAddressPortInvalid": "يجب أن يكون المنفذ عددًا صحيحًا بين 1 و65535.",
+    "pairAddressRefused": "رفض الجهاز الآخر الاتصال. تأكد من تفعيل الفِرق هناك ومن تطابق المنفذ: {{target}}",
+    "pairAddressTimeout": "لا ردّ قبل انتهاء المهلة. تحقّق من جدار الحماية (TCP) ومن أن الجهاز الآخر مُشغَّل: {{target}}",
+    "pairAddressUnreachable": "لا يمكن الوصول إلى هذا العنوان من هنا. تحقّق من العنوان ومن أن الجهازين على الشبكة نفسها: {{target}}",
+    "pairAddressFailed": "فشل الإقران: {{error}}",
     "candidatesEmpty": "لم يُكتشف أي فريق بعد.",
     "trustButton": "ثق",
     "pairButton": "إقران",

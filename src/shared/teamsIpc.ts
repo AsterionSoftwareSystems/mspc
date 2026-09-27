@@ -112,6 +112,21 @@ export interface TeamsSnapshot {
   peers?: TeamPeerView[];
   offload?: TeamOffloadProposalView[];
   convergence?: TeamConvergenceView[];
+  /** t-889: what the discovery half of this machine is actually DOING, so an empty candidate list
+   *  can say why instead of rendering nothing. `on` is the live socket, not the config flag: a
+   *  layer that failed to start must not claim to be listening. */
+  discovery?: TeamDiscoveryView;
+}
+
+/** t-889 — diagnosis, never identity: NIC names and the local port are what a person needs to see
+ *  to tell "the app picked the wrong network" from "the other machine is silent". No fingerprint,
+ *  no team_id, nothing a peer disclosed. */
+export interface TeamDiscoveryView {
+  on: boolean;
+  port: number;
+  /** Every interface the announce goes out on, in the order Discovery uses them. Empty means no
+   *  eligible LAN interface was found, which is itself the answer. */
+  interfaces: Array<{ name: string; address: string }>;
 }
 
 export interface TeamConvergenceView {

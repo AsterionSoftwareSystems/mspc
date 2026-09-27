@@ -44,6 +44,11 @@ export interface PendingAnswerNotice {
   question: string;
   answer: string;
   reason: string;
+  /** t-777: which humanQA entry this notice belongs to, so the "the god knows now" marker can be
+   *  recorded against that entry and the notice can be rebuilt after a RESTART. The marker itself
+   *  lives in a local sidecar, never on the card — telling the god is this machine's business. */
+  askedAt?: string;
+  index?: number;
 }
 
 export interface PatchReply {

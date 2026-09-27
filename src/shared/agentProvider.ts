@@ -165,6 +165,44 @@ export interface AgentProviderPreset {
    *  work. Letting it become god silently was a CONSEQUENCE of flipping
    *  canReceiveInbox, not a decision; this field makes it a decision. */
   godEligible?: boolean;
+  /** WHICH MECHANISM, if any, delivers this provider's `ctx NN%` — the live
+   *  context-window occupancy a human routes work by.
+   *
+   *  REQUIRED, and deliberately not `?:`. The fact used to live nowhere: it was
+   *  implicit in three files, and the only place anyone could write it down was
+   *  a comment — which is how two god-picker comments came to claim the picker
+   *  already excluded ctx%-less providers when it never did (t-387). An optional
+   *  field with a default would re-create the very hole this card is about:
+   *  `godEligible` defaults to `canReceiveInbox`, and that silent inheritance is
+   *  why cursor became god-eligible without anyone deciding it.
+   *
+   *  The three real mechanisms, all of which end at the same `Status` handler:
+   *    - 'status'       the statusLine shim runs `<cmd> --status`, whose payload
+   *                     carries context_window.{total_input_tokens,
+   *                     context_window_size} — exact tokens AND the real window.
+   *    - 'synthesized'  PROXY_BRIDGE_SHIM builds context_window out of the
+   *                     proxy's `usage` numbers.
+   *    - 'transcript'   the provider's shim sends transcript_path and the
+   *                     transcript poll counts tokens, inferring the window.
+   *  And the two honest non-answers:
+   *    - 'unknown'      not measurable without running the CLI (codex: its
+   *                     8 events carry no Status and it has no --status, but the
+   *                     generic shim forwards payloads verbatim, so it depends
+   *                     on whether the CLI itself sends transcript_path).
+   *    - false          no mechanism reaches it today.
+   *
+   *  A `false` DOES NOT mean "bad engine", and the distinction is load-bearing:
+   *  for kimi, cursor and custom it is a LIMIT OF THE ENGINE (no hook surface to
+   *  extend), while for grok, gemini, opencode and pi it is OUR OWN GAP — bridges
+   *  we wrote that do not emit yet. Never read a `false` as grounds to flip
+   *  `godEligible`: doing that to the second group would sell a hole of ours as
+   *  another product's limitation, in our own source.
+   *
+   *  Today: 4 report (claude, antigravity, qwen, crush), 1 unknown (codex),
+   *  8 do not. Of the 10 god-eligible providers, 5 cannot report. That is not a
+   *  bug to fix here — Nicolas chose to keep them eligible and to make the
+   *  choice honest instead, which is what `contextMeterNote` is for. */
+  reportsContext: 'status' | 'synthesized' | 'transcript' | 'unknown' | false;
   /** For non-hive-aware CLIs that still take an INITIAL prompt to orient the
    *  session (Antigravity's `agy -i "<prompt>"`), the flag to pass it under. The
    *  hive identity+protocol rides in as the first turn — the closest thing to
@@ -232,6 +270,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     autoFlag: '--permission-mode bypassPermissions',
     hiveAware: true,
     canReceiveInbox: true,
+    // --status statusLine → exact tokens AND real window size
+    reportsContext: 'status',
     // t-454 (Nicolás): Opus 5, the flagship, 1M context (the catalog's 'Opus 5 · 1M') —
     // matches the "give Michael a bigger model" advisory and the Recommended tag on the
     // orchestrator picker.
@@ -299,6 +339,10 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // ONLY path, not the fallback. The value stays `true` because it is correct:
     // mail does reach a Codex worker. It is the mechanism that was misnamed.
     canReceiveInbox: true,
+    // NOT MEASURED: 8 events, no Status, no --status, but the generic
+    // shim forwards the payload verbatim, so it turns on whether the CLI
+    // sends transcript_path — undecidable without running it (→ t-347).
+    reportsContext: 'unknown',
     initialPromptFlag: undefined,
     positionalInitialPrompt: true,
     // VERIFIED at last, and it changed the answer. This carried `gpt-5-codex` with
@@ -347,6 +391,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // payloads. The bridge normalizes them before forwarding to HookServer.
     hookBridge: 'grok',
     canReceiveInbox: true,
+    // OUR gap, not the engine's: bridge we wrote, emits nothing yet
+    reportsContext: false,
     // `grok [PROMPT]` accepts the initial hive protocol as a positional prompt.
     positionalInitialPrompt: true,
     // Grok resumes interactively with `grok --resume <session-id-or-title>`.
@@ -392,6 +438,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // `false`, because deliver() writes the file and reports success while the
     // message rots unread (the send-only-assistant failure, hive.ts routeMessage).
     canReceiveInbox: true,
+    // engine limit: HOOK_EVENT_TYPES has no Status (see godEligible)
+    reportsContext: false,
     // Kimi accepts the initial prompt NEITHER as a flag NOR positionally: its
     // Commander root does `program.error("unknown command '<prompt>'")`, and `-p`
     // is print mode (one turn, then exit). The protocol rides in as an agent-file.
@@ -436,6 +484,15 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     hiveAware: false,
     bridge: { kind: 'hooks', shim: 'gemini' },
     canReceiveInbox: true,
+    // NOT a gap of ours and NOT a limit of the engine: the question is genuinely open.
+    // GEMINI_HOOK_SHIM forwards the CLI's payload VERBATIM (`{ ...gemini, … }`), and the
+    // harness reads context off any payload shape it is handed, so whether a context field
+    // arrives is Gemini's decision, not ours — unknowable without running the real CLI,
+    // exactly like codex. This row said `false` with a comment claiming it emitted nothing,
+    // until t-426 MEASURED it: a canary field injected into the CLI payload came straight
+    // back out on the socket. `false` claims a closed set of fields; this set is not closed.
+    // Emitting a field of OUR OWN here is a different claim and would earn a mechanism.
+    reportsContext: 'unknown',
     // Keep the TUI alive after processing the hive protocol seed.
     initialPromptFlag: '-i',
     recommendedOrchestratorModel: 'pro',
@@ -470,6 +527,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // The second half stands as written: agy honours hook decisions, which is why
     // the translating shim is worth having at all.
     canReceiveInbox: true,
+    // its shim sends transcript_path → the transcript poll infers a window
+    reportsContext: 'transcript',
     initialPromptFlag: '-i', // agy --prompt-interactive: orient the session, then continue
     recommendedOrchestratorModel: 'Gemini 3.1 Pro (High)', // agy takes the display-name label
     resumeFlag: '--conversation' // agy: resume a previous conversation by ID
@@ -493,6 +552,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // ('serve' inboxDelivery is reserved for a later qwen-serve HTTP push path).
     bridge: { kind: 'proxy', api: 'openai', baseUrlEnv: 'OPENAI_BASE_URL', inboxDelivery: 'terminal' },
     canReceiveInbox: true,
+    // PROXY_BRIDGE_SHIM synthesises context_window from usage
+    reportsContext: 'synthesized',
     // gemini-cli style interactive-orient flag. // TODO-verify
     initialPromptFlag: '-i',
     // Qwen's long-context coder model for the orchestrator. // TODO-verify
@@ -542,6 +603,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // injection) is UNVERIFIED pending BYOK keys / a local LLM. The renderer idle
     // inbox-wake nudge (useHive.ts) is the guaranteed fallback so a god still drains.
     canReceiveInbox: true,
+    // OUR gap: bridge we wrote, emits nothing yet
+    reportsContext: false,
     initialPromptFlag: '--prompt', // opencode --prompt "<orchestrator/worker brief>"
     // NO recommended model — deliberately. This used to preselect
     // `anthropic/claude-sonnet-4-5` under the comment "OpenCode's own default",
@@ -623,6 +686,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // Live runtime (proxy parse of Crush traffic + synthesized Stop) is UNVERIFIED
     // pending keys; the renderer idle nudge is the guaranteed drain fallback.
     canReceiveInbox: true,
+    // PROXY_BRIDGE_SHIM synthesises context_window from usage
+    reportsContext: 'synthesized',
     // Bare `crush` is an interactive Bubble Tea TUI on a Cobra root command: the
     // first positional is parsed as a SUBCOMMAND, so a positional seed dies with
     // `unknown command "You are…"` (ondev-b live repro / spec-crush MF3). Crush has
@@ -664,6 +729,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // or we lean on the renderer idle nudge) is UNVERIFIED pending keys. Renderer nudge
     // is the guaranteed drain fallback either way.
     canReceiveInbox: true,
+    // OUR gap: bridge we wrote, emits nothing yet
+    reportsContext: false,
     initialPromptFlag: undefined, // positional, like codex: pi "<prompt>"
     resumeFlag: '--session',
     // --ignore-scripts: don't run the package's postinstall on the user's machine.
@@ -697,6 +764,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // Print mode exits per turn and there is no hook bridge to drain on idle, so a
     // copilot worker can't receive routed inbox mail (it bounces to the god).
     canReceiveInbox: false,
+    // hookless; not god-eligible either (canReceiveInbox false)
+    reportsContext: false,
     installCommand: 'npm install -g @github/copilot', // trusted, hardcoded
     docsUrl: 'https://docs.github.com/copilot/concepts/agents/about-copilot-cli'
   },
@@ -724,6 +793,8 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // No Cursor hook bridge yet — mail delivery uses the terminal work-order /
     // idle-nudge fallback (same honesty as Crush before its proxy is verified).
     canReceiveInbox: true,
+    // engine limit: no lifecycle surface at all, so no payload can arrive
+    reportsContext: false,
     // `cursor-agent` parses early argv as Cobra-style commands (login, models, mcp, …).
     // A long hive protocol string must NOT ride as a positional — type it into
     // the TUI after boot instead (Crush pattern).
@@ -749,7 +820,9 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     supportsModel: false,
     autoFlag: '',
     hiveAware: false,
-    canReceiveInbox: false // no inbox-drain path → mail bounces to the god
+    canReceiveInbox: false, // no inbox-drain path → mail bounces to the god
+    // hookless custom command: nothing installs a shim
+    reportsContext: false,
   }
 ];
 
@@ -894,6 +967,40 @@ export function providerCanResume(provider: AgentProvider | undefined): boolean 
 export function isGodEligible(provider: AgentProvider | undefined): boolean {
   const preset = providerPreset(provider ?? 'claude');
   return preset.godEligible ?? preset.canReceiveInbox;
+}
+
+/** Which mechanism delivers this provider's `ctx NN%`, or false for none.
+ *  Reads the preset's declaration — see `reportsContext` for the mechanisms and
+ *  for why a `false` is not a verdict on the engine. */
+export function providerReportsContext(
+  provider: AgentProvider | undefined
+): AgentProviderPreset['reportsContext'] {
+  return providerPreset(provider ?? 'claude').reportsContext;
+}
+
+/** What a god picker must SAY about the provider being chosen, or null when it
+ *  has a working context meter and there is nothing to disclose.
+ *
+ *  Three states, not two, because collapsing them would launder the one case
+ *  nobody has measured into a claim: 'none' is "we know no mechanism reaches
+ *  it", 'unmeasured' is "nobody has run it to find out" (codex → t-347). A
+ *  boolean here would have to pick one of those to lie about.
+ *
+ *  This is the whole of the t-387 fix that is ours to make. The finding was that
+ *  a provider can be chosen to ORCHESTRATE the floor with no way to report its
+ *  own context occupancy AND NO WORD SAID — the same condition kimi was excluded
+ *  for, except for cursor nobody ever decided it: its `godEligible` is inherited
+ *  from `canReceiveInbox`. Nicolas ruled that the capability stays (flipping it
+ *  would revoke a documented intention, and for grok/gemini/opencode/pi it would
+ *  dress our own gap as an engine limit) and that the CHOICE becomes honest
+ *  instead. So: do not filter on this. Disclose it. */
+export function contextMeterNote(
+  provider: AgentProvider | undefined
+): 'none' | 'unmeasured' | null {
+  const r = providerReportsContext(provider);
+  if (r === false) return 'none';
+  if (r === 'unknown') return 'unmeasured';
+  return null;
 }
 
 /** The bare executable from a command string ('agy --model x' → 'agy'). */

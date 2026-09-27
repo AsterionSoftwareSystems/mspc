@@ -46,6 +46,11 @@ test('t704: start and stop push their completed Teams snapshots', () => {
   const self = { team_id: 'self', fingerprint: 'fp', codename: 'Self', host_name: 'fixture' };
   const context = vm.createContext({
     TEAM_DEFAULT_PORT: 53318,
+    // t-889: `teamsSnapshot` now reports which LAN interfaces discovery is announcing on, and it
+    // calls the `listLanInterfaces` import to do it. Per indexTeamModuleVars.cjs, imports are the
+    // harness's job (a derived `let` would turn the call into 'not a function'), and a fixed list
+    // keeps this file deterministic — the real one answers differently on every machine.
+    listTeamLanInterfaces: () => [{ name: 'eth0', address: '192.0.2.10' }],
     TeamLink: class {
       ensureSelf() { return self; }
       // t-772 R2: startTeamLink now refuses to build any transport until the identity it is about
