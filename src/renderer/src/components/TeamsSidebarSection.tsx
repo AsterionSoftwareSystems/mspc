@@ -8,10 +8,7 @@ import type { TeamReviewView } from '@shared/teamsIpc';
 import { splitCommandLine } from '@/teams/commandLine';
 import { runPairAction } from '@/teams/pairAction';
 import { parsePairAddress, pairFailureKind, pairAddressErrorKey } from '@/teams/pairAddress';
-
-/** Mirrors discovery.ts's OFFLINE_AFTER_MS (3 missed 30s announce beats, D4) — duplicated here
- *  rather than imported for the same process-boundary reason as teamsFormat.ts's own header. */
-const PEER_OFFLINE_AFTER_MS = 90_000;
+import { peerLinkState, linkStateKey, linkStateColor } from '@/teams/linkState';
 
 /** Same relative-time convention as HivePicker.tsx's own `relativeTime` (reuses its already-
  *  translated `hivePicker.*Ago` keys rather than re-translating "3m ago" a second time), just
@@ -299,7 +296,13 @@ export function TeamsSidebarSection() {
       )}
 
       {peers.map((p) => {
-        const online = !!p.last_seen && Date.now() - p.last_seen < PEER_OFFLINE_AFTER_MS;
+        // t-890: the dot used to be `online` alone — announce freshness — and read as "we are
+        // talking". Measured on real machines: fresh announces every 30s and a GREEN dot while
+        // `peerComm=false` blocked every exchange. `link.online` keeps that half honestly; the
+        // state says whether anything can actually move, and names the switch in the way.
+        const link = peerLinkState(p, { peerComm: snapshot.gates?.peerComm !== false,
+          emergencyStop: snapshot.gates?.emergencyStop === true }, Date.now());
+        const online = link.online;
         const expanded = expandedPeerId === p.team_id;
         return (
           <div key={p.team_id}>
@@ -307,12 +310,18 @@ export function TeamsSidebarSection() {
               style={{ ...row, cursor: 'pointer' }}
               onClick={() => setExpandedPeerId(expanded ? null : p.team_id)}
             >
-              <span style={dot(online ? 'var(--cth-status-success, #4caf50)' : 'var(--cth-ink-400)')} />
+              <span style={dot(linkStateColor(link.state))} data-teams-link-state={link.state} />
               <span>{p.team_name ? `${p.team_name} — ` : ''}{p.display}{p.os ? ` · ${p.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')}` : ''}</span>
               {p.role === 'orchestrator' && <span style={{ color: 'var(--cth-ink-500)' }}>· {t('teams.roleOrchestrator')}</span>}
               <span style={{ color: 'var(--cth-ink-500)' }}>
                 · {online ? t('teams.statusOnline') : t('teams.statusOffline')}
                 {!online && p.last_seen && ` · ${t('teams.lastSeen', { time: relativeTimeMs(p.last_seen, t) })}`}
+                {/* t-890: said NEXT TO the freshness rather than instead of it. A peer can be
+                    heard and still be unable to exchange anything, and the operator needs both
+                    halves — which one is broken decides whether they touch a switch or a cable. */}
+                {link.state !== 'talking' && link.state !== 'silent' && (
+                  <span data-teams-link-reason=""> · {t(linkStateKey(link.state))}</span>
+                )}
               </span>
               <button
                 type="button" style={{ ...btn, marginLeft: 'auto' }}

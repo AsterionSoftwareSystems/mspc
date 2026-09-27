@@ -33,7 +33,7 @@ const INTERFACES = [{ name: 'eth0', address: '192.0.2.10' }, { name: 'wlan0', ad
  */
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function snapshotWith({ discoveryOn, port, interfaces = INTERFACES }) {
+function snapshotWith({ discoveryOn, port, interfaces = INTERFACES, teams = {} }) {
   const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
   const node = ast.statements.find((e) => ts.isFunctionDeclaration(e) && e.name?.text === 'teamsSnapshot');
@@ -49,7 +49,7 @@ function snapshotWith({ discoveryOn, port, interfaces = INTERFACES }) {
     // Without these two the function takes its disabled early-return, which carries NO `discovery`
     // field at all — the shape renderer case 11 covers.
     teamPairing: { listCandidates: () => [], listPending: () => [] },
-    readConfig: () => ({ teams: { autoRoute: false } }),
+    readConfig: () => ({ teams: { autoRoute: false, ...teams } }),
     teamLink: {
       ensureSelf: () => ({ team_id: 'self', fingerprint: 'self-fp', host_name: 'fixture' }),
       currentCodename: () => 'Self',
@@ -85,4 +85,41 @@ test('t-889 (P3) the port is the one in use, not the compiled-in default', () =>
 test('t-889 (P4) `on` follows the live socket: a dead layer reports OFF', () => {
   assert.equal(snapshotWith({ discoveryOn: true, port: 53318 }).discovery.on, true);
   assert.equal(snapshotWith({ discoveryOn: false, port: 53318 }).discovery.on, false);
+});
+
+/**
+ * t-890 (Jim's required change on that card): the GATES half of the same producer.
+ *
+ * Measured by him: hardcoding `gates: { peerComm: true, emergencyStop: false }` in index.ts
+ * survived 44/44. It is the same class this file was created to close for `discovery` (P1-P4) and I
+ * closed it at one door and not the one next to it — in this very file.
+ *
+ * Why it is worth its own cases rather than trust: this producer is the ONLY path by which
+ * `peerComm=false`, the measured root cause of "no agent named X is reachable", reaches the UI. A
+ * main that always claimed `peerComm: true` would paint a blocked peer GREEN with a green suite —
+ * the exact failure t-890 exists to end, reintroduced one layer down.
+ */
+test('t-890 (G1) the gates are the LIVE config: both switches off is reported as such', () => {
+  const snapshot = snapshotWith({ discoveryOn: true, port: 53318,
+    teams: { peerComm: false, emergencyStop: true } });
+  assert.deepEqual(plain(snapshot.gates), { peerComm: false, emergencyStop: true });
+});
+
+test('t-890 (G2) and the open case is read from config too, not assumed', () => {
+  const snapshot = snapshotWith({ discoveryOn: true, port: 53318,
+    teams: { peerComm: true, emergencyStop: false } });
+  assert.deepEqual(plain(snapshot.gates), { peerComm: true, emergencyStop: false });
+});
+
+/**
+ * The mutant Jim named explicitly, and it is the subtle one: `=== true` -> `!== false` looks
+ * harmless but INVERTS the default. `config.ts` defaults `peerComm` to false, so a config that has
+ * never set it would read as ON — a blocked peer painted green again, this time by a missing key
+ * rather than a hardcoded constant. An ABSENT key is the common shape on a fresh install, so it
+ * gets its own case instead of riding on the two above.
+ */
+test('t-890 (G3) an ABSENT peerComm reads as OFF, the way config.ts defaults it', () => {
+  const snapshot = snapshotWith({ discoveryOn: true, port: 53318, teams: {} });
+  assert.equal(snapshot.gates.peerComm, false, 'a key nobody set is not a switch nobody turned on');
+  assert.equal(snapshot.gates.emergencyStop, false);
 });
