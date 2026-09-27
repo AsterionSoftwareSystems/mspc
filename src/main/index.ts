@@ -73,6 +73,9 @@ import { prepareResultBranch } from './teamlink/resultBranch';
 import { AcceptedRequestStore, acceptedRequestsPath, materializationDecision, payloadDigest } from './teamlink/acceptedRequests';
 import { buildRemoteTaskResponse, settlementSpend, spendBetween, taskResponseAllowed, unsignedTaskResponse, type RemoteTaskResponsePayload } from './teamlink/remoteTaskResponse';
 import { RemoteTaskMeter, remoteTaskMeterPath } from './teamlink/remoteTaskMeter';
+import { markAttempted as markAskMeAttempted, markNotified as markAskMeNotified,
+  pendingNotices as askMePendingNotices,
+  type NotifiedDeps as AskMeNotifiedDeps } from './askMeNotified';
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
 import { usageTokens } from '../shared/usageTokens';
@@ -4515,6 +4518,58 @@ ipcMain.handle('hive:addTask', (_evt, task: unknown) => {
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   return { ok: hive.addTask(task as HiveTask) };
 });
+/**
+ * t-777 — the AskMe notices this machine still owes the god, rebuilt after a restart.
+ *
+ * The answer is on the card; whether WE told the god is local state, so it lives in a sidecar
+ * beside `slack-done-notified.json` and never enters the shared humanQA schema (god's ruling, and
+ * the measurement behind it: a floor package drops unknown entry keys on export and refuses them
+ * on import). `askMeNotified.ts` holds the rules, including why the first run seeds.
+ */
+function askMeNotifiedPath(): string {
+  return join(app.getPath('userData'), 'askme-notified.json');
+}
+
+function askMeNotifiedDeps(): AskMeNotifiedDeps {
+  return {
+    read: () => {
+      try { return JSON.parse(readFileSync(askMeNotifiedPath(), 'utf8')) as { seeded?: boolean; notified?: unknown }; }
+      catch { return null; } // absent or unreadable: "first run", which seeds rather than floods
+    },
+    write: (next) => {
+      try { writeFileSync(askMeNotifiedPath(), JSON.stringify(next), { encoding: 'utf8', mode: 0o600 }); }
+      catch (e) { console.error('[askme] could not record the notice marker:', e); }
+    },
+    // A ledger that cannot be read must stay `null` — the module treats that differently from an
+    // empty one, deliberately, so a transient failure neither seeds a lie nor sweeps every mark.
+    tasks: () => (hive.enabled() ? (hive.tasks() as { tasks?: unknown } | null) : null)
+  };
+}
+
+ipcMain.handle('askme:pendingNotices', () => {
+  try { return askMePendingNotices(askMeNotifiedDeps()); }
+  catch (e) { console.error('[askme] pendingNotices:', e); return []; }
+});
+
+ipcMain.handle('askme:markNotified', (_evt, id: unknown, askedAt: unknown, index: unknown) => {
+  if (typeof id !== 'string' || !id || typeof askedAt !== 'string' || typeof index !== 'number') {
+    return { ok: false, error: 'invalid notice marker' };
+  }
+  try { markAskMeNotified(askMeNotifiedDeps(), id, askedAt, index); return { ok: true }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+
+/** The other half of the marker: this machine TRIED. An answer that reaches the ledger any other
+ *  way (a floor package import, another machine) never passes through here, which is what stops it
+ *  becoming a notice nobody ever owed. */
+ipcMain.handle('askme:markAttempted', (_evt, id: unknown, askedAt: unknown, index: unknown) => {
+  if (typeof id !== 'string' || !id || typeof askedAt !== 'string' || typeof index !== 'number') {
+    return { ok: false, error: 'invalid notice marker' };
+  }
+  try { markAskMeAttempted(askMeNotifiedDeps(), id, askedAt, index); return { ok: true }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+
 ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown) => {
   if (typeof id !== 'string' || !id || !patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'invalid task patch' };
