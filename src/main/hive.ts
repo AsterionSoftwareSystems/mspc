@@ -35,6 +35,9 @@ import { mainT } from './i18n';
 import { spawnSync, spawn, type ChildProcess } from 'node:child_process';
 import { ASYNC_STALE_LOCK_MS, COMMIT_WATCHDOG_MS, HiveCommitter, isStaleLock, type GitResult,
   HIVE_COMMIT_EXCLUDED_PATHS, addAllPathspec, excludedDirtyTopLevel } from './hiveCommitter';
+import {
+  cleanupStaleGitTempObjects, HIVE_GC_AUTO, HIVE_TRANSIENT_GIT_PATHS
+} from './hiveRepoMaintenance';
 import { randomBytes, createHash } from 'node:crypto';
 import { JSONL_ROTATE_BYTES, jsonlArchiveNumbers, jsonlArchivePath, rotateJsonlIfLarge } from './jsonlRotate';
 import type { AgentUsageSample } from './usage';
@@ -421,7 +424,7 @@ function shortRand(): string {
 const PROXY_BIND_ATTEMPTS = 3;
 const PROXY_BIND_BACKOFF_MS = [250, 750];
 
-const MINE_IGNORE_LINES = ['settings.json', 'cursor.json', 'inbox/', 'outbox/', '.codex/'];
+const MINE_IGNORE_LINES = ['settings.json', 'cursor.json', 'inbox/', 'outbox/', '.codex/', '.kimi-code/'];
 
 /** t-867/H5, raised by Kelly's gate (t867-gate-kelly.md): `hive-node` is not only
  *  `cth-hook.cjs` — it is `$HIVE_NODE`/`nodeCommand()`, which agents also run OTHER
@@ -1362,13 +1365,16 @@ export class HiveManager {
 
     // Keep the churny/ephemeral live files out of the hive git repo.
     const gitignore = join(root, '.gitignore');
-    // cost-ledger.jsonl.* are its numbered archives (t-530), kept out for the
-    // same reason as the ledger itself (see untrackCostLedger). log.jsonl.* too
-    // (t-530c): log.jsonl stays tracked, but each 50 MB archive would otherwise be
-    // committed once more into the hive repo on every rotation.
+    // cost-ledger/log archives are their numbered rotations. The live ledgers,
+    // owner lock and provider homes stay on disk but not in Git: otherwise each
+    // unrelated router commit copies high-churn runtime state into history.
     // t-524 (Kelly): the closing-time marker and its temp file are live state, not history.
     // *.tmp-*, *.tmp: atomicWriteJson's temp files; an async commit can list the root in the gap between the write and the rename.
-    const want = ['fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*', 'log.jsonl.*', 'closing-time.json', 'closing-time.json.tmp', '.DS_Store', '*.tmp-*', '*.tmp'];
+    const want = [
+      'fleet.json', 'hooks.sock', 'cost-ledger.jsonl', 'cost-ledger.jsonl.*',
+      'log.jsonl', 'log.jsonl.*', 'owner.lock', 'agents/*/.codex/', 'agents/*/.kimi-code/',
+      'closing-time.json', 'closing-time.json.tmp', '.DS_Store', '*.tmp-*', '*.tmp'
+    ];
     let lines: string[] = [];
     if (existsSync(gitignore)) { try { lines = readFileSync(gitignore, 'utf8').split('\n'); } catch { lines = []; } }
     const missing = want.filter((w) => !lines.includes(w));
@@ -4670,36 +4676,8 @@ export class HiveManager {
     return { ok: res.status === 0, out: res.stdout ?? '', err: res.stderr ?? '' };
   }
 
-  /** Has the one-time cost-ledger untrack pass run in this process yet? */
-  private untrackedCostLedger = false;
-
-  /**
-   * Stop versioning the cost ledger.
-   *
-   * `cost-ledger.jsonl` is append-only and gains a row per usage sample, so a
-   * repo that tracks it stores a fresh copy of the WHOLE file on every hive
-   * commit — and the hive commits constantly. A quarter-gigabyte ledger with a
-   * few thousand commits behind it is several hundred gigabytes of blob that
-   * git has to walk, which is what turns a routine `gc` into a multi-gigabyte
-   * `pack-objects` run. The ignore line in ensureHive keeps new copies out;
-   * this drops the one already in the index, because git keeps recording a
-   * file it is already tracking no matter what .gitignore says — so the ignore
-   * line alone reads as a fix while the repo goes on growing. The ledger stays
-   * on disk, so the cost history the app reads is untouched.
-   */
-  private untrackCostLedger(root: string): void {
-    if (this.untrackedCostLedger) return;
-    this.untrackedCostLedger = true;
-    // Probe before mutating: `rm --cached` on a repo that never tracked it
-    // would still rewrite the index on every launch, inside the retry path.
-    const tracked = this.git(['ls-files', '--', 'cost-ledger.jsonl'], root);
-    if (!tracked.ok || !tracked.out.trim()) return;
-    this.git(['rm', '--cached', '-q', '--ignore-unmatch', '--', 'cost-ledger.jsonl'], root);
-    console.warn('[hive] untracked the cost ledger from the hive repo');
-  }
-
-  /** Has the one-time Codex-home untrack pass run in this process yet? */
-  private untrackedCodexHomes = false;
+  /** The one-time repo hygiene pass runs before the first add in this process. */
+  private repoPrepared = false;
 
   /** t-813: sync-path twin of HiveCommitter's own field — the last excluded-paths summary actually
    *  logged ("" = none dirty), independent of the async committer's own dedup state. */
@@ -4718,32 +4696,7 @@ export class HiveManager {
     } catch { /* best-effort, never blocks the commit */ }
   }
 
-  /**
-   * Stop versioning Codex worker homes that are ALREADY in the index.
-   *
-   * Adding `.codex/` to each agent's .gitignore only keeps NEW paths out; git
-   * happily keeps recording a file it is already tracking, so a hive that
-   * predates that ignore line goes on committing every SQLite and transcript
-   * revision exactly as before — the .gitignore reads as a fix while the repo
-   * keeps growing. This closes that: once per process, refresh every agent's
-   * ignore file (agents that are not running never pass through spawn, and the
-   * mine loop only reaches them if mempalace is installed) and drop any tracked
-   * `.codex` path from the index. The files stay on disk, so `codex --resume`
-   * is unaffected; only their history stops.
-   */
-  private untrackCodexHomes(root: string): void {
-    if (this.untrackedCodexHomes) return;
-    this.untrackedCodexHomes = true;
-    if (!this.ensureAgentIgnores(root)) return;
-    // Probe before mutating: `rm --cached` on a clean repo would still rewrite
-    // the index on every launch, and this runs inside the commit retry path.
-    const tracked = this.git(['ls-files', '--', 'agents/*/.codex'], root);
-    if (!tracked.ok || !tracked.out.trim()) return;
-    this.git(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', 'agents/*/.codex'], root);
-    console.warn('[hive] untracked previously-committed Codex homes from the hive repo');
-  }
-
-  /** Refresh every agent's .gitignore (inbox/, outbox/, .codex/ ...). false = there is no agents/ dir. It has to run BEFORE any
+  /** Refresh every agent's .gitignore (inbox/, outbox/, provider homes ...). false = there is no agents/ dir. It has to run BEFORE any
    *  `add`: it is what keeps each agent's inbox out of the repo (0 of 20 tracked today). */
   private ensureAgentIgnores(root: string): boolean {
     const agentsDir = join(root, 'agents');
@@ -4754,27 +4707,53 @@ export class HiveManager {
     return true;
   }
 
-  /** t-731 S1: the once-per-process untrack passes, moved off main (Kelly's review: they were the FIRST commit of every launch,
-   *  the window of the 15-minute freeze). The ignore files come first, then the same probe-before-mutate git calls, async. */
+  /**
+   * Synchronous fallback for tests/headless users. Runtime files stay on disk;
+   * only their index entries are removed. The exact temp-object grammar is
+   * enforced by cleanupStaleGitTempObjects, so packs and valid loose objects are
+   * never candidates.
+   */
+  private prepareRepoSync(root: string): boolean {
+    if (this.repoPrepared) return true;
+    this.ensureAgentIgnores(root);
+    const cleanup = cleanupStaleGitTempObjects(root);
+    const gc = this.git(['config', '--local', 'gc.auto', HIVE_GC_AUTO], root);
+    const tracked = this.git(['ls-files', '--', ...HIVE_TRANSIENT_GIT_PATHS], root);
+    let untracked = 0;
+    let untrackOk = tracked.ok;
+    if (tracked.ok && tracked.out.trim()) {
+      untracked = tracked.out.split('\n').filter(Boolean).length;
+      untrackOk = this.git(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...HIVE_TRANSIENT_GIT_PATHS], root).ok;
+    }
+    const ok = gc.ok && tracked.ok && untrackOk;
+    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'sync', ok, gcAuto: gc.ok, untrackOk,
+      untracked, tmpRemoved: cleanup.removed, tmpBytes: cleanup.bytes, tmpFailed: cleanup.failed });
+    // A failed rm must not fall through to add -A: tracked ignored files are
+    // still staged by Git, which would copy the runtime churn into history again.
+    // Leave the latch open so the next commit request retries maintenance.
+    if (!ok) return false;
+    this.repoPrepared = true;
+    return true;
+  }
+
+  /** t-731 S1/t-868: the once-per-process maintenance pass is awaited before the first async add. */
   private async firstPassAsync(root: string, runGit: (a: string[], c: string, t: number) => Promise<GitResult>): Promise<void> {
-    const hadAgents = this.ensureAgentIgnores(root);
-    if (!this.untrackedCostLedger) {
-      this.untrackedCostLedger = true;
-      const tracked = await runGit(['ls-files', '--', 'cost-ledger.jsonl'], root, COMMIT_WATCHDOG_MS);
-      if (tracked.ok && tracked.out.trim()) {
-        await runGit(['rm', '--cached', '-q', '--ignore-unmatch', '--', 'cost-ledger.jsonl'], root, COMMIT_WATCHDOG_MS);
-        console.warn('[hive] untracked the cost ledger from the hive repo');
-      }
+    if (this.repoPrepared) return;
+    this.ensureAgentIgnores(root);
+    const cleanup = cleanupStaleGitTempObjects(root);
+    const gc = await runGit(['config', '--local', 'gc.auto', HIVE_GC_AUTO], root, COMMIT_WATCHDOG_MS);
+    const tracked = await runGit(['ls-files', '--', ...HIVE_TRANSIENT_GIT_PATHS], root, COMMIT_WATCHDOG_MS);
+    let untracked = 0;
+    let untrackOk = tracked.ok;
+    if (tracked.ok && tracked.out.trim()) {
+      untracked = tracked.out.split('\n').filter(Boolean).length;
+      untrackOk = (await runGit(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...HIVE_TRANSIENT_GIT_PATHS], root, COMMIT_WATCHDOG_MS)).ok;
     }
-    if (!this.untrackedCodexHomes) {
-      this.untrackedCodexHomes = true;
-      if (!hadAgents) return;
-      const tracked = await runGit(['ls-files', '--', 'agents/*/.codex'], root, COMMIT_WATCHDOG_MS);
-      if (tracked.ok && tracked.out.trim()) {
-        await runGit(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', 'agents/*/.codex'], root, COMMIT_WATCHDOG_MS);
-        console.warn('[hive] untracked previously-committed Codex homes from the hive repo');
-      }
-    }
+    const ok = gc.ok && tracked.ok && untrackOk;
+    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'async', ok, gcAuto: gc.ok, untrackOk,
+      untracked, tmpRemoved: cleanup.removed, tmpBytes: cleanup.bytes, tmpFailed: cleanup.failed });
+    if (!ok) throw new Error('hive repository maintenance failed');
+    this.repoPrepared = true;
   }
 
   /** Commit all hive changes. No-op if there is nothing staged. t-731 S0: every call that reaches git is timed and logged as
@@ -4840,8 +4819,10 @@ export class HiveManager {
     let attempts = 0;
     let result: 'committed' | 'nothing' | 'gave-up' = 'gave-up';
     try {
-      this.untrackCostLedger(root);
-      this.untrackCodexHomes(root);
+      // Startup maintenance needs the index too. Clear only a provably stale
+      // lock first; a fresh one makes preparation fail closed for this request.
+      this.clearStaleLock(root);
+      if (!this.prepareRepoSync(root)) return;
       for (let attempt = 0; attempt < 5; attempt++) {
         attempts = attempt + 1;
         this.clearStaleLock(root);

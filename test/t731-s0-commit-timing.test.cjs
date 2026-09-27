@@ -156,7 +156,7 @@ function propNothingBranch(M) {
 function propExceptionIntact(M) {
   const { mgr, root } = makeHive(M);
   mgr.writeTasks([card('t-1')]);
-  mgr.untrackCostLedger = () => { throw new Error('t731-boom'); }; // inside commit()'s try, before any git call
+  mgr.prepareRepoSync = () => { throw new Error('t731-boom'); }; // inside commit()'s try, before any git call
   assert.throws(() => mgr.commit('hive: boom'), /t731-boom/, 'an exception from inside the try must leave commit() intact, not be swallowed');
   const e = commitEvents(root).filter((x) => x.msg === 'hive: boom').pop();
   assert.ok(e, 'and the call is still timed (the log runs in a finally)');

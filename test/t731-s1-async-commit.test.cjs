@@ -78,6 +78,7 @@ test('t-731 S1: in async mode commit() returns before git has run, flushCommits(
 async function lockOutcome(opts, seconds) {
   const h = await settledAsyncHive(opts);
   const lock = ageLock(h.root, seconds);
+  fs.appendFileSync(path.join(h.root, 'board.md'), '\nlock probe\n');
   h.mgr.commit('hive: lock probe');
   await h.mgr.flushCommits(60_000);
   const e = events(h.root).filter((x) => x.msg === 'hive: lock probe').pop();
@@ -108,6 +109,7 @@ test('t-731 S1: SYNC mode keeps its 10 s rule (it kills git at 8 s, so a 60 s lo
   const h = makeHive(undefined);
   h.mgr.writeTasks([card('t-1')]);
   const lock = ageLock(h.root, 60);
+  fs.appendFileSync(path.join(h.root, 'board.md'), '\nsync lock probe\n');
   h.mgr.commit('hive: sync lock');
   assert.equal(fs.existsSync(lock), false, 'removed, as before');
   const e = events(h.root).filter((x) => x.msg === 'hive: sync lock').pop();
@@ -305,6 +307,7 @@ test('t-731 S1: an orphaned git from a PREVIOUS process keeps its 7-minute-old l
   await new Promise((r) => setTimeout(r, 300));
   HIVE.writeGitTrace(h.root, orphan.pid, 'add'); // what the previous process left behind
   const lock = ageLock(h.root, 7 * 60);
+  fs.appendFileSync(path.join(h.root, 'board.md'), '\norphan lock probe\n');
   h.mgr.commit('hive: while the orphan lives');
   await h.mgr.flushCommits(60_000);
   let e = events(h.root).filter((x) => x.msg === 'hive: while the orphan lives').pop();

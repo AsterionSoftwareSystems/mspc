@@ -10,7 +10,7 @@
  *   (d) A rename that fails (on Windows, a reader holding the file) is logged
  *       once per failure streak, written straight to log.jsonl so nothing calls
  *       back into the rotation.
- *   (a) log.jsonl.* stays out of the hive git (log.jsonl itself stays tracked).
+ *   (a) log.jsonl and log.jsonl.* stay out of the hive git.
  */
 
 const test = require('node:test');
@@ -123,9 +123,9 @@ test('a rename that fails is logged once per failure streak, and every append st
   assert.equal(warnings().length, 2, 'a new failure streak after a working rotation is reported again');
 });
 
-test('log.jsonl archives stay out of the hive git, next to the cost ledger archives', () => {
+test('log.jsonl and its archives stay out of the hive git, next to the cost ledger archives', () => {
   assert.match(SRC, /const want = \[[^\]]*'cost-ledger\.jsonl\.\*'[^\]]*'log\.jsonl\.\*'/);
-  assert.doesNotMatch(SRC, /const want = \[[^\]]*'log\.jsonl'[,\]]/, 'log.jsonl itself stays tracked');
+  assert.match(SRC, /const want = \[[^\]]*'log\.jsonl'[^\]]*'log\.jsonl\.\*'/, 'the live log and its rotations are ignored');
 });
 
 // ── t-530e (Stanley's review of 3cda89c, god 4b1685) ─────────────────────────
