@@ -1,5 +1,6 @@
-; t-915 (A of t-914) — the Windows Defender Firewall rule for LAN Teams, added at install time the
-; way LocalSend does it: inbound UDP (discovery announces) and TCP (the pairing gateway) on 53318,
+; t-915 (A of t-914) — the Windows Defender Firewall rule for LAN Teams, added at install time
+; (our own addition: per Ryan's t-917 research LocalSend's installer adds NO firewall rule):
+; inbound UDP (discovery announces) and TCP (the pairing gateway) on 53318,
 ; Private + Domain profiles only, scoped to the installed exe. electron-builder includes this file
 ; through `nsis.include` in electron-builder.yml; the portable target never runs it.
 ;
@@ -11,7 +12,9 @@
 ; netsh needs administrator rights. A per-machine install is elevated and adds the rule here; a
 ; per-user install ("only for me") is not, netsh exits non-zero, and the install goes on — the app
 ; checks the rule every time Teams starts on Windows and offers ONE elevated repair with an
-; explanation (src/main/teamlink/firewall.ts). Nothing here may fail the install.
+; explanation (src/main/teamlink/firewall.ts). Nothing here may fail the install. Unmeasured, for
+; Windows QA: a per-user UNinstall is not elevated either, so it may not remove a rule that the
+; app's elevated repair created (Ryan, t-915).
 ;
 ; Delete before add: an upgrade runs the old uninstaller first, but a reinstall over a copy whose
 ; uninstaller never ran must not stack a second pair of rules.

@@ -1,21 +1,23 @@
 /**
- * t-915 (A of t-914) — the Windows Defender Firewall rule Teams needs, the way LocalSend does it:
- * the NSIS installer adds it (build/installer.nsh), and every Teams start on Windows checks that it
- * is still there — which is also the ONLY path for the portable build and for a per-user install,
- * because neither ever ran anything elevated.
+ * t-915 (A of t-914) — the Windows Defender Firewall rule Teams needs: the NSIS installer adds it
+ * (build/installer.nsh), and every Teams start on Windows checks that it is still there — which is
+ * also the ONLY path for the portable build and for a per-user install, because neither ever ran
+ * anything elevated. (LocalSend was the comparison the human made; per Ryan's t-917 research its
+ * installer does NOT add a firewall rule — this is our own addition, not a copy of theirs.)
  *
  * Why this exists: a fresh Windows puts a new LAN on the Public profile or prompts once per exe; a
  * dismissed prompt leaves the app deaf to UDP announces and to the TCP pairing server, and nothing
- * in the app could tell. Two Windows machines then never see each other while each still sees a
- * Linux peer (Linux does the talking), which is exactly what the human reported.
+ * in the app could tell.
  *
- * Every DECISION here is a pure, exported function; the two effectful entry points take their
- * process runner as an argument, so the tests drive them with canned netsh output.
+ * Every DECISION here is a pure, exported function; the effectful entry points take their process
+ * runner as an argument, so the tests drive them with canned probe output.
  *
- * Detection reads netsh's EXIT CODE plus the rule's protocol and port VALUES. It never reads a
- * label: on a Spanish Windows `Protocol:` is `Protocolo:` and `Yes` is `Sí`, but `UDP`, `TCP` and
- * `53318` are the same in every locale. The cost of that choice: a rule someone DISABLED by hand
- * still reads as present (`Enabled:` is the one field whose value is localized).
+ * Detection is ONE read-only PowerShell probe whose every field is a CIM enum NAME or a raw value
+ * (`Inbound`, `True`, `Allow`, `Domain, Private`, `UDP`, `53318`, a path) — never localized text.
+ * Each part reports whether it could be read at all, and a part that could not be read is
+ * `unknown`, never "absent" (Ryan, t-915 H2/M3: netsh's labels are localized, so parsing its
+ * values without them could not tell inbound from outbound, local from remote port, enabled from
+ * disabled, or this exe from another — and a killed query read as "no rule").
  */
 
 /** Must equal the name build/installer.nsh adds and deletes — pinned by test/t915-firewall-rule.test.cjs,
@@ -29,33 +31,14 @@ export type FirewallStatus = 'ok' | 'partial' | 'missing' | 'blocked' | 'unknown
 
 export interface RuleCoverage { udp: boolean; tcp: boolean }
 
-/** A netsh port value covers `port`: `53318`, `53318,53319`, `53300-53400`. `Any` (any language) does
- *  NOT count — our own rule always names its port, and a blanket rule is not ours to vouch for. */
+/** A port-filter value covers `port`: `53318`, `53318,53319`, `53300-53400`. `Any` is handled by the
+ *  caller; keywords (`RPC`, `PlayToDiscovery`, …) never cover Teams' port. */
 function portListCovers(value: string, port: number): boolean {
   if (!/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(value)) return false;
   return value.split(',').some((part) => {
     const [lo, hi = lo] = part.split('-').map(Number);
     return port >= lo && port <= hi;
   });
-}
-
-/**
- * `netsh advfirewall firewall show rule name="<FIREWALL_RULE_NAME>"` → which protocols the named
- * rules cover on `port`. netsh exits 1 with a (localized) "No rules match" when there is none, so a
- * non-zero exit is "nothing", whatever the text says. Rules are separated by blank lines; within a
- * rule, a line's VALUE is what follows the first colon.
- */
-export function parseNetshShowRule(exitCode: number | null, stdout: string, port: number): RuleCoverage {
-  const coverage: RuleCoverage = { udp: false, tcp: false };
-  if (exitCode !== 0) return coverage;
-  for (const block of stdout.split(/\r?\n[ \t]*\r?\n/)) {
-    const values = block.split(/\r?\n/)
-      .map((line) => { const i = line.indexOf(':'); return i < 0 ? '' : line.slice(i + 1).trim(); })
-      .filter(Boolean);
-    const proto = values.find((v) => v === 'UDP' || v === 'TCP');
-    if (proto && values.some((v) => portListCovers(v, port))) coverage[proto === 'UDP' ? 'udp' : 'tcp'] = true;
-  }
-  return coverage;
 }
 
 export function firewallStatusFrom(coverage: RuleCoverage): FirewallStatus {
@@ -124,94 +107,128 @@ export function encodePowerShell(script: string): string {
 function psQuote(value: string): string { return `'${value.replace(/'/g, "''")}'`; }
 
 /**
- * The second probe, which netsh cannot answer without reading localized labels. PowerShell's CIM
- * enums print their English NAMES in every locale, so this reads
- *   - every connection profile (interface alias + Public/Private/DomainAuthenticated): a
- *     Private+Domain rule does not apply on a network Windows calls Public, which is the default
- *     for any network it has not been told about;
- *   - every enabled INBOUND rule whose application filter is this exe, with its action, profiles,
- *     protocol and local ports: Windows' own first-listen prompt creates such rules (Allow when
- *     accepted — as good as ours, per protocol — Block when dismissed, which beats ours).
+ * The probe. Three sections, each inside its own try/catch with ErrorAction Stop, each reporting
+ * whether it was READ (`*Ok`) separately from what it found — so "the query failed" can never be
+ * mistaken for "there is nothing":
+ *   - `ours`: every rule whose DisplayName is FIREWALL_RULE_NAME (netsh's `name=` is DisplayName);
+ *   - `app`: every rule whose application filter is this exe (the Windows prompt's Allow/Block);
+ *   - `profiles`: every connection profile (alias + Public/Private/DomainAuthenticated).
+ * Rules are described in full — direction, enabled, action, profiles, protocol, LOCAL port,
+ * program — and judged in TypeScript (evaluateFirewall), where the tests can reach the judgement.
  * Read-only, runs unelevated.
  */
-export function probeScript(program: string | null): string {
+export function probeScript(exe: string): string {
+  const describe = [
+    'function Describe($r) {',
+    '  $pf = $r | Get-NetFirewallPortFilter; $af = $r | Get-NetFirewallApplicationFilter',
+    '  @{ direction = [string]$r.Direction; enabled = [string]$r.Enabled; action = [string]$r.Action; profile = [string]$r.Profile;',
+    "     protocol = [string]$pf.Protocol; localPort = (@($pf.LocalPort) -join ','); program = [string]$af.Program }",
+    '}'
+  ];
   return [
-    "$ErrorActionPreference = 'SilentlyContinue'",
-    "$profiles = @(Get-NetConnectionProfile | ForEach-Object { @{ alias = [string]$_.InterfaceAlias; category = [string]$_.NetworkCategory } })",
-    '$rules = @()',
-    ...(program ? [`$rules = @(Get-NetFirewallApplicationFilter -Program ${psQuote(program)} | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and [string]$_.Enabled -eq 'True' } | ForEach-Object { $pf = $_ | Get-NetFirewallPortFilter; @{ action = [string]$_.Action; profile = [string]$_.Profile; protocol = [string]$pf.Protocol; localPort = (@($pf.LocalPort) -join ',') } })`] : []),
-    '@{ profiles = $profiles; rules = $rules } | ConvertTo-Json -Compress -Depth 4'
+    ...describe,
+    '$out = @{ oursOk = $false; appOk = $false; profilesOk = $false; ours = @(); app = @(); profiles = @() }',
+    `try { $out.ours = @(Get-NetFirewallRule -ErrorAction Stop | Where-Object { $_.DisplayName -eq ${psQuote(FIREWALL_RULE_NAME)} } | ForEach-Object { Describe $_ }); $out.oursOk = $true } catch {}`,
+    `try { $out.app = @(Get-NetFirewallApplicationFilter -ErrorAction Stop | Where-Object { $_.Program -eq ${psQuote(exe)} } | Get-NetFirewallRule -ErrorAction Stop | ForEach-Object { Describe $_ }); $out.appOk = $true } catch {}`,
+    "try { $out.profiles = @(Get-NetConnectionProfile -ErrorAction Stop | ForEach-Object { @{ alias = [string]$_.InterfaceAlias; category = [string]$_.NetworkCategory } }); $out.profilesOk = $true } catch {}",
+    '$out | ConvertTo-Json -Compress -Depth 4'
   ].join('\n');
 }
 
-export interface ProbeResult {
-  profiles: Array<{ alias: string; category: string }>;
-  rules: Array<{ action: string; profile: string; protocol: string; localPort: string }>;
+export interface ProbedRule {
+  direction: string; enabled: string; action: string; profile: string; protocol: string; localPort: string; program: string;
 }
 
-/** ConvertTo-Json output → ProbeResult, or null for anything that is not exactly that shape. A
- *  one-element array may arrive unwrapped (PowerShell 5.1), so both forms are accepted. */
+export interface ProbeResult {
+  oursOk: boolean; appOk: boolean; profilesOk: boolean;
+  ours: ProbedRule[]; app: ProbedRule[];
+  profiles: Array<{ alias: string; category: string }>;
+}
+
+const RULE_FIELDS = ['direction', 'enabled', 'action', 'profile', 'protocol', 'localPort', 'program'] as const;
+
+/** ConvertTo-Json output → ProbeResult, or null for anything that is not exactly that shape: every
+ *  flag present and boolean, every record carrying every field as a string. A missing list is NOT
+ *  read as empty (Ryan H4: `{}` used to parse as "no networks, no rules"). A one-element array may
+ *  arrive unwrapped (PowerShell 5.1), so a lone object is accepted as a list of one. */
 export function parseProbe(stdout: string): ProbeResult | null {
   let raw: unknown;
   try { raw = JSON.parse(stdout.trim()); } catch { return null; }
-  if (!raw || typeof raw !== 'object') return null;
-  const list = (v: unknown): Record<string, unknown>[] | null =>
-    v == null ? [] : Array.isArray(v) ? (v.every((x) => x && typeof x === 'object') ? v : null) : typeof v === 'object' ? [v as Record<string, unknown>] : null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
-  const profiles = list(o.profiles), rules = list(o.rules);
-  if (!profiles || !rules) return null;
+  if (!['oursOk', 'appOk', 'profilesOk'].every((k) => typeof o[k] === 'boolean')) return null;
+  const list = (v: unknown): Record<string, unknown>[] | null =>
+    Array.isArray(v) ? (v.every((x) => x && typeof x === 'object' && !Array.isArray(x)) ? v : null)
+      : v && typeof v === 'object' ? [v as Record<string, unknown>] : null;
+  const ours = list(o.ours), app = list(o.app), profiles = list(o.profiles);
+  if (!ours || !app || !profiles) return null;
+  if (![...ours, ...app].every((r) => RULE_FIELDS.every((k) => typeof r[k] === 'string'))) return null;
   if (!profiles.every((p) => typeof p.alias === 'string' && typeof p.category === 'string')) return null;
-  if (!rules.every((r) => ['action', 'profile', 'protocol', 'localPort'].every((k) => typeof r[k] === 'string'))) return null;
-  return { profiles: profiles as ProbeResult['profiles'], rules: rules as ProbeResult['rules'] };
+  return { oursOk: o.oursOk as boolean, appOk: o.appOk as boolean, profilesOk: o.profilesOk as boolean,
+    ours: ours as unknown as ProbedRule[], app: app as unknown as ProbedRule[], profiles: profiles as ProbeResult['profiles'] };
 }
 
 /** `Any`, or a flags list (`Domain, Private`) naming one of `wanted`. */
 const profileIncludes = (profile: string, wanted: string[]): boolean =>
   profile === 'Any' || profile.split(/,\s*/).some((p) => wanted.includes(p));
 
-/** Does this rule's port filter match `proto` on `port`? PowerShell prints the protocol by name
- *  (`TCP`/`UDP`/`Any`), or by number for one it has no name for (6/17). `Any` port is a match
- *  here — unlike netsh's parser above, this is a rule on THIS exe, which is exactly what the
- *  Windows prompt creates. */
-function ruleHits(rule: ProbeResult['rules'][number], proto: 'UDP' | 'TCP', port: number): boolean {
+/** Does this rule's port filter match `proto` on LOCAL `port`? PowerShell prints the protocol by
+ *  name (`TCP`/`UDP`/`Any`), or by number for one it has no name for (6/17). */
+function ruleHits(rule: ProbedRule, proto: 'UDP' | 'TCP', port: number): boolean {
   const number = proto === 'UDP' ? '17' : '6';
   const protoOk = rule.protocol === 'Any' || rule.protocol === proto || rule.protocol === number;
   return protoOk && (rule.localPort === 'Any' || portListCovers(rule.localPort, port));
 }
 
+/** A rule that could meet Teams' inbound traffic at all: inbound, enabled, on a non-Public-only
+ *  profile. (Public is reported on its own; a Private+Domain allow is what we create.) */
+const live = (r: ProbedRule, profiles: string[]): boolean =>
+  r.direction === 'Inbound' && r.enabled === 'True' && profileIncludes(r.profile, profiles);
+
+/** Windows paths compare case-insensitively. `Any` = a rule scoped to no program (our port-only
+ *  portable rule), which lets this exe in as well. */
+const programCovers = (program: string, exe: string): boolean =>
+  program === 'Any' || program.toLowerCase() === exe.toLowerCase();
+
 export interface FirewallEvaluation {
   status: FirewallStatus;
   publicNetworks: string[];
-  /** Whether the PowerShell probe answered. Without it `publicNetworks` is empty for lack of an
-   *  answer, not because no network is Public — so nothing may be concluded from it. */
+  /** Whether the connection profiles were READ. Without that `publicNetworks` is empty for lack of
+   *  an answer, not because no network is Public — so nothing may be concluded from it. */
   probed: boolean;
+  /** The category of every profile that was read, by alias — what "mark private" checks itself
+   *  against: success means SEEING the network as Private, not failing to see it as Public. */
+  categories: Record<string, string>;
 }
 
 /**
- * ONE decision over both probes, per protocol, because that is how Windows matches a packet:
- *   - a Block on this exe wins — but only one that could meet Teams' traffic: a profile other than
- *     Public-only (Public is reported on its own below, and a Public block is what dismissing the
- *     prompt on a Public network leaves) and a protocol/port that is Teams' own;
- *   - otherwise UDP and TCP must each be let in on Private (inbound: the probe reads only inbound
- *     rules, our rule is dir=in), by our named rule OR by an Allow the Windows prompt created for
- *     this exe, on Teams' port. One of the two is `partial` — the repair completes it.
+ * ONE decision, per protocol, because that is how Windows matches a packet:
+ *   - a live Block on this exe (inbound, enabled, off Public-only, on Teams' protocol/port) wins;
+ *   - otherwise UDP and TCP must each be let in on Private by a live Allow on Teams' LOCAL port that
+ *     covers this exe: our named rule, or one the Windows prompt created. One of the two is
+ *     `partial` — the repair completes it.
+ * Any section that could not be READ makes the rule verdict `unknown` rather than inferring from
+ * the part that was: a missing answer is not an empty one (Ryan M3).
  * `publicNetworks` is separate on purpose: it is true whatever the rules say, and it is only the
  * networks Teams actually announces on (`lanAliases`) — a Public VPN adapter nobody uses is not the
- * user's problem. With no probe (PowerShell unavailable) the netsh answer stands alone.
+ * user's problem.
  */
-export function evaluateFirewall(ours: RuleCoverage | null, probe: ProbeResult | null, lanAliases: string[], port: number): FirewallEvaluation {
-  const probed = probe !== null;
-  const publicNetworks = (probe?.profiles ?? [])
+export function evaluateFirewall(probe: ProbeResult | null, exe: string, lanAliases: string[], port: number): FirewallEvaluation {
+  const profilesRead = probe !== null && probe.profilesOk;
+  const profiles = profilesRead ? probe.profiles : [];
+  const categories = Object.fromEntries(profiles.map((p) => [p.alias, p.category]));
+  const publicNetworks = profiles
     .filter((p) => p.category === 'Public' && (lanAliases.length === 0 || lanAliases.includes(p.alias)))
     .map((p) => p.alias);
-  const rules = probe?.rules ?? [];
-  const blocks = rules.some((r) => r.action === 'Block' && profileIncludes(r.profile, ['Private', 'Domain'])
-    && (ruleHits(r, 'UDP', port) || ruleHits(r, 'TCP', port)));
-  if (blocks) return { status: 'blocked', publicNetworks, probed };
-  if (ours === null && !probed) return { status: 'unknown', publicNetworks, probed };
-  const native = (proto: 'UDP' | 'TCP') => rules.some((r) => r.action === 'Allow' && profileIncludes(r.profile, ['Private']) && ruleHits(r, proto, port));
-  const coverage = { udp: (ours?.udp ?? false) || native('UDP'), tcp: (ours?.tcp ?? false) || native('TCP') };
-  return { status: firewallStatusFrom(coverage), publicNetworks, probed };
+  const base = { publicNetworks, probed: profilesRead, categories };
+  if (!probe || !probe.oursOk || !probe.appOk) return { status: 'unknown', ...base };
+  const app = probe.app.filter((r) => programCovers(r.program, exe));
+  if (app.some((r) => r.action === 'Block' && live(r, ['Private', 'Domain']) && (ruleHits(r, 'UDP', port) || ruleHits(r, 'TCP', port)))) {
+    return { status: 'blocked', ...base };
+  }
+  const allows = [...probe.ours, ...app].filter((r) => r.action === 'Allow' && live(r, ['Private']) && programCovers(r.program, exe));
+  const coverage = { udp: allows.some((r) => ruleHits(r, 'UDP', port)), tcp: allows.some((r) => ruleHits(r, 'TCP', port)) };
+  return { status: firewallStatusFrom(coverage), ...base };
 }
 
 /** The elevated half of "mark this network as private": one Set-NetConnectionProfile, run by an
@@ -234,20 +251,18 @@ export type RunProcess = (file: string, args: string[]) => Promise<{ code: numbe
 const powershell = (script: string): [string, string[]] =>
   ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePowerShell(script)]];
 
-/** Asks netsh for our rule and PowerShell for profiles + this exe's rules. Either may fail to run;
- *  with neither, the answer is `unknown`, which the UI treats as "say nothing". */
-export async function checkFirewall(run: RunProcess, port: number, program: string | null = null, lanAliases: string[] = []): Promise<FirewallEvaluation> {
-  let ours: RuleCoverage | null = null;
-  try {
-    const { code, stdout } = await run('netsh', ['advfirewall', 'firewall', 'show', 'rule', cmdArg(`name=${FIREWALL_RULE_NAME}`)]);
-    ours = parseNetshShowRule(code, stdout, port);
-  } catch { /* netsh unavailable: the probe may still answer */ }
+/** Where to look: `exe` is the running executable (process.execPath) — what a rule must cover to let
+ *  THIS process in — and `lanAliases` the interfaces Teams announces on. */
+export interface ProbeTarget { exe: string; lanAliases: string[] }
+
+/** Runs the probe. Not running, a non-zero exit, or anything off-shape is `null` → `unknown`. */
+export async function checkFirewall(run: RunProcess, port: number, target: ProbeTarget): Promise<FirewallEvaluation> {
   let probe: ProbeResult | null = null;
   try {
-    const { code, stdout } = await run(...powershell(probeScript(program)));
+    const { code, stdout } = await run(...powershell(probeScript(target.exe)));
     if (code === 0) probe = parseProbe(stdout);
-  } catch { /* PowerShell unavailable: netsh's answer stands alone */ }
-  return evaluateFirewall(ours, probe, lanAliases, port);
+  } catch { /* PowerShell unavailable: nothing was measured */ }
+  return evaluateFirewall(probe, target.exe, target.lanAliases, port);
 }
 
 /** `unverified`: Windows ran the action but neither probe could answer afterwards, so the app
@@ -256,25 +271,36 @@ export type RepairOutcome = 'ok' | 'declined' | 'failed' | 'unverified';
 
 /** Runs the one elevated repair, then re-measures: the exit code alone is not taken as proof. */
 export async function repairFirewall(run: RunProcess, program: string | null, port: number,
-  lanAliases: string[] = []): Promise<{ outcome: RepairOutcome; after: FirewallEvaluation | null }> {
+  target: ProbeTarget): Promise<{ outcome: RepairOutcome; after: FirewallEvaluation | null }> {
   let code: number | null;
   try { ({ code } = await run(...powershell(elevatedRepairScript(program, port)))); }
   catch { return { outcome: 'failed', after: null }; }
   if (code === 1223) return { outcome: 'declined', after: null };
-  const after = await checkFirewall(run, port, program, lanAliases);
+  const after = await checkFirewall(run, port, target);
   if (after.status === 'unknown') return { outcome: 'unverified', after };
   return { outcome: after.status === 'ok' ? 'ok' : 'failed', after };
 }
 
-/** "Mark this network as private", elevated once, then re-measured like the rule repair. */
-export async function setNetworkPrivate(run: RunProcess, alias: string, port: number, program: string | null,
-  lanAliases: string[]): Promise<{ outcome: RepairOutcome; after: FirewallEvaluation | null }> {
+/** "Mark this network as private", elevated once, then re-measured. `ok` ONLY when the re-measure
+ *  SEES `alias` as Private — whatever the elevation's exit code, which is superseded by nothing less
+ *  (Ryan H4). Seen and still Public (or anything else) is `failed`; not seen at all — probe failed,
+ *  or the network is gone — is `unverified`, because nothing was learned about it. */
+export async function setNetworkPrivate(run: RunProcess, alias: string, port: number,
+  target: ProbeTarget): Promise<{ outcome: RepairOutcome; after: FirewallEvaluation | null }> {
   let code: number | null;
   try { ({ code } = await run(...powershell(setPrivateScript(alias)))); }
   catch { return { outcome: 'failed', after: null }; }
   if (code === 1223) return { outcome: 'declined', after: null };
-  const after = await checkFirewall(run, port, program, lanAliases);
-  // Pam/god: an unanswered probe also yields an empty list — `ok` needs the probe to have SAID so.
-  if (!after.probed) return { outcome: 'unverified', after };
-  return { outcome: after.publicNetworks.includes(alias) ? 'failed' : 'ok', after };
+  const after = await checkFirewall(run, port, target);
+  const category = after.probed ? after.categories[alias] : undefined;
+  if (category === undefined) return { outcome: 'unverified', after };
+  return { outcome: category === 'Private' ? 'ok' : 'failed', after };
+}
+
+/** Ryan M5: an elevated action outlives the layer that started it (a Teams restart, a port change).
+ *  Its result may be published only onto the SAME layer, port and operation it measured; anything
+ *  else is stale and the current layer is re-measured instead. */
+export interface SettleStamp { generation: number; port: number; op: number }
+export function settlementIsCurrent(started: SettleStamp, now: SettleStamp): boolean {
+  return started.generation === now.generation && started.port === now.port && started.op === now.op;
 }

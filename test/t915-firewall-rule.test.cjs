@@ -80,57 +80,38 @@ test('the runtime repair creates the same rule the installer does (name, port, p
 const NSIS_CACHE = path.join(os.homedir(), '.cache', 'electron-builder', 'nsis-3.0.4.1');
 const makensisDir = (() => { try { return fs.readdirSync(NSIS_CACHE).map((d) => path.join(NSIS_CACHE, d)); } catch { return []; } })()
   .find((d) => fs.existsSync(path.join(d, 'linux', 'makensis')));
-test('installer.nsh compiles under electron-builder\'s makensis', { skip: !makensisDir || process.platform !== 'linux' }, () => {
+test('installer.nsh compiles under electron-builder\'s makensis', { skip: !makensisDir || process.platform !== 'linux' }, (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't915-nsis-'));
   try {
     fs.writeFileSync(path.join(tmp, 'stub.nsi'), [
       'Unicode true', '!define APP_EXECUTABLE_FILENAME "Michael Scott Paper Company.exe"', `!include "${NSH}"`,
       `OutFile "${path.join(tmp, 'out.exe')}"`, 'Section', '  !insertmacro customInstall', 'SectionEnd',
       'Section "Uninstall"', '  !insertmacro customUnInstall', 'SectionEnd', ''].join('\n'));
-    execFileSync(path.join(makensisDir, 'linux', 'makensis'), ['-V1', path.join(tmp, 'stub.nsi')],
-      { env: { ...process.env, NSISDIR: makensisDir }, stdio: 'pipe' });
+    try {
+      execFileSync(path.join(makensisDir, 'linux', 'makensis'), ['-V1', path.join(tmp, 'stub.nsi')],
+        { env: { ...process.env, NSISDIR: makensisDir }, stdio: 'pipe' });
+    } catch (e) {
+      // Ryan's review sandbox cannot EXECUTE the cached compiler (spawnSync EPERM). That is the
+      // environment refusing, not the script failing: say so as a skip, visibly. A compile ERROR
+      // (non-zero exit, with makensis' message) still fails.
+      if (e.code === 'EPERM' || e.code === 'EACCES') { t.skip(`makensis not executable here (${e.code})`); return; }
+      throw e;
+    }
     assert.ok(fs.statSync(path.join(tmp, 'out.exe')).size > 0);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 // ---- detection --------------------------------------------------------------------------------
+// One structured PowerShell probe (enum names and raw values, never localized text). Fixtures are
+// the JSON it prints. Ryan's t-915 findings are reproduced by name below.
 
-const block = (labels, proto, port) => [
-  `${labels.name}:                            ${fw.FIREWALL_RULE_NAME}`,
-  '----------------------------------------------------------------------',
-  `${labels.enabled}:                              ${labels.yes}`,
-  `${labels.profiles}:                             Domain,Private`,
-  `${labels.grouping}:`,
-  `${labels.protocol}:                             ${proto}`,
-  `${labels.localPort}:                            ${port}`,
-  `${labels.remotePort}:                           ${labels.any}`,
-  `${labels.action}:                               ${labels.allow}`
-].join('\r\n');
-const EN = { name: 'Rule Name', enabled: 'Enabled', yes: 'Yes', profiles: 'Profiles', grouping: 'Grouping', protocol: 'Protocol',
-  localPort: 'LocalPort', remotePort: 'RemotePort', any: 'Any', action: 'Action', allow: 'Allow' };
-const ES = { name: 'Nombre de regla', enabled: 'Habilitada', yes: 'Sí', profiles: 'Perfiles', grouping: 'Agrupación', protocol: 'Protocolo',
-  localPort: 'PuertoLocal', remotePort: 'PuertoRemoto', any: 'Cualquiera', action: 'Acción', allow: 'Permitir' };
-const show = (...blocks) => '\r\n' + blocks.join('\r\n\r\n') + '\r\nOk.\r\n\r\n';
-
-test('both rules present -> ok, in English AND on a Spanish Windows (labels are never read)', () => {
-  for (const L of [EN, ES]) {
-    assert.deepEqual(fw.parseNetshShowRule(0, show(block(L, 'UDP', 53318), block(L, 'TCP', 53318)), 53318), { udp: true, tcp: true });
-  }
-});
-
-test('non-zero exit (netsh: "No rules match", in any language) -> nothing, whatever stdout says', () => {
-  assert.deepEqual(fw.parseNetshShowRule(1, show(block(EN, 'UDP', 53318), block(EN, 'TCP', 53318)), 53318), { udp: false, tcp: false });
-  assert.deepEqual(fw.parseNetshShowRule(null, '', 53318), { udp: false, tcp: false });
-});
-
-test('half a rule, a stale port, or a blanket "Any" port is missing, not ok', () => {
-  assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', 53318)), 53318)), 'partial');
-  assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', 53318), block(EN, 'TCP', 53318)), 53400)), 'missing');
-  assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', 'Any'), block(EN, 'TCP', 'Any')), 53318)), 'missing');
-  assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', '53000-54000'), block(EN, 'TCP', '1,53318')), 53318)), 'ok');
-  // Only netsh's own port formats count: a value Number() would still coerce (hex, padded range) is not a port list.
-  assert.equal(fw.firewallStatusFrom(fw.parseNetshShowRule(0, show(block(EN, 'UDP', '0xCFE6'), block(EN, 'TCP', '53000 - 54000')), 53222)), 'missing');
-});
+const EXE = 'C:\\Users\\a b\\AppData\\Local\\Programs\\Michael Scott Paper Company\\Michael Scott Paper Company.exe';
+const R = (over = {}) => ({ direction: 'Inbound', enabled: 'True', action: 'Allow', profile: 'Domain, Private',
+  protocol: 'UDP', localPort: '53318', program: EXE, ...over });
+const OURS_BOTH = [R({ protocol: 'UDP' }), R({ protocol: 'TCP' })];
+const PRIVATE_LAN = [{ alias: 'Ethernet', category: 'Private' }];
+const probe = (over = {}) => ({ oursOk: true, appOk: true, profilesOk: true, ours: [], app: [], profiles: PRIVATE_LAN, ...over });
+const evalP = (over, port = 53318, lan = ['Ethernet']) => fw.evaluateFirewall(probe(over), EXE, lan, port);
 
 const fakeRun = (script) => {
   const calls = [];
@@ -138,117 +119,115 @@ const fakeRun = (script) => {
   return { run, calls };
 };
 const decode = (args) => Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
-const probeJson = (profiles, rules) => JSON.stringify({ profiles, rules });
-const PRIVATE_LAN = [{ alias: 'Ethernet', category: 'Private' }];
-const OURS = show(block(EN, 'UDP', 53318), block(EN, 'TCP', 53318));
-const NOTHING = '\r\nNo rules match the specified criteria.\r\n';
-/** netsh answers `netsh`; PowerShell answers the probe; `elevated` answers any elevated script. */
-const windows = ({ netsh = [1, NOTHING], probe = [0, probeJson(PRIVATE_LAN, [])], elevated = [0, ''] } = {}) =>
-  fakeRun((file, args) => {
-    if (file === 'netsh') return { code: netsh[0], stdout: netsh[1] };
-    const script = decode(args);
-    if (script.includes('-Verb RunAs')) return { code: elevated[0], stdout: elevated[1] };
-    return { code: probe[0], stdout: probe[1] };
+const isElevated = (args) => decode(args).includes('-Verb RunAs');
+/** PowerShell answers the probe with `probeOut` (a function of how many probes ran so far); `elevated`
+ *  answers any elevated script. */
+const windows = ({ probeOut = () => [0, JSON.stringify(probe())], elevated = [0, ''] } = {}) => {
+  let n = 0;
+  return fakeRun((file, args) => {
+    if (isElevated(args)) return { code: elevated[0], stdout: elevated[1] };
+    const [code, stdout] = probeOut(n++);
+    return { code, stdout };
   });
+};
+const TARGET = { exe: EXE, lanAliases: ['Ethernet'] };
 
-test('sin regla -> pide: nothing found, the sidebar shows the reason and the button', async () => {
-  const { run, calls } = windows();
-  const ev = await fw.checkFirewall(run, 53318, 'C:\\p\\app.exe', ['Ethernet']);
-  assert.deepEqual(ev, { status: 'missing', publicNetworks: [], probed: true });
-  assert.deepEqual(calls[0], ['netsh', ['advfirewall', 'firewall', 'show', 'rule', `name="${fw.FIREWALL_RULE_NAME}"`]],
-    'our rule is read with netsh, name quoted the way netsh documents it');
-  assert.ok(!decode(calls[1][1]).includes('RunAs'), 'the check never elevates');
-  assert.deepEqual(firewallNotice({ ...ev, port: 53318 }), { rule: 'missing', attempt: null, publicNetworks: [], port: 53318 });
-});
-
-test('rule present, or netsh AND PowerShell both unavailable, or not on Windows -> the sidebar says nothing', async () => {
-  const ok = windows({ netsh: [0, OURS] });
-  const ev = await fw.checkFirewall(ok.run, 53318, 'C:\\p\\app.exe', ['Ethernet']);
+test('both protocols let in by our rule -> ok; the sidebar says nothing', () => {
+  const ev = evalP({ ours: OURS_BOTH });
   assert.equal(ev.status, 'ok');
-  assert.equal(firewallNotice({ ...ev, port: 53318 }), null);
-  const broken = fakeRun(() => { throw new Error('spawn ENOENT'); });
-  const unknown = await fw.checkFirewall(broken.run, 53318, 'C:\\p\\app.exe', []);
-  assert.deepEqual(unknown, { status: 'unknown', publicNetworks: [], probed: false });
-  assert.equal(firewallNotice({ ...unknown, port: 53318 }), null);
-  // A PowerShell that RAN and failed (non-zero exit, e.g. a cmdlet missing on a trimmed Windows) is
-  // also no answer: reading it as "no profiles, no rules" would claim `missing` from nothing.
-  const psFailed = fakeRun((file) => { if (file === 'netsh') throw new Error('spawn ENOENT'); return { code: 1, stdout: '{"profiles":[],"rules":[]}' }; });
-  assert.equal((await fw.checkFirewall(psFailed.run, 53318, 'C:\\p\\app.exe', [])).status, 'unknown');
-  assert.equal(firewallNotice(undefined), null);
+  assert.equal(firewallNotice({ status: ev.status, publicNetworks: ev.publicNetworks, port: 53318 }), null);
 });
 
-test('an Allow rule Windows\' own prompt made for this exe (Private or Any) counts as ours; a Public-only one does not', () => {
-  const none = { udp: false, tcp: false };
-  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Private', protocol: 'Any', localPort: 'Any' }] }, [], 53318).status, 'ok');
-  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Domain, Private', protocol: 'Any', localPort: 'Any' }] }, [], 53318).status, 'ok');
-  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Any', protocol: 'Any', localPort: 'Any' }] }, [], 53318).status, 'ok');
-  assert.equal(fw.evaluateFirewall(none, { profiles: [], rules: [{ action: 'Allow', profile: 'Public', protocol: 'Any', localPort: 'Any' }] }, [], 53318).status, 'missing');
+test('sin regla -> pide: nothing found, the sidebar shows the reason and the button; the check never elevates', async () => {
+  const { run, calls } = windows();
+  const ev = await fw.checkFirewall(run, 53318, TARGET);
+  assert.equal(ev.status, 'missing');
+  assert.equal(calls.length, 1, 'one read-only probe');
+  assert.ok(!isElevated(calls[0][1]));
+  assert.deepEqual(firewallNotice({ status: ev.status, publicNetworks: ev.publicNetworks, port: 53318 }),
+    { rule: 'missing', attempt: null, publicNetworks: [], port: 53318 });
 });
 
-test('a Block rule on this exe wins over our rule, exactly as it does in Windows', () => {
-  const ev = fw.evaluateFirewall({ udp: true, tcp: true }, { profiles: [], rules: [{ action: 'Allow', profile: 'Any', protocol: 'Any', localPort: 'Any' }, { action: 'Block', profile: 'Private', protocol: 'Any', localPort: 'Any' }] }, [], 53318);
-  assert.equal(ev.status, 'blocked');
-  assert.equal(firewallNotice({ ...ev, port: 1 }).rule, 'blocked');
+test('Ryan H2: our named rule counts only when it is inbound, enabled, Allow, on Private, on the LOCAL port, for THIS exe', () => {
+  const both = (over) => [R({ protocol: 'UDP', ...over }), R({ protocol: 'TCP', ...over })];
+  assert.equal(evalP({ ours: both({ direction: 'Outbound' }) }).status, 'missing', 'outbound');
+  assert.equal(evalP({ ours: both({ program: 'C:\\OLD\\app.exe' }) }).status, 'missing', 'another (stale) exe');
+  assert.equal(evalP({ ours: both({ localPort: '80' }) }).status, 'missing', 'remote-port-only: local 80');
+  assert.equal(evalP({ ours: both({ enabled: 'False' }) }).status, 'missing', 'disabled');
+  assert.equal(evalP({ ours: both({ profile: 'Public' }) }).status, 'missing', 'Public-only while the LAN is Private');
+  assert.equal(evalP({ ours: both({ action: 'Block' }) }).status, 'missing', 'a Block under our name is not coverage');
+  // Positive controls: case-insensitive path, port-only rule (portable), protocol by number, range.
+  assert.equal(evalP({ ours: both({ program: EXE.toUpperCase() }) }).status, 'ok');
+  assert.equal(evalP({ ours: both({ program: 'Any' }) }).status, 'ok');
+  assert.equal(evalP({ ours: [R({ protocol: '17' }), R({ protocol: '6', localPort: '53000-54000' })] }).status, 'ok');
 });
 
-test('a Public network Teams announces on is reported even when the rule is fine; unrelated Public adapters are not', async () => {
-  const { run } = windows({ netsh: [0, OURS], probe: [0, probeJson(
-    [{ alias: 'Wi-Fi', category: 'Public' }, { alias: 'VPN', category: 'Public' }, { alias: 'Ethernet', category: 'DomainAuthenticated' }], [])] });
-  const ev = await fw.checkFirewall(run, 53318, 'C:\\p\\app.exe', ['Wi-Fi', 'Ethernet']);
-  assert.deepEqual(ev, { status: 'ok', publicNetworks: ['Wi-Fi'], probed: true });
-  assert.deepEqual(firewallNotice({ ...ev, port: 53318 }), { rule: null, attempt: null, publicNetworks: ['Wi-Fi'], port: 53318 });
+test('Ryan M3: a probe that did not run, failed, or could not read a section is unknown — never "missing"', async () => {
+  // Including a PowerShell that PRINTED a well-formed answer and then exited 1: the exit code says the
+  // run failed, so what it printed is not a measurement.
+  const printedThenFailed = () => [1, JSON.stringify(probe({ ours: OURS_BOTH }))];
+  for (const out of [() => { throw new Error('killed'); }, () => [null, ''], () => [1, ''], printedThenFailed, () => [0, 'not json'], () => [0, '{}']]) {
+    const { run } = fakeRun((file, args) => { const r = out(); return { code: r[0], stdout: r[1] }; });
+    const ev = await fw.checkFirewall(run, 53318, TARGET);
+    assert.equal(ev.status, 'unknown');
+    assert.equal(firewallNotice({ status: ev.status, publicNetworks: ev.publicNetworks, port: 53318 }), null, 'no diagnosis from no measurement');
+  }
+  assert.equal(evalP({ oursOk: false }).status, 'unknown', 'our rule could not be read');
+  assert.equal(evalP({ appOk: false, ours: OURS_BOTH }).status, 'unknown', 'the exe\'s rules (a possible Block) could not be read');
 });
 
-// ---- Pam's three (partial first pass, 21:11Z) --------------------------------------------------
-
-const rule = (action, profile, protocol, localPort) => ({ action, profile, protocol, localPort });
-
-test('Pam 1: a native Allow counts per protocol and port — UDP-only, or the wrong port, is not coverage', () => {
-  const none = { udp: false, tcp: false };
-  const ev = (rules) => fw.evaluateFirewall(none, { profiles: [], rules }, [], 53318).status;
-  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any')]), 'partial', 'UDP alone');
-  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any'), rule('Allow', 'Private', 'TCP', '80')]), 'partial', 'TCP on another port');
-  assert.equal(ev([rule('Allow', 'Private', 'TCP', '80')]), 'missing', 'nothing on Teams\' port');
-  assert.deepEqual(firewallNotice({ status: 'partial', publicNetworks: [], port: 53318 }).rule, 'partial', 'partial gets the repair button');
-  assert.equal(ev([rule('Allow', 'Private', 'UDP', 'Any'), rule('Allow', 'Private', 'TCP', 'Any')]), 'ok', 'what the Windows prompt creates');
-  assert.equal(ev([rule('Allow', 'Private', '17', '53318'), rule('Allow', 'Private', '6', '53000-54000')]), 'ok', 'protocols by number');
-  // Mixed: our rule has UDP only, the prompt's rule has TCP — together that IS coverage.
-  assert.equal(fw.evaluateFirewall({ udp: true, tcp: false }, { profiles: [], rules: [rule('Allow', 'Private', 'TCP', 'Any')] }, [], 53318).status, 'ok');
+test('probe JSON: every flag and field required; a missing list is not an empty one; PS 5.1 lone objects accepted', () => {
+  assert.equal(fw.parseProbe('{}'), null);
+  assert.equal(fw.parseProbe(JSON.stringify({ ...probe(), profiles: undefined })), null);
+  assert.equal(fw.parseProbe(JSON.stringify({ ...probe(), oursOk: 'true' })), null);
+  const { program, ...noProgram } = R();
+  assert.equal(fw.parseProbe(JSON.stringify(probe({ ours: [noProgram] }))), null);
+  assert.deepEqual(fw.parseProbe(JSON.stringify({ ...probe(), ours: R(), profiles: { alias: 'Wi-Fi', category: 'Public' } })).profiles,
+    [{ alias: 'Wi-Fi', category: 'Public' }]);
 });
 
-test('Pam 2: a Public-only Block does not block Teams on Private; an off-port Block is not Teams\' problem', () => {
-  const ev = (rules) => fw.evaluateFirewall({ udp: true, tcp: true }, { profiles: [], rules }, [], 53318).status;
-  assert.equal(ev([rule('Block', 'Public', 'Any', 'Any')]), 'ok');
-  assert.equal(ev([rule('Block', 'Domain, Private', 'UDP', 'Any')]), 'blocked');
-  assert.equal(ev([rule('Block', 'Any', 'TCP', '80')]), 'ok', 'a block on a port Teams does not use is not Teams\' problem');
-  assert.equal(ev([rule('Block', 'Any', 'TCP', '53318')]), 'blocked');
-});
-
-test('Pam 3 / god: "mark private" is `unverified`, not ok, when the re-measure could not see the networks at all', async () => {
-  const { run } = fakeRun((file, args) => {
-    if (file === 'netsh') throw new Error('spawn ENOENT');
-    if (decode(args).includes('-Verb RunAs')) return { code: 1, stdout: '' };
-    throw new Error('spawn ENOENT');
-  });
-  const res = await fw.setNetworkPrivate(run, 'Wi-Fi', 53318, null, ['Wi-Fi']);
-  assert.equal(res.outcome, 'unverified');
-  assert.equal(res.after.probed, false);
-});
-
-test('probe JSON: PowerShell 5.1 unwraps one-element arrays; anything off-shape is no probe at all', () => {
-  assert.deepEqual(fw.parseProbe('{"profiles":{"alias":"Wi-Fi","category":"Public"},"rules":null}'),
-    { profiles: [{ alias: 'Wi-Fi', category: 'Public' }], rules: [] });
-  assert.equal(fw.parseProbe(''), null);
-  assert.equal(fw.parseProbe('{"profiles":[{"alias":1,"category":"Public"}],"rules":[]}'), null);
-  assert.equal(fw.parseProbe('{"profiles":[],"rules":[{"action":"Block","profile":"Any","protocol":"UDP"}]}'), null);
-});
-
-test('the probe script names this exe once, quoted for PowerShell, and reads only enum NAMES', () => {
+test('the probe script reads each section with ErrorAction Stop, flags it separately, and names the exe and rule once, quoted', () => {
   const script = fw.probeScript("C:\\O'Brien\\app.exe");
-  assert.ok(script.includes("-Program 'C:\\O''Brien\\app.exe'"));
-  assert.ok(script.includes('[string]$_.NetworkCategory') && script.includes("[string]$_.Direction -eq 'Inbound'"));
-  assert.ok(script.includes('Get-NetFirewallPortFilter') && script.includes('protocol = [string]$pf.Protocol'), 'per-rule protocol and port are read');
-  assert.ok(!fw.probeScript(null).includes('Get-NetFirewallApplicationFilter'), 'no exe (portable) -> no per-exe rules');
+  assert.ok(script.includes("$_.Program -eq 'C:\\O''Brien\\app.exe'"));
+  assert.ok(script.includes(`$_.DisplayName -eq '${fw.FIREWALL_RULE_NAME.replace(/'/g, "''")}'`));
+  for (const flag of ['oursOk', 'appOk', 'profilesOk']) assert.ok(script.includes(`$out.${flag} = $true } catch {}`), flag);
+  assert.equal((script.match(/-ErrorAction Stop/g) || []).length, 4);
+  assert.ok(!/SilentlyContinue/.test(script), 'a swallowed cmdlet error must not look like an empty answer');
+  for (const field of ['direction', 'enabled', 'action', 'profile', 'protocol', 'localPort', 'program']) assert.ok(script.includes(`${field} = `), field);
+});
+
+test('an Allow the Windows prompt made for this exe counts per protocol and port, like ours', () => {
+  const app = (...rules) => evalP({ app: rules });
+  assert.equal(app(R({ protocol: 'UDP', localPort: 'Any', profile: 'Private' })).status, 'partial', 'UDP alone');
+  assert.equal(app(R({ protocol: 'UDP', localPort: 'Any' }), R({ protocol: 'TCP', localPort: '80' })).status, 'partial', 'TCP on another port');
+  assert.equal(app(R({ protocol: 'TCP', localPort: '80' })).status, 'missing');
+  assert.equal(app(R({ protocol: 'UDP', localPort: 'Any' }), R({ protocol: 'TCP', localPort: 'Any' })).status, 'ok', 'what the prompt creates');
+  assert.equal(app(R({ protocol: 'Any', localPort: 'Any', profile: 'Public' })).status, 'missing', 'Public-only allow');
+  // Mixed: our rule has UDP, the prompt's has TCP — together that IS coverage.
+  assert.equal(evalP({ ours: [R({ protocol: 'UDP' })], app: [R({ protocol: 'TCP', localPort: 'Any' })] }).status, 'ok');
+  assert.equal(firewallNotice({ status: 'partial', publicNetworks: [], port: 53318 }).rule, 'partial', 'partial gets the repair button');
+});
+
+test('a live Block on this exe wins over our rule; Public-only, disabled, outbound or off-port Blocks do not', () => {
+  const blockWith = (over) => evalP({ ours: OURS_BOTH, app: [R({ action: 'Block', protocol: 'Any', localPort: 'Any', ...over })] }).status;
+  assert.equal(blockWith({}), 'blocked');
+  assert.equal(blockWith({ profile: 'Domain' }), 'blocked');
+  assert.equal(blockWith({ profile: 'Public' }), 'ok');
+  assert.equal(blockWith({ enabled: 'False' }), 'ok');
+  assert.equal(blockWith({ direction: 'Outbound' }), 'ok');
+  assert.equal(blockWith({ protocol: 'TCP', localPort: '80' }), 'ok');
+  assert.equal(firewallNotice({ status: 'blocked', publicNetworks: [], port: 1 }).rule, 'blocked');
+});
+
+test('a Public network Teams announces on is reported even when the rule is fine; unrelated Public adapters are not; unread profiles say nothing', () => {
+  const ev = evalP({ ours: OURS_BOTH, profiles: [{ alias: 'Wi-Fi', category: 'Public' }, { alias: 'VPN', category: 'Public' },
+    { alias: 'Ethernet', category: 'DomainAuthenticated' }] }, 53318, ['Wi-Fi', 'Ethernet']);
+  assert.equal(ev.status, 'ok');
+  assert.deepEqual(ev.publicNetworks, ['Wi-Fi']);
+  assert.deepEqual(firewallNotice({ status: ev.status, publicNetworks: ev.publicNetworks, port: 53318 }),
+    { rule: null, attempt: null, publicNetworks: ['Wi-Fi'], port: 53318 });
+  const unread = evalP({ ours: OURS_BOTH, profilesOk: false, profiles: [{ alias: 'Wi-Fi', category: 'Public' }] }, 53318, ['Wi-Fi']);
+  assert.deepEqual([unread.publicNetworks, unread.probed], [[], false]);
 });
 
 test('after a declined or failed attempt the buttons stay on offer, with the reason; while running they are disabled', () => {
@@ -260,31 +239,23 @@ test('after a declined or failed attempt the buttons stay on offer, with the rea
 // ---- repair -----------------------------------------------------------------------------------
 
 test('repair is ONE elevation running delete + UDP + TCP, and success is re-measured, not assumed', async () => {
-  let repaired = false;
-  const { run, calls } = fakeRun((file, args) => {
-    if (file === 'netsh') return { code: repaired ? 0 : 1, stdout: repaired ? OURS : NOTHING };
-    if (decode(args).includes('-Verb RunAs')) { repaired = true; return { code: 0, stdout: '' }; }
-    return { code: 0, stdout: probeJson(PRIVATE_LAN, []) };
-  });
-  const program = 'C:\\Users\\a b\\AppData\\Local\\Programs\\Michael Scott Paper Company\\Michael Scott Paper Company.exe';
-  const res = await fw.repairFirewall(run, program, 53318, ['Ethernet']);
+  const { run, calls } = windows({ probeOut: () => [0, JSON.stringify(probe({ ours: OURS_BOTH }))] });
+  const res = await fw.repairFirewall(run, EXE, 53318, TARGET);
   assert.equal(res.outcome, 'ok');
-  assert.equal(res.after.status, 'ok');
-  const elevated = calls.filter(([f, a]) => f !== 'netsh' && decode(a).includes('-Verb RunAs'));
+  const elevated = calls.filter(([, a]) => isElevated(a));
   assert.equal(elevated.length, 1, 'a single UAC prompt');
   const script = decode(elevated[0][1]);
   assert.equal(script.match(/Start-Process/g).length, 1);
   assert.ok(script.includes('-Wait'));
   assert.ok(script.includes(`name="${fw.FIREWALL_RULE_NAME}"`));
-  assert.ok(script.includes(`program="${program}"`), 'a path with spaces reaches netsh quoted');
+  assert.ok(script.includes(`program="${EXE}"`), 'a path with spaces reaches netsh quoted');
   assert.match(script, /delete rule name="[^"]+" >nul 2>&1 & netsh [^&]*protocol=UDP[^&]* && netsh [^&]*protocol=TCP/);
   assert.ok(!script.includes('name=all'), 'only our own rule is ever deleted');
 });
 
-test('god: the app deletes ONLY its own rule, by name — never by exe, by port, or name=all, whatever the status', () => {
-  for (const program of ['C:\\p\\app.exe', null]) {
-    const cmds = fw.ruleCommands(program, 53318);
-    const deletes = cmds.filter((c) => c.includes('delete'));
+test('god: the app deletes ONLY its own rule, by name — never by exe, by port, or name=all', () => {
+  for (const program of [EXE, null]) {
+    const deletes = fw.ruleCommands(program, 53318).filter((c) => c.includes('delete'));
     assert.deepEqual(deletes, [['advfirewall', 'firewall', 'delete', 'rule', `name=${fw.FIREWALL_RULE_NAME}`]]);
     assert.ok(!fw.elevatedRepairScript(program, 53318).includes('name=all'));
   }
@@ -294,46 +265,60 @@ test('god: the app deletes ONLY its own rule, by name — never by exe, by port,
 });
 
 test('blocked -> reported with the way out, and no repair button (our allow under a block changes nothing)', () => {
-  assert.deepEqual(firewallNotice({ status: 'blocked', publicNetworks: [], port: 53318 }),
-    { rule: 'blocked', attempt: null, publicNetworks: [], port: 53318 });
   const tsx = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
   assert.ok(tsx.includes("(firewall.rule === 'missing' || firewall.rule === 'partial') && ("), 'the fix button renders for missing/partial only');
   assert.ok(tsx.includes("t('teams.firewall.blockedHowTo')"));
 });
 
-test('declined UAC -> declined with no re-measure; exit 0 but still not ok -> failed', async () => {
+test('declined UAC -> declined, no re-measure; ran but still not ok -> failed; ran and nothing measurable -> unverified', async () => {
   const declined = windows({ elevated: [1223, ''] });
-  const d = await fw.repairFirewall(declined.run, null, 53318);
-  assert.deepEqual(d, { outcome: 'declined', after: null });
+  assert.deepEqual(await fw.repairFirewall(declined.run, null, 53318, TARGET), { outcome: 'declined', after: null });
   assert.equal(declined.calls.length, 1);
-  const lied = windows({ elevated: [0, ''] });
-  assert.equal((await fw.repairFirewall(lied.run, null, 53318)).outcome, 'failed');
-  // god: exit 0 and then NOTHING could be measured -> `unverified`, never `ok`, never a guessed `failed`.
-  const blind = fakeRun((file, args) => {
-    if (file !== 'netsh' && decode(args).includes('-Verb RunAs')) return { code: 0, stdout: '' };
-    throw new Error('spawn ENOENT');
-  });
-  assert.equal((await fw.repairFirewall(blind.run, null, 53318)).outcome, 'unverified');
+  assert.equal((await fw.repairFirewall(windows().run, null, 53318, TARGET)).outcome, 'failed');
+  const blind = windows({ probeOut: () => [1, ''] });
+  assert.equal((await fw.repairFirewall(blind.run, null, 53318, TARGET)).outcome, 'unverified');
   assert.equal(firewallNotice({ status: 'unknown', publicNetworks: [], port: 1, repair: 'unverified' }).attempt, 'unverified',
     'the honest answer stays on screen even though the status is unknown');
 });
 
-test('mark private: one elevation, alias quoted inside the nested encoded script, success re-measured', async () => {
-  let privateNow = false;
-  const { run, calls } = fakeRun((file, args) => {
-    if (file === 'netsh') return { code: 0, stdout: OURS };
-    if (decode(args).includes('-Verb RunAs')) { privateNow = true; return { code: 0, stdout: '' }; }
-    return { code: 0, stdout: probeJson([{ alias: "Bob's Wi-Fi", category: privateNow ? 'Private' : 'Public' }], []) };
-  });
-  const res = await fw.setNetworkPrivate(run, "Bob's Wi-Fi", 53318, null, ["Bob's Wi-Fi"]);
-  assert.equal(res.outcome, 'ok');
-  assert.deepEqual(res.after.publicNetworks, []);
-  const outer = decode(calls[0][1]);
+test('Ryan H4: "mark private" is ok ONLY when the re-measure SEES the network as Private — whatever the exit code', async () => {
+  const seen = (category, alias = "Bob's Wi-Fi") => () => [0, JSON.stringify(probe({ profiles: [{ alias, category }] }))];
+  const mark = (probeOut, elevated = [0, '']) => fw.setNetworkPrivate(windows({ probeOut, elevated }).run, "Bob's Wi-Fi", 53318,
+    { exe: EXE, lanAliases: ["Bob's Wi-Fi"] });
+  assert.equal((await mark(seen('Private'))).outcome, 'ok');
+  assert.equal((await mark(seen('Private'), [1, ''])).outcome, 'ok', 'exit 1 superseded only by SEEING it Private');
+  assert.equal((await mark(seen('Public'))).outcome, 'failed');
+  assert.equal((await mark(seen('DomainAuthenticated'))).outcome, 'failed', 'seen, but not as Private: only Private is success');
+  assert.equal((await mark(seen('Private', 'Ethernet'), [1, ''])).outcome, 'unverified', 'another interface is no evidence');
+  assert.equal((await mark(() => [0, JSON.stringify(probe({ profiles: [] }))], [1, ''])).outcome, 'unverified', 'empty profile list');
+  assert.equal((await mark(() => [0, '{}'], [1, ''])).outcome, 'unverified', '{}');
+  assert.equal((await mark(() => [0, JSON.stringify(probe({ profilesOk: false }))])).outcome, 'unverified', 'profiles unread');
+  const { calls } = windows();
+  const w = windows({ probeOut: seen('Private') });
+  await fw.setNetworkPrivate(w.run, "Bob's Wi-Fi", 53318, { exe: EXE, lanAliases: [] });
+  const outer = decode(w.calls[0][1]);
   assert.equal(outer.match(/-Verb RunAs/g).length, 1);
   const inner = Buffer.from(outer.match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)[1], 'base64').toString('utf16le');
   assert.equal(inner, "Set-NetConnectionProfile -InterfaceAlias 'Bob''s Wi-Fi' -NetworkCategory Private");
-  const still = windows({ netsh: [0, OURS], probe: [0, probeJson([{ alias: 'Wi-Fi', category: 'Public' }], [])] });
-  assert.equal((await fw.setNetworkPrivate(still.run, 'Wi-Fi', 53318, null, ['Wi-Fi'])).outcome, 'failed');
+  assert.equal(calls.length, 0);
+});
+
+test('Ryan M5: a result is published only onto the layer, port and operation that started it', () => {
+  const at = { generation: 3, port: 53318, op: 7 };
+  assert.equal(fw.settlementIsCurrent(at, { ...at }), true);
+  assert.equal(fw.settlementIsCurrent(at, { ...at, port: 53400 }), false, 'port changed');
+  assert.equal(fw.settlementIsCurrent(at, { ...at, generation: 4 }), false, 'Teams restarted');
+  assert.equal(fw.settlementIsCurrent(at, { ...at, op: 8 }), false, 'another action since');
+  // Both IPC handlers go through the one guarded runner, and the elevation lock is not the per-layer view.
+  const src = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  const handler = (name) => src.slice(src.indexOf(`ipcMain.handle('${name}'`), src.indexOf('});', src.indexOf(`ipcMain.handle('${name}'`)));
+  for (const name of ['teams:fixFirewall', 'teams:setNetworkPrivate']) {
+    assert.ok(handler(name).includes('return runTeamFirewallAction('), `${name} settles through the guard`);
+    assert.ok(!handler(name).includes('settleTeamFirewall('), `${name} never settles directly`);
+  }
+  const runner = src.slice(src.indexOf('async function runTeamFirewallAction('), src.indexOf('} finally { teamFirewallElevating = false; }'));
+  assert.ok(runner.includes('if (teamFirewallSettlementIsCurrent(started, teamFirewallStamp())) settleTeamFirewall('));
+  assert.ok(runner.includes('if (teamFirewallElevating'), 'one elevation at a time, across restarts');
 });
 
 test('portable build and unquotable paths get a port-only rule instead of a program path that will not match', () => {
