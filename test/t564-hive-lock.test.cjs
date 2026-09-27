@@ -443,7 +443,11 @@ const APP = read('src/renderer/src/App.tsx');
 
 test('wiring: bootstrapHiveServices acquires the lock before ensureHive, and is idempotent once held', () => {
   assert.match(INDEX, /function bootstrapHiveServices\(\): HiveOpenGate \{/);
-  assert.match(INDEX, /if \(hive\.holdsLock\(\)\) return \{ ok: true \};/);
+  // t-562t: the early `if (hive.holdsLock()) return { ok: true };` is GONE on purpose — holding
+  // the lock no longer implies the services are up. The decision is bootstrapPlan's now.
+  assert.doesNotMatch(INDEX, /if \(hive\.holdsLock\(\)\) return \{ ok: true \};/);
+  assert.match(INDEX, /const plan = bootstrapPlan\(hive\.enabled\(\), hive\.holdsLock\(\), hiveServicesReady\);/);
+  assert.match(INDEX, /if \(plan === 'skip'\) return \{ ok: true \};/);
   assert.match(INDEX, /const gate = hive\.acquireLock\(\{/);
   assert.match(INDEX, /if \(!gate\.ok\) \{[\s\S]{0,120}return gate;/);
   const i = INDEX.indexOf('function bootstrapHiveServices');
@@ -453,7 +457,11 @@ test('wiring: bootstrapHiveServices acquires the lock before ensureHive, and is 
 test('wiring: hive:lockStatus IPC calls bootstrapHiveServices (not a passive cached read)', () => {
   // t-562m: through openHiveServices, which still calls bootstrapHiveServices every time.
   assert.match(INDEX, /ipcMain\.handle\('hive:lockStatus', \(\): HiveOpenGate => openHiveServices\(\)\);/);
-  assert.match(INDEX, /return openHiveGuarded\(bootstrapHiveServices, /);
+  // t-562t C4: this used to be /return openHiveGuarded\(bootstrapHiveServices, /, a PREFIX. It
+  // matched the old 3-arg call and it matches the new 2-arg one just as happily, so when the
+  // release argument was removed this line stayed green while no longer pinning anything about
+  // the call it names. A prefix pin survives the change it exists to catch. Pin the whole call.
+  assert.match(INDEX, /return openHiveGuarded\(bootstrapHiveServices, \(e\) => console\.error\('\[hive\] bootstrap failed:', e\)\);/);
 });
 
 // ── t-757: pin the release as a STATEMENT inside the body, not as text inside a character window ────────────────

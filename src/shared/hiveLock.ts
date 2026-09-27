@@ -25,5 +25,7 @@ export type HiveOpenGate =
   | { ok: true; reclaimed?: { reason: 'dead' | 'stale-heartbeat' | 'corrupt'; previousPid: number | null } }
   | { ok: false; reason: 'legacy-owner'; pid: number }
   | { ok: false; reason: 'mspc-owner'; info: HiveLockInfo }
-  // t-562m: bootstrapping the hive's services THREW (openHiveGuarded); the lock was released.
+  // t-562m: bootstrapping the hive's services THREW (openHiveGuarded). t-562t: the lock is KEPT —
+  // the services that already started are not lock-gated, so freeing it would admit a second
+  // instance beside them. The next attempt RESUMES the remaining steps under it.
   | { ok: false; reason: 'error'; message: string };
