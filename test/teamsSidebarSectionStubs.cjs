@@ -85,6 +85,27 @@ function sourcePathFor(spec) {
 }
 
 /**
+ * Load one specifier's REAL module, or throw the message the author needs.
+ *
+ * t-905: this used to be inline in the loop, which meant the actionable message — the only part that
+ * helps whoever broke something — had no test. Kelly's U5. It is a function now so a case can hand it
+ * a specifier that genuinely fails: any sibling `.tsx` component does, because load-ts.cjs transpiles
+ * as .ts and JSX dies with `Unexpected token '<'`. That is not a hypothetical failure invented for the
+ * test; it is the measured reason this table cannot be derived for CommandCenterPanel, where 26 of 42
+ * value imports are components.
+ */
+function loadRealModule(spec, rel = sourcePathFor(spec)) {
+  try {
+    return loadTs(rel);
+  } catch (err) {
+    throw new Error(
+      `t-900: TeamsSidebarSection imports '${spec}' and it does not load for real (${rel}): `
+      + `${err && err.message}. Pass an override for '${spec}' — do not hand-write the whole table.`
+    );
+  }
+}
+
+/**
  * The stub table, derived. `overrides` win over anything derived here, and an override for a
  * specifier the component does NOT import is reported rather than ignored: a stale override is a
  * harness describing a component that moved on.
@@ -101,14 +122,7 @@ function teamsSidebarSectionStubs(overrides = {}) {
     if (REAL_MODULES.has(spec)) continue;
     const rel = sourcePathFor(spec);
     if (rel === null) continue; // a bare node module the harness supplies itself
-    try {
-      table[spec] = loadTs(rel);
-    } catch (err) {
-      throw new Error(
-        `t-900: TeamsSidebarSection imports '${spec}' and it does not load for real (${rel}): `
-        + `${err && err.message}. Pass an override for '${spec}' — do not hand-write the whole table.`
-      );
-    }
+    table[spec] = loadRealModule(spec, rel);
   }
   const stale = Object.keys(overrides).filter((k) => !specs.includes(k));
   if (stale.length) {
@@ -120,4 +134,7 @@ function teamsSidebarSectionStubs(overrides = {}) {
   return table;
 }
 
-module.exports = { teamsSidebarSectionStubs, valueImportSpecifiers, COMPONENT_REL, REAL_MODULES };
+module.exports = {
+  teamsSidebarSectionStubs, valueImportSpecifiers, COMPONENT_REL, REAL_MODULES,
+  loadRealModule, sourcePathFor
+};
