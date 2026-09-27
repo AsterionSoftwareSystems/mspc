@@ -89,6 +89,44 @@ test('R9: and the guard is not a permanent lock — stop then start runs again',
   assert.equal(counts.cleared, 1, 'stopRouter must actually clear the interval it started');
 });
 
+test('R9: a DISABLED hive starts no router — the other half of the same guard line', (t) => {
+  // Added by t-879 because a mutant found the hole: the guard is
+  // `if (this.routerTimer || !this.enabled()) return;`, and the tests above only exercised the
+  // re-entry half. Dropping `|| !this.enabled()` — leaving `if (this.routerTimer) return;` —
+  // survived the whole file. Two conditions on one line, one of them untested, and the suite
+  // reported the line as covered. R10 already had its disabled-hive counterpart; R9 did not, and
+  // the asymmetry was invisible because both halves live in the same statement.
+  //
+  // What the missing half costs: a HiveManager with no home has no inboxes, no registry and no
+  // agent folders. A router ticking against that is not merely useless — `enabled()` is the check
+  // every path uses before touching HIVE_ROOT, so a timer that runs without it is the one caller
+  // that skipped the check, on a 1.5s loop.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't562t-r9-off-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hive = new HiveManager(() => null); // no home → enabled() is false
+  assert.equal(hive.enabled(), false, 'premise: this manager must be disabled, or the count below is 0 for the wrong reason');
+
+  const realSet = global.setInterval;
+  const realClear = global.clearInterval;
+  let created = 0;
+  // The handles are kept and cleared, exactly as floor() does. Without this the test HANGS the
+  // runner when it fails: the mutant that removes `!this.enabled()` makes startRouter create a real
+  // interval, and a live timer keeps node alive, so a red arrives as a stuck suite instead of a
+  // failure. (Found by running that mutant: the process had to be killed, exit 143.) A test whose
+  // failure mode is a hang teaches people to distrust the runner rather than read the red.
+  const handles = [];
+  global.setInterval = (...args) => { created++; void args; const h = realSet(() => {}, 1_000_000); handles.push(h); return h; };
+  t.after(() => {
+    for (const h of handles) realClear(h);
+    global.setInterval = realSet;
+  });
+
+  hive.startRouter();
+  assert.equal(created, 0,
+    'startRouter created an interval on a hive with no home. The `!this.enabled()` half of the '
+    + 'guard is gone, so a router is now ticking against a HIVE_ROOT that does not exist.');
+});
+
 test('R9: a resumed bootstrap calls startRouter again, and that still yields one router', (t) => {
   // The shape t-562t creates, end to end: the same instance re-running the step after a part-way
   // failure. Three attempts, one router.

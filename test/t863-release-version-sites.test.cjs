@@ -53,12 +53,19 @@ function gate(toolPath, cwd) {
 /** A throwaway tree carrying the REAL release files, so a mutation of one is a mutation of the thing
  *  that ships. (t636 (b) uses synthetic fixtures to test the tool; this uses the real files to test
  *  the tree. Both are needed — neither substitutes for the other.) */
-function realTreeCopy() {
+/** The files the copy must carry, DECLARED (t-879). It was an inline array, and what made it
+ *  correct was emergent: leave one out and the suite goes red — but by two DIFFERENT mechanisms,
+ *  neither written down. A set whose completeness nobody states is a set the next person adds to
+ *  without noticing that nothing checks the new member. `(b2)` below turns that into an assertion. */
+const TREE_FILES = ['package.json', 'RELEASE.md', 'docs/index.html', 'docs/llms.txt'];
+
+function realTreeCopy(omit = null) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't863-'));
   fs.mkdirSync(path.join(tmp, 'tools'));
   fs.mkdirSync(path.join(tmp, 'docs'), { recursive: true });
   fs.copyFileSync(TOOL, path.join(tmp, 'tools', 'check-release-links.cjs'));
-  for (const rel of ['package.json', 'RELEASE.md', 'docs/index.html', 'docs/llms.txt']) {
+  for (const rel of TREE_FILES) {
+    if (rel === omit) continue;
     fs.copyFileSync(path.join(ROOT, rel), path.join(tmp, rel));
   }
   return tmp;
@@ -84,15 +91,20 @@ test('(a) THE REAL TREE passes the release-links gate — the check CI runs, run
   assert.match(r.out, new RegExp(`consistent at v${VERSION.replace(/\./g, '\\.')}`), r.out);
 });
 
+/** Kelly's measurement, kept: each entry is a real site with the real string that carries the
+ *  version, so a site that STOPS carrying it fails here too, not only one that drifts. At module
+ *  scope so (b2) reads the same table (b) does — a second copy would let the two disagree about
+ *  which sites are covered, which is the failure this whole file is about. */
+const SITES = [
+  { rel: 'RELEASE.md', find: `MSPC-${VERSION}-`, repl: 'MSPC-0.0.0-', names: /RELEASE\.md/ },
+  { rel: 'docs/index.html', find: `var REL = '${VERSION}'`, repl: "var REL = '0.0.0'", names: /docs\/index\.html/ },
+  { rel: 'docs/llms.txt', find: `Current version: ${VERSION}`, repl: 'Current version: 0.0.0', names: /docs\/llms\.txt/ }
+];
+
 test('(b) CONTROL, per site: reverting the bump at each doc site makes the gate red and names it', () => {
   // Kelly's measurement, kept. Each entry is a real site with the real string that carries the
   // version, so this also fails if a site stops carrying it (the line moved) rather than only when
   // it drifts.
-  const SITES = [
-    { rel: 'RELEASE.md', find: `MSPC-${VERSION}-`, repl: 'MSPC-0.0.0-', names: /RELEASE\.md/ },
-    { rel: 'docs/index.html', find: `var REL = '${VERSION}'`, repl: "var REL = '0.0.0'", names: /docs\/index\.html/ },
-    { rel: 'docs/llms.txt', find: `Current version: ${VERSION}`, repl: 'Current version: 0.0.0', names: /docs\/llms\.txt/ }
-  ];
   for (const s of SITES) {
     const tmp = realTreeCopy();
     try {
@@ -103,6 +115,65 @@ test('(b) CONTROL, per site: reverting the bump at each doc site makes the gate 
       const r = gate(path.join(tmp, 'tools', 'check-release-links.cjs'), tmp);
       assert.equal(r.code, 1, `reverting ${s.rel} left the gate GREEN — it does not actually cover that site:\n${r.out}`);
       assert.match(r.out, s.names, `the gate went red for ${s.rel} but does not name it:\n${r.out}`);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test('(b2) MEASURED: which missing release files the gate reports, and which it skips in silence', () => {
+  // t-879, the hardening asked for after t-863 landed. (b) is only as good as the tree it copies,
+  // and what made that copy correct was EMERGENT — leave a file out and something goes red, but
+  // nobody had written down what or why. Measured here, per file, with nothing mutated:
+  //
+  //   package.json     MISSING -> rc 1, named. The gate cannot learn the expected version.
+  //   RELEASE.md       MISSING -> rc 1, named.
+  //   docs/index.html  MISSING -> rc 0, SILENT.
+  //   docs/llms.txt    MISSING -> rc 0, SILENT.
+  //
+  // THE ASYMMETRY IS THE POINT, and it is not obvious: the tool guards each doc with
+  // `if (fs.existsSync(...))`, so for those two a DELETED file and a correct one are the same
+  // answer. `check:links` therefore does not protect docs/index.html or docs/llms.txt from
+  // disappearing — only from drifting while present. The thing that covers their absence is this
+  // file's own copy-and-mutate control, which needs the file there to mutate it.
+  //
+  // So this is a pin on a shape, not a bug report. If someone makes the tool report a missing doc,
+  // that is an improvement and this test goes red naming the file whose answer changed — which is
+  // the only way a change of that kind gets noticed instead of quietly rewriting what (b) means.
+  const EXPECTED = {
+    'package.json': { code: 1, named: true },
+    'RELEASE.md': { code: 1, named: true },
+    'docs/index.html': { code: 0, named: false },
+    'docs/llms.txt': { code: 0, named: false }
+  };
+  assert.deepEqual(Object.keys(EXPECTED).sort(), [...TREE_FILES].sort(),
+    'TREE_FILES and this table disagree. A file added to the copy with no row here is a file whose '
+    + 'absence nothing has measured — add the row (by MEASURING it, not by guessing).');
+
+  // Premise: the complete tree is green, or every row below is red for the wrong reason.
+  {
+    const tmp = realTreeCopy();
+    try {
+      const r = gate(path.join(tmp, 'tools', 'check-release-links.cjs'), tmp);
+      assert.equal(r.code, 0, `the COMPLETE tree does not pass the gate, so nothing below measures an omission:\n${r.out}`);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+
+  for (const rel of TREE_FILES) {
+    const tmp = realTreeCopy(rel);
+    try {
+      assert.ok(!fs.existsSync(path.join(tmp, rel)), `${rel} was supposed to be omitted from this copy`);
+      const r = gate(path.join(tmp, 'tools', 'check-release-links.cjs'), tmp);
+      const exp = EXPECTED[rel];
+      assert.equal(r.code, exp.code,
+        `with ${rel} MISSING the gate exited ${r.code}, expected ${exp.code}. If it now reports a `
+        + `missing file that it used to skip, that is an improvement — record it here. If it now `
+        + `SKIPS one it used to report, a release file can vanish unnoticed:\n${r.out}`);
+      const mentions = new RegExp(rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(r.out);
+      assert.equal(mentions, exp.named,
+        `with ${rel} missing the gate ${mentions ? 'names' : 'does not name'} it, expected the `
+        + `opposite. A gate that goes red without naming the file it is red about sends the next `
+        + `person looking:\n${r.out}`);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
