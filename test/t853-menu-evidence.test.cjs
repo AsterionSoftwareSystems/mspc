@@ -120,3 +120,56 @@ test('t853 (e) BOTH writers log the evidence — the comparison between paths ne
   assert.match(watchdog, /verb: r\.boxVerb/,
     'the watchdog path must log t-851 verb as well; it is the same unattributable-refusal defect');
 });
+
+test('t853 (f) the evidence describes the refusal being REPORTED, not an earlier screen', async () => {
+  // What this pins: a refusal raised AFTER the text was typed (the second of three blocked exits)
+  // still carries evidence, and it is that screen's. Screen 1 allows, screen 2 refuses.
+  //
+  // What it does NOT pin, because the code makes it unreachable: stale evidence. The scan is stored
+  // only when a blocker FIRES, and every caller returns on the first refusal, so at most one
+  // refusal is seen per call and there is never an earlier scan to win. An earlier version of this
+  // comment claimed to pin exactly that, and the mutant settled it: keeping only the FIRST scan
+  // leaves the whole suite green, because a second write cannot happen. Kept as written rather
+  // than dressed up — a test whose comment claims more than it checks is how folklore starts.
+  const ALLOWED = 'Enter to confirm \u00b7 Esc to go back';
+  const REFUSING = 'Enter to choose a branch \u00b7 Esc to cancel';
+  const screens = [
+    ['? An old menu', '  a', ALLOWED, '', '\u276f ', '? for shortcuts'].join('\n'),
+    ['? Pick a branch', '  main', REFUSING].join('\n')
+  ];
+  let i = 0;
+  const r = await SV.typeAndSubmit({
+    write: () => ({ ok: true }),
+    sleep: async () => {},
+    screen: async () => screens[Math.min(i++, screens.length - 1)],
+    promptBlock: () => ''
+  }, 'hello');
+
+  assert.equal(r.outcome, 'blocked', 'screen 2 refuses, so this run must end blocked');
+  assert.equal(r.typed, true, 'the text went in before that menu appeared');
+  assert.match(String(r.menuFooter), /choose a branch/,
+    `the evidence must come from the screen that refused, got ${JSON.stringify(r.menuFooter)}`);
+  assert.doesNotMatch(String(r.menuFooter), /go back/,
+    "screen 1's footer must not appear here — not because a stale scan is possible (it is not), but "
+    + 'because this is what it would look like if the storing rule ever changed');
+  assert.equal(r.inputBoxAfter, false, 'and its verdict input, from that same screen');
+});
+
+test('t853 (g) the 12-line window is the whole reach of the reasoning, and is pinned', () => {
+  // slice(-12) is the entire basis of every verdict here and had no pin: a footer older than the
+  // window is invisible, which is DELIBERATE (an append-only tail keeps ancient footers forever)
+  // but silently load-bearing. Widening or narrowing it changes which refusals happen at all.
+  const footer = 'Enter to select · Esc to cancel';
+  const within = [...Array(10).fill('noise'), footer].join('\n');
+  assert.ok(SV.scanInteractiveMenu(within), 'a footer inside the window is seen');
+
+  const outside = [footer, ...Array(12).fill('noise')].join('\n');
+  assert.equal(SV.scanInteractiveMenu(outside), null,
+    'a footer pushed out of the last 12 lines is NOT seen — that is what keeps an old footer in a '
+    + 'long tail from blocking forever');
+
+  // The boundary itself, so a one-line change to the window is a red rather than a silent shift.
+  const edge = [footer, ...Array(11).fill('noise')].join('\n');
+  assert.ok(SV.scanInteractiveMenu(edge),
+    'with exactly 11 lines after it the footer is still the 12th-from-last and must still count');
+});

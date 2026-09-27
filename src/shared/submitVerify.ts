@@ -262,10 +262,16 @@ export async function typeAndSubmit(
   };
   // Is the screen a real input prompt? Asked before the text and before EVERY Enter.
   // A screen that cannot be read is not evidence of a dialog: the check fails open.
-  // t-853: the menu evidence for whatever refusal we are about to report, taken from the SAME text
-  // the blocker read rather than re-read afterwards — a second read of an append-only tail is a
-  // different screen, and evidence from a different screen is worse than none. Overwritten on each
-  // call because blockedBy runs before every Enter, so it always describes the reported refusal.
+  // t-853: the menu evidence for the refusal we are about to report, taken from the SAME text the
+  // blocker read rather than re-read afterwards — a second read of an append-only tail is a
+  // different screen, and evidence from a different screen is worse than none.
+  //
+  // It cannot go stale, and the reason is structural rather than careful: it is written ONLY when a
+  // blocker fires, and every caller returns immediately on the first refusal, so at most one
+  // refusal is ever observed per call. (Measured, because the first version of this comment said
+  // "overwritten on each call", which implied a second write that cannot happen: a mutant that
+  // keeps only the FIRST scan changes nothing and survives the whole suite. A guard for an
+  // unreachable case would have been dead code dressed as caution.)
   let menuScan: MenuScan | null = null;
   const blockedBy = async (): Promise<string | null> => {
     const list = io.blockers ?? SUBMIT_BLOCKERS;
