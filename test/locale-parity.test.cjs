@@ -435,8 +435,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // decided it. Nicolas ruled the engines stay selectable and the CHOICE gets told the truth, so
   // both god pickers now disclose instead of filtering. FOUR keys, not two, because 'unmeasured'
   // (codex: nobody has run it) is a different sentence from 'none' — collapsing them would state
-  // a measurement no one took. +6, summed onto whatever main carries; every provenance above
-  // kept intact.
+  // a measurement no one took. TWO of the six have no consumer yet: the Command Center notice is
+  // t-880, because it changes what the roster renders and other cards pin those renders. So the
+  // onboarding picker discloses TODAY and the Command Center's keys are staged — said precisely
+  // because an earlier draft of this comment claimed both pickers disclose, which is the exact
+  // kind of sentence t-387 exists to delete. +6, summed onto whatever main carries; every
+  // provenance above kept intact.
   assert.equal(EN_KEYS.length, 2760, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');

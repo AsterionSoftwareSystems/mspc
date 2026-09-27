@@ -105,9 +105,11 @@ const SHIM_OF = {
   kimi: 'KIMI_HOOK_SHIM',
   codex: 'HOOK_SHIM'
 };
-/** Shims whose payload WE write, per-agent, with an enumerated event set. Not
- *  template constants in hive.ts — installers — so they are named, not extracted,
- *  and the rows below assert the installer still exists. */
+/** Shims whose payload WE write, per-agent, with an enumerated event set. The value is the
+ *  INSTALLER; the payload it drops is a template constant in hive.ts, mapped in (d) and read the
+ *  same way every other shim's is. Both halves are needed: the installer proves the provider is
+ *  still served by code of ours, the payload proves what that code actually sends. Asserting only
+ *  the first is what let Angela's mutant through. */
 const AUTHORED_BY_US = { pi: 'installPiHooks', opencode: 'installOpenCodePlugin' };
 const CONTEXT_FIELD = /context_window|transcript_path/;
 
@@ -168,6 +170,20 @@ test('t387 (d) a false is only honest while its shim carries no context field', 
       assert.match(read(HIVE_SRC), new RegExp(`${AUTHORED_BY_US[p.shim]}\\s*\\(`),
         `${AUTHORED_BY_US[p.shim]} is gone, so '${p.id}' has no installer and this row `
         + 'derives nothing.');
+      // R1 (Angela): the installer EXISTING derives nothing about what it writes. Until this read,
+      // the branch returned early and her mutant — `context_window` injected into PI_EXTENSION —
+      // left the suite 44/44 green. These are the two rows likeliest to drift: their presets say
+      // "OUR gap, not the engine's: bridge we wrote, emits nothing YET", so the day we close our
+      // own gap the preset keeps saying `false`, the badge claims NO CTX% of an engine that
+      // reports, and nothing goes red. That is the direction this test says costs a human
+      // information, so it had better be the direction it checks.
+      const extConst = { installPiHooks: 'PI_EXTENSION', installOpenCodePlugin: 'OPENCODE_PLUGIN' }[AUTHORED_BY_US[p.shim]];
+      assert.ok(extConst, `no payload constant is mapped for ${AUTHORED_BY_US[p.shim]} — add it, or `
+        + `'${p.id}' is back to deriving nothing from the payload we write.`);
+      assert.doesNotMatch(shimSource(extConst), CONTEXT_FIELD,
+        `'${p.id}' declares reportsContext: false, but OUR OWN extension (${extConst}) now names `
+        + 'a context field. Closing our own gap is the edit this row exists to notice: update '
+        + 'the preset to the mechanism it now uses.');
       continue;
     }
     const name = SHIM_OF[p.shim];
