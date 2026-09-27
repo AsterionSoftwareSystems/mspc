@@ -115,6 +115,7 @@ const STUBS = {
   './terminalRecovery': { terminalInstanceKey: (id) => String(id) },
   './terminalPool': { acquireTerminal: () => {}, disposeTerminal: () => {}, resetTerminal: () => {} },
   './terminalFontSize': { DEFAULT_TERMINAL_FONT_SIZE: 12, MAX_TERMINAL_FONT_SIZE: 40, MIN_TERMINAL_FONT_SIZE: 8, getTerminalFontSize: () => 12, setTerminalFontSize: () => {}, useTerminalFontSize: () => 12 }, // t-644: the header row's zoom
+  './TerminalZoomControl': { TerminalZoomControl: () => null },
   './PixelPanel': { PixelPanel: passthrough('div') },
   './PixelBadge': { PixelBadge: (p) => React.createElement('span', { 'data-badge': p.status }) },
   './PixelButton': { PixelButton: passthrough('button') },

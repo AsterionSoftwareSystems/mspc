@@ -59,6 +59,7 @@ const FT_STUBS = {
   './UpdateBadge': { UpdateBadge: none },
   './RealtimeMichaelToggle': { RealtimeMichaelToggle: none },
   './AgentControlStrip': { AgentControlStrip: none },
+  './TerminalZoomControl': { TerminalZoomControl: none },
   './EditAgentModal': { EditAgentModal: none },
   './DeleteAgentModal': { DeleteAgentModal: none },
   './RecoverAgentModal': { RecoverAgentModal: none },

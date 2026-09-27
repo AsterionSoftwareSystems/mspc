@@ -122,9 +122,9 @@
    "reason": "dispatch seed: pre-fills the composer, which the user reads and edits before sending to the god agent (user-visible); kept English by god's S8 decision, since the agent is briefed in English"
   },
   {
-   "pair": "src/renderer/src/components/CommandCenterPanel.tsx | px",
+   "pair": "src/renderer/src/components/TerminalZoomControl.tsx | px",
    "class": "data",
-   "reason": "CSS unit suffix after the font-size number"
+   "reason": "CSS unit suffix after the font-size number (t-876/W1: extracted out of CommandCenterPanel into a shared zoom control, same literal)"
   },
   {
    "pair": "src/renderer/src/components/CommandCenterPanel.tsx | recreating terminal…",

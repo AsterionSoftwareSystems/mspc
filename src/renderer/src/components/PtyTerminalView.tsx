@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import '@xterm/xterm/css/xterm.css';
 import { Icon } from './Icon';
 import { acquireTerminal, attachTerminal, detachTerminal, reflowTerminal } from './terminalPool';
+import { schedulePtyRedraw, cancelPtyRedraw } from './terminalRecovery';
 import {
   DEFAULT_TERMINAL_FONT_SIZE,
   MAX_TERMINAL_FONT_SIZE,
@@ -132,9 +133,16 @@ export interface PtyTerminalViewProps {
    *  controls for one pty on one screen — the exact failure angela's t-644 R1 caught. Only
    *  CommandCenterPanel passes it, and only as the Pro fullscreen overlay. */
   hideToolbar?: boolean;
+  /** t-876/G2 (worker fullscreen only — Jim's t875 "Zona 3"): a NON-embedded root normally
+   *  pads 8 on every side. `embedded` doesn't distinguish this call from CommandCenterPanel's
+   *  own (god-only) fullscreen mount, which already got its side gutter trimmed a different way
+   *  (its OWN wrapper, not this root) and whose alignment with its composer this prop must not
+   *  disturb — so this is a SEPARATE flag, not a repurposing of `embedded`. Only the worker's
+   *  own FullscreenTerminal call passes it. */
+  compactPadding?: boolean;
 }
 
-export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded, toolbarAtFoot, hideToolbar }: PtyTerminalViewProps) {
+export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFullscreen, fullscreen, embedded, toolbarAtFoot, hideToolbar, compactPadding }: PtyTerminalViewProps) {
   const { t } = useTranslation();
   // t-557 S2 (Pro): drop the live·pty label from the foot toolbar (its live/dead
   // state moves onto AgentDetailPanel's header pill). The zoom control stays, so
@@ -194,6 +202,10 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
         // before the user ever typed anything.
         if (entry.term.cols !== before.cols || entry.term.rows !== before.rows) {
           window.cth.resizePty(ptyId, entry.term.cols, entry.term.rows);
+          // t-876/O1: the TUI repaints for the new grid only once it processes
+          // that resize's SIGWINCH — nudge it again shortly after in case it was
+          // still busy with the old frame (see schedulePtyRedraw's own doc).
+          schedulePtyRedraw(entry.recovery, () => window.cth.redrawPty(ptyId));
         }
         entry.term.refresh(0, Math.max(0, entry.term.rows - 1));
         initialFitDone = true;
@@ -282,6 +294,7 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
       // looking at stops holding a GPU context that an on-screen one needs.
       entry.onData = undefined;
       entry.onPrompt = undefined;
+      cancelPtyRedraw(entry.recovery); // t-876/O1: never fire a poke for a detached view
       detachTerminal(entry, container);
     };
   }, [ptyId]);
@@ -459,7 +472,10 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
     <div style={{
       background: 'var(--cth-paper-100)',
       boxShadow: embedded ? 'none' : 'var(--cth-panel-border-terminal)',
-      padding: embedded ? 0 : 8,
+      // t-876/G2: the worker's own fullscreen root asks for the tighter 4 (Zona 3's
+      // "host del terminal" layer in Jim's gutter breakdown); every other non-embedded
+      // caller (CommandCenterPanel's god-only fullscreen mount) keeps 8, unchanged.
+      padding: embedded ? 0 : (compactPadding ? 4 : 8),
       height: '100%',
       width: '100%',
       minHeight: 0,
@@ -471,8 +487,19 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
         flex: 1, minHeight: 0,
         // t-557 S1: the 8px BELOW the xterm host was an empty band between the
         // terminal content and the composer — dropped so the terminal runs flush
-        // to the composer and the prompt sits at the bottom. Sides keep their 8px.
-        padding: embedded ? '0 8px' : 0
+        // to the composer and the prompt sits at the bottom. Sides keep their 8px
+        // here (t-641/t-697 level this EMBEDDED case with the composer's own inset —
+        // shrinking it without also moving the composer would un-level them, which
+        // is exactly the "recolocar el composer" this card's boundary forbids; t-876's
+        // own G2 gutter cut for the fullscreen WORKER lives on the root below instead,
+        // a path this embedded case never takes).
+        padding: embedded ? '0 8px' : 0,
+        // t-876/O2: `.xterm` has no intrinsic height (it measures rows × cellHeight)
+        // and `.xterm-viewport` is absolutely positioned WITHIN it, not the host — so
+        // any leftover `hostHeight mod cellHeight` used to sit as dead space BELOW the
+        // last row. flex-end pushes that remainder above the terminal instead, so its
+        // bottom edge (and the TUI's own footer line) stays flush with the composer.
+        display: 'flex', flexDirection: 'column', justifyContent: 'flex-end'
       }} />
       {toolbarAtFoot && toolbar}
     </div>

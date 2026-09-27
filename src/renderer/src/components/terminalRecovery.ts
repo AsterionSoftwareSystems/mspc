@@ -1,10 +1,11 @@
 export interface TerminalRecoveryState {
   initialRedrawRequested: boolean;
   webglRecoveryPending: boolean;
+  pendingRedrawTimer: ReturnType<typeof setTimeout> | null;
 }
 
 export function createTerminalRecoveryState(): TerminalRecoveryState {
-  return { initialRedrawRequested: false, webglRecoveryPending: false };
+  return { initialRedrawRequested: false, webglRecoveryPending: false, pendingRedrawTimer: null };
 }
 
 /** React key for one disposable xterm instance attached to a stable PTY id. */
@@ -50,6 +51,43 @@ export function requestInitialPtyRedraw(
     state.initialRedrawRequested = false;
   }
   return true;
+}
+
+/** t-876/O1: Ink (the pty's TUI) repaints for a NEW row/col count only once it
+ *  processes the SIGWINCH a resize sends — while busy (streaming, a stall) it
+ *  keeps drawing its OLD frame, leaving blank rows at the foot (grew) or a
+ *  clipped last row (shrank) until its next real output happens to land. This
+ *  schedules a same-size `redrawPty` (a resize with unchanged geometry, purely
+ *  to force another SIGWINCH) shortly after a fit that actually changed the
+ *  grid, giving Ink a nudge even when no new output arrives on its own.
+ *
+ *  Debounced, unlike `requestInitialPtyRedraw`'s one-shot-forever latch above:
+ *  a fit that lands mid-wait just reschedules, so dragging the composer's
+ *  resize handle (many fits in a row) queues at most one poke, not one per
+ *  frame. Deliberately does NOT also fire on the next output chunk: real
+ *  output already makes Ink repaint at its current size on its own, so a
+ *  forced redraw on top of that would just push a redundant frame into the
+ *  scrollback for no visible gain — the risk this function's own callers are
+ *  told to avoid. */
+export function schedulePtyRedraw(
+  state: TerminalRecoveryState,
+  requestRedraw: () => void | Promise<unknown>,
+  delayMs = 200
+): void {
+  if (state.pendingRedrawTimer) clearTimeout(state.pendingRedrawTimer);
+  state.pendingRedrawTimer = setTimeout(() => {
+    state.pendingRedrawTimer = null;
+    try { void requestRedraw(); } catch { /* best-effort poke; never throws to the caller */ }
+  }, delayMs);
+}
+
+/** Cancel a pending poke from `schedulePtyRedraw` — call on unmount/detach so a
+ *  stale timer never fires a redraw for a pty whose view is already gone. */
+export function cancelPtyRedraw(state: TerminalRecoveryState): void {
+  if (state.pendingRedrawTimer) {
+    clearTimeout(state.pendingRedrawTimer);
+    state.pendingRedrawTimer = null;
+  }
 }
 
 /** Wait two paint frames after WebGL disposal so the DOM renderer can repaint.

@@ -13,6 +13,7 @@ import { EditAgentModal } from './EditAgentModal';
 import { DeleteAgentModal } from './DeleteAgentModal';
 import { RecoverAgentModal } from './RecoverAgentModal';
 import { StuckBanner } from './StuckBanner';
+import { TerminalZoomControl } from './TerminalZoomControl';
 import { Icon } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
 import { KnightRiderInfoCard } from './KnightRiderInfoCard';
@@ -965,10 +966,21 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           flex: 1, minWidth: 0, minHeight: 0,
           display: 'flex', flexDirection: 'column',
           // t-641 #4 (Nicolás): "use the width" — 12px of side gutter on top of every inner
-          // element's own padding was dead space on both edges. GOD ONLY: this container also
-          // wraps the worker branch below, and t-641 is the god page alone, so a worker's
-          // fullscreen keeps its 12. The vertical rhythm (12) and gap (10) are kept either way.
-          padding: agent.isGod ? '12px 4px' : 12, gap: 10
+          // element's own padding was dead space on both edges; the god page dropped it to 4.
+          // GOD ONLY: this container also wraps the worker branch below, and t-641 is the god
+          // page alone, so a worker's fullscreen keeps its 12. The vertical rhythm (12) and
+          // gap (10) are kept either way.
+          // t-876 (T1+G1+W3, Jim's t875 investigation — PRO ONLY: his whole report is the Pro
+          // Command Center / fullscreen shell, and t-508 pins Office's fullscreen byte-for-byte
+          // untouched by any Pro-only card): under Pro, the worker branch gets the same side
+          // gutter the god page already had (was still 12), AND both branches drop their TOP
+          // padding from 12 to 4 — it was most of the ~18-20px gap between the MODE PRO bar and
+          // the header/avatar, measured with nothing hidden underneath it. Bottom stays 12 so
+          // the composer keeps its own rhythm. Only `gap` still differs: the god branch has a
+          // single child so its value is inert (kept for symmetry), the worker's multi-child
+          // column actually uses it (10 → 6, same card, same "trim the dead air" reasoning).
+          padding: skin === 'professional' ? '4px 4px 12px' : (agent.isGod ? '12px 4px' : 12),
+          gap: skin === 'professional' ? (agent.isGod ? 10 : 6) : 10
         }}>
           {agent.isGod ? (
             // Michael runs the floor from the command center — its tabs (tasks,
@@ -982,7 +994,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
           ) : (
             <>
               {/* The dialog itself renders once, at the root (t-479). */}
-              <Header agent={agent} onEdit={() => setEditAgentId(agent.id)} />
+              <Header agent={agent} onEdit={() => setEditAgentId(agent.id)} onToggleFullscreen={() => setFullscreen(null)} />
 
               {/* #7C — pause / halt / steer. These only existed in the docked
                   sidebar, so going fullscreen took the operator controls away.
@@ -1012,6 +1024,15 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                     onToggleFullscreen={() => setFullscreen(null)}
                     fullscreen
                     toolbarAtFoot={skin === 'professional'}
+                    // t-876/W1: same move t-697 already made for the god page — the zoom
+                    // (+ exit-fullscreen) now lives in this Header's own right-hand group
+                    // instead of the foot toolbar, so the toolbar has nothing left to show.
+                    hideToolbar={skin === 'professional'}
+                    // t-876/G2: this call is worker-only (CommandCenterPanel's own fullscreen
+                    // mount is a separate call site, untouched), so this can shrink without
+                    // touching the god page or the docked/embedded alignment invariant t-641
+                    // and t-697 already pinned.
+                    compactPadding
                   />
                 </div>
                 <MessageQueueComposer agent={agent} trailing={skin === 'professional' ? <RealtimeMichaelToggle /> : undefined} />
@@ -1355,8 +1376,8 @@ function SidebarRow({
   );
 }
 
-function Header({ agent, onEdit }: {
-  agent: Agent; onEdit: () => void;
+function Header({ agent, onEdit, onToggleFullscreen }: {
+  agent: Agent; onEdit: () => void; onToggleFullscreen: () => void;
 }) {
   const { t } = useTranslation();
   const skin = useAppSkin();
@@ -1448,11 +1469,25 @@ function Header({ agent, onEdit }: {
         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
         maxWidth: 300
       }}>{agent.cwd}</span>
+      {/* t-876/W4 (Pro only, like the rest of Jim's t875 investigation — t-508 pins Office's
+          fullscreen byte-for-byte, so this never touches it): no `nowrap` here wrapped a long
+          quote onto a 2nd line, growing this header by ~12px and making its height depend on
+          which agent is selected. */}
       <span style={{
         fontSize: 12, color: 'var(--cth-ink-700)',
-        fontStyle: 'italic'
-      }}>“{agent.description}”</span>
+        fontStyle: 'italic',
+        ...(skin === 'professional'
+          ? { whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }
+          : null)
+      }} title={skin === 'professional' ? agent.description : undefined}>“{agent.description}”</span>
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+        {/* t-876/W1: same move t-697 already made for the god page (CommandCenterPanel) —
+            the terminal's own foot toolbar is hidden under Pro (see the PtyTerminalView
+            mount below, `hideToolbar={skin === 'professional'}`) and its zoom + exit-
+            fullscreen control lives here instead, so exactly one zoom exists on screen. */}
+        {skin === 'professional' && (
+          <TerminalZoomControl onExitFullscreen={onToggleFullscreen} />
+        )}
         {/* v0.3.4: the IDE opens from agent level — full Monaco editor + git
             diff over this agent's workspace. The id is passed EXPLICITLY:
             fullscreen does not change the selection, so leaving the IDE to infer

@@ -154,6 +154,7 @@ const CC_STUBS = Object.assign({}, COMMON, {
   '@/hooks/useTerminalTails': { useTerminalTails: () => ({}) },
   './terminalPool': { acquireTerminal: () => {}, disposeTerminal: () => {}, resetTerminal: () => {} },
   './terminalFontSize': { DEFAULT_TERMINAL_FONT_SIZE: 12, MAX_TERMINAL_FONT_SIZE: 40, MIN_TERMINAL_FONT_SIZE: 8, getTerminalFontSize: () => 12, setTerminalFontSize: () => {}, useTerminalFontSize: () => 12 }, // t-644: the header row's zoom
+  './TerminalZoomControl': { TerminalZoomControl: () => null },
   './PixelPanel': { PixelPanel: passthrough('div') },
   './ProPageHeader': { ProPageHeader: (p) => React.createElement('div', Object.fromEntries(Object.entries(p).filter(([k]) => k.startsWith('data-'))), p.title, p.subtitle, p.children) }, // t-582: CommandCenterPanel's new local import
   './feedScrollAnchor': { AT_TOP_THRESHOLD_PX: 4, wasAtTop: () => true, nextFeedScrollTop: () => 0 }, // t-669: pure scroll-anchor math, never invoked under SSR
@@ -305,6 +306,7 @@ const FT_STUBS = Object.assign({}, SHARED_FT_STUBS, COMMON, {
   '@/freeflow/recorder': { useFreeflow: () => ({ targetAgentId: null, status: 'idle', error: null }), freeflowRecorder: { toggle() {} } },
   '@shared/claudeProfiles': { agentAccountLabel: () => null },
   './terminalFontSize': { useTerminalFontSize: () => 13 },
+  './TerminalZoomControl': { TerminalZoomControl: () => null },
   './CommandCenterPanel': { CommandCenterPanel: nothing, GLOBAL_NAV_TABS: [{ key: 'floor', icon: 'floor', labelKey: 'commandCenter.tabs.floor' }, { key: 'tasks', icon: 'check', labelKey: 'commandCenter.tabs.tasks' }, { key: 'human', icon: 'ask', labelKey: 'commandCenter.tabs.human' }, { key: 'triggers', icon: 'clock', labelKey: 'commandCenter.tabs.triggers' }] }, // t-576: + triggers; t-588: + human
   './TasksKanban': { useHiveTasks: () => [], waitsOnHuman: () => false },
   './TeamsSidebarSection': { TeamsSidebarSection: nothing }
