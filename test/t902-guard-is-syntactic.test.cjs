@@ -1,0 +1,86 @@
+'use strict';
+
+/**
+ * t-902 — the t-778 guard decided on TEXT, and three renames or one comment walked past it.
+ *
+ * Jim found two of these reviewing t-778; measuring them produced a third. Each case below is one
+ * evasion, written as the source a harness author would plausibly write — not as an adversarial
+ * string. That matters: the comment case in particular needs no bad faith at all, only a file that
+ * explains why it does NOT use the helper.
+ *
+ * The OLD pattern is asserted alongside the new one in each case. Without that, a future
+ * simplification could quietly restore the prefix-bound regex and these tests would still pass,
+ * which is exactly the failure mode the t-778 guard itself had.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { slicesInVm, usesSeedHelper, buildsOwnScope } = require('./t778-vm-context-seeding.test.cjs');
+
+// What the guard used to ask, kept here as the thing that must NOT come back.
+const OLD_POPULATION = (src) => /vm\.runInContext|vm\.runInNewContext/.test(src);
+const OLD_OFFENDER = (src) => /vm\.createContext\s*\(/.test(src) && !src.includes('teamModuleVarPrelude');
+
+const ALIASED = `
+const vm2 = require('node:vm');
+const src = fs.readFileSync('src/main/index.ts', 'utf8');
+const context = vm2.createContext({ readConfig: () => ({}) });
+vm2.runInContext(slice, context);
+`;
+
+const MENTIONS_IN_A_COMMENT = `
+const vm = require('node:vm');
+const src = fs.readFileSync('src/main/index.ts', 'utf8');
+// This file deliberately does not use teamModuleVarPrelude: the slice it evaluates touches one
+// handle and seeding the rest would hide which one the case is about.
+const context = vm.createContext({ readConfig: () => ({}) });
+vm.runInContext(slice, context);
+`;
+
+const CALLS_THE_HELPER = `
+const vm = require('node:vm');
+const { teamModuleVarPrelude } = require('./indexTeamModuleVars.cjs');
+const src = fs.readFileSync('src/main/index.ts', 'utf8');
+const context = vm.createContext({});
+vm.runInContext(teamModuleVarPrelude() + slice, context);
+`;
+
+test('t-902: an ALIASED vm no longer escapes the POPULATION filter', () => {
+  assert.equal(OLD_POPULATION(ALIASED), false,
+    'premise: the old filter was bound to the literal `vm.`, so an alias was never a candidate');
+  assert.equal(slicesInVm(ALIASED), true,
+    'a harness that renames the vm import must still be measured — escaping the population is worse '
+    + 'than escaping the check, because nothing reports it at all');
+});
+
+test('t-902: an ALIASED vm no longer escapes the OFFENDER check either', () => {
+  assert.equal(OLD_OFFENDER(ALIASED), false, 'premise: `/vm\\.createContext/` went blind on the alias');
+  assert.equal(buildsOwnScope(ALIASED), true, 'it builds its own scope and does not call the helper');
+});
+
+test('t-902: MENTIONING the helper in a comment no longer exempts a file', () => {
+  assert.equal(OLD_OFFENDER(MENTIONS_IN_A_COMMENT), false,
+    'premise: `!src.includes(...)` let a file exempt itself by naming the helper in prose');
+  assert.equal(usesSeedHelper(MENTIONS_IN_A_COMMENT), false, 'a mention is not a call');
+  assert.equal(buildsOwnScope(MENTIONS_IN_A_COMMENT), true,
+    'this is the case that needs no bad faith: the comment is honest and the exemption was an accident');
+});
+
+test('t-902: actually CALLING the helper still exempts — the documented escape keeps working', () => {
+  assert.equal(usesSeedHelper(CALLS_THE_HELPER), true);
+  assert.equal(buildsOwnScope(CALLS_THE_HELPER), false,
+    'a file that seeds through the helper is not an offender; tightening must not break the way out');
+});
+
+test('t-902: the guard is excluded from its own population by NAME, not by an exemption', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const guard = fs.readFileSync(path.join(__dirname, 't778-vm-context-seeding.test.cjs'), 'utf8');
+  // Its source necessarily contains every string it searches for.
+  assert.ok(guard.includes('src/main/index.ts') && slicesInVm(guard),
+    'the guard does land in its own population on text alone — which is why the exclusion is by name');
+  assert.ok(/teamModuleVarPrelude\s*\(/.test(guard),
+    'and its ERROR MESSAGE says teamModuleVarPrelude(), so a call-requiring exemption would STILL '
+    + 'exempt it: a guard passing because of its own prose measures nothing');
+});

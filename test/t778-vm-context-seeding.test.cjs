@@ -28,6 +28,29 @@ const path = require('node:path');
 
 const INDEX_REL = 'src/main/index.ts';
 
+/**
+ * t-902 — the two predicates, NOT bound to how the vm module was named, and exported so a synthetic
+ * source can be fed to them without writing a probe file into test/.
+ *
+ * Jim's review of t-778 found this guard deciding on TEXT when the question is syntactic, and three
+ * evasions were then measured:
+ *   1. `vm2.createContext(` — an ALIAS escaped `/vm\.createContext/`, so the offender check went blind;
+ *   2. the same alias escaped the POPULATION filter too, so the file never even became a candidate —
+ *      one rename, invisible twice;
+ *   3. `!src.includes('teamModuleVarPrelude')` exempted any file that merely MENTIONED the helper, so
+ *      a file explaining in a comment why it does NOT use it exempted itself. No bad faith needed.
+ *
+ * The prefix is dropped and the exemption now requires a CALL. Widening was measured before it was
+ * written: the only other `.createContext(` under test/ is `_GlContextSystem.createContext(` in
+ * office-gl-recovery.test.cjs, which neither slices index.ts nor runs a vm — so it cannot become a
+ * false positive through this door.
+ */
+const slicesInVm = (src) => /\.runInContext\s*\(|\.runInNewContext\s*\(/.test(src);
+const usesSeedHelper = (src) => /\b(?:teamModuleVarPrelude|createIndexContext)\s*\(/.test(src);
+const buildsOwnScope = (src) => /\.createContext\s*\(/.test(src) && !usesSeedHelper(src);
+
+module.exports = { slicesInVm, usesSeedHelper, buildsOwnScope };
+
 function harnesses() {
   // `__dirname` straight into readdirSync, not through an alias: this sweep IS a repo-wide guard
   // (a harness added anywhere under test/ is inside its subject), so it belongs in
@@ -38,8 +61,14 @@ function harnesses() {
   return fs.readdirSync(__dirname)
     .filter((f) => f.endsWith('.cjs'))
     .map((f) => ({ name: f, src: fs.readFileSync(path.join(__dirname, f), 'utf8') }))
+    // THIS file is excluded by name, not by an exemption. Its source necessarily contains every
+    // string it searches for — including `src/main/index.ts` and a `.runInContext(` — so it lands in
+    // its own population and then exempts itself because its ERROR MESSAGE says
+    // `teamModuleVarPrelude()`. t-902: a guard that passes because of its own prose is not measuring
+    // anything. A guard is not a harness of index.ts; say so once, here.
+    .filter((h) => h.name !== path.basename(__filename))
     // Slices index.ts AND runs code in a vm: the two halves that make the drift possible.
-    .filter((h) => h.src.includes(INDEX_REL) && /vm\.runInContext|vm\.runInNewContext/.test(h.src));
+    .filter((h) => h.src.includes(INDEX_REL) && slicesInVm(h.src));
 }
 
 test('t778: every index.ts-slicing harness seeds the derived module handles', () => {
@@ -51,7 +80,7 @@ test('t778: every index.ts-slicing harness seeds the derived module handles', ()
     + 'place or the detection stopped matching. A guard that measures nothing passes.');
 
   const offenders = found
-    .filter((h) => /vm\.createContext\s*\(/.test(h.src) && !h.src.includes('teamModuleVarPrelude'))
+    .filter((h) => buildsOwnScope(h.src))
     .map((h) => h.name);
   assert.deepEqual(offenders, [],
     'these harnesses evaluate a slice of src/main/index.ts but build the vm scope themselves:\n  '
