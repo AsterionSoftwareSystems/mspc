@@ -9,7 +9,11 @@ export const MAX_STRING_BYTES = 16 * 1024;
 export const ENVELOPE_TYPES = [
   'task_request', 'task_response', 'finding', 'audit_request', 'audit_result',
   'dependency_notice', 'code_change_notice', 'artifact_offer', 'artifact_request', 'artifact_chunk',
-  'autoreturn', 'status', 'heartbeat', 'cancellation', 'ack', 'bounce'
+  'autoreturn', 'status', 'heartbeat', 'cancellation', 'ack', 'bounce',
+  // t-916 TIP 2: a plain message between paired teams. Until now the ONLY thing that crossed the
+  // wire was a fully-formed `task_request`, so "send them something" had no transport at all and
+  // the core reported the peer as a non-existent agent (t-912).
+  'message'
 ] as const;
 export type EnvelopeType = typeof ENVELOPE_TYPES[number];
 
@@ -38,7 +42,10 @@ const PAYLOAD_KEYS: Record<EnvelopeType, readonly string[]> = {
   heartbeat: ['status'],
   cancellation: ['correlation_id', 'reason'],
   ack: ['message_id', 'seq'],
-  bounce: ['message_id', 'reason']
+  bounce: ['message_id', 'reason'],
+  // `message_id` is already on the envelope; `conversation` threads it on the receiving floor the
+  // same way a local hive message is threaded.
+  message: ['from', 'to', 'subject', 'body', 'conversation']
 };
 
 export interface EnvelopeBudget { tokens: number; usd: number; wall_ms: number; bytes: number }
@@ -125,6 +132,15 @@ function validPayload(type: EnvelopeType, payload: Record<string, unknown>): boo
         && !!ceiling && ['tokens', 'usd', 'wall_ms'].every((key) => amount(ceiling[key]))
         && count(payload.deadline_ms) && uuid(payload.correlation_id) && text(payload.priority)
         && !!approval && text(approval.proposal_id) && count(approval.revision) && (approval.revision as number) > 0 && text(approval.digest);
+    }
+    case 'message': {
+      // t-916: `from`/`to` are `<agent>@<team_id>` — the address a person actually types. The body is
+      // bounded by MAX_STRING_BYTES like every other string here, so a huge paste is refused at the
+      // envelope boundary rather than after it has been signed and queued. An EMPTY subject is
+      // allowed (people send bodies without subjects); an empty `to` is not, because there would be
+      // nobody to deliver it to.
+      return text(payload.from) && text(payload.to) && text(payload.conversation)
+        && typeof payload.subject === 'string' && typeof payload.body === 'string';
     }
     case 'task_response': {
       const convergence = payload.convergence === undefined ? null : record(payload.convergence);
