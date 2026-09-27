@@ -229,6 +229,13 @@
       "note": "enumerates test/ (readdirSync(TEST_DIR), TEST_DIR = __dirname) — a new test file anywhere in it is inside its subject; invisible to the detector until t-816"
     },
     {
+      "file": "test/t913-hooks-above-returns.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "walks every .tsx under src/renderer/src and fails when a hook (/^use[A-Z]/, incl. React.useX) is called below a body-level return. t-913: one such useState blanked the whole app on Windows when Teams was toggled (React #300). Parsed with the TS AST rather than grepped, because a regex misses `useState<Record<string, string>>({})` on the generics — the spelling that hid the real one."
+    },
+    {
       "file": "test/zh-cn-ui.test.cjs",
       "bases": [
         "locale-tree"
