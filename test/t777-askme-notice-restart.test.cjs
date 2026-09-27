@@ -71,9 +71,12 @@ test('t-777 (1) after a restart, an answered-but-untold entry is owed again', ()
 });
 
 test('t-777 (2) what was already told is NEVER told again', () => {
+  // The entry is ATTEMPTED as well, or this case would pass for the wrong reason: under the
+  // attempted-here rule an entry with no attempt is excluded before `notified` is even consulted,
+  // which would make this a test of nothing (Kelly's K5, found on case 6 and true here too).
   const key = entryKey('t-1', '2026-09-26T09:00:00.000Z', 0);
   const { deps } = world([card('t-1', [answeredAt('2026-09-26T09:00:00.000Z')])],
-    { seeded: true, notified: [key] });
+    { seeded: true, notified: [key], attempted: [key] });
   assert.deepEqual(pendingNotices(deps), []);
 });
 
@@ -111,16 +114,21 @@ test('t-777 (4) seeding does not blind the NEXT failure', () => {
 /* ───────────── 5–6 · what counts as owed ───────────── */
 
 test('t-777 (5) an unanswered ask is not owed — there is nothing to tell yet', () => {
-  const { deps } = world([card('t-1', [asked('2026-09-26T09:00:00.000Z')])], { seeded: true, notified: [] });
+  // Attempted on purpose, so "nothing to tell yet" is what excludes it and not the missing attempt.
+  const { deps } = world([card('t-1', [asked('2026-09-26T09:00:00.000Z')])],
+    { seeded: true, notified: [], attempted: [entryKey('t-1', '2026-09-26T09:00:00.000Z', 0)] });
   assert.deepEqual(pendingNotices(deps), []);
 });
 
 test('t-777 (6) a dismissed entry is not owed, even if it carries an answer', () => {
   // Dismissal takes the ask off the board without answering; a leftover answer on a dismissed
   // entry is not a message anyone is waiting for.
+  // Kelly's K5: with the attempted-here rule this fixture excluded the entry for having no attempt,
+  // so the mutant that counts a dismissed entry as owed SURVIVED — the case was vacuous. Attempted
+  // AND dismissed is the state that actually tests dismissal.
   const entry = answeredAt('2026-09-26T09:00:00.000Z');
   const { deps } = world([card('t-1', [{ ...entry, dismissedAt: '2026-09-26T09:30:00.000Z' }])],
-    { seeded: true, notified: [] });
+    { seeded: true, notified: [], attempted: [entryKey('t-1', '2026-09-26T09:00:00.000Z', 0)] });
   assert.deepEqual(pendingNotices(deps), []);
 });
 
