@@ -35,16 +35,13 @@ function translate(key, vars) {
 }
 
 let snapshot = null;
-const STUBS = {
+// t-900: the five real modules this file used to load by hand are DERIVED now; what stays here is
+// only the behaviour it controls. `@shared/teamsIpc` is gone with them: it is a type-only import in
+// the component, so `import type` elides it and nothing ever asks the resolver for it.
+const STUBS = require('./teamsSidebarSectionStubs.cjs').teamsSidebarSectionStubs({
   'react-i18next': { useTranslation: () => ({ t: translate }) },
-  '@/store/store': { useStore: (sel) => sel({ teamsSnapshot: snapshot }) },
-  '@/teams/teamsFormat': require('./load-ts.cjs')('src/renderer/src/teams/teamsFormat.ts'),
-  '@/teams/applyChange': require('./load-ts.cjs')('src/renderer/src/teams/applyChange.ts'),
-  '@/teams/commandLine': require('./load-ts.cjs')('src/renderer/src/teams/commandLine.ts'),
-  '@/teams/pairAction': require('./load-ts.cjs')('src/renderer/src/teams/pairAction.ts'),
-  '@/teams/pairAddress': require('./load-ts.cjs')('src/renderer/src/teams/pairAddress.ts'),
-  '@shared/teamsIpc': {}
-};
+  '@/store/store': { useStore: (sel) => sel({ teamsSnapshot: snapshot }) }
+});
 
 function loadComponent() {
   const file = path.join(ROOT, FILE);
