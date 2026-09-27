@@ -5081,6 +5081,27 @@ ipcMain.handle('app:cancelClosingTime', () => closingTime.cancel());
 let teamLink: TeamLink | null = null;
 let teamPairing: PairingState | null = null;
 let teamDiscovery: Discovery | null = null;
+/**
+ * t-916 TIP 1: when we last HEARD each paired peer, in memory.
+ *
+ * THE BUG THIS EXISTS FOR, measured on a real machine: `last_seen` in teams.json had exactly one
+ * writer — pairing — and nothing ever refreshed it, so `Date.now() - last_seen < 90s` was computed
+ * against a timestamp frozen at pairing. Both of this machine's peers had `last_seen === pairedAt`
+ * exactly, one of them ~8 hours stale while its announces were arriving every 30s. Every paired
+ * peer therefore read "disconnected" 90s after pairing, forever, on every platform — which is what
+ * the operator reported as "they pair and after ~4 minutes both go disconnected". It was never the
+ * firewall.
+ *
+ * And the signal was never missing: `pairing.onAnnounce` files it into `candidates` with a fresh
+ * timestamp, and then `teamsSnapshot` filters candidates by `!peers[team_id]` — discarding that
+ * announce precisely BECAUSE the peer is already paired. The freshness arrived every 30s and was
+ * thrown away.
+ *
+ * Kept in memory rather than written to teams.json on purpose: that file is the git-committed trust
+ * store (14 changes in its entire history) and an announce lands every 30s per peer. A restart falls
+ * back to the persisted value and shows the peer offline until its next announce, at most one beat.
+ */
+let teamPeerSeen = new Map<string, number>();
 let teamPairingServer: { close(): void } | null = null;
 let teamStatus: TeamStatusStore | null = null;
 let teamDelivery: TeamDeliveryStore | null = null;
@@ -5161,6 +5182,7 @@ function stopTeamLink(): TeardownOutcome {
   // closures below deliberately capture these locals rather than reading the module variables,
   // which are already null by the time any of them runs.
   const abort = teamLinkAbort; teamLinkAbort = null;
+  teamPeerSeen = new Map();   // t-916: liveness is per-layer; a restart re-learns it in one beat
   const discovery = teamDiscovery; teamDiscovery = null;
   const pairingServer = teamPairingServer; teamPairingServer = null;
   const delivery = teamDelivery; teamDelivery = null;
@@ -5228,7 +5250,14 @@ function teamsSnapshot(): TeamsSnapshot {
     })),
     peers: Object.values(peers).map((p: TeamRecord) => ({
       team_id: p.team_id, team_name: p.team_name, codename: p.codename, host_name: p.host_name,
-      os: p.os, fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt, last_seen: p.last_seen,
+      os: p.os, fingerprint: p.fingerprint, role: p.role, pairedAt: p.pairedAt,
+      // t-916 TIP 1: the LIVE sighting wins over the stored one, which only ever holds pairing time.
+      // `Math.max` rather than a plain override so a stored value that is somehow newer (a peer
+      // re-paired in this session) is never moved backwards.
+      // `?.` because t-778's derivation seeds every module handle to null in the harnesses that
+      // slice this file: a new handle must not redden unrelated suites, which is the whole point of
+      // deriving them. In production this Map is initialised at its declaration and never null.
+      last_seen: Math.max(p.last_seen ?? 0, teamPeerSeen?.get(p.team_id) ?? 0) || undefined,
       orchestrationConsent: Boolean(p.orchestrationConsent),
       codeTransferConsent: Boolean(p.codeTransferConsent),
       orchestratorConfirmed: link.peerHasValidRoleConfirmation(p.team_id),
@@ -5660,6 +5689,15 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         // Phase 1: discovery surfaces candidates for the TEAMS UI to list with [Trust]/[Ignore];
         // nothing here trusts or persists anything on its own (D4/D5).
         pairing.onAnnounce(a, addr);
+        // t-916 TIP 1: a paired peer's announce is the freshness signal the UI needs, and it used to
+        // be discarded because the candidate list drops anyone already paired. Record it, and move
+        // the durable address only when it actually changed (see markPeerAddress for why).
+        if (link.listPeers()[a.team_id]) {
+          // `?.` for the same reason as the snapshot read: a harness slicing this handler gets the
+          // null seed, and a new module handle must not be able to redden someone else's suite.
+          teamPeerSeen?.set(a.team_id, Date.now());
+          if (link.markPeerAddress(a.team_id, { host: addr, port: a.port })) broadcastTeamsChanged();
+        }
         hive.appendLog({ kind: 'team-candidate', team_id: a.team_id, codename: a.codename, addr });
         broadcastTeamsChanged();
       },
