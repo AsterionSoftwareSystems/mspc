@@ -4522,6 +4522,22 @@ ipcMain.handle('hive:messages', (_evt, opts: unknown) =>
 ipcMain.handle('hive:routedMessagesFeed', (_evt, limit: unknown) =>
   hive.routedMessagesFeed(typeof limit === 'number' ? limit : 40)
 );
+/**
+ * t-916: send a plain message to a paired team and say what happened, synchronously.
+ *
+ * Deliberately not `hive:send`: that returns the message, not whether routing accepted it, so a
+ * renderer using it would show "sent" for something that was refused — which is the whole failure
+ * this card exists to end.
+ */
+ipcMain.handle('teams:sendMessage', (_evt, to: unknown, subject: unknown, body: unknown, conversation: unknown) => {
+  if (typeof to !== 'string' || !to.trim()) return { ok: false, error: 'no recipient' };
+  if (typeof body !== 'string' || !body.trim()) return { ok: false, error: 'the message is empty' };
+  if (!teamSendMessage) return { ok: false, error: 'Teams is off on this machine (Settings > Team)' };
+  const refusal = teamSendMessage(to.trim(), typeof subject === 'string' ? subject : '', body,
+    typeof conversation === 'string' ? conversation : undefined);
+  return refusal === null ? { ok: true } : { ok: false, error: refusal };
+});
+
 ipcMain.handle('hive:send', (_evt, partial: Partial<HiveMessage>, from: unknown) => {
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   const sender = typeof from === 'string' ? from : 'system';
@@ -5129,6 +5145,18 @@ let teamAnnounceLog = new Map<string, LoggedAnnounce>();
 let teamMessageRate: MessageRate | null = null;
 
 /**
+ * t-916: the live send path, published for the IPC so the UI can report "sent" or the exact
+ * reason. Set when the layer starts, null when it is down — declared null so no harness that
+ * slices this file needs to know it exists.
+ *
+ * It exists because `hive.send` cannot answer this question: it returns the message, not whether
+ * routing accepted it, so a renderer calling it would show "sent" for a message that was refused.
+ * The refusal already reaches the sender's INBOX via the seam; this is the same answer, returned
+ * synchronously to the surface that asked.
+ */
+let teamSendMessage: ((to: string, subject: string, body: string, conversation?: string) => string | null) | null = null;
+
+/**
  * The operator-facing sentence for a refusal the transport decided. Main has no translator — the
  * renderer owns i18n — so these are the English fallbacks that ride to the SENDER's terminal, and
  * `messageRefusalKey` keeps the renderer able to translate the same set when it shows them.
@@ -5301,6 +5329,7 @@ function stopTeamLink(): TeardownOutcome {
   teamPeerSeen = new Map();   // t-916: liveness is per-layer; a restart re-learns it in one beat
   teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
   teamMessageRate = null;   // t-916: a torn-down layer keeps no ceiling
+  teamSendMessage = null;   // t-916: with no layer there is no send path to publish
   const discovery = teamDiscovery; teamDiscovery = null;
   const pairingServer = teamPairingServer; teamPairingServer = null;
   const delivery = teamDelivery; teamDelivery = null;
@@ -5768,6 +5797,54 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       } finally { statusPublishing = false; }
     };
     teamMessageRate = teamMessageRate ?? new MessageRate();
+    // The one send path, published for the IPC. The route extension below uses the same closure,
+    // so the UI and core can never disagree about whether a message was accepted or why not.
+    const sendOneMessage = (peerId: string, message: { id?: string; from?: string; to?: string;
+      subject?: string; body?: string; conversation?: string }): string | null => {
+      const peer = link.listPeers()[peerId];
+      if (!peer) return `no paired team with id ${peerId}`;
+      const address = peer.addresses[0];
+      if (!address) return `no reachable address for "${peer.codename ?? peerId}" yet`;
+      if (teamMessageRate && !teamMessageRate.take(peerId, Date.now())) {
+        return `too many messages to "${peer.codename ?? peerId}" in the last minute`;
+      }
+      const built = buildMessagePayload({ fromAgent: String(message.from ?? 'michael'),
+        selfTeam: self.team_id, to: String(message.to ?? ''), subject: String(message.subject ?? ''),
+        body: String(message.body ?? ''), conversation: String(message.conversation ?? '') });
+      if (!built.ok) return messageRefusalText(built.reason);
+      let envelope: TeamEnvelope;
+      try {
+        envelope = signTeamEnvelope({
+          team_protocol: 1, message_id: randomUUID(), seq: delivery.nextSequence(), type: 'message',
+          origin_team: self.team_id, destination_team: peerId, project: '',
+          timestamp: Date.now(), correlation_id: '', parent_task_id: null,
+          features: [...envelopeFeatures],
+          provenance: { workflow_id: '', hop_count: 0, generation: 0, created_at: Date.now(),
+            budget: { tokens: 0, usd: 0, wall_ms: 0, bytes: Buffer.byteLength(built.payload.body, 'utf8') },
+            operator_policy: { routed_hive_message_id: message.id ?? '' } },
+          payload: { ...built.payload }
+        }, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, envelopeFeatures);
+      } catch (e) { return `could not sign the message: ${e instanceof Error ? e.message : String(e)}`; }
+      try { delivery.enqueue(envelope); } catch (e) {
+        return `could not queue the message: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      drain(peerId);
+      return null;
+    };
+    teamSendMessage = (to, subject, body, conversation) => {
+      const cfg = readConfig().teams;
+      if (cfg?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
+      if (cfg?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
+      const label = String(to).split('@')[1] ?? '';
+      const match = Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
+        .some((value) => value?.toLowerCase() === label.toLowerCase()));
+      if (!match) return `no paired team answers to "${label}"`;
+      if (match.orchestrationConsent !== true) {
+        return `"${match.codename ?? match.team_id}" is paired but not allowed to coordinate from here `
+          + '(turn on "coordinate work" for that team in Settings > Team)';
+      }
+      return sendOneMessage(match.team_id, { from: 'michael', to, subject, body, conversation });
+    };
     // t-916: the hook is registered whatever the switches say; when they refuse, it says WHICH one.
     // A bare refusal made core report a paired peer as a non-existent agent (t-912).
     registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true && teams.emergencyStop !== true,
@@ -5791,39 +5868,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         // The plain-message path. Kept off the task machinery on purpose: a message reserves no
         // budget and belongs to no workflow, so routing it through `reserve` would demand a
         // reservation for something that spends nothing.
-        sendMessage: (peerId, message) => {
-          const peer = link.listPeers()[peerId];
-          if (!peer) return `no paired team with id ${peerId}`;
-          const address = peer.addresses[0];
-          if (!address) return `no reachable address for "${peer.codename ?? peerId}" yet`;
-          if (teamMessageRate && !teamMessageRate.take(peerId, Date.now())) {
-            return `too many messages to "${peer.codename ?? peerId}" in the last minute`;
-          }
-          const built = buildMessagePayload({ fromAgent: String(message.from ?? 'michael'),
-            selfTeam: self.team_id, to: String(message.to ?? ''), subject: String(message.subject ?? ''),
-            body: String(message.body ?? ''), conversation: String(message.conversation ?? '') });
-          if (!built.ok) return messageRefusalText(built.reason);
-          let envelope: TeamEnvelope;
-          try {
-            envelope = signTeamEnvelope({
-              team_protocol: 1, message_id: randomUUID(), seq: delivery.nextSequence(), type: 'message',
-              origin_team: self.team_id, destination_team: peerId, project: '',
-              // A message belongs to no workflow and no task chain: both are empty strings rather
-              // than null, because the envelope's shape requires strings here.
-              timestamp: Date.now(), correlation_id: '', parent_task_id: null,
-              features: [...envelopeFeatures],
-              provenance: { workflow_id: '', hop_count: 0, generation: 0, created_at: Date.now(),
-                budget: { tokens: 0, usd: 0, wall_ms: 0, bytes: Buffer.byteLength(built.payload.body, 'utf8') },
-                operator_policy: { routed_hive_message_id: message.id } },
-              payload: { ...built.payload }
-            }, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, envelopeFeatures);
-          } catch (e) { return `could not sign the message: ${e instanceof Error ? e.message : String(e)}`; }
-          try { delivery.enqueue(envelope); } catch (e) {
-            return `could not queue the message: ${e instanceof Error ? e.message : String(e)}`;
-          }
-          drain(peerId);
-          return null;
-        },
+        sendMessage: (peerId, message) => sendOneMessage(peerId, message),
         beforeQueue: (task, peerId) => {
           const proposal = offload.snapshot(task.correlation_id);
           if (!proposal || proposal.destination_team_id !== peerId || proposal.workflow_id !== task.workflow_id) return null;

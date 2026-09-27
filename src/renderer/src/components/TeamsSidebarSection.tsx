@@ -66,6 +66,14 @@ export function TeamsSidebarSection() {
   const [addressPort, setAddressPort] = useState('');
   const [addressBusy, setAddressBusy] = useState(false);
   const [addressError, setAddressError] = useState('');
+  // t-916 (folds in t-891/t-895): the address to write to and a way to actually write. Measured:
+  // `michael@<team_id>` appeared as a recipient ZERO times in ten days of one machine's log, and a
+  // Michael had to grep the packaged app to learn the form. An address nobody can discover is an
+  // address nobody uses.
+  const [composeFor, setComposeFor] = useState<string | null>(null);
+  const [composeBody, setComposeBody] = useState('');
+  const [composeBusy, setComposeBusy] = useState(false);
+  const [composeNote, setComposeNote] = useState('');
   // t-798 R2 (Jim, required): an approval that the route seam REFUSED used to answer `{ok:true}`
   // while the message died on the unknown-recipient path — the operator saw "approved", the
   // proposal sat approved forever, and nothing said why. The reason is kept per proposal and
@@ -106,6 +114,22 @@ export function TeamsSidebarSection() {
    *  filters multicast left the operator with no way in at all. A failure here is reported in
    *  words that say what to try next: a silent failed connection would rebuild, one screen over,
    *  exactly the blank-space bug this card was opened for. */
+  /**
+   * t-916: send, and say what happened. The IPC answers with the REAL reason rather than a bare
+   * ok, because a surface that reports "sent" for a refused message is the failure this card is
+   * about — an operator saw six of those and concluded the feature did not exist.
+   */
+  const sendToPeer = async (teamId: string) => {
+    setComposeBusy(true); setComposeNote('');
+    try {
+      const result = await window.cth.teamsSendMessage(`michael@${teamId}`, '', composeBody, 'teams');
+      if (result.ok) { setComposeBody(''); setComposeNote(t('teams.sendMessageSent')); return; }
+      setComposeNote(`!${result.error ?? t('teams.sendMessageFailed')}`);
+    } catch (error) {
+      setComposeNote(`!${error instanceof Error ? error.message : String(error)}`);
+    } finally { setComposeBusy(false); }
+  };
+
   const pairByAddress = async () => {
     const parsed = parsePairAddress(addressHost, addressPort, snapshot.discovery?.port ?? 53318);
     if (!parsed.ok) {
@@ -381,6 +405,47 @@ export function TeamsSidebarSection() {
                 <div>{t('teams.detailTeamId')}: <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{p.team_id}</span></div>
                 <div>{t('teams.detailHost')}: {p.host_name}</div>
                 {p.pairedAt && <div>{t('teams.detailPairedAt')}: {relativeTimeMs(p.pairedAt, t)}</div>}
+                {/* t-916: the address, copyable, next to the button that uses it. */}
+                <div data-team-address={p.team_id}>
+                  {t('teams.detailAddress')}:{' '}
+                  <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{`michael@${p.team_id}`}</span>{' '}
+                  <button type="button" style={btn} data-team-address-copy={p.team_id}
+                    onClick={() => { void navigator.clipboard?.writeText(`michael@${p.team_id}`); }}>
+                    {t('teams.detailAddressCopy')}
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
+                  <button type="button" style={btn} data-team-send-open={p.team_id}
+                    onClick={() => { setComposeFor(composeFor === p.team_id ? null : p.team_id);
+                      setComposeBody(''); setComposeNote(''); }}>
+                    {t('teams.sendMessageButton')}
+                  </button>
+                </div>
+                {composeFor === p.team_id && (
+                  <div style={{ display: 'grid', gap: 2, marginTop: 2, width: '100%' }} data-team-compose={p.team_id}>
+                    <textarea
+                      value={composeBody}
+                      onChange={(e) => setComposeBody(e.target.value)}
+                      placeholder={t('teams.sendMessagePlaceholder')}
+                      aria-label={t('teams.sendMessageButton')}
+                      rows={3}
+                      style={{ width: '100%', fontSize: 11, padding: '2px 4px' }}
+                    />
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button type="button" style={btn} disabled={composeBusy || !composeBody.trim()}
+                        data-team-send-submit={p.team_id}
+                        onClick={() => { void sendToPeer(p.team_id); }}>
+                        {composeBusy ? t('teams.sendMessageSending') : t('teams.sendMessageSend')}
+                      </button>
+                    </div>
+                    {composeNote && (
+                      <div data-team-send-note={p.team_id}
+                        style={{ ...hint, color: composeNote.startsWith('!') ? 'var(--cth-danger-600, #b00)' : 'var(--cth-ink-500)' }}>
+                        {composeNote.replace(/^!/, '')}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div style={{ fontStyle: 'italic' }}>{t('teams.detailMoreLater')}</div>
               </div>
             )}

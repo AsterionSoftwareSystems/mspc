@@ -487,7 +487,13 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `blockedHowTo` (a Block is reported with the way to remove it, never deleted by the app) and
   // `unverified` (the action ran but no probe could check it). Written against 2789 (2802, then 2806)
   // and renumbered onto main's 2793 (t-911) by the continuous-chain rule above: +17 in all.
-  assert.equal(EN_KEYS.length, 2810, 'the key count is pinned so a silent gain or loss is visible');
+  // 2810 -> 2818 (t-916 TIP 2): the peer card finally has a way to write to a team —
+  // `teams.detailAddress`/`detailAddressCopy` (the `michael@<team_id>` form, measured as used ZERO
+  // times in ten days because nobody could discover it) plus the composer's six
+  // `sendMessage*` strings. None of the eight interpolate.
+  // (Written against 2793 and renumbered onto main's 2810 from t-915 by the continuous-chain
+  // rule above; the +8 is unchanged and the total is MEASURED, not summed.)
+  assert.equal(EN_KEYS.length, 2818, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
