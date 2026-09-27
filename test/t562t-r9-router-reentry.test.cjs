@@ -98,3 +98,88 @@ test('R9: a resumed bootstrap calls startRouter again, and that still yields one
   hive.stopRouter();
   assert.equal(counts.cleared, 1, 'and exactly one to clear — a leaked timer would be a router nobody can stop');
 });
+
+/**
+ * R10 — the other half Kelly named, which I told her was out of reach. It is not, and the technique
+ * that reaches it is the one I wrote for this same card: `startEphemeralWorkerWatcher` lives in
+ * index.ts, so it cannot be IMPORTED outside electron — but its body can be LIFTED and RUN, exactly
+ * as t562t-bootstrap-resume lifts bootstrapHiveServices. "Cannot import" is not "cannot execute", and
+ * I had already proved that hours earlier before declaring this uncoverable.
+ */
+
+const INDEX = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+
+/** Every module-level name the watcher reaches for. Asserted as a PREMISE below: add a dependency and
+ *  this file fails LOUDLY instead of faking a name it has never heard of. */
+const WATCHER_DEPS = ['hive', 'spawnRequestsDir', 'mkdirSync', 'setInterval', 'ephemeralWorkerTick', 'WORKER_TICK_MS'];
+
+function liftWatcher() {
+  const at = INDEX.indexOf('function startEphemeralWorkerWatcher(): void {');
+  assert.ok(at >= 0, 'startEphemeralWorkerWatcher is gone — re-check where the watcher is started');
+  let depth = 0;
+  let i = INDEX.indexOf('{', at);
+  const from = i;
+  for (; i < INDEX.length; i++) {
+    if (INDEX[i] === '{') depth++;
+    else if (INDEX[i] === '}' && --depth === 0) break;
+  }
+  return INDEX.slice(from + 1, i);
+}
+
+/** One simulated launch: the body in a closure that owns `workerWatchTimer`, runnable repeatedly. */
+function watcher({ enabled = true } = {}) {
+  const counts = { created: 0, cleared: 0, mkdir: 0 };
+  const fakes = {
+    hive: { enabled: () => enabled },
+    spawnRequestsDir: () => '/tmp/t562t-r10-does-not-need-to-exist',
+    mkdirSync: () => { counts.mkdir++; },
+    setInterval: () => { counts.created++; return { fake: counts.created }; },
+    ephemeralWorkerTick: async () => {},
+    WORKER_TICK_MS: 1500
+  };
+  // eslint-disable-next-line no-new-func
+  const make = new Function(...WATCHER_DEPS, `
+    let workerWatchTimer = null;
+    return { run: () => { ${liftWatcher()} }, timer: () => workerWatchTimer };
+  `);
+  const inst = make(...WATCHER_DEPS.map((d) => fakes[d]));
+  return { run: () => inst.run(), timer: () => inst.timer(), counts };
+}
+
+test('(premise) the watcher harness knows EVERY dependency of startEphemeralWorkerWatcher', () => {
+  const body = liftWatcher();
+  const code = body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/'(?:[^'\\]|\\.)*'/g, "''");
+  const roots = new Set();
+  const re = /(?<![.\w$])([A-Za-z_$][\w$]*)\s*(?=[.(])/g;
+  let m;
+  while ((m = re.exec(code))) roots.add(m[1]);
+  for (const local of ['if', 'try', 'catch', 'void', 'const', 'return', 'dir']) roots.delete(local);
+  assert.deepEqual(
+    [...roots].sort(),
+    [...WATCHER_DEPS].filter((d) => d !== 'WORKER_TICK_MS' && d !== 'workerWatchTimer').sort(),
+    'the watcher gained or lost a dependency — update WATCHER_DEPS and the fakes together, and do NOT ' +
+      'delete this assertion: a harness that tolerates an unknown dependency reports green while faking ' +
+      'something it has never heard of'
+  );
+  assert.match(body, /workerWatchTimer \|\|/, 'the re-entry guard is gone from the source, which is the defect R10 exists to catch');
+});
+
+test('R10: startEphemeralWorkerWatcher twice creates ONE interval', () => {
+  const w = watcher();
+  w.run();
+  w.run();
+  assert.equal(
+    w.counts.created,
+    1,
+    `the watcher started twice created ${w.counts.created} intervals. Two watchers poll the same ` +
+      'spawn-requests dir, so one request can be picked up twice — the resume path of t-562t re-runs ' +
+      'this step, which is why it needs the guard `if (workerWatchTimer || !hive.enabled()) return;`.'
+  );
+});
+
+test('R10: a disabled hive starts no watcher at all', () => {
+  const w = watcher({ enabled: false });
+  w.run();
+  assert.equal(w.counts.created, 0, 'no home configured means nothing to watch');
+  assert.equal(w.counts.mkdir, 0, 'and it must not even create the directory');
+});
