@@ -43,16 +43,58 @@ const releaseMd = fs.readFileSync(path.join(root, 'RELEASE.md'), 'utf8');
 const problems = [];
 const artifactProblems = [];
 
-// — 1. every pinned artifact name must carry the current version —
-// This fork's real builds are named MSPC-<version>-<hash>-<target> (built
-// locally; <hash> is the build commit's short sha, shown in RELEASE.md as the
-// literal `<hash>` placeholder). Legacy Munder-Difflin-<version>-<target>
-// names are still accepted so the gate holds on either side of the rename.
-const assetRe = /(?:MSPC|Munder-Difflin)-(\d+\.\d+\.\d+)-(?:<hash>|[0-9a-f]{6,40}-)?([^\s`)]+)/g;
+// — 1. every pinned artifact name must carry the current version, and be a name we build —
+// The names are NOT this file's to decide: electron-builder.yml's `artifactName`
+// lines are, so they are read from there. Today Windows is
+// Munder-Difflin-<version>-win-x64-{setup,portable}.exe and Linux is
+// MSPC-<version>-linux-x86_64.AppImage — two prefixes, no commit hash in either.
+// This rule used to be written from memory instead: it said real builds were
+// MSPC-<version>-<hash>-<target>, took any prefix on any platform, and called the
+// real Windows prefix "legacy" (t-901). A rule that encodes a belief about the
+// build goes stale the day the build changes; one that reads the build does not.
+const builderYml = path.join(root, 'electron-builder.yml');
+const artifactNames = [];
+if (!fs.existsSync(builderYml)) {
+  problems.push('electron-builder.yml is missing — the artifact names RELEASE.md advertises are checked against its artifactName lines');
+} else {
+  // ${ext} is expanded to the section's own targets (dmg, zip, AppImage: for
+  // these the extension IS the target name). Left as "any extension" it let the
+  // mac pattern vouch for 'Munder-Difflin-*.AppImage', a file nobody builds.
+  let section = '';
+  const targets = {};
+  const declared = [];
+  for (const line of fs.readFileSync(builderYml, 'utf8').split('\n')) {
+    const top = /^([A-Za-z][\w-]*):/.exec(line);
+    if (top) section = top[1];
+    const t = /^\s*-\s*target:\s*['"]?(\w+)/.exec(line);
+    if (t) (targets[section] ||= []).push(t[1]);
+    const an = /^\s*artifactName:\s*['"]?([^'"\s#]+)/.exec(line);
+    if (an) declared.push({ section, pattern: an[1] });
+  }
+  for (const { section: sec, pattern } of declared) {
+    if (!pattern.includes('${ext}')) artifactNames.push({ section: sec, pattern });
+    else for (const ext of targets[sec] || []) artifactNames.push({ section: sec, pattern: pattern.split('${ext}').join(ext) });
+  }
+  if (artifactNames.length === 0) problems.push('electron-builder.yml declares no artifactName — did the naming move?');
+}
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Strict: a concrete name in the download table must BE one of these, byte for byte
+// apart from the macros. ${version} is digits only and the other macros take no
+// '-', so neither can swallow a commit hash.
+const artifactRes = artifactNames.map(({ pattern }) => new RegExp(`^${pattern
+  .split(/(\$\{\w+\})/)
+  .map((part) => (part === '${version}' ? '\\d+\\.\\d+\\.\\d+' : /^\$\{\w+\}$/.test(part) ? '[A-Za-z0-9_]+' : escapeRe(part)))
+  .join('')}$`));
+const builtNames = artifactNames.map((a) => `${a.section}: ${a.pattern}`).join(', ');
+
+const assetRe = /(?:MSPC|Munder-Difflin)-(\d+\.\d+\.\d+)-[^\s`)|]+/g;
 const assets = new Set();
 for (const m of releaseMd.matchAll(assetRe)) {
   if (m[1] !== version) {
     problems.push(`RELEASE.md advertises ${m[0]} but package.json says ${version}`);
+  }
+  if (artifactNames.length && !artifactRes.some((re) => re.test(m[0]))) {
+    problems.push(`RELEASE.md advertises ${m[0]}, which is not a name electron-builder.yml builds (${builtNames}) — no artifact carries a commit hash, and the prefix is per platform (t-901)`);
   }
   assets.add(m[0]);
 }
@@ -86,15 +128,54 @@ if (fs.existsSync(llms)) {
   }
 }
 
-// — 5. no unversioned legacy-brand references —
-// Section 1's pattern can only see Munder-Difflin names that carry a version;
-// a WILDCARD legacy name sails right through it — that is exactly how
-// 'Munder-Difflin-*.AppImage' survived in First launch until t-632's review
-// (angela, kelly). Strip every versioned name first, then flag any remaining
-// Munder-Difflin- prefix. Versioned legacy names stay accepted on purpose.
+// — 5. every unversioned name must still name something we build —
+// Section 1 sees only names that carry a version; a WILDCARD name sails right
+// through it — that is how 'Munder-Difflin-*.AppImage' survived in First launch
+// until t-632's review (angela, kelly). So every other MSPC-/Munder-Difflin- name
+// is read as a pattern (`*`, `<...>` placeholders and a trailing `…` stand for
+// anything; a bare prefix is a prefix) and must be able to name at least one
+// artifactName from section 1. That rejects the Linux AppImage under the Windows
+// prefix and accepts true prose such as `Munder-Difflin-<version>-…` for Windows,
+// which the old blanket "legacy name" rule rejected (t-901).
+//
+// Glob against glob, so the test is whether the two patterns INTERSECT: `*` on
+// either side may absorb any run of the other. A `<hash>` placeholder in prose is
+// therefore still accepted here — it is a wildcard, like any other placeholder.
+const STAR = Symbol('*');
+const globItems = (s, holes) => {
+  const items = [];
+  for (const part of s.split(holes)) {
+    if (!part) continue;
+    if (holes.test(part)) { if (items[items.length - 1] !== STAR) items.push(STAR); holes.lastIndex = 0; }
+    else items.push(...part);
+    holes.lastIndex = 0;
+  }
+  return items;
+};
+function intersects(a, b) {
+  const memo = new Map();
+  const go = (i, j) => {
+    const k = i * (b.length + 1) + j;
+    if (memo.has(k)) return memo.get(k);
+    let r;
+    if (i === a.length && j === b.length) r = true;
+    else if (i < a.length && a[i] === STAR) r = go(i + 1, j) || (j < b.length && go(i, j + 1));
+    else if (j < b.length && b[j] === STAR) r = go(i, j + 1) || (i < a.length && go(i + 1, j));
+    else r = i < a.length && j < b.length && a[i] === b[j] && go(i + 1, j + 1);
+    memo.set(k, r);
+    return r;
+  };
+  return go(0, 0);
+}
+const builtGlobs = artifactNames.map(({ pattern }) => globItems(pattern, /(\$\{\w+\})/g));
 const withoutVersioned = releaseMd.replace(assetRe, '');
-for (const m of withoutVersioned.matchAll(/Munder-Difflin-\S*/g)) {
-  problems.push(`RELEASE.md still references the legacy name '${m[0]}' — this fork ships MSPC artifacts; rename or drop it (t-636)`);
+for (const m of withoutVersioned.matchAll(/(?:MSPC|Munder-Difflin)-[^\s`'"()|,;]*/g)) {
+  let name = m[0].replace(/(?<!\.)\.$/, '');
+  if (name.endsWith('-')) name += '*';
+  const want = globItems(name, /(\*|<[^>]*>|…|\.\.\.)/g);
+  if (artifactNames.length && !builtGlobs.some((g) => intersects(want, g))) {
+    problems.push(`RELEASE.md names '${m[0]}', which matches no name electron-builder.yml builds (${builtNames}) — the prefix is per platform (t-901)`);
+  }
 }
 
 // — --artifacts <dir>: what we advertise must exist where we actually ship it —
@@ -110,12 +191,12 @@ for (const m of withoutVersioned.matchAll(/Munder-Difflin-\S*/g)) {
 // honestly is not a check; it is a step people learn to skip.
 //
 // What this fork can actually verify is what it actually produces. Each advertised
-// name carries a literal `<hash>` placeholder, so it is matched as a pattern; every
-// match must have a `.sha256` sidecar beside it whose digest is the file's. That is
+// name must exist in the directory (names once carried a `<hash>` placeholder, still
+// matched as a pattern below; section 1 now rejects it, since no build carries a
+// hash — t-901), and every match must have a `.sha256` sidecar beside it whose
+// digest is the file's. That is
 // the same verification RELEASE.md tells a user to run (t-648), so the gate and the
 // published instruction now check the same thing.
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 function checkArtifacts(dir) {
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
     artifactProblems.push(`--artifacts ${dir} is not a directory — point it at the build output (dist/, or wherever the release was copied)`);
