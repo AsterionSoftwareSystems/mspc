@@ -1,0 +1,154 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const SCRIPT = path.join(ROOT, 'tools', 'publish-build.sh');
+const VERSION = require(path.join(ROOT, 'package.json')).version;
+const NAMES = [
+  `MSPC-${VERSION}-linux-x86_64.AppImage`,
+  `MSPC-${VERSION}-win-x64-setup.exe`,
+  `MSPC-${VERSION}-win-x64-portable.exe`,
+];
+const REAL_MV = spawnSync('/bin/sh', ['-c', 'command -v mv'], { encoding: 'utf8' }).stdout.trim();
+assert.match(REAL_MV, /^\//, `could not resolve the real mv: ${REAL_MV}`);
+
+function fixture(t, omitted = null) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 't908-publish-'));
+  const dist = path.join(root, 'dist');
+  const out = path.join(root, 'hive-build');
+  fs.mkdirSync(dist);
+  for (const name of NAMES) {
+    if (name === omitted) continue;
+    fs.writeFileSync(path.join(dist, name), `bytes for ${name}\n`);
+    if (name.endsWith('.AppImage')) fs.chmodSync(path.join(dist, name), 0o755);
+  }
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return { root, dist, out };
+}
+
+function publish({ dist, out }, extraEnv = {}) {
+  return spawnSync('bash', [SCRIPT], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, MSPC_DIST_DIR: dist, MSPC_RELEASE_OUT: out, ...extraEnv },
+  });
+}
+
+function digest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+test('publishes the complete three-artifact release with verified sidecars and modes', (t) => {
+  const f = fixture(t);
+  const result = publish(f);
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, new RegExp(`Published MSPC ${VERSION.replaceAll('.', '\\.')}`));
+
+  for (const name of NAMES) {
+    const source = fs.readFileSync(path.join(f.dist, name));
+    const expectedSidecar = `${digest(source)}  ${name}\n`;
+    assert.deepEqual(fs.readFileSync(path.join(f.out, name)), source);
+    assert.equal(fs.readFileSync(path.join(f.dist, `${name}.sha256`), 'utf8'), expectedSidecar);
+    assert.equal(fs.readFileSync(path.join(f.out, `${name}.sha256`), 'utf8'), expectedSidecar);
+    assert.equal((result.stdout.match(new RegExp(`${name.replaceAll('.', '\\.')}: OK`, 'g')) ?? []).length, 2,
+      `${name} must be checked once in dist and once after the copy:\n${result.stdout}`);
+  }
+  assert.notEqual(fs.statSync(path.join(f.out, NAMES[0])).mode & 0o111, 0, 'AppImage executable mode survives');
+  assert.deepEqual(fs.readdirSync(f.out).sort(), NAMES.flatMap((name) => [name, `${name}.sha256`]).sort());
+});
+
+test('verification output stays stable when the caller uses a Spanish locale', (t) => {
+  const f = fixture(t);
+  const result = publish(f, { LANG: 'es_AR.UTF-8', LC_ALL: '' });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.doesNotMatch(result.stdout, /La suma coincide/);
+  for (const name of NAMES) {
+    assert.equal((result.stdout.match(new RegExp(`${name.replaceAll('.', '\\.')}: OK`, 'g')) ?? []).length, 2,
+      `${name} must have stable C-locale verification output for dist and shelf:\n${result.stdout}`);
+  }
+});
+
+test('a present stale sidecar fails closed before the destination is created', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.dist, `${NAMES[0]}.sha256`), `${'0'.repeat(64)}  ${NAMES[0]}\n`);
+  const result = publish(f);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /sidecar does not exactly match/);
+  assert.equal(fs.existsSync(f.out), false);
+});
+
+test('a dangling sidecar symlink is refused without writing through it', (t) => {
+  const f = fixture(t);
+  const outside = path.join(f.root, 'outside.sha256');
+  fs.symlinkSync(outside, path.join(f.dist, `${NAMES[0]}.sha256`));
+  const result = publish(f);
+  assert.notEqual(result.status, 0);
+  assert.equal(fs.existsSync(outside), false, 'redirection must not create the symlink target');
+  assert.match(result.stderr, /refusing checksum sidecar symlink/);
+  assert.equal(fs.existsSync(f.out), false);
+});
+
+test('an incomplete platform set cannot publish a partial release', (t) => {
+  const missing = NAMES[2];
+  const f = fixture(t, missing);
+  const result = publish(f);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, new RegExp(`required release artifact is missing: .*${missing.replaceAll('.', '\\.')}`));
+  assert.equal(fs.existsSync(f.out), false);
+});
+
+test('rerunning cannot overwrite an existing published release', (t) => {
+  const f = fixture(t);
+  assert.equal(publish(f).status, 0);
+  const before = fs.readFileSync(path.join(f.out, NAMES[1]));
+  const result = publish(f);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /refusing to overwrite existing release file/);
+  assert.deepEqual(fs.readFileSync(path.join(f.out, NAMES[1])), before);
+  assert.equal(fs.readdirSync(f.out).some((name) => name.startsWith('.mspc-')), false);
+});
+
+test('a directory raced into the final artifact pathname cannot become a false-success container', (t) => {
+  const f = fixture(t);
+  const racePath = path.join(f.out, NAMES[0]);
+  const fakeBin = path.join(f.root, 'bin');
+  fs.mkdirSync(fakeBin);
+  const wrapper = path.join(fakeBin, 'mv');
+  fs.writeFileSync(wrapper, [
+    '#!/usr/bin/env bash',
+    'set -e',
+    'mkdir -p -- "$T908_RACE_PATH"',
+    'exec "$T908_REAL_MV" "$@"',
+    '',
+  ].join('\n'));
+  fs.chmodSync(wrapper, 0o755);
+
+  const result = publish(f, {
+    PATH: `${fakeBin}:${process.env.PATH}`,
+    T908_RACE_PATH: racePath,
+    T908_REAL_MV: REAL_MV,
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /destination appeared during publish/);
+  assert.equal(fs.statSync(racePath).isDirectory(), true, 'the competing directory remains owned by its creator');
+  assert.deepEqual(fs.readdirSync(racePath), [], 'the artifact must not be moved inside the raced directory');
+  assert.deepEqual(fs.readdirSync(f.out), [NAMES[0]], 'no other release file may become visible');
+});
+
+test('package script and release checklist make the post-dist destination explicit', () => {
+  const pkg = require(path.join(ROOT, 'package.json'));
+  const checklist = fs.readFileSync(path.join(ROOT, 'RELEASE-CHECKLIST.md'), 'utf8');
+  assert.equal(pkg.scripts['dist:publish'], 'bash tools/publish-build.sh');
+  assert.match(checklist, /npm run dist:linux/);
+  assert.match(checklist, /npm run dist:win/);
+  assert.match(checklist, /npm run dist:publish/);
+  assert.match(checklist, /\/home\/neindev8\/HarnessAgents\/hive\/build\//);
+  assert.match(checklist, /neither changes nor authorizes the cut\/land decision/);
+});

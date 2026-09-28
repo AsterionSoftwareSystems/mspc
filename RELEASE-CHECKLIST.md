@@ -50,6 +50,14 @@ successful release never touches.
   `MSPC-<version>-linux-x86_64.AppImage`. Read them from the config, never from the previous release's
   text. Scenario B/B2 are version-relative and shift by one; the warnings about specific broken
   versions (0.4.655's pre-addendum packages) are HISTORY and must not shift.
+- [ ] **All three local binaries are published to `/home/neindev8/HarnessAgents/hive/build/`.** After
+  both `npm run dist:linux` and `npm run dist:win` finish, run `npm run dist:publish`. The publisher
+  requires the AppImage, Windows setup, and Windows portable artifacts for the exact `package.json`
+  version; creates only missing per-artifact `.sha256` sidecars; verifies the source and staged copies
+  with `sha256sum -c`; and refuses to overwrite an existing release. The destination can be redirected
+  only for an isolated rehearsal with `MSPC_RELEASE_OUT`. Then run
+  `npm run check:links -- --artifacts /home/neindev8/HarnessAgents/hive/build`. This post-dist copy
+  neither changes nor authorizes the cut/land decision.
 
 ## The proving hop (rehearse on prereleases, before the real release)
 
