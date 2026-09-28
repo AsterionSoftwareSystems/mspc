@@ -1,5 +1,5 @@
-- **Turning Teams off and on no longer blanks the app.**
-- **Paired machines no longer show as disconnected.**
-- **Windows: Teams now opens and checks its firewall rule.**
-- **Messages to Codex and Kimi no longer pile up.**
-- **Updates: Settings no longer promises automatic checks.**
+- **Paired teams can now message each other.**
+- **"Sent" only when the other team received it.**
+- **Pairing now grants the Teams permissions.**
+- **No duplicate messages after retries.**
+- **Emergency stop now holds incoming messages too.**
