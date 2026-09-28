@@ -1,5 +1,4 @@
-- **Paired teams can now message each other.**
-- **"Sent" only when the other team received it.**
-- **Pairing now grants the Teams permissions.**
-- **No duplicate messages after retries.**
-- **Emergency stop now holds incoming messages too.**
+- **Teams find each other even without multicast.**
+- **Stopping Teams cuts the search at once.**
+- **Offload a task from a paired team's card.**
+- **The offload dialog is visible again.**
