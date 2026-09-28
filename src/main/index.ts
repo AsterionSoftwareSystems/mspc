@@ -6052,6 +6052,16 @@ async function runPresenceBeatOnce(): Promise<void> {
     if (!stillCurrent() || !teamDialingAllowed()) return;
     const target = peerProbeTarget(peers[teamId]);
     if (!target) continue;
+    // t-928 R1 (Ryan's M1): the baseline is the sighting that SELECTED this peer, not a fresh read
+    // taken when we finally get to it. `shouldProbe` computes the whole due list before ANY handshake,
+    // and the loop is sequential — so for the second peer in a beat, an earlier peer's await sits
+    // between the freshness decision and the read. Measured by him: A and B both due, B announces
+    // from its new address while A's handshake is in flight, and B's `heardBefore` then captures that
+    // announce, so its own failure compares equal and is recorded — `failures: 1` and 253 probes for a
+    // machine the beat had already been told is present. Reading `candidates` (built before the first
+    // await) restores the comparison the guard was supposed to make, and it reads BOTH sources of
+    // presence — the live sighting Map and the persisted `last_seen` on the record.
+    const heardBefore = candidates.find((c) => c.team_id === teamId)?.lastSeenMs ?? 0;
     const reply = await teamHandshakeAt(target.host, target.port, signal);
     // t-921 R1 (Ryan's H2): the FIRST thing after the await, before anything is read or written.
     // Measured: abort the layer mid-handshake and replace it synchronously, and the old beat wrote
@@ -6081,6 +6091,41 @@ async function runPresenceBeatOnce(): Promise<void> {
     if (reply && !verdict.ok && isIdentityConflict(verdict.reason)) {
       hive.appendLog({ kind: 'team-identity-conflict', team_id: teamId, addr: target.host,
         expectedFingerprint: pinned.fingerprint, receivedFingerprint: reply.fingerprint });
+    }
+    // t-928: AN ANNOUNCE THAT ARRIVED WHILE WE WERE KNOCKING IS NEWER EVIDENCE THAN THE KNOCK.
+    //
+    // Discovery's `onCandidate` writes the sighting straight into `teamPeerSeen` and does not restart
+    // the layer, so the generation guard above cannot see it — the generation is identical. Measured
+    // by Ryan with the real callback and the real beat: hold the handshake to the peer's OLD address,
+    // let a valid announce arrive from its NEW one, then let the old handshake fail. The beat folded
+    // `failures: 1` over a peer it had just been told is present, and `failures === 1` nulls the
+    // sweep clock on purpose, so that stale failure bought a 253-host sweep for a machine that had
+    // announced itself half a second earlier. The failure is not wrong about the ADDRESS — nobody
+    // answered there — it is wrong about the PEER, which is what the probe state is about.
+    //
+    // A conflict row is logged above before this returns: newer presence must not swallow the one
+    // signal that says somebody is impersonating a peer we pinned.
+    //
+    // ON MILLISECOND PRECISION: I claimed the announce freshness window made an equal-millisecond
+    // comparison safe, and Ryan disproved it — a peer waiting behind another peer's await can be
+    // announced at any time, including the same millisecond, long after `shouldProbe` looked at it.
+    // The claim was about the wrong instant. With the baseline taken from the selection snapshot the
+    // window is the whole beat rather than the gap between two lines, so any announce that arrives
+    // after the beat decided to probe is strictly newer than what it decided on.
+    // t-928 R2 (Ryan): the AFTER side has to read the same two places the BEFORE side does. The
+    // baseline folds in the persisted `last_seen`, but this comparison read only the live Map — so a
+    // PAIRING completing during the probe, which writes `last_seen` on the record and touches no Map,
+    // was invisible here. He measured it with the real `PairingState` and the production
+    // `finalizeAndPinIfReady`: the record said 9000100, the Map was empty, and the late failure still
+    // landed `failures: 1` and 253 probes on a machine that had just finished pairing. I had claimed
+    // the new baseline closed that gap; it did not, because a baseline is only half of a comparison.
+    // `pinned` is already re-read here for trust (t-921 R2), so reading it costs nothing.
+    const heardAfter = Math.max(teamPeerSeen?.get(teamId) ?? 0, pinned.last_seen ?? 0);
+    if (!verdict.ok && heardAfter > heardBefore) {
+      // They answered, just not at the address we tried: the run of failures is over, exactly as it
+      // is when the sweep finds them (t-921 R1). Nothing is recorded, so nothing wakes the sweep.
+      teamProbeState?.delete(teamId);
+      continue;
     }
     const outcome = applyProbe({ team_id: teamId, hasAddress: true,
       failures: teamProbeState?.get(teamId)?.failures }, verdict.ok, Date.now());
