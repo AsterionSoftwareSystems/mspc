@@ -71,9 +71,16 @@ function peerRecord(over = {}) {
  * real `probeAll` is driven with — so "answers a connect" and "answers a handshake" stay two
  * different facts, which is the whole point of the two stages.
  */
-function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, open = [],
+function mount({ peers = { [PEER]: peerRecord() }, teams: teamsOverride = {}, handshakes = {}, open = [],
   interfaces = [{ name: 'eth0', address: '192.168.10.5', netmask: '255.255.255.0' }],
   now = Date.now(), aborted = false, pinned = null, lastSweepMs = null, probes = {} } = {}) {
+  // t-926: the fixture STATES the consent it relies on. `peerComm` reached this harness absent, and
+  // the dialing gate used to read absent as "yes" — so 23 of these cases were measuring a beat that
+  // had never been given permission, and they all went red the moment the gate was made fail-closed
+  // like every other reader of the key. Production never sees it absent (`readConfig` merges
+  // DEFAULT_TEAMS_CONFIG, t-629c), so a fixture that leaves it out describes a config that cannot
+  // happen. A case that wants the switch off — or absent — says so in its own `teams`.
+  const teams = { peerComm: true, ...teamsOverride };
   const log = [];
   const announced = [];
   const addressed = [];
@@ -710,4 +717,21 @@ test('t921 (W36) control: with nothing stopped, the same two paths still do thei
   assert.equal(sweep.lastSweep(), NOW, 'and stamps its clock when it really ran');
   assert.equal(sweep.log.find((r) => r.kind === 'team-sweep').interrupted, null,
     'a sweep that finished says so by not claiming an interruption');
+});
+
+test('t926 (W37) a beat with peerComm ABSENT does not dial at all', async () => {
+  // t-926, at the level the operator meets it. The gate used to read an absent `peerComm` as "yes",
+  // so a machine whose config never mentioned the switch handshaked its peers and swept the subnet;
+  // the sidebar meanwhile was told peerComm was off, because the snapshot has always read `=== true`.
+  // Explicit `undefined` beats the harness's own seed, which is the only way to express "the key is
+  // not there" now that the fixture states its consent.
+  const h = mount({ peers: { [PEER]: silent() }, now: NOW, open: ['192.168.10.41'],
+    handshakes: { '192.168.10.196': answer(), '192.168.10.41': answer({ team_id: 'found-1' }) },
+    teams: { peerComm: undefined } });
+  await h.beat();
+  assert.deepEqual(h.asked, [], 'no handshake is attempted, on either clock');
+  assert.equal(h.connects, 0, 'and not one socket is opened for the sweep');
+  assert.equal(h.seen.get(PEER), undefined, 'nothing is recorded as present');
+  assert.equal(h.announced.length, 0, 'and nothing becomes a candidate');
+  assert.equal(h.broadcasts, 0);
 });
