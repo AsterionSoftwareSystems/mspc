@@ -64,6 +64,17 @@ test('publishes the complete three-artifact release with verified sidecars and m
   assert.deepEqual(fs.readdirSync(f.out).sort(), NAMES.flatMap((name) => [name, `${name}.sha256`]).sort());
 });
 
+test('verification output stays stable when the caller uses a Spanish locale', (t) => {
+  const f = fixture(t);
+  const result = publish(f, { LANG: 'es_AR.UTF-8', LC_ALL: '' });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.doesNotMatch(result.stdout, /La suma coincide/);
+  for (const name of NAMES) {
+    assert.equal((result.stdout.match(new RegExp(`${name.replaceAll('.', '\\.')}: OK`, 'g')) ?? []).length, 2,
+      `${name} must have stable C-locale verification output for dist and shelf:\n${result.stdout}`);
+  }
+});
+
 test('a present stale sidecar fails closed before the destination is created', (t) => {
   const f = fixture(t);
   fs.writeFileSync(path.join(f.dist, `${NAMES[0]}.sha256`), `${'0'.repeat(64)}  ${NAMES[0]}\n`);

@@ -3,6 +3,7 @@
 # Run only after both `npm run dist:linux` and `npm run dist:win` succeed.
 
 set -euo pipefail
+export LC_ALL=C
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT_DIR=$(cd -- "$SCRIPT_DIR/.." && pwd)
