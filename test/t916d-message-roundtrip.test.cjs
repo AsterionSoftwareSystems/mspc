@@ -96,7 +96,12 @@ function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergenc
     // A real round-trip when the caller supplies a store: writing here and seeding a NEW handler
     // from it is exactly what a layer restart does.
     readSeenEnvelopes: () => (seenStore ? [...seenStore.ids] : []),
-    writeSeenEnvelopes: (ids) => { if (!seenWriteOk) return false; if (seenStore) seenStore.ids = [...ids]; return true; },
+    // t-916 2k: `seenWriteOk` may be a function, so a test can heal the disk mid-layer.
+    writeSeenEnvelopes: (ids) => {
+      if (!(typeof seenWriteOk === 'function' ? seenWriteOk() : seenWriteOk)) return false;
+      if (seenStore) seenStore.ids = [...ids];
+      return true;
+    },
     resolveLocalRecipient: loadTs('src/main/teamlink/localRecipient.ts').resolveLocalRecipient,
     resolveGodName: loadTs('src/shared/godIdentity.ts').resolveGodName,
     teamMessageRate: outboundRate ?? null,
@@ -417,12 +422,81 @@ test('t916d (31) R-2j-2: a seen key that will not persist is NOT acked', () => {
   assert.ok(h.logged.some((r) => r.kind === 'team-message-seen-not-durable'));
 });
 
-test('t916d (32) R-2j-2: once the disk recovers, the retry is absorbed by the dedupe', () => {
-  // The bounce is honest about durability, not about delivery: the message DID land locally, so
-  // the in-memory dedupe still suppresses the duplicate while the disk is broken.
-  const h = handler({ seenWriteOk: false });
+test('t916d (32) R-2j-2 / 2k: a retry while the disk is STILL broken is not acked, and not re-delivered', () => {
+  // Ryan's 2j residual: the duplicate fast path ACKed on the strength of the in-memory key alone,
+  // while the key was still absent from disk — the very promise (31) refuses to make. The message
+  // DID land locally, so the retry must not deliver it again either.
+  const seenStore = { ids: [] };
+  const h = handler({ seenStore, seenWriteOk: false });
   h.fn(envelope(PAYLOAD));
   const again = h.fn(envelope(PAYLOAD));
-  assert.equal(again.kind, 'ack', 'the in-memory key still holds within this layer');
+  assert.equal(again.kind, 'bounce', 'memory alone is not durable, so it is not an ACK');
+  assert.match(again.reason, /not durable/);
   assert.equal(h.sent.length, 1, 'and no second file is written meanwhile');
+  assert.deepEqual(seenStore.ids, []);
+});
+
+test('t916d (33) 2k: once the disk heals, the retry PERSISTS the key, ACKs, and still delivers once', () => {
+  const seenStore = { ids: [] };
+  const disk = { ok: false };
+  const h = handler({ seenStore, seenWriteOk: () => disk.ok });
+  assert.equal(h.fn(envelope(PAYLOAD)).kind, 'bounce');
+  disk.ok = true;
+  const healed = h.fn(envelope(PAYLOAD));
+  assert.equal(healed.kind, 'ack');
+  assert.ok(seenStore.ids.includes(`${ORIGIN}:${envelope(PAYLOAD).message_id}`), 'the ACK is backed by disk');
+  assert.equal(h.sent.length, 1, 're-persisted, not re-delivered');
+  assert.ok(h.logged.some((r) => r.kind === 'team-message-duplicate'));
+});
+
+test('t916d (33b) 2k: once re-persisted, the key is DURABLE — the next duplicate costs no write', () => {
+  const disk = { ok: false, writes: 0 };
+  const h = handler({ seenWriteOk: () => { disk.writes++; return disk.ok; } });
+  h.fn(envelope(PAYLOAD));
+  disk.ok = true;
+  h.fn(envelope(PAYLOAD));
+  const before = disk.writes;
+  assert.equal(h.fn(envelope(PAYLOAD)).kind, 'ack');
+  assert.equal(disk.writes, before, 'pending is cleared once the key is on disk');
+});
+
+test('t916d (34) 2k: ...and a RESTART after that heal does not deliver a second file', () => {
+  // Ryan's full sequence: failed rename -> same-layer retry with the failure active -> heal ->
+  // restart -> the same envelope again. One file end to end.
+  const seenStore = { ids: [] };
+  const disk = { ok: false };
+  const inboxes = { 'god-1': [], oscar: [] };
+  const first = handler({ seenStore, inboxes, seenWriteOk: () => disk.ok });
+  first.fn(envelope(PAYLOAD));
+  assert.equal(first.fn(envelope(PAYLOAD)).kind, 'bounce');
+  disk.ok = true;
+  assert.equal(first.fn(envelope(PAYLOAD)).kind, 'ack');
+  const restarted = handler({ seenStore, inboxes });
+  assert.equal(restarted.fn(envelope(PAYLOAD)).kind, 'ack');
+  assert.equal(first.sent.length + restarted.sent.length, 1);
+});
+
+test('t916d (35) 2k: a durable key keeps the plain fast path — no write per duplicate', () => {
+  let writes = 0;
+  const h = handler({ seenWriteOk: () => { writes++; return true; } });
+  h.fn(envelope(PAYLOAD));
+  const before = writes;
+  assert.equal(h.fn(envelope(PAYLOAD)).kind, 'ack');
+  assert.equal(writes, before, 'an already-durable duplicate costs no disk write');
+});
+
+test('t916d (36) 2k: a later successful write also makes an EARLIER pending key durable', () => {
+  // One write carries the whole list, so a new envelope's success clears every pending key; a
+  // retry of the earlier one then takes the fast path without another write.
+  const seenStore = { ids: [] };
+  const disk = { ok: false, writes: 0 };
+  const h = handler({ seenStore, seenWriteOk: () => { disk.writes++; return disk.ok; } });
+  h.fn(envelope(PAYLOAD, { message_id: 'early' }));
+  disk.ok = true;
+  assert.equal(h.fn(envelope(PAYLOAD, { message_id: 'later' })).kind, 'ack');
+  assert.ok(seenStore.ids.includes(`${ORIGIN}:early`));
+  const before = disk.writes;
+  assert.equal(h.fn(envelope(PAYLOAD, { message_id: 'early' })).kind, 'ack');
+  assert.equal(disk.writes, before, 'the earlier key is no longer pending');
+  assert.equal(h.sent.length, 2);
 });

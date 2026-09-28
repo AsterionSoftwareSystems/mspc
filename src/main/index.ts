@@ -5164,6 +5164,12 @@ let teamInboundRate: MessageRate | null = null;
  * oldest-first eviction makes the claim true instead of asserting it.
  */
 let teamSeenEnvelopes: RecentEnvelopes | null = null;
+/**
+ * t-916 2k (Ryan's 2j durability residual): keys DELIVERED locally whose seen write failed. They
+ * stay in teamSeenEnvelopes so a retry never delivers a second file, but they are not durable, so
+ * a duplicate of one must re-persist before it may ACK. Memory alone is not an ACK.
+ */
+let teamSeenPending: Set<string> | null = null;
 
 /** t-916 2i: where the delivered-envelope ids live, beside teams.json in the hive. */
 function seenEnvelopesPath(): string | null {
@@ -5392,6 +5398,7 @@ function stopTeamLink(): TeardownOutcome {
   teamMessageRate = null;   // t-916: a torn-down layer keeps no ceiling
   teamInboundRate = null;   // t-916 2f: same for the inbound ceiling
   teamSeenEnvelopes = null; // t-916 2g: and the delivered-envelope memory
+  teamSeenPending = null;   // t-916 2k: pending keys are part of that memory
   teamSendMessage = null;   // t-916: with no layer there is no send path to publish
   const discovery = teamDiscovery; teamDiscovery = null;
   const pairingServer = teamPairingServer; teamPairingServer = null;
@@ -6204,8 +6211,19 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         // t-916 2i (Ryan's R3): seeded from disk, so a layer restart does not re-deliver an
         // envelope the peer retries. Read once per layer; the file is a plain id list.
         teamSeenEnvelopes = teamSeenEnvelopes ?? new RecentEnvelopes(undefined, readSeenEnvelopes());
+        teamSeenPending = teamSeenPending ?? new Set();
         const envelopeKey = `${envelope.origin_team}:${envelope.message_id}`;
         if (teamSeenEnvelopes.has(envelopeKey)) {
+          // t-916 2k: delivered but never persisted — persist now, without delivering again, and
+          // ACK only if that works. The durable fast path below stays as it was.
+          if (teamSeenPending.has(envelopeKey)) {
+            if (!writeSeenEnvelopes(teamSeenEnvelopes.list())) {
+              hive.appendLog({ kind: 'team-message-seen-not-durable', team_id: envelope.origin_team,
+                message_id: envelope.message_id });
+              return { kind: 'bounce', message_id: envelope.message_id, reason: 'delivery not durable' };
+            }
+            teamSeenPending.clear(); // one write carries the whole list, every pending key included
+          }
           hive.appendLog({ kind: 'team-message-duplicate', team_id: envelope.origin_team,
             message_id: envelope.message_id });
           return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
@@ -6282,6 +6300,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         // in-memory half and ignored the promise the ACK makes on its behalf.
         teamSeenEnvelopes.add(envelopeKey);
         if (!writeSeenEnvelopes(teamSeenEnvelopes.list())) {
+          teamSeenPending.add(envelopeKey); // t-916 2k: delivered, not durable — see the duplicate branch
           hive.appendLog({ kind: 'team-message-seen-not-durable', team_id: envelope.origin_team,
             message_id: envelope.message_id });
           // NOT acked: the sender retries, and the dedupe absorbs it once the disk recovers. The
@@ -6289,6 +6308,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           // alternative is telling the peer it is safe to forget something we cannot remember.
           return { kind: 'bounce', message_id: envelope.message_id, reason: 'delivery not durable' };
         }
+        teamSeenPending.clear(); // this write carried every earlier pending key too
         hive.appendLog({ kind: 'team-message-received', team_id: envelope.origin_team,
           to: localAgent, message_id: envelope.message_id });
         return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
