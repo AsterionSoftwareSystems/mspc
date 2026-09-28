@@ -3386,6 +3386,7 @@
     "pairByAddressPairing": "正在连接…",
     "pairAddressHostRequired": "请输入另一台机器的 IP 地址或主机名。",
     "pairAddressPortInvalid": "端口必须是 1 到 65535 之间的整数。",
+    "pairAddressMalformed": "这个地址写得不正确。IPv6 地址需要成对的方括号，例如 [fe80::1]:53318。",
     "pairAddressRefused": "对方机器拒绝了连接。请确认那边已启用团队功能，并且端口一致：{{target}}",
     "pairAddressTimeout": "在超时前没有响应。请检查防火墙（TCP）以及对方机器是否处于开机状态：{{target}}",
     "pairAddressUnreachable": "无法从这里访问该地址。请检查地址，并确认两台机器处于同一网络：{{target}}",

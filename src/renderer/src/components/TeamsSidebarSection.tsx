@@ -9,7 +9,7 @@ import { applyTeamsAction } from '@/teams/applyChange';
 import type { TeamPeerView, TeamReviewView } from '@shared/teamsIpc';
 import { splitCommandLine } from '@/teams/commandLine';
 import { runPairAction } from '@/teams/pairAction';
-import { parsePairAddress, pairFailureKind, pairAddressErrorKey } from '@/teams/pairAddress';
+import { parsePairAddress, pairFailureKind, pairAddressErrorKey, pairAddressParseErrorKey } from '@/teams/pairAddress';
 import { peerLinkState, linkStateKey, linkStateColor } from '@/teams/linkState';
 import { offerablePeers } from '@/teams/offloadForm';
 import { derivableCards, type DerivableCard } from '@/teams/derivableCards';
@@ -173,7 +173,9 @@ export function TeamsSidebarSection() {
   const pairByAddress = async () => {
     const parsed = parsePairAddress(addressHost, addressPort, snapshot.discovery?.port ?? 53318);
     if (!parsed.ok) {
-      setAddressError(t(parsed.reason === 'host-empty' ? 'teams.pairAddressHostRequired' : 'teams.pairAddressPortInvalid'));
+      // t-907 (Kelly's R3): the choice is a tested mapping now, not a ternary here. As a ternary it
+      // could only ever name two of the three refusals, and swapping them reddened nothing.
+      setAddressError(t(pairAddressParseErrorKey(parsed.reason)));
       return;
     }
     const target = `${parsed.host}:${parsed.port}`;

@@ -301,3 +301,27 @@ test('t-922 (K2) so a control inside a KEYED peer row is actually reachable from
   assert.ok(buttons.length > 0,
     'and its buttons are IN it — with the old alias this row was the string "peer-1" and this was 0');
 });
+
+/**
+ * t-907 (Kelly's R3 on this gate, and Jim's A17 arriving on screen): the three PARSE refusals, each
+ * reaching the sidebar as its own sentence, and none of them reaching the bridge.
+ *
+ * C8 above already pins that a refusal does not dial. What it could not see is WHICH sentence: the
+ * choice was a ternary here, so `host-empty` and `port-invalid` could swap with nothing to notice,
+ * and the third refusal did not exist — `[fe80::1` was not a refusal at all, it was a pairing attempt
+ * against a host called `[fe80::1`.
+ */
+for (const [label, typed, port, key] of [
+  ['C11 an empty host', '', '', 'teams.pairAddressHostRequired'],
+  ['C12 an unclosed bracket', '[fe80::1', '', 'teams.pairAddressMalformed'],
+  ['C13 a port that is not a number', 'machine.local', 'abc', 'teams.pairAddressPortInvalid']
+]) {
+  test(`t-907 (${label}) gets its OWN sentence, and never reaches the bridge`, async () => {
+    let dialled = 0;
+    const handle = mountSidebar(async () => { dialled += 1; return { ok: true }; });
+    await pairByAddress(handle, { host: typed, port });
+    assert.equal(errorText(handle), translate(key),
+      'the sentence is the one this refusal maps to, not the one the ternary happened to reach');
+    assert.equal(dialled, 0, 'a malformed or missing address is refused here, not at the socket');
+  });
+}
