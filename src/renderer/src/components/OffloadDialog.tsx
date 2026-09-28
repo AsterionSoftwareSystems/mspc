@@ -103,7 +103,12 @@ export function OffloadDialog({ cardId, cardTitle, initialPeerId, onClose }: Off
   );
 
   return (
-    <div data-offload-dialog={cardId} style={{ position: 'fixed', inset: 0, zIndex: 60,
+    // t-895 (Ryan's blocker, measured): this was 60 and the task detail that hosts it is 280, so
+    // the dialog rendered UNDER the detail and under its click-to-close backdrop. It is mounted as
+    // that detail's sibling, which means the number has to beat it or the form cannot be reached —
+    // true for the card-detail door since t-798, not just for the new peer-card one. 281 clears the
+    // detail and stays below the 290 layer (IdePanel and its fallback), which is meant to be on top.
+    <div data-offload-dialog={cardId} style={{ position: 'fixed', inset: 0, zIndex: 281,
       background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ width: 460, maxHeight: '86vh', overflowY: 'auto', padding: 16, borderRadius: 6,
         background: 'var(--cth-paper-50, #fff)', border: '1px solid var(--cth-ink-300)' }}>
