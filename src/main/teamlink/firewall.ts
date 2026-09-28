@@ -211,16 +211,18 @@ export interface FirewallEvaluation {
  * the part that was: a missing answer is not an empty one (Ryan M3).
  * `publicNetworks` is separate on purpose: it is true whatever the rules say, and it is only the
  * networks Teams actually announces on (`lanAliases`) — a Public VPN adapter nobody uses is not the
- * user's problem.
+ * user's problem. An empty alias list means discovery could not identify a LAN interface; it is not
+ * a wildcard for every Windows profile, so the honest result is `unknown` with no Public diagnosis.
  */
 export function evaluateFirewall(probe: ProbeResult | null, exe: string, lanAliases: string[], port: number): FirewallEvaluation {
   const profilesRead = probe !== null && probe.profilesOk;
   const profiles = profilesRead ? probe.profiles : [];
   const categories = Object.fromEntries(profiles.map((p) => [p.alias, p.category]));
   const publicNetworks = profiles
-    .filter((p) => p.category === 'Public' && (lanAliases.length === 0 || lanAliases.includes(p.alias)))
+    .filter((p) => p.category === 'Public' && lanAliases.includes(p.alias))
     .map((p) => p.alias);
   const base = { publicNetworks, probed: profilesRead, categories };
+  if (lanAliases.length === 0) return { status: 'unknown', ...base };
   if (!probe || !probe.oursOk || !probe.appOk) return { status: 'unknown', ...base };
   const app = probe.app.filter((r) => programCovers(r.program, exe));
   if (app.some((r) => r.action === 'Block' && live(r, ['Private', 'Domain']) && (ruleHits(r, 'UDP', port) || ruleHits(r, 'TCP', port)))) {
