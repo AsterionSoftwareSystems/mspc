@@ -25,6 +25,17 @@ const { createTaskRouteExtension } = loadTs('src/main/teamlink/taskWire.ts');
 const { registerTeamRoutingExtension, unregisterTeamRoutingExtension } = loadTs('src/main/teamlink/routing.ts');
 
 const PEER = 'team-peer';
+/** A body that really does parse as task metadata, so the task path is exercised for real. */
+const taskMessage = () => Object.freeze({ id: 't1', from: 'oscar', to: `michael@${PEER}`,
+  subject: 's', conversation: 'teams', body: JSON.stringify({ team_task: {
+    workflow_id: 'wf-1', correlation_id: '11111111-2222-4333-8444-555555555555',
+    project_id: 'proj', base_commit: 'abc123', priority: 'normal',
+    card: { objective: 'o', output: 'out', tools: ['t'], boundaries: ['b'] },
+    required_capabilities: ['c'],
+    verification: { acceptance_criteria: ['a'], expected_evidence: ['e'] },
+    remote_budget_ceiling: { tokens: 1, usd: 1, wall_ms: 1 }, deadline_ms: 1000
+  } }) });
+
 const plain = (body) => Object.freeze({ id: 'm1', from: 'oscar', to: `michael@${PEER}`,
   subject: 'hola', body, conversation: 'teams' });
 
@@ -84,9 +95,36 @@ test('t916c (5) the refusal is never a bare false — that is what produced "no 
   assert.equal(typeof out.reason, 'string');
 });
 
-test('t916c (6) a disabled layer still returns false, so teardown behaviour is unchanged', () => {
-  const { ext } = extension({ enabled: () => false });
-  assert.equal(ext({ team: PEER, message: plain('hola') }), false);
+/**
+ * t-916 2g (Ryan's H3b) REWROTE THIS CASE, and the rewrite is the finding.
+ *
+ * It used to assert that a plain message is refused whenever `deps.enabled()` is false. But that
+ * flag is the TASK gate — it includes `outboundTaskAllowed`, which requires
+ * `selfRole === 'orchestrator'`. So an ordinary agent sending a sentence to a paired team fell
+ * through to a bare `false` and the operator was told the agent did not exist. Sending a message
+ * is not the same permission as dispatching WORK, and gating the first behind the second is what
+ * made the feature look absent. The machine-wide switches still apply — they are checked live in
+ * the send path itself, which both the IPC and this extension go through.
+ */
+test('t916c (6) a plain message is NOT gated by the task gate — any role may write', () => {
+  const { ext, sent } = extension({ enabled: () => false });
+  assert.equal(ext({ team: PEER, message: plain('hola') }), true);
+  assert.deepEqual(sent, [{ peerId: PEER, body: 'hola' }]);
+});
+
+test('t916c (6b) ...but a real TASK request still is', () => {
+  // A COMPLETE team_task, because an incomplete one is by definition not a task — it parses as
+  // null and is therefore a plain message, which is the distinction this pair of cases is about.
+  const { ext, sent } = extension({ enabled: () => false });
+  assert.equal(ext({ team: PEER, message: taskMessage() }), false,
+    'dispatching work keeps every gate it had');
+  assert.deepEqual(sent, [], 'and it does not sneak out through the message path');
+});
+
+test('t916c (6c) a real task with the gate OPEN does not take the message path either', () => {
+  const { ext, sent } = extension();
+  ext({ team: PEER, message: taskMessage() });
+  assert.deepEqual(sent, [], 'the two paths stay separate in both directions');
 });
 
 test('t916c (7) without a sendMessage dep the old behaviour is exactly preserved', () => {

@@ -60,12 +60,17 @@ function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergenc
     readConfig: () => ({ teams: { peerComm, emergencyStop } }),
     hive: {
       send: (partial, from) => { sent.push({ ...partial, from }); return partial; },
-      appendLog: (row) => logged.push(row)
+      appendLog: (row) => logged.push(row),
+      // t-916 2g: the receiver resolves the address token against the real floor now, because
+      // `michael` is an alias and not an id (Ryan's H2).
+      registry: () => ({ godId: 'god-1', agents: { 'god-1': { name: 'Michael' }, oscar: {} } })
     },
     link: { listPeers: () => peers },
     // t-778: imports are the harness's job. The handler CONSTRUCTS this one, so a null seed is not
     // enough — it needs the real class. Fifth time this class has surfaced; the rule is the same.
     MessageRate: loadTs('src/main/teamlink/messageWire.ts').MessageRate,
+    resolveLocalRecipient: loadTs('src/main/teamlink/localRecipient.ts').resolveLocalRecipient,
+    resolveGodName: loadTs('src/shared/godIdentity.ts').resolveGodName,
     teamMessageRate: outboundRate ?? null,
     self: { team_id: SELF },
     broadcastTeamsChanged: () => {}
@@ -131,7 +136,7 @@ test('t916d (7) an address with no local agent BOUNCES instead of guessing a rec
   const h = handler();
   const reply = h.fn(envelope({ ...PAYLOAD, to: '@self-team' }));
   assert.equal(reply.kind, 'bounce');
-  assert.match(reply.reason, /no local recipient/);
+  assert.match(reply.reason, /no agent before the @/);
   assert.equal(h.sent.length, 0);
 });
 
@@ -218,7 +223,8 @@ test('t916d (16) god IS addressable, deliberately, and still carries trust-store
   // makes allowing it safe — the reader always sees which paired team it came from.
   const h = handler();
   h.fn(envelope({ ...PAYLOAD, to: 'god@self-team' }));
-  assert.equal(h.sent[0].to, 'god');
+  assert.equal(h.sent[0].to, 'god-1',
+    'and it resolves to the REAL id, not the literal token — that is Ryan H2');
   assert.match(h.sent[0].subject, /^\[Graceful Chili \(/, 'provenance is still stamped, not optional');
 });
 
@@ -237,4 +243,53 @@ test('t916d (17) the inbound ceiling is SEPARATE from the outbound one', () => {
   assert.equal(reply.kind, 'ack',
     'a peer writing to us must not be refused because WE were busy sending');
   assert.equal(h.sent.length, 1);
+});
+
+/**
+ * t-916 2g — Ryan's H2 and H4, both measured by him against a real floor and a real signer.
+ */
+test('t916d (18) H2: `michael` resolves to the real orchestrator id, not the literal token', () => {
+  const h = handler();
+  h.fn(envelope({ ...PAYLOAD, to: `michael@self-team` }));
+  assert.equal(h.sent[0].to, 'god-1',
+    'delivering to the literal "michael" ACKed while nobody received it');
+});
+
+test('t916d (19) H2: an unknown local agent BOUNCES with a reason naming it', () => {
+  const h = handler();
+  const reply = h.fn(envelope({ ...PAYLOAD, to: 'nobody@self-team' }));
+  assert.equal(reply.kind, 'bounce');
+  assert.match(reply.reason, /no agent "nobody"/);
+  assert.equal(h.sent.length, 0, 'and nothing is delivered anywhere');
+});
+
+test('t916d (20) H4: the SAME envelope twice delivers ONCE', () => {
+  const h = handler();
+  const first = h.fn(envelope(PAYLOAD));
+  const again = h.fn(envelope(PAYLOAD));
+  assert.equal(first.kind, 'ack');
+  assert.equal(again.kind, 'ack', 'a retry is answered ack — the peer succeeded, it just repeats');
+  assert.equal(h.sent.length, 1, 'a resend after a lost ack must not duplicate the inbox file');
+});
+
+test('t916d (21) H4: the duplicate is logged, so a retry storm is visible', () => {
+  const h = handler();
+  h.fn(envelope(PAYLOAD));
+  h.fn(envelope(PAYLOAD));
+  assert.equal(h.logged.filter((r) => r.kind === 'team-message-duplicate').length, 1);
+});
+
+test('t916d (22) H4: a DIFFERENT message from the same peer is still delivered', () => {
+  const h = handler();
+  h.fn(envelope(PAYLOAD));
+  h.fn(envelope(PAYLOAD, { message_id: 'msg-2' }));
+  assert.equal(h.sent.length, 2, 'dedupe is per envelope id, not per peer');
+});
+
+test('t916d (23) H4: the same message_id from ANOTHER team is not treated as a duplicate', () => {
+  const OTHER = 'origin-team-id-9999';
+  const h = handler({ peers: { [ORIGIN]: peerRecord(), [OTHER]: peerRecord({ team_id: OTHER }) } });
+  h.fn(envelope(PAYLOAD));
+  h.fn(envelope(PAYLOAD, { origin_team: OTHER }));
+  assert.equal(h.sent.length, 2, 'the key is (origin_team, message_id) — ids are only unique per sender');
 });

@@ -79,6 +79,16 @@ export interface MessagePayload {
  */
 export const MAX_MESSAGE_BODY_BYTES = 16 * 1024;
 
+/**
+ * t-916 2g: the `project` a plain message rides under.
+ *
+ * The envelope requires a PROJECT_ID-shaped string and a message belongs to no repository, so it
+ * gets a constant, honest one rather than an empty string — empty is what made every signature
+ * fail (Ryan's H1). A named constant instead of a literal at the call site so the value the wire
+ * carries is greppable from both ends.
+ */
+export const TEAM_MESSAGE_PROJECT = 'teams-message';
+
 /** How many messages one peer may be sent per window, so a loop cannot flood a paired machine. */
 export const MESSAGE_RATE_PER_PEER = 30;
 export const MESSAGE_RATE_WINDOW_MS = 60_000;

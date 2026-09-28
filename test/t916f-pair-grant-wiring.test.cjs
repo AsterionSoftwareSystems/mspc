@@ -42,7 +42,8 @@ const peerRecord = (over = {}) => ({ team_id: PEER, team_name: 'Other', codename
   orchestrationConsent: false, ...over });
 
 /** A context with config + peers that record what was written to them. */
-function world({ teams = { ...ALL_OFF }, peers = { [PEER]: peerRecord() }, trusted = peerRecord() } = {}) {
+function world({ teams = { ...ALL_OFF }, peers = { [PEER]: peerRecord() }, trusted = peerRecord(),
+  consentResult = () => true } = {}) {
   const writes = [];
   const consents = [];
   const logged = [];
@@ -53,7 +54,7 @@ function world({ teams = { ...ALL_OFF }, peers = { [PEER]: peerRecord() }, trust
     hive: { appendLog: (row) => logged.push(row) },
     teamLink: {
       listPeers: () => peers,
-      setPeerOrchestrationConsent: (id, v) => { consents.push({ id, v }); return true; },
+      setPeerOrchestrationConsent: (id, v) => { consents.push({ id, v }); return consentResult(id); },
       pinPeer: () => true
     },
     link: {
@@ -180,4 +181,72 @@ test('t916f (12) ...and the pairing path actually calls the grant', () => {
   const fin = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'finalizeAndPinIfReady');
   assert.ok(fin);
   assert.match(fin.getText(SF), /grantOnPair\(/, 'a completed pairing must consult the grant');
+});
+
+
+/**
+ * t-916 2g (Ryan's M5) — a failure that reports itself as a completion.
+ *
+ * He measured it: an EIO on teams.json's atomic rename while granting the SECOND peer still
+ * latched the migration and still logged success, so the healthy retry never came and peer2 was
+ * left permanently unable to talk. Latching on a partial result is worse than not latching at all,
+ * because it removes the only thing that would have fixed it.
+ */
+test('t916f (13) M5: a peer whose consent write FAILS does not latch the migration', () => {
+  const PEER2 = 'peer-2';
+  const w = world({
+    peers: { [PEER]: peerRecord(), [PEER2]: peerRecord({ team_id: PEER2, codename: 'Second' }) },
+    consentResult: (id) => id !== PEER2       // the second rename throws EIO
+  });
+  run('applyPairGrantMigration', w);
+  vm.runInContext('applyPairGrantMigration()', w.context);
+  assert.notEqual(w.config().teams.pairGrantMigrated, true,
+    'not latched, so the next launch retries — which is the whole point');
+  assert.equal(w.logged.some((r) => r.kind === 'team-pair-grant-migrated'), false,
+    'and it must not claim success');
+  assert.equal(w.logged.some((r) => r.kind === 'team-pair-grant-migration-failed'), true);
+});
+
+test('t916f (14) M5: the healthy RETRY then grants the peer that failed', () => {
+  const PEER2 = 'peer-2';
+  const peers = { [PEER]: peerRecord(), [PEER2]: peerRecord({ team_id: PEER2, codename: 'Second' }) };
+  const w = world({ peers });                  // this time every write lands
+  run('applyPairGrantMigration', w);
+  vm.runInContext('applyPairGrantMigration()', w.context);
+  assert.deepEqual(w.consents.map((c) => c.id).sort(), [PEER, PEER2].sort());
+  assert.equal(w.config().teams.pairGrantMigrated, true, 'and only now does it latch');
+});
+
+/**
+ * t-916 2g (Ryan's H3a) — the registration must read the config AFTER the migration wrote it.
+ *
+ * He measured it: `startTeamLink(teams)` captures the config as a parameter, the migration then
+ * turns the switches on, and the registration still used the captured (disabled) value — so the
+ * grant landed and the layer installed the REFUSING hook anyway.
+ *
+ * Pinned from the source rather than behaviourally, and that limit is worth stating: exercising it
+ * for real means running the whole of `startTeamLink`, which builds sockets and servers. A source
+ * assertion cannot prove the value is fresh at runtime; it can prove nobody quietly went back to
+ * the captured parameter, which is the regression that actually happened.
+ */
+test('t916f (15) H3a: the routing registration reads the LIVE config, not the captured parameter', () => {
+  const start = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'startTeamLink');
+  assert.ok(start, 'startTeamLink must still be a top-level function');
+  const text = start.getText(SF);
+  const call = text.slice(text.indexOf('registerTeamRoutingExtension(hive,'));
+  const decision = call.slice(0, call.indexOf('\n', call.indexOf('createTaskRouteExtension')) + 1);
+  assert.match(decision, /liveAtStart\?\.peerComm === true/,
+    'the enabled decision must come from a live read taken after the migration');
+  assert.doesNotMatch(decision, /\bteams\.peerComm\b/,
+    'the captured parameter is pre-grant — using it reinstalls the refusing hook');
+});
+
+test('t916f (16) H3a: and the live read happens AFTER the migration call, not before', () => {
+  const start = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'startTeamLink');
+  const text = start.getText(SF);
+  const migration = text.indexOf('applyPairGrantMigration()');
+  const liveRead = text.indexOf('const liveAtStart = readConfig().teams');
+  assert.ok(migration > 0 && liveRead > 0, 'both must be present');
+  assert.ok(migration < liveRead,
+    'reading before migrating would be the same staleness with extra steps');
 });
