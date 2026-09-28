@@ -132,6 +132,9 @@ export interface TeamsSnapshot {
   gates?: TeamLinkGatesView;
   /** t-915: Windows only, and only once netsh has answered. Absent everywhere else. */
   firewall?: TeamFirewallView;
+  /** t-923: what the last /24 sweep of this layer could NOT cover. Absent until a sweep has run,
+   *  exactly like `firewall` — an older main sends nothing and the sidebar says nothing. */
+  sweep?: TeamSweepView;
 }
 
 /** t-915 — whether Windows Defender Firewall lets Teams in (UDP announces + TCP pairing on `port`,
@@ -157,6 +160,30 @@ export interface TeamDiscoveryView {
   /** Every interface the announce goes out on, in the order Discovery uses them. Empty means no
    *  eligible LAN interface was found, which is itself the answer. */
   interfaces: Array<{ name: string; address: string }>;
+}
+
+/**
+ * t-923 — the honest half of the /24 sweep, on screen.
+ *
+ * `scanPlan` already computes what the sweep cannot promise (a fixed /24 is a DECLARED BOUND, not
+ * coverage; interfaces past the cap are not looked at at all) and `runTeamSweep` already writes it
+ * to the `team-sweep` log row. The log is not where the person who cannot find their other machine
+ * is looking. Without this, an empty candidate list reads as "nobody is there" when the truth may
+ * be "we looked at 254 addresses on one interface out of five".
+ *
+ * DIAGNOSIS IS NOT THE JOB HERE: no host list, no per-interface table, no netmask. Just enough for
+ * one sentence that stops the list from over-claiming. Names only — the same NIC names t-889
+ * already publishes — and never a peer field.
+ */
+export interface TeamSweepView {
+  /** Interfaces the sweep actually swept, in the order it used them. */
+  interfaces: string[];
+  /** Eligible interfaces the cap dropped, so "we only looked at three" is visible. */
+  skipped: string[];
+  /** True when our fixed /24 is not the whole subnet on at least one interface we swept. */
+  partial: boolean;
+  /** Why it stopped early: a stop switch (`stopped`) or the layer going down (`layer`). */
+  interrupted: 'stopped' | 'layer' | null;
 }
 
 export interface TeamConvergenceView {

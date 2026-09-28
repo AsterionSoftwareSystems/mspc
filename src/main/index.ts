@@ -103,7 +103,7 @@ import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed,
 import { registerTeamRoutingExtension, unregisterTeamRoutingExtension } from './teamlink/routing';
 import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
 import type { ClassifierFacts } from './teamlink/offload';
-import type { TeamsSnapshot } from '../shared/teamsIpc';
+import type { TeamsSnapshot, TeamSweepView } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
 import { setCredentialRefusalLog } from './fs';
@@ -5153,6 +5153,10 @@ let teamPresenceStart: ReturnType<typeof setTimeout> | null = null;
 let teamProbeState: Map<string, { failures: number; lastProbeMs: number }> | null = null;
 /** When the /24 sweep last ran. `null` means never in this layer, which is due immediately. */
 let teamLastSweepMs: number | null = null;
+/** t-923: what the last sweep of this layer could not cover, for the sidebar. `null` means no sweep
+ *  has finished here yet, and the snapshot then carries no `sweep` field at all — the UI must say
+ *  nothing about coverage rather than guess. Per layer, like the clock above. */
+let teamLastSweep: TeamSweepView | null = null;
 
 /**
  * t-898: what we last WROTE about each peer's announce, and when we last SAW one. Two clocks on
@@ -5423,6 +5427,7 @@ function stopTeamLink(): TeardownOutcome {
   // operator restarted the layer to get.
   teamProbeState = null;
   teamLastSweepMs = null;
+  teamLastSweep = null;   // t-923: what the OLD layer could not cover says nothing about the new one
   const presenceTimer = teamPresenceTimer; teamPresenceTimer = null;
   const presenceStart = teamPresenceStart; teamPresenceStart = null;
   teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
@@ -5546,6 +5551,8 @@ function teamsSnapshot(): TeamsSnapshot {
     }
     // t-915: absent off Windows and until netsh has answered, so the sidebar never guesses.
     , firewall: teamFirewall ?? undefined
+    // t-923: absent until a sweep has finished in this layer, for the same reason.
+    , sweep: teamLastSweep ?? undefined
   };
 }
 
@@ -5873,6 +5880,13 @@ async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
   // "6 reachable, 0 identified" — which says "six open ports and none of them was a peer" when the
   // truth is that nobody was asked. The numbers would be accurate and the sentence false.
   let interrupted: 'stopped' | 'layer' | null = null;
+  // t-923 (Ryan's non-blocking R4 finding): the PROBE phase can be cut short too, and it is the
+  // phase that takes the time. `interrupted` used to be set only inside the wave loop below, so a
+  // stop landing during the 254 connects with nothing reachable yet left the row saying
+  // `interrupted: null` after 50 of 253 connects — "a complete sweep that found nothing", which is
+  // the exact falsehood the field was added to prevent. Asked here, before anything is applied.
+  if (!stillCurrent()) interrupted = 'layer';
+  else if (!teamDialingAllowed()) interrupted = 'stopped';
   for (let i = 0; i < reachable.length; i += HANDSHAKE_CONCURRENCY) {
     if (!stillCurrent()) { interrupted = 'layer'; break; }
     if (!teamDialingAllowed()) { interrupted = 'stopped'; break; }
@@ -5916,9 +5930,16 @@ async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
   }
   // One row per sweep, not per host: 254 probes are not 254 pieces of news. `partial` is the honest
   // half of a fixed /24 — an empty result on a /16 does not mean nobody is there.
+  const partial = plan.interfaces.some((name) => plan.coversWholeSubnet[name] !== true);
   hive.appendLog({ kind: 'team-sweep', interfaces: plan.interfaces, skipped: plan.skipped,
     targets: plan.targets.length, reachable: reachable.length, identified, sighted, interrupted,
-    partial: plan.interfaces.some((name) => plan.coversWholeSubnet[name] !== true) });
+    partial });
+  // t-923: the same facts, for the person instead of the log. Written only while this layer is
+  // still the current one — the t-921 H2 rule: a sweep whose layer was replaced mid-flight must not
+  // publish coverage into the layer that replaced it (and nobody is left to show it anyway).
+  if (stillCurrent()) {
+    teamLastSweep = { interfaces: plan.interfaces, skipped: plan.skipped, partial, interrupted };
+  }
   return sighted > 0 || identified > 0;
 }
 
@@ -6022,7 +6043,12 @@ async function runPresenceBeat(): Promise<void> {
     // than one beat would otherwise be started again by the next beat.
     if (!stillCurrent() || !teamDialingAllowed()) return;
     teamLastSweepMs = now;
+    const coverageBefore = teamLastSweep;
     if (await runTeamSweep(signal)) changed = true;
+    // t-923: a sweep that found nobody used to be silent, and that is precisely the sweep whose
+    // coverage the sidebar has to state — "nothing found" and "we could not look everywhere" are
+    // the same screen. One snapshot per sweep, so every five minutes at worst.
+    if (teamLastSweep !== coverageBefore) changed = true;
   }
   if (changed && stillCurrent()) broadcastTeamsChanged();
 }
@@ -6796,6 +6822,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   // who opens the app to find another machine should not have to wait for a second clock.
   teamProbeState = new Map();
   teamLastSweepMs = null;
+  teamLastSweep = null;
   const beat = () => { void runPresenceBeat().catch((e) => console.error('[teamlink presence]', e)); };
   teamPresenceTimer = setInterval(beat, PRESENCE_BEAT_MS);
   // The first one is scheduled, not called here: `startTeamLink` runs on every config write, and a

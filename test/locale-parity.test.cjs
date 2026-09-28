@@ -497,7 +497,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `teams.offload.fromPeerButton` (the button), `pickCard` (which local card) and `noCards`
   // (nothing open to send). The dialog they open is the one t-798 already built, so nothing else
   // is added; all three are translated in every locale and none interpolates.
-  assert.equal(EN_KEYS.length, 2821, 'the key count is pinned so a silent gain or loss is visible');
+  // 2821 -> 2824 (t-923): what the /24 sweep could not reach, said on screen instead of only in the
+  // `team-sweep` log row — `teams.sweepInterrupted` (a stop cut it short), `sweepSkipped` (the
+  // interface cap, the only one that interpolates: {{looked}} of {{total}}) and `sweepPartial` (254
+  // addresses per interface is not a whole subnet). One of the three is rendered at most.
+  assert.equal(EN_KEYS.length, 2824, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
