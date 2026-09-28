@@ -47,6 +47,7 @@ const STUBS = {
   './SpritePortrait': { SpritePortrait: () => null },
   './Icon': { Icon: () => null },
   './ProviderLogo': { ProviderLogo: () => null },
+  './OlderModelsToggle': { OlderModelsToggle: () => null }, // t-937
   '@/store/store': { useStore: () => undefined },
   '@/scene/office/cast': { OFFICE_CAST: [], DEFAULT_CHARACTER: 'jim' },
   // t-499: the pickers list the ACTIVE theme's cast (themeRegistry pulls in pixi + maps).
@@ -66,6 +67,9 @@ const STUBS = {
   '@/store/config': {
     AGENT_PROVIDER_PRESETS: [], buildSpawnCommand: () => '', tokenizeCommand: () => [],
     modelsForProvider: () => [], inferAgentProvider: () => 'claude', providerPreset: () => ({}),
+    // t-937: the real fold; this stub's models carry no `legacy`, so it shows them all, as before.
+    visibleModels: (all) => ({ shown: [...all], hidden: 0 }),
+    foldSummary: () => ({ hidden: 0, hasOlder: false }), // t-937: no legacy in this stub's lists
     isClaudeProvider: () => true, providerCanResume: () => false
   },
   '@/i18n/useDirection': { useRtl: () => false }

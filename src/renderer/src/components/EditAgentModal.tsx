@@ -16,11 +16,13 @@ import {
   AGENT_PROVIDER_PRESETS,
   buildSpawnCommand,
   modelsForProvider,
+  visibleModels,
   inferAgentProvider,
   providerPreset,
   isClaudeProvider
 } from '@/store/config';
 import { useAppSkin } from '@/design/skin';
+import { OlderModelsToggle } from './OlderModelsToggle';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
 
@@ -41,6 +43,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const [config, setConfig] = useState<HarnessConfig | null>(null);
 
   const [name, setName] = useState(agent.name);
+  const [showOlderModels, setShowOlderModels] = useState(false); // t-937: older models folded by default
   const [character, setCharacter] = useState<AgentCharacterName>(agent.character);
   // The ACTIVE theme's cast (t-499), as in AddAgentModal.
   const castList = pickableCast(useStore((s) => s.officeTheme));
@@ -235,9 +238,10 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {(() => {
                       const known = modelsForProvider(provider);
-                      return model && !known.some((m) => m.id === model)
+                      const listed = model && !known.some((m) => m.id === model)
                         ? [...known, { id: model, label: t('editAgent.modelCurrent', { model }) }]
                         : known;
+                      return visibleModels(listed, model, showOlderModels).shown;
                     })().map((m) => {
                       const active = (model ?? '') === (m.id ?? '');
                       return (
@@ -260,6 +264,12 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                         </button>
                       );
                     })}
+                    <OlderModelsToggle
+                      open={showOlderModels}
+                      hidden={visibleModels(modelsForProvider(provider), model, showOlderModels).hidden}
+                      hasOlder={modelsForProvider(provider).some((m) => m.legacy === true)}
+                      onToggle={() => setShowOlderModels((v) => !v)}
+                    />
                   </div>
                 </Row>
   );

@@ -115,6 +115,15 @@ const BOUNDED = {
 
 const ids = (models) => models.map((model) => model.id);
 
+/** t-937: shipped labels a VENDOR change made false, relabelled on purpose, one by one with the
+ *  source. Keyed `provider\u0000id\u0000old label` -> new label. The guard below still demands
+ *  every other shipped pair byte for byte; this is the explicit, reviewable exception list, not a
+ *  loosening. Copilot's no-flag row named its default "(Claude Sonnet 4.5)", and GitHub retired
+ *  Sonnet 4.5 from Copilot on 2026-09-01 (github.blog changelog 2026-08-31) — the label lied. */
+const VENDOR_RELABELS = new Map([
+  ['copilot\u0000undefined\u0000default (Claude Sonnet 4.5)', 'Copilot default']
+]);
+
 test('the pickers still offer, unchanged, every model that shipped before the catalog', () => {
   // This was `deepEqual(offered, SHIPPED)`, and t-443 hit the difference between
   // what that asserted and what it was FOR. SHIPPED's own docstring says it is
@@ -129,10 +138,15 @@ test('the pickers still offer, unchanged, every model that shipped before the ca
   // So the guarantee is kept exactly as the docstring states it — every shipped
   // [id, label] pair is still offered, byte for byte, in its original relative
   // order — and only the accidental "nothing may ever be added" is dropped.
+  const usedRelabels = new Set();
   for (const [provider, shipped] of Object.entries(SHIPPED)) {
     const offered = modelsForProvider(provider).map((model) => [model.id, model.label]);
     const key = ([id, label]) => `${id}\u0000${label}`;
-    const positions = shipped.map((pair) => offered.map(key).indexOf(key(pair)));
+    const positions = shipped.map(([id, label]) => {
+      const relabel = VENDOR_RELABELS.get(`${provider}\u0000${id}\u0000${label}`);
+      if (relabel !== undefined) usedRelabels.add(`${provider}\u0000${id}\u0000${label}`);
+      return offered.map(key).indexOf(key([id, relabel ?? label]));
+    });
     shipped.forEach((pair, i) => {
       assert.notEqual(positions[i], -1,
         `${provider}: shipped ${JSON.stringify(pair)} is gone or relabelled — the move lost what a user saw`);
@@ -140,6 +154,9 @@ test('the pickers still offer, unchanged, every model that shipped before the ca
     assert.deepEqual([...positions].sort((a, b) => a - b), positions,
       `${provider}: shipped entries are still offered but REORDERED`);
   }
+  // An exception that no longer matches a shipped pair is dead weight that would hide a typo.
+  assert.deepEqual([...VENDOR_RELABELS.keys()].filter((k) => !usedRelabels.has(k)), [],
+    'a VENDOR_RELABELS entry matches no shipped pair');
 });
 
 test('the Claude list still offers the 1M-context assistant model', () => {

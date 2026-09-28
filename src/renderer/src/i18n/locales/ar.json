@@ -654,6 +654,9 @@
     "harnessDefault": "افتراضي"
   },
   "addAgent": {
+    "showOlderModels": "عرض الأقدم ({{count}})",
+    "showFewerModels": "عرض أقل",
+    "olderModelsGroup": "نماذج أقدم",
     "title": "إضافة وكيل",
     "hireImported": "استُورد التعيين:",
     "byAuthor": " · بواسطة {{author}}",

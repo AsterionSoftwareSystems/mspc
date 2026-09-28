@@ -635,9 +635,18 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     onChange={(e) => setGodModel(e.target.value || undefined)}
                     style={inputStyle}
                   >
-                    {modelsForProvider(godProvider).map((m) => (
+                    {modelsForProvider(godProvider).filter((m) => m.legacy !== true).map((m) => (
                       <option key={m.label} value={m.id ?? ''}>{m.label}</option>
                     ))}
+                    {/* t-937: a native select cannot hold a "Show older" button, so the older
+                        models sit in their own group — offered, never removed. */}
+                    {modelsForProvider(godProvider).some((m) => m.legacy === true) && (
+                      <optgroup label={t('addAgent.olderModelsGroup')}>
+                        {modelsForProvider(godProvider).filter((m) => m.legacy === true).map((m) => (
+                          <option key={m.label} value={m.id ?? ''}>{m.label}</option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                   <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
                     {t('onboarding.orchestrator.modelNote')}

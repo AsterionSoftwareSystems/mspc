@@ -654,6 +654,9 @@
     "harnessDefault": "por defecto"
   },
   "addAgent": {
+    "showOlderModels": "Ver más viejos ({{count}})",
+    "showFewerModels": "Ver menos",
+    "olderModelsGroup": "Modelos más viejos",
     "title": "AGREGAR AGENTE",
     "hireImported": "fichaje importado:",
     "byAuthor": " · de {{author}}",

@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { revokeOutcome } from './triggers/revokeFlow';
-import { AGENT_MODELS, type HarnessConfig } from '@/store/config';
+import { AGENT_MODELS, visibleModels, type HarnessConfig } from '@/store/config';
+import { OlderModelsToggle } from './OlderModelsToggle';
 import { useStore } from '@/store/store';
 import { useAppSkin } from '@/design/skin';
 import { hiveAtStartupFromValue, hiveAtStartupValue, hiveStartupChoices } from '@shared/hiveAtStartup';
@@ -202,6 +203,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
   const skin = useAppSkin();
   const setViewMode = useStore((s) => s.setViewMode);
   const [confirming, setConfirming] = useState(false);
+  const [showOlderModels, setShowOlderModels] = useState(false); // t-937: older models folded by default
   const [busy, setBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<Section>(initialSection ?? 'General');
 
@@ -1499,7 +1501,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             {t('settings.agentsModels.defaultModelDesc', { godName })}
                           </span>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {AGENT_MODELS.map((m) => (
+                            {visibleModels(AGENT_MODELS, defaultModelSel, showOlderModels).shown.map((m) => (
                               <button
                                 key={m.label}
                                 onClick={() => { if (m.id) void saveDefaultModel(m.id); }}
@@ -1511,6 +1513,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                                 }}
                               >{m.label}</button>
                             ))}
+                            <OlderModelsToggle
+                              open={showOlderModels}
+                              hidden={visibleModels(AGENT_MODELS, defaultModelSel, showOlderModels).hidden}
+                              hasOlder={AGENT_MODELS.some((m) => m.legacy === true)}
+                              onToggle={() => setShowOlderModels((v) => !v)}
+                            />
                           </div>
                         </div>
                       </div>

@@ -1070,9 +1070,17 @@ export function FloorTab({ seed, tasks, agentQuery = '' }: { seed: { text: strin
         disabled={restarting === a.id}
         onChange={(v) => setEngineModel(v || undefined)}
       >
-        {modelsForProvider(engineProvider).map((m) => (
+        {modelsForProvider(engineProvider).filter((m) => m.legacy !== true).map((m) => (
           <option key={m.label} value={m.id ?? ''}>{m.label}</option>
         ))}
+        {/* t-937: older models in their own group — a native select cannot hold a button. */}
+        {modelsForProvider(engineProvider).some((m) => m.legacy === true) && (
+          <optgroup label={t('addAgent.olderModelsGroup')}>
+            {modelsForProvider(engineProvider).filter((m) => m.legacy === true).map((m) => (
+              <option key={m.label} value={m.id ?? ''}>{m.label}</option>
+            ))}
+          </optgroup>
+        )}
       </Select>
       <PixelButton
         variant="secondary"
@@ -1713,9 +1721,15 @@ function AgentFloorControls({
               {agentPreset.label} · {a.model ?? t('commandCenter.current')}
             </option>
           )}
-          {modelProvidersForAgent(a.isGod).map((preset) => (
-            <optgroup key={preset.id} label={engineName(preset, t)}>
-              {modelsForProvider(preset.id).map((model) => {
+          {modelProvidersForAgent(a.isGod).flatMap((preset) => [false, true].map((older) => {
+            // t-937: per engine, current models first and the older ones in a second group
+            // (optgroups cannot nest, so "<engine> · older" is its own group). Nothing removed.
+            const models = modelsForProvider(preset.id).filter((m) => (m.legacy === true) === older);
+            if (older && models.length === 0) return null;
+            return (
+            <optgroup key={`${preset.id}:${older ? 'older' : 'current'}`}
+              label={older ? `${engineName(preset, t)} · ${t('addAgent.olderModelsGroup')}` : engineName(preset, t)}>
+              {models.map((model) => {
                 // `defaultModel` is a Claude model id, so it can only mark
                 // an entry in the Claude group.
                 const isHarnessDefault = preset.id === 'claude'
@@ -1730,7 +1744,8 @@ function AgentFloorControls({
                 );
               })}
             </optgroup>
-          ))}
+            );
+          }))}
         </Select>
         <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
           {restarting === a.id

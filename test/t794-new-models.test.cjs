@@ -69,9 +69,11 @@ const { priceFor, OPUS } = (() => {
   return { priceFor: mod.priceFor, OPUS: mod.priceFor('claude-opus-4-8') };
 })();
 
-test('t794: priceFor gives Opus 5.5 its OWN $4/$20 row, not the generic Opus $15/$75 one', () => {
-  assert.equal(OPUS.inputPerM, 15, 'sanity: the reference Opus row is still $15/M in');
-  assert.equal(OPUS.outputPerM, 75, 'sanity: the reference Opus row is still $75/M out');
+test('t794: priceFor gives Opus 5.5 its OWN $4/$20 row, not the generic Opus one', () => {
+  // t-937: the generic Opus row was Opus 4.1's $15/$75 (retired); every current Opus lists $5/$25.
+  // Opus 5.5 ($4/$20) must still differ from it, which is what this test is for.
+  assert.equal(OPUS.inputPerM, 5, 'sanity: the reference Opus row is $5/M in (t-937)');
+  assert.equal(OPUS.outputPerM, 25, 'sanity: the reference Opus row is $25/M out (t-937)');
   for (const id of ['claude-opus-5-5', 'CLAUDE-OPUS-5-5', 'claude-opus-5-5[1m]']) {
     const p = priceFor(id);
     assert.equal(p.inputPerM, 4, `${id}: input price must be Opus 5.5's $4/M, not Opus's $15/M`);

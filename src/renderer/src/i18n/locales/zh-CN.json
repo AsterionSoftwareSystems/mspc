@@ -654,6 +654,9 @@
     "harnessDefault": "默认"
   },
   "addAgent": {
+    "showOlderModels": "显示更早的 ({{count}})",
+    "showFewerModels": "收起",
+    "olderModelsGroup": "更早的模型",
     "title": "添加智能体",
     "hireImported": "已导入 hire：",
     "byAuthor": " · 作者 {{author}}",

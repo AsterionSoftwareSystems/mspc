@@ -30,6 +30,8 @@ export interface OssProviderPick {
   slug: string;
   /** The backend key env var this route reads (set in Settings → AI Engines). */
   keyEnv: string;
+  /** t-937: superseded by the vendor (still accepted by it). Folded under "Show older", never removed. */
+  legacy?: boolean;
 }
 
 /** §7.A — Local quick-picks (Mac-runnable, no key) — Ollama tags. */
@@ -48,8 +50,12 @@ export const OSS_LOCAL_PICKS: OssLocalPick[] = [
 export const OSS_PROVIDER_PICKS: OssProviderPick[] = [
   { label: 'gpt-oss 120B · Groq', slug: 'groq/openai/gpt-oss-120b', keyEnv: 'GROQ_API_KEY' },
   { label: 'Llama 3.3 70B · Groq', slug: 'groq/llama-3.3-70b-versatile', keyEnv: 'GROQ_API_KEY' },
-  { label: 'DeepSeek-V4-Flash · OpenRouter', slug: 'openrouter/deepseek/deepseek-v4-flash', keyEnv: 'OPENROUTER_API_KEY' },
-  { label: 'DeepSeek-V4-Flash · DeepSeek', slug: 'deepseek/deepseek-v4-flash', keyEnv: 'DEEPSEEK_API_KEY' },
+  // t-937: DeepSeek renamed V4.1-Flash to `deepseek-flash` (canonical); the V4 names are still
+  // accepted by the vendor, so they stay — folded as legacy, never removed.
+  { label: 'DeepSeek Flash (V4.1) · OpenRouter', slug: 'openrouter/deepseek/deepseek-v4.1-flash', keyEnv: 'OPENROUTER_API_KEY' },
+  { label: 'DeepSeek Flash (V4.1) · DeepSeek', slug: 'deepseek/deepseek-flash', keyEnv: 'DEEPSEEK_API_KEY' },
+  { label: 'DeepSeek-V4-Flash · OpenRouter', slug: 'openrouter/deepseek/deepseek-v4-flash', keyEnv: 'OPENROUTER_API_KEY', legacy: true },
+  { label: 'DeepSeek-V4-Flash · DeepSeek', slug: 'deepseek/deepseek-v4-flash', keyEnv: 'DEEPSEEK_API_KEY', legacy: true },
   { label: 'GLM-4.6 · OpenRouter', slug: 'openrouter/z-ai/glm-4.6', keyEnv: 'OPENROUTER_API_KEY' },
   { label: 'Kimi K2.6 · OpenRouter', slug: 'openrouter/moonshotai/kimi-k2.6', keyEnv: 'OPENROUTER_API_KEY' },
   { label: 'Qwen3-Coder 480B · OpenRouter', slug: 'openrouter/qwen/qwen3-coder', keyEnv: 'OPENROUTER_API_KEY' },

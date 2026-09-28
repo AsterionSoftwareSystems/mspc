@@ -104,15 +104,18 @@ test('model picker options stay provider-specific', () => {
   assert.deepEqual([...at].sort((a, b) => a - b), at, 'codex: shipped models reordered');
   assert.ok(codex.slice(1).every((id) => /^gpt-/.test(id)),
     `codex: a non-OpenAI id leaked into the codex picker (${codex.join(', ')})`);
+  // t-937 (vendor lineup 2026-09-28): grok gains grok-4.7 first (grok-4.5 stays, marked legacy);
+  // kimi gains kimi-code/k3-256k after k3 (verified in the local kimi config). Nothing removed.
   assert.deepEqual(
     modelsForProvider('grok').map((model) => model.id),
-    [undefined, 'grok-4.6', 'grok-4.5']
+    [undefined, 'grok-4.7', 'grok-4.6', 'grok-4.5']
   );
   assert.deepEqual(
     modelsForProvider('kimi').map((model) => model.id),
     [
       undefined,
       'kimi-code/k3',
+      'kimi-code/k3-256k',
       'kimi-code/kimi-for-coding',
       'kimi-code/kimi-for-coding-highspeed'
     ]
