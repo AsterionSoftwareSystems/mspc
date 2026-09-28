@@ -182,6 +182,8 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = { peerComm: true, dis
      * it cannot be sliced); driving the Map is driving what that callback does, and Ryan's own
      * reproduction — which DID compose the real callback — folds into the same write.
      */
+    /** A pairing finalises mid-probe: it writes the PERSISTED last_seen and no sighting Map entry. */
+    pairDuringProbe: (at) => { peers[PEER] = { ...peers[PEER], last_seen: at }; },
     announce: (at, who = PEER) => seen.set(who, at),
     seen: (who = PEER) => seen.get(who),
     /** The sweep clock — `null` means the next beat sweeps, which is what a phantom failure buys. */
@@ -345,4 +347,29 @@ test('t928 (R6) the discard ENDS a run of failures, it does not just skip one', 
   await beat;
   assert.equal(h.probeState().get(PEER), undefined,
     'the run of failures is over, not carried forward with one probe skipped');
+});
+
+test('t928 (R9, Ryan R1) a PAIRING completing during the probe is newer evidence too', async () => {
+  // His second finding, and it killed a claim of mine: I said the new baseline closed this because it
+  // folds in the persisted `last_seen`. It did not — a baseline is only half of a comparison, and the
+  // AFTER side read only the sighting Map. Pairing writes `last_seen` on the record and touches no
+  // Map, so with the real `PairingState` and the production `finalizeAndPinIfReady` the record said
+  // one thing, the Map said nothing, and the late failure still landed `failures: 1` and 253 probes on
+  // a machine that had just finished pairing.
+  //
+  // The seam here is the record itself — `link.listPeers()` re-reads it on every call, which is what
+  // the production re-read for trust already relies on (t-921 R2).
+  const h = mount({ handshakeByCall: [null], lastSweepMs: NOW, teams: { peerComm: true, discovery: false } });
+  h.park(1);
+  const beat = h.beat();
+  h.pairDuringProbe(NOW + 100);                // pairing finalises: record only, no sighting written
+  await h.release();
+  await beat;
+  assert.deepEqual({
+    failures: h.probeState().get(PEER)?.failures,
+    mapSighting: h.seen(),
+    sweepClock: h.lastSweep(),
+    connects: h.connects
+  }, { failures: undefined, mapSighting: undefined, sweepClock: NOW, connects: 0 },
+  'the record alone is enough: no failure, no woken sweep, nothing swept — and no Map write invented');
 });
