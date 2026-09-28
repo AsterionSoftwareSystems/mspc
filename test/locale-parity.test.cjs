@@ -493,7 +493,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `sendMessage*` strings. None of the eight interpolate.
   // (Written against 2793 and renumbered onto main's 2810 from t-915 by the continuous-chain
   // rule above; the +8 is unchanged and the total is MEASURED, not summed.)
-  assert.equal(EN_KEYS.length, 2818, 'the key count is pinned so a silent gain or loss is visible');
+  // 2818 -> 2821 (t-895): the peer card's second door to the offload path —
+  // `teams.offload.fromPeerButton` (the button), `pickCard` (which local card) and `noCards`
+  // (nothing open to send). The dialog they open is the one t-798 already built, so nothing else
+  // is added; all three are translated in every locale and none interpolates.
+  assert.equal(EN_KEYS.length, 2821, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

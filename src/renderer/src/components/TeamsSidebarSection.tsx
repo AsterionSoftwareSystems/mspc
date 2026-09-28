@@ -5,11 +5,13 @@ import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
 import { withDuplicateSuffix, shortFingerprint } from '@/teams/teamsFormat';
 import { applyTeamsAction } from '@/teams/applyChange';
-import type { TeamReviewView } from '@shared/teamsIpc';
+import type { TeamPeerView, TeamReviewView } from '@shared/teamsIpc';
 import { splitCommandLine } from '@/teams/commandLine';
 import { runPairAction } from '@/teams/pairAction';
 import { parsePairAddress, pairFailureKind, pairAddressErrorKey } from '@/teams/pairAddress';
 import { peerLinkState, linkStateKey, linkStateColor } from '@/teams/linkState';
+import { offerablePeers } from '@/teams/offloadForm';
+import { derivableCards, type DerivableCard } from '@/teams/derivableCards';
 
 /** Same relative-time convention as HivePicker.tsx's own `relativeTime` (reuses its already-
  *  translated `hivePicker.*Ago` keys rather than re-translating "3m ago" a second time), just
@@ -84,6 +86,20 @@ export function TeamsSidebarSection() {
   // reaching it ("fewer hooks than expected"), and turning Teams back on reached it again ("more
   // hooks"). Every hook must sit above EVERY early return, so it stays here with its neighbours.
   const [undispatched, setUndispatched] = useState<Record<string, string>>({});
+  // t-895: offloading a card to this machine, started FROM the machine. The path already existed
+  // and nobody could find it: it lives behind a card's detail overlay, while the operator was
+  // told by their own agent to "pick the destination in the Teams panel" — where there was
+  // nothing. Same backend, second door. These four sit up here with the other hooks for the
+  // t-913 reason above: a hook below an early return blanks the app when Teams is toggled.
+  const [deriveFor, setDeriveFor] = useState<string | null>(null);
+  const [deriveCards, setDeriveCards] = useState<DerivableCard[]>([]);
+  const [deriveNote, setDeriveNote] = useState('');
+  // The dialog itself is NOT mounted here. `TaskDetailOverlay` already hosts it app-wide, and
+  // importing a .tsx into this file would break every harness that derives its stub table from
+  // this component's imports (t-900): `load-ts.cjs` cannot transpile JSX, so the whole table
+  // throws. Handing the store the card and the machine opens the same dialog, over the card's own
+  // detail, which is also more context than a sidebar popover could give.
+  const startOffload = useStore((s) => s.startOffload);
 
   if (!snapshot?.enabled) return null;
 
@@ -128,6 +144,26 @@ export function TeamsSidebarSection() {
     } catch (error) {
       setComposeNote(`!${error instanceof Error ? error.message : String(error)}`);
     } finally { setComposeBusy(false); }
+  };
+
+  /**
+   * t-895: open the card picker for one machine, or say why there is nothing to pick.
+   *
+   * The consent check is made HERE rather than left to the dialog on purpose: a machine that has
+   * not consented to orchestration is filtered out of the dialog's own list, so seeding it would
+   * open a form whose destination field is empty and whose emptiness explains nothing. The
+   * sentence shown is the one the indicator on this very row already uses for that state.
+   */
+  const openDerive = async (peer: TeamPeerView) => {
+    if (deriveFor === peer.team_id) { setDeriveFor(null); return; }
+    setDeriveNote(''); setDeriveCards([]); setDeriveFor(peer.team_id);
+    if (offerablePeers([peer]).length === 0) {
+      setDeriveNote(t('teams.linkNoConsent'));
+      return;
+    }
+    const cards = derivableCards(await window.cth.hiveTasks().catch(() => null));
+    setDeriveCards(cards);
+    if (cards.length === 0) setDeriveNote(t('teams.offload.noCards'));
   };
 
   const pairByAddress = async () => {
@@ -420,7 +456,39 @@ export function TeamsSidebarSection() {
                       setComposeBody(''); setComposeNote(''); }}>
                     {t('teams.sendMessageButton')}
                   </button>
+                  {/* t-895: the second door. Next to Send because they are the same question asked
+                      of the same machine — "talk to it" and "hand it work". */}
+                  <button type="button" style={btn} data-team-derive-open={p.team_id}
+                    onClick={() => { void openDerive(p); }}>
+                    {t('teams.offload.fromPeerButton')}
+                  </button>
                 </div>
+                {deriveFor === p.team_id && (
+                  <div style={{ display: 'grid', gap: 2, marginTop: 2, width: '100%' }} data-team-derive={p.team_id}>
+                    {deriveNote
+                      ? (
+                        <div style={hint} role="alert" data-team-derive-note={p.team_id}>{deriveNote}</div>
+                      ) : (
+                        <select
+                          style={{ width: '100%', fontSize: 11 }}
+                          aria-label={t('teams.offload.pickCard')}
+                          data-team-derive-card={p.team_id}
+                          defaultValue=""
+                          onChange={(e) => {
+                            const card = deriveCards.find((c) => c.id === e.target.value);
+                            if (card) { startOffload(card.id, p.team_id); setDeriveFor(null); }
+                          }}
+                        >
+                          <option value="">{t('teams.offload.pickCard')}</option>
+                          {/* The id is shown as well as the title: the operator's agent names cards
+                              by id ("derive TP-126"), and a title alone is not the same handle. */}
+                          {deriveCards.map((c) => (
+                            <option key={c.id} value={c.id}>{c.id} — {c.title}</option>
+                          ))}
+                        </select>
+                      )}
+                  </div>
+                )}
                 {composeFor === p.team_id && (
                   <div style={{ display: 'grid', gap: 2, marginTop: 2, width: '100%' }} data-team-compose={p.team_id}>
                     <textarea

@@ -307,6 +307,12 @@ interface State {
   taskDetailId: string | null;
   openTaskDetail: (id: string) => void;
   closeTaskDetail: () => void;
+  /** t-895: the machine an offload was started FOR, when the operator started it from a peer
+   *  card in the Teams sidebar instead of from the card itself. The dialog is hosted once, by
+   *  TaskDetailOverlay; this is how the other entry point reaches it without a second copy. */
+  offloadTo: string | null;
+  startOffload: (cardId: string, peerId: string) => void;
+  clearOffload: () => void;
   /** One-shot prefill for the Command Center's dispatch box (a task detail's
    *  "assign" from anywhere in the app). seq-keyed like ccTabRequest. */
   dispatchSeedRequest: { text: string; seq: number } | null;
@@ -1079,7 +1085,12 @@ export const useStore = create<State>((set, get) => ({
     }),
   taskDetailId: null,
   openTaskDetail: (id) => set({ taskDetailId: id }),
-  closeTaskDetail: () => set({ taskDetailId: null }),
+  // t-895: closing the card closes the offload with it. A stale peer id left behind would
+  // reopen the dialog the next time ANY card is opened, seeded with a machine nobody chose.
+  closeTaskDetail: () => set({ taskDetailId: null, offloadTo: null }),
+  offloadTo: null,
+  startOffload: (cardId, peerId) => set({ taskDetailId: cardId, offloadTo: peerId }),
+  clearOffload: () => set({ offloadTo: null }),
   dispatchSeedRequest: null,
   requestDispatchSeed: (text) =>
     set((s) => ({ dispatchSeedRequest: { text, seq: (s.dispatchSeedRequest?.seq ?? 0) + 1 } })),
