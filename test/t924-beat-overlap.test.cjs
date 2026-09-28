@@ -72,7 +72,10 @@ const answer = (over = {}) => ({ team_id: PEER, pubkey: 'PK1', fingerprint: 'FP1
  * (or refused to do) is the measurement.
  */
 function mount({ peers = { [PEER]: peerRecord() }, teams = { peerComm: true, discovery: false },
-  open = [], handshakes = { '192.168.10.196': answer() }, lastSweepMs = NOW, failOnListPeers = false } = {}) {
+  open = [], handshakes = { '192.168.10.196': answer() }, lastSweepMs = NOW, failOnListPeers = false,
+  // t-924 W6b (Ryan): per-CALL outcomes for one address, so success-then-late-failure can be staged
+  // rather than described — the release order of the parked handshakes is then the FOLD order.
+  handshakeByCall = null } = {}) {
   const log = [];
   const asked = [];
   const clock = { now: NOW };
@@ -125,7 +128,8 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = { peerComm: true, dis
     pinnedIdentityConflict: () => null,
     requestHandshake: async (host, port) => {
       asked.push(`${host}:${port}`);
-      const reply = handshakes[host];
+      const call = asked.length;
+      const reply = handshakeByCall ? handshakeByCall[call - 1] : handshakes[host];
       if (holds > 0) {
         holds -= 1;
         await new Promise((resolve) => { parkedResolvers.push(resolve); });
@@ -149,6 +153,10 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = { peerComm: true, dis
     replaceLayer: () => vm.runInContext('teamLinkGeneration = teamLinkGeneration + 1', context),
     flag: () => vm.runInContext('teamBeatRunning', context),
     advance: (ms) => { clock.now += ms; },
+    /** What the beat folded per peer: the backoff state the phantom failure would land in. */
+    probeState: () => vm.runInContext('teamProbeState', context),
+    /** The sweep clock — `null` means the next beat sweeps, which is what a phantom failure buys. */
+    lastSweep: () => vm.runInContext('teamLastSweepMs', context),
     get connects() { return connects; },
     get broadcasts() { return broadcasts; },
     get listPeersCalls() { return listPeersCalls; },
@@ -273,4 +281,41 @@ test('t924 (W8) the teardown clears the flag (wiring pin, read from the source)'
   assert.ok(body, 'stopTeamLink must still be a top-level function');
   assert.match(body, /teamBeatRunning\s*=\s*null/, 'the teardown has to drop the beat flag with the rest');
   assert.match(body, /teamLastSweepMs\s*=\s*null/, 'and it still drops the sweep clock it sits beside');
+});
+
+test('t924 (W6b) THE ORDERED CONTROL (Ryan): success folded first, late failure second', async () => {
+  // W6 proved there is only one probe; it did not STAGE the ordering that makes a second probe
+  // harmful, so it could not tell "one probe" apart from "two probes that happened to agree". Ryan is
+  // right that the damaging sequence has to be built: BOTH beats read `shouldProbe` before either of
+  // them folds — which is the only way both probe the same peer, since the first fold writes a
+  // `lastProbeMs` the backoff would respect — then the SUCCESS folds first and the LATE FAILURE lands
+  // on top of it. That is what leaves `failures: 1` on a peer that just answered, and `failures === 1`
+  // nulls the sweep clock by design, so the next thing that happens is a full /24.
+  //
+  // Staged per call: call 1 answers, call 2 fails, both parked so the release order IS the fold order.
+  // With the guard there is no second call at all. Removing the guard reproduces Ryan's numbers — 2
+  // requests, `failures: 1`, 253 connects — which is what makes this case a measurement and not a
+  // description.
+  // Discovery ON here, unlike the other cases: the 253 connects are the LAST link in the chain and
+  // a fixture with the sweep switched off would have hidden them (my other cases switch it off to
+  // keep the heartbeat isolated, which is exactly how I under-reported this in t-921 R4).
+  const h = mount({ handshakeByCall: [answer(), null], lastSweepMs: NOW, teams: { peerComm: true } });
+  h.park(2);
+  const first = h.beat();                       // call 1, parked before folding anything
+  const second = h.beat();                      // the tick that used to become a second probe
+  await h.release();                            // call 1 resolves: the SUCCESS folds first
+  await first;
+  await h.release();                            // call 2 resolves: the LATE FAILURE would fold second
+  await second;
+  // All four facts in one shape on purpose: node stops at the first failing assertion, and the whole
+  // point of this control is that removing the guard shows the entire chain at once — 2 requests, the
+  // phantom `failures: 1`, the sweep clock nulled by it, and the 253 connects that follow. The success
+  // DOES leave `{ failures: 0, lastProbeMs }`; that is how the backoff knows it answered.
+  assert.deepEqual({
+    asked: h.asked.length,
+    failures: h.probeState().get(PEER)?.failures,
+    sweepClock: h.lastSweep(),
+    connects: h.connects
+  }, { asked: 1, failures: 0, sweepClock: NOW, connects: 0 },
+  'one probe, no phantom failure, the sweep clock left alone and no /24 swept');
 });
