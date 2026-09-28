@@ -52,7 +52,11 @@ function slice(names) {
   for (const name of names) assert.ok(found.has(name), `${name} must still be a top-level function in index.ts`);
   return names.map((n) => found.get(n)).join('\n\n');
 }
-const SWEEP_SOURCE = slice(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep', 'runPresenceBeat']);
+// t-924 split the beat: `runPresenceBeat` is the one-at-a-time guard and `runPresenceBeatOnce` is the
+// body. Both are sliced — with only the wrapper, P9/P10 call an undefined function; with only the
+// body, they would exercise a beat the product no longer calls directly.
+const SWEEP_SOURCE = slice(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep',
+  'runPresenceBeatOnce', 'runPresenceBeat']);
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
 
