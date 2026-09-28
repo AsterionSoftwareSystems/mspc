@@ -1,3 +1,4 @@
-- **Pairing says when an address is written wrong.**
-- **Spanish texts carry their accents again.**
-- **Presence no longer counts an old failure.**
+- **Model catalog up to date: Claude Sonnet 5.5 and more.**
+- **Sonnet 5.5 needs Claude Code 2.1.284 or newer.**
+- **No model removed: older ones sit under "Show older".**
+- **The cost counter uses the right prices.**
