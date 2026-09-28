@@ -51,7 +51,8 @@ const peerRecord = (over = {}) => ({ team_id: ORIGIN, codename: 'Graceful Chili'
   addresses: [{ host: '192.168.10.196', port: 53318, learned: 'discovery', ts: 1 }],
   orchestrationConsent: true, ...over });
 
-function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergencyStop = false, outboundRate } = {}) {
+function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergencyStop = false, outboundRate,
+  inboxes = { 'god-1': [], oscar: [] }, seenStore } = {}) {
   const sent = [];
   const logged = [];
   const context = createIndexContext({
@@ -59,7 +60,15 @@ function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergenc
     teamPipeline: {}, teamWorkflows: {}, teamStatus: {},
     readConfig: () => ({ teams: { peerComm, emergencyStop } }),
     hive: {
-      send: (partial, from) => { sent.push({ ...partial, from }); return partial; },
+      // t-916 2i (Ryan's R1): the receiver now VERIFIES the file landed, by counting the inbox
+      // before and after. So the stub has to behave like an inbox: a recipient with no inbox
+      // directory is one whose count never grows, which is exactly the case he found.
+      send: (partial, from) => {
+        sent.push({ ...partial, from });
+        if (inboxes[partial.to] !== undefined) inboxes[partial.to].push(partial);
+        return partial;
+      },
+      inbox: (id) => inboxes[id] ?? [],
       appendLog: (row) => logged.push(row),
       // t-916 2g: the receiver resolves the address token against the real floor now, because
       // `michael` is an alias and not an id (Ryan's H2).
@@ -70,6 +79,11 @@ function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergenc
     // enough — it needs the real class. Fifth time this class has surfaced; the rule is the same.
     MessageRate: loadTs('src/main/teamlink/messageWire.ts').MessageRate,
     RecentEnvelopes: loadTs('src/main/teamlink/messageWire.ts').RecentEnvelopes,
+    // t-916 2i: the receiver seeds and persists the seen-ids; the harness keeps them in memory.
+    // A real round-trip when the caller supplies a store: writing here and seeding a NEW handler
+    // from it is exactly what a layer restart does.
+    readSeenEnvelopes: () => (seenStore ? [...seenStore.ids] : []),
+    writeSeenEnvelopes: (ids) => { if (seenStore) seenStore.ids = [...ids]; },
     resolveLocalRecipient: loadTs('src/main/teamlink/localRecipient.ts').resolveLocalRecipient,
     resolveGodName: loadTs('src/shared/godIdentity.ts').resolveGodName,
     teamMessageRate: outboundRate ?? null,
@@ -184,16 +198,19 @@ test('t916d (11) EMERGENCY STOP refuses an inbound message — the stop holds bo
 
 test('t916d (12) the stop is checked BEFORE the rate ceiling, so it cannot be starved', () => {
   const h = handler({ emergencyStop: true });
-  for (let i = 0; i < 40; i += 1) h.fn(envelope(PAYLOAD));
+  for (let i = 0; i < 40; i += 1) h.fn(envelope(PAYLOAD, { message_id: `s${i}` }));
   assert.equal(h.sent.length, 0);
   assert.equal(h.logged.some((r) => r.kind === 'team-message-rate-limited'), false,
     'a stopped floor does not even spend the counter');
 });
 
 test('t916d (13) a runaway PEER is capped inbound, and the cap bounces with a reason', () => {
+  // DISTINCT message ids: after 2i the dedupe runs first, so resending ONE envelope is a duplicate
+  // (correctly acked), not a flood. A runaway sender sends different messages — modelling it with
+  // one repeated envelope was measuring the wrong thing.
   const h = handler();
   const replies = [];
-  for (let i = 0; i < 40; i += 1) replies.push(h.fn(envelope(PAYLOAD)));
+  for (let i = 0; i < 40; i += 1) replies.push(h.fn(envelope(PAYLOAD, { message_id: `m${i}` })));
   const limited = replies.filter((r) => r.kind === 'bounce' && r.reason === 'rate_limited');
   assert.ok(limited.length > 0, 'the flood is stopped');
   assert.ok(h.sent.length <= 30, `at most the per-window budget reached inboxes, got ${h.sent.length}`);
@@ -201,7 +218,7 @@ test('t916d (13) a runaway PEER is capped inbound, and the cap bounces with a re
 
 test('t916d (14) the rate-limit log carries NO body — a flood must not become a log flood of content', () => {
   const h = handler();
-  for (let i = 0; i < 40; i += 1) h.fn(envelope(PAYLOAD));
+  for (let i = 0; i < 40; i += 1) h.fn(envelope(PAYLOAD, { message_id: `n${i}` }));
   const rows = h.logged.filter((r) => r.kind === 'team-message-rate-limited');
   assert.ok(rows.length > 0);
   for (const row of rows) {
@@ -293,4 +310,64 @@ test('t916d (23) H4: the same message_id from ANOTHER team is not treated as a d
   h.fn(envelope(PAYLOAD));
   h.fn(envelope(PAYLOAD, { origin_team: OTHER }));
   assert.equal(h.sent.length, 2, 'the key is (origin_team, message_id) — ids are only unique per sender');
+});
+
+
+/**
+ * t-916 2i — Ryan's three residuals from the real end-to-end run.
+ */
+test('t916d (24) R1: a recipient with NO inbox directory BOUNCES and is not marked seen', () => {
+  // He measured the trap: it ACKed with `delivered: []` and recorded the envelope as handled, so
+  // restoring the inbox and retrying delivered nothing. Suppressing a retry for a delivery that
+  // never happened is the one thing a dedupe must never do.
+  const h = handler({ inboxes: { 'god-1': [] } });        // no inbox for `oscar`
+  const reply = h.fn(envelope(PAYLOAD));
+  assert.equal(reply.kind, 'bounce');
+  assert.match(reply.reason, /no inbox for "oscar"/);
+  assert.ok(h.logged.some((r) => r.kind === 'team-message-undelivered'));
+});
+
+test('t916d (25) R1: and the RETRY succeeds once the inbox exists again', () => {
+  const inboxes = { 'god-1': [] };
+  const h = handler({ inboxes });
+  assert.equal(h.fn(envelope(PAYLOAD)).kind, 'bounce');
+  inboxes.oscar = [];                                      // the inbox is restored
+  const again = h.fn(envelope(PAYLOAD));
+  assert.equal(again.kind, 'ack', 'the same envelope must now be accepted, not suppressed');
+  assert.equal(inboxes.oscar.length, 1);
+});
+
+test('t916d (26) R3: a retry of an ALREADY DELIVERED envelope is not refused for quota', () => {
+  // With the ceiling ahead of the dedupe, a peer retrying something we already have was bounced on
+  // quota — so it kept retrying, spending its budget on work we would never do.
+  const h = handler();
+  h.fn(envelope(PAYLOAD));
+  for (let i = 0; i < 40; i += 1) {
+    const reply = h.fn(envelope(PAYLOAD));
+    assert.equal(reply.kind, 'ack', `retry ${i + 1} must be acknowledged, never rate-limited`);
+  }
+  assert.equal(h.sent.length, 1, 'and still delivered exactly once');
+});
+
+
+test('t916d (27) R3: a layer RESTART does not re-deliver an envelope already delivered', () => {
+  // Ryan measured the second file. The store here is the disk: the first handler writes to it, the
+  // second is seeded from it, which is precisely the restart.
+  const seenStore = { ids: [] };
+  const first = handler({ seenStore });
+  assert.equal(first.fn(envelope(PAYLOAD)).kind, 'ack');
+  assert.equal(first.sent.length, 1);
+  assert.ok(seenStore.ids.length > 0, 'the id was persisted, not only remembered');
+
+  const afterRestart = handler({ seenStore });
+  const retry = afterRestart.fn(envelope(PAYLOAD));
+  assert.equal(retry.kind, 'ack');
+  assert.equal(afterRestart.sent.length, 0, 'the retry must not write a second file');
+});
+
+test('t916d (28) R3: a restart with an EMPTY store still accepts new envelopes', () => {
+  const seenStore = { ids: [] };
+  const h = handler({ seenStore });
+  assert.equal(h.fn(envelope(PAYLOAD, { message_id: 'fresh-1' })).kind, 'ack');
+  assert.equal(h.sent.length, 1, 'persistence must not become a blanket refusal');
 });

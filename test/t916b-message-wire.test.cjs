@@ -189,3 +189,53 @@ test('t916b (23) the default cap is a real number, not Infinity', () => {
   for (let i = 0; i < SEEN_ENVELOPE_CAP + 50; i += 1) seen.add(`k${i}`);
   assert.equal(seen.size, SEEN_ENVELOPE_CAP);
 });
+
+/**
+ * t-916 2i (Ryan's R3, first half) — the memory has to survive a layer restart.
+ *
+ * He measured it: the ids lived only in memory, so restarting the layer and letting the peer retry
+ * wrote a SECOND file for an envelope already delivered. A dedupe that forgets does not hold the
+ * only promise it makes.
+ */
+test('t916b (24) a seeded set remembers what the previous layer delivered', () => {
+  const { RecentEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  const seen = new RecentEnvelopes(8, ['team-a:msg-1', 'team-a:msg-2']);
+  assert.equal(seen.has('team-a:msg-1'), true, 'a restart must not re-deliver this');
+  assert.equal(seen.has('team-a:msg-9'), false);
+});
+
+test('t916b (25) what it lists round-trips back through a seed', () => {
+  const { RecentEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  const first = new RecentEnvelopes(8);
+  first.add('a'); first.add('b'); first.add('c');
+  const restarted = new RecentEnvelopes(8, first.list());
+  for (const k of ['a', 'b', 'c']) assert.equal(restarted.has(k), true, k);
+});
+
+test('t916b (26) an unreadable or hand-edited file degrades to "remember nothing", never throws', () => {
+  // Forgetting risks ONE duplicate. Throwing on a delivery path loses the message.
+  const { parseSeenEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  for (const junk of [null, undefined, 42, 'text', [], { ids: 'nope' }, { ids: [1, 2] }, {}]) {
+    assert.deepEqual(parseSeenEnvelopes(junk), [], `${JSON.stringify(junk)} must be survivable`);
+  }
+});
+
+test('t916b (27) a file that grew past the cap is pruned to the NEWEST ids', () => {
+  const { parseSeenEnvelopes, serializeSeenEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  const many = Array.from({ length: 50 }, (_v, i) => `k${i}`);
+  assert.deepEqual(parseSeenEnvelopes({ ids: many }, 3), ['k47', 'k48', 'k49'],
+    'the recent ones are the ones a retry could be about');
+  assert.deepEqual(serializeSeenEnvelopes(many, 2), { ids: ['k48', 'k49'] });
+});
+
+test('t916b (28) the file carries ONLY ids — no body, subject or address can leak through it', () => {
+  const { serializeSeenEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  const out = serializeSeenEnvelopes(['team-a:msg-1']);
+  assert.deepEqual(Object.keys(out), ['ids']);
+  assert.equal(JSON.stringify(out).includes('body'), false);
+});
+
+test('t916b (29) absurdly long entries are dropped rather than persisted', () => {
+  const { parseSeenEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  assert.deepEqual(parseSeenEnvelopes({ ids: ['ok', 'x'.repeat(500)] }), ['ok']);
+});

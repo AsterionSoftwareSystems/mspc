@@ -250,3 +250,46 @@ test('t916f (16) H3a: and the live read happens AFTER the migration call, not be
   assert.ok(migration < liveRead,
     'reading before migrating would be the same staleness with extra steps');
 });
+
+/**
+ * t-916 2i (Ryan's R2) — a plain message must not need the WORK switch.
+ *
+ * He measured it: with `peerComm` on and `remoteTaskOut` off, the composer queued and the core
+ * refused as work-off. The operator had already enabled the switch whose label describes exactly
+ * what they were doing, and it still failed.
+ *
+ * Pinned from source, and the limit is the same one stated for H3a: exercising the registration
+ * for real means running all of `startTeamLink`, which builds sockets. A source assertion cannot
+ * prove the runtime value; it can prove nobody put the work switch back into the decision, which
+ * is the regression that happened.
+ */
+test('t916f (17) R2: installing the routing hook does NOT require remoteTaskOut', () => {
+  const start = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'startTeamLink');
+  const text = start.getText(SF);
+  const call = text.slice(text.indexOf('registerTeamRoutingExtension(hive,'));
+  const decision = call.slice(0, call.indexOf('createTaskRouteExtension'));
+  assert.match(decision, /liveAtStart\?\.peerComm === true/, 'peer comms still gate it');
+  assert.doesNotMatch(decision, /remoteTaskOut/,
+    'the work switch belongs to the task path, not to whether the hook exists');
+});
+
+test('t916f (18) R2: ...and the task path still keeps remoteTaskOut', () => {
+  const start = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'startTeamLink');
+  const text = start.getText(SF);
+  const enabled = text.slice(text.indexOf('enabled: () =>'));
+  assert.match(enabled.slice(0, 400), /remoteTaskOut === true/,
+    'dispatching WORK keeps every gate it had — only messaging was freed');
+});
+
+test('t916f (19) R2: the plain-message send path does not consult remoteTaskOut', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+  const start = source.indexOf('const sendOneMessage');
+  const end = source.indexOf('const built = buildMessagePayload', start);
+  assert.ok(start > 0 && end > start);
+  // Comments stripped first: the block explains WHY remoteTaskOut is absent, so the word appears
+  // in prose. This assertion is about code, so it has to read code.
+  const gates = source.slice(start, end).split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+  assert.match(gates, /emergencyStop === true/, 'the stop still applies');
+  assert.match(gates, /peerComm !== true/, 'and peer comms still do');
+  assert.doesNotMatch(gates, /remoteTaskOut/, 'but sending a sentence is not sending work');
+});

@@ -121,11 +121,13 @@ function receiver() {
   ts.forEachChild(sf, visit);
   assert.ok(arrow);
   const sent = [];
+  const inbox = [];
   const context = createIndexContext({
     layerIsCurrent: () => true, teamPipeline: {}, teamWorkflows: {}, teamStatus: {},
     readConfig: () => ({ teams: { peerComm: true, emergencyStop: false } }),
     hive: {
-      send: (partial, from) => { sent.push({ ...partial, from }); return partial; },
+      send: (partial, from) => { sent.push({ ...partial, from }); inbox.push(partial); return partial; },
+      inbox: () => inbox,
       appendLog: () => {},
       registry: () => ({ godId: 'god-1', agents: { 'god-1': { name: 'Michael' } } })
     },
@@ -133,6 +135,7 @@ function receiver() {
     self: { team_id: PEER },
     broadcastTeamsChanged: () => {},
     MessageRate, resolveLocalRecipient, resolveGodName,
+    readSeenEnvelopes: () => [], writeSeenEnvelopes: () => {},
     RecentEnvelopes: loadTs('src/main/teamlink/messageWire.ts').RecentEnvelopes
   });
   vm.runInContext(`globalThis.__on = ${ts.transpileModule(arrow, { compilerOptions: {
@@ -170,7 +173,12 @@ test('t916i (8) production still builds the envelope the way this file assumes',
   const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   const start = source.indexOf('const sendOneMessage');
   assert.ok(start > 0, 'sendOneMessage must still exist');
-  const block = source.slice(start, start + 3000);
+  // Anchored on the envelope literal rather than a byte count: the first version sliced a fixed
+  // 3000 characters and a comment added later pushed the construction out of the window, so the
+  // pin failed for a reason that had nothing to do with what it guards.
+  const end = source.indexOf('payload: { ...built.payload }', start);
+  assert.ok(end > start, 'the envelope literal must still be inside sendOneMessage');
+  const block = source.slice(start, end);
   assert.match(block, /project: TEAM_MESSAGE_PROJECT/, 'a real PROJECT_ID, never an empty string');
   assert.match(block, /correlation_id: messageId/, 'the message is its own correlation');
   assert.match(block, /workflow_id: messageId/, 'and its own unit of work');

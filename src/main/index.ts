@@ -86,7 +86,7 @@ import { markAttempted as markAskMeAttempted, markNotified as markAskMeNotified,
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
 import { buildMessagePayload, messageRefusalKey, MessageRate, RecentEnvelopes,
-  TEAM_MESSAGE_PROJECT } from './teamlink/messageWire';
+  parseSeenEnvelopes, serializeSeenEnvelopes, TEAM_MESSAGE_PROJECT } from './teamlink/messageWire';
 import { grantOnPair, grantOnUpgrade } from './teamlink/pairGrant';
 import { resolveLocalRecipient } from './teamlink/localRecipient';
 import { usageTokens } from '../shared/usageTokens';
@@ -5164,6 +5164,27 @@ let teamInboundRate: MessageRate | null = null;
  */
 let teamSeenEnvelopes: RecentEnvelopes | null = null;
 
+/** t-916 2i: where the delivered-envelope ids live, beside teams.json in the hive. */
+function seenEnvelopesPath(): string | null {
+  const root = hive.root();
+  return root ? join(root, 'teams-seen-envelopes.json') : null;
+}
+
+/** Never throws on a delivery path: an unreadable file means "remember nothing", which risks one
+ *  duplicate, where throwing would lose the message entirely. */
+function readSeenEnvelopes(): string[] {
+  const p = seenEnvelopesPath();
+  if (!p) return [];
+  try { return parseSeenEnvelopes(JSON.parse(readFileSync(p, 'utf8'))); } catch { return []; }
+}
+
+function writeSeenEnvelopes(ids: readonly string[]): void {
+  const p = seenEnvelopesPath();
+  if (!p) return;
+  try { writeFileSync(p, JSON.stringify(serializeSeenEnvelopes(ids)) + '\n', { mode: 0o600 }); }
+  catch { /* a dedupe that cannot persist still works in memory; losing it is not worth a throw */ }
+}
+
 /**
  * t-916: the live send path, published for the IPC so the UI can report "sent" or the exact
  * reason. Set when the layer starts, null when it is down — declared null so no harness that
@@ -5886,6 +5907,11 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       const gates = readConfig().teams;
       if (gates?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
       if (gates?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
+      // t-916 2i (Ryan's R2): `remoteTaskOut` is deliberately NOT checked here. It governs sending
+      // WORK to another team; a sentence is not work. Measured by him: with peerComm on and
+      // remoteTaskOut off the composer queued and the core refused as work-off, so the operator had
+      // turned on the switch whose label describes exactly what they were trying to do and it still
+      // failed. The task path keeps the switch (see the registration's `enabled`).
       const peer = link.listPeers()[peerId];
       if (!peer) return `no paired team with id ${peerId}`;
       const address = peer.addresses[0];
@@ -5947,7 +5973,12 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     // captured value installed the REFUSING hook on a machine whose switches had all become true —
     // so the grant landed and the layer still said no. Measured by him with a real registration.
     const liveAtStart = readConfig().teams;
-    registerTeamRoutingExtension(hive, liveAtStart?.peerComm === true && liveAtStart?.remoteTaskOut === true && liveAtStart?.emergencyStop !== true,
+    // t-916 2i (Ryan's R2): installing the extension requires only peerComm (and no emergency
+    // stop). `remoteTaskOut` used to be part of this decision, which installed the REFUSING stub
+    // on a machine that had peer communication ON — so a plain message was rejected as "work off"
+    // and the operator had already enabled the switch whose label describes what they were doing.
+    // The task path keeps remoteTaskOut: it lives in `enabled` below, inside the extension.
+    registerTeamRoutingExtension(hive, liveAtStart?.peerComm === true && liveAtStart?.emergencyStop !== true,
       createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
         resolvePeer: (label) => Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
           .some((value) => value?.toLowerCase() === label.toLowerCase()) && p.orchestrationConsent === true)?.team_id ?? null,
@@ -5990,7 +6021,9 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         const cfg = readConfig().teams;
         if (cfg?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
         if (cfg?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
-        if (cfg?.remoteTaskOut !== true) return 'sending work to other teams is off on this machine (Settings > Team)';
+        // remoteTaskOut is NOT named here any more: this hook is only installed when peerComm is
+        // off or the stop is on, and blaming a switch that is not the blocker sends the operator
+        // to the wrong place — the failure this whole card is about.
         return 'this machine is not currently routing to other teams';
       });
   }
@@ -6138,6 +6171,25 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         if (cfg.emergencyStop === true) {
           return { kind: 'bounce', message_id: envelope.message_id, reason: 'emergency_stop' };
         }
+        // t-916 2i (Ryan's R3, second half): the dedupe runs BEFORE the ceiling. Measured by him:
+        // with the ceiling first, a retry of an ALREADY DELIVERED envelope could be refused for
+        // quota — so the peer keeps retrying something we already have, and its budget is spent on
+        // work we will never do. A message we have already delivered costs nothing to acknowledge.
+        //
+        // t-916 2g (Ryan's H4): the SAME envelope arriving twice must not produce two inbox files.
+        // Measured by him: a retry of one verified envelope delivered it again. A resend is the
+        // normal reaction to a lost ack, so "at least once" on the wire has to become "exactly
+        // once" here. Answering ack (not bounce) is deliberate: the peer's retry succeeded, it
+        // simply does not need delivering twice.
+        // t-916 2i (Ryan's R3): seeded from disk, so a layer restart does not re-deliver an
+        // envelope the peer retries. Read once per layer; the file is a plain id list.
+        teamSeenEnvelopes = teamSeenEnvelopes ?? new RecentEnvelopes(undefined, readSeenEnvelopes());
+        const envelopeKey = `${envelope.origin_team}:${envelope.message_id}`;
+        if (teamSeenEnvelopes.has(envelopeKey)) {
+          hive.appendLog({ kind: 'team-message-duplicate', team_id: envelope.origin_team,
+            message_id: envelope.message_id });
+          return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
+        }
         // t-916 2f (B, Kelly): the ceiling was on OUR sender only, which does nothing about a
         // runaway peer — and I wrote it as "a cheap ceiling on a runaway sender", which is exactly
         // the asymmetry she caught. Every accepted envelope becomes one hive.send, so without this
@@ -6148,18 +6200,6 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           hive.appendLog({ kind: 'team-message-rate-limited', team_id: envelope.origin_team,
             message_id: envelope.message_id });
           return { kind: 'bounce', message_id: envelope.message_id, reason: 'rate_limited' };
-        }
-        // t-916 2g (Ryan's H4): the SAME envelope arriving twice must not produce two inbox files.
-        // Measured by him: a retry of one verified envelope delivered it again. A resend is the
-        // normal reaction to a lost ack, so "at least once" on the wire has to become "exactly
-        // once" here. Answering ack (not bounce) is deliberate: the peer's retry succeeded, it
-        // simply does not need delivering twice.
-        teamSeenEnvelopes = teamSeenEnvelopes ?? new RecentEnvelopes();
-        const envelopeKey = `${envelope.origin_team}:${envelope.message_id}`;
-        if (teamSeenEnvelopes.has(envelopeKey)) {
-          hive.appendLog({ kind: 'team-message-duplicate', team_id: envelope.origin_team,
-            message_id: envelope.message_id });
-          return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
         }
         const payload = envelope.payload as { from?: unknown; to?: unknown; subject?: unknown; body?: unknown; conversation?: unknown };
         // t-916 2f (C, confirmed by god): ANY local agent is addressable, god included. That is the
@@ -6183,6 +6223,15 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         }
         const localAgent = resolved.id;
         const shownFrom = `${peer.codename ?? peer.team_id} (${envelope.origin_team.slice(0, 8)})`;
+        // t-916 2i (Ryan's R1): mark seen ONLY once the file is really there. Measured by him: a
+        // recipient present in the registry but whose inbox DIRECTORY is missing was ACKed with
+        // `delivered: []` and marked seen anyway — so restoring the inbox and letting the peer retry
+        // delivered nothing, because we had already recorded the envelope as handled. Suppressing a
+        // retry for a delivery that never happened is the one thing a dedupe must never do.
+        //
+        // Observed rather than assumed: `hive.send` returns the message, not whether a file was
+        // written, so the inbox is counted before and after.
+        const before = hive.inbox(localAgent).length;
         hive.send({
           to: localAgent,
           act: 'inform',
@@ -6190,7 +6239,16 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           subject: `[${shownFrom}] ${String(payload.subject ?? '')}`.trim(),
           body: String(payload.body ?? '')
         }, `michael@${envelope.origin_team}`);
+        if (hive.inbox(localAgent).length <= before) {
+          hive.appendLog({ kind: 'team-message-undelivered', team_id: envelope.origin_team,
+            to: localAgent, message_id: envelope.message_id });
+          // Bounced, not ACKed: the sender has to learn this, and the peer's retry is exactly what
+          // should succeed once the inbox exists again.
+          return { kind: 'bounce', message_id: envelope.message_id,
+            reason: `no inbox for "${localAgent}" on that floor` };
+        }
         teamSeenEnvelopes.add(envelopeKey);
+        writeSeenEnvelopes(teamSeenEnvelopes.list());
         hive.appendLog({ kind: 'team-message-received', team_id: envelope.origin_team,
           to: localAgent, message_id: envelope.message_id });
         return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };

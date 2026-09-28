@@ -192,7 +192,12 @@ export class RecentEnvelopes {
   private readonly order: string[] = [];
   private readonly keys = new Set<string>();
 
-  constructor(private readonly cap = SEEN_ENVELOPE_CAP) {}
+  constructor(private readonly cap = SEEN_ENVELOPE_CAP, seed: readonly string[] = []) {
+    for (const key of seed) this.add(key);
+  }
+
+  /** Oldest first, so it can be written and re-seeded in the same order. */
+  list(): string[] { return [...this.order]; }
 
   has(key: string): boolean { return this.keys.has(key); }
 
@@ -208,4 +213,33 @@ export class RecentEnvelopes {
 
   /** For tests and for anyone wondering whether the bound is real. */
   get size(): number { return this.keys.size; }
+}
+
+
+/**
+ * t-916 2i (Ryan's R3, first half) — the delivered-envelope memory, across a layer restart.
+ *
+ * Measured by him: the ids lived only in memory, so restarting the layer and letting the peer retry
+ * wrote a SECOND file for an envelope already delivered. A dedupe that forgets is a dedupe that
+ * does not hold the only promise it makes.
+ *
+ * Kept as a plain id list rather than anything richer, and pruned to the same cap the in-memory set
+ * uses: this file exists to answer one boolean about recent envelopes, and every field it does not
+ * carry is a field that cannot go stale or leak. No bodies, no subjects, no addresses — a duplicate
+ * check needs none of them.
+ */
+export interface SeenEnvelopeFile { ids: string[] }
+
+/** Parse defensively: an unreadable or hand-edited file must degrade to "remember nothing", never
+ *  throw on a delivery path. Forgetting risks one duplicate; throwing loses the message. */
+export function parseSeenEnvelopes(raw: unknown, cap = SEEN_ENVELOPE_CAP): string[] {
+  const file = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { ids?: unknown } : null;
+  const ids = Array.isArray(file?.ids) ? file.ids : [];
+  const clean = ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length < 200);
+  return clean.slice(Math.max(0, clean.length - cap));   // keep the NEWEST, drop the oldest
+}
+
+/** What to write back, pruned. Newest last, so `slice` above keeps the right end. */
+export function serializeSeenEnvelopes(ids: readonly string[], cap = SEEN_ENVELOPE_CAP): SeenEnvelopeFile {
+  return { ids: ids.slice(Math.max(0, ids.length - cap)) };
 }
