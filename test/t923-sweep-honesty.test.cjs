@@ -253,7 +253,7 @@ test('t-923 (P10) CONTROL: a beat with no peers and no sweep due tells the UI no
 
 // ── 3. the boundary: the snapshot the renderer reads ─────────────────────────────────────────────
 
-function snapshotWith({ sweep }) {
+function snapshotWith({ sweep, candidates = [] }) {
   const sf = ts.createSourceFile('index.ts', SOURCE, ts.ScriptTarget.Latest, true);
   const node = sf.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'teamsSnapshot');
   assert.ok(node, 'teamsSnapshot must still be a top-level function declaration');
@@ -261,7 +261,7 @@ function snapshotWith({ sweep }) {
     teamLastSweep: sweep,
     currentTeamPort: 53318,
     listTeamLanInterfaces: () => [],
-    teamPairing: { listCandidates: () => [], listPending: () => [] },
+    teamPairing: { listCandidates: () => candidates, listPending: () => [] },
     readConfig: () => ({ teams: {} }),
     teamLink: {
       ensureSelf: () => ({ team_id: SELF, fingerprint: 'SELFFP', host_name: 'fixture' }),
@@ -372,6 +372,53 @@ test('t-923 (U4) A NON-EMPTY LIST GETS THE LINE TOO', () => {
     candidates: [{ team_id: 'p1', codename: 'green-fox', os: 'win', fingerprint: 'BB' }] });
   assert.match(html, /data-teams-sweep-reach/);
   assert.match(html, /green-fox/, 'and the candidate is still listed');
+});
+
+test('t-923 (R1/U6) a machine the sweep never scanned can still be on the list, and the line says MAY', () => {
+  // Ryan's M1, and it is the sharpest thing anyone found on this card: coverage cannot prove absence.
+  // The sweep is not the only way a machine gets here — multicast feeds `pairing.onAnnounce`
+  // independently of it — so a candidate announced from an interface the cap never looked at is
+  // BOTH visible in the list and outside the scan. The first wording said it "is missing from this
+  // list" while the list was showing it one line below.
+  //
+  // The state is built by the REAL `teamsSnapshot` from a candidate the pairing side supplies and a
+  // coverage record the sweep supplies, which is the independence itself: neither field knows about
+  // the other. Then that same snapshot is what gets rendered.
+  const produced = snapshotWith({
+    candidates: [{ team_id: 'p-eth3', codename: 'visible-from-announce', os: 'win', fingerprint: 'CC' }],
+    sweep: { interfaces: ['eth0', 'eth1', 'eth2'], skipped: ['eth3'], partial: false, interrupted: null }
+  });
+  const html = render({ ...JSON.parse(JSON.stringify(produced)), self: base.self, discovery: base.discovery });
+  assert.match(html, /visible-from-announce/, 'the announce reached the list without the sweep');
+  assert.match(html, /may be missing from this list/, 'so the line can only say MAY');
+  assert.doesNotMatch(html, /one is missing from this list/, 'an unconditional absence claim is false here');
+});
+
+test('t-923 (R1/U7) same for a scan that was cut short: it did not reach, it did not disprove', () => {
+  // Ryan's second counterexample. A stop at connect 10 leaves 200 of 253 addresses unprobed, and a
+  // machine that announced itself is on the list regardless of how far the scan got.
+  const produced = snapshotWith({
+    candidates: [{ team_id: 'p-far', codename: 'announced-anyway', os: 'linux', fingerprint: 'DD' }],
+    sweep: { interfaces: ['eth0'], skipped: [], partial: false, interrupted: 'stopped' }
+  });
+  const html = render({ ...JSON.parse(JSON.stringify(produced)), self: base.self, discovery: base.discovery });
+  assert.match(html, /announced-anyway/);
+  assert.match(html, /may be missing from this list/);
+  assert.doesNotMatch(html, /yet is missing from this list/);
+});
+
+test('t-923 (R1/L1) no locale asserts absence: all four hedge both coverage lines', () => {
+  // The same defect has four translations, and en.json passing would say nothing about the other
+  // three. A hedge token per language rather than a phrase, so a retranslation is free to reword as
+  // long as it keeps the uncertainty this line exists to express.
+  const HEDGES = { 'en.json': 'may be', 'es-AR.json': 'puede', 'ar.json': 'قد يكون', 'zh-CN.json': '可能' };
+  for (const [file, hedge] of Object.entries(HEDGES)) {
+    const teams = require(`../src/renderer/src/i18n/locales/${file}`).teams;
+    for (const key of ['sweepInterrupted', 'sweepSkipped']) {
+      assert.ok(teams[key].includes(hedge),
+        `${file} ${key} must not claim a machine IS absent — the sweep only knows what it scanned`);
+    }
+  }
 });
 
 test('t-923 (U5) CONTROL: a complete sweep, and an older main, say nothing', () => {

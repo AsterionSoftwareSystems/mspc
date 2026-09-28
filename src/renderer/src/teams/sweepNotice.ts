@@ -10,6 +10,13 @@ import type { TeamSweepView } from '../../../shared/teamsIpc';
  * row, which is not where the person who cannot find their other machine is looking. On screen, a
  * short candidate list still read as the whole truth.
  *
+ * WHAT COVERAGE CANNOT SAY (Ryan's M1 on the first cut, and the reason the wording is hedged): the
+ * sweep is not the only way a machine reaches this list. Multicast feeds `pairing.onAnnounce`
+ * independently of it, so a machine on an interface the cap never looked at can be listed and
+ * unscanned at the same time. A line that reads "a machine on another one IS missing from this list"
+ * was then false while the list was showing it. Coverage bounds what the SCAN checked; it proves
+ * nothing about the list, so every string here says MAY.
+ *
  * THE RULE: state the limit, never diagnose. No host counts, no per-interface table, no netmask, no
  * advice — the discovery hint above it already carries the things a person can act on, and a second
  * wall of text there is how a real limit gets skipped. So this returns at most one key, and nothing
