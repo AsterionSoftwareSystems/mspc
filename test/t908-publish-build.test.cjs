@@ -142,6 +142,48 @@ test('a directory raced into the final artifact pathname cannot become a false-s
   assert.deepEqual(fs.readdirSync(f.out), [NAMES[0]], 'no other release file may become visible');
 });
 
+test('an intermediate false-success move aborts and restores the shelf byte-for-byte', (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(f.out);
+  const sentinel = path.join(f.out, 'existing-release.txt');
+  fs.writeFileSync(sentinel, 'shelf bytes that predate this publish\n');
+  fs.chmodSync(sentinel, 0o640);
+  const before = {
+    entries: fs.readdirSync(f.out),
+    bytes: fs.readFileSync(sentinel),
+    mode: fs.statSync(sentinel).mode & 0o777,
+  };
+
+  const fakeBin = path.join(f.root, 'bin');
+  const countFile = path.join(f.root, 'mv-count');
+  fs.mkdirSync(fakeBin);
+  const wrapper = path.join(fakeBin, 'mv');
+  fs.writeFileSync(wrapper, [
+    '#!/usr/bin/env bash',
+    'set -eu',
+    'count=0',
+    '[ ! -f "$T929_MV_COUNT" ] || count=$(cat -- "$T929_MV_COUNT")',
+    'count=$((count + 1))',
+    'printf "%s\\n" "$count" > "$T929_MV_COUNT"',
+    'if [ "$count" -eq 2 ]; then exit 0; fi',
+    'exec "$T929_REAL_MV" "$@"',
+    '',
+  ].join('\n'));
+  fs.chmodSync(wrapper, 0o755);
+
+  const result = publish(f, {
+    PATH: `${fakeBin}:${process.env.PATH}`,
+    T929_MV_COUNT: countFile,
+    T929_REAL_MV: REAL_MV,
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /destination appeared during publish/);
+  assert.equal(fs.readFileSync(countFile, 'utf8'), '2\n', 'the simulated failure happens after one visible move');
+  assert.deepEqual(fs.readdirSync(f.out), before.entries, 'rollback must restore the exact shelf entry set');
+  assert.deepEqual(fs.readFileSync(sentinel), before.bytes, 'rollback must not alter pre-existing bytes');
+  assert.equal(fs.statSync(sentinel).mode & 0o777, before.mode, 'rollback must not alter pre-existing modes');
+});
+
 test('package script and release checklist make the post-dist destination explicit', () => {
   const pkg = require(path.join(ROOT, 'package.json'));
   const checklist = fs.readFileSync(path.join(ROOT, 'RELEASE-CHECKLIST.md'), 'utf8');
