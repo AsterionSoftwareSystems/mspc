@@ -5803,7 +5803,17 @@ function applyPairGrantMigration(): void {
  */
 function teamDialingAllowed(): boolean {
   const teams = readConfig().teams;
-  return teams?.emergencyStop !== true && teams?.peerComm !== false;
+  // t-926 (Kelly's advisory on the t-921 gate): `peerComm === true`, not `!== false`. Every other
+  // reader of this key in main treats an ABSENT value as OFF — the send path, the inbound guard, the
+  // routing extension, the artifact and status paths, and the `gates` the snapshot publishes to the
+  // sidebar — and t-629c already wrote the rule down when it made `readConfig` merge
+  // DEFAULT_TEAMS_CONFIG: "every capability gate needs a real boolean to compare against". This one
+  // line read it the other way, so an absent value meant DIAL. The two answers then contradicted
+  // each other on the same config: the sidebar was told peerComm was off and blocking while the beat
+  // was handshaking peers, which is the worst shape a consent flag can have. Absent consent is not
+  // consent, and the fail-closed direction is the only safe one for a switch that puts packets on
+  // someone else's machine.
+  return teams?.emergencyStop !== true && teams?.peerComm === true;
 }
 
 /**
