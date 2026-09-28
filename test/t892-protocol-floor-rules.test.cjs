@@ -5,13 +5,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const HEADINGS = [
-  "## A runner's exit code is not the measurement",
-  '## Worktrees: never `-f` a shared branch',
-  '## Dos trampas de cobertura (de t-777, Oscar)',
-  '## El suite lock, `heavy`, y una tercera clase de deriva (de t-777/t-868, Stanley)',
-  '## Entorno de gate: rojos fantasma de Electron'
+const SECTIONS = [
+  ["## A runner's exit code is not the measurement", 'Read the count/lines, not "rc=0".'],
+  ['## Worktrees: never `-f` a shared branch', 'never force a shared ref'],
+  ['## Dos trampas de cobertura (de t-777, Oscar)', 're-leé TODOS los casos negativos'],
+  ['## El suite lock, `heavy`, y una tercera clase de deriva (de t-777/t-868, Stanley)',
+    'NUNCA `TaskStop` sobre un job de `heavy`.'],
+  ['## Entorno de gate: rojos fantasma de Electron', 'Excluí `*.electron.test.cjs` para medir']
 ];
+
+const LINE_NUMBER_CITATION = /(?:\blínea\s*~?\d+\b|\bheavy:\d+\b)/i;
 
 function protocolMd() {
   const source = fs.readFileSync(path.join(__dirname, '..', 'src/main/hive.ts'), 'utf8');
@@ -29,8 +32,22 @@ function protocolMd() {
 }
 
 const protocol = protocolMd();
-for (const heading of HEADINGS) {
-  test(`t-892: PROTOCOL_MD pins ${heading}`, () => {
+for (const [heading, contentPin] of SECTIONS) {
+  test(`t-892/t-927: PROTOCOL_MD pins heading and content for ${heading}`, () => {
     assert.equal(protocol.split(heading).length - 1, 1, `${heading} is emitted exactly once`);
+    const start = protocol.indexOf(heading);
+    const next = protocol.indexOf('\n## ', start + heading.length);
+    const section = protocol.slice(start, next === -1 ? undefined : next);
+    assert.equal(section.split(contentPin).length - 1, 1,
+      `${heading} must retain its content pin: ${contentPin}`);
   });
 }
+
+test('t-927: PROTOCOL_MD cites heavy by stable markers, never drifting line numbers', () => {
+  assert.match('línea ~359', LINE_NUMBER_CITATION, 'the Spanish line-number form is measured');
+  assert.match('heavy:298', LINE_NUMBER_CITATION, 'the extensionless file:number form is measured');
+  assert.doesNotMatch(protocol, LINE_NUMBER_CITATION);
+  assert.match(protocol, /\`_heavy_on_signal\(\)\`/);
+  assert.match(protocol, /\`SUITE_LOCK_HOLDER\`/);
+  assert.match(protocol, /\`bash -c "\$CMD" 8>&- 9>&-\`/);
+});
