@@ -6,6 +6,48 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.661] — 2026-09-28
+
+**Español.** Todo lo que llegó desde la 0.4.660 (`5af393dc`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Los equipos se encuentran aunque la red no deje pasar los anuncios.** Hasta ahora un equipo solo
+  aparecía si su anuncio por multicast llegaba, y hay redes (muchas de Windows, routers que lo
+  filtran) donde no llega nunca. Ahora, cada 15 segundos, a los equipos emparejados que no se oyen por
+  multicast se les pregunta directo con un saludo TCP **firmado** —espaciando los intentos si una
+  máquina no contesta—, y cada 5 minutos se recorre la red local (/24) buscando equipos nuevos, como
+  hace LocalSend. Un equipo encontrado así es solo un candidato: igual hay que emparejarlo.
+- **Parar corta la búsqueda al instante.** La parada de emergencia o apagar la comunicación entre
+  equipos detienen el saludo y el recorrido en el momento, y lo que estaba en vuelo se descarta (el
+  registro dice que se cortó).
+- **La tarjeta de cada equipo emparejado tiene «Delegar una tarea…».** Elegís una de tus tarjetas
+  abiertas y se abre el diálogo de delegar a ese equipo.
+- **El diálogo de delegar vuelve a verse.** Desde hacía varias versiones quedaba tapado por el detalle
+  de la tarea y parecía que el botón no hacía nada.
+- **Mejoras internas de robustez.** Las pruebas de la interfaz usan el mismo `react/jsx-runtime` que
+  la app, y un chequeo con el analizador de TypeScript impide volver a escribir uno a mano (el anterior,
+  hecho a mano, no veía 51 de 570 archivos de prueba).
+
+**English.** Everything since 0.4.660 (`5af393dc`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Teams find each other even when the network blocks announcements.** Until now a team only showed
+  up if its multicast announcement arrived, and on some networks (many Windows setups, routers that
+  filter it) it never does. Now, every 15 seconds, paired teams that are not heard over multicast are
+  asked directly with a **signed** TCP greeting — backing off when a machine does not answer — and
+  every 5 minutes the local network (/24) is scanned for new teams, the way LocalSend does. A team found
+  this way is only a candidate: it still has to be paired.
+- **Stopping cuts the search at once.** The emergency stop, or turning team communication off, stops
+  the greeting and the scan immediately, and whatever was in flight is discarded (the log says it was
+  cut short).
+- **Each paired team's card has "Offload a task…".** You pick one of your open cards and the offload
+  dialog opens for that team.
+- **The offload dialog is visible again.** For several releases it sat behind the task detail, so the
+  button looked like it did nothing.
+- **Internal robustness improvements.** The interface tests use the same `react/jsx-runtime` as the
+  app, and a TypeScript-parser check stops anyone hand-writing one again (the old hand-made scanner
+  missed 51 of 570 test files).
+
 ## [0.4.660] — 2026-09-28
 
 **Español.** Todo lo que llegó desde la 0.4.659 (`7e3a525b`). Cómo actualizar otra instalación:
