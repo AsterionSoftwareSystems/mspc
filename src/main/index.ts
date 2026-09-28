@@ -5784,6 +5784,22 @@ function applyPairGrantMigration(): void {
 }
 
 /**
+ * t-921 R3 — may this machine dial another one RIGHT NOW?
+ *
+ * Read live, every time, because that is the whole point of these two switches. The emergency stop
+ * means "stop talking to other machines now", and a beat that read it once and then spent seconds
+ * handshaking peers and 254 connects sweeping a subnet would keep dialling long after the operator
+ * pressed it. `peerComm` is the same statement in calmer words.
+ *
+ * Same class as Ryan's H2 and R2 one level up: a decision read before an await and acted on after
+ * it is not the decision the operator is making.
+ */
+function teamDialingAllowed(): boolean {
+  const teams = readConfig().teams;
+  return teams?.emergencyStop !== true && teams?.peerComm !== false;
+}
+
+/**
  * t-921 — one handshake, bounded, that says WHO answered an address.
  *
  * This is the whole difference between the beat and a port scanner. `requestHandshake` verifies the
@@ -5846,13 +5862,15 @@ async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
   await probeAll(plan.targets, {
     concurrency: SCAN_CONCURRENCY_PER_INTERFACE,
     timeoutMs: SCAN_PROBE_TIMEOUT_MS,
-    signal: { get aborted() { return !stillCurrent(); } },
+    // t-921 R3: `probeAll` polls this between waves, so an emergency stop pressed while 254 hosts
+    // are being tried stops the rest of them instead of finishing the sweep first.
+    signal: { get aborted() { return !stillCurrent() || !teamDialingAllowed(); } },
     onResult: (target, ok) => { if (ok) reachable.push({ host: target.host, port: target.port }); }
   });
   let identified = 0;
   let sighted = 0;
   for (let i = 0; i < reachable.length; i += HANDSHAKE_CONCURRENCY) {
-    if (!stillCurrent()) break;
+    if (!stillCurrent() || !teamDialingAllowed()) break;
     const wave = reachable.slice(i, i + HANDSHAKE_CONCURRENCY);
     const replies = await Promise.all(wave.map(async (target) =>
       ({ target, reply: await teamHandshakeAt(target.host, target.port, signal) })));
@@ -5911,8 +5929,7 @@ async function runPresenceBeat(): Promise<void> {
   const generation = teamLinkGeneration;
   const signal = teamLinkAbort?.signal;
   const stillCurrent = () => signal?.aborted !== true && teamLinkGeneration === generation && teamLink === link;
-  const teams = readConfig().teams;
-  if (teams?.emergencyStop === true || teams?.peerComm === false) return;
+  if (!teamDialingAllowed()) return;
   const now = Date.now();
   const peers = link.listPeers();
   const candidates = Object.values(peers).map((p) => ({
@@ -5934,7 +5951,9 @@ async function runPresenceBeat(): Promise<void> {
   }
   let changed = false;
   for (const teamId of shouldProbe(candidates, now)) {
-    if (!stillCurrent()) return;
+    // Between two handshakes is exactly where an emergency stop lands when a floor has several
+    // silent peers: the gate is asked again rather than once at the top.
+    if (!stillCurrent() || !teamDialingAllowed()) return;
     const target = peerProbeTarget(peers[teamId]);
     if (!target) continue;
     const reply = await teamHandshakeAt(target.host, target.port, signal);
@@ -5973,7 +5992,9 @@ async function runPresenceBeat(): Promise<void> {
   }
   if (readConfig().teams?.discovery !== false && sweepDue(teamLastSweepMs, now)) {
     teamLastSweepMs = now;
-    if (!stillCurrent()) return;
+    // The sweep is the expensive half and it starts AFTER every handshake above has resolved, so it
+    // gets its own live reading rather than the one taken at the top of the beat.
+    if (!stillCurrent() || !teamDialingAllowed()) return;
     if (await runTeamSweep(signal)) changed = true;
   }
   if (changed && stillCurrent()) broadcastTeamsChanged();

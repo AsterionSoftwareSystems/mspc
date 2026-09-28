@@ -47,7 +47,9 @@ function slice(names) {
   return names.map((n) => found.get(n)).join('\n\n');
 }
 
-const BEAT_SOURCE = slice(['teamHandshakeAt', 'runTeamSweep', 'runPresenceBeat']);
+// t-921 R3: `teamDialingAllowed` is sliced too, not stubbed — whether the gate is asked again after
+// each await is precisely what the new cases measure, so the real reader has to be the one running.
+const BEAT_SOURCE = slice(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep', 'runPresenceBeat']);
 
 const heartbeat = loadTs('src/main/teamlink/heartbeat.ts');
 const scanPlan = loadTs('src/main/teamlink/scanPlan.ts');
@@ -88,6 +90,9 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
   let duringHandshakeHost = null;
   let newSeen = null;
   let newProbes = null;
+  /** How many sockets the sweep actually opened, and a hook to act from inside one. */
+  let connects = 0;
+  let connectHook = null;
   let broadcasts = 0;
   const link = {
     // A fresh object per call, because the real one re-reads the store from disk every time
@@ -111,6 +116,8 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
     teamLastSweepMs: lastSweepMs,
     currentTeamPort: 53318,
     // ── imports are the harness's job (t-778) ───────────────────────────────────────────────────
+    // A live read, not a snapshot: `teams` is mutated by `flipGate` below, which is how an operator
+    // pressing the emergency stop in the middle of a beat looks from in here.
     readConfig: () => ({ teams }),
     broadcastTeamsChanged: () => { broadcasts += 1; },
     hive: { appendLog: (row) => log.push(row) },
@@ -120,7 +127,11 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
     SCAN_PROBE_TIMEOUT_MS: scanPlan.SCAN_PROBE_TIMEOUT_MS,
     // The REAL wave logic, with the socket faked at the one seam it was built to inject.
     probeAll: (targets, options) => probe.probeAll(targets, { ...options,
-      connect: async (target) => open.includes(target.host) }),
+      connect: async (target) => {
+        connects += 1;
+        if (connectHook) connectHook(target, connects);
+        return open.includes(target.host);
+      } }),
     shouldProbe: heartbeat.shouldProbe,
     applyProbe: heartbeat.applyProbe,
     sweepDue: sweepBeat.sweepDue,
@@ -171,6 +182,10 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
      */
     /** Run something in the middle of the next in-flight handshake, and answer it normally. */
     duringHandshake: (fn, atHost = null) => { duringHandshakeHook = fn; duringHandshakeHost = atHost; },
+    onConnect: (fn) => { connectHook = fn; },
+    get connects() { return connects; },
+    /** The operator flips a switch. No layer restart: config writes do not replace the layer. */
+    flipGate: (next) => { Object.assign(teams, next); },
     /** The operator unpairs. No layer restart — that is the whole point of Ryan's residual. */
     unpair: (teamId) => { delete peers[teamId]; },
     replaceLayerDuringHandshake: (resolveWith) => {
@@ -570,4 +585,75 @@ test('t921 (W27) ...and the same during a SWEEP: a candidate again, never a peer
   assert.deepEqual(h.addressed, [], 'and no address is pinned for a machine that is not pinned');
   assert.equal(h.announced.length, 1, 'it IS offered as a candidate again, which is what discovery is for');
   assert.equal(h.announced[0].team_id, PEER);
+});
+
+/**
+ * t-921 R3 (mine, found auditing my own diff for the class Ryan kept finding) — the GATES were read
+ * once at the top of the beat and then acted on across every await.
+ *
+ * Same shape as H2 and R2 one level up: a decision read before a suspension is not the decision the
+ * operator is making. And this is the switch whose entire meaning is "stop talking to other machines
+ * NOW" — a beat with several silent peers spends seconds handshaking, and the sweep is 254 connects
+ * per interface after that.
+ */
+test('t921 (W28) an emergency stop pressed mid-beat stops the NEXT handshake', async () => {
+  const quiet = { addresses: [{ host: '192.168.10.196', port: 53318, ts: 1 }] };
+  const h = mount({ now: NOW, teams: { discovery: false }, handshakes: {},
+    peers: { [PEER]: silent(), 'peer-2': silent({ team_id: 'peer-2', ...quiet }) } });
+  h.duringHandshake(() => h.flipGate({ emergencyStop: true }));
+  await h.beat();
+  assert.equal(h.asked.length, 1, 'one knock was already in flight; the second must not happen');
+  assert.equal(h.seen.size, 0);
+});
+
+test('t921 (W29) ...and it stops the SWEEP, which is the expensive half', async () => {
+  const h = mount({ peers: { [PEER]: silent() }, now: NOW, teams: {}, handshakes: {},
+    open: ['192.168.10.23'] });
+  h.duringHandshake(() => h.flipGate({ emergencyStop: true }));
+  await h.beat();
+  assert.deepEqual(h.asked, ['192.168.10.196:53318'], 'the peer knock, and then nothing');
+  assert.equal(h.log.find((r) => r.kind === 'team-sweep'), undefined, 'no sweep was even started');
+  assert.deepEqual(h.announced, []);
+});
+
+test('t921 (W30) peerComm off mid-beat is the same statement in calmer words', async () => {
+  const h = mount({ peers: { [PEER]: silent() }, now: NOW, teams: {}, handshakes: {},
+    open: ['192.168.10.23'] });
+  h.duringHandshake(() => h.flipGate({ peerComm: false }));
+  await h.beat();
+  assert.equal(h.log.find((r) => r.kind === 'team-sweep'), undefined);
+});
+
+test('t921 (W31) the sweep stops DIALLING mid-flight, not after finishing its 254 hosts', async () => {
+  // `probeAll` polls the signal between waves, so the gate has to be inside it. Without this the
+  // operator's stop lands after every connect the sweep had planned.
+  const h = mount({ peers: {}, now: NOW, teams: {}, open: [] });
+  h.onConnect((target, count) => { if (count === 1) h.flipGate({ emergencyStop: true }); });
+  await h.beat();
+  assert.ok(h.connects < 60, `the sweep abandoned its waves (${h.connects} connects, 253 planned)`);
+});
+
+test('t921 (W32) with the stop on, the beat does nothing at all — not even bookkeeping', async () => {
+  // The top-of-beat gate, made distinguishable from the ones inside the loops: with the stop on this
+  // must not even reconcile a stale failure count. "Off" means off, and frozen state is also what an
+  // operator inspecting a stopped layer expects to find.
+  const h = mount({ peers: { [PEER]: peerRecord({ last_seen: NOW - 1_000 }) }, now: NOW,
+    probes: { [PEER]: { failures: 4, lastProbeMs: NOW - 10 * 60_000 } },
+    teams: { emergencyStop: true } });
+  await h.beat();
+  assert.equal(h.probeState.get(PEER).failures, 4, 'the count is left exactly as it was');
+  assert.deepEqual(h.asked, []);
+});
+
+test('t921 (W33) a stop during the first handshake wave cancels the waves after it', async () => {
+  // The sweep handshakes in waves of HANDSHAKE_CONCURRENCY. Twenty reachable hosts is three waves,
+  // and the gate belongs between them as much as between the connects.
+  const hosts = Array.from({ length: 20 }, (_, i) => `192.168.10.${30 + i}`);
+  const h = mount({ peers: {}, now: NOW, teams: {}, open: hosts,
+    handshakes: Object.fromEntries(hosts.map((host, i) => [host, answer({ team_id: `found-${i}` })])) });
+  h.duringHandshake(() => h.flipGate({ emergencyStop: true }));
+  await h.beat();
+  assert.ok(h.asked.length <= sweepBeat.HANDSHAKE_CONCURRENCY,
+    `one wave at most, got ${h.asked.length} of ${hosts.length}`);
+  assert.ok(h.announced.length <= sweepBeat.HANDSHAKE_CONCURRENCY);
 });
