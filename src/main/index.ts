@@ -66,9 +66,9 @@ import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './t
 // WHEN to ask again (heartbeat), and WHAT an answer means (sweepBeat).
 import { planScan, SCAN_CONCURRENCY_PER_INTERFACE, SCAN_PROBE_TIMEOUT_MS } from './teamlink/scanPlan';
 import { probeAll } from './teamlink/probe';
-import { shouldProbe, applyProbe } from './teamlink/heartbeat';
+import { shouldProbe, applyProbe, HEARTBEAT_FRESH_MS } from './teamlink/heartbeat';
 import { PRESENCE_BEAT_MS, FIRST_BEAT_DELAY_MS, HANDSHAKE_TIMEOUT_MS, HANDSHAKE_CONCURRENCY,
-  sweepDue, peerProbeTarget, candidateFromHandshake } from './teamlink/sweepBeat';
+  sweepDue, peerProbeTarget, candidateFromHandshake, replyIsPinnedPeer, isIdentityConflict } from './teamlink/sweepBeat';
 import type { TeamRecord } from './teamlink/store';
 import { buildLocalStatusPayload, STATUS_FEATURE, STATUS_PUBLISH_MS, statusForPeer, TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
@@ -5874,6 +5874,10 @@ async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
       if (peers[announce.team_id]) {
         teamPeerSeen?.set(announce.team_id, Date.now());
         link.markPeerAddress(announce.team_id, { host: target.host, port: announce.port });
+        // t-921 R1 (Ryan's M3): finding them ENDS the run of failures. Without this the recovery
+        // left `failures: 1` behind, so a SECOND move went to 2 — past the first-failure trigger —
+        // and the beat waited out the full five-minute clock with the stale address on the record.
+        teamProbeState?.delete(announce.team_id);
         sighted += 1;
       }
     }
@@ -5915,17 +5919,37 @@ async function runPresenceBeat(): Promise<void> {
     failures: teamProbeState?.get(p.team_id)?.failures,
     hasAddress: peerProbeTarget(p) !== null
   }));
+  // t-921 R1 (Ryan's M3, the announce half): the backoff counts failures SINCE we last heard them,
+  // so a peer that came back on its own must not keep a count from before. Only peers inside the
+  // announce window are touched, which is why W18's permanently-absent peer still widens.
+  for (const peer of candidates) {
+    if (now - (peer.lastSeenMs ?? 0) < HEARTBEAT_FRESH_MS && teamProbeState?.get(peer.team_id)) {
+      teamProbeState.delete(peer.team_id);
+    }
+  }
   let changed = false;
   for (const teamId of shouldProbe(candidates, now)) {
     if (!stillCurrent()) return;
     const target = peerProbeTarget(peers[teamId]);
     if (!target) continue;
     const reply = await teamHandshakeAt(target.host, target.port, signal);
-    // WHO answered, not whether anything did: a reply from another team_id at that address is a
-    // failed probe for THIS peer, and recording it as presence is the printer-on-the-old-IP bug.
-    const answered = !!reply && reply.team_id === teamId;
+    // t-921 R1 (Ryan's H2): the FIRST thing after the await, before anything is read or written.
+    // Measured: abort the layer mid-handshake and replace it synchronously, and the old beat wrote
+    // a failure into the NEW layer's map and reset the NEW sweep clock; a reply that resolved in
+    // that window wrote NEW presence. Every map and clock below is a module global that teardown
+    // replaces, so the generation has to be re-checked on this side of the suspension.
+    if (!stillCurrent()) return;
+    // WHO answered, and with WHOSE KEY. A reply from another team_id at that address is a failed
+    // probe for THIS peer (the printer-on-the-old-IP bug); a reply carrying this peer's team_id
+    // signed with a different key is a spoof that `gateway.ts` cannot refuse on its own, because
+    // it verifies ownership of the key IN the reply and nothing about the key we pinned (H1).
+    const verdict = replyIsPinnedPeer(reply, peers[teamId], teamId);
+    if (reply && !verdict.ok && isIdentityConflict(verdict.reason)) {
+      hive.appendLog({ kind: 'team-identity-conflict', team_id: teamId, addr: target.host,
+        expectedFingerprint: peers[teamId]?.fingerprint, receivedFingerprint: reply.fingerprint });
+    }
     const outcome = applyProbe({ team_id: teamId, hasAddress: true,
-      failures: teamProbeState?.get(teamId)?.failures }, answered, Date.now());
+      failures: teamProbeState?.get(teamId)?.failures }, verdict.ok, Date.now());
     teamProbeState?.set(teamId, { failures: outcome.failures, lastProbeMs: outcome.lastProbeMs });
     if (outcome.seenAt !== null) { teamPeerSeen?.set(teamId, outcome.seenAt); changed = true; }
     // The address we had stopped answering AS THEM, and the likeliest reason is that they moved:

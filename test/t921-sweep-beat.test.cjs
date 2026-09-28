@@ -106,3 +106,50 @@ test('t921 (B10) a swept candidate says its protocol is UNDISCLOSED rather than 
   assert.equal(PROTOCOL_UNDISCLOSED, 0);
   assert.equal(candidateFromHandshake({ reply: reply(), host: 'h', port: 1, selfTeamId: SELF }).announce.team_protocol, 0);
 });
+
+/**
+ * t-921 R1 (Ryan's H1) — the pinned KEY, not just the pinned name.
+ *
+ * `gateway.ts` verifies that whoever signed a handshake owns the key INSIDE it. Ryan generated two
+ * real Ed25519 keypairs, signed with the second while keeping the first's `team_id`, and the
+ * heartbeat recorded the pinned peer as present. The sweep already refused the same bytes because
+ * it goes through `pinnedIdentityConflict`; the heartbeat compared the name only.
+ */
+const { replyIsPinnedPeer, isIdentityConflict } = loadTs('src/main/teamlink/sweepBeat.ts');
+const pinnedPeer = (over = {}) => ({ team_id: 'peer-1', fingerprint: 'FP', pubkey: 'PK', ...over });
+
+test('t921 (B11) the pinned peer, the pinned fingerprint and the pinned key all have to match', () => {
+  assert.deepEqual(replyIsPinnedPeer(reply(), pinnedPeer(), 'peer-1'), { ok: true });
+});
+
+test('t921 (B12) THE SPOOF: this peer\'s team_id signed with another key is refused', () => {
+  // Internally consistent and verifiable — and not the machine we paired with.
+  assert.deepEqual(replyIsPinnedPeer(reply({ fingerprint: 'OTHER', pubkey: 'OTHERPK' }), pinnedPeer(), 'peer-1'),
+    { ok: false, reason: 'fingerprint' });
+  assert.deepEqual(replyIsPinnedPeer(reply({ pubkey: 'OTHERPK' }), pinnedPeer(), 'peer-1'),
+    { ok: false, reason: 'key' }, 'the same fingerprint with a different key is refused too');
+});
+
+test('t921 (B13) another team answering that address is a different refusal, on purpose', () => {
+  // The printer-on-the-old-IP case: a failed probe, not news. Only the same-id-wrong-key case earns
+  // the conflict row, or the row that means "someone is impersonating a machine you trust" would be
+  // buried under every stale DHCP lease on the network.
+  assert.deepEqual(replyIsPinnedPeer(reply({ team_id: 'someone-else' }), pinnedPeer(), 'peer-1'),
+    { ok: false, reason: 'team' });
+  assert.equal(isIdentityConflict('team'), false);
+  assert.equal(isIdentityConflict('fingerprint'), true);
+  assert.equal(isIdentityConflict('key'), true);
+  assert.equal(isIdentityConflict('unpinned'), false, 'an unpaired peer is not a spoof either');
+});
+
+test('t921 (B14) a peer we do not trust cannot be resurrected by whatever answers its old address', () => {
+  for (const pinned of [undefined, {}, pinnedPeer({ fingerprint: '' }), pinnedPeer({ pubkey: '   ' })]) {
+    assert.deepEqual(replyIsPinnedPeer(reply(), pinned, 'peer-1'), { ok: false, reason: 'unpinned' },
+      'no pinned record, no presence — unpairing has to actually mean something');
+  }
+});
+
+test('t921 (B15) no reply, or a nameless one, is a plain failure', () => {
+  assert.deepEqual(replyIsPinnedPeer(null, pinnedPeer(), 'peer-1'), { ok: false, reason: 'team' });
+  assert.deepEqual(replyIsPinnedPeer(reply({ team_id: '  ' }), pinnedPeer(), 'peer-1'), { ok: false, reason: 'team' });
+});

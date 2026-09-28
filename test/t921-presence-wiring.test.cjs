@@ -79,6 +79,10 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
   const seen = new Map();
   const probeState = new Map(Object.entries(probes));
   const clock = { now };
+  /** Set by `replaceLayerDuringHandshake`: runs inside the in-flight handshake. */
+  let handshakeHook = null;
+  let newSeen = null;
+  let newProbes = null;
   let broadcasts = 0;
   const link = {
     listPeers: () => peers,
@@ -111,6 +115,11 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
     shouldProbe: heartbeat.shouldProbe,
     applyProbe: heartbeat.applyProbe,
     sweepDue: sweepBeat.sweepDue,
+    // t-921 R1: the pinned-identity rule and the freshness window the reconcile reads. Imports are
+    // the harness's job (t-778) — a derived null seed would turn each of these into 'not a function'.
+    replyIsPinnedPeer: sweepBeat.replyIsPinnedPeer,
+    isIdentityConflict: sweepBeat.isIdentityConflict,
+    HEARTBEAT_FRESH_MS: heartbeat.HEARTBEAT_FRESH_MS,
     peerProbeTarget: sweepBeat.peerProbeTarget,
     candidateFromHandshake: sweepBeat.candidateFromHandshake,
     HANDSHAKE_TIMEOUT_MS: sweepBeat.HANDSHAKE_TIMEOUT_MS,
@@ -120,6 +129,12 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
     pinnedIdentityConflict: () => pinned,
     requestHandshake: async (host, port) => {
       asked.push(`${host}:${port}`);
+      if (handshakeHook) {
+        const forced = handshakeHook();
+        handshakeHook = null;
+        if (!forced) throw new Error('handshake request aborted');
+        return forced;
+      }
       const reply = handshakes[host];
       if (!reply) throw new Error('handshake reply failed verification');
       return reply;
@@ -134,7 +149,32 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
   return {
     beat: () => vm.runInContext('__beat()', context),
     sweep: () => vm.runInContext('__sweep()', context),
-    log, announced, addressed, asked, seen, probeState, clock,
+    /**
+     * Replace the layer WHILE a handshake is in flight — exactly what teardown does, in the window
+     * Ryan found: bump the generation, swap the link, hand the beat brand-new maps and a fresh sweep
+     * clock. The old beat then resumes holding nothing but module globals that now belong to
+     * somebody else.
+     */
+    replaceLayerDuringHandshake: (resolveWith) => {
+      handshakeHook = () => {
+        vm.runInContext('teamLinkGeneration = teamLinkGeneration + 1', context);
+        vm.runInContext('teamPeerSeen = new Map(); teamProbeState = new Map()', context);
+        vm.runInContext(`teamLastSweepMs = ${lastSweepMs}`, context);
+        newSeen = vm.runInContext('teamPeerSeen', context);
+        newProbes = vm.runInContext('teamProbeState', context);
+        return resolveWith;
+      };
+    },
+    /** The record moves on: what `link.listPeers()` answers from here on. */
+    movePeer: (address) => { peers[PEER] = { ...peers[PEER], addresses: [{ ...address, ts: 2 }] }; },
+    setReachable: (hosts) => { open.length = 0; open.push(...hosts); },
+    setHandshakes: (next) => { for (const k of Object.keys(handshakes)) delete handshakes[k];
+      Object.assign(handshakes, next); },
+    log, announced, addressed, asked, clock,
+    // After a replacement these must be the NEW layer's maps: the whole question in H2 is whether
+    // the old beat wrote into them.
+    get seen() { return newSeen ?? seen; },
+    get probeState() { return newProbes ?? probeState; },
     /** What the slice wrote back, so "the sweep clock moved" can be read. */
     lastSweep: () => vm.runInContext('teamLastSweepMs', context),
     get broadcasts() { return broadcasts; }
@@ -293,8 +333,19 @@ test('t921 (W15) production feeds presence from the handshake, not from the conn
   const body = beat.slice(0, beat.indexOf('\nfunction '));
   assert.match(body, /teamHandshakeAt\(target\.host, target\.port, signal\)/,
     'the heartbeat must ask WHO answered');
-  assert.match(body, /reply\.team_id === teamId/,
-    'and record presence only when it is the peer it asked about');
+  // t-921 R1 (H1): "the peer it asked about" is not enough — it has to be the PINNED key. Ryan
+  // signed a reply with a second real keypair, kept the peer's team_id, and this path recorded a
+  // sighting. The comparison now goes through the same rule the sweep uses.
+  assert.match(body, /replyIsPinnedPeer\(reply, peers\[teamId\], teamId\)/,
+    'and record presence only for the peer AND the key the operator pinned');
+  // Ordering by index rather than by one regex: what H2 is about is that the guard sits BETWEEN the
+  // suspension and the first read of layer state, and a distance-limited pattern would fail for the
+  // length of a comment instead of for the thing it guards.
+  const suspend = body.indexOf('await teamHandshakeAt');
+  const guard = body.indexOf('if (!stillCurrent()) return;', suspend);
+  const fold = body.indexOf('replyIsPinnedPeer', suspend);
+  assert.ok(suspend > 0 && guard > suspend && guard < fold,
+    'the post-await generation guard must come before anything is read or folded (H2)');
   assert.ok(!/tcpConnect/.test(body), 'a bare connect must not be what marks a peer present');
 });
 
@@ -369,4 +420,96 @@ test('t921 (W19) the sweep records that it ran: the next beat does not sweep aga
   h.clock.now = NOW + sweepBeat.SWEEP_INTERVAL_MS;
   await h.beat();
   assert.equal(h.log.filter((r) => r.kind === 'team-sweep').length, 2, 'and it sweeps again once the interval is out');
+});
+
+/**
+ * t-921 R1 — the three gaps Ryan measured on b05e8f0d5, each driven through the real beat.
+ *
+ * All three were invisible to the nineteen cases above, and each for a different reason worth
+ * remembering: H1 because every fixture reply carried the pinned key, H2 because no fixture ever
+ * replaced the layer WHILE a handshake was in flight, and M3 because no fixture moved the same peer
+ * twice.
+ */
+test('t921 (W20) H1 THE SPOOF: this peer\'s team_id signed with another key is not presence', async () => {
+  const h = mount({ peers: { [PEER]: silent() }, now: NOW, teams: { discovery: false },
+    handshakes: { '192.168.10.196': answer({ fingerprint: 'OTHERFP', pubkey: 'OTHERPK' }) } });
+  await h.beat();
+  assert.equal(h.seen.get(PEER), undefined, 'a verifiable signature by the WRONG key is not a sighting');
+  assert.equal(h.broadcasts, 0);
+  assert.equal(h.probeState.get(PEER).failures, 1, 'it is a failed probe, and the backoff widens');
+  const row = h.log.find((r) => r.kind === 'team-identity-conflict');
+  assert.ok(row, 'and someone impersonating a machine we trust is named, as on the multicast path');
+  assert.equal(row.receivedFingerprint, 'OTHERFP');
+  assert.equal(row.expectedFingerprint, 'FP1');
+});
+
+test('t921 (W21) H1 control: the PINNED key is still a sighting, and a stranger is still quiet', async () => {
+  const ok = mount({ peers: { [PEER]: silent() }, now: NOW, teams: { discovery: false },
+    handshakes: { '192.168.10.196': answer() } });
+  await ok.beat();
+  assert.equal(ok.seen.get(PEER), NOW, 'the pinned key, the pinned fingerprint: present');
+  // And the printer case stays the quiet failure it was: no conflict row for a stale DHCP lease, or
+  // the row that means "impersonation" would be buried under every one of them.
+  const stranger = mount({ peers: { [PEER]: silent() }, now: NOW, teams: { discovery: false },
+    handshakes: { '192.168.10.196': answer({ team_id: 'someone-else' }) } });
+  await stranger.beat();
+  assert.equal(stranger.log.find((r) => r.kind === 'team-identity-conflict'), undefined);
+  assert.equal(stranger.probeState.get(PEER).failures, 1);
+});
+
+/** The layer is replaced WHILE the handshake is in flight — both directions Ryan reproduced. */
+function racing({ resolveWith }) {
+  const h = mount({ peers: { [PEER]: silent() }, now: NOW, lastSweepMs: NOW - 1_000, teams: {} });
+  h.replaceLayerDuringHandshake(resolveWith);
+  return h;
+}
+
+test('t921 (W22) H2: a beat that resumes into a REPLACED layer writes nothing (failure path)', async () => {
+  const h = racing({ resolveWith: null });
+  await h.beat();
+  assert.equal(h.probeState.size, 0, 'no failure entry in the new layer\'s map');
+  assert.equal(h.seen.size, 0);
+  assert.equal(h.lastSweep(), NOW - 1_000, 'and the new layer\'s sweep clock is untouched');
+  assert.equal(h.broadcasts, 0);
+});
+
+test('t921 (W23) H2: ...and a reply that arrives after the swap is not presence either', async () => {
+  const h = racing({ resolveWith: answer() });
+  await h.beat();
+  assert.equal(h.seen.size, 0, 'presence belongs to the layer that asked, and that layer is gone');
+  assert.equal(h.probeState.size, 0);
+  assert.equal(h.lastSweep(), NOW - 1_000);
+});
+
+test('t921 (W24) M3: a sweep that FINDS them ends the run of failures, so a second move recovers', async () => {
+  // Ryan's scenario end to end: fail at the old address, find them by sweeping, then move again.
+  const h = mount({ peers: { [PEER]: silent() }, now: NOW, lastSweepMs: NOW - 1_000,
+    open: ['192.168.10.77'], handshakes: { '192.168.10.77': answer() }, teams: {} });
+  await h.beat();
+  assert.equal(h.addressed.at(-1).host, '192.168.10.77', 'found at the new address');
+  assert.equal(h.probeState.get(PEER), undefined, 'and the failure count is cleared, not left at 1');
+
+  // Second move: the peer's record now points at .77, which stops answering; .88 is where they are.
+  h.movePeer({ host: '192.168.10.77', port: 53318 });
+  h.clock.now = NOW + 60_001;
+  h.setReachable(['192.168.10.88']);
+  h.setHandshakes({ '192.168.10.88': answer() });
+  await h.beat();
+  assert.equal(h.addressed.at(-1).host, '192.168.10.88',
+    'the second move recovers on the same rule — before the fix this waited out the five-minute clock');
+  assert.equal(h.log.filter((r) => r.kind === 'team-sweep').length, 2);
+});
+
+test('t921 (W25) M3: a peer we HEAR again clears its stale failures, without touching W18\'s', async () => {
+  // The announce half. The backoff counts failures SINCE we last heard them, so a peer that came
+  // back on its own must not keep a count from before — while a peer that is simply absent keeps
+  // widening, which is what W18 pins.
+  const heard = mount({ peers: { [PEER]: peerRecord({ last_seen: NOW - 1_000 }) }, now: NOW,
+    probes: { [PEER]: { failures: 4, lastProbeMs: NOW - 10 * 60_000 } }, teams: { discovery: false } });
+  await heard.beat();
+  assert.equal(heard.probeState.get(PEER), undefined, 'heard inside the announce window: the count is stale');
+  const absent = mount({ peers: { [PEER]: silent() }, now: NOW, teams: { discovery: false },
+    probes: { [PEER]: { failures: 4, lastProbeMs: NOW - 10 * 60_000 } }, handshakes: {} });
+  await absent.beat();
+  assert.equal(absent.probeState.get(PEER).failures, 5, 'still absent: the backoff keeps widening');
 });

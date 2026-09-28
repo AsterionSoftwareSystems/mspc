@@ -118,3 +118,44 @@ export function candidateFromHandshake(args: {
     }
   };
 }
+
+export type PinnedVerdict = { ok: true } | { ok: false; reason: 'unpinned' | 'team' | 'fingerprint' | 'key' };
+
+/**
+ * t-921 R1 (Ryan's H1) — does a VERIFIED handshake reply belong to the peer we PINNED?
+ *
+ * MEASURED by Ryan, and the gap is subtle enough to be worth stating in full: `gateway.ts` verifies
+ * that whoever signed the reply owns the key INSIDE that reply. That is deliberate and it is all a
+ * stranger's handshake can prove — but it says nothing about the key being the one the operator
+ * pinned at pairing time. Two real Ed25519 keypairs, sign with the second, keep the first's
+ * `team_id`, and the heartbeat recorded the pinned peer as present, broadcast it, and reset its
+ * failure count. The sweep already refused the same bytes, because it goes through
+ * `pinnedIdentityConflict`; the heartbeat compared the NAME only.
+ *
+ * Presence is a claim about a peer we trust, so it takes the pinned KEY and not just the pinned
+ * name. `unpinned` is its own refusal rather than an error: a peer we no longer trust cannot be
+ * resurrected by anything that answers at its old address.
+ */
+export function replyIsPinnedPeer(
+  reply: { team_id?: unknown; fingerprint?: unknown; pubkey?: unknown } | null | undefined,
+  pinned: { team_id?: string; fingerprint?: string; pubkey?: string } | undefined,
+  expectedTeamId: string
+): PinnedVerdict {
+  const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+  if (!pinned || !text(pinned.fingerprint) || !text(pinned.pubkey)) return { ok: false, reason: 'unpinned' };
+  if (!text(reply?.team_id) || text(reply?.team_id) !== text(expectedTeamId)) return { ok: false, reason: 'team' };
+  if (text(reply?.fingerprint) !== text(pinned.fingerprint)) return { ok: false, reason: 'fingerprint' };
+  if (text(reply?.pubkey) !== text(pinned.pubkey)) return { ok: false, reason: 'key' };
+  return { ok: true };
+}
+
+/**
+ * Is this refusal a SPOOF worth naming, or an ordinary "that address moved on"?
+ *
+ * Someone else's team answering at the address a peer used is the printer-on-the-old-IP case: a
+ * failed probe, not news. The SAME team_id signed with another key is the one that deserves the
+ * conflict row the multicast path already writes — logging both the same way would bury it.
+ */
+export function isIdentityConflict(reason: string): boolean {
+  return reason === 'fingerprint' || reason === 'key';
+}
