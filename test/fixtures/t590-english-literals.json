@@ -757,6 +757,16 @@
    "reason": "Open-source model / host name"
   },
   {
+   "pair": "src/shared/ossModels.ts | DeepSeek Flash (V4.1) · DeepSeek",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
+   "pair": "src/shared/ossModels.ts | DeepSeek Flash (V4.1) · OpenRouter",
+   "class": "data",
+   "reason": "Open-source model / host name"
+  },
+  {
    "pair": "src/shared/ossModels.ts | GLM-4.6 · OpenRouter",
    "class": "data",
    "reason": "Open-source model / host name"
