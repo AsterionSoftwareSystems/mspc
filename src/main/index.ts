@@ -62,6 +62,13 @@ import { LocalReviewDesk } from './teamlink/review';
 import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
 import { resolveProjectByRootCommit } from './teamlink/projectId';
 import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
+// t-921: the four halves of the presence beat. WHERE to look (scanPlan), HOW to knock (probe),
+// WHEN to ask again (heartbeat), and WHAT an answer means (sweepBeat).
+import { planScan, SCAN_CONCURRENCY_PER_INTERFACE, SCAN_PROBE_TIMEOUT_MS } from './teamlink/scanPlan';
+import { probeAll } from './teamlink/probe';
+import { shouldProbe, applyProbe } from './teamlink/heartbeat';
+import { PRESENCE_BEAT_MS, HANDSHAKE_TIMEOUT_MS, HANDSHAKE_CONCURRENCY, sweepDue, peerProbeTarget,
+  candidateFromHandshake } from './teamlink/sweepBeat';
 import type { TeamRecord } from './teamlink/store';
 import { buildLocalStatusPayload, STATUS_FEATURE, STATUS_PUBLISH_MS, statusForPeer, TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
@@ -5131,6 +5138,20 @@ let teamDiscovery: Discovery | null = null;
 let teamPeerSeen = new Map<string, number>();
 
 /**
+ * t-921: the presence beat — the part of TIP 3 that runs. `teamPeerSeen` above is fed by announces
+ * we HEAR; this is how a peer we cannot hear but CAN reach gets into it.
+ *
+ * All three are per layer, for the same reason `teamPeerSeen` is: a restart re-learns presence in
+ * one beat, and carrying a backoff or a sweep clock across a reconfigure would make the first beat
+ * of a new layer lie about how long it has been waiting.
+ */
+let teamPresenceTimer: ReturnType<typeof setInterval> | null = null;
+/** Per peer: consecutive failed probes and when we last asked. Read by `shouldProbe`'s backoff. */
+let teamProbeState: Map<string, { failures: number; lastProbeMs: number }> | null = null;
+/** When the /24 sweep last ran. `null` means never in this layer, which is due immediately. */
+let teamLastSweepMs: number | null = null;
+
+/**
  * t-898: what we last WROTE about each peer's announce, and when we last SAW one. Two clocks on
  * purpose (see announceLog.ts): the written one rate-limits rows, the seen one decides whether a
  * peer was actually gone. Named `team*` so t-778's derived seeding covers it in the harnesses that
@@ -5394,6 +5415,12 @@ function stopTeamLink(): TeardownOutcome {
   // which are already null by the time any of them runs.
   const abort = teamLinkAbort; teamLinkAbort = null;
   teamPeerSeen = new Map();   // t-916: liveness is per-layer; a restart re-learns it in one beat
+  // t-921: the beat's own memory goes with it. A backoff carried into a new layer would make its
+  // first beat claim it had already been waiting, and a stale sweep clock would skip the sweep the
+  // operator restarted the layer to get.
+  teamProbeState = null;
+  teamLastSweepMs = null;
+  const presenceTimer = teamPresenceTimer; teamPresenceTimer = null;
   teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
   teamMessageRate = null;   // t-916: a torn-down layer keeps no ceiling
   teamInboundRate = null;   // t-916 2f: same for the inbound ceiling
@@ -5421,6 +5448,9 @@ function stopTeamLink(): TeardownOutcome {
   const outcome = teamTeardown.run([
     { name: 'in-flight requests', run: () => abort?.abort() },
     { name: 'status beat', run: () => { if (statusTimer) clearInterval(statusTimer); } },
+    // t-921: same rule as the status beat — a timer left armed after the layer is gone keeps
+    // dialling the network for a generation that no longer exists.
+    { name: 'presence beat', run: () => { if (presenceTimer) clearInterval(presenceTimer); } },
     { name: 'discovery', run: () => discovery?.stop() },
     { name: 'pairing server', run: () => pairingServer?.close() },
     // t-916: tearing the layer DOWN is the one case that still unregisters — "there is no layer"
@@ -5743,6 +5773,165 @@ function applyPairGrantMigration(): void {
   }
   writeConfig({ teams: { ...cfg, ...out.config, pairGrantMigrated: true } });
   hive.appendLog({ kind: 'team-pair-grant-migrated', granted: out.granted, peers: out.peers.length });
+}
+
+/**
+ * t-921 — one handshake, bounded, that says WHO answered an address.
+ *
+ * This is the whole difference between the beat and a port scanner. `requestHandshake` verifies the
+ * reply's signature and gives back the peer's own team_id; a completed TCP connect gives back
+ * nothing. Ryan measured LocalSend requiring the same thing (t-917): "an unrelated open TCP port is
+ * insufficient". After a DHCP shuffle the address a peer used can be answered by a printer, and
+ * "something is listening" must never read as "they are back".
+ *
+ * Bounded twice over: `requestHandshake`'s own default is 10s, which is right for an operator who
+ * clicked Pair and far too long for a beat, so it gets its own controller — and the layer's abort
+ * still cancels it, because a torn-down layer must not keep dialling.
+ */
+async function teamHandshakeAt(host: string, port: number, signal?: AbortSignal): Promise<TeamHandshake | null> {
+  const link = teamLink;
+  if (!link || signal?.aborted) return null;
+  const bounded = new AbortController();
+  const stop = setTimeout(() => bounded.abort(), HANDSHAKE_TIMEOUT_MS);
+  const cancel = () => bounded.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    return await requestHandshake(host, port, signOwnHandshake(link.ensureSelf()), bounded.signal);
+  } catch {
+    // A refused, timed-out or unverifiable handshake is an ordinary outcome on a sweep: it is the
+    // answer "not a peer", not an error to surface.
+    return null;
+  } finally {
+    clearTimeout(stop);
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
+/**
+ * t-921 — the bounded /24 sweep: find the peer multicast cannot reach.
+ *
+ * Two stages on purpose. The cheap one opens up to 50 connects per interface with a 500 ms budget
+ * and only NOMINATES the hosts that answer; the expensive one asks those few who they are. A
+ * verified reply becomes a CANDIDATE through the same `pairing.onAnnounce` a multicast announce
+ * goes through — discovery, not authorization: the operator still pairs it.
+ *
+ * A swept host that turns out to be a peer we already trust is also a sighting, which is the case
+ * the operator reported: two Windows machines that paired with the Linux box, could reach each
+ * other over TCP, and both read "disconnected" because the only thing that fed presence was an
+ * announce neither of them received.
+ */
+async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
+  const link = teamLink;
+  const pairing = teamPairing;
+  if (!link || !pairing) return false;
+  const generation = teamLinkGeneration;
+  const stillCurrent = () => signal?.aborted !== true && teamLinkGeneration === generation && teamLink === link;
+  const peers = link.listPeers();
+  const self = link.ensureSelf();
+  // Known addresses first, and they are planned even off-subnet: a peer that moved to another
+  // subnet is exactly who we most want to re-reach (see planScan).
+  const knownPeers = Object.values(peers)
+    .map((p) => peerProbeTarget(p))
+    .filter((a): a is { host: string; port: number } => a !== null);
+  const plan = planScan({ interfaces: listTeamLanInterfaces(), port: currentTeamPort, knownPeers });
+  const reachable: { host: string; port: number }[] = [];
+  await probeAll(plan.targets, {
+    concurrency: SCAN_CONCURRENCY_PER_INTERFACE,
+    timeoutMs: SCAN_PROBE_TIMEOUT_MS,
+    signal: { get aborted() { return !stillCurrent(); } },
+    onResult: (target, ok) => { if (ok) reachable.push({ host: target.host, port: target.port }); }
+  });
+  let identified = 0;
+  let sighted = 0;
+  for (let i = 0; i < reachable.length; i += HANDSHAKE_CONCURRENCY) {
+    if (!stillCurrent()) break;
+    const wave = reachable.slice(i, i + HANDSHAKE_CONCURRENCY);
+    const replies = await Promise.all(wave.map(async (target) =>
+      ({ target, reply: await teamHandshakeAt(target.host, target.port, signal) })));
+    for (const { target, reply } of replies) {
+      if (!reply || !stillCurrent()) continue;
+      const verdict = candidateFromHandshake({ reply, host: target.host, port: target.port, selfTeamId: self.team_id });
+      if (!verdict.ok) continue;
+      const announce = verdict.announce;
+      // The same refusal the multicast path makes, for the same reason: a host claiming a team_id
+      // we have pinned to a different key is a spoof, and finding it by sweeping changes nothing.
+      const conflict = pinnedIdentityConflict(announce);
+      if (conflict) {
+        hive.appendLog({ kind: 'team-identity-conflict', team_id: announce.team_id, addr: target.host,
+          expectedFingerprint: conflict.fingerprint, receivedFingerprint: announce.fingerprint });
+        continue;
+      }
+      identified += 1;
+      pairing.onAnnounce(announce, target.host);
+      if (peers[announce.team_id]) {
+        teamPeerSeen?.set(announce.team_id, Date.now());
+        link.markPeerAddress(announce.team_id, { host: target.host, port: announce.port });
+        sighted += 1;
+      }
+    }
+  }
+  // One row per sweep, not per host: 254 probes are not 254 pieces of news. `partial` is the honest
+  // half of a fixed /24 — an empty result on a /16 does not mean nobody is there.
+  hive.appendLog({ kind: 'team-sweep', interfaces: plan.interfaces, skipped: plan.skipped,
+    targets: plan.targets.length, reachable: reachable.length, identified, sighted,
+    partial: plan.interfaces.some((name) => plan.coversWholeSubnet[name] !== true) });
+  return sighted > 0 || identified > 0;
+}
+
+/**
+ * t-921 — one beat: refresh the peers we cannot hear, and sweep on a slower clock.
+ *
+ * GATES, read LIVE every beat (the t-916 2b rule — a gate read once at layer start is a gate that
+ * stops being true): the emergency stop and `peerComm` both stop it, because probing is an exchange
+ * with another machine and the UI already tells the operator that those switches are what is in the
+ * way. `discovery: false` stops the SWEEP only — knocking on the door of a machine we already
+ * paired with is not discovery, and a peer we trust should not go dark because we stopped listening
+ * to multicast.
+ */
+async function runPresenceBeat(): Promise<void> {
+  const link = teamLink;
+  if (!link || !teamPairing) return;
+  const generation = teamLinkGeneration;
+  const signal = teamLinkAbort?.signal;
+  const stillCurrent = () => signal?.aborted !== true && teamLinkGeneration === generation && teamLink === link;
+  const teams = readConfig().teams;
+  if (teams?.emergencyStop === true || teams?.peerComm === false) return;
+  const now = Date.now();
+  const peers = link.listPeers();
+  const candidates = Object.values(peers).map((p) => ({
+    team_id: p.team_id,
+    // Anything we have heard counts as hearing them: an announce this layer received, or the
+    // persisted value a restart fell back to. Probing a peer that just announced is pure cost.
+    lastSeenMs: Math.max(p.last_seen ?? 0, teamPeerSeen?.get(p.team_id) ?? 0),
+    lastProbeMs: teamProbeState?.get(p.team_id)?.lastProbeMs,
+    failures: teamProbeState?.get(p.team_id)?.failures,
+    hasAddress: peerProbeTarget(p) !== null
+  }));
+  let changed = false;
+  for (const teamId of shouldProbe(candidates, now)) {
+    if (!stillCurrent()) return;
+    const target = peerProbeTarget(peers[teamId]);
+    if (!target) continue;
+    const reply = await teamHandshakeAt(target.host, target.port, signal);
+    // WHO answered, not whether anything did: a reply from another team_id at that address is a
+    // failed probe for THIS peer, and recording it as presence is the printer-on-the-old-IP bug.
+    const answered = !!reply && reply.team_id === teamId;
+    const outcome = applyProbe({ team_id: teamId, hasAddress: true,
+      failures: teamProbeState?.get(teamId)?.failures }, answered, Date.now());
+    teamProbeState?.set(teamId, { failures: outcome.failures, lastProbeMs: outcome.lastProbeMs });
+    if (outcome.seenAt !== null) { teamPeerSeen?.set(teamId, outcome.seenAt); changed = true; }
+    // The address we had stopped answering AS THEM, and the likeliest reason is that they moved:
+    // that is the case the sweep exists for, so it stops waiting out its own clock. Only on the
+    // FIRST failure — a machine that is simply off would otherwise buy a 254-host sweep every
+    // beat, which is the cost the two clocks were separated to avoid.
+    if (outcome.failures === 1) teamLastSweepMs = null;
+  }
+  if (readConfig().teams?.discovery !== false && sweepDue(teamLastSweepMs, now)) {
+    teamLastSweepMs = now;
+    if (!stillCurrent()) return;
+    if (await runTeamSweep(signal)) changed = true;
+  }
+  if (changed && stillCurrent()) broadcastTeamsChanged();
 }
 
 function startTeamLink(teams: TeamsConfig | undefined): void {
@@ -6509,6 +6698,13 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     teamStatusTimer = setInterval(() => { void publishStatus?.(); }, STATUS_PUBLISH_MS);
     void publishStatus();
   }
+  // t-921: the presence beat. It starts with the layer and dies with it, and its first run is
+  // immediate so the /24 sweep happens at startup rather than five minutes into it — the operator
+  // who opens the app to find another machine should not have to wait for a second clock.
+  teamProbeState = new Map();
+  teamLastSweepMs = null;
+  teamPresenceTimer = setInterval(() => { void runPresenceBeat().catch((e) => console.error('[teamlink presence]', e)); }, PRESENCE_BEAT_MS);
+  void runPresenceBeat().catch((e) => console.error('[teamlink presence]', e));
   // Do not make an already-open window wait for the first candidate or pairing
   // event before it learns that the layer is enabled.
   broadcastTeamsChanged();
