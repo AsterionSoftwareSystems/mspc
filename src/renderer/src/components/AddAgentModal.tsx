@@ -29,6 +29,7 @@ import {
   tokenizeCommand,
   modelsForProvider,
   visibleModels,
+  foldSummary,
   inferAgentProvider,
   providerPreset,
   isClaudeProvider,
@@ -1071,12 +1072,21 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                             </button>
                           );
                         })}
-                        <OlderModelsToggle
-                          open={showOlderModels}
-                          hidden={visibleModels(modelsForProvider(provider), model, showOlderModels).hidden}
-                          hasOlder={modelsForProvider(provider).some((m) => m.legacy === true)}
-                          onToggle={() => setShowOlderModels((v) => !v)}
-                        />
+                        {(() => {
+                          // t-937 (Ryan): this one toggle also folds the OSS BYOK picks below, so its
+                          // count and its "anything older?" must include them — but only where that
+                          // row is actually rendered (hasOssQuickPicks), with the same selected model.
+                          const ossPicks = hasOssQuickPicks(provider) ? OSS_PROVIDER_PICKS.map((p) => ({ ...p, id: p.slug })) : [];
+                          const fold = foldSummary([modelsForProvider(provider), ossPicks], model, showOlderModels);
+                          return (
+                            <OlderModelsToggle
+                              open={showOlderModels}
+                              hidden={fold.hidden}
+                              hasOlder={fold.hasOlder}
+                              onToggle={() => setShowOlderModels((v) => !v)}
+                            />
+                          );
+                        })()}
                       </div>
                     </Row>}
 

@@ -16,9 +16,9 @@ const catalog = require('../src/shared/modelCatalog.json');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const { modelsForProviderAtVersion, visibleModels } = loadTs('src/renderer/src/store/config.ts');
+const { modelsForProviderAtVersion, visibleModels, foldSummary } = loadTs('src/renderer/src/store/config.ts');
 const { priceFor } = loadTs('src/main/pricing.ts');
-const { OSS_PROVIDER_PICKS } = loadTs('src/shared/ossModels.ts');
+const { OSS_PROVIDER_PICKS, hasOssQuickPicks } = loadTs('src/shared/ossModels.ts');
 const entries = (p) => catalog.providers[p] ?? [];
 const byId = (p, id) => entries(p).find((m) => m.id === id);
 
@@ -192,4 +192,40 @@ test('t937: DeepSeek — deepseek-flash is canonical, the V4 names stay as legac
 
 test('t937: the /model CLI example names Sonnet 5.5', () => {
   assert.match(read('src/shared/claudeCommands.ts'), /claude --model claude-sonnet-5-5'/);
+});
+
+test('t937 (Ryan): Add agent\'s ONE toggle counts every row it folds — catalog chips AND the OSS picks', () => {
+  // Measured by Ryan on aad14818e: OpenCode said "Show older (4)" and revealed 6 — the two legacy
+  // DeepSeek OSS picks share the toggle but were not counted.
+  const oss = OSS_PROVIDER_PICKS.map((p) => ({ ...p, id: p.slug }));
+  const ossLegacy = oss.filter((p) => p.legacy).length;
+  assert.equal(ossLegacy, 2, 'the two DeepSeek V4 picks are the OSS legacy rows');
+  for (const provider of ['opencode', 'crush', 'pi']) {
+    assert.ok(hasOssQuickPicks(provider), `${provider} renders the OSS row`);
+    const catalog = modelsForProviderAtVersion(provider, '0.4.664');
+    const catalogLegacy = catalog.filter((m) => m.legacy).length;
+    const fold = foldSummary([catalog, oss], undefined, false);
+    assert.equal(fold.hidden, catalogLegacy + ossLegacy, `${provider}: the count equals what opening reveals`);
+    // what opening reveals, counted independently of foldSummary
+    const revealed = [catalog, oss].reduce((n, l) => n + visibleModels(l, undefined, true).shown.length - visibleModels(l, undefined, false).shown.length, 0);
+    assert.equal(fold.hidden, revealed, `${provider}: count == revealed rows`);
+  }
+  // a SELECTED legacy OSS pick is shown while folded, so it is not counted as hidden
+  const sel = 'deepseek/deepseek-v4-flash';
+  const catalog = modelsForProviderAtVersion('opencode', '0.4.664');
+  const fold = foldSummary([catalog, oss], sel, false);
+  assert.ok(visibleModels(oss, sel, false).shown.some((p) => p.id === sel), 'selected legacy OSS pick visible');
+  assert.equal(fold.hidden, catalog.filter((m) => m.legacy).length + ossLegacy - 1);
+  // a provider with no OSS row counts only its catalog (the OSS list is gated, not always added)
+  assert.equal(hasOssQuickPicks('claude'), false);
+  const claude = modelsForProviderAtVersion('claude', '0.4.664');
+  assert.equal(foldSummary([claude, []], undefined, false).hidden, claude.filter((m) => m.legacy).length);
+  // open: nothing hidden
+  assert.equal(foldSummary([catalog, oss], undefined, true).hidden, 0);
+});
+
+test('t937 (Ryan): AddAgentModal feeds the OSS picks to the shared toggle only where it renders them', () => {
+  const src = read('src/renderer/src/components/AddAgentModal.tsx');
+  assert.match(src, /const ossPicks = hasOssQuickPicks\(provider\) \? OSS_PROVIDER_PICKS\.map\(/);
+  assert.match(src, /foldSummary\(\[modelsForProvider\(provider\), ossPicks\], model, showOlderModels\)/);
 });

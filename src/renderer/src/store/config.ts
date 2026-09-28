@@ -389,6 +389,25 @@ export function visibleModels<T extends { id?: string; legacy?: boolean }>(
   return { shown, hidden: all.length - shown.length };
 }
 
+/**
+ * t-937 (Ryan): ONE "Show older" toggle can fold several rows at once (Add agent folds the catalog
+ * chips AND the OSS BYOK picks with the same state). Its count and its "anything older?" must be the
+ * union of every list it folds, each with the same selected model.
+ */
+export function foldSummary(
+  lists: ReadonlyArray<ReadonlyArray<{ id?: string; legacy?: boolean }>>,
+  selected: string | undefined,
+  showOlder: boolean
+): { hidden: number; hasOlder: boolean } {
+  let hidden = 0;
+  let hasOlder = false;
+  for (const list of lists) {
+    hidden += visibleModels(list, selected, showOlder).hidden;
+    hasOlder = hasOlder || list.some((m) => m.legacy === true);
+  }
+  return { hidden, hasOlder };
+}
+
 // tokenizeCommand moved to src/shared/commandLine.ts so main's spawn-request
 // path splits command lines with the SAME rules as the renderer's spawn flows
 // (they used to carry byte-identical copies). Re-exported here so existing

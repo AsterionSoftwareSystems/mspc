@@ -69,6 +69,7 @@ const STUBS = {
     modelsForProvider: () => [], inferAgentProvider: () => 'claude', providerPreset: () => ({}),
     // t-937: the real fold; this stub's models carry no `legacy`, so it shows them all, as before.
     visibleModels: (all) => ({ shown: [...all], hidden: 0 }),
+    foldSummary: () => ({ hidden: 0, hasOlder: false }), // t-937: no legacy in this stub's lists
     isClaudeProvider: () => true, providerCanResume: () => false
   },
   '@/i18n/useDirection': { useRtl: () => false }
