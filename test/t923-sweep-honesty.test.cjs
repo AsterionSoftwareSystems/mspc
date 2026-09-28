@@ -74,8 +74,14 @@ const SLASH16 = { name: 'eth0', address: '192.168.10.5', netmask: '255.255.0.0' 
  * where an operator's emergency stop actually lands — in the middle of 253 of them, long before any
  * handshake.
  */
-function mountSweep({ peers = {}, teams = {}, handshakes = {}, open = [], interfaces = [SLASH24],
+function mountSweep({ peers = {}, teams: teamsOverride = {}, handshakes = {}, open = [], interfaces = [SLASH24],
   lastSweepMs = null } = {}) {
+  // t-926: the fixture STATES the consent it relies on. `teamDialingAllowed()` is fail-closed now —
+  // an absent `peerComm` no longer authorises dialling, like every other reader of that key — so a
+  // `teams` object without it would turn all six producer cases into "the sweep did nothing".
+  // Production never sees it absent (`readConfig` merges DEFAULT_TEAMS_CONFIG, t-629c), so leaving it
+  // out described a config that cannot happen. A case that wants it off says so in its own `teams`.
+  const teams = { peerComm: true, ...teamsOverride };
   const log = [];
   let connects = 0;
   let connectHook = null;
