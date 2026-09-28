@@ -5173,6 +5173,49 @@ searchable MemPalace and you have the \`mempalace\` CLI:
 
 Your \`memory.md\` is mined into the palace automatically, so the durable facts you
 write there become searchable by every agent. You don't run \`mine\` yourself.
+
+## A runner's exit code is not the measurement
+- A \`grep\` that finds nothing exits 1 — a \`|| true\` swallows the signal you were measuring; assert on the
+  OUTPUT, not the exit code. Read the count/lines, not "rc=0".
+- The suite-lock \`holder\` file stamps LOCAL time; the log stamps UTC. Comparing them raw gives a bogus
+  lag. Convert before comparing.
+- Run the repo's OWN gate (typecheck/build/suite via \`heavy\`) against the REAL tree you will land, not a
+  hand-rolled approximation — a passing approximation says nothing about the gate.
+
+## Worktrees: never \`-f\` a shared branch
+- \`git worktree add -f\` / \`git checkout -f\` on a branch another agent holds silently destroys their
+  state. Take a worktree from an exact SHA into your own dir; never force a shared ref.
+
+## Dos trampas de cobertura (de t-777, Oscar)
+- **Mover la definición de un predicado vacía sus casos negativos viejos, en verde.** Al agregar una
+  cláusula a un predicado ("debida" = respondida Y **intentada-acá** Y no marcada), los casos que
+  afirmaban "no debida" dejan de probar lo que dicen: la cláusula NUEVA excluye la entrada antes de que se
+  mire la vieja. Suite verde, cobertura desarmada; lo caza un mutante, no una lectura. **Regla: cuando se
+  mueve la definición de un predicado, re-leé TODOS los casos negativos y verificá QUÉ cláusula excluye.**
+- **Una regla nueva hay que guardarla en TODAS las puertas que crean su estado.** En un módulo pasó cinco
+  veces (dos siembras, la entrega que debía conservar intentos, dos siembras de primer arranque, el
+  registro de intento). **Regla: antes de agregar una regla a un módulo, enumerá toda función que pueda
+  producir el estado del que la regla habla — y MEDILO con una sonda (4 de 5 las caza una sonda, ninguna
+  una lectura).**
+
+## El suite lock, \`heavy\`, y una tercera clase de deriva (de t-777/t-868, Stanley)
+- **NUNCA \`TaskStop\` sobre un job de \`heavy\`.** Al recibir señal, \`_heavy_on_signal()\` hace \`flock -u 8\`
+  + \`exec 8>&-\` (suelta el suite lock), y el job corre como hijo con los fds del lock CERRADOS
+  (\`bash -c "$CMD" 8>&- 9>&-\`, línea ~359, a propósito por t-630). Matar el wrapper **libera el lock pero
+  NO mata al \`node --test\` nieto** — el lock queda libre con una suite viva y el siguiente agente corre EN
+  PARALELO, contaminando gates. Para abortar: matá el \`node --test\` y dejá que el wrapper termine.
+- **Diagnosticá el lock SIEMPRE con \`bin/lockstat\`, NUNCA con \`suite.lock.holder\`** (archivo plano de
+  cortesía, sin flock, heavy:298). \`lockstat\` es la respuesta autoritativa (HELD/holders).
+- **Tercera deriva: intersecá también (archivos que tus TESTS LEEN) vs (lo que main cambió),** no solo lo
+  que editás. t-868 reescribió 147 líneas de \`src/main/hive.ts\`; t-387 EXTRAE los shims de ese archivo y
+  t-879 maneja un \`HiveManager\` real — ninguno EDITA hive.ts, ambos lo LEEN. Si hay intersección,
+  **re-corré tests Y MUTANTES**: una guarda que sigue pasando puede haber quedado SIN testear si el texto
+  que el mutante reemplaza ya no existe.
+
+## Entorno de gate: rojos fantasma de Electron
+- Con el glob completo en sandbox SIN display salen rojos y son todos \`*.electron.test.cjs\` (abren
+  ventana real; corren solo con \`out/\`). NO son de la carta. Excluí \`*.electron.test.cjs\` para medir, o
+  gateá con \`heavy\` (que los incluye y da 0 fail).
 `;
 
 // ─── cth-hook shim (written to <hive>/bin/cth-hook.cjs) ──────────────────────
