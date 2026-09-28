@@ -32,10 +32,13 @@ import { buildProposeRequest, offerablePeers, peerLabel, refusalKeys } from '@/t
 export interface OffloadDialogProps {
   cardId: string;
   cardTitle: string;
+  /** t-895: the machine the operator started from, when they came from a peer card rather than
+   *  from the card itself. Only a seed — an id the peer list does not offer is dropped below. */
+  initialPeerId?: string;
   onClose: () => void;
 }
 
-export function OffloadDialog({ cardId, cardTitle, onClose }: OffloadDialogProps) {
+export function OffloadDialog({ cardId, cardTitle, initialPeerId, onClose }: OffloadDialogProps) {
   const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<TeamsSnapshot | null>(null);
   const [repos, setRepos] = useState<string[]>([]);
@@ -43,7 +46,7 @@ export function OffloadDialog({ cardId, cardTitle, onClose }: OffloadDialogProps
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const [peerId, setPeerId] = useState('');
+  const [peerId, setPeerId] = useState(initialPeerId ?? '');
   const [repo, setRepo] = useState('');
   const [objective, setObjective] = useState(cardTitle);
   const [output, setOutput] = useState('');
@@ -64,12 +67,16 @@ export function OffloadDialog({ cardId, cardTitle, onClose }: OffloadDialogProps
   }, []);
 
   const peers = useMemo(() => offerablePeers(snapshot?.peers), [snapshot]);
+  // t-895: a seeded machine that is not offerable is NOT silently kept. The select would render
+  // the em dash option (no option matches) while the state still held the id, so the operator
+  // would be proposing to a machine the list in front of them says it cannot send work to.
+  const selectedPeer = peers.some((p) => p.team_id === peerId) ? peerId : '';
 
   const submit = async () => {
     setBusy(true); setError(null);
     try {
       const result = await window.cth.teamsProposeOffload(buildProposeRequest(cardId, {
-        peerId, repo, objective, output, tools, boundaries, acceptance, evidence,
+        peerId: selectedPeer, repo, objective, output, tools, boundaries, acceptance, evidence,
         tokens, usd, wallMinutes, deadlineHours, facts
       }));
       if (result.ok) setDone(true);
@@ -117,7 +124,7 @@ export function OffloadDialog({ cardId, cardTitle, onClose }: OffloadDialogProps
             {peers.length === 0
               ? <div style={{ fontSize: 12, marginBottom: 8, color: 'var(--cth-ink-500)' }}>{t('teams.offload.noPeers')}</div>
               : (
-                <select style={field} value={peerId} onChange={(e) => setPeerId(e.target.value)}>
+                <select style={field} value={selectedPeer} onChange={(e) => setPeerId(e.target.value)}>
                   <option value="">—</option>
                   {peers.map((p) => <option key={p.team_id} value={p.team_id}>{peerLabel(p)}</option>)}
                 </select>
@@ -175,7 +182,7 @@ export function OffloadDialog({ cardId, cardTitle, onClose }: OffloadDialogProps
               color: 'var(--cth-status-danger, #a11)' }}>{error}</div>}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button type="button" style={btn} disabled={busy || !peerId || !repo} onClick={() => void submit()}>
+              <button type="button" style={btn} disabled={busy || !selectedPeer || !repo} onClick={() => void submit()}>
                 {busy ? t('teams.offload.submitting') : t('teams.offload.submit')}
               </button>
               <button type="button" style={btn} onClick={onClose}>{t('common.cancel')}</button>

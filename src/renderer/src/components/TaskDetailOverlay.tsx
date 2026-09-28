@@ -25,6 +25,10 @@ export function TaskDetailOverlay() {
   const [tasks, setTasks] = useLedgerTasks(!!taskDetailId);
   const refresh = refreshHiveTasks;
   const [offloading, setOffloading] = useState(false);
+  // t-895: the Teams sidebar's peer card can start an offload too. It hands the store the card
+  // and the machine rather than mounting a second dialog, so there is still exactly one.
+  const offloadTo = useStore((s) => s.offloadTo);
+  const clearOffload = useStore((s) => s.clearOffload);
   // t-798: whether the Teams layer is on at all. Asked once per open card, not per render.
   const [teamsOn, setTeamsOn] = useState(false);
   useEffect(() => {
@@ -79,8 +83,9 @@ export function TaskDetailOverlay() {
         onOffload={teamsOn ? () => setOffloading(true) : undefined}
         onClose={closeTaskDetail}
       />
-      {offloading && (
-        <OffloadDialog cardId={task.id} cardTitle={task.title} onClose={() => setOffloading(false)} />
+      {(offloading || offloadTo) && (
+        <OffloadDialog cardId={task.id} cardTitle={task.title} initialPeerId={offloadTo ?? undefined}
+          onClose={() => { setOffloading(false); clearOffload(); }} />
       )}
     </>
   );

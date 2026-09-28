@@ -3475,7 +3475,10 @@
         "peer-consent-revoked": "that machine is no longer accepting work",
         "budget-unavailable": "the workflow's budget cap is below the ceiling you approved, so nothing was reserved",
         "unknown": "the reason is not known here"
-      }
+      },
+      "fromPeerButton": "Offload a task…",
+      "pickCard": "Which card?",
+      "noCards": "There is no open card here to offload."
     },
     "firewall": {
       "missingTitle": "Windows Firewall is blocking Teams on this computer.",

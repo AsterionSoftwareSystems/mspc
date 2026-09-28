@@ -75,7 +75,9 @@ test('t-900: an override for a REAL module is honoured, not silently dropped', (
 
 test('t-900: type-only imports are excluded (they leave nothing at runtime)', () => {
   const specs = valueImportSpecifiers();
-  assert.ok(source().includes("import type { TeamReviewView } from '@shared/teamsIpc'"),
+  // t-895 repointed the anchor: the same type-only import now also brings TeamPeerView in (the
+  // peer handed to `offerablePeers` before an offload is offered). Still one `import type`.
+  assert.ok(source().includes("import type { TeamPeerView, TeamReviewView } from '@shared/teamsIpc'"),
     'the component no longer has the type-only import this case is about — repoint it');
   assert.ok(!specs.includes('@shared/teamsIpc'),
     'a type-only specifier got an entry: a stub nothing resolves, and a false sense of coverage');

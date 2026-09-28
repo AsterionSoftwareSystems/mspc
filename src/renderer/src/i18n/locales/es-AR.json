@@ -3475,7 +3475,10 @@
         "peer-consent-revoked": "esa máquina ya no acepta trabajo",
         "budget-unavailable": "el tope de presupuesto del flujo es menor al techo que aprobaste, asi que no se reservo nada",
         "unknown": "acá no se sabe el motivo"
-      }
+      },
+      "fromPeerButton": "Delegar una tarea…",
+      "pickCard": "¿Qué tarjeta?",
+      "noCards": "No hay ninguna tarjeta abierta para delegar."
     },
     "firewall": {
       "missingTitle": "El Firewall de Windows está bloqueando Teams en esta computadora.",
