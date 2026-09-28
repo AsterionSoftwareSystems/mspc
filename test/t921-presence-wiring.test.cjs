@@ -657,3 +657,57 @@ test('t921 (W33) a stop during the first handshake wave cancels the waves after 
     `one wave at most, got ${h.asked.length} of ${hosts.length}`);
   assert.ok(h.announced.length <= sweepBeat.HANDSHAKE_CONCURRENCY);
 });
+
+/**
+ * t-921 R4 — Ryan's boundary, and god's decision on it: STOPPING IS STOPPING for the work already in
+ * flight too. The socket that was open when the operator pressed the stop may finish — we cannot
+ * un-send it — but its RESULT is discarded.
+ *
+ * R3 made the gates live, which stopped the next DIAL. Ryan then measured what the dial that was
+ * ALREADY in flight still did: a stop during a heartbeat wrote `failures: 1` and stamped the sweep
+ * clock, and a stop during a handshake wave still applied the eight candidates that came back.
+ */
+test('t921 (W34) a stop DURING a heartbeat leaves no failure, no presence, no clock', async () => {
+  const h = mount({ peers: { [PEER]: silent() }, now: NOW, lastSweepMs: NOW - 1_000, teams: {},
+    handshakes: { '192.168.10.196': answer() }, open: ['192.168.10.23'] });
+  h.duringHandshake(() => h.flipGate({ emergencyStop: true }));
+  await h.beat();
+  assert.equal(h.asked.length, 1, 'the knock that was in flight finished; nothing else was dialled');
+  assert.equal(h.probeState.get(PEER), undefined, 'and its result is DISCARDED: no failure recorded');
+  assert.equal(h.seen.size, 0, 'nor presence, even though this reply was the pinned peer');
+  assert.equal(h.lastSweep(), NOW - 1_000,
+    'and the sweep clock is untouched — stamping it would claim a sweep that never ran');
+  assert.equal(h.broadcasts, 0);
+});
+
+test('t921 (W35) a stop DURING a handshake wave applies none of the replies that come back', async () => {
+  const hosts = Array.from({ length: 6 }, (_, i) => `192.168.10.${40 + i}`);
+  const h = mount({ peers: {}, now: NOW, teams: {}, open: hosts,
+    handshakes: Object.fromEntries(hosts.map((host, i) => [host, answer({ team_id: `found-${i}` })])) });
+  // The stop lands inside the FIRST handshake of the only wave, so all six were in flight.
+  h.duringHandshake(() => h.flipGate({ emergencyStop: true }), hosts[0]);
+  await h.beat();
+  assert.ok(h.asked.length >= 1, 'the wave was in flight and finished');
+  assert.deepEqual(h.announced, [], 'and not one of its replies became a candidate');
+  // The row is still written, and it SAYS it was cut short. "6 reachable, 0 identified" on its own
+  // would read as "six open ports, none of them a peer", which is not what happened.
+  const row = h.log.find((r) => r.kind === 'team-sweep');
+  assert.equal(row.interrupted, 'stopped');
+  assert.equal(row.identified, 0);
+  assert.equal(row.sighted, 0);
+});
+
+test('t921 (W36) control: with nothing stopped, the same two paths still do their work', async () => {
+  // The guards must not have turned the feature off. Same two shapes, no stop.
+  const beat = mount({ peers: { [PEER]: silent() }, now: NOW, lastSweepMs: NOW - 1_000, teams: {},
+    handshakes: { '192.168.10.196': answer() } });
+  await beat.beat();
+  assert.equal(beat.seen.get(PEER), NOW, 'the heartbeat still records presence');
+  const sweep = mount({ peers: {}, now: NOW, teams: {}, open: ['192.168.10.41'],
+    handshakes: { '192.168.10.41': answer({ team_id: 'found-1' }) } });
+  await sweep.beat();
+  assert.equal(sweep.announced.length, 1, 'and the sweep still produces candidates');
+  assert.equal(sweep.lastSweep(), NOW, 'and stamps its clock when it really ran');
+  assert.equal(sweep.log.find((r) => r.kind === 'team-sweep').interrupted, null,
+    'a sweep that finished says so by not claiming an interruption');
+});

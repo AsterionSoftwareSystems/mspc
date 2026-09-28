@@ -5869,11 +5869,20 @@ async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
   });
   let identified = 0;
   let sighted = 0;
+  // t-921 R4: why the sweep stopped early, when it did. Without this the row would read
+  // "6 reachable, 0 identified" — which says "six open ports and none of them was a peer" when the
+  // truth is that nobody was asked. The numbers would be accurate and the sentence false.
+  let interrupted: 'stopped' | 'layer' | null = null;
   for (let i = 0; i < reachable.length; i += HANDSHAKE_CONCURRENCY) {
-    if (!stillCurrent() || !teamDialingAllowed()) break;
+    if (!stillCurrent()) { interrupted = 'layer'; break; }
+    if (!teamDialingAllowed()) { interrupted = 'stopped'; break; }
     const wave = reachable.slice(i, i + HANDSHAKE_CONCURRENCY);
     const replies = await Promise.all(wave.map(async (target) =>
       ({ target, reply: await teamHandshakeAt(target.host, target.port, signal) })));
+    // t-921 R4: same rule one level in. Eight handshakes were in flight when the stop landed; they
+    // are allowed to finish, and then nothing is applied — no candidate, no sighting, no address.
+    if (!stillCurrent()) { interrupted = 'layer'; break; }
+    if (!teamDialingAllowed()) { interrupted = 'stopped'; break; }
     for (const { target, reply } of replies) {
       if (!reply || !stillCurrent()) continue;
       const verdict = candidateFromHandshake({ reply, host: target.host, port: target.port, selfTeamId: self.team_id });
@@ -5908,7 +5917,7 @@ async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
   // One row per sweep, not per host: 254 probes are not 254 pieces of news. `partial` is the honest
   // half of a fixed /24 — an empty result on a /16 does not mean nobody is there.
   hive.appendLog({ kind: 'team-sweep', interfaces: plan.interfaces, skipped: plan.skipped,
-    targets: plan.targets.length, reachable: reachable.length, identified, sighted,
+    targets: plan.targets.length, reachable: reachable.length, identified, sighted, interrupted,
     partial: plan.interfaces.some((name) => plan.coversWholeSubnet[name] !== true) });
   return sighted > 0 || identified > 0;
 }
@@ -5963,6 +5972,12 @@ async function runPresenceBeat(): Promise<void> {
     // that window wrote NEW presence. Every map and clock below is a module global that teardown
     // replaces, so the generation has to be re-checked on this side of the suspension.
     if (!stillCurrent()) return;
+    // t-921 R4 (Ryan's boundary, god's decision): STOPPING IS STOPPING for what was already in
+    // flight too. The socket that was open when the operator pressed it may finish — we cannot
+    // un-send it — but its RESULT is discarded: no failure recorded, no presence, no sweep clock
+    // reset. Measured: a stop during a heartbeat still wrote `failures: 1` and woke the sweep,
+    // because the live gates above guard the next DIAL and this is the processing after one.
+    if (!teamDialingAllowed()) return;
     // WHO answered, and with WHOSE KEY. A reply from another team_id at that address is a failed
     // probe for THIS peer (the printer-on-the-old-IP bug); a reply carrying this peer's team_id
     // signed with a different key is a spoof that `gateway.ts` cannot refuse on its own, because
@@ -5991,10 +6006,22 @@ async function runPresenceBeat(): Promise<void> {
     if (outcome.failures === 1) teamLastSweepMs = null;
   }
   if (readConfig().teams?.discovery !== false && sweepDue(teamLastSweepMs, now)) {
-    teamLastSweepMs = now;
     // The sweep is the expensive half and it starts AFTER every handshake above has resolved, so it
     // gets its own live reading rather than the one taken at the top of the beat.
+    //
+    // t-921 R4: the gate comes BEFORE the stamp, not after. Stamping first meant a beat stopped on
+    // this line still recorded "swept at NOW" and pushed the next real sweep five minutes out — a
+    // clock that says something happened when nothing did.
+    //
+    // HONEST NOTE ON ITS MUTANT: swapping these two lines back reddens nothing today, because the
+    // post-await gate in the heartbeat loop above already returns on a stop and there is no other
+    // suspension between the top of the beat and this line. It is kept in the right order anyway —
+    // the day another await appears above, the ordering is what makes the difference — but it is
+    // defensive, not measured, and saying so is better than pretending a case covers it.
+    // The stamp stays BEFORE the sweep for a different reason that IS load-bearing: a sweep slower
+    // than one beat would otherwise be started again by the next beat.
     if (!stillCurrent() || !teamDialingAllowed()) return;
+    teamLastSweepMs = now;
     if (await runTeamSweep(signal)) changed = true;
   }
   if (changed && stillCurrent()) broadcastTeamsChanged();
