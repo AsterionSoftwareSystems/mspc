@@ -182,8 +182,8 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = { peerComm: true, dis
      * it cannot be sliced); driving the Map is driving what that callback does, and Ryan's own
      * reproduction — which DID compose the real callback — folds into the same write.
      */
-    announce: (at) => seen.set(PEER, at),
-    seen: () => seen.get(PEER),
+    announce: (at, who = PEER) => seen.set(who, at),
+    seen: (who = PEER) => seen.get(who),
     /** The sweep clock — `null` means the next beat sweeps, which is what a phantom failure buys. */
     lastSweep: () => vm.runInContext('teamLastSweepMs', context),
     get connects() { return connects; },
@@ -195,6 +195,13 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = { peerComm: true, dis
 
 
 const NEWER = NOW + 120;
+const PEER_B = 'peer-2';
+/** A second paired peer, stale like the first: two due in one beat is the whole point of R7/R8. */
+const peerB = (over = {}) => ({ ...peerRecord(), team_id: PEER_B, fingerprint: 'FP2', pubkey: 'PK2',
+  codename: 'Patient Kettle', last_seen: NOW - 10 * 60_000,
+  addresses: [{ host: '192.168.10.197', port: 53318, learned: 'discovery', ts: 1 }], ...over });
+const answerB = (over = {}) => ({ team_id: PEER_B, pubkey: 'PK2', fingerprint: 'FP2',
+  codename: 'Patient Kettle', os: 'win', port: 53318, sig: 'SIG', ...over });
 
 test('t928 (R1) THE FIX: an announce during the await discards the stale failure', async () => {
   // Ryan's measured sequence, in order: knock at the old address, hear them at the new one while the
@@ -256,24 +263,70 @@ test('t928 (R4) a SPOOF is still reported, even when a newer announce arrives du
   assert.equal(h.probeState().get(PEER), undefined, 'and the stale failure is still discarded');
 });
 
-test('t928 (R5) the equal-millisecond collision is UNREACHABLE here, and this is why', async () => {
-  // Ryan raised equal-millisecond collisions and named a monotonic per-peer revision as the general
-  // fix. I tried to pin a case for it and could not build one that is honest, which is the answer:
-  // for THIS comparison the collision needs a peer whose previous sighting is in the same millisecond
-  // as the new announce — and a peer heard in the current millisecond is inside the announce
-  // freshness window, so `shouldProbe` never probes it and there is no fold to corrupt. The interlock
-  // is what makes the millisecond comparison sufficient here, so the interlock is what gets pinned.
+test('t928 (R5, reformulated after Ryan disproved my claim) freshness before SELECTION is not the guard', () => {
+  // What this case used to say: an equal-millisecond announce could not matter, because a peer heard
+  // in the current millisecond is inside the freshness window and `shouldProbe` skips it. Ryan showed
+  // that is about the WRONG INSTANT. `shouldProbe` looks once, before any handshake; a peer waiting
+  // behind another peer's await can be announced at any time after that, including the same
+  // millisecond as the read that was supposed to be its baseline. R7 and R8 are his reproductions.
   //
-  // It is NOT a general claim: if the freshness window ever drops near clock granularity, or another
-  // caller folds a probe result outside `shouldProbe`, the revision counter comes back on the table.
-  // A case that pinned a contrived same-millisecond scenario would have hidden that reasoning behind
-  // a green tick.
-  const h = mount({ handshakeByCall: [null], lastSweepMs: NOW, teams: { peerComm: true, discovery: false } });
-  h.announce(NOW);                         // heard THIS millisecond
-  await h.beat();
-  assert.deepEqual(h.asked, [], 'a peer heard inside the freshness window is not probed at all');
-  assert.equal(h.probeState().get(PEER), undefined, 'so nothing is folded and nothing can go stale');
-  assert.equal(h.lastSweep(), NOW, 'and no failure exists to wake the sweep');
+  // So the interlock is not what protects the fold. What protects it is WHERE the baseline comes
+  // from: `candidates`, built before the first await, is the sighting the beat actually decided on —
+  // which makes every announce that arrives afterwards strictly newer than the decision. This case
+  // keeps the part that is still true and states the correction, so the next reader does not inherit
+  // the claim I got wrong.
+  const beat = SOURCE.slice(SOURCE.indexOf('async function runPresenceBeatOnce'));
+  const fold = beat.slice(0, beat.indexOf('async function startTeamLink'));
+  assert.match(fold, /const heardBefore = candidates\.find\(/,
+    'the baseline is the selection snapshot, not a read taken after earlier peers have awaited');
+  assert.doesNotMatch(fold, /const heardBefore = teamPeerSeen/,
+    'a fresh read here is exactly the defect Ryan measured with two peers');
+});
+
+test('t928 (R7, Ryan M1) TWO PEERS: the one waiting behind another peer keeps its evidence', async () => {
+  // His reproduction. A and B are both due. A's handshake is held; B announces from its new address
+  // while A waits; A succeeds; then B's probe of the OLD address fails. With the baseline read at
+  // B's turn it already contained B's announce, so the comparison said "nothing newer" and B ended
+  // with failures: 1 and a woken sweep — for a machine the beat had just been told is present.
+  const h = mount({
+    peers: { [PEER]: peerRecord(), [PEER_B]: peerB() },
+    handshakeByCall: [answer(), null],          // A answers, B's old address does not
+    lastSweepMs: NOW, teams: { peerComm: true }
+  });
+  h.park(1);                                     // hold A
+  const beat = h.beat();
+  h.announce(NOW + 100, PEER_B);                 // B announces while A is in flight
+  await h.release();                             // A resolves, then B is probed and fails
+  await beat;
+  assert.deepEqual({
+    failuresB: h.probeState().get(PEER_B)?.failures,
+    seenB: h.seen(PEER_B),
+    sweepClock: h.lastSweep(),
+    connects: h.connects
+  }, { failuresB: undefined, seenB: NOW + 100, sweepClock: NOW, connects: 0 },
+  'B keeps its sighting, carries no failure, and buys no sweep');
+});
+
+test('t928 (R8, Ryan M1 variant) ...including an announce in the SAME millisecond as its own probe', async () => {
+  // The variant that killed my old R5 outright: B is announced again while ITS OWN handshake is
+  // pending, in the same simulated millisecond. Against a baseline read at B's turn this is equal,
+  // not newer, so the failure was recorded. Against the selection snapshot it is newer, because the
+  // beat decided to probe B when B was ten minutes stale.
+  const h = mount({
+    peers: { [PEER]: peerRecord(), [PEER_B]: peerB() },
+    handshakeByCall: [answer(), null],
+    lastSweepMs: NOW, teams: { peerComm: true }
+  });
+  h.park(2);                                     // hold A, then hold B
+  const beat = h.beat();
+  h.announce(NOW + 100, PEER_B);                 // during A's await
+  await h.release();                             // A resolves; B's handshake now parks
+  h.announce(NOW + 100, PEER_B);                 // again, same millisecond, during B's own await
+  await h.release();                             // B fails
+  await beat;
+  assert.equal(h.probeState().get(PEER_B), undefined, 'no stale failure for B');
+  assert.equal(h.seen(PEER_B), NOW + 100, 'and its sighting stands');
+  assert.equal(h.connects, 0, 'and no /24 was swept');
 });
 
 test('t928 (R6) the discard ENDS a run of failures, it does not just skip one', async () => {
