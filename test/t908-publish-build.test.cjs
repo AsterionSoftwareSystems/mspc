@@ -16,6 +16,8 @@ const NAMES = [
   `MSPC-${VERSION}-win-x64-setup.exe`,
   `MSPC-${VERSION}-win-x64-portable.exe`,
 ];
+const REAL_MV = spawnSync('/bin/sh', ['-c', 'command -v mv'], { encoding: 'utf8' }).stdout.trim();
+assert.match(REAL_MV, /^\//, `could not resolve the real mv: ${REAL_MV}`);
 
 function fixture(t, omitted = null) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 't908-publish-'));
@@ -31,11 +33,11 @@ function fixture(t, omitted = null) {
   return { root, dist, out };
 }
 
-function publish({ dist, out }) {
+function publish({ dist, out }, extraEnv = {}) {
   return spawnSync('bash', [SCRIPT], {
     cwd: ROOT,
     encoding: 'utf8',
-    env: { ...process.env, MSPC_DIST_DIR: dist, MSPC_RELEASE_OUT: out },
+    env: { ...process.env, MSPC_DIST_DIR: dist, MSPC_RELEASE_OUT: out, ...extraEnv },
   });
 }
 
@@ -71,6 +73,17 @@ test('a present stale sidecar fails closed before the destination is created', (
   assert.equal(fs.existsSync(f.out), false);
 });
 
+test('a dangling sidecar symlink is refused without writing through it', (t) => {
+  const f = fixture(t);
+  const outside = path.join(f.root, 'outside.sha256');
+  fs.symlinkSync(outside, path.join(f.dist, `${NAMES[0]}.sha256`));
+  const result = publish(f);
+  assert.notEqual(result.status, 0);
+  assert.equal(fs.existsSync(outside), false, 'redirection must not create the symlink target');
+  assert.match(result.stderr, /refusing checksum sidecar symlink/);
+  assert.equal(fs.existsSync(f.out), false);
+});
+
 test('an incomplete platform set cannot publish a partial release', (t) => {
   const missing = NAMES[2];
   const f = fixture(t, missing);
@@ -89,6 +102,33 @@ test('rerunning cannot overwrite an existing published release', (t) => {
   assert.match(result.stderr, /refusing to overwrite existing release file/);
   assert.deepEqual(fs.readFileSync(path.join(f.out, NAMES[1])), before);
   assert.equal(fs.readdirSync(f.out).some((name) => name.startsWith('.mspc-')), false);
+});
+
+test('a directory raced into the final artifact pathname cannot become a false-success container', (t) => {
+  const f = fixture(t);
+  const racePath = path.join(f.out, NAMES[0]);
+  const fakeBin = path.join(f.root, 'bin');
+  fs.mkdirSync(fakeBin);
+  const wrapper = path.join(fakeBin, 'mv');
+  fs.writeFileSync(wrapper, [
+    '#!/usr/bin/env bash',
+    'set -e',
+    'mkdir -p -- "$T908_RACE_PATH"',
+    'exec "$T908_REAL_MV" "$@"',
+    '',
+  ].join('\n'));
+  fs.chmodSync(wrapper, 0o755);
+
+  const result = publish(f, {
+    PATH: `${fakeBin}:${process.env.PATH}`,
+    T908_RACE_PATH: racePath,
+    T908_REAL_MV: REAL_MV,
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /destination appeared during publish/);
+  assert.equal(fs.statSync(racePath).isDirectory(), true, 'the competing directory remains owned by its creator');
+  assert.deepEqual(fs.readdirSync(racePath), [], 'the artifact must not be moved inside the raced directory');
+  assert.deepEqual(fs.readdirSync(f.out), [NAMES[0]], 'no other release file may become visible');
 });
 
 test('package script and release checklist make the post-dist destination explicit', () => {

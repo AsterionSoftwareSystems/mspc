@@ -57,6 +57,8 @@ verify_artifact() {
 for name in "${ARTIFACTS[@]}"; do
   [ -f "$DIST_DIR/$name" ] && [ ! -L "$DIST_DIR/$name" ] \
     || die "required release artifact is missing: $DIST_DIR/$name"
+  [ ! -L "$DIST_DIR/$name.sha256" ] \
+    || die "refusing checksum sidecar symlink: $DIST_DIR/$name.sha256"
   if [ ! -e "$DIST_DIR/$name.sha256" ]; then
     (cd -- "$DIST_DIR" && sha256sum -- "$name" > "$name.sha256") \
       || die "could not create $DIST_DIR/$name.sha256"
@@ -103,11 +105,14 @@ for name in "${ARTIFACTS[@]}"; do
 done
 
 # Staging lives inside the destination filesystem, so each rename is atomic.
-# `-n` plus the source check closes the race between the earlier collision
-# preflight and this loop; cleanup rolls back only names moved by this run.
+# `-nT` treats the destination as one exact filename, never as a directory to
+# move into. Together with the source check it closes the race between the
+# earlier collision preflight and this loop; cleanup rolls back only names
+# moved by this run.
 for name in "${ARTIFACTS[@]}"; do
   for file in "$name" "$name.sha256"; do
-    mv -n -- "$STAGING_DIR/$file" "$PUBLISH_DIR/$file"
+    mv -nT -- "$STAGING_DIR/$file" "$PUBLISH_DIR/$file" \
+      || die "destination appeared during publish; nothing was overwritten: $PUBLISH_DIR/$file"
     [ ! -e "$STAGING_DIR/$file" ] \
       || die "destination appeared during publish; nothing was overwritten: $PUBLISH_DIR/$file"
     PUBLISHED+=("$file")
