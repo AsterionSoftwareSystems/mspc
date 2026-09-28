@@ -236,6 +236,13 @@
       "note": "walks every .tsx under src/renderer/src and fails when a hook (/^use[A-Z]/, incl. React.useX) is called below a body-level return. t-913: one such useState blanked the whole app on Windows when Teams was toggled (React #300). Parsed with the TS AST rather than grepped, because a regex misses `useState<Record<string, string>>({})` on the generics — the spelling that hid the real one."
     },
     {
+      "file": "test/t922-jsx-key-guard.test.cjs",
+      "bases": [
+        "tree-scan"
+      ],
+      "note": "enumerates every .cjs harness under test/ — a harness added anywhere is inside its subject"
+    },
+    {
       "file": "test/zh-cn-ui.test.cjs",
       "bases": [
         "locale-tree"

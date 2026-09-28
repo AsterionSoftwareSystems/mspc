@@ -71,6 +71,13 @@ function mountRuntime(fn) {
 }
 
 let snapshot = null;
+/** t-922: the element factory the last `loadComponent` actually handed the component, so K1 can
+ *  measure THIS file's table rather than a copy of it written next to the assertion. */
+let lastRuntime = null;
+const loadComponentRuntime = () => {
+  assert.ok(lastRuntime, 'precondition: a component was loaded, so there is a runtime to check');
+  return lastRuntime;
+};
 function loadComponent(react) {
   const file = path.join(ROOT, FILE);
   const out = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
@@ -93,8 +100,15 @@ function loadComponent(react) {
     // injected by the JSX transform rather than written in the source. Merged on top, so the
     // derivation still owns every specifier the component actually names.
     react,
-    'react/jsx-runtime': { jsx: react.createElement, jsxs: react.createElement, Fragment: react.Fragment }
+    // t-922: React's OWN jsx runtime, never a hand-rolled `jsx: createElement`. The automatic JSX
+    // transform passes the key as the THIRD argument (`jsx(type, props, key)`) and createElement
+    // reads that position as children — so a hand-rolled alias replaces every keyed subtree with
+    // the key string. Measured: a peer row rendered as the literal "peer-1" and the controls inside
+    // it did not exist for this harness. The hooks still come from the shim above; only element
+    // creation is real, which is the half that has no hooks in it.
+    'react/jsx-runtime': require('react/jsx-runtime')
   };
+  lastRuntime = STUBS['react/jsx-runtime'];
   const mod = { exports: {} };
   const localRequire = (r) => {
     if (STUBS[r]) return STUBS[r];
@@ -244,4 +258,46 @@ test('t-899 (C10) a bracketed IPv6 address keeps its zone index, which link-loca
   await pairByAddress(handle, { host: '[fe80::1%eth0]' });
   assert.deepEqual(seen, [{ host: 'fe80::1%eth0', port: 53318 }],
     'the zone rides inside the host, and the port falls back to the announced one');
+});
+
+/**
+ * t-922 — the harness's own floor, added after Ryan measured what it had been hiding.
+ *
+ * This file used to alias `jsx`/`jsxs` to `React.createElement`. The automatic JSX transform calls
+ * `jsx(type, props, key)` and `createElement(type, config, children)` reads that third position as
+ * children — so EVERY keyed subtree rendered as the key string and the controls inside it did not
+ * exist here. Nothing was red: the pair-by-address form this file drives has no keys in it, so the
+ * defect waited for the first case that needed one. It cost t-895 its first attempt, where a button
+ * that renders fine "could not be found".
+ *
+ * Both cases below are about the harness rather than the component, and that is deliberate: a
+ * harness that silently eats part of the tree is a source of false green for every case in the
+ * file, present and future.
+ */
+test('t-922 (K1) the element factory this file hands the component keeps keyed CHILDREN', () => {
+  const { jsx, jsxs } = loadComponentRuntime();
+  for (const [name, factory] of [['jsx', jsx], ['jsxs', jsxs]]) {
+    const child = factory('button', { children: 'press me' });
+    const row = factory('div', { children: child }, 'peer-1');
+    assert.equal(row.key, 'peer-1', `${name}: the third argument is the KEY`);
+    assert.equal(row.props.children, child,
+      `${name}: and the children survive it — a hand-rolled alias replaces them with "peer-1"`);
+  }
+});
+
+test('t-922 (K2) so a control inside a KEYED peer row is actually reachable from here', () => {
+  // The shape that was invisible: the peer list is `peers.map(...)`, so every row carries a key.
+  snapshot = { ...SNAP, peers: [{ team_id: 'peer-1', host_name: 'winbox', fingerprint: 'BB', role: 'normal',
+    codename: 'Graceful Chili', last_seen: Date.now(), orchestrationConsent: true }] };
+  global.window = { cth: { teamsPair: async () => ({ ok: true }) } };
+  let Component;
+  const handle = mountRuntime((react) => {
+    if (!Component) Component = loadComponent(react);
+    return Component();
+  });
+  const rows = findAll(handle.get(), (n) => n.key === 'peer-1');
+  assert.equal(rows.length, 1, 'the keyed row is in the tree');
+  const buttons = findAll(rows[0], (n) => n.type === 'button');
+  assert.ok(buttons.length > 0,
+    'and its buttons are IN it — with the old alias this row was the string "peer-1" and this was 0');
 });
