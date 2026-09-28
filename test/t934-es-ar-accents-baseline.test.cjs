@@ -12,9 +12,32 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const baseline = require('../tools/es-ar-accents-baseline.json');
-const { candidatesForFile } = require('../tools/es-ar-accents.cjs');
+const auditorPath = require.resolve('../tools/es-ar-accents.cjs');
+
+function requireWithCapturedOutput() {
+  const output = { stdout: '', stderr: '' };
+  const stdoutWrite = process.stdout.write;
+  const stderrWrite = process.stderr.write;
+
+  process.stdout.write = (chunk) => { output.stdout += chunk.toString(); return true; };
+  process.stderr.write = (chunk) => { output.stderr += chunk.toString(); return true; };
+  try {
+    delete require.cache[auditorPath];
+    return { auditor: require(auditorPath), output };
+  } finally {
+    process.stdout.write = stdoutWrite;
+    process.stderr.write = stderrWrite;
+  }
+}
+
+test('t-936: importing the accent auditor is silent', () => {
+  const { auditor, output } = requireWithCapturedOutput();
+  assert.equal(typeof auditor.candidatesForFile, 'function');
+  assert.deepEqual(output, { stdout: '', stderr: '' });
+});
 
 test('t-934: es-AR accent candidates equal the justified per-key baseline, not merely its count', () => {
+  const { candidatesForFile } = require(auditorPath);
   const actual = candidatesForFile().hits.map(({ key }) => key).sort();
   const expected = Object.keys(baseline).sort();
   const unexpected = actual.filter((key) => !expected.includes(key));

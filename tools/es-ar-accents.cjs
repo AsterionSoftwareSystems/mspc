@@ -1,18 +1,23 @@
 'use strict';
 
 /**
- * t-932 — es-AR accent audit. A MANUAL tool, deliberately not a test.
+ * t-932/t-934 — es-AR accent audit and locale-gate candidate source.
  *
  *   node tools/es-ar-accents.cjs            # report
  *   node tools/es-ar-accents.cjs --keys     # just the keys, one per line
  *
- * WHY NOT A TEST (Oscar's recommendation on the card, and the reason matters): two classes of false
- * positive make an automatic guard cry wolf, and a guard people learn to ignore is worse than none —
+ * The CLI remains a manual audit: every candidate needs a person to decide whether the sentence is
+ * correct. The t-934 locale gate imports this module and compares candidate paths in both directions
+ * against tools/es-ar-accents-baseline.json, whose four reviewed false positives are justified by
+ * key. That catches candidate drift without pretending every hit is a defect.
+ *
+ * WHY THE CLI DOES NOT FAIL ON HITS: two classes of false positive make a generic accent guard cry
+ * wolf, and a guard people learn to ignore is worse than none —
  *   1. English proper nouns and UI labels quoted inside Spanish copy ("Complete Version", Notion's
  *      "Internal Integration Secret");
  *   2. legitimate homographs — `miro` (I look) vs `miró` (he looked), `corto` (I cut) vs `cortó`,
  *      `esta` vs `está`. Only a person reading the sentence can tell those apart.
- * So this prints candidates for a human to judge; it never fails a build.
+ * So the CLI prints candidates for a human to judge; baseline drift is what fails the locale gate.
  *
  * TWO MEASUREMENT TRAPS, both of which produced a WRONG first number (55 instead of 20):
  *   1. `{{placeholders}}` are VARIABLE NAMES, not Spanish words. Without stripping them, "version"
