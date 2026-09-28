@@ -127,13 +127,28 @@ export interface HiveMessage {
 /**
  * Optional one-way seam for a removable routing layer (t-702 C4 / J-F6).
  * Core owns address recognition but knows nothing about teamlink, envelopes, sockets or peers.
- * The layer registers this hook only while enabled and returns true only after it has durably
- * accepted the outbound DATA. Null/false preserves the ordinary unknown-recipient path exactly.
+ * The layer returns true only after it has durably accepted the outbound DATA. Null/false
+ * preserves the ordinary unknown-recipient path exactly.
+ *
+ * t-916 (folds in t-904), and the rule above is UNCHANGED in the part that matters: a `true` still
+ * means "durably accepted", and core still imports nothing from teamlink. What is new is that a
+ * refusal may carry a REASON.
+ *
+ * Why that had to change. Measured on a real machine: an operator sent six messages to a peer that
+ * was paired and consenting, and every one came back "discarded, no destination inbox" — because
+ * the layer returned a bare `false` and core could only fall through to its unknown-recipient path,
+ * which says the agent DOES NOT EXIST. The agent on that machine concluded the product could not
+ * message another team at all and stopped trying. A refusal nobody can read costs more than the
+ * refusal itself.
+ *
+ * The seam stays one-way: core does not interpret the reason, it only repeats it. A string is
+ * enough for that, and keeps teamlink's vocabulary out of core exactly as C4 requires.
  */
+export type RouteRefusal = { ok: false; reason: string };
 export type HiveRouteExtension = (route: {
   team: string;
   message: Readonly<HiveMessage>;
-}) => boolean;
+}) => boolean | RouteRefusal;
 
 /** One hive message reshaped for the voice read-layer (`hive:messages`): the
  *  operator-briefing view of an inbox/outbox message. `subject` and `body` are
@@ -2591,15 +2606,30 @@ export class HiveManager {
 
   /** Inject a message directly (used by the orchestrator / UI / tests). */
   send(partial: Partial<HiveMessage>, from = 'system'): HiveMessage {
-    const msg = this.normalize(partial, from);
-    this.routeMessage(msg);
-    this.commit(`hive: msg ${msg.from}→${msg.to} (${msg.act})`);
-    return msg;
+    return this.sendReporting(partial, from).message;
   }
 
-  /** Routes one message. Returns true when every target bounced it as not accepting
-   *  work (t-620a), so routeOnce archives the original as `bounced-*`. */
-  private routeMessage(msg: HiveMessage): boolean {
+  /**
+   * t-916 2j: `send`, plus WHO actually took delivery.
+   *
+   * Ryan measured why a caller needs this: deciding acceptance by looking in the inbox afterwards
+   * is an inference, and it loses to a message that is delivered and then archived at the routed
+   * observer's scheduling point — the file was written, the lookup misses it, and the caller
+   * wrongly reports a failure. `delivered` is what routeMessage actually did, so there is nothing
+   * to infer. Additive: `send` keeps its exact signature and behaviour.
+   */
+  sendReporting(partial: Partial<HiveMessage>, from = 'system'): { message: HiveMessage; delivered: string[] } {
+    const msg = this.normalize(partial, from);
+    const { delivered } = this.routeMessage(msg);
+    this.commit(`hive: msg ${msg.from}→${msg.to} (${msg.act})`);
+    return { message: msg, delivered };
+  }
+
+  /** Routes one message. `bouncedAll` is true when every target bounced it as not accepting
+   *  work (t-620a), so routeOnce archives the original as `bounced-*`; `delivered` (t-916 2j)
+   *  is the ids that actually took it. Two facts, two fields (2k: an array in the boolean's
+   *  place is always truthy, so every routed message was archived as bounced). */
+  private routeMessage(msg: HiveMessage): { delivered: string[]; bouncedAll: boolean } {
     this.routeProgress = { delivered: 0 }; // t-673: THE owner reset — the only place this is zeroed (see the field's comment)
     if (msg.hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
@@ -2609,7 +2639,7 @@ export class HiveManager {
       // hop-capped message under a CLEAN .sent name, so nothing said "nobody got
       // this". Tell the sender, with the original body riding along.
       this.notifySender(msg, 'dropped — hop-cap exceeded', `Your message crossed the hop cap (${HOP_CAP}) and was dropped rather than allowed to ping-pong. It reached nobody. Re-send fresh if it is still needed.\n\n--- original body ---\n${msg.body}`);
-      return false;
+      return { delivered: [], bouncedAll: false };   // t-916 2j: nobody took it
     }
     const reg = this.registry();
     const godId = reg.godId ?? 'god';
@@ -2642,14 +2672,30 @@ export class HiveManager {
       // `michael@*` is the reserved remote-Michael namespace; local agent ids must not use it.
       const remoteMichael = msg.to !== 'broadcast' ? /^michael@(.+)$/i.exec(t) : null;
       if (remoteMichael && this.routeExtension) {
-        let routed = false;
+        let routed: boolean | RouteRefusal = false;
         try {
           routed = this.routeExtension({ team: remoteMichael[1], message: Object.freeze({ ...msg }) });
         } catch (e) {
           this.appendLog({ kind: 'route-extension-error', from: msg.from, to: t, id: msg.id,
             error: e instanceof Error ? e.message : String(e) });
         }
-        if (routed) { delivered.push(t); this.routeProgress.delivered++; continue; }
+        if (routed === true) { delivered.push(t); this.routeProgress.delivered++; continue; }
+        // t-916: a refusal that came with a reason is reported AS that reason. Falling through here
+        // would tell the sender the agent does not exist, about a peer that plainly does — which is
+        // the message that made an operator give up on the feature entirely.
+        if (routed && typeof routed === 'object' && typeof routed.reason === 'string' && routed.reason) {
+          this.appendLog({ kind: 'route-refused', from: msg.from, to: t, id: msg.id, reason: routed.reason });
+          // The sender is told WHOEVER they are, god included. The sibling branches skip god because
+          // a bounce copy already reaches him there; this path has no such copy, so skipping him
+          // would leave the refusal in the log and nowhere else — measured: without this, god's own
+          // send fell through to the "delivered to nobody" net and the reason never surfaced.
+          this.notifySender(msg, `not delivered to ${t} — ${routed.reason}`,
+            `Your message to ${t} was NOT sent.\n\nReason: ${routed.reason}\n\n`
+            + `The team exists and this machine knows it; this is not an unknown recipient. `
+            + `Fix the reason above and re-send.\n\n--- original body ---\n${msg.body}`);
+          senderNotified = true;
+          continue;
+        }
       }
       // t-673 (T-B): direct mail to an ARCHIVED agent id used to deliver silently
       // into an inbox nobody reads — the sender never learned (two measured
@@ -2782,7 +2828,8 @@ export class HiveManager {
     // team's ACKs and the god's COMPLETE). Best-effort, never breaks routing.
     // t-620a: a bounced target never saw the message, so observers are not told it did.
     try { this.routedObserver?.(msg, targets.filter((t) => !bounced.includes(t))); } catch { /* observer error */ }
-    return bounced.length > 0 && bounced.length === targets.length;
+    // t-916 2j: the ids that actually took delivery, so a caller never has to infer it.
+    return { delivered, bouncedAll: bounced.length > 0 && bounced.length === targets.length };
   }
 
   /** t-673 (D2a/D4): tell a message's sender it did not arrive, with the original
@@ -2939,7 +2986,7 @@ export class HiveManager {
           const partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>;
           msg = this.normalize(partial, id);
           msg.from = id; // sender is authoritative — the owning directory
-          const bouncedAll = this.routeMessage(msg);
+          const { bouncedAll } = this.routeMessage(msg);
           // archive, don't reprocess; t-620a: a dispatch nobody could accept is kept as bounced-*
           renameSync(full, join(outbox, '.sent', bouncedAll ? `bounced-${f}` : f));
           routed++;

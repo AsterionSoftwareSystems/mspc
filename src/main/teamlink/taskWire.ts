@@ -21,6 +21,14 @@ export interface TaskWireDeps {
   enabled(): boolean; measurable(): { tokens: boolean; usd: boolean };
   beforeQueue?(task: TaskRouteMetadata, peerId: string): OffloadApprovalStamp | null;
   onQueued?(peerId: string): void;
+  /**
+   * t-916: the plain-message path. Separate from the task path on purpose — a message carries no
+   * budget, no workflow and no approval, so routing it through `beforeQueue`/`reserve` would demand
+   * a reservation for something that spends nothing. Returns the refusal reason, or null on success.
+   */
+  sendMessage?(peerId: string, message: Readonly<HiveMessage>): string | null;
+  /** Why this peer cannot be talked to at all (consent, unknown id). null = it can. */
+  peerRefusal?(label: string): string | null;
 }
 
 export function outboundTaskAllowed(facts: { stopped: boolean; peerConsent: boolean; selfRole: string; measurable: { tokens: boolean; usd: boolean } }): boolean {
@@ -60,8 +68,23 @@ export function parseTaskRouteMetadata(message: Readonly<HiveMessage>): TaskRout
 /** Synchronous core routing seam: returning true means the signed bytes are durably queued. */
 export function createTaskRouteExtension(deps: TaskWireDeps): HiveRouteExtension {
   return ({ team, message }) => {
+    const task = parseTaskRouteMetadata(message);
+    // t-916 2g (Ryan's H3b): the MESSAGE path is decided BEFORE the task gate, for any role.
+    // Measured by him with a real sender: `deps.enabled()` includes `outboundTaskAllowed`, which
+    // requires `selfRole === 'orchestrator'` — so a plain message from an ordinary agent fell
+    // through to a bare `false` and the operator was told the agent did not exist. Sending a
+    // sentence to a paired team is not the same permission as dispatching WORK to it, and gating
+    // the first behind the second is what made the feature look absent.
+    if (!task && deps.sendMessage) {
+      const refusal = deps.peerRefusal?.(team);
+      if (refusal) return { ok: false as const, reason: refusal };
+      const messagePeer = deps.resolvePeer(team);
+      if (!messagePeer) return { ok: false as const, reason: `no paired team answers to "${team}"` };
+      const sent = deps.sendMessage(messagePeer, message);
+      return sent === null ? true : { ok: false as const, reason: sent };
+    }
     if (!deps.enabled()) return false;
-    const peer = deps.resolvePeer(team), task = parseTaskRouteMetadata(message);
+    const peer = deps.resolvePeer(team);
     if (!peer || !task) return false;
     const approval = deps.beforeQueue?.(task, peer);
     if (!approval) return false;

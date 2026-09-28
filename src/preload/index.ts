@@ -1075,6 +1075,9 @@ const api = {
     ipcRenderer.invoke('history:search', query, limit),
   hiveSend: (msg: Partial<HiveMessage>, from?: string): Promise<{ ok: boolean; error?: string; message?: HiveMessage }> =>
     ipcRenderer.invoke('hive:send', msg, from),
+  /** t-916: send a plain message to a paired team; resolves with the REAL reason when refused. */
+  teamsSendMessage: (to: string, subject: string, body: string, conversation?: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('teams:sendMessage', to, subject, body, conversation),
 
   onHiveHookEvent: (
     cb: (e: HookEvent) => void

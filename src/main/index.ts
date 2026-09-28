@@ -25,7 +25,8 @@ import { spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, createWriteStream, copyFileSync, lstatSync,
-  readlinkSync, symlinkSync, writeSync, statfsSync
+  readlinkSync, symlinkSync, writeSync, statfsSync,
+  openSync, fsyncSync, closeSync
 } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
@@ -85,10 +86,14 @@ import { markAttempted as markAskMeAttempted, markNotified as markAskMeNotified,
   type NotifiedDeps as AskMeNotifiedDeps } from './askMeNotified';
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
+import { buildMessagePayload, messageRefusalKey, MessageRate, RecentEnvelopes,
+  parseSeenEnvelopes, serializeSeenEnvelopes, TEAM_MESSAGE_PROJECT } from './teamlink/messageWire';
+import { grantOnPair, grantOnUpgrade } from './teamlink/pairGrant';
+import { resolveLocalRecipient } from './teamlink/localRecipient';
 import { usageTokens } from '../shared/usageTokens';
 import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
-import { registerTeamRoutingExtension } from './teamlink/routing';
+import { registerTeamRoutingExtension, unregisterTeamRoutingExtension } from './teamlink/routing';
 import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
 import type { ClassifierFacts } from './teamlink/offload';
 import type { TeamsSnapshot } from '../shared/teamsIpc';
@@ -4521,6 +4526,22 @@ ipcMain.handle('hive:messages', (_evt, opts: unknown) =>
 ipcMain.handle('hive:routedMessagesFeed', (_evt, limit: unknown) =>
   hive.routedMessagesFeed(typeof limit === 'number' ? limit : 40)
 );
+/**
+ * t-916: send a plain message to a paired team and say what happened, synchronously.
+ *
+ * Deliberately not `hive:send`: that returns the message, not whether routing accepted it, so a
+ * renderer using it would show "sent" for something that was refused — which is the whole failure
+ * this card exists to end.
+ */
+ipcMain.handle('teams:sendMessage', (_evt, to: unknown, subject: unknown, body: unknown, conversation: unknown) => {
+  if (typeof to !== 'string' || !to.trim()) return { ok: false, error: 'no recipient' };
+  if (typeof body !== 'string' || !body.trim()) return { ok: false, error: 'the message is empty' };
+  if (!teamSendMessage) return { ok: false, error: 'Teams is off on this machine (Settings > Team)' };
+  const refusal = teamSendMessage(to.trim(), typeof subject === 'string' ? subject : '', body,
+    typeof conversation === 'string' ? conversation : undefined);
+  return refusal === null ? { ok: true } : { ok: false, error: refusal };
+});
+
 ipcMain.handle('hive:send', (_evt, partial: Partial<HiveMessage>, from: unknown) => {
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   const sender = typeof from === 'string' ? from : 'system';
@@ -5116,6 +5137,110 @@ let teamPeerSeen = new Map<string, number>();
  * slice this file. Cleared with the layer, because a restart genuinely has nothing to suppress.
  */
 let teamAnnounceLog = new Map<string, LoggedAnnounce>();
+/**
+ * t-916: per-peer message ceiling, so a looping sender cannot flood a paired machine.
+ *
+ * Declared NULL and built when the layer starts, deliberately. An initialiser that calls an
+ * imported constructor breaks every harness that slices this file: t-778 seeds module handles to
+ * null, and the vm context has no `MessageRate` to call — measured, t704 died with
+ * "MessageRate is not defined". `new Map()` gets away with it because Map is a global; our own
+ * imports are not. A new module handle must not be able to redden someone else's suite.
+ */
+let teamMessageRate: MessageRate | null = null;
+
+/**
+ * t-916 2f: the INBOUND ceiling, keyed by the sending team. Separate instance from the outbound
+ * one on purpose — they bound different things, and sharing one would let our own sending eat the
+ * budget a peer is allowed to use on us.
+ */
+let teamInboundRate: MessageRate | null = null;
+
+/**
+ * t-916 2g: envelope ids already delivered, so a retry does not duplicate.
+ *
+ * BOUNDED, after Kelly's reading note. My first comment here claimed it was "bounded by the rate
+ * ceiling above" — which is false: the ceiling bounds the RATE, not the total, so this grew by
+ * roughly 43k keys per peer per day and never shrank while the layer lived. A cap with
+ * oldest-first eviction makes the claim true instead of asserting it.
+ */
+let teamSeenEnvelopes: RecentEnvelopes | null = null;
+/**
+ * t-916 2k (Ryan's 2j durability residual): keys DELIVERED locally whose seen write failed. They
+ * stay in teamSeenEnvelopes so a retry never delivers a second file, but they are not durable, so
+ * a duplicate of one must re-persist before it may ACK. Memory alone is not an ACK.
+ */
+let teamSeenPending: Set<string> | null = null;
+
+/** t-916 2i: where the delivered-envelope ids live, beside teams.json in the hive. */
+function seenEnvelopesPath(): string | null {
+  const root = hive.root();
+  return root ? join(root, 'teams-seen-envelopes.json') : null;
+}
+
+/** Never throws on a delivery path: an unreadable file means "remember nothing", which risks one
+ *  duplicate, where throwing would lose the message entirely. */
+function readSeenEnvelopes(): string[] {
+  const p = seenEnvelopesPath();
+  if (!p) return [];
+  try { return parseSeenEnvelopes(JSON.parse(readFileSync(p, 'utf8'))); } catch { return []; }
+}
+
+/**
+ * t-916 2j: durable or false. temp + fsync + atomic rename, the same idiom tasks.json and
+ * teams.json use — a rename is what makes the previous content survive a crash mid-write, and the
+ * fsync is what makes the rename mean something after a power cut.
+ *
+ * Returns whether the key is really on disk, because the caller's ACK is a promise made on its
+ * behalf and must not outrun it.
+ */
+function writeSeenEnvelopes(ids: readonly string[]): boolean {
+  const p = seenEnvelopesPath();
+  if (!p) return false;
+  const tmp = `${p}.tmp-${process.pid}`;
+  try {
+    const fd = openSync(tmp, 'w', 0o600);
+    try {
+      writeFileSync(fd, JSON.stringify(serializeSeenEnvelopes(ids)) + '\n');
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    renameSync(tmp, p);
+    return true;
+  } catch {
+    try { unlinkSync(tmp); } catch { /* nothing to clean */ }
+    return false;
+  }
+}
+
+/**
+ * t-916: the live send path, published for the IPC so the UI can report "sent" or the exact
+ * reason. Set when the layer starts, null when it is down — declared null so no harness that
+ * slices this file needs to know it exists.
+ *
+ * It exists because `hive.send` cannot answer this question: it returns the message, not whether
+ * routing accepted it, so a renderer calling it would show "sent" for a message that was refused.
+ * The refusal already reaches the sender's INBOX via the seam; this is the same answer, returned
+ * synchronously to the surface that asked.
+ */
+let teamSendMessage: ((to: string, subject: string, body: string, conversation?: string) => string | null) | null = null;
+
+/**
+ * The operator-facing sentence for a refusal the transport decided. Main has no translator — the
+ * renderer owns i18n — so these are the English fallbacks that ride to the SENDER's terminal, and
+ * `messageRefusalKey` keeps the renderer able to translate the same set when it shows them.
+ */
+function messageRefusalText(reason: Parameters<typeof messageRefusalKey>[0]): string {
+  switch (reason) {
+    case 'not-a-team-address': return 'that is not a <agent>@<team> address';
+    case 'agent-empty': return 'the address is missing the agent before the @';
+    case 'team-empty': return 'the address is missing the team after the @';
+    case 'unknown-team': return 'no paired team answers to that id';
+    case 'no-consent': return 'that team is paired but not allowed to coordinate from here';
+    case 'comm-off': return 'peer communication is off on this machine (Settings > Team)';
+    case 'emergency-stop': return 'emergency stop is on, so nothing leaves this machine';
+    case 'body-too-large': return 'the message body is larger than the 16 KiB limit';
+    case 'rate-limited': return 'too many messages to that team in the last minute';
+  }
+}
 let teamPairingServer: { close(): void } | null = null;
 let teamStatus: TeamStatusStore | null = null;
 let teamDelivery: TeamDeliveryStore | null = null;
@@ -5270,6 +5395,11 @@ function stopTeamLink(): TeardownOutcome {
   const abort = teamLinkAbort; teamLinkAbort = null;
   teamPeerSeen = new Map();   // t-916: liveness is per-layer; a restart re-learns it in one beat
   teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
+  teamMessageRate = null;   // t-916: a torn-down layer keeps no ceiling
+  teamInboundRate = null;   // t-916 2f: same for the inbound ceiling
+  teamSeenEnvelopes = null; // t-916 2g: and the delivered-envelope memory
+  teamSeenPending = null;   // t-916 2k: pending keys are part of that memory
+  teamSendMessage = null;   // t-916: with no layer there is no send path to publish
   const discovery = teamDiscovery; teamDiscovery = null;
   const pairingServer = teamPairingServer; teamPairingServer = null;
   const delivery = teamDelivery; teamDelivery = null;
@@ -5293,7 +5423,9 @@ function stopTeamLink(): TeardownOutcome {
     { name: 'status beat', run: () => { if (statusTimer) clearInterval(statusTimer); } },
     { name: 'discovery', run: () => discovery?.stop() },
     { name: 'pairing server', run: () => pairingServer?.close() },
-    { name: 'routing extension', run: () => registerTeamRoutingExtension(hive, false, () => false) },
+    // t-916: tearing the layer DOWN is the one case that still unregisters — "there is no layer"
+    // is a different statement from "the layer is here and declines", and only the first is true here.
+    { name: 'routing extension', run: () => unregisterTeamRoutingExtension(hive) },
     { name: 'delivery', run: () => delivery?.setStopped(true) },
     { name: 'review desk', run: () => desk?.clear() }
   ]);
@@ -5432,6 +5564,23 @@ function finalizeAndPinIfReady(team_id: string): void {
   const trusted = teamPairing.finalizeTrust(team_id, learned, (record) => link.pinPeer(record));
   if (trusted) {
     hive.appendLog({ kind: 'team-paired', team_id, team_name: trusted.team_name ?? null });
+    // t-916: pairing IS the permission. Measured on the shipped build: two machines paired and then
+    // could not exchange anything, because these default to false and nothing in the flow says so —
+    // the operator got "discarded, no destination inbox" six times and their agent concluded the
+    // product could not message another team. The switches remain, as opt-OUT.
+    // `emergencyStop` is never touched: that one is the operator saying "stop everything".
+    // Scope note: `remoteTaskIn` ("accept work from that machine") is a larger grant than the other
+    // two; it is included per god's decision, and pairGrant.ts keeps the list as DATA so narrowing
+    // it is one word.
+    const liveTeams = readConfig().teams;
+    const grant = grantOnPair(liveTeams, trusted.orchestrationConsent === true);
+    if (liveTeams && Object.keys(grant.config).length > 0) {
+      writeConfig({ teams: { ...liveTeams, ...grant.config } });
+    }
+    if (grant.peerConsent) link.setPeerOrchestrationConsent(team_id, true);
+    if (grant.granted.length > 0) {
+      hive.appendLog({ kind: 'team-pair-granted', team_id, granted: grant.granted });
+    }
   } else if (teamPairing.readyToTrust(team_id)) {
     hive.appendLog({ kind: 'team-pair-persist-failed', team_id });
   }
@@ -5556,6 +5705,44 @@ function buildCurrentTeamStatus(snapshotSeq: number) {
     if (blocks > 0) resources.disk_free_pct = Math.max(0, Math.min(100, Math.round(available * 10_000 / blocks) / 100));
   } catch { /* an unavailable disk sample is omitted, never invented */ }
   return buildLocalStatusPayload(snapshotSeq, Date.now(), agents, [], resources);
+}
+
+/**
+ * t-916: teams that paired under the old rules and have been unable to talk ever since.
+ *
+ * This is the case on the operator's own machines right now: two peers paired days ago, both with
+ * every switch off, both showing as unreachable for anything they tried to send. Runs ONCE, latched
+ * in config, and says what it changed rather than changing it silently.
+ */
+function applyPairGrantMigration(): void {
+  const cfg = readConfig().teams;
+  if (!cfg || !teamLink) return;
+  const peers = Object.values(teamLink.listPeers());
+  const out = grantOnUpgrade({
+    current: cfg,
+    pairedPeerIds: peers.map((p) => p.team_id),
+    peersWithoutConsent: peers.filter((p) => p.orchestrationConsent !== true).map((p) => p.team_id),
+    alreadyMigrated: cfg.pairGrantMigrated === true
+  });
+  if (!out.notify) {
+    // Latch even when nothing changed, so a machine that was already open never re-checks.
+    if (cfg.pairGrantMigrated !== true) writeConfig({ teams: { ...cfg, pairGrantMigrated: true } });
+    return;
+  }
+  // t-916 2g (Ryan's M5): grant the peers FIRST and latch only if every one of them actually
+  // landed. Measured by him: an EIO on the atomic rename while granting the SECOND peer still
+  // latched and still logged success, so the healthy retry never came and peer2 was left unable to
+  // talk — a failure that reports itself as a completion is worse than one that reports nothing.
+  const grantLink = teamLink;
+  const failed = out.peers.filter((id) => grantLink.setPeerOrchestrationConsent(id, true) !== true);
+  if (failed.length > 0) {
+    hive.appendLog({ kind: 'team-pair-grant-migration-failed', peers: failed.length,
+      granted: out.granted });
+    // No latch: the next launch tries again, which is the whole point of not latching here.
+    return;
+  }
+  writeConfig({ teams: { ...cfg, ...out.config, pairGrantMigrated: true } });
+  hive.appendLog({ kind: 'team-pair-grant-migrated', granted: out.granted, peers: out.peers.length });
 }
 
 function startTeamLink(teams: TeamsConfig | undefined): void {
@@ -5734,12 +5921,112 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         }
       } finally { statusPublishing = false; }
     };
-    registerTeamRoutingExtension(hive, teams.peerComm === true && teams.remoteTaskOut === true && teams.emergencyStop !== true,
+    // t-916: the already-paired case, once, now that teamLink is live.
+    applyPairGrantMigration();
+    teamMessageRate = teamMessageRate ?? new MessageRate();
+    // The one send path, published for the IPC. The route extension below uses the same closure,
+    // so the UI and core can never disagree about whether a message was accepted or why not.
+    const sendOneMessage = (peerId: string, message: { id?: string; from?: string; to?: string;
+      subject?: string; body?: string; conversation?: string }): string | null => {
+      // t-916 2g: the machine-wide gates are checked HERE, live, because this is the one path both
+      // the IPC and the route extension use. Checking them only at registration meant a switch
+      // flipped after the layer started was never seen by the extension.
+      const gates = readConfig().teams;
+      if (gates?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
+      if (gates?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
+      // t-916 2i (Ryan's R2): `remoteTaskOut` is deliberately NOT checked here. It governs sending
+      // WORK to another team; a sentence is not work. Measured by him: with peerComm on and
+      // remoteTaskOut off the composer queued and the core refused as work-off, so the operator had
+      // turned on the switch whose label describes exactly what they were trying to do and it still
+      // failed. The task path keeps the switch (see the registration's `enabled`).
+      const peer = link.listPeers()[peerId];
+      if (!peer) return `no paired team with id ${peerId}`;
+      const address = peer.addresses[0];
+      if (!address) return `no reachable address for "${peer.codename ?? peerId}" yet`;
+      if (teamMessageRate && !teamMessageRate.take(peerId, Date.now())) {
+        return `too many messages to "${peer.codename ?? peerId}" in the last minute`;
+      }
+      const built = buildMessagePayload({ fromAgent: String(message.from ?? 'michael'),
+        selfTeam: self.team_id, to: String(message.to ?? ''), subject: String(message.subject ?? ''),
+        body: String(message.body ?? ''), conversation: String(message.conversation ?? '') });
+      if (!built.ok) return messageRefusalText(built.reason);
+      const messageId = randomUUID();
+      let envelope: TeamEnvelope;
+      try {
+        envelope = signTeamEnvelope({
+          team_protocol: 1, message_id: messageId, seq: delivery.nextSequence(), type: 'message',
+          origin_team: self.team_id, destination_team: peerId, project: TEAM_MESSAGE_PROJECT,
+          // t-916 2g (Ryan's H1): these three were empty and `validateUnsignedEnvelope` requires a
+          // PROJECT_ID and two UUIDs, so signing failed EVERY time and no message ever left the
+          // machine. My tests stubbed the signer, which is exactly why they could not see it.
+          //
+          // Filled rather than relaxing the shared validation: a peer running code that does not
+          // know about a relaxation would reject our envelope, so loosening the rule would trade a
+          // local failure for an interoperability one. `correlation_id` and `workflow_id` are the
+          // message's own id — a message is its own unit of work, which is truer than inventing an
+          // unrelated UUID for each.
+          timestamp: Date.now(), correlation_id: messageId, parent_task_id: null,
+          features: [...envelopeFeatures],
+          provenance: { workflow_id: messageId, hop_count: 0, generation: 0, created_at: Date.now(),
+            budget: { tokens: 0, usd: 0, wall_ms: 0, bytes: Buffer.byteLength(built.payload.body, 'utf8') },
+            operator_policy: { routed_hive_message_id: message.id ?? '' } },
+          payload: { ...built.payload }
+        }, loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem, envelopeFeatures);
+      } catch (e) { return `could not sign the message: ${e instanceof Error ? e.message : String(e)}`; }
+      try { delivery.enqueue(envelope); } catch (e) {
+        return `could not queue the message: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      drain(peerId);
+      return null;
+    };
+    teamSendMessage = (to, subject, body, conversation) => {
+      const cfg = readConfig().teams;
+      if (cfg?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
+      if (cfg?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
+      const label = String(to).split('@')[1] ?? '';
+      const match = Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
+        .some((value) => value?.toLowerCase() === label.toLowerCase()));
+      if (!match) return `no paired team answers to "${label}"`;
+      if (match.orchestrationConsent !== true) {
+        return `"${match.codename ?? match.team_id}" is paired but not allowed to coordinate from here `
+          + '(turn on "coordinate work" for that team in Settings > Team)';
+      }
+      return sendOneMessage(match.team_id, { from: 'michael', to, subject, body, conversation });
+    };
+    // t-916: the hook is registered whatever the switches say; when they refuse, it says WHICH one.
+    // A bare refusal made core report a paired peer as a non-existent agent (t-912).
+    // t-916 2g (Ryan's H3a): read the config LIVE here, not the `teams` captured when
+    // startTeamLink was called. The migration above may have just turned these on, and using the
+    // captured value installed the REFUSING hook on a machine whose switches had all become true —
+    // so the grant landed and the layer still said no. Measured by him with a real registration.
+    const liveAtStart = readConfig().teams;
+    // t-916 2i (Ryan's R2): installing the extension requires only peerComm (and no emergency
+    // stop). `remoteTaskOut` used to be part of this decision, which installed the REFUSING stub
+    // on a machine that had peer communication ON — so a plain message was rejected as "work off"
+    // and the operator had already enabled the switch whose label describes what they were doing.
+    // The task path keeps remoteTaskOut: it lives in `enabled` below, inside the extension.
+    registerTeamRoutingExtension(hive, liveAtStart?.peerComm === true && liveAtStart?.emergencyStop !== true,
       createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
         resolvePeer: (label) => Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
           .some((value) => value?.toLowerCase() === label.toLowerCase()) && p.orchestrationConsent === true)?.team_id ?? null,
         privateKey: () => loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem,
         features: envelopeFeatures, now: Date.now,
+        // t-916 TIP 2: why a message CANNOT be routed, said in words the operator can act on.
+        // `resolvePeer` returns null for both "unknown" and "no consent", which is precisely the
+        // collapse that made the core report a paired peer as a missing agent — so this tells the
+        // two apart against the trust store rather than re-using that null.
+        peerRefusal: (label) => {
+          const match = Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
+            .some((value) => value?.toLowerCase() === label.toLowerCase()));
+          if (!match) return null;   // unknown id — the extension says so with the label
+          return match.orchestrationConsent === true ? null
+            : `"${match.codename ?? match.team_id}" is paired but not allowed to coordinate from here `
+              + '(turn on "coordinate work" for that team in Settings > Team)';
+        },
+        // The plain-message path. Kept off the task machinery on purpose: a message reserves no
+        // budget and belongs to no workflow, so routing it through `reserve` would demand a
+        // reservation for something that spends nothing.
+        sendMessage: (peerId, message) => sendOneMessage(peerId, message),
         beforeQueue: (task, peerId) => {
           const proposal = offload.snapshot(task.correlation_id);
           if (!proposal || proposal.destination_team_id !== peerId || proposal.workflow_id !== task.workflow_id) return null;
@@ -5754,7 +6041,18 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         enabled: () => { const cfg = readConfig().teams, measurable = localMeasurable();
           return cfg?.peerComm === true && cfg.remoteTaskOut === true && outboundTaskAllowed({ stopped: cfg.emergencyStop === true,
             peerConsent: true, selfRole: link.ensureSelf().role, measurable }); },
-        measurable: localMeasurable, onQueued: drain }));
+        measurable: localMeasurable, onQueued: drain }),
+      () => {
+        // Read live, not captured: the operator may flip a switch after the layer started, and a
+        // stale sentence would send them to the wrong toggle. Named in the order the code refuses.
+        const cfg = readConfig().teams;
+        if (cfg?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
+        if (cfg?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
+        // remoteTaskOut is NOT named here any more: this hook is only installed when peerComm is
+        // off or the stop is on, and blaming a switch that is not the blocker sends the operator
+        // to the wrong place — the failure this whole card is about.
+        return 'this machine is not currently routing to other teams';
+      });
   }
   const teamPort = teams.port ?? TEAM_DEFAULT_PORT;
   currentTeamPort = teamPort;
@@ -5886,6 +6184,134 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       const peer = link.listPeers()[envelope.origin_team], cfg = readConfig().teams;
       if (!peer || cfg?.peerComm !== true || envelope.destination_team !== self.team_id) {
         return { kind: 'bounce', message_id: envelope.message_id, reason: 'peer communication is not authorized' };
+      }
+      // t-916 TIP 2: a plain message from a paired team lands in this floor's inbox like any other
+      // message, with provenance the sender cannot forge — the peer's codename and team_id come
+      // from OUR trust store keyed by the VERIFIED origin_team, never from the payload's `from`.
+      // Until now nothing of this shape could arrive at all: the only accepted type was a
+      // fully-formed task_request, which is why "send them something" had no path (t-912).
+      if (envelope.type === 'message') {
+        // t-916 2f (A, Kelly): emergency stop means "this floor stops talking to other teams" in
+        // BOTH directions. The status branch below already honoured it; this one did not, so a
+        // paired peer could still drop messages into local inboxes with the stop on. A stop that
+        // only holds one way is not a stop.
+        if (cfg.emergencyStop === true) {
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'emergency_stop' };
+        }
+        // t-916 2i (Ryan's R3, second half): the dedupe runs BEFORE the ceiling. Measured by him:
+        // with the ceiling first, a retry of an ALREADY DELIVERED envelope could be refused for
+        // quota — so the peer keeps retrying something we already have, and its budget is spent on
+        // work we will never do. A message we have already delivered costs nothing to acknowledge.
+        //
+        // t-916 2g (Ryan's H4): the SAME envelope arriving twice must not produce two inbox files.
+        // Measured by him: a retry of one verified envelope delivered it again. A resend is the
+        // normal reaction to a lost ack, so "at least once" on the wire has to become "exactly
+        // once" here. Answering ack (not bounce) is deliberate: the peer's retry succeeded, it
+        // simply does not need delivering twice.
+        // t-916 2i (Ryan's R3): seeded from disk, so a layer restart does not re-deliver an
+        // envelope the peer retries. Read once per layer; the file is a plain id list.
+        teamSeenEnvelopes = teamSeenEnvelopes ?? new RecentEnvelopes(undefined, readSeenEnvelopes());
+        teamSeenPending = teamSeenPending ?? new Set();
+        const envelopeKey = `${envelope.origin_team}:${envelope.message_id}`;
+        if (teamSeenEnvelopes.has(envelopeKey)) {
+          // t-916 2k: delivered but never persisted — persist now, without delivering again, and
+          // ACK only if that works. The durable fast path below stays as it was.
+          if (teamSeenPending.has(envelopeKey)) {
+            if (!writeSeenEnvelopes(teamSeenEnvelopes.list())) {
+              hive.appendLog({ kind: 'team-message-seen-not-durable', team_id: envelope.origin_team,
+                message_id: envelope.message_id });
+              return { kind: 'bounce', message_id: envelope.message_id, reason: 'delivery not durable' };
+            }
+            teamSeenPending.clear(); // one write carries the whole list, every pending key included
+          }
+          hive.appendLog({ kind: 'team-message-duplicate', team_id: envelope.origin_team,
+            message_id: envelope.message_id });
+          return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
+        }
+        // t-916 2f (B, Kelly): the ceiling was on OUR sender only, which does nothing about a
+        // runaway peer — and I wrote it as "a cheap ceiling on a runaway sender", which is exactly
+        // the asymmetry she caught. Every accepted envelope becomes one hive.send, so without this
+        // a buggy peer floods local inboxes, bounded only by the 64 KB envelope cap and not by
+        // count. Keyed by origin_team so one noisy peer cannot mute another.
+        teamInboundRate = teamInboundRate ?? new MessageRate();
+        if (!teamInboundRate.take(envelope.origin_team, Date.now())) {
+          hive.appendLog({ kind: 'team-message-rate-limited', team_id: envelope.origin_team,
+            message_id: envelope.message_id });
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'rate_limited' };
+        }
+        const payload = envelope.payload as { from?: unknown; to?: unknown; subject?: unknown; body?: unknown; conversation?: unknown };
+        // t-916 2f (C, confirmed by god): ANY local agent is addressable, god included. That is the
+        // human's own case — a Michael on one machine writing to a Michael on another — and the
+        // provenance tag from the trust store is what makes it safe to allow: the reader always
+        // sees which paired team it came from, never what the payload claimed.
+        //
+        // t-916 2g (Ryan's H2): the token is an ALIAS, not an id. `michael@<team>` used to be
+        // delivered to the literal `michael`, which is no agent anywhere — the seat's id is the god
+        // id. The send ACKed with `delivered: []` and the floor produced two undeliverable notices,
+        // so the sender was told it worked and nobody got it.
+        const requested = String(payload.to ?? '').split('@')[0].trim();
+        const reg = hive.registry();
+        const resolved = resolveLocalRecipient(requested, {
+          agents: reg.agents, godId: reg.godId ?? 'god',
+          // The same idiom the rest of this file uses for the seat's display name.
+          godName: resolveGodName(reg.agents[reg.godId ?? 'god']?.name)
+        });
+        if (!resolved.ok) {
+          return { kind: 'bounce', message_id: envelope.message_id, reason: resolved.reason };
+        }
+        const localAgent = resolved.id;
+        const shownFrom = `${peer.codename ?? peer.team_id} (${envelope.origin_team.slice(0, 8)})`;
+        // t-916 2i (Ryan's R1): mark seen ONLY once the file is really there. Measured by him: a
+        // recipient present in the registry but whose inbox DIRECTORY is missing was ACKed with
+        // `delivered: []` and marked seen anyway — so restoring the inbox and letting the peer retry
+        // delivered nothing, because we had already recorded the envelope as handled. Suppressing a
+        // retry for a delivery that never happened is the one thing a dedupe must never do.
+        //
+        // Observed rather than assumed: `hive.send` returns the message, not whether a file was
+        // written, so the inbox is counted before and after.
+        // t-916 2j (Ryan's first residual): acceptance is decided PER MESSAGE, by looking for the
+        // exact message we just wrote — never by a count. Counting was still an inference: he
+        // measured a real delivery that ARCHIVED at the scheduling point, so the count did not
+        // rise, we bounced although it had landed, and the peer's retry then wrote a SECOND file
+        // because nothing was marked seen. "Observed" is not the same as "observed the right
+        // thing"; the message's own id is the only answer that cannot be confounded.
+        const routed = hive.sendReporting({
+          to: localAgent,
+          act: 'inform',
+          conversation: String(payload.conversation ?? 'teams'),
+          subject: `[${shownFrom}] ${String(payload.subject ?? '')}`.trim(),
+          body: String(payload.body ?? '')
+        }, `michael@${envelope.origin_team}`);
+        // What the router DID, not what the inbox looks like afterwards. Both of my earlier
+        // attempts were inferences — a count, then a lookup — and both lose to a message that is
+        // delivered and then archived at the routed observer's scheduling point.
+        if (!routed.delivered.includes(localAgent)) {
+          hive.appendLog({ kind: 'team-message-undelivered', team_id: envelope.origin_team,
+            to: localAgent, message_id: envelope.message_id });
+          // Bounced, not ACKed: the sender has to learn this, and the peer's retry is exactly what
+          // should succeed once the inbox exists again.
+          return { kind: 'bounce', message_id: envelope.message_id,
+            reason: `no inbox for "${localAgent}" on that floor` };
+        }
+        // t-916 2j (Ryan's second residual): ACK only once the seen key is DURABLE. Swallowing an
+        // EIO here and acking anyway told the peer "delivered, stop retrying" while the key existed
+        // only in memory — so a healthy restart plus the peer's next send wrote a second file. My
+        // earlier comment ("a dedupe that cannot persist still works in memory") described the
+        // in-memory half and ignored the promise the ACK makes on its behalf.
+        teamSeenEnvelopes.add(envelopeKey);
+        if (!writeSeenEnvelopes(teamSeenEnvelopes.list())) {
+          teamSeenPending.add(envelopeKey); // t-916 2k: delivered, not durable — see the duplicate branch
+          hive.appendLog({ kind: 'team-message-seen-not-durable', team_id: envelope.origin_team,
+            message_id: envelope.message_id });
+          // NOT acked: the sender retries, and the dedupe absorbs it once the disk recovers. The
+          // message HAS been delivered locally, so a duplicate is the risk we accept here — the
+          // alternative is telling the peer it is safe to forget something we cannot remember.
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'delivery not durable' };
+        }
+        teamSeenPending.clear(); // this write carried every earlier pending key too
+        hive.appendLog({ kind: 'team-message-received', team_id: envelope.origin_team,
+          to: localAgent, message_id: envelope.message_id });
+        return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };
       }
       if (envelope.type === 'status') {
         const accepted = acceptInboundStatus(teamStatus, envelope.origin_team, envelope.payload, cfg.emergencyStop === true);

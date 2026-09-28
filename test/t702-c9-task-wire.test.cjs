@@ -154,7 +154,15 @@ test('C9: ON behavior clears a durable stopped delivery store after restart', (t
 test('C9: production lifecycle actively registers route/delivery, receives responses, and runs connected role ceremony', () => {
   const source = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   const gateway = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/gateway.ts'), 'utf8');
-  assert.match(source, /registerTeamRoutingExtension\(hive, teams\.peerComm === true && teams\.remoteTaskOut === true && teams\.emergencyStop !== true,[\s\S]*?createTaskRouteExtension/);
+  // t-916 2k-b: re-pinned to t-916 2i (Ryan's R2). Installing the extension needs only peerComm
+  // and no emergency stop, read LIVE, so a plain message is not refused as "work off"; the
+  // remoteTaskOut guarantee this line used to hold moved into the task path's own `enabled`,
+  // pinned right below so it cannot be lost with the registration change.
+  assert.match(source, /registerTeamRoutingExtension\(hive, liveAtStart\?\.peerComm === true && liveAtStart\?\.emergencyStop !== true,\s*createTaskRouteExtension\(/);
+  const taskExtension = source.slice(source.indexOf('createTaskRouteExtension({'), source.indexOf('onQueued: drain', source.indexOf('createTaskRouteExtension({')));
+  assert.ok(taskExtension.length > 0, 'the task route extension call must still be found');
+  assert.match(taskExtension, /enabled: \(\) => \{[^}]*?cfg\?\.peerComm === true && cfg\.remoteTaskOut === true && outboundTaskAllowed\(/,
+    'sending WORK to a peer still requires remoteTaskOut, inside the task path');
   assert.match(source, /onQueued: drain/);
   assert.match(source, /requestEnvelope\(address\.host, address\.port, envelope, livePeer\.pubkey, abort\.signal\)/);
   assert.match(source, /onEnvelope:[\s\S]*?receiveTaskEnvelope\(teamPipeline, teamWorkflows, envelope\)/);
