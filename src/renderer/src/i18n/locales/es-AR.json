@@ -3386,7 +3386,7 @@
     "pairByAddressPairing": "Conectando…",
     "pairAddressHostRequired": "Escribi la dirección IP o el nombre de la otra máquina.",
     "pairAddressPortInvalid": "El puerto tiene que ser un número entero entre 1 y 65535.",
-    "pairAddressMalformed": "Esa direccion no esta bien escrita. Revisa los corchetes y el formato, por ejemplo [fe80::1]:53318.",
+    "pairAddressMalformed": "Esa dirección no está bien escrita. Revisa los corchetes y el formato, por ejemplo [fe80::1]:53318.",
     "pairAddressRefused": "La otra máquina rechazo la conexión. Fijate que Equipos este activado alla y que el puerto coincida: {{target}}",
     "pairAddressTimeout": "No hubo respuesta antes del tiempo limite. Revisa el firewall (TCP) y que la otra máquina este despierta: {{target}}",
     "pairAddressUnreachable": "No se puede llegar a esa dirección desde aca. Revisa la dirección y que las dos máquinas esten en la misma red: {{target}}",
