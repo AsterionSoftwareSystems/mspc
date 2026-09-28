@@ -27,6 +27,16 @@ import type { PairingHandshake } from './gateway';
  *  window the UI ages against, long enough that a paired-but-off machine costs little. */
 export const PRESENCE_BEAT_MS = 15_000;
 
+/**
+ * How long after the layer starts the FIRST beat runs.
+ *
+ * Not zero, and not the full beat either. Knocking on 254 doors in the same tick the layer came up
+ * is worse than waiting a moment: the sockets are not all listening yet, and an announce that
+ * arrives inside this window makes the peer it belongs to free to find. Short enough that someone
+ * who opened the app to look for another machine is not watching an empty list for long.
+ */
+export const FIRST_BEAT_DELAY_MS = 2_000;
+
 /** How often the /24 sweep runs. The sweep is 254 connects per interface; the heartbeat above is
  *  one per peer. They are deliberately different costs on deliberately different clocks. */
 export const SWEEP_INTERVAL_MS = 5 * 60_000;

@@ -67,8 +67,8 @@ import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './t
 import { planScan, SCAN_CONCURRENCY_PER_INTERFACE, SCAN_PROBE_TIMEOUT_MS } from './teamlink/scanPlan';
 import { probeAll } from './teamlink/probe';
 import { shouldProbe, applyProbe } from './teamlink/heartbeat';
-import { PRESENCE_BEAT_MS, HANDSHAKE_TIMEOUT_MS, HANDSHAKE_CONCURRENCY, sweepDue, peerProbeTarget,
-  candidateFromHandshake } from './teamlink/sweepBeat';
+import { PRESENCE_BEAT_MS, FIRST_BEAT_DELAY_MS, HANDSHAKE_TIMEOUT_MS, HANDSHAKE_CONCURRENCY,
+  sweepDue, peerProbeTarget, candidateFromHandshake } from './teamlink/sweepBeat';
 import type { TeamRecord } from './teamlink/store';
 import { buildLocalStatusPayload, STATUS_FEATURE, STATUS_PUBLISH_MS, statusForPeer, TeamStatusStore } from './teamlink/status';
 import { TeamDeliveryStore } from './teamlink/delivery';
@@ -5146,6 +5146,9 @@ let teamPeerSeen = new Map<string, number>();
  * of a new layer lie about how long it has been waiting.
  */
 let teamPresenceTimer: ReturnType<typeof setInterval> | null = null;
+/** The FIRST beat's own handle: it waits `FIRST_BEAT_DELAY_MS` rather than running inside
+ *  `startTeamLink`, so the layer is actually listening before anything starts dialling. */
+let teamPresenceStart: ReturnType<typeof setTimeout> | null = null;
 /** Per peer: consecutive failed probes and when we last asked. Read by `shouldProbe`'s backoff. */
 let teamProbeState: Map<string, { failures: number; lastProbeMs: number }> | null = null;
 /** When the /24 sweep last ran. `null` means never in this layer, which is due immediately. */
@@ -5421,6 +5424,7 @@ function stopTeamLink(): TeardownOutcome {
   teamProbeState = null;
   teamLastSweepMs = null;
   const presenceTimer = teamPresenceTimer; teamPresenceTimer = null;
+  const presenceStart = teamPresenceStart; teamPresenceStart = null;
   teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
   teamMessageRate = null;   // t-916: a torn-down layer keeps no ceiling
   teamInboundRate = null;   // t-916 2f: same for the inbound ceiling
@@ -5450,7 +5454,11 @@ function stopTeamLink(): TeardownOutcome {
     { name: 'status beat', run: () => { if (statusTimer) clearInterval(statusTimer); } },
     // t-921: same rule as the status beat — a timer left armed after the layer is gone keeps
     // dialling the network for a generation that no longer exists.
-    { name: 'presence beat', run: () => { if (presenceTimer) clearInterval(presenceTimer); } },
+    { name: 'presence beat', run: () => {
+      if (presenceTimer) clearInterval(presenceTimer);
+      // Both handles: a first beat still waiting out its delay would fire into a layer that is gone.
+      if (presenceStart) clearTimeout(presenceStart);
+    } },
     { name: 'discovery', run: () => discovery?.stop() },
     { name: 'pairing server', run: () => pairingServer?.close() },
     // t-916: tearing the layer DOWN is the one case that still unregisters — "there is no layer"
@@ -6703,8 +6711,12 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   // who opens the app to find another machine should not have to wait for a second clock.
   teamProbeState = new Map();
   teamLastSweepMs = null;
-  teamPresenceTimer = setInterval(() => { void runPresenceBeat().catch((e) => console.error('[teamlink presence]', e)); }, PRESENCE_BEAT_MS);
-  void runPresenceBeat().catch((e) => console.error('[teamlink presence]', e));
+  const beat = () => { void runPresenceBeat().catch((e) => console.error('[teamlink presence]', e)); };
+  teamPresenceTimer = setInterval(beat, PRESENCE_BEAT_MS);
+  // The first one is scheduled, not called here: `startTeamLink` runs on every config write, and a
+  // function that dials the network as a side effect of being called is a function every caller has
+  // to know that about. FIRST_BEAT_DELAY_MS also gives the sockets a moment to come up.
+  teamPresenceStart = setTimeout(beat, FIRST_BEAT_DELAY_MS);
   // Do not make an already-open window wait for the first candidate or pairing
   // event before it learns that the layer is enabled.
   broadcastTeamsChanged();

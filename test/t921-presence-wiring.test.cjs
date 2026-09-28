@@ -315,9 +315,18 @@ test('t921 (W16) the beat starts with the layer, and the layer takes it down wit
   // been waiting, and a stale sweep clock skips the sweep the operator restarted the layer to get.
   assert.ok(stop.includes('teamProbeState = null;'));
   assert.ok(stop.includes('teamLastSweepMs = null;'));
+  assert.ok(stop.includes('teamPresenceStart = null;'), 'and so is the first beat still waiting out its delay');
+  assert.ok(stop.includes('clearTimeout(presenceStart)'), 'or it fires into a layer that is gone');
   const start = SOURCE.slice(SOURCE.indexOf('function startTeamLink'));
-  assert.match(start, /teamPresenceTimer = setInterval\([^;]*runPresenceBeat/, 'armed at layer start');
-  assert.match(start, /void runPresenceBeat\(\)/, 'and run once immediately, so the first sweep is at startup');
+  assert.match(start, /teamPresenceTimer = setInterval\(beat, PRESENCE_BEAT_MS\)/, 'armed at layer start');
+  // SCHEDULED, not called: startTeamLink runs on every config write, and a function that dials the
+  // network as a side effect of being called is a function every caller has to know that about.
+  // Measured: calling it inline reddened t704, whose vm slice of startTeamLink has no timers at all.
+  assert.match(start, /teamPresenceStart = setTimeout\(beat, FIRST_BEAT_DELAY_MS\)/, 'first beat scheduled');
+  // The closure that the timers call of course mentions the beat; what must NOT be there is a call
+  // that runs it while `startTeamLink` is still on the stack.
+  assert.ok(!/^\s*beat\(\);/m.test(start.slice(0, start.indexOf('onConfigWritten'))),
+    'and the beat is never invoked inside startTeamLink itself');
 });
 
 test('t921 (W17) a peer that stopped answering makes the sweep due NOW', async () => {
