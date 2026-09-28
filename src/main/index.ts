@@ -5871,7 +5871,12 @@ async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
       }
       identified += 1;
       pairing.onAnnounce(announce, target.host);
-      if (peers[announce.team_id]) {
+      // t-921 R2: the same re-read, for the same reason. `peers` here is older than the handshakes
+      // that just came back, and an unpair during a sweep is exactly as ordinary as one during a
+      // heartbeat. A machine that was unpaired mid-sweep still becomes a CANDIDATE on the line
+      // above — that is discovery offering it again, which is right; what it must not do is come
+      // back as a trusted peer with a refreshed address.
+      if (link.listPeers()[announce.team_id]) {
         teamPeerSeen?.set(announce.team_id, Date.now());
         link.markPeerAddress(announce.team_id, { host: target.host, port: announce.port });
         // t-921 R1 (Ryan's M3): finding them ENDS the run of failures. Without this the recovery
@@ -5943,10 +5948,18 @@ async function runPresenceBeat(): Promise<void> {
     // probe for THIS peer (the printer-on-the-old-IP bug); a reply carrying this peer's team_id
     // signed with a different key is a spoof that `gateway.ts` cannot refuse on its own, because
     // it verifies ownership of the key IN the reply and nothing about the key we pinned (H1).
-    const verdict = replyIsPinnedPeer(reply, peers[teamId], teamId);
+    //
+    // t-921 R2 (Ryan): and the TRUST is re-read here too, not carried across the await. `peers` was
+    // read before the handshake; an operator who unpairs while it is in flight does NOT restart the
+    // layer, so the generation guard above cannot see that — and the old record would still say the
+    // reply matches a machine we no longer trust. Measured with the real store and the real
+    // `unpairRequest`: the pin was gone from disk and the beat still recorded a sighting.
+    const pinned = link.listPeers()[teamId];
+    if (!pinned) { teamProbeState?.delete(teamId); continue; }
+    const verdict = replyIsPinnedPeer(reply, pinned, teamId);
     if (reply && !verdict.ok && isIdentityConflict(verdict.reason)) {
       hive.appendLog({ kind: 'team-identity-conflict', team_id: teamId, addr: target.host,
-        expectedFingerprint: peers[teamId]?.fingerprint, receivedFingerprint: reply.fingerprint });
+        expectedFingerprint: pinned.fingerprint, receivedFingerprint: reply.fingerprint });
     }
     const outcome = applyProbe({ team_id: teamId, hasAddress: true,
       failures: teamProbeState?.get(teamId)?.failures }, verdict.ok, Date.now());

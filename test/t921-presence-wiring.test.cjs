@@ -79,13 +79,22 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
   const seen = new Map();
   const probeState = new Map(Object.entries(probes));
   const clock = { now };
-  /** Set by `replaceLayerDuringHandshake`: runs inside the in-flight handshake. */
+  /** Set by `replaceLayerDuringHandshake`: runs inside the in-flight handshake and forces its answer. */
   let handshakeHook = null;
+  /** Set by `duringHandshake`: runs inside the in-flight handshake; the reply is resolved normally.
+   *  `duringHandshakeHost` aims it at ONE address, because the beat may knock twice (the peer's own
+   *  address, then a swept one) and which handshake the unpair lands in is the whole question. */
+  let duringHandshakeHook = null;
+  let duringHandshakeHost = null;
   let newSeen = null;
   let newProbes = null;
   let broadcasts = 0;
   const link = {
-    listPeers: () => peers,
+    // A fresh object per call, because the real one re-reads the store from disk every time
+    // (teamlink.ts `listPeers`). Handing out one shared object made a CAPTURED reference see later
+    // deletions, so "the caller kept a stale list" could not be measured here at all — the same
+    // class of fixture flaw as the three Ryan found in R1.
+    listPeers: () => ({ ...peers }),
     ensureSelf: () => ({ team_id: SELF, fingerprint: 'SELFFP', pubkey: 'SELFPK' }),
     markPeerAddress: (team_id, addr) => { addressed.push({ team_id, ...addr }); return true; },
     currentCodename: () => 'Loyal Teapot'
@@ -129,6 +138,11 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
     pinnedIdentityConflict: () => pinned,
     requestHandshake: async (host, port) => {
       asked.push(`${host}:${port}`);
+      if (duringHandshakeHook && (duringHandshakeHost === null || duringHandshakeHost === host)) {
+        const fn = duringHandshakeHook;
+        duringHandshakeHook = null;         // one in-flight event, as in the measured incident
+        fn();
+      }
       if (handshakeHook) {
         const forced = handshakeHook();
         handshakeHook = null;
@@ -155,6 +169,10 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = {}, handshakes = {}, 
      * clock. The old beat then resumes holding nothing but module globals that now belong to
      * somebody else.
      */
+    /** Run something in the middle of the next in-flight handshake, and answer it normally. */
+    duringHandshake: (fn, atHost = null) => { duringHandshakeHook = fn; duringHandshakeHost = atHost; },
+    /** The operator unpairs. No layer restart — that is the whole point of Ryan's residual. */
+    unpair: (teamId) => { delete peers[teamId]; },
     replaceLayerDuringHandshake: (resolveWith) => {
       handshakeHook = () => {
         vm.runInContext('teamLinkGeneration = teamLinkGeneration + 1', context);
@@ -336,8 +354,12 @@ test('t921 (W15) production feeds presence from the handshake, not from the conn
   // t-921 R1 (H1): "the peer it asked about" is not enough — it has to be the PINNED key. Ryan
   // signed a reply with a second real keypair, kept the peer's team_id, and this path recorded a
   // sighting. The comparison now goes through the same rule the sweep uses.
-  assert.match(body, /replyIsPinnedPeer\(reply, peers\[teamId\], teamId\)/,
+  assert.match(body, /replyIsPinnedPeer\(reply, pinned, teamId\)/,
     'and record presence only for the peer AND the key the operator pinned');
+  // t-921 R2: against the CURRENT pin, not the copy read before the handshake. An unpair does not
+  // restart the layer, so nothing else in this loop can notice it.
+  assert.match(body, /const pinned = link\.listPeers\(\)\[teamId\];\s*\n\s*if \(!pinned\)/,
+    'the trust is re-read after the await, and a peer that is gone is skipped');
   // Ordering by index rather than by one regex: what H2 is about is that the guard sits BETWEEN the
   // suspension and the first read of layer state, and a distance-limited pattern would fail for the
   // length of a comment instead of for the thing it guards.
@@ -512,4 +534,40 @@ test('t921 (W25) M3: a peer we HEAR again clears its stale failures, without tou
     probes: { [PEER]: { failures: 4, lastProbeMs: NOW - 10 * 60_000 } }, handshakes: {} });
   await absent.beat();
   assert.equal(absent.probeState.get(PEER).failures, 5, 'still absent: the backoff keeps widening');
+});
+
+/**
+ * t-921 R2 (Ryan's residual) — trust read BEFORE a handshake is not trust.
+ *
+ * Measured by him with the real `TeamLink` store and the real `unpairRequest`: unpair while the
+ * handshake is in flight and the pin is gone from disk, yet the beat recorded a sighting and
+ * broadcast it. The generation guard cannot catch this — unpairing does not restart the layer —
+ * and `replyIsPinnedPeer` was right all along: the CALLER handed it a stale record.
+ */
+test('t921 (W26) unpaired while the handshake was in flight: no sighting, no state', async () => {
+  const h = mount({ peers: { [PEER]: silent() }, now: NOW, teams: { discovery: false },
+    // A backoff already on the books, or "it leaves no state behind" would be true by accident.
+    probes: { [PEER]: { failures: 2, lastProbeMs: NOW - 10 * 60_000 } },
+    handshakes: { '192.168.10.196': answer() } });
+  h.duringHandshake(() => h.unpair(PEER));
+  await h.beat();
+  assert.equal(h.seen.get(PEER), undefined, 'a machine we no longer trust cannot be present');
+  assert.equal(h.broadcasts, 0);
+  assert.equal(h.probeState.get(PEER), undefined, 'and it leaves no backoff behind for a peer that is gone');
+  assert.equal(h.log.find((r) => r.kind === 'team-identity-conflict'), undefined,
+    'nor is it a spoof: there is simply nothing pinned to compare against');
+});
+
+test('t921 (W27) ...and the same during a SWEEP: a candidate again, never a peer again', async () => {
+  const h = mount({ peers: { [PEER]: silent({ addresses: [{ host: '10.0.0.9', port: 53318, ts: 1 }] }) },
+    now: NOW, open: ['192.168.10.23'], handshakes: { '192.168.10.23': answer() }, teams: {} });
+  // The heartbeat's own knock fails (nothing at 10.0.0.9) and the sweep finds them at .23. The
+  // unpair lands INSIDE the sweep's handshake — after `runTeamSweep` has read its own peer list,
+  // which is the only window where the sweep can act on a stale one.
+  h.duringHandshake(() => h.unpair(PEER), '192.168.10.23');
+  await h.beat();
+  assert.equal(h.seen.get(PEER), undefined, 'not a sighting of a trusted peer');
+  assert.deepEqual(h.addressed, [], 'and no address is pinned for a machine that is not pinned');
+  assert.equal(h.announced.length, 1, 'it IS offered as a candidate again, which is what discovery is for');
+  assert.equal(h.announced[0].team_id, PEER);
 });
