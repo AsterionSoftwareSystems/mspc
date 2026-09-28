@@ -69,6 +69,18 @@ test('t704: start and stop push their completed Teams snapshots', () => {
     Discovery: class { start() {} stop() {} },
     startPairingServer: () => ({ close() {} }),
     AbortController,
+    // t-921: startTeamLink now arms the presence beat (a 15s interval plus the first beat's own
+    // delay). INERT on purpose: this file measures the snapshots a start and a stop push, and a
+    // real timer would fire the beat into a vm context that has no `runPresenceBeat` — and, if it
+    // did, would dial a subnet from a unit test. The beat has its own harness in
+    // t921-presence-wiring, which slices it and drives it with the transport faked.
+    // The two constants the arming reads; imports are the harness's job (indexTeamModuleVars.cjs).
+    PRESENCE_BEAT_MS: 15_000,
+    FIRST_BEAT_DELAY_MS: 2_000,
+    setInterval: () => ({ unref() {} }),
+    clearInterval: () => {},
+    setTimeout: () => ({ unref() {} }),
+    clearTimeout: () => {},
     app: { getVersion: () => 'fixture', getPath: () => '/NOT-ACCESSED' },
     hostname: () => 'fixture',
     process: { platform: 'linux' },

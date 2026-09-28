@@ -61,6 +61,7 @@ function peerRecord(over = {}) {
 
 /** Build a context, evaluate the real arrow into it, and hand back the handler plus the spies. */
 function handler({ peers = { [PEER]: peerRecord() }, now = 1_700_000_000_000, addressChanged = false } = {}) {
+  let broadcasts = 0;
   const logged = [];
   const announced = [];
   let addressCalls = [];
@@ -75,7 +76,9 @@ function handler({ peers = { [PEER]: peerRecord() }, now = 1_700_000_000_000, ad
     shouldLogAnnounce: require('./load-ts.cjs')('src/main/teamlink/announceLog.ts').shouldLogAnnounce,
     TEAM_ANNOUNCE_LOG_POLICY: require('./load-ts.cjs')('src/main/teamlink/announceLog.ts').TEAM_ANNOUNCE_LOG_POLICY,
     teamAnnounceLog: new Map(),
-    broadcastTeamsChanged: () => {},
+    // t-916 TIP 3 (Kelly's P4): the same seam, now COUNTED — the re-announce on an address change
+    // was real and unpinned. Additive with the t-898 block above; only this one line is replaced.
+    broadcastTeamsChanged: () => { broadcasts += 1; },
     hive: { appendLog: (row) => logged.push(row) },
     pairing: { onAnnounce: (a, addr) => announced.push({ team_id: a.team_id, addr }) },
     link: {
@@ -88,7 +91,7 @@ function handler({ peers = { [PEER]: peerRecord() }, now = 1_700_000_000_000, ad
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS
   }}).outputText.replace(/;\s*$/, '')};`, context);
   const fn = vm.runInContext('globalThis.__onCandidate', context);
-  return { fn, logged, announced, seen, addressCalls, context };
+  return { fn, logged, announced, seen, addressCalls, context, broadcasts: () => broadcasts };
 }
 
 const announce = (team_id) => ({ v: 1, app: 'mspc-teams', team_id, codename: 'C', os: 'win',
@@ -147,4 +150,26 @@ test('t916a-w (7) the presence map is per-layer: stopTeamLink resets it', () => 
   assert.ok(stop, 'stopTeamLink must still be a top-level function');
   assert.match(stop.getText(sf), /teamPeerSeen\s*=\s*new Map\(\)/,
     'a layer that stopped must not leave a stale presence behind for the next one');
+});
+
+
+/**
+ * t-916 TIP 3 (Kelly's P4 nit from the TIP 1 gate) — the broadcast on an address change was in the
+ * code and NOT pinned: removing it survived her whole set. A peer that moved is only visible if a
+ * snapshot is pushed, so the missing test made a real symptom invisible to the suite.
+ *
+ * Written as a COMPARISON, because my first attempt asserted that an unchanged address broadcasts
+ * nothing — which is false: this handler already pushes one snapshot per accepted announce, and
+ * that is pre-existing behaviour, not mine. Counting the DIFFERENCE isolates the conditional
+ * broadcast that P4 is actually about.
+ */
+test('t916a-w (8) P4: a CHANGED address pushes an EXTRA snapshot beyond the per-announce one', () => {
+  const unchanged = handler({ addressChanged: false });
+  unchanged.fn(announce(PEER), '192.168.10.196');
+
+  const changed = handler({ addressChanged: true });
+  changed.fn(announce(PEER), '192.168.10.77');
+
+  assert.ok(changed.broadcasts() > unchanged.broadcasts(),
+    `a peer that moved must reach the UI: ${changed.broadcasts()} vs ${unchanged.broadcasts()}`);
 });
