@@ -5157,6 +5157,20 @@ let teamLastSweepMs: number | null = null;
  *  has finished here yet, and the snapshot then carries no `sweep` field at all — the UI must say
  *  nothing about coverage rather than guess. Per layer, like the clock above. */
 let teamLastSweep: TeamSweepView | null = null;
+/**
+ * t-924: the beat that is running right now, and which layer owns it.
+ *
+ * `setInterval` does not wait for an async callback, and a beat can legitimately outlast its own
+ * interval: a sweep is 253 addresses per interface in waves of 50 at 500 ms, plus a handshake wave
+ * per 8 reachable hosts at 2 s each, which passes 15 s on a populated /24 without anything being
+ * wrong. So the next tick used to start a SECOND beat on top of the first.
+ *
+ * It carries the GENERATION rather than a bare boolean, and that is the whole design: a beat from a
+ * torn-down layer must not be able to release the flag the CURRENT layer's beat is holding. That is
+ * the same "read before the await, used after it" class as t-921 H2/R2/R3, which is exactly what a
+ * naive `teamBeatInFlight = false` in a `finally` would have reintroduced one level up.
+ */
+let teamBeatRunning: { generation: number; startedMs: number } | null = null;
 
 /**
  * t-898: what we last WROTE about each peer's announce, and when we last SAW one. Two clocks on
@@ -5428,6 +5442,7 @@ function stopTeamLink(): TeardownOutcome {
   teamProbeState = null;
   teamLastSweepMs = null;
   teamLastSweep = null;   // t-923: what the OLD layer could not cover says nothing about the new one
+  teamBeatRunning = null;   // t-924: the new layer's first beat must not wait on the old one's flag
   const presenceTimer = teamPresenceTimer; teamPresenceTimer = null;
   const presenceStart = teamPresenceStart; teamPresenceStart = null;
   teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
@@ -5963,7 +5978,48 @@ async function runTeamSweep(signal?: AbortSignal): Promise<boolean> {
  * paired with is not discovery, and a peer we trust should not go dark because we stopped listening
  * to multicast.
  */
+/**
+ * t-924 — ONE beat at a time, per layer.
+ *
+ * WHY A GUARD AND NOT A CHAINED `setTimeout`: the cadence is the point. A chain restarts the clock
+ * after each beat, so a run of slow sweeps quietly stretches the 15 s heartbeat into 15 s + however
+ * long the last sweep took. The guard keeps the clock fixed and drops the tick it cannot serve,
+ * which is what a heartbeat should do when it is late.
+ *
+ * WHY A FLAG IS SAFE HERE, stated because a flag that never clears is a feature that turns itself
+ * off: every await inside a beat is bounded — `HANDSHAKE_TIMEOUT_MS` per handshake, and `probeAll`'s
+ * per-target timeout inside bounded waves — so a beat cannot hang for ever, and `finally` releases
+ * it on the failure path too.
+ *
+ * WHAT OVERLAP ACTUALLY COST (not only wasted connects, which is how I first reported it): two beats
+ * probe the same silent peer, and both fold their own result into `teamProbeState` after their own
+ * await. If the successful one writes first and the failed one second, the peer ends the pair of
+ * beats with `failures: 1` — and `failures === 1` deliberately nulls the sweep clock to wake the
+ * sweep early, so an overlap could buy a full extra /24 sweep for a peer that had just answered.
+ */
 async function runPresenceBeat(): Promise<void> {
+  const link = teamLink;
+  if (!link || !teamPairing) return;
+  const generation = teamLinkGeneration;
+  if (teamBeatRunning?.generation === generation) {
+    // One row, and it carries how long the beat it skipped has been running: "the beat is slower
+    // than its own interval" is the fact an operator (or the next card) needs, and a skipped tick
+    // with no trace would make a slow sweep look like a beat that simply did nothing.
+    hive.appendLog({ kind: 'team-beat-skipped', reason: 'previous beat still running',
+      elapsedMs: Date.now() - teamBeatRunning.startedMs });
+    return;
+  }
+  teamBeatRunning = { generation, startedMs: Date.now() };
+  try {
+    await runPresenceBeatOnce();
+  } finally {
+    // Only if it is still OURS. A beat whose layer was replaced mid-flight would otherwise clear the
+    // flag held by the new layer's beat and let the very overlap this exists to stop happen again.
+    if (teamBeatRunning?.generation === generation) teamBeatRunning = null;
+  }
+}
+
+async function runPresenceBeatOnce(): Promise<void> {
   const link = teamLink;
   if (!link || !teamPairing) return;
   const generation = teamLinkGeneration;

@@ -49,7 +49,12 @@ function slice(names) {
 
 // t-921 R3: `teamDialingAllowed` is sliced too, not stubbed — whether the gate is asked again after
 // each await is precisely what the new cases measure, so the real reader has to be the one running.
-const BEAT_SOURCE = slice(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep', 'runPresenceBeat']);
+// t-924 added the one-beat-at-a-time wrapper, so the body of the beat is `runPresenceBeatOnce` and
+// `runPresenceBeat` is the guard that calls it. BOTH are sliced: dropping the wrapper would test a
+// beat the product no longer calls directly, and dropping the body would leave the wrapper calling
+// an undefined function.
+const BEAT_SOURCE = slice(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep',
+  'runPresenceBeatOnce', 'runPresenceBeat']);
 
 const heartbeat = loadTs('src/main/teamlink/heartbeat.ts');
 const scanPlan = loadTs('src/main/teamlink/scanPlan.ts');
