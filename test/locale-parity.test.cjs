@@ -501,7 +501,12 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // `team-sweep` log row — `teams.sweepInterrupted` (a stop cut it short), `sweepSkipped` (the
   // interface cap, the only one that interpolates: {{looked}} of {{total}}) and `sweepPartial` (254
   // addresses per interface is not a whole subnet). One of the three is rendered at most.
-  assert.equal(EN_KEYS.length, 2824, 'the key count is pinned so a silent gain or loss is visible');
+  // 2824 -> 2825 (t-907): `teams.pairAddressMalformed`, the third PARSE refusal for pairing by
+  // address. The two that existed both lied about an unclosed bracket — the host is not empty and
+  // the port is fine — so naming it needed its own sentence rather than a reused one. No
+  // interpolation; it carries a literal `[fe80::1]:53318` example, which t907-address-malformed
+  // guards in all four locales because the example is the actionable half.
+  assert.equal(EN_KEYS.length, 2825, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

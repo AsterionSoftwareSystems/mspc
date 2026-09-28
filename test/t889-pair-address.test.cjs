@@ -122,8 +122,11 @@ test('t-899 A14: empty brackets are a missing host, said so rather than resolved
   assert.deepEqual(parsePairAddress('[]:53318', '', 53318), { ok: false, reason: 'host-empty' });
 });
 
-test('t-899 A15: a stray tail after ] is a typo, not a port', () => {
-  assert.deepEqual(parsePairAddress('[fe80::1]x', '', 53318), { ok: false, reason: 'port-invalid' });
+test('t-899 A15 (reclassified by t-907): a stray tail after ] is a typo, and now SAYS typo', () => {
+  // t-907 changed this reason on purpose. The tail is a shape problem, and "the port has to be a
+  // whole number between 1 and 65535" was a false sentence about it — which is exactly the lie the
+  // `address-malformed` reason was added to stop telling.
+  assert.deepEqual(parsePairAddress('[fe80::1]x', '', 53318), { ok: false, reason: 'address-malformed' });
 });
 
 test('t-899 A16: the bare IPv6 form is still left alone — brackets are optional, not required', () => {
@@ -131,12 +134,14 @@ test('t-899 A16: the bare IPv6 form is still left alone — brackets are optiona
 });
 
 /**
- * DECLARED LIMIT, measured rather than hidden: an UNCLOSED bracket (`[fe80::1`) is passed through
- * as a host and fails at the socket as any typo'd hostname does. Naming it properly would need a
- * new refusal reason and its own sentence in four locales, which is a copy decision rather than a
- * parse one — raised for t-904's sibling instead of smuggled in here. This case exists so the
- * behaviour is a decision on the record and not an accident someone rediscovers.
+ * CLOSED BY t-907, and the note stays because the shape of the decision is the useful part: an
+ * UNCLOSED bracket (`[fe80::1`) used to be passed through as a host and fail at the socket like any
+ * typo'd hostname. Naming it properly needed a new refusal reason and its own sentence in four
+ * locales — a copy decision rather than a parse one, so t-899 declared it and t-907 made it, instead
+ * of smuggling copy into a parser card. The two cases below now pin the fixed behaviour.
  */
-test('t-899 A17: an UNCLOSED bracket is left to fail at the socket — declared, not fixed', () => {
-  assert.deepEqual(parsePairAddress('[fe80::1', '', 53318), { ok: true, host: '[fe80::1', port: 53318 });
+test('t-899 A17 (CLOSED by t-907): an unclosed bracket is named, not sent to the socket', () => {
+  // The declared limit of t-899, now fixed: it used to parse as OK with `[fe80::1` as the host, reach
+  // the resolver, and come back as "that address cannot be reached" with the bracket on screen.
+  assert.deepEqual(parsePairAddress('[fe80::1', '', 53318), { ok: false, reason: 'address-malformed' });
 });

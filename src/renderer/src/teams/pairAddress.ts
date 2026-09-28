@@ -13,9 +13,11 @@
  *    because "it didn't work" is the exact hole this whole card exists to close.
  */
 
+export type PairAddressReason = 'host-empty' | 'port-invalid' | 'address-malformed';
+
 export type PairAddressParse =
   | { ok: true; host: string; port: number }
-  | { ok: false; reason: 'host-empty' | 'port-invalid' };
+  | { ok: false; reason: PairAddressReason };
 
 /** Accepts `192.168.1.42`, `machine.local`, the `host:port` shape people paste out of a terminal,
  *  and the bracketed IPv6 forms `[fe80::1%eth0]` / `[fe80::1]:53318` — the port box stays
@@ -23,6 +25,25 @@ export type PairAddressParse =
 export function parsePairAddress(hostRaw: string, portRaw: string, defaultPort: number): PairAddressParse {
   const typed = hostRaw.trim();
   if (!typed) return { ok: false, reason: 'host-empty' };
+
+  // t-907 (Jim's A17, declared in t-899 and closed here): brackets have to MATCH. An unclosed
+  // `[fe80::1` used to fall through every branch below — it carries two colons, so the host:port
+  // split leaves it alone — and went to the resolver as a host name, surfacing as "that address
+  // cannot be reached" with `[fe80::1:53318` on screen. A typo wearing a network error's clothes,
+  // and the two reasons that existed would both have lied about it: the host is not empty and the
+  // port is fine. A stray `]` with no `[` is the same typo mirrored, and reached the socket the same
+  // way. `[]` is NOT this case — it is a missing host, and it keeps saying so.
+  //
+  // t-907 R1 (Ryan's M1): the first cut compared two BOOLEANS — "starts with [" against "has a ]" —
+  // and that is not the same question as "are the brackets one matching pair". `[[fe80::1]` makes
+  // both true and `fe80::[1` makes both false, so each kept its stray bracket, reached the resolver
+  // as a host name and came back as an unreachable network with the bracket on screen: the exact
+  // defect this reason exists to name, still escaping through the check meant to catch it. So the
+  // question is asked about the SHAPE: if a bracket appears at all, the address must be one outer
+  // pair around a bracket-free host, optionally followed by `:port`.
+  if (/[[\]]/.test(typed) && !/^\[[^[\]]*\]\s*(?::[^[\]]*)?$/.test(typed)) {
+    return { ok: false, reason: 'address-malformed' };
+  }
 
   let host = typed;
   let portText = portRaw.trim();
@@ -40,7 +61,11 @@ export function parsePairAddress(hostRaw: string, portRaw: string, defaultPort: 
     if (!host) return { ok: false, reason: 'host-empty' };
     // Anything after `]` must be `:port` and nothing else; a stray tail is a typo, not a port.
     if (rest !== '') {
-      if (!rest.startsWith(':')) return { ok: false, reason: 'port-invalid' };
+      // A tail that is not `:port` never reaches here any more: the shape guard above already refused
+      // it as malformed, which is the honest reason for it (t-899 called it `port-invalid`, and "the
+      // port has to be a whole number between 1 and 65535" is a false sentence about `[fe80::1]x`).
+      // The branch that used to say so is GONE rather than left unreachable — a dead guard reads like
+      // a live one to the next person.
       portText = rest.slice(1).trim();
     }
     const bracketPort = portText === '' ? defaultPort : Number(portText);
@@ -63,6 +88,22 @@ export function parsePairAddress(hostRaw: string, portRaw: string, defaultPort: 
   const port = portText === '' ? defaultPort : Number(portText);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, reason: 'port-invalid' };
   return { ok: true, host, port };
+}
+
+/**
+ * t-907 — which sentence a REFUSED PARSE gets, as a tested mapping.
+ *
+ * Kelly's R3 on t-899: this choice lived as a ternary in the click handler, so swapping
+ * `host-empty` and `port-invalid` reddened nothing — an empty host could have shown "the port has to
+ * be a whole number" and no case would have noticed. It is the same reason `pairAddressErrorKey`
+ * exists one function below: a mapping nobody can reach is a mapping nobody has measured.
+ */
+export function pairAddressParseErrorKey(reason: PairAddressReason): string {
+  switch (reason) {
+    case 'host-empty': return 'teams.pairAddressHostRequired';
+    case 'port-invalid': return 'teams.pairAddressPortInvalid';
+    case 'address-malformed': return 'teams.pairAddressMalformed';
+  }
 }
 
 export type PairFailureKind = 'refused' | 'timeout' | 'unreachable' | 'other';
