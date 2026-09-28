@@ -24,13 +24,22 @@ export interface ModelPrice {
 
 // Anthropic list prices, USD per million tokens. Approximate, fallback-only —
 // the live path uses Claude's own per-model cost, so drift here is harmless.
-const OPUS: ModelPrice = { inputPerM: 15, outputPerM: 75, cacheReadPerM: 1.5, cacheWritePerM: 18.75 };
-// t-794: Opus 5.5 (2026-09-22) broke the "every opus is $15/$75" assumption above — it lists at
-// $4/$20. Cache read/write are ESTIMATED at Anthropic's usual 10%/125% of input (unconfirmed list
-// price for this family; correct if published figures differ), same ratio OPUS/SONNET/HAIKU use.
-const OPUS_5_5: ModelPrice = { inputPerM: 4, outputPerM: 20, cacheReadPerM: 0.4, cacheWritePerM: 5 };
+// t-937 (platform.claude.com pricing, read 2026-09-28): OPUS was Opus 4.1's $15/$75 (retired
+// 2026-08-05) — every current Opus (4.5..5) lists $5/$25; HAIKU was Haiku 3.5's $0.8/$4 (retired)
+// — Haiku 4.5 lists $1/$5. Cache write stays 125% of input.
+const OPUS: ModelPrice = { inputPerM: 5, outputPerM: 25, cacheReadPerM: 0.5, cacheWritePerM: 6.25 };
+// t-794: Opus 5.5 (2026-09-22) lists at $4/$20. t-937: its cache read is 5% of input ($0.20), not
+// the 10% t-794 estimated — the published figure replaced the estimate.
+const OPUS_5_5: ModelPrice = { inputPerM: 4, outputPerM: 20, cacheReadPerM: 0.2, cacheWritePerM: 5 };
+// Sonnet 4.x ($3/$15). Sonnet 5 and 5.5 are their own row below.
 const SONNET: ModelPrice = { inputPerM: 3, outputPerM: 15, cacheReadPerM: 0.3, cacheWritePerM: 3.75 };
-const HAIKU: ModelPrice = { inputPerM: 0.8, outputPerM: 4, cacheReadPerM: 0.08, cacheWritePerM: 1.0 };
+// t-937: Sonnet 5 ($2/$10 is its standard price since 2026-09-01) and Sonnet 5.5 (2026-09-28).
+const SONNET_5: ModelPrice = { inputPerM: 2, outputPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 };
+const HAIKU: ModelPrice = { inputPerM: 1, outputPerM: 5, cacheReadPerM: 0.1, cacheWritePerM: 1.25 };
+// t-937: Fable had no row and fell through to Sonnet — while Fable 5.1 is the app's own default.
+// Both list $10/$50; the cache read differs (5.1: $0.25, 5: $1).
+const FABLE_5_1: ModelPrice = { inputPerM: 10, outputPerM: 50, cacheReadPerM: 0.25, cacheWritePerM: 12.5 };
+const FABLE_5: ModelPrice = { inputPerM: 10, outputPerM: 50, cacheReadPerM: 1, cacheWritePerM: 12.5 };
 
 /** When the model id is unknown, assume Sonnet (the historical default). */
 const DEFAULT_PRICE: ModelPrice = SONNET;
@@ -52,7 +61,11 @@ export function priceFor(model: string | undefined | null): ModelPrice {
   // family-specific price must win or every Opus 5.5 call would be costed at Opus's $15/$75.
   if (m.includes('opus-5-5') || m.includes('opus-5.5')) return OPUS_5_5;
   if (m.includes('opus')) return OPUS;
+  // t-937: the same rule for the families below — the specific id before the generic word.
+  if (m.includes('fable-5-1') || m.includes('fable-5.1')) return FABLE_5_1;
+  if (m.includes('fable')) return FABLE_5;
   if (m.includes('haiku')) return HAIKU;
+  if (m.includes('sonnet-5')) return SONNET_5;   // sonnet-5, sonnet-5-5, sonnet-5.5
   if (m.includes('sonnet')) return SONNET;
   return DEFAULT_PRICE;
 }

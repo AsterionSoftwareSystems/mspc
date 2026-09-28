@@ -219,6 +219,8 @@ export interface ModelOption {
   /** undefined = use the CLI default (no --model flag) */
   id?: string;
   label: string;
+  /** t-937: an older model, folded under "Show older" in the pickers. Still offered. */
+  legacy?: boolean;
 }
 
 /** One row of the model catalog. `minAppVersion` / `maxAppVersion` are INCLUSIVE
@@ -238,6 +240,9 @@ interface CatalogModel {
   label: string;
   minAppVersion?: string | null;
   maxAppVersion?: string | null;
+  /** t-937: superseded or retired by its vendor. NEVER a removal (the human's rule: "put the old
+   *  ones under a see-older button") — the picker folds it, and anyone already on it keeps it. */
+  legacy?: boolean;
 }
 
 interface ModelCatalog {
@@ -361,7 +366,27 @@ export function modelsForProviderAtVersion(
   const entries = providers[provider] ?? providers.claude ?? [];
   return entries
     .filter((model) => offeredAtVersion(model, appVersion))
-    .map((model) => (model.id === undefined ? { label: model.label } : { id: model.id, label: model.label }));
+    .map((model) => {
+      const option: ModelOption = model.id === undefined ? { label: model.label } : { id: model.id, label: model.label };
+      if (model.legacy === true) option.legacy = true;
+      return option;
+    });
+}
+
+/**
+ * t-937: what a model picker shows. Current models always; older (legacy) ones only when the
+ * operator asked to see them — EXCEPT the one already selected, which is shown even while folded,
+ * so an agent on an older model never reads as having no model. `hidden` is how many the fold keeps
+ * back, so the toggle can say so. Label LOOKUPS must not go through this: they search the full list.
+ */
+export function visibleModels<T extends { id?: string; legacy?: boolean }>(
+  all: readonly T[],
+  selected: string | undefined,
+  showOlder: boolean
+): { shown: T[]; hidden: number } {
+  if (showOlder) return { shown: [...all], hidden: 0 };
+  const shown = all.filter((m) => m.legacy !== true || (selected !== undefined && m.id === selected));
+  return { shown, hidden: all.length - shown.length };
 }
 
 // tokenizeCommand moved to src/shared/commandLine.ts so main's spawn-request

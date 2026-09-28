@@ -50,6 +50,7 @@ const STUBS = {
   './PixelButton': { PixelButton: (p) => React.createElement('button', { onClick: p.onClick, 'data-variant': p.variant }, p.children) },
   './SpritePortrait': { SpritePortrait: () => null },
   './ProviderLogo': { ProviderLogo: () => null },
+  './OlderModelsToggle': { OlderModelsToggle: () => null }, // t-937
   '@/store/store': { useStore },
   '@/scene/office/pickableCast': { pickableCast: () => [{ name: 'jim', displayName: 'Jim', blurbKey: 'b' }, { name: 'pam', displayName: 'Pam', blurbKey: 'b' }] },
   '@/scene/office/characterNames': {},
@@ -58,6 +59,8 @@ const STUBS = {
     AGENT_PROVIDER_PRESETS: [{ id: 'claude', label: 'Claude Code' }, { id: 'codex', label: 'Codex · GPT' }],
     buildSpawnCommand: (_c, model, provider) => `${provider} --model ${model}`,
     modelsForProvider: (p) => (p === 'claude' ? [{ id: 'fable', label: 'Fable 5.1' }, { id: 'opus', label: 'Opus 5' }] : []),
+    // t-937: the real fold; this stub's models carry no `legacy`, so it shows them all, as before.
+    visibleModels: (all) => ({ shown: [...all], hidden: 0 }),
     inferAgentProvider: () => 'claude',
     providerPreset: () => ({ supportsModel: true }),
     isClaudeProvider: (p) => p === 'claude'

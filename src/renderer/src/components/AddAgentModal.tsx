@@ -28,12 +28,14 @@ import {
   buildSpawnCommand,
   tokenizeCommand,
   modelsForProvider,
+  visibleModels,
   inferAgentProvider,
   providerPreset,
   isClaudeProvider,
   providerCanResume
 } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
+import { OlderModelsToggle } from './OlderModelsToggle';
 import { useAppSkin } from '@/design/skin';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
@@ -230,6 +232,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const initialModel = isClaudeProvider(initialProvider) ? config.defaultModel : undefined;
 
   const [name, setName] = useState(pendingHire?.name ?? 'Jim');
+  const [showOlderModels, setShowOlderModels] = useState(false); // t-937: older models folded by default
   const [character, setCharacter] = useState<AgentCharacterName>(knownCharacter(pendingHire?.character));
   const [accent, setAccent] = useState<AccentColorName>(knownAccent(pendingHire?.accent));
   const [cwd, setCwd] = useState<string>(config.registeredRepos[0] ?? '');
@@ -1042,9 +1045,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                           // selected card instead of leaving the picker looking unset —
                           // the command field already carries it either way.
                           const known = modelsForProvider(provider);
-                          return model && !known.some((m) => m.id === model)
+                          const listed = model && !known.some((m) => m.id === model)
                             ? [...known, { id: model, label: tr('addAgent.fromHire', { model }) }]
                             : known;
+                          return visibleModels(listed, model, showOlderModels).shown;
                         })().map((m) => {
                           const active = (model ?? '') === (m.id ?? '');
                           return (
@@ -1067,6 +1071,12 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                             </button>
                           );
                         })}
+                        <OlderModelsToggle
+                          open={showOlderModels}
+                          hidden={visibleModels(modelsForProvider(provider), model, showOlderModels).hidden}
+                          hasOlder={modelsForProvider(provider).some((m) => m.legacy === true)}
+                          onToggle={() => setShowOlderModels((v) => !v)}
+                        />
                       </div>
                     </Row>}
 
@@ -1139,7 +1149,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                           <div>
                             <div style={ossGroupHead}>{tr('addAgent.ossByok')}</div>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              {OSS_PROVIDER_PICKS.map((p) => {
+                              {/* t-937: same fold as the model chips; `id` = slug so a selected older pick stays visible */}
+                              {visibleModels(OSS_PROVIDER_PICKS.map((p) => ({ ...p, id: p.slug })), model, showOlderModels).shown.map((p) => {
                                 const active = (model ?? '') === p.slug;
                                 return (
                                   <button
