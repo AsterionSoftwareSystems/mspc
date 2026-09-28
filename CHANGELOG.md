@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.664] — 2026-09-28
+
+**Español.** Todo lo que llegó desde la 0.4.663 (`a96cab69`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **El catálogo de modelos está al día al 28-09-2026.** Llegan Claude Sonnet 5.5 (salió hoy), Grok
+  4.7, Kimi K3 y K2.8 Preview, Gemini 3.8, 3.7 y 3.6 Flash en Antigravity, los Qwen 3.x más nuevos,
+  DeepSeek Flash y Opus 5.5 en Copilot. **Para usar Sonnet 5.5 con Claude Code hace falta la versión
+  2.1.284 o más nueva** de Claude Code (ver [`docs/UPDATING.md`](docs/UPDATING.md)).
+- **Ningún modelo se quitó: los viejos quedan bajo «Ver más viejos».** El selector de modelos muestra
+  primero los actuales; «Ver más viejos» despliega el resto y «Ver menos» los vuelve a plegar. Un
+  agente que ya usa un modelo viejo sigue funcionando igual, y el selector lo sigue mostrando.
+- **El contador de costos usa los precios correctos.** Se corrigieron los precios de Opus, Haiku,
+  Sonnet 5 y Fable, que daban un gasto estimado distinto del real.
+- **Mejoras internas.** El revisor de tildes en castellano ahora corre dentro de las pruebas del
+  proyecto, comparando cada texto contra una base: una tilde que se pierde pone las pruebas en rojo.
+
+**English.** Everything since 0.4.663 (`a96cab69`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **The model catalog is up to date as of 2026-09-28.** New: Claude Sonnet 5.5 (released today), Grok
+  4.7, Kimi K3 and K2.8 Preview, Gemini 3.8, 3.7 and 3.6 Flash on Antigravity, the newest Qwen 3.x,
+  DeepSeek Flash, and Opus 5.5 on Copilot. **Using Sonnet 5.5 with Claude Code needs Claude Code
+  2.1.284 or newer** (see [`docs/UPDATING.md`](docs/UPDATING.md)).
+- **No model was removed: the older ones sit under "Show older".** The model picker shows the current
+  ones first; "Show older" unfolds the rest and "Show fewer" folds them again. An agent already using
+  an older model keeps working as before, and the picker still shows it.
+- **The cost counter uses the right prices.** The prices of Opus, Haiku, Sonnet 5 and Fable were
+  corrected; they gave an estimated spend different from the real one.
+- **Internal improvements.** The Spanish accent checker now runs inside the project's tests,
+  comparing each text against a baseline: a lost accent turns the tests red.
+
 ## [0.4.663] — 2026-09-28
 
 **Español.** Todo lo que llegó desde la 0.4.662 (`9678df9d`). Cómo actualizar otra instalación:
