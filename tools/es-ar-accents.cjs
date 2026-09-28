@@ -50,19 +50,36 @@ function flatten(value, prefix = '', out = {}) {
   return out;
 }
 
-const strings = flatten(JSON.parse(fs.readFileSync(FILE, 'utf8')));
-const hits = [];
-for (const [key, text] of Object.entries(strings)) {
-  const words = [...new Set([...stripPlaceholders(text).matchAll(WORD)].map((m) => m[1].toLowerCase()))];
-  if (words.length) hits.push({ key, words, text });
+/** Return the candidate list for one parsed locale tree. No output and no pass/fail policy here. */
+function findCandidates(locale) {
+  const strings = flatten(locale);
+  const hits = [];
+  for (const [key, text] of Object.entries(strings)) {
+    const words = [...new Set([...stripPlaceholders(text).matchAll(WORD)].map((m) => m[1].toLowerCase()))];
+    if (words.length) hits.push({ key, words, text });
+  }
+  return { strings, hits };
 }
 
-if (process.argv.includes('--keys')) {
-  for (const h of hits) console.log(h.key);
-} else {
-  const accented = Object.values(strings).filter((s) => /[áéíóúñü¿¡]/.test(s)).length;
-  console.log(`es-AR strings: ${Object.keys(strings).length} (${accented} already carry an accent)`);
-  console.log(`candidates with an unambiguous missing accent: ${hits.length}`);
-  console.log('READ EACH ONE. A hit is a candidate, not a defect — see the two false-positive classes above.\n');
-  for (const h of hits) console.log(`${h.key}\n    words: ${h.words.join(', ')}\n    "${h.text}"`);
+/** Read one locale file and expose its candidates to callers such as the locale gate. */
+function candidatesForFile(file = FILE) {
+  return findCandidates(JSON.parse(fs.readFileSync(file, 'utf8')));
 }
+
+function printCli({ strings, hits }, keysOnly) {
+  if (keysOnly) {
+    for (const h of hits) console.log(h.key);
+  } else {
+    const accented = Object.values(strings).filter((s) => /[áéíóúñü¿¡]/.test(s)).length;
+    console.log(`es-AR strings: ${Object.keys(strings).length} (${accented} already carry an accent)`);
+    console.log(`candidates with an unambiguous missing accent: ${hits.length}`);
+    console.log('READ EACH ONE. A hit is a candidate, not a defect — see the two false-positive classes above.\n');
+    for (const h of hits) console.log(`${h.key}\n    words: ${h.words.join(', ')}\n    "${h.text}"`);
+  }
+}
+
+if (require.main === module) {
+  printCli(candidatesForFile(), process.argv.includes('--keys'));
+}
+
+module.exports = { candidatesForFile, findCandidates };
