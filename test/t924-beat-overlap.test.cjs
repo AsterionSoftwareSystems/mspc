@@ -267,22 +267,63 @@ test('t924 (W7) a beat that THROWS still releases the flag', async () => {
   assert.equal(h.flag(), null);
 });
 
-test('t924 (W8) the teardown clears the flag (wiring pin, read from the source)', () => {
+/**
+ * Does `stopTeamLink` actually ASSIGN null to this handle? Asked of the AST, not of the text.
+ *
+ * Kelly's advisory on t-924, and she is right: the first version of W8 matched
+ * `/teamBeatRunning\s*=\s*null/` against the function's SOURCE, and a regex cannot tell code from a
+ * comment — so commenting the line out left the case green. That is the same class I closed twice in
+ * the same week (t-922's hand-rolled scanner, t-926's guard that saw only direct comparisons), and it
+ * got into my own harness: pinning code by TEXT measures the presence of characters, not of
+ * behaviour. Comments are not in the AST, so this cannot be fooled the same way.
+ */
+function assignsNullInTeardown(name) {
+  const sf = ts.createSourceFile('index.ts', SOURCE, ts.ScriptTarget.Latest, true);
+  let fn = null;
+  const findFn = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === 'stopTeamLink') fn = node;
+    ts.forEachChild(node, findFn);
+  };
+  ts.forEachChild(sf, findFn);
+  assert.ok(fn, 'stopTeamLink must still be a top-level function');
+  let found = false;
+  const visit = (node) => {
+    if (ts.isBinaryExpression(node)
+      && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && ts.isIdentifier(node.left) && node.left.text === name
+      && node.right.kind === ts.SyntaxKind.NullKeyword) found = true;
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(fn, visit);
+  return found;
+}
+
+test('t924 (W8) the teardown clears the flag (wiring pin, read from the AST)', () => {
   // A source-level pin, and labelled as one: `stopTeamLink` detaches a dozen handles and mounting it
   // here would measure the mount. What matters is that the reset is IN the teardown, next to the
   // other per-layer beat state, so a future handle added to that block keeps this company.
-  const sf = ts.createSourceFile('index.ts', SOURCE, ts.ScriptTarget.Latest, true);
-  let body = null;
+  assert.equal(assignsNullInTeardown('teamBeatRunning'), true,
+    'the teardown has to drop the beat flag with the rest');
+  assert.equal(assignsNullInTeardown('teamLastSweepMs'), true,
+    'and it still drops the sweep clock it sits beside');
+});
+
+test('t924 (W8b) ...and the pin cannot be satisfied by a COMMENT', () => {
+  // The executable witness for Kelly's finding, so a green W8 means the assignment is there rather
+  // than that the check cannot tell the difference. Same discipline as t-922's and t-926's guards:
+  // a detector without a negative control is a detector nobody has measured.
+  const commented = 'function stopTeamLink() { /* teamBeatRunning = null; */ }';
+  const sf = ts.createSourceFile('x.ts', commented, ts.ScriptTarget.Latest, true);
+  let found = false;
   const visit = (node) => {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === 'stopTeamLink') body = node.getText(sf);
+    if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left) && node.left.text === 'teamBeatRunning') found = true;
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(sf, visit);
-  assert.ok(body, 'stopTeamLink must still be a top-level function');
-  assert.match(body, /teamBeatRunning\s*=\s*null/, 'the teardown has to drop the beat flag with the rest');
-  assert.match(body, /teamLastSweepMs\s*=\s*null/, 'and it still drops the sweep clock it sits beside');
+  assert.equal(found, false, 'a commented-out assignment is not an assignment');
+  assert.match(commented, /teamBeatRunning\s*=\s*null/,
+    'while the REGEX the first version used matches it happily — which is why this changed');
 });
-
 test('t924 (W6b) THE ORDERED CONTROL (Ryan): success folded first, late failure second', async () => {
   // W6 proved there is only one probe; it did not STAGE the ordering that makes a second probe
   // harmful, so it could not tell "one probe" apart from "two probes that happened to agree". Ryan is
