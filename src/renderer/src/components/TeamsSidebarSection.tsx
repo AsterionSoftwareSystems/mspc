@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { firewallNotice } from '../teams/firewallNotice';
+import { sweepNotice } from '../teams/sweepNotice';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
@@ -119,6 +120,9 @@ export function TeamsSidebarSection() {
   const showPairByAddress = candidates.length === 0;
   // t-915: the Windows firewall rule, measured by main on every Teams start.
   const firewall = firewallNotice(snapshot.firewall);
+  // t-923: how far the last /24 sweep actually reached. `null` on an older main, on a layer that
+  // has not swept yet, and on a sweep with nothing to confess — the line is not a status field.
+  const sweep = sweepNotice(snapshot.sweep);
 
   const pair = (team_id: string, fingerprint: string) => runPairAction({ team_id, fingerprint },
     window.cth.teamsPair, setPairingBusy, setPairingError,
@@ -573,6 +577,15 @@ export function TeamsSidebarSection() {
                   })}
               </div>
             </div>
+          )}
+          {/* t-923: the reach of the TCP sweep, next to the list it limits. One line, and only when
+              there is a limit: the sweep is what finds the peers multicast never delivers, so a
+              person reading this list is entitled to know it looked at 254 addresses on the
+              interfaces it chose and not at "the network". It is NOT inside the no-candidates block
+              on purpose — finding one machine and missing the second one is the exact shape of the
+              incident t-921 was opened for, and that case has a non-empty list. */}
+          {sweep && (
+            <div style={hint} data-teams-sweep-reach="">{t(sweep.key, sweep.vars)}</div>
           )}
           {/* t-889 (A2): the way in that does not depend on the network passing multicast. Rendered
               with the discovery block because this is where a person looks when nobody appeared —
