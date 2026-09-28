@@ -42,6 +42,7 @@ import {
   type TeamsConfig
 } from './config';
 import { TeamLink, loadOrCreateTeamKey, signCanonical } from './teamlink/teamlink';
+import { shouldLogAnnounce, TEAM_ANNOUNCE_LOG_POLICY, type LoggedAnnounce } from './teamlink/announceLog';
 import { Discovery, DEFAULT_PORT as TEAM_DEFAULT_PORT, listLanInterfaces as listTeamLanInterfaces,
   type Announce as TeamAnnounce } from './teamlink/discovery';
 import { checkFirewall as checkTeamFirewall, repairFirewall as repairTeamFirewall, ruleProgramFor as teamFirewallProgram,
@@ -5107,6 +5108,14 @@ let teamDiscovery: Discovery | null = null;
  * back to the persisted value and shows the peer offline until its next announce, at most one beat.
  */
 let teamPeerSeen = new Map<string, number>();
+
+/**
+ * t-898: what we last WROTE about each peer's announce, and when we last SAW one. Two clocks on
+ * purpose (see announceLog.ts): the written one rate-limits rows, the seen one decides whether a
+ * peer was actually gone. Named `team*` so t-778's derived seeding covers it in the harnesses that
+ * slice this file. Cleared with the layer, because a restart genuinely has nothing to suppress.
+ */
+let teamAnnounceLog = new Map<string, LoggedAnnounce>();
 let teamPairingServer: { close(): void } | null = null;
 let teamStatus: TeamStatusStore | null = null;
 let teamDelivery: TeamDeliveryStore | null = null;
@@ -5260,6 +5269,7 @@ function stopTeamLink(): TeardownOutcome {
   // which are already null by the time any of them runs.
   const abort = teamLinkAbort; teamLinkAbort = null;
   teamPeerSeen = new Map();   // t-916: liveness is per-layer; a restart re-learns it in one beat
+  teamAnnounceLog = new Map();   // t-898: a restart has nothing to suppress
   const discovery = teamDiscovery; teamDiscovery = null;
   const pairingServer = teamPairingServer; teamPairingServer = null;
   const delivery = teamDelivery; teamDelivery = null;
@@ -5781,7 +5791,32 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           teamPeerSeen?.set(a.team_id, Date.now());
           if (link.markPeerAddress(a.team_id, { host: addr, port: a.port })) broadcastTeamsChanged();
         }
-        hive.appendLog({ kind: 'team-candidate', team_id: a.team_id, codename: a.codename, addr });
+        // t-898: `team-candidate` was 47.8% of log.jsonl — one row per peer every 30s forever, and
+        // measured, 36,223 of those gaps were a healthy unchanged beat. Now a row is written when
+        // the announce is NEWS (first sight, a return after OFFLINE_AFTER_MS, a changed identity or
+        // address) plus one summary row per peer per hour so "I saw them at 14:35" stays derivable
+        // to the hour. Audited before changing it: nothing in src/ or the hive tooling READS these
+        // rows, and the UI's liveness comes from the in-memory snapshot's `last_seen`, never here.
+        // `team-identity-conflict` and `team-spoof-refused` are separate paths and stay unchanged —
+        // a refused announce is news every time.
+        const identity = { team_id: a.team_id, fingerprint: a.fingerprint, addr };
+        // `?.` on both accesses: t-778's derivation seeds module handles to null in the harnesses
+        // that slice this file, and t-916's own wiring harness does not know this handle exists.
+        // Measured on the MERGED tree — t-898 green alone, t-916 green alone, null.get together.
+        // A new module handle must never be able to redden someone else's suite.
+        const previous = teamAnnounceLog?.get(a.team_id);
+        const now = Date.now();
+        const decision = shouldLogAnnounce(identity, previous, now, TEAM_ANNOUNCE_LOG_POLICY);
+        if (decision.log) {
+          hive.appendLog({ kind: 'team-candidate', team_id: a.team_id, codename: a.codename, addr,
+            reason: decision.reason, heartbeats: previous ? previous.heartbeats : 0,
+            lastSeen: previous ? previous.seenAt : now });
+        }
+        // `seenAt` advances on EVERY accepted announce; `writtenAt` only when we wrote. Conflating
+        // them made an uninterrupted peer read as "returned" every 90s.
+        teamAnnounceLog?.set(a.team_id, { ...identity, seenAt: now,
+          writtenAt: decision.log ? now : (previous ? previous.writtenAt : now),
+          heartbeats: decision.log ? 0 : (previous ? previous.heartbeats + 1 : 1) });
         broadcastTeamsChanged();
       },
       onSpoofWarning: (a: TeamAnnounce, addr: string, knownFingerprint: string) => {

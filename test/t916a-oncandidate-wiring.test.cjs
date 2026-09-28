@@ -69,6 +69,12 @@ function handler({ peers = { [PEER]: peerRecord() }, now = 1_700_000_000_000, ad
     teamPeerSeen: seen,
     layerIsCurrent: () => true,
     pinnedIdentityConflict: () => null,
+    // t-898 (merged): onCandidate now also decides whether the announce is worth a LOG row, and
+    // that calls imports. Per indexTeamModuleVars.cjs, imports are the harness's job — a derived
+    // null seed cannot stand in for a function the slice invokes.
+    shouldLogAnnounce: require('./load-ts.cjs')('src/main/teamlink/announceLog.ts').shouldLogAnnounce,
+    TEAM_ANNOUNCE_LOG_POLICY: require('./load-ts.cjs')('src/main/teamlink/announceLog.ts').TEAM_ANNOUNCE_LOG_POLICY,
+    teamAnnounceLog: new Map(),
     broadcastTeamsChanged: () => {},
     hive: { appendLog: (row) => logged.push(row) },
     pairing: { onAnnounce: (a, addr) => announced.push({ team_id: a.team_id, addr }) },
