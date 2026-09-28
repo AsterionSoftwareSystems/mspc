@@ -223,7 +223,7 @@ export interface HarnessConfig {
    *  are those that can receive inbox (claude/codex/antigravity/qwen). */
   godProvider?: AgentProvider;
   /** The model GOD runs on. Unset falls back to the provider preset's
-   *  `recommendedOrchestratorModel`, then MODEL_GOD. Default 'claude-opus-5' (t-454). */
+   *  `recommendedOrchestratorModel`, then MODEL_GOD. Default 'claude-opus-5-5' (t-454, t-938). */
   godModel?: string;
   /** Per-server consent state for the default MCP bundle, keyed by catalog id.
    *  Seeded from MCP_CATALOG (safe-readonly ON, write/secret OFF); the user flips
@@ -543,11 +543,12 @@ const DEFAULTS: HarnessConfig = {
   orchestratorMaySpawn: false,
   defaultCommand: 'claude',
   godProvider: 'claude',
-  godModel: 'claude-opus-5',
+  godModel: 'claude-opus-5-5',
   // Global default model for every agent that hasn't picked one explicitly — wins
   // over the role-based tiers (modelForRole) in the spawn handler, so all agents
-  // (incl. god) default to Fable 5. A per-agent model choice still overrides it.
-  defaultModel: 'claude-fable-5',
+  // (incl. god) default to Opus 5.5 (t-938, the human's call; Fable 5 / 5.1 stay offered). A
+  // per-agent model choice still overrides it.
+  defaultModel: 'claude-opus-5-5',
   // Seeded from the MCP catalog so the consent defaults never drift from it
   // (safe-readonly ON, write/secret OFF).
   mcpDefaults: defaultMcpDefaults(),
@@ -1005,7 +1006,7 @@ export function resetConfig(): HarnessConfig {
 
 /** Model ids by tier (Lane A #6.4). Kept in sync with AGENT_MODELS in
  *  src/renderer/src/store/config.ts. */
-const MODEL_GOD = 'claude-opus-5';                    // orchestration — highest capability (t-454)
+const MODEL_GOD = 'claude-opus-5-5';                  // orchestration — highest capability (t-454, t-938)
 const MODEL_WORKER = 'claude-sonnet-4-6';             // general execution
 const MODEL_HELPER = 'claude-haiku-4-5-20251001';     // narrow, cheap helpers
 

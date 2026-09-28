@@ -448,7 +448,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                         A <strong>CLI agent</strong> is an AI coding assistant that runs on your
                         computer — popular ones are Claude Code (Anthropic), Codex (OpenAI) and
                         Antigravity (Google Gemini). <strong>Your clone</strong> is the always-on
-                        one that runs your whole office. We recommend Claude Code on Opus 5 (1M).
+                        one that runs your whole office. We recommend Claude Code on Opus 5.5 (1M).
                         You can add or switch the others later.
                       </Trans>
                     ) : (
@@ -458,7 +458,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                         INSTALLED are already on this machine; INSTALLS ON FIRST RUN means the app
                         sets it up when Michael first starts.
                         <strong> Your clone</strong> (Michael) is the engine that orchestrates the whole
-                        hive. Recommended: Claude Code · Opus 5 · 1M. Other providers can be wired
+                        hive. Recommended: Claude Code · Opus 5.5 · 1M. Other providers can be wired
                         per agent later.
                       </Trans>
                     )}

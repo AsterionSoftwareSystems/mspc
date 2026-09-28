@@ -272,10 +272,10 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     canReceiveInbox: true,
     // --status statusLine → exact tokens AND real window size
     reportsContext: 'status',
-    // t-454 (Nicolás): Opus 5, the flagship, 1M context (the catalog's 'Opus 5 · 1M') —
-    // matches the "give Michael a bigger model" advisory and the Recommended tag on the
-    // orchestrator picker.
-    recommendedOrchestratorModel: 'claude-opus-5',
+    // t-454 (Nicolás): the flagship Opus, 1M context — matches the "give Michael a bigger model"
+    // advisory and the Recommended tag on the orchestrator picker. t-938: Opus 5 went legacy in
+    // t-937, so this follows the new default to Opus 5.5 (the catalog's 'Opus 5.5 · 1M').
+    recommendedOrchestratorModel: 'claude-opus-5-5',
     resumeFlag: '--resume',
     // Official Claude Code install (npm global). Used by the missing-CLI auto-install.
     installCommand: 'npm install -g @anthropic-ai/claude-code',
@@ -681,7 +681,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // cleanly (the proxy serves one wire-shape; an anthropic/* default would route to
     // the wrong upstream — Dwight verify-crush MF1). Advisory/editable; non-OpenAI-wire
     // Crush-via-proxy is on-device live-verify. // exact long-context id humanQA
-    recommendedOrchestratorModel: 'openai/gpt-4o',
+    recommendedOrchestratorModel: 'anthropic/claude-opus-5-5', // t-938: gpt-4o went legacy in t-937
     // god-eligible via the proxy bridge (terminal inbox delivery on synthesized idle).
     // Live runtime (proxy parse of Crush traffic + synthesized Stop) is UNVERIFIED
     // pending keys; the renderer idle nudge is the guaranteed drain fallback.

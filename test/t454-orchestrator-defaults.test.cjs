@@ -15,13 +15,15 @@ const { providerPreset } = loadTs('src/shared/agentProvider.ts');
 const CATALOG = JSON.parse(read('src/shared/modelCatalog.json'));
 const catalogIds = JSON.stringify(CATALOG);
 
-test('Claude: a new orchestrator is recommended Opus 5, an id the model picker offers', () => {
+// t-938 (the human: 'por defecto que sea opus 5.5'): Opus 5 went legacy in t-937, so the Claude
+// orchestrator default moved to Opus 5.5. The pins below follow it; the rest of t-454 is unchanged.
+test('Claude: a new orchestrator is recommended Opus 5.5, an id the model picker offers', () => {
   const rec = providerPreset('claude').recommendedOrchestratorModel;
-  assert.equal(rec, 'claude-opus-5');
+  assert.equal(rec, 'claude-opus-5-5');
   assert.ok(catalogIds.includes(`"id": "${rec}"`) || catalogIds.includes(`"id":"${rec}"`), 'the recommendation is in the catalog');
   const cfg = read('src/main/config.ts');
-  assert.match(cfg, /^ {2}godModel: 'claude-opus-5',$/m, 'a new config (DEFAULTS) starts the god on Opus 5');
-  assert.match(cfg, /^const MODEL_GOD = 'claude-opus-5';/m, 'the last-resort god model is Opus 5 too');
+  assert.match(cfg, /^ {2}godModel: 'claude-opus-5-5',$/m, 'a new config (DEFAULTS) starts the god on Opus 5.5');
+  assert.match(cfg, /^const MODEL_GOD = 'claude-opus-5-5';/m, 'the last-resort god model is Opus 5.5 too');
   assert.doesNotMatch(cfg, /claude-opus-4-8/, 'no Opus 4.8 default left in config.ts');
 });
 
@@ -39,11 +41,12 @@ test('defaults only: a stored godModel still wins, and stored configs are merged
   assert.match(cfg, /\{ \.\.\.DEFAULTS, \.\.\.parsed \}/, 'a stored config (its own godModel included) overrides the defaults');
 });
 
-test('the onboarding copy names Opus 5 in every locale, and nowhere Opus 4.8', () => {
+// t-938: the recommendation the copy names followed the default to Opus 5.5.
+test('the onboarding copy names Opus 5.5 in every locale, and nowhere Opus 4.8', () => {
   for (const c of ['en', 'es-AR', 'ar', 'zh-CN']) {
     const o = JSON.parse(read(`src/renderer/src/i18n/locales/${c}.json`)).onboarding.orchestrator;
     for (const k of ['cliAgentPlain', 'cliAgent']) {
-      assert.ok(o[k].includes('Opus 5'), `${c} onboarding.orchestrator.${k} names Opus 5`);
+      assert.ok(o[k].includes('Opus 5.5'), `${c} onboarding.orchestrator.${k} names Opus 5.5`);
       assert.ok(!o[k].includes('Opus 4.8'), `${c} onboarding.orchestrator.${k} still names Opus 4.8`);
     }
   }
