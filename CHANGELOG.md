@@ -6,6 +6,55 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.662] — 2026-09-28
+
+**Español.** Todo lo que llegó desde la 0.4.661 (`cf89de8c`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **La tarjeta de Equipos dice qué tanto miró el recorrido de la red.** Si el último escaneo se cortó
+  antes de terminar, si miró solo algunas de tus interfaces de red, o si cubrió 254 direcciones por
+  interfaz (que puede ser menos que toda tu subred), lo dice y avisa que una máquina **puede faltar** en
+  la lista: nunca afirma que no hay nadie. Y el registro ya no anota un escaneo como completo si la
+  parada llegó en medio.
+- **«Comunicación entre equipos» apagada es apagada en todos lados.** Si el permiso faltaba o estaba
+  mal escrito en la configuración, el envío lo tomaba como apagado pero el saludo y el recorrido de la
+  red seguían: la pantalla decía apagado mientras la máquina seguía llamando. Ahora los dos caminos
+  leen el permiso igual.
+- **Un solo saludo de presencia a la vez.** Si un recorrido de la red tardaba más de los 15 segundos
+  entre saludos, el siguiente se le superponía y podía marcar como caída a una máquina que sí había
+  contestado. Ahora ese saludo se saltea, y queda anotado en el registro.
+- **Las reglas que agrega el orquestador al protocolo del hive sobreviven a cada actualización.** Antes,
+  cada arranque de una versión nueva reescribía `PROTOCOL.md` y borraba esas reglas; ahora vienen
+  incluidas, y citan partes estables de las herramientas en lugar de números de línea.
+- **Los binarios de cada release se publican con un script propio.** `tools/publish-build.sh` los deja
+  en la carpeta de builds del hive con su sha256 verificado dos veces, sin pisar lo que ya había, con
+  una vuelta atrás probada y el mismo resultado en cualquier idioma del sistema.
+- **Interno: el repositorio pesa 12 MB menos.** Se quitó un bundle de Vite que se había subido por error
+  en la raíz.
+
+**English.** Everything since 0.4.661 (`cf89de8c`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **The Teams card says how much the network scan actually looked at.** If the last scan was cut
+  short, looked at only some of your network interfaces, or covered 254 addresses per interface (which
+  can be less than your whole subnet), it says so and warns that a machine **may be missing** from the
+  list: it never claims nobody is there. And the log no longer records a scan as complete when the stop
+  landed in the middle of it.
+- **"Team communication" off is off everywhere.** If the permission was missing or malformed in the
+  configuration, sending treated it as off but the greeting and the network scan kept going: the screen
+  said off while the machine kept calling out. Both paths now read the permission the same way.
+- **One presence greeting at a time.** If a network scan took longer than the 15 seconds between
+  greetings, the next one overlapped it and could mark as down a machine that had answered. That
+  greeting is now skipped, and the log says so.
+- **Rules the orchestrator adds to the hive protocol survive every update.** Each launch of a new
+  version used to rewrite `PROTOCOL.md` and drop those rules; they now ship with it, and they cite
+  stable parts of the tooling rather than line numbers.
+- **Each release's binaries are published by a dedicated script.** `tools/publish-build.sh` puts them
+  in the hive's build folder with their sha256 checked twice, never overwriting what is there, with a
+  tested rollback and the same result under any system language.
+- **Internal: the repository is 12 MB lighter.** A Vite bundle committed by mistake at the root was
+  removed.
+
 ## [0.4.661] — 2026-09-28
 
 **Español.** Todo lo que llegó desde la 0.4.660 (`5af393dc`). Cómo actualizar otra instalación:

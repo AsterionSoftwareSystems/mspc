@@ -1,4 +1,4 @@
-- **Teams find each other even without multicast.**
-- **Stopping Teams cuts the search at once.**
-- **Offload a task from a paired team's card.**
-- **The offload dialog is visible again.**
+- **Teams says how much of the network it scanned.**
+- **Team communication off now stops the scan too.**
+- **No more overlapping presence checks.**
+- **Hive protocol rules survive updates.**
