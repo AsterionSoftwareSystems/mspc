@@ -3386,7 +3386,7 @@
     "pairByAddressPairing": "Connecting…",
     "pairAddressHostRequired": "Type the other machine's IP address or host name.",
     "pairAddressPortInvalid": "The port has to be a whole number between 1 and 65535.",
-    "pairAddressMalformed": "That address is not written correctly. An IPv6 address needs both brackets, like [fe80::1]:53318.",
+    "pairAddressMalformed": "That address is not written correctly. Check its brackets and format, for example [fe80::1]:53318.",
     "pairAddressRefused": "The other machine refused the connection. Check that Teams is enabled there and that the port matches: {{target}}",
     "pairAddressTimeout": "No answer before the timeout. Check the firewall (TCP) and that the other machine is awake: {{target}}",
     "pairAddressUnreachable": "That address cannot be reached from here. Check the address and that both machines are on the same network: {{target}}",

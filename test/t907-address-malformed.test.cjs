@@ -65,6 +65,35 @@ test('t-907 (P4) CONTROLS: every address that was valid before still is, and `[]
   assert.deepEqual(parsePairAddress('machine.local', 'abc', 53318), { ok: false, reason: 'port-invalid' });
 });
 
+test('t-907 R1 (P5) Ryan M1: a nested or embedded bracket is malformed too', () => {
+  // The hole in my first guard, and it was the same defect escaping through the check written to
+  // catch it. I compared two BOOLEANS — "starts with [" against "has a ]" — when the question is
+  // whether the brackets are one matching pair: `[[fe80::1]` makes both true, `fe80::[1` makes both
+  // false, and Ryan measured each of them reaching the bridge once and showing the network-error
+  // sentence with the stray bracket inside the target.
+  for (const typed of ['[[fe80::1]', 'fe80::[1', '[fe80::1]]', '[[]]', '[fe80::1][', 'a[b]c']) {
+    assert.deepEqual(parsePairAddress(typed, '', 53318), { ok: false, reason: 'address-malformed' },
+      `${typed} is not one matching pair`);
+  }
+});
+
+test('t-907 R1 (L2) Ryan M2: the sentence does not claim brackets are REQUIRED', () => {
+  // The copy said "an IPv6 address needs both brackets" while this very parser accepts a bare
+  // `fe80::1` on purpose (P4 pins that), so the instruction was false — and it also told someone who
+  // typed `[fe80::1]x`, which already HAS both brackets, that they needed both brackets. The fix is
+  // to point at the format instead of inventing a requirement.
+  //
+  // The reach of this guard, stated rather than implied (the t-926 lesson): the wording assertion is
+  // ENGLISH ONLY, because "needs" has no stable token across four languages. What holds for all four
+  // is L1's example check, and what holds here is the contradiction itself — the parser's answer.
+  assert.deepEqual(parsePairAddress('fe80::1', '', 53318), { ok: true, host: 'fe80::1', port: 53318 },
+    'a bare IPv6 address is accepted, which is what the copy must not contradict');
+  const english = require('../src/renderer/src/i18n/locales/en.json').teams.pairAddressMalformed;
+  for (const claim of ['needs both', 'requires', 'must have']) {
+    assert.ok(!english.toLowerCase().includes(claim), `the sentence must not claim "${claim}"`);
+  }
+});
+
 test('t-907 (M1) Kelly R3: each refusal maps to its OWN sentence, and the three are distinct', () => {
   // As a ternary in the click handler this could only name two of the three, and swapping the two it
   // did name changed nothing measurable. Distinctness is asserted as well as identity: a mapping that

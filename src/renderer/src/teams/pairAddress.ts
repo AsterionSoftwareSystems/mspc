@@ -33,7 +33,15 @@ export function parsePairAddress(hostRaw: string, portRaw: string, defaultPort: 
   // and the two reasons that existed would both have lied about it: the host is not empty and the
   // port is fine. A stray `]` with no `[` is the same typo mirrored, and reached the socket the same
   // way. `[]` is NOT this case — it is a missing host, and it keeps saying so.
-  if (typed.startsWith('[') !== (typed.indexOf(']') >= 0)) {
+  //
+  // t-907 R1 (Ryan's M1): the first cut compared two BOOLEANS — "starts with [" against "has a ]" —
+  // and that is not the same question as "are the brackets one matching pair". `[[fe80::1]` makes
+  // both true and `fe80::[1` makes both false, so each kept its stray bracket, reached the resolver
+  // as a host name and came back as an unreachable network with the bracket on screen: the exact
+  // defect this reason exists to name, still escaping through the check meant to catch it. So the
+  // question is asked about the SHAPE: if a bracket appears at all, the address must be one outer
+  // pair around a bracket-free host, optionally followed by `:port`.
+  if (/[[\]]/.test(typed) && !/^\[[^[\]]*\]\s*(?::[^[\]]*)?$/.test(typed)) {
     return { ok: false, reason: 'address-malformed' };
   }
 
@@ -53,10 +61,11 @@ export function parsePairAddress(hostRaw: string, portRaw: string, defaultPort: 
     if (!host) return { ok: false, reason: 'host-empty' };
     // Anything after `]` must be `:port` and nothing else; a stray tail is a typo, not a port.
     if (rest !== '') {
-      // t-907: this was `port-invalid`, which t-899 pinned (A15) and I am deliberately changing.
-      // `[fe80::1]x` has no port problem — "the port has to be a whole number between 1 and 65535"
-      // is a false sentence about a shape typo, and naming shapes honestly is what this card is for.
-      if (!rest.startsWith(':')) return { ok: false, reason: 'address-malformed' };
+      // A tail that is not `:port` never reaches here any more: the shape guard above already refused
+      // it as malformed, which is the honest reason for it (t-899 called it `port-invalid`, and "the
+      // port has to be a whole number between 1 and 65535" is a false sentence about `[fe80::1]x`).
+      // The branch that used to say so is GONE rather than left unreachable — a dead guard reads like
+      // a live one to the next person.
       portText = rest.slice(1).trim();
     }
     const bracketPort = portText === '' ? defaultPort : Number(portText);

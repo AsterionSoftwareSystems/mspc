@@ -314,6 +314,10 @@ test('t-922 (K2) so a control inside a KEYED peer row is actually reachable from
 for (const [label, typed, port, key] of [
   ['C11 an empty host', '', '', 'teams.pairAddressHostRequired'],
   ['C12 an unclosed bracket', '[fe80::1', '', 'teams.pairAddressMalformed'],
+  // t-907 R1 (Ryan's M1): he measured this one reaching the bridge and showing the NETWORK error
+  // with `[fe80::1:53318` in it — the guard was there and this walked past it.
+  ['C14 a nested bracket', '[[fe80::1]', '', 'teams.pairAddressMalformed'],
+  ['C15 an embedded bracket', 'fe80::[1', '', 'teams.pairAddressMalformed'],
   ['C13 a port that is not a number', 'machine.local', 'abc', 'teams.pairAddressPortInvalid']
 ]) {
   test(`t-907 (${label}) gets its OWN sentence, and never reaches the bridge`, async () => {
