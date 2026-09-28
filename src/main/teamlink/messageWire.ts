@@ -169,3 +169,43 @@ export function messageRefusalKey(reason: MessageRefusal): string {
     case 'rate-limited': return 'teams.sendRateLimited';
   }
 }
+
+
+/**
+ * t-916 2g (Kelly's reading note) — a bounded memory of envelopes already delivered.
+ *
+ * The first version was a plain `Set` with a comment claiming it was "bounded by the rate ceiling".
+ * That was wrong and she caught it: the ceiling bounds the RATE, not the total, so at 30/min/peer
+ * the set grows by roughly 43k keys per peer per day and never shrinks while the layer lives. A
+ * comment asserting a bound that does not exist is worse than no comment, because it stops the
+ * next reader from checking.
+ *
+ * A cap with oldest-first eviction is the right shape rather than a time window: what this
+ * defends against is a RETRY, which follows its original by seconds, so the useful memory is
+ * "recent" and not "long". Evicting the oldest key can only ever re-admit an envelope old enough
+ * that `CAP` newer ones arrived from that peer in the meantime — by then a duplicate delivery is
+ * indistinguishable from a genuine resend of stale content, and both are rare.
+ */
+export const SEEN_ENVELOPE_CAP = 512;
+
+export class RecentEnvelopes {
+  private readonly order: string[] = [];
+  private readonly keys = new Set<string>();
+
+  constructor(private readonly cap = SEEN_ENVELOPE_CAP) {}
+
+  has(key: string): boolean { return this.keys.has(key); }
+
+  add(key: string): void {
+    if (this.keys.has(key)) return;
+    this.keys.add(key);
+    this.order.push(key);
+    while (this.order.length > this.cap) {
+      const oldest = this.order.shift();
+      if (oldest !== undefined) this.keys.delete(oldest);
+    }
+  }
+
+  /** For tests and for anyone wondering whether the bound is real. */
+  get size(): number { return this.keys.size; }
+}

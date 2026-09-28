@@ -69,6 +69,7 @@ function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergenc
     // t-778: imports are the harness's job. The handler CONSTRUCTS this one, so a null seed is not
     // enough — it needs the real class. Fifth time this class has surfaced; the rule is the same.
     MessageRate: loadTs('src/main/teamlink/messageWire.ts').MessageRate,
+    RecentEnvelopes: loadTs('src/main/teamlink/messageWire.ts').RecentEnvelopes,
     resolveLocalRecipient: loadTs('src/main/teamlink/localRecipient.ts').resolveLocalRecipient,
     resolveGodName: loadTs('src/shared/godIdentity.ts').resolveGodName,
     teamMessageRate: outboundRate ?? null,

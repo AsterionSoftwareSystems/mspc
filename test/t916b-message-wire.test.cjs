@@ -147,3 +147,45 @@ test('t916b (19) every refusal has its OWN sentence — none share, none are mis
   assert.equal(new Set(keys).size, reasons.length, 'a shared sentence would hide which one happened');
   for (const k of keys) assert.match(k, /^teams\.send/);
 });
+
+/**
+ * t-916 2g (Kelly's reading note) — the dedupe memory is bounded FOR REAL.
+ *
+ * The first version was a plain Set with a comment claiming it was "bounded by the rate ceiling".
+ * The ceiling bounds the RATE, not the total: at 30/min/peer that is ~43k keys per peer per day,
+ * growing for the life of the layer. A comment asserting a bound that does not exist is worse than
+ * no comment, because it stops the next reader from checking. These cases make the claim checkable.
+ */
+test('t916b (20) the recent-envelope memory never grows past its cap', () => {
+  const { RecentEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  const seen = new RecentEnvelopes(4);
+  for (let i = 0; i < 100; i += 1) seen.add(`k${i}`);
+  assert.equal(seen.size, 4, 'the bound is enforced, not described');
+});
+
+test('t916b (21) it still remembers the RECENT ones — which is what a retry is', () => {
+  const { RecentEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  const seen = new RecentEnvelopes(3);
+  seen.add('a'); seen.add('b'); seen.add('c');
+  assert.equal(seen.has('c'), true);
+  assert.equal(seen.has('a'), true, 'still inside the window');
+  seen.add('d');
+  assert.equal(seen.has('a'), false, 'the OLDEST is the one evicted');
+  assert.equal(seen.has('d'), true);
+});
+
+test('t916b (22) re-adding a known key does not consume a slot', () => {
+  const { RecentEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  const seen = new RecentEnvelopes(2);
+  seen.add('a'); seen.add('a'); seen.add('b');
+  assert.equal(seen.has('a'), true, 'a repeated retry must not evict its own original');
+  assert.equal(seen.size, 2);
+});
+
+test('t916b (23) the default cap is a real number, not Infinity', () => {
+  const { SEEN_ENVELOPE_CAP, RecentEnvelopes } = loadTs('src/main/teamlink/messageWire.ts');
+  assert.ok(Number.isInteger(SEEN_ENVELOPE_CAP) && SEEN_ENVELOPE_CAP > 0);
+  const seen = new RecentEnvelopes();
+  for (let i = 0; i < SEEN_ENVELOPE_CAP + 50; i += 1) seen.add(`k${i}`);
+  assert.equal(seen.size, SEEN_ENVELOPE_CAP);
+});

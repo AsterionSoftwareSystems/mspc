@@ -85,7 +85,8 @@ import { markAttempted as markAskMeAttempted, markNotified as markAskMeNotified,
   type NotifiedDeps as AskMeNotifiedDeps } from './askMeNotified';
 import { randomUUID as randomTeamMessageId } from 'node:crypto';
 import { signEnvelope as signTeamEnvelope, type TeamEnvelope } from './teamlink/envelope';
-import { buildMessagePayload, messageRefusalKey, MessageRate, TEAM_MESSAGE_PROJECT } from './teamlink/messageWire';
+import { buildMessagePayload, messageRefusalKey, MessageRate, RecentEnvelopes,
+  TEAM_MESSAGE_PROJECT } from './teamlink/messageWire';
 import { grantOnPair, grantOnUpgrade } from './teamlink/pairGrant';
 import { resolveLocalRecipient } from './teamlink/localRecipient';
 import { usageTokens } from '../shared/usageTokens';
@@ -5154,11 +5155,14 @@ let teamMessageRate: MessageRate | null = null;
 let teamInboundRate: MessageRate | null = null;
 
 /**
- * t-916 2g: envelope ids already delivered, so a retry does not duplicate. Bounded by the rate
- * ceiling above and cleared with the layer; a restart re-accepting one old retry is a far smaller
- * cost than holding this forever.
+ * t-916 2g: envelope ids already delivered, so a retry does not duplicate.
+ *
+ * BOUNDED, after Kelly's reading note. My first comment here claimed it was "bounded by the rate
+ * ceiling above" — which is false: the ceiling bounds the RATE, not the total, so this grew by
+ * roughly 43k keys per peer per day and never shrank while the layer lived. A cap with
+ * oldest-first eviction makes the claim true instead of asserting it.
  */
-let teamSeenEnvelopes: Set<string> | null = null;
+let teamSeenEnvelopes: RecentEnvelopes | null = null;
 
 /**
  * t-916: the live send path, published for the IPC so the UI can report "sent" or the exact
@@ -6150,7 +6154,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         // normal reaction to a lost ack, so "at least once" on the wire has to become "exactly
         // once" here. Answering ack (not bounce) is deliberate: the peer's retry succeeded, it
         // simply does not need delivering twice.
-        teamSeenEnvelopes = teamSeenEnvelopes ?? new Set<string>();
+        teamSeenEnvelopes = teamSeenEnvelopes ?? new RecentEnvelopes();
         const envelopeKey = `${envelope.origin_team}:${envelope.message_id}`;
         if (teamSeenEnvelopes.has(envelopeKey)) {
           hive.appendLog({ kind: 'team-message-duplicate', team_id: envelope.origin_team,

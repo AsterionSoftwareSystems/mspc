@@ -132,7 +132,8 @@ function receiver() {
     link: { listPeers: () => ({ [SELF]: { team_id: SELF, codename: 'Sender', orchestrationConsent: true } }) },
     self: { team_id: PEER },
     broadcastTeamsChanged: () => {},
-    MessageRate, resolveLocalRecipient, resolveGodName
+    MessageRate, resolveLocalRecipient, resolveGodName,
+    RecentEnvelopes: loadTs('src/main/teamlink/messageWire.ts').RecentEnvelopes
   });
   vm.runInContext(`globalThis.__on = ${ts.transpileModule(arrow, { compilerOptions: {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText.replace(/;\s*$/, '')};`, context);
