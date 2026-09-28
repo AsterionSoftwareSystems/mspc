@@ -2606,15 +2606,28 @@ export class HiveManager {
 
   /** Inject a message directly (used by the orchestrator / UI / tests). */
   send(partial: Partial<HiveMessage>, from = 'system'): HiveMessage {
+    return this.sendReporting(partial, from).message;
+  }
+
+  /**
+   * t-916 2j: `send`, plus WHO actually took delivery.
+   *
+   * Ryan measured why a caller needs this: deciding acceptance by looking in the inbox afterwards
+   * is an inference, and it loses to a message that is delivered and then archived at the routed
+   * observer's scheduling point — the file was written, the lookup misses it, and the caller
+   * wrongly reports a failure. `delivered` is what routeMessage actually did, so there is nothing
+   * to infer. Additive: `send` keeps its exact signature and behaviour.
+   */
+  sendReporting(partial: Partial<HiveMessage>, from = 'system'): { message: HiveMessage; delivered: string[] } {
     const msg = this.normalize(partial, from);
-    this.routeMessage(msg);
+    const delivered = this.routeMessage(msg);
     this.commit(`hive: msg ${msg.from}→${msg.to} (${msg.act})`);
-    return msg;
+    return { message: msg, delivered };
   }
 
   /** Routes one message. Returns true when every target bounced it as not accepting
    *  work (t-620a), so routeOnce archives the original as `bounced-*`. */
-  private routeMessage(msg: HiveMessage): boolean {
+  private routeMessage(msg: HiveMessage): string[] {
     this.routeProgress = { delivered: 0 }; // t-673: THE owner reset — the only place this is zeroed (see the field's comment)
     if (msg.hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
@@ -2624,7 +2637,7 @@ export class HiveManager {
       // hop-capped message under a CLEAN .sent name, so nothing said "nobody got
       // this". Tell the sender, with the original body riding along.
       this.notifySender(msg, 'dropped — hop-cap exceeded', `Your message crossed the hop cap (${HOP_CAP}) and was dropped rather than allowed to ping-pong. It reached nobody. Re-send fresh if it is still needed.\n\n--- original body ---\n${msg.body}`);
-      return false;
+      return [];   // t-916 2j: nobody took it
     }
     const reg = this.registry();
     const godId = reg.godId ?? 'god';
@@ -2813,7 +2826,8 @@ export class HiveManager {
     // team's ACKs and the god's COMPLETE). Best-effort, never breaks routing.
     // t-620a: a bounced target never saw the message, so observers are not told it did.
     try { this.routedObserver?.(msg, targets.filter((t) => !bounced.includes(t))); } catch { /* observer error */ }
-    return bounced.length > 0 && bounced.length === targets.length;
+    // t-916 2j: the ids that actually took delivery, so a caller never has to infer it.
+    return delivered;
   }
 
   /** t-673 (D2a/D4): tell a message's sender it did not arrive, with the original

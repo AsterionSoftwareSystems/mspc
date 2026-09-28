@@ -122,10 +122,16 @@ function receiver() {
   assert.ok(arrow);
   const sent = [];
   const inbox = [];
+  let seenIds = [];
   const context = createIndexContext({
     layerIsCurrent: () => true, teamPipeline: {}, teamWorkflows: {}, teamStatus: {},
     readConfig: () => ({ teams: { peerComm: true, emergencyStop: false } }),
     hive: {
+      sendReporting: (partial, from) => {
+        const msg = { ...partial, from, id: `e-${sent.length + 1}` };
+        sent.push(msg); inbox.push(msg);
+        return { message: msg, delivered: [partial.to] };
+      },
       send: (partial, from) => { sent.push({ ...partial, from }); inbox.push(partial); return partial; },
       inbox: () => inbox,
       appendLog: () => {},
@@ -135,7 +141,7 @@ function receiver() {
     self: { team_id: PEER },
     broadcastTeamsChanged: () => {},
     MessageRate, resolveLocalRecipient, resolveGodName,
-    readSeenEnvelopes: () => [], writeSeenEnvelopes: () => {},
+    readSeenEnvelopes: () => seenIds, writeSeenEnvelopes: (ids) => { seenIds = [...ids]; return true; },
     RecentEnvelopes: loadTs('src/main/teamlink/messageWire.ts').RecentEnvelopes
   });
   vm.runInContext(`globalThis.__on = ${ts.transpileModule(arrow, { compilerOptions: {

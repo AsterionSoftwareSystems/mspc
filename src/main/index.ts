@@ -25,7 +25,8 @@ import { spawn } from 'node:child_process';
 import {
   rmSync, existsSync, readFileSync, readdirSync, statSync, cpSync, writeFileSync,
   unlinkSync, mkdirSync, renameSync, createWriteStream, copyFileSync, lstatSync,
-  readlinkSync, symlinkSync, writeSync, statfsSync
+  readlinkSync, symlinkSync, writeSync, statfsSync,
+  openSync, fsyncSync, closeSync
 } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
@@ -5178,11 +5179,30 @@ function readSeenEnvelopes(): string[] {
   try { return parseSeenEnvelopes(JSON.parse(readFileSync(p, 'utf8'))); } catch { return []; }
 }
 
-function writeSeenEnvelopes(ids: readonly string[]): void {
+/**
+ * t-916 2j: durable or false. temp + fsync + atomic rename, the same idiom tasks.json and
+ * teams.json use — a rename is what makes the previous content survive a crash mid-write, and the
+ * fsync is what makes the rename mean something after a power cut.
+ *
+ * Returns whether the key is really on disk, because the caller's ACK is a promise made on its
+ * behalf and must not outrun it.
+ */
+function writeSeenEnvelopes(ids: readonly string[]): boolean {
   const p = seenEnvelopesPath();
-  if (!p) return;
-  try { writeFileSync(p, JSON.stringify(serializeSeenEnvelopes(ids)) + '\n', { mode: 0o600 }); }
-  catch { /* a dedupe that cannot persist still works in memory; losing it is not worth a throw */ }
+  if (!p) return false;
+  const tmp = `${p}.tmp-${process.pid}`;
+  try {
+    const fd = openSync(tmp, 'w', 0o600);
+    try {
+      writeFileSync(fd, JSON.stringify(serializeSeenEnvelopes(ids)) + '\n');
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    renameSync(tmp, p);
+    return true;
+  } catch {
+    try { unlinkSync(tmp); } catch { /* nothing to clean */ }
+    return false;
+  }
 }
 
 /**
@@ -6231,15 +6251,23 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
         //
         // Observed rather than assumed: `hive.send` returns the message, not whether a file was
         // written, so the inbox is counted before and after.
-        const before = hive.inbox(localAgent).length;
-        hive.send({
+        // t-916 2j (Ryan's first residual): acceptance is decided PER MESSAGE, by looking for the
+        // exact message we just wrote — never by a count. Counting was still an inference: he
+        // measured a real delivery that ARCHIVED at the scheduling point, so the count did not
+        // rise, we bounced although it had landed, and the peer's retry then wrote a SECOND file
+        // because nothing was marked seen. "Observed" is not the same as "observed the right
+        // thing"; the message's own id is the only answer that cannot be confounded.
+        const routed = hive.sendReporting({
           to: localAgent,
           act: 'inform',
           conversation: String(payload.conversation ?? 'teams'),
           subject: `[${shownFrom}] ${String(payload.subject ?? '')}`.trim(),
           body: String(payload.body ?? '')
         }, `michael@${envelope.origin_team}`);
-        if (hive.inbox(localAgent).length <= before) {
+        // What the router DID, not what the inbox looks like afterwards. Both of my earlier
+        // attempts were inferences — a count, then a lookup — and both lose to a message that is
+        // delivered and then archived at the routed observer's scheduling point.
+        if (!routed.delivered.includes(localAgent)) {
           hive.appendLog({ kind: 'team-message-undelivered', team_id: envelope.origin_team,
             to: localAgent, message_id: envelope.message_id });
           // Bounced, not ACKed: the sender has to learn this, and the peer's retry is exactly what
@@ -6247,8 +6275,20 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
           return { kind: 'bounce', message_id: envelope.message_id,
             reason: `no inbox for "${localAgent}" on that floor` };
         }
+        // t-916 2j (Ryan's second residual): ACK only once the seen key is DURABLE. Swallowing an
+        // EIO here and acking anyway told the peer "delivered, stop retrying" while the key existed
+        // only in memory — so a healthy restart plus the peer's next send wrote a second file. My
+        // earlier comment ("a dedupe that cannot persist still works in memory") described the
+        // in-memory half and ignored the promise the ACK makes on its behalf.
         teamSeenEnvelopes.add(envelopeKey);
-        writeSeenEnvelopes(teamSeenEnvelopes.list());
+        if (!writeSeenEnvelopes(teamSeenEnvelopes.list())) {
+          hive.appendLog({ kind: 'team-message-seen-not-durable', team_id: envelope.origin_team,
+            message_id: envelope.message_id });
+          // NOT acked: the sender retries, and the dedupe absorbs it once the disk recovers. The
+          // message HAS been delivered locally, so a duplicate is the risk we accept here — the
+          // alternative is telling the peer it is safe to forget something we cannot remember.
+          return { kind: 'bounce', message_id: envelope.message_id, reason: 'delivery not durable' };
+        }
         hive.appendLog({ kind: 'team-message-received', team_id: envelope.origin_team,
           to: localAgent, message_id: envelope.message_id });
         return { kind: 'ack', message_id: envelope.message_id, seq: envelope.seq };

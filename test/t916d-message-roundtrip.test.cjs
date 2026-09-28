@@ -52,9 +52,10 @@ const peerRecord = (over = {}) => ({ team_id: ORIGIN, codename: 'Graceful Chili'
   orchestrationConsent: true, ...over });
 
 function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergencyStop = false, outboundRate,
-  inboxes = { 'god-1': [], oscar: [] }, seenStore } = {}) {
+  inboxes = { 'god-1': [], oscar: [] }, seenStore, archiveOnWrite = false, seenWriteOk = true } = {}) {
   const sent = [];
   const logged = [];
+  let msgSeq = 0;
   const context = createIndexContext({
     layerIsCurrent: () => true,
     teamPipeline: {}, teamWorkflows: {}, teamStatus: {},
@@ -63,10 +64,22 @@ function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergenc
       // t-916 2i (Ryan's R1): the receiver now VERIFIES the file landed, by counting the inbox
       // before and after. So the stub has to behave like an inbox: a recipient with no inbox
       // directory is one whose count never grows, which is exactly the case he found.
+      sendReporting: (partial, from) => {
+        const msg = { ...partial, from, id: `m-${++msgSeq}` };
+        sent.push(msg);
+        if (inboxes[partial.to] !== undefined) inboxes[partial.to].push(msg);
+        // The router reports what it DELIVERED; a later archive does not unsay that.
+        const delivered = inboxes[partial.to] !== undefined ? [partial.to] : [];
+        if (archiveOnWrite) inboxes[partial.to] = (inboxes[partial.to] ?? []).filter((m) => m.id !== msg.id);
+        return { message: msg, delivered };
+      },
       send: (partial, from) => {
-        sent.push({ ...partial, from });
-        if (inboxes[partial.to] !== undefined) inboxes[partial.to].push(partial);
-        return partial;
+        // t-916 2j: the real hive stamps an id; acceptance is decided by finding THAT message.
+        const msg = { ...partial, from, id: `m-${++msgSeq}` };
+        sent.push(msg);
+        if (inboxes[partial.to] !== undefined) inboxes[partial.to].push(msg);
+        if (archiveOnWrite) inboxes[partial.to] = (inboxes[partial.to] ?? []).filter((m) => m.id !== msg.id);
+        return msg;
       },
       inbox: (id) => inboxes[id] ?? [],
       appendLog: (row) => logged.push(row),
@@ -83,7 +96,7 @@ function handler({ peers = { [ORIGIN]: peerRecord() }, peerComm = true, emergenc
     // A real round-trip when the caller supplies a store: writing here and seeding a NEW handler
     // from it is exactly what a layer restart does.
     readSeenEnvelopes: () => (seenStore ? [...seenStore.ids] : []),
-    writeSeenEnvelopes: (ids) => { if (seenStore) seenStore.ids = [...ids]; },
+    writeSeenEnvelopes: (ids) => { if (!seenWriteOk) return false; if (seenStore) seenStore.ids = [...ids]; return true; },
     resolveLocalRecipient: loadTs('src/main/teamlink/localRecipient.ts').resolveLocalRecipient,
     resolveGodName: loadTs('src/shared/godIdentity.ts').resolveGodName,
     teamMessageRate: outboundRate ?? null,
@@ -370,4 +383,46 @@ test('t916d (28) R3: a restart with an EMPTY store still accepts new envelopes',
   const h = handler({ seenStore });
   assert.equal(h.fn(envelope(PAYLOAD, { message_id: 'fresh-1' })).kind, 'ack');
   assert.equal(h.sent.length, 1, 'persistence must not become a blanket refusal');
+});
+
+
+/**
+ * t-916 2j — Ryan's two durability residuals, both the same mistake: measuring what LOOKS like
+ * it happened rather than what did.
+ */
+test('t916d (29) R-2j-1: a message ARCHIVED at the write moment is still ACCEPTED', () => {
+  // He measured it: a real delivery that archives at the routed-observer scheduling point leaves
+  // the inbox COUNT unchanged, so counting bounced although the message had landed — and the
+  // peer's retry then wrote a second file because nothing was marked seen.
+  const h = handler({ archiveOnWrite: true });
+  const reply = h.fn(envelope(PAYLOAD));
+  assert.equal(reply.kind, 'ack', 'delivered-then-archived is delivered');
+  assert.equal(h.sent.length, 1);
+});
+
+test('t916d (30) R-2j-1: ...and the retry of that same envelope does NOT write a second file', () => {
+  const h = handler({ archiveOnWrite: true });
+  h.fn(envelope(PAYLOAD));
+  h.fn(envelope(PAYLOAD));
+  assert.equal(h.sent.length, 1, 'it was marked seen, because it really was delivered');
+});
+
+test('t916d (31) R-2j-2: a seen key that will not persist is NOT acked', () => {
+  // Acking would tell the peer "delivered, stop retrying" about a key that exists only in memory,
+  // and a healthy restart plus its next send would then write a second file.
+  const h = handler({ seenWriteOk: false });
+  const reply = h.fn(envelope(PAYLOAD));
+  assert.equal(reply.kind, 'bounce');
+  assert.match(reply.reason, /not durable/);
+  assert.ok(h.logged.some((r) => r.kind === 'team-message-seen-not-durable'));
+});
+
+test('t916d (32) R-2j-2: once the disk recovers, the retry is absorbed by the dedupe', () => {
+  // The bounce is honest about durability, not about delivery: the message DID land locally, so
+  // the in-memory dedupe still suppresses the duplicate while the disk is broken.
+  const h = handler({ seenWriteOk: false });
+  h.fn(envelope(PAYLOAD));
+  const again = h.fn(envelope(PAYLOAD));
+  assert.equal(again.kind, 'ack', 'the in-memory key still holds within this layer');
+  assert.equal(h.sent.length, 1, 'and no second file is written meanwhile');
 });
