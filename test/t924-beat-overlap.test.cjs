@@ -267,22 +267,83 @@ test('t924 (W7) a beat that THROWS still releases the flag', async () => {
   assert.equal(h.flag(), null);
 });
 
-test('t924 (W8) the teardown clears the flag (wiring pin, read from the source)', () => {
+/**
+ * Does `stopTeamLink` actually ASSIGN null to this handle? Asked of the AST, not of the text.
+ *
+ * Kelly's advisory on t-924, and she is right: the first version of W8 matched
+ * `/teamBeatRunning\s*=\s*null/` against the function's SOURCE, and a regex cannot tell code from a
+ * comment — so commenting the line out left the case green. That is the same class I closed twice in
+ * the same week (t-922's hand-rolled scanner, t-926's guard that saw only direct comparisons), and it
+ * got into my own harness: pinning code by TEXT measures the presence of characters, not of
+ * behaviour. Comments are not in the AST, so this cannot be fooled the same way.
+ *
+ * WHAT IT PROVES AND WHAT IT DOES NOT (Ryan mapped the edges rather than assuming them): it is a
+ * SUBTREE pin. It answers "does `stopTeamLink` contain this assignment", not "does it RUN" — an
+ * assignment inside an uncalled nested function would satisfy it, and a reset moved OUT into a helper
+ * that `stopTeamLink` calls would read as absent. Both are honest limits of a wiring pin; the
+ * behaviour itself is measured by W4 and W5, which drive two layers through the real beat.
+ *
+ * `source` is a parameter so the NEGATIVE control can drive this very function instead of a second
+ * copy of the walk — his advisory, and he is right: a hand-written twin of the detector is the same
+ * mistake this file just fixed, one level down.
+ */
+function assignsNullInTeardown(name, source = SOURCE) {
+  const sf = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true);
+  let fn = null;
+  const findFn = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === 'stopTeamLink') fn = node;
+    ts.forEachChild(node, findFn);
+  };
+  ts.forEachChild(sf, findFn);
+  assert.ok(fn, 'stopTeamLink must still be a top-level function');
+  let found = false;
+  const visit = (node) => {
+    if (ts.isBinaryExpression(node)
+      && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && ts.isIdentifier(node.left) && node.left.text === name
+      && node.right.kind === ts.SyntaxKind.NullKeyword) found = true;
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(fn, visit);
+  return found;
+}
+
+test('t924 (W8) the teardown clears the flag (wiring pin, read from the AST)', () => {
   // A source-level pin, and labelled as one: `stopTeamLink` detaches a dozen handles and mounting it
   // here would measure the mount. What matters is that the reset is IN the teardown, next to the
   // other per-layer beat state, so a future handle added to that block keeps this company.
-  const sf = ts.createSourceFile('index.ts', SOURCE, ts.ScriptTarget.Latest, true);
-  let body = null;
-  const visit = (node) => {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === 'stopTeamLink') body = node.getText(sf);
-    ts.forEachChild(node, visit);
-  };
-  ts.forEachChild(sf, visit);
-  assert.ok(body, 'stopTeamLink must still be a top-level function');
-  assert.match(body, /teamBeatRunning\s*=\s*null/, 'the teardown has to drop the beat flag with the rest');
-  assert.match(body, /teamLastSweepMs\s*=\s*null/, 'and it still drops the sweep clock it sits beside');
+  assert.equal(assignsNullInTeardown('teamBeatRunning'), true,
+    'the teardown has to drop the beat flag with the rest');
+  assert.equal(assignsNullInTeardown('teamLastSweepMs'), true,
+    'and it still drops the sweep clock it sits beside');
 });
 
+test('t924 (W8b) ...and the pin cannot be satisfied by a COMMENT', () => {
+  // The executable witness for Kelly's finding, so a green W8 means the assignment is there rather
+  // than that the check cannot tell the difference. It drives the REAL helper with a fixture source —
+  // Ryan's advisory on the first cut, where this case walked its own simplified copy of the AST. A
+  // detector verified by a twin of itself is verified by nothing: the twin can agree while both are
+  // wrong, which is exactly how the regex version passed for a card and a half.
+  const commented = 'function stopTeamLink() { /* teamBeatRunning = null; */ }';
+  assert.equal(assignsNullInTeardown('teamBeatRunning', commented), false,
+    'a commented-out assignment is not an assignment');
+  assert.match(commented, /teamBeatRunning\s*=\s*null/,
+    'while the REGEX the first version used matches it happily — which is why this changed');
+  // And the same helper says yes to the real thing, so the `false` above is the comment and not a
+  // helper that answers no to everything.
+  assert.equal(assignsNullInTeardown('teamBeatRunning', 'function stopTeamLink() { teamBeatRunning = null; }'), true,
+    'a negative control needs a positive twin or it proves nothing');
+  // The two fields the helper DISCRIMINATES by, each with its own negative. Both of these survived as
+  // mutants until the cases existed: without the null check it accepts any assignment to the flag —
+  // including the one that ARMS it — and without the name check it accepts any of the dozen other
+  // handles the teardown nulls. (Mutating a detector is not the same as mutating an assertion: the
+  // detector's discrimination is the thing W8 leans on, so it needs its own controls — t-922, t-926.)
+  assert.equal(assignsNullInTeardown('teamBeatRunning',
+    'function stopTeamLink() { teamBeatRunning = { generation: 1, startedMs: 0 }; }'), false,
+    'arming the flag is not clearing it');
+  assert.equal(assignsNullInTeardown('teamNeverDeclaredAnywhere'), false,
+    'and a handle the teardown does not null must not read as nulled');
+});
 test('t924 (W6b) THE ORDERED CONTROL (Ryan): success folded first, late failure second', async () => {
   // W6 proved there is only one probe; it did not STAGE the ordering that makes a second probe
   // harmful, so it could not tell "one probe" apart from "two probes that happened to agree". Ryan is
