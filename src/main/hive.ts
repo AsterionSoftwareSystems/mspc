@@ -5201,11 +5201,12 @@ write there become searchable by every agent. You don't run \`mine\` yourself.
 ## El suite lock, \`heavy\`, y una tercera clase de deriva (de t-777/t-868, Stanley)
 - **NUNCA \`TaskStop\` sobre un job de \`heavy\`.** Al recibir señal, \`_heavy_on_signal()\` hace \`flock -u 8\`
   + \`exec 8>&-\` (suelta el suite lock), y el job corre como hijo con los fds del lock CERRADOS
-  (\`bash -c "$CMD" 8>&- 9>&-\`, línea ~359, a propósito por t-630). Matar el wrapper **libera el lock pero
+  (el redirect \`bash -c "$CMD" 8>&- 9>&-\` los cierra a propósito por t-630). Matar el wrapper **libera el lock pero
   NO mata al \`node --test\` nieto** — el lock queda libre con una suite viva y el siguiente agente corre EN
   PARALELO, contaminando gates. Para abortar: matá el \`node --test\` y dejá que el wrapper termine.
 - **Diagnosticá el lock SIEMPRE con \`bin/lockstat\`, NUNCA con \`suite.lock.holder\`** (archivo plano de
-  cortesía, sin flock, heavy:298). \`lockstat\` es la respuesta autoritativa (HELD/holders).
+  cortesía, sin flock, escrito en el marcador \`SUITE_LOCK_HOLDER\` de \`heavy\`). \`lockstat\` es la respuesta
+  autoritativa (HELD/holders).
 - **Tercera deriva: intersecá también (archivos que tus TESTS LEEN) vs (lo que main cambió),** no solo lo
   que editás. t-868 reescribió 147 líneas de \`src/main/hive.ts\`; t-387 EXTRAE los shims de ese archivo y
   t-879 maneja un \`HiveManager\` real — ninguno EDITA hive.ts, ambos lo LEEN. Si hay intersección,
