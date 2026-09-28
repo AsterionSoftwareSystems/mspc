@@ -1,4 +1,3 @@
-- **Teams says how much of the network it scanned.**
-- **Team communication off now stops the scan too.**
-- **No more overlapping presence checks.**
-- **Hive protocol rules survive updates.**
+- **Pairing says when an address is written wrong.**
+- **Spanish texts carry their accents again.**
+- **Presence no longer counts an old failure.**

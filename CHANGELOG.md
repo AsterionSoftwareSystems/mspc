@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.663] — 2026-09-28
+
+**Español.** Todo lo que llegó desde la 0.4.662 (`9678df9d`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Emparejar por dirección avisa cuando la dirección está mal escrita.** Si pegás una dirección con
+  los corchetes o el formato mal puestos, la pantalla ahora dice «Esa dirección no está bien escrita.
+  Revisa los corchetes y el formato, por ejemplo [fe80::1]:53318.» en vez de fallar sin explicar nada.
+- **Los textos en castellano llevan sus tildes.** Se corrigieron 17 textos de la interfaz en es-AR (la
+  sección de Equipos, delegar tareas y los avisos del recorrido de la red) que habían quedado sin
+  tildes, y el proyecto suma una herramienta para revisarlos a mano.
+- **La presencia de un equipo ya no depende de un fallo viejo.** El saludo de presencia podía marcar
+  como caída a una máquina por un fallo anterior al intento en curso; ahora solo cuenta lo que pasó
+  en ese intento. Y emparejar mientras un saludo estaba en camino ya no deja un fallo ni un recorrido
+  de la red que nunca existieron.
+- **Mejoras internas de robustez.** La prueba que garantiza un solo saludo de presencia a la vez ahora
+  lee la estructura del código en lugar de buscar texto.
+
+**English.** Everything since 0.4.662 (`9678df9d`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Pairing by address says when the address is written wrong.** If you paste an address with its
+  brackets or format wrong, the screen now says "That address is not written correctly. Check its
+  brackets and format, for example [fe80::1]:53318." instead of failing without explaining anything.
+- **Spanish texts carry their accents.** 17 interface texts in es-AR (the Teams section, offloading
+  tasks, and the network-scan notices) had lost their accents and were fixed, and the project gains a
+  tool to review them by hand.
+- **A team's presence no longer depends on an old failure.** The presence greeting could mark a
+  machine as down because of a failure from before the current attempt; now only what happened in
+  that attempt counts. And pairing while a greeting was on its way no longer leaves a failure or a
+  network scan that never happened.
+- **Internal robustness improvements.** The test guaranteeing one presence greeting at a time now
+  reads the code's structure instead of searching its text.
+
 ## [0.4.662] — 2026-09-28
 
 **Español.** Todo lo que llegó desde la 0.4.661 (`cf89de8c`). Cómo actualizar otra instalación:
