@@ -85,7 +85,13 @@ function loadComponent(react) {
       '@/store/store': { useStore: (sel) => sel({ teamsSnapshot: snapshot }) }
     }),
     react,
-    'react/jsx-runtime': { jsx: react.createElement, jsxs: react.createElement, Fragment: react.Fragment }
+    // t-922: React's OWN jsx runtime, never a hand-rolled `jsx: createElement`. The automatic JSX
+    // transform passes the key as the THIRD argument (`jsx(type, props, key)`) and createElement
+    // reads that position as children — so a hand-rolled alias replaces every keyed subtree with
+    // the key string. Measured: a peer row rendered as the literal "peer-1" and the controls inside
+    // it did not exist for this harness. The hooks still come from the shim above; only element
+    // creation is real, which is the half that has no hooks in it.
+    'react/jsx-runtime': require('react/jsx-runtime')
   };
   const mod = { exports: {} };
   const localRequire = (r) => {
