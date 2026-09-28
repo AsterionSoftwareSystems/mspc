@@ -260,7 +260,7 @@ const FRAME_BASE_CSS = `
  */
 /** The ONE place the release version lives: both language decks interpolate
  *  it into their cover page, so the next bump is a one-line change here. */
-export const DROP_VERSION = '0.4.659';
+export const DROP_VERSION = '0.4.660';
 
 /** The deck's stylesheet, shared by every language of the default page. */
 const DROP_DECK_STYLE = `<style>

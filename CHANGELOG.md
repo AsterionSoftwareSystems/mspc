@@ -6,6 +6,74 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.660] — 2026-09-28
+
+**Español.** Todo lo que llegó desde la 0.4.659 (`7e3a525b`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Los equipos emparejados ya se mandan mensajes.** Un agente puede escribirle a un agente de otra
+  máquina emparejada con la dirección `<agente>@<equipo>` —por ejemplo `michael@<equipo>` llega al
+  orquestador de ese equipo— y el mensaje aparece en la bandeja de ese agente, marcado con el equipo
+  emparejado del que vino según **nuestra** lista de confianza, nunca según lo que diga el mensaje. La
+  tarjeta de cada equipo emparejado muestra su **dirección, con un botón para copiarla**, y un botón
+  **Enviar mensaje**.
+- **«Enviado» solo cuando el otro equipo lo recibió.** Si el mensaje no se puede entregar, lo dice con
+  el motivo exacto, en palabras que se pueden arreglar: comunicación entre equipos apagada en esta
+  máquina, parada de emergencia, el equipo no tiene permiso para coordinar desde acá, dirección mal
+  escrita, un agente que no existe en el otro equipo, mensaje más grande que 16 KiB, o demasiados
+  mensajes seguidos a ese equipo.
+- **Emparejar ya es dar permiso.** Antes dos máquinas se emparejaban y después no podían mandarse
+  nada, porque los permisos entre equipos venían apagados y nada lo decía. Ahora emparejar activa
+  intercambiar estado y hallazgos, enviar trabajo, **aceptar trabajo** de un equipo emparejado, y el
+  permiso de coordinar de ese equipo. **Si ya tenías equipos emparejados, se activan una sola vez al
+  primer arranque**; lo que no quieras se apaga en Configuración > Equipo (general o por equipo) y no
+  se vuelve a activar solo. La parada de emergencia nunca se toca.
+- **Sin mensajes duplicados tras reintentos o reinicios.** Un mensaje que el otro equipo reenvía
+  (porque no le llegó la confirmación) se entrega una sola vez, también después de reiniciar la app:
+  lo ya entregado se recuerda en disco, y la confirmación no se manda hasta que ese recuerdo está
+  guardado de verdad.
+- **La parada de emergencia y el techo de mensajes también valen para lo que entra.** Antes solo
+  frenaban lo que salía de esta máquina; ahora un equipo emparejado que manda de más, o cualquier
+  mensaje mientras la parada está puesta, se rechaza con el motivo.
+- **El registro deja de llenarse con anuncios de equipos.** Cada equipo emparejado anuncia su presencia
+  cada 30 segundos y cada anuncio escribía una línea: era casi la mitad del registro. Ahora se escribe
+  solo cuando algo cambia (un equipo nuevo, uno que vuelve, una dirección distinta) más un resumen por
+  hora.
+- **El correo entre agentes de la misma máquina se archiva con su nombre de siempre.** Un cambio
+  interno de esta versión, atrapado antes de publicarla, archivaba cada mensaje entregado como
+  «rebotado»; no llegó a ninguna versión publicada.
+
+**English.** Everything since 0.4.659 (`7e3a525b`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Paired teams can now message each other.** An agent can write to an agent on another paired
+  machine at `<agent>@<team>` — for example `michael@<team>` reaches that team's orchestrator — and the
+  message lands in that agent's inbox, tagged with the paired team it came from according to **our**
+  trust list, never according to what the message claims. Each paired team's card shows its
+  **address, with a copy button**, and a **Send message** button.
+- **"Sent" only when the other team received it.** When a message cannot be delivered, it says so
+  with the exact reason, in words you can act on: team communication off on this machine, emergency
+  stop, that team is not allowed to coordinate from here, a mistyped address, an agent that does not
+  exist on the other team, a message over 16 KiB, or too many messages to that team in a row.
+- **Pairing is now the permission.** Two machines used to pair and then be unable to send each other
+  anything, because the cross-team permissions shipped off and nothing said so. Pairing now turns on
+  exchanging status and findings, sending work, **accepting work** from a paired team, and that team's
+  permission to coordinate. **If you already had paired teams, they are turned on once, at the first
+  launch**; whatever you do not want is turned off in Settings > Team (machine-wide or per team) and
+  does not turn itself back on. The emergency stop is never touched.
+- **No duplicate messages after retries or restarts.** A message the other team resends (because
+  the confirmation did not reach it) is delivered once, also after the app restarts: what was
+  delivered is remembered on disk, and the confirmation is not sent until that record is really saved.
+- **The emergency stop and the message ceiling now apply to incoming messages too.** They used to
+  hold only what left this machine; now a paired team sending too much, or any message while the stop
+  is on, is refused with the reason.
+- **The log no longer fills up with team announcements.** Each paired team announces itself every 30
+  seconds and every announcement wrote a line: nearly half the log. Now a line is written only when
+  something changes (a new team, one that returns, a different address) plus one summary per hour.
+- **Mail between agents on the same machine is archived under its usual name.** An internal change in
+  this release, caught before publishing, archived every delivered message as "bounced"; it never
+  reached a published version.
+
 ## [0.4.659] — 2026-09-27
 
 **Español.** Todo lo que llegó desde la 0.4.658 (`36e40c37`). Cómo actualizar otra instalación:
