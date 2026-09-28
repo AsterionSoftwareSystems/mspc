@@ -6052,6 +6052,10 @@ async function runPresenceBeatOnce(): Promise<void> {
     if (!stillCurrent() || !teamDialingAllowed()) return;
     const target = peerProbeTarget(peers[teamId]);
     if (!target) continue;
+    // t-928 (the race Ryan measured inside ONE beat): what we had heard from this peer before we
+    // knocked. Read here, compared after the await — the opposite of the "read before, act after"
+    // mistake, because the whole point is to notice that the world moved while we were suspended.
+    const heardBefore = teamPeerSeen?.get(teamId) ?? 0;
     const reply = await teamHandshakeAt(target.host, target.port, signal);
     // t-921 R1 (Ryan's H2): the FIRST thing after the await, before anything is read or written.
     // Measured: abort the layer mid-handshake and replace it synchronously, and the old beat wrote
@@ -6081,6 +6085,33 @@ async function runPresenceBeatOnce(): Promise<void> {
     if (reply && !verdict.ok && isIdentityConflict(verdict.reason)) {
       hive.appendLog({ kind: 'team-identity-conflict', team_id: teamId, addr: target.host,
         expectedFingerprint: pinned.fingerprint, receivedFingerprint: reply.fingerprint });
+    }
+    // t-928: AN ANNOUNCE THAT ARRIVED WHILE WE WERE KNOCKING IS NEWER EVIDENCE THAN THE KNOCK.
+    //
+    // Discovery's `onCandidate` writes the sighting straight into `teamPeerSeen` and does not restart
+    // the layer, so the generation guard above cannot see it — the generation is identical. Measured
+    // by Ryan with the real callback and the real beat: hold the handshake to the peer's OLD address,
+    // let a valid announce arrive from its NEW one, then let the old handshake fail. The beat folded
+    // `failures: 1` over a peer it had just been told is present, and `failures === 1` nulls the
+    // sweep clock on purpose, so that stale failure bought a 253-host sweep for a machine that had
+    // announced itself half a second earlier. The failure is not wrong about the ADDRESS — nobody
+    // answered there — it is wrong about the PEER, which is what the probe state is about.
+    //
+    // A conflict row is logged above before this returns: newer presence must not swallow the one
+    // signal that says somebody is impersonating a peer we pinned.
+    //
+    // ON MILLISECOND PRECISION (Ryan raised it, and the answer is an interlock rather than a fix):
+    // an announce in the SAME millisecond as `heardBefore` would not read as newer — but a peer heard
+    // in the current millisecond is inside the announce freshness window, so `shouldProbe` never
+    // probes it and there is no fold to corrupt. That interlock is what makes this comparison enough
+    // HERE, and it is pinned by a case. It is not a general claim: shrink the freshness window toward
+    // clock granularity, or fold a probe result somewhere `shouldProbe` does not gate, and the
+    // monotonic per-peer revision he named comes back on the table.
+    if (!verdict.ok && (teamPeerSeen?.get(teamId) ?? 0) > heardBefore) {
+      // They answered, just not at the address we tried: the run of failures is over, exactly as it
+      // is when the sweep finds them (t-921 R1). Nothing is recorded, so nothing wakes the sweep.
+      teamProbeState?.delete(teamId);
+      continue;
     }
     const outcome = applyProbe({ team_id: teamId, hasAddress: true,
       failures: teamProbeState?.get(teamId)?.failures }, verdict.ok, Date.now());
