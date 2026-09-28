@@ -67,6 +67,23 @@ test('every entry is well formed: an id that is trimmed and unique, and a label 
   assert.ok(total > 20, `only ${total} entries — the catalog looks truncated`);
 });
 
+test('`legacy` (t-937) is optional and only ever true — a fold marker, never a removal', () => {
+  // The human's rule: old models go under a "Show older" button, they are not removed. So a row
+  // either has no `legacy` key or has `legacy: true`; hiding by maxAppVersion would REMOVE it from
+  // the picker, which is exactly what the marker exists to avoid.
+  let marked = 0;
+  for (const p of PROVIDERS) {
+    for (const m of entries(p)) {
+      if (!('legacy' in m)) continue;
+      assert.equal(m.legacy, true, `${p}/${m.id}: legacy must be absent or true`);
+      assert.ok(m.maxAppVersion === null || m.maxAppVersion === undefined,
+        `${p}/${m.id}: a legacy row must not also be hidden by maxAppVersion`);
+      marked++;
+    }
+  }
+  assert.ok(marked > 0, 'no legacy row at all — the check above ran on nothing');
+});
+
 test('no id carries a date suffix this repo appended', () => {
   // A complete id is what the vendor publishes. Appending `-20260401` to
   // `claude-opus-5` is how a working selection becomes a 404 nobody can explain.
