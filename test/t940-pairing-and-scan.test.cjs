@@ -451,6 +451,58 @@ test('W5j — a failed exchange with nothing on file is still a failed pairing',
 });
 
 /**
+ * W42/W43 — t-944, from Kelly's advisory on the t-940 re-gate.
+ *
+ * The catch path t-940 R1 added finalises a pairing whose exchange threw, WHEN both confirms are
+ * already on file. The "and not otherwise" half was held up by a source pin in t763 alone: Kelly
+ * ran the control (finalise without `readyToTrust`) and every behavioural case in this file stayed
+ * green. Two reasons, both worth naming:
+ *
+ *   1. `twoMachines`' own `finalize` re-checks `readyToTrust` before it pins — exactly as
+ *      index.ts's `finalizeAndPinIfReady` does. A guard the fixture repeats is a guard the fixture
+ *      measures INSTEAD of the code.
+ *   2. `PairingState.finalizeTrust` opens by refusing a third time, on its own.
+ *
+ * MEASURED BLIND SPOT: because of those two, no pin can change when this decision breaks — the
+ * state layer will not let it, so there is no "wrongly trusted peer" to assert. What these two
+ * cases pin is the DECISION itself: whether `completeSymmetricPairing` hands the pairing to its
+ * `finalize` callback at all, and whether the operator gets the error. Production passes
+ * `finalizeAndPinIfReady` as that callback; the day its own guard moves, or another caller passes
+ * a callback without one, this is what fails instead of a line of text in t763.
+ *
+ * The callback here deliberately does NOT repeat the guard, which is the whole point.
+ */
+function catchPathRun({ peerOnFile }) {
+  const state = new pairing.PairingState();
+  state.recordHandshake(handshakeOf('B'), '10.0.0.2', 53318);
+  if (peerOnFile) state.recordPeerConfirm(confirmOf('B'));
+  const finalized = [];
+  const run = pairing.completeSymmetricPairing(state, 'B',
+    async () => { const e = new Error('connect ECONNREFUSED'); e.code = 'ECONNREFUSED'; throw e; },
+    (teamId) => { finalized.push(teamId); });
+  return { state, finalized, run };
+}
+
+test('W42 — the exchange throws with only OUR confirm on file: nothing is finalised and the error surfaces', async () => {
+  const { state, finalized, run } = catchPathRun({ peerOnFile: false });
+  await assert.rejects(run, /ECONNREFUSED/, 'the operator must be told this pairing did not work');
+  assert.deepEqual(finalized, [], 'and the pairing is never handed to finalize');
+  assert.equal(state.readyToTrust('B'), false);
+  const row = state.getPending('B');
+  assert.ok(row, 'the pending row survives, so the same button is a safe retry');
+  assert.equal(row.confirmedByMe, true);
+  assert.equal(!!row.peerRecord, false);
+});
+
+test('W43 — and with THEIR confirm already on file the same failure finalises exactly once, silently', async () => {
+  const { state, finalized, run } = catchPathRun({ peerOnFile: true });
+  await run;
+  assert.deepEqual(finalized, ['B'], 'one call, for the team whose confirms are both in');
+  assert.ok(state.finalizeTrust('B', 'discovery', () => true),
+    'and the row really was complete — this is not a finalize that would have been refused');
+});
+
+/**
  * W5k drives the REAL `retryConfirmedPairings` out of index.ts, because W5h/W5i drive a twin.
  *
  * A twin written in the test file proves the SHAPE is right and nothing about the function that
