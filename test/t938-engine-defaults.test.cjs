@@ -68,9 +68,36 @@ test('t938: a new Claude agent defaults to Opus 5.5, and the orchestrator defaul
   assert.match(read('src/renderer/src/components/SettingsModal.tsx'), /cfgX\.defaultModel \?\? 'claude-opus-5-5'\)/);
 });
 
-test('t938: Crush recommends a current model (Opus 5.5 through Anthropic), not the legacy GPT-4o', () => {
+test('t938: Crush recommends a current OpenAI-wire model (GPT-5.6 Sol), not the legacy GPT-4o', () => {
   const crush = AGENT_PROVIDER_PRESETS.find((p) => p.id === 'crush');
-  assert.equal(crush.recommendedOrchestratorModel, 'anthropic/claude-opus-5-5');
+  assert.equal(crush.recommendedOrchestratorModel, 'openai/gpt-5.6-sol');
+});
+
+// Ryan (t-938 R1): a catalog-valid default can still miss the bridge. Crush has no base-URL env, so
+// installCrushConfig writes a crush.json that redirects ONLY the provider matching the proxy's `api`
+// to the loopback sidecar; any other provider goes straight upstream, and the sidecar never sees the
+// traffic it synthesizes usage/context/Stop from. The default's provider prefix must be that one.
+function crushWireProvider(hiveSrc) {
+  const m = hiveSrc.match(/const wireProvider = api === 'anthropic' \? 'anthropic' : 'openai';/);
+  assert.ok(m, 'installCrushConfig no longer derives the redirected provider the way this test mirrors');
+  return (api) => (api === 'anthropic' ? 'anthropic' : 'openai');
+}
+function crushBridgeMismatch(preset, wire) {
+  const id = preset.recommendedOrchestratorModel;
+  if (id === undefined) return null;
+  const provider = id.split('/')[0];
+  return provider === wire(preset.bridge.api) ? null : `${id} routes via ${provider}, the sidecar redirects only ${wire(preset.bridge.api)}`;
+}
+
+test('t938: the Crush default rides the provider the generated crush.json sends through the sidecar', () => {
+  const wire = crushWireProvider(read('src/main/hive.ts'));
+  const crush = AGENT_PROVIDER_PRESETS.find((p) => p.id === 'crush');
+  assert.equal(crush.bridge.kind, 'proxy');
+  assert.equal(crushBridgeMismatch(crush, wire), null);
+  // mutant: the R1 value (catalog-valid, not legacy) is caught here even though the catalog check passes
+  const r1 = { ...crush, recommendedOrchestratorModel: 'anthropic/claude-opus-5-5' };
+  assert.deepEqual(violations(engineDefaults(undefined, AGENT_PROVIDER_PRESETS.map((p) => (p.id === 'crush' ? r1 : p)))), []);
+  assert.notEqual(crushBridgeMismatch(r1, wire), null, 'anthropic/* default on an openai-api bridge survived');
 });
 
 test('t938: Fable 5.1 and Fable 5 are still offered, with the marks t-937 gave them', () => {

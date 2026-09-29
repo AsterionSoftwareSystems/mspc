@@ -681,7 +681,9 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // cleanly (the proxy serves one wire-shape; an anthropic/* default would route to
     // the wrong upstream — Dwight verify-crush MF1). Advisory/editable; non-OpenAI-wire
     // Crush-via-proxy is on-device live-verify. // exact long-context id humanQA
-    recommendedOrchestratorModel: 'anthropic/claude-opus-5-5', // t-938: gpt-4o went legacy in t-937
+    // t-938: gpt-4o went legacy in t-937; the current OpenAI-wire entry replaces it (an anthropic/*
+    // pick would bypass the sidecar: installCrushConfig redirects only the `api` provider — Ryan).
+    recommendedOrchestratorModel: 'openai/gpt-5.6-sol',
     // god-eligible via the proxy bridge (terminal inbox delivery on synthesized idle).
     // Live runtime (proxy parse of Crush traffic + synthesized Stop) is UNVERIFIED
     // pending keys; the renderer idle nudge is the guaranteed drain fallback.
