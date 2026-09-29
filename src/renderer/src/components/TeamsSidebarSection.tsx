@@ -231,14 +231,14 @@ export function TeamsSidebarSection() {
   // t-766/t-772: this was `void window.cth.teamsUnpair(team_id)`. The row vanished from the
   // sidebar on the next snapshot whether or not the peer had actually been unpinned, so a refused
   // revoke read as a completed one — the worst direction for this particular button to lie in.
-  // t-772: same toggle shape as Settings → Teams — a refused config write used to leave the
-  // switch saying one thing and the running layer doing another, with nothing on screen.
-  const toggleAutoRoute = async (autoRoute: boolean) => {
-    const outcome = await applyTeamsAction(
-      () => window.cth.updateConfig({ teams: { autoRoute } } as Parameters<typeof window.cth.updateConfig>[0]),
-      t('teams.changeFailed'));
-    setUnpairError(outcome.ok ? '' : outcome.error);
-  };
+  // t-940 (god's decision 4, "poda"): the automatic-routing toggle is GONE from this card, and
+  // with it the handler that wrote it. Ryan traced its consumers on main 42d362110: `teams.autoRoute`
+  // reaches the config, the snapshot and a badge next to the checkbox — and nothing else. No
+  // routing decision anywhere reads it. It was a switch whose only observable effect was its own
+  // label changing colour, on the screen of someone who had just written: "ME PONES 500000000
+  // CONTROLES DE POLITICAS Y NINGUNO HACE NADA". The config key is left where it is (an older
+  // build's value must not be rewritten by this one); what is removed is the claim that a person
+  // can change something with it.
   /** Step 1: read it. The diff never arrives unasked — opening is the operator's own action, and
    *  C7 records it as a read. */
   const openReview = async (correlation_id: string, transfer_id: string) => {
@@ -312,17 +312,19 @@ export function TeamsSidebarSection() {
       )}
       {/* t-915: above everything else on purpose — while this is showing, no other Windows machine
           can see or pair with this one, so every list below it is explained by it. */}
+      {/* t-940 (god's decision 5) — ONE LINE AND A BUTTON.
+          This block was four paragraphs and a second button that asked the operator to go and
+          re-categorise their Windows network by hand. Their words on seeing it: "quita todo el
+          texto de la seccion Equipos ... jamas te di autorizacion de escribir el capitulo 1 de
+          moby dick en la app, 400000 lineas de instrucciones PARA FUNCIONES QUE NO FUNCIONAN".
+          What was explained is now DONE instead: the rule this app creates covers every network
+          profile, Public included (decision 6, `ruleCommands`), so the "mark this network as
+          private" branch has nothing left to ask for and `evaluateFirewall` stops reporting
+          Public networks once the rules reach them. What remains is the state, in one sentence,
+          and the button that changes it. */}
       {firewall && (
         <div style={{ ...hint, display: 'grid', gap: 4 }} role="alert" data-teams-firewall={firewall.rule ?? 'public'}>
-          {firewall.rule && (
-            <>
-              <div><strong>{t(`teams.firewall.${firewall.rule}Title`)}</strong></div>
-              <div>{t(`teams.firewall.${firewall.rule}Body`, { port: firewall.port })}</div>
-              {firewall.rule === 'blocked'
-                ? <div>{t('teams.firewall.blockedHowTo')}</div>
-                : <div>{t('teams.firewall.nativePrompt')}</div>}
-            </>
-          )}
+          {firewall.rule && <div><strong>{t(`teams.firewall.${firewall.rule}Title`)}</strong></div>}
           {firewall.attempt === 'declined' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.declined')}</div>}
           {firewall.attempt === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed', { port: firewall.port })}</div>}
           {firewall.attempt === 'unverified' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.unverified')}</div>}
@@ -334,27 +336,8 @@ export function TeamsSidebarSection() {
               </button>
             </div>
           )}
-          {firewall.publicNetworks.map((network) => (
-            <div key={network} style={{ display: 'grid', gap: 4 }} data-teams-firewall-public={network}>
-              <div><strong>{t('teams.firewall.publicTitle', { network })}</strong></div>
-              <div>{t('teams.firewall.publicBody', { network })}</div>
-              <div>
-                <button type="button" style={btn} disabled={firewall.attempt === 'running'}
-                  onClick={() => { void window.cth.teamsSetNetworkPrivate(network); }}>
-                  {firewall.attempt === 'running' ? t('teams.firewall.running') : t('teams.firewall.publicButton', { network })}
-                </button>
-              </div>
-              <div>{t('teams.firewall.publicHowTo')}</div>
-            </div>
-          ))}
         </div>
       )}
-      <label style={{ ...row, cursor: 'pointer' }}>
-        <input type="checkbox" checked={snapshot.autoRoute === true}
-          onChange={(e) => { void toggleAutoRoute(e.target.checked); }} />
-        <span>{t('teams.toggle.autoRoute')}</span>
-        {snapshot.autoRoute && <strong style={{ color: 'var(--cth-status-warning, #b26a00)' }}>{t('teams.autoRouteBadge')}</strong>}
-      </label>
 
       {(snapshot.offload ?? []).map((p) => (
         <div key={`${p.proposal_id}:${p.revision}`} data-team-offload={p.proposal_id} style={{ ...row, alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -556,7 +539,6 @@ export function TeamsSidebarSection() {
                     )}
                   </div>
                 )}
-                <div style={{ fontStyle: 'italic' }}>{t('teams.detailMoreLater')}</div>
               </div>
             )}
           </div>
@@ -657,33 +639,21 @@ export function TeamsSidebarSection() {
             <div data-teams-scan-note="" role="status"
               style={{ ...hint, color: scanNote.startsWith('!') ? 'var(--cth-coral)' : 'var(--cth-ink-500)' }}>
               {scanNote.replace(/^!/, '')}
+              {/* t-923's coverage line, moved here by t-940 (decision 5). It used to sit on the
+                  permanent surface, where it was a standing paragraph about subnets — one of the
+                  ones the operator told us to delete. It is still true and still needed, but only
+                  in the moment it is about: right after someone asked this machine to look, the
+                  honest answer includes how far it looked. Silent when the sweep has nothing to
+                  confess (`sweepNotice` returns null), as it always was. */}
+              {sweep && !scanNote.startsWith('!') && <span data-teams-sweep-reach=""> {t(sweep.key, sweep.vars)}</span>}
             </div>
           )}
-          {showDiscoveryHint && snapshot.discovery && (
-            <div style={{ ...hint, display: 'grid', gap: 2 }} data-teams-no-candidates="">
-              <div><strong>{t('teams.noCandidates')}</strong></div>
-              <div>{t('teams.noCandidatesBoth')}</div>
-              <div>{t('teams.noCandidatesNetwork')}</div>
-              <div>{t('teams.noCandidatesFirewall', { port: snapshot.discovery.port })}</div>
-              <div>{t('teams.noCandidatesMulticast')}</div>
-              <div>{t('teams.noCandidatesStatic')}</div>
-              <div data-teams-announcing="">
-                {snapshot.discovery.interfaces.length === 0
-                  ? t('teams.announcingNowhere')
-                  : t('teams.announcingOn', {
-                    interfaces: snapshot.discovery.interfaces.map((i) => `${i.name} ${i.address}`).join(', ')
-                  })}
-              </div>
-            </div>
-          )}
-          {/* t-923: the reach of the TCP sweep, next to the list it limits. One line, and only when
-              there is a limit: the sweep is what finds the peers multicast never delivers, so a
-              person reading this list is entitled to know it looked at 254 addresses on the
-              interfaces it chose and not at "the network". It is NOT inside the no-candidates block
-              on purpose — finding one machine and missing the second one is the exact shape of the
-              incident t-921 was opened for, and that case has a non-empty list. */}
-          {sweep && (
-            <div style={hint} data-teams-sweep-reach="">{t(sweep.key, sweep.vars)}</div>
+          {/* t-940 (decision 5): six lines of things to go and check became one line of fact.
+              t-889 put them here because the empty list was a blank space that explained nothing —
+              that was right, and the answer to it is now a BUTTON ("Search for teams") rather than
+              a checklist. Nobody reads six hints; they press the thing that looks. */}
+          {showDiscoveryHint && (
+            <div style={hint} data-teams-no-candidates="">{t('teams.noCandidates')}</div>
           )}
           {/* t-889 (A2): the way in that does not depend on the network passing multicast. Rendered
               with the discovery block because this is where a person looks when nobody appeared —
@@ -691,7 +661,6 @@ export function TeamsSidebarSection() {
           {showPairByAddress && (
             <div style={{ marginTop: 8 }} data-teams-pair-address="">
               <div style={label}>{t('teams.pairByAddressTitle')}</div>
-              <div style={hint}>{t('teams.pairByAddressHint')}</div>
               <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
                 <input
                   value={addressHost}

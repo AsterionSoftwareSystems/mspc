@@ -731,3 +731,117 @@ test('U5 — all four locales carry the new strings, with their placeholders int
     assert.ok(teams.scanFailed.includes('{{error}}'), `${file} scanFailed must carry the reason`);
   }
 });
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 6 — WHAT WAS TEXT BECOMES ACTION, OR GOES. (god's decisions 4, 5 and 6.)
+//
+// "quita todo el texto de la seccion Equipos en la barra lateral, jamas te di autorizacion de
+// escribir el capitulo 1 de moby dick en la app, 400000 lineas de instrucciones PARA FUNCIONES QUE
+// NO FUNCIONAN" — and, about the twelve policy switches: "ME PONES 500000000 CONTROLES DE POLITICAS
+// Y NINGUNO HACE NADA".
+// ---------------------------------------------------------------------------------------------
+
+const firewall = loadTs('src/main/teamlink/firewall.ts');
+
+test('W21 — the firewall rule covers every profile, in the app AND in the installer', () => {
+  const [del, udp, tcp] = firewall.ruleCommands('C:\\\\MSPC\\\\app.exe', 53318);
+  assert.deepEqual(del.slice(0, 4), ['advfirewall', 'firewall', 'delete', 'rule']);
+  for (const add of [udp, tcp]) {
+    assert.ok(add.includes('profile=any'), 'Windows puts a new LAN on Public by default');
+    assert.equal(add.some((a) => a.startsWith('profile=') && a !== 'profile=any'), false);
+  }
+  // The installer writes the same rule; an app that repairs what the installer got wrong is a
+  // product that only works on the second launch.
+  const nsh = fs.readFileSync(path.join(ROOT, 'build/installer.nsh'), 'utf8');
+  assert.equal((nsh.match(/profile=any/g) ?? []).length, 2, 'UDP and TCP, both on every profile');
+  assert.doesNotMatch(nsh, /profile=private,domain/);
+});
+
+test('W22 — the verdict is measured against the profiles this machine is actually on', () => {
+  // The old rule on the operator's own machine: allowed on Private+Domain, LAN on Public. It was
+  // reported as covered, and inbound TCP never arrived — which is why the pairing handshake from
+  // the other computer never reached it.
+  assert.deepEqual(firewall.lanProfiles({ Ethernet: 'Public' }, ['Ethernet']), ['Public']);
+  assert.deepEqual(firewall.lanProfiles({ Ethernet: 'Private' }, ['Ethernet']), ['Private']);
+  assert.deepEqual(firewall.lanProfiles({ Ethernet: 'DomainAuthenticated' }, ['Ethernet']), ['Domain']);
+  // A category we could not read is judged exactly as before, not guessed at.
+  assert.deepEqual(firewall.lanProfiles({}, ['Ethernet']), ['Private']);
+  assert.equal(firewall.coversProfiles('Any', ['Public']), true);
+  assert.equal(firewall.coversProfiles('Domain, Private', ['Public']), false,
+    'the rule we used to create does not apply to a Public network');
+  assert.equal(firewall.coversProfiles('Domain, Private, Public', ['Public', 'Private']), true);
+});
+
+test('W23 — an old Private+Domain rule on a Public LAN now reads as missing, and Any covers it', () => {
+  const rule = (profile) => ({ direction: 'Inbound', enabled: 'True', action: 'Allow', profile,
+    protocol: 'UDP', localPort: '53318', program: 'C:\\\\app.exe' });
+  const probe = (profile) => ({ oursOk: true, appOk: true, profilesOk: true,
+    ours: [rule(profile), { ...rule(profile), protocol: 'TCP' }], app: [],
+    profiles: [{ alias: 'Ethernet', category: 'Public' }] });
+  const old = firewall.evaluateFirewall(probe('Domain, Private'), 'C:\\\\app.exe', ['Ethernet'], 53318);
+  assert.equal(old.status, 'missing', 'a rule that does not apply to this network lets nothing in');
+  assert.deepEqual(old.publicNetworks, ['Ethernet'], 'and the Public network is still worth naming');
+  const now = firewall.evaluateFirewall(probe('Any'), 'C:\\\\app.exe', ['Ethernet'], 53318);
+  assert.equal(now.status, 'ok', 'the rule this build creates reaches it');
+  assert.deepEqual(now.publicNetworks, [], 'so there is nothing to tell anyone to go and change');
+});
+
+test('W24 — the sidebar has no paragraphs left: what was explained is done or gone', () => {
+  const html = screen({ ...baseSnapshot, candidates: [], peers: [],
+    sweep: { interfaces: ['eth0'], skipped: [], partial: true, interrupted: null },
+    firewall: { status: 'missing', publicNetworks: [], repair: null, port: 53318 } });
+  for (const gone of [
+    'Only mark it private if it is your home or office network',   // firewall.publicBody
+    'Or by hand: Settings',                                        // firewall.publicHowTo
+    'Windows Security Alert',                                      // firewall.nativePrompt
+    'The rule covers private and work networks only',              // firewall.missingBody
+    'Both computers need Teams switched on',                       // noCandidatesBoth (if present)
+    'later'                                                        // detailMoreLater's tail
+  ]) {
+    assert.equal(html.includes(gone), false, `the sidebar still carries: ${gone}`);
+  }
+  // What is left of the firewall notice: the state, and the button that changes it.
+  assert.match(html, /data-teams-firewall="missing"/);
+  assert.match(html, /data-teams-firewall-fix/);
+  assert.equal(html.includes('data-teams-firewall-public'), false,
+    'the "mark this network as private" branch is gone with the rule that made it necessary');
+  // The empty list is one line and a button, not a checklist.
+  assert.match(html, /data-teams-no-candidates/);
+  assert.equal(html.includes('data-teams-announcing'), false);
+  assert.match(html, /data-teams-scan-now/);
+  // And the standing /24 coverage paragraph is not on the permanent surface any more.
+  assert.equal(html.includes('data-teams-sweep-reach'), false,
+    'coverage belongs to the moment someone asked this machine to look');
+});
+
+test('W25 — the automatic-routing switch is gone from both surfaces it appeared on', () => {
+  const sidebar = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
+  const settings = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSettings.tsx'), 'utf8');
+  for (const [name, src] of [['the sidebar', sidebar], ['Settings', settings]]) {
+    assert.equal(/teams\.toggle\.autoRoute|teams\.autoRouteBadge|toggleAutoRoute/.test(src), false,
+      `${name} still renders a control whose only effect was its own badge`);
+  }
+  // The seven with no consumer are gone from the list; the five with one are not.
+  const list = settings.slice(settings.indexOf('const advancedToggles'), settings.indexOf('];', settings.indexOf('const advancedToggles')));
+  for (const dead of ['autoRoute', 'autoReturn', 'crossTeamAudit', 'sharedCodeValidation',
+    'selfDevelopment', 'autoUpdateCycles']) {
+    assert.equal(list.includes(`'${dead}'`), false, `${dead} has no production consumer`);
+  }
+  for (const real of ['peerComm', 'remoteTaskOut', 'remoteTaskIn', 'artifactTransfer', 'codeTransfer']) {
+    assert.ok(list.includes(`'${real}'`), `${real} gates something real and must stay usable`);
+  }
+  assert.equal(/disabled=\{!\[/.test(settings), false, 'and nothing is rendered as a permanently dead checkbox');
+});
+
+test('W26 — no deleted key is still referenced by a component (a t() with no string is the bug)', () => {
+  const EN_TEAMS = require('../src/renderer/src/i18n/locales/en.json').teams;
+  const files = ['TeamsSidebarSection.tsx', 'TeamsSettings.tsx', 'PairingConfirmDialog.tsx']
+    .map((f) => fs.readFileSync(path.join(ROOT, 'src/renderer/src/components', f), 'utf8')).join('\n');
+  for (const key of [...Object.keys(EN_TEAMS)].filter((k) => typeof EN_TEAMS[k] === 'string')) {
+    void key;   // the forward direction (unused keys) is locale-parity's job, not this one
+  }
+  for (const m of files.matchAll(/t\('teams\.([a-zA-Z.]+)'/g)) {
+    const value = m[1].split('.').reduce((o, k) => (o == null ? o : o[k]), EN_TEAMS);
+    assert.equal(typeof value, 'string', `teams.${m[1]} is rendered but no longer exists in en.json`);
+  }
+});

@@ -45,7 +45,17 @@ test('empty LAN aliases are unknown and never diagnose every Public Windows prof
     'the sidebar must not invent a Public-network diagnosis without a LAN alias');
 });
 
-test('a measured Public profile is still reported when discovery names that LAN alias', () => {
+/**
+ * t-940 (god's decision 6) changed what "the rule is fine" means, and this fixture is the case.
+ *
+ * `allow()` above is the OLD rule — `Domain, Private`. On a Public Wi-Fi it admits nothing, so the
+ * verdict was never really `ok`; it said `ok` and then printed a paragraph asking the operator to
+ * go and re-categorise their network, which is the contradiction they hit on their own machine.
+ * The rule this build creates is `profile=any`, and the verdict is now measured against the
+ * profiles the LAN interfaces are actually on. t-919's own finding — an empty alias list must not
+ * become a Public diagnosis — is the test above and is untouched.
+ */
+test('a measured Public profile is reported while the rule does not reach it, and not once it does', () => {
   const evaluation = evaluateFirewall({
     oursOk: true,
     appOk: true,
@@ -55,9 +65,19 @@ test('a measured Public profile is still reported when discovery names that LAN 
     profiles: [{ alias: 'Wi-Fi', category: 'Public' }, { alias: 'VPN', category: 'Public' }]
   }, EXE, ['Wi-Fi'], 53318);
 
-  assert.equal(evaluation.status, 'ok');
+  assert.equal(evaluation.status, 'missing', 'a Private+Domain rule lets nothing in on a Public LAN');
   assert.deepEqual(evaluation.publicNetworks, ['Wi-Fi']);
+
+  // The same probe with the rule this build writes: covered, and nothing left to say about it.
+  const covered = evaluateFirewall({
+    oursOk: true, appOk: true, profilesOk: true, app: [],
+    ours: [{ ...allow('UDP'), profile: 'Any' }, { ...allow('TCP'), profile: 'Any' }],
+    profiles: [{ alias: 'Wi-Fi', category: 'Public' }, { alias: 'VPN', category: 'Public' }]
+  }, EXE, ['Wi-Fi'], 53318);
+  assert.equal(covered.status, 'ok');
+  assert.deepEqual(covered.publicNetworks, []);
+  assert.equal(firewallNotice({ status: covered.status, publicNetworks: covered.publicNetworks, port: 53318 }), null);
   assert.deepEqual(firewallNotice({ status: evaluation.status, publicNetworks: evaluation.publicNetworks, port: 53318 }), {
-    rule: null, attempt: null, publicNetworks: ['Wi-Fi'], port: 53318
+    rule: 'missing', attempt: null, publicNetworks: ['Wi-Fi'], port: 53318
   });
 });
