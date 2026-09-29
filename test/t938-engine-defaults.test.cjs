@@ -22,10 +22,8 @@ const CATALOG = JSON.parse(read('src/shared/modelCatalog.json')).providers;
 const UNDECIDED = new Map([
   // Copilot's own default, retired by GitHub on 2026-09-01 (t-937); a non-Claude engine.
   ['copilot:recommendedOrchestratorModel', 'claude-sonnet-4.5'],
-  // The worker TIER (modelForRole) — only reached when defaultModel is cleared, since DEFAULTS.defaultModel
-  // wins over the tiers in the spawn handler. Moving the worker tier to Opus 5.5 would change what an
-  // unset default costs, so it waits for the human rather than being read into "default = Opus 5.5".
-  ['claude:MODEL_WORKER', 'claude-sonnet-4-6'],
+  // t-941: the worker tier (MODEL_WORKER) was the other exception; decided claude-sonnet-5-5, so it is
+  // checked like every other default now.
 ]);
 
 /** The engine defaults, as { key, engine, id } — id undefined means "the CLI's own default". */
