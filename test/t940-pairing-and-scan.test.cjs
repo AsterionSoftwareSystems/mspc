@@ -346,19 +346,56 @@ test('W5f — a pairing grant does not change the transport, so it cannot close 
   assert.equal(teamTransportShape({ ...base, staticPeers: [{ host: '10.0.0.9', port: 53318 }] }), shape);
 });
 
-test('W5g — the config listener rebuilds the layer only when the transport shape changed', () => {
-  // The behaviour is measured on `teamTransportShape` (W5f); this pins the WIRING, which is the
-  // half that regressed: `onConfigWritten((next) => startTeamLink(next.teams))` restarted on every
-  // write, including the grant write a completed pairing makes from inside the confirm handler.
-  // A source pin, and it is one: it says the comparison is there, not that it runs.
+/**
+ * W5g — the rebuild decision, RUN rather than read.
+ *
+ * The first version of this was a source pin over the listener, and the mutant matrix showed what
+ * that is worth: replacing the guard with `if (false)` left every identifier it looked for still
+ * in the text, so the pin passed over a listener that rebuilt the layer on every write — the exact
+ * bug. Text pins measure characters. The decision now lives in a function, and this drives it.
+ */
+test('W5g — the rebuild decision: only a changed transport shape rebuilds, and it latches', () => {
+  const REBUILD_SOURCE = sliceFunctions(['teamLayerNeedsRebuild']);
+  const layer = loadTs('src/main/teamlink/layer.ts');
+  const context = createIndexContext({ teamTransportShape: layer.teamTransportShape });
+  vm.runInContext(`${transpile(REBUILD_SOURCE)}\nglobalThis.__needs = teamLayerNeedsRebuild;`, context);
+  const needs = (teams) => vm.runInContext('__needs', context)(teams);
+  const base = { enabled: true, port: 53318, discovery: true, staticPeers: [] };
+
+  // The layer starts at 'off' (the handle's declared value), so the first real config is a build.
+  assert.equal(needs(base), true);
+  assert.equal(needs(base), false, 'and the same config again changes nothing');
+
+  // WHAT A COMPLETED PAIRING WRITES. None of it may rebuild the layer: `finalizeAndPinIfReady`
+  // writes these from inside the gateway's confirm handler, and a rebuild there destroys the
+  // socket that still has the reply to write. That is the 1-paired/0-paired Ryan measured.
+  for (const grant of [{ peerComm: true }, { remoteTaskOut: true }, { remoteTaskIn: true },
+    { pairGrantMigrated: true }, { emergencyStop: true }, { autoRoute: true }]) {
+    assert.equal(needs({ ...base, ...grant }), false,
+      `${Object.keys(grant)[0]} moves no socket and must not rebuild the layer`);
+  }
+
+  // What genuinely does, each of them once — and the handle latches, so a repeat is quiet.
+  for (const change of [{ port: 53319 }, { discovery: false },
+    { staticPeers: [{ host: '10.0.0.9', port: 53318 }] }, { enabled: false }]) {
+    const next = { ...base, ...change };
+    assert.equal(needs(next), true, `${Object.keys(change)[0]} needs a new transport`);
+    assert.equal(needs(next), false, `${Object.keys(change)[0]} does not need a second one`);
+  }
+});
+
+test('W5g2 — and the listener only calls startTeamLink when that decision says so', () => {
+  // The wiring half, which no behavioural test can reach: the listener is a top-level call, not a
+  // function. Stated as the source pin it is. What it cannot catch is a guard mutated to a
+  // constant — W5g above is what catches that, by running the decision.
   const listener = findNode((n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression)
     && n.expression.text === 'onConfigWritten'
     && /startTeamLink/.test(n.getText(SOURCE_FILE)) ? n : null);
   assert.ok(listener, 'the teams config listener must still exist');
-  const code = codeOf(listener);
-  assert.match(code, /teamTransportShape\(next\.teams\)/, 'it measures the shape of the new config');
-  assert.match(code, /teamTransportShapeNow/, 'and compares it with the shape the layer was built from');
-  assert.match(code, /return/, 'and returns without touching the layer when they match');
+  // Whitespace-insensitive: the transpiler reflows the arrow body onto two lines.
+  assert.match(codeOf(listener).replace(/\s+/g, ' '),
+    /if \(teamLayerNeedsRebuild\(next\.teams\)\) startTeamLink\(next\.teams\)/,
+    'the rebuild is conditional on the decision, not unconditional as it was');
 });
 
 test('W5h — R1: the WORKING side clicks first and the pair still closes (order must not matter)', async () => {
@@ -1153,4 +1190,64 @@ test('W32 — a pairing turns routing on for the NEXT route, with no transport r
   config = { ...config, emergencyStop: true };
   assert.equal(hook({ team: 'A', message: { body: 'hola' } }).ok, false);
   assert.deepEqual(routed, ['A'], 'and nothing else reached the extension');
+});
+
+/**
+ * W33 — THE REAL `pairTeam` records the press BEFORE it dials.
+ *
+ * W5b-W5d drive the two-machine fixture, whose `press` records the intent itself — a twin, again,
+ * and the mutant matrix said so: deleting `pairing.requestPairing(...)` from index.ts reddened
+ * nothing, because no case ran index's own pairing entry point. This slices it and gives it a
+ * transport that refuses, which is the case the whole fix exists for.
+ */
+const PAIR_SOURCE = sliceFunctions(['pairTeam']);
+
+function mountPair({ refuse = true } = {}) {
+  const state = new pairing.PairingState();
+  state.onAnnounce({ team_id: 'A', codename: 'Graceful Chili', os: 'win', fingerprint: FP.A,
+    port: 53318, team_protocol: 1 }, '10.0.0.1');
+  const dialled = [];
+  const context = createIndexContext({
+    teamLink: { ensureSelf: () => ({ team_id: 'SELF', fingerprint: 'SELFFP', pubkey: 'SELFPK' }) },
+    teamPairing: state,
+    teamLinkGeneration: 1,
+    teamLinkAbort: { signal: { aborted: false, addEventListener: () => {}, removeEventListener: () => {} } },
+    currentTeamPort: 53318,
+    resolvePairingSelection: pairing.resolvePairingSelection,
+    recordCandidateHandshake: pairing.recordCandidateHandshake,
+    completeSymmetricPairing: pairing.completeSymmetricPairing,
+    signOwnHandshake: (self) => ({ ...self, sig: 'OURS' }),
+    signOwnConfirm: () => ({ kind: 'confirm', team_id: 'SELF', sig: 'OURS' }),
+    requestHandshake: async (host, port) => {
+      dialled.push(`${host}:${port}`);
+      if (refuse) { const e = new Error('connect ECONNREFUSED 10.0.0.1:53318'); e.code = 'ECONNREFUSED'; throw e; }
+      return handshakeOf('A');
+    },
+    requestPairingConfirm: async () => ({ kind: 'pending' }),
+    finalizeAndPinIfReady: () => {},
+    broadcastTeamsChanged: () => {},
+    Date, console
+  });
+  vm.runInContext(`${transpile(PAIR_SOURCE)}\nglobalThis.__pair = pairTeam;`, context);
+  return { pair: (arg) => vm.runInContext('__pair', context)(arg), state, dialled };
+}
+
+test('W33 — a refused dial reports the failure and still leaves the operator\'s press on file', async () => {
+  const m = mountPair({ refuse: true });
+  const out = await m.pair({ team_id: 'A', fingerprint: FP.A });
+  assert.equal(out.ok, false, 'the person is told their machine could not reach the other one');
+  assert.match(out.error, /ECONNREFUSED/);
+  assert.deepEqual(m.dialled, ['10.0.0.1:53318'], 'and it really did try');
+  // The point of the whole fix: the click survives the connection that failed.
+  assert.equal(m.state.hasRequest('A', FP.A), true,
+    'a refused socket must not take the operator\'s decision with it');
+  // And it is bound to the identity that was on screen, not to the team_id.
+  assert.equal(m.state.hasRequest('A', 'SOME-OTHER-KEY'), false);
+});
+
+test('W34 — and a dial that works records it too, then completes the ceremony normally', async () => {
+  const m = mountPair({ refuse: false });
+  const out = await m.pair({ team_id: 'A', fingerprint: FP.A });
+  assert.equal(out.ok, true);
+  assert.equal(m.state.getPending('A').confirmedByMe, true, 'the operator confirmed, as always');
 });

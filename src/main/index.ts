@@ -7088,12 +7088,13 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
  * down the socket that still had the reply to write. See `teamTransportShape` for the measurement
  * and for why every other Teams key is safe to leave alone: each is read live where it decides.
  */
-onConfigWritten((next) => {
-  const shape = teamTransportShape(next.teams);
-  if (shape === teamTransportShapeNow) return;
+function teamLayerNeedsRebuild(teams: TeamsConfig | undefined): boolean {
+  const shape = teamTransportShape(teams);
+  if (shape === teamTransportShapeNow) return false;
   teamTransportShapeNow = shape;
-  startTeamLink(next.teams);
-});
+  return true;
+}
+onConfigWritten((next) => { if (teamLayerNeedsRebuild(next.teams)) startTeamLink(next.teams); });
 teamTransportShapeNow = teamTransportShape(readConfig().teams);
 startTeamLink(readConfig().teams);
 
