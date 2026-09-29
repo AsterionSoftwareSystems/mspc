@@ -71,38 +71,39 @@ test('t-889 (1) discovery ON with zero candidates says so, instead of rendering 
   assert.match(html, /No teams detected yet/);
 });
 
-test('t-889 (2) the hint names BOTH machines, the network, the firewall and the way out', () => {
-  // Each line answers one of t-888's ranked causes; dropping any of them leaves a real case with
-  // no advice at all, so they are pinned by content and not by count.
+/**
+ * t-940 (god's decision 5) — THE CHECKLIST BECAME A BUTTON.
+ *
+ * t-889's finding is untouched and still pinned by (1) and (8): an empty list must not be a blank
+ * space. What changed is the answer to it. Five lines of things to go and check — switch it on over
+ * there, same subnet, allow the port, multicast, add a static peer — plus the interfaces we announce
+ * on, was what the operator was looking at when they wrote: "quita todo el texto de la seccion
+ * Equipos ... 400000 lineas de instrucciones PARA FUNCIONES QUE NO FUNCIONAN". A person staring at
+ * an empty list does not want a checklist; they want the app to look again. So the block is one
+ * line of fact and the work is done by "Search for teams" (t-940's `teams:scanNow`), which sweeps
+ * the /24 and sends a multicast hello on the spot.
+ *
+ * The lines that were REAL DIAGNOSIS rather than instruction — which interfaces the announce goes
+ * out on, and that none was eligible — are not lost in a weaker place: they are what the scan
+ * result and `TeamsSnapshot.sweep` report, next to the press that asked for them.
+ */
+test('t-889 (2) the empty list is one line of fact, not a list of chores', () => {
   const html = render({ ...base, candidates: [], discovery: ON });
-  assert.match(html, /ON on BOTH machines/, 'one-sided discovery is the cheapest cause');
-  assert.match(html, /same network and subnet/);
-  assert.match(html, /UDP \(discovery\) and TCP \(pairing\)/,
-    'the port carries two protocols: seeing a peer and pairing with it fail separately');
-  assert.match(html, /multicast/);
-  assert.match(html, /static peer/, 'the escape hatch that already exists and was never signposted');
+  assert.match(html, /data-teams-no-candidates/, 'the empty state still says something');
+  for (const chore of ['ON on BOTH machines', 'same network and subnet', 'UDP (discovery) and TCP (pairing)',
+    'multicast', 'static peer', 'Announcing on']) {
+    assert.equal(html.includes(chore), false, `the sidebar still tells the operator to go and check: ${chore}`);
+  }
 });
 
-test('t-889 (3) the firewall line carries the REAL port, not the default', () => {
-  // A hint that always says 53318 is wrong for anyone who changed the port — and the person who
-  // changed it is exactly the person debugging their own firewall rule.
-  const html = render({ ...base, candidates: [], discovery: { ...ON, port: 61000 } });
-  assert.match(html, /port 61000/);
-  assert.doesNotMatch(html, /53318/);
-});
-
-test('t-889 (4) it names the interfaces the announce goes out on', () => {
-  // "Wrong network" and "nobody is there" look identical without this line.
-  const html = render({ ...base, candidates: [], discovery: { ...ON,
-    interfaces: [{ name: 'wlp3s0', address: '192.168.1.34' }, { name: 'enp0s31f6', address: '10.0.0.8' }] } });
-  assert.match(html, /wlp3s0 192\.168\.1\.34/);
-  assert.match(html, /enp0s31f6 10\.0\.0\.8/);
-});
-
-test('t-889 (5) no eligible interface is its own answer, not an empty list', () => {
-  const html = render({ ...base, candidates: [], discovery: { ...ON, interfaces: [] } });
-  assert.match(html, /No LAN interface was eligible/);
-  assert.doesNotMatch(html, /Announcing on/);
+test('t-889 (3,4,5 -> t-940) the answer to an empty list is the button that looks again', () => {
+  const html = render({ ...base, candidates: [], discovery: { ...ON, port: 61000, interfaces: [] } });
+  assert.match(html, /data-teams-scan-now/, 'and it is offered exactly where the list is empty');
+  assert.match(html, /Search for teams/);
+  // No port and no interface list on the standing surface: both are facts about a scan, and the
+  // scan now reports them when someone asks for one.
+  assert.equal(html.includes('61000'), false);
+  assert.equal(html.includes('data-teams-announcing'), false);
 });
 
 test('t-889 (6) discovery OFF gets NO hint — but still gets the manual path', () => {
@@ -149,8 +150,10 @@ test('t-889 (9) the pair-by-address form is offered exactly where nobody was fou
   const html = render({ ...base, candidates: [], discovery: ON });
   assert.match(html, /data-teams-pair-address=/);
   assert.match(html, /Pair by IP address/);
-  assert.match(html, /needs no discovery on either side/,
-    'the label has to say WHY this path is different, or it reads as a duplicate of the list');
+  // t-940 (decision 5): the explanatory line under the title is gone with every other paragraph in
+  // this section. The title names the path; the form is two fields and a button. What it must not
+  // lose is being OFFERED here, which is what t-889 was about and what the line above pins.
+  assert.equal(html.includes('needs no discovery on either side'), false);
 });
 
 test('t-889 (10) it is not offered when candidates are already listed', () => {

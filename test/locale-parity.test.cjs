@@ -510,7 +510,27 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // old ones under a see-older button", never remove them) — `addAgent.showOlderModels` (the chip,
   // the only one that interpolates: {{count}} folded), `showFewerModels` (collapse) and
   // `olderModelsGroup` (the <optgroup> label where a native select cannot hold a button).
-  assert.equal(EN_KEYS.length, 2828, 'the key count is pinned so a silent gain or loss is visible');
+  // 2828 -> 2838 (t-940): ten strings for the three things the operator could not do. Six turn an
+  // in-flight pairing into something a person can read and answer — `pending.requestsTitle`,
+  // `wantsToPair` (no placeholder: t-651 keeps the codename out of t(), so the name is rendered
+  // beside it), `acceptButton`, `ignoreButton`, `waitingTitle`, `retryButton` — because an incoming
+  // request used to render as an unlabelled row carrying the same word, "Pair", as the Discovered
+  // row underneath it. Four are the "Search for teams" button and its answer: `scanButton`,
+  // `scanRunning`, `scanDone` ({{found}}/{{candidates}}) and `scanFailed` ({{error}}).
+  // 2838 -> 2811 (t-940, god's decisions 4/5/6): twenty-seven strings deleted because what they
+  // said is either done automatically now or was never true.
+  //   - Seven `teams.toggle.*` for controls with no production consumer (autoRoute, autoReturn,
+  //     crossTeamAudit, sharedCodeValidation, orchestrator, selfDevelopment, autoUpdateCycles) plus
+  //     `autoRouteBadge` and `advancedHint` ("reserved for later phases"), which described them.
+  //   - Nine `teams.firewall.*` bodies and how-tos, including the whole "mark this network as
+  //     private" branch: the rule this app creates now covers Public too, so the four paragraphs
+  //     asking the operator to reconfigure Windows have nothing left to ask for.
+  //   - Five `noCandidates*`/`announcing*` hints and `detailMoreLater`, `pairByAddressHint`: the
+  //     empty-list checklist became one line and a button that actually looks.
+  // The operator's words for what these added up to: "jamas te di autorizacion de escribir el
+  // capitulo 1 de moby dick en la app, 400000 lineas de instrucciones PARA FUNCIONES QUE NO
+  // FUNCIONAN".
+  assert.equal(EN_KEYS.length, 2811, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

@@ -88,7 +88,14 @@ test('index.ts: startTeamLink checks teams.enabled before ensureSelf/Discovery/s
 
 test('index.ts: startTeamLink is wired to onConfigWritten (live toggle, no restart required) and called once at boot', () => {
   const src = read('src/main/index.ts');
-  assert.match(src, /onConfigWritten\(\(next\) => startTeamLink\(next\.teams\)\);/);
+  // t-940 RE-ANCHORED, invariant unchanged: the layer still follows config writes, and is still
+  // started exactly once at boot. What t-940 added is a CONDITION on the rebuild, and it is
+  // deliberate — completing a pairing writes its grants from inside the gateway's own confirm
+  // handler, and an unconditional rebuild there destroyed the socket that still had the reply to
+  // write (1 paired / 0 paired on the wire). `teamLayerNeedsRebuild` compares the four keys a
+  // transport is actually built from; everything else Teams owns is read live where it decides.
+  // The behaviour of that decision is measured in t940 W5f/W5g, not here.
+  assert.match(src, /onConfigWritten\(\(next\) => \{ if \(teamLayerNeedsRebuild\(next\.teams\)\) startTeamLink\(next\.teams\); \}\);/);
   assert.match(src, /startTeamLink\(readConfig\(\)\.teams\);/);
 });
 

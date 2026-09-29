@@ -149,10 +149,34 @@ test('t916c (8) switches OFF still leaves a hook installed — it just refuses',
 });
 
 test('t916c (9) switches ON install the real extension', () => {
+  // t-940: the hook is now a wrapper that asks the gate per route rather than the extension
+  // itself, because the gate stopped being a one-time reading (see 9b). So the test measures what
+  // it always meant — with the switches on, the real extension is what answers — instead of
+  // reference equality with the function that was handed in.
   const h = host();
-  const real = () => true;
+  const calls = [];
+  const real = (args) => { calls.push(args.team); return true; };
   registerTeamRoutingExtension(h, true, real);
-  assert.equal(h.get(), real);
+  assert.equal(h.get()({ team: PEER, message: plain('hola') }), true);
+  assert.deepEqual(calls, [PEER], 'the real extension is what ran, with the real arguments');
+});
+
+test('t916c (9b) the gate may be a PREDICATE, asked per route, and a later flip is obeyed', () => {
+  // t-940, and it is why 9 had to change shape. `enabled` used to be read once, at layer start,
+  // which was only safe because every config write rebuilt the layer. Completing a pairing writes
+  // one — that is `grantOnPair` — from inside the gateway's confirm handler, and the rebuild was
+  // destroying the socket that still had the reply to write, so t-940 stopped rebuilding for
+  // changes that move no socket. With no rebuild, a boolean read at start would leave the REFUSING
+  // hook installed on a machine whose switches had just become true: t-916's own failure, brought
+  // back by the fix for another one.
+  const h = host();
+  let on = false;
+  registerTeamRoutingExtension(h, () => on, () => true, () => 'peer communication is off on this machine');
+  assert.deepEqual(h.get()({ team: PEER, message: plain('x') }),
+    { ok: false, reason: 'peer communication is off on this machine' });
+  on = true;
+  assert.equal(h.get()({ team: PEER, message: plain('x') }), true,
+    'the grant a pairing just wrote takes effect without a socket moving');
 });
 
 test('t916c (10) the disabled reason is read LIVE, so a toggle flipped later is reflected', () => {

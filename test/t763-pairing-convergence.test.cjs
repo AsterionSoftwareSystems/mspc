@@ -56,8 +56,23 @@ function pinProductionOrder() {
   const handler = main.slice(main.indexOf('async function pairTeam'), main.indexOf("ipcMain.handle('teams:cancelPairing'"));
   assert.match(handler, /completeSymmetricPairing\(pairing, teamId!/);
   const helper = pairing.slice(pairing.indexOf('export async function completeSymmetricPairing'));
-  assert.ok(helper.indexOf('pairing.recordPeerConfirm(reply)') < helper.indexOf('finalize(teamId)'), 'confirm replies are recorded before finalization');
-  assert.match(helper, /if \(reply\.kind === 'confirm'[\s\S]*?}\n\s*finalize\(teamId\)/, 'pending replies still run local finalization');
+  // t-940 RE-ANCHORED, invariant unchanged. `finalize(teamId)` now appears TWICE: t-940 R1 added a
+  // catch-path finalize for the one-working-TCP-direction case, and it sits textually before the
+  // success path, so a bare indexOf found the wrong one. The original rule is asserted where it
+  // was always about — the SUCCESS path, after the exchange returned.
+  const success = helper.slice(helper.indexOf("if (reply.kind === 'confirm'"));
+  assert.ok(success.indexOf('pairing.recordPeerConfirm(reply)') < success.indexOf('finalize(teamId)'),
+    'confirm replies are recorded before finalization');
+  assert.match(success, /if \(reply\.kind === 'confirm'[\s\S]*?}\n\s*finalize\(teamId\)/, 'pending replies still run local finalization');
+  // AND the new path carries the same guarantee by a different route, which is why it is safe: it
+  // finalizes only when `readyToTrust` is ALREADY true, and readyToTrust requires BOTH this
+  // operator's confirm and a verified peer disclosure for the same fingerprint. So the catch path
+  // cannot pin anything the success path would not have pinned; what it recovers is the case where
+  // the peer's record is already on file and only OUR copy failed to go out.
+  const caught = helper.slice(helper.indexOf('} catch (error) {'), helper.indexOf("if (reply.kind === 'confirm'"));
+  assert.match(caught, /if \(pairing\.readyToTrust\(teamId\)\) \{ finalize\(teamId\); return; \}/,
+    'the recovery path trusts only what was already both-sided');
+  assert.match(caught, /throw error;/, 'and with nothing on file it is still a failed pairing');
 }
 
 test('t763: A-confirm-first converges on both peers without early trust', () => {

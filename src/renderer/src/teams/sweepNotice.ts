@@ -47,3 +47,33 @@ export function sweepNotice(sweep: TeamSweepView | undefined): SweepNotice | nul
   if (sweep.partial) return { key: 'teams.sweepPartial' };
   return null;
 }
+
+/**
+ * t-940 R3 — what the "Search for teams" result line is made of, decided here instead of in JSX.
+ *
+ * The composition was three conditions inline in the component (`scanNote` present, not a failure,
+ * `sweepNotice` non-null), which meant the only way to measure it was to read the source: the line
+ * exists solely while the scan note does, and that note is set by an async IPC handler that
+ * `renderToStaticMarkup` cannot drive. A source pin says the code is arranged a certain way, not
+ * that it behaves a certain way — and this card has already paid twice for that difference.
+ *
+ * So the decision is a function over two plain values, and the component renders what it returns.
+ *
+ * THE RULE, and it is the whole reason coverage rides the result at all: a FAILED scan gets no
+ * coverage line. `TeamsSnapshot.sweep` describes the last sweep that finished, which on a refused
+ * scan is an older one — appending "the last scan covered 254 addresses per interface" to "the
+ * scan could not run" would answer a question nobody asked with a fact about a different run.
+ */
+export interface ScanResultLine {
+  /** The note itself, with the leading `!` failure marker stripped. */
+  text: string;
+  failed: boolean;
+  /** The coverage to append, or null: a failure, no note, or a sweep with nothing to confess. */
+  coverage: SweepNotice | null;
+}
+
+export function scanResultLine(note: string, sweep: SweepNotice | null): ScanResultLine | null {
+  if (!note) return null;
+  const failed = note.startsWith('!');
+  return { text: failed ? note.slice(1) : note, failed, coverage: failed ? null : sweep };
+}

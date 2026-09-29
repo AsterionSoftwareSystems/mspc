@@ -158,7 +158,15 @@ test('C9: production lifecycle actively registers route/delivery, receives respo
   // and no emergency stop, read LIVE, so a plain message is not refused as "work off"; the
   // remoteTaskOut guarantee this line used to hold moved into the task path's own `enabled`,
   // pinned right below so it cannot be lost with the registration change.
-  assert.match(source, /registerTeamRoutingExtension\(hive, liveAtStart\?\.peerComm === true && liveAtStart\?\.emergencyStop !== true,\s*createTaskRouteExtension\(/);
+  // t-940: the same two switches, in the same order, moved into the named predicate that is
+  // registered — because the decision is now asked PER ROUTE instead of once at layer start. It had
+  // to become live: t-940 stopped rebuilding the layer on config writes that move no socket (the
+  // rebuild was destroying the gateway socket that still had a pairing confirm to answer), and a
+  // boolean read at start would then never see the grant a completed pairing writes.
+  assert.match(source, /registerTeamRoutingExtension\(hive, routingPermitted,\s*createTaskRouteExtension\(/);
+  const gate = source.slice(source.indexOf('const routingPermitted'));
+  assert.match(gate.slice(0, gate.indexOf('};')), /peerComm === true[\s\S]*emergencyStop !== true/,
+    'and it is still those two switches, read live, that decide');
   const taskExtension = source.slice(source.indexOf('createTaskRouteExtension({'), source.indexOf('onQueued: drain', source.indexOf('createTaskRouteExtension({')));
   assert.ok(taskExtension.length > 0, 'the task route extension call must still be found');
   assert.match(taskExtension, /enabled: \(\) => \{[^}]*?cfg\?\.peerComm === true && cfg\.remoteTaskOut === true && outboundTaskAllowed\(/,

@@ -56,12 +56,12 @@ import {
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
-import { PairingState, completeSymmetricPairing, dispatchLegacyPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
+import { PairingState, completeSymmetricPairing, dispatchLegacyPairing, ownDisclosureForInbound, pendingAwaitingOurConfirm, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LocalReviewDesk } from './teamlink/review';
 import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
 import { resolveProjectByRootCommit } from './teamlink/projectId';
-import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
+import { LayerTeardown, teamTransportShape, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 // t-921: the four halves of the presence beat. WHERE to look (scanPlan), HOW to knock (probe),
 // WHEN to ask again (heartbeat), and WHAT an answer means (sweepBeat).
 import { planScan, SCAN_CONCURRENCY_PER_INTERFACE, SCAN_PROBE_TIMEOUT_MS } from './teamlink/scanPlan';
@@ -103,7 +103,7 @@ import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed,
 import { registerTeamRoutingExtension, unregisterTeamRoutingExtension } from './teamlink/routing';
 import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
 import type { ClassifierFacts } from './teamlink/offload';
-import type { TeamsSnapshot, TeamSweepView } from '../shared/teamsIpc';
+import type { TeamsScanResult, TeamsSnapshot, TeamSweepView } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
 import { setCredentialRefusalLog } from './fs';
@@ -5158,6 +5158,20 @@ let teamLastSweepMs: number | null = null;
  *  nothing about coverage rather than guess. Per layer, like the clock above. */
 let teamLastSweep: TeamSweepView | null = null;
 /**
+ * t-940: the manual "Search for teams" run in flight, and the layer that owns it.
+ *
+ * It holds the PROMISE, not a boolean, because two clicks on one button are one question: the
+ * second press joins the scan already running and gets the same answer, instead of either starting
+ * a second /24 over the first or being told "busy" about a scan it is entitled to the result of.
+ * Carries the generation for the same reason `teamBeatRunning` does — a scan from a torn-down layer
+ * must not be handed to the layer that replaced it.
+ */
+let teamScanRunning: { generation: number; run: Promise<TeamsScanResult> } | null = null;
+/** t-940: the transport shape the live layer was built from. A config write whose shape matches
+ *  this one changes nothing a socket cares about, so the layer is left alone (see
+ *  `teamTransportShape`). Set beside every `startTeamLink` the config listener drives. */
+let teamTransportShapeNow: string = 'off';
+/**
  * t-924: the beat that is running right now, and which layer owns it.
  *
  * `setInterval` does not wait for an async callback, and a beat can legitimately outlast its own
@@ -5510,6 +5524,9 @@ function teamsSnapshot(): TeamsSnapshot {
   // Reconcile at the single snapshot boundary used by every renderer: identity
   // is the pinned team_id, never its mutable display name or network address.
   const peers = link.listPeers();
+  // t-940: read once, because the candidate list below is filtered against it. A team that is
+  // mid-ceremony must appear exactly once, in the block that can finish the ceremony.
+  const pendingRows = teamPairing.listPending();
   return {
     enabled: true,
     stopFailure: teamsStopFailure ?? undefined,
@@ -5520,8 +5537,16 @@ function teamsSnapshot(): TeamsSnapshot {
     // `hasPeerRecord` is a boolean, never the peer's actual disclosed fields.
     candidates: teamPairing.listCandidates()
       .filter((c) => !peers[c.team_id])
+      // t-940: and not the ones already in flight. The operator reported pressing "Pair" over and
+      // over on two machines that never paired; the list they were pressing it in is this one, and
+      // the row they needed was the pending row below — which carried the SAME word on its button.
+      // A team that has handshaken is still announcing, so it stayed here as well, and the two rows
+      // were indistinguishable. Matched on fingerprint too: a team_id that comes back on a DIFFERENT
+      // key is a different identity and genuinely is a second row (`pinnedIdentityConflict` and
+      // `resolvePairingSelection` both make that distinction; this filter must not erase it).
+      .filter((c) => !pendingRows.some((p) => p.team_id === c.team_id && p.fingerprint === c.fingerprint))
       .map((c) => ({ team_id: c.team_id, codename: c.codename, os: c.os, fingerprint: c.fingerprint })),
-    pending: teamPairing.listPending().map((p) => ({
+    pending: pendingRows.map((p) => ({
       team_id: p.team_id, fingerprint: p.fingerprint, codename: p.codename, os: p.os,
       confirmedByMe: p.confirmedByMe, hasPeerRecord: !!p.peerRecord
     })),
@@ -5806,6 +5831,30 @@ function applyPairGrantMigration(): void {
 }
 
 /**
+ * t-940 — the ONE place a recipient LABEL becomes a peer.
+ *
+ * It was written out three times (the send path, the routing extension's resolver, and a refusal
+ * hook that explained why the other two had said no), and the three copies did not agree: two of
+ * them also required `orchestrationConsent`, so a paired team was a peer for one question and not a
+ * peer for another. That disagreement is what the operator met — a message to a machine they had
+ * just paired with bounced off a permission whose switch they could not find, "EN NINGUN LUGAR DE LA
+ * APP EXISTE ESE PUTO PERMISO".
+ *
+ * So the rule is here, once, and it is only about IDENTITY: which pinned team answers to this name.
+ * Whether something may be SENT is the caller's question, asked after this one — and for a message
+ * the answer is pairing itself (see `pairGrant.ts`), while for WORK it is `orchestrationConsent`,
+ * still enforced per envelope at dispatch in `drainOffloadPeer`.
+ *
+ * Matched case-insensitively across every name a peer legitimately answers to, which is what the
+ * three copies did and the only part of them worth keeping.
+ */
+function findPeerByLabel(peers: Record<string, TeamRecord>, label: string): TeamRecord | null {
+  const wanted = String(label).toLowerCase();
+  return Object.values(peers).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
+    .some((value) => value?.toLowerCase() === wanted)) ?? null;
+}
+
+/**
  * t-921 R3 — may this machine dial another one RIGHT NOW?
  *
  * Read live, every time, because that is the whole point of these two switches. The emergency stop
@@ -5816,6 +5865,29 @@ function applyPairGrantMigration(): void {
  * Same class as Ryan's H2 and R2 one level up: a decision read before an await and acted on after
  * it is not the decision the operator is making.
  */
+/**
+ * t-940 R2 (Ryan) — MAY WE FINISH A PAIRING THE OPERATOR ALREADY CONFIRMED?
+ *
+ * Separate from `teamDialingAllowed` because the general gate makes the pairing fix circular, and
+ * he measured it with the SHIPPED defaults: `peerComm` starts false and is turned on BY a completed
+ * pairing (`grantOnPair`). So the beat returned at the generic gate, `retryConfirmedPairings` never
+ * ran, and with one TCP direction broken the pair ended 0/1 — the switch that a pairing grants was
+ * the switch that stopped the pairing finishing. My own tests hid it: the fixture's beat skips the
+ * gates, and the sliced ones defaulted `peerComm` to true.
+ *
+ * WHAT THIS PERMITS, and it is deliberately the smallest thing that closes the loop: re-sending
+ * OUR OWN already-signed confirm to ONE identity this operator pressed Pair on, whose fingerprint
+ * we hold, over an address that identity gave us. No sweep, no announce, no message traffic, no new
+ * peer — `retryConfirmedPairings` walks only `confirmedByMe` rows and everything it can do is
+ * complete a ceremony that is already two-thirds done.
+ *
+ * WHAT IT DOES NOT PERMIT: the emergency stop still wins. That switch means "stop talking to other
+ * machines now", it is on screen, and a pairing in flight is not an argument against it.
+ */
+function teamPairingContinuationAllowed(): boolean {
+  return readConfig().teams?.emergencyStop !== true;
+}
+
 function teamDialingAllowed(): boolean {
   const teams = readConfig().teams;
   // t-926 (Kelly's advisory on the t-921 gate): `peerComm === true`, not `!== false`. Every other
@@ -6019,13 +6091,93 @@ async function runPresenceBeat(): Promise<void> {
   }
 }
 
+/**
+ * t-940 R1 (Ryan) — FINISH A PAIRING THIS OPERATOR ALREADY CONFIRMED, over whichever direction works.
+ *
+ * WHAT HE MEASURED at 787b06e08, and it is the half my first cut missed: with A->B working and
+ * B->A refused, the ORDER of the two clicks decided the outcome. Blocked side first was fine (the
+ * stored press applies when the working side's handshake arrives). Working side first was not: A
+ * pressed, B accepted, B's outbound confirm hit ECONNREFUSED, and both machines stayed unpaired no
+ * matter how often either of them pressed. One operator gesture on each side, and nothing to show
+ * for it.
+ *
+ * Two things fix that, and this is the second. `completeSymmetricPairing` now finalises on a failed
+ * exchange when it already holds both artifacts — that pairs the side that could not send. This
+ * pairs the OTHER side: our own confirm never arrived, so the beat that is already dialling every
+ * 15 s carries it again, through the direction that does work.
+ *
+ * BOUNDED, because a retry loop that dials on a timer is exactly the thing this file keeps
+ * refusing to grow: only rows this operator HAS confirmed (`confirmedByMe`) and that are still
+ * missing the peer's record; one attempt per row per beat; the same live gates, generation checks
+ * and abort signal as every other dial in the beat. It grants nothing — `recordPeerConfirm` still
+ * checks the fingerprint it was shown, and pinning still goes through `finalizeAndPinIfReady`.
+ */
+async function retryConfirmedPairings(signal: AbortSignal | undefined, stillCurrent: () => boolean): Promise<boolean> {
+  const link = teamLink;
+  const pairing = teamPairing;
+  if (!link || !pairing) return false;
+  let changed = false;
+  for (const row of pendingAwaitingOurConfirm(pairing.listPending())) {
+    if (!stillCurrent() || !teamPairingContinuationAllowed()) break;
+    // t-940 R3/M3 (Ryan) — THE LIST IS A SNAPSHOT AND THE LOOP HAS AWAITS IN IT.
+    //
+    // `pendingAwaitingOurConfirm` is read once, before the first dial. Every row after the first
+    // is therefore acted on with a list that is as old as all the confirms before it: he held row
+    // A's confirm open, cancelled row B during that await, released A — and we still sent our
+    // signed confirm to B, whose pending row no longer existed. The operator had withdrawn, and
+    // the machine went on asking on their behalf.
+    //
+    // Identity, not presence: `=== row` and not `!== undefined`, because a row can also be
+    // REPLACED during the await — a new handshake from that team_id builds a fresh object — and
+    // sending against the old one would be disclosing on the strength of a ceremony that has been
+    // superseded. The object we planned to dial for has to still be the object on file.
+    //
+    // This is the class this whole layer keeps meeting (t-921 H2/R2/R3, t-924, t-928): a value
+    // read before an await and acted on after it. I reintroduced it in the fix for R1, which is
+    // the honest way to say that knowing the shape is not the same as checking for it.
+    if (pairing.getPending(row.team_id) !== row) continue;
+    let reply;
+    try {
+      reply = await requestPairingConfirm(row.host, row.port, signOwnConfirm(link.ensureSelf(), currentTeamPort), signal);
+    } catch {
+      continue;   // still unreachable this beat; the row keeps waiting, exactly as it did
+    }
+    // The same post-await re-read every other dial in this file makes: an unpair, a layer swap or
+    // a Cancel during those milliseconds must not be overwritten by a reply that predates it.
+    if (!stillCurrent() || reply.kind !== 'confirm') continue;
+    if (!pairing.recordPeerConfirm(reply)) continue;      // a different key is a different machine
+    hive.appendLog({ kind: 'team-pairing-completed-by-beat', team_id: row.team_id });
+    finalizeAndPinIfReady(row.team_id);
+    changed = true;
+  }
+  return changed;
+}
+
 async function runPresenceBeatOnce(): Promise<void> {
   const link = teamLink;
   if (!link || !teamPairing) return;
   const generation = teamLinkGeneration;
   const signal = teamLinkAbort?.signal;
   const stillCurrent = () => signal?.aborted !== true && teamLinkGeneration === generation && teamLink === link;
-  if (!teamDialingAllowed()) return;
+  // t-940 R2: BEFORE the generic gate, and that order is the fix. `peerComm` ships false and is
+  // granted by a completed pairing, so gating the completion of a pairing on it is a circle the
+  // operator cannot get out of: Ryan measured 0/1 with the shipped defaults and one direction
+  // broken. This call has its own narrower permission (`teamPairingContinuationAllowed`) and can
+  // do nothing but finish a ceremony this operator already confirmed.
+  // Asked before awaiting, and that is not a micro-optimisation: `await` suspends the beat, and
+  // with nothing to finish the beat would yield before reaching its first handshake for no reason.
+  // t-924's and t-928's harnesses measure the beat AT that first suspension point, which is how
+  // this showed up — but the behaviour they pin is real: a beat with no work to do should not
+  // become asynchronous before its work starts.
+  const finishedPairing = pendingAwaitingOurConfirm(teamPairing.listPending()).length > 0
+    ? await retryConfirmedPairings(signal, stillCurrent)
+    : false;
+  if (!teamDialingAllowed()) {
+    // The beat stops here as it always did — but news is news, and the pairing that just completed
+    // has to reach the screen even though nothing else in this beat may run.
+    if (finishedPairing && stillCurrent()) broadcastTeamsChanged();
+    return;
+  }
   const now = Date.now();
   const peers = link.listPeers();
   const candidates = Object.values(peers).map((p) => ({
@@ -6137,6 +6289,9 @@ async function runPresenceBeatOnce(): Promise<void> {
     // beat, which is the cost the two clocks were separated to avoid.
     if (outcome.failures === 1) teamLastSweepMs = null;
   }
+  // t-940 R1 ran this here, before the sweep. R2 moved it to the top of the beat (see above), so
+  // what is left is folding its result into the same `changed` the rest of the beat uses.
+  if (finishedPairing) changed = true;
   if (readConfig().teams?.discovery !== false && sweepDue(teamLastSweepMs, now)) {
     // The sweep is the expensive half and it starts AFTER every handshake above has resolved, so it
     // gets its own live reading rather than the one taken at the top of the beat.
@@ -6403,13 +6558,21 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       if (cfg?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
       if (cfg?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
       const label = String(to).split('@')[1] ?? '';
-      const match = Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
-        .some((value) => value?.toLowerCase() === label.toLowerCase()));
+      const match = findPeerByLabel(link.listPeers(), label);
       if (!match) return `no paired team answers to "${label}"`;
-      if (match.orchestrationConsent !== true) {
-        return `"${match.codename ?? match.team_id}" is paired but not allowed to coordinate from here `
-          + '(turn on "coordinate work" for that team in Settings > Team)';
-      }
+      // t-940: PAIRING IS THE PERMISSION, and a message is the smallest thing two paired machines
+      // can do. This line used to refuse with "paired but not allowed to coordinate from here
+      // (turn on 'coordinate work' for that team in Settings > Team)" — a per-peer
+      // `orchestrationConsent` flag. The operator hit it on two real machines and reported, in
+      // capitals, that no such switch exists anywhere they can reach: the sidebar is where they
+      // pair and send, and the peer controls live on a different surface entirely. A refusal that
+      // names a control the person cannot find is indistinguishable from a broken product.
+      //
+      // WHAT IS NOT WIDENED BY THIS, because "delete a permission check" deserves the boundary
+      // stated: WORK still requires that consent. A task envelope is refused at dispatch by
+      // `drainOffloadPeer`, whose `permission_current` reads `peer.orchestrationConsent === true`
+      // (offload.ts) — on the wire, per envelope, after this function is long finished. Sending a
+      // sentence and dispatching a job were only ever gated by the same flag here by accident.
       return sendOneMessage(match.team_id, { from: 'michael', to, subject, body, conversation });
     };
     // t-916: the hook is registered whatever the switches say; when they refuse, it says WHICH one.
@@ -6418,30 +6581,34 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     // startTeamLink was called. The migration above may have just turned these on, and using the
     // captured value installed the REFUSING hook on a machine whose switches had all become true —
     // so the grant landed and the layer still said no. Measured by him with a real registration.
-    const liveAtStart = readConfig().teams;
+    // t-940: asked per route now, not once here. See registerTeamRoutingExtension.
+    const routingPermitted = (): boolean => {
+      const cfg = readConfig().teams;
+      return cfg?.peerComm === true && cfg?.emergencyStop !== true;
+    };
     // t-916 2i (Ryan's R2): installing the extension requires only peerComm (and no emergency
     // stop). `remoteTaskOut` used to be part of this decision, which installed the REFUSING stub
     // on a machine that had peer communication ON — so a plain message was rejected as "work off"
     // and the operator had already enabled the switch whose label describes what they were doing.
     // The task path keeps remoteTaskOut: it lives in `enabled` below, inside the extension.
-    registerTeamRoutingExtension(hive, liveAtStart?.peerComm === true && liveAtStart?.emergencyStop !== true,
+    registerTeamRoutingExtension(hive, routingPermitted,
       createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
-        resolvePeer: (label) => Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
-          .some((value) => value?.toLowerCase() === label.toLowerCase()) && p.orchestrationConsent === true)?.team_id ?? null,
+        // t-940: matched on identity alone. The `&& p.orchestrationConsent === true` that used to
+        // hang off this find made a PAIRED peer unresolvable, so a plain message died here with
+        // the same phantom permission the send path above no longer speaks. The task branch of the
+        // extension shares this resolver, and its own gate is `beforeQueue` (an approved offload
+        // proposal) plus `drainOffloadPeer`'s per-envelope `permission_current` — so consent still
+        // decides whether WORK leaves, at the point where it is actually checked against the wire.
+        resolvePeer: (label) => findPeerByLabel(link.listPeers(), label)?.team_id ?? null,
         privateKey: () => loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem,
         features: envelopeFeatures, now: Date.now,
-        // t-916 TIP 2: why a message CANNOT be routed, said in words the operator can act on.
-        // `resolvePeer` returns null for both "unknown" and "no consent", which is precisely the
-        // collapse that made the core report a paired peer as a missing agent — so this tells the
-        // two apart against the trust store rather than re-using that null.
-        peerRefusal: (label) => {
-          const match = Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
-            .some((value) => value?.toLowerCase() === label.toLowerCase()));
-          if (!match) return null;   // unknown id — the extension says so with the label
-          return match.orchestrationConsent === true ? null
-            : `"${match.codename ?? match.team_id}" is paired but not allowed to coordinate from here `
-              + '(turn on "coordinate work" for that team in Settings > Team)';
-        },
+        // t-916 TIP 2 told "unknown id" and "no consent" apart, because `resolvePeer` returned
+        // null for both and the collapse made core report a paired peer as a missing agent.
+        // t-940 removes the second case rather than the distinction: a paired peer now resolves,
+        // so the only thing left for this hook to say is what the extension already says better
+        // (`no paired team answers to "<label>"`, with the label in it). It is passed no longer,
+        // and `TaskWireDeps.peerRefusal` stays optional for the day a refusal exists that the
+        // operator can actually act on — which the one just deleted was not.
         // The plain-message path. Kept off the task machinery on purpose: a message reserves no
         // budget and belongs to no workflow, so routing it through `reserve` would demand a
         // reservation for something that spends nothing.
@@ -6561,8 +6728,16 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // A verified handshake proves key ownership only (angela's t-629c R1) — never trust, never
       // a disclosure. Surfaced as a PENDING row; only an explicit local Confirm click can ever
       // move it further.
-      pairing.recordHandshake(handshake, addr, handshake.port ?? teamPort, handshake.codename, handshake.os);
-      hive.appendLog({ kind: 'team-pairing-request', team_id: handshake.team_id, addr });
+      const row = pairing.recordHandshake(handshake, addr, handshake.port ?? teamPort, handshake.codename, handshake.os);
+      hive.appendLog({ kind: 'team-pairing-request', team_id: handshake.team_id, addr,
+        // t-940: whether THIS machine's operator had already pressed Pair on this identity and the
+        // dial never got through. When it had, the row arrives already confirmed and the confirm
+        // that follows on this same inbound connection completes the pair — which is how one click
+        // on each side closes even though only one TCP direction works.
+        appliedLocalRequest: row.confirmedByMe });
+      // The peer's disclosure may already be on file from an earlier half-finished attempt; with
+      // the press now applied this is the moment that becomes a pairing.
+      finalizeAndPinIfReady(handshake.team_id);
       broadcastTeamsChanged();
     },
     onConfirm: (record: PairingConfirmRecord, addr: string) => {
@@ -6586,14 +6761,30 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // t-764 binds the disclosure below to the peer KEY that asked for it (`fingerprint`), so a
       // reply cannot be harvested by a different candidate claiming the same team_id. Both guards
       // apply: t-772 decides WHETHER this machine may disclose at all, t-764 decides TO WHOM.
+      // t-940 — RE-PAIRING a machine we never stopped trusting is a SECOND way to reach the
+      // disclosure below.
+      //
+      // PROVENANCE, stated exactly, because a first draft of this comment overstated it and Ryan
+      // caught that: what the operator's Mint actually shows in hive/log.jsonl (2026-09-29
+      // 00:27-00:30Z) is repeated INBOUND `team-pairing-request` rows with no `team-confirm-received`
+      // after any of them — verified handshakes arriving and going unanswered. It does NOT show
+      // that this machine still held a pin for that team: its trust store had `peers: {}` at the
+      // time, and it was running 0.4.658 rather than the build under test. The re-pair case itself
+      // is reproduced SYNTHETICALLY in Ryan's two-world harness, where a same-id/same-key handshake
+      // against a pinned peer got no disclosure back and could never complete.
+      // `ownDisclosureForInbound` holds the rule and the identity check that bounds it.
       // (Written ABOVE the durable check on purpose: t772b pins that the check and the signature
       // stay within 400 characters of each other, so prose must not wedge itself between them.)
+      const pinnedFingerprint = link.listPeers()[team_id]?.fingerprint;
       const disclosable = link.durableSelf();
       if (!disclosable.ok) {
         console.error(`[teamlink] refusing to disclose a non-durable identity while pairing (${disclosable.reason}).`);
         return null;
       }
-      return ownDisclosureIfLocallyConfirmed(pending, fingerprint, () => signOwnConfirm(disclosable.record, teamPort));
+      const out = ownDisclosureForInbound({ pending, verifiedFingerprint: fingerprint,
+        pinnedFingerprint, build: () => signOwnConfirm(disclosable.record, teamPort) });
+      if (out?.reason === 'already-paired') hive.appendLog({ kind: 'team-repair-disclosed', team_id });
+      return out?.record ?? null;
     },
     envelopeKeys: () => new Map(Object.values(link.listPeers()).map((peer) => [peer.team_id, peer.pubkey])),
     envelopeFeatures: gatewayFeatures,
@@ -6945,7 +7136,22 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   broadcastTeamsChanged();
 }
 
-onConfigWritten((next) => startTeamLink(next.teams));
+/**
+ * t-940: rebuild the layer only when the TRANSPORT actually changed.
+ *
+ * This used to be `startTeamLink(next.teams)` unconditionally, and completing a pairing writes a
+ * config (the grants) from inside the gateway's own confirm handler — so finishing a pairing tore
+ * down the socket that still had the reply to write. See `teamTransportShape` for the measurement
+ * and for why every other Teams key is safe to leave alone: each is read live where it decides.
+ */
+function teamLayerNeedsRebuild(teams: TeamsConfig | undefined): boolean {
+  const shape = teamTransportShape(teams);
+  if (shape === teamTransportShapeNow) return false;
+  teamTransportShapeNow = shape;
+  return true;
+}
+onConfigWritten((next) => { if (teamLayerNeedsRebuild(next.teams)) startTeamLink(next.teams); });
+teamTransportShapeNow = teamTransportShape(readConfig().teams);
 startTeamLink(readConfig().teams);
 
 // ─── IPC: LAN Teams (t-651) ──────────────────────────────────────────────────
@@ -7184,8 +7390,14 @@ async function pairTeam(arg: unknown): Promise<{ ok: true } | { ok: false; error
   } else if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string'
     && typeof (arg as { fingerprint?: unknown }).fingerprint === 'string') {
     teamId = (arg as { team_id: string }).team_id;
-    const selection = resolvePairingSelection(pairing, teamId, (arg as { fingerprint: string }).fingerprint);
+    const fingerprint = (arg as { fingerprint: string }).fingerprint;
+    const selection = resolvePairingSelection(pairing, teamId, fingerprint);
     if (!selection) return { ok: false, error: 'pairing identity changed; select the team again' };
+    // t-940: the press is recorded BEFORE anything is dialled, bound to the identity on screen.
+    // Ryan measured the alternative on two real worlds: a refused connection took the operator's
+    // consent with it, so the other machine's successful click found nothing to complete and BOTH
+    // ended unpaired however many times either of them pressed. See `PairingState.requests`.
+    pairing.requestPairing(teamId, fingerprint);
     if (selection.kind === 'pending') pending = selection.pending;
     else try {
       const candidate = selection.candidate;
@@ -7255,6 +7467,76 @@ ipcMain.handle('teams:convergenceIncorporate', (_evt, correlationId: unknown) =>
   return result;
 });
 
+/**
+ * t-940 — "Search for teams", the button that was missing.
+ *
+ * WHY IT HAD TO EXIST, in the operator's own words: "no hay boton de busqueda de equipos, osea que
+ * es random todo". Both halves of finding a machine ran on timers only — the /24 sweep every five
+ * minutes and the multicast hello every thirty seconds — so a person who had just fixed a cable,
+ * joined the right Wi-Fi or launched the app on the second machine had nothing to press and no way
+ * to tell whether the app had looked since. A five-minute wait with no feedback is, from the chair,
+ * the same experience as a feature that does not work.
+ *
+ * IT DOES BOTH HALVES, because the two failures it exists for are different machines' problems: the
+ * sweep finds a peer whose announces never arrive here, and the hello finds a peer that never hears
+ * ours. Doing only one would leave half the operator's LAN exactly as silent as before.
+ *
+ * WHAT IT IS NOT: a second discovery path, a permission, or a reason to relax anything. It runs the
+ * SAME `runTeamSweep` the beat runs, under the same live gates (`teamDialingAllowed`), and a team it
+ * turns up is a CANDIDATE that the operator still pairs — identical in every respect to one found by
+ * the timer. The automatic sweep keeps its own clock; this only asks for one now.
+ */
+async function teamsScanNow(): Promise<TeamsScanResult> {
+  const link = teamLink;
+  const pairing = teamPairing;
+  if (!link || !pairing) return { ok: false, error: 'teams is not enabled' };
+  // Live, and named in the order the code refuses — the same order and the same words the routing
+  // extension uses, so the button and the send path never blame different switches for one state.
+  const cfg = readConfig().teams;
+  if (cfg?.emergencyStop === true) return { ok: false, error: 'emergency stop is on, so nothing leaves this machine' };
+  if (cfg?.peerComm !== true) return { ok: false, error: 'peer communication is off on this machine (Settings > Team)' };
+  const generation = teamLinkGeneration;
+  // A press while a scan of THIS layer is running joins it. A stale entry from a replaced layer is
+  // not ours to join and is simply overwritten below.
+  if (teamScanRunning?.generation === generation) {
+    return teamScanRunning.run.then((result) => ({ ...result, joined: true }));
+  }
+  const signal = teamLinkAbort?.signal;
+  const before = new Set(pairing.listCandidates().map((c) => c.team_id));
+  const run = (async (): Promise<TeamsScanResult> => {
+    // The hello goes first and does not wait for the sweep: it costs one datagram per interface,
+    // and the peer it reaches may well answer while we are still knocking on doors.
+    const announced = teamDiscovery?.announceNow() === true;
+    // The stamp the automatic sweep reads. Set BEFORE the run, exactly as the beat does, so a beat
+    // that ticks while this is in flight does not start a second /24 on top of it; and the manual
+    // run genuinely resets the five-minute clock, because a sweep just happened.
+    teamLastSweepMs = Date.now();
+    try {
+      // Its boolean answers "was there news for the beat" — the beat's question, not this one.
+      // What the operator asked is how many teams are on the list now, which is counted below.
+      await runTeamSweep(signal);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e), announced };
+    }
+    const peers = link.listPeers();
+    const after = pairing.listCandidates().filter((c) => !peers[c.team_id]);
+    return { ok: true, announced, candidates: after.length,
+      found: after.filter((c) => !before.has(c.team_id)).length };
+  })();
+  teamScanRunning = { generation, run };
+  try {
+    const result = await run;
+    // The sweep publishes coverage and may have added candidates; the sidebar is showing the list
+    // this ran for, so it is republished here rather than waiting for the next beat's `changed`.
+    if (teamLinkGeneration === generation) broadcastTeamsChanged();
+    return result;
+  } finally {
+    if (teamScanRunning?.generation === generation) teamScanRunning = null;
+  }
+}
+
+ipcMain.handle('teams:scanNow', () => teamsScanNow());
+
 ipcMain.handle('teams:cancelPairing', (_evt, teamId: unknown) => {
   if (!teamPairing || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };
   teamPairing.cancelPending(teamId);
@@ -7274,6 +7556,10 @@ ipcMain.handle('teams:ignoreCandidate', (_evt, teamId: unknown) => {
 // while the operator was told it had been revoked.
 ipcMain.handle('teams:unpair', (_evt, teamId: unknown) => {
   const result = unpairRequest(teamLink, teamId);
+  // t-940: revoking a team also withdraws any standing press on it. Otherwise the intent recorded
+  // for a pairing that DID complete would sit there and confirm the next handshake from that
+  // machine by itself — a pairing nobody asked for, made out of a click that was already honoured.
+  if (typeof teamId === 'string' && result.ok) teamPairing?.forgetRequest(teamId);
   broadcastTeamsChanged();
   return result;
 });

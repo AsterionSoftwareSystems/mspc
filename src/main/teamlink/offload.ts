@@ -220,6 +220,28 @@ export async function drainOffloadPeer(args: {
   await args.delivery.drainPeer(args.peerId, Boolean(args.peer()?.addresses[0]), async (envelope) => {
     const peer = args.peer(), address = peer?.addresses[0], facts = args.facts(envelope);
     if (!peer || !address || !facts.layer_current) return { kind: 'no-ack', error: 'peer offline' };
+    // t-940 H2 (Ryan, measured through the REAL queue, drain, signer and receiver at 787b06e08) —
+    // A MESSAGE IS NOT A TASK, and this function used to demand a task's paperwork from both.
+    //
+    // What he measured: the IPC returned success, the envelope went on the queue, and the drain
+    // bounced it with "offload approval missing" — zero sends, nothing on the wire, and the
+    // operator told it had been sent. That is the whole of the operator's third complaint, still
+    // there after the per-peer permission came off the send path: the refusal had simply moved one
+    // layer down, out of sight of the screen that reported success.
+    //
+    // A plain message carries no `offload_approval` because it reserves no budget, belongs to no
+    // workflow and was never proposed — the send path says so in as many words. Giving it one to
+    // satisfy this check would be inventing a proposal for something nobody proposed.
+    //
+    // WHAT STILL STOPS A MESSAGE, and it is every gate that has a control on screen: the emergency
+    // stop, peer communication, and the peer still being one we are paired with (the `peer()`
+    // lookup above — an unpaired peer never gets here). The TASK branch below is untouched: its
+    // approval, its digest, its `permission_current` and its budget all stay exactly as they were.
+    if (envelope.type === 'message') {
+      if (facts.emergency_stop) return { kind: 'bounced', reason: 'emergency-stop' };
+      if (!facts.peer_comm) return { kind: 'bounced', reason: 'peer communication is off on this machine' };
+      return args.send(envelope, peer);
+    }
     const approval = envelope.payload.offload_approval as OffloadApprovalStamp | undefined;
     if (!approval || approval.proposal_id !== envelope.correlation_id) return { kind: 'bounced', reason: 'offload approval missing' };
     const current = args.offload.snapshot(approval.proposal_id);

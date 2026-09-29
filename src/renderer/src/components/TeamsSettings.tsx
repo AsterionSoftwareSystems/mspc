@@ -48,10 +48,32 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
   };
   const refresh = async () => setTeamsSnapshot(await window.cth.teamsSnapshot());
 
+  /**
+   * t-940 (god's decision 4) — ONLY CONTROLS THAT DO SOMETHING.
+   *
+   * The operator, in capitals: "ME PONES 500000000 CONTROLES DE POLITICAS Y NINGUNO HACE NADA".
+   * Ryan then traced every one of the twelve to its consumer in src/ (his inventory is
+   * research/munder-difflin/t940-controls-ryan.md). Seven had none:
+   *
+   *   autoRoute            — reached the config, the snapshot and a coloured badge. No dispatch
+   *                          path anywhere reads it, so enabling it sent nothing, ever.
+   *   autoReturn, crossTeamAudit, sharedCodeValidation, orchestrator, selfDevelopment,
+   *   autoUpdateCycles     — declared in config.ts with a default and read by no production code.
+   *                          They were rendered as permanently DISABLED checkboxes, which is a
+   *                          promise about a feature that does not exist, drawn as a control.
+   *
+   * The five below all have real consumers and stay. The config KEYS of the removed seven are left
+   * in place: this build must not rewrite a value an older one persisted, and deleting a key is a
+   * migration, not a pruning.
+   *
+   * NOT DONE HERE, deliberately, and Ryan's warning is the reason: the per-peer consent checkboxes
+   * further up this file gate real routing, disclosure and transfer. Hiding them would recreate
+   * exactly the trap this card is about — a gate with no screen. The message path stopped consulting
+   * `orchestrationConsent` in t-940's first commit; the remaining per-peer gates need the same
+   * treatment at their consumers BEFORE their controls can go.
+   */
   const advancedToggles: (keyof TeamsConfig)[] = [
-    'peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoRoute', 'autoReturn', 'artifactTransfer',
-    'codeTransfer', 'crossTeamAudit', 'sharedCodeValidation', 'orchestrator',
-    'selfDevelopment', 'autoUpdateCycles'
+    'peerComm', 'remoteTaskOut', 'remoteTaskIn', 'artifactTransfer', 'codeTransfer'
   ];
 
   const label = { fontSize: 13, fontWeight: 600, color: 'var(--cth-ink-900)' } as const;
@@ -226,16 +248,16 @@ export function TeamsSettings({ config }: { config: HarnessConfig }) {
 
       <div style={row}>
         <div style={label}>{t('teams.advancedTitle')}</div>
-        <div style={hint}>{t('teams.advancedHint')}</div>
+        {/* t-940: no `disabled` and no "reserved for later phases" sentence. Every checkbox left
+            here changes something a person can observe; a disabled one was the product telling
+            someone about a feature it does not have, in the shape of a switch. */}
         {advancedToggles.map((key) => (
           <label key={key} style={toggleRow}>
             <input type="checkbox" checked={!!teams?.[key]}
-              disabled={!['peerComm', 'remoteTaskOut', 'remoteTaskIn', 'autoRoute', 'artifactTransfer', 'codeTransfer'].includes(key)}
-              title={t('teams.advancedHint')} onChange={(e) => patchTeams({ [key]: e.target.checked })} />
+              onChange={(e) => patchTeams({ [key]: e.target.checked })} />
             <div style={label}>{t(`teams.toggle.${key}`)}</div>
           </label>
         ))}
-        {teams?.autoRoute && <div style={{ ...label, color: 'var(--cth-status-warning, #b26a00)' }}>{t('teams.autoRouteBadge')}</div>}
       </div>
 
       <div style={row}>

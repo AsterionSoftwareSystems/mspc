@@ -110,6 +110,31 @@ export interface TeamLinkGatesView {
   emergencyStop: boolean;
 }
 
+/**
+ * t-940 — what one press of "Search for teams" actually did.
+ *
+ * The operator's report is the reason this is a RESULT and not a fire-and-forget: they had no way
+ * to make the app look, and no way to know whether it had. So the button answers, and it answers
+ * with facts rather than a spinner that ends: how many teams answered a handshake during this run,
+ * how many of them were new, and whether the multicast hello went out at all (it cannot, on a
+ * machine whose discovery socket is down — and saying "we announced" there would be a lie).
+ * Coverage — which interfaces, how much of the subnet — is NOT repeated here: `TeamsSnapshot.sweep`
+ * already carries it and the sidebar already renders it (t-923).
+ */
+export interface TeamsScanResult {
+  ok: boolean;
+  /** Present only when `ok` is false. The refusal in the operator's words, not a code. */
+  error?: string;
+  /** Teams that answered and are not already paired, AFTER this scan. */
+  candidates?: number;
+  /** How many of those were not in the list before this scan started. */
+  found?: number;
+  /** True when a multicast hello actually left this machine during the scan. */
+  announced?: boolean;
+  /** True when this press joined a scan that was already running rather than starting one. */
+  joined?: boolean;
+}
+
 export interface TeamsSnapshot {
   enabled: boolean;
   /** t-772: set when turning Teams OFF did not fully succeed — a socket that refused to close

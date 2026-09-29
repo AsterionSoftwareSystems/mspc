@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { firewallNotice } from '../teams/firewallNotice';
-import { sweepNotice } from '../teams/sweepNotice';
+import { scanResultLine, sweepNotice } from '../teams/sweepNotice';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
@@ -63,6 +63,11 @@ export function TeamsSidebarSection() {
   // because they report DIFFERENT actions: collapsing them would make one of the two silent.
   const [pairingBusy, setPairingBusy] = useState<string | null>(null);
   const [pairingError, setPairingError] = useState('');
+  // t-940: "Search for teams" — its own busy and its own note, for the reason every other control
+  // in this file has its own: a scan that found nothing must not be reported by the pair button's
+  // error line, and vice versa.
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanNote, setScanNote] = useState('');
   // t-889 (god's A2): pairing by address. Its own busy/error, for the same reason the pair and
   // unpair errors are separate above — one control's failure must never be reported by another's.
   const [addressHost, setAddressHost] = useState('');
@@ -109,6 +114,14 @@ export function TeamsSidebarSection() {
     (snapshot.peers ?? []).map((p) => ({ ...p, codename: p.codename ?? p.team_name ?? p.team_id }))
   );
   const pending = snapshot.pending ?? [];
+  // t-940: the two halves of a pairing are two different questions to the person reading them, and
+  // they were rendered as one undifferentiated list with one button that said "Pair" on both.
+  //   incoming — the other machine asked; the only thing missing is THIS operator's yes.
+  //   ours     — we asked and already said yes; nothing to do here but wait or give up.
+  // The operator reported pressing "Pair" repeatedly on two machines and never once seeing
+  // "someone wants to pair, accept?" — this is the list that had the answer in it.
+  const incomingPairings = pending.filter((p) => !p.confirmedByMe);
+  const ourPairings = pending.filter((p) => p.confirmedByMe);
   // t-889: ONE decision, named once. The hint belongs on screen exactly when this machine is
   // actually listening and has nothing to show — `discovery.on` is the live socket, so a layer
   // that failed to start does not get to tell anyone to go check their firewall. An older main
@@ -123,11 +136,36 @@ export function TeamsSidebarSection() {
   // t-923: how far the last /24 sweep actually reached. `null` on an older main, on a layer that
   // has not swept yet, and on a sweep with nothing to confess — the line is not a status field.
   const sweep = sweepNotice(snapshot.sweep);
+  // t-940 R3: the scan result and whether its coverage belongs on it, decided in one place.
+  const result = scanResultLine(scanNote, sweep);
 
   const pair = (team_id: string, fingerprint: string) => runPairAction({ team_id, fingerprint },
     window.cth.teamsPair, setPairingBusy, setPairingError,
     (error) => t('pairingConfirm.error', { error }));
   const ignore = (team_id: string) => { void window.cth.teamsIgnoreCandidate(team_id); };
+
+  /**
+   * t-940: look for teams NOW.
+   *
+   * Reports what the run found rather than only ending: "Searching…" that turns back into a button
+   * says a scan happened and nothing else, which is the state the operator was already in for five
+   * minutes at a time. `found` is the number that was not on the list before this press — the
+   * question a person asks when they press it.
+   */
+  const scanNow = async () => {
+    setScanBusy(true);
+    setScanNote('');
+    try {
+      const result = await window.cth.teamsScanNow();
+      if (!result.ok) { setScanNote(`!${t('teams.scanFailed', { error: result.error ?? '' })}`); return; }
+      setScanNote(t('teams.scanDone', { found: result.found ?? 0, candidates: result.candidates ?? 0 }));
+    } catch (error) {
+      // A scan whose IPC never answered is a failed scan, not a finished one.
+      setScanNote(`!${t('teams.scanFailed', { error: error instanceof Error ? error.message : String(error) })}`);
+    } finally {
+      setScanBusy(false);
+    }
+  };
 
   /** t-889 (A2): the path that needs no discovery on either machine. main has accepted
    *  `{host, port}` since t-764 and nothing in the renderer ever sent it, so a network that
@@ -195,14 +233,14 @@ export function TeamsSidebarSection() {
   // t-766/t-772: this was `void window.cth.teamsUnpair(team_id)`. The row vanished from the
   // sidebar on the next snapshot whether or not the peer had actually been unpinned, so a refused
   // revoke read as a completed one — the worst direction for this particular button to lie in.
-  // t-772: same toggle shape as Settings → Teams — a refused config write used to leave the
-  // switch saying one thing and the running layer doing another, with nothing on screen.
-  const toggleAutoRoute = async (autoRoute: boolean) => {
-    const outcome = await applyTeamsAction(
-      () => window.cth.updateConfig({ teams: { autoRoute } } as Parameters<typeof window.cth.updateConfig>[0]),
-      t('teams.changeFailed'));
-    setUnpairError(outcome.ok ? '' : outcome.error);
-  };
+  // t-940 (god's decision 4, "poda"): the automatic-routing toggle is GONE from this card, and
+  // with it the handler that wrote it. Ryan traced its consumers on main 42d362110: `teams.autoRoute`
+  // reaches the config, the snapshot and a badge next to the checkbox — and nothing else. No
+  // routing decision anywhere reads it. It was a switch whose only observable effect was its own
+  // label changing colour, on the screen of someone who had just written: "ME PONES 500000000
+  // CONTROLES DE POLITICAS Y NINGUNO HACE NADA". The config key is left where it is (an older
+  // build's value must not be rewritten by this one); what is removed is the claim that a person
+  // can change something with it.
   /** Step 1: read it. The diff never arrives unasked — opening is the operator's own action, and
    *  C7 records it as a read. */
   const openReview = async (correlation_id: string, transfer_id: string) => {
@@ -276,19 +314,24 @@ export function TeamsSidebarSection() {
       )}
       {/* t-915: above everything else on purpose — while this is showing, no other Windows machine
           can see or pair with this one, so every list below it is explained by it. */}
+      {/* t-940 (god's decision 5) — ONE LINE AND A BUTTON.
+          This block was four paragraphs and a second button that asked the operator to go and
+          re-categorise their Windows network by hand. Their words on seeing it: "quita todo el
+          texto de la seccion Equipos ... jamas te di autorizacion de escribir el capitulo 1 de
+          moby dick en la app, 400000 lineas de instrucciones PARA FUNCIONES QUE NO FUNCIONAN".
+          What was explained is now DONE instead: the rule this app creates covers every network
+          profile, Public included (decision 6, `ruleCommands`), so the "mark this network as
+          private" branch has nothing left to ask for and `evaluateFirewall` stops reporting
+          Public networks once the rules reach them. What remains is the state, in one sentence,
+          and the button that changes it. */}
       {firewall && (
         <div style={{ ...hint, display: 'grid', gap: 4 }} role="alert" data-teams-firewall={firewall.rule ?? 'public'}>
-          {firewall.rule && (
-            <>
-              <div><strong>{t(`teams.firewall.${firewall.rule}Title`)}</strong></div>
-              <div>{t(`teams.firewall.${firewall.rule}Body`, { port: firewall.port })}</div>
-              {firewall.rule === 'blocked'
-                ? <div>{t('teams.firewall.blockedHowTo')}</div>
-                : <div>{t('teams.firewall.nativePrompt')}</div>}
-            </>
-          )}
+          {firewall.rule && <div><strong>{t(`teams.firewall.${firewall.rule}Title`)}</strong></div>}
           {firewall.attempt === 'declined' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.declined')}</div>}
-          {firewall.attempt === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed', { port: firewall.port })}</div>}
+          {/* t-940 R2: no `port` any more — the sentence no longer tells anyone to go and open one
+              by hand. "NUNCA pedirle al humano chequeos de red/firewall" is the rule; what is left
+              is the state and the button above it. */}
+          {firewall.attempt === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed')}</div>}
           {firewall.attempt === 'unverified' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.unverified')}</div>}
           {(firewall.rule === 'missing' || firewall.rule === 'partial') && (
             <div>
@@ -298,27 +341,8 @@ export function TeamsSidebarSection() {
               </button>
             </div>
           )}
-          {firewall.publicNetworks.map((network) => (
-            <div key={network} style={{ display: 'grid', gap: 4 }} data-teams-firewall-public={network}>
-              <div><strong>{t('teams.firewall.publicTitle', { network })}</strong></div>
-              <div>{t('teams.firewall.publicBody', { network })}</div>
-              <div>
-                <button type="button" style={btn} disabled={firewall.attempt === 'running'}
-                  onClick={() => { void window.cth.teamsSetNetworkPrivate(network); }}>
-                  {firewall.attempt === 'running' ? t('teams.firewall.running') : t('teams.firewall.publicButton', { network })}
-                </button>
-              </div>
-              <div>{t('teams.firewall.publicHowTo')}</div>
-            </div>
-          ))}
         </div>
       )}
-      <label style={{ ...row, cursor: 'pointer' }}>
-        <input type="checkbox" checked={snapshot.autoRoute === true}
-          onChange={(e) => { void toggleAutoRoute(e.target.checked); }} />
-        <span>{t('teams.toggle.autoRoute')}</span>
-        {snapshot.autoRoute && <strong style={{ color: 'var(--cth-status-warning, #b26a00)' }}>{t('teams.autoRouteBadge')}</strong>}
-      </label>
 
       {(snapshot.offload ?? []).map((p) => (
         <div key={`${p.proposal_id}:${p.revision}`} data-team-offload={p.proposal_id} style={{ ...row, alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -520,7 +544,6 @@ export function TeamsSidebarSection() {
                     )}
                   </div>
                 )}
-                <div style={{ fontStyle: 'italic' }}>{t('teams.detailMoreLater')}</div>
               </div>
             )}
           </div>
@@ -530,22 +553,65 @@ export function TeamsSidebarSection() {
 
       {pairingError && <div data-team-pairing-error style={{ ...row, color: 'var(--cth-coral)' }}>{pairingError}</div>}
 
-      {pending.length > 0 && (
-        <div style={{ marginTop: 6 }}>
-          {pending.map((p) => (
+      {/* t-940: AN INCOMING REQUEST, said as one. This block used to be the same unlabelled list
+          as the one below it, with the same word on its button as a row in "Discovered" — so the
+          moment the product was waiting for one click, the screen looked exactly like the moment
+          before anything had happened. The operator pressed Pair on both machines, in capitals,
+          and never saw a request. The heading, the sentence and the verb "Accept" exist so that
+          the one row that needs a decision cannot be read as one that does not. */}
+      {incomingPairings.length > 0 && (
+        <div style={{ marginTop: 6 }} data-teams-pair-requests="">
+          <div style={label}>{t('teams.pending.requestsTitle')}</div>
+          {incomingPairings.map((p) => (
+            <div key={p.team_id} style={row}>
+              <span style={dot('var(--cth-status-waiting, #f0ad4e)')} />
+              <span style={{ flex: 1 }}>
+                {/* t-651's rule, kept: the codename is DATA and never passes through t(). So the
+                    machine's name is rendered as itself and the sentence is translated beside it,
+                    rather than interpolated into a string i18next would hand back. All four
+                    locales put the name first, which is what makes the split read naturally. */}
+                <strong>{`«${p.codename ?? t('teams.unknownMachine')}» `}{t('teams.pending.wantsToPair')}</strong>
+                <span style={{ color: 'var(--cth-ink-500)' }}>
+                  {p.os ? ` · ${p.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')}` : ''}
+                  {` · ${shortFingerprint(p.fingerprint)}`}
+                  {/* angela's t-651 nit 2: hasPeerRecord was delivered but rendered nowhere — the
+                      "they've already confirmed" ritual feedback this field exists for. It stays,
+                      as the reassurance that accepting here ENDS the ceremony rather than starting
+                      another round of it. */}
+                  {p.hasPeerRecord && ` · ${t('teams.pending.peerAlreadyConfirmed')}`}
+                </span>
+              </span>
+              <button type="button" data-team-pair={p.team_id} data-team-pair-accept={p.team_id}
+                disabled={pairingBusy === p.team_id} style={btn}
+                onClick={() => { void pair(p.team_id, p.fingerprint); }}>
+                {pairingBusy === p.team_id ? t('pairingConfirm.confirming') : t('teams.pending.acceptButton')}
+              </button>
+              {/* Dismisses the request without blocking the team: `cancelPairing` drops the
+                  in-flight ceremony only, so the same machine can ask again (PairingState.ignore
+                  is the other, harsher gesture, and it belongs to the Discovered row). */}
+              <button type="button" data-team-pair-ignore={p.team_id} style={btn}
+                onClick={() => cancelPending(p.team_id)}>{t('teams.pending.ignoreButton')}</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Our own half: we asked and already confirmed. Nothing to decide, so no "Accept" —
+          the button here is a retry for a reply that never came, which is what it always was. */}
+      {ourPairings.length > 0 && (
+        <div style={{ marginTop: 6 }} data-teams-pair-waiting="">
+          <div style={label}>{t('teams.pending.waitingTitle')}</div>
+          {ourPairings.map((p) => (
             <div key={p.team_id} style={row}>
               <span style={dot('var(--cth-status-waiting, #f0ad4e)')} />
               <strong>{p.codename ?? t('teams.unknownMachine')}</strong>
               <span style={{ color: 'var(--cth-ink-500)' }}>
                 {p.os ? `· ${p.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')} · ` : '· '}
-                {shortFingerprint(p.fingerprint)} · {p.confirmedByMe ? t('teams.pending.waitingForPeer') : t('teams.pending.waitingForYou')}
-                {/* angela's t-651 nit 2: hasPeerRecord was delivered but rendered nowhere — the
-                    "they've already confirmed" ritual feedback this field exists for. */}
-                {!p.confirmedByMe && p.hasPeerRecord && ` · ${t('teams.pending.peerAlreadyConfirmed')}`}
+                {shortFingerprint(p.fingerprint)} · {t('teams.pending.waitingForPeer')}
               </span>
               <button type="button" data-team-pair={p.team_id} disabled={pairingBusy === p.team_id}
                 style={{ ...btn, marginLeft: 'auto' }} onClick={() => { void pair(p.team_id, p.fingerprint); }}>
-                {pairingBusy === p.team_id ? t('pairingConfirm.confirming') : t('teams.pairButton')}
+                {pairingBusy === p.team_id ? t('pairingConfirm.confirming') : t('teams.pending.retryButton')}
               </button>
               <button type="button" style={btn} onClick={() => cancelPending(p.team_id)}>{t('teams.pending.cancelButton')}</button>
             </div>
@@ -562,32 +628,38 @@ export function TeamsSidebarSection() {
           announcing on, which is what distinguishes "wrong network" from "nobody is there". */}
       {(candidates.length > 0 || showDiscoveryHint || showPairByAddress) && (
         <div style={{ marginTop: 6 }}>
-          <div style={label}>{t('teams.candidatesTitle')}</div>
-          {showDiscoveryHint && snapshot.discovery && (
-            <div style={{ ...hint, display: 'grid', gap: 2 }} data-teams-no-candidates="">
-              <div><strong>{t('teams.noCandidates')}</strong></div>
-              <div>{t('teams.noCandidatesBoth')}</div>
-              <div>{t('teams.noCandidatesNetwork')}</div>
-              <div>{t('teams.noCandidatesFirewall', { port: snapshot.discovery.port })}</div>
-              <div>{t('teams.noCandidatesMulticast')}</div>
-              <div>{t('teams.noCandidatesStatic')}</div>
-              <div data-teams-announcing="">
-                {snapshot.discovery.interfaces.length === 0
-                  ? t('teams.announcingNowhere')
-                  : t('teams.announcingOn', {
-                    interfaces: snapshot.discovery.interfaces.map((i) => `${i.name} ${i.address}`).join(', ')
-                  })}
-              </div>
+          {/* t-940: the button the operator asked for, next to the list it fills. Both halves of
+              looking (the /24 sweep and the multicast hello) ran on timers only — five minutes and
+              thirty seconds — so someone who had just plugged in a cable or started the app on the
+              second machine had nothing to press. "es random todo" was their word for it. The
+              automatic sweep is unchanged; this only asks for one now, and says what it found. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div style={{ ...label, flex: 1 }}>{t('teams.candidatesTitle')}</div>
+            <button type="button" data-teams-scan-now="" style={btn} disabled={scanBusy}
+              onClick={() => { void scanNow(); }}>
+              {scanBusy ? t('teams.scanRunning') : t('teams.scanButton')}
+            </button>
+          </div>
+          {/* t-923's coverage line, moved here by t-940 (decision 5): it used to stand on the
+              permanent surface as a paragraph about subnets, and it belongs in the moment it is
+              about — right after someone asked this machine to look. t-940 R3 moved the DECISION
+              out of this JSX into `scanResultLine`, which is testable without driving the async
+              handler that sets the note. */}
+          {result && (
+            <div data-teams-scan-note="" role="status"
+              style={{ ...hint, color: result.failed ? 'var(--cth-coral)' : 'var(--cth-ink-500)' }}>
+              {result.text}
+              {result.coverage && (
+                <span data-teams-sweep-reach=""> {t(result.coverage.key, result.coverage.vars)}</span>
+              )}
             </div>
           )}
-          {/* t-923: the reach of the TCP sweep, next to the list it limits. One line, and only when
-              there is a limit: the sweep is what finds the peers multicast never delivers, so a
-              person reading this list is entitled to know it looked at 254 addresses on the
-              interfaces it chose and not at "the network". It is NOT inside the no-candidates block
-              on purpose — finding one machine and missing the second one is the exact shape of the
-              incident t-921 was opened for, and that case has a non-empty list. */}
-          {sweep && (
-            <div style={hint} data-teams-sweep-reach="">{t(sweep.key, sweep.vars)}</div>
+          {/* t-940 (decision 5): six lines of things to go and check became one line of fact.
+              t-889 put them here because the empty list was a blank space that explained nothing —
+              that was right, and the answer to it is now a BUTTON ("Search for teams") rather than
+              a checklist. Nobody reads six hints; they press the thing that looks. */}
+          {showDiscoveryHint && (
+            <div style={hint} data-teams-no-candidates="">{t('teams.noCandidates')}</div>
           )}
           {/* t-889 (A2): the way in that does not depend on the network passing multicast. Rendered
               with the discovery block because this is where a person looks when nobody appeared —
@@ -595,7 +667,6 @@ export function TeamsSidebarSection() {
           {showPairByAddress && (
             <div style={{ marginTop: 8 }} data-teams-pair-address="">
               <div style={label}>{t('teams.pairByAddressTitle')}</div>
-              <div style={hint}>{t('teams.pairByAddressHint')}</div>
               <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
                 <input
                   value={addressHost}

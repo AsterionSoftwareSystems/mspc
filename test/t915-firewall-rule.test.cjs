@@ -42,7 +42,14 @@ test('electron-builder.yml includes build/installer.nsh in the NSIS target', () 
   assert.ok(cfg.win.target.some((t) => t.target === 'nsis'), 'the include only matters while nsis is a Windows target');
 });
 
-test('installer adds UDP + TCP on DEFAULT_PORT, inbound allow, Private+Domain, scoped to the installed exe, under the app\'s rule name', () => {
+// t-940 (god's decision 6): `profile=any`, not Private+Domain. Windows puts a new Ethernet or
+// Wi-Fi on PUBLIC, so on the operator's own machine the installer's rule did not apply to the only
+// network it had — inbound TCP never arrived and pairing could not close. The app diagnosed it and
+// asked the person to re-categorise their network by hand, which is not "open it and use it".
+// What this widens is one unauthenticated handshake responder on one port; what is behind it
+// discloses only what the multicast announce already broadcasts and grants nothing without both
+// operators confirming. See `ruleCommands` in src/main/teamlink/firewall.ts for the full reasoning.
+test('installer adds UDP + TCP on DEFAULT_PORT, inbound allow, EVERY profile, scoped to the installed exe, under the app\'s rule name', () => {
   const install = macroBody(nshCode(), 'customInstall');
   const adds = install.split('\n').filter((l) => /advfirewall firewall add rule/.test(l));
   assert.equal(adds.length, 2, 'exactly one add per protocol');
@@ -52,7 +59,7 @@ test('installer adds UDP + TCP on DEFAULT_PORT, inbound allow, Private+Domain, s
     assert.ok(line.includes(`name="${fw.FIREWALL_RULE_NAME}"`), `${proto}: rule name equals FIREWALL_RULE_NAME`);
     assert.ok(line.includes(`localport=${DEFAULT_PORT} `), `${proto}: port equals discovery DEFAULT_PORT`);
     assert.ok(/ dir=in action=allow /.test(line), `${proto}: inbound allow`);
-    assert.ok(/ profile=private,domain'/.test(line), `${proto}: Private+Domain only, never Public`);
+    assert.ok(/ profile=any'/.test(line), `${proto}: every profile — a LAN Windows calls Public is still the LAN`);
     assert.ok(line.includes('program="$INSTDIR\\${APP_EXECUTABLE_FILENAME}"'), `${proto}: scoped to the installed exe`);
     assert.ok(line.includes('nsExec::ExecToLog'), `${proto}: nsExec, so a non-elevated install cannot abort on it`);
   }
@@ -66,11 +73,14 @@ test('uninstaller deletes the rule by the same name', () => {
   assert.ok(macroBody(src, 'mspcFirewallDelete').includes(`delete rule name="${fw.FIREWALL_RULE_NAME}"`));
 });
 
+// t-940 (decision 6): both sides now say `profile=any`. The pairing of installer and repair is the
+// point of this test — a repair that creates a different rule from the installer's is how a machine
+// ends up with two rules and neither of them right.
 test('the runtime repair creates the same rule the installer does (name, port, profiles, both protocols)', () => {
   const [del, udp, tcp] = fw.ruleCommands('C:\\x\\app.exe', DEFAULT_PORT);
   assert.deepEqual(del, ['advfirewall', 'firewall', 'delete', 'rule', `name=${fw.FIREWALL_RULE_NAME}`]);
   for (const [cmd, proto] of [[udp, 'UDP'], [tcp, 'TCP']]) {
-    assert.ok(cmd.includes(`protocol=${proto}`) && cmd.includes(`localport=${DEFAULT_PORT}`) && cmd.includes('profile=private,domain')
+    assert.ok(cmd.includes(`protocol=${proto}`) && cmd.includes(`localport=${DEFAULT_PORT}`) && cmd.includes('profile=any')
       && cmd.includes('dir=in') && cmd.includes('action=allow') && cmd.includes('program=C:\\x\\app.exe'));
   }
 });
@@ -208,25 +218,55 @@ test('an Allow the Windows prompt made for this exe counts per protocol and port
   assert.equal(firewallNotice({ status: 'partial', publicNetworks: [], port: 53318 }).rule, 'partial', 'partial gets the repair button');
 });
 
-test('a live Block on this exe wins over our rule; Public-only, disabled, outbound or off-port Blocks do not', () => {
+test('a live Block on this exe wins over our rule; a Block on another profile, disabled, outbound or off-port does not', () => {
+  // t-940 R2 (Ryan): the Block lookup asks the same question the allows do — does this rule apply
+  // to the profiles THIS machine's LAN is on. The fixture's LAN is Private, so a Domain-only Block
+  // genuinely does not apply to it, and the old expectation of 'blocked' was over-broad: it came
+  // from a fixed ['Private', 'Domain'] list that predated the allows learning to ask. The case that
+  // matters and is now right in both directions is below (a Public Block on a Public LAN blocks).
   const blockWith = (over) => evalP({ ours: OURS_BOTH, app: [R({ action: 'Block', protocol: 'Any', localPort: 'Any', ...over })] }).status;
   assert.equal(blockWith({}), 'blocked');
-  assert.equal(blockWith({ profile: 'Domain' }), 'blocked');
+  assert.equal(blockWith({ profile: 'Domain' }), 'ok', 'a Domain rule does not reach a Private network');
   assert.equal(blockWith({ profile: 'Public' }), 'ok');
+  assert.equal(blockWith({ profile: 'Any' }), 'blocked', 'and Any reaches every network, including this one');
   assert.equal(blockWith({ enabled: 'False' }), 'ok');
   assert.equal(blockWith({ direction: 'Outbound' }), 'ok');
   assert.equal(blockWith({ protocol: 'TCP', localPort: '80' }), 'ok');
   assert.equal(firewallNotice({ status: 'blocked', publicNetworks: [], port: 1 }).rule, 'blocked');
+  // The mirror, so the profile is not simply being ignored: on a DOMAIN network, the Domain-only
+  // Block is the one that applies and the Private-only one is not.
+  const onDomain = (profile) => fw.evaluateFirewall({ oursOk: true, appOk: true, profilesOk: true,
+    ours: OURS_BOTH, app: [R({ action: 'Block', protocol: 'Any', localPort: 'Any', profile })],
+    profiles: [{ alias: 'Ethernet', category: 'DomainAuthenticated' }] }, EXE, ['Ethernet'], 53318).status;
+  assert.equal(onDomain('Domain'), 'blocked');
+  assert.equal(onDomain('Private'), 'ok');
 });
 
-test('a Public network Teams announces on is reported even when the rule is fine; unrelated Public adapters are not; unread profiles say nothing', () => {
-  const ev = evalP({ ours: OURS_BOTH, profiles: [{ alias: 'Wi-Fi', category: 'Public' }, { alias: 'VPN', category: 'Public' },
-    { alias: 'Ethernet', category: 'DomainAuthenticated' }] }, 53318, ['Wi-Fi', 'Ethernet']);
-  assert.equal(ev.status, 'ok');
-  assert.deepEqual(ev.publicNetworks, ['Wi-Fi']);
-  assert.deepEqual(firewallNotice({ status: ev.status, publicNetworks: ev.publicNetworks, port: 53318 }),
-    { rule: null, attempt: null, publicNetworks: ['Wi-Fi'], port: 53318 });
-  const unread = evalP({ ours: OURS_BOTH, profilesOk: false, profiles: [{ alias: 'Wi-Fi', category: 'Public' }] }, 53318, ['Wi-Fi']);
+/**
+ * t-940 (decision 6) reversed the polarity of this one, and the old expectation is the bug.
+ *
+ * It used to assert that a Public LAN is reported "even when the rule is fine" — but the rule was
+ * `profile=private,domain`, so on a Public network it was NOT fine, and calling that state `ok`
+ * while printing a paragraph about it is the contradiction the operator lived: the app said the
+ * firewall was in order and told them to go and change their network. Now the rule covers every
+ * profile, the verdict is measured against the profiles the LAN is actually on, and a Public
+ * network is named only while the rules do not reach it.
+ */
+test('a Public LAN is covered by the rule we create, and named only while it is not', () => {
+  const PUBLIC_PROFILES = [{ alias: 'Wi-Fi', category: 'Public' }, { alias: 'VPN', category: 'Public' },
+    { alias: 'Ethernet', category: 'DomainAuthenticated' }];
+  // OURS_BOTH is the old Private+Domain pair: on a Public Wi-Fi it lets nothing in, and now says so.
+  const stale = evalP({ ours: OURS_BOTH, profiles: PUBLIC_PROFILES }, 53318, ['Wi-Fi', 'Ethernet']);
+  assert.equal(stale.status, 'missing');
+  assert.deepEqual(stale.publicNetworks, ['Wi-Fi'], 'and the network it misses is worth naming');
+  // The rule this build creates covers it, so there is nothing left to tell anyone.
+  const any = OURS_BOTH.map((r) => ({ ...r, profile: 'Any' }));
+  const now = evalP({ ours: any, profiles: PUBLIC_PROFILES }, 53318, ['Wi-Fi', 'Ethernet']);
+  assert.equal(now.status, 'ok');
+  assert.deepEqual(now.publicNetworks, [], 'no Public paragraph, no "mark as private" button');
+  assert.deepEqual(firewallNotice({ status: now.status, publicNetworks: now.publicNetworks, port: 53318 }), null,
+    'and with nothing to fix the notice is absent entirely');
+  const unread = evalP({ ours: any, profilesOk: false, profiles: [{ alias: 'Wi-Fi', category: 'Public' }] }, 53318, ['Wi-Fi']);
   assert.deepEqual([unread.publicNetworks, unread.probed], [[], false]);
 });
 
@@ -264,10 +304,14 @@ test('god: the app deletes ONLY its own rule, by name — never by exe, by port,
   assert.ok(!/name=all/.test(src.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), 'no name=all anywhere in code');
 });
 
-test('blocked -> reported with the way out, and no repair button (our allow under a block changes nothing)', () => {
+test('blocked -> reported, and no repair button (our allow under a block changes nothing)', () => {
   const tsx = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
   assert.ok(tsx.includes("(firewall.rule === 'missing' || firewall.rule === 'partial') && ("), 'the fix button renders for missing/partial only');
-  assert.ok(tsx.includes("t('teams.firewall.blockedHowTo')"));
+  // t-940 (decision 5): the wf.msc walkthrough is gone with every other paragraph in this section.
+  // The state is still stated — `blockedTitle`, one line — and the button still does not appear,
+  // which is the part that mattered: this app does not delete a rule it did not create.
+  assert.ok(tsx.includes('teams.firewall.${firewall.rule}Title'), 'the blocked state is still named');
+  assert.equal(tsx.includes("t('teams.firewall.blockedHowTo')"), false);
 });
 
 test('declined UAC -> declined, no re-measure; ran but still not ok -> failed; ran and nothing measurable -> unverified', async () => {

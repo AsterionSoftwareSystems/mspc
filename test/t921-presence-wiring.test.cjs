@@ -53,8 +53,13 @@ function slice(names) {
 // `runPresenceBeat` is the guard that calls it. BOTH are sliced: dropping the wrapper would test a
 // beat the product no longer calls directly, and dropping the body would leave the wrapper calling
 // an undefined function.
+// t-940 R1: `runPresenceBeatOnce` now calls `retryConfirmedPairings` (it finishes a pairing this
+// operator already confirmed, through whichever direction works), so the slice has to carry it or
+// the beat throws `retryConfirmedPairings is not defined`. That is the class this file's own header
+// warns about: a rename or a new call inside a sliced function shows up as a red in every harness
+// that slices it, never as a conflict.
 const BEAT_SOURCE = slice(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep',
-  'runPresenceBeatOnce', 'runPresenceBeat']);
+  'retryConfirmedPairings', 'runPresenceBeatOnce', 'runPresenceBeat']);
 
 const heartbeat = loadTs('src/main/teamlink/heartbeat.ts');
 const scanPlan = loadTs('src/main/teamlink/scanPlan.ts');
@@ -118,7 +123,12 @@ function mount({ peers = { [PEER]: peerRecord() }, teams: teamsOverride = {}, ha
   };
   const context = createIndexContext({
     teamLink: link,
-    teamPairing: { onAnnounce: (a, host) => announced.push({ team_id: a.team_id, host, announce: a }) },
+    // t-940 R2: the beat asks this (an import, so the harness supplies it) before awaiting the
+    // pairing retry — a beat with nothing to finish must not suspend before its first handshake.
+    pendingAwaitingOurConfirm: loadTs('src/main/teamlink/pairing.ts').pendingAwaitingOurConfirm,
+    // t-940 R1: the beat asks for pending pairings too; this fixture has none.
+    teamPairing: { onAnnounce: (a, host) => announced.push({ team_id: a.team_id, host, announce: a }),
+      listPending: () => [] },
     teamLinkGeneration: 1,
     teamLinkAbort: { signal: { aborted, addEventListener: () => {}, removeEventListener: () => {} } },
     teamPeerSeen: seen,

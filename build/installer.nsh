@@ -26,9 +26,9 @@
 
 !macro customInstall
   !insertmacro mspcFirewallDelete
-  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Michael Scott Paper Company (Teams)" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=UDP localport=53318 profile=private,domain'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Michael Scott Paper Company (Teams)" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=UDP localport=53318 profile=any'
   Pop $0
-  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Michael Scott Paper Company (Teams)" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=TCP localport=53318 profile=private,domain'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Michael Scott Paper Company (Teams)" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=TCP localport=53318 profile=any'
   Pop $0
 !macroend
 

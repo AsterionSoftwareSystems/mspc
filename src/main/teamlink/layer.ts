@@ -112,3 +112,39 @@ export function teardownFailureSummary(outcome: TeardownOutcome): string | null 
   if (outcome.ok) return null;
   return `Teams did not stop cleanly: ${outcome.failures.map((f) => `${f.step} (${f.message})`).join('; ')}`;
 }
+
+/**
+ * t-940 — WHICH config changes actually need a new transport.
+ *
+ * MEASURED BY RYAN, and it is why two machines could not finish pairing: `onConfigWritten` rebuilt
+ * the whole layer on EVERY config write. Completing a pairing writes one (that is `grantOnPair`
+ * turning the switches on), and it is written from inside the gateway's `onConfirm` — so
+ * `stopTeamLink` destroyed the socket before the confirm REPLY was written to it. The peer got a
+ * closed connection, or "malformed", and the pair ended 1 paired / 0 paired. A second click
+ * recovered, because by then the grant was already on and nothing was written. That is exactly the
+ * "emparejar - emparejar - emparejar" the operator reported.
+ *
+ * The four keys below are the ones `startTeamLink` READS ONCE and builds the transport out of: the
+ * switch itself, the port it binds, whether a discovery socket exists at all, and the static peers
+ * the announce is unicast to. Everything else Teams owns — `peerComm`, `emergencyStop`,
+ * `remoteTaskIn/Out`, the per-peer controls, the migration latch — is read LIVE at the point it
+ * decides something (`teamDialingAllowed`, the routing extension's gate, the inbound policy), so a
+ * change to one takes effect without any socket moving. A rebuild for those was never buying
+ * anything; it was only ever a way to drop a connection someone was talking on.
+ *
+ * Returned as a string so the caller can keep the last one and compare: two configs that produce
+ * the same key produce the same transport, and comparing them is the whole decision.
+ */
+export function teamTransportShape(teams: {
+  enabled?: boolean; port?: number; discovery?: boolean;
+  staticPeers?: readonly { host: string; port: number }[];
+} | undefined | null): string {
+  if (!teams?.enabled) return 'off';
+  // Static peers are sorted: the same set in another order is the same transport, and a config
+  // rewrite that reorders an array must not cost a live pairing its socket.
+  const peers = [...(teams.staticPeers ?? [])]
+    .map((p) => `${p.host}:${p.port}`)
+    .sort()
+    .join(',');
+  return JSON.stringify({ port: teams.port ?? null, discovery: teams.discovery === true, peers });
+}

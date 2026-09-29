@@ -66,7 +66,18 @@ test('C8 A-F6: production disclosure boundary emits only after local confirmatio
   assert.deepEqual(pairingLogic.ownDisclosureIfLocallyConfirmed({ confirmedByMe: true, fingerprint: 'fp' }, 'fp', build), { private: true });
   assert.equal(builds, 1);
   const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
-  assert.match(index, /ownConfirmIfReady:[\s\S]*?ownDisclosureIfLocallyConfirmed\(pending, fingerprint,[\s\S]*?signOwnConfirm/);
+  // t-940: the wiring now goes through `ownDisclosureForInbound`, which asks
+  // `ownDisclosureIfLocallyConfirmed` first (the boundary measured directly above, unchanged) and
+  // adds ONE further case: a peer already pinned on this exact fingerprint gets the record it was
+  // already given, so a machine that lost its half of a pair can rejoin without the operator being
+  // asked to pair a team the app already trusts. The `pending` row is still what the D5 path reads.
+  assert.match(index, /ownConfirmIfReady:[\s\S]*?ownDisclosureForInbound\(\{ pending, verifiedFingerprint: fingerprint,[\s\S]*?signOwnConfirm/);
+  const forInbound = loadTs('src/main/teamlink/pairing.ts').ownDisclosureForInbound;
+  assert.equal(forInbound({ pending: undefined, verifiedFingerprint: 'fp', build: () => ({ private: true }) }), null,
+    'an unknown peer with nothing pending still discloses nothing');
+  assert.equal(forInbound({ pending: { confirmedByMe: false, fingerprint: 'fp' }, verifiedFingerprint: 'fp',
+    pinnedFingerprint: 'OTHER', build: () => ({ private: true }) }), null,
+    'and a pinned peer on a DIFFERENT key is a different machine');
   for (const secret of ['host_name', 'mspc_version', 'capabilities', 'role']) assert.equal(/interface TeamCandidateView[\s\S]*?\n}/.exec(pairing)[0].includes(secret), false);
   assert.match(discovery, /no team_name, no\s+\*\s+host_name, no mspc_version, no capabilities, no role/);
   assert.match(pairing, /hasPeerRecord: boolean/);
@@ -88,13 +99,34 @@ test('C8: Settings IPC is the unique writer for consent, sharing, and role ritua
   assert.match(ui, /p\.orchestrationConsent && p\.orchestratorConfirmed/, 'promotion stays visibly blocked until verified peer evidence exists');
 });
 
-test('C8: auto-route is operator-visible, persistent, default OFF, and has no agent writer', () => {
+/**
+ * t-940 (god's decision 4) — auto-route is GONE from both screens, and C8's claim inverts with it.
+ *
+ * C8 pinned it as "operator-visible, persistent, default OFF, no agent writer", which was true and
+ * beside the point: Ryan searched src/ for a consumer on main 42d362110 and there is none. Nothing
+ * dispatches on it. Enabling it saved a boolean and coloured a badge — a control that told someone
+ * they had changed how work is routed, while routing never read it. The operator's verdict on the
+ * whole family: "ME PONES 500000000 CONTROLES DE POLITICAS Y NINGUNO HACE NADA".
+ *
+ * The CONFIG key stays (this build must not rewrite a value an older one persisted, and removing a
+ * key is a migration); what C8's guarantee becomes is that nothing offers it and nothing reads it.
+ */
+test('C8: auto-route is offered by nothing and read by nothing', () => {
   const config = fs.readFileSync(path.join(ROOT, 'src/main/config.ts'), 'utf8');
+  assert.match(config, /autoRoute: false/, 'the key keeps its conservative default for older configs');
+  // Comments stripped first: both files EXPLAIN the removal, and a pin that reads prose would be
+  // measuring whether the deletion is documented rather than whether it happened.
+  const code = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  for (const rel of ['src/renderer/src/components/TeamsSettings.tsx',
+    'src/renderer/src/components/TeamsSidebarSection.tsx']) {
+    assert.equal(/autoRoute/.test(code(rel)), false, `${rel} still renders a switch for it`);
+  }
+  assert.equal(fs.readFileSync(path.join(ROOT, 'src/main/teamlink/pipeline.ts'), 'utf8').includes('autoRoute'), false,
+    'pipeline/transport still does not read it — which is why the control had to go');
+  // The toggles that remain are the ones with consumers, and they are still written the same way.
   const ui = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSettings.tsx'), 'utf8');
-  const sidebar = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
-  assert.match(config, /autoRoute: false/); assert.match(ui, /teams\.autoRouteBadge/); assert.match(ui, /patchTeams\(\{ \[key\]: e\.target\.checked \}\)/);
-  assert.match(sidebar, /checked=\{snapshot\.autoRoute === true\}/); assert.match(sidebar, /teams\.autoRouteBadge/); assert.match(sidebar, /updateConfig/);
-  assert.equal(fs.readFileSync(path.join(ROOT, 'src/main/teamlink/pipeline.ts'), 'utf8').includes('autoRoute'), false, 'pipeline/transport cannot turn it on');
+  assert.match(ui, /patchTeams\(\{ \[key\]: e\.target\.checked \}\)/);
 });
 
 test('C8: peer controls cross IPC as booleans and legacy absence stays false in snapshots', () => {

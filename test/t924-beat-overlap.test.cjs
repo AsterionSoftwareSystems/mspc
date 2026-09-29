@@ -50,8 +50,13 @@ function sliceFunctions(names) {
   for (const name of names) assert.ok(found.has(name), `${name} must still be a top-level function in index.ts`);
   return names.map((n) => found.get(n)).join('\n\n');
 }
+// t-940 R1: `runPresenceBeatOnce` now calls `retryConfirmedPairings` (it finishes a pairing this
+// operator already confirmed, through whichever direction works), so the slice has to carry it or
+// the beat throws `retryConfirmedPairings is not defined`. That is the class this file's own header
+// warns about: a rename or a new call inside a sliced function shows up as a red in every harness
+// that slices it, never as a conflict.
 const BEAT_SOURCE = sliceFunctions(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep',
-  'runPresenceBeatOnce', 'runPresenceBeat']);
+  'retryConfirmedPairings', 'runPresenceBeatOnce', 'runPresenceBeat']);
 
 const heartbeat = loadTs('src/main/teamlink/heartbeat.ts');
 const scanPlan = loadTs('src/main/teamlink/scanPlan.ts');
@@ -97,7 +102,11 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = { peerComm: true, dis
       markPeerAddress: () => true,
       currentCodename: () => 'Loyal Teapot'
     },
-    teamPairing: { onAnnounce: () => {} },
+    // t-940 R2: the beat asks this (an import, so the harness supplies it) before awaiting the
+    // pairing retry — a beat with nothing to finish must not suspend before its first handshake.
+    pendingAwaitingOurConfirm: loadTs('src/main/teamlink/pairing.ts').pendingAwaitingOurConfirm,
+    // t-940 R1: the beat asks for pending pairings too; this fixture has none.
+    teamPairing: { onAnnounce: () => {}, listPending: () => [] },
     teamLinkGeneration: 1,
     teamLinkAbort: { signal: { aborted: false, addEventListener: () => {}, removeEventListener: () => {} } },
     teamPeerSeen: new Map(),

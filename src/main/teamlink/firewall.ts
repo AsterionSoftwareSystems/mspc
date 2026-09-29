@@ -65,8 +65,27 @@ export function ruleCommands(program: string | null, port: number): string[][] {
   const base = ['advfirewall', 'firewall'];
   // god (t-915, on Pam's finding): the ONLY rule this app ever deletes is its own, by name. A Block
   // the person or Windows made for this exe is reported with the way to remove it, not removed.
+  // t-940 (god's decision 6): EVERY profile, Public included.
+  //
+  // The rule was `profile=private,domain`, and Windows puts a brand-new Ethernet or Wi-Fi on
+  // PUBLIC by default. So on the operator's own Windows machine the installer's rule did not apply
+  // to the only network it was on, inbound TCP never arrived, and the pairing handshake never
+  // reached the other side. The app diagnosed it correctly and then asked the person to go and
+  // re-categorise their network in Windows Settings — which is precisely the "open it and use it"
+  // promise this product is supposed to keep. A LAN app that only works on a network the person has
+  // reclassified by hand is a LAN app that does not work.
+  //
+  // WHAT THIS WIDENS, stated rather than buried: the rule now also admits this exe's ONE port on a
+  // network Windows considers untrusted — a cafe, an airport. What is behind that port is the
+  // pairing gateway, which discloses the same facts the multicast announce already broadcasts
+  // (team_id, pubkey, fingerprint, codename, os, port) and grants nothing without both operators
+  // confirming; every envelope past it is signed and checked against a PINNED key. The exposure is
+  // one unauthenticated handshake responder, and it is the same one that was already reachable on
+  // every Private network. Someone who wants Teams off a given network has the emergency stop and
+  // the Teams switch — controls that are on screen, which is more than "change your network type"
+  // ever was.
   const add = (protocol: 'UDP' | 'TCP'): string[] => [...base, 'add', 'rule', `name=${FIREWALL_RULE_NAME}`, 'dir=in', 'action=allow',
-    ...(program ? [`program=${program}`] : []), `protocol=${protocol}`, `localport=${port}`, 'profile=private,domain'];
+    ...(program ? [`program=${program}`] : []), `protocol=${protocol}`, `localport=${port}`, 'profile=any'];
   return [[...base, 'delete', 'rule', `name=${FIREWALL_RULE_NAME}`], add('UDP'), add('TCP')];
 }
 
@@ -185,6 +204,35 @@ function ruleHits(rule: ProbedRule, proto: 'UDP' | 'TCP', port: number): boolean
 const live = (r: ProbedRule, profiles: string[]): boolean =>
   r.direction === 'Inbound' && r.enabled === 'True' && profileIncludes(r.profile, profiles);
 
+/**
+ * t-940 — the Windows profile names of the networks Teams actually announces on.
+ *
+ * The verdict used to be measured against the literal `['Private']`, which was true of the rule we
+ * created and not of the machine we created it on: a LAN that Windows calls Public was reported as
+ * covered by a rule that does not apply to it. Now the question is the right way round — does the
+ * allow cover the profiles this machine's LAN interfaces are on — so an old `private,domain` rule
+ * on a Public network reads as `missing` and the repair button says something true.
+ */
+export function lanProfiles(categories: Record<string, string>, lanAliases: readonly string[]): string[] {
+  const names = new Set<string>();
+  for (const alias of lanAliases) {
+    const category = categories[alias];
+    if (category === 'Public') names.add('Public');
+    else if (category === 'DomainAuthenticated') names.add('Domain');
+    else if (category === 'Private') names.add('Private');
+  }
+  // Nothing readable about the categories: fall back to the profile our own rule has always been
+  // measured on, so a machine whose profiles could not be read is judged exactly as before.
+  return names.size > 0 ? [...names] : ['Private'];
+}
+
+/** Does one rule cover EVERY profile in `needed`? `Any` covers all of them. */
+export function coversProfiles(ruleProfile: string, needed: readonly string[]): boolean {
+  if (ruleProfile === 'Any') return true;
+  const has = new Set(ruleProfile.split(/,\s*/));
+  return needed.every((n) => has.has(n));
+}
+
 /** Windows paths compare case-insensitively. `Any` = a rule scoped to no program (our port-only
  *  portable rule), which lets this exe in as well. */
 const programCovers = (program: string, exe: string): boolean =>
@@ -225,12 +273,32 @@ export function evaluateFirewall(probe: ProbeResult | null, exe: string, lanAlia
   if (lanAliases.length === 0) return { status: 'unknown', ...base };
   if (!probe || !probe.oursOk || !probe.appOk) return { status: 'unknown', ...base };
   const app = probe.app.filter((r) => programCovers(r.program, exe));
-  if (app.some((r) => r.action === 'Block' && live(r, ['Private', 'Domain']) && (ruleHits(r, 'UDP', port) || ruleHits(r, 'TCP', port)))) {
+  // t-940 R2 (Ryan): the BLOCK lookup is measured against the profiles this machine's LAN is on,
+  // exactly like the allows below. It was still the literal ['Private', 'Domain'] after t-940
+  // taught the allows to ask — and the two answers then disagreed on the same network. He
+  // reproduced both directions of that: a Public LAN with our new `Any` allow AND an enabled Block
+  // on Public read as `ok`, so the notice vanished over traffic that was being dropped; and a
+  // Private-only Block on a Public LAN read as `blocked`, which is the mirror lie. `live` asks
+  // whether the rule names ANY of these profiles, which is the right question for a block: one of
+  // our networks being blocked is a block.
+  const needed = lanProfiles(categories, lanAliases);
+  if (app.some((r) => r.action === 'Block' && live(r, needed) && (ruleHits(r, 'UDP', port) || ruleHits(r, 'TCP', port)))) {
     return { status: 'blocked', ...base };
   }
-  const allows = [...probe.ours, ...app].filter((r) => r.action === 'Allow' && live(r, ['Private']) && programCovers(r.program, exe));
+  // t-940: measured against the profiles this machine's LAN is on, not against the profile our own
+  // rule happens to name. A Private+Domain allow on a Public Ethernet lets nothing in. (`needed`
+  // is computed above the Block check, which asks the same question — R2.)
+  const allows = [...probe.ours, ...app].filter((r) => r.action === 'Allow'
+    && r.direction === 'Inbound' && r.enabled === 'True' && coversProfiles(r.profile, needed)
+    && programCovers(r.program, exe));
   const coverage = { udp: allows.some((r) => ruleHits(r, 'UDP', port)), tcp: allows.some((r) => ruleHits(r, 'TCP', port)) };
-  return { status: firewallStatusFrom(coverage), ...base };
+  const status = firewallStatusFrom(coverage);
+  // t-940: a Public LAN is only worth telling anyone about when the rules do NOT reach it. With the
+  // profile=any rule in place that is no longer the case, and the notice — four paragraphs and a
+  // "mark this network as private" button asking the person to reconfigure Windows — disappears on
+  // its own rather than by being suppressed. When the rule IS missing, the fix is the repair
+  // button, which now creates a rule that covers Public too.
+  return { status, ...base, publicNetworks: status === 'ok' ? [] : publicNetworks };
 }
 
 /** The elevated half of "mark this network as private": one Set-NetConnectionProfile, run by an
