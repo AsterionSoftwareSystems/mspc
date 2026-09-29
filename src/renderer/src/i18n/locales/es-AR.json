@@ -3349,7 +3349,7 @@
     "convergenceReview": "Revisar",
     "convergenceIgnore": "Ignorar",
     "convergenceReviewRequired": "Se requiere revisión local y verificación aislada",
-    "advancedTitle": "Avanzado (fases futuras)",
+    "advancedTitle": "Compartir",
     "toggle": {
       "peerComm": "Intercambiar estado y hallazgos con equipos emparejados",
       "remoteTaskOut": "Enviar trabajo a un equipo emparejado",
@@ -3484,10 +3484,10 @@
       "fixButton": "Permitir en el Firewall de Windows (pide permiso de administrador una vez)",
       "running": "Esperando el aviso de permiso de Windows…",
       "declined": "No se concedió el permiso, así que no cambió nada. Teams sigue invisible para las otras computadoras Windows hasta que se permita la app.",
-      "failed": "Windows no agregó la regla. Un administrador puede permitir UDP y TCP en el puerto {{port}} para esta app en el Firewall de Windows Defender.",
+      "failed": "Windows no agregó la regla.",
       "blockedTitle": "El Firewall de Windows tiene una regla que bloquea Teams en esta computadora.",
       "partialTitle": "El Firewall de Windows deja entrar a Teams solo a medias en esta computadora.",
-      "unverified": "Windows aplicó el cambio, pero esta app no pudo comprobar el resultado. Si las otras computadoras siguen sin ver a esta, reiniciá Teams desde Configuración para volver a comprobar."
+      "unverified": "Windows aplicó el cambio, pero esta app no pudo confirmarlo."
     }
   },
   "pairingConfirm": {

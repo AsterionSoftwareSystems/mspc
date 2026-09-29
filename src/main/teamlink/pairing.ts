@@ -109,6 +109,21 @@ export function ownDisclosureForInbound<T>(args: {
   return null;
 }
 
+/**
+ * t-940 R2 — the rows whose ceremony THIS machine can still finish on its own.
+ *
+ * One predicate, two callers: `retryConfirmedPairings` loops over it, and the beat asks whether it
+ * is empty before awaiting the retry at all. Written here rather than twice in index.ts because
+ * two copies of a condition that decides whether a fix runs is how a fix stops running.
+ *
+ * `confirmedByMe` without `peerRecord` is exactly "we said yes and our copy never got there": the
+ * operator has done everything, the peer's disclosure is the only thing missing, and re-sending our
+ * own already-signed confirm is the whole of the remedy.
+ */
+export function pendingAwaitingOurConfirm(rows: readonly PendingPairing[]): PendingPairing[] {
+  return rows.filter((row) => row.confirmedByMe && !row.peerRecord);
+}
+
 export type PairingSelection = { kind: 'pending'; pending: PendingPairing } | { kind: 'candidate'; candidate: CandidateRow };
 
 /** Resolve the row the operator actually pressed by team_id AND displayed fingerprint. A

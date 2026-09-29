@@ -3349,7 +3349,7 @@
     "convergenceReview": "审查",
     "convergenceIgnore": "忽略",
     "convergenceReviewRequired": "需要本地审查和隔离验证",
-    "advancedTitle": "高级（后续阶段）",
+    "advancedTitle": "共享",
     "toggle": {
       "peerComm": "与已配对团队交换状态和结果",
       "remoteTaskOut": "向已配对团队发送任务",
@@ -3484,10 +3484,10 @@
       "fixButton": "在 Windows 防火墙中允许（只需一次管理员授权）",
       "running": "正在等待 Windows 授权提示…",
       "declined": "未获得授权，因此没有任何更改。在允许此应用之前，其他 Windows 电脑仍然看不到 Teams。",
-      "failed": "Windows 未能添加规则。管理员可以在 Windows Defender 防火墙中为此应用放行 UDP 和 TCP 端口 {{port}}。",
+      "failed": "Windows 未能添加规则。",
       "blockedTitle": "Windows 防火墙中有一条规则阻止了此电脑上的 Teams。",
       "partialTitle": "Windows 防火墙只放行了此电脑上 Teams 所需的一部分。",
-      "unverified": "Windows 已执行更改，但此应用无法检查结果。如果其他电脑仍然看不到此电脑，请在设置中重新启动 Teams 以再次检查。"
+      "unverified": "Windows 已执行更改，但此应用无法确认。"
     }
   },
   "pairingConfirm": {

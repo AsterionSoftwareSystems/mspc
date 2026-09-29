@@ -218,15 +218,28 @@ test('an Allow the Windows prompt made for this exe counts per protocol and port
   assert.equal(firewallNotice({ status: 'partial', publicNetworks: [], port: 53318 }).rule, 'partial', 'partial gets the repair button');
 });
 
-test('a live Block on this exe wins over our rule; Public-only, disabled, outbound or off-port Blocks do not', () => {
+test('a live Block on this exe wins over our rule; a Block on another profile, disabled, outbound or off-port does not', () => {
+  // t-940 R2 (Ryan): the Block lookup asks the same question the allows do — does this rule apply
+  // to the profiles THIS machine's LAN is on. The fixture's LAN is Private, so a Domain-only Block
+  // genuinely does not apply to it, and the old expectation of 'blocked' was over-broad: it came
+  // from a fixed ['Private', 'Domain'] list that predated the allows learning to ask. The case that
+  // matters and is now right in both directions is below (a Public Block on a Public LAN blocks).
   const blockWith = (over) => evalP({ ours: OURS_BOTH, app: [R({ action: 'Block', protocol: 'Any', localPort: 'Any', ...over })] }).status;
   assert.equal(blockWith({}), 'blocked');
-  assert.equal(blockWith({ profile: 'Domain' }), 'blocked');
+  assert.equal(blockWith({ profile: 'Domain' }), 'ok', 'a Domain rule does not reach a Private network');
   assert.equal(blockWith({ profile: 'Public' }), 'ok');
+  assert.equal(blockWith({ profile: 'Any' }), 'blocked', 'and Any reaches every network, including this one');
   assert.equal(blockWith({ enabled: 'False' }), 'ok');
   assert.equal(blockWith({ direction: 'Outbound' }), 'ok');
   assert.equal(blockWith({ protocol: 'TCP', localPort: '80' }), 'ok');
   assert.equal(firewallNotice({ status: 'blocked', publicNetworks: [], port: 1 }).rule, 'blocked');
+  // The mirror, so the profile is not simply being ignored: on a DOMAIN network, the Domain-only
+  // Block is the one that applies and the Private-only one is not.
+  const onDomain = (profile) => fw.evaluateFirewall({ oursOk: true, appOk: true, profilesOk: true,
+    ours: OURS_BOTH, app: [R({ action: 'Block', protocol: 'Any', localPort: 'Any', profile })],
+    profiles: [{ alias: 'Ethernet', category: 'DomainAuthenticated' }] }, EXE, ['Ethernet'], 53318).status;
+  assert.equal(onDomain('Domain'), 'blocked');
+  assert.equal(onDomain('Private'), 'ok');
 });
 
 /**

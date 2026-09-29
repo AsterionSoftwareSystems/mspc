@@ -326,7 +326,10 @@ export function TeamsSidebarSection() {
         <div style={{ ...hint, display: 'grid', gap: 4 }} role="alert" data-teams-firewall={firewall.rule ?? 'public'}>
           {firewall.rule && <div><strong>{t(`teams.firewall.${firewall.rule}Title`)}</strong></div>}
           {firewall.attempt === 'declined' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.declined')}</div>}
-          {firewall.attempt === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed', { port: firewall.port })}</div>}
+          {/* t-940 R2: no `port` any more — the sentence no longer tells anyone to go and open one
+              by hand. "NUNCA pedirle al humano chequeos de red/firewall" is the rule; what is left
+              is the state and the button above it. */}
+          {firewall.attempt === 'failed' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.failed')}</div>}
           {firewall.attempt === 'unverified' && <div style={{ color: 'var(--cth-coral)' }}>{t('teams.firewall.unverified')}</div>}
           {(firewall.rule === 'missing' || firewall.rule === 'partial') && (
             <div>

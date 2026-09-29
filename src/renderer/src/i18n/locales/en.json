@@ -3349,7 +3349,7 @@
     "convergenceReview": "Review",
     "convergenceIgnore": "Ignore",
     "convergenceReviewRequired": "Local review and isolated verification required",
-    "advancedTitle": "Advanced (later phases)",
+    "advancedTitle": "Sharing",
     "toggle": {
       "peerComm": "Exchange status and findings with paired teams",
       "remoteTaskOut": "Send work to a paired team",
@@ -3484,10 +3484,10 @@
       "fixButton": "Allow in Windows Firewall (asks for administrator permission once)",
       "running": "Waiting for the Windows permission prompt…",
       "declined": "Permission was not granted, so nothing changed. Teams stays invisible to other Windows computers until the app is allowed.",
-      "failed": "Windows did not add the rule. An administrator can allow UDP and TCP port {{port}} for this app in Windows Defender Firewall.",
+      "failed": "Windows did not add the rule.",
       "blockedTitle": "Windows Firewall has a rule that blocks Teams on this computer.",
       "partialTitle": "Windows Firewall lets Teams in only halfway on this computer.",
-      "unverified": "Windows ran the change, but this app could not check the result. If other computers still cannot see this one, restart Teams from Settings to check again."
+      "unverified": "Windows made the change, but this app could not confirm it."
     }
   },
   "pairingConfirm": {

@@ -457,7 +457,7 @@ test('W5j — a failed exchange with nothing on file is still a failed pairing',
  * So the production loop is sliced by name and given a real `PairingState`, a real pending row and
  * a transport I control.
  */
-const RETRY_SOURCE = sliceFunctions(['teamDialingAllowed', 'retryConfirmedPairings']);
+const RETRY_SOURCE = sliceFunctions(['teamPairingContinuationAllowed', 'retryConfirmedPairings']);
 
 function mountRetry({ teams = { peerComm: true }, rows = [], reply = confirmOf('A'),
   throwOn = null, current = true } = {}) {
@@ -472,6 +472,7 @@ function mountRetry({ teams = { peerComm: true }, rows = [], reply = confirmOf('
   const finalized = [];
   const context = createIndexContext({
     teamLink: { ensureSelf: () => ({ team_id: 'SELF', fingerprint: 'SELFFP', pubkey: 'SELFPK' }) },
+    pendingAwaitingOurConfirm: pairing.pendingAwaitingOurConfirm,
     teamPairing: state,
     currentTeamPort: 53318,
     readConfig: () => ({ teams }),
@@ -507,11 +508,18 @@ test('W5l — it leaves alone what is not its business, and stops when the opera
   const complete = mountRetry({ rows: [{ id: 'A', confirm: true, peerRecord: true }] });
   assert.equal(await complete.run(), false);
   assert.deepEqual(complete.dialled, []);
-  // The emergency stop and peerComm are read live, like every other dial in the beat.
-  for (const teams of [{ peerComm: true, emergencyStop: true }, { peerComm: false }, {}]) {
-    const stopped = mountRetry({ teams, rows: [{ id: 'A', confirm: true }] });
-    assert.equal(await stopped.run(), false);
-    assert.deepEqual(stopped.dialled, [], `dialled anyway with ${JSON.stringify(teams)}`);
+  // The emergency stop still wins, read live: it means "stop talking to other machines now".
+  const stopped = mountRetry({ teams: { peerComm: true, emergencyStop: true }, rows: [{ id: 'A', confirm: true }] });
+  assert.equal(await stopped.run(), false);
+  assert.deepEqual(stopped.dialled, []);
+  // t-940 R2 (Ryan): `peerComm` does NOT stop it, and that is the fix. It ships false and is
+  // granted BY a completed pairing, so gating the completion of a pairing on it is a circle —
+  // with the shipped defaults and one direction broken he measured the pair ending 0/1.
+  for (const teams of [{ peerComm: false }, {}]) {
+    const fresh = mountRetry({ teams, rows: [{ id: 'A', confirm: true }] });
+    assert.equal(await fresh.run(), true, `a fresh machine (${JSON.stringify(teams)}) must still finish its pairing`);
+    assert.deepEqual(fresh.dialled, ['10.0.0.1:53318']);
+    assert.deepEqual(fresh.finalized, ['A']);
   }
   // A layer that was replaced mid-beat dials nothing further.
   const stale = mountRetry({ rows: [{ id: 'A', confirm: true }], current: false });
@@ -682,8 +690,8 @@ test('W12 — WORK is still gated: the per-envelope consent check at dispatch is
 // GROUP 4 — "BUSCAR EQUIPOS". The button that did not exist.
 // ---------------------------------------------------------------------------------------------
 
-const SCAN_SOURCE = sliceFunctions(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep',
-  'retryConfirmedPairings', 'runPresenceBeatOnce', 'teamsScanNow']);
+const SCAN_SOURCE = sliceFunctions(['teamDialingAllowed', 'teamPairingContinuationAllowed',
+  'teamHandshakeAt', 'runTeamSweep', 'retryConfirmedPairings', 'runPresenceBeatOnce', 'teamsScanNow']);
 
 function mountScan({ teams = { peerComm: true, discovery: true }, open = ['10.0.0.7'],
   peers = {}, candidates = [], announces = true, discoveryUp = true,
@@ -706,6 +714,7 @@ function mountScan({ teams = { peerComm: true, discovery: true }, open = ['10.0.
       markPeerAddress: () => true,
       currentCodename: () => 'Loyal Teapot'
     },
+    pendingAwaitingOurConfirm: pairing.pendingAwaitingOurConfirm,
     teamPairing: pairingState ?? {
       listCandidates: () => candidates,
       listPending: () => [],
@@ -1250,4 +1259,118 @@ test('W34 — and a dial that works records it too, then completes the ceremony 
   const out = await m.pair({ team_id: 'A', fingerprint: FP.A });
   assert.equal(out.ok, true);
   assert.equal(m.state.getPending('A').confirmedByMe, true, 'the operator confirmed, as always');
+});
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 8 — R2 (Ryan): the two things that were still wrong at 271d1c38b.
+// ---------------------------------------------------------------------------------------------
+
+test('W35 — R2/H1: a FRESH machine (peerComm false, as shipped) still finishes its pairing', async () => {
+  // The circle he found: `peerComm` ships false and is granted BY a completed pairing, so a beat
+  // that returns at the generic gate can never run the retry that completes one. With one TCP
+  // direction broken the pair ended 0/1 — and my own tests could not see it, because the fixture's
+  // beat skips the gates and the sliced mounts defaulted `peerComm` to true.
+  for (const teams of [{ peerComm: false }, {}, { peerComm: false, discovery: false }]) {
+    const state = new pairing.PairingState();
+    state.recordHandshake(handshakeOf('A'), '10.0.0.1', 53318);
+    state.confirmLocally('A');
+    const m = mountScan({ teams, pairingState: state, open: [] });
+    await m.beat();
+    assert.deepEqual(m.confirmDials, ['10.0.0.1:53318'],
+      `a machine with ${JSON.stringify(teams)} must still finish the pairing its operator confirmed`);
+    assert.deepEqual(m.finalized, ['A']);
+  }
+});
+
+test('W36 — R2/H1: and it opens nothing else — no sweep, no probe, on a machine with peerComm off', async () => {
+  // The bound on the exception: finishing a confirmed pairing is permitted, and NOTHING else is.
+  const state = new pairing.PairingState();
+  state.recordHandshake(handshakeOf('A'), '10.0.0.1', 53318);
+  state.confirmLocally('A');
+  const m = mountScan({ teams: { peerComm: false, discovery: true }, pairingState: state,
+    peers: { P: { team_id: 'P', addresses: [{ host: '10.0.0.9', port: 53318 }], fingerprint: 'FP', pubkey: 'PK' } },
+    open: ['10.0.0.7'] });
+  await m.beat();
+  assert.deepEqual(m.finalized, ['A'], 'the pairing completes');
+  assert.equal(m.counts().connects, 0, 'and not one address is swept');
+  assert.equal(m.counts().sweeps, 0);
+  // …and it REACHES THE SCREEN. The beat returns at the generic gate straight after this, so the
+  // news has to be published on the way out or the operator watches a pairing complete in silence
+  // and goes on pressing the button — which is the whole complaint this card came from.
+  assert.ok(m.counts().broadcasts >= 1, 'a pairing that completed under a closed gate is still news');
+  // The emergency stop is the switch that still stops even this.
+  const state2 = new pairing.PairingState();
+  state2.recordHandshake(handshakeOf('A'), '10.0.0.1', 53318);
+  state2.confirmLocally('A');
+  const halted = mountScan({ teams: { peerComm: true, emergencyStop: true }, pairingState: state2, open: [] });
+  await halted.beat();
+  assert.deepEqual(halted.confirmDials, []);
+  assert.deepEqual(halted.finalized, []);
+});
+
+test('W37 — R2/M2: a Block is judged on the profiles this LAN is on, in both directions', () => {
+  const rule = (over) => ({ direction: 'Inbound', enabled: 'True', action: 'Allow', profile: 'Any',
+    protocol: 'UDP', localPort: '53318', program: 'C:\\\\app.exe', ...over });
+  const probe = (app) => ({ oursOk: true, appOk: true, profilesOk: true,
+    ours: [rule({}), rule({ protocol: 'TCP' })], app,
+    profiles: [{ alias: 'Ethernet', category: 'Public' }] });
+  // THE ONE HE REPRODUCED: a Public LAN, our new Any allow, and an enabled Block on Public. The
+  // old lookup only ever looked at Private/Domain, so this read `ok` and the notice disappeared
+  // over traffic Windows was dropping.
+  const blockedOnPublic = firewall.evaluateFirewall(
+    probe([rule({ action: 'Block', protocol: 'TCP', profile: 'Public' })]), 'C:\\\\app.exe', ['Ethernet'], 53318);
+  assert.equal(blockedOnPublic.status, 'blocked');
+  // THE MIRROR: a Private-only Block on a Public LAN applies to nothing here, and saying `blocked`
+  // would send someone hunting a rule that is not in their way.
+  const blockedElsewhere = firewall.evaluateFirewall(
+    probe([rule({ action: 'Block', protocol: 'TCP', profile: 'Private' })]), 'C:\\\\app.exe', ['Ethernet'], 53318);
+  assert.equal(blockedElsewhere.status, 'ok');
+  // And the case that always worked keeps working: a Private LAN with a Private Block.
+  const privateLan = { oursOk: true, appOk: true, profilesOk: true,
+    ours: [rule({}), rule({ protocol: 'TCP' })],
+    app: [rule({ action: 'Block', protocol: 'TCP', profile: 'Domain, Private' })],
+    profiles: [{ alias: 'Ethernet', category: 'Private' }] };
+  assert.equal(firewall.evaluateFirewall(privateLan, 'C:\\\\app.exe', ['Ethernet'], 53318).status, 'blocked');
+});
+
+test('W38 — R2: no "later phases" heading, and no manual firewall steps in any state', () => {
+  const LOCALES = ['en.json', 'es-AR.json', 'ar.json', 'zh-CN.json'];
+  // (1) The human forbade UI about phases that do not exist. The section still has five working
+  // controls, so it keeps a heading — a neutral, short one.
+  const BANNED_HEADING = [/later phases/i, /fases futuras/i, /مراحل لاحقة/, /后续阶段/];
+  for (const file of LOCALES) {
+    const teams = require(`../src/renderer/src/i18n/locales/${file}`).teams;
+    assert.ok(teams.advancedTitle.trim().length > 0, `${file} still names the section`);
+    for (const banned of BANNED_HEADING) {
+      assert.equal(banned.test(teams.advancedTitle), false,
+        `${file} advancedTitle still promises a later phase: ${teams.advancedTitle}`);
+    }
+    // (2) "Failed" and "unverified" were paragraphs of manual instructions. The rule is that this
+    // app never sends a person to configure their own network: one line of state, and the
+    // one-click button that does the work.
+    for (const key of ['failed', 'unverified']) {
+      const value = teams.firewall[key];
+      assert.ok(value.trim().length > 0, `${file} firewall.${key}`);
+      assert.equal(/\{\{port\}\}/.test(value), false, `${file} firewall.${key} still quotes a port to open`);
+      // Instructions, not words: each of these is a step the sentence used to hand the person.
+      for (const manual of [/administrator can allow/i, /administrador puede permitir/i,
+        /Defender/i, /restart Teams/i, /reiniciá Teams/i, /重新启动 Teams/, /أعد تشغيل/]) {
+        assert.equal(manual.test(value), false, `${file} firewall.${key} still asks for a manual step: ${value}`);
+      }
+    }
+  }
+  // And the component no longer passes a port into a sentence that has nowhere to put one.
+  const tsx = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
+  assert.equal(tsx.includes("t('teams.firewall.failed', { port: firewall.port })"), false);
+  assert.match(tsx, /t\('teams\.firewall\.failed'\)/);
+  // The rendered surface carries the state and the button, and no instructions.
+  const html = screen({ ...baseSnapshot, candidates: [],
+    firewall: { status: 'missing', publicNetworks: [], repair: 'failed', port: 53318 } });
+  assert.match(html, /Windows did not add the rule\./);
+  assert.match(html, /data-teams-firewall-fix/);
+  // Not the word "administrator" — the BUTTON says it asks for administrator permission once, and
+  // that is a description of what pressing it does, not a chore handed to the person. What must be
+  // gone is the sentence that told them to go and do it themselves.
+  assert.equal(/An administrator can allow|Windows Defender Firewall/i.test(html), false,
+    'the sidebar still tells someone to configure their own firewall');
 });

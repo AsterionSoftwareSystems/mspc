@@ -273,12 +273,21 @@ export function evaluateFirewall(probe: ProbeResult | null, exe: string, lanAlia
   if (lanAliases.length === 0) return { status: 'unknown', ...base };
   if (!probe || !probe.oursOk || !probe.appOk) return { status: 'unknown', ...base };
   const app = probe.app.filter((r) => programCovers(r.program, exe));
-  if (app.some((r) => r.action === 'Block' && live(r, ['Private', 'Domain']) && (ruleHits(r, 'UDP', port) || ruleHits(r, 'TCP', port)))) {
+  // t-940 R2 (Ryan): the BLOCK lookup is measured against the profiles this machine's LAN is on,
+  // exactly like the allows below. It was still the literal ['Private', 'Domain'] after t-940
+  // taught the allows to ask — and the two answers then disagreed on the same network. He
+  // reproduced both directions of that: a Public LAN with our new `Any` allow AND an enabled Block
+  // on Public read as `ok`, so the notice vanished over traffic that was being dropped; and a
+  // Private-only Block on a Public LAN read as `blocked`, which is the mirror lie. `live` asks
+  // whether the rule names ANY of these profiles, which is the right question for a block: one of
+  // our networks being blocked is a block.
+  const needed = lanProfiles(categories, lanAliases);
+  if (app.some((r) => r.action === 'Block' && live(r, needed) && (ruleHits(r, 'UDP', port) || ruleHits(r, 'TCP', port)))) {
     return { status: 'blocked', ...base };
   }
   // t-940: measured against the profiles this machine's LAN is on, not against the profile our own
-  // rule happens to name. A Private+Domain allow on a Public Ethernet lets nothing in.
-  const needed = lanProfiles(categories, lanAliases);
+  // rule happens to name. A Private+Domain allow on a Public Ethernet lets nothing in. (`needed`
+  // is computed above the Block check, which asks the same question — R2.)
   const allows = [...probe.ours, ...app].filter((r) => r.action === 'Allow'
     && r.direction === 'Inbound' && r.enabled === 'True' && coversProfiles(r.profile, needed)
     && programCovers(r.program, exe));

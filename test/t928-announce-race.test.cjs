@@ -123,6 +123,9 @@ function mount({ peers = { [PEER]: peerRecord() }, teams = { peerComm: true, dis
       markPeerAddress: () => true,
       currentCodename: () => 'Loyal Teapot'
     },
+    // t-940 R2: the beat asks this (an import, so the harness supplies it) before awaiting the
+    // pairing retry — a beat with nothing to finish must not suspend before its first handshake.
+    pendingAwaitingOurConfirm: loadTs('src/main/teamlink/pairing.ts').pendingAwaitingOurConfirm,
     // t-940 R1: the beat asks for pending pairings too; this fixture has none.
     teamPairing: { onAnnounce: () => {}, listPending: () => [] },
     teamLinkGeneration: 1,

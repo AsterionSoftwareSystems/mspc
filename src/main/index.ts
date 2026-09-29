@@ -56,7 +56,7 @@ import {
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
-import { PairingState, completeSymmetricPairing, dispatchLegacyPairing, ownDisclosureForInbound, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
+import { PairingState, completeSymmetricPairing, dispatchLegacyPairing, ownDisclosureForInbound, pendingAwaitingOurConfirm, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LocalReviewDesk } from './teamlink/review';
 import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
@@ -5865,6 +5865,29 @@ function findPeerByLabel(peers: Record<string, TeamRecord>, label: string): Team
  * Same class as Ryan's H2 and R2 one level up: a decision read before an await and acted on after
  * it is not the decision the operator is making.
  */
+/**
+ * t-940 R2 (Ryan) — MAY WE FINISH A PAIRING THE OPERATOR ALREADY CONFIRMED?
+ *
+ * Separate from `teamDialingAllowed` because the general gate makes the pairing fix circular, and
+ * he measured it with the SHIPPED defaults: `peerComm` starts false and is turned on BY a completed
+ * pairing (`grantOnPair`). So the beat returned at the generic gate, `retryConfirmedPairings` never
+ * ran, and with one TCP direction broken the pair ended 0/1 — the switch that a pairing grants was
+ * the switch that stopped the pairing finishing. My own tests hid it: the fixture's beat skips the
+ * gates, and the sliced ones defaulted `peerComm` to true.
+ *
+ * WHAT THIS PERMITS, and it is deliberately the smallest thing that closes the loop: re-sending
+ * OUR OWN already-signed confirm to ONE identity this operator pressed Pair on, whose fingerprint
+ * we hold, over an address that identity gave us. No sweep, no announce, no message traffic, no new
+ * peer — `retryConfirmedPairings` walks only `confirmedByMe` rows and everything it can do is
+ * complete a ceremony that is already two-thirds done.
+ *
+ * WHAT IT DOES NOT PERMIT: the emergency stop still wins. That switch means "stop talking to other
+ * machines now", it is on screen, and a pairing in flight is not an argument against it.
+ */
+function teamPairingContinuationAllowed(): boolean {
+  return readConfig().teams?.emergencyStop !== true;
+}
+
 function teamDialingAllowed(): boolean {
   const teams = readConfig().teams;
   // t-926 (Kelly's advisory on the t-921 gate): `peerComm === true`, not `!== false`. Every other
@@ -6094,9 +6117,8 @@ async function retryConfirmedPairings(signal: AbortSignal | undefined, stillCurr
   const pairing = teamPairing;
   if (!link || !pairing) return false;
   let changed = false;
-  for (const row of pairing.listPending()) {
-    if (!row.confirmedByMe || row.peerRecord) continue;   // nothing of ours is outstanding
-    if (!stillCurrent() || !teamDialingAllowed()) break;
+  for (const row of pendingAwaitingOurConfirm(pairing.listPending())) {
+    if (!stillCurrent() || !teamPairingContinuationAllowed()) break;
     let reply;
     try {
       reply = await requestPairingConfirm(row.host, row.port, signOwnConfirm(link.ensureSelf(), currentTeamPort), signal);
@@ -6120,7 +6142,25 @@ async function runPresenceBeatOnce(): Promise<void> {
   const generation = teamLinkGeneration;
   const signal = teamLinkAbort?.signal;
   const stillCurrent = () => signal?.aborted !== true && teamLinkGeneration === generation && teamLink === link;
-  if (!teamDialingAllowed()) return;
+  // t-940 R2: BEFORE the generic gate, and that order is the fix. `peerComm` ships false and is
+  // granted by a completed pairing, so gating the completion of a pairing on it is a circle the
+  // operator cannot get out of: Ryan measured 0/1 with the shipped defaults and one direction
+  // broken. This call has its own narrower permission (`teamPairingContinuationAllowed`) and can
+  // do nothing but finish a ceremony this operator already confirmed.
+  // Asked before awaiting, and that is not a micro-optimisation: `await` suspends the beat, and
+  // with nothing to finish the beat would yield before reaching its first handshake for no reason.
+  // t-924's and t-928's harnesses measure the beat AT that first suspension point, which is how
+  // this showed up — but the behaviour they pin is real: a beat with no work to do should not
+  // become asynchronous before its work starts.
+  const finishedPairing = pendingAwaitingOurConfirm(teamPairing.listPending()).length > 0
+    ? await retryConfirmedPairings(signal, stillCurrent)
+    : false;
+  if (!teamDialingAllowed()) {
+    // The beat stops here as it always did — but news is news, and the pairing that just completed
+    // has to reach the screen even though nothing else in this beat may run.
+    if (finishedPairing && stillCurrent()) broadcastTeamsChanged();
+    return;
+  }
   const now = Date.now();
   const peers = link.listPeers();
   const candidates = Object.values(peers).map((p) => ({
@@ -6232,10 +6272,9 @@ async function runPresenceBeatOnce(): Promise<void> {
     // beat, which is the cost the two clocks were separated to avoid.
     if (outcome.failures === 1) teamLastSweepMs = null;
   }
-  // t-940 R1: before the sweep, and unconditionally on `discovery` — finishing a pairing the
-  // operator already confirmed is not discovery, and a machine that stopped listening to multicast
-  // has not stopped wanting to pair with the team it just pressed Pair on.
-  if (await retryConfirmedPairings(signal, stillCurrent)) changed = true;
+  // t-940 R1 ran this here, before the sweep. R2 moved it to the top of the beat (see above), so
+  // what is left is folding its result into the same `changed` the rest of the beat uses.
+  if (finishedPairing) changed = true;
   if (readConfig().teams?.discovery !== false && sweepDue(teamLastSweepMs, now)) {
     // The sweep is the expensive half and it starts AFTER every handshake above has resolved, so it
     // gets its own live reading rather than the one taken at the top of the beat.

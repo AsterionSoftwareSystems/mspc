@@ -100,6 +100,9 @@ function mountSweep({ peers = {}, teams: teamsOverride = {}, handshakes = {}, op
       markPeerAddress: () => true,
       currentCodename: () => 'Loyal Teapot'
     },
+    // t-940 R2: the beat asks this (an import, so the harness supplies it) before awaiting the
+    // pairing retry — a beat with nothing to finish must not suspend before its first handshake.
+    pendingAwaitingOurConfirm: loadTs('src/main/teamlink/pairing.ts').pendingAwaitingOurConfirm,
     // t-940 R1: `runPresenceBeatOnce` now also finishes a pairing this operator already
     // confirmed, so the beat asks the pairing state for its pending rows. None here.
     teamPairing: { onAnnounce: () => {}, listPending: () => [] },
