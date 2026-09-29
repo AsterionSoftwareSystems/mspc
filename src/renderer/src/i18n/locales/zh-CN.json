@@ -3437,7 +3437,7 @@
       "peerAlreadyConfirmed": "对方已确认",
       "cancelButton": "取消",
       "requestsTitle": "配对请求",
-      "wantsToPair": "“{{name}}”想要配对",
+      "wantsToPair": "想要与此设备配对",
       "acceptButton": "接受",
       "ignoreButton": "忽略",
       "waitingTitle": "等待对方",

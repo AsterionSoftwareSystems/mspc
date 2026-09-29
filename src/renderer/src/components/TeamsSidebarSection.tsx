@@ -579,7 +579,11 @@ export function TeamsSidebarSection() {
             <div key={p.team_id} style={row}>
               <span style={dot('var(--cth-status-waiting, #f0ad4e)')} />
               <span style={{ flex: 1 }}>
-                <strong>{t('teams.pending.wantsToPair', { name: p.codename ?? t('teams.unknownMachine') })}</strong>
+                {/* t-651's rule, kept: the codename is DATA and never passes through t(). So the
+                    machine's name is rendered as itself and the sentence is translated beside it,
+                    rather than interpolated into a string i18next would hand back. All four
+                    locales put the name first, which is what makes the split read naturally. */}
+                <strong>{`«${p.codename ?? t('teams.unknownMachine')}» `}{t('teams.pending.wantsToPair')}</strong>
                 <span style={{ color: 'var(--cth-ink-500)' }}>
                   {p.os ? ` · ${p.os === 'win' ? t('pairingConfirm.osWindows') : t('pairingConfirm.osLinux')}` : ''}
                   {` · ${shortFingerprint(p.fingerprint)}`}

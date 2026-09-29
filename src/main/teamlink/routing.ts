@@ -27,11 +27,26 @@ export interface HiveRouteExtensionHost {
  */
 export function registerTeamRoutingExtension(
   host: HiveRouteExtensionHost,
-  enabled: boolean,
+  enabled: boolean | (() => boolean),
   extension: HiveRouteExtension,
   disabledReason: () => string = () => 'peer communication is off on this machine'
 ): void {
-  host.setRouteExtension(enabled ? extension : ((): { ok: false; reason: string } => ({ ok: false, reason: disabledReason() })));
+  // t-940: `enabled` may be a PREDICATE, and index.ts passes one.
+  //
+  // WHY: it used to be decided once, when the layer was built, which was fine only because every
+  // config write rebuilt the layer. t-940 stopped rebuilding for changes that move no socket — a
+  // completed pairing writes its grants from inside the gateway's confirm handler, and the rebuild
+  // was destroying the socket that still had the reply to write. `peerComm` is one of the switches
+  // that pairing turns on, so with no rebuild a once-read boolean would leave the REFUSING stub
+  // installed on a machine whose switches had just become true: t-916's failure, reintroduced by
+  // the fix for a different one. Asked per route, the two can no longer disagree.
+  //
+  // A plain boolean still works, and the existing callers (and their tests) pass one: a constant is
+  // a predicate that does not change its mind, which is exactly what they mean.
+  const permitted = typeof enabled === 'function' ? enabled : () => enabled;
+  host.setRouteExtension((args) => (permitted()
+    ? extension(args)
+    : { ok: false as const, reason: disabledReason() }));
 }
 
 /** Tearing the layer down entirely: core goes back to knowing nothing, hook included. */

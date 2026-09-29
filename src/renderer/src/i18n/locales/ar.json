@@ -3437,7 +3437,7 @@
       "peerAlreadyConfirmed": "الطرف الآخر أكّد بالفعل",
       "cancelButton": "إلغاء",
       "requestsTitle": "طلبات الإقران",
-      "wantsToPair": "«{{name}}» يريد الإقران",
+      "wantsToPair": "يريد الإقران مع هذا الجهاز",
       "acceptButton": "قبول",
       "ignoreButton": "تجاهل",
       "waitingTitle": "في انتظار الطرف الآخر",

@@ -86,50 +86,63 @@ const confirmOf = (id) => ({ kind: 'confirm', team_id: id, team_name: `${id} tea
  */
 function twoMachines() {
   const machines = {
-    A: { id: 'A', state: new pairing.PairingState(), paired: new Set(), confirmOrder: [] },
-    B: { id: 'B', state: new pairing.PairingState(), paired: new Set(), confirmOrder: [] }
+    A: { id: 'A', state: new pairing.PairingState(), paired: new Set(), pinned: new Map(), confirmOrder: [] },
+    B: { id: 'B', state: new pairing.PairingState(), paired: new Set(), pinned: new Map(), confirmOrder: [] }
   };
   const other = (id) => machines[id === 'A' ? 'B' : 'A'];
 
   const finalize = (machine, teamId) => {
     if (!machine.state.readyToTrust(teamId)) return;
     const record = machine.state.finalizeTrust(teamId, 'discovery', () => true);
-    if (record) machine.paired.add(record.team_id);
+    if (record) { machine.paired.add(record.team_id); machine.pinned.set(record.team_id, record.fingerprint); }
   };
 
   /** The server half of the far machine, in `startPairingServer`'s order. */
+  /** Directions that do not work: `blocked.has('A->B')` means A cannot open a socket to B. */
+  const blocked = new Set();
   const wire = {
-    requestHandshake: (to) => {
+    requestHandshake: (to, from) => {
+      if (blocked.has(`${from}->${to}`)) { const e = new Error('connect ECONNREFUSED'); e.code = 'ECONNREFUSED'; throw e; }
       const server = machines[to];
       server.state.recordHandshake(handshakeOf(other(to).id), '10.0.0.1', 53318);
       return handshakeOf(to);
     },
-    requestPairingConfirm: (to, record) => {
+    requestPairingConfirm: (to, record, from) => {
+      if (blocked.has(`${from}->${to}`)) { const e = new Error('connect ECONNREFUSED'); e.code = 'ECONNREFUSED'; throw e; }
       const server = machines[to];
       // gateway.ts:250 — snapshot our own disclosure BEFORE onConfirm can finalize and erase the
       // pending row. W4 is the negative control for this line.
       const row = server.state.getPending(record.team_id);
-      const ownReady = pairing.ownDisclosureIfLocallyConfirmed(row, record.fingerprint, () => confirmOf(to));
-      server.confirmOrder.push(ownReady ? 'own-then-theirs' : 'theirs-only');
+      const out = pairing.ownDisclosureForInbound({ pending: row, verifiedFingerprint: record.fingerprint,
+        pinnedFingerprint: server.pinned.get(record.team_id), build: () => confirmOf(to) });
+      server.confirmOrder.push(out ? `own-then-theirs:${out.reason}` : 'theirs-only');
       server.state.recordPeerConfirm(record);
       finalize(server, record.team_id);
-      return ownReady ?? { kind: 'pending' };
+      return out?.record ?? { kind: 'pending' };
     }
   };
 
   const press = async (id, expectedFingerprint) => {
     const me = machines[id];
     const peerId = other(id).id;
-    const selection = pairing.resolvePairingSelection(me.state, peerId, expectedFingerprint ?? FP[peerId]);
+    const fingerprint = expectedFingerprint ?? FP[peerId];
+    const selection = pairing.resolvePairingSelection(me.state, peerId, fingerprint);
     assert.ok(selection, `machine ${id} pressed a row that no longer resolves`);
-    if (selection.kind === 'candidate') {
-      const reply = wire.requestHandshake(peerId);
-      assert.ok(pairing.recordCandidateHandshake(me.state, selection.candidate, reply),
-        'the handshake reply must bind to the candidate that was pressed');
+    // index.ts's `pairTeam` order: the press is recorded BEFORE anything is dialled.
+    me.state.requestPairing(peerId, fingerprint);
+    try {
+      if (selection.kind === 'candidate') {
+        const reply = wire.requestHandshake(peerId, id);
+        assert.ok(pairing.recordCandidateHandshake(me.state, selection.candidate, reply),
+          'the handshake reply must bind to the candidate that was pressed');
+      }
+      await pairing.completeSymmetricPairing(me.state, peerId,
+        async () => wire.requestPairingConfirm(peerId, confirmOf(id), id),
+        (teamId) => finalize(me, teamId));
+    } catch (error) {
+      return { ok: false, error: String(error && error.message) };
     }
-    await pairing.completeSymmetricPairing(me.state, peerId,
-      async () => wire.requestPairingConfirm(peerId, confirmOf(id)),
-      (teamId) => finalize(me, teamId));
+    return { ok: true };
   };
 
   /** Multicast: each machine hears the other and lists it as a candidate. */
@@ -141,7 +154,7 @@ function twoMachines() {
     }
   };
 
-  return { machines, press, announce, wire };
+  return { machines, press, announce, wire, blocked };
 }
 
 const pendingView = (machine, teamId) => {
@@ -194,7 +207,7 @@ test('W4 — the fixture\'s own order is the production order (negative control 
   // back its own disclosure in the same exchange. If the fixture called onConfirm first, the
   // pending row would be gone, the reply would be 'pending', and W2 would pass for the wrong
   // reason — B finalizing alone while A never learned anything.
-  assert.deepEqual(machines.A.confirmOrder, ['own-then-theirs']);
+  assert.deepEqual(machines.A.confirmOrder, ['own-then-theirs:confirmed']);
   // B's server, in contrast, was asked first while its operator had NOT confirmed: nothing to
   // disclose, and that is what keeps "handshake" from meaning "trust".
   assert.deepEqual(machines.B.confirmOrder, ['theirs-only']);
@@ -207,6 +220,121 @@ test('W5 — an accept for a fingerprint that is no longer the one on screen is 
   await assert.rejects(() => press('B', 'NOT-THE-KEY-SHOWN'),
     /pressed a row that no longer resolves|no pending pairing/);
   assert.equal(machines.B.paired.has('A'), false);
+});
+
+test('W5b — ONE TCP DIRECTION IS ENOUGH: A refused, B works, one click each, both paired', async () => {
+  // Ryan's measurement on two real TeamLink worlds, and the reason the operator could press Pair
+  // on both machines all evening without pairing either: A's click hit ECONNREFUSED and took A's
+  // consent with it, so B's successful click asked A for a disclosure A would no longer release.
+  const { machines, press, announce, blocked } = twoMachines();
+  announce();
+  blocked.add('A->B');
+  const first = await press('A');
+  assert.equal(first.ok, false, 'A cannot reach B at all');
+  assert.match(first.error, /ECONNREFUSED/);
+  assert.equal(machines.A.paired.size + machines.B.paired.size, 0);
+  // B presses the button in front of it. Nothing else happens — no retry, no second press on A.
+  const second = await press('B');
+  assert.equal(second.ok, true);
+  assert.equal(machines.B.paired.has('A'), true, 'B is paired');
+  assert.equal(machines.A.paired.has('B'), true, 'and so is A, from the press that was refused');
+});
+
+test('W5c — the press is bound to the KEY that was on screen, not to the team_id', async () => {
+  // The binding is the safety: a machine that answers to the same team_id on a different key is a
+  // different machine, and it must not inherit a click made about the first one.
+  const { machines, press, announce, blocked } = twoMachines();
+  announce();
+  blocked.add('A->B');
+  await press('A');
+  assert.equal(machines.A.state.hasRequest('B', FP.B), true);
+  // B re-keys and handshakes in. The row it makes on A is NOT pre-confirmed.
+  machines.A.state.recordHandshake({ ...handshakeOf('B'), fingerprint: 'REKEYED' }, '10.0.0.1', 53318);
+  assert.equal(machines.A.state.getPending('B').confirmedByMe, false,
+    'a different key does not inherit the operator\'s click');
+  // The original key still does.
+  machines.A.state.recordHandshake(handshakeOf('B'), '10.0.0.1', 53318);
+  assert.equal(machines.A.state.getPending('B').confirmedByMe, true);
+});
+
+test('W5d — every ending withdraws the press, so nothing confirms itself later', async () => {
+  for (const [name, end] of [
+    ['Cancel', (m) => m.state.cancelPending('B')],
+    ['Ignore', (m) => m.state.ignore('B')],
+    // The real one-way completion: B's handshake arrives (applying the press), B's confirm
+    // follows, and the pairing is pinned. The press has been honoured and must not survive it.
+    ['a completed pairing', (m) => {
+      m.state.recordHandshake(handshakeOf('B'), '10.0.0.1', 53318);
+      assert.equal(m.state.recordPeerConfirm(confirmOf('B')), true);
+      assert.ok(m.state.finalizeTrust('B', 'discovery', () => true), 'the one-way pairing completes');
+    }]
+  ]) {
+    const { machines, press, announce, blocked } = twoMachines();
+    announce();
+    blocked.add('A->B');
+    await press('A');
+    end(machines.A);
+    assert.equal(machines.A.state.hasRequest('B', FP.B), false, `${name} must withdraw the press`);
+    machines.A.state.recordHandshake(handshakeOf('B'), '10.0.0.1', 53318);
+    assert.equal(machines.A.state.getPending('B').confirmedByMe, false,
+      `after ${name}, an inbound handshake must wait for a new click`);
+  }
+});
+
+test('W5e — a machine we already trust that asks again gets our record back (re-pair)', () => {
+  // The operator's Mint, measured in its own log: a team_id it pinned on the 27th kept sending
+  // pairing requests and never got a confirm, because nothing was pending. The other machine had
+  // lost its half of the pair; this one had never stopped trusting the key.
+  const disclosed = pairing.ownDisclosureForInbound({ pending: undefined, verifiedFingerprint: FP.A,
+    pinnedFingerprint: FP.A, build: () => confirmOf('A') });
+  assert.equal(disclosed?.reason, 'already-paired');
+  assert.equal(disclosed?.record.team_id, 'A');
+  // A DIFFERENT key on that same team_id gets nothing: that is a new machine, not a re-pair.
+  assert.equal(pairing.ownDisclosureForInbound({ pending: undefined, verifiedFingerprint: 'REKEYED',
+    pinnedFingerprint: FP.A, build: () => confirmOf('A') }), null);
+  // And an unpinned peer still needs the ordinary ceremony.
+  assert.equal(pairing.ownDisclosureForInbound({ pending: undefined, verifiedFingerprint: FP.A,
+    pinnedFingerprint: undefined, build: () => confirmOf('A') }), null);
+  // The D5 rule is untouched: a confirmed pending row discloses for the ordinary reason.
+  assert.equal(pairing.ownDisclosureForInbound({ pending: { confirmedByMe: true, fingerprint: FP.A },
+    verifiedFingerprint: FP.A, pinnedFingerprint: undefined, build: () => confirmOf('A') })?.reason, 'confirmed');
+  // …and an UNconfirmed one still discloses nothing.
+  assert.equal(pairing.ownDisclosureForInbound({ pending: { confirmedByMe: false, fingerprint: FP.A },
+    verifiedFingerprint: FP.A, pinnedFingerprint: undefined, build: () => confirmOf('A') }), null);
+});
+
+test('W5f — a pairing grant does not change the transport, so it cannot close a live socket', () => {
+  const { teamTransportShape } = loadTs('src/main/teamlink/layer.ts');
+  const base = { enabled: true, port: 53318, discovery: true, staticPeers: [{ host: '10.0.0.9', port: 53318 }] };
+  const shape = teamTransportShape(base);
+  // What `grantOnPair` writes, and what the operator can flip while a pairing is in flight.
+  for (const grant of [{ peerComm: true }, { remoteTaskOut: true }, { remoteTaskIn: true },
+    { pairGrantMigrated: true }, { emergencyStop: true }, { autoRoute: true }]) {
+    assert.equal(teamTransportShape({ ...base, ...grant }), shape,
+      `${Object.keys(grant)[0]} moves no socket and must not rebuild the layer`);
+  }
+  // What genuinely does need a new transport.
+  assert.notEqual(teamTransportShape({ ...base, port: 53319 }), shape);
+  assert.notEqual(teamTransportShape({ ...base, discovery: false }), shape);
+  assert.notEqual(teamTransportShape({ ...base, staticPeers: [] }), shape);
+  assert.equal(teamTransportShape({ ...base, enabled: false }), 'off');
+  // The same peers in another order are the same transport.
+  assert.equal(teamTransportShape({ ...base, staticPeers: [{ host: '10.0.0.9', port: 53318 }] }), shape);
+});
+
+test('W5g — the config listener rebuilds the layer only when the transport shape changed', () => {
+  // The behaviour is measured on `teamTransportShape` (W5f); this pins the WIRING, which is the
+  // half that regressed: `onConfigWritten((next) => startTeamLink(next.teams))` restarted on every
+  // write, including the grant write a completed pairing makes from inside the confirm handler.
+  // A source pin, and it is one: it says the comparison is there, not that it runs.
+  const listener = findNode((n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression)
+    && n.expression.text === 'onConfigWritten'
+    && /startTeamLink/.test(n.getText(SOURCE_FILE)) ? n : null);
+  assert.ok(listener, 'the teams config listener must still exist');
+  const code = codeOf(listener);
+  assert.match(code, /teamTransportShape\(next\.teams\)/, 'it measures the shape of the new config');
+  assert.match(code, /teamTransportShapeNow/, 'and compares it with the shape the layer was built from');
+  assert.match(code, /return/, 'and returns without touching the layer when they match');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -545,8 +673,8 @@ test('U1 — an incoming request is a REQUEST on screen: named, asked, and answe
     codename: 'Graceful Chili', os: 'win', confirmedByMe: false, hasPeerRecord: true }] });
   assert.match(html, /data-teams-pair-requests/, 'the block exists and is labelled');
   assert.match(html, /Pairing requests/);
-  assert.match(html, /Graceful Chili&quot; wants to pair|Graceful Chili” wants to pair/,
-    'the sentence the operator said they never saw');
+  assert.match(html, /Graceful Chili[^<]*wants to pair with this machine/,
+    'the sentence the operator said they never saw, with the machine named in it');
   assert.match(html, /data-team-pair-accept="A"[\s\S]*?Accept/, 'the verb is Accept, not Pair');
   assert.match(html, /data-team-pair-ignore="A"/, 'and Ignore, which is the other half of the ask');
   assert.doesNotMatch(html, /\{\{/, 'every placeholder is filled');
@@ -590,8 +718,11 @@ test('U5 — all four locales carry the new strings, with their placeholders int
       assert.equal(typeof teams.pending[key], 'string', `${file} teams.pending.${key}`);
       assert.ok(teams.pending[key].trim().length > 0, `${file} teams.pending.${key} is empty`);
     }
-    assert.ok(teams.pending.wantsToPair.includes('{{name}}'),
-      `${file} must name the machine that is asking — a request from nobody is not a request`);
+    // t-651: the codename is data and never passes through t(), so the name is rendered beside
+    // this phrase rather than interpolated into it. What each locale must NOT do is carry a
+    // placeholder that nothing fills.
+    assert.equal(teams.pending.wantsToPair.includes('{{'), false,
+      `${file} wantsToPair takes no placeholder: the machine's name is rendered next to it`);
     for (const key of ['scanButton', 'scanRunning', 'scanDone', 'scanFailed']) {
       assert.equal(typeof teams[key], 'string', `${file} teams.${key}`);
     }

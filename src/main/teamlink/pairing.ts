@@ -53,6 +53,8 @@ export interface PairingSessionSnapshot {
   candidates: CandidateRow[];
   pending: PendingPairing[];
   ignored: string[];
+  /** t-940: team_id -> the fingerprint the operator was looking at when they pressed Pair. */
+  requests?: [string, string][];
 }
 
 export function sessionForTransportRestart(pairing: PairingState | null, nextEnabled: boolean): PairingSessionSnapshot | undefined {
@@ -67,6 +69,38 @@ export function ownDisclosureIfLocallyConfirmed<T>(
   build: () => T
 ): T | null {
   return pending?.confirmedByMe && pending.fingerprint === verifiedFingerprint ? build() : null;
+}
+
+/**
+ * t-940 — the whole disclosure decision for an inbound confirm, in one place.
+ *
+ * Two ways this machine may hand back its own signed record, and no third:
+ *
+ *  1. ITS OPERATOR CONFIRMED this exact identity (`ownDisclosureIfLocallyConfirmed` above) — the
+ *     D5 ritual, unchanged. Since t-940 that confirmation may have been applied from a press whose
+ *     own dial was refused, which is the same click arriving by the direction that works.
+ *
+ *  2. IT IS ALREADY PAIRED with this exact key. Measured on the operator's Mint: a machine it had
+ *     pinned two days earlier kept asking to pair (it had lost its own half — a reinstall, a
+ *     portable copy) and got nothing back, every time, because there was no pending row. The
+ *     record returned here is one that peer was already given; the fingerprint equality is what
+ *     says so. A different key is a different machine and gets nothing.
+ *
+ * `pinnedFingerprint` is undefined when the peer is not pinned at all, which is the ordinary
+ * first-pairing case and falls through to rule 1 alone.
+ */
+export function ownDisclosureForInbound<T>(args: {
+  pending: Pick<PendingPairing, 'confirmedByMe' | 'fingerprint'> | null | undefined;
+  verifiedFingerprint: string;
+  pinnedFingerprint?: string;
+  build: () => T;
+}): { record: T; reason: 'confirmed' | 'already-paired' } | null {
+  const confirmed = ownDisclosureIfLocallyConfirmed(args.pending, args.verifiedFingerprint, args.build);
+  if (confirmed !== null) return { record: confirmed, reason: 'confirmed' };
+  if (args.pinnedFingerprint !== undefined && args.pinnedFingerprint === args.verifiedFingerprint) {
+    return { record: args.build(), reason: 'already-paired' };
+  }
+  return null;
 }
 
 export type PairingSelection = { kind: 'pending'; pending: PendingPairing } | { kind: 'candidate'; candidate: CandidateRow };
@@ -108,19 +142,65 @@ export class PairingState {
   private candidates = new Map<string, CandidateRow>();
   private pending = new Map<string, PendingPairing>();
   private ignored = new Set<string>();
+  /**
+   * t-940 — THE OPERATOR'S PRESS, kept when the dial that followed it did not arrive.
+   *
+   * MEASURED BY RYAN on two real TeamLink worlds: with A->B refused and B->A working, A's click
+   * returned ECONNREFUSED and left NOTHING behind — no pending row, no consent. B's click then
+   * succeeded at the socket level and still pinned nobody, because the disclosure B asked A for is
+   * only released when A's own operator has confirmed, and A's confirmation had been thrown away
+   * with the failed connection. Both operators had pressed Pair; neither machine was paired. That
+   * is the "emparejar - emparejar - emparejar" from the report, and no number of presses fixes it.
+   *
+   * So a press is remembered as an INTENT, bound to the identity it was made about: the team_id AND
+   * the fingerprint that was on screen. When a verified handshake later arrives from that same
+   * identity — by whichever direction happens to work — the intent applies and the ceremony can
+   * close. The binding is the safety: a handshake from that team_id on a DIFFERENT key is a
+   * different identity and never inherits the click (`recordHandshake` compares them), which is the
+   * same rule `resolvePairingSelection` and `pinnedIdentityConflict` already keep.
+   *
+   * It is still the operator's own decision, made once, about a machine they were shown. What
+   * changes is that a refused TCP connection no longer erases it.
+   */
+  private requests = new Map<string, string>();
 
   constructor(snapshot?: PairingSessionSnapshot) {
     for (const row of snapshot?.candidates ?? []) this.candidates.set(row.team_id, { ...row });
     for (const row of snapshot?.pending ?? []) this.pending.set(row.team_id, { ...row, peerRecord: row.peerRecord ? { ...row.peerRecord } : undefined });
     for (const teamId of snapshot?.ignored ?? []) this.ignored.add(teamId);
+    for (const [teamId, fingerprint] of snapshot?.requests ?? []) this.requests.set(teamId, fingerprint);
   }
 
   snapshotSession(): PairingSessionSnapshot {
     return {
       candidates: [...this.candidates.values()].map((row) => ({ ...row })),
       pending: [...this.pending.values()].map((row) => ({ ...row, peerRecord: row.peerRecord ? { ...row.peerRecord } : undefined })),
-      ignored: [...this.ignored]
+      ignored: [...this.ignored],
+      requests: [...this.requests]
     };
+  }
+
+  /**
+   * The operator pressed Pair on this identity. Recorded BEFORE anything is dialled, so a refused
+   * connection cannot take it with it.
+   */
+  requestPairing(team_id: string, fingerprint: string): void {
+    this.requests.set(team_id, fingerprint);
+    this.ignored.delete(team_id);   // pressing Pair supersedes an earlier Ignore, as a handshake does
+  }
+
+  /** Does an intent from this operator cover this exact identity? */
+  hasRequest(team_id: string, fingerprint: string): boolean {
+    return this.requests.get(team_id) === fingerprint;
+  }
+
+  /**
+   * Drop the intent. Every ending drops it — pairing completed, the operator cancelled or ignored,
+   * the peer was unpaired — because an intent that outlives its own ceremony would make the NEXT
+   * handshake from that machine confirm itself without anybody pressing anything.
+   */
+  forgetRequest(team_id: string): void {
+    this.requests.delete(team_id);
   }
 
   /** Discovery feeds every verified, non-self announce here (D4). angela's t-651 nit 1: an
@@ -162,6 +242,7 @@ export class PairingState {
     this.ignored.add(team_id);
     this.candidates.delete(team_id);
     this.pending.delete(team_id);
+    this.requests.delete(team_id);   // t-940: dismissing a team withdraws the press too
   }
 
   /** Either half of a handshake — we called out, or someone called in — lands here identically.
@@ -180,7 +261,12 @@ export class PairingState {
       os: h.os ?? os ?? existing?.os,
       host,
       port: h.port ?? port,
-      confirmedByMe: existing?.fingerprint === h.fingerprint ? (existing?.confirmedByMe ?? false) : false,
+      // t-940: either this operator already confirmed this exact identity, OR they pressed Pair on
+      // it and the dial never got through (`requests`). Both are the same click; only the direction
+      // that carried it differs. The fingerprint comparison is what keeps it bound to the machine
+      // they were actually looking at.
+      confirmedByMe: (existing?.fingerprint === h.fingerprint && existing?.confirmedByMe === true)
+        || this.requests.get(h.team_id) === h.fingerprint,
       peerRecord: existing?.fingerprint === h.fingerprint ? existing?.peerRecord : undefined
     };
     this.pending.set(h.team_id, row);
@@ -196,6 +282,7 @@ export class PairingState {
    *  pairing attempt is not the same operator decision as dismissing a discovery row. */
   cancelPending(team_id: string): void {
     this.pending.delete(team_id);
+    this.requests.delete(team_id);   // t-940: Cancel means "I am not asking any more"
   }
 
   getPending(team_id: string): PendingPairing | undefined {
@@ -263,6 +350,9 @@ export class PairingState {
     // persist that says it succeeded; a refusal leaves the pairing exactly where it was, resumable.
     if (persist && !persist(trusted)) return null;
     this.pending.delete(team_id);
+    // t-940: the press has been honoured. Leaving it would auto-confirm the NEXT handshake from
+    // this machine — after an unpair, that would be a pairing nobody asked for.
+    this.requests.delete(team_id);
     return trusted;
   }
 }

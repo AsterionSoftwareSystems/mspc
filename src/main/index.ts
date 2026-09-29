@@ -56,12 +56,12 @@ import {
   requestEnvelope, requestRoleConfirmation, signRoleConfirmation, signRoleRequest,
   type PairingHandshake as TeamHandshake, type PairingConfirmRecord, type UnsignedPairingConfirm
 } from './teamlink/gateway';
-import { PairingState, completeSymmetricPairing, dispatchLegacyPairing, ownDisclosureIfLocallyConfirmed, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
+import { PairingState, completeSymmetricPairing, dispatchLegacyPairing, ownDisclosureForInbound, recordCandidateHandshake, resolvePairingSelection, sessionForTransportRestart } from './teamlink/pairing';
 import { peerControlsRequest, peerWriteErrorMessage, selfRenameRequest, unpairRequest } from './teamlink/controls';
 import { LocalReviewDesk } from './teamlink/review';
 import { incorporateRequest, type ProjectResolver } from './teamlink/incorporate';
 import { resolveProjectByRootCommit } from './teamlink/projectId';
-import { LayerTeardown, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
+import { LayerTeardown, teamTransportShape, teardownFailureSummary, type TeardownOutcome } from './teamlink/layer';
 // t-921: the four halves of the presence beat. WHERE to look (scanPlan), HOW to knock (probe),
 // WHEN to ask again (heartbeat), and WHAT an answer means (sweepBeat).
 import { planScan, SCAN_CONCURRENCY_PER_INTERFACE, SCAN_PROBE_TIMEOUT_MS } from './teamlink/scanPlan';
@@ -5167,6 +5167,10 @@ let teamLastSweep: TeamSweepView | null = null;
  * must not be handed to the layer that replaced it.
  */
 let teamScanRunning: { generation: number; run: Promise<TeamsScanResult> } | null = null;
+/** t-940: the transport shape the live layer was built from. A config write whose shape matches
+ *  this one changes nothing a socket cares about, so the layer is left alone (see
+ *  `teamTransportShape`). Set beside every `startTeamLink` the config listener drives. */
+let teamTransportShapeNow: string = 'off';
 /**
  * t-924: the beat that is running right now, and which layer owns it.
  *
@@ -6471,13 +6475,17 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     // startTeamLink was called. The migration above may have just turned these on, and using the
     // captured value installed the REFUSING hook on a machine whose switches had all become true —
     // so the grant landed and the layer still said no. Measured by him with a real registration.
-    const liveAtStart = readConfig().teams;
+    // t-940: asked per route now, not once here. See registerTeamRoutingExtension.
+    const routingPermitted = (): boolean => {
+      const cfg = readConfig().teams;
+      return cfg?.peerComm === true && cfg?.emergencyStop !== true;
+    };
     // t-916 2i (Ryan's R2): installing the extension requires only peerComm (and no emergency
     // stop). `remoteTaskOut` used to be part of this decision, which installed the REFUSING stub
     // on a machine that had peer communication ON — so a plain message was rejected as "work off"
     // and the operator had already enabled the switch whose label describes what they were doing.
     // The task path keeps remoteTaskOut: it lives in `enabled` below, inside the extension.
-    registerTeamRoutingExtension(hive, liveAtStart?.peerComm === true && liveAtStart?.emergencyStop !== true,
+    registerTeamRoutingExtension(hive, routingPermitted,
       createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
         // t-940: matched on identity alone. The `&& p.orchestrationConsent === true` that used to
         // hang off this find made a PAIRED peer unresolvable, so a plain message died here with
@@ -6614,8 +6622,16 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // A verified handshake proves key ownership only (angela's t-629c R1) — never trust, never
       // a disclosure. Surfaced as a PENDING row; only an explicit local Confirm click can ever
       // move it further.
-      pairing.recordHandshake(handshake, addr, handshake.port ?? teamPort, handshake.codename, handshake.os);
-      hive.appendLog({ kind: 'team-pairing-request', team_id: handshake.team_id, addr });
+      const row = pairing.recordHandshake(handshake, addr, handshake.port ?? teamPort, handshake.codename, handshake.os);
+      hive.appendLog({ kind: 'team-pairing-request', team_id: handshake.team_id, addr,
+        // t-940: whether THIS machine's operator had already pressed Pair on this identity and the
+        // dial never got through. When it had, the row arrives already confirmed and the confirm
+        // that follows on this same inbound connection completes the pair — which is how one click
+        // on each side closes even though only one TCP direction works.
+        appliedLocalRequest: row.confirmedByMe });
+      // The peer's disclosure may already be on file from an earlier half-finished attempt; with
+      // the press now applied this is the moment that becomes a pairing.
+      finalizeAndPinIfReady(handshake.team_id);
       broadcastTeamsChanged();
     },
     onConfirm: (record: PairingConfirmRecord, addr: string) => {
@@ -6639,14 +6655,24 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // t-764 binds the disclosure below to the peer KEY that asked for it (`fingerprint`), so a
       // reply cannot be harvested by a different candidate claiming the same team_id. Both guards
       // apply: t-772 decides WHETHER this machine may disclose at all, t-764 decides TO WHOM.
+      // t-940 — RE-PAIRING a machine we never stopped trusting is a SECOND way to reach the
+      // disclosure below. Measured on the operator's own Mint (hive/log.jsonl, 2026-09-29
+      // 00:27-00:30Z): repeated `team-pairing-request` rows from a team_id this machine had PINNED
+      // two days earlier, and no `team-confirm-received` after any of them — the other machine had
+      // lost its half of the pair and this one had nothing pending, so it disclosed nothing, for
+      // ever. `ownDisclosureForInbound` holds the rule and the identity check that bounds it.
       // (Written ABOVE the durable check on purpose: t772b pins that the check and the signature
       // stay within 400 characters of each other, so prose must not wedge itself between them.)
+      const pinnedFingerprint = link.listPeers()[team_id]?.fingerprint;
       const disclosable = link.durableSelf();
       if (!disclosable.ok) {
         console.error(`[teamlink] refusing to disclose a non-durable identity while pairing (${disclosable.reason}).`);
         return null;
       }
-      return ownDisclosureIfLocallyConfirmed(pending, fingerprint, () => signOwnConfirm(disclosable.record, teamPort));
+      const out = ownDisclosureForInbound({ pending, verifiedFingerprint: fingerprint,
+        pinnedFingerprint, build: () => signOwnConfirm(disclosable.record, teamPort) });
+      if (out?.reason === 'already-paired') hive.appendLog({ kind: 'team-repair-disclosed', team_id });
+      return out?.record ?? null;
     },
     envelopeKeys: () => new Map(Object.values(link.listPeers()).map((peer) => [peer.team_id, peer.pubkey])),
     envelopeFeatures: gatewayFeatures,
@@ -6998,7 +7024,21 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   broadcastTeamsChanged();
 }
 
-onConfigWritten((next) => startTeamLink(next.teams));
+/**
+ * t-940: rebuild the layer only when the TRANSPORT actually changed.
+ *
+ * This used to be `startTeamLink(next.teams)` unconditionally, and completing a pairing writes a
+ * config (the grants) from inside the gateway's own confirm handler — so finishing a pairing tore
+ * down the socket that still had the reply to write. See `teamTransportShape` for the measurement
+ * and for why every other Teams key is safe to leave alone: each is read live where it decides.
+ */
+onConfigWritten((next) => {
+  const shape = teamTransportShape(next.teams);
+  if (shape === teamTransportShapeNow) return;
+  teamTransportShapeNow = shape;
+  startTeamLink(next.teams);
+});
+teamTransportShapeNow = teamTransportShape(readConfig().teams);
 startTeamLink(readConfig().teams);
 
 // ─── IPC: LAN Teams (t-651) ──────────────────────────────────────────────────
@@ -7237,8 +7277,14 @@ async function pairTeam(arg: unknown): Promise<{ ok: true } | { ok: false; error
   } else if (arg && typeof arg === 'object' && typeof (arg as { team_id?: unknown }).team_id === 'string'
     && typeof (arg as { fingerprint?: unknown }).fingerprint === 'string') {
     teamId = (arg as { team_id: string }).team_id;
-    const selection = resolvePairingSelection(pairing, teamId, (arg as { fingerprint: string }).fingerprint);
+    const fingerprint = (arg as { fingerprint: string }).fingerprint;
+    const selection = resolvePairingSelection(pairing, teamId, fingerprint);
     if (!selection) return { ok: false, error: 'pairing identity changed; select the team again' };
+    // t-940: the press is recorded BEFORE anything is dialled, bound to the identity on screen.
+    // Ryan measured the alternative on two real worlds: a refused connection took the operator's
+    // consent with it, so the other machine's successful click found nothing to complete and BOTH
+    // ended unpaired however many times either of them pressed. See `PairingState.requests`.
+    pairing.requestPairing(teamId, fingerprint);
     if (selection.kind === 'pending') pending = selection.pending;
     else try {
       const candidate = selection.candidate;
@@ -7397,6 +7443,10 @@ ipcMain.handle('teams:ignoreCandidate', (_evt, teamId: unknown) => {
 // while the operator was told it had been revoked.
 ipcMain.handle('teams:unpair', (_evt, teamId: unknown) => {
   const result = unpairRequest(teamLink, teamId);
+  // t-940: revoking a team also withdraws any standing press on it. Otherwise the intent recorded
+  // for a pairing that DID complete would sit there and confirm the next handshake from that
+  // machine by itself — a pairing nobody asked for, made out of a click that was already honoured.
+  if (typeof teamId === 'string' && result.ok) teamPairing?.forgetRequest(teamId);
   broadcastTeamsChanged();
   return result;
 });

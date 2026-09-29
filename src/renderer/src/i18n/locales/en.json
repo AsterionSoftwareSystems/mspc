@@ -3437,7 +3437,7 @@
       "peerAlreadyConfirmed": "The other side has already confirmed",
       "cancelButton": "Cancel",
       "requestsTitle": "Pairing requests",
-      "wantsToPair": "“{{name}}” wants to pair",
+      "wantsToPair": "wants to pair with this machine",
       "acceptButton": "Accept",
       "ignoreButton": "Ignore",
       "waitingTitle": "Waiting for the other side",

@@ -230,24 +230,37 @@ test('t916f (14) M5: the healthy RETRY then grants the peer that failed', () => 
  * the captured parameter, which is the regression that actually happened.
  */
 test('t916f (15) H3a: the routing registration reads the LIVE config, not the captured parameter', () => {
+  // t-940 made this STRONGER and the pin had to follow the shape. The decision was a live read
+  // taken once, at layer start, which was enough only because every config write rebuilt the
+  // layer; t-940 stopped rebuilding for writes that move no socket (a completed pairing writes its
+  // grants from inside the gateway's own confirm handler, and the rebuild was destroying the socket
+  // that still had the reply to write). A once-read boolean would then be H3a again, permanently.
+  // So the decision is a PREDICATE, asked per route. What this test always asserted — the value
+  // does not come from the captured `teams` parameter — is what it still asserts.
   const start = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'startTeamLink');
   assert.ok(start, 'startTeamLink must still be a top-level function');
   const text = start.getText(SF);
-  const call = text.slice(text.indexOf('registerTeamRoutingExtension(hive,'));
-  const decision = call.slice(0, call.indexOf('\n', call.indexOf('createTaskRouteExtension')) + 1);
-  assert.match(decision, /liveAtStart\?\.peerComm === true/,
-    'the enabled decision must come from a live read taken after the migration');
-  assert.doesNotMatch(decision, /\bteams\.peerComm\b/,
+  const predicate = text.slice(text.indexOf('const routingPermitted'));
+  assert.ok(predicate.length > 0, 'the routing gate must still be a named predicate');
+  const body = predicate.slice(0, predicate.indexOf('};') + 2);
+  assert.match(body, /readConfig\(\)\.teams/, 'it reads the config when it is asked, not before');
+  assert.match(body, /peerComm === true/, 'and peer communication is what it asks about');
+  assert.doesNotMatch(body, /\bteams\.peerComm\b/,
     'the captured parameter is pre-grant — using it reinstalls the refusing hook');
+  assert.match(text.slice(text.indexOf('registerTeamRoutingExtension(hive,')).slice(0, 80),
+    /registerTeamRoutingExtension\(hive, routingPermitted,/, 'and that predicate is what is registered');
 });
 
 test('t916f (16) H3a: and the live read happens AFTER the migration call, not before', () => {
+  // t-940: the read now happens per route, which is after the migration by construction — there is
+  // no ordering left to get wrong. The pin keeps the weaker statement it can still make: the gate
+  // is declared after the migration runs, so nobody can reintroduce a value captured before it.
   const start = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'startTeamLink');
   const text = start.getText(SF);
   const migration = text.indexOf('applyPairGrantMigration()');
-  const liveRead = text.indexOf('const liveAtStart = readConfig().teams');
-  assert.ok(migration > 0 && liveRead > 0, 'both must be present');
-  assert.ok(migration < liveRead,
+  const gate = text.indexOf('const routingPermitted');
+  assert.ok(migration > 0 && gate > 0, 'both must be present');
+  assert.ok(migration < gate,
     'reading before migrating would be the same staleness with extra steps');
 });
 
@@ -266,9 +279,11 @@ test('t916f (16) H3a: and the live read happens AFTER the migration call, not be
 test('t916f (17) R2: installing the routing hook does NOT require remoteTaskOut', () => {
   const start = SF.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === 'startTeamLink');
   const text = start.getText(SF);
-  const call = text.slice(text.indexOf('registerTeamRoutingExtension(hive,'));
-  const decision = call.slice(0, call.indexOf('createTaskRouteExtension'));
-  assert.match(decision, /liveAtStart\?\.peerComm === true/, 'peer comms still gate it');
+  // t-940: the decision moved into the named predicate this registers (see 15). Both halves of the
+  // claim are measured there: peer comms gate it, the work switch does not.
+  const predicate = text.slice(text.indexOf('const routingPermitted'));
+  const decision = predicate.slice(0, predicate.indexOf('};') + 2);
+  assert.match(decision, /peerComm === true/, 'peer comms still gate it');
   assert.doesNotMatch(decision, /remoteTaskOut/,
     'the work switch belongs to the task path, not to whether the hook exists');
 });

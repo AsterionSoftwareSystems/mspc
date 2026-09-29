@@ -510,7 +510,14 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // old ones under a see-older button", never remove them) — `addAgent.showOlderModels` (the chip,
   // the only one that interpolates: {{count}} folded), `showFewerModels` (collapse) and
   // `olderModelsGroup` (the <optgroup> label where a native select cannot hold a button).
-  assert.equal(EN_KEYS.length, 2828, 'the key count is pinned so a silent gain or loss is visible');
+  // 2828 -> 2838 (t-940): ten strings for the three things the operator could not do. Six turn an
+  // in-flight pairing into something a person can read and answer — `pending.requestsTitle`,
+  // `wantsToPair` (no placeholder: t-651 keeps the codename out of t(), so the name is rendered
+  // beside it), `acceptButton`, `ignoreButton`, `waitingTitle`, `retryButton` — because an incoming
+  // request used to render as an unlabelled row carrying the same word, "Pair", as the Discovered
+  // row underneath it. Four are the "Search for teams" button and its answer: `scanButton`,
+  // `scanRunning`, `scanDone` ({{found}}/{{candidates}}) and `scanFailed` ({{error}}).
+  assert.equal(EN_KEYS.length, 2838, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

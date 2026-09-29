@@ -3437,7 +3437,7 @@
       "peerAlreadyConfirmed": "El otro lado ya confirmó",
       "cancelButton": "Cancelar",
       "requestsTitle": "Solicitudes de emparejamiento",
-      "wantsToPair": "«{{name}}» quiere emparejarse",
+      "wantsToPair": "quiere emparejarse con esta computadora",
       "acceptButton": "Aceptar",
       "ignoreButton": "Ignorar",
       "waitingTitle": "Esperando al otro lado",

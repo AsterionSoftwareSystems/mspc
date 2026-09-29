@@ -66,7 +66,18 @@ test('C8 A-F6: production disclosure boundary emits only after local confirmatio
   assert.deepEqual(pairingLogic.ownDisclosureIfLocallyConfirmed({ confirmedByMe: true, fingerprint: 'fp' }, 'fp', build), { private: true });
   assert.equal(builds, 1);
   const index = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
-  assert.match(index, /ownConfirmIfReady:[\s\S]*?ownDisclosureIfLocallyConfirmed\(pending, fingerprint,[\s\S]*?signOwnConfirm/);
+  // t-940: the wiring now goes through `ownDisclosureForInbound`, which asks
+  // `ownDisclosureIfLocallyConfirmed` first (the boundary measured directly above, unchanged) and
+  // adds ONE further case: a peer already pinned on this exact fingerprint gets the record it was
+  // already given, so a machine that lost its half of a pair can rejoin without the operator being
+  // asked to pair a team the app already trusts. The `pending` row is still what the D5 path reads.
+  assert.match(index, /ownConfirmIfReady:[\s\S]*?ownDisclosureForInbound\(\{ pending, verifiedFingerprint: fingerprint,[\s\S]*?signOwnConfirm/);
+  const forInbound = loadTs('src/main/teamlink/pairing.ts').ownDisclosureForInbound;
+  assert.equal(forInbound({ pending: undefined, verifiedFingerprint: 'fp', build: () => ({ private: true }) }), null,
+    'an unknown peer with nothing pending still discloses nothing');
+  assert.equal(forInbound({ pending: { confirmedByMe: false, fingerprint: 'fp' }, verifiedFingerprint: 'fp',
+    pinnedFingerprint: 'OTHER', build: () => ({ private: true }) }), null,
+    'and a pinned peer on a DIFFERENT key is a different machine');
   for (const secret of ['host_name', 'mspc_version', 'capabilities', 'role']) assert.equal(/interface TeamCandidateView[\s\S]*?\n}/.exec(pairing)[0].includes(secret), false);
   assert.match(discovery, /no team_name, no\s+\*\s+host_name, no mspc_version, no capabilities, no role/);
   assert.match(pairing, /hasPeerRecord: boolean/);
