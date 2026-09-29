@@ -103,7 +103,7 @@ import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed,
 import { registerTeamRoutingExtension, unregisterTeamRoutingExtension } from './teamlink/routing';
 import { describeOffload, dispatchRefusalReason, liveMachineMeasurable, offloadFactsFor, teamTaskBody, dispatchLanded, type OffloadRequest } from './teamlink/offloadRequest';
 import type { ClassifierFacts } from './teamlink/offload';
-import type { TeamsSnapshot, TeamSweepView } from '../shared/teamsIpc';
+import type { TeamsScanResult, TeamsSnapshot, TeamSweepView } from '../shared/teamsIpc';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde } from './fs';
 import { allowedRoots, rootAllowed, pathAllowed, cwdsFromRoster } from './fsRoots';
 import { setCredentialRefusalLog } from './fs';
@@ -5158,6 +5158,16 @@ let teamLastSweepMs: number | null = null;
  *  nothing about coverage rather than guess. Per layer, like the clock above. */
 let teamLastSweep: TeamSweepView | null = null;
 /**
+ * t-940: the manual "Search for teams" run in flight, and the layer that owns it.
+ *
+ * It holds the PROMISE, not a boolean, because two clicks on one button are one question: the
+ * second press joins the scan already running and gets the same answer, instead of either starting
+ * a second /24 over the first or being told "busy" about a scan it is entitled to the result of.
+ * Carries the generation for the same reason `teamBeatRunning` does — a scan from a torn-down layer
+ * must not be handed to the layer that replaced it.
+ */
+let teamScanRunning: { generation: number; run: Promise<TeamsScanResult> } | null = null;
+/**
  * t-924: the beat that is running right now, and which layer owns it.
  *
  * `setInterval` does not wait for an async callback, and a beat can legitimately outlast its own
@@ -5510,6 +5520,9 @@ function teamsSnapshot(): TeamsSnapshot {
   // Reconcile at the single snapshot boundary used by every renderer: identity
   // is the pinned team_id, never its mutable display name or network address.
   const peers = link.listPeers();
+  // t-940: read once, because the candidate list below is filtered against it. A team that is
+  // mid-ceremony must appear exactly once, in the block that can finish the ceremony.
+  const pendingRows = teamPairing.listPending();
   return {
     enabled: true,
     stopFailure: teamsStopFailure ?? undefined,
@@ -5520,8 +5533,16 @@ function teamsSnapshot(): TeamsSnapshot {
     // `hasPeerRecord` is a boolean, never the peer's actual disclosed fields.
     candidates: teamPairing.listCandidates()
       .filter((c) => !peers[c.team_id])
+      // t-940: and not the ones already in flight. The operator reported pressing "Pair" over and
+      // over on two machines that never paired; the list they were pressing it in is this one, and
+      // the row they needed was the pending row below — which carried the SAME word on its button.
+      // A team that has handshaken is still announcing, so it stayed here as well, and the two rows
+      // were indistinguishable. Matched on fingerprint too: a team_id that comes back on a DIFFERENT
+      // key is a different identity and genuinely is a second row (`pinnedIdentityConflict` and
+      // `resolvePairingSelection` both make that distinction; this filter must not erase it).
+      .filter((c) => !pendingRows.some((p) => p.team_id === c.team_id && p.fingerprint === c.fingerprint))
       .map((c) => ({ team_id: c.team_id, codename: c.codename, os: c.os, fingerprint: c.fingerprint })),
-    pending: teamPairing.listPending().map((p) => ({
+    pending: pendingRows.map((p) => ({
       team_id: p.team_id, fingerprint: p.fingerprint, codename: p.codename, os: p.os,
       confirmedByMe: p.confirmedByMe, hasPeerRecord: !!p.peerRecord
     })),
@@ -5803,6 +5824,30 @@ function applyPairGrantMigration(): void {
   }
   writeConfig({ teams: { ...cfg, ...out.config, pairGrantMigrated: true } });
   hive.appendLog({ kind: 'team-pair-grant-migrated', granted: out.granted, peers: out.peers.length });
+}
+
+/**
+ * t-940 — the ONE place a recipient LABEL becomes a peer.
+ *
+ * It was written out three times (the send path, the routing extension's resolver, and a refusal
+ * hook that explained why the other two had said no), and the three copies did not agree: two of
+ * them also required `orchestrationConsent`, so a paired team was a peer for one question and not a
+ * peer for another. That disagreement is what the operator met — a message to a machine they had
+ * just paired with bounced off a permission whose switch they could not find, "EN NINGUN LUGAR DE LA
+ * APP EXISTE ESE PUTO PERMISO".
+ *
+ * So the rule is here, once, and it is only about IDENTITY: which pinned team answers to this name.
+ * Whether something may be SENT is the caller's question, asked after this one — and for a message
+ * the answer is pairing itself (see `pairGrant.ts`), while for WORK it is `orchestrationConsent`,
+ * still enforced per envelope at dispatch in `drainOffloadPeer`.
+ *
+ * Matched case-insensitively across every name a peer legitimately answers to, which is what the
+ * three copies did and the only part of them worth keeping.
+ */
+function findPeerByLabel(peers: Record<string, TeamRecord>, label: string): TeamRecord | null {
+  const wanted = String(label).toLowerCase();
+  return Object.values(peers).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
+    .some((value) => value?.toLowerCase() === wanted)) ?? null;
 }
 
 /**
@@ -6403,13 +6448,21 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       if (cfg?.emergencyStop === true) return 'emergency stop is on, so nothing leaves this machine';
       if (cfg?.peerComm !== true) return 'peer communication is off on this machine (Settings > Team)';
       const label = String(to).split('@')[1] ?? '';
-      const match = Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
-        .some((value) => value?.toLowerCase() === label.toLowerCase()));
+      const match = findPeerByLabel(link.listPeers(), label);
       if (!match) return `no paired team answers to "${label}"`;
-      if (match.orchestrationConsent !== true) {
-        return `"${match.codename ?? match.team_id}" is paired but not allowed to coordinate from here `
-          + '(turn on "coordinate work" for that team in Settings > Team)';
-      }
+      // t-940: PAIRING IS THE PERMISSION, and a message is the smallest thing two paired machines
+      // can do. This line used to refuse with "paired but not allowed to coordinate from here
+      // (turn on 'coordinate work' for that team in Settings > Team)" — a per-peer
+      // `orchestrationConsent` flag. The operator hit it on two real machines and reported, in
+      // capitals, that no such switch exists anywhere they can reach: the sidebar is where they
+      // pair and send, and the peer controls live on a different surface entirely. A refusal that
+      // names a control the person cannot find is indistinguishable from a broken product.
+      //
+      // WHAT IS NOT WIDENED BY THIS, because "delete a permission check" deserves the boundary
+      // stated: WORK still requires that consent. A task envelope is refused at dispatch by
+      // `drainOffloadPeer`, whose `permission_current` reads `peer.orchestrationConsent === true`
+      // (offload.ts) — on the wire, per envelope, after this function is long finished. Sending a
+      // sentence and dispatching a job were only ever gated by the same flag here by accident.
       return sendOneMessage(match.team_id, { from: 'michael', to, subject, body, conversation });
     };
     // t-916: the hook is registered whatever the switches say; when they refuse, it says WHICH one.
@@ -6426,22 +6479,22 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     // The task path keeps remoteTaskOut: it lives in `enabled` below, inside the extension.
     registerTeamRoutingExtension(hive, liveAtStart?.peerComm === true && liveAtStart?.emergencyStop !== true,
       createTaskRouteExtension({ delivery, workflows, selfTeamId: () => self.team_id,
-        resolvePeer: (label) => Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
-          .some((value) => value?.toLowerCase() === label.toLowerCase()) && p.orchestrationConsent === true)?.team_id ?? null,
+        // t-940: matched on identity alone. The `&& p.orchestrationConsent === true` that used to
+        // hang off this find made a PAIRED peer unresolvable, so a plain message died here with
+        // the same phantom permission the send path above no longer speaks. The task branch of the
+        // extension shares this resolver, and its own gate is `beforeQueue` (an approved offload
+        // proposal) plus `drainOffloadPeer`'s per-envelope `permission_current` — so consent still
+        // decides whether WORK leaves, at the point where it is actually checked against the wire.
+        resolvePeer: (label) => findPeerByLabel(link.listPeers(), label)?.team_id ?? null,
         privateKey: () => loadOrCreateTeamKey(app.getPath('userData')).privateKeyPem,
         features: envelopeFeatures, now: Date.now,
-        // t-916 TIP 2: why a message CANNOT be routed, said in words the operator can act on.
-        // `resolvePeer` returns null for both "unknown" and "no consent", which is precisely the
-        // collapse that made the core report a paired peer as a missing agent — so this tells the
-        // two apart against the trust store rather than re-using that null.
-        peerRefusal: (label) => {
-          const match = Object.values(link.listPeers()).find((p) => [p.team_id, p.team_name, p.codename, p.host_name]
-            .some((value) => value?.toLowerCase() === label.toLowerCase()));
-          if (!match) return null;   // unknown id — the extension says so with the label
-          return match.orchestrationConsent === true ? null
-            : `"${match.codename ?? match.team_id}" is paired but not allowed to coordinate from here `
-              + '(turn on "coordinate work" for that team in Settings > Team)';
-        },
+        // t-916 TIP 2 told "unknown id" and "no consent" apart, because `resolvePeer` returned
+        // null for both and the collapse made core report a paired peer as a missing agent.
+        // t-940 removes the second case rather than the distinction: a paired peer now resolves,
+        // so the only thing left for this hook to say is what the extension already says better
+        // (`no paired team answers to "<label>"`, with the label in it). It is passed no longer,
+        // and `TaskWireDeps.peerRefusal` stays optional for the day a refusal exists that the
+        // operator can actually act on — which the one just deleted was not.
         // The plain-message path. Kept off the task machinery on purpose: a message reserves no
         // budget and belongs to no workflow, so routing it through `reserve` would demand a
         // reservation for something that spends nothing.
@@ -7254,6 +7307,76 @@ ipcMain.handle('teams:convergenceIncorporate', (_evt, correlationId: unknown) =>
   broadcastTeamsChanged();
   return result;
 });
+
+/**
+ * t-940 — "Search for teams", the button that was missing.
+ *
+ * WHY IT HAD TO EXIST, in the operator's own words: "no hay boton de busqueda de equipos, osea que
+ * es random todo". Both halves of finding a machine ran on timers only — the /24 sweep every five
+ * minutes and the multicast hello every thirty seconds — so a person who had just fixed a cable,
+ * joined the right Wi-Fi or launched the app on the second machine had nothing to press and no way
+ * to tell whether the app had looked since. A five-minute wait with no feedback is, from the chair,
+ * the same experience as a feature that does not work.
+ *
+ * IT DOES BOTH HALVES, because the two failures it exists for are different machines' problems: the
+ * sweep finds a peer whose announces never arrive here, and the hello finds a peer that never hears
+ * ours. Doing only one would leave half the operator's LAN exactly as silent as before.
+ *
+ * WHAT IT IS NOT: a second discovery path, a permission, or a reason to relax anything. It runs the
+ * SAME `runTeamSweep` the beat runs, under the same live gates (`teamDialingAllowed`), and a team it
+ * turns up is a CANDIDATE that the operator still pairs — identical in every respect to one found by
+ * the timer. The automatic sweep keeps its own clock; this only asks for one now.
+ */
+async function teamsScanNow(): Promise<TeamsScanResult> {
+  const link = teamLink;
+  const pairing = teamPairing;
+  if (!link || !pairing) return { ok: false, error: 'teams is not enabled' };
+  // Live, and named in the order the code refuses — the same order and the same words the routing
+  // extension uses, so the button and the send path never blame different switches for one state.
+  const cfg = readConfig().teams;
+  if (cfg?.emergencyStop === true) return { ok: false, error: 'emergency stop is on, so nothing leaves this machine' };
+  if (cfg?.peerComm !== true) return { ok: false, error: 'peer communication is off on this machine (Settings > Team)' };
+  const generation = teamLinkGeneration;
+  // A press while a scan of THIS layer is running joins it. A stale entry from a replaced layer is
+  // not ours to join and is simply overwritten below.
+  if (teamScanRunning?.generation === generation) {
+    return teamScanRunning.run.then((result) => ({ ...result, joined: true }));
+  }
+  const signal = teamLinkAbort?.signal;
+  const before = new Set(pairing.listCandidates().map((c) => c.team_id));
+  const run = (async (): Promise<TeamsScanResult> => {
+    // The hello goes first and does not wait for the sweep: it costs one datagram per interface,
+    // and the peer it reaches may well answer while we are still knocking on doors.
+    const announced = teamDiscovery?.announceNow() === true;
+    // The stamp the automatic sweep reads. Set BEFORE the run, exactly as the beat does, so a beat
+    // that ticks while this is in flight does not start a second /24 on top of it; and the manual
+    // run genuinely resets the five-minute clock, because a sweep just happened.
+    teamLastSweepMs = Date.now();
+    try {
+      // Its boolean answers "was there news for the beat" — the beat's question, not this one.
+      // What the operator asked is how many teams are on the list now, which is counted below.
+      await runTeamSweep(signal);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e), announced };
+    }
+    const peers = link.listPeers();
+    const after = pairing.listCandidates().filter((c) => !peers[c.team_id]);
+    return { ok: true, announced, candidates: after.length,
+      found: after.filter((c) => !before.has(c.team_id)).length };
+  })();
+  teamScanRunning = { generation, run };
+  try {
+    const result = await run;
+    // The sweep publishes coverage and may have added candidates; the sidebar is showing the list
+    // this ran for, so it is republished here rather than waiting for the next beat's `changed`.
+    if (teamLinkGeneration === generation) broadcastTeamsChanged();
+    return result;
+  } finally {
+    if (teamScanRunning?.generation === generation) teamScanRunning = null;
+  }
+}
+
+ipcMain.handle('teams:scanNow', () => teamsScanNow());
 
 ipcMain.handle('teams:cancelPairing', (_evt, teamId: unknown) => {
   if (!teamPairing || typeof teamId !== 'string') return { ok: false, error: 'invalid request' };

@@ -1229,6 +1229,9 @@ const api = {
     ipcRenderer.invoke('teams:confirmPairing', teamId),
   teamsCancelPairing: (teamId: string): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:cancelPairing', teamId),
+  /** t-940: "Search for teams" — one /24 sweep and one multicast hello, now, with an answer. */
+  teamsScanNow: (): Promise<import('../shared/teamsIpc').TeamsScanResult> =>
+    ipcRenderer.invoke('teams:scanNow'),
   teamsIgnoreCandidate: (teamId: string): Promise<TeamsActionResult> =>
     ipcRenderer.invoke('teams:ignoreCandidate', teamId),
   teamsUnpair: (teamId: string): Promise<TeamsActionResult> =>

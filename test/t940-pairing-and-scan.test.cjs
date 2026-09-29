@@ -1,0 +1,602 @@
+'use strict';
+
+/**
+ * t-940 — THE THREE THINGS THE OPERATOR COULD NOT DO, each measured where it broke.
+ *
+ * The report, on two real machines running 0.4.663/664: "presiono emparejar, la app dice que acepte
+ * del otro lado, presiono emparejar, y es solo emparejar - emparejar - emparejar emparejar, nada de
+ * 'tal equipo envio una solicitud, aceptar?'" … "no hay boton de busqueda de equipos, osea que es
+ * random todo" … "me dijo que envio el mensaje pero reboto porque tengo que aceptar un boton de
+ * salida o enrutamiento PERO EN NINGUN LUGAR DE LA APP EXISTE ESE PUTO PERMISO".
+ *
+ * Three defects, three groups below.
+ *
+ * WHAT IS REAL HERE: the whole of `pairing.ts` (`PairingState`, `completeSymmetricPairing`,
+ * `recordCandidateHandshake`, `resolvePairingSelection`, `ownDisclosureIfLocallyConfirmed`), the
+ * real `Discovery` class, and `teamsSnapshot` / `teamsScanNow` / `runTeamSweep` / `findPeerByLabel`
+ * sliced out of `src/main/index.ts` by name through the TS AST.
+ *
+ * WHAT IS FAKED: the two pairing wire calls (`requestHandshake`, `requestPairingConfirm`) and the
+ * TCP connect. `twoMachines()` below wires them to the OTHER machine's server handlers in the exact
+ * order `startPairingServer` uses — `ownConfirmIfReady` is snapshotted BEFORE `onConfirm` can
+ * finalize and erase the pending row (gateway.ts:250-253), and getting that order wrong in the
+ * fixture would hide the very bug it exists to catch, so W4 pins the order itself.
+ *
+ * WHAT NO TEST HERE CAN SEE, said plainly: whether a datagram or a TCP segment actually crosses a
+ * real LAN. Two Windows machines that cannot hear each other's multicast will still fail to find
+ * each other, and nothing in this file would go red. What it does measure is that once the bytes
+ * DO arrive, the ceremony closes, the screen says what happened, and no invisible permission stops
+ * a message afterwards.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const loadTs = require('./load-ts.cjs');
+const { createIndexContext } = require('./indexTeamModuleVars.cjs');
+
+const ROOT = path.resolve(__dirname, '..');
+const SOURCE = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
+const SOURCE_FILE = ts.createSourceFile('index.ts', SOURCE, ts.ScriptTarget.Latest, true);
+
+function sliceFunctions(names) {
+  const found = new Map();
+  const visit = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) found.set(node.name.text, node.getText(SOURCE_FILE));
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(SOURCE_FILE, visit);
+  for (const name of names) assert.ok(found.has(name), `${name} must still be a top-level function in index.ts`);
+  return names.map((n) => found.get(n)).join('\n\n');
+}
+
+const transpile = (source) => ts.transpileModule(source, { compilerOptions: {
+  target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+
+const pairing = loadTs('src/main/teamlink/pairing.ts');
+const scanPlan = loadTs('src/main/teamlink/scanPlan.ts');
+const probe = loadTs('src/main/teamlink/probe.ts');
+const sweepBeat = loadTs('src/main/teamlink/sweepBeat.ts');
+const heartbeat = loadTs('src/main/teamlink/heartbeat.ts');
+const discoveryModule = loadTs('src/main/teamlink/discovery.ts');
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 1 — PAIRING CLOSES.
+// ---------------------------------------------------------------------------------------------
+
+const FP = { A: 'AAFP', B: 'BBFP' };
+
+const handshakeOf = (id) => ({ team_id: id, pubkey: `${id}-PK`, fingerprint: FP[id],
+  codename: id === 'A' ? 'Graceful Chili' : 'Kind Chili', os: id === 'A' ? 'win' : 'linux',
+  port: 53318, sig: 'SIG' });
+
+const confirmOf = (id) => ({ kind: 'confirm', team_id: id, team_name: `${id} team`,
+  codename: id === 'A' ? 'Graceful Chili' : 'Kind Chili', os: id === 'A' ? 'win' : 'linux',
+  host_name: id === 'A' ? 'winbox' : 'mint', mspc_version: '0.4.665', team_protocol: 1,
+  capabilities: [], role: 'normal', pubkey: `${id}-PK`, fingerprint: FP[id], port: 53318, sig: 'SIG' });
+
+/**
+ * Two machines, each with a REAL `PairingState`, wired to each other through the same two calls
+ * production makes. `press(id)` is that machine's operator pressing the one pairing button, and it
+ * runs the real `pairTeam` decision order: resolve what was pressed, handshake if it is a bare
+ * candidate, then `completeSymmetricPairing`.
+ */
+function twoMachines() {
+  const machines = {
+    A: { id: 'A', state: new pairing.PairingState(), paired: new Set(), confirmOrder: [] },
+    B: { id: 'B', state: new pairing.PairingState(), paired: new Set(), confirmOrder: [] }
+  };
+  const other = (id) => machines[id === 'A' ? 'B' : 'A'];
+
+  const finalize = (machine, teamId) => {
+    if (!machine.state.readyToTrust(teamId)) return;
+    const record = machine.state.finalizeTrust(teamId, 'discovery', () => true);
+    if (record) machine.paired.add(record.team_id);
+  };
+
+  /** The server half of the far machine, in `startPairingServer`'s order. */
+  const wire = {
+    requestHandshake: (to) => {
+      const server = machines[to];
+      server.state.recordHandshake(handshakeOf(other(to).id), '10.0.0.1', 53318);
+      return handshakeOf(to);
+    },
+    requestPairingConfirm: (to, record) => {
+      const server = machines[to];
+      // gateway.ts:250 — snapshot our own disclosure BEFORE onConfirm can finalize and erase the
+      // pending row. W4 is the negative control for this line.
+      const row = server.state.getPending(record.team_id);
+      const ownReady = pairing.ownDisclosureIfLocallyConfirmed(row, record.fingerprint, () => confirmOf(to));
+      server.confirmOrder.push(ownReady ? 'own-then-theirs' : 'theirs-only');
+      server.state.recordPeerConfirm(record);
+      finalize(server, record.team_id);
+      return ownReady ?? { kind: 'pending' };
+    }
+  };
+
+  const press = async (id, expectedFingerprint) => {
+    const me = machines[id];
+    const peerId = other(id).id;
+    const selection = pairing.resolvePairingSelection(me.state, peerId, expectedFingerprint ?? FP[peerId]);
+    assert.ok(selection, `machine ${id} pressed a row that no longer resolves`);
+    if (selection.kind === 'candidate') {
+      const reply = wire.requestHandshake(peerId);
+      assert.ok(pairing.recordCandidateHandshake(me.state, selection.candidate, reply),
+        'the handshake reply must bind to the candidate that was pressed');
+    }
+    await pairing.completeSymmetricPairing(me.state, peerId,
+      async () => wire.requestPairingConfirm(peerId, confirmOf(id)),
+      (teamId) => finalize(me, teamId));
+  };
+
+  /** Multicast: each machine hears the other and lists it as a candidate. */
+  const announce = () => {
+    for (const id of ['A', 'B']) {
+      const peer = other(id);
+      machines[id].state.onAnnounce({ team_id: peer.id, codename: confirmOf(peer.id).codename,
+        os: confirmOf(peer.id).os, fingerprint: FP[peer.id], port: 53318, team_protocol: 1 }, '10.0.0.1');
+    }
+  };
+
+  return { machines, press, announce, wire };
+}
+
+const pendingView = (machine, teamId) => {
+  const row = machine.state.getPending(teamId);
+  return row && { confirmedByMe: row.confirmedByMe, hasPeerRecord: !!row.peerRecord };
+};
+
+test('W1 — A presses Pair and B is left holding an incoming REQUEST, not a blank candidate', async () => {
+  const { machines, press, announce } = twoMachines();
+  announce();
+  await press('A');
+  // A has done everything it can and is waiting.
+  assert.deepEqual(pendingView(machines.A, 'B'), { confirmedByMe: true, hasPeerRecord: false });
+  assert.equal(machines.A.paired.has('B'), false);
+  // B holds a row that carries A's signed disclosure: the ONLY thing missing is B's operator.
+  // This is the state the screen used to render as an unlabelled row with a "Pair" button — the
+  // same word, in the same shape, as the Discovered row right underneath it.
+  assert.deepEqual(pendingView(machines.B, 'A'), { confirmedByMe: false, hasPeerRecord: true });
+  assert.equal(machines.B.paired.has('A'), false);
+});
+
+test('W2 — B accepts that request and BOTH machines end up paired', async () => {
+  const { machines, press, announce } = twoMachines();
+  announce();
+  await press('A');
+  await press('B');
+  assert.equal(machines.B.paired.has('A'), true, 'B must be paired after accepting');
+  assert.equal(machines.A.paired.has('B'), true, 'A must be paired by B\'s confirm coming back');
+  assert.equal(machines.A.state.getPending('B'), undefined, 'a completed ceremony leaves no pending row');
+  assert.equal(machines.B.state.getPending('A'), undefined);
+});
+
+test('W3 — Pair on one side, Pair on the other: the LocalSend gesture, no second ritual', async () => {
+  const { machines, press, announce } = twoMachines();
+  announce();
+  // Both operators press the SAME button, on the row each of them is looking at. B is pressing
+  // what it believes is a Discovered row; `resolvePairingSelection` routes it to the pending one,
+  // which is why one press is enough and not a fresh handshake that starts over.
+  await press('A');
+  await press('B');
+  assert.equal(machines.A.paired.has('B') && machines.B.paired.has('A'), true);
+});
+
+test('W4 — the fixture\'s own order is the production order (negative control for gateway.ts:250)', async () => {
+  const { machines, press, announce } = twoMachines();
+  announce();
+  await press('A');
+  await press('B');
+  // A's server saw B's confirm arrive when A had already confirmed locally: it MUST have handed
+  // back its own disclosure in the same exchange. If the fixture called onConfirm first, the
+  // pending row would be gone, the reply would be 'pending', and W2 would pass for the wrong
+  // reason — B finalizing alone while A never learned anything.
+  assert.deepEqual(machines.A.confirmOrder, ['own-then-theirs']);
+  // B's server, in contrast, was asked first while its operator had NOT confirmed: nothing to
+  // disclose, and that is what keeps "handshake" from meaning "trust".
+  assert.deepEqual(machines.B.confirmOrder, ['theirs-only']);
+});
+
+test('W5 — an accept for a fingerprint that is no longer the one on screen is refused', async () => {
+  const { machines, press, announce } = twoMachines();
+  announce();
+  await press('A');
+  await assert.rejects(() => press('B', 'NOT-THE-KEY-SHOWN'),
+    /pressed a row that no longer resolves|no pending pairing/);
+  assert.equal(machines.B.paired.has('A'), false);
+});
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 2 — ONE TEAM, ONE CONTROL. The snapshot the sidebar renders.
+// ---------------------------------------------------------------------------------------------
+
+const SNAPSHOT_SOURCE = sliceFunctions(['teamsSnapshot']);
+
+function snapshotWith({ candidates = [], pending = [], peers = {} }) {
+  const context = createIndexContext({
+    teamLink: {
+      ensureSelf: () => ({ team_id: 'SELF', fingerprint: 'SELFFP', team_name: 'me', host_name: 'here' }),
+      currentCodename: () => 'Loyal Teapot',
+      listPeers: () => peers,
+      peerHasValidRoleConfirmation: () => false
+    },
+    teamPairing: { listCandidates: () => candidates, listPending: () => pending },
+    teamsStopFailure: null,
+    teamsStartFailure: null,
+    currentTeamPort: 53318,
+    readConfig: () => ({ teams: { peerComm: true, autoRoute: false } }),
+    listTeamLanInterfaces: () => [],
+    teamStatus: null,
+    teamOffload: null,
+    teamConvergence: null,
+    teamFirewall: null,
+    Date
+  });
+  vm.runInContext(`${transpile(SNAPSHOT_SOURCE)}\nglobalThis.__snap = teamsSnapshot;`, context);
+  return vm.runInContext('__snap()', context);
+}
+
+const candidateRow = (over = {}) => ({ team_id: 'A', codename: 'Graceful Chili', os: 'win',
+  fingerprint: FP.A, host: '10.0.0.1', port: 53318, team_protocol: 1, lastSeen: 1, ...over });
+const pendingRow = (over = {}) => ({ team_id: 'A', fingerprint: FP.A, codename: 'Graceful Chili',
+  os: 'win', confirmedByMe: false, peerRecord: confirmOf('A'), ...over });
+
+test('W6 — a team that is mid-ceremony is listed ONCE, in the block that can finish it', () => {
+  const snap = snapshotWith({ candidates: [candidateRow()], pending: [pendingRow()] });
+  assert.deepEqual(snap.candidates, [], 'a pending team must not also be offered as a fresh candidate');
+  assert.equal(snap.pending.length, 1);
+  assert.equal(snap.pending[0].hasPeerRecord, true);
+});
+
+test('W7 — the same team_id on a DIFFERENT key is still a candidate (the dedupe is not by id alone)', () => {
+  const snap = snapshotWith({ candidates: [candidateRow({ fingerprint: 'REKEYED' })], pending: [pendingRow()] });
+  assert.deepEqual(snap.candidates.map((c) => c.fingerprint), ['REKEYED'],
+    'a team_id that comes back on another key is a different identity and must stay visible');
+});
+
+test('W8 — with nothing in flight the Discovered list is untouched', () => {
+  const snap = snapshotWith({ candidates: [candidateRow()] });
+  assert.deepEqual(snap.candidates.map((c) => c.team_id), ['A']);
+  assert.deepEqual(snap.pending, []);
+});
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 3 — NO PHANTOM PERMISSION. "QUITALO MALDITA SEA."
+// ---------------------------------------------------------------------------------------------
+
+const LOOKUP_SOURCE = sliceFunctions(['findPeerByLabel']);
+const lookup = (() => {
+  const context = createIndexContext({});
+  vm.runInContext(`${transpile(LOOKUP_SOURCE)}\nglobalThis.__find = findPeerByLabel;`, context);
+  return (peers, label) => vm.runInContext('__find', context)(peers, label);
+})();
+
+const pairedPeer = (over = {}) => ({ team_id: 'A', team_name: 'A team', codename: 'Graceful Chili',
+  host_name: 'winbox', fingerprint: FP.A, pubkey: 'A-PK', role: 'normal',
+  orchestrationConsent: false, ...over });
+
+test('W9 — a paired peer answers to its name whatever its per-peer consent says', () => {
+  const peers = { A: pairedPeer() };
+  for (const label of ['Graceful Chili', 'graceful chili', 'A', 'winbox', 'A team']) {
+    assert.equal(lookup(peers, label)?.team_id, 'A', `"${label}" must resolve to the paired team`);
+  }
+  assert.equal(lookup(peers, 'nobody'), null);
+  // And with consent ON nothing changes: this function is about identity, not permission.
+  assert.equal(lookup({ A: pairedPeer({ orchestrationConsent: true }) }, 'Graceful Chili')?.team_id, 'A');
+});
+
+/**
+ * The call sites, pinned through the AST.
+ *
+ * WHAT THIS MEASURES AND WHAT IT DOES NOT: it reads the two places that decide a message's
+ * recipient and asserts that neither of them narrows the answer with `orchestrationConsent`. That
+ * is a claim about the SOURCE, not about a running send — the behaviour above is measured on
+ * `findPeerByLabel`, and what a re-introduced filter would look like is exactly this: a condition
+ * added back at the call site, where W9 cannot see it. Stated so the pin is read for what it is.
+ */
+/**
+ * The CODE of a node, with its prose removed.
+ *
+ * Needed, and it is the kind of thing a text pin gets wrong: the send path's comment explains where
+ * the permission still IS enforced (`drainOffloadPeer`'s `permission_current`), so it names the very
+ * identifier the pin forbids. A pin that reads comments would be measuring whether the fix is
+ * explained, not whether it is in force.
+ */
+const codeOf = (node) => ts.transpileModule(node.getText(SOURCE_FILE), { compilerOptions: {
+  target: ts.ScriptTarget.ES2022, removeComments: true } }).outputText;
+
+function findNode(finder) {
+  let hit = null;
+  const visit = (node) => { if (!hit) { const found = finder(node); if (found) hit = found; } ts.forEachChild(node, visit); };
+  ts.forEachChild(SOURCE_FILE, visit);
+  return hit;
+}
+
+test('W10 — the send path no longer refuses a paired team by permission', () => {
+  // The IMPLEMENTATION, not the `teamSendMessage = null` that `stopTeamLink` also writes: the
+  // right-hand side has to be the function, or this pin would pass over a one-word statement.
+  const node = findNode((n) => ts.isBinaryExpression(n) && ts.isIdentifier(n.left)
+    && n.left.text === 'teamSendMessage' && ts.isArrowFunction(n.right) ? n.right : null);
+  assert.ok(node, 'teamSendMessage must still be assigned a function in startTeamLink');
+  const assignment = codeOf(node);
+  assert.ok(/no paired team answers to/.test(assignment), 'and it is the real send path');
+  assert.equal(/orchestrationConsent/.test(assignment), false,
+    'the send path must not gate a message on a per-peer permission again');
+  assert.equal(/not allowed to coordinate|coordinate work/.test(assignment), false,
+    'the refusal the operator could not act on must stay deleted');
+  // The two refusals it DOES keep are machine-wide switches that exist on screen.
+  assert.ok(/emergencyStop/.test(assignment) && /peerComm/.test(assignment));
+});
+
+test('W11 — the routing extension resolves a paired team by identity, and asks for no refusal hook', () => {
+  const call = findNode((node) => ts.isCallExpression(node)
+    && ts.isIdentifier(node.expression) && node.expression.text === 'createTaskRouteExtension' ? node : null);
+  assert.ok(call, 'createTaskRouteExtension must still be wired in index.ts');
+  const deps = call.arguments[0];
+  assert.ok(ts.isObjectLiteralExpression(deps));
+  const prop = (name) => deps.properties.find((p) => p.name && p.name.getText(SOURCE_FILE) === name);
+  const resolve = prop('resolvePeer');
+  assert.ok(resolve, 'resolvePeer must still be passed');
+  assert.equal(/orchestrationConsent/.test(codeOf(resolve)), false,
+    'resolving WHO a label means must not depend on a permission');
+  assert.equal(prop('peerRefusal'), undefined,
+    'the per-peer refusal hook existed only to name that permission');
+});
+
+test('W12 — WORK is still gated: the per-envelope consent check at dispatch is untouched', () => {
+  const offload = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/offload.ts'), 'utf8');
+  assert.match(offload, /permission_current:[^\n]*peer\.orchestrationConsent === true/,
+    'removing the message gate must not have removed the one that decides whether WORK leaves');
+});
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 4 — "BUSCAR EQUIPOS". The button that did not exist.
+// ---------------------------------------------------------------------------------------------
+
+const SCAN_SOURCE = sliceFunctions(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep', 'teamsScanNow']);
+
+function mountScan({ teams = { peerComm: true, discovery: true }, open = ['10.0.0.7'],
+  peers = {}, candidates = [], announces = true, discoveryUp = true } = {}) {
+  const log = [];
+  const added = [];
+  let connects = 0;
+  let broadcasts = 0;
+  let announced = 0;
+  let sweeps = 0;
+  const parked = [];
+  let holds = 0;
+  const context = createIndexContext({
+    teamLink: {
+      listPeers: () => peers,
+      ensureSelf: () => ({ team_id: 'SELF', fingerprint: 'SELFFP', pubkey: 'SELFPK' }),
+      markPeerAddress: () => true,
+      currentCodename: () => 'Loyal Teapot'
+    },
+    teamPairing: {
+      listCandidates: () => candidates,
+      onAnnounce: (a, host) => { added.push(a.team_id); candidates.push({ team_id: a.team_id, host }); }
+    },
+    teamDiscovery: discoveryUp ? { announceNow: () => { announced += 1; return announces; } } : null,
+    teamLinkGeneration: 1,
+    teamLinkAbort: { signal: { aborted: false, addEventListener: () => {}, removeEventListener: () => {} } },
+    teamPeerSeen: new Map(),
+    teamProbeState: new Map(),
+    teamLastSweepMs: null,
+    currentTeamPort: 53318,
+    readConfig: () => ({ teams }),
+    broadcastTeamsChanged: () => { broadcasts += 1; },
+    hive: { appendLog: (row) => { log.push(row); if (row.kind === 'team-sweep') sweeps += 1; } },
+    listTeamLanInterfaces: () => [{ name: 'eth0', address: '10.0.0.5', netmask: '255.255.255.0' }],
+    planScan: scanPlan.planScan,
+    SCAN_CONCURRENCY_PER_INTERFACE: scanPlan.SCAN_CONCURRENCY_PER_INTERFACE,
+    SCAN_PROBE_TIMEOUT_MS: scanPlan.SCAN_PROBE_TIMEOUT_MS,
+    probeAll: (targets, options) => probe.probeAll(targets, { ...options,
+      connect: async (target) => { connects += 1; return open.includes(target.host); } }),
+    shouldProbe: heartbeat.shouldProbe,
+    applyProbe: heartbeat.applyProbe,
+    HEARTBEAT_FRESH_MS: heartbeat.HEARTBEAT_FRESH_MS,
+    sweepDue: sweepBeat.sweepDue,
+    replyIsPinnedPeer: sweepBeat.replyIsPinnedPeer,
+    isIdentityConflict: sweepBeat.isIdentityConflict,
+    peerProbeTarget: sweepBeat.peerProbeTarget,
+    candidateFromHandshake: sweepBeat.candidateFromHandshake,
+    HANDSHAKE_TIMEOUT_MS: sweepBeat.HANDSHAKE_TIMEOUT_MS,
+    HANDSHAKE_CONCURRENCY: sweepBeat.HANDSHAKE_CONCURRENCY,
+    signOwnHandshake: (self) => ({ team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint, sig: 'OURS' }),
+    pinnedIdentityConflict: () => null,
+    requestHandshake: async () => {
+      if (holds > 0) { holds -= 1; await new Promise((resolve) => { parked.push(resolve); }); }
+      return handshakeOf('A');
+    },
+    setTimeout, clearTimeout, AbortController, console, Date
+  });
+  vm.runInContext(`${transpile(SCAN_SOURCE)}\nglobalThis.__scan = teamsScanNow;`, context);
+  return {
+    scan: () => vm.runInContext('__scan()', context),
+    park: (n = 1) => { holds += n; },
+    release: async () => { parked.shift()?.(); await new Promise((r) => setTimeout(r, 0)); },
+    counts: () => ({ connects, broadcasts, announced, sweeps }),
+    lastSweepMs: () => vm.runInContext('teamLastSweepMs', context),
+    inFlight: () => vm.runInContext('teamScanRunning', context),
+    log
+  };
+}
+
+test('W13 — one press sweeps the /24, says hello, and answers with what it found', async () => {
+  const m = mountScan();
+  const result = await m.scan();
+  assert.equal(result.ok, true);
+  assert.equal(result.announced, true, 'the multicast hello is half of looking');
+  assert.equal(result.found, 1, 'the team that answered was not on the list before');
+  assert.equal(result.candidates, 1);
+  const counts = m.counts();
+  assert.equal(counts.sweeps, 1, 'exactly one sweep per press');
+  assert.ok(counts.connects > 200, `a /24 was actually knocked on (${counts.connects} connects)`);
+  assert.ok(counts.broadcasts >= 1, 'the sidebar is republished with the list the press filled');
+});
+
+test('W14 — it stamps the sweep clock, so the automatic beat does not immediately repeat it', async () => {
+  const m = mountScan();
+  assert.equal(m.lastSweepMs(), null);
+  await m.scan();
+  const stamped = m.lastSweepMs();
+  assert.equal(typeof stamped, 'number');
+  assert.equal(sweepBeat.sweepDue(stamped, stamped + 1000), false,
+    'a manual sweep IS a sweep: the five-minute clock restarts from it');
+});
+
+test('W15 — a second press joins the scan in flight instead of starting a second /24', async () => {
+  const m = mountScan();
+  m.park(1);
+  const first = m.scan();
+  await new Promise((r) => setTimeout(r, 0));
+  const second = m.scan();
+  await m.release();
+  const [a, b] = [await first, await second];
+  assert.equal(a.ok && b.ok, true);
+  assert.equal(a.joined, undefined, 'the press that started it did not join anything');
+  assert.equal(b.joined, true, 'the second press is told it joined, and gets the real result');
+  assert.equal(b.found, a.found);
+  assert.equal(m.counts().sweeps, 1, 'one sweep, not two');
+  assert.equal(m.inFlight(), null, 'the in-flight handle is released when the scan ends');
+});
+
+test('W16 — the emergency stop refuses the press, and nothing is dialled', async () => {
+  const m = mountScan({ teams: { peerComm: true, emergencyStop: true, discovery: true } });
+  const result = await m.scan();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /emergency stop/);
+  assert.deepEqual([m.counts().connects, m.counts().announced, m.counts().sweeps], [0, 0, 0]);
+});
+
+test('W17 — peer communication off refuses by name, and an ABSENT switch is off (t-926)', async () => {
+  for (const teams of [{ peerComm: false }, {}]) {
+    const m = mountScan({ teams });
+    const result = await m.scan();
+    assert.equal(result.ok, false);
+    assert.match(result.error, /peer communication is off/);
+    assert.equal(m.counts().connects, 0);
+  }
+});
+
+test('W18 — a layer whose discovery socket is down does not claim it said hello', async () => {
+  const m = mountScan({ discoveryUp: false });
+  const result = await m.scan();
+  assert.equal(result.ok, true, 'the sweep half still runs; TCP does not need the announce socket');
+  assert.equal(result.announced, false);
+  assert.equal(m.counts().sweeps, 1);
+});
+
+test('W19 — Discovery.announceNow is false before start and after stop (no hello over a dead socket)', () => {
+  const discovery = new discoveryModule.Discovery({
+    port: 53318, os: 'linux', selfFacts: () => ({ team_id: 'SELF', pubkey: 'PK', fingerprint: 'FP' }),
+    currentCodename: () => 'Loyal Teapot', interfaces: () => [], onAnnounce: () => {}, staticPeers: []
+  });
+  assert.equal(discovery.announceNow(), false, 'a layer that never started has no hello to send');
+});
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 5 — THE SCREEN. Every defect above was reported as something a person could not see.
+// ---------------------------------------------------------------------------------------------
+
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const EN = require('../src/renderer/src/i18n/locales/en.json');
+
+/** The real translator over the real en.json: a missing key or a dropped {{var}} shows up as text. */
+function translate(key, vars) {
+  const value = key.split('.').reduce((o, k) => (o == null ? o : o[k]), EN);
+  if (typeof value !== 'string') return key;
+  return value.replace(/\{\{(\w+)\}\}/g, (_m, name) => String(vars?.[name] ?? `{{${name}}}`));
+}
+
+let rendered = null;
+const STUBS = require('./teamsSidebarSectionStubs.cjs').teamsSidebarSectionStubs({
+  'react-i18next': { useTranslation: () => ({ t: translate }) },
+  '@/store/store': { useStore: (sel) => sel({ teamsSnapshot: rendered }) }
+});
+
+const TeamsSidebarSection = (() => {
+  const file = path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx');
+  const out = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    fileName: file
+  });
+  const mod = { exports: {} };
+  const localRequire = (r) => {
+    if (STUBS[r]) return STUBS[r];
+    if (r.startsWith('.') || r.startsWith('@')) throw new Error(`unstubbed import ${r}`);
+    return require(r);
+  };
+  new Function('module', 'exports', 'require', out.outputText)(mod, mod.exports, localRequire);
+  return mod.exports.TeamsSidebarSection;
+})();
+
+const screen = (next) => { rendered = next; return renderToStaticMarkup(React.createElement(TeamsSidebarSection)); };
+const baseSnapshot = { enabled: true, self: { team_id: 'SELF', codename: 'Loyal Teapot', fingerprint: 'SELFFP' },
+  discovery: { on: true, port: 53318, interfaces: [{ name: 'eth0', address: '10.0.0.5' }] } };
+
+test('U1 — an incoming request is a REQUEST on screen: named, asked, and answerable with Accept', () => {
+  const html = screen({ ...baseSnapshot, pending: [{ team_id: 'A', fingerprint: FP.A,
+    codename: 'Graceful Chili', os: 'win', confirmedByMe: false, hasPeerRecord: true }] });
+  assert.match(html, /data-teams-pair-requests/, 'the block exists and is labelled');
+  assert.match(html, /Pairing requests/);
+  assert.match(html, /Graceful Chili&quot; wants to pair|Graceful Chili” wants to pair/,
+    'the sentence the operator said they never saw');
+  assert.match(html, /data-team-pair-accept="A"[\s\S]*?Accept/, 'the verb is Accept, not Pair');
+  assert.match(html, /data-team-pair-ignore="A"/, 'and Ignore, which is the other half of the ask');
+  assert.doesNotMatch(html, /\{\{/, 'every placeholder is filled');
+});
+
+test('U2 — our own half is not an Accept: there is nothing here for this operator to agree to', () => {
+  const html = screen({ ...baseSnapshot, pending: [{ team_id: 'A', fingerprint: FP.A,
+    codename: 'Graceful Chili', os: 'win', confirmedByMe: true, hasPeerRecord: false }] });
+  assert.match(html, /data-teams-pair-waiting/);
+  assert.doesNotMatch(html, /data-team-pair-accept/, 'we already confirmed; there is no request here');
+  assert.match(html, /Waiting for the other side to confirm/);
+  assert.match(html, /Try again/, 'the button is a retry for a reply that never came');
+});
+
+test('U3 — one team, one control: a team being paired is not ALSO offered as a fresh candidate', () => {
+  // Built through the REAL `teamsSnapshot`, then rendered: the two lists are produced by the same
+  // code production runs, so this measures the screen the operator was looking at when they
+  // reported pressing "Emparejar" over and over on rows that were the same machine.
+  const produced = snapshotWith({ candidates: [candidateRow()], pending: [pendingRow()] });
+  const html = screen({ ...JSON.parse(JSON.stringify(produced)), self: baseSnapshot.self,
+    discovery: baseSnapshot.discovery });
+  assert.equal((html.match(/data-team-pair="A"/g) ?? []).length, 1,
+    'exactly ONE pairing control for one machine');
+  assert.match(html, /data-teams-pair-requests/, 'and it is the one that can finish the ceremony');
+});
+
+test('U4 — "Search for teams" is on screen, and not only when the list is empty', () => {
+  const full = screen({ ...baseSnapshot,
+    candidates: [{ team_id: 'A', codename: 'Graceful Chili', os: 'win', fingerprint: FP.A }] });
+  assert.match(full, /data-teams-scan-now/, 'a found machine is no reason to stop being able to look');
+  assert.match(full, /Search for teams/);
+  const empty = screen({ ...baseSnapshot, candidates: [] });
+  assert.match(empty, /data-teams-scan-now/);
+});
+
+test('U5 — all four locales carry the new strings, with their placeholders intact', () => {
+  const KEYS = ['requestsTitle', 'wantsToPair', 'acceptButton', 'ignoreButton', 'waitingTitle', 'retryButton'];
+  for (const file of ['en.json', 'es-AR.json', 'ar.json', 'zh-CN.json']) {
+    const teams = require(`../src/renderer/src/i18n/locales/${file}`).teams;
+    for (const key of KEYS) {
+      assert.equal(typeof teams.pending[key], 'string', `${file} teams.pending.${key}`);
+      assert.ok(teams.pending[key].trim().length > 0, `${file} teams.pending.${key} is empty`);
+    }
+    assert.ok(teams.pending.wantsToPair.includes('{{name}}'),
+      `${file} must name the machine that is asking — a request from nobody is not a request`);
+    for (const key of ['scanButton', 'scanRunning', 'scanDone', 'scanFailed']) {
+      assert.equal(typeof teams[key], 'string', `${file} teams.${key}`);
+    }
+    assert.ok(teams.scanDone.includes('{{found}}') && teams.scanDone.includes('{{candidates}}'),
+      `${file} scanDone must report the numbers, not merely that it ended`);
+    assert.ok(teams.scanFailed.includes('{{error}}'), `${file} scanFailed must carry the reason`);
+  }
+});

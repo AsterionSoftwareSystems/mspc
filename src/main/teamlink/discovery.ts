@@ -139,6 +139,8 @@ const alreadyClosed = (error: unknown) => (error as NodeJS.ErrnoException)?.code
 export class Discovery {
   private socket: DgramSocket | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** The live announce closure while the socket is up (t-940's `announceNow`), null when it is not. */
+  private announcer: (() => void) | null = null;
 
   constructor(private deps: DiscoveryDeps) {}
 
@@ -193,8 +195,22 @@ export class Discovery {
     };
 
     this.socket = socket;
+    // t-940: the same hello, on demand. "Buscar equipos" is one gesture with two halves — knock on
+    // the /24 AND say we are here — because the two failures it exists for are different: a peer
+    // this machine cannot hear is found by the sweep, and a peer that cannot hear US is found by
+    // an announce that does not wait out the 30 s beat. Kept as the SAME closure the timer drives
+    // so a manual hello and a scheduled one can never drift into two different announces.
+    this.announcer = announce;
     announce();
     this.timer = setInterval(announce, ANNOUNCE_INTERVAL_MS);
+  }
+
+  /** Send one announce right now. False when the layer is not actually up — a caller that reports
+   *  "we said hello" must not say it over a socket that was never bound. */
+  announceNow(): boolean {
+    if (!this.socket || !this.announcer) return false;
+    this.announcer();
+    return true;
   }
 
   /** t-772 R1/H1 (Ryan): this used to swallow EVERY close error and null the socket anyway, so the
@@ -213,5 +229,6 @@ export class Discovery {
       if (!alreadyClosed(error)) throw error;
     }
     this.socket = null;
+    this.announcer = null;   // t-940: a hello must never be sendable over a socket we just closed
   }
 }

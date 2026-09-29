@@ -3370,6 +3370,10 @@
     "stopHint": "立即冻结所有跨团队活动。不会自动恢复任何操作 — 由你检查后选择恢复或取消。",
     "stopButton": "停止分布式工作",
     "candidatesTitle": "已发现",
+    "scanButton": "搜索团队",
+    "scanRunning": "搜索中…",
+    "scanDone": "搜索完成：新增 {{found}} 个，列表中共 {{candidates}} 个团队。",
+    "scanFailed": "无法搜索：{{error}}",
     "noCandidates": "尚未检测到任何团队。",
     "noCandidatesBoth": "两台机器都必须开启发现功能——本机只有在开启时才会广播自己。",
     "noCandidatesNetwork": "两台机器必须处于同一网络和同一子网。",
@@ -3431,7 +3435,13 @@
       "waitingForYou": "等待你确认",
       "waitingForPeer": "等待对方确认",
       "peerAlreadyConfirmed": "对方已确认",
-      "cancelButton": "取消"
+      "cancelButton": "取消",
+      "requestsTitle": "配对请求",
+      "wantsToPair": "“{{name}}”想要配对",
+      "acceptButton": "接受",
+      "ignoreButton": "忽略",
+      "waitingTitle": "等待对方",
+      "retryButton": "重试"
     },
     "offload": {
       "action": "转交给…",

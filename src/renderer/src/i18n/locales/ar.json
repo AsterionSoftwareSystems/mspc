@@ -3370,6 +3370,10 @@
     "stopHint": "يُجمّد كل نشاط بين الفرق فورًا. لا شيء يُستأنف تلقائيًا — أنت من يراجع ويختار الاستئناف أو الإلغاء.",
     "stopButton": "إيقاف العمل الموزّع",
     "candidatesTitle": "المُكتشَفون",
+    "scanButton": "البحث عن الفرق",
+    "scanRunning": "جارٍ البحث…",
+    "scanDone": "انتهى البحث: {{found}} جديد، {{candidates}} فريق في القائمة.",
+    "scanFailed": "تعذّر البحث: {{error}}",
     "noCandidates": "لم يُعثر على أي فريق بعد.",
     "noCandidatesBoth": "يجب تشغيل الاكتشاف على الجهازين معًا — هذا الجهاز لا يُعلن عن نفسه إلا أثناء تشغيله.",
     "noCandidatesNetwork": "يجب أن يكون الجهازان على الشبكة نفسها وعلى الشبكة الفرعية نفسها.",
@@ -3431,7 +3435,13 @@
       "waitingForYou": "في انتظار تأكيدك",
       "waitingForPeer": "في انتظار تأكيد الطرف الآخر",
       "peerAlreadyConfirmed": "الطرف الآخر أكّد بالفعل",
-      "cancelButton": "إلغاء"
+      "cancelButton": "إلغاء",
+      "requestsTitle": "طلبات الإقران",
+      "wantsToPair": "«{{name}}» يريد الإقران",
+      "acceptButton": "قبول",
+      "ignoreButton": "تجاهل",
+      "waitingTitle": "في انتظار الطرف الآخر",
+      "retryButton": "إعادة المحاولة"
     },
     "offload": {
       "action": "إسناد إلى…",

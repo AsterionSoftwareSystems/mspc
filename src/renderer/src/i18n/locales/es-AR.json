@@ -3370,6 +3370,10 @@
     "stopHint": "Congela de inmediato toda actividad entre equipos. Nada se reanuda solo — vos revisás y elegís reanudar o cancelar.",
     "stopButton": "Frenar el trabajo distribuido",
     "candidatesTitle": "Descubiertos",
+    "scanButton": "Buscar equipos",
+    "scanRunning": "Buscando…",
+    "scanDone": "Búsqueda terminada: {{found}} nuevos, {{candidates}} equipo(s) en la lista.",
+    "scanFailed": "No se pudo buscar: {{error}}",
     "noCandidates": "Todavía no se detecta ningún equipo.",
     "noCandidatesBoth": "El descubrimiento tiene que estar encendido en LAS DOS máquinas: esta solo se anuncia mientras esta prendido.",
     "noCandidatesNetwork": "Las dos máquinas tienen que estar en la misma red y en la misma subred.",
@@ -3431,7 +3435,13 @@
       "waitingForYou": "Esperando tu confirmación",
       "waitingForPeer": "Esperando que confirme el otro lado",
       "peerAlreadyConfirmed": "El otro lado ya confirmó",
-      "cancelButton": "Cancelar"
+      "cancelButton": "Cancelar",
+      "requestsTitle": "Solicitudes de emparejamiento",
+      "wantsToPair": "«{{name}}» quiere emparejarse",
+      "acceptButton": "Aceptar",
+      "ignoreButton": "Ignorar",
+      "waitingTitle": "Esperando al otro lado",
+      "retryButton": "Reintentar"
     },
     "offload": {
       "action": "Delegar a…",

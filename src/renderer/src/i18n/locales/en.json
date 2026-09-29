@@ -3370,6 +3370,10 @@
     "stopHint": "Freezes every cross-team activity immediately. Nothing resumes automatically — you inspect and choose to resume or cancel.",
     "stopButton": "Stop distributed work",
     "candidatesTitle": "Discovered",
+    "scanButton": "Search for teams",
+    "scanRunning": "Searching…",
+    "scanDone": "Scan finished: {{found}} new, {{candidates}} team(s) on the list.",
+    "scanFailed": "The scan could not run: {{error}}",
     "noCandidates": "No teams detected yet.",
     "noCandidatesBoth": "Discovery must be ON on BOTH machines — this one only announces itself while it is on.",
     "noCandidatesNetwork": "Both machines have to be on the same network and subnet.",
@@ -3431,7 +3435,13 @@
       "waitingForYou": "Waiting for your confirmation",
       "waitingForPeer": "Waiting for the other side to confirm",
       "peerAlreadyConfirmed": "The other side has already confirmed",
-      "cancelButton": "Cancel"
+      "cancelButton": "Cancel",
+      "requestsTitle": "Pairing requests",
+      "wantsToPair": "“{{name}}” wants to pair",
+      "acceptButton": "Accept",
+      "ignoreButton": "Ignore",
+      "waitingTitle": "Waiting for the other side",
+      "retryButton": "Try again"
     },
     "offload": {
       "action": "Offload to…",
