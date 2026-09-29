@@ -55,8 +55,11 @@ function slice(names) {
 // t-924 split the beat: `runPresenceBeat` is the one-at-a-time guard and `runPresenceBeatOnce` is the
 // body. Both are sliced — with only the wrapper, P9/P10 call an undefined function; with only the
 // body, they would exercise a beat the product no longer calls directly.
+// t-940 R1: `runPresenceBeatOnce` now also calls `retryConfirmedPairings`, so the slice carries it
+// or the beat throws. The class this repo keeps meeting: a new call inside a sliced function is a
+// red in every harness that slices it, never a conflict.
 const SWEEP_SOURCE = slice(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep',
-  'runPresenceBeatOnce', 'runPresenceBeat']);
+  'retryConfirmedPairings', 'runPresenceBeatOnce', 'runPresenceBeat']);
 const transpile = (source) => ts.transpileModule(source, { compilerOptions: {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
 
@@ -97,7 +100,9 @@ function mountSweep({ peers = {}, teams: teamsOverride = {}, handshakes = {}, op
       markPeerAddress: () => true,
       currentCodename: () => 'Loyal Teapot'
     },
-    teamPairing: { onAnnounce: () => {} },
+    // t-940 R1: `runPresenceBeatOnce` now also finishes a pairing this operator already
+    // confirmed, so the beat asks the pairing state for its pending rows. None here.
+    teamPairing: { onAnnounce: () => {}, listPending: () => [] },
     teamLinkGeneration: 1,
     teamPeerSeen: new Map(),
     teamProbeState: new Map(),
@@ -357,64 +362,54 @@ const render = (next) => { snapshot = next; return renderToStaticMarkup(React.cr
 const base = { enabled: true, self: { team_id: SELF, codename: 'blue-otter', fingerprint: 'AA' },
   discovery: { on: true, port: 53318, interfaces: [{ name: 'eth0', address: '192.168.10.5' }] } };
 
-test('t-923 (U1) an empty list says the scan did not cover the whole subnet', () => {
+/**
+ * U1-U7 -> t-940 (god's decision 5): THE LINE MOVED, AND ITS CLAIM DID NOT.
+ *
+ * t-923 put the coverage line on the permanent surface, next to the list it limits, and that was
+ * right for what it measures. What it also was, on screen, is a standing paragraph about subnets —
+ * "El ultimo escaneo de red cubre 254 direcciones por interfaz de red, que puede ser menos que toda
+ * tu subred" is the first thing in the operator's own screenshot, and their instruction about that
+ * whole section was: "quita todo el texto ... 400000 lineas de instrucciones PARA FUNCIONES QUE NO
+ * FUNCIONAN". god's call, approved explicitly rather than inferred: the coverage rides the RESULT
+ * of the manual scan (t-940's "Buscar equipos"), where it is about something that just happened,
+ * and nothing about subnets stands on the surface when nobody asked.
+ *
+ * Every case below kept its own claim — this asserts the same six states through the same decider,
+ * which is the half that says what coverage MEANS. What no longer has a case is the rendering: see
+ * the blind spot named in the last assertion.
+ */
+test('t-923 (U1-U7 -> t-940) every coverage state still says exactly what it said, off the standing surface', () => {
+  const cases = [
+    ['U1 a /24 is not the whole subnet', view({ partial: true }), 'teams.sweepPartial'],
+    ['U2 the interface counts', view({ interfaces: ['eth0', 'eth1', 'eth2'], skipped: ['eth3', 'eth4'] }), 'teams.sweepSkipped'],
+    ['U3 a stop cut it short', view({ interrupted: 'stopped' }), 'teams.sweepInterrupted'],
+    ['U4 a layer swap cut it short', view({ interrupted: 'layer' }), 'teams.sweepInterrupted']
+  ];
+  for (const [what, v, key] of cases) {
+    const notice = sweepNotice(v);
+    assert.ok(notice, `${what}: still has something to confess`);
+    assert.equal(notice.key, key, what);
+  }
+  // U2's numbers are the REAL counts, not a guess.
+  assert.deepEqual(sweepNotice(view({ interfaces: ['eth0', 'eth1', 'eth2'], skipped: ['eth3', 'eth4'] })).vars,
+    { looked: 3, total: 5 });
+  // U6/U7: the wording can only ever say MAY. The four-locale half of that is R1/L1 below.
+  for (const v of [view({ skipped: ['eth3'] }), view({ interrupted: 'stopped' })]) {
+    assert.match(EN.teams[sweepNotice(v).key.split('.')[1]], /may be missing/);
+  }
+  // And it is NOT on the permanent surface any more.
   const html = render({ ...base, candidates: [], sweep: view({ partial: true }) });
-  assert.match(html, /data-teams-sweep-reach/, 'the line has to exist at all');
-  assert.match(html, /254 addresses per network interface/);
-});
-
-test('t-923 (U2) the interface line carries the REAL counts', () => {
-  const html = render({ ...base, candidates: [],
-    sweep: view({ interfaces: ['eth0', 'eth1', 'eth2'], skipped: ['eth3', 'eth4'] }) });
-  assert.match(html, /looked at 3 of 5 network interfaces/);
-  assert.doesNotMatch(html, /\{\{/, 'every placeholder is filled');
-});
-
-test('t-923 (U3) a stop says the scan was cut short', () => {
-  const html = render({ ...base, candidates: [], sweep: view({ interrupted: 'stopped' }) });
-  assert.match(html, /cut short/);
-});
-
-test('t-923 (U4) A NON-EMPTY LIST GETS THE LINE TOO', () => {
-  // The placement decision, pinned: the incident t-921 was opened for is two machines where only
-  // one is found. Hiding this inside the no-candidates block would leave exactly that case silent.
-  const html = render({ ...base, sweep: view({ partial: true }),
-    candidates: [{ team_id: 'p1', codename: 'green-fox', os: 'win', fingerprint: 'BB' }] });
-  assert.match(html, /data-teams-sweep-reach/);
-  assert.match(html, /green-fox/, 'and the candidate is still listed');
-});
-
-test('t-923 (R1/U6) a machine the sweep never scanned can still be on the list, and the line says MAY', () => {
-  // Ryan's M1, and it is the sharpest thing anyone found on this card: coverage cannot prove absence.
-  // The sweep is not the only way a machine gets here — multicast feeds `pairing.onAnnounce`
-  // independently of it — so a candidate announced from an interface the cap never looked at is
-  // BOTH visible in the list and outside the scan. The first wording said it "is missing from this
-  // list" while the list was showing it one line below.
-  //
-  // The state is built by the REAL `teamsSnapshot` from a candidate the pairing side supplies and a
-  // coverage record the sweep supplies, which is the independence itself: neither field knows about
-  // the other. Then that same snapshot is what gets rendered.
-  const produced = snapshotWith({
-    candidates: [{ team_id: 'p-eth3', codename: 'visible-from-announce', os: 'win', fingerprint: 'CC' }],
-    sweep: { interfaces: ['eth0', 'eth1', 'eth2'], skipped: ['eth3'], partial: false, interrupted: null }
-  });
-  const html = render({ ...JSON.parse(JSON.stringify(produced)), self: base.self, discovery: base.discovery });
-  assert.match(html, /visible-from-announce/, 'the announce reached the list without the sweep');
-  assert.match(html, /may be missing from this list/, 'so the line can only say MAY');
-  assert.doesNotMatch(html, /one is missing from this list/, 'an unconditional absence claim is false here');
-});
-
-test('t-923 (R1/U7) same for a scan that was cut short: it did not reach, it did not disprove', () => {
-  // Ryan's second counterexample. A stop at connect 10 leaves 200 of 253 addresses unprobed, and a
-  // machine that announced itself is on the list regardless of how far the scan got.
-  const produced = snapshotWith({
-    candidates: [{ team_id: 'p-far', codename: 'announced-anyway', os: 'linux', fingerprint: 'DD' }],
-    sweep: { interfaces: ['eth0'], skipped: [], partial: false, interrupted: 'stopped' }
-  });
-  const html = render({ ...JSON.parse(JSON.stringify(produced)), self: base.self, discovery: base.discovery });
-  assert.match(html, /announced-anyway/);
-  assert.match(html, /may be missing from this list/);
-  assert.doesNotMatch(html, /yet is missing from this list/);
+  assert.equal(html.includes('data-teams-sweep-reach'), false,
+    'no paragraph about subnets on a screen nobody asked a question on');
+  // WHERE IT IS INSTEAD, pinned from source — and this is a source pin, which is weaker than the
+  // render tests it replaces and is worth saying: the line hangs off the scan note, which only
+  // exists after `teamsScanNow` has answered, and `renderToStaticMarkup` cannot drive that async
+  // handler. What IS measured elsewhere: the decider above, the four locales (R1/L1), that the
+  // button exists and reports (t-940 W13, U4), and that the standing line is gone (just above).
+  const tsx = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
+  const note = tsx.slice(tsx.indexOf('data-teams-scan-note'), tsx.indexOf('data-teams-scan-note') + 900);
+  assert.match(note, /sweep && !scanNote\.startsWith\('!'\) &&[\s\S]*data-teams-sweep-reach/,
+    'the coverage rides the scan result, and not a failed one');
 });
 
 test('t-923 (R1/L1) no locale asserts absence: all four hedge both coverage lines', () => {

@@ -80,11 +80,17 @@ export function ownDisclosureIfLocallyConfirmed<T>(
  *     D5 ritual, unchanged. Since t-940 that confirmation may have been applied from a press whose
  *     own dial was refused, which is the same click arriving by the direction that works.
  *
- *  2. IT IS ALREADY PAIRED with this exact key. Measured on the operator's Mint: a machine it had
- *     pinned two days earlier kept asking to pair (it had lost its own half — a reinstall, a
- *     portable copy) and got nothing back, every time, because there was no pending row. The
- *     record returned here is one that peer was already given; the fingerprint equality is what
- *     says so. A different key is a different machine and gets nothing.
+ *  2. IT IS ALREADY PAIRED with this exact key. A machine that lost its own half of a pair — a
+ *     reinstall, a portable copy — keeps asking, and got nothing back every time, because there
+ *     was no pending row to disclose against. The record returned here is one that peer was
+ *     already given; the fingerprint equality is what says so. A different key is a different
+ *     machine and gets nothing.
+ *
+ *     PROVENANCE: reproduced synthetically in Ryan's two-world harness, not observed on the
+ *     operator's machine. What their log does show is inbound `team-pairing-request` rows that
+ *     were never answered; what it does not show is a live pin for that team (the store had no
+ *     peers, and the running build was 0.4.658). Said here because a comment that claims a live
+ *     measurement it did not make is worse than one that claims nothing.
  *
  * `pinnedFingerprint` is undefined when the peer is not pinned at all, which is the ordinary
  * first-pairing case and falls through to rule 1 alone.
@@ -382,7 +388,26 @@ export async function completeSymmetricPairing(
   const pending = pairing.confirmLocally(teamId);
   if (!pending) throw new Error('no pending pairing for that team');
   onLocalConfirm?.();
-  const reply = await exchange(pending);
+  let reply: PairingConfirmRecord | { kind: 'pending' };
+  try {
+    reply = await exchange(pending);
+  } catch (error) {
+    // t-940 R1 (Ryan, measured at 787b06e08) — THE EXCHANGE CARRIES TWO THINGS, and only one of
+    // them can fail here. It delivers OUR record and brings back THEIRS. If their record is
+    // already on file — they pressed first, their confirm arrived over the direction that works —
+    // then this operator's click has just completed the pair on this side, and the connection that
+    // refused was only our copy going out.
+    //
+    // He measured what the rethrow cost: with A->B working and B->A refused, A pressing first left
+    // B holding A's disclosure, and B's Accept then died on ECONNREFUSED with BOTH stores empty,
+    // however many times B pressed. The pairing had every artifact it needed and threw them away
+    // because the postman could not go the other way.
+    //
+    // The rethrow is kept for every other case: with nothing on file this really is a failed
+    // pairing, the pending row survives it, and the same button is a safe retry.
+    if (pairing.readyToTrust(teamId)) { finalize(teamId); return; }
+    throw error;
+  }
   if (reply.kind === 'confirm' && !pairing.recordPeerConfirm(reply)) {
     throw new Error('pairing reply no longer matches the pending identity');
   }

@@ -6068,6 +6068,52 @@ async function runPresenceBeat(): Promise<void> {
   }
 }
 
+/**
+ * t-940 R1 (Ryan) — FINISH A PAIRING THIS OPERATOR ALREADY CONFIRMED, over whichever direction works.
+ *
+ * WHAT HE MEASURED at 787b06e08, and it is the half my first cut missed: with A->B working and
+ * B->A refused, the ORDER of the two clicks decided the outcome. Blocked side first was fine (the
+ * stored press applies when the working side's handshake arrives). Working side first was not: A
+ * pressed, B accepted, B's outbound confirm hit ECONNREFUSED, and both machines stayed unpaired no
+ * matter how often either of them pressed. One operator gesture on each side, and nothing to show
+ * for it.
+ *
+ * Two things fix that, and this is the second. `completeSymmetricPairing` now finalises on a failed
+ * exchange when it already holds both artifacts — that pairs the side that could not send. This
+ * pairs the OTHER side: our own confirm never arrived, so the beat that is already dialling every
+ * 15 s carries it again, through the direction that does work.
+ *
+ * BOUNDED, because a retry loop that dials on a timer is exactly the thing this file keeps
+ * refusing to grow: only rows this operator HAS confirmed (`confirmedByMe`) and that are still
+ * missing the peer's record; one attempt per row per beat; the same live gates, generation checks
+ * and abort signal as every other dial in the beat. It grants nothing — `recordPeerConfirm` still
+ * checks the fingerprint it was shown, and pinning still goes through `finalizeAndPinIfReady`.
+ */
+async function retryConfirmedPairings(signal: AbortSignal | undefined, stillCurrent: () => boolean): Promise<boolean> {
+  const link = teamLink;
+  const pairing = teamPairing;
+  if (!link || !pairing) return false;
+  let changed = false;
+  for (const row of pairing.listPending()) {
+    if (!row.confirmedByMe || row.peerRecord) continue;   // nothing of ours is outstanding
+    if (!stillCurrent() || !teamDialingAllowed()) break;
+    let reply;
+    try {
+      reply = await requestPairingConfirm(row.host, row.port, signOwnConfirm(link.ensureSelf(), currentTeamPort), signal);
+    } catch {
+      continue;   // still unreachable this beat; the row keeps waiting, exactly as it did
+    }
+    // The same post-await re-read every other dial in this file makes: an unpair, a layer swap or
+    // a Cancel during those milliseconds must not be overwritten by a reply that predates it.
+    if (!stillCurrent() || reply.kind !== 'confirm') continue;
+    if (!pairing.recordPeerConfirm(reply)) continue;      // a different key is a different machine
+    hive.appendLog({ kind: 'team-pairing-completed-by-beat', team_id: row.team_id });
+    finalizeAndPinIfReady(row.team_id);
+    changed = true;
+  }
+  return changed;
+}
+
 async function runPresenceBeatOnce(): Promise<void> {
   const link = teamLink;
   if (!link || !teamPairing) return;
@@ -6186,6 +6232,10 @@ async function runPresenceBeatOnce(): Promise<void> {
     // beat, which is the cost the two clocks were separated to avoid.
     if (outcome.failures === 1) teamLastSweepMs = null;
   }
+  // t-940 R1: before the sweep, and unconditionally on `discovery` — finishing a pairing the
+  // operator already confirmed is not discovery, and a machine that stopped listening to multicast
+  // has not stopped wanting to pair with the team it just pressed Pair on.
+  if (await retryConfirmedPairings(signal, stillCurrent)) changed = true;
   if (readConfig().teams?.discovery !== false && sweepDue(teamLastSweepMs, now)) {
     // The sweep is the expensive half and it starts AFTER every handshake above has resolved, so it
     // gets its own live reading rather than the one taken at the top of the beat.
@@ -6656,11 +6706,17 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       // reply cannot be harvested by a different candidate claiming the same team_id. Both guards
       // apply: t-772 decides WHETHER this machine may disclose at all, t-764 decides TO WHOM.
       // t-940 — RE-PAIRING a machine we never stopped trusting is a SECOND way to reach the
-      // disclosure below. Measured on the operator's own Mint (hive/log.jsonl, 2026-09-29
-      // 00:27-00:30Z): repeated `team-pairing-request` rows from a team_id this machine had PINNED
-      // two days earlier, and no `team-confirm-received` after any of them — the other machine had
-      // lost its half of the pair and this one had nothing pending, so it disclosed nothing, for
-      // ever. `ownDisclosureForInbound` holds the rule and the identity check that bounds it.
+      // disclosure below.
+      //
+      // PROVENANCE, stated exactly, because a first draft of this comment overstated it and Ryan
+      // caught that: what the operator's Mint actually shows in hive/log.jsonl (2026-09-29
+      // 00:27-00:30Z) is repeated INBOUND `team-pairing-request` rows with no `team-confirm-received`
+      // after any of them — verified handshakes arriving and going unanswered. It does NOT show
+      // that this machine still held a pin for that team: its trust store had `peers: {}` at the
+      // time, and it was running 0.4.658 rather than the build under test. The re-pair case itself
+      // is reproduced SYNTHETICALLY in Ryan's two-world harness, where a same-id/same-key handshake
+      // against a pinned peer got no disclosure back and could never complete.
+      // `ownDisclosureForInbound` holds the rule and the identity check that bounds it.
       // (Written ABOVE the durable check on purpose: t772b pins that the check and the signature
       // stay within 400 characters of each other, so prose must not wedge itself between them.)
       const pinnedFingerprint = link.listPeers()[team_id]?.fingerprint;

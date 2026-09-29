@@ -154,7 +154,27 @@ function twoMachines() {
     }
   };
 
-  return { machines, press, announce, wire, blocked };
+  /**
+   * t-940 R1: one beat's worth of `retryConfirmedPairings` on one machine — our own confirm, sent
+   * again through the direction that works, for a row this operator already confirmed and whose
+   * peer record never arrived. Mirrors the production loop's conditions exactly.
+   */
+  const beat = async (id) => {
+    const me = machines[id];
+    let changed = false;
+    for (const row of me.state.listPending()) {
+      if (!row.confirmedByMe || row.peerRecord) continue;
+      let reply;
+      try { reply = wire.requestPairingConfirm(other(id).id, confirmOf(id), id); }
+      catch { continue; }
+      if (reply.kind !== 'confirm' || !me.state.recordPeerConfirm(reply)) continue;
+      finalize(me, row.team_id);
+      changed = true;
+    }
+    return changed;
+  };
+
+  return { machines, press, announce, wire, blocked, beat };
 }
 
 const pendingView = (machine, teamId) => {
@@ -282,9 +302,13 @@ test('W5d — every ending withdraws the press, so nothing confirms itself later
 });
 
 test('W5e — a machine we already trust that asks again gets our record back (re-pair)', () => {
-  // The operator's Mint, measured in its own log: a team_id it pinned on the 27th kept sending
-  // pairing requests and never got a confirm, because nothing was pending. The other machine had
-  // lost its half of the pair; this one had never stopped trusting the key.
+  // A machine that lost its half of a pair keeps asking and never gets a confirm, because nothing
+  // is pending on the side that never stopped trusting the key.
+  //
+  // PROVENANCE (Ryan corrected my first version of this line): SYNTHETIC. The operator's log shows
+  // inbound pairing requests going unanswered, which is real; it does not show that machine still
+  // holding a pin for the asker — its store had no peers and it was running 0.4.658. The case below
+  // is the one Ryan reproduced in his two-world harness.
   const disclosed = pairing.ownDisclosureForInbound({ pending: undefined, verifiedFingerprint: FP.A,
     pinnedFingerprint: FP.A, build: () => confirmOf('A') });
   assert.equal(disclosed?.reason, 'already-paired');
@@ -335,6 +359,143 @@ test('W5g — the config listener rebuilds the layer only when the transport sha
   assert.match(code, /teamTransportShape\(next\.teams\)/, 'it measures the shape of the new config');
   assert.match(code, /teamTransportShapeNow/, 'and compares it with the shape the layer was built from');
   assert.match(code, /return/, 'and returns without touching the layer when they match');
+});
+
+test('W5h — R1: the WORKING side clicks first and the pair still closes (order must not matter)', async () => {
+  // Ryan's R1 H1 at 787b06e08. W5b has the blocked side clicking first, which the stored press
+  // already covered; this is the other order, and it failed: A pressed, B accepted, B's outbound
+  // confirm hit ECONNREFUSED, and both machines stayed at zero however often either pressed.
+  const { machines, press, announce, blocked, beat } = twoMachines();
+  announce();
+  blocked.add('B->A');                      // B can never open a socket to A
+  const first = await press('A');           // the direction that works clicks FIRST
+  assert.equal(first.ok, true);
+  assert.deepEqual(pendingView(machines.B, 'A'), { confirmedByMe: false, hasPeerRecord: true });
+  // B accepts. Its confirm cannot leave — and B is paired anyway, because it already holds A's
+  // signed disclosure and its own operator's yes. Only the delivery of B's copy failed.
+  const second = await press('B');
+  assert.equal(second.ok, true);
+  assert.equal(machines.B.paired.has('A'), true, 'B holds both artifacts: it is paired');
+  assert.equal(machines.A.paired.has('B'), false, 'A has not heard yet — its record never arrived');
+  // A dials on its beat, through the direction that works, and the pair closes.
+  assert.equal(await beat('A'), true);
+  assert.equal(machines.A.paired.has('B'), true);
+  assert.equal(machines.A.state.getPending('B'), undefined, 'and the ceremony is over on both sides');
+});
+
+test('W5i — the beat only finishes what this operator confirmed, and only what is still missing', async () => {
+  const { machines, press, announce, blocked, beat } = twoMachines();
+  announce();
+  blocked.add('B->A');
+  // Nothing confirmed yet: the beat must not dial, and must not pair anything.
+  assert.equal(await beat('A'), false);
+  assert.equal(machines.A.paired.size + machines.B.paired.size, 0);
+  await press('A');
+  await press('B');
+  // A is now missing only B's record. One beat completes it; the next has nothing left to do.
+  assert.equal(await beat('A'), true);
+  assert.equal(await beat('A'), false, 'a completed pairing leaves the beat nothing to retry');
+  // And B, which can never reach A, never dials on its own beat either.
+  assert.equal(await beat('B'), false);
+});
+
+test('W5j — a failed exchange with nothing on file is still a failed pairing', async () => {
+  // The rethrow that t-940 R1 narrowed is kept for the case it was written for: no peer record
+  // means this really did not work, the pending row survives, and the button is a safe retry.
+  const { machines, press, announce, blocked } = twoMachines();
+  announce();
+  blocked.add('A->B');
+  const out = await press('A');
+  assert.equal(out.ok, false);
+  assert.match(out.error, /ECONNREFUSED/);
+  assert.equal(machines.A.paired.size, 0);
+  assert.equal(machines.A.state.hasRequest('B', FP.B), true, 'and the press is still on file');
+});
+
+/**
+ * W5k drives the REAL `retryConfirmedPairings` out of index.ts, because W5h/W5i drive a twin.
+ *
+ * A twin written in the test file proves the SHAPE is right and nothing about the function that
+ * ships — the same lesson t-924's W8b cost, where a detector verified its own copy of a walker.
+ * So the production loop is sliced by name and given a real `PairingState`, a real pending row and
+ * a transport I control.
+ */
+const RETRY_SOURCE = sliceFunctions(['teamDialingAllowed', 'retryConfirmedPairings']);
+
+function mountRetry({ teams = { peerComm: true }, rows = [], reply = confirmOf('A'),
+  throwOn = null, current = true } = {}) {
+  const state = new pairing.PairingState();
+  for (const row of rows) {
+    state.recordHandshake(handshakeOf(row.id), '10.0.0.1', 53318);
+    if (row.confirm) state.confirmLocally(row.id);
+    if (row.peerRecord) state.recordPeerConfirm(confirmOf(row.id));
+  }
+  const dialled = [];
+  const log = [];
+  const finalized = [];
+  const context = createIndexContext({
+    teamLink: { ensureSelf: () => ({ team_id: 'SELF', fingerprint: 'SELFFP', pubkey: 'SELFPK' }) },
+    teamPairing: state,
+    currentTeamPort: 53318,
+    readConfig: () => ({ teams }),
+    hive: { appendLog: (row) => log.push(row) },
+    signOwnConfirm: () => ({ kind: 'confirm', team_id: 'SELF', sig: 'OURS' }),
+    requestPairingConfirm: async (host, port) => {
+      dialled.push(`${host}:${port}`);
+      if (throwOn && dialled.length === throwOn) throw new Error('connect ECONNREFUSED');
+      return reply;
+    },
+    finalizeAndPinIfReady: (teamId) => { finalized.push(teamId); },
+    Date, console
+  });
+  vm.runInContext(`${transpile(RETRY_SOURCE)}\nglobalThis.__retry = retryConfirmedPairings;`, context);
+  return { run: () => vm.runInContext('__retry', context)(undefined, () => current),
+    state, dialled, log, finalized };
+}
+
+test('W5k — the REAL beat loop: it dials only the rows this operator confirmed and completes them', async () => {
+  const m = mountRetry({ rows: [{ id: 'A', confirm: true }] });
+  assert.equal(await m.run(), true);
+  assert.deepEqual(m.dialled, ['10.0.0.1:53318'], 'exactly one dial for one outstanding row');
+  assert.deepEqual(m.finalized, ['A'], 'and the pairing is handed to the one path that pins');
+  assert.deepEqual(m.log.map((r) => r.kind), ['team-pairing-completed-by-beat']);
+});
+
+test('W5l — it leaves alone what is not its business, and stops when the operator says stop', async () => {
+  // Not confirmed by this operator: their click is what is missing, not our confirm.
+  const unconfirmed = mountRetry({ rows: [{ id: 'A', confirm: false }] });
+  assert.equal(await unconfirmed.run(), false);
+  assert.deepEqual(unconfirmed.dialled, []);
+  // Already holds the peer's record: nothing of ours is outstanding.
+  const complete = mountRetry({ rows: [{ id: 'A', confirm: true, peerRecord: true }] });
+  assert.equal(await complete.run(), false);
+  assert.deepEqual(complete.dialled, []);
+  // The emergency stop and peerComm are read live, like every other dial in the beat.
+  for (const teams of [{ peerComm: true, emergencyStop: true }, { peerComm: false }, {}]) {
+    const stopped = mountRetry({ teams, rows: [{ id: 'A', confirm: true }] });
+    assert.equal(await stopped.run(), false);
+    assert.deepEqual(stopped.dialled, [], `dialled anyway with ${JSON.stringify(teams)}`);
+  }
+  // A layer that was replaced mid-beat dials nothing further.
+  const stale = mountRetry({ rows: [{ id: 'A', confirm: true }], current: false });
+  assert.equal(await stale.run(), false);
+  assert.deepEqual(stale.dialled, []);
+});
+
+test('W5m — a refused dial is not an error, and a reply for another key is refused', async () => {
+  const refused = mountRetry({ rows: [{ id: 'A', confirm: true }], throwOn: 1 });
+  assert.equal(await refused.run(), false, 'still unreachable: the row simply keeps waiting');
+  assert.deepEqual(refused.finalized, []);
+  assert.equal(refused.state.getPending('A').confirmedByMe, true, 'and the click is not thrown away');
+  // A validly-shaped confirm for a DIFFERENT key must not be recorded against this pending row.
+  const rekeyed = mountRetry({ rows: [{ id: 'A', confirm: true }],
+    reply: { ...confirmOf('A'), fingerprint: 'REKEYED' } });
+  assert.equal(await rekeyed.run(), false);
+  assert.deepEqual(rekeyed.finalized, []);
+  // And a peer that is not ready answers 'pending', which is not news.
+  const waiting = mountRetry({ rows: [{ id: 'A', confirm: true }], reply: { kind: 'pending' } });
+  assert.equal(await waiting.run(), false);
+  assert.deepEqual(waiting.finalized, []);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -484,12 +645,17 @@ test('W12 — WORK is still gated: the per-envelope consent check at dispatch is
 // GROUP 4 — "BUSCAR EQUIPOS". The button that did not exist.
 // ---------------------------------------------------------------------------------------------
 
-const SCAN_SOURCE = sliceFunctions(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep', 'teamsScanNow']);
+const SCAN_SOURCE = sliceFunctions(['teamDialingAllowed', 'teamHandshakeAt', 'runTeamSweep',
+  'retryConfirmedPairings', 'runPresenceBeatOnce', 'teamsScanNow']);
 
 function mountScan({ teams = { peerComm: true, discovery: true }, open = ['10.0.0.7'],
-  peers = {}, candidates = [], announces = true, discoveryUp = true } = {}) {
+  peers = {}, candidates = [], announces = true, discoveryUp = true,
+  // t-940 R1: a real PairingState, so the BEAT can be driven over real pending rows.
+  pairingState = null, confirmReply = confirmOf('A') } = {}) {
   const log = [];
   const added = [];
+  const confirmDials = [];
+  const finalized = [];
   let connects = 0;
   let broadcasts = 0;
   let announced = 0;
@@ -503,10 +669,14 @@ function mountScan({ teams = { peerComm: true, discovery: true }, open = ['10.0.
       markPeerAddress: () => true,
       currentCodename: () => 'Loyal Teapot'
     },
-    teamPairing: {
+    teamPairing: pairingState ?? {
       listCandidates: () => candidates,
+      listPending: () => [],
       onAnnounce: (a, host) => { added.push(a.team_id); candidates.push({ team_id: a.team_id, host }); }
     },
+    signOwnConfirm: () => ({ kind: 'confirm', team_id: 'SELF', sig: 'OURS' }),
+    requestPairingConfirm: async (host, port) => { confirmDials.push(`${host}:${port}`); return confirmReply; },
+    finalizeAndPinIfReady: (teamId) => { finalized.push(teamId); },
     teamDiscovery: discoveryUp ? { announceNow: () => { announced += 1; return announces; } } : null,
     teamLinkGeneration: 1,
     teamLinkAbort: { signal: { aborted: false, addEventListener: () => {}, removeEventListener: () => {} } },
@@ -544,6 +714,8 @@ function mountScan({ teams = { peerComm: true, discovery: true }, open = ['10.0.
   vm.runInContext(`${transpile(SCAN_SOURCE)}\nglobalThis.__scan = teamsScanNow;`, context);
   return {
     scan: () => vm.runInContext('__scan()', context),
+    beat: () => vm.runInContext('runPresenceBeatOnce()', context),
+    confirmDials, finalized,
     park: (n = 1) => { holds += n; },
     release: async () => { parked.shift()?.(); await new Promise((r) => setTimeout(r, 0)); },
     counts: () => ({ connects, broadcasts, announced, sweeps }),
@@ -844,4 +1016,141 @@ test('W26 — no deleted key is still referenced by a component (a t() with no s
     const value = m[1].split('.').reduce((o, k) => (o == null ? o : o[k]), EN_TEAMS);
     assert.equal(typeof value, 'string', `teams.${m[1]} is rendered but no longer exists in en.json`);
   }
+});
+
+/**
+ * W27 — the BEAT calls the retry. W5k-W5m drive `retryConfirmedPairings` directly and W5h drives a
+ * fixture twin, so deleting the call from `runPresenceBeatOnce` reddened nothing: every test
+ * measured the loop and none of them measured that anything runs it. (The mutant matrix said so —
+ * M30 came back green, which is the whole reason a mutant matrix exists.) This drives the real
+ * `runPresenceBeatOnce` over a real `PairingState`.
+ */
+test('W27 — one beat finishes a pairing this operator confirmed, discovery off or on', async () => {
+  for (const teams of [{ peerComm: true, discovery: true }, { peerComm: true, discovery: false }]) {
+    const state = new pairing.PairingState();
+    state.recordHandshake(handshakeOf('A'), '10.0.0.1', 53318);
+    state.confirmLocally('A');
+    const m = mountScan({ teams, pairingState: state, open: [] });
+    await m.beat();
+    assert.deepEqual(m.confirmDials, ['10.0.0.1:53318'],
+      `the beat must carry our confirm through the direction that works (discovery: ${teams.discovery})`);
+    assert.deepEqual(m.finalized, ['A'], 'and hand the completed pairing to the one path that pins');
+  }
+});
+
+test('W28 — a beat with nothing outstanding dials no pairing at all', async () => {
+  const state = new pairing.PairingState();
+  state.recordHandshake(handshakeOf('A'), '10.0.0.1', 53318);   // not confirmed by this operator
+  const m = mountScan({ pairingState: state, open: [] });
+  await m.beat();
+  assert.deepEqual(m.confirmDials, []);
+  assert.deepEqual(m.finalized, []);
+});
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 7 — H2: "IT SAID IT SENT THE MESSAGE." (Ryan, measured through the real queue and drain.)
+// ---------------------------------------------------------------------------------------------
+
+const offload = loadTs('src/main/teamlink/offload.ts');
+
+/**
+ * The drain, driven directly with a real envelope shape and a `send` I can watch.
+ *
+ * What Ryan measured at 787b06e08: the IPC returned success, the envelope reached the queue, and
+ * `drainOffloadPeer` bounced it with "offload approval missing" — zero sends. Removing the per-peer
+ * permission from the send path in t-940's first commit was necessary and not sufficient: the same
+ * "no" was waiting one layer down, AFTER the screen had already said the message was sent.
+ */
+function drainOne(envelope, { emergency_stop = false, peer_comm = true, consent = false } = {}) {
+  const sent = [];
+  const outcomes = [];
+  const peer = { addresses: [{ host: '10.0.0.1', port: 53318 }], pubkey: 'PK', orchestrationConsent: consent };
+  const delivery = {
+    drainPeer: async (_peerId, _hasAddress, attempt) => { outcomes.push(await attempt(envelope)); }
+  };
+  return offload.drainOffloadPeer({
+    delivery, offload: { snapshot: () => null, beforeDispatch: () => ({ ok: false, reason: 'not-approved' }), markDispatched: () => {} },
+    peerId: 'A', peer: () => peer,
+    facts: () => ({ layer_current: true, emergency_stop, peer_comm, remote_task_out: true, budget_available: true }),
+    send: async (e) => { sent.push(e.type); return { kind: 'acked' }; }
+  }).then(() => ({ sent, outcomes }));
+}
+
+const messageEnvelope = { type: 'message', correlation_id: 'm1', payload: { body: 'hola' } };
+const taskEnvelope = { type: 'task_request', correlation_id: 't1', payload: { card: {} } };
+
+test('W29 — H2: a plain message to a paired team is SENT, with no task approval and no consent', async () => {
+  const { sent, outcomes } = await drainOne(messageEnvelope, { consent: false });
+  assert.deepEqual(sent, ['message'], 'it actually goes on the wire');
+  assert.deepEqual(outcomes, [{ kind: 'acked' }]);
+});
+
+test('W30 — H2: the switches that DO have a control still stop it, by name', async () => {
+  assert.deepEqual((await drainOne(messageEnvelope, { emergency_stop: true })).sent, []);
+  assert.deepEqual((await drainOne(messageEnvelope, { emergency_stop: true })).outcomes,
+    [{ kind: 'bounced', reason: 'emergency-stop' }]);
+  assert.deepEqual((await drainOne(messageEnvelope, { peer_comm: false })).sent, []);
+  assert.match((await drainOne(messageEnvelope, { peer_comm: false })).outcomes[0].reason,
+    /peer communication is off/);
+});
+
+test('W31 — H2: WORK is untouched — a task with no approval is still refused', async () => {
+  const { sent, outcomes } = await drainOne(taskEnvelope, { consent: true });
+  assert.deepEqual(sent, [], 'a task envelope with no proposal behind it does not leave');
+  assert.deepEqual(outcomes, [{ kind: 'bounced', reason: 'offload approval missing' }]);
+});
+
+/**
+ * W32 — THE TRANSITION ITSELF: switch off, pairing turns it on, the next route is permitted, and
+ * no socket moved.
+ *
+ * god asked for this after Ryan's R1 pointed out that all nineteen t916f cases stay green with a
+ * predicate that is CAPTURED once — they pin the argument, not its liveness, so none of them can
+ * tell my fix from the bug it replaces. This composes the three real pieces instead: the real
+ * `registerTeamRoutingExtension`, the real `grantOnPair` (the grants a completed pairing writes),
+ * and the real `teamTransportShape` (what would and would not rebuild the layer).
+ *
+ * The sequence is the one that failed on the operator's machines: a fresh machine has `peerComm`
+ * off, two people pair, and the very next thing either of them does is send something.
+ */
+test('W32 — a pairing turns routing on for the NEXT route, with no transport rebuild', () => {
+  const { registerTeamRoutingExtension } = loadTs('src/main/teamlink/routing.ts');
+  const { grantOnPair } = loadTs('src/main/teamlink/pairGrant.ts');
+  const { teamTransportShape } = loadTs('src/main/teamlink/layer.ts');
+
+  // A fresh machine: Teams is on, peer communication is not.
+  let config = { enabled: true, port: 53318, discovery: true, peerComm: false };
+  const shapeBefore = teamTransportShape(config);
+
+  let hook = null;
+  const routed = [];
+  registerTeamRoutingExtension({ setRouteExtension: (e) => { hook = e; } },
+    () => config.peerComm === true && config.emergencyStop !== true,
+    (args) => { routed.push(args.team); return true; },
+    () => 'peer communication is off on this machine (Settings > Team)');
+
+  // Before pairing: refused, by name, and nothing reached the extension.
+  assert.deepEqual(hook({ team: 'A', message: { body: 'hola' } }),
+    { ok: false, reason: 'peer communication is off on this machine (Settings > Team)' });
+  assert.deepEqual(routed, []);
+
+  // A pairing completes. This is exactly what `finalizeAndPinIfReady` writes.
+  const grant = grantOnPair(config, false);
+  assert.ok(grant.granted.includes('peerComm'), 'pairing is what turns it on');
+  config = { ...config, ...grant.config };
+
+  // The transport did not change, so t-940's config listener does NOT rebuild the layer — which is
+  // the whole reason the gate had to become live. The hook was installed once and is still the
+  // same one.
+  assert.equal(teamTransportShape(config), shapeBefore,
+    'a grant moves no socket: the layer (and the gateway reply in flight) is left alone');
+
+  // And the next route through that SAME hook is permitted.
+  assert.equal(hook({ team: 'A', message: { body: 'hola' } }), true);
+  assert.deepEqual(routed, ['A'], 'the real extension ran');
+
+  // The emergency stop still wins, live, over the grant a pairing just made.
+  config = { ...config, emergencyStop: true };
+  assert.equal(hook({ team: 'A', message: { body: 'hola' } }).ok, false);
+  assert.deepEqual(routed, ['A'], 'and nothing else reached the extension');
 });
