@@ -437,9 +437,13 @@ test('W5i — the beat only finishes what this operator confirmed, and only what
   assert.equal(await beat('B'), false);
 });
 
-test('W5j — a failed exchange with nothing on file is still a failed pairing', async () => {
-  // The rethrow that t-940 R1 narrowed is kept for the case it was written for: no peer record
-  // means this really did not work, the pending row survives, and the button is a safe retry.
+test('W5j — a press that cannot even hand shake is a failed pairing, and the press stays on file', async () => {
+  // t-944: this case is named for what it MEASURES. `press()` has two failure points, and with
+  // A->B refused from a bare candidate the first one is reached: it dies in `requestHandshake`,
+  // before `completeSymmetricPairing` is ever called. Measured with a sentinel thrown from the
+  // catch body: of the 60 cases in this file exactly three reach that catch — W5h, W42, W43 — and
+  // this is not one of them. It used to say "a failed exchange", which is the OTHER leg; W42 is
+  // the case that covers it. Both legs must leave the operator's press on file.
   const { machines, press, announce, blocked } = twoMachines();
   announce();
   blocked.add('A->B');
