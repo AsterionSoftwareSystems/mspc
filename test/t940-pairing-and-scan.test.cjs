@@ -437,9 +437,13 @@ test('W5i — the beat only finishes what this operator confirmed, and only what
   assert.equal(await beat('B'), false);
 });
 
-test('W5j — a failed exchange with nothing on file is still a failed pairing', async () => {
-  // The rethrow that t-940 R1 narrowed is kept for the case it was written for: no peer record
-  // means this really did not work, the pending row survives, and the button is a safe retry.
+test('W5j — a press that cannot even hand shake is a failed pairing, and the press stays on file', async () => {
+  // t-944: this case is named for what it MEASURES. `press()` has two failure points, and with
+  // A->B refused from a bare candidate the first one is reached: it dies in `requestHandshake`,
+  // before `completeSymmetricPairing` is ever called. Measured with a sentinel thrown from the
+  // catch body: of the 60 cases in this file exactly three reach that catch — W5h, W42, W43 — and
+  // this is not one of them. It used to say "a failed exchange", which is the OTHER leg; W42 is
+  // the case that covers it. Both legs must leave the operator's press on file.
   const { machines, press, announce, blocked } = twoMachines();
   announce();
   blocked.add('A->B');
@@ -448,6 +452,58 @@ test('W5j — a failed exchange with nothing on file is still a failed pairing',
   assert.match(out.error, /ECONNREFUSED/);
   assert.equal(machines.A.paired.size, 0);
   assert.equal(machines.A.state.hasRequest('B', FP.B), true, 'and the press is still on file');
+});
+
+/**
+ * W42/W43 — t-944, from Kelly's advisory on the t-940 re-gate.
+ *
+ * The catch path t-940 R1 added finalises a pairing whose exchange threw, WHEN both confirms are
+ * already on file. The "and not otherwise" half was held up by a source pin in t763 alone: Kelly
+ * ran the control (finalise without `readyToTrust`) and every behavioural case in this file stayed
+ * green. Two reasons, both worth naming:
+ *
+ *   1. `twoMachines`' own `finalize` re-checks `readyToTrust` before it pins — exactly as
+ *      index.ts's `finalizeAndPinIfReady` does. A guard the fixture repeats is a guard the fixture
+ *      measures INSTEAD of the code.
+ *   2. `PairingState.finalizeTrust` opens by refusing a third time, on its own.
+ *
+ * MEASURED BLIND SPOT: because of those two, no pin can change when this decision breaks — the
+ * state layer will not let it, so there is no "wrongly trusted peer" to assert. What these two
+ * cases pin is the DECISION itself: whether `completeSymmetricPairing` hands the pairing to its
+ * `finalize` callback at all, and whether the operator gets the error. Production passes
+ * `finalizeAndPinIfReady` as that callback; the day its own guard moves, or another caller passes
+ * a callback without one, this is what fails instead of a line of text in t763.
+ *
+ * The callback here deliberately does NOT repeat the guard, which is the whole point.
+ */
+function catchPathRun({ peerOnFile }) {
+  const state = new pairing.PairingState();
+  state.recordHandshake(handshakeOf('B'), '10.0.0.2', 53318);
+  if (peerOnFile) state.recordPeerConfirm(confirmOf('B'));
+  const finalized = [];
+  const run = pairing.completeSymmetricPairing(state, 'B',
+    async () => { const e = new Error('connect ECONNREFUSED'); e.code = 'ECONNREFUSED'; throw e; },
+    (teamId) => { finalized.push(teamId); });
+  return { state, finalized, run };
+}
+
+test('W42 — the exchange throws with only OUR confirm on file: nothing is finalised and the error surfaces', async () => {
+  const { state, finalized, run } = catchPathRun({ peerOnFile: false });
+  await assert.rejects(run, /ECONNREFUSED/, 'the operator must be told this pairing did not work');
+  assert.deepEqual(finalized, [], 'and the pairing is never handed to finalize');
+  assert.equal(state.readyToTrust('B'), false);
+  const row = state.getPending('B');
+  assert.ok(row, 'the pending row survives, so the same button is a safe retry');
+  assert.equal(row.confirmedByMe, true);
+  assert.equal(!!row.peerRecord, false);
+});
+
+test('W43 — and with THEIR confirm already on file the same failure finalises exactly once, silently', async () => {
+  const { state, finalized, run } = catchPathRun({ peerOnFile: true });
+  await run;
+  assert.deepEqual(finalized, ['B'], 'one call, for the team whose confirms are both in');
+  assert.ok(state.finalizeTrust('B', 'discovery', () => true),
+    'and the row really was complete — this is not a finalize that would have been refused');
 });
 
 /**
