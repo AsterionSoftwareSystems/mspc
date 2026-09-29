@@ -6119,6 +6119,23 @@ async function retryConfirmedPairings(signal: AbortSignal | undefined, stillCurr
   let changed = false;
   for (const row of pendingAwaitingOurConfirm(pairing.listPending())) {
     if (!stillCurrent() || !teamPairingContinuationAllowed()) break;
+    // t-940 R3/M3 (Ryan) — THE LIST IS A SNAPSHOT AND THE LOOP HAS AWAITS IN IT.
+    //
+    // `pendingAwaitingOurConfirm` is read once, before the first dial. Every row after the first
+    // is therefore acted on with a list that is as old as all the confirms before it: he held row
+    // A's confirm open, cancelled row B during that await, released A — and we still sent our
+    // signed confirm to B, whose pending row no longer existed. The operator had withdrawn, and
+    // the machine went on asking on their behalf.
+    //
+    // Identity, not presence: `=== row` and not `!== undefined`, because a row can also be
+    // REPLACED during the await — a new handshake from that team_id builds a fresh object — and
+    // sending against the old one would be disclosing on the strength of a ceremony that has been
+    // superseded. The object we planned to dial for has to still be the object on file.
+    //
+    // This is the class this whole layer keeps meeting (t-921 H2/R2/R3, t-924, t-928): a value
+    // read before an await and acted on after it. I reintroduced it in the fix for R1, which is
+    // the honest way to say that knowing the shape is not the same as checking for it.
+    if (pairing.getPending(row.team_id) !== row) continue;
     let reply;
     try {
       reply = await requestPairingConfirm(row.host, row.port, signOwnConfirm(link.ensureSelf(), currentTeamPort), signal);

@@ -67,7 +67,7 @@ const scanPlan = loadTs('src/main/teamlink/scanPlan.ts');
 const probe = loadTs('src/main/teamlink/probe.ts');
 const heartbeat = loadTs('src/main/teamlink/heartbeat.ts');
 const sweepBeat = loadTs('src/main/teamlink/sweepBeat.ts');
-const { sweepNotice } = loadTs('src/renderer/src/teams/sweepNotice.ts');
+const { sweepNotice, scanResultLine } = loadTs('src/renderer/src/teams/sweepNotice.ts');
 
 /** A /24 interface: our fixed sweep covers its whole subnet, so there is nothing to confess. */
 const SLASH24 = { name: 'eth0', address: '192.168.10.5', netmask: '255.255.255.0' };
@@ -404,15 +404,23 @@ test('t-923 (U1-U7 -> t-940) every coverage state still says exactly what it sai
   const html = render({ ...base, candidates: [], sweep: view({ partial: true }) });
   assert.equal(html.includes('data-teams-sweep-reach'), false,
     'no paragraph about subnets on a screen nobody asked a question on');
-  // WHERE IT IS INSTEAD, pinned from source — and this is a source pin, which is weaker than the
-  // render tests it replaces and is worth saying: the line hangs off the scan note, which only
-  // exists after `teamsScanNow` has answered, and `renderToStaticMarkup` cannot drive that async
-  // handler. What IS measured elsewhere: the decider above, the four locales (R1/L1), that the
-  // button exists and reports (t-940 W13, U4), and that the standing line is gone (just above).
-  const tsx = fs.readFileSync(path.join(ROOT, 'src/renderer/src/components/TeamsSidebarSection.tsx'), 'utf8');
-  const note = tsx.slice(tsx.indexOf('data-teams-scan-note'), tsx.indexOf('data-teams-scan-note') + 900);
-  assert.match(note, /sweep && !scanNote\.startsWith\('!'\) &&[\s\S]*data-teams-sweep-reach/,
-    'the coverage rides the scan result, and not a failed one');
+  // WHERE IT IS INSTEAD — RUN, not read. This was a source pin until t-940 R3, and a source pin
+  // says the code is ARRANGED a certain way, never that it behaves that way. The composition now
+  // lives in `scanResultLine`, so the rule is exercised instead of described.
+  const covered = view({ partial: true });
+  assert.deepEqual(scanResultLine('Scan finished: 1 new, 1 team(s) on the list.', sweepNotice(covered)),
+    { text: 'Scan finished: 1 new, 1 team(s) on the list.', failed: false, coverage: { key: 'teams.sweepPartial' } },
+    'a scan that ran carries its coverage');
+  // A FAILED scan gets none: `snapshot.sweep` describes the last sweep that FINISHED, which on a
+  // refused scan is an older one. Appending its reach to "the scan could not run" would answer a
+  // question nobody asked with a fact about a different run.
+  assert.equal(scanResultLine('!The scan could not run: emergency stop is on', sweepNotice(covered)).coverage, null);
+  assert.equal(scanResultLine('!The scan could not run: emergency stop is on', sweepNotice(covered)).failed, true);
+  assert.equal(scanResultLine('!x', sweepNotice(covered)).text, 'x', 'the failure marker is stripped, not rendered');
+  // No note at all: no line, which is the permanent surface this card moved it off.
+  assert.equal(scanResultLine('', sweepNotice(covered)), null);
+  // A sweep with nothing to confess: the note stands alone.
+  assert.equal(scanResultLine('Scan finished: 0 new, 0 team(s) on the list.', null).coverage, null);
 });
 
 test('t-923 (R1/L1) no locale asserts absence: all four hedge both coverage lines', () => {

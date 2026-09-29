@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { firewallNotice } from '../teams/firewallNotice';
-import { sweepNotice } from '../teams/sweepNotice';
+import { scanResultLine, sweepNotice } from '../teams/sweepNotice';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useStore } from '@/store/store';
@@ -136,6 +136,8 @@ export function TeamsSidebarSection() {
   // t-923: how far the last /24 sweep actually reached. `null` on an older main, on a layer that
   // has not swept yet, and on a sweep with nothing to confess — the line is not a status field.
   const sweep = sweepNotice(snapshot.sweep);
+  // t-940 R3: the scan result and whether its coverage belongs on it, decided in one place.
+  const result = scanResultLine(scanNote, sweep);
 
   const pair = (team_id: string, fingerprint: string) => runPairAction({ team_id, fingerprint },
     window.cth.teamsPair, setPairingBusy, setPairingError,
@@ -638,17 +640,18 @@ export function TeamsSidebarSection() {
               {scanBusy ? t('teams.scanRunning') : t('teams.scanButton')}
             </button>
           </div>
-          {scanNote && (
+          {/* t-923's coverage line, moved here by t-940 (decision 5): it used to stand on the
+              permanent surface as a paragraph about subnets, and it belongs in the moment it is
+              about — right after someone asked this machine to look. t-940 R3 moved the DECISION
+              out of this JSX into `scanResultLine`, which is testable without driving the async
+              handler that sets the note. */}
+          {result && (
             <div data-teams-scan-note="" role="status"
-              style={{ ...hint, color: scanNote.startsWith('!') ? 'var(--cth-coral)' : 'var(--cth-ink-500)' }}>
-              {scanNote.replace(/^!/, '')}
-              {/* t-923's coverage line, moved here by t-940 (decision 5). It used to sit on the
-                  permanent surface, where it was a standing paragraph about subnets — one of the
-                  ones the operator told us to delete. It is still true and still needed, but only
-                  in the moment it is about: right after someone asked this machine to look, the
-                  honest answer includes how far it looked. Silent when the sweep has nothing to
-                  confess (`sweepNotice` returns null), as it always was. */}
-              {sweep && !scanNote.startsWith('!') && <span data-teams-sweep-reach=""> {t(sweep.key, sweep.vars)}</span>}
+              style={{ ...hint, color: result.failed ? 'var(--cth-coral)' : 'var(--cth-ink-500)' }}>
+              {result.text}
+              {result.coverage && (
+                <span data-teams-sweep-reach=""> {t(result.coverage.key, result.coverage.vars)}</span>
+              )}
             </div>
           )}
           {/* t-940 (decision 5): six lines of things to go and check became one line of fact.

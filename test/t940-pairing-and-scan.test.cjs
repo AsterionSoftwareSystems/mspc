@@ -461,12 +461,15 @@ const RETRY_SOURCE = sliceFunctions(['teamPairingContinuationAllowed', 'retryCon
 
 function mountRetry({ teams = { peerComm: true }, rows = [], reply = confirmOf('A'),
   throwOn = null, current = true } = {}) {
+  const parked = [];
+  let holds = 0;
   const state = new pairing.PairingState();
-  for (const row of rows) {
-    state.recordHandshake(handshakeOf(row.id), '10.0.0.1', 53318);
+  // t-940 R3/M3: one host per row, so `dialled` says WHICH row was dialled and not merely how many.
+  rows.forEach((row, i) => {
+    state.recordHandshake(handshakeOf(row.id), `10.0.0.${i + 1}`, 53318);
     if (row.confirm) state.confirmLocally(row.id);
     if (row.peerRecord) state.recordPeerConfirm(confirmOf(row.id));
-  }
+  });
   const dialled = [];
   const log = [];
   const finalized = [];
@@ -481,6 +484,9 @@ function mountRetry({ teams = { peerComm: true }, rows = [], reply = confirmOf('
     requestPairingConfirm: async (host, port) => {
       dialled.push(`${host}:${port}`);
       if (throwOn && dialled.length === throwOn) throw new Error('connect ECONNREFUSED');
+      // t-940 R3/M3: park a dial so the operator can act DURING the await, which is the only way
+      // to reproduce a cancellation landing inside the loop.
+      if (holds > 0) { holds -= 1; await new Promise((resolve) => { parked.push(resolve); }); }
       return reply;
     },
     finalizeAndPinIfReady: (teamId) => { finalized.push(teamId); },
@@ -488,7 +494,11 @@ function mountRetry({ teams = { peerComm: true }, rows = [], reply = confirmOf('
   });
   vm.runInContext(`${transpile(RETRY_SOURCE)}\nglobalThis.__retry = retryConfirmedPairings;`, context);
   return { run: () => vm.runInContext('__retry', context)(undefined, () => current),
-    state, dialled, log, finalized };
+    state, dialled, log, finalized,
+    /** Park the next `n` dials, so the loop is suspended where the operator can act. */
+    park: (n = 1) => { holds += n; },
+    /** Let the oldest parked dial go and give the queue a turn. */
+    release: async () => { parked.shift()?.(); await new Promise((r) => setTimeout(r, 0)); } };
 }
 
 test('W5k — the REAL beat loop: it dials only the rows this operator confirmed and completes them', async () => {
@@ -1373,4 +1383,63 @@ test('W38 — R2: no "later phases" heading, and no manual firewall steps in any
   // gone is the sentence that told them to go and do it themselves.
   assert.equal(/An administrator can allow|Windows Defender Firewall/i.test(html), false,
     'the sidebar still tells someone to configure their own firewall');
+});
+
+// ---------------------------------------------------------------------------------------------
+// GROUP 9 — R3/M3 (Ryan): the pending list is a snapshot, and the loop awaits inside it.
+// ---------------------------------------------------------------------------------------------
+
+test('W39 — R3/M3: a row cancelled DURING another row\'s dial is not dialled afterwards', async () => {
+  // He reproduced it: `pendingAwaitingOurConfirm(listPending())` is read once, so every row after
+  // the first is acted on against a list as old as all the confirms before it. Hold A's confirm,
+  // cancel B while it hangs, release A — and we still sent our signed confirm to B, whose pending
+  // row no longer existed. The operator had withdrawn and the machine kept asking for them.
+  const m = mountRetry({ rows: [{ id: 'A', confirm: true }, { id: 'B', confirm: true }] });
+  m.park(1);
+  const run = m.run();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(m.dialled, ['10.0.0.1:53318'], 'A is in flight');
+  // The operator presses Cancel on B while A hangs.
+  m.state.cancelPending('B');
+  await m.release();
+  await run;
+  assert.deepEqual(m.dialled, ['10.0.0.1:53318'], 'B is never dialled: it was withdrawn mid-loop');
+  assert.deepEqual(m.finalized, ['A'], 'and A, which was still on file, completes as it should');
+});
+
+test('W40 — R3/M3: Ignore withdraws it too, and an untouched second row is still dialled', async () => {
+  // Ignore is the other withdrawal gesture, and it must behave the same.
+  const ignored = mountRetry({ rows: [{ id: 'A', confirm: true }, { id: 'B', confirm: true }] });
+  ignored.park(1);
+  const run = ignored.run();
+  await new Promise((r) => setTimeout(r, 0));
+  ignored.state.ignore('B');
+  await ignored.release();
+  await run;
+  assert.deepEqual(ignored.dialled, ['10.0.0.1:53318']);
+  // THE CONTROL, without which the guard could be "never dial the second row" and still pass:
+  // with nobody cancelling anything, both rows are dialled.
+  const both = mountRetry({ rows: [{ id: 'A', confirm: true }, { id: 'B', confirm: true }] });
+  both.park(1);
+  const run2 = both.run();
+  await new Promise((r) => setTimeout(r, 0));
+  await both.release();
+  await run2;
+  assert.deepEqual(both.dialled, ['10.0.0.1:53318', '10.0.0.2:53318'], 'an untouched row is still dialled');
+});
+
+test('W41 — R3/M3: the guard is IDENTITY, not presence — a REPLACED row is not dialled either', async () => {
+  // `=== row`, not `!== undefined`. A new handshake from that team_id during the await builds a
+  // fresh pending object and supersedes the ceremony we planned to dial for; disclosing against
+  // the old one would be answering a question that has been asked again differently.
+  const m = mountRetry({ rows: [{ id: 'A', confirm: true }, { id: 'B', confirm: true }] });
+  m.park(1);
+  const run = m.run();
+  await new Promise((r) => setTimeout(r, 0));
+  m.state.recordHandshake(handshakeOf('B'), '10.0.0.9', 53318);   // B re-handshakes: new row object
+  await m.release();
+  await run;
+  assert.deepEqual(m.dialled, ['10.0.0.1:53318'],
+    'the superseded row is not dialled, and neither is the new one on this pass');
+  assert.ok(m.state.getPending('B'), 'the fresh row is on file for the next beat');
 });
