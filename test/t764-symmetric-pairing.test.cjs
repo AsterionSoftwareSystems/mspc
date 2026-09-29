@@ -142,7 +142,16 @@ test('t764 R2: a verified wrong key sharing a consented team_id receives no loca
   const gateway = fs.readFileSync(path.join(ROOT, 'src/main/teamlink/gateway.ts'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
   assert.match(gateway, /ownConfirmIfReady\(record\.team_id, record\.fingerprint\)/);
-  assert.match(main, /ownDisclosureIfLocallyConfirmed\(pending, fingerprint,/);
+  // t-940 RE-ANCHORED, invariant unchanged. index.ts now calls `ownDisclosureForInbound`, which
+  // asks `ownDisclosureIfLocallyConfirmed` first (the rule this test is about, exercised directly
+  // above and unmodified) and adds ONE further way to disclose: a peer already pinned on this
+  // EXACT fingerprint, for the machine that lost its half of a pair and asks again. That rule is
+  // fingerprint-bound — `pinnedFingerprint === verifiedFingerprint` — so a verified WRONG key
+  // still receives nothing, which is what this case exists to hold.
+  assert.match(main, /ownDisclosureForInbound\(\{ pending, verifiedFingerprint: fingerprint,/);
+  const forInbound = loadTs('src/main/teamlink/pairing.ts').ownDisclosureForInbound;
+  assert.equal(forInbound({ pending, verifiedFingerprint: 'b'.repeat(64), pinnedFingerprint: pending.fingerprint,
+    build: () => ({ private: true }) }), null, 'a wrong key discloses nothing even against a pinned peer');
 });
 
 test('t764 R2: Pair selection stays bound to the displayed fingerprint with competing rows', () => {
@@ -189,10 +198,24 @@ test('t764 R3: legacy confirmPairing cannot authorize a replacement for an obser
   assert.equal(refused.ok, false);
   assert.equal(calls, 0, 'team-id-only confirmation must cause no disclosure or pin attempt');
   const main = fs.readFileSync(path.join(ROOT, 'src/main/index.ts'), 'utf8');
-  const aliases = main.slice(main.indexOf("ipcMain.handle('teams:beginPairing'"), main.indexOf("ipcMain.handle('teams:cancelPairing'"));
-  assert.match(aliases, /teams:beginPairing[^]*dispatchLegacyPairing\(arg, pairTeam\)/);
-  assert.match(aliases, /teams:confirmPairing[^]*dispatchLegacyPairing\(arg, pairTeam\)/);
-  assert.doesNotMatch(aliases, /listCandidates|getPending|fingerprint:/, 'aliases never fabricate selection identity from current state');
+  // t-940 RE-ANCHORED, invariant unchanged. The slice used to run from the first alias to
+  // `teams:cancelPairing` and relied on nothing else living between them; t-940's "Search for
+  // teams" handler now does, and it legitimately reads `listCandidates`/`getPending`. A positional
+  // range was never what this rule is about — it is about the two ALIASES — so each handler is now
+  // sliced by its own name and the rule is asserted on it alone. That also stops the next handler
+  // dropped in this neighbourhood from reopening the same false alarm.
+  const handlerFor = (channel) => {
+    const at = main.indexOf(`ipcMain.handle('${channel}'`);
+    assert.ok(at >= 0, `${channel} must still be registered`);
+    const next = main.indexOf("ipcMain.handle('", at + 1);
+    return main.slice(at, next < 0 ? main.length : next);
+  };
+  for (const channel of ['teams:beginPairing', 'teams:confirmPairing']) {
+    const handler = handlerFor(channel);
+    assert.match(handler, /dispatchLegacyPairing\(arg, pairTeam\)/, `${channel} delegates to the identity-bound path`);
+    assert.doesNotMatch(handler, /listCandidates|getPending|fingerprint:/,
+      `${channel} never fabricates selection identity from current state`);
+  }
 });
 
 test('t764: discovery considers every eligible physical LAN interface, not whichever one enumerates first', () => {
@@ -220,7 +243,32 @@ test('t764: production wiring exposes one Pair action, preserves sessions and ke
   assert.match(main, /completeSymmetricPairing\(pairing, teamId!/);
   assert.match(main, /ipcMain\.handle\('teams:pair'/);
   assert.match(preload, /teamsPair:[\s\S]*?ipcRenderer\.invoke\('teams:pair'/);
-  assert.equal((ui.match(/data-team-pair=/g) ?? []).length, 2, 'candidate and pending rows use the same Pair action');
-  assert.match(ui, /pending\.length[\s\S]*?teams\.pairButton/);
+  // t-940 RE-ANCHORED, and the answer to Kelly's question is that the third one is legitimate.
+  //
+  // "One Pair action" is a claim about the ACTION, not about how many rows can start it. t-940
+  // split the single unlabelled pending block into the two states a person actually distinguishes
+  // — an incoming request they can Accept, and their own request that is still waiting — so the
+  // same action now has three entry points: Accept, Try again, and Pair on a discovered row. They
+  // carry different words because they are different moments; underneath, all three call the same
+  // `pair(team_id, fingerprint)`, which is the ONE `window.cth.teamsPair` call site in the file.
+  //
+  // So the pin stops counting buttons, which is what drifted, and asserts the invariant instead:
+  // every Pair control routes to the same action, and there is exactly one way out to main.
+  const pairButtons = ui.match(/data-team-pair=\{[^}]+\}/g) ?? [];
+  assert.equal(pairButtons.length, 3, 'incoming request, our waiting request, and discovered candidate');
+  assert.equal((ui.match(/void pair\(/g) ?? []).length, 3, 'and every one of them calls the same action');
+  // TWO call sites, and the second is not a drift: `pair()` is the identity-bound path all three
+  // rows share, and `pairByAddress` is t-889's manual {host, port} entry, which main has accepted
+  // since t-764 and which exists for the network that filters multicast. Both reach the same
+  // `teams:pair` channel. (I first wrote "a single way out" here and it was simply false — the
+  // second site predates t-940 by two cards.)
+  assert.equal((ui.match(/window\.cth\.teamsPair/g) ?? []).length, 2,
+    'the shared row action, plus the pair-by-address form');
+  assert.match(ui, /const pair = \([\s\S]{0,200}window\.cth\.teamsPair/,
+    'the three row controls go through one helper');
+  assert.match(ui, /teamsPair\(\{ host: parsed\.host, port: parsed\.port \}\)/,
+    'and the address form is the other, deliberate entry point');
+  assert.match(ui, /incomingPairings\.length[\s\S]*?teams\.pending\.acceptButton/);
+  assert.match(ui, /ourPairings\.length[\s\S]*?teams\.pending\.retryButton/);
   assert.match(ipc, /export interface TeamPeerView[\s\S]*?os\?: TeamOsFamily/);
 });

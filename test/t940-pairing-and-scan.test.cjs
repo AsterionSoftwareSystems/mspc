@@ -19,7 +19,8 @@
  * WHAT IS FAKED: the two pairing wire calls (`requestHandshake`, `requestPairingConfirm`) and the
  * TCP connect. `twoMachines()` below wires them to the OTHER machine's server handlers in the exact
  * order `startPairingServer` uses — `ownConfirmIfReady` is snapshotted BEFORE `onConfirm` can
- * finalize and erase the pending row (gateway.ts:250-253), and getting that order wrong in the
+ * finalize and erase the pending row (`startPairingServer`'s confirm branch, where `ownConfirmIfReady`
+ * is read before `onConfirm`), and getting that order wrong in the
  * fixture would hide the very bug it exists to catch, so W4 pins the order itself.
  *
  * WHAT NO TEST HERE CAN SEE, said plainly: whether a datagram or a TCP segment actually crosses a
@@ -110,7 +111,7 @@ function twoMachines() {
     requestPairingConfirm: (to, record, from) => {
       if (blocked.has(`${from}->${to}`)) { const e = new Error('connect ECONNREFUSED'); e.code = 'ECONNREFUSED'; throw e; }
       const server = machines[to];
-      // gateway.ts:250 — snapshot our own disclosure BEFORE onConfirm can finalize and erase the
+      // gateway.ts's confirm branch — snapshot our own disclosure BEFORE onConfirm can finalize and erase the
       // pending row. W4 is the negative control for this line.
       const row = server.state.getPending(record.team_id);
       const out = pairing.ownDisclosureForInbound({ pending: row, verifiedFingerprint: record.fingerprint,
@@ -218,7 +219,7 @@ test('W3 — Pair on one side, Pair on the other: the LocalSend gesture, no seco
   assert.equal(machines.A.paired.has('B') && machines.B.paired.has('A'), true);
 });
 
-test('W4 — the fixture\'s own order is the production order (negative control for gateway.ts:250)', async () => {
+test('W4 — the fixture\'s own order is the production order (negative control for ownConfirmIfReady)', async () => {
   const { machines, press, announce } = twoMachines();
   announce();
   await press('A');
