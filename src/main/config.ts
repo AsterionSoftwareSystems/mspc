@@ -1007,7 +1007,7 @@ export function resetConfig(): HarnessConfig {
 /** Model ids by tier (Lane A #6.4). Kept in sync with AGENT_MODELS in
  *  src/renderer/src/store/config.ts. */
 const MODEL_GOD = 'claude-opus-5-5';                  // orchestration — highest capability (t-454, t-938)
-const MODEL_WORKER = 'claude-sonnet-4-6';             // general execution
+const MODEL_WORKER = 'claude-sonnet-5-5';             // general execution (t-941: off the legacy Sonnet 4.6)
 const MODEL_HELPER = 'claude-haiku-4-5-20251001';     // narrow, cheap helpers
 
 /** Minimal structural shape for tiering — a subset of AgentMeta so config.ts
