@@ -1,4 +1,4 @@
-- **Model catalog up to date: Claude Sonnet 5.5 and more.**
-- **Sonnet 5.5 needs Claude Code 2.1.284 or newer.**
-- **No model removed: older ones sit under "Show older".**
-- **The cost counter uses the right prices.**
+- **Teams pairs with one click on each side, like LocalSend.**
+- **New "Search for teams" button; messages need no extra permission.**
+- **Windows Firewall rule now covers every network.**
+- **New Claude agents default to Opus 5.5.**

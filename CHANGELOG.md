@@ -6,6 +6,50 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.665] — 2026-09-29
+
+**Español.** Todo lo que llegó desde la 0.4.664 (`d31504d0`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Emparejar equipos cierra con un clic de cada lado, en cualquier orden.** Alcanza con que funcione
+  una sola dirección de la red. Del otro lado aparece «X quiere emparejarse con esta computadora» con
+  **Aceptar** e **Ignorar**.
+- **Botón «Buscar equipos».** Está junto a Descubiertos y recorre la red local en el momento, sin
+  esperar al próximo barrido.
+- **Un mensaje a un equipo emparejado sale sin pedir permisos.** Se eliminó el permiso de
+  «salida/enrutamiento», que ninguna pantalla mostraba y que frenaba los mensajes.
+- **La sección de Equipos en la barra lateral quedó en lo esencial.** Lista, botones y una línea de
+  estado; se eliminaron 7 controles que no hacían nada, y «Avanzado (fases futuras)» pasa a llamarse
+  «Compartir».
+- **Windows: la regla del Firewall cubre todas las redes, Pública incluida.** Vale para el instalador y
+  para el botón de un clic; Windows pone como Pública cada red nueva, y con la regla anterior el
+  emparejamiento no llegaba. El chequeo del Firewall ahora mira el perfil real de la red, y si Windows
+  no informa ninguna red local dice que no lo sabe en vez de afirmar que todas son públicas. Si
+  instalaste «solo para vos» o usás el portable, la app te pide reemplazar la regla una vez (ver
+  [`docs/UPDATING.md`](docs/UPDATING.md)).
+- **Modelos por defecto.** Un agente de Claude nuevo arranca en Opus 5.5 (Fable sigue disponible en el
+  selector), el agente de trabajo usa Sonnet 5.5, y Crush recomienda GPT-5.6 Sol.
+
+**English.** Everything since 0.4.664 (`d31504d0`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Pairing teams closes with one click on each side, in any order.** One working network direction is
+  enough. The other side shows "X wants to pair with this machine" with **Accept** and **Ignore**.
+- **A "Search for teams" button.** It sits next to Discovered and scans the local network right away,
+  without waiting for the next sweep.
+- **A message to a paired team goes out without asking for permissions.** The "outbound/routing"
+  permission, which no screen showed and which held messages back, was removed.
+- **The Teams section in the sidebar is down to the essentials.** A list, buttons and one status
+  line; 7 controls that did nothing were removed, and "Advanced (later phases)" is now "Sharing".
+- **Windows: the Firewall rule covers every network, Public included.** This applies to the installer
+  and to the one-click button; Windows puts every new network on Public, and with the previous rule
+  pairing never got through. The Firewall check now looks at the network's real profile, and when
+  Windows reports no local network it says it does not know instead of claiming they are all Public.
+  With an "only for me" install or the portable, the app asks you once to replace the rule (see
+  [`docs/UPDATING.md`](docs/UPDATING.md)).
+- **Default models.** A new Claude agent starts on Opus 5.5 (Fable is still offered in the picker), the
+  worker agent uses Sonnet 5.5, and Crush recommends GPT-5.6 Sol.
+
 ## [0.4.664] — 2026-09-28
 
 **Español.** Todo lo que llegó desde la 0.4.663 (`a96cab69`). Cómo actualizar otra instalación:
