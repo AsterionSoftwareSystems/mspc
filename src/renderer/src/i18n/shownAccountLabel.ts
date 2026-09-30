@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import i18n, { LANGUAGES } from '@/i18n';
-import { agentAccountLabel } from '@shared/claudeProfiles';
+import { agentAccountLabel, labelWithIdentity, profileById } from '@shared/claudeProfiles';
 import { accountLabel } from './accountLabel';
 
 /**
@@ -12,9 +12,12 @@ import { accountLabel } from './accountLabel';
 const defaultWordings = (n: number) => LANGUAGES.map((l) => i18n.getFixedT(l.code)('mainUi.accountN', { n }));
 
 /** A profile's label as shown: a default label in the UI language, a typed one as
- *  written. An entry with no id (the pickers' own-login option) is worded by the caller. */
-export function shownAccountLabel(p: { id?: string | undefined; label: string }, t: TFunction): string {
-  return p.id ? accountLabel({ id: p.id, label: p.label }, t, defaultWordings) : p.label;
+ *  written — followed by who is logged in to it when the login recorded that (t-948:
+ *  "Trabajo · ana@x.com"). An entry with no id (the pickers' own-login option) is worded
+ *  by the caller, and still gets its identity when the caller has one (Ryan, t-948 R1: the
+ *  default Codex account, named and logged in, showed only the generic wording). */
+export function shownAccountLabel(p: { id?: string | undefined; label: string; identity?: string | undefined }, t: TFunction): string {
+  return labelWithIdentity(p.id ? accountLabel({ id: p.id, label: p.label }, t, defaultWordings) : p.label, p.identity);
 }
 
 /** An agent's account label as shown; undefined whenever the shared lookup has
@@ -25,5 +28,7 @@ export function shownAgentAccountLabel(
   t: TFunction
 ): string | undefined {
   const label = agentAccountLabel(agent, cfg);
-  return label === undefined || !agent.account ? label : shownAccountLabel({ id: agent.account, label }, t);
+  if (label === undefined || !agent.account) return label;
+  const identity = cfg ? profileById(cfg, agent.account)?.identity : undefined;
+  return shownAccountLabel({ id: agent.account, label, ...(identity ? { identity } : {}) }, t);
 }

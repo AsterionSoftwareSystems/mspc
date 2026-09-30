@@ -134,7 +134,7 @@ test('IPC add: the four channels are registered', (t) => {
   const home = fakeHome(t);
   const { handlers } = makeIpc(t, home);
   assert.deepEqual(Object.keys(handlers).sort(),
-    ['accounts:codexAdd', 'accounts:codexList', 'accounts:codexLogin', 'accounts:codexRemove']);
+    ['accounts:codexAdd', 'accounts:codexList', 'accounts:codexLogin', 'accounts:codexRemove', 'accounts:codexRename'] /* t-948: naming an account */);
 });
 
 test('IPC add: invalid names refuse with the composed (mainT) message, mainT not an English literal, and no dir appears', (t) => {

@@ -20,6 +20,11 @@ export interface ClaudeProfile {
   label: string;
   /** Absolute path, machine-specific. The CLI's CLAUDE_CONFIG_DIR. */
   configDir: string;
+  /** t-948: who the CLI says is logged in there — the email (or user name) the
+   *  login recorded, cached so every picker can show it next to the label. Not a
+   *  secret and never a token: main reads ONE field of the CLI's profile record
+   *  (main/accountIdentity.ts) and this gate keeps only a short plain string. */
+  identity?: string;
 }
 
 export interface ClaudeAccountConfig {
@@ -41,8 +46,9 @@ export function isAbsolutePath(p: string): boolean {
 const trimSlash = (p: string): string => (p.length > 1 ? p.replace(/[\\/]+$/, '') : p);
 
 /** Keep only well-formed {id, label, configDir} string triples with an absolute
- *  dir and a unique id. Any other field is DROPPED — this is the gate that keeps a
- *  token (or anything else) from ever being persisted as part of a profile. */
+ *  dir and a unique id, plus an optional `identity` that passes `sanitizeAccountIdentity`.
+ *  Any other field is DROPPED — this is the gate that keeps a token (or anything
+ *  else) from ever being persisted as part of a profile. */
 export function sanitizeClaudeProfiles(raw: unknown): ClaudeProfile[] {
   if (!Array.isArray(raw)) return [];
   const out: ClaudeProfile[] = [];
@@ -54,9 +60,29 @@ export function sanitizeClaudeProfiles(raw: unknown): ClaudeProfile[] {
     if (typeof label !== 'string' || !label.trim()) continue;
     if (typeof configDir !== 'string' || !isAbsolutePath(configDir)) continue;
     seen.add(id);
-    out.push({ id, label: label.trim().slice(0, 80), configDir: trimSlash(configDir) });
+    const identity = sanitizeAccountIdentity((r as Record<string, unknown>).identity);
+    out.push({ id, label: label.trim().slice(0, 80), configDir: trimSlash(configDir), ...(identity ? { identity } : {}) });
   }
   return out;
+}
+
+/** t-948: an account identity as the app will keep and show it — an email or a user
+ *  name. A short single-line printable string without spaces, or undefined. A JWT or a
+ *  key is refused by shape (no dots-and-base64 blobs, nothing longer than an address),
+ *  so even a wrong field handed in cannot reach the config. */
+export function sanitizeAccountIdentity(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const s = raw.trim();
+  if (!s || s.length > 254 || /[\s\u0000-\u001f\u007f]/.test(s)) return undefined;
+  if (/^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\./.test(s)) return undefined; // a JWT
+  if (/^(sk-|ghp_|gho_|xox[abp]-)/i.test(s)) return undefined; // a key, not a person
+  return s;
+}
+
+/** t-948: the alias next to the identity the login reported — "Trabajo · ana@x.com".
+ *  Just the label when there is no identity, or when the label already IS it. */
+export function labelWithIdentity(label: string, identity: string | undefined): string {
+  return identity && identity !== label ? `${label} · ${identity}` : label;
 }
 
 export function profileById(cfg: ClaudeAccountConfig, id: string | undefined): ClaudeProfile | undefined {

@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
 import { sanitizeProviderPlans } from '../shared/providerPlans';
+import { sanitizeCodexAccountLabels } from '../shared/codexAccounts';
 import { clampWindowTripPercent } from './usageWindows';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -475,6 +476,9 @@ export interface HarnessConfig {
    *  key falls back to DEFAULT_PROVIDER_PLANS (Nicolás's plans). Plan ids only —
    *  writeConfig drops anything else. */
   providerPlans?: Record<string, string>;
+  /** t-948: the operator's name for each Codex account, keyed by account name ('default' =
+   *  ~/.codex). Labels only; writeConfig drops invalid names and empty labels. */
+  codexAccountLabels?: Record<string, string>;
 
   // ─── LAN Teams (t-629c, Phase 1) ────────────────────────────────────────────
   /** hive/research/munder-difflin/t631-lan-teams-architecture.md. One optional module tree
@@ -907,6 +911,8 @@ export function writeConfig(patch: Partial<HarnessConfig>): HarnessConfig {
   const next: HarnessConfig = { ...current, ...patch };
   // t-583: plans are ids from a fixed catalog; anything else is dropped at the boundary.
   if (patch.providerPlans !== undefined) next.providerPlans = sanitizeProviderPlans(patch.providerPlans);
+  // t-948: Codex account names are labels keyed by a valid account name, nothing else.
+  if (patch.codexAccountLabels !== undefined) next.codexAccountLabels = sanitizeCodexAccountLabels(patch.codexAccountLabels);
   // t-583 S2b (Kelly's S3 note 3): the window brake's percent is clamped here too, not only in Settings.
   if (patch.circuitBreaker && 'windowTripPercent' in patch.circuitBreaker) {
     next.circuitBreaker = { ...patch.circuitBreaker, windowTripPercent: clampWindowTripPercent(patch.circuitBreaker.windowTripPercent) };

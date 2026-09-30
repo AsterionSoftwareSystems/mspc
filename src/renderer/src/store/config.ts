@@ -184,6 +184,8 @@ export interface HarnessConfig {
   defaultClaudeProfileId?: string;
   /** Plan per provider account (t-583), keyed `claude:<profileId|default>` or the provider id. Mirrors main. */
   providerPlans?: Record<string, string>;
+  /** t-948: the operator's name per Codex account ('default' = ~/.codex). Mirrors main. */
+  codexAccountLabels?: Record<string, string>;
   /** LAN Teams (t-651). Mirrors src/main/config.ts's TeamsConfig exactly. */
   teams?: TeamsConfig;
   /** Legacy single-webhook fields (mirrors src/main/config.ts, where they are

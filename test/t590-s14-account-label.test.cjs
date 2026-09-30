@@ -88,7 +88,10 @@ test('every surface that shows a Claude account label goes through the renderer 
   const C = (f) => read(`src/renderer/src/components/${f}.tsx`);
   const cas = C('ClaudeAccountsSettings');
   assert.equal((cas.match(/shownAccountLabel\(/g) ?? []).length, 3, 'the row and the two login starts');
-  assert.doesNotMatch(cas, /\{p\.label\}/, 'a row renders the stored label raw');
+  // t-948: the name field EDITS the stored label, so it is the one place that hands it over raw
+  // (`initial={p.label}`); every place that SHOWS a label still goes through the helper.
+  assert.equal((cas.match(/initial=\{p\.label\}/g) ?? []).length, 1, 'the row name field edits the stored label');
+  assert.doesNotMatch(cas.replace(/initial=\{p\.label\}/g, ''), /\{p\.label\}/, 'a row renders the stored label raw');
   assert.doesNotMatch(cas, /startLogin\([^)]*\.label\)/, 'a login starts with the stored label raw');
   for (const [f, n] of [['AgentStrip', 1], ['FullscreenTerminal', 2]]) {
     assert.equal((C(f).match(/accountLabel=\{shownAgentAccountLabel\(a, config, t\)\}/g) ?? []).length, n, f);

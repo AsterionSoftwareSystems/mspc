@@ -9,6 +9,41 @@ import { planAccountKey } from '@shared/providerPlans';
 import { PlanSelect, savePlan } from './PlanSelect';
 import type { ClaudeProfilesListing, LoginState } from '../../../preload';
 import { useAppSkin } from '@/design/skin';
+import { labelWithIdentity } from '@shared/claudeProfiles';
+
+/** t-948: the name field used both in a row and in the login overlay. Saves on Enter or
+ *  the button; an empty name is not saved unless `allowEmpty` (a Claude account always has
+ *  one; a Codex account's name is optional and clearing it shows the folder name again). */
+export function AccountAliasField({ initial, onSave, dark, allowEmpty }: { initial: string; onSave: (label: string) => Promise<void>; dark?: boolean; allowEmpty?: boolean }) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setValue(initial); }, [initial]);
+  const save = async () => {
+    if ((!allowEmpty && !value.trim()) || value.trim() === initial.trim()) return;
+    setSaving(true);
+    try { await onSave(value.trim()); } finally { setSaving(false); }
+  };
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+      <span style={{ fontSize: 11, color: dark ? 'var(--cth-cream-200)' : 'var(--cth-ink-500)', flexShrink: 0 }}>
+        {t('settings.accounts.aliasLabel')}
+      </span>
+      <input
+        data-account-alias
+        value={value}
+        maxLength={80}
+        placeholder={t('settings.accounts.aliasPlaceholder')}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
+        style={{ ...inputStyle, flex: 1, minWidth: 0, padding: '3px 6px 2px', fontSize: 12 }}
+      />
+      <PixelButton variant="secondary" size="sm" disabled={saving || (!allowEmpty && !value.trim()) || value.trim() === initial.trim()} onClick={() => void save()}>
+        {t('settings.accounts.aliasSave')}
+      </PixelButton>
+    </label>
+  );
+}
 
 /**
  * Claude accounts (t-480, design t-478 by Jim, decisions approved by Nicolás).
@@ -18,10 +53,14 @@ import { useAppSkin } from '@/design/skin';
  * file EXISTENCE only). Scope note from god (2026-09-11): list + add + login +
  * login state ARE in t-481, not deferred to a later stage.
  *
- * Deliberately NOT built here: rename, and a "register an existing folder"
- * path input beyond the one-click claude-alt adoption. Neither was asked for;
- * both map onto already-exposed IPC (claudeProfilesRename, claudeProfilesAdd
- * with a configDir) if a future card wants them — nothing here forecloses it.
+ * t-948 (the human: "que las cuentas al iniciar sesión se pueda poner al lado un
+ * nombre"): each row shows WHO is logged in (the email the login recorded, read in
+ * main/accountIdentity.ts) next to its name, the name can be changed in place, and
+ * the login overlay asks for the name in the same step.
+ *
+ * Deliberately NOT built here: a "register an existing folder" path input beyond
+ * the one-click claude-alt adoption (claudeProfilesAdd with a configDir, if a
+ * future card wants it).
  */
 
 const inputStyle: CSSProperties = {
@@ -77,6 +116,8 @@ export function ClaudeAccountsSettings({ config }: { config: HarnessConfig }) {
   // shown inline (a real terminal — /login prints a URL/code to interact
   // with) until it exits, then this closes itself and the list re-probes.
   const [loginFor, setLoginFor] = useState<{ id: string; label: string; ptyId: string } | null>(null);
+  // t-948: the row whose name is being edited in place.
+  const [renaming, setRenaming] = useState<string | null>(null);
   const loginForRef = useRef(loginFor);
   loginForRef.current = loginFor;
 
@@ -143,6 +184,16 @@ export function ClaudeAccountsSettings({ config }: { config: HarnessConfig }) {
     }
   };
 
+  /** t-948: the stored label (not the shown one) is what the name field edits. */
+  const rename = async (id: string, label: string) => {
+    setError('');
+    const res = await window.cth.claudeProfilesRename(id, label);
+    if (!res.ok) { setError(res.error ?? t('settings.accounts.aliasFailed')); return; }
+    setLoginFor((cur) => (cur && cur.id === id ? { ...cur, label } : cur));
+    setRenaming(null);
+    await refresh();
+  };
+
   const setDefault = async (id: string | null) => {
     setError('');
     const res = await window.cth.claudeProfilesSetDefault(id);
@@ -175,7 +226,7 @@ export function ClaudeAccountsSettings({ config }: { config: HarnessConfig }) {
         boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
       }}>
         <span style={{ flex: 1, fontSize: 13, color: 'var(--cth-ink-900)' }}>
-          {t('settings.claudeAccounts.builtin')}
+          {labelWithIdentity(t('settings.claudeAccounts.builtin'), listing.builtin.identity)}
         </span>
         <span style={loginBadgeStyle(listing.builtin.login)}>
           {t(`settings.claudeAccounts.login.${listing.builtin.login}`)}
@@ -204,9 +255,15 @@ export function ClaudeAccountsSettings({ config }: { config: HarnessConfig }) {
                 <span style={loginBadgeStyle(p.login)}>{t(`settings.claudeAccounts.login.${p.login}`)}</span>
                 <PlanSelect provider="claude" planKey={planAccountKey('claude', p.id)} plans={plans} onChange={(k, id) => void choosePlan(k, id)} />
               </div>
+              {renaming === p.id && (
+                <AccountAliasField initial={p.label} onSave={(label) => rename(p.id, label)} />
+              )}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(p.id, shownAccountLabel(p, t))}>
                   {t('settings.claudeAccounts.login.action')}
+                </PixelButton>
+                <PixelButton variant="secondary" size="sm" onClick={() => setRenaming(renaming === p.id ? null : p.id)}>
+                  {t('settings.accounts.aliasEdit')}
                 </PixelButton>
                 {!p.isDefault && (
                   <PixelButton variant="secondary" size="sm" onClick={() => void setDefault(p.id)}>
@@ -285,6 +342,14 @@ export function ClaudeAccountsSettings({ config }: { config: HarnessConfig }) {
               <PixelButton variant="ghost" size="sm" onClick={() => void closeLogin()}>
                 {t('common.close')}
               </PixelButton>
+            </div>
+            {/* t-948: name the account in the same step as its login. */}
+            <div style={{ display: 'flex', padding: '6px 10px', background: 'var(--cth-ink-700)', flexShrink: 0 }}>
+              <AccountAliasField
+                dark
+                initial={listing.profiles.find((p) => p.id === loginFor.id)?.label ?? loginFor.label}
+                onSave={(label) => rename(loginFor.id, label)}
+              />
             </div>
             <div style={{ flex: 1, minHeight: 0 }}>
               <PtyTerminalView ptyId={loginFor.ptyId} embedded />

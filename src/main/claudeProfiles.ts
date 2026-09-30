@@ -3,7 +3,9 @@
 //
 // Two hard lines, both enforced by construction:
 //  - Credentials are NEVER read, printed or copied. The login state is decided by
-//    existsSync() on a file NAME; no file in a config dir is ever opened.
+//    existsSync() on a file NAME; this module opens no file in a config dir. (t-948:
+//    WHO is logged in comes from main/accountIdentity.ts, which reads one field of the
+//    CLI's profile record — never the credential — injected here as `identityOf`.)
 //  - Nothing here deletes or rewrites a config dir. `remove` drops the config
 //    entry only; ~/.claude-alt and ~/.local/bin/claude-alt are never touched (the
 //    packaged 0.4.6 app still uses that wrapper for its own agents).
@@ -16,6 +18,7 @@ import { existsSync, mkdirSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { mainT } from './i18n';
+import { claudeIdentity } from './accountIdentity';
 import {
   isAbsolutePath, nextProfileIdentity, profileById, profileForDir, sanitizeClaudeProfiles,
   type ClaudeAccountConfig, type ClaudeProfile
@@ -50,6 +53,11 @@ export interface ClaudeProfileView extends ClaudeProfile {
   isDefault: boolean;
 }
 
+/** t-948: who is logged in to a config dir (an email), or undefined. `builtin` = the CLI's
+ *  own ~/.claude, whose record lives outside the dir. Injected so tests never read a home. */
+export type IdentityOf = (configDir: string, builtin: boolean) => string | undefined;
+const defaultIdentityOf: IdentityOf = (dir, builtin) => claudeIdentity(dir, { builtin });
+
 export interface ClaudeProfilesListing {
   profiles: ClaudeProfileView[];
   /** The id new agents get; undefined = the CLI's own login. */
@@ -57,22 +65,30 @@ export interface ClaudeProfilesListing {
   /** Set when defaultClaudeProfileId names a profile that is gone. */
   defaultMissing?: boolean;
   /** The CLI's own login (~/.claude): what "no account" means. */
-  builtin: { configDir: string; login: LoginState };
+  builtin: { configDir: string; login: LoginState; identity?: string };
   /** ~/.claude-alt exists: offer it as an account. `registered` = already a profile. */
   legacy: { configDir: string; registered: boolean; profileId?: string } | null;
 }
 
-export function listClaudeProfiles(cfg: ClaudeAccountConfig, opts: { legacyDir?: string; builtinDir?: string; platform?: NodeJS.Platform } = {}): ClaudeProfilesListing {
+export function listClaudeProfiles(cfg: ClaudeAccountConfig, opts: { legacyDir?: string; builtinDir?: string; platform?: NodeJS.Platform; identityOf?: IdentityOf } = {}): ClaudeProfilesListing {
   const legacyDir = opts.legacyDir ?? legacyClaudeAltDir();
   const builtinDir = opts.builtinDir ?? defaultClaudeDir();
+  const identityOf = opts.identityOf ?? defaultIdentityOf;
+  // t-948: the identity is re-read on every listing (a new login changes it) and replaces
+  // whatever the config cached; no login recorded = no identity, not a stale one.
+  const withIdentity = <T extends object>(o: T, dir: string, builtin: boolean): T & { identity?: string } => {
+    const { identity: _cached, ...rest } = o as T & { identity?: string };
+    const identity = identityOf(dir, builtin);
+    return { ...(rest as T), ...(identity ? { identity } : {}) };
+  };
   const profiles = sanitizeClaudeProfiles(cfg.claudeProfiles);
   const def = cfg.defaultClaudeProfileId;
   const legacyProfile = profileForDir(cfg, legacyDir);
   return {
-    profiles: profiles.map((p) => ({ ...p, login: probeLogin(p.configDir, opts.platform), isDefault: p.id === def })),
+    profiles: profiles.map((p) => withIdentity({ ...p, login: probeLogin(p.configDir, opts.platform), isDefault: p.id === def }, p.configDir, false)),
     ...(def && profiles.some((p) => p.id === def) ? { defaultProfileId: def } : {}),
     ...(def && !profiles.some((p) => p.id === def) ? { defaultMissing: true } : {}),
-    builtin: { configDir: builtinDir, login: probeLogin(builtinDir, opts.platform) },
+    builtin: withIdentity({ configDir: builtinDir, login: probeLogin(builtinDir, opts.platform) }, builtinDir, true),
     legacy: existsSync(legacyDir)
       ? { configDir: legacyDir, registered: !!legacyProfile, ...(legacyProfile ? { profileId: legacyProfile.id } : {}) }
       : null
@@ -136,12 +152,37 @@ export interface ClaudeProfileIpcDeps {
   /** Open an ephemeral PTY running `claude /login` with this CLAUDE_CONFIG_DIR,
    *  its output owned by the calling window. Returns the PTY id to attach to. */
   spawnLogin: (evt: unknown, profile: { id: string; configDir: string }) => { ok: boolean; ptyId?: string; error?: string };
+  /** Test seam; defaults to the real reader. */
+  identityOf?: IdentityOf;
+}
+
+/** t-948: the profiles with the identities a listing just read, or null when nothing changed —
+ *  so the list handler writes the config only when a login (or logout) moved an identity.
+ *  Caching it in the config is what lets every picker and agent card show it without probing. */
+export function profilesWithFreshIdentity(cfg: ClaudeAccountConfig, listing: ClaudeProfilesListing): ClaudeProfile[] | null {
+  const stored = sanitizeClaudeProfiles(cfg.claudeProfiles);
+  const fresh = new Map(listing.profiles.map((p) => [p.id, p.identity]));
+  let changed = false;
+  const next = stored.map((p) => {
+    const identity = fresh.get(p.id);
+    if (identity === p.identity) return p;
+    changed = true;
+    const { identity: _old, ...rest } = p;
+    return identity ? { ...rest, identity } : rest;
+  });
+  return changed ? sanitizeClaudeProfiles(next) : null;
 }
 
 /** The IPC surface the Accounts UI (Kevin) builds on. See the t-480 report. */
 export function registerClaudeProfileIpc(d: ClaudeProfileIpcDeps): void {
   const h = d.ipcMain.handle.bind(d.ipcMain);
-  h('claudeProfiles:list', () => listClaudeProfiles(d.readConfig()));
+  h('claudeProfiles:list', () => {
+    const cfg = d.readConfig();
+    const listing = listClaudeProfiles(cfg, d.identityOf ? { identityOf: d.identityOf } : {});
+    const refreshed = profilesWithFreshIdentity(cfg, listing);
+    if (refreshed) d.writeConfig({ claudeProfiles: refreshed });
+    return listing;
+  });
   h('claudeProfiles:add', (_e, input?: { label?: string; configDir?: string }) => {
     const r = addClaudeProfile(d.readConfig(), input ?? {}, d.userDataDir());
     if (r.ok) d.writeConfig({ claudeProfiles: r.claudeProfiles });

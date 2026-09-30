@@ -301,7 +301,7 @@
     },
     "claudeAccounts": {
       "heading": "Claude accounts",
-      "explainer": "Each account is a separate Claude CLI login. Assign one per agent in Add/Edit Agent — the app never sees, stores or copies a token; it only remembers where each account's own login lives.",
+      "explainer": "Each account is a separate Claude CLI login. Assign one per agent in Add/Edit Agent — the app never sees, stores or copies a token; it remembers where each account's own login lives and shows the email that login recorded next to the name you give it.",
       "builtin": "Default (Account 1) — the CLI's own login",
       "login": {
         "logged-in": "logged in",
@@ -323,7 +323,7 @@
     },
     "codexAccounts": {
       "heading": "Codex accounts",
-      "explainer": "Each account is a separate Codex CLI login: add it here, finish the login in the terminal, and assign it to a Codex agent in Add/Edit Agent. The app never sees, stores or copies a token — it only remembers where each account's login lives.",
+      "explainer": "Each account is a separate Codex CLI login: add it here, finish the login in the terminal, and assign it to a Codex agent in Add/Edit Agent. The app never stores or copies a token: it remembers where each account's login lives, and from that login it reads only the email, to show it next to the name you give the account.",
       "default": "Default — the global ~/.codex login",
       "login": {
         "logged-in": "logged in",
@@ -351,7 +351,12 @@
       "loginFailed": "could not start login",
       "machineWideNote": "These states reflect the machine-wide login. An agent with its own private config folder (Codex, Kimi, Pi, OpenCode) may be logged in there even when this shows logged out, or vice versa.",
       "plan": "套餐",
-      "planTip": "熔断器和每个代理的说明都依据此套餐。"
+      "planTip": "熔断器和每个代理的说明都依据此套餐。",
+      "aliasLabel": "名称",
+      "aliasPlaceholder": "例如：工作、个人",
+      "aliasSave": "保存名称",
+      "aliasEdit": "名称",
+      "aliasFailed": "无法保存名称"
     },
     "autonomy": {
       "autonomy": "自主权",
