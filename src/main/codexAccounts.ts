@@ -60,7 +60,9 @@ export function withCodexLabels(
   identityOf: (dir: string) => string | undefined
 ): CodexAccountEntry[] {
   return entries.map((e) => {
-    const label = labels[e.name];
+    // Own keys only (Ryan, t-948 R1): 'constructor' is a valid account slug, and a plain
+    // lookup on {} hands back Object's inherited function — which then fails the IPC clone.
+    const label = Object.hasOwn(labels, e.name) ? labels[e.name] : undefined;
     const identity = e.login === 'logged-in' ? identityOf(e.dir) : undefined;
     return { ...e, ...(label ? { label } : {}), ...(identity ? { identity } : {}) };
   });
@@ -152,7 +154,7 @@ export function registerCodexAccountIpc(d: CodexAccountIpcDeps): void {
     // t-948: the account is gone, so is its name (a new account with the same slug starts unnamed).
     if (d.readConfig && d.writeConfig) {
       const labels = { ...sanitizeCodexAccountLabels(d.readConfig().codexAccountLabels) };
-      if (decision.name in labels) { delete labels[decision.name]; d.writeConfig({ codexAccountLabels: labels }); }
+      if (Object.hasOwn(labels, decision.name)) { delete labels[decision.name]; d.writeConfig({ codexAccountLabels: labels }); }
     }
     return { ok: true, name: decision.name, trashedTo: target };
   });

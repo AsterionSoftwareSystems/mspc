@@ -253,7 +253,7 @@ test('t948: sanitizeCodexAccountLabels keeps valid names only, and writeConfig a
 
 test('t948: every surface through shownAccountLabel shows the identity; the agent cards look it up too', () => {
   const helper = read('src/renderer/src/i18n/shownAccountLabel.ts');
-  assert.match(helper, /labelWithIdentity\(accountLabel\(/, 'the one helper adds the identity');
+  assert.match(helper, /labelWithIdentity\(p\.id \? accountLabel\(/, 'the one helper adds the identity');
   assert.match(helper, /profileById\(cfg, agent\.account\)\?\.identity/, 'agent cards and the roster pass the cached identity');
   for (const f of ['AddAgentModal', 'EditAgentModal']) {
     assert.match(read(`src/renderer/src/components/${f}.tsx`),
@@ -288,5 +288,35 @@ test('t948: the login probes stay existence-only; the one reader never opens the
     const s = JSON.parse(read(`src/renderer/src/i18n/locales/${c}.json`)).settings;
     assert.match(s.codexAccounts.explainer, c === 'en' ? /reads only the email/ : /lee solo el email/);
     assert.doesNotMatch(s.codexAccounts.explainer, c === 'en' ? /never sees/ : /nunca ve/);
+  }
+});
+
+// ── Ryan's R1 (a7fe9425f) ───────────────────────────────────────────────────
+
+test('t948 R1 M1: an account named like an Object.prototype key gets no inherited "name", and the listing survives the IPC clone', (t) => {
+  const { home, handlers, writes } = codexIpc(t, { identityOf: () => undefined });
+  for (const n of ['constructor', 'tostring', 'hasownproperty']) fs.mkdirSync(path.join(home, '.codex-accounts', n), { recursive: true });
+  const list = handlers['accounts:codexList']();
+  const ctor = list.find((e) => e.name === 'constructor');
+  assert.ok(ctor, 'constructor is a valid slug and is listed');
+  assert.equal('label' in ctor, false, 'no label inherited from Object');
+  assert.doesNotThrow(() => structuredClone(list), 'what Electron does to an IPC reply');
+  assert.equal(handlers['accounts:codexRemove']({}, 'constructor').ok, true);
+  assert.equal(writes.length, 0, 'removing an unnamed account writes no config');
+  // named on purpose: it is kept, and cleared on remove
+  handlers['accounts:codexRename']({}, 'tostring', 'Ops');
+  assert.equal(handlers['accounts:codexList']().find((e) => e.name === 'tostring').label, 'Ops');
+  assert.doesNotThrow(() => structuredClone(handlers['accounts:codexList']()));
+});
+
+test('t948 R1 M2: the pickers\' default Codex option carries its name and identity; the no-id label still gets the identity', () => {
+  assert.equal(shared.labelWithIdentity('Personal', 'personal@example.test'), 'Personal · personal@example.test');
+  const helper = read('src/renderer/src/i18n/shownAccountLabel.ts');
+  assert.match(helper, /return labelWithIdentity\(p\.id \? accountLabel\(\{ id: p\.id, label: p\.label \}, t, defaultWordings\) : p\.label, p\.identity\);/,
+    'an entry with no id is worded by the caller AND gets the identity');
+  for (const [f, tn] of [['AddAgentModal', 'tr'], ['EditAgentModal', 't']]) {
+    const src = read(`src/renderer/src/components/${f}.tsx`);
+    assert.ok(src.includes(`{ id: undefined, label: codexAccountInfo.default?.label ?? ${tn}('addAgent.accountDefaultCodex'), identity: codexAccountInfo.default?.identity }`), `${f}: default option`);
+    assert.match(src, /setCodexAccountInfo\(Object\.fromEntries\(list\.map\(/, `${f}: 'default' metadata is kept, not filtered away`);
   }
 });

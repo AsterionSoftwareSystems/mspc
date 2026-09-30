@@ -14,9 +14,10 @@ const defaultWordings = (n: number) => LANGUAGES.map((l) => i18n.getFixedT(l.cod
 /** A profile's label as shown: a default label in the UI language, a typed one as
  *  written — followed by who is logged in to it when the login recorded that (t-948:
  *  "Trabajo · ana@x.com"). An entry with no id (the pickers' own-login option) is worded
- *  by the caller. */
-export function shownAccountLabel(p: { id?: string | undefined; label: string; identity?: string }, t: TFunction): string {
-  return p.id ? labelWithIdentity(accountLabel({ id: p.id, label: p.label }, t, defaultWordings), p.identity) : p.label;
+ *  by the caller, and still gets its identity when the caller has one (Ryan, t-948 R1: the
+ *  default Codex account, named and logged in, showed only the generic wording). */
+export function shownAccountLabel(p: { id?: string | undefined; label: string; identity?: string | undefined }, t: TFunction): string {
+  return labelWithIdentity(p.id ? accountLabel({ id: p.id, label: p.label }, t, defaultWordings) : p.label, p.identity);
 }
 
 /** An agent's account label as shown; undefined whenever the shared lookup has

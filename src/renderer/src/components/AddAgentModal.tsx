@@ -269,7 +269,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       .then((list) => {
         const named = list.filter((a) => a.name !== 'default');
         setCodexAccountNames(named.map((a) => a.name));
-        setCodexAccountInfo(Object.fromEntries(named.map((a) => [a.name, { label: a.label, identity: a.identity }])));
+        // 'default' (~/.codex) is kept too: it is the picker's no-id option, and it can be named.
+        setCodexAccountInfo(Object.fromEntries(list.map((a) => [a.name, { label: a.label, identity: a.identity }])));
       })
       .catch(() => { setCodexAccountNames([]); setCodexAccountInfo({}); });
   }, []);
@@ -1103,7 +1104,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                       <Row label={tr('addAgent.account')}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {(provider === 'codex'
-                            ? [{ id: undefined, label: tr('addAgent.accountDefaultCodex') }, ...codexAccountNames.map((n) => ({ id: n, label: codexAccountInfo[n]?.label ?? n, identity: codexAccountInfo[n]?.identity }))]
+                            ? [{ id: undefined, label: codexAccountInfo.default?.label ?? tr('addAgent.accountDefaultCodex'), identity: codexAccountInfo.default?.identity }, ...codexAccountNames.map((n) => ({ id: n, label: codexAccountInfo[n]?.label ?? n, identity: codexAccountInfo[n]?.identity }))]
                             : [{ id: undefined, label: tr('addAgent.accountDefault') }, ...claudeProfiles]
                           ).map((p) => {
                             const active = (account ?? '') === (p.id ?? '');
