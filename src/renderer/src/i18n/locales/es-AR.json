@@ -301,7 +301,7 @@
     },
     "claudeAccounts": {
       "heading": "Cuentas de Claude",
-      "explainer": "Cada cuenta es un login separado de la CLI de Claude. Asigná una por agente en Agregar/Editar agente — la app nunca ve, guarda ni copia un token; solo recuerda dónde vive el login de cada cuenta.",
+      "explainer": "Cada cuenta es un login separado de la CLI de Claude. Asigná una por agente en Agregar/Editar agente — la app nunca ve, guarda ni copia un token; recuerda dónde vive el login de cada cuenta y muestra el email que registró ese login junto al nombre que le pongas.",
       "builtin": "Por defecto (Cuenta 1) — el login propio de la CLI",
       "login": {
         "logged-in": "con sesión iniciada",
@@ -323,7 +323,7 @@
     },
     "codexAccounts": {
       "heading": "Cuentas de Codex",
-      "explainer": "Cada cuenta es un login aparte del CLI de Codex: agregala acá, completá el login en la terminal y asignala a un agente Codex en Agregar/Editar agente. La app nunca ve, guarda ni copia un token — solo recuerda dónde vive el login de cada cuenta.",
+      "explainer": "Cada cuenta es un login aparte del CLI de Codex: agregala acá, completá el login en la terminal y asignala a un agente Codex en Agregar/Editar agente. La app nunca guarda ni copia un token: recuerda dónde vive el login de cada cuenta y de ese login lee solo el email, para mostrarlo junto al nombre que le pongas a la cuenta.",
       "default": "Por defecto — el login global de ~/.codex",
       "login": {
         "logged-in": "con sesión iniciada",
@@ -351,7 +351,12 @@
       "loginFailed": "no se pudo iniciar sesión",
       "machineWideNote": "Estos estados reflejan el login global de la máquina. Un agente con su propia carpeta de configuración privada (Codex, Kimi, Pi, OpenCode) puede tener sesión iniciada ahí aunque acá figure sin sesión, o al revés.",
       "plan": "Plan",
-      "planTip": "El freno y el aviso a cada agente siguen este plan."
+      "planTip": "El freno y el aviso a cada agente siguen este plan.",
+      "aliasLabel": "Nombre",
+      "aliasPlaceholder": "p. ej. Trabajo, Personal",
+      "aliasSave": "Guardar nombre",
+      "aliasEdit": "Nombre",
+      "aliasFailed": "no se pudo guardar el nombre"
     },
     "autonomy": {
       "autonomy": "Autonomía",

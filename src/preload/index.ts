@@ -405,6 +405,8 @@ export interface HarnessConfig {
   defaultClaudeProfileId?: string;
   /** Plan per provider account (t-583). Mirrors main. */
   providerPlans?: Record<string, string>;
+  /** t-948: the operator's name per Codex account. Mirrors main. */
+  codexAccountLabels?: Record<string, string>;
   /** LAN Teams (t-651). Mirrors src/main/config.ts's TeamsConfig exactly. */
   teams?: TeamsConfig;
 }
@@ -981,6 +983,10 @@ const api = {
    *  missing account dir is created EMPTY (0700) first — the CLI writes
    *  auth.json itself; the app never touches the credential. */
   codexAccountsLogin: (account: string): Promise<{ ok: boolean; ptyId?: string; error?: string }> => ipcRenderer.invoke('accounts:codexLogin', account),
+  /** t-948: name a Codex account (an empty label clears the name). Config only; the dir and its
+   *  login are untouched. */
+  codexAccountsRename: (account: string, label: string): Promise<{ ok: boolean; error?: string; codexAccountLabels?: Record<string, string> }> =>
+    ipcRenderer.invoke('accounts:codexRename', account, label),
 
   heroPayload: (force?: boolean): Promise<{ hero: HeroPayload; fetchedAt: number; stale: boolean }> =>
     ipcRenderer.invoke('hero:payload', force),

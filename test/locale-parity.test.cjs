@@ -530,7 +530,10 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // The operator's words for what these added up to: "jamas te di autorizacion de escribir el
   // capitulo 1 de moby dick en la app, 400000 lineas de instrucciones PARA FUNCIONES QUE NO
   // FUNCIONAN".
-  assert.equal(EN_KEYS.length, 2811, 'the key count is pinned so a silent gain or loss is visible');
+  // 2811 -> 2816 (t-948, an account's name next to who is logged in): `settings.accounts.aliasLabel`,
+  // `aliasPlaceholder`, `aliasSave`, `aliasEdit` and `aliasFailed` — the name field in each account
+  // row and in the login overlay.
+  assert.equal(EN_KEYS.length, 2816, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

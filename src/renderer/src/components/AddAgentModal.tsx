@@ -262,10 +262,16 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   // from the filesystem (listCodexAccounts via IPC — the registry IS the fs),
   // not config entries. Loaded once; the picker only needs the names.
   const [codexAccountNames, setCodexAccountNames] = useState<string[]>([]);
+  // t-948: each account's name (alias) and the identity its login recorded, for the option text.
+  const [codexAccountInfo, setCodexAccountInfo] = useState<Record<string, { label?: string; identity?: string }>>({});
   useEffect(() => {
     window.cth.codexAccountsList()
-      .then((list) => setCodexAccountNames(list.filter((a) => a.name !== 'default').map((a) => a.name)))
-      .catch(() => setCodexAccountNames([]));
+      .then((list) => {
+        const named = list.filter((a) => a.name !== 'default');
+        setCodexAccountNames(named.map((a) => a.name));
+        setCodexAccountInfo(Object.fromEntries(named.map((a) => [a.name, { label: a.label, identity: a.identity }])));
+      })
+      .catch(() => { setCodexAccountNames([]); setCodexAccountInfo({}); });
   }, []);
 
   // Picking a model rebuilds the command; the command field stays editable for
@@ -1097,7 +1103,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                       <Row label={tr('addAgent.account')}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {(provider === 'codex'
-                            ? [{ id: undefined, label: tr('addAgent.accountDefaultCodex') }, ...codexAccountNames.map((n) => ({ id: n, label: n }))]
+                            ? [{ id: undefined, label: tr('addAgent.accountDefaultCodex') }, ...codexAccountNames.map((n) => ({ id: n, label: codexAccountInfo[n]?.label ?? n, identity: codexAccountInfo[n]?.identity }))]
                             : [{ id: undefined, label: tr('addAgent.accountDefault') }, ...claudeProfiles]
                           ).map((p) => {
                             const active = (account ?? '') === (p.id ?? '');

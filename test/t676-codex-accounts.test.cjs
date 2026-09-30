@@ -215,7 +215,7 @@ test('registerCodexAccountIpc: the two channels, and the login argv is codex\'s 
     homeDir: () => home,
     spawnLogin: (_evt, p) => { captured = p; return { ok: true, ptyId: 'codex-login-1' }; }
   });
-  assert.deepEqual(Object.keys(handlers).sort(), ['accounts:codexAdd', 'accounts:codexList', 'accounts:codexLogin', 'accounts:codexRemove']);
+  assert.deepEqual(Object.keys(handlers).sort(), ['accounts:codexAdd', 'accounts:codexList', 'accounts:codexLogin', 'accounts:codexRemove', 'accounts:codexRename'] /* t-948: naming an account */);
 
   fs.mkdirSync(path.join(home, '.codex-accounts', 'work'), { recursive: true });
   const res = handlers['accounts:codexLogin']({}, 'work');

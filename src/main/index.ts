@@ -3908,6 +3908,8 @@ registerProviderAccountIpc({
 registerCodexAccountIpc({
   ipcMain,
   homeDir: () => homedir(),
+  readConfig,
+  writeConfig,
   spawnLogin: (evt, p) => {
     const owner = BrowserWindow.fromWebContents((evt as Electron.IpcMainInvokeEvent).sender)?.webContents ?? null;
     const ptyId = `codex-login-${p.account}-${Date.now()}`;

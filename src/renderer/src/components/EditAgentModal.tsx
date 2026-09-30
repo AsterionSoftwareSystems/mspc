@@ -56,10 +56,16 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   // Codex accounts (t-676): picker options are account dir names from the
   // filesystem (the registry IS the fs), loaded once.
   const [codexAccountNames, setCodexAccountNames] = useState<string[]>([]);
+  // t-948: each account's name (alias) and the identity its login recorded, for the option text.
+  const [codexAccountInfo, setCodexAccountInfo] = useState<Record<string, { label?: string; identity?: string }>>({});
   useEffect(() => {
     window.cth.codexAccountsList()
-      .then((list) => setCodexAccountNames(list.filter((a) => a.name !== 'default').map((a) => a.name)))
-      .catch(() => setCodexAccountNames([]));
+      .then((list) => {
+        const named = list.filter((a) => a.name !== 'default');
+        setCodexAccountNames(named.map((a) => a.name));
+        setCodexAccountInfo(Object.fromEntries(named.map((a) => [a.name, { label: a.label, identity: a.identity }])));
+      })
+      .catch(() => { setCodexAccountNames([]); setCodexAccountInfo({}); });
   }, []);
   const [description, setDescription] = useState(agent.description);
   const [goal, setGoal] = useState(agent.goal ?? '');
@@ -283,7 +289,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                 <Row label={t('addAgent.account')}>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {(provider === 'codex'
-                      ? [{ id: undefined, label: t('addAgent.accountDefaultCodex') }, ...codexAccountNames.map((n) => ({ id: n, label: n }))]
+                      ? [{ id: undefined, label: t('addAgent.accountDefaultCodex') }, ...codexAccountNames.map((n) => ({ id: n, label: codexAccountInfo[n]?.label ?? n, identity: codexAccountInfo[n]?.identity }))]
                       : [{ id: undefined, label: t('addAgent.accountDefault') }, ...(config?.claudeProfiles ?? [])]
                     ).map((p) => {
                       const active = (account ?? '') === (p.id ?? '');

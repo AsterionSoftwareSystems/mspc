@@ -5,7 +5,8 @@ import { PtyTerminalView } from './PtyTerminalView';
 import { disposeTerminal } from './terminalPool';
 import { PlanSelect, savePlan } from './PlanSelect';
 import { planAccountKey } from '@shared/providerPlans';
-import { loginBadgeStyle } from './ClaudeAccountsSettings';
+import { AccountAliasField, loginBadgeStyle } from './ClaudeAccountsSettings';
+import { labelWithIdentity } from '@shared/claudeProfiles';
 import type { CodexAccountEntry } from '../../../preload';
 import { useAppSkin } from '@/design/skin';
 
@@ -22,8 +23,12 @@ import { useAppSkin } from '@/design/skin';
  * with CODEX_HOME pointed at the account dir — the app never sees a token. Add
  * chains straight into the login, exactly like ClaudeAccountsSettings.
  *
- * Deliberately NOT built here (same discipline as ClaudeAccountsSettings):
- * rename, and any path input. Nothing here forecloses a future card.
+ * t-948: each row shows the account's name (an alias kept in the config — the
+ * folder keeps its slug) and WHO is logged in (the email from the login, read in
+ * main/accountIdentity.ts); the name can be set in place and in the login overlay.
+ *
+ * Deliberately NOT built here (same discipline as ClaudeAccountsSettings): any
+ * path input. Nothing here forecloses a future card.
  */
 
 const inputStyle: CSSProperties = {
@@ -58,6 +63,8 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
   // The account currently mid-login: its ephemeral `codex login` PTY is shown
   // inline until it exits, then this closes itself and the list re-probes.
   const [loginFor, setLoginFor] = useState<{ name: string; ptyId: string } | null>(null);
+  // t-948: the account whose name is being edited in place.
+  const [renaming, setRenaming] = useState<string | null>(null);
   const loginForRef = useRef(loginFor);
   loginForRef.current = loginFor;
 
@@ -126,6 +133,16 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
     await refresh();
   };
 
+  /** t-948: name an account; an empty name clears it (the folder name shows again). */
+  const rename = async (name: string, label: string) => {
+    setError('');
+    const res = await window.cth.codexAccountsRename(name, label);
+    if (!res.ok) { setError(res.error ?? t('settings.accounts.aliasFailed')); return; }
+    setRenaming(null);
+    await refresh();
+  };
+  const baseLabel = (entry: CodexAccountEntry) => entry.label ?? (entry.name === 'default' ? t('settings.codexAccounts.default') : entry.name);
+
   if (!accounts) {
     return <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('common.loading')}</div>;
   }
@@ -141,21 +158,25 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ flex: 1, fontSize: 13, color: 'var(--cth-ink-900)' }}>{label}</span>
+        <span style={{ flex: 1, fontSize: 13, color: 'var(--cth-ink-900)' }}>{labelWithIdentity(label, entry.identity)}</span>
         <span style={loginBadgeStyle(entry.login)}>{t(`settings.codexAccounts.login.${entry.login}`)}</span>
         {extra}
       </div>
-      {(entry.login !== 'logged-in' || actions) && (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          {entry.login !== 'logged-in' && (
-            <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(entry.name)}>
-              {t('settings.accounts.login.action')}
-            </PixelButton>
-          )}
-          <div style={{ flex: 1 }} />
-          {actions}
-        </div>
+      {renaming === entry.name && (
+        <AccountAliasField allowEmpty initial={entry.label ?? ''} onSave={(l) => rename(entry.name, l)} />
       )}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        {entry.login !== 'logged-in' && (
+          <PixelButton variant="secondary" size="sm" onClick={() => void startLogin(entry.name)}>
+            {t('settings.accounts.login.action')}
+          </PixelButton>
+        )}
+        <PixelButton variant="secondary" size="sm" onClick={() => setRenaming(renaming === entry.name ? null : entry.name)}>
+          {t('settings.accounts.aliasEdit')}
+        </PixelButton>
+        <div style={{ flex: 1 }} />
+        {actions}
+      </div>
     </div>
   );
 
@@ -168,11 +189,11 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {accounts.map((entry) => entry.name === 'default'
-          ? row(entry, t('settings.codexAccounts.default'),
+          ? row(entry, baseLabel(entry),
               <PlanSelect provider="codex" planKey={planAccountKey('codex')} plans={plans} onChange={onPlanChange} />)
           // t-696: named accounts carry the per-row remove — two-click confirm,
           // and withheld while that account's login PTY is live (loginFor).
-          : row(entry, entry.name, undefined,
+          : row(entry, baseLabel(entry), undefined,
               loginFor?.name === entry.name ? undefined : (
                 <PixelButton
                   variant={pendingRemove === entry.name ? 'destructive' : 'ghost'}
@@ -249,6 +270,15 @@ export function CodexAccountsSettings({ plans, onPlanChange }: { plans: Record<s
               <PixelButton variant="ghost" size="sm" onClick={() => void closeLogin()}>
                 {t('common.close')}
               </PixelButton>
+            </div>
+            {/* t-948: name the account in the same step as its login. */}
+            <div style={{ display: 'flex', padding: '6px 10px', background: 'var(--cth-ink-700)', flexShrink: 0 }}>
+              <AccountAliasField
+                dark
+                allowEmpty
+                initial={accounts.find((a) => a.name === loginFor.name)?.label ?? ''}
+                onSave={(l) => rename(loginFor.name, l)}
+              />
             </div>
             <div style={{ flex: 1, minHeight: 0 }}>
               <PtyTerminalView ptyId={loginFor.ptyId} embedded />

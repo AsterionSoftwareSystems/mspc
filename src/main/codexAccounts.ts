@@ -31,8 +31,13 @@ import {
   codexTrashTarget,
   listCodexAccounts,
   removeCodexAccount,
-  resolveCodexAccountDir
+  resolveCodexAccountDir,
+  sanitizeCodexAccountLabels,
+  sanitizeCodexAccountName,
+  CODEX_DEFAULT_ACCOUNT,
+  type CodexAccountEntry
 } from '../shared/codexAccounts';
+import { codexIdentity } from './accountIdentity';
 
 export interface CodexAccountIpcDeps {
   ipcMain: Pick<IpcMain, 'handle'>;
@@ -41,6 +46,24 @@ export interface CodexAccountIpcDeps {
    *  account dir; its output is owned by the calling window. Returns the
    *  PTY id to attach to. */
   spawnLogin: (evt: unknown, args: { account: string; dir: string; command: string; args: string[] }) => { ok: boolean; ptyId?: string; error?: string };
+  /** t-948: the operator's names for the accounts live in the config (`codexAccountLabels`). */
+  readConfig?: () => { codexAccountLabels?: Record<string, string> };
+  writeConfig?: (patch: { codexAccountLabels: Record<string, string> }) => unknown;
+  /** t-948 test seam: who is logged in to an account dir; defaults to the real reader. */
+  identityOf?: (dir: string) => string | undefined;
+}
+
+/** t-948: the listing with each account's name (alias) and the identity its login recorded. */
+export function withCodexLabels(
+  entries: CodexAccountEntry[],
+  labels: Record<string, string>,
+  identityOf: (dir: string) => string | undefined
+): CodexAccountEntry[] {
+  return entries.map((e) => {
+    const label = labels[e.name];
+    const identity = e.login === 'logged-in' ? identityOf(e.dir) : undefined;
+    return { ...e, ...(label ? { label } : {}), ...(identity ? { identity } : {}) };
+  });
 }
 
 /** The t-676 IPC: one list channel (accounts + the synthetic default, login by
@@ -50,7 +73,24 @@ export interface CodexAccountIpcDeps {
  *  successful add, exactly like ClaudeAccountsSettings). */
 export function registerCodexAccountIpc(d: CodexAccountIpcDeps): void {
   const h = d.ipcMain.handle.bind(d.ipcMain);
-  h('accounts:codexList', () => listCodexAccounts(d.homeDir()));
+  h('accounts:codexList', () => withCodexLabels(
+    listCodexAccounts(d.homeDir()),
+    sanitizeCodexAccountLabels(d.readConfig?.().codexAccountLabels),
+    d.identityOf ?? codexIdentity
+  ));
+  // t-948: name an account (or clear its name with an empty label). The account itself — its
+  // dir, its login — is untouched: this is a label in the config, nothing on disk moves.
+  h('accounts:codexRename', (_evt, rawName: unknown, rawLabel: unknown) => {
+    if (!d.readConfig || !d.writeConfig) return { ok: false, error: 'unavailable' };
+    const name = rawName === CODEX_DEFAULT_ACCOUNT ? CODEX_DEFAULT_ACCOUNT : sanitizeCodexAccountName(rawName);
+    if (name === null || name !== rawName || typeof rawLabel !== 'string') {
+      return { ok: false, error: mainT('mainUi.codexAccountInvalidName', { name: String(rawName).trim() }) };
+    }
+    const labels = { ...sanitizeCodexAccountLabels(d.readConfig().codexAccountLabels) };
+    if (rawLabel.trim()) labels[name] = rawLabel.trim().slice(0, 80); else delete labels[name];
+    d.writeConfig({ codexAccountLabels: labels });
+    return { ok: true, codexAccountLabels: sanitizeCodexAccountLabels(labels) };
+  });
   h('accounts:codexAdd', (_evt, raw: unknown) => {
     // t-696: the shared decision is a CODE (never an English sentence there);
     // the human refusal text is composed HERE via mainT, same gate as the
@@ -109,6 +149,11 @@ export function registerCodexAccountIpc(d: CodexAccountIpcDeps): void {
     const target = codexTrashTarget(decision.name, new Date(), d.homeDir());
     try { renameSync(decision.dir, target); }
     catch (e) { return { ok: false, error: `could not move ${decision.dir} to the trash: ${e instanceof Error ? e.message : String(e)}` }; }
+    // t-948: the account is gone, so is its name (a new account with the same slug starts unnamed).
+    if (d.readConfig && d.writeConfig) {
+      const labels = { ...sanitizeCodexAccountLabels(d.readConfig().codexAccountLabels) };
+      if (decision.name in labels) { delete labels[decision.name]; d.writeConfig({ codexAccountLabels: labels }); }
+    }
     return { ok: true, name: decision.name, trashedTo: target };
   });
   h('accounts:codexLogin', (evt, account: unknown) => {

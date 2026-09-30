@@ -105,6 +105,25 @@ export interface CodexAccountEntry {
   dir: string;
   /** By existsSync(join(dir, 'auth.json')) ONLY — the file is never opened. */
   login: CodexLoginState;
+  /** t-948: the operator's name for this account (config `codexAccountLabels`), set by the
+   *  main-process list — never by this module, which stays fs-existence-only. */
+  label?: string;
+  /** t-948: the email the login recorded (main/accountIdentity.ts), same rule. */
+  identity?: string;
+}
+
+/** t-948: the operator's names for Codex accounts, keyed by account name. Only valid account
+ *  names (or 'default', the ~/.codex login) with a non-empty label of at most 80 characters
+ *  survive; anything else is dropped at the config boundary. */
+export function sanitizeCodexAccountLabels(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const name = k === CODEX_DEFAULT_ACCOUNT ? k : sanitizeCodexAccountName(k);
+    if (name === null || name !== k || typeof v !== 'string' || !v.trim()) continue;
+    out[name] = v.trim().slice(0, 80);
+  }
+  return out;
 }
 
 /** Every account dir under the root, plus a synthetic 'default' entry for
