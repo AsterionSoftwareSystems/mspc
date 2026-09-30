@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.667] — 2026-09-30
+
+**Español.** Todo lo que llegó desde la 0.4.665 (`f5fb8031`); no hay una 0.4.666, se saltó a
+propósito. Cómo actualizar otra instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Cada cuenta muestra quién inició sesión, junto a un nombre que le ponés vos.** En Ajustes >
+  Cuentas, en los selectores de cuenta de Agregar/Editar agente, en las tarjetas de agente y en la
+  lista del modo foco, una cuenta se ve como «Trabajo · ana@ejemplo.com»: el nombre que elegiste y el
+  email (o usuario) con el que se inició sesión. Sin sesión iniciada se ve solo el nombre; nada se
+  inventa.
+- **El nombre se pone en el mismo paso del inicio de sesión.** La ventana del inicio de sesión de
+  Claude y de Codex tiene un campo «Nombre» arriba de la terminal, y cada cuenta tiene un botón
+  «Nombre» para cambiarlo después. Las cuentas de Codex ahora también pueden tener nombre (la carpeta
+  no cambia); si lo borrás, vuelve a verse el nombre de la carpeta.
+- **Qué lee la app para saber quién inició sesión.** De Claude, solo el email que guarda la CLI en su
+  registro de cuenta (`.claude.json`); el archivo de credenciales nunca se abre. De Codex, el email
+  vive dentro de la sesión (`auth.json`): la app lee de ahí **solo el email** y nada más; ningún token
+  se guarda, se copia ni se muestra. El texto de Ajustes > Cuentas lo dice así.
+
+**English.** Everything since 0.4.665 (`f5fb8031`); there is no 0.4.666, it was skipped on purpose.
+How to update another installation: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Each account shows who is logged in, next to a name you give it.** In Settings > Accounts, in the
+  account pickers of Add/Edit Agent, on the agent cards and in focus mode's list, an account reads as
+  "Work · ana@example.com": the name you chose and the email (or user name) the login used. With no
+  login it shows the name only; nothing is made up.
+- **The name is set in the same step as the login.** The Claude and Codex login window has a
+  "Name" field above the terminal, and each account has a "Name" button to change it later. Codex
+  accounts can now have a name too (the folder does not change); clearing it shows the folder name
+  again.
+- **What the app reads to know who is logged in.** For Claude, only the email the CLI keeps in its
+  account record (`.claude.json`); the credentials file is never opened. For Codex, the email lives
+  inside the login (`auth.json`): the app reads **only the email** from it and nothing else; no token
+  is stored, copied or shown. The Settings > Accounts text says so.
+
 ## [0.4.665] — 2026-09-29
 
 **Español.** Todo lo que llegó desde la 0.4.664 (`d31504d0`). Cómo actualizar otra instalación:

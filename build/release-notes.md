@@ -1,4 +1,4 @@
-- **Teams pairs with one click on each side, like LocalSend.**
-- **New "Search for teams" button; messages need no extra permission.**
-- **Windows Firewall rule now covers every network.**
-- **New Claude agents default to Opus 5.5.**
+- **Each account shows who is logged in, next to its name.**
+- **Name an account right in the login step.**
+- **Codex accounts can have a name too.**
+- **The app reads only the login's email, never a token.**
