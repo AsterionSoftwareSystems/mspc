@@ -438,6 +438,10 @@ export function useHive(config: HarnessConfig | null): void {
    *  because the thing that CLEARS it — a respawn — happens in another effect. Keyed
    *  `<agentId>|<source>:<messageId>` so one agent's keys can be dropped together. */
   const blockedBackoff = useRef(new BlockedBackoff());
+  /** t-951 (Ryan R1): agents whose delivery this drain last saw PAUSED. Resuming is the human's
+   *  explicit "try again": main drops its watchdog back-off then, and this drops ours on the first
+   *  pass that sees the pause lifted — otherwise a head given up before the pause stays parked. */
+  const sawDeliveryPaused = useRef(new Set<string>());
   // Agents whose one-time TUI protocol seed (Crush, seedDelivery:'type-into-tui')
   // has already been typed — guards effect #3b against re-seeding. (ondev-b)
   const seeded = useRef<Set<string>>(new Set());
@@ -1055,6 +1059,8 @@ export function useHive(config: HarnessConfig | null): void {
       // released with "send now" (m.manual) — otherwise a paused floor leaves
       // the queue with no escape hatch at all. Idle/draft/picker safety below
       // still applies to manual messages; only the pause is bypassed.
+      if (control?.autoDeliveryPaused) sawDeliveryPaused.current.add(target.id);
+      else if (sawDeliveryPaused.current.delete(target.id)) blockedBackoff.current.clearPrefix(`${target.id}|`);
       if (control?.autoDeliveryPaused && !next.manual) return { sent: false };
       // Hold queued messages until the target finishes its boot sequence.
       if ((bootGraceUntil.current[target.id] ?? 0) >= now) return { sent: false };

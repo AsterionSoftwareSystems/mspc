@@ -343,7 +343,7 @@ test('t951 mutant M1: card keyed by episode again (the book bypassed) → 3 card
 });
 
 test('t951 mutant M2: an unverified delivery counted as confirmed → re-armed, new card (red)', () => {
-  red(swap("resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || ev.late === true);", 'resolveTerminalWedgeAsk(ev.agentId, true);'),
+  red(swap("resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');", 'resolveTerminalWedgeAsk(ev.agentId, true);'),
     (m) => { const w = world({ mutate: m }); w.episode(); w.unverifiedDeliver(); w.episode(); assert.equal(w.hive.cards().length, 1); },
     'the unpaid-Kimi path must not re-arm');
 });
@@ -407,4 +407,37 @@ test('t951 pins: main\'s confirmed path re-arms; draft-consumed does not; stuck 
   assert.match(hiveSrc, /a\.unavailableSource === 'paused'/);
   assert.match(hiveSrc, /PAUSED until the human resumes it/);
   assert.match(src, /\.\.\.availabilitySourceFields\(resolveAvailability\(availability\.marksFor\(id\), !!a\.onHold\)\)/, 'fleet.json carries the source');
+});
+
+// ── Ryan R1 ──────────────────────────────────────────────────────────────────
+
+test('t951 R1-a: a renderer LATE acknowledgement is not a confirmed delivery (a released t-896 hold arms it too)', () => {
+  const w = world();
+  w.episode();
+  // What useHive logs on the next drain pass after settleAutomationDraft — which runs on a timeout
+  // RELEASE as well as on a real hook settle, so it cannot tell main the agent took the text.
+  w.deliveryLog({}, { kind: 'deliver', agentId: AGENT, messageId: 'q-3', nudge: false, late: true });
+  w.tick(60_000);
+  w.episode();
+  assert.equal(w.hive.cards().length, 1, 'late is not confirmed: still one card');
+  assert.match(w.hive.cards()[0].title, /2 times/);
+});
+
+test('t951 mutant M10: `late` counted as confirmed again → re-armed by a released hold (red)', () => {
+  red(swap("resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');", "resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || ev.late === true);"),
+    (m) => { const w = world({ mutate: m }); w.episode();
+      w.deliveryLog({}, { kind: 'deliver', agentId: AGENT, messageId: 'q-3', nudge: false, late: true }); w.tick(60_000); w.episode();
+      assert.equal(w.hive.cards().length, 1); },
+    'R1-a');
+});
+
+test('t951 R1-b/c/d pins: renderer drops its back-off on resume; the strip re-reads; voice uses the same pause', () => {
+  const src = fs.readFileSync(INDEX_FILE, 'utf8');
+  assert.match(src, /controlAutoDelivery: \(id, paused\) => setDeliveryPause\(id, paused, 'human'\),/, 'R1-d: voice sets the full pause, not a bare flag');
+  const hook = fs.readFileSync(path.join(root, 'src/renderer/src/hooks/useHive.ts'), 'utf8');
+  assert.match(hook, /if \(control\?\.autoDeliveryPaused\) sawDeliveryPaused\.current\.add\(target\.id\);\n\s*else if \(sawDeliveryPaused\.current\.delete\(target\.id\)\) blockedBackoff\.current\.clearPrefix\(`\$\{target\.id\}\|`\);\n\s*if \(control\?\.autoDeliveryPaused && !next\.manual\) return \{ sent: false \};/,
+    'R1-b: the first drain pass that sees the pause lifted un-parks a head given up before it');
+  const strip = fs.readFileSync(path.join(root, 'src/renderer/src/components/AgentControlStrip.tsx'), 'utf8');
+  assert.match(strip, /const iv = setInterval\(whenVisible\(read\), 5000\);/, 'R1-c: re-read while mounted');
+  assert.match(strip, /return \(\) => \{ alive = false; clearInterval\(iv\); \};/);
 });

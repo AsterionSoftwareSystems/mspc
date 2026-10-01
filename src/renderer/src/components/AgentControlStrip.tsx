@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { AgentHoldButton } from './AgentHoldButton';
 import { isComposingKey } from '@shared/imeGuard';
+import { whenVisible } from '@/hooks/whenVisible';
 
 /**
  * Operator control for one agent (#7C.1-7C.3) — pause (deny tools at the next
@@ -46,10 +47,14 @@ export function AgentControlStrip({ agentId, containerStyle, buttonsOnly }: {
   const [note, setNote] = useState('');
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // t-951 (Ryan R1): re-read while mounted, not only on mount — answering the agent's stuck-terminal
+  // card in ASK ME pauses it from another view, and this strip must then say PAUSED and offer resume.
   useEffect(() => {
     let alive = true;
-    window.cth.controlSnapshot(agentId).then((s) => { if (alive && s) setSnap(s); }).catch(() => { /* none */ });
-    return () => { alive = false; };
+    const read = () => { window.cth.controlSnapshot(agentId).then((s) => { if (alive && s) setSnap(s); }).catch(() => { /* none */ }); };
+    read();
+    const iv = setInterval(whenVisible(read), 5000);
+    return () => { alive = false; clearInterval(iv); };
   }, [agentId]);
 
   const flash = (m: string) => {

@@ -187,8 +187,9 @@ test('t511 stage2: AgentControlStrip is rendered unconditionally inside the popo
 // chip's popover use is unchanged (test/t541-agent-header-markup.test.cjs renders and pins it).
 // t-951: re-pinned deliberately. The strip gained the per-agent "pause until further notice" /
 // "resume" button and the PAUSED (why, since) label; the render pin in t541 proves the default
-// render is the old one plus exactly that button.
-const AGENT_CONTROL_STRIP_SHA256 = 'dfddce1de76ae10c37449afb8f6a176b530888c477c06cacee80dee93139020a';
+// render is the old one plus exactly that button. Ryan R1 on t-951: the snapshot is re-read while
+// mounted (whenVisible poll), so a pause set from ASK ME shows here — same render.
+const AGENT_CONTROL_STRIP_SHA256 = 'e23220e127fe0a20e9ff06b17e4577b8ad3cb1bb8c05fb7170a28d3ab2870e50';
 
 test('t511 stage2: AgentControlStrip.tsx itself is untouched by this stage', () => {
   const now = read('src/renderer/src/components/AgentControlStrip.tsx');

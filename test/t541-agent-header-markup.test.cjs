@@ -261,7 +261,9 @@ test('the REAL composer puts the trailing control between files/voice and Send (
 
 // The REAL AgentControlStrip, with its own stubs.
 const ACS_STUBS = { 'react-i18next': STUBS['react-i18next'], './PixelButton': STUBS['./PixelButton'],
-  './AgentHoldButton': { AgentHoldButton: () => React.createElement('span', { 'data-stub': 'hold' }) }, '@shared/imeGuard': STUBS['@shared/imeGuard'] };
+  './AgentHoldButton': { AgentHoldButton: () => React.createElement('span', { 'data-stub': 'hold' }) }, '@shared/imeGuard': STUBS['@shared/imeGuard'],
+  // t-951: the strip re-reads its snapshot while mounted (static render never runs the effect).
+  '@/hooks/whenVisible': { whenVisible: (f) => f } };
 function strip(props) {
   const file = path.join(ROOT, 'src/renderer/src/components/AgentControlStrip.tsx');
   const out = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true }, fileName: file });

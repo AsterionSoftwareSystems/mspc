@@ -3738,10 +3738,12 @@ ipcMain.handle('hive:deliveryLog', (_evt, raw: unknown) => {
     // t-896: also releases the mirrored watchdog hold (settleUnverifiedHold) and resets the
     // unconfirmed-release streak (noteUnverifiedSettled) — a renderer-side settle, whether from a
     // hook, the generic screen check, or its own timeout-release, must free the watchdog too.
-    // t-951: only a CONFIRMED delivery (a verified submit, or a hook that settled a late one) closes
-    // the card and re-arms the book; an unverified one still clears the back-off as before.
+    // t-951: only a CONFIRMED delivery (a verified submit) closes the card and re-arms the book; an
+    // unverified one still clears the back-off as before. NOT `late`: Ryan R1 — the renderer's late
+    // acknowledgement also fires after a t-896 hold RELEASED on its timeout (settleAutomationDraft
+    // arms it either way), which is exactly the unpaid-Kimi case this card exists for.
     else if (ev.kind === 'deliver') {
-      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || ev.late === true);
+      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');
       workerWake.noteDelivered(ev.agentId);
       workerWake.settleUnverifiedHold(ev.agentId);
       workerWake.noteUnverifiedSettled(ev.agentId);
@@ -8330,7 +8332,9 @@ registerRealtimeActionIpc({
   trackDispatch: (d) => { try { completionWatcher.track({ ...d, kind: 'dispatch' }); } catch { /* watcher unavailable */ } },
   // ── v0.3.4 full-control extensions ──
   controlResume: (id) => control.resume(id),
-  controlAutoDelivery: (id, paused) => control.pauseAutoDelivery(id, paused),
+  // t-951 (Ryan R1): the same pause the strip and the Command Center set — reason, start, roster
+  // PAUSED, persisted, and resume re-arming — not a bare flag that skips all of it.
+  controlAutoDelivery: (id, paused) => setDeliveryPause(id, paused, 'human'),
   controlGateTool: (id, toolName, on) => control.gateTool(id, toolName, on),
   setArchived: (id, archived) => {
     if (!hive.enabled()) return { ok: false, error: 'hive disabled' };
