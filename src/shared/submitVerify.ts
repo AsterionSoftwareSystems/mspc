@@ -545,7 +545,12 @@ export interface DeliveryLogEvent {
    *  'unverified' here), and this field says what the LATER, separate hold decided — so a
    *  reader can never mistake a released hold for a verified submit by only checking `outcome`. */
   holdResolution?: 'consumed' | 'released';
+  /** t-951: on a `late` acknowledgement, what settled the draft — only 'hook' is a confirmed
+   *  delivery ('screen' / 'consumed' / 'released' prove only that the box changed). */
+  lateVia?: 'hook' | 'screen' | 'consumed' | 'released';
 }
+
+const LATE_VIA: ReadonlySet<string> = new Set(['hook', 'screen', 'consumed', 'released']);
 
 const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'deliver-failed', 'god-boot-draft-stuck', 'delivery-gave-up']);
 const OUTCOMES: ReadonlySet<string> = new Set(['submitted', 'unsubmitted', 'unverified', 'blocked']);
@@ -570,6 +575,7 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
     if (ids.length) out.ids = ids;
   }
   if (typeof r.late === 'boolean') out.late = r.late;
+  if (typeof r.lateVia === 'string' && LATE_VIA.has(r.lateVia)) out.lateVia = r.lateVia as DeliveryLogEvent['lateVia'];
   // t-858: a duration, bounded well above ECHO_WAIT_MS so a raised cap still logs, and rejected if
   // negative or absurd. The renderer's copy arrives over IPC, so it is validated like every field.
   if (Number.isInteger(r.echoMs) && (r.echoMs as number) >= 0 && (r.echoMs as number) <= 60_000) out.echoMs = r.echoMs as number;

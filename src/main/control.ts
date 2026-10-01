@@ -28,14 +28,33 @@ export interface AgentControlSnapshot {
   paused: boolean;
   halted: boolean;
   autoDeliveryPaused: boolean;
+  /** t-951: why and since when, for a pause someone asked for (null when not paused). */
+  autoDeliveryPause: DeliveryPauseInfo | null;
   gatedTools: string[];
   pendingSteers: number;
+}
+
+/** t-951: a per-agent delivery pause carries its reason and start, so the roster and the agent's
+ *  strip can say PAUSED (why, since when) instead of "stuck". */
+export interface DeliveryPauseInfo { reason: DeliveryPauseReason; since: number }
+
+/** Why a delivery pause was asked for: a code, so the renderer says it in the human's language. */
+export type DeliveryPauseReason = 'human' | 'wedge-answered' | 'wedge-dismissed';
+/** The same reasons in the roster's (English) words. */
+export const DELIVERY_PAUSE_TEXT: Record<DeliveryPauseReason, string> = {
+  human: 'paused by the human',
+  'wedge-answered': 'the human answered its stuck-terminal card',
+  'wedge-dismissed': 'the human dismissed its stuck-terminal card'
+};
+export function isDeliveryPauseReason(v: unknown): v is DeliveryPauseReason {
+  return typeof v === 'string' && Object.hasOwn(DELIVERY_PAUSE_TEXT, v);
 }
 
 interface AgentControl {
   paused: boolean;
   halted: boolean;
   autoDeliveryPaused: boolean;
+  autoDeliveryPause?: DeliveryPauseInfo;
   gatedTools: Set<string>;
   steerQueue: string[];
   /** t-524 banner fix (Kelly, fb502f8): when the operator halted it, and when a hook
@@ -65,15 +84,18 @@ export class ControlRegistry {
   // ─── Operator actions (wired to IPC) ───────────────────────────────────────
 
   pause(id: string, on: boolean): void { this.ensure(id).paused = on; }
-  pauseAutoDelivery(id: string, on: boolean): void {
-    this.ensure(id).autoDeliveryPaused = on;
+  pauseAutoDelivery(id: string, on: boolean, info?: DeliveryPauseInfo): void {
+    const c = this.ensure(id);
+    c.autoDeliveryPaused = on;
+    c.autoDeliveryPause = on ? (info ?? c.autoDeliveryPause) : undefined;
   }
-  replaceAutoDeliveryPauses(ids: Iterable<string>): void {
+  replaceAutoDeliveryPauses(ids: Iterable<string>, info: Record<string, DeliveryPauseInfo> = {}): void {
     const paused = new Set(ids);
     for (const [id, control] of this.map) {
       control.autoDeliveryPaused = paused.has(id);
+      if (!control.autoDeliveryPaused) control.autoDeliveryPause = undefined;
     }
-    for (const id of paused) this.ensure(id).autoDeliveryPaused = true;
+    for (const id of paused) this.pauseAutoDelivery(id, true, Object.hasOwn(info, id) ? info[id] : undefined);
   }
   gateTool(id: string, tool: string, on: boolean): void {
     const c = this.ensure(id);
@@ -139,6 +161,7 @@ export class ControlRegistry {
       paused: c?.paused ?? false,
       halted: c?.halted ?? false,
       autoDeliveryPaused: c?.autoDeliveryPaused ?? false,
+      autoDeliveryPause: c?.autoDeliveryPaused ? (c.autoDeliveryPause ?? null) : null,
       gatedTools: c ? Array.from(c.gatedTools) : [],
       pendingSteers: c?.steerQueue.length ?? 0
     };

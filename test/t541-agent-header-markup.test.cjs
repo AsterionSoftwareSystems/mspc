@@ -261,7 +261,9 @@ test('the REAL composer puts the trailing control between files/voice and Send (
 
 // The REAL AgentControlStrip, with its own stubs.
 const ACS_STUBS = { 'react-i18next': STUBS['react-i18next'], './PixelButton': STUBS['./PixelButton'],
-  './AgentHoldButton': { AgentHoldButton: () => React.createElement('span', { 'data-stub': 'hold' }) }, '@shared/imeGuard': STUBS['@shared/imeGuard'] };
+  './AgentHoldButton': { AgentHoldButton: () => React.createElement('span', { 'data-stub': 'hold' }) }, '@shared/imeGuard': STUBS['@shared/imeGuard'],
+  // t-951: the strip re-reads its snapshot while mounted (static render never runs the effect).
+  '@/hooks/whenVisible': { whenVisible: (f) => f } };
 function strip(props) {
   const file = path.join(ROOT, 'src/renderer/src/components/AgentControlStrip.tsx');
   const out = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true }, fileName: file });
@@ -272,10 +274,14 @@ function strip(props) {
 }
 // sha256 of the default render taken from 0650744's AgentControlStrip.tsx, before t-541.
 const STRIP_DEFAULT_SHA256 = '247186c736aebffc8a8bd61780d17840435943ea19f8c18f4b0343562efd6a83';
+// t-951: the strip now carries ONE more control (pause this agent's delivery until further notice).
+// The pin keeps its meaning: the default render is the pre-t-541 one plus exactly that button.
+const T951_PAUSE_BUTTON = '<button data-stub="button"><span class="cth-tip cth-tip-left cth-tip-wrap" data-tip="agentControl.pauseDeliveryTip" aria-label="agentControl.pauseDeliveryTip">agentControl.pauseDelivery</span></button>';
 
 test('the REAL AgentControlStrip: its default render (Office, god\'s popover) is byte-identical; buttonsOnly is the controls without the note row', () => {
   const full = strip({});
-  assert.equal(sha(full), STRIP_DEFAULT_SHA256, 'the default render is exactly what it was before t-541');
+  assert.equal(full.split(T951_PAUSE_BUTTON).length - 1, 1, 't-951: the pause button, once');
+  assert.equal(sha(full.replace(T951_PAUSE_BUTTON, '')), STRIP_DEFAULT_SHA256, 'the default render is exactly what it was before t-541, plus t-951\'s button');
   assert.match(full, /<input/, 'the default keeps the note/steer input');
   const only = strip({ buttonsOnly: true });
   assert.doesNotMatch(only, /<input|agentControl\.steer/, 'buttonsOnly: no note/steer row (R2)');

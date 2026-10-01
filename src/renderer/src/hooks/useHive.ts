@@ -31,6 +31,7 @@ import {
   markAutomationDraft,
   settleAutomationDraft,
   takeLateSubmitted,
+  lateSubmittedVia,
   peekTerminalTail,
   terminalPromptBlock,
   terminalAutomationBlockFor,
@@ -438,6 +439,11 @@ export function useHive(config: HarnessConfig | null): void {
    *  because the thing that CLEARS it — a respawn — happens in another effect. Keyed
    *  `<agentId>|<source>:<messageId>` so one agent's keys can be dropped together. */
   const blockedBackoff = useRef(new BlockedBackoff());
+  // t-951 (Ryan R1): resuming an agent's delivery is the human's explicit "try again". Main drops
+  // its watchdog back-off then and tells us, so ours goes too — otherwise a queue head given up
+  // before the pause stays parked forever. An event, not a poll: a pause and resume between two
+  // drain passes (or while another gate holds the drain) must still reach here.
+  useEffect(() => window.cth.onDeliveryResumed?.((agentId) => blockedBackoff.current.clearPrefix(`${agentId}|`)), []);
   // Agents whose one-time TUI protocol seed (Crush, seedDelivery:'type-into-tui')
   // has already been typed — guards effect #3b against re-seeding. (ondev-b)
   const seeded = useRef<Set<string>>(new Set());
@@ -1087,9 +1093,12 @@ export function useHive(config: HarnessConfig | null): void {
         // t-591b: this item's text was left on the prompt unsubmitted and the agent
         // took it in later (a submit hook settled the automation draft): it IS
         // delivered. Acknowledge it; typing it again would duplicate it.
+        // t-951: the provenance rides the log line — main counts only a HOOK-settled late item as a
+        // confirmed delivery (a screen check or a released t-896 hold proves only that the box changed).
+        const lateVia = lateSubmittedVia(target.ptyId);
         if (isLateSubmitted(takeLateSubmitted(target.ptyId), next.id)) {
           removeQueuedMessage(srcId, next.id);
-          logDelivery({ kind: 'deliver', agentId: target.id, messageId: next.id, nudge: isInboxNudge(next.text), late: true });
+          logDelivery({ kind: 'deliver', agentId: target.id, messageId: next.id, nudge: isInboxNudge(next.text), late: true, ...(lateVia ? { lateVia } : {}) });
           // A submit hook settled this text: it genuinely went in, so it may latch (t-851 C2).
           return { sent: true, message: next, submitted: true };
         }
@@ -1177,7 +1186,7 @@ export function useHive(config: HarnessConfig | null): void {
             // set by markAutomationDraft above), so the NEXT drain pass's isLateSubmitted check
             // acknowledges THIS item exactly once, never retyping it — the same existing late-ack
             // path 'unsubmitted' already relies on, reused rather than duplicated.
-            settleAutomationDraft(ptyId);
+            settleAutomationDraft(ptyId, consumed ? 'consumed' : 'released');
             // t-896: RELEASE (timeout, no evidence) still acknowledges — an unconditional hold
             // would make a no-verification provider's delivery never complete, worse than the bug
             // this fixes — but holdResolution:'released' keeps it honest: never confused with a

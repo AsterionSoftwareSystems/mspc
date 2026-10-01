@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { AgentHoldButton } from './AgentHoldButton';
 import { isComposingKey } from '@shared/imeGuard';
+import { whenVisible } from '@/hooks/whenVisible';
 
 /**
  * Operator control for one agent (#7C.1-7C.3) — pause (deny tools at the next
@@ -29,6 +30,7 @@ interface Snapshot {
   paused: boolean;
   halted: boolean;
   autoDeliveryPaused: boolean;
+  autoDeliveryPause?: { reason: 'human' | 'wedge-answered' | 'wedge-dismissed'; since: number } | null;
   gatedTools: string[];
   pendingSteers: number;
 }
@@ -45,10 +47,14 @@ export function AgentControlStrip({ agentId, containerStyle, buttonsOnly }: {
   const [note, setNote] = useState('');
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // t-951 (Ryan R1): re-read while mounted, not only on mount — answering the agent's stuck-terminal
+  // card in ASK ME pauses it from another view, and this strip must then say PAUSED and offer resume.
   useEffect(() => {
     let alive = true;
-    window.cth.controlSnapshot(agentId).then((s) => { if (alive && s) setSnap(s); }).catch(() => { /* none */ });
-    return () => { alive = false; };
+    const read = () => { window.cth.controlSnapshot(agentId).then((s) => { if (alive && s) setSnap(s); }).catch(() => { /* none */ }); };
+    read();
+    const iv = setInterval(whenVisible(read), 5000);
+    return () => { alive = false; clearInterval(iv); };
   }, [agentId]);
 
   const flash = (m: string) => {
@@ -62,6 +68,16 @@ export function AgentControlStrip({ agentId, containerStyle, buttonsOnly }: {
     if (s) setSnap(s);
     flash(snap?.paused ? t('agentControl.flashResumed') : t('agentControl.flashPaused'));
   };
+  // t-951 (3): pause THIS agent's automatic delivery until further notice, or resume it. Same IPC as
+  // the floor-wide switch; main records the reason and start, and the roster then reads PAUSED.
+  const toggleDelivery = async () => {
+    const s = await window.cth.controlAutoDelivery(agentId, !snap?.autoDeliveryPaused);
+    if (s) setSnap(s);
+  };
+  const pauseReason = (r: string | undefined): string =>
+    r === 'wedge-answered' ? t('agentControl.pauseReasonWedgeAnswered')
+      : r === 'wedge-dismissed' ? t('agentControl.pauseReasonWedgeDismissed')
+        : t('agentControl.pauseReasonHuman');
   const halt = async () => {
     const s = await window.cth.controlHalt(agentId);
     if (s) setSnap(s);
@@ -106,10 +122,27 @@ export function AgentControlStrip({ agentId, containerStyle, buttonsOnly }: {
               Michael — so the tooltip carries that distinction now that the
               grouping no longer does. */}
           <AgentHoldButton agentId={agentId} />
-          {/* v0.3.4: the auto-delivery switch moved to the god's Command Center
-              header — ONE floor-wide control instead of a per-agent toggle. */}
+          {/* v0.3.4 moved the auto-delivery switch to the Command Center header (the whole floor).
+              t-951 brings a per-agent one back: answering a stuck-terminal card pauses ONE agent, and
+              this is where the human sees why and since when, and resumes it. */}
+          <PixelButton variant={snap?.autoDeliveryPaused ? 'primary' : 'secondary'} size="sm" onClick={toggleDelivery}>
+            <span
+              className="cth-tip cth-tip-left cth-tip-wrap"
+              data-tip={snap?.autoDeliveryPaused ? t('agentControl.resumeDeliveryTip') : t('agentControl.pauseDeliveryTip')}
+              aria-label={snap?.autoDeliveryPaused ? t('agentControl.resumeDeliveryTip') : t('agentControl.pauseDeliveryTip')}
+            >
+              {snap?.autoDeliveryPaused ? t('agentControl.resumeDelivery') : t('agentControl.pauseDelivery')}
+            </span>
+          </PixelButton>
           {snap?.autoDeliveryPaused && (
-            <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('agentControl.deliveryPaused')}</span>
+            <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+              {snap.autoDeliveryPause
+                ? t('agentControl.pausedSince', {
+                  reason: pauseReason(snap.autoDeliveryPause.reason),
+                  since: new Date(snap.autoDeliveryPause.since).toLocaleString()
+                })
+                : t('agentControl.deliveryPaused')}
+            </span>
           )}
           {snap?.halted && <span style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{t('agentControl.halting')}</span>}
           {!!snap?.pendingSteers && <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('agentControl.steersQueued', { count: snap.pendingSteers })}</span>}

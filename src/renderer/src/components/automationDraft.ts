@@ -27,7 +27,12 @@ export interface AutomationDraftState {
   automationDraftId?: string;
   /** set when the draft was settled after the fact: the drain acks this item once. */
   lateSubmittedId?: string;
+  /** t-951 (Ryan R1): WHAT settled it — only a submit hook proves the agent took the text; the
+   *  screen check and a t-896 hold (consumed or released) only prove the box changed. */
+  lateSubmittedVia?: LateVia;
 }
+
+export type LateVia = 'hook' | 'screen' | 'consumed' | 'released';
 
 /** The message was left on the prompt unsubmitted: mark it a draft so nothing is
  *  glued on top and the drain neither drops nor retypes it. */
@@ -41,11 +46,17 @@ export function markDraft(s: AutomationDraftState, messageId?: string): void {
  *  acknowledges it rather than typing it again. The pending tail is cleared too —
  *  the agent took a turn, so whatever we typed went in. Idempotent, and (beyond
  *  clearing the pending mark) a no-op when there is no draft. */
-export function settleDraft(s: AutomationDraftState): void {
+export function settleDraft(s: AutomationDraftState, via: LateVia = 'hook'): void {
   s.automationPending = undefined;
-  if (!s.automationDraft) return;
+  if (!s.automationDraft) {
+    // t-951 (Ryan R3): a generic settle (screen / consumed / released) can land FIRST and a real
+    // submit hook just after, before the drain acknowledges the item — the hook is the stronger
+    // evidence, so it upgrades the pending provenance. Never the other way round.
+    if (via === 'hook' && s.lateSubmittedId) s.lateSubmittedVia = 'hook';
+    return;
+  }
   s.automationDraft = false;
-  if (s.automationDraftId) s.lateSubmittedId = s.automationDraftId;
+  if (s.automationDraftId) { s.lateSubmittedId = s.automationDraftId; s.lateSubmittedVia = via; }
   s.automationDraftId = undefined;
 }
 
@@ -63,7 +74,7 @@ export function settleDraftIfScreenTookIt(
   pendingStillOnPrompt: boolean
 ): void {
   if (pendingStillOnPrompt || block === null) return;
-  settleDraft(s);
+  settleDraft(s, 'screen');
 }
 
 /** The queue item whose stuck text was later submitted — returned ONCE, so the
@@ -72,4 +83,10 @@ export function takeLate(s: AutomationDraftState): string | undefined {
   const id = s.lateSubmittedId;
   s.lateSubmittedId = undefined;
   return id;
+}
+
+/** t-951: how the pending late item was settled, read BEFORE takeLate (which clears the id; the
+ *  provenance is overwritten by the next settle, never read without an id). */
+export function lateVia(s: AutomationDraftState): LateVia | undefined {
+  return s.lateSubmittedId ? s.lateSubmittedVia : undefined;
 }

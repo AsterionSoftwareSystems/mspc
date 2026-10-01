@@ -18,7 +18,7 @@
  * Design: hive/research/munder-difflin/t620-roster-availability.md §3. Pure, no electron.
  */
 
-export type AvailabilitySource = 'hold' | 'config' | 'terminal' | 'closing-time' | 'budget' | 'breaker' | 'directive';
+export type AvailabilitySource = 'hold' | 'paused' | 'config' | 'terminal' | 'closing-time' | 'budget' | 'breaker' | 'directive';
 
 export interface Unavailability {
   source: AvailabilitySource;
@@ -33,10 +33,14 @@ export interface Unavailability {
 // t-637: 'config' (no claude can start at all) comes right after the human's own hold.
 // t-653: then 'terminal' — the agent's screen is a dialog, so it cannot RECEIVE work at all. t-620a
 // covered an agent that declines work; this one is a layer lower and just as final from outside.
-const PRIORITY: AvailabilitySource[] = ['hold', 'config', 'terminal', 'closing-time', 'budget', 'breaker', 'directive'];
+// t-951: 'paused' (the human paused delivery, usually by answering a stuck-terminal card) right after
+// the hold: it is the human's decision too, and it is the explanation the roster must give INSTEAD of
+// "terminal menu open" for an agent the human already knows about.
+const PRIORITY: AvailabilitySource[] = ['hold', 'paused', 'config', 'terminal', 'closing-time', 'budget', 'breaker', 'directive'];
 
 const LABEL: Record<AvailabilitySource, string> = {
   hold: 'on hold',
+  paused: 'PAUSED',
   config: 'claude config',
   terminal: 'terminal menu open',
   'closing-time': 'closing time',
@@ -108,4 +112,10 @@ export function unavailableText(u: Unavailability): string {
 /** The two ADDITIVE fleet.json row fields. */
 export function availabilityFields(u: Unavailability | null): { accepting: boolean; unavailableReason: string | null } {
   return u ? { accepting: false, unavailableReason: unavailableText(u) } : { accepting: true, unavailableReason: null };
+}
+
+/** t-951: two more ADDITIVE fleet.json row fields — which source won and since when — so the roster
+ *  can say PAUSED (why, since) rather than NOT ACCEPTING without parsing its own prose back. */
+export function availabilitySourceFields(u: Unavailability | null): { unavailableSource?: AvailabilitySource; unavailableSince?: number } {
+  return u ? { unavailableSource: u.source, ...(u.since !== null ? { unavailableSince: u.since } : {}) } : {};
 }

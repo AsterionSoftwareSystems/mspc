@@ -380,6 +380,7 @@ export interface HarnessConfig {
   costCapTokens?: number;
   agentTokenCaps?: Record<string, number>;
   autoDeliveryPausedAgents?: string[];
+  autoDeliveryPauseInfo?: Record<string, { reason: 'human' | 'wedge-answered' | 'wedge-dismissed'; since: number }>;
   maxTurns?: number;
   circuitBreaker?: CircuitBreakerConfig;
   /** Enterprise Knowledge Graph (multimodal context for agents). Default OFF. */
@@ -562,6 +563,8 @@ export interface AgentControlSnapshot {
   paused: boolean;
   halted: boolean;
   autoDeliveryPaused: boolean;
+  /** t-951: why and since when (epoch ms) delivery to this agent was paused; null when it is not. */
+  autoDeliveryPause?: { reason: 'human' | 'wedge-answered' | 'wedge-dismissed'; since: number } | null;
   gatedTools: string[];
   pendingSteers: number;
 }
@@ -676,6 +679,12 @@ const api = {
     /** t-851: the verb of the slash command occupying the prompt, never its arguments. */
     verb?: string;
   }): Promise<{ ok: boolean }> => ipcRenderer.invoke('hive:deliveryLog', ev),
+  /** t-951: the human resumed automatic delivery to this agent (drop the renderer's back-off). */
+  onDeliveryResumed: (cb: (agentId: string) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, agentId: string) => { if (typeof agentId === 'string') cb(agentId); };
+    ipcRenderer.on('control:deliveryResumed', listener);
+    return () => ipcRenderer.removeListener('control:deliveryResumed', listener);
+  },
   /** t-591b: the main-process watchdog left a nudge on this pty's prompt unsubmitted. */
   onPtyAutomationDraft: (cb: (ptyId: string) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, ptyId: string) => cb(ptyId);

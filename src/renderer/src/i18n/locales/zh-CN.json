@@ -87,7 +87,15 @@
     "stopAfterStepTip": "让它完成当前步骤后再停止。进程与会话都会保留，因此“重启”和“继续”可以恢复它。若要直接结束进程，请使用 ✕。",
     "stopAfterStepAria": "在当前步骤后停止该智能体",
     "steerTip": "在该智能体的下一轮边界交给它一条笔记。不会打断它当前正在做的事，也不会输入到它的终端。",
-    "steerAria": "给该智能体发送一条笔记"
+    "steerAria": "给该智能体发送一条笔记",
+    "pauseDelivery": "暂停直至另行通知",
+    "pauseDeliveryTip": "停止自动向此智能体投递消息和提醒，也不再就其终端询问你，直到你恢复它。队列中的内容不会丢失。",
+    "resumeDelivery": "恢复",
+    "resumeDeliveryTip": "重新自动向此智能体投递。如果其终端仍然卡住，你只会收到一张新卡片。",
+    "pausedSince": "已暂停 — {{reason}} · 自 {{since}}",
+    "pauseReasonHuman": "由你暂停",
+    "pauseReasonWedgeAnswered": "你回复了它的终端卡住卡片",
+    "pauseReasonWedgeDismissed": "你忽略了它的终端卡住卡片"
   },
   "agentCard": {
     "boss": "老板",

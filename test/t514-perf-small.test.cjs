@@ -146,8 +146,13 @@ test('F2: only the named READ-ONLY-shaped callers get the shared ledger; every m
   // fresh (hive.tasks()) before writing, so a stale shared read here only ever delays noticing a
   // just-created card by one cache tick; it can never clobber one (same shape as the two below:
   // read cheap, write through the always-fresh mutator).
-  assert.match(idx, /if \(!workerWake\.blockedState\(agentId\)\) return;\n  const ledger = hive\.tasksShared\(\)/, 'resolveTerminalWedgeAsk (t-802 N2)');
-  assert.equal(idx.split('hive.tasksShared()').length - 1, 3, 'exactly the IPC poll, the floor watcher, and resolveTerminalWedgeAsk\'s scan');
+  // t-951: the early exit also lets through a card the per-agent book just re-armed, and
+  // adoptableWedgeCard reads it once per agent (at its first wedge after the upgrade) to fold the
+  // cards written before the book into one — the same shape: a cheap read deciding WHICH card, the
+  // write through patchTask/addTask.
+  assert.match(idx, /if \(!rearmed && !workerWake\.blockedState\(agentId\)\) return;\n  const ledger = hive\.tasksShared\(\)/, 'resolveTerminalWedgeAsk (t-802 N2)');
+  assert.match(idx, /function adoptableWedgeCard\(agentId: string\): AdoptableCard \| null \{\n  const ledger = hive\.tasksShared\(\)/, 'adoptableWedgeCard (t-951)');
+  assert.equal(idx.split('hive.tasksShared()').length - 1, 4, 'exactly the IPC poll, the floor watcher, resolveTerminalWedgeAsk\'s scan and adoptableWedgeCard');
   assert.ok(idx.split('hive.tasks()').length - 1 >= 6, 'the slack/webhook observers, appendTasks and the voice tools keep a fresh parse');
   const hv = code('src/main/hive.ts');
   // t-529 keeps this pin's INTENT (the ledger write is immediately followed by the

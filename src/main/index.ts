@@ -162,7 +162,8 @@ import { codedText } from '../shared/codedError';
 import { RosterStore, rosterBackupDir } from './roster';
 import { deleteAgentRecord, previewAgentDelete, type AgentDeleteDeps } from './agentDelete';
 import { buildWorkerLaunch } from './workerLaunch';
-import { ControlRegistry } from './control';
+import { ControlRegistry, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason, type DeliveryPauseInfo, type DeliveryPauseReason } from './control';
+import { WedgeAskBook, humanWedgeResponse, wedgeCardAgent, wedgeCardText, WEDGE_CARD_PREFIX, type AdoptableCard } from './wedgeAsk';
 import { killTreeVerified, killScopeVerified, scopeCgroupDir, mergeSurvivors } from './procTree';
 import type { TreeKillResult } from './procTree';
 import { WorkerWakeWatchdog, WORKER_WAKE_ASSIGNED_NUDGE, type WorkerWakeFacts } from './workerWake';
@@ -172,7 +173,7 @@ import { resolveGodName } from '../shared/godIdentity';
 import { fetchHireManifest, readHireManifestFiles } from './hire';
 import { parseHireDeepLink, type HireManifest } from '../shared/hire';
 import { ClosingTimeController } from './closingTime';
-import { AvailabilityBook, availabilityFields, breakerBlocksWork, breakerSource, resolveAvailability } from './availability';
+import { AvailabilityBook, availabilityFields, availabilitySourceFields, breakerBlocksWork, breakerSource, resolveAvailability } from './availability';
 import { ClaudeConfigNotifier, configFloorText, diagnoseConfigPath } from './claudeConfigNotice';
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
 import { isWedged } from '../shared/deliveryBackoff';
@@ -1674,7 +1675,8 @@ function writeFleetSnapshot(): void {
           inboxBacklog: hive.inboxBacklog(id),
           onHold: !!a.onHold,
           // t-620a: additive. `accepting:false` + the reason, from the availability book.
-          ...availabilityFields(resolveAvailability(availability.marksFor(id), !!a.onHold))
+          ...availabilityFields(resolveAvailability(availability.marksFor(id), !!a.onHold)),
+          ...availabilitySourceFields(resolveAvailability(availability.marksFor(id), !!a.onHold))
         };
       });
     hive.writeFleetSnapshot({ ts: now, agents });
@@ -3736,8 +3738,12 @@ ipcMain.handle('hive:deliveryLog', (_evt, raw: unknown) => {
     // t-896: also releases the mirrored watchdog hold (settleUnverifiedHold) and resets the
     // unconfirmed-release streak (noteUnverifiedSettled) — a renderer-side settle, whether from a
     // hook, the generic screen check, or its own timeout-release, must free the watchdog too.
+    // t-951: only a CONFIRMED delivery closes the card and re-arms the book: a verified submit, or a
+    // late item a submit HOOK settled. Ryan R1: a late acknowledgement also follows a screen check or
+    // a t-896 hold (consumed, or RELEASED on its timeout) — exactly the unpaid-Kimi case — so its
+    // provenance (`lateVia`) decides. An unverified one still clears the back-off as before.
     else if (ev.kind === 'deliver') {
-      resolveTerminalWedgeAsk(ev.agentId);
+      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || (ev.late === true && ev.lateVia === 'hook'));
       workerWake.noteDelivered(ev.agentId);
       workerWake.settleUnverifiedHold(ev.agentId);
       workerWake.noteUnverifiedSettled(ev.agentId);
@@ -3806,6 +3812,9 @@ ipcMain.handle('agent:forceStop', async (_evt, id: unknown) => {
 // no renderer-supplied path is ever probed (fb502f8 review).
 // t-624b: also god's UNSTICK precondition (unstick.ts), so both read the same signals.
 function agentStuckSignals(agentId: string): string[] {
+  // t-951: an agent the human paused reads PAUSED, not stuck — its refusing screen is the very thing
+  // the human already answered, and UNSTICK has nothing to unstick on the human's behalf.
+  const paused = control.isAutoDeliveryPaused(agentId);
   return stuckSignals(stuckFactsFor(agentId, {
     now: Date.now,
     registeredCwd: (id) => hive.registry().agents[id]?.cwd,
@@ -3823,7 +3832,7 @@ function agentStuckSignals(agentId: string): string[] {
     steers: (id) => control.peekSteers(id),
     inboxSubjects: (id) => hive.inbox(id).map((m) => String(m.subject ?? '')),
     marker: () => closingTime.readMarker()
-  }));
+  })).filter((sig) => !(paused && sig === 'terminalBlocked'));
 }
 ipcMain.handle('agent:stuckSignals', (_evt, agentId: unknown) => (typeof agentId === 'string' ? agentStuckSignals(agentId) : []));
 ipcMain.handle('pty:list', () => ptyManager.list());
@@ -4627,12 +4636,23 @@ ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown) => {
     return { ok: false, error: 'invalid task patch' };
   }
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
-  return { ok: hive.patchTask(id, patch as Partial<Omit<HiveTask, 'id'>>) };
+  const ok = hive.patchTask(id, patch as Partial<Omit<HiveTask, 'id'>>);
+  // t-951 (2): the human answering, dismissing or closing a stuck-terminal card is the human saying
+  // "I know" — pause that agent until they resume it, so the watchdog stops typing at it and no
+  // further card is opened. Only this IPC (the human's UI) counts; god's own ledger edits do not.
+  const wedged = ok ? wedgeCardAgent(id) : null;
+  const response = wedged ? humanWedgeResponse(patch) : null;
+  if (wedged && response) setDeliveryPause(wedged, true, response === 'answered' ? 'wedge-answered' : 'wedge-dismissed');
+  return { ok };
 });
 ipcMain.handle('hive:deleteTask', (_evt, id: unknown) => {
   if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid task id' };
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
-  return { ok: hive.deleteTask(id) };
+  const ok = hive.deleteTask(id);
+  // t-951 (2): dismissing the card off the kanban is a dismissal too.
+  const wedged = ok ? wedgeCardAgent(id) : null;
+  if (wedged) setDeliveryPause(wedged, true, 'wedge-dismissed');
+  return { ok };
 });
 // t-556a: the renderer's two boot events (App has its config; the hive picker waits),
 // so the next slow boot says where it waited. Only those two kinds, no free text.
@@ -7721,11 +7741,7 @@ ipcMain.handle('control:pause', (_evt, agentId: unknown, on: unknown) => {
 });
 ipcMain.handle('control:autoDelivery', (_evt, agentId: unknown, paused: unknown) => {
   if (typeof agentId !== 'string') return null;
-  const on = paused === true;
-  control.pauseAutoDelivery(agentId, on);
-  const current = new Set(readConfig().autoDeliveryPausedAgents ?? []);
-  if (on) current.add(agentId); else current.delete(agentId);
-  writeConfig({ autoDeliveryPausedAgents: Array.from(current).sort() });
+  setDeliveryPause(agentId, paused === true, 'human');
   return control.snapshot(agentId);
 });
 ipcMain.handle('control:resume', (_evt, agentId: unknown) => {
@@ -8316,7 +8332,9 @@ registerRealtimeActionIpc({
   trackDispatch: (d) => { try { completionWatcher.track({ ...d, kind: 'dispatch' }); } catch { /* watcher unavailable */ } },
   // ── v0.3.4 full-control extensions ──
   controlResume: (id) => control.resume(id),
-  controlAutoDelivery: (id, paused) => control.pauseAutoDelivery(id, paused),
+  // t-951 (Ryan R1): the same pause the strip and the Command Center set — reason, start, roster
+  // PAUSED, persisted, and resume re-arming — not a bare flag that skips all of it.
+  controlAutoDelivery: (id, paused) => setDeliveryPause(id, paused, 'human'),
   controlGateTool: (id, toolName, on) => control.gateTool(id, toolName, on),
   setArchived: (id, archived) => {
     if (!hive.enabled()) return { ok: false, error: 'hive disabled' };
@@ -8972,6 +8990,7 @@ function bootstrapHiveServices(): HiveOpenGate {
     });
   }
   control.replaceAutoDeliveryPauses(readConfig().autoDeliveryPausedAgents ?? []);
+  restoreDeliveryPauseInfo(); // t-951: the reason and start of each pause, and the roster's PAUSED
   try { hive.migrateTransientRoles(); } catch (e) { console.error('[startup] migrateTransientRoles failed:', e); } // t-620 S3: a placeholder role never persists as the durable job
   disconnectOrphanedAgents(); // #57/#58, t-545: PTY-less entries are marked disconnected, never archived
   // t-524: a closing time from the previous run is over; tell its recipients once (closingTime.ts).
@@ -9104,7 +9123,9 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
         workerWake.settleUnverifiedHold(agentId);
         if (consumed) {
           workerWake.noteUnverifiedSettled(agentId);
-          resolveTerminalWedgeAsk(agentId);
+          // t-951: "the draft left the box" is not a confirmed delivery — an unpaid Kimi consumes
+          // it and prints an error. Not confirmed: the card stays and the book stays unarmed.
+          resolveTerminalWedgeAsk(agentId, false);
           workerWake.noteDelivered(agentId);
           availability.clear(agentId, 'terminal');
           log('deliver', { outcome: r.outcome, draftConsumed: true, draftConsumedMs: ms });
@@ -9133,9 +9154,12 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
 /** t-653: record a refused delivery. The back-off (shared/deliveryBackoff.ts) slows and then stops
  *  the nudger; a wedge that outlives TERMINAL_BLOCKED_MARK_MS also marks the agent NOT ACCEPTING
  *  (t-620a's field, one layer lower: not "declines work" but "cannot receive it"), dated from the
- *  first refusal so the roster shows how long it has been wedged. */
+ *  first refusal so the roster shows how long it has been wedged.
+ *  t-951: not for an agent whose delivery the human paused — they already know, the roster says
+ *  PAUSED instead, and no card is opened for it. */
 function noteBlockedDelivery(agentId: string, reason: string | undefined): void {
   const st = workerWake.noteBlocked(agentId);
+  if (control.isAutoDeliveryPaused(agentId)) return;
   // isWedged is the SAME predicate stuckAgent uses, so the roster, t-620a and UNSTICK's detector
   // cannot disagree about whether this agent is wedged (god's correction on t-653).
   if (isWedged(st, Date.now())) {
@@ -9150,19 +9174,27 @@ function noteBlockedDelivery(agentId: string, reason: string | undefined): void 
  * outlives TERMINAL_BLOCKED_MARK_MS, but neither ever told a human — the whole delivery chain has
  * no ASK ME writer, so a wedged terminal was a dead end nobody heard about.
  *
- * One card per wedge EPISODE, keyed by the episode's own first-blocked timestamp (`st.firstAt`
- * from `noteBlockedDelivery`): `addTask` is idempotent by id, so repeated blocks against the SAME
- * ongoing episode never duplicate the card, while a LATER, separate wedge (a new `firstAt`, after
- * this one resolved) gets its own new one rather than reopening the old, already-answered card.
- * Never types into the menu it is reporting — it only ever writes what the app already refused
- * to touch.
+ * t-951: ONE card per AGENT, not per episode. Keying by the episode's `firstAt` gave the human 158
+ * cards for one cause (every app restart, compaction or unverified delivery started a new
+ * episode). The book (wedgeAsk.ts) remembers which card speaks for the agent: a new episode bumps
+ * that card's counter ("N times since …") and reopens it if it was closed, without a second
+ * humanQA entry; only a CONFIRMED delivery since the card (resolveTerminalWedgeAsk) — or the human
+ * resuming the agent — lets a later wedge open a new one. A paused agent gets nothing: the human
+ * answered or dismissed this card, which is what paused it. Never types into the menu it is
+ * reporting — it only ever writes what the app already refused to touch.
  */
 function askAboutTerminalWedge(agentId: string, reason: string, firstAt: number): void {
+  if (control.isAutoDeliveryPaused(agentId)) return;
   const name = hive.registry().agents[agentId]?.name ?? agentId;
+  const plan = wedgeAsks.plan(agentId, firstAt, () => adoptableWedgeCard(agentId));
+  if (plan.kind === 'same') return; // this episode is already on the card: no ledger write
+  const text = wedgeCardText(name, agentId, reason, plan.entry);
+  if (plan.kind === 'update' && hive.patchTask(plan.entry.cardId, { ...text, status: 'blocked' })) return;
+  // A new card — or the book's card is gone from the ledger (god removed it): write it again under
+  // the SAME id, so it is still one card.
   hive.addTask({
-    id: `ask-terminal-wedge-${agentId}-${firstAt}`,
-    title: `${name}'s terminal is stuck`,
-    description: `Delivery to ${name} (${agentId}) has been refused since ${new Date(firstAt).toISOString()}: ${reason}`,
+    id: plan.entry.cardId,
+    ...text,
     status: 'blocked',
     dependsOn: [],
     priority: 2,
@@ -9170,15 +9202,42 @@ function askAboutTerminalWedge(agentId: string, reason: string, firstAt: number)
     humanQA: [{
       q: `**${name}'s terminal looks stuck, and the app has stopped trying to type into it.**\n\n`
         + `- What it saw: \`${reason}\`\n`
-        + `- Open ${name}'s tab, resolve whatever is on screen (answer the prompt, close the dialog, or restart the agent).`,
+        + `- Since: ${new Date(plan.entry.since).toISOString()}\n`
+        + `- Open ${name}'s tab, resolve whatever is on screen (answer the prompt, close the dialog, or restart the agent).\n`
+        + '- Answering or dismissing this pauses automatic delivery to it until you press "Resume" on the agent; '
+        + 'if it happens again meanwhile, this same card counts it instead of a new one opening.',
       askedAt: new Date().toISOString()
     }]
   });
 }
 
+/** t-951: the cards written before the book existed. The first time the book meets an agent, the
+ *  newest of its wedge cards whose question is still OPEN becomes the agent's card (and the others
+ *  are counted on it), so the pile does not grow by one more. Read once per agent, at a wedge. */
+function adoptableWedgeCard(agentId: string): AdoptableCard | null {
+  const ledger = hive.tasksShared() as { tasks?: HiveTask[] };
+  let count = 0;
+  let since = Infinity;
+  let newest: { id: string; at: number } | null = null;
+  for (const t of Array.isArray(ledger?.tasks) ? ledger.tasks : []) {
+    if (!t?.id?.startsWith(WEDGE_CARD_PREFIX) || wedgeCardAgent(t.id) !== agentId) continue;
+    const at = Number(t.id.slice(t.id.lastIndexOf('-') + 1));
+    count++;
+    since = Math.min(since, at);
+    const open = t.status === 'blocked' && (t.humanQA ?? []).some((e) => !e.a && !e.dismissedAt);
+    if (open && (!newest || at > newest.at)) newest = { id: t.id, at };
+  }
+  return newest ? { cardId: newest.id, count, since } : null;
+}
+
 /** The other half of askAboutTerminalWedge: once delivery succeeds again for this agent, resolve
  *  any wedge card still open for it — "preserve queued work, clear/resolve it when delivery
  *  readiness returns" (t-758). Idempotent: nothing open is a silent no-op.
+ *
+ *  t-951: only a CONFIRMED delivery counts (`confirmed`: a verified submit, or a hook that settled
+ *  a late one). "The draft left the box" is what an unpaid Kimi does while printing an error, and
+ *  treating it as recovery is how one cause became 158 cards. A confirmed one re-arms the book
+ *  (the next wedge is a new story, with its own card) and closes the book's card.
  *
  *  t-802 N2 (Jim's review): this ran on EVERY successful delivery — `hive.tasks()` is a fresh
  *  parse of the whole ledger (2.4 MB), ~2,947/day on main's own line alone (once every ~30s).
@@ -9188,14 +9247,86 @@ function askAboutTerminalWedge(agentId: string, reason: string, firstAt: number)
  *  same state (the caller now calls this FIRST for exactly that reason). (2) When a state DOES
  *  exist, scan `tasksShared()` (t-514's ledger, cached per tasks.json CHANGE, not per call) rather
  *  than the fresh-parse `tasks()` — only `patchTask` (necessarily a fresh write) touches the
- *  always-current ledger, and only when a matching blocked card is actually found. */
-function resolveTerminalWedgeAsk(agentId: string): void {
-  if (!workerWake.blockedState(agentId)) return;
+ *  always-current ledger, and only when a matching blocked card is actually found. The book's
+ *  re-arm is in memory, so it adds no parse to the common case either. */
+function resolveTerminalWedgeAsk(agentId: string, confirmed = true): void {
+  if (!confirmed) return;
+  const rearmed = wedgeAsks.rearm(agentId);
+  // After a restart the back-off is empty but the book is not: its card is still closed here.
+  if (!rearmed && !workerWake.blockedState(agentId)) return;
   const ledger = hive.tasksShared() as { tasks?: HiveTask[] };
   const prefix = `ask-terminal-wedge-${agentId}-`;
   for (const t of Array.isArray(ledger?.tasks) ? ledger.tasks : []) {
-    if (t?.id?.startsWith(prefix) && t.status === 'blocked') hive.patchTask(t.id, { status: 'done' });
+    if ((t?.id === rearmed || (t?.id?.startsWith(prefix) && wedgeCardAgent(t.id) === agentId)) && t.status === 'blocked') hive.patchTask(t.id, { status: 'done' });
   }
+}
+
+/** t-951: the book behind askAboutTerminalWedge. Local state (like askme-notified.json): which card
+ *  speaks for each agent and whether it is re-armed; ids and timestamps only. */
+const wedgeAsks = new WedgeAskBook({
+  load: () => {
+    try { return JSON.parse(readFileSync(join(app.getPath('userData'), 'terminal-wedge-asks.json'), 'utf8')) as unknown; }
+    catch { return null; }
+  },
+  save: (state) => writeFileSync(join(app.getPath('userData'), 'terminal-wedge-asks.json'), JSON.stringify(state), { encoding: 'utf8', mode: 0o600 })
+});
+
+function sanitizePauseInfo(raw: unknown): Record<string, DeliveryPauseInfo> {
+  const out: Record<string, DeliveryPauseInfo> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+    const r = v as { reason?: unknown; since?: unknown } | null;
+    if (r && isDeliveryPauseReason(r.reason) && typeof r.since === 'number' && Number.isFinite(r.since)) {
+      out[id] = { reason: r.reason, since: r.since };
+    }
+  }
+  return out;
+}
+
+/** t-951: after a restart, the pauses come back with their reason and start (the flags themselves
+ *  were just restored by replaceAutoDeliveryPauses), and the roster reads PAUSED again. */
+function restoreDeliveryPauseInfo(): void {
+  const cfg = readConfig();
+  const info = sanitizePauseInfo(cfg.autoDeliveryPauseInfo);
+  for (const id of cfg.autoDeliveryPausedAgents ?? []) {
+    const i = Object.hasOwn(info, id) ? info[id] : undefined;
+    if (i) control.pauseAutoDelivery(id, true, i);
+    availability.mark(id, 'paused', DELIVERY_PAUSE_TEXT[i?.reason ?? 'human'], i?.since ?? Date.now());
+  }
+}
+
+/**
+ * t-951 (2)/(3): pause or resume automatic delivery to ONE agent, with its reason and start. The
+ * watchdog (WorkerWakeWatchdog.screenReady) and the renderer queue already honour the flag; this
+ * adds what the human sees: the roster's PAUSED (availability source 'paused', which outranks the
+ * 'terminal' mark it replaces) and the agent strip's reason and date. Persisted like the flag.
+ * Resuming is the explicit reactivation: the back-off is dropped so the watchdog tries again, and
+ * the book is re-armed, so if the screen is still refusing the human gets ONE fresh card.
+ */
+function setDeliveryPause(agentId: string, on: boolean, reason: DeliveryPauseReason): void {
+  const cfg = readConfig();
+  const list = new Set(cfg.autoDeliveryPausedAgents ?? []);
+  const info = sanitizePauseInfo(cfg.autoDeliveryPauseInfo);
+  if (on) {
+    // Already paused: keep the original reason and start — the second answer is not a new pause.
+    const keep = list.has(agentId) && Object.hasOwn(info, agentId) ? info[agentId] : { reason, since: Date.now() };
+    list.add(agentId);
+    info[agentId] = keep;
+    control.pauseAutoDelivery(agentId, true, keep);
+    availability.clear(agentId, 'terminal');
+    availability.mark(agentId, 'paused', DELIVERY_PAUSE_TEXT[keep.reason], keep.since);
+  } else {
+    list.delete(agentId);
+    delete info[agentId];
+    control.pauseAutoDelivery(agentId, false);
+    availability.clear(agentId, 'paused');
+    workerWake.noteDelivered(agentId);
+    wedgeAsks.rearm(agentId);
+    // The renderer's queue keeps its own back-off: tell it, so a head it gave up on is retried too.
+    try { liveWebContents()?.send('control:deliveryResumed', agentId); } catch { /* window gone */ }
+  }
+  writeConfig({ autoDeliveryPausedAgents: Array.from(list).sort(), autoDeliveryPauseInfo: info });
+  try { hive.appendLog({ kind: 'delivery-pause', agentId, paused: on, reason: on ? info[agentId].reason : reason }); } catch { /* hive off */ }
 }
 
 /** Main-process inbox-wake beat (issue #151, fix A): the renderer's idle nudge
