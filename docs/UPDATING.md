@@ -1,23 +1,23 @@
-# Actualizar Munder Difflin a 0.4.667 · Updating Munder Difflin to 0.4.667
+# Actualizar Munder Difflin a 0.4.668 · Updating Munder Difflin to 0.4.668
 
 > Este archivo se publica en el repositorio como `docs/UPDATING.md` y viaja con la release.
 > Español primero; English below.
 
-> **Versión:** esta release **sube el número a 0.4.667**, y otra vez hay **Linux y Windows**. Podés
-> verificar la actualización por el **número de versión** que muestra la app (0.4.667) y, además, por
+> **Versión:** esta release **sube el número a 0.4.668**, y otra vez hay **Linux y Windows**. Podés
+> verificar la actualización por el **número de versión** que muestra la app (0.4.668) y, además, por
 > el **nombre del archivo** y su **sha256**.
 > **Esta tanda trae tres artefactos**, los tres **sin firmar**: para Linux el **AppImage x86_64**
-> (`MSPC-0.4.667-linux-x86_64.AppImage`), y para Windows un **instalador NSIS**
-> (`MSPC-0.4.667-win-x64-setup.exe`) y un **portable**
-> (`MSPC-0.4.667-win-x64-portable.exe`) — ver el **Escenario C**.
+> (`MSPC-0.4.668-linux-x86_64.AppImage`), y para Windows un **instalador NSIS**
+> (`MSPC-0.4.668-win-x64-setup.exe`) y un **portable**
+> (`MSPC-0.4.668-win-x64-portable.exe`) — ver el **Escenario C**.
 > **Los nombres no llevan hash del commit:** son exactamente los de arriba, y los tres empiezan
 > con `MSPC-`.
 >
-> **No existe una 0.4.666:** se saltó a propósito, así que la anterior a 0.4.667 es 0.4.665.
+> **No existe una 0.4.666:** se saltó a propósito (de 0.4.665 se pasó a 0.4.667).
 >
-> **El Escenario B asume que ya estás en 0.4.665.** Si venís de **0.4.664 o de 0.4.663** te estás
+> **El Escenario B asume que ya estás en 0.4.667.** Si venís de **0.4.665 o de 0.4.664** te estás
 > salteando una o dos secciones del [`CHANGELOG`](../CHANGELOG.md), y para ese caso está el
-> **Escenario B2**, que dice cuáles leer. **La sección 0.4.665 solo te pide algo en Windows si usás Equipos** (la regla del Firewall, ver la
+> **Escenario B2**, que dice cuáles leer. **La sección 0.4.667 no te pide ninguna acción, la 0.4.665 solo te pide algo en Windows si usás Equipos** (la regla del Firewall, ver la
 > nota de abajo), **la 0.4.664 solo te pide actualizar Claude Code si vas a usar Sonnet 5.5** (ver la nota de
 > abajo), **las 0.4.663, 0.4.662 y 0.4.661 no te piden ninguna acción, la 0.4.660 solo te pide revisar los permisos de
 > Equipos** (ver la nota de abajo), **y las 0.4.659, 0.4.658 y 0.4.657 no te piden ninguna acción** (en Windows, la 0.4.659 suma el paso del
@@ -28,7 +28,7 @@
 >
 > **Y si venís de 0.4.654 o de antes, no bajes un 0.4.655 «de paso»:** los paquetes de 0.4.655 anteriores a su
 > addendum **no arrancan con una configuración real**, y el número de versión no los distingue. Andá
-> directo a 0.4.667.
+> directo a 0.4.668.
 >
 > **Desde 0.4.665, en Windows, si usás Equipos: la regla del Firewall vale en todas las redes, Pública
 > incluida** (Windows pone como Pública cada red nueva, y con la regla anterior el emparejamiento no
@@ -54,7 +54,7 @@
 
 # Español
 
-Munder Difflin 0.4.667 es una **actualización en el mismo lugar** de tu instalación existente. Usa la
+Munder Difflin 0.4.668 es una **actualización en el mismo lugar** de tu instalación existente. Usa la
 **misma carpeta de configuración, la misma base de datos y los mismos secretos** que la versión
 anterior: no migra ni copia nada, solo reemplaza el ejecutable. La app nueva y la vieja comparten
 identidad, así que **nunca deben correr las dos a la vez**.
@@ -91,19 +91,19 @@ con dos botones.
    con el `.sha256` publicado):
    ```bash
    cd ~/Descargas
-   sha256sum -c MSPC-0.4.667-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
+   sha256sum -c MSPC-0.4.668-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
    ```
    Recién ahí instalá:
    ```bash
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage             # respaldo del viejo
-   cp -f ~/Descargas/MSPC-0.4.667-linux-x86_64.AppImage Munder-Difflin.AppImage     # el build nuevo
+   cp -f ~/Descargas/MSPC-0.4.668-linux-x86_64.AppImage Munder-Difflin.AppImage     # el build nuevo
    chmod +x Munder-Difflin.AppImage
    ```
    Al reemplazar **en el mismo path**, tu lanzador y el handler `munderdifflin://` siguen igual.
 4. **Primer arranque**: abrí la app desde el mismo lanzador/ícono de siempre.
 5. **Verificá**:
-   - La app muestra la versión **0.4.667** (Ajustes / Acerca de).
+   - La app muestra la versión **0.4.668** (Ajustes / Acerca de).
    - Tus agentes vuelven **reanudados** (retoman su sesión, no empiezan de cero).
 6. **Rollback** (si algo salió mal):
    ```bash
@@ -113,21 +113,21 @@ con dos botones.
    # reabrí la app
    ```
 
-## Escenario B — Desde MSPC 0.4.665 en Linux
+## Escenario B — Desde MSPC 0.4.667 en Linux
 
-Es una actualización de versión normal (**0.4.665 → 0.4.667**). MSPC ya usa
+Es una actualización de versión normal (**0.4.667 → 0.4.668**). MSPC ya usa
 `~/.config/munder-difflin`, así que solo reemplazás el AppImage en el mismo path. Este escenario
 cubre ese salto y nada más.
 
 1. **Respaldo de la config** (igual comando que en A). Este respaldo es la otra mitad del rollback:
-   guardalo hasta confirmar que 0.4.667 quedó bien.
-2. **Cerrá 0.4.665** con **«closing time»**.
+   guardalo hasta confirmar que 0.4.668 quedó bien.
+2. **Cerrá 0.4.667** con **«closing time»**.
 3. **Verificá la descarga, guardá el viejo (con fecha) y poné el nuevo en el mismo path**:
    ```bash
-   cd ~/Descargas && sha256sum -c MSPC-0.4.667-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
+   cd ~/Descargas && sha256sum -c MSPC-0.4.668-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage
-   cp -f ~/Descargas/MSPC-0.4.667-linux-x86_64.AppImage Munder-Difflin.AppImage
+   cp -f ~/Descargas/MSPC-0.4.668-linux-x86_64.AppImage Munder-Difflin.AppImage
    chmod +x Munder-Difflin.AppImage
    ```
    > **Si tu máquina tiene el canal firmado** (existe
@@ -136,8 +136,8 @@ cubre ese salto y nada más.
    > `verify-and-update.sh <carpeta-recibida>` (solo verifica, no cambia nada) y después con
    > `--run` (hace este mismo reemplazo, con firma verificada y respaldo automático). Si el script
    > no está, usá los comandos de arriba.
-4. **Arrancá y verificá**: la app muestra **0.4.667** y los **agentes se reanudan**.
-5. **Rollback** (si algo salió mal) — te devuelve a **0.4.665** (el respaldo con fecha del paso 3
+4. **Arrancá y verificá**: la app muestra **0.4.668** y los **agentes se reanudan**.
+5. **Rollback** (si algo salió mal) — te devuelve a **0.4.667** (el respaldo con fecha del paso 3
    ES tu versión anterior):
    ```bash
    cd ~/Applications && cp -f Munder-Difflin-prev-<FECHA>.AppImage Munder-Difflin.AppImage && chmod +x Munder-Difflin.AppImage
@@ -145,21 +145,24 @@ cubre ese salto y nada más.
    Usá el **nombre exacto** del respaldo que creaste en el paso 3 (una máquina que viene
    actualizando puede tener varios `Munder-Difflin-prev-*.AppImage`; el glob del rollback de A
    sirve solo cuando hay uno). Si después del rollback la app no arranca limpia, restaurá también
-   el respaldo de config del paso 1: 0.4.665 puede no entender estado que 0.4.667 ya escribió.
+   el respaldo de config del paso 1: 0.4.667 puede no entender estado que 0.4.668 ya escribió.
 
-## Escenario B2 — Desde MSPC 0.4.663 o 0.4.664 en Linux (te saltás una o dos versiones)
+## Escenario B2 — Desde MSPC 0.4.664 o 0.4.665 en Linux (te saltás una o dos versiones)
 
 Mecánicamente es idéntico al Escenario B: reemplazás el AppImage en el mismo path y nada más. Lo que
-cambia es **cuántas versiones te saltás** — **0.4.664 → 0.4.667** se salta una (la 0.4.665), y
-**0.4.663 → 0.4.667** se salta dos —, así que hay cosas que el Escenario B no te dice.
+cambia es **cuántas versiones te saltás** — **0.4.665 → 0.4.668** se salta una (la 0.4.667), y
+**0.4.664 → 0.4.668** se salta dos —, así que hay cosas que el Escenario B no te dice.
 
 **Primero, leé las secciones del [`CHANGELOG`](../CHANGELOG.md) que te salteaste.**
 
-- **La sección 0.4.665 la necesitás en los dos casos, y solo te pide algo en Windows si usás Equipos**
+- **La sección 0.4.667 la necesitás en los dos casos, y no te pide ninguna acción.** Ahí cada cuenta
+  muestra quién inició sesión junto a un nombre que le ponés vos («Trabajo · ana@ejemplo.com»), el
+  nombre se pone en el mismo paso del inicio de sesión, y de Codex la app lee solo el email.
+- **La sección 0.4.665 la necesitás sólo si venís de 0.4.664 o de antes, y solo te pide algo en Windows si usás Equipos**
   (reemplazar la regla del Firewall una vez, ver el paso 6 del Escenario C). Ahí emparejar pasó a
   cerrarse con un clic de cada lado, apareció «Buscar equipos», los mensajes dejaron de pedir un
   permiso que no se veía, y la regla del Firewall pasó a cubrir todas las redes.
-- **La sección 0.4.664 la necesitás sólo si venís de 0.4.663, y solo te pide actualizar Claude Code si vas a usar
+- **La sección 0.4.664 la necesitás sólo si venís de 0.4.663 o de antes, y solo te pide actualizar Claude Code si vas a usar
   Sonnet 5.5** (ver la nota del principio). Ahí el catálogo de modelos se puso al día (Sonnet 5.5,
   entre otros), los modelos viejos quedaron bajo «Ver más viejos» sin quitarse, y el contador de
   costos pasó a usar los precios correctos.
@@ -189,14 +192,14 @@ cambia es **cuántas versiones te saltás** — **0.4.664 → 0.4.667** se salta
   lugar del negro; la causa de fondo se terminó de arreglar recién en la 0.4.659), se puede emparejar
   escribiendo la IP de la otra máquina, el panel de equipos dice por qué no encuentra a nadie, y la X
   de cada ventana de agente abre un menú en vez de borrar o cerrar por vos.
-- **La sección 0.4.657 la necesitás sólo si venís de 0.4.656 o de antes (diez saltos o más), y tampoco te pide ninguna acción.** Ahí los agentes
+- **La sección 0.4.657 la necesitás sólo si venís de 0.4.656 o de antes (once saltos o más), y tampoco te pide ninguna acción.** Ahí los agentes
   dejaron de quedarse esperando horas con un comando escrito en la terminal y nunca enviado; el
   trabajo de la **segunda cuenta de Claude** siguió en skills y en el cálculo de uso (las skills
   instaladas bajo un perfil que no es el predeterminado ya aparecen en la lista, y el consumo se lee
   de la cuenta del agente y no de la predeterminada); la capa de equipos dejó de inventar una causa
   cuando una consulta nunca llegó a correr; y un mensaje a un agente que no existe ya no se pierde en
   silencio.
-- **Si venís de 0.4.655 o de antes** (once saltos o más), leé también la **sección 0.4.656**: es la
+- **Si venís de 0.4.655 o de antes** (doce saltos o más), leé también la **sección 0.4.656**: es la
   única que **puede pedirte una acción**: ahí se arregló que los agentes de una **segunda cuenta de Claude**
   empezaran sesión nueva en cada arranque. Las conversaciones que ya se perdieron **no se reanudan
   solas** y se rescatan a mano pegando el identificador de la sesión vieja en *resume session*.
@@ -207,23 +210,23 @@ cambia es **cuántas versiones te saltás** — **0.4.664 → 0.4.667** se salta
 
 **Segundo, si venís de 0.4.654 o de antes, no bajes un 0.4.655 «de paso».** Los paquetes de 0.4.655 anteriores a
 su addendum **no arrancan con una configuración real**, y el número de versión no los distingue. Andá
-directo a 0.4.667.
+directo a 0.4.668.
 
 Los pasos son los cinco del Escenario B, con estos comandos:
 
-1. **Respaldo de la config** (igual comando que en A). Guardalo hasta confirmar que 0.4.667 quedó bien.
-2. **Cerrá la versión que tenés** (0.4.663 o 0.4.664) con **«closing time»**.
+1. **Respaldo de la config** (igual comando que en A). Guardalo hasta confirmar que 0.4.668 quedó bien.
+2. **Cerrá la versión que tenés** (0.4.664 o 0.4.665) con **«closing time»**.
 3. **Verificá la descarga, guardá el viejo (con fecha) y poné el nuevo en el mismo path**:
    ```bash
-   cd ~/Descargas && sha256sum -c MSPC-0.4.667-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
+   cd ~/Descargas && sha256sum -c MSPC-0.4.668-linux-x86_64.AppImage.sha256   # debe imprimir: ... OK
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage
-   cp -f ~/Descargas/MSPC-0.4.667-linux-x86_64.AppImage Munder-Difflin.AppImage
+   cp -f ~/Descargas/MSPC-0.4.668-linux-x86_64.AppImage Munder-Difflin.AppImage
    chmod +x Munder-Difflin.AppImage
    ```
    > El canal firmado (`~/.local/share/mspc-release/verify-and-update.sh`) sirve igual acá; ver la
    > nota del Escenario B.
-4. **Arrancá y verificá**: la app muestra **0.4.667** y los **agentes se reanudan**. Si usás Equipos,
+4. **Arrancá y verificá**: la app muestra **0.4.668** y los **agentes se reanudan**. Si usás Equipos,
    revisá sus permisos si venís de 0.4.659 o de antes (ver la nota del principio).
 5. **Rollback** — te devuelve a **la versión que tenías** (el respaldo con fecha del paso 3 ES tu versión anterior):
    ```bash
@@ -235,19 +238,19 @@ Los pasos son los cinco del Escenario B, con estos comandos:
 
 ## Escenario C — Windows (portable o instalador NSIS)
 
-> ✅ **0.4.667 sí trae Windows**, así que los pasos de abajo **aplican a esta versión**. Son **dos**
+> ✅ **0.4.668 sí trae Windows**, así que los pasos de abajo **aplican a esta versión**. Son **dos**
 > artefactos, los dos **sin firmar** (SmartScreen te va a advertir → **«More info» → «Run anyway»**):
-> un **instalador NSIS** `MSPC-0.4.667-win-x64-setup.exe` —**no** es de un solo clic: te
+> un **instalador NSIS** `MSPC-0.4.668-win-x64-setup.exe` —**no** es de un solo clic: te
 > deja **elegir el directorio** y **para quién instalar** («solo para mí», lo predeterminado, o
 > para todos los usuarios, que pide permiso de administrador)— y un **portable**
-> `MSPC-0.4.667-win-x64-portable.exe`, que no instala nada.
+> `MSPC-0.4.668-win-x64-portable.exe`, que no instala nada.
 > ⚠️ **No se prueban en Windows real:** se construyen y verifican en Linux, así que lo de abajo es el
 > procedimiento, no una prueba de campo. Tus datos viven en `%APPDATA%\munder-difflin` y **ninguno de
 > los dos artefactos los toca**.
 
 1. **Descargá y verificá** el artefacto contra su checksum, en PowerShell:
    ```powershell
-   Get-FileHash MSPC-0.4.667-win-x64-setup.exe -Algorithm SHA256    # o …-portable.exe
+   Get-FileHash MSPC-0.4.668-win-x64-setup.exe -Algorithm SHA256    # o …-portable.exe
    # comparalo con el hash dentro del .sha256 publicado
    ```
 2. **Respaldo de la config**:
@@ -259,7 +262,7 @@ Los pasos son los cinco del Escenario B, con estos comandos:
    anyway»**). Guardá el ejecutable/instalador anterior por si necesitás revertir.
    - **Instalador NSIS** (`…-setup.exe`): ejecutalo; actualiza en el mismo lugar.
    - **Portable** (`…-portable.exe`): renombrá el viejo y poné el nuevo en su lugar; no instala nada.
-5. **Arrancá y verificá**: la app muestra la versión **0.4.667** y los agentes se reanudan. Si usás
+5. **Arrancá y verificá**: la app muestra la versión **0.4.668** y los agentes se reanudan. Si usás
    Equipos, revisá sus permisos si venís de 0.4.659 o de antes (ver la nota del principio).
 6. **Firewall de Windows (solo si usás Equipos; cambió en 0.4.665).** Equipos necesita que Windows deje
    entrar UDP y TCP en su puerto (53318 salvo que lo cambies). Desde 0.4.665 la regla vale en **todas las
@@ -325,21 +328,21 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 
 # English
 
-> **Version:** this release **bumps the number to 0.4.667**, and again there is **Linux and
-> Windows**. Verify the update by the **version** the app shows (0.4.667) and also by the **file
+> **Version:** this release **bumps the number to 0.4.668**, and again there is **Linux and
+> Windows**. Verify the update by the **version** the app shows (0.4.668) and also by the **file
 > name** and its **sha256**.
 > **This batch ships three artifacts**, all three **unsigned**: for Linux the **x86_64 AppImage**
-> (`MSPC-0.4.667-linux-x86_64.AppImage`), and for Windows an **NSIS installer**
-> (`MSPC-0.4.667-win-x64-setup.exe`) and a **portable**
-> (`MSPC-0.4.667-win-x64-portable.exe`) — see **Scenario C**.
+> (`MSPC-0.4.668-linux-x86_64.AppImage`), and for Windows an **NSIS installer**
+> (`MSPC-0.4.668-win-x64-setup.exe`) and a **portable**
+> (`MSPC-0.4.668-win-x64-portable.exe`) — see **Scenario C**.
 > **The names carry no commit hash:** they are exactly the ones above, and all three start
 > with `MSPC-`.
 >
-> **There is no 0.4.666:** it was skipped on purpose, so the release before 0.4.667 is 0.4.665.
+> **There is no 0.4.666:** it was skipped on purpose (0.4.665 was followed by 0.4.667).
 >
-> **Scenario B assumes you are already on 0.4.665.** If you are coming from **0.4.664 or 0.4.663**
+> **Scenario B assumes you are already on 0.4.667.** If you are coming from **0.4.665 or 0.4.664**
 > you are skipping one or two [`CHANGELOG`](../CHANGELOG.md) sections, and **Scenario B2** is the one
-> for you — it says which to read. **The 0.4.665 section only asks something on Windows if you use Teams** (the Firewall rule, see the
+> for you — it says which to read. **The 0.4.667 section asks nothing of you, 0.4.665 only asks something on Windows if you use Teams** (the Firewall rule, see the
 > note below), **0.4.664 only asks you to update Claude Code if you will use Sonnet 5.5** (see the note
 > below), **0.4.663, 0.4.662 and 0.4.661 ask nothing of you, 0.4.660 only asks you to review the Teams
 > permissions** (see the note below), **and 0.4.659, 0.4.658 and 0.4.657 ask nothing of you** (on Windows, 0.4.659 adds Scenario C's Firewall
@@ -350,7 +353,7 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 >
 > **And if you are coming from 0.4.654 or earlier, do not pick up a 0.4.655 "on the way":** 0.4.655 packages
 > built before its addendum **do not start on a real configuration**, and the version number does not
-> tell them apart. Go straight to 0.4.667.
+> tell them apart. Go straight to 0.4.668.
 >
 > **Since 0.4.665, on Windows, if you use Teams: the Firewall rule covers every network, Public included**
 > (Windows puts every new network on Public, and with the previous rule pairing never got through).
@@ -372,7 +375,7 @@ muerto). Los scripts ahora **verifican que la app siga viva después del update*
 > launch: it does not turn itself back on (pairing a new team does turn them on again). The
 > **emergency stop** is never touched.
 
-Munder Difflin 0.4.667 is an **in-place update** of your existing install. It uses the **same config
+Munder Difflin 0.4.668 is an **in-place update** of your existing install. It uses the **same config
 folder, database and secrets** as the previous version — it migrates and copies nothing, it only
 replaces the executable. The new and old apps share one identity, so **they must never run at once**.
 
@@ -408,19 +411,19 @@ buttons.
    `.sha256`):
    ```bash
    cd ~/Downloads
-   sha256sum -c MSPC-0.4.667-linux-x86_64.AppImage.sha256   # must print: ... OK
+   sha256sum -c MSPC-0.4.668-linux-x86_64.AppImage.sha256   # must print: ... OK
    ```
    Only then install:
    ```bash
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage          # back up the old one
-   cp -f ~/Downloads/MSPC-0.4.667-linux-x86_64.AppImage Munder-Difflin.AppImage  # the new build
+   cp -f ~/Downloads/MSPC-0.4.668-linux-x86_64.AppImage Munder-Difflin.AppImage  # the new build
    chmod +x Munder-Difflin.AppImage
    ```
    Replacing **at the same path** keeps your launcher and the `munderdifflin://` handler intact.
 4. **First launch**: open the app from your usual launcher/icon.
 5. **Verify**:
-   - The app shows version **0.4.667** (Settings / About).
+   - The app shows version **0.4.668** (Settings / About).
    - Your agents come back **resumed** (they pick up their session, not a fresh one).
 6. **Roll back** (if something went wrong):
    ```bash
@@ -430,21 +433,21 @@ buttons.
    # reopen the app
    ```
 
-## Scenario B — From MSPC 0.4.665 on Linux
+## Scenario B — From MSPC 0.4.667 on Linux
 
-A normal version update (**0.4.665 → 0.4.667**). MSPC already uses
+A normal version update (**0.4.667 → 0.4.668**). MSPC already uses
 `~/.config/munder-difflin`, so you just replace the AppImage at the same path. This scenario
 covers that one jump and nothing else.
 
 1. **Back up the config** (same command as A). This backup is the other half of the rollback:
-   keep it until you have confirmed 0.4.667 is good.
-2. **Close 0.4.665** with **"closing time"**.
+   keep it until you have confirmed 0.4.668 is good.
+2. **Close 0.4.667** with **"closing time"**.
 3. **Verify the download, keep the old (dated), put the new at the same path**:
    ```bash
-   cd ~/Downloads && sha256sum -c MSPC-0.4.667-linux-x86_64.AppImage.sha256   # must print: ... OK
+   cd ~/Downloads && sha256sum -c MSPC-0.4.668-linux-x86_64.AppImage.sha256   # must print: ... OK
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage
-   cp -f ~/Downloads/MSPC-0.4.667-linux-x86_64.AppImage Munder-Difflin.AppImage
+   cp -f ~/Downloads/MSPC-0.4.668-linux-x86_64.AppImage Munder-Difflin.AppImage
    chmod +x Munder-Difflin.AppImage
    ```
    > **If your machine has the signed channel** (i.e.
@@ -453,8 +456,8 @@ covers that one jump and nothing else.
    > `verify-and-update.sh <received-folder>` (verify only, changes nothing), then with `--run`
    > (performs this same replacement, signature-verified, with an automatic backup). If the
    > script is not there, use the commands above.
-4. **Launch and verify**: the app shows **0.4.667** and the **agents resume**.
-5. **Roll back** (if something went wrong) — it returns you to **0.4.665** (the dated backup
+4. **Launch and verify**: the app shows **0.4.668** and the **agents resume**.
+5. **Roll back** (if something went wrong) — it returns you to **0.4.667** (the dated backup
    from step 3 IS your previous version):
    ```bash
    cd ~/Applications && cp -f Munder-Difflin-prev-<DATE>.AppImage Munder-Difflin.AppImage && chmod +x Munder-Difflin.AppImage
@@ -462,21 +465,24 @@ covers that one jump and nothing else.
    Use the **exact name** of the backup you created in step 3 (a machine that has been updating
    for a while may hold several `Munder-Difflin-prev-*.AppImage`; A's glob-style rollback is only
    safe when there is exactly one). If the app does not come up clean after the rollback, also
-   restore the config backup from step 1: 0.4.665 may not understand state 0.4.667 already wrote.
+   restore the config backup from step 1: 0.4.667 may not understand state 0.4.668 already wrote.
 
-## Scenario B2 — From MSPC 0.4.663 or 0.4.664 on Linux (skipping one or two releases)
+## Scenario B2 — From MSPC 0.4.664 or 0.4.665 on Linux (skipping one or two releases)
 
 Mechanically this is identical to Scenario B: you replace the AppImage at the same path and nothing
-else. What differs is **how many releases you skip** — **0.4.664 → 0.4.667** skips one (0.4.665) and
-**0.4.663 → 0.4.667** skips two — so there are things Scenario B does not tell you.
+else. What differs is **how many releases you skip** — **0.4.665 → 0.4.668** skips one (0.4.667) and
+**0.4.664 → 0.4.668** skips two — so there are things Scenario B does not tell you.
 
 **First, read the [`CHANGELOG`](../CHANGELOG.md) sections you skipped.**
 
-- **You need the 0.4.665 section in both cases, and it only asks something on Windows if you use Teams**
+- **You need the 0.4.667 section in both cases, and it asks nothing of you.** There, each account shows
+  who is logged in next to a name you give it ("Work · ana@example.com"), the name is set in the same
+  step as the login, and from Codex the app reads only the email.
+- **You need the 0.4.665 section only if you are coming from 0.4.664 or earlier, and it only asks something on Windows if you use Teams**
   (replace the Firewall rule once, see Scenario C, step 6). There, pairing started closing with one
   click on each side, "Search for teams" appeared, messages stopped asking for a permission nobody
   could see, and the Firewall rule started covering every network.
-- **You need the 0.4.664 section only if you are coming from 0.4.663, and it only asks you to update Claude Code if you will
+- **You need the 0.4.664 section only if you are coming from 0.4.663 or earlier, and it only asks you to update Claude Code if you will
   use Sonnet 5.5** (see the note at the top). There, the model catalog was brought up to date (Sonnet
   5.5 among others), older models moved under "Show older" without being removed, and the cost
   counter started using the right prices.
@@ -505,13 +511,13 @@ else. What differs is **how many releases you skip** — **0.4.664 → 0.4.667**
   black; the underlying cause was only fully fixed in 0.4.659), you can pair by typing the other
   machine's IP, the teams panel says why it finds nobody, and each agent window's X opens a menu
   instead of deleting or closing for you.
-- **You need the 0.4.657 section only if you are coming from 0.4.656 or earlier (ten jumps or more), and it asks nothing of you either.** There, agents stopped
+- **You need the 0.4.657 section only if you are coming from 0.4.656 or earlier (eleven jumps or more), and it asks nothing of you either.** There, agents stopped
   sitting for hours with a command typed into the terminal and never sent; the **second Claude
   account** work continued into skills and usage (skills installed under a non-default profile now
   appear in the list, and consumption is read from the agent's account rather than the default one);
   the teams layer stopped inventing a cause when a query never ran; and a message to an agent that
   does not exist no longer disappears quietly.
-- **If you are coming from 0.4.655 or earlier** (eleven jumps or more), also read the **0.4.656
+- **If you are coming from 0.4.655 or earlier** (twelve jumps or more), also read the **0.4.656
   section**: it is the only one that **may ask something of you**: it fixed agents on a **second Claude account** starting a fresh
   session on every launch. Conversations already lost **do not resume by themselves** — you rescue one
   by hand, pasting the old session id into *resume session*. **Do it sooner rather than later:** those
@@ -521,23 +527,23 @@ else. What differs is **how many releases you skip** — **0.4.664 → 0.4.667**
 
 **Second, if you are coming from 0.4.654 or earlier, do not pick up a 0.4.655 "on the way".** 0.4.655 packages
 built before its addendum **do not start with a real configuration**, and the version number does not
-tell them apart. Go straight to 0.4.667.
+tell them apart. Go straight to 0.4.668.
 
 The steps are Scenario B's five, with these commands:
 
-1. **Back up the config** (same command as in A). Keep it until 0.4.667 is confirmed good.
-2. **Close the version you are on** (0.4.663 or 0.4.664) with **"closing time"**.
+1. **Back up the config** (same command as in A). Keep it until 0.4.668 is confirmed good.
+2. **Close the version you are on** (0.4.664 or 0.4.665) with **"closing time"**.
 3. **Verify the download, keep the old one (dated), put the new one at the same path**:
    ```bash
-   cd ~/Downloads && sha256sum -c MSPC-0.4.667-linux-x86_64.AppImage.sha256   # must print: ... OK
+   cd ~/Downloads && sha256sum -c MSPC-0.4.668-linux-x86_64.AppImage.sha256   # must print: ... OK
    cd ~/Applications
    cp -p Munder-Difflin.AppImage Munder-Difflin-prev-$(date +%Y%m%d).AppImage
-   cp -f ~/Downloads/MSPC-0.4.667-linux-x86_64.AppImage Munder-Difflin.AppImage
+   cp -f ~/Downloads/MSPC-0.4.668-linux-x86_64.AppImage Munder-Difflin.AppImage
    chmod +x Munder-Difflin.AppImage
    ```
    > The signed channel (`~/.local/share/mspc-release/verify-and-update.sh`) works here too; see the
    > note in Scenario B.
-4. **Start it and check**: the app shows **0.4.667** and the **agents resume**. If you use Teams,
+4. **Start it and check**: the app shows **0.4.668** and the **agents resume**. If you use Teams,
    review its permissions if you are coming from 0.4.659 or earlier (see the note at the top).
 5. **Rollback** — takes you back to **the version you were on** (the dated backup from step 3 IS your previous version):
    ```bash
@@ -549,11 +555,11 @@ The steps are Scenario B's five, with these commands:
 
 ## Scenario C — Windows (portable or NSIS installer)
 
-> ✅ **0.4.667 does ship Windows**, so the steps below **do apply to this version**. Two artifacts,
+> ✅ **0.4.668 does ship Windows**, so the steps below **do apply to this version**. Two artifacts,
 > both **unsigned** (SmartScreen will warn → **"More info" → "Run anyway"**): an **NSIS installer**
-> `MSPC-0.4.667-win-x64-setup.exe` — **not** one-click: it lets you **choose the directory**
+> `MSPC-0.4.668-win-x64-setup.exe` — **not** one-click: it lets you **choose the directory**
 > and **who to install for** ("only for me", the default, or all users, which asks for
-> administrator permission) — and a **portable** `MSPC-0.4.667-win-x64-portable.exe`, which
+> administrator permission) — and a **portable** `MSPC-0.4.668-win-x64-portable.exe`, which
 > installs nothing.
 > ⚠️ **They are not tested on real Windows:** they are built and verified on Linux, so what follows is
 > the procedure, not a field test. Your data lives in `%APPDATA%\munder-difflin` and **neither
@@ -561,7 +567,7 @@ The steps are Scenario B's five, with these commands:
 
 1. **Download and verify** the artifact against its checksum, in PowerShell:
    ```powershell
-   Get-FileHash MSPC-0.4.667-win-x64-setup.exe -Algorithm SHA256    # or …-portable.exe
+   Get-FileHash MSPC-0.4.668-win-x64-setup.exe -Algorithm SHA256    # or …-portable.exe
    # compare it to the hash inside the published .sha256
    ```
 2. **Back up the config**:
@@ -574,7 +580,7 @@ The steps are Scenario B's five, with these commands:
    - **NSIS installer** (`…-setup.exe`): run it; it updates in place.
    - **Portable** (`…-portable.exe`): rename the old one and drop the new one in its place; nothing is
      installed.
-5. **Launch and verify**: the app shows version **0.4.667** and the agents resume. If you use Teams,
+5. **Launch and verify**: the app shows version **0.4.668** and the agents resume. If you use Teams,
    review its permissions if you are coming from 0.4.659 or earlier (see the note at the top).
 6. **Windows Firewall (only if you use Teams; changed in 0.4.665).** Teams needs Windows to let UDP and TCP
    in on its port (53318 unless you changed it). From 0.4.665 the rule covers **every network, Public
