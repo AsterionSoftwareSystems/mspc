@@ -48,7 +48,13 @@ export function markDraft(s: AutomationDraftState, messageId?: string): void {
  *  clearing the pending mark) a no-op when there is no draft. */
 export function settleDraft(s: AutomationDraftState, via: LateVia = 'hook'): void {
   s.automationPending = undefined;
-  if (!s.automationDraft) return;
+  if (!s.automationDraft) {
+    // t-951 (Ryan R3): a generic settle (screen / consumed / released) can land FIRST and a real
+    // submit hook just after, before the drain acknowledges the item — the hook is the stronger
+    // evidence, so it upgrades the pending provenance. Never the other way round.
+    if (via === 'hook' && s.lateSubmittedId) s.lateSubmittedVia = 'hook';
+    return;
+  }
   s.automationDraft = false;
   if (s.automationDraftId) { s.lateSubmittedId = s.automationDraftId; s.lateSubmittedVia = via; }
   s.automationDraftId = undefined;

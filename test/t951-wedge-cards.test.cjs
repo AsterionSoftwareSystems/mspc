@@ -445,6 +445,25 @@ test('t951 R1-a: the draft settle records WHO settled it, and the drain reads it
   st = mk(); D.settleDraftIfScreenTookIt(st, '>', false); assert.equal(D.lateVia(st), 'screen');
   assert.equal(D.takeLate(st), 'q-9');
   assert.equal(D.lateVia(st), undefined, 'no provenance without an item');
+  // Ryan R3: both orders. Generic first, hook before the ack → upgraded to hook (confirmed).
+  for (const first of ['screen', 'consumed', 'released']) {
+    st = mk();
+    if (first === 'screen') D.settleDraftIfScreenTookIt(st, '>', false); else D.settleDraft(st, first);
+    D.settleDraft(st); // the UserPromptSubmit hook
+    assert.equal(D.lateVia(st), 'hook', `${first} then hook: the hook upgrades it`);
+    assert.equal(D.takeLate(st), 'q-9', 'still acknowledged exactly once');
+    assert.equal(D.takeLate(st), undefined);
+  }
+  // Hook first, generic after → never degraded.
+  for (const after of ['screen', 'consumed', 'released']) {
+    st = mk();
+    D.settleDraft(st);
+    if (after === 'screen') D.settleDraftIfScreenTookIt(st, '>', false); else D.settleDraft(st, after);
+    assert.equal(D.lateVia(st), 'hook', `hook then ${after}: not degraded`);
+  }
+  // A hook with no pending item invents nothing.
+  st = { automationDraft: false }; D.settleDraft(st); assert.equal(D.lateVia(st), undefined);
+  assert.equal(st.lateSubmittedVia, undefined);
   const { sanitizeDeliveryLog: S } = loadTs('src/shared/submitVerify.ts');
   assert.equal(S({ kind: 'deliver', agentId: 'a', late: true, lateVia: 'hook' }, 'renderer').lateVia, 'hook');
   assert.equal(S({ kind: 'deliver', agentId: 'a', late: true, lateVia: 'forged' }, 'renderer').lateVia, undefined, 'unknown values dropped');
@@ -489,4 +508,18 @@ test('t951 mutant M11: resume without telling the renderer (red)', () => {
     (m) => { const w = world({ mutate: m }); w.autoDeliveryIpc({}, AGENT, true); w.autoDeliveryIpc({}, AGENT, false);
       assert.deepEqual(w.sent, [['control:deliveryResumed', AGENT]]); },
     'R1-b');
+});
+
+test('t951 mutant M12: the hook no longer upgrades a generic settle (red)', () => {
+  const file = path.join(root, 'src/renderer/src/components/automationDraft.ts');
+  const src = fs.readFileSync(file, 'utf8');
+  const anchor = "    if (via === 'hook' && s.lateSubmittedId) s.lateSubmittedVia = 'hook';\n";
+  assert.equal(src.split(anchor).length - 1, 1);
+  const js = ts.transpileModule(src.replace(anchor, ''), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const mod = { exports: {} };
+  new Function('module', 'exports', js)(mod, mod.exports);
+  const D = mod.exports;
+  const st = { automationDraft: false };
+  D.markDraft(st, 'q-9'); D.settleDraft(st, 'released'); D.settleDraft(st);
+  assert.throws(() => assert.equal(D.lateVia(st), 'hook'), (e) => e instanceof assert.AssertionError, 'R3: generic then hook');
 });
