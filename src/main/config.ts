@@ -269,6 +269,9 @@ export interface HarnessConfig {
   /** Agent ids whose automatic inbox/queue delivery is paused. Pending messages
    *  stay durable until the operator explicitly resumes delivery. */
   autoDeliveryPausedAgents?: string[];
+  /** t-951: why and since when each of those pauses was asked for (epoch ms). Kept beside the
+   *  list rather than replacing it, so a config written by an older build still reads as paused. */
+  autoDeliveryPauseInfo?: Record<string, { reason: 'human' | 'wedge-answered' | 'wedge-dismissed'; since: number }>;
   /** Passed to every spawned agent as `--max-turns <n>` when set; unset = no cap
    *  (Claude Code's default). A coarse runaway guard independent of the breaker. */
   maxTurns?: number;

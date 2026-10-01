@@ -4516,6 +4516,7 @@ export class HiveManager {
           lastTool?: string | null; lastActiveSecAgo?: number | null; lastSeen?: number | null;
           inboxBacklog?: number;
           onHold?: boolean; accepting?: boolean; unavailableReason?: string | null;
+          unavailableSource?: string; unavailableSince?: number;
         }>;
       };
       const agents = Array.isArray(snap.agents) ? snap.agents : [];
@@ -4534,6 +4535,7 @@ export class HiveManager {
       let anyCtx = false;
       let anyHold = false;
       let anyAway = false;
+      let anyPaused = false;
       const rows = shown.map((a) => {
         // t-620 S3: an unset role falls to the disk-derived `profile` before
         // the bare 'agent' filler, so a seasoned agent with no job title
@@ -4559,6 +4561,15 @@ export class HiveManager {
         // as routing signals.
         if (a.onHold) { bits.push('ON HOLD — 1:1 with the human'); anyHold = true; }
         // t-620a: as loud as ON HOLD. A hold already says it, so it is not said twice.
+        // t-951: a pause the human asked for (usually by answering a stuck-terminal card) is said as
+        // what it is — PAUSED, why, since when — not as a wedge: do not route work to it, and do
+        // not ask the human about it again.
+        else if (a.accepting === false && a.unavailableSource === 'paused') {
+          const why = (a.unavailableReason ?? '').replace(/^PAUSED — /, '').slice(0, 80) || 'paused by the human';
+          const since = typeof a.unavailableSince === 'number' ? `, since ${new Date(a.unavailableSince).toISOString().slice(0, 16)}Z` : '';
+          bits.push(`PAUSED until the human resumes it (${why}${since})`);
+          anyPaused = true;
+        }
         else if (a.accepting === false) {
           const why = (a.unavailableReason ?? 'unknown reason').slice(0, 80);
           bits.push(`NOT ACCEPTING (${why})`);
@@ -4598,6 +4609,11 @@ export class HiveManager {
             + 'circuit breaker, a budget cap or a directive). Do NOT dispatch to it: a request to it '
             + 'is bounced back to you undelivered. Replies and informs still reach it. Route to '
             + 'someone else, or say the work is waiting. '
+          : '')
+        + (anyPaused
+          ? 'An agent marked `PAUSED until the human resumes it (…)` gets no automatic delivery: the '
+            + 'human paused it (usually by answering its stuck-terminal card) and already knows why. '
+            + 'Do NOT dispatch to it and do NOT ask the human about it again; only the human resumes it. '
           : '')
         + 'Route work to someone on this list before spawning anyone new.';
     } catch { return null; }

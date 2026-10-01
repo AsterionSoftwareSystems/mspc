@@ -25,6 +25,7 @@ const root = path.join(__dirname, '..');
 const INDEX_FILE = path.join(root, 'src/main/index.ts');
 const { BlockedBackoff, isWedged } = loadTs('src/shared/deliveryBackoff.ts');
 const { AvailabilityBook, resolveAvailability, availabilityFields } = loadTs('src/main/availability.ts');
+const { WedgeAskBook, wedgeCardText, wedgeCardAgent, WEDGE_CARD_PREFIX } = loadTs('src/main/wedgeAsk.ts');
 
 /** A minimal in-memory stand-in for HiveManager's task ledger — just enough of addTask/patchTask/
  *  tasks/registry's real (idempotent-by-id, merge-not-replace) contract to prove the CALLS this
@@ -51,7 +52,8 @@ function fakeHive() {
 function loadFns(mutate) {
   const src = fs.readFileSync(INDEX_FILE, 'utf8');
   const sourceFile = ts.createSourceFile('index.ts', src, ts.ScriptTarget.Latest, true);
-  const names = ['noteBlockedDelivery', 'askAboutTerminalWedge', 'resolveTerminalWedgeAsk'];
+  // t-951: + adoptableWedgeCard, which askAboutTerminalWedge now calls by name.
+  const names = ['noteBlockedDelivery', 'askAboutTerminalWedge', 'resolveTerminalWedgeAsk', 'adoptableWedgeCard'];
   const found = {};
   for (const stmt of sourceFile.statements) {
     if (ts.isFunctionDeclaration(stmt) && stmt.name && names.includes(stmt.name.text)) found[stmt.name.text] = stmt;
@@ -64,8 +66,15 @@ function loadFns(mutate) {
   // construct `new Date(...)`, and a plain {now: () => now} stand-in (fine for Date.now()) is not
   // a constructor. Leaving `Date` unbound resolves it through the real global, and the tests below
   // control time by patching Date.now itself for the duration of each call.
-  return new Function('workerWake', 'availability', 'isWedged', 'hive',
+  // t-951: the per-agent book, the pause flag and the card text are the fix's own dependencies —
+  // the REAL WedgeAskBook (in memory) and the real text helpers, with a pause stub that says "not
+  // paused" unless a test passes its own `control`.
+  const f = new Function('workerWake', 'availability', 'isWedged', 'hive', 'control', 'wedgeAsks', 'wedgeCardText', 'wedgeCardAgent', 'WEDGE_CARD_PREFIX',
     `${js};return { noteBlockedDelivery, askAboutTerminalWedge, resolveTerminalWedgeAsk };`);
+  return (workerWake, availability, isWedged, hive, deps = {}) => f(workerWake, availability, isWedged, hive,
+    deps.control ?? { isAutoDeliveryPaused: () => false },
+    deps.wedgeAsks ?? new WedgeAskBook({ load: () => null, save: () => {} }),
+    wedgeCardText, wedgeCardAgent, WEDGE_CARD_PREFIX);
 }
 
 const realDateNow = Date.now;
@@ -147,15 +156,20 @@ test('t758 #3 / t-802 N2: a delivery with no open episode never parses the ledge
 test('t758 #3 / t-802 N2: WITH an open episode, the cached ledger is read, never the fresh-parse one', () => {
   const w = world();
   for (const ms of [0, 30000, 120000, 240000, 480000, 960000]) { w.tick(ms); w.noteBlockedDelivery('fixture', 'interactive menu'); }
-  assert.equal(w.hive._calls.tasks, 0, 'sanity: askAboutTerminalWedge itself never reads the ledger, only addTask writes it');
+  assert.equal(w.hive._calls.tasks, 0, 'sanity: askAboutTerminalWedge itself never reads the fresh-parse ledger, only addTask writes it');
+  // t-951: the FIRST wedge for an agent reads the cached ledger once (adoptableWedgeCard, the cards
+  // written before the book existed), so the scan is counted from here, not from zero.
+  const before = w.hive._calls.tasksShared;
   w.resolveTerminalWedgeAsk('fixture');
-  assert.equal(w.hive._calls.tasksShared, 1, 'the scan for a matching card uses the CACHED ledger');
+  assert.equal(w.hive._calls.tasksShared - before, 1, 'the scan for a matching card uses the CACHED ledger');
   assert.equal(w.hive._calls.tasks, 0, 'never the fresh-parse accessor for the scan itself');
   assert.equal(w.hive._calls.patchTask, 1, 'the actual write still goes through patchTask (always fresh, by construction)');
 });
 
 test('t758 #3 / t-802 N2 control: removing the blockedState early-exit makes every delivery parse the ledger again (removal-red)', () => {
-  const anchor = "  if (!workerWake.blockedState(agentId)) return;\n";
+  // t-951: the early exit also lets through a card the book just re-armed; removing it entirely is
+  // still the N2 regression.
+  const anchor = "  if (!rearmed && !workerWake.blockedState(agentId)) return;\n";
   const mutate = (text) => {
     assert.equal(text.split(anchor).length - 1, 1, 'mutation anchor must match exactly once');
     return text.replace(anchor, '');

@@ -29,6 +29,7 @@ const INDEX_FILE = path.join(root, 'src/main/index.ts');
 const { BlockedBackoff, isWedged } = loadTs('src/shared/deliveryBackoff.ts');
 const { AvailabilityBook, resolveAvailability, availabilityFields } = loadTs('src/main/availability.ts');
 const { sanitizeDeliveryLog } = loadTs('src/shared/submitVerify.ts');
+const { WedgeAskBook, wedgeCardText, wedgeCardAgent, WEDGE_CARD_PREFIX } = loadTs('src/main/wedgeAsk.ts');
 
 /** Same minimal ledger stand-in as the t-758 suite: idempotent-by-id addTask, merge-not-replace
  *  patchTask. Enough to prove WHICH calls this fix makes; hive.ts's own disk logic is tested there. */
@@ -55,7 +56,8 @@ function fakeHive() {
 function loadHandler(mutate) {
   const src = fs.readFileSync(INDEX_FILE, 'utf8');
   const sourceFile = ts.createSourceFile('index.ts', src, ts.ScriptTarget.Latest, true);
-  const names = ['noteBlockedDelivery', 'askAboutTerminalWedge', 'resolveTerminalWedgeAsk'];
+  // t-951: + adoptableWedgeCard, which askAboutTerminalWedge now calls by name.
+  const names = ['noteBlockedDelivery', 'askAboutTerminalWedge', 'resolveTerminalWedgeAsk', 'adoptableWedgeCard'];
   const found = {};
   let handler = null;
   const visit = (node) => {
@@ -77,8 +79,12 @@ function loadHandler(mutate) {
   const js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   // `Date` is left unbound on purpose (the ask functions use `new Date(...)`, which a {now} stub
   // cannot serve); the tests below control time by patching Date.now itself — same as t-758.
-  return new Function('workerWake', 'availability', 'isWedged', 'hive', 'sanitizeDeliveryLog',
+  // t-951: the real WedgeAskBook (in memory), the real card text, and a "not paused" stub.
+  const f = new Function('workerWake', 'availability', 'isWedged', 'hive', 'sanitizeDeliveryLog', 'control', 'wedgeAsks', 'wedgeCardText', 'wedgeCardAgent', 'WEDGE_CARD_PREFIX',
     `${js};return { deliveryLog, noteBlockedDelivery, resolveTerminalWedgeAsk };`);
+  return (workerWake, availability, isWedged, hive, sanitize) => f(workerWake, availability, isWedged, hive, sanitize,
+    { isAutoDeliveryPaused: () => false }, new WedgeAskBook({ load: () => null, save: () => {} }),
+    wedgeCardText, wedgeCardAgent, WEDGE_CARD_PREFIX);
 }
 
 const realDateNow = Date.now;
@@ -197,7 +203,7 @@ test('t-802 control: removing the forward reopens the N4 gap (removal-red)', () 
 
 test('t-802 control: removing the success half strands the card and the back-off (removal-red)', () => {
   const anchor = "else if (ev.kind === 'deliver') {\n"
-    + '      resolveTerminalWedgeAsk(ev.agentId);\n'
+    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || ev.late === true);\n"
     + '      workerWake.noteDelivered(ev.agentId);\n'
     + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
     + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
@@ -219,13 +225,17 @@ test('t-802 control: removing the success half strands the card and the back-off
   assert.equal(w.backoff.ready('fixture', 1_000_000), false, 'and main\'s watchdog stays backed off — the worse half of the lie');
 });
 
-test('t-802 control: doing the three success calls in the WRONG order strands the card (removal-red)', () => {
+// t-951 turned this control around. It used to prove the WRONG order strands the card (the early
+// exit on blockedState skipped the resolve). The per-agent book now remembers which card speaks for
+// the agent independently of the back-off — which is also what closes it after an app restart, when
+// the back-off is empty — so the same mutant no longer strands it. Kept, inverted, as the proof.
+test('t-802/t-951: even in the WRONG order, the book still closes the agent\'s card (was a removal-red before t-951)', () => {
   // Not a style point. t-758b made resolveTerminalWedgeAsk return early when the agent has no
   // blocked state, so noteDelivered — which clears exactly that state — must run AFTER it. This
   // mutant keeps all three calls and only swaps their order, which is the mistake a reader who
   // thinks of them as "cleanup, in any order" would make.
   const anchor = "else if (ev.kind === 'deliver') {\n"
-    + '      resolveTerminalWedgeAsk(ev.agentId);\n'
+    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || ev.late === true);\n"
     + '      workerWake.noteDelivered(ev.agentId);\n'
     + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
     + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
@@ -236,7 +246,7 @@ test('t-802 control: doing the three success calls in the WRONG order strands th
     + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
     + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
     + "      availability.clear(ev.agentId, 'terminal');\n"
-    + '      resolveTerminalWedgeAsk(ev.agentId);\n'
+    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || ev.late === true);\n"
     + '    }';
   const w = world((text) => {
     assert.equal(text.split(anchor).length - 1, 1, 'mutation anchor must match exactly once');
@@ -245,10 +255,5 @@ test('t-802 control: doing the three success calls in the WRONG order strands th
   for (const ms of EPISODE) { w.tick(ms); w.rendererBlocked('an interactive menu is open'); }
   w.tick(1_000_000);
   w.rendererDelivered();
-  assert.throws(
-    () => assert.equal(w.hive.tasks().tasks[0].status, 'done', 'readiness returned, so the ask is resolved'),
-    (e) => e instanceof assert.AssertionError,
-    'with noteDelivered first, blockedState is already null and the resolve exits early'
-  );
-  assert.equal(w.hive.tasks().tasks[0].status, 'blocked', 'the card is stranded open on an agent that is fine');
+  assert.equal(w.hive.tasks().tasks[0].status, 'done', 'blockedState is already null, but the re-armed book still names the card');
 });

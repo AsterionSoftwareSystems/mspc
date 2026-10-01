@@ -185,7 +185,10 @@ test('t511 stage2: AgentControlStrip is rendered unconditionally inside the popo
 // t-541: re-pinned deliberately. AgentControlStrip gained an ADDITIVE buttonsOnly prop (its
 // controls row reused inline in the Pro Header); the default render that Office and this
 // chip's popover use is unchanged (test/t541-agent-header-markup.test.cjs renders and pins it).
-const AGENT_CONTROL_STRIP_SHA256 = 'a7702cb754c4d1c7364c8ffcf5232ae6890fab7ba295911968e74393e476349a';
+// t-951: re-pinned deliberately. The strip gained the per-agent "pause until further notice" /
+// "resume" button and the PAUSED (why, since) label; the render pin in t541 proves the default
+// render is the old one plus exactly that button.
+const AGENT_CONTROL_STRIP_SHA256 = 'dfddce1de76ae10c37449afb8f6a176b530888c477c06cacee80dee93139020a';
 
 test('t511 stage2: AgentControlStrip.tsx itself is untouched by this stage', () => {
   const now = read('src/renderer/src/components/AgentControlStrip.tsx');

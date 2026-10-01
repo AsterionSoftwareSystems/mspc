@@ -380,6 +380,7 @@ export interface HarnessConfig {
   costCapTokens?: number;
   agentTokenCaps?: Record<string, number>;
   autoDeliveryPausedAgents?: string[];
+  autoDeliveryPauseInfo?: Record<string, { reason: 'human' | 'wedge-answered' | 'wedge-dismissed'; since: number }>;
   maxTurns?: number;
   circuitBreaker?: CircuitBreakerConfig;
   /** Enterprise Knowledge Graph (multimodal context for agents). Default OFF. */
@@ -562,6 +563,8 @@ export interface AgentControlSnapshot {
   paused: boolean;
   halted: boolean;
   autoDeliveryPaused: boolean;
+  /** t-951: why and since when (epoch ms) delivery to this agent was paused; null when it is not. */
+  autoDeliveryPause?: { reason: 'human' | 'wedge-answered' | 'wedge-dismissed'; since: number } | null;
   gatedTools: string[];
   pendingSteers: number;
 }

@@ -32,7 +32,7 @@ const INDEX = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.t
 const DEPS = [
   'app', 'appIdentity', 'armAlwaysOnBeats', 'bootstrapPlan', 'closingTime', 'console', 'control',
   'disconnectOrphanedAgents', 'ensureDefaultMissions', 'hive', 'hookServer', 'integrationBroker',
-  'legacyCfgDir', 'memory', 'process', 'readConfig', 'reflector', 'startEphemeralWorkerWatcher',
+  'legacyCfgDir', 'memory', 'process', 'readConfig', 'reflector', 'restoreDeliveryPauseInfo', 'startEphemeralWorkerWatcher',
   'startWebhookDoneObserver', 'syncContextTriggers', 'syncMissions', 'telemetry'
 ];
 
@@ -103,6 +103,8 @@ function launch({ enabled = true, throwAt = null } = {}) {
     process: { execPath: '/x', versions: { electron: '30' }, platform: 'linux' },
     readConfig: () => ({ orchestratorMaySpawn: false, autoDeliveryPausedAgents: [], webhookTriggers: [] }),
     reflector: { start: () => log('reflector.start') },
+    // t-951: no log line — it rides on replaceAutoDeliveryPauses' step and must not reorder the steps.
+    restoreDeliveryPauseInfo: () => {},
     startEphemeralWorkerWatcher: () => log('startEphemeralWorkerWatcher'),
     startWebhookDoneObserver: () => log('startWebhookDoneObserver'),
     syncContextTriggers: () => log('syncContextTriggers'),

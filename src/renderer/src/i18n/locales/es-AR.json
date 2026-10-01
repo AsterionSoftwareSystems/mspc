@@ -87,7 +87,15 @@
     "stopAfterStepTip": "Dejalo terminar el paso en el que está y que después frene. El proceso y su sesión sobreviven, así Reiniciar y continuar puede retomarlo. Para terminar el proceso del todo, usá la X.",
     "stopAfterStepAria": "Frenar este agente después del paso actual",
     "steerTip": "Le deja una nota al agente en el borde de su próximo turno. No interrumpe lo que está haciendo ahora, y no se escribe nada en su terminal.",
-    "steerAria": "Mandarle una nota a este agente"
+    "steerAria": "Mandarle una nota a este agente",
+    "pauseDelivery": "pausar hasta nuevo aviso",
+    "pauseDeliveryTip": "Deja de entregarle mensajes y avisos automáticamente, y de preguntarte por su terminal, hasta que lo reanudes. No se pierde nada de lo que está en cola.",
+    "resumeDelivery": "reanudar",
+    "resumeDeliveryTip": "Vuelve a entregarle automáticamente. Si su terminal sigue trabada, te llega una sola tarjeta nueva.",
+    "pausedSince": "PAUSADO — {{reason}} · desde {{since}}",
+    "pauseReasonHuman": "lo pausaste vos",
+    "pauseReasonWedgeAnswered": "respondiste su tarjeta de terminal trabada",
+    "pauseReasonWedgeDismissed": "descartaste su tarjeta de terminal trabada"
   },
   "agentCard": {
     "boss": "JEFE",
