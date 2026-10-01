@@ -45,7 +45,7 @@ import {
   type AutomationPending,
   type TerminalAutomationBlock
 } from './terminalAutomation';
-import { markDraft, settleDraft, settleDraftIfScreenTookIt, takeLate } from './automationDraft';
+import { markDraft, settleDraft, settleDraftIfScreenTookIt, takeLate, lateVia, type LateVia } from './automationDraft';
 import { sanitizeTerminalSelection } from './terminalSelection';
 import { tailFromBuffer } from './terminalTail';
 import '@xterm/xterm/css/xterm.css';
@@ -599,10 +599,16 @@ export function markAutomationDraft(ptyId: string, messageId?: string): void {
 /** t-591b: a submit hook arrived for this pty's agent. A pending automation draft
  *  was therefore submitted after all; remember its queue item so the drain
  *  acknowledges it rather than typing it again. */
-export function settleAutomationDraft(ptyId: string): void {
+export function settleAutomationDraft(ptyId: string, via: LateVia = 'hook'): void {
   const entry = pool.get(ptyId);
   if (!entry) return;
-  settleDraft(entry);
+  settleDraft(entry, via);
+}
+
+/** t-951: how this pty's pending late item was settled (read before takeLateSubmitted). */
+export function lateSubmittedVia(ptyId: string): LateVia | undefined {
+  const entry = pool.get(ptyId);
+  return entry ? lateVia(entry) : undefined;
 }
 
 /** t-591b: the queue item whose stuck text was later submitted, once. */

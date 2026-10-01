@@ -3738,12 +3738,12 @@ ipcMain.handle('hive:deliveryLog', (_evt, raw: unknown) => {
     // t-896: also releases the mirrored watchdog hold (settleUnverifiedHold) and resets the
     // unconfirmed-release streak (noteUnverifiedSettled) — a renderer-side settle, whether from a
     // hook, the generic screen check, or its own timeout-release, must free the watchdog too.
-    // t-951: only a CONFIRMED delivery (a verified submit) closes the card and re-arms the book; an
-    // unverified one still clears the back-off as before. NOT `late`: Ryan R1 — the renderer's late
-    // acknowledgement also fires after a t-896 hold RELEASED on its timeout (settleAutomationDraft
-    // arms it either way), which is exactly the unpaid-Kimi case this card exists for.
+    // t-951: only a CONFIRMED delivery closes the card and re-arms the book: a verified submit, or a
+    // late item a submit HOOK settled. Ryan R1: a late acknowledgement also follows a screen check or
+    // a t-896 hold (consumed, or RELEASED on its timeout) — exactly the unpaid-Kimi case — so its
+    // provenance (`lateVia`) decides. An unverified one still clears the back-off as before.
     else if (ev.kind === 'deliver') {
-      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');
+      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || (ev.late === true && ev.lateVia === 'hook'));
       workerWake.noteDelivered(ev.agentId);
       workerWake.settleUnverifiedHold(ev.agentId);
       workerWake.noteUnverifiedSettled(ev.agentId);
@@ -9322,6 +9322,8 @@ function setDeliveryPause(agentId: string, on: boolean, reason: DeliveryPauseRea
     availability.clear(agentId, 'paused');
     workerWake.noteDelivered(agentId);
     wedgeAsks.rearm(agentId);
+    // The renderer's queue keeps its own back-off: tell it, so a head it gave up on is retried too.
+    try { liveWebContents()?.send('control:deliveryResumed', agentId); } catch { /* window gone */ }
   }
   writeConfig({ autoDeliveryPausedAgents: Array.from(list).sort(), autoDeliveryPauseInfo: info });
   try { hive.appendLog({ kind: 'delivery-pause', agentId, paused: on, reason: on ? info[agentId].reason : reason }); } catch { /* hive off */ }

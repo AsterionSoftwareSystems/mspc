@@ -498,7 +498,7 @@ test('wiring: the renderer passes the input box and marks every unverified Claud
   // The draft lifecycle is delegated to automationDraft.ts, so the pool's field
   // mutations run the tested pure code, not a private copy.
   assert.match(pool, /import \{[^}]*\bsettleDraft\b[^}]*\btakeLate\b[^}]*\} from '\.\/automationDraft'/);
-  assert.match(pool, /export function settleAutomationDraft[\s\S]{0,120}?settleDraft\(entry\);/);
+  assert.match(pool, /export function settleAutomationDraft[\s\S]{0,160}?settleDraft\(entry, via\);/);
   assert.match(pool, /export function takeLateSubmitted[\s\S]{0,160}?return takeLate\(entry\);/);
   assert.match(pool, /export function markAutomationDraft[\s\S]{0,120}?markDraft\(entry, messageId\);/);
   // automationPending is still released by the keystroke, the gate, Ctrl-U and
@@ -939,7 +939,7 @@ test('t-896 wiring: the renderer drain holds an unverified delivery exactly like
   const hive = code('src/renderer/src/hooks/useHive.ts');
   assert.match(hive, /verdict === 'unverified'\) \{\s*markAutomationDraft\(target\.ptyId, next\.id\);/);
   assert.match(hive, /awaitDraftConsumed\(\(\) => peekTerminalTail\(ptyId, 40\)\.join\('\\n'\), typed,/);
-  assert.match(hive, /settleAutomationDraft\(ptyId\);/);
+  assert.match(hive, /settleAutomationDraft\(ptyId, consumed \? 'consumed' : 'released'\);/);
   assert.match(hive, /holdResolution: consumed \? 'consumed' : 'released'/);
 });
 

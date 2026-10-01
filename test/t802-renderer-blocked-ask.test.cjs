@@ -203,7 +203,7 @@ test('t-802 control: removing the forward reopens the N4 gap (removal-red)', () 
 
 test('t-802 control: removing the success half strands the card and the back-off (removal-red)', () => {
   const anchor = "else if (ev.kind === 'deliver') {\n"
-    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');\n"
+    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || (ev.late === true && ev.lateVia === 'hook'));\n"
     + '      workerWake.noteDelivered(ev.agentId);\n'
     + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
     + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
@@ -235,7 +235,7 @@ test('t-802/t-951: even in the WRONG order, the book still closes the agent\'s c
   // mutant keeps all three calls and only swaps their order, which is the mistake a reader who
   // thinks of them as "cleanup, in any order" would make.
   const anchor = "else if (ev.kind === 'deliver') {\n"
-    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');\n"
+    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || (ev.late === true && ev.lateVia === 'hook'));\n"
     + '      workerWake.noteDelivered(ev.agentId);\n'
     + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
     + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
@@ -246,7 +246,7 @@ test('t-802/t-951: even in the WRONG order, the book still closes the agent\'s c
     + '      workerWake.settleUnverifiedHold(ev.agentId);\n'
     + '      workerWake.noteUnverifiedSettled(ev.agentId);\n'
     + "      availability.clear(ev.agentId, 'terminal');\n"
-    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');\n"
+    + "      resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || (ev.late === true && ev.lateVia === 'hook'));\n"
     + '    }';
   const w = world((text) => {
     assert.equal(text.split(anchor).length - 1, 1, 'mutation anchor must match exactly once');

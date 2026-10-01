@@ -679,6 +679,12 @@ const api = {
     /** t-851: the verb of the slash command occupying the prompt, never its arguments. */
     verb?: string;
   }): Promise<{ ok: boolean }> => ipcRenderer.invoke('hive:deliveryLog', ev),
+  /** t-951: the human resumed automatic delivery to this agent (drop the renderer's back-off). */
+  onDeliveryResumed: (cb: (agentId: string) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, agentId: string) => { if (typeof agentId === 'string') cb(agentId); };
+    ipcRenderer.on('control:deliveryResumed', listener);
+    return () => ipcRenderer.removeListener('control:deliveryResumed', listener);
+  },
   /** t-591b: the main-process watchdog left a nudge on this pty's prompt unsubmitted. */
   onPtyAutomationDraft: (cb: (ptyId: string) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, ptyId: string) => cb(ptyId);

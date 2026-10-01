@@ -33,7 +33,7 @@ const { WedgeAskBook, wedgeCardText, wedgeCardAgent, humanWedgeResponse, WEDGE_C
 const FNS = ['noteBlockedDelivery', 'askAboutTerminalWedge', 'adoptableWedgeCard', 'resolveTerminalWedgeAsk', 'setDeliveryPause', 'sanitizePauseInfo'];
 const CHANNELS = { 'hive:deliveryLog': 'deliveryLog', 'hive:patchTask': 'patchTaskIpc', 'hive:deleteTask': 'deleteTaskIpc', 'control:autoDelivery': 'autoDeliveryIpc' };
 const DEPS = ['workerWake', 'availability', 'isWedged', 'hive', 'sanitizeDeliveryLog', 'control', 'wedgeAsks', 'wedgeCardText',
-  'wedgeCardAgent', 'humanWedgeResponse', 'WEDGE_CARD_PREFIX', 'readConfig', 'writeConfig', 'DELIVERY_PAUSE_TEXT', 'isDeliveryPauseReason'];
+  'wedgeCardAgent', 'humanWedgeResponse', 'WEDGE_CARD_PREFIX', 'readConfig', 'writeConfig', 'DELIVERY_PAUSE_TEXT', 'isDeliveryPauseReason', 'liveWebContents'];
 
 /** `mutate` edits the extracted source text — the mutants below prove each test can fail. */
 function load(mutate) {
@@ -103,10 +103,12 @@ function world({ mutate, disk = { book: null, config: {} }, seed } = {}) {
   const writeConfig = (patch) => { disk.config = { ...disk.config, ...patch }; return disk.config; };
   // Boot, as main does it: the persisted pauses come back.
   control.replaceAutoDeliveryPauses(disk.config.autoDeliveryPausedAgents ?? []);
+  const sent = [];
+  const liveWebContents = () => ({ send: (channel, ...args) => sent.push([channel, ...args]) });
   const f = load(mutate)(workerWake, availability, isWedged, hive, sanitizeDeliveryLog, control, wedgeAsks, wedgeCardText,
-    wedgeCardAgent, humanWedgeResponse, WEDGE_CARD_PREFIX, readConfig, writeConfig, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason);
+    wedgeCardAgent, humanWedgeResponse, WEDGE_CARD_PREFIX, readConfig, writeConfig, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason, liveWebContents);
   const w = {
-    disk, hive, control, availability, workerWake, ...f,
+    disk, hive, control, availability, workerWake, sent, ...f,
     at: () => now,
     tick: (ms) => { now += ms; },
     /** One full wedge episode: refusals spread over the back-off, past t-653's wedge threshold. */
@@ -343,7 +345,7 @@ test('t951 mutant M1: card keyed by episode again (the book bypassed) → 3 card
 });
 
 test('t951 mutant M2: an unverified delivery counted as confirmed → re-armed, new card (red)', () => {
-  red(swap("resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');", 'resolveTerminalWedgeAsk(ev.agentId, true);'),
+  red(swap("resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || (ev.late === true && ev.lateVia === 'hook'));", 'resolveTerminalWedgeAsk(ev.agentId, true);'),
     (m) => { const w = world({ mutate: m }); w.episode(); w.unverifiedDeliver(); w.episode(); assert.equal(w.hive.cards().length, 1); },
     'the unpaid-Kimi path must not re-arm');
 });
@@ -411,22 +413,62 @@ test('t951 pins: main\'s confirmed path re-arms; draft-consumed does not; stuck 
 
 // ── Ryan R1 ──────────────────────────────────────────────────────────────────
 
-test('t951 R1-a: a renderer LATE acknowledgement is not a confirmed delivery (a released t-896 hold arms it too)', () => {
+test('t951 R1-a: a LATE acknowledgement settled by a released hold, the screen, or a consumed draft is NOT confirmed', () => {
+  for (const lateVia of ['released', 'consumed', 'screen', undefined]) {
+    const w = world();
+    w.episode();
+    // What useHive logs on the next drain pass after settleAutomationDraft — which runs on a timeout
+    // RELEASE too, so only its provenance tells main whether the agent took the text.
+    w.deliveryLog({}, { kind: 'deliver', agentId: AGENT, messageId: 'q-3', nudge: false, late: true, ...(lateVia ? { lateVia } : {}) });
+    w.tick(60_000);
+    w.episode();
+    assert.equal(w.hive.cards().length, 1, `late via ${lateVia}: still one card`);
+    assert.match(w.hive.cards()[0].title, /2 times/);
+  }
+});
+
+test('t951 R1-a: a LATE acknowledgement a submit HOOK settled IS confirmed — real late recovery still re-arms', () => {
   const w = world();
   w.episode();
-  // What useHive logs on the next drain pass after settleAutomationDraft — which runs on a timeout
-  // RELEASE as well as on a real hook settle, so it cannot tell main the agent took the text.
-  w.deliveryLog({}, { kind: 'deliver', agentId: AGENT, messageId: 'q-3', nudge: false, late: true });
+  w.deliveryLog({}, { kind: 'deliver', agentId: AGENT, messageId: 'q-3', nudge: false, late: true, lateVia: 'hook' });
+  assert.equal(w.hive.cards()[0].status, 'done', 'the hook proves the agent took the text');
   w.tick(60_000);
   w.episode();
-  assert.equal(w.hive.cards().length, 1, 'late is not confirmed: still one card');
-  assert.match(w.hive.cards()[0].title, /2 times/);
+  assert.equal(w.hive.cards().length, 2, 're-armed: a later wedge is a new story');
+});
+
+test('t951 R1-a: the draft settle records WHO settled it, and the drain reads it before taking the item', () => {
+  const D = loadTs('src/renderer/src/components/automationDraft.ts');
+  const mk = () => { const st = { automationDraft: false }; D.markDraft(st, 'q-9'); return st; };
+  let st = mk(); D.settleDraft(st); assert.equal(D.lateVia(st), 'hook', 'the default caller is the submit hook');
+  st = mk(); D.settleDraft(st, 'released'); assert.equal(D.lateVia(st), 'released');
+  st = mk(); D.settleDraftIfScreenTookIt(st, '>', false); assert.equal(D.lateVia(st), 'screen');
+  assert.equal(D.takeLate(st), 'q-9');
+  assert.equal(D.lateVia(st), undefined, 'no provenance without an item');
+  const { sanitizeDeliveryLog: S } = loadTs('src/shared/submitVerify.ts');
+  assert.equal(S({ kind: 'deliver', agentId: 'a', late: true, lateVia: 'hook' }, 'renderer').lateVia, 'hook');
+  assert.equal(S({ kind: 'deliver', agentId: 'a', late: true, lateVia: 'forged' }, 'renderer').lateVia, undefined, 'unknown values dropped');
+  const hook = fs.readFileSync(path.join(root, 'src/renderer/src/hooks/useHive.ts'), 'utf8');
+  assert.match(hook, /const lateVia = lateSubmittedVia\(target\.ptyId\);\n\s*if \(isLateSubmitted\(takeLateSubmitted\(target\.ptyId\), next\.id\)\)/, 'read before take');
+  assert.match(hook, /late: true, \.\.\.\(lateVia \? \{ lateVia \} : \{\}\) \}\);/);
+  assert.match(hook, /settleAutomationDraft\(ptyId, consumed \? 'consumed' : 'released'\);/, 'the t-896 hold says which');
+  assert.match(hook, /if \(e\.event && SUBMIT_EVIDENCE_EVENTS\.has\(e\.event\) && self\.ptyId\) settleAutomationDraft\(self\.ptyId\);/, 'the hook path keeps the default: hook');
+});
+
+test('t951 R1-b: resuming tells the renderer (control:deliveryResumed) — pausing does not', () => {
+  const w = world();
+  w.autoDeliveryIpc({}, AGENT, true);
+  assert.deepEqual(w.sent, [], 'a pause sends nothing');
+  w.autoDeliveryIpc({}, AGENT, false);
+  assert.deepEqual(w.sent, [['control:deliveryResumed', AGENT]]);
+  const pre = fs.readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
+  assert.match(pre, /ipcRenderer\.on\('control:deliveryResumed', listener\);/);
 });
 
 test('t951 mutant M10: `late` counted as confirmed again → re-armed by a released hold (red)', () => {
-  red(swap("resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted');", "resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || ev.late === true);"),
+  red(swap("resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || (ev.late === true && ev.lateVia === 'hook'));", "resolveTerminalWedgeAsk(ev.agentId, ev.outcome === 'submitted' || ev.late === true);"),
     (m) => { const w = world({ mutate: m }); w.episode();
-      w.deliveryLog({}, { kind: 'deliver', agentId: AGENT, messageId: 'q-3', nudge: false, late: true }); w.tick(60_000); w.episode();
+      w.deliveryLog({}, { kind: 'deliver', agentId: AGENT, messageId: 'q-3', nudge: false, late: true, lateVia: 'released' }); w.tick(60_000); w.episode();
       assert.equal(w.hive.cards().length, 1); },
     'R1-a');
 });
@@ -435,9 +477,16 @@ test('t951 R1-b/c/d pins: renderer drops its back-off on resume; the strip re-re
   const src = fs.readFileSync(INDEX_FILE, 'utf8');
   assert.match(src, /controlAutoDelivery: \(id, paused\) => setDeliveryPause\(id, paused, 'human'\),/, 'R1-d: voice sets the full pause, not a bare flag');
   const hook = fs.readFileSync(path.join(root, 'src/renderer/src/hooks/useHive.ts'), 'utf8');
-  assert.match(hook, /if \(control\?\.autoDeliveryPaused\) sawDeliveryPaused\.current\.add\(target\.id\);\n\s*else if \(sawDeliveryPaused\.current\.delete\(target\.id\)\) blockedBackoff\.current\.clearPrefix\(`\$\{target\.id\}\|`\);\n\s*if \(control\?\.autoDeliveryPaused && !next\.manual\) return \{ sent: false \};/,
-    'R1-b: the first drain pass that sees the pause lifted un-parks a head given up before it');
+  assert.match(hook, /useEffect\(\(\) => window\.cth\.onDeliveryResumed\?\.\(\(agentId\) => blockedBackoff\.current\.clearPrefix\(`\$\{agentId\}\|`\)\), \[\]\);/,
+    'R1-b: an explicit resume event un-parks a head given up before the pause, whenever the drain runs');
   const strip = fs.readFileSync(path.join(root, 'src/renderer/src/components/AgentControlStrip.tsx'), 'utf8');
   assert.match(strip, /const iv = setInterval\(whenVisible\(read\), 5000\);/, 'R1-c: re-read while mounted');
   assert.match(strip, /return \(\) => \{ alive = false; clearInterval\(iv\); \};/);
+});
+
+test('t951 mutant M11: resume without telling the renderer (red)', () => {
+  red(swap("    try { liveWebContents()?.send('control:deliveryResumed', agentId); } catch { /* window gone */ }\n", ''),
+    (m) => { const w = world({ mutate: m }); w.autoDeliveryIpc({}, AGENT, true); w.autoDeliveryIpc({}, AGENT, false);
+      assert.deepEqual(w.sent, [['control:deliveryResumed', AGENT]]); },
+    'R1-b');
 });
