@@ -6,6 +6,43 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.668] — 2026-10-01
+
+**Español.** Todo lo que llegó desde la 0.4.667 (`d9cce03d`). Cómo actualizar otra instalación:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **Una sola tarjeta por agente cuando su terminal queda trabada.** Antes, cada vez que un agente
+  dejaba de recibir mensajes (por ejemplo, porque su suscripción no está paga) el piso abría otra
+  tarjeta «terminal is stuck», y podían juntarse decenas por la misma causa. Ahora cada agente tiene
+  como mucho una: si vuelve a pasar, la misma tarjeta lo cuenta («3 times since …») en vez de abrir
+  otra. Una tarjeta nueva aparece recién después de que al agente le haya llegado de verdad un mensaje.
+- **Descartarla o responderla pausa al agente, y el piso deja de preguntar.** Al responder o descartar
+  esa tarjeta (o cerrarla o borrarla del tablero), el piso deja de mandarle mensajes automáticos a ese
+  agente, de marcarlo como trabado y de abrirte tarjetas sobre él, hasta que lo reanudes.
+- **Estado PAUSADO visible, y Reanudar desde el piso.** El agente aparece como **PAUSADO**, con el
+  motivo y desde cuándo, en vez de «trabado». En la tira de controles de cada agente hay un botón
+  «pausar hasta nuevo aviso» y, cuando está pausado, «reanudar». Al reanudar, el piso vuelve a
+  intentar enseguida; si la terminal sigue trabada, te llega una sola tarjeta nueva.
+- Las tarjetas viejas de este tipo no se borraron: la más nueva de cada agente pasa a contar las demás.
+
+**English.** Everything since 0.4.667 (`d9cce03d`). How to update another installation:
+[`docs/UPDATING.md`](docs/UPDATING.md).
+
+- **One card per agent when its terminal is stuck.** Before, every time an agent stopped receiving
+  messages (for example, because its subscription is unpaid) the floor opened another "terminal is
+  stuck" card, and dozens could pile up for one cause. Now each agent has at most one: if it happens
+  again, the same card counts it ("3 times since …") instead of opening another. A new card appears
+  only after a message has really reached the agent.
+- **Dismissing or answering it pauses the agent, and the floor stops asking.** Answering or
+  dismissing that card (or closing it, or deleting it from the board) stops the floor from sending
+  that agent automatic messages, from marking it stuck and from opening cards about it, until you
+  resume it.
+- **A visible PAUSED state, and Resume from the floor.** The agent shows as **PAUSED**, with the
+  reason and since when, instead of "stuck". Each agent's control strip has a "pause until further
+  notice" button and, while paused, "resume". Resuming makes the floor try again right away; if the
+  terminal is still stuck, you get a single new card.
+- Older cards of this kind were not deleted: the newest one for each agent now counts the rest.
+
 ## [0.4.667] — 2026-09-30
 
 **Español.** Todo lo que llegó desde la 0.4.665 (`f5fb8031`); no hay una 0.4.666, se saltó a

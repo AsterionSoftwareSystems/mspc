@@ -1,4 +1,3 @@
-- **Each account shows who is logged in, next to its name.**
-- **Name an account right in the login step.**
-- **Codex accounts can have a name too.**
-- **The app reads only the login's email, never a token.**
+- **One card per agent when its terminal is stuck.**
+- **Dismissing or answering it pauses the agent; the floor stops asking.**
+- **A visible PAUSED state, with Resume on each agent.**
