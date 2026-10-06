@@ -800,7 +800,7 @@ export function runGitAsync(args: string[], cwd: string, timeoutMs: number): Pro
     let err = '';
     let timedOut = false;
     let done = false;
-    const child = spawn('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], {
+    const child = spawn('git', ['-c', 'commit.gpgsign=false', '-c', 'gc.autoDetach=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], {
       cwd, env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true
     });
     liveGitChildren.add(child);
@@ -823,6 +823,42 @@ export function runGitAsync(args: string[], cwd: string, timeoutMs: number): Pro
     child.on('close', (code) => finish(code === 0 && !timedOut));
   });
 }
+
+/** t-2003 (0.4.674): escape the literal CR/LF characters that sit INSIDE JSON strings, and nothing else. A message written by
+ *  hand from a shell (a heredoc, an echo of a multi-line body) carries real line breaks in "body", which JSON.parse rejects
+ *  although the meaning is plain; it used to go straight to quarantine. A lexical scan, deliberately narrow: line breaks
+ *  between tokens are left alone (legal whitespace), and JSON.parse stays the only judge of the result, so any other damage
+ *  still fails and is quarantined as before. `changed` false = there was nothing of this kind to repair.
+ *  Reimplemented from upstream ce684c58 (MIT, HarnessMD/munder-difflin, (c) 2026 Chaitanya Giri). */
+export function repairJsonStringLineBreaks(raw: string): { text: string; changed: boolean } {
+  let text = '';
+  let inString = false;
+  let escaped = false;
+  let changed = false;
+  for (const ch of raw) {
+    if (inString && !escaped && ch === '\n') { text += '\\n'; changed = true; continue; }
+    if (inString && !escaped && ch === '\r') { text += '\\r'; changed = true; continue; }
+    text += ch;
+    if (!inString) { if (ch === '"') inString = true; continue; }
+    if (escaped) escaped = false;
+    else if (ch === '\\') escaped = true;
+    else if (ch === '"') inString = false;
+  }
+  return { text, changed };
+}
+
+/** t-2003: parse one outbox file, repairing literal line breaks inside strings before giving up. `repaired` true = the
+ *  strict parse failed and the repaired text parsed. Throws the ORIGINAL parse error when the repair does not help. */
+export function parseOutboxJson(raw: string): { value: unknown; repaired: boolean } {
+  try { return { value: JSON.parse(raw), repaired: false }; } catch (e) {
+    const fix = repairJsonStringLineBreaks(raw);
+    if (!fix.changed) throw e;
+    try { return { value: JSON.parse(fix.text), repaired: true }; } catch { throw e; }
+  }
+}
+
+/** t-2003: the lock files a dead git can leave in <hive>/.git that block every later commit. */
+export const HIVE_GIT_LOCKS = ['index.lock', 'HEAD.lock'] as const;
 
 export class HiveManager {
   /** t-530: size at which log.jsonl and cost-ledger.jsonl roll into a numbered
@@ -2984,8 +3020,9 @@ export class HiveManager {
         const full = join(outbox, f);
         let msg: HiveMessage | null = null;
         try {
-          const partial = JSON.parse(readFileSync(full, 'utf8')) as Partial<HiveMessage>;
-          msg = this.normalize(partial, id);
+          const parsed = parseOutboxJson(readFileSync(full, 'utf8'));
+          if (parsed.repaired) this.appendLog({ kind: 'outbox-repair', from: id, file: f, repair: 'literal-line-break' });
+          msg = this.normalize(parsed.value as Partial<HiveMessage>, id);
           msg.from = id; // sender is authoritative — the owning directory
           const { bouncedAll } = this.routeMessage(msg);
           // archive, don't reprocess; t-620a: a dispatch nobody could accept is kept as bounced-*
@@ -4732,8 +4769,12 @@ export class HiveManager {
   }
 
   // — git (single committer, retry + stale-lock recovery) —
+  // t-2003 (0.4.674): `-c gc.autoDetach=false` here and in runGitAsync, and the same key in the repo's own config (the
+  // maintenance pass): a commit runs `gc --auto`, which git DETACHES into the background by default, so the gc kept writing
+  // into .git/objects after the commit had returned and raced whatever touched the hive next. Inline, it ends with the call.
+  // Reimplemented from upstream dc735643 (MIT, HarnessMD/munder-difflin, (c) 2026 Chaitanya Giri).
   private git(args: string[], cwd: string): { ok: boolean; out: string; err: string } {
-    const res = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], {
+    const res = spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'gc.autoDetach=false', '-c', 'user.name=Hive', '-c', 'user.email=hive@local', ...args], {
       // LC_ALL=C: commit() reads git's "nothing to commit"; under es_AR it says "nada para hacer commit" and never matched.
       cwd, encoding: 'utf8', timeout: 8000, env: { ...process.env, LC_ALL: 'C' }
     });
@@ -4782,6 +4823,7 @@ export class HiveManager {
     this.ensureAgentIgnores(root);
     const cleanup = cleanupStaleGitTempObjects(root);
     const gc = this.git(['config', '--local', 'gc.auto', HIVE_GC_AUTO], root);
+    const gcDetach = this.git(['config', '--local', 'gc.autoDetach', 'false'], root);
     const tracked = this.git(['ls-files', '--', ...HIVE_TRANSIENT_GIT_PATHS], root);
     let untracked = 0;
     let untrackOk = tracked.ok;
@@ -4789,8 +4831,8 @@ export class HiveManager {
       untracked = tracked.out.split('\n').filter(Boolean).length;
       untrackOk = this.git(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...HIVE_TRANSIENT_GIT_PATHS], root).ok;
     }
-    const ok = gc.ok && tracked.ok && untrackOk;
-    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'sync', ok, gcAuto: gc.ok, untrackOk,
+    const ok = gc.ok && gcDetach.ok && tracked.ok && untrackOk;
+    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'sync', ok, gcAuto: gc.ok, gcAutoDetach: gcDetach.ok, untrackOk,
       untracked, tmpRemoved: cleanup.removed, tmpBytes: cleanup.bytes, tmpFailed: cleanup.failed });
     // A failed rm must not fall through to add -A: tracked ignored files are
     // still staged by Git, which would copy the runtime churn into history again.
@@ -4806,6 +4848,7 @@ export class HiveManager {
     this.ensureAgentIgnores(root);
     const cleanup = cleanupStaleGitTempObjects(root);
     const gc = await runGit(['config', '--local', 'gc.auto', HIVE_GC_AUTO], root, COMMIT_WATCHDOG_MS);
+    const gcDetach = await runGit(['config', '--local', 'gc.autoDetach', 'false'], root, COMMIT_WATCHDOG_MS);
     const tracked = await runGit(['ls-files', '--', ...HIVE_TRANSIENT_GIT_PATHS], root, COMMIT_WATCHDOG_MS);
     let untracked = 0;
     let untrackOk = tracked.ok;
@@ -4813,8 +4856,8 @@ export class HiveManager {
       untracked = tracked.out.split('\n').filter(Boolean).length;
       untrackOk = (await runGit(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...HIVE_TRANSIENT_GIT_PATHS], root, COMMIT_WATCHDOG_MS)).ok;
     }
-    const ok = gc.ok && tracked.ok && untrackOk;
-    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'async', ok, gcAuto: gc.ok, untrackOk,
+    const ok = gc.ok && gcDetach.ok && tracked.ok && untrackOk;
+    this.appendLog({ kind: 'hive-repo-maintenance', mode: 'async', ok, gcAuto: gc.ok, gcAutoDetach: gcDetach.ok, untrackOk,
       untracked, tmpRemoved: cleanup.removed, tmpBytes: cleanup.bytes, tmpFailed: cleanup.failed });
     if (!ok) throw new Error('hive repository maintenance failed');
     this.repoPrepared = true;
@@ -4902,7 +4945,7 @@ export class HiveManager {
         const commit = this.git(['commit', '-q', '-m', message], root);
         if (commit.ok) { result = 'committed'; return; }
         if (/nothing to commit/i.test(commit.out + commit.err)) { result = 'nothing'; return; }
-        if (!add.ok || /index\.lock/i.test(commit.err)) { sleepSync(50 * (attempt + 1)); continue; }
+        if (!add.ok || /(index|HEAD)\.lock/i.test(commit.err)) { sleepSync(50 * (attempt + 1)); continue; }
         return; // a non-lock failure — give up quietly, the next mutation retries
       }
     } finally {
@@ -4912,17 +4955,24 @@ export class HiveManager {
   }
 
   /** Sync mode kills git at 8 s, so a lock over 10 s old is abandoned. Async mode has no short kill: it passes the
-   *  watchdog-based threshold and a liveness check, because a live long commit's lock does not age like an abandoned one. */
+   *  watchdog-based threshold and a liveness check, because a live long commit's lock does not age like an abandoned one.
+   *  t-2003 (0.4.674): HEAD.lock too, by the SAME rule. A git killed mid-commit can leave it behind, and every later commit
+   *  then failed on it without a trace (the retry only knew index.lock) while the hive kept routing as if history were kept.
+   *  Every removal is logged now, in both modes, with the file it was. Reimplemented from upstream 8cb110fe (MIT,
+   *  HarnessMD/munder-difflin, (c) 2026 Chaitanya Giri). */
   private clearStaleLock(root: string, minAgeMs = 10_000, liveGit?: (root: string) => boolean): void {
-    const lock = join(root, '.git', 'index.lock');
-    try {
-      if (!existsSync(lock)) return;
-      const ageMs = Date.now() - statSync(lock).mtimeMs;
-      if (!isStaleLock(ageMs, minAgeMs, liveGit ? liveGit(root) : false)) return;
-      rmSync(lock);
-      // Async mode only: say what the decision rested on. Without /proc it is the lock's age alone, and that is stated, not implied.
-      if (liveGit) this.appendLog({ kind: 'stale-lock-removed', ageMs: Math.round(ageMs), verified: process.platform === 'linux' ? 'proc' : 'age-only' });
-    } catch { /* noop */ }
+    for (const name of HIVE_GIT_LOCKS) {
+      const lock = join(root, '.git', name);
+      try {
+        if (!existsSync(lock)) continue;
+        const ageMs = Date.now() - statSync(lock).mtimeMs;
+        if (!isStaleLock(ageMs, minAgeMs, liveGit ? liveGit(root) : false)) continue;
+        rmSync(lock);
+        // Say what the decision rested on. Without a liveness check (sync mode, or no /proc) it is the lock's age alone, and that is stated, not implied.
+        this.appendLog({ kind: 'stale-lock-removed', lock: name, mode: liveGit ? 'async' : 'sync', ageMs: Math.round(ageMs),
+          verified: liveGit && process.platform === 'linux' ? 'proc' : 'age-only' });
+      } catch { /* noop */ }
+    }
   }
 }
 

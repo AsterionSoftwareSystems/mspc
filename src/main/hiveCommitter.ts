@@ -316,7 +316,7 @@ export class HiveCommitter {
         if (commit.ok) { result = 'committed'; break; }
         // The runner speaks C (LC_ALL=C). Under es_AR git says "nada para hacer commit" and this never matched (S0 finding).
         if (/nothing to commit/i.test(commit.out + commit.err)) { result = 'nothing'; break; }
-        if (!add.ok || /index\.lock/i.test(commit.err)) { await this.deps.sleep(50 * (attempt + 1)); continue; }
+        if (!add.ok || /(index|HEAD)\.lock/i.test(commit.err)) { await this.deps.sleep(50 * (attempt + 1)); continue; }
         break; // a non-lock failure: give up quietly, the next request retries
       }
       // t-813: report (once, not every run) local changes this router deliberately left untouched.
