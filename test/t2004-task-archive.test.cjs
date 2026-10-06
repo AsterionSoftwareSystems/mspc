@@ -520,3 +520,27 @@ test('the archive is reachable from the renderer: handlers registered, bridge ex
   assert.doesNotMatch(main, /ipcMain\.handle\('hive:archiveTasks'|ipcMain\.handle\('hive:runArchive'/,
     'archiving stays the app\'s own maintenance: no IPC verb triggers it');
 });
+
+test('an archived card is still found by the hive full-text search', async () => {
+  // Archiving MOVES cards out of tasks.json, which the full-text search scans.
+  // Without the archive in its target list, shrinking the ledger would silently
+  // delete finished cards from the floor's search results — the opposite of the
+  // "archived cards are still searchable" the card asks for.
+  const S = loadTs('src/main/hiveTextSearch.ts');
+  const files = {
+    '/h/board.md': 'the board',
+    '/h/tasks.json': '{"tasks":[{"id":"t-live","title":"still working on the widget"}]}',
+    '/h/tasks-archive.json': '{"archived":[{"id":"t-gone","title":"the flux capacitor rewrite"}]}'
+  };
+  const deps = {
+    listAgents: async () => [],
+    readText: async (p) => files[p] ?? null
+  };
+  const hit = await S.hiveTextSearch(deps, '/h', 'flux capacitor');
+  assert.equal(hit.ok, true);
+  assert.deepEqual(hit.results.map((r) => r.source), ['tasks-archive.json']);
+  assert.match(hit.results[0].excerpt, /flux capacitor rewrite/);
+  // and the live ledger still answers for itself
+  const live = await S.hiveTextSearch(deps, '/h', 'widget');
+  assert.deepEqual(live.results.map((r) => r.source), ['tasks.json']);
+});

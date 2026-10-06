@@ -32,6 +32,7 @@
  */
 
 import { join } from 'node:path';
+import { TASK_ARCHIVE_FILE } from '../shared/taskArchive';
 
 /** At most this many matching lines are reported per file. */
 const MAX_HITS_PER_FILE = 3;
@@ -73,13 +74,22 @@ export function scanText(text: string, q: string, source: string): TextSearchRes
 }
 
 /**
- * The targets, in the order the results are reported: the board, the task ledger, then
- * one `memory.md` per agent directory.
+ * The targets, in the order the results are reported: the board, the task ledger,
+ * the card ARCHIVE, then one `memory.md` per agent directory.
+ *
+ * t-2004: the archive is searched because archiving MOVES cards out of
+ * `tasks.json`. Without this line, the feature that makes the ledger small would
+ * silently delete 144 finished cards from the floor's search results — and
+ * "where did t-123 go" is exactly the question someone asks after a card leaves
+ * the board. The added read costs nothing on balance: it is the other half of a
+ * file that was being read whole already, and the ledger it is split from
+ * shrank by the same bytes.
  */
 async function targetsOf(deps: TextSearchDeps, root: string): Promise<Array<{ path: string; source: string }>> {
   const targets = [
     { path: join(root, 'board.md'), source: 'board.md' },
-    { path: join(root, 'tasks.json'), source: 'tasks.json' }
+    { path: join(root, 'tasks.json'), source: 'tasks.json' },
+    { path: join(root, TASK_ARCHIVE_FILE), source: TASK_ARCHIVE_FILE }
   ];
   for (const id of await deps.listAgents()) {
     targets.push({ path: join(root, 'agents', id, 'memory.md'), source: `${id}/memory.md` });
