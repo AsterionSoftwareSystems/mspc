@@ -1,5 +1,5 @@
-- **0.4.668 with four small changes.**
-- **Agents talk to other teams only through their god.**
-- **Stopping an agent never kills other processes.**
-- **Slack outages no longer hang the app.**
+- **0.4.673 with hive integrity fixes.**
+- **A stale git lock no longer stops hive history.**
+- **Hand-written messages with line breaks are delivered.**
+- **Done cards idle 7 days move to an archive.**
 - **0.4.670 and 0.4.671 are frozen and not included.**

@@ -6,6 +6,48 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.674] — 2026-10-06
+
+**Español.** 0.4.673 con arreglos de integridad del hive y archivo automático de tarjetas; sigue la línea de 0.4.668 (0.4.670 y 0.4.671
+quedaron congeladas). Cómo actualizar otra instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- Un `.git/HEAD.lock` viejo que dejó un git muerto ya no frena en silencio todos los commits del hive: se
+  borra con la misma regla que `index.lock` (viejo y sin ningún git vivo que lo tenga) y queda en el log
+  (t-2003, upstream `8cb110fe`).
+- El `gc` automático de git en el hive corre dentro del commit (`gc.autoDetach=false`) en vez de seguir
+  escribiendo en segundo plano después (t-2003, upstream `dc735643`).
+- Un mensaje de outbox con saltos de línea literales dentro de un texto se repara y se entrega en vez de
+  ir a cuarentena; cualquier otro JSON roto sigue yendo a cuarentena (t-2003, upstream `ce684c58`).
+- Las tarjetas `done` que llevan 7 días sin cambios pasan de `tasks.json` a `tasks-archive.json` (al
+  arrancar y cada 6 horas), así el tablero que se lee todo el tiempo no crece para siempre. No se pierde
+  nada: el archivo se escribe antes de sacarlas, queda en el mismo repo del hive, se puede leer y
+  sigue apareciendo en la búsqueda del hive. No se
+  archivan las tarjetas con una pregunta abierta al humano ni las que no tienen fecha. Se apaga con
+  `taskArchiveEnabled: false` en la config (t-2004, Oscar).
+
+Los tres arreglos de t-2003 se reimplementaron a partir de [HarnessMD/munder-difflin](https://github.com/HarnessMD/munder-difflin)
+(licencia MIT, © 2026 Chaitanya Giri).
+
+**English.** 0.4.673 with hive integrity fixes and automatic card archiving; still on the 0.4.668 line (0.4.670 and 0.4.671 are
+frozen). How to update another installation: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- A stale `.git/HEAD.lock` left by a dead git no longer silently blocks every hive commit: it is removed by
+  the same rule as `index.lock` (old, and no live git holds it) and the removal is logged (t-2003,
+  upstream `8cb110fe`).
+- git's automatic `gc` in the hive runs inside the commit (`gc.autoDetach=false`) instead of going on
+  writing in the background afterwards (t-2003, upstream `dc735643`).
+- An outbox message with literal line breaks inside a string is repaired and delivered instead of being
+  quarantined; any other broken JSON is still quarantined (t-2003, upstream `ce684c58`).
+- `done` cards that have not changed for 7 days move from `tasks.json` to `tasks-archive.json` (at
+  startup and every 6 hours), so the board that is read all the time no longer grows for ever. Nothing is
+  lost: the archive is written before they leave, lives in the same hive repo, stays readable and still
+  shows up in the hive search. Cards
+  with an open question to the human, or with no date, are not archived. Turn it off with
+  `taskArchiveEnabled: false` in the config (t-2004, Oscar).
+
+The three t-2003 fixes were reimplemented from [HarnessMD/munder-difflin](https://github.com/HarnessMD/munder-difflin)
+(MIT license, © 2026 Chaitanya Giri).
+
 ## [0.4.673] — 2026-10-06
 
 **Español.** 0.4.668 (`ff88f2b0`) con cuatro cambios chicos; 0.4.670 y 0.4.671 quedaron congeladas y no
