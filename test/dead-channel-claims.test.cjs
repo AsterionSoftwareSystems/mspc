@@ -303,7 +303,13 @@ test('t-718/t-719: no prose under src/ or test/ cites a line number - an anchor 
   for (const [rel, code] of sourcesRaw()) {
     for (const m of code.matchAll(CITATION)) offenders.push(`${rel}: ${m[0]}`);
   }
+  // t-2003 (god, 0.4.674): test/repro/ ONLY is exempt. Those files are upstream repros (HarnessMD/munder-difflin) that we keep
+  // byte-identical, and their line numbers cite UPSTREAM's tree, not ours: rewriting them would make them stop being the
+  // upstream file. The exemption is this one prefix and nothing else; src/ and the rest of test/ are scanned as before.
+  // With no test/repro/ at all, nothing is skipped.
+  const UPSTREAM_REPROS = 'test/repro/';
   for (const [rel, comments] of testCommentsRaw()) {
+    if (rel.startsWith(UPSTREAM_REPROS)) continue;
     for (const m of comments.matchAll(CITATION)) offenders.push(`${rel}: ${m[0]}`);
   }
   assert.deepEqual(offenders, [],
