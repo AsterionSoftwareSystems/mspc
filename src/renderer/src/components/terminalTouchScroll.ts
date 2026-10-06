@@ -15,6 +15,15 @@
  * so it can be unit tested directly. `attachTouchScroll` is the (impure) DOM/xterm wiring;
  * it takes only the minimal structural shape it needs (duck-typed interfaces below), so a test
  * can exercise it with plain fake objects instead of a real Terminal or a real HTMLElement.
+ *
+ * On purpose, nothing here forces Chromium's `--touch-events` command-line switch to
+ * 'enabled': considered and rejected (t-2012 review, god's call) — the default 'auto' already
+ * enables touch handling exactly when a touchscreen is detected, and forcing 'enabled' would
+ * flip `'ontouchstart' in window` / `navigator.maxTouchPoints` on every Linux machine, touch or
+ * not, which bundled libraries (Monaco's `Gesture.isTouchDevice()` among them) feature-detect
+ * on. If a real touchscreen turns out not to generate `pointerType: 'touch'` events without it,
+ * that is a case for gating the switch behind an explicit, default-off setting — not forcing it
+ * unconditionally — with the regression measured first.
  */
 
 export interface TouchDragState {
@@ -114,6 +123,11 @@ export function linesToWheelDeltaY(lines: number, rowHeightPx: number): number {
 export interface TouchScrollXterm {
   readonly rows: number;
   readonly buffer: { readonly active: { readonly type: string } }; // 'normal' | 'alternate'
+  /** xterm's own wheel listener (bindMouse's `this.element`, the `.xterm` div xterm creates
+   *  inside `host` on open()) is what must receive the synthetic wheel event — it is a CHILD
+   *  of `host`, and DOM events only bubble up, never down, so dispatching on `host` itself
+   *  would silently never reach it. Undefined until `term.open()` has run. */
+  readonly element: EventTarget | undefined;
   scrollLines(amount: number): void;
 }
 
@@ -161,7 +175,10 @@ export function attachTouchScroll(host: TouchScrollHost, term: TouchScrollXterm)
   const applyLines = (lines: number): void => {
     if (lines === 0) return;
     if (term.buffer.active.type === 'alternate') {
-      host.dispatchEvent(new WheelEvent('wheel', {
+      // Jim's review (t-2012): dispatching on `host` never reached xterm's own wheel
+      // listener — events bubble up from term.element (a child of host), never down from an
+      // ancestor. `host` as a fallback only matters if a gesture somehow outraces open().
+      (term.element ?? host).dispatchEvent(new WheelEvent('wheel', {
         deltaY: linesToWheelDeltaY(lines, rowHeightPx),
         deltaMode: 0,
         bubbles: true,

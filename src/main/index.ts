@@ -213,17 +213,6 @@ import {
   withCodexRemoteArgs
 } from '../shared/codexRemote';
 
-// t-2012: without this, Chromium on Linux (X11/Wayland alike) does not synthesize
-// `pointerType: 'touch'` pointer events for touchscreen input at all — the agent terminal's
-// touch-scroll handlers would simply never fire. Windows generates them natively via WM_POINTER
-// either way, but appending the switch there too is harmless (it only affects whether touch
-// input is treated as touch; it has no effect when there is none). macOS has no touchscreen
-// hardware this app targets, so it's left out rather than appended unconditionally. Must be set
-// before app is ready — right after imports is the earliest, safest point.
-if (process.platform === 'linux' || process.platform === 'win32') {
-  app.commandLine.appendSwitch('touch-events', 'enabled');
-}
-
 // CONFIG ISOLATION (t-377) — must run before ready() and before any
 // app.getPath('userData') call. The shipped package.json carries no
 // `productName`, so app.name falls back to `name` = 'munder-difflin' in dev

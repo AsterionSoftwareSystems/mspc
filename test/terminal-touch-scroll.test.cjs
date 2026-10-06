@@ -71,11 +71,23 @@ function makeHost(clientHeight = 200) {
   };
 }
 
+function makeElement() {
+  const dispatched = [];
+  return {
+    dispatchEvent(e) {
+      dispatched.push(e);
+      return true;
+    },
+    _dispatched: dispatched
+  };
+}
+
 function makeTerm(rows = 20, bufferType = 'normal') {
   const scrollCalls = [];
   return {
     rows,
     buffer: { active: { type: bufferType } },
+    element: makeElement(), // t-2012 (Jim's review): the real xterm-created child element
     scrollLines(n) { scrollCalls.push(n); },
     _scrollCalls: scrollCalls,
     setBufferType(t) { this.buffer.active.type = t; }
@@ -179,16 +191,19 @@ test('normal buffer: a touch drag calls term.scrollLines proportional to finger 
   assert.deepEqual(host._dispatched, []);
 });
 
-test('alternate screen buffer: a touch drag dispatches an equivalent wheel event instead of calling scrollLines, so mouse-tracking TUIs still work', () => {
+test('alternate screen buffer: a touch drag dispatches an equivalent wheel event on term.element (not host), so mouse-tracking TUIs still work', () => {
+  // t-2012 (Jim's review): xterm's own wheel listener is bound to term.element, a CHILD of
+  // host — DOM events bubble up, never down, so dispatching on host would never reach it.
   const host = makeHost(200);
   const term = makeTerm(20, 'alternate');
   attachTouchScroll(host, term);
   host._fire('pointerdown', { pointerType: 'touch', pointerId: 7, clientY: 500 });
   host._fire('pointermove', { pointerType: 'touch', pointerId: 7, clientY: 460 }); // up 40px -> 4 lines
   assert.deepEqual(term._scrollCalls, []);
-  assert.equal(host._dispatched.length, 1);
-  assert.equal(host._dispatched[0].type, 'wheel');
-  assert.equal(host._dispatched[0].deltaY, linesToWheelDeltaY(4, 10));
+  assert.deepEqual(host._dispatched, [], 'host itself must never receive the wheel event — xterm cannot see it there');
+  assert.equal(term.element._dispatched.length, 1);
+  assert.equal(term.element._dispatched[0].type, 'wheel');
+  assert.equal(term.element._dispatched[0].deltaY, linesToWheelDeltaY(4, 10));
 });
 
 test('a second concurrent touch hands the gesture back to the browser — the first finger stops scrolling', () => {
