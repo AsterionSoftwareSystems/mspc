@@ -62,6 +62,19 @@ function idOf(value: unknown): string | null {
   return typeof value.id === 'string' && value.id ? value.id : null;
 }
 
+/** JSON with object keys sorted at every depth, so two serializations of the
+ *  same card compare equal whatever order their keys were written in. Same
+ *  device, and the same reason, as `taskLedger.ts`'s copy: a re-serialization
+ *  must not read as an edit. */
+export function canonicalTask(value: unknown): string {
+  const sort = (v: unknown): unknown => Array.isArray(v)
+    ? v.map(sort)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v as RawTask).sort().map((k) => [k, sort((v as RawTask)[k])]))
+      : v;
+  return JSON.stringify(sort(value));
+}
+
 /**
  * Clamp the configured retention to something that cannot misfire.
  *
@@ -138,14 +151,33 @@ export function lastActivityAt(card: unknown): number | null {
   return newest;
 }
 
-/** One archived card: the raw entry as it was, plus the two fields the archive adds. */
-export type ArchivedTask = RawTask & { archivedAt: string; archiveReason: string };
+/** Why a card was archived. A PROTOCOL TOKEN, not a sentence: the archive is
+ *  data, and a UI that ever renders this composes its own localized text from
+ *  the token and `archiveAfterDays` (t-590 — nothing visible stays English in
+ *  source). Today the only reason is "it was done and had been idle long
+ *  enough"; a later policy adds a token beside it rather than new prose. */
+export const ARCHIVE_REASON_DONE_IDLE = 'done-idle';
+
+/** One archived card: the raw entry as it was, plus the fields the archive adds —
+ *  WHEN it left the ledger, WHY, and the threshold in force at the time, so a
+ *  card archived under a 7-day rule stays explainable after someone sets 30. */
+export type ArchivedTask = RawTask & {
+  archivedAt: string;
+  archiveReason: string;
+  archiveAfterDays: number;
+};
 
 export interface ArchivePlan {
   /** The ledger as it should be written back — every card not being archived, in order. */
   keep: unknown[];
   /** The cards leaving the ledger, each already stamped. */
   archive: ArchivedTask[];
+  /**
+   * id → the canonical JSON of that card AS IT WAS WHEN PLANNED, before the two
+   * stamps were added. This is the receipt that makes the removal safe to apply
+   * to a LATER read of the ledger: see `applyArchiveRemovals`.
+   */
+  removals: Map<string, string>;
   /** Why the done cards that are STAYING stayed. Logged, so a floor that is not
    *  shrinking can be explained without re-deriving the policy by hand. */
   held: { openQuestion: number; noTimestamp: number; tooRecent: number };
@@ -158,10 +190,8 @@ export interface ArchivePlan {
  * feeding it to `writeTasks` is a pure removal: `mergeTaskLedger` sees the same
  * objects it has on disk and no field can be normalized out from under a card.
  *
- * The stamp the archive adds is `archivedAt` (when it left the ledger) and
- * `archiveReason` (the policy that moved it, including the threshold in force at
- * the time — a card archived under a 7-day rule stays explainable after someone
- * sets the rule to 30). The card's own fields are spread FIRST so neither name
+ * The stamps the archive adds are `archivedAt`, `archiveReason` and
+ * `archiveAfterDays`. The card's own fields are spread FIRST so none of the three
  * can be shadowed by a hand-written key of the same name... and, because that
  * ordering means the stamps win, a card that somehow already carries an
  * `archivedAt` gets this run's value, which is the one that is true.
@@ -174,10 +204,10 @@ export function planTaskArchive(
   const days = taskArchiveDays(opts.days);
   const cutoff = opts.now - days * DAY_MS;
   const archivedAt = new Date(opts.now).toISOString();
-  const archiveReason = `done for more than ${days} day${days === 1 ? '' : 's'}`;
 
   const keep: unknown[] = [];
   const archive: ArchivedTask[] = [];
+  const removals = new Map<string, string>();
   const held = { openQuestion: 0, noTimestamp: 0, tooRecent: 0 };
 
   for (const entry of list) {
@@ -189,9 +219,60 @@ export function planTaskArchive(
     if (touched === null) { held.noTimestamp++; keep.push(entry); continue; }
     // `>` not `>=`: exactly N days old is not yet OLDER than N days.
     if (!(touched < cutoff)) { held.tooRecent++; keep.push(entry); continue; }
-    archive.push({ ...entry, archivedAt, archiveReason });
+    archive.push({ ...entry, archivedAt, archiveReason: ARCHIVE_REASON_DONE_IDLE, archiveAfterDays: days });
+    removals.set(id, canonicalTask(entry));
   }
-  return { keep, archive, held };
+  return { keep, archive, removals, held };
+}
+
+/**
+ * Apply a plan's removals to a FRESHER read of the ledger.
+ *
+ * t-2004 R1 (Jim). The first cut of `archiveDoneTasks` handed `writeTasks` the
+ * `keep` list straight from the plan — a full list read BEFORE the archive file
+ * was written. `writeTasks` takes its own base read AFTER that write, so t-530's
+ * stamp-and-rebase guard never saw a writer that landed in between: the whole
+ * window was upstream of the point where that guard starts looking. A stale full
+ * list then won on membership, and the measured result was a card another agent
+ * had ADDED silently deleted, an edit to a live card reverted, and a note added
+ * to the card being archived lost from both files.
+ *
+ * The fix is to stop sending a membership decision across that window. Only the
+ * REMOVALS cross it, as `{id → content when planned}`, and they are applied to
+ * whatever the ledger says now:
+ *
+ *   - a card nobody planned to archive is kept, including one that appeared
+ *     after the plan was made;
+ *   - a planned card whose content is byte-for-byte (key order aside) what was
+ *     archived is dropped — the archive holds exactly that card, so nothing is
+ *     lost;
+ *   - a planned card that CHANGED since the plan — edited, reopened, a note
+ *     appended — is KEPT. The copy in the archive is then a stale duplicate of a
+ *     live card, which the next round re-archives and `mergeTaskArchive` folds
+ *     back onto one entry. This is also what closes the "a card reopened mid-run
+ *     is still archived" limit the first cut had to declare.
+ *
+ * The result is a list that differs from the fresh read only by removals, so the
+ * `writeTasks` call that follows is a pure deletion and its own t-530 window is
+ * the only one left open.
+ */
+export function applyArchiveRemovals(
+  freshTasks: unknown,
+  removals: ReadonlyMap<string, string>
+): { keep: unknown[]; removed: string[]; changedSincePlan: string[] } {
+  const list = Array.isArray(freshTasks) ? freshTasks : [];
+  const keep: unknown[] = [];
+  const removed: string[] = [];
+  const changedSincePlan: string[] = [];
+  for (const entry of list) {
+    const id = idOf(entry);
+    const planned = id === null ? undefined : removals.get(id);
+    if (planned === undefined) { keep.push(entry); continue; }
+    if (canonicalTask(entry) === planned) { removed.push(id as string); continue; }
+    changedSincePlan.push(id as string);
+    keep.push(entry);
+  }
+  return { keep, removed, changedSincePlan };
 }
 
 /** The archive file's on-disk shape. A named wrapper, like `{ tasks }`, so a

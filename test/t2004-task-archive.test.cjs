@@ -110,7 +110,8 @@ test('each archived card keeps its whole raw entry and gains archivedAt + archiv
   assert.deepEqual(out.epic, 'hand-written');
   assert.deepEqual(out.deps, ['t-0']);
   assert.equal(out.archivedAt, new Date(NOW).toISOString());
-  assert.equal(out.archiveReason, 'done for more than 7 days');
+  assert.equal(out.archiveReason, 'done-idle');
+  assert.equal(out.archiveAfterDays, 7, 'the threshold in force, so the entry stays explainable later');
 });
 
 test('re-archiving one card folds onto a single entry and keeps the FIRST archivedAt', () => {
@@ -188,9 +189,15 @@ test('the write is atomic: no temp file is left behind and the ledger never half
 
 // ── no card may be lost ─────────────────────────────────────────────────────
 
-/** One write by another process, landing after archiveDoneTasks has planned and
- *  written the archive and before the ledger is rewritten. writeTasks calls
- *  mergeTaskLedger exactly in that gap, which is the same seam t-530 uses. */
+/** One write by another process landing INSIDE writeTasks — between its own base
+ *  read and its own write. mergeTaskLedger is called exactly there, which is the
+ *  seam t-530 uses.
+ *
+ *  NOTE, because getting this wrong is what let the first cut of this card ship a
+ *  data-loss bug: this is NOT the window archiving opens. It is downstream of it.
+ *  The archive run's own gap — between the plan read and writeTasks starting — is
+ *  hooked by `agentWritesBeforeLedgerWrite` below, and these two tests prove
+ *  nothing about it. */
 function agentWritesMidArchive(t, p, mutate) {
   const real = L.mergeTaskLedger;
   let fired = false;
@@ -206,7 +213,7 @@ function agentWritesMidArchive(t, p, mutate) {
   t.after(() => { L.mergeTaskLedger = real; });
 }
 
-test('a card an agent ADDS while archiving runs is not lost', (t) => {
+test("a card an agent adds inside writeTasks' own window is not lost (t-530's guard, inherited)", (t) => {
   const { hive, p, archive } = hiveWith(t, [
     { id: 'old', status: 'done', createdAt: ago(40) },
     { id: 'live', status: 'doing', createdAt: ago(2) }
@@ -224,7 +231,7 @@ test('a card an agent ADDS while archiving runs is not lost', (t) => {
   for (const id of ['old', 'live', 'brand-new']) assert.ok(everywhere.has(id), `${id} is still readable`);
 });
 
-test('a field an agent CHANGES mid-archive on a card that stays is not overwritten', (t) => {
+test("a field an agent changes inside writeTasks' own window is not overwritten", (t) => {
   const { hive, p } = hiveWith(t, [
     { id: 'old', status: 'done', createdAt: ago(40) },
     { id: 'live', status: 'doing', createdAt: ago(2) }
@@ -386,4 +393,113 @@ test('the archive is VERSIONED: a card is recoverable from the hive repo, not ju
   const fromHead = JSON.parse(git(['show', 'HEAD:tasks-archive.json']));
   assert.deepEqual(fromHead.archived.map((c) => c.id), ['old']);
   assert.equal(fromHead.archived[0].result, 'the outcome');
+});
+
+// ── t-2004 R1 (Jim): the window the archive run itself opens ────────────────
+//
+// archiveDoneTasks reads the ledger, writes tasks-archive.json, and only then
+// calls writeTasks. A writer that lands between the read and that call sits in a
+// window writeTasks cannot see — its own t-530 guard starts at its own base
+// read, which is later. The first cut handed it the PLAN's full list, so that
+// stale membership won: a card another agent had added was deleted, an edit to a
+// live card was reverted, and a note added to the card being archived was lost
+// from both files. Measured, in this exact shape, before the fix.
+
+/** One write by another process landing in the archive run's own gap: the
+ *  archive merge runs immediately before tasks-archive.json is written, which is
+ *  inside that window and before writeTasks has read anything. */
+function agentWritesBeforeLedgerWrite(t, p, mutate) {
+  const real = A.mergeTaskArchive;
+  let fired = false;
+  A.mergeTaskArchive = function (...args) {
+    if (!fired) {
+      fired = true;
+      const current = JSON.parse(fs.readFileSync(p, 'utf8')).tasks;
+      fs.writeFileSync(`${p}.other`, JSON.stringify({ tasks: mutate(current) }, null, 2));
+      fs.renameSync(`${p}.other`, p);
+    }
+    return real.apply(this, args);
+  };
+  t.after(() => { A.mergeTaskArchive = real; });
+}
+
+test('an agent adding, editing and annotating across the archive gap loses nothing', (t) => {
+  const { hive, p, archive } = hiveWith(t, [
+    { id: 'A', status: 'done', createdAt: ago(40) },
+    { id: 'B', status: 'todo', notes: 'v0', createdAt: ago(1) }
+  ]);
+  agentWritesBeforeLedgerWrite(t, p, (tasks) => [
+    ...tasks.map((c) => (c.id === 'B' ? { ...c, notes: 'v1' } : c.id === 'A' ? { ...c, notes: 'A-note' } : c)),
+    { id: 'C', status: 'todo', title: 'brand new' }
+  ]);
+  hive.archiveDoneTasks({ now: NOW, days: 7 });
+  const board = ledger(p);
+  const byId = (id) => board.find((c) => c.id === id);
+  assert.ok(byId('C'), 'the card the agent ADDED survived');
+  assert.equal(byId('B').notes, 'v1', "the agent's edit to a live card survived");
+  // A changed after it was planned, so it stays on the board WITH the note; its
+  // archive copy is the stale duplicate the next round reconciles.
+  assert.equal(byId('A').notes, 'A-note', "the note added to the card being archived survived");
+  assert.deepEqual(archived(archive).map((c) => c.id), ['A'], 'and A is recoverable either way');
+});
+
+test('a card REOPENED across the archive gap stays on the board', (t) => {
+  // This is the limit the first cut had to declare, and the fresh-read fix closes it.
+  const { hive, p } = hiveWith(t, [{ id: 'A', status: 'done', createdAt: ago(40) }]);
+  agentWritesBeforeLedgerWrite(t, p, (tasks) =>
+    tasks.map((c) => (c.id === 'A' ? { ...c, status: 'doing', assignee: 'kelly' } : c)));
+  const r = hive.archiveDoneTasks({ now: NOW, days: 7 });
+  assert.equal(r.archived, 0, 'nothing is claimed as archived off the board');
+  const a = ledger(p).find((c) => c.id === 'A');
+  assert.equal(a.status, 'doing', 'the reopened card is still live work');
+  assert.equal(a.assignee, 'kelly');
+});
+
+test('a card UNCHANGED across the archive gap is still archived normally', (t) => {
+  // The control for the two above: the guard must not refuse everything.
+  const { hive, p, archive } = hiveWith(t, [
+    { id: 'A', status: 'done', createdAt: ago(40) }, { id: 'B', status: 'todo', createdAt: ago(1) }
+  ]);
+  agentWritesBeforeLedgerWrite(t, p, (tasks) => [...tasks, { id: 'C', status: 'todo' }]);
+  const r = hive.archiveDoneTasks({ now: NOW, days: 7 });
+  assert.equal(r.archived, 1);
+  assert.deepEqual(ledger(p).map((c) => c.id), ['B', 'C']);
+  assert.deepEqual(archived(archive).map((c) => c.id), ['A']);
+});
+
+test('the round after a changed-since-plan card reconciles it onto ONE archive entry', (t) => {
+  const { hive, p, archive } = hiveWith(t, [{ id: 'A', status: 'done', createdAt: ago(40) }]);
+  agentWritesBeforeLedgerWrite(t, p, (tasks) => tasks.map((c) => ({ ...c, notes: 'late note' })));
+  hive.archiveDoneTasks({ now: NOW, days: 7 });
+  const first = archived(archive)[0].archivedAt;
+  assert.deepEqual(ledger(p).map((c) => c.id), ['A'], 'still on the board after round one');
+  const r = hive.archiveDoneTasks({ now: NOW + DAY, days: 7 });
+  assert.equal(r.archived, 1);
+  const rows = archived(archive);
+  assert.equal(rows.length, 1, 'one entry, not two');
+  assert.equal(rows[0].notes, 'late note', 'and it carries the late note');
+  assert.equal(rows[0].archivedAt, first, 'keeping when it first left the board');
+  assert.deepEqual(ledger(p), []);
+});
+
+test('applyArchiveRemovals: only an unchanged planned card is dropped', () => {
+  const planned = new Map([
+    ['A', A.canonicalTask({ id: 'A', status: 'done', n: 1 })],
+    ['D', A.canonicalTask({ id: 'D', status: 'done' })]
+  ]);
+  const fresh = [
+    { id: 'A', status: 'done', n: 1 },        // unchanged → dropped
+    { status: 'done', id: 'D' },              // same card, keys reordered → still dropped
+    { id: 'B', status: 'todo' },              // never planned → kept
+    { id: 'C', status: 'todo' }               // appeared after the plan → kept
+  ];
+  const r = A.applyArchiveRemovals(fresh, planned);
+  assert.deepEqual(r.removed.sort(), ['A', 'D'], 'key order is not an edit');
+  assert.deepEqual(r.keep.map((c) => c.id), ['B', 'C']);
+  assert.deepEqual(r.changedSincePlan, []);
+  // ...and one that changed is kept and named.
+  const r2 = A.applyArchiveRemovals([{ id: 'A', status: 'done', n: 2 }], planned);
+  assert.deepEqual(r2.removed, []);
+  assert.deepEqual(r2.changedSincePlan, ['A']);
+  assert.equal(r2.keep.length, 1);
 });

@@ -57,8 +57,8 @@ import { selectBroadcastTargets } from '../shared/broadcast';
 import { preferredAgentRole, isDurableRole } from '../shared/agentRole';
 import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
 import {
-  TASK_ARCHIVE_FILE, archiveList, mergeTaskArchive, planTaskArchive, taskArchiveDays,
-  type ArchivedTask, type ArchivePlan
+  TASK_ARCHIVE_FILE, applyArchiveRemovals, archiveList, mergeTaskArchive, planTaskArchive,
+  taskArchiveDays, type ArchivedTask, type ArchivePlan
 } from '../shared/taskArchive';
 import { expandTilde, isInside, realpathLoose } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
@@ -3630,10 +3630,35 @@ export class HiveManager {
       return { ...nothing(), remaining: tasks.length, reason: 'archive-write-failed' };
     }
 
-    // Only now may the cards leave the ledger. writeTasks merges, rebases,
-    // writes atomically, invalidates the shared parse cache and commits — the
-    // archive file written just above rides along in that same commit.
-    this.writeTasks(plan.keep as HiveTask[]);
+    // t-2004 R1 (Jim): the cards may leave the ledger now — but the list we hand
+    // writeTasks must be built from a read taken AFTER the archive write, never
+    // from the plan's `keep`. writeTasks bases its t-530 rebase on its own read,
+    // which happens later still, so a writer landing between the plan and here
+    // sat in a window NOTHING was guarding: the plan's stale membership then
+    // deleted a card another agent had added and reverted its edits. Measured,
+    // not theorised. Only the removals cross that window now.
+    const fresh = this.readTasksLedger(root);
+    if (fresh.corrupt) {
+      // The cards are in the archive and still on the board: duplicated, not
+      // lost, and the next run folds the duplicate back onto one entry.
+      this.appendLog({ kind: 'tasks-archive-unconfirmed', archived: plan.archive.length, ledgerUnreadable: true });
+      return { ...nothing(), reason: 'ledger-unconfirmed' };
+    }
+    const applied = applyArchiveRemovals(fresh.ledger?.tasks, plan.removals);
+    if (applied.changedSincePlan.length > 0) {
+      // Each of these is a card edited or reopened since the plan. It STAYS on
+      // the board with that change intact; its archive copy is a stale duplicate
+      // the next round reconciles.
+      this.appendLog({ kind: 'tasks-archive-changed-since-plan', ids: applied.changedSincePlan });
+    }
+    if (applied.removed.length === 0) {
+      this.appendLog({ kind: 'tasks-archive-unconfirmed', archived: plan.archive.length, stillOnBoard: applied.changedSincePlan.length });
+      return { ...nothing(), remaining: applied.keep.length, reason: 'ledger-unconfirmed' };
+    }
+    // A pure deletion against a current read: writeTasks merges, rebases over
+    // its own (now the only) window, writes atomically, invalidates the shared
+    // parse cache and commits — the archive file rides along in that commit.
+    this.writeTasks(applied.keep as HiveTask[]);
 
     // writeTasks is `void` and it is allowed to REFUSE (a corruption discovered
     // between our read and its own). Claiming "archived 144" when the board
@@ -3645,7 +3670,7 @@ export class HiveManager {
     const left = Array.isArray(after.ledger?.tasks) ? after.ledger.tasks : [];
     const stillThere = new Set(left.map((e) => (e && typeof e === 'object' && !Array.isArray(e)
       ? (e as Record<string, unknown>).id : null)).filter((id): id is string => typeof id === 'string'));
-    const notRemoved = plan.archive.filter((c) => stillThere.has(c.id as string)).length;
+    const notRemoved = applied.removed.filter((id) => stillThere.has(id)).length;
     // ONE branch for both ways the confirmation can fail, because the honest
     // statement is the same in both: we cannot say the cards left the board.
     //   - `after.corrupt`: the re-read did not parse, so an EMPTY `left` is the
@@ -3663,7 +3688,7 @@ export class HiveManager {
       // first archivedAt.
       this.appendLog({
         kind: 'tasks-archive-unconfirmed',
-        archived: plan.archive.length,
+        archived: applied.removed.length,
         stillOnBoard: notRemoved,
         ledgerUnreadable: after.corrupt
       });
@@ -3671,12 +3696,13 @@ export class HiveManager {
     }
     this.appendLog({
       kind: 'tasks-archived',
-      count: plan.archive.length,
+      count: applied.removed.length,
       days,
-      remaining: plan.keep.length,
-      held: plan.held
+      remaining: applied.keep.length,
+      held: plan.held,
+      keptChangedSincePlan: applied.changedSincePlan.length
     });
-    return { archived: plan.archive.length, remaining: plan.keep.length, held: plan.held };
+    return { archived: applied.removed.length, remaining: applied.keep.length, held: plan.held };
   }
 
   memory(id: string): string {
