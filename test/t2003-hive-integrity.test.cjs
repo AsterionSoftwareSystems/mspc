@@ -181,3 +181,51 @@ test('t-2003 (3) router: valid JSON is not "repaired"; structural damage is stil
   assert.ok(subjects.includes('valid') && subjects.includes('after the bad one'));
   assert.ok(!subjects.includes('broken'));
 });
+
+// Jim's gap on f890906a: the retry regexes in commitSync (hive.ts) and HiveCommitter were uncovered; an index-only revert
+// stayed green. A git wrapper lets a FRESH HEAD.lock (fresh = not removable as stale) be held for exactly one commit attempt:
+// that attempt fails with git's real "Unable to create '.../HEAD.lock'" error and the holder then lets go. The commit lands
+// only if that error is treated as a lock error and retried; without the retry it is a non-lock failure and gives up.
+function holdHeadLockForOneCommit(t) {
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 't2003-hold-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const held = path.join(bin, 'held.log');
+  fs.writeFileSync(path.join(bin, 'git'), [
+    '#!/bin/sh',
+    `case " $* " in *" commit "*) if [ -e .git/HEAD.lock ]; then '${realGit}' "$@"; rc=$?; echo "$rc" >> '${held}'; rm -f .git/HEAD.lock; exit $rc; fi;; esac`,
+    `exec '${realGit}' "$@"`, ''
+  ].join('\n'), { mode: 0o755 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+  t.after(() => { process.env.PATH = oldPath; });
+  return { heldAttempts: () => (fs.existsSync(held) ? fs.readFileSync(held, 'utf8').split('\n').filter(Boolean) : []) };
+}
+
+test('t-2003 (1) sync retry: a commit that hits a HEAD.lock held for one attempt is retried and lands', { skip: process.platform === 'win32' }, (t) => {
+  const h = makeHive(t);
+  const hold = holdHeadLockForOneCommit(t);
+  plantLock(h.root, 'HEAD.lock', 0);
+  fs.writeFileSync(path.join(h.root, 'note.txt'), 'x');
+  h.hive.commit('hive: after a held HEAD.lock (sync)');
+  assert.deepEqual(hold.heldAttempts(), ['128'], 'exactly one attempt met the held lock, and git refused it');
+  assert.ok(h.subjects().includes('hive: after a held HEAD.lock (sync)'), 'the retry committed');
+  const e = h.logs().filter((x) => x.kind === 'commit' && x.msg === 'hive: after a held HEAD.lock (sync)').pop();
+  assert.equal(e.result, 'committed');
+  assert.equal(e.attempts, 2);
+});
+
+test('t-2003 (1) async retry: the same, through HiveCommitter', { skip: process.platform === 'win32' }, async (t) => {
+  const h = makeHive(t, { commitMode: 'async', isLiveGit: () => false });
+  await h.hive.flushCommits(60_000);
+  const hold = holdHeadLockForOneCommit(t);
+  plantLock(h.root, 'HEAD.lock', 0);
+  fs.writeFileSync(path.join(h.root, 'note.txt'), 'x');
+  h.hive.commit('hive: after a held HEAD.lock (async)');
+  await h.hive.flushCommits(60_000);
+  assert.deepEqual(hold.heldAttempts(), ['128']);
+  assert.ok(h.subjects().includes('hive: after a held HEAD.lock (async)'), 'the retry committed');
+  const e = h.logs().filter((x) => x.kind === 'commit' && x.msg === 'hive: after a held HEAD.lock (async)').pop();
+  assert.equal(e.result, 'committed');
+  assert.equal(e.attempts, 2);
+});
