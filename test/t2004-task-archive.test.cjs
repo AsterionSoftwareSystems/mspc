@@ -503,3 +503,20 @@ test('applyArchiveRemovals: only an unchanged planned card is dropped', () => {
   assert.deepEqual(r2.changedSincePlan, ['A']);
   assert.equal(r2.keep.length, 1);
 });
+
+test('the archive is reachable from the renderer: handlers registered, bridge exposed, read-only', () => {
+  // SOURCE CHECK, not an execution: wiring ipcMain/contextBridge needs Electron,
+  // which these tests do not run. The BEHAVIOUR behind these channels is covered
+  // by the archivedTasks()/archivedTask() tests above; what this pins is that the
+  // channels exist, that the preload bridge invokes the same names, and — the
+  // part worth guarding — that no verb to TRIGGER archiving was ever added. That
+  // would hand the renderer a one-click way to shrink the ledger.
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'src/preload/index.ts'), 'utf8');
+  for (const ch of ['hive:archivedTasks', 'hive:archivedTask']) {
+    assert.ok(main.includes(`ipcMain.handle('${ch}'`), `main handles ${ch}`);
+    assert.ok(preload.includes(`ipcRenderer.invoke('${ch}'`), `preload invokes ${ch}`);
+  }
+  assert.doesNotMatch(main, /ipcMain\.handle\('hive:archiveTasks'|ipcMain\.handle\('hive:runArchive'/,
+    'archiving stays the app\'s own maintenance: no IPC verb triggers it');
+});
