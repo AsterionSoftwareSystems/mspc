@@ -13,6 +13,7 @@ import { createExitLog, installExitLog, platformExitHardPath } from './exitLog';
 import { startStallWatch } from './mainStall';
 import { timedSync } from './ipcSlow';
 import { openHiveGuarded, bootstrapPlan } from './hiveOpen';
+import { windowGeometryFor } from './windowGeometry';
 import { createWindowGuard } from './windowGuard';
 import { isInAppNavigation } from './navigationGuard';
 import { allowPermissionRequest, allowPermissionCheck } from './permissionPolicy';
@@ -2617,18 +2618,17 @@ function stopWebhookServer(): void {
 /** The persisted main-window geometry (kv key `window.bounds`). */
 interface WindowBounds { x?: number; y?: number; width: number; height: number }
 
-const DEFAULT_WIN = { width: 1440, height: 900 };
-const MIN_WIN = { width: 1280, height: 800 };
-
-/** Validate + clamp restored bounds: enforce the minimum size, and drop a
- *  position that no longer lands on any connected display (monitor unplugged) so
- *  the window can't open off-screen. Returns null for unusable input. */
+/** Validate restored bounds, and drop a position that no longer lands on any connected display (monitor
+ *  unplugged) so the window can't open off-screen. Returns null for unusable input. t-2010: the size is NOT
+ *  forced up to a fixed minimum here any more; createWindow fits it to the display it opens on
+ *  (windowGeometry.ts), because a fixed 1280x800 was taller than a 1366x768 screen. */
 function clampBounds(b: unknown): WindowBounds | null {
   if (!b || typeof b !== 'object') return null;
   const r = b as Partial<WindowBounds>;
   if (typeof r.width !== 'number' || typeof r.height !== 'number') return null;
-  const width = Math.max(MIN_WIN.width, Math.round(r.width));
-  const height = Math.max(MIN_WIN.height, Math.round(r.height));
+  if (!Number.isFinite(r.width) || !Number.isFinite(r.height) || r.width <= 0 || r.height <= 0) return null;
+  const width = Math.round(r.width);
+  const height = Math.round(r.height);
   if (typeof r.x !== 'number' || typeof r.y !== 'number') return { width, height };
   const x = Math.round(r.x), y = Math.round(r.y);
   // Keep the position only if the window rect overlaps some display's work area.
@@ -2775,13 +2775,19 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   if (!isFloor) { try { saved = clampBounds(persist.getKv('window.bounds')); } catch { saved = null; } }
   const cascade = isFloor ? floorCascade() : null;
   const geom = cascade ?? saved;
+  // t-2010: limits and size from the work area of the display the window opens on (the one its saved rect
+  // lands on, else the primary), so a small screen gets a window that fits and can still be resized.
+  const display = geom && geom.x !== undefined && geom.y !== undefined
+    ? screen.getDisplayMatching({ x: geom.x, y: geom.y, width: geom.width, height: geom.height })
+    : screen.getPrimaryDisplay();
+  const fit = windowGeometryFor(geom, display.workArea);
 
   const win = new BrowserWindow({
-    width: geom?.width ?? DEFAULT_WIN.width,
-    height: geom?.height ?? DEFAULT_WIN.height,
-    ...(geom && geom.x !== undefined && geom.y !== undefined ? { x: geom.x, y: geom.y } : {}),
-    minWidth: MIN_WIN.width,
-    minHeight: MIN_WIN.height,
+    width: fit.size.width,
+    height: fit.size.height,
+    ...(fit.pos ? { x: fit.pos.x, y: fit.pos.y } : {}),
+    minWidth: fit.min.width,
+    minHeight: fit.min.height,
     title: isFloor ? `${FORK_NAME} — Floor` : FORK_NAME,
     backgroundColor: '#FFF8E7',
     titleBarStyle: 'hiddenInset',
