@@ -2,6 +2,7 @@ import { app } from 'electron';
 import type { ClaudeProfile } from '../shared/claudeProfiles';
 import { sanitizeProviderPlans } from '../shared/providerPlans';
 import { sanitizeCodexAccountLabels } from '../shared/codexAccounts';
+import { DEFAULT_TASK_ARCHIVE_DAYS } from '../shared/taskArchive';
 import { clampWindowTripPercent } from './usageWindows';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -483,6 +484,17 @@ export interface HarnessConfig {
    *  ~/.codex). Labels only; writeConfig drops invalid names and empty labels. */
   codexAccountLabels?: Record<string, string>;
 
+  // ─── Card archiving (t-2004) ───────────────────────────────────────────────
+  /** Master toggle for moving settled `done` cards out of `tasks.json` into
+   *  `tasks-archive.json`. Default ON: the ledger is read on every renderer poll
+   *  and every write, so an unbounded one is a cost the whole floor pays. OFF
+   *  leaves the ledger exactly as it is — it never un-archives anything. */
+  taskArchiveEnabled?: boolean;
+  /** How many days a `done` card must have been idle before it is archived.
+   *  Default 7. Clamped by `taskArchiveDays` in shared/taskArchive.ts, which is
+   *  where a hand-edited 0 or "30" is made safe — this file only stores it. */
+  taskArchiveDays?: number;
+
   // ─── LAN Teams (t-629c, Phase 1) ────────────────────────────────────────────
   /** hive/research/munder-difflin/t631-lan-teams-architecture.md. One optional module tree
    *  behind `teams.enabled` (default OFF, §0.11) — the app never writes any of these fields
@@ -627,6 +639,10 @@ const DEFAULTS: HarnessConfig = {
   // OFF / dark until enabled") — the true default contradicted it. Existing
   // installs keep their persisted value.
   knowledgeGraph: { enabled: false },
+  // Card archiving (t-2004) — on by default, 7 days. Measured on the live hive
+  // 2026-10-06: 595 cards / 2.10 MB becomes 451 / ~1.15 MB on the first run.
+  taskArchiveEnabled: true,
+  taskArchiveDays: DEFAULT_TASK_ARCHIVE_DAYS,
   // LAN Teams (t-629c) — every capability starts OFF; enabling the master switch alone still
   // leaves every other capability dark (§0.1: each gate is independent, none implies another).
   teams: DEFAULT_TEAMS_CONFIG

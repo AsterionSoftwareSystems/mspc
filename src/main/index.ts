@@ -98,6 +98,7 @@ import { buildMessagePayload, messageRefusalKey, MessageRate, RecentEnvelopes,
 import { grantOnPair, grantOnUpgrade } from './teamlink/pairGrant';
 import { resolveLocalRecipient } from './teamlink/localRecipient';
 import { usageTokens } from '../shared/usageTokens';
+import { TASK_ARCHIVE_FILE } from '../shared/taskArchive';
 import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension, unregisterTeamRoutingExtension } from './teamlink/routing';
@@ -4535,6 +4536,14 @@ ipcMain.handle('hive:board', () => hive.board());
 // t-514 F2: the renderer's pollers (roster strip, floor, kanban, ask-me…) only read,
 // and IPC copies the value anyway, so they get the cached parse.
 ipcMain.handle('hive:tasks', () => hive.tasksShared());
+// t-2004: the archive is READ-ONLY over IPC. Archiving is the app's own
+// maintenance (see runTaskArchiveBeat); exposing a "move these now" verb would
+// give the renderer a way to shrink the ledger on a user's click, which is a
+// destructive act nobody asked a button for. Reading is what an operator needs:
+// "where did t-123 go", and the board's own "show archived".
+ipcMain.handle('hive:archivedTasks', () => hive.archivedTasks());
+ipcMain.handle('hive:archivedTask', (_evt, id: unknown) =>
+  (typeof id === 'string' ? hive.archivedTask(id) : null));
 ipcMain.handle('hive:log', (_evt, n: unknown) => hive.logTail(typeof n === 'number' ? n : 200));
 ipcMain.handle('hive:memory', (_evt, id: unknown) => (typeof id === 'string' ? hive.memory(id) : ''));
 ipcMain.handle('hive:inbox', (_evt, id: unknown) => (typeof id === 'string' ? hive.inbox(id) : []));
@@ -9705,6 +9714,32 @@ function runWorkerWakeBeat(): void {
   }
 }
 
+/** t-2004: how often the archiver looks. Six hours, not six minutes: the policy
+ *  is measured in DAYS, so a tighter cadence cannot archive anything a later one
+ *  would miss — it would only re-walk a 2 MB ledger for nothing. A run that
+ *  archives nothing writes no file and makes no commit, so the cost of a tick on
+ *  a settled floor is one parse (and on the first tick after a restart, the parse
+ *  the renderer's poll was about to do anyway). */
+const TASK_ARCHIVE_BEAT_MS = 6 * 60 * 60_000;
+let taskArchiveTimer: ReturnType<typeof setInterval> | null = null;
+
+/** One archiving pass, honouring the config. Never throws: this runs on a timer
+ *  beside the fleet snapshot and the breaker beat, and a maintenance chore must
+ *  not be able to take an always-on beat down with it. */
+function runTaskArchiveBeat(): void {
+  try {
+    const c = readConfig();
+    if (c.taskArchiveEnabled === false) return;
+    if (!hive.enabled()) return;
+    const r = hive.archiveDoneTasks({ days: c.taskArchiveDays });
+    if (r.archived > 0) {
+      console.log(`[task-archive] moved ${r.archived} done card(s) to ${TASK_ARCHIVE_FILE}; ${r.remaining} left on the board`);
+    }
+  } catch (e) {
+    console.error('[task-archive]', e);
+  }
+}
+
 /** (Re)arm the always-on beats (decoupled from the optional heartbeat): the live
  *  fleet snapshot Michael reads (~8s) + the breaker/cost-ledger beat (~30s).
  *  Guarded (clear-then-set) so a re-bootstrap (changeHome recovery) OR a
@@ -9728,6 +9763,12 @@ function armAlwaysOnBeats(): void {
   if (workerWakeTimer) clearInterval(workerWakeTimer);
   workerWakeTimer = setInterval(() => { try { runWorkerWakeBeat(); } catch (e) { console.error('[worker-wake beat]', e); } }, WORKER_WAKE_POLL_MS);
   runWorkerWakeBeat(); // catch-up on arm — power-resume re-arms and drains the backlog
+  // t-2004: card archiving. Guarded clear-then-set like its neighbours, and run
+  // ON ARM so a floor that was left big overnight is trimmed at startup rather
+  // than six hours into the session.
+  if (taskArchiveTimer) clearInterval(taskArchiveTimer);
+  runTaskArchiveBeat();
+  taskArchiveTimer = setInterval(runTaskArchiveBeat, TASK_ARCHIVE_BEAT_MS);
 }
 
 /** Wall-clock instant we last observed the machine suspend or lock, so a resume
