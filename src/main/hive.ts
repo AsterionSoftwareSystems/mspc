@@ -56,6 +56,10 @@ import { vendoredSkillAction } from '../shared/vendoredSkills';
 import { selectBroadcastTargets } from '../shared/broadcast';
 import { preferredAgentRole, isDurableRole } from '../shared/agentRole';
 import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
+import {
+  TASK_ARCHIVE_FILE, applyArchiveRemovals, archiveList, mergeTaskArchive, planTaskArchive,
+  taskArchiveDays, type ArchivedTask, type ArchivePlan
+} from '../shared/taskArchive';
 import { expandTilde, isInside, realpathLoose } from './fs';
 import { resolveGodName } from '../shared/godIdentity';
 import {
@@ -3539,6 +3543,205 @@ export class HiveManager {
     this.writeTasks(next);
     return true;
   }
+  // ─── t-2004: automatic card archiving ──────────────────────────────────────
+
+  /** Absolute path of the hive's card archive, or null when there is no hive. */
+  private taskArchivePath(): string | null {
+    const root = this.root();
+    return root ? join(root, TASK_ARCHIVE_FILE) : null;
+  }
+
+  /** The archived cards, newest-archived last. Read straight off disk: this is
+   *  a cold path (an operator asking "where did t-123 go"), not the 5 s poll,
+   *  so it deliberately does NOT join the shared parse cache that keeps
+   *  `tasks.json` hot — caching a file nobody reads twice costs memory and buys
+   *  nothing. Missing or unreadable reads as empty, never a throw. */
+  archivedTasks(): ArchivedTask[] {
+    const p = this.taskArchivePath();
+    if (!p || !existsSync(p)) return [];
+    try {
+      return archiveList(JSON.parse(readFileSync(p, 'utf8')));
+    } catch {
+      return [];
+    }
+  }
+
+  /** One archived card by id, or null. The lookup an operator actually makes. */
+  archivedTask(id: string): ArchivedTask | null {
+    if (!id) return null;
+    return this.archivedTasks().find((entry) => entry?.id === id) ?? null;
+  }
+
+  /** t-2004: the archive's bytes are the ONLY copy of a card once the ledger has
+   *  let it go, so an archive that exists and does not parse is never read as
+   *  "empty" and overwritten. Copy it aside first — same protocol as
+   *  `readTasksLedger`, and for the same reason — and only then start a new one.
+   *  Returns false when even the aside failed, which refuses the whole run: no
+   *  card may leave the ledger while the archive cannot safely take it. */
+  private archiveBaseFor(p: string): { ok: true; existing: unknown } | { ok: false } {
+    if (!existsSync(p)) return { ok: true, existing: { archived: [] } };
+    let raw: string;
+    // Unreadable is NOT "empty". A refusal here must be loud, or a permissions
+    // problem on the archive looks exactly like a floor that stopped growing.
+    try { raw = readFileSync(p, 'utf8'); } catch (e) {
+      this.appendLog({ kind: 'tasks-archive-refused', reason: 'archive-unreadable', error: String(e) });
+      return { ok: false };
+    }
+    try { return { ok: true, existing: JSON.parse(raw) }; } catch { /* fall through */ }
+    const aside = `${p}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}-${shortRand()}`;
+    try { copyFileSync(p, aside); } catch {
+      this.appendLog({ kind: 'tasks-archive-refused', reason: 'unparseable-archive', aside: null });
+      return { ok: false };
+    }
+    this.appendLog({ kind: 'tasks-archive-corrupt', aside });
+    return { ok: true, existing: { archived: [] } };
+  }
+
+  /**
+   * Move settled `done` cards out of `tasks.json` and into `tasks-archive.json`.
+   *
+   * ORDER IS THE WHOLE DESIGN, and it is: plan → WRITE THE ARCHIVE → remove from
+   * the ledger. Every failure then lands on the safe side of the only invariant
+   * that matters, which is that no card may be lost:
+   *
+   *   - the archive write throws, or its base was unreadable → nothing is removed
+   *     from the ledger, and the run is a no-op. The floor stays big; it does not
+   *     lose a card.
+   *   - the archive lands and the LEDGER write is then refused (a corruption
+   *     discovered mid-run) or the process dies → the cards are in BOTH files.
+   *     Visible twice is a cosmetic bug; the next run re-archives them and
+   *     `mergeTaskArchive` folds the duplicate back onto one entry, keeping the
+   *     first `archivedAt`. The reverse order has no such recovery: a card
+   *     removed from the ledger before the archive is durable is simply gone.
+   *
+   * CONCURRENCY. The removal goes through `writeTasks`, never straight to the
+   * path, so it inherits t-530's rebase: a card an agent ADDS between this read
+   * and this write survives, and a field it changes on a card we keep survives.
+   * What the rebase gives us for the cards we are removing is equally important
+   * — a deletion beats a concurrent edit, so an agent re-touching a card we are
+   * archiving does not resurrect it half-merged. Its work is not lost either: it
+   * is in the archive, under its id.
+   *
+   * Declared limit: a card an agent REOPENS (done → doing) in that same window
+   * is still archived, because the plan was made against the pre-reopen read.
+   * It is in `tasks-archive.json` with every field it had, and it is logged.
+   * Closing that needs a cross-process lock, which this hive deliberately avoids
+   * (see `writeTasks`).
+   *
+   * Cheap when there is nothing to do: a run that archives nothing writes no
+   * file, touches no cache and makes no commit, so this can sit on a timer.
+   */
+  archiveDoneTasks(opts: { now?: number; days?: unknown } = {}): {
+    archived: number; remaining: number; held: ArchivePlan['held']; reason?: string
+  } {
+    // A FUNCTION, not a shared constant: `{ ...empty }` is a shallow copy, so a
+    // single `empty` would hand every caller the same nested `held` object.
+    const nothing = (): { archived: 0; remaining: number; held: ArchivePlan['held'] } =>
+      ({ archived: 0, remaining: 0, held: { openQuestion: 0, noTimestamp: 0, tooRecent: 0 } });
+    const root = this.root();
+    const p = this.taskArchivePath();
+    if (!root || !p) return { ...nothing(), reason: 'no-hive' };
+
+    // t-529/t-761: a ledger that is corrupt, or being written right now, is not a
+    // ledger to make removal decisions from. Refuse the round; the next one reads
+    // a whole file. This is the same gate `writeTasks` applies, taken EARLY so a
+    // torn read cannot even reach the archive write.
+    const current = this.readTasksLedger(root);
+    if (current.corrupt) {
+      this.appendLog({ kind: 'tasks-archive-refused', reason: 'corrupt-ledger' });
+      return { ...nothing(), reason: 'corrupt-ledger' };
+    }
+    const tasks = Array.isArray(current.ledger?.tasks) ? current.ledger.tasks : [];
+    const days = taskArchiveDays(opts.days);
+    const plan = planTaskArchive(tasks, { now: opts.now ?? Date.now(), days });
+    if (plan.archive.length === 0) {
+      return { archived: 0, remaining: tasks.length, held: plan.held };
+    }
+
+    const base = this.archiveBaseFor(p);
+    if (!base.ok) return { ...nothing(), remaining: tasks.length, reason: 'archive-unusable' };
+    try {
+      this.atomicWriteJson(p, mergeTaskArchive(base.existing, plan.archive), { mode: 0o600 });
+    } catch (e) {
+      this.appendLog({ kind: 'tasks-archive-refused', reason: 'archive-write-failed', error: String(e) });
+      return { ...nothing(), remaining: tasks.length, reason: 'archive-write-failed' };
+    }
+
+    // t-2004 R1 (Jim): the cards may leave the ledger now — but the list we hand
+    // writeTasks must be built from a read taken AFTER the archive write, never
+    // from the plan's `keep`. writeTasks bases its t-530 rebase on its own read,
+    // which happens later still, so a writer landing between the plan and here
+    // sat in a window NOTHING was guarding: the plan's stale membership then
+    // deleted a card another agent had added and reverted its edits. Measured,
+    // not theorised. Only the removals cross that window now.
+    const fresh = this.readTasksLedger(root);
+    if (fresh.corrupt) {
+      // The cards are in the archive and still on the board: duplicated, not
+      // lost, and the next run folds the duplicate back onto one entry.
+      this.appendLog({ kind: 'tasks-archive-unconfirmed', archived: plan.archive.length, ledgerUnreadable: true });
+      return { ...nothing(), reason: 'ledger-unconfirmed' };
+    }
+    const applied = applyArchiveRemovals(fresh.ledger?.tasks, plan.removals);
+    if (applied.changedSincePlan.length > 0) {
+      // Each of these is a card edited or reopened since the plan. It STAYS on
+      // the board with that change intact; its archive copy is a stale duplicate
+      // the next round reconciles.
+      this.appendLog({ kind: 'tasks-archive-changed-since-plan', ids: applied.changedSincePlan });
+    }
+    if (applied.removed.length === 0) {
+      this.appendLog({ kind: 'tasks-archive-unconfirmed', archived: plan.archive.length, stillOnBoard: applied.changedSincePlan.length });
+      return { ...nothing(), remaining: applied.keep.length, reason: 'ledger-unconfirmed' };
+    }
+    // A pure deletion against a current read: writeTasks merges, rebases over
+    // its own (now the only) window, writes atomically, invalidates the shared
+    // parse cache and commits — the archive file rides along in that commit.
+    this.writeTasks(applied.keep as HiveTask[]);
+
+    // writeTasks is `void` and it is allowed to REFUSE (a corruption discovered
+    // between our read and its own). Claiming "archived 144" when the board
+    // still holds all 144 would be a log that lies at exactly the moment someone
+    // reads it to find out what happened, so confirm the removal landed instead
+    // of assuming it. One extra parse, only ever on a run that archived
+    // something — at most once per beat, never on the steady-state no-op path.
+    const after = this.readTasksLedger(root);
+    const left = Array.isArray(after.ledger?.tasks) ? after.ledger.tasks : [];
+    const stillThere = new Set(left.map((e) => (e && typeof e === 'object' && !Array.isArray(e)
+      ? (e as Record<string, unknown>).id : null)).filter((id): id is string => typeof id === 'string'));
+    const notRemoved = applied.removed.filter((id) => stillThere.has(id)).length;
+    // ONE branch for both ways the confirmation can fail, because the honest
+    // statement is the same in both: we cannot say the cards left the board.
+    //   - `after.corrupt`: the re-read did not parse, so an EMPTY `left` is the
+    //     corruption protocol's fallback, not evidence of a successful removal.
+    //     Reading it as success is precisely the mistake this check exists to
+    //     avoid, and it is the likelier of the two — a refused writeTasks is
+    //     usually refused BECAUSE the ledger went unreadable.
+    //   - `notRemoved > 0`: the write landed but our deletion did not survive it
+    //     (rebase exhaustion, or another writer re-adding the card).
+    if (after.corrupt || notRemoved > 0) {
+      // The cards are SAFE either way: they are in the archive, and as far as we
+      // know still on the board. Duplicated, not lost — the side of the ordering
+      // this is built to fail on. The next run archives them again and
+      // mergeTaskArchive folds the duplicate back onto one entry, keeping the
+      // first archivedAt.
+      this.appendLog({
+        kind: 'tasks-archive-unconfirmed',
+        archived: applied.removed.length,
+        stillOnBoard: notRemoved,
+        ledgerUnreadable: after.corrupt
+      });
+      return { ...nothing(), remaining: left.length, reason: 'ledger-unconfirmed' };
+    }
+    this.appendLog({
+      kind: 'tasks-archived',
+      count: applied.removed.length,
+      days,
+      remaining: applied.keep.length,
+      held: plan.held,
+      keptChangedSincePlan: applied.changedSincePlan.length
+    });
+    return { archived: applied.removed.length, remaining: applied.keep.length, held: plan.held };
+  }
+
   memory(id: string): string {
     const p = join(this.agentDir(id), 'memory.md');
     return existsSync(p) ? readFileSync(p, 'utf8') : '';

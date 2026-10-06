@@ -891,6 +891,14 @@ const api = {
     ipcRenderer.invoke('hive:setAgentHold', id, hold),
   hiveBoard: (): Promise<string> => ipcRenderer.invoke('hive:board'),
   hiveTasks: (): Promise<unknown> => ipcRenderer.invoke('hive:tasks'),
+  /** t-2004: the cards archiving moved out of tasks.json. Read-only — the
+   *  renderer can show them, never move them (archiving is the app's own
+   *  maintenance beat). Each entry is the raw card it was, plus archivedAt and
+   *  archiveReason. */
+  hiveArchivedTasks: (): Promise<Array<Record<string, unknown>>> =>
+    ipcRenderer.invoke('hive:archivedTasks'),
+  hiveArchivedTask: (id: string): Promise<Record<string, unknown> | null> =>
+    ipcRenderer.invoke('hive:archivedTask', id),
   hiveLog: (n?: number): Promise<unknown[]> => ipcRenderer.invoke('hive:log', n ?? 200),
   hiveMemory: (id: string): Promise<string> => ipcRenderer.invoke('hive:memory', id),
   hiveInbox: (id: string): Promise<HiveMessage[]> => ipcRenderer.invoke('hive:inbox', id),
