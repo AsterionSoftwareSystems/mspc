@@ -2516,6 +2516,7 @@ export class HiveManager {
       // still pulls the other way, so expect partial compliance: it reduces how often the
       // watchdog in (B) has to fire, it does not replace it.
       '5. A CHECKPOINT IS NOT A STOPPING POINT. If your card is still in `doing` and the work is not finished, keep going in this same turn — do not end the turn to ask whether to continue. End it early only when you are genuinely blocked on a human decision or on another agent, and when you are, say so in your outbox (to god) and move the card to `blocked` rather than going quiet on an open card.',
+      `6. ${CROSS_TEAM_VIA_GOD}`,
       guardrailsLine,
       planLine,
       memoryLine,
@@ -4925,6 +4926,13 @@ export class HiveManager {
   }
 }
 
+/** t-2000 (0.4.673): the cross-team rule, ONE text for both readers: every spawn's injected
+ *  prompt (rule 6 of the HIVE PROTOCOL list) and <hive>/PROTOCOL.md (rewritten every bootstrap,
+ *  so a rule written only into the live file would be lost at the next start). English only,
+ *  like the rest of the agent-facing prose. */
+export const CROSS_TEAM_VIA_GOD =
+  "When you talk to or send a message to another team (another computer running MSPC 0.4.668 or newer), always go through your team's god first, before going out to the other team.";
+
 // ─── PROTOCOL.md (written into the hive, readable by every agent) ────────────
 
 /**
@@ -5048,6 +5056,10 @@ agent is indistinguishable from one being worked on.
 
 (If your CLI's own instructions tell you to stop and request direction at a checkpoint, this rule
 is the hive's answer to that: report and continue, rather than stopping to ask.)
+
+## Other teams: always through your god
+
+${CROSS_TEAM_VIA_GOD} Write to god; god decides and sends it out. Never message another team directly.
 
 ## Rules of the road
 - Only \`request\`, \`query\`, and \`propose\` expect a reply. \`inform\` and \`done\` are terminal —
