@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.673] — 2026-10-06
+
+**Español.** 0.4.668 (`ff88f2b0`) con cuatro cambios chicos; 0.4.670 y 0.4.671 quedaron congeladas y no
+entran. Cómo actualizar otra instalación: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- Las instrucciones de los agentes (y el `PROTOCOL.md` del hive) recomiendan pasar siempre primero por el
+  god del equipo para hablar o mandar un mensaje a otro equipo (t-2000).
+- Detener un agente ya no puede matar procesos ajenos: antes del SIGKILL diferido al grupo se verifica que
+  el grupo siga siendo del agente (t-2002, upstream `7e1ce3c2`, William Chase Kleinhenz).
+- El estado de git lee bien los archivos renombrados (`--porcelain -z` trae dos rutas por renombre)
+  (t-2002, upstream `895492f9`, TTAWDTT).
+- Slack caído ya no deja colgada la app: responder en Slack y bajar archivos de Slack tienen timeout de
+  socket (t-2002, upstream `b57ac767`, TTAWDTT).
+
+Los tres arreglos de t-2002 vienen de [HarnessMD/munder-difflin](https://github.com/HarnessMD/munder-difflin)
+(licencia MIT, © 2026 Chaitanya Giri), aplicados con `cherry-pick -x`.
+
+**English.** 0.4.668 (`ff88f2b0`) with four small changes; 0.4.670 and 0.4.671 are frozen and not
+included. How to update another installation: [`docs/UPDATING.md`](docs/UPDATING.md).
+
+- The agents' instructions (and the hive's `PROTOCOL.md`) recommend always going through the team's god
+  first to talk to or send a message to another team (t-2000).
+- Stopping an agent can no longer kill someone else's processes: the delayed group SIGKILL first checks
+  the group still belongs to the agent (t-2002, upstream `7e1ce3c2`, William Chase Kleinhenz).
+- git status reads renamed files correctly (`--porcelain -z` carries two paths per rename) (t-2002,
+  upstream `895492f9`, TTAWDTT).
+- A Slack outage no longer hangs the app: Slack replies and Slack file downloads have socket timeouts
+  (t-2002, upstream `b57ac767`, TTAWDTT).
+
+The three t-2002 fixes come from [HarnessMD/munder-difflin](https://github.com/HarnessMD/munder-difflin)
+(MIT license, © 2026 Chaitanya Giri), applied with `cherry-pick -x`.
+
 ## [0.4.668] — 2026-10-01
 
 **Español.** Todo lo que llegó desde la 0.4.667 (`d9cce03d`). Cómo actualizar otra instalación:

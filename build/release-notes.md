@@ -1,3 +1,5 @@
-- **One card per agent when its terminal is stuck.**
-- **Dismissing or answering it pauses the agent; the floor stops asking.**
-- **A visible PAUSED state, with Resume on each agent.**
+- **0.4.668 with four small changes.**
+- **Agents talk to other teams only through their god.**
+- **Stopping an agent never kills other processes.**
+- **Slack outages no longer hang the app.**
+- **0.4.670 and 0.4.671 are frozen and not included.**
