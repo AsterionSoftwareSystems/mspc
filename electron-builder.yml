@@ -206,6 +206,10 @@ mac:
     - "!**/{.eslintrc,.prettierrc,tsconfig*.json,electron.vite.config.*}"
     # t-742: after the exclusion, exactly as in the top-level list.
     - CHANGELOG.md
+    # t-2019 (kevin/675-int integrator note, Kelly): the top-level list's deps/ exclusion,
+    # verbatim (see there) — mac's own `files` block predates t-2019 (t-2013 added it on a
+    # sibling branch), so the merge couldn't thread this line in on its own.
+    - "!**/node_modules/better-sqlite3/deps{,/**/*}"
     - "!**/node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
     - "!**/node_modules/node-pty/prebuilds/win32-*{,/**/*}"
     - "!**/node_modules/node-pty/build/Release{,/**/*}"
