@@ -48,6 +48,7 @@ import {
 import { markDraft, settleDraft, settleDraftIfScreenTookIt, takeLate, lateVia, type LateVia } from './automationDraft';
 import { sanitizeTerminalSelection } from './terminalSelection';
 import { tailFromBuffer } from './terminalTail';
+import { attachTouchScroll } from './terminalTouchScroll';
 import '@xterm/xterm/css/xterm.css';
 
 export interface TerminalEntry {
@@ -149,6 +150,11 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
   const host = document.createElement('div');
   host.style.width = '100%';
   host.style.height = '100%';
+  // t-2012: let JS fully own one-finger vertical panning on this element — without it the
+  // browser's own touch-scroll/pinch-zoom heuristics would race attachTouchScroll below (and
+  // on some platforms consume the touch before pointermove ever sees it). Tap-to-focus and
+  // long-press selection are untouched: touch-action only governs browser-handled panning/zoom.
+  host.style.touchAction = 'none';
 
   const term = new Terminal({
     theme,
@@ -183,6 +189,11 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
   // NOTE: don't open() yet — xterm needs its host connected to the document to
   // measure correctly. We open on first attach (see attachTerminal).
 
+  // t-2012: wired here (not in attachTerminal) because `host` is the SAME element for the
+  // pty's whole lifetime — re-parented, never recreated — so one set of listeners outlives
+  // every attach/detach. Inert until `host` is actually connected and sized by a real attach.
+  const touchScroll = attachTouchScroll(host, term);
+
   const entry: TerminalEntry = {
     ptyId,
     term,
@@ -190,7 +201,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
     host,
     opened: false,
     exited: false,
-    unsub: [],
+    unsub: [() => touchScroll.dispose()],
     recovery: createTerminalRecoveryState(),
     needsRendererRepaint: false,
     automationBlocked: false,
