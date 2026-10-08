@@ -36,6 +36,12 @@ const SONNET: ModelPrice = { inputPerM: 3, outputPerM: 15, cacheReadPerM: 0.3, c
 // t-937: Sonnet 5 ($2/$10 is its standard price since 2026-09-01) and Sonnet 5.5 (2026-09-28).
 const SONNET_5: ModelPrice = { inputPerM: 2, outputPerM: 10, cacheReadPerM: 0.2, cacheWritePerM: 2.5 };
 const HAIKU: ModelPrice = { inputPerM: 1, outputPerM: 5, cacheReadPerM: 0.1, cacheWritePerM: 1.25 };
+// t-2018: Haiku 5.5 (2026-10-07) lists at $0.10/$0.50 for prompts up to 100k tokens, rising to
+// $0.50/$2.50 beyond that — unlike every other 5.x model it does NOT get the full 1M context
+// window at flat pricing. This row uses the up-to-100k tier (the common case); ModelPrice has no
+// per-length tiering, so a long-prompt call is undercosted here — acceptable for this fallback-only
+// estimator (see file header: the live path never uses this table).
+const HAIKU_5_5: ModelPrice = { inputPerM: 0.1, outputPerM: 0.5, cacheReadPerM: 0.01, cacheWritePerM: 0.125 };
 // t-937: Fable had no row and fell through to Sonnet — while Fable 5.1 is the app's own default.
 // Both list $10/$50; the cache read differs (5.1: $0.25, 5: $1).
 const FABLE_5_1: ModelPrice = { inputPerM: 10, outputPerM: 50, cacheReadPerM: 0.25, cacheWritePerM: 12.5 };
@@ -64,6 +70,7 @@ export function priceFor(model: string | undefined | null): ModelPrice {
   // t-937: the same rule for the families below — the specific id before the generic word.
   if (m.includes('fable-5-1') || m.includes('fable-5.1')) return FABLE_5_1;
   if (m.includes('fable')) return FABLE_5;
+  if (m.includes('haiku-5-5') || m.includes('haiku-5.5')) return HAIKU_5_5;
   if (m.includes('haiku')) return HAIKU;
   if (m.includes('sonnet-5')) return SONNET_5;   // sonnet-5, sonnet-5-5, sonnet-5.5
   if (m.includes('sonnet')) return SONNET;
