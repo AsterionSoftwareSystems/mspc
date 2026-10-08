@@ -83,24 +83,130 @@ test('onListenError is optional — a bind failure with no callback wired still 
   }));
 });
 
-test('a clean bind (no conflict) never calls onListenError', async (t) => {
+test('a clean bind (no conflict) never calls onListenError, and onListening reports 0 retries', async (t) => {
   const port = await ephemeralPort();
-  let called = false;
-  const { server, close } = G.startPairingServer(deps(port, { onListenError: () => { called = true; } }));
+  let errorCalled = false;
+  let afterRetries = null;
+  const { server, close } = G.startPairingServer(deps(port, {
+    onListenError: () => { errorCalled = true; },
+    onListening: (n) => { afterRetries = n; }
+  }));
   t.after(close);
   await new Promise((resolve) => (server.listening ? resolve() : server.once('listening', resolve)));
-  assert.equal(called, false);
+  assert.equal(errorCalled, false);
+  assert.equal(afterRetries, 0);
+});
+
+// ─── t-2015 R1 (god): bounded retry with backoff on EADDRINUSE ──────────────────────────────
+
+test('a real bind conflict retries with backoff and binds once the blocker releases mid-way', async (t) => {
+  const port = await ephemeralPort();
+  const blocker = net.createServer();
+  await new Promise((resolve) => blocker.listen(port, '127.0.0.1', resolve));
+
+  const errors = [];
+  let afterRetries = null;
+  const { server, close } = G.startPairingServer(deps(port, {
+    onListenError: (e) => errors.push(e),
+    onListening: (n) => { afterRetries = n; }
+  }));
+  t.after(close);
+
+  // Backoff schedule is 1s, 2s, 4s, ... — the first retry (scheduled at 1s) still finds the
+  // port held (released at 1.5s), so it fails too; the SECOND retry (1s+2s=3s) finds it free.
+  // Releasing mid-way (after retry #1, before retry #2) is the exact scenario god asked for.
+  setTimeout(() => blocker.close(), 1500);
+
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('did not bind within the window')), 8000);
+    server.once('listening', () => { clearTimeout(timeout); resolve(); });
+  });
+
+  assert.ok(errors.length >= 1, 'at least one failed attempt must have been reported before it bound');
+  assert.ok(errors.every((e) => e.code === 'EADDRINUSE'));
+  assert.ok(afterRetries >= 1, 'onListening must report it took at least one retry to bind');
+});
+
+test('close() cancels a pending retry — no listen attempt survives teardown', async (t) => {
+  const port = await ephemeralPort();
+  const blocker = net.createServer();
+  await new Promise((resolve) => blocker.listen(port, '127.0.0.1', resolve));
+  t.after(() => blocker.close());
+
+  let errorCount = 0;
+  let listeningFired = false;
+  const { server, close } = G.startPairingServer(deps(port, {
+    onListenError: () => { errorCount++; },
+    onListening: () => { listeningFired = true; }
+  }));
+
+  await new Promise((resolve) => server.once('error', resolve)); // the first, immediate failure
+  close(); // torn down before the scheduled 1s retry ever fires
+
+  await new Promise((resolve) => setTimeout(resolve, 1600)); // well past when retry #1 would fire
+  assert.equal(errorCount, 1, 'closing the layer must cancel the pending retry, not just the next one');
+  assert.equal(listeningFired, false);
+});
+
+test('EACCES-class errors (or any non-EADDRINUSE error) are reported once and never retried', async (t) => {
+  const port = await ephemeralPort();
+  let errorCount = 0;
+  let listeningFired = false;
+  // bindHost deliberately invalid to provoke a non-EADDRINUSE bind error (not a port conflict).
+  const { server, close } = G.startPairingServer(deps(port, {
+    bindHost: '256.256.256.256',
+    onListenError: (e) => { errorCount++; assert.notEqual(e.code, 'EADDRINUSE'); },
+    onListening: () => { listeningFired = true; }
+  }));
+  t.after(close);
+  await new Promise((resolve) => server.once('error', resolve));
+  await new Promise((resolve) => setTimeout(resolve, 1600)); // past the 1s retry delay IF one were (wrongly) scheduled
+  assert.equal(errorCount, 1, 'no retry — a non-EADDRINUSE error must not be scheduled again');
+  assert.equal(listeningFired, false);
+});
+
+test("Kelly's review note 1: a runtime error while already listening (syscall !== 'listen') never reaches onListenError or retries", async (t) => {
+  // net.Server's 'error' event also carries runtime accept-time errors (EMFILE, ...) while the
+  // server is very much still up — Node sets no 'listen' syscall on those. Hard to provoke for
+  // real without exhausting file descriptors, so this drives the discriminator directly with a
+  // synthetic error shaped exactly like one (same fields Node sets, different syscall).
+  const port = await ephemeralPort();
+  let errorCalled = false;
+  let listeningFired = false;
+  const { server, close } = G.startPairingServer(deps(port, {
+    onListenError: () => { errorCalled = true; },
+    onListening: () => { listeningFired = true; }
+  }));
+  t.after(close);
+  await new Promise((resolve) => (server.listening ? resolve() : server.once('listening', resolve)));
+  assert.equal(listeningFired, true);
+
+  const runtimeError = Object.assign(new Error('EMFILE: too many open files, accept'),
+    { code: 'EMFILE', errno: -24, syscall: 'accept' });
+  server.emit('error', runtimeError);
+
+  assert.equal(errorCalled, false, 'a non-listen error must never be reported as "listener failed to start"');
 });
 
 // ─── index.ts wiring (source-text pin — index.ts cannot run under node:test) ────────────────
 
 test('index.ts wires onListenError through to a logged, user-visible failure (t-2015)', () => {
   const src = read('src/main/index.ts');
-  const callSite = src.slice(src.indexOf('teamPairingServer = startPairingServer({'), src.indexOf('teamPairingServer = startPairingServer({') + 1200);
+  const callSite = src.slice(src.indexOf('teamPairingServer = startPairingServer({'), src.indexOf('teamPairingServer = startPairingServer({') + 1900);
   assert.match(callSite, /onListenError:\s*\(err\)\s*=>/, 'startPairingServer must be given an onListenError callback');
   assert.match(callSite, /teamsGatewayFailure\s*=/, 'the callback must set a status variable the snapshot can read');
   assert.match(callSite, /hive\.appendLog\(\{\s*kind:\s*'team-gateway-listen-error'/, 'the failure must reach log.jsonl, not just console.error');
   assert.match(callSite, /broadcastTeamsChanged\(\)/, 'an open window must be told, not just the next poll');
+});
+
+test('index.ts wires onListening to clear the failure once it binds (t-2015 R1)', () => {
+  const src = read('src/main/index.ts');
+  const callSite = src.slice(src.indexOf('teamPairingServer = startPairingServer({'), src.indexOf('teamPairingServer = startPairingServer({') + 1900);
+  assert.match(callSite, /onListening:\s*\(afterRetries\)\s*=>/, 'startPairingServer must be given an onListening callback');
+  const onListeningBody = callSite.slice(callSite.indexOf('onListening:'), callSite.indexOf('onListening:') + 300);
+  assert.match(onListeningBody, /teamsGatewayFailure\s*=\s*null/, 'binding (even after retries) must clear the failure the operator was shown');
+  assert.match(onListeningBody, /if\s*\(afterRetries\s*>\s*0\)/, 'only a RECOVERY (it failed first) is news — an ordinary first-try bind must stay silent');
+  assert.match(onListeningBody, /kind:\s*'team-gateway-listen-recovered'/, 'a recovery must leave a trace in log.jsonl too, not just clear the flag');
 });
 
 test('teamsSnapshot surfaces teamsGatewayFailure even while the layer is otherwise enabled', () => {

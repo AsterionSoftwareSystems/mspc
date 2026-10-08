@@ -83,8 +83,13 @@ export interface PairingServerDeps {
    *  and that was previously only `console.error`'d — invisible once the moment passes, since
    *  main-process stdout/stderr is not captured anywhere. The caller decides what "visible"
    *  means (hive.appendLog, a status flag the UI reads); this file only reports the fact, same
-   *  as its other deps — it never decides policy about trust OR about logging. */
+   *  as its other deps — it never decides policy about trust OR about logging. Called on EVERY
+   *  failed attempt, including retries. */
   onListenError?: (err: Error) => void;
+  /** t-2015 R1: fires once the listener actually comes up — on the first try, or after some
+   *  number of EADDRINUSE retries. `afterRetries` is 0 for a clean first attempt, so the caller
+   *  can tell "always worked" from "recovered" without tracking attempts itself. */
+  onListening?: (afterRetries: number) => void;
   buildOwnHandshake: () => UnsignedHandshake;
   sign: (canonical: string) => string;
   /** A verified handshake, surfaced for the operator's both-screens confirmation — NEVER
@@ -276,7 +281,58 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
     });
     socket.on('error', () => { /* a dropped/reset connection mid-handshake is not an app error */ });
   });
-  server.on('error', (e) => { console.error('[teamlink] pairing server error:', e); deps.onListenError?.(e); });
+  // t-2015 R1 (god): EADDRINUSE on this port is almost always transient — another process (very
+  // often our OWN previous instance) still releasing it on a fast restart — so it is worth
+  // retrying. EACCES and anything else are not: no amount of waiting changes a permission denial
+  // or an address-family mismatch, so those are reported once (onListenError, above) and left at
+  // that, same as before this card. The schedule (1s, 2s, 4s, 8s, 16s, then every 60s) favors a
+  // quick recovery from the common case while not hammering the port, and gives up after
+  // RETRY_WINDOW_MS of total backoff rather than retrying forever against a port that is
+  // genuinely held by someone else for good.
+  const RETRY_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+  const RETRY_WINDOW_MS = 10 * 60 * 1000;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryCount = 0;
+  let retryElapsedMs = 0;
+
+  const scheduleRetry = (): void => {
+    if (closed || retryElapsedMs >= RETRY_WINDOW_MS) return;
+    const delay = retryCount < RETRY_BACKOFF_MS.length ? RETRY_BACKOFF_MS[retryCount] : 60_000;
+    retryCount++;
+    retryElapsedMs += delay;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (closed) return;
+      server.listen(deps.port, deps.bindHost);
+    }, delay);
+  };
+
+  server.on('error', (e) => {
+    console.error('[teamlink] pairing server error:', e);
+    // Kelly's t-2015 review note 1 (god's exact wording): `net.Server`'s 'error' event is not
+    // exclusively a listen failure — a runtime accept-time error (EMFILE, …) fires here too,
+    // while the server is very much still listening. `onListenError`/retry are both specifically
+    // about "the listener failed to start", so both are gated on EITHER signal Node gives for
+    // that — `syscall === 'listen'` (set on EADDRINUSE and most bind errors) OR the server
+    // simply not being up yet (`!server.listening`, true for e.g. a getaddrinfo failure on a bad
+    // bindHost, whose syscall is 'getaddrinfo', not 'listen', but which is still very much a
+    // startup failure). Only skipped when NEITHER holds: a real runtime error on an already-
+    // listening server. That case still gets the console.error two lines up — unchanged from
+    // before this card — just not mislabeled as "Teams peer listener failed to start" on screen.
+    if ((e as NodeJS.ErrnoException).syscall !== 'listen' && server.listening) return;
+    deps.onListenError?.(e);
+    if (closed || (e as NodeJS.ErrnoException).code !== 'EADDRINUSE') return;
+    // Close cleanly before retrying: `listen()` again on a server that still believes it is mid-
+    // bind is what the R2/H1 comment below is about avoiding for `close()` itself — the same
+    // discipline applies here, just one attempt earlier.
+    server.close(() => scheduleRetry());
+  });
+  server.on('listening', () => {
+    const afterRetries = retryCount;
+    retryCount = 0;
+    retryElapsedMs = 0;
+    deps.onListening?.(afterRetries);
+  });
   server.listen(deps.port, deps.bindHost);
   // t-772 R2/H1 (Ryan): `closed` used to mean both "stop answering" and "cleanup is done", and the
   // flag was set BEFORE the cleanup that can throw. A close that failed therefore left the listener
@@ -287,6 +343,7 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
   let cleaned = false;
   return { server, close: () => {
     closed = true;
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; } // t-2015 R1: no retry outlives the layer
     if (cleaned) return;
     for (const socket of sockets) socket.destroy();
     sockets.clear();

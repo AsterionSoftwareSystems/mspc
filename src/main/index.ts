@@ -6784,6 +6784,19 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
       hive.appendLog({ kind: 'team-gateway-listen-error', port: teamPort, error: err.message });
       broadcastTeamsChanged();
     },
+    // t-2015 R1 (god): visibility alone left Teams inbound dead until a manual restart on an
+    // EADDRINUSE that clears itself a moment later — gateway.ts now retries that case with
+    // backoff on its own; this only needs to clear the failure once it actually binds.
+    // afterRetries===0 is the ordinary "always worked" case and gets no log line — only a
+    // RECOVERY (it failed first, then bound) is news.
+    onListening: (afterRetries) => {
+      if (!layerIsCurrent()) return;
+      teamsGatewayFailure = null;
+      if (afterRetries > 0) {
+        hive.appendLog({ kind: 'team-gateway-listen-recovered', port: teamPort, afterRetries });
+        broadcastTeamsChanged();
+      }
+    },
     buildOwnHandshake: () => ({ team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint,
       codename: link.currentCodename(), os, port: teamPort }),
     sign: (canonical) => {
