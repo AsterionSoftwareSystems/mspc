@@ -69,13 +69,23 @@ test('kimi: native-only provider — no npm step, no Node prerequisite, kimi log
   assert.equal(plan.login, '`kimi login`');
 });
 
-test('custom provider: honest manual-only plan, login in t-2017\'s `<bin> login` shape', () => {
+test('custom provider: honest manual-only plan, generic login (no invented subcommand)', () => {
   const plan = planMissingCliMessage({ bin: 'myagent', provider: 'custom', platform: 'linux', nodeUsable: true });
   assert.equal(plan.manualOnly, true);
   assert.equal(plan.steps.length, 1);
   assert.ok(plan.steps[0].includes('docs recommend'), plan.steps[0]);
-  assert.equal(plan.login, '`myagent login`');
+  assert.equal(plan.login, 'start "myagent" and complete the sign-in it shows');
   assert.equal(plan.docsUrl, undefined);
+});
+
+test('non-known providers get the generic login line — never an invented `<bin> login` (Kelly delta review)', () => {
+  // t-2017's loginCommandFor would invent `gemini login` / `opencode login` here
+  // (opencode's real one is `opencode auth login`); only claude/kimi/codex are
+  // stated with certainty.
+  for (const bin of ['gemini', 'qwen', 'opencode', 'crush', 'cursor', 'antigravity']) {
+    const plan = planMissingCliMessage({ bin, provider: bin === 'antigravity' ? 'antigravity' : bin, platform: 'linux', nodeUsable: true });
+    assert.equal(plan.login, `start "${bin}" and complete the sign-in it shows`, bin);
+  }
 });
 
 // ---- the card text: localized frame + English step lines ----
@@ -110,11 +120,12 @@ test('stripAnsi is t-2017\'s own (loginRequired.ts): CSI + OSC gone, C0 kept', (
   assert.equal(stripAnsi('\x07\x00\x1b[2J'), '\x07\x00', 'BEL/NUL survive — C0 is not this helper\'s job');
 });
 
-test('lastOutputLines keeps the last N non-empty lines, ANSI-stripped, CRLF-tolerant', () => {
+test('lastOutputLines keeps the last N non-empty lines, ANSI-stripped, CRLF- and C0-tolerant', () => {
   const raw = '\x1b[32mfirst\x1b[0m\r\n\r\nsecond\r\nthird\n\n';
   assert.equal(lastOutputLines(raw, 2), 'second\nthird');
   assert.equal(lastOutputLines(raw, 10), 'first\nsecond\nthird');
   assert.equal(lastOutputLines('', 5), '');
   assert.equal(lastOutputLines('\x1b[2J\x1b[H\n  \n', 5), '', 'blank/control-only output omits the section');
+  assert.equal(lastOutputLines('ok\x07bell\x08\x08bs\nerr\x00nul', 10), 'okbellbs\nerrnul', 'C0 controls never reach the card or log.jsonl');
   assert.equal(lastOutputLines(raw, 0), '');
 });

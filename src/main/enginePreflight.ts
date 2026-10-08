@@ -53,14 +53,22 @@ export interface CliMissingPlan {
   manualOnly: boolean;
 }
 
+/** Only these bins get a concrete login command — the three the Steady Monitor
+ *  report verified and t-2017's own badge watches. t-2017's loginCommandFor would
+ *  invent a `<bin> login` subcommand for every other CLI (`opencode auth login` is
+ *  the real one, e.g.), so the rest get the honest generic line (Kelly, delta review). */
+const KNOWN_LOGIN_BINS: readonly string[] = ['claude', 'kimi', 'codex'];
+
 /** Decide WHAT to tell the user to do when the configured engine CLI is missing.
  *  Pure plan: the caller turns it into card text (missingCliCard) or anything else.
  *  nodeUsable only picks which prerequisites are listed — nothing is executed.
- *  The login line is t-2017's own loginCommandFor so both cards name the same
- *  sign-in command. */
+ *  The login line comes from t-2017's loginCommandFor for the known three, so both
+ *  cards name the same sign-in command for those. */
 export function planMissingCliMessage(input: CliMissingInput): CliMissingPlan {
   const info = installInfoForProvider(input.provider, input.platform);
-  const login = loginCommandFor(input.bin);
+  const login = KNOWN_LOGIN_BINS.includes(input.bin)
+    ? loginCommandFor(input.bin)
+    : `start "${input.bin}" and complete the sign-in it shows`;
   const steps: string[] = [];
   if (info.command) {
     if (!input.nodeUsable) {
@@ -104,10 +112,15 @@ export function missingCliCard(
 /** The last maxLines non-empty lines of a dead PTY's merged output, ANSI-stripped,
  *  for the failed-start card. Empty/whitespace-only input → '' (the caller then
  *  omits the section rather than printing a dangling header). Line endings are
- *  normalized here because the shared stripAnsi (t-2017's) keeps C0 controls. */
+ *  normalized and the C0 controls (\x07 bells, \x00 NULs, backspaces) are stripped
+ *  here: the shared stripAnsi (t-2017's, kept byte-identical) keeps them, and
+ *  neither the card nor log.jsonl should carry them (Kelly, delta review). */
 export function lastOutputLines(text: string, maxLines: number): string {
   if (maxLines <= 0) return '';
-  const lines = stripAnsi(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const lines = stripAnsi(text)
+    .replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+    .split('\n');
   const keep: string[] = [];
   for (const raw of lines) {
     const line = raw.trimEnd();
