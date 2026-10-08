@@ -18,9 +18,9 @@
  *    and pack the whole repo (t-573 measured this exact failure mode on Linux:
  *    app.asar 38 MB -> 132 MB). So win.files starts with the top-level list,
  *    VERBATIM — the same five lines as CFG.files.
- *  - WINDOWS ONLY: the top-level `files`, linux.files and mac.files are
- *    unchanged and exclude nothing here — Linux needs its own set (t573, kept
- *    separately) and mac stays universal.
+ *  - WINDOWS ONLY: the top-level `files` excludes nothing here — Linux has its
+ *    own set (t573) and, since t-2013, mac has its own (it drops the Linux/
+ *    Windows natives, and must keep both darwin arches: the target is universal).
  * The patterns are checked with minimatch, as electron-builder's FileMatcher does.
  * Controls: no filter -> red; win32-x64 itself dropped too -> red; the filter
  * made global -> red; exclusions only (the whole-repo fallback) -> red.
@@ -85,10 +85,10 @@ test('win keeps what it loads: better-sqlite3 win32-x64, node-pty win32-x64 preb
   for (const f of KEEP) assert.ok(!excludes(WIN, f), `kept on win: ${f}`);
 });
 
-test('WINDOWS ONLY: the top-level files and mac.files drop none of these (control: the filter made global → red)', () => {
+test('WINDOWS ONLY: the top-level files drop none of these, and mac keeps the darwin ones (control: the filter made global → red)', () => {
   for (const f of [...KEEP, ...DROP]) {
     assert.ok(!excludes(CFG.files, f), `top-level files keeps ${f}`);
-    assert.ok(!excludes(CFG.mac?.files, f), `mac keeps ${f}`);
+    if (/\/darwin-/.test(f)) assert.ok(!excludes(CFG.mac?.files, f), `mac keeps ${f}`); // t-2013: mac drops the rest itself
   }
 });
 

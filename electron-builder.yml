@@ -184,6 +184,26 @@ mac:
     - target: zip
       arch: [universal]
   artifactName: MSPC-${version}-mac-${arch}.${ext}
+  # t-2013 (mirrors t573/t605): a mac package never loads the Linux/Windows natives — the 0.4.674
+  # x64 zip carried ~15 MB of them in app.asar.unpacked (better-sqlite3's win32/linux/linuxmusl
+  # .node files, node-pty's win32 prebuild dirs, its Linux build/Release/pty.node and bin/linux-*).
+  # Dropped: ONLY what no mac build can load. BOTH darwin arches stay (god, option 1): the target
+  # above is universal, and an arm64 slice without node-pty's darwin-arm64 prebuild would have
+  # dead agent terminals on Apple Silicon. node-pty falls back from build/Release to
+  # prebuilds/darwin-<arch> (lib/utils.js), so dropping a host-built build/Release is safe too.
+  # A platform `files` REPLACES the top-level list for the app content, so the first five lines
+  # are the top-level `files`, VERBATIM (test/t2013-mac-prebuilds.test.cjs fails if not).
+  files:
+    - out/**
+    - package.json
+    - "!**/*.{md,map,ts,tsx}"
+    - "!**/{.eslintrc,.prettierrc,tsconfig*.json,electron.vite.config.*}"
+    # t-742: after the exclusion, exactly as in the top-level list.
+    - CHANGELOG.md
+    - "!**/node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
+    - "!**/node_modules/node-pty/prebuilds/win32-*{,/**/*}"
+    - "!**/node_modules/node-pty/build/Release{,/**/*}"
+    - "!**/node_modules/node-pty/bin/linux-*{,/**/*}"
 
 dmg:
   title: Munder Difflin ${version}

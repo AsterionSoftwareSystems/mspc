@@ -13,8 +13,8 @@
  *  - LINUX ONLY at the time of t-573: the Windows build (t-563) needed the win32 prebuilds, so the
  *    top-level `files` excluded none, and neither did win/mac. t-605 later gave Windows its OWN
  *    exclusion list (win32-x64 needs none of the others either) — see t605-windows-prebuilds.test.cjs
- *    for that side; this file's own top-level/mac assertion below is unchanged (mac still excludes
- *    nothing, still universal).
+ *    for that side. t-2013 gave mac its own list too (test/t2013-mac-prebuilds.test.cjs): it drops the
+ *    Linux/Windows natives, so below mac is only required to KEEP the darwin ones (both arches).
  * The patterns are checked with minimatch, as electron-builder's FileMatcher does.
  * Controls (mut492): no filter → red; linux-x64 dropped too → red; the filter made global → red;
  * exclusions only (the 132 MB asar) → red.
@@ -74,10 +74,10 @@ test('linux keeps what it loads: better-sqlite3 linux-x64, node-pty build/Releas
   for (const f of KEEP) assert.ok(!excludes(LINUX, f), `kept on linux: ${f}`);
 });
 
-test('the top-level files and mac drop no prebuild (control: the filter made global → red); win has its OWN list since t-605', () => {
+test('the top-level files drop no prebuild, and mac keeps every darwin one (control: the filter made global → red); win (t-605) and mac (t-2013) have their OWN lists', () => {
   for (const f of [...WIN_NEEDS, ...DROP]) {
     assert.ok(!excludes(CFG.files, f), `top-level files keeps ${f}`);
-    assert.ok(!excludes(CFG.mac?.files, f), `mac keeps ${f}`);
+    if (/\/darwin-/.test(f)) assert.ok(!excludes(CFG.mac?.files, f), `mac keeps ${f}`); // t-2013: the rest is mac's to drop
   }
 });
 
