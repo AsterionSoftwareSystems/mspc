@@ -1,0 +1,132 @@
+/**
+ * t-2016: engine CLI preflight + visible start failure (BUG 1 of the
+ * Steady Monitor report, 2026-10-08).
+ *
+ * Split out of index.ts deliberately: like cliInstall.ts it imports NOTHING from
+ * electron, so the message plan, the degraded-card text, and the dead-PTY output
+ * trimming are all testable without booting an app.
+ *
+ * Shared with t-2017 on purpose (god's N4): the login text and the ANSI stripping
+ * come from loginRequired.ts (vendored byte-identical from dwight/675-path
+ * 6453f358, so an add/add merge at integration is byte-trivial), so both cards
+ * emit the SAME strings from a single source.
+ *
+ * Boundaries (card): detection and messages only — nothing here installs,
+ * respawns, or probes auth state. The preflight detects a MISSING engine CLI
+ * before spawnAgentCore commits to a spawn (the installer rung may be 'manual',
+ * i.e. a hint in a terminal the user never opens, and the noAutoInstall relaunch
+ * after a failed install used to die silently). The start-failure side turns the
+ * raw merged-output tail of a dead PTY into the "last lines" the card shows.
+ */
+import type { AgentProvider } from '../shared/agentProvider';
+import { installInfoForProvider } from '../shared/agentProvider';
+import { loginCommandFor, stripAnsi } from './loginRequired';
+
+export { stripAnsi };
+
+/** npm 11 runs package postinstall scripts only with --allow-scripts; without the
+ *  flag it blocks @anthropic-ai/claude-code's, and the binary never lands (Steady
+ *  Monitor BUG 1's "manual fix" note). The flag is spelled out IN the claude step. */
+export const CLAUDE_NPM_NOTE = '(npm 11 needs --allow-scripts or it blocks the claude-code postinstall)';
+
+export interface CliMissingInput {
+  /** The bare binary the spawn would run ('claude', 'kimi', …). */
+  bin: string;
+  /** Provider the binary was inferred as (drives install + login text). */
+  provider: AgentProvider;
+  /** Target platform ('win32' | 'darwin' | 'linux' | …) — a parameter so tests reach every branch. */
+  platform: string;
+  /** npm present AND backed by a Node new enough to install a CLI (same probe as the installer ladder). */
+  nodeUsable: boolean;
+}
+
+export interface CliMissingPlan {
+  bin: string;
+  /** Provider label, for the card header. */
+  label: string;
+  /** Ordered, human-readable install steps (command lines verbatim, English like the installer banner). */
+  steps: string[];
+  /** The login command to run once the CLI is installed. */
+  login: string;
+  docsUrl?: string;
+  /** True when neither an npm nor a native installer is known: the user must install by hand. */
+  manualOnly: boolean;
+}
+
+/** Only these bins get a concrete login command — the three the Steady Monitor
+ *  report verified and t-2017's own badge watches. t-2017's loginCommandFor would
+ *  invent a `<bin> login` subcommand for every other CLI (`opencode auth login` is
+ *  the real one, e.g.), so the rest get the honest generic line (Kelly, delta review). */
+const KNOWN_LOGIN_BINS: readonly string[] = ['claude', 'kimi', 'codex'];
+
+/** Decide WHAT to tell the user to do when the configured engine CLI is missing.
+ *  Pure plan: the caller turns it into card text (missingCliCard) or anything else.
+ *  nodeUsable only picks which prerequisites are listed — nothing is executed.
+ *  The login line comes from t-2017's loginCommandFor for the known three, so both
+ *  cards name the same sign-in command for those. */
+export function planMissingCliMessage(input: CliMissingInput): CliMissingPlan {
+  const info = installInfoForProvider(input.provider, input.platform);
+  const login = KNOWN_LOGIN_BINS.includes(input.bin)
+    ? loginCommandFor(input.bin)
+    : `start "${input.bin}" and complete the sign-in it shows`;
+  const steps: string[] = [];
+  if (info.command) {
+    if (!input.nodeUsable) {
+      steps.push('1. Install Node.js LTS (nodejs.org) — it includes npm, which the CLI installer below needs.');
+    }
+    const command = input.provider === 'claude' ? `${info.command} --allow-scripts` : info.command;
+    const note = input.provider === 'claude' ? ` ${CLAUDE_NPM_NOTE}` : '';
+    steps.push(`${input.nodeUsable ? '1' : '2'}. ${command}${note}`);
+  }
+  if (info.nativeCommand) {
+    steps.push(`${steps.length + 1}. Self-contained installer (no Node needed): ${info.nativeCommand}`);
+  }
+  const manualOnly = !info.command && !info.nativeCommand;
+  if (manualOnly) {
+    steps.push('1. Install the CLI by whatever method its docs recommend, then restart the agent.');
+  }
+  return {
+    bin: input.bin,
+    label: info.label,
+    steps,
+    login,
+    docsUrl: info.docsUrl,
+    manualOnly
+  };
+}
+
+/** Flatten a plan into the multi-line text of a degraded card. The frame sentences
+ *  are localized through the injected t() (mainT); the step lines stay English,
+ *  same policy as the installer banner (commands are not translated). */
+export function missingCliCard(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  plan: CliMissingPlan
+): string {
+  const lines = [t('mainUi.engineCliMissingHeader', { cli: plan.bin, label: plan.label })];
+  lines.push(...plan.steps);
+  lines.push(t('mainUi.engineCliMissingLogin', { command: plan.login }));
+  if (plan.docsUrl) lines.push(`Docs: ${plan.docsUrl}`);
+  return lines.join('\n');
+}
+
+/** The last maxLines non-empty lines of a dead PTY's merged output, ANSI-stripped,
+ *  for the failed-start card. Empty/whitespace-only input → '' (the caller then
+ *  omits the section rather than printing a dangling header). Line endings are
+ *  normalized and the C0 controls (\x07 bells, \x00 NULs, backspaces) are stripped
+ *  here: the shared stripAnsi (t-2017's, kept byte-identical) keeps them, and
+ *  neither the card nor log.jsonl should carry them (Kelly, delta review). */
+export function lastOutputLines(text: string, maxLines: number): string {
+  if (maxLines <= 0) return '';
+  const lines = stripAnsi(text)
+    .replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+    .split('\n');
+  const keep: string[] = [];
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    if (line.trim().length === 0) continue;
+    keep.push(line);
+    if (keep.length > maxLines) keep.shift();
+  }
+  return keep.join('\n');
+}

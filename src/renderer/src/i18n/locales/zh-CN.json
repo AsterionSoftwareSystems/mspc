@@ -2440,7 +2440,11 @@
     "codexAccountDuplicate": "\"{{name}}\" already exists",
     "codexAccountNotFound": "\"{{name}}\" does not exist",
     "codexAccountUnsafePath": "\"{{name}}\" is not a plain folder directly inside ~/.codex-accounts (a symlink?) — it was not moved",
-    "failedStart": "{{name}} exited {{seconds}} s after it started — a failed start, not a closed tab, so it was left disconnected instead of archived. Respawn it to try again."
+    "failedStart": "{{name}} exited {{seconds}} s after it started — a failed start, not a closed tab, so it was left disconnected instead of archived. Respawn it to try again.",
+    "failedStartExit": "退出代码 {{exitCode}}。",
+    "failedStartOutput": "退出前的最后输出：\n{{lines}}",
+    "engineCliMissingHeader": "找不到引擎 CLI：{{cli}}（{{label}}）",
+    "engineCliMissingLogin": "然后登录：{{command}}"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",

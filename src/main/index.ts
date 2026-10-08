@@ -195,6 +195,7 @@ import { pastePayloadFor } from '../shared/providerAutomation';
 import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung, InstallOncePerSession } from './cliInstall';
 import { loginCommandFor } from './loginRequired';
+import { lastOutputLines, missingCliCard, planMissingCliMessage } from './enginePreflight';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
@@ -724,8 +725,10 @@ const preservedWorktrees = new Map<string, PreservedWorktree>();
 const quitGuard = createQuitGuard();
 /** t-751: when each agent PTY was spawned, so a natural exit can tell a failed start from a closed tab. */
 const ptySpawnedAt = new Map<string, number>();
+/** t-2016: how many last output lines a failed-start card + log entry carry. */
+const FAILED_START_OUTPUT_LINES = 6;
 
-function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
+function teardownPty(id: string, opts: { naturalExit?: boolean; exitCode?: number; exitOutput?: string } = {}): void {
   // Ephemeral-worker flag, read BEFORE the cleanup below deletes the entry. All
   // worker deaths (done-release, idle/token reap, manual stop, crash) funnel
   // through here, so this is the one place their floor card gets archived
@@ -769,10 +772,17 @@ function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
           // t-751: an exit this soon after the spawn is a failed start: DISCONNECTED with the cause on its card.
           failedStart: (a, ageMs) => {
             try { hive.markDisconnected([a]); } catch (e) { console.error('[hive] markDisconnected failed:', e); }
-            try { hive.appendLog({ kind: 'failed-start', agentId: a, ptyId: id, ageMs }); } catch { /* best-effort */ }
+            // t-2016: the log entry and the card now carry HOW it died — the exit code
+            // and the last output lines of the dead PTY — not just "it died N s in".
+            const lastLines = lastOutputLines(opts.exitOutput ?? '', FAILED_START_OUTPUT_LINES);
+            try { hive.appendLog({ kind: 'failed-start', agentId: a, ptyId: id, ageMs, exitCode: typeof opts.exitCode === 'number' ? opts.exitCode : null, lastLines }); } catch { /* best-effort */ }
             try {
               const name = hive.registry().agents[a]?.name ?? a;
-              hive.markDegraded({ agentId: a, name, reason: 'failed-start', message: mainT('mainUi.failedStart', { name, seconds: Math.round(ageMs / 1000) }) });
+              const base = mainT('mainUi.failedStart', { name, seconds: Math.round(ageMs / 1000) });
+              const parts = [base];
+              if (typeof opts.exitCode === 'number') parts.push(mainT('mainUi.failedStartExit', { exitCode: opts.exitCode }));
+              if (lastLines) parts.push(mainT('mainUi.failedStartOutput', { lines: lastLines }));
+              hive.markDegraded({ agentId: a, name, reason: 'failed-start', message: parts.join('\n') });
             } catch (e) { console.error('[hive] markDegraded failed:', e); }
           }
         }, spawnedAt === undefined ? undefined : Date.now() - spawnedAt);
@@ -930,7 +940,11 @@ ptyManager.setExitHandler((id, exitCode, oom, signal) => {
     // Non-zero exit = install failed; leave its honest manual-fix message on screen.
     analytics.track('agent_install_finished', { provider, rung: pending.rung, outcome: 'install_failed' });
   }
-  teardownPty(id, { naturalExit: true }); // t-554: quitGuard decides archive vs disconnected
+  // t-2016: hand the natural-exit teardown the dead PTY's exit code and its last
+  // output (read-once — onExit snapshots the tail before deleting the session, so
+  // by the time teardownPty runs tail(id) already reads ''), for the failed-start
+  // card and the log.jsonl entry.
+  teardownPty(id, { naturalExit: true, exitCode, exitOutput: ptyManager.exitTail(id) ?? '' }); // t-554: quitGuard decides archive vs disconnected
 });
 // t-531b: the kernel's OOM killer killed a process under an agent (a build, a
 // test suite) and the agent kept running (OOMPolicy=continue). A toast, not a
@@ -3300,22 +3314,51 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           + "Set its engine in the Command Center (or the app's default command in Settings) and try again."
       };
     }
+    // The installer commands are `npm install -g …`. Probing npm costs a
+    // synchronous `node --version` on the main thread (5 s cap), so it is computed
+    // LAZILY and memoized (Kelly N1, t-2016 v2): a spawn whose CLI is present — the
+    // common case, and every agent of a team restore — must not pay it. Both
+    // consumers live inside the missing-CLI condition, where the probe is due.
+    // An npm whose Node is BELOW the floor counts as unavailable: founder rule
+    // (2026-08-07) is "their Node newer than ours → leave it alone; absent or
+    // older → install the latest stable for them".
+    let npmAvailableMemo: boolean | null = null;
+    const npmAvailable = (): boolean => {
+      if (npmAvailableMemo === null) {
+        npmAvailableMemo =
+          ptyManager.isCommandAvailable('npm') &&
+          nodeIsUsable(detectNodeVersion(ptyManager.commandPath('node')));
+      }
+      return npmAvailableMemo;
+    };
+    // ── t-2016 PREFLIGHT: say WHAT is missing, in the UI, before anything spawns ──
+    // Whatever the auto-install flow below decides, the floor must say up front
+    // that the engine CLI is missing — which CLI, how to install it (per OS; claude
+    // carries the npm 11 --allow-scripts flag), and how to log in. Two paths used
+    // to leave the user staring at a dead floor: the 'manual' installer rung (a
+    // hint printed into a terminal tab that may never be opened — Steady Monitor
+    // BUG 1) and the noAutoInstall relaunch after a failed install (spawn → die →
+    // failed-start, silently). A degraded card covers both; the t-611 blocked-
+    // binary case is excluded (that CLI IS installed; spawn shows the chmod fix),
+    // and a spawn that gets past the preflight clears the card.
+    // Gated on opts.hive?.id (Kelly N3): the clear runs under the same condition,
+    // and every current caller passes hive — a hive-less spawn would otherwise
+    // leave a never-cleared card keyed by the PTY id.
+    if (opts.hive?.id && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin)) {
+      try {
+        const agentId = opts.hive?.id ?? opts.id;
+        const name = hive.registry().agents[agentId]?.name ?? agentId;
+        const plan = planMissingCliMessage({ bin, provider, platform: process.platform, nodeUsable: npmAvailable() });
+        hive.markDegraded({ agentId, name, reason: 'engine-cli-missing', message: missingCliCard(mainT, plan) });
+      } catch (e) { console.error('[hive] markDegraded (engine-cli-missing) failed:', e); }
+    }
     // t-611: a present-but-NOT-executable engine is installed already; spawn shows the chmod fix.
     if (!opts.noAutoInstall && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin)) {
-      // The installer commands are `npm install -g …`. Probe for npm the same way
-      // we probe for the engine CLI, so a no-Node machine gets the node-free rung
-      // (or an honest manual hint) instead of watching `npm: not found` scroll by.
-      // An npm whose Node is BELOW the floor counts as unavailable: founder rule
-      // (2026-08-07) is "their Node newer than ours → leave it alone; absent or
-      // older → install the latest stable for them".
-      const npmAvailable =
-        ptyManager.isCommandAvailable('npm') &&
-        nodeIsUsable(detectNodeVersion(ptyManager.commandPath('node')));
       // Only reach the network when we actually need to (npm missing/too old);
       // resolveNodeInstaller is timeout-bounded and returns null offline, which
       // simply drops the ladder to the native/manual rung.
-      const nodeInstaller = npmAvailable ? null : await resolveNodeInstaller();
-      const rung = chooseInstallRung(installInfoForProvider(provider), npmAvailable, nodeInstaller);
+      const nodeInstaller = npmAvailable() ? null : await resolveNodeInstaller();
+      const rung = chooseInstallRung(installInfoForProvider(provider), npmAvailable(), nodeInstaller);
       // t-2017 (b): a second miss for an engine whose installer already ran this session gets the
       // manual banner (the command + "restart MSPC") and downloads nothing.
       const alreadyRan = installsThisSession.hasRun(provider);
@@ -3326,7 +3369,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           command: bin,
           cols: opts.cols,
           rows: opts.rows,
-          shellScript: buildMissingCliScript(bin, provider, npmAvailable, process.platform, nodeInstaller, alreadyRan)
+          shellScript: buildMissingCliScript(bin, provider, npmAvailable(), process.platform, nodeInstaller, alreadyRan)
         },
         owner
       );
@@ -3626,6 +3669,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     ptySpawnedAt.set(opts.id, Date.now()); // t-751
     // t-751: a respawn is a new start: the last one's failed-start badge no longer describes it.
     try { if (hive.clearFailedStart(opts.hive.id)) liveWebContents()?.send('hive:degraded', { agentId: opts.hive.id, cleared: true }); } catch { /* best-effort */ }
+    // t-2016: a spawn that got past the preflight (the CLI is there, or the installer
+    // just put it there) clears the missing-CLI card the same way.
+    try { if (hive.clearEngineCliMissing(opts.hive.id)) liveWebContents()?.send('hive:degraded', { agentId: opts.hive.id, cleared: true }); } catch { /* best-effort */ }
   }
   // Pre-accept Claude Code's bypass-mode warning + folder-trust dialog so the
   // agent (spawned with --permission-mode bypassPermissions) doesn't stall on an

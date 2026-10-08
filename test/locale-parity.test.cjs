@@ -536,8 +536,15 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2816 -> 2824 (t-951, pause one agent until further notice): `agentControl.pauseDelivery`,
   // `pauseDeliveryTip`, `resumeDelivery`, `resumeDeliveryTip`, `pausedSince`, `pauseReasonHuman`,
   // `pauseReasonWedgeAnswered`, `pauseReasonWedgeDismissed` — 8 keys x 4 locales.
-  // 2824 → 2825 (t-2017): mainUi.degradedLoginRequired, the card badge for a CLI that is not signed in.
-  assert.equal(EN_KEYS.length, 2825, 'the key count is pinned so a silent gain or loss is visible');
+  // 2824 -> 2825 (t-2017): mainUi.degradedLoginRequired, the card badge for a CLI that is not signed in.
+  // 2825 -> 2829 (t-2016, Steady Monitor BUG 1): `mainUi.failedStartExit` ({{exitCode}}) and
+  // `mainUi.failedStartOutput` ({{lines}}) — the failed-start card now says HOW the PTY died,
+  // exit code + last output lines — plus `mainUi.engineCliMissingHeader` ({{cli}}/{{label}}) and
+  // `mainUi.engineCliMissingLogin` ({{command}}), the frame of the preflight card that names the
+  // missing engine CLI, its per-OS install steps, and its login command (t-2016/t-2017 integration,
+  // kevin/675-int: the login COMMAND TEXT itself is the single one t-2017 built — see loginRequired.ts
+  // / loginCommandFor — this key only wraps it in the preflight card's own sentence).
+  assert.equal(EN_KEYS.length, 2829, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

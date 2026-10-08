@@ -2440,7 +2440,11 @@
     "codexAccountDuplicate": "\"{{name}}\" ya existe",
     "codexAccountNotFound": "\"{{name}}\" no existe",
     "codexAccountUnsafePath": "\"{{name}}\" no es una carpeta común directamente dentro de ~/.codex-accounts (¿un enlace simbólico?) — no se movió",
-    "failedStart": "{{name}} se cerró {{seconds}} s después de arrancar — un arranque fallido, no una pestaña cerrada, así que quedó desconectado en vez de archivado. Volvé a levantarlo para reintentar."
+    "failedStart": "{{name}} se cerró {{seconds}} s después de arrancar — un arranque fallido, no una pestaña cerrada, así que quedó desconectado en vez de archivado. Volvé a levantarlo para reintentar.",
+    "failedStartExit": "Código de salida {{exitCode}}.",
+    "failedStartOutput": "Última salida antes de cerrarse:\n{{lines}}",
+    "engineCliMissingHeader": "No se encontró la CLI del motor: {{cli}} ({{label}})",
+    "engineCliMissingLogin": "Después iniciá sesión: {{command}}"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

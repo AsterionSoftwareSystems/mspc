@@ -153,7 +153,9 @@ test('t-2017 (b) index.ts: the guard is consulted before the installer PTY and m
   const sf = ts.createSourceFile('index.ts', src, ts.ScriptTarget.Latest, true);
   const text = sf.getFullText();
   const has = text.indexOf('const alreadyRan = installsThisSession.hasRun(provider);');
-  const build = text.indexOf('buildMissingCliScript(bin, provider, npmAvailable, process.platform, nodeInstaller, alreadyRan)');
+  // kevin/675-int (t-2016+t-2017 integration): npmAvailable is now the lazy-memoized function
+  // t-2016 (N1) introduced; every call site — this one included — calls it, npmAvailable().
+  const build = text.indexOf('buildMissingCliScript(bin, provider, npmAvailable(), process.platform, nodeInstaller, alreadyRan)');
   const arm = text.indexOf('if (res.ok && rung.command && !alreadyRan) {\n        installsThisSession.markRun(provider);');
   assert.ok(has > 0 && build > has && arm > build, 'hasRun → build(alreadyRan) → markRun only on a real run');
 });

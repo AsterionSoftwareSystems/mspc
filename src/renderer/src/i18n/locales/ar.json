@@ -2440,7 +2440,11 @@
     "codexAccountDuplicate": "\"{{name}}\" already exists",
     "codexAccountNotFound": "\"{{name}}\" does not exist",
     "codexAccountUnsafePath": "\"{{name}}\" is not a plain folder directly inside ~/.codex-accounts (a symlink?) — it was not moved",
-    "failedStart": "{{name}} exited {{seconds}} s after it started — a failed start, not a closed tab, so it was left disconnected instead of archived. Respawn it to try again."
+    "failedStart": "{{name}} exited {{seconds}} s after it started — a failed start, not a closed tab, so it was left disconnected instead of archived. Respawn it to try again.",
+    "failedStartExit": "رمز الخروج: {{exitCode}}.",
+    "failedStartOutput": "آخر مخرجات قبل الخروج:\n{{lines}}",
+    "engineCliMissingHeader": "لم يتم العثور على واجهة سطر أوامر المحرك: {{cli}} ({{label}})",
+    "engineCliMissingLogin": "ثم سجّل الدخول: {{command}}"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",
