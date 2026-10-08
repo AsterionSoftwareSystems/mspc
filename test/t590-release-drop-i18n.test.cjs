@@ -46,9 +46,9 @@ test('the es-AR deck carries no English sentence from the original', () => {
   const es = new Set(texts(drop.DEFAULT_DROP_HTML_ES_AR));
   // Runs that are the same in both languages on purpose: the product name,
   // numbers, and product/technical names es-AR keeps (Slack, Webhooks, Windows, …).
-  const SAME = new Set(['&larr;', '&rarr;', '0.4.674', '2', '6', '32', 'Bus', 'Michael',
-    'Michael Scott Paper Company']); // t-677: the 0.4.650 deck (cover number 0.4.674, t-2003 —
-  // it was 0.4.673 for t-2000, 0.4.668 for t-952, 0.4.667 for t-949, 0.4.665 for t-943, 0.4.664 for t-939, 0.4.663 for t-935, 0.4.662 for t-930, 0.4.661 for t-925, 0.4.660 for t-920, 0.4.659 for t-918, 0.4.658 for t-881, 0.4.657 for t-862, 0.4.656 for t-842, 0.4.655 for t-818, 0.4.654 for t-811 and 0.4.653
+  const SAME = new Set(['&larr;', '&rarr;', '0.4.675', '2', '6', '32', 'Bus', 'Michael',
+    'Michael Scott Paper Company']); // t-677: the 0.4.650 deck (cover number 0.4.675, t-2010 —
+  // it was 0.4.674 for t-2003, 0.4.673 for t-2000, 0.4.668 for t-952, 0.4.667 for t-949, 0.4.665 for t-943, 0.4.664 for t-939, 0.4.663 for t-935, 0.4.662 for t-930, 0.4.661 for t-925, 0.4.660 for t-920, 0.4.659 for t-918, 0.4.658 for t-881, 0.4.657 for t-862, 0.4.656 for t-842, 0.4.655 for t-818, 0.4.654 for t-811 and 0.4.653
   // before that; the
   // entry tracks
   // DROP_VERSION, which is why it changes once per release and must never be widened to cover a

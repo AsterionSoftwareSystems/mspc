@@ -1,5 +1,5 @@
-- **0.4.673 with hive integrity fixes.**
-- **A stale git lock no longer stops hive history.**
-- **Hand-written messages with line breaks are delivered.**
-- **Done cards idle 7 days move to an archive.**
-- **0.4.670 and 0.4.671 are frozen and not included.**
+- **The window fits small screens and resizes.**
+- **Teams retries a busy pairing port by itself.**
+- **A missing or signed-out engine CLI is reported.**
+- **Windows finds CLIs installed while the app runs.**
+- **Agents no longer stay stuck on an unsent nudge.**
