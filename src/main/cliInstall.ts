@@ -57,7 +57,8 @@ export function buildMissingCliScript(
   provider: AgentProvider,
   npmAvailable: boolean,
   platform: string = process.platform,
-  nodeInstaller?: NodeInstaller | null
+  nodeInstaller?: NodeInstaller | null,
+  installerAlreadyRan = false
 ): string {
   const info: ProviderInstallInfo = installInfoForProvider(provider, platform);
   const safeBin = (bin || provider).replace(/[^A-Za-z0-9._-]/g, '') || provider;
@@ -66,6 +67,10 @@ export function buildMissingCliScript(
   const nodeSteps = rung.kind === 'node-then-npm' && nodeInstaller
     ? buildNodeInstallScript(nodeInstaller, platform)
     : null;
+  // t-2017 (b): the installer auto-runs at most ONCE per engine per app session (god, strict).
+  // A second missing-CLI spawn of the same engine shows the command and how to proceed, and
+  // runs NOTHING — the bug was a 54 MiB download repeated on every spawn.
+  if (installerAlreadyRan && rung.command) return alreadyRanScript(safeBin, info.label, rung.command, platform);
   const cmd = rung.command; // trusted constant, or undefined → manual hint only
   const label = info.label;
   const docs = info.docsUrl;
@@ -191,4 +196,36 @@ export function buildMissingCliScript(
     );
   }
   return lines.join(String.fromCharCode(10));
+}
+
+/** t-2017 (b): the banner for an engine whose installer already ran this session. Shows the
+ *  command (to run by hand if the install failed) and runs nothing. */
+function alreadyRanScript(safeBin: string, label: string, cmd: string, platform: string): string {
+  const rule = '------------------------------------------------------------';
+  if (platform === 'win32') {
+    return [
+      'echo.', `echo ${rule}`, `echo   Engine CLI not found:  ${safeBin}`, 'echo.',
+      `echo   The ${label} installer already ran once in this session, so it is NOT run again.`,
+      'echo   If it failed, run it yourself:',
+      `echo     ${cmd}`,
+      'echo   If it succeeded, restart MSPC so it picks up the new PATH, then retry the agent.',
+      `echo ${rule}`
+    ].join(' & ');
+  }
+  return [
+    `echo ''`, `echo '${rule}'`, `echo '  Engine CLI not found:  ${safeBin}'`, `echo ''`,
+    `echo '  The ${label} installer already ran once in this session, so it is NOT run again.'`,
+    `echo '  If it failed, run it yourself:'`,
+    `echo '    ${cmd}'`,
+    `echo '  If it succeeded, restart MSPC so it picks up the new PATH, then retry the agent.'`,
+    `echo '${rule}'`
+  ].join(String.fromCharCode(10));
+}
+
+/** t-2017 (b): which engines' installers already auto-ran in this app session. In memory on
+ *  purpose — "once per session" means a restart of MSPC (with a fresh PATH) may try again. */
+export class InstallOncePerSession {
+  private readonly ran = new Set<string>();
+  hasRun(engine: string): boolean { return this.ran.has(engine); }
+  markRun(engine: string): void { this.ran.add(engine); }
 }

@@ -2409,6 +2409,7 @@
     "needsAttention": "necesita tu atención",
     "agentFallback": "Agente",
     "degradedKimi": "{{name}} está corriendo SIN su puente de hooks ({{error}}). El estado en vivo y el control de herramientas del operador no le van a llegar — un agente en pausa igual puede usar herramientas. El correo sigue llegando por el aviso. Volvé a levantar el agente para reintentar.",
+    "degradedLoginRequired": "La CLI de {{name}} no tiene sesión iniciada (no tiene modelo o pide /login), así que no puede trabajar. Abrí una terminal, corré {{login}} e iniciá sesión, y después volvé a levantar el agente.",
     "degradedProxy": "{{name}} está corriendo sin eventos de la colmena: su puente proxy no se conectó después de {{n}} intentos. El estado en vivo, el costo y el aviso de bandeja no van a funcionar en esta sesión. Volvé a levantar el agente para reintentar.",
     "degradedNoProtocol": "{{name}} arrancó SIN el protocolo de la colmena: {{reason}}. No va a saber que tiene una bandeja de entrada.",
     "degradedUnknownEvents": "Los eventos de hooks de {{name}} llegan ilegibles: los últimos {{n}} fueron todos 'Unknown', así que seguramente su CLI cambió el formato de los hooks. El control de herramientas del operador, el disyuntor y la opción de retomar la sesión están APAGADOS para este agente — un agente en pausa igual puede usar herramientas. El correo sigue llegando por el aviso. Volver a levantarlo no lo arregla: el puente necesita una actualización para esta versión del CLI.",

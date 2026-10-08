@@ -536,7 +536,8 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // 2816 -> 2824 (t-951, pause one agent until further notice): `agentControl.pauseDelivery`,
   // `pauseDeliveryTip`, `resumeDelivery`, `resumeDeliveryTip`, `pausedSince`, `pauseReasonHuman`,
   // `pauseReasonWedgeAnswered`, `pauseReasonWedgeDismissed` — 8 keys x 4 locales.
-  assert.equal(EN_KEYS.length, 2824, 'the key count is pinned so a silent gain or loss is visible');
+  // 2824 → 2825 (t-2017): mainUi.degradedLoginRequired, the card badge for a CLI that is not signed in.
+  assert.equal(EN_KEYS.length, 2825, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

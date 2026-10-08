@@ -283,7 +283,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // The only rung of the ladder that works on a machine with no Node at all.
     nativeInstallCommand: {
       posix: 'curl -fsSL https://claude.ai/install.sh | bash',
-      win32: 'powershell -c irm https://claude.ai/install.ps1 ^| iex'
+      win32: "powershell -NoProfile -c $ProgressPreference='SilentlyContinue'; irm https://claude.ai/install.ps1 ^| iex"
     },
     docsUrl: 'https://docs.claude.com/en/docs/claude-code'
   },
@@ -459,12 +459,16 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // exactly these two commands and no `npm install -g`. Without either field
     // engineAvailability classified kimi `not-installable` and the wizard refused
     // to move on with it, handing the user a manual instruction instead.
+    // t-2017: $ProgressPreference='SilentlyContinue' first — PowerShell 5.1's Invoke-RestMethod
+    // redraws a progress bar per chunk, which made the 54 MiB download crawl ("keeps downloading").
+    // No double quotes: the whole line is wrapped in `cmd /d /s /c "…"`, so the PowerShell
+    // statements are passed as bare -c arguments and `;` is not special to cmd.
     // The win32 pipe is caret-escaped because this string is wrapped verbatim in
     // `cmd /d /s /c "…"` (see the field's contract) — the same form the Claude
     // entry uses. Trusted, hardcoded constants; never user or manifest input.
     nativeInstallCommand: {
       posix: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
-      win32: 'powershell -c irm https://code.kimi.com/kimi-code/install.ps1 ^| iex'
+      win32: "powershell -NoProfile -c $ProgressPreference='SilentlyContinue'; irm https://code.kimi.com/kimi-code/install.ps1 ^| iex"
     },
     docsUrl: 'https://moonshotai.github.io/kimi-code/'
   },
