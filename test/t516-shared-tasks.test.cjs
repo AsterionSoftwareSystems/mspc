@@ -61,7 +61,15 @@ function harness() {
   });
   const mod = { exports: {} };
   new Function('module', 'exports', 'require', 'setInterval', 'clearInterval', out.outputText)(
-    mod, mod.exports, (r) => STUBS[r] ?? require(r), fakeSetInterval, fakeClearInterval);
+  // t-2006: resolve the '@shared/' alias to the REAL module, the way
+  // art-credit-invariant.test.cjs and schedules-title-prop.test.cjs already do. The
+  // fallback is plain require(), which knows nothing about the app's path aliases, so
+  // the first @shared import inside the component under test broke this whole file at
+  // load. Generic on purpose: the next one costs nothing, and it loads the real module
+  // rather than a stub, so the test keeps exercising real code.
+    mod, mod.exports, (r) => (STUBS[r] ?? (r.startsWith('@shared/')
+      ? require('./load-ts.cjs')(`src/shared/${r.slice('@shared/'.length)}.ts`)
+      : require(r))), fakeSetInterval, fakeClearInterval);
   const tick = async () => { for (const t of [...timers.values()]) t.fn(); await flush(); };
   return { K: mod.exports, timers, ipc, tick };
 }
