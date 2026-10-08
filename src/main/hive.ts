@@ -986,6 +986,16 @@ export class HiveManager {
     return true;
   }
 
+  /** t-2016: a spawn that gets past the preflight (or a respawn after the CLI was
+   *  installed) clears the engine-cli-missing notice, same state-first contract as
+   *  clearFailedStart. Kept as its own method: the t-751 pin owns clearFailedStart's
+   *  exact 'failed-start'-only shape. */
+  clearEngineCliMissing(agentId: string): boolean {
+    if (this.degraded.get(agentId)?.reason !== 'engine-cli-missing') return false;
+    this.degraded.delete(agentId);
+    return true;
+  }
+
   /** What a renderer shows on load: every agent still degraded (copies, so a caller cannot edit the state). */
   degradedAgents(): DegradedNotice[] {
     return [...this.degraded.values()].map((n) => ({ ...n }));

@@ -481,6 +481,12 @@ export class PtyManager {
    *  must see a just-installed binary on its re-check. */
   private readonly resolvedCommands = new Map<string, { path: string; found: boolean; blocked?: string }>();
 
+  /** t-2016: last-N-chars output snapshot per PTY, taken in onExit right before the
+   *  session is deleted, consumed read-once by exitTail() on the failed-start path.
+   *  Bounded FIFO: an exit whose tail is never read must not grow this without end. */
+  private readonly exitTails = new Map<string, string>();
+  private static readonly EXIT_TAILS_CAP = 50;
+
   /** Resolve a bare command (e.g. 'claude') against the user's PATH +
    *  common install locations. Needed because Electron's spawn env on
    *  macOS launches without the user's interactive shell PATH. Returns the
@@ -847,6 +853,13 @@ export class PtyManager {
       const oom = isOomExit(signal, !!session.appStopping, session.oomWatch);
       session.oomWatch?.close();
       this.safeSend(`pty:exit:${opts.id}`, oom ? { exitCode, signal, oom } : { exitCode, signal }, session.owner);
+      // t-2016: snapshot the tail BEFORE deleting the session — after deletion
+      // tail(id) reads '', and the failed-start card wants the last output lines.
+      if (this.exitTails.size >= PtyManager.EXIT_TAILS_CAP) {
+        const oldest = this.exitTails.keys().next().value;
+        if (oldest !== undefined) this.exitTails.delete(oldest);
+      }
+      this.exitTails.set(opts.id, session.tail.slice(-SCREEN_TAIL_CHARS));
       this.sessions.delete(opts.id);
       // Natural exit must run the same lifecycle teardown as an explicit kill.
       // Guarded so a teardown error can never crash node-pty's exit callback.
@@ -985,6 +998,17 @@ export class PtyManager {
   /** t-591b: this PTY's most recent raw output ('' if no such PTY). */
   tail(id: string): string {
     return this.sessions.get(id)?.tail ?? '';
+  }
+
+  /** t-2016: the last raw output a PTY produced BEFORE its session was deleted,
+   *  for the exit path to put on the failed-start card. onExit snapshots the tail
+   *  here before sessions.delete (after deletion tail(id) reads '' — the ordering
+   *  the exit handler used to hit). Read-once: each natural exit consumes its own
+   *  entry; a bounded FIFO backstops any exit that never gets read. */
+  exitTail(id: string): string | undefined {
+    const t = this.exitTails.get(id);
+    this.exitTails.delete(id);
+    return t;
   }
 
   /** Epoch ms of this PTY's most recent output, or undefined if no such PTY. */

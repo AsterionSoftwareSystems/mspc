@@ -94,7 +94,12 @@ test('(b) main measures the PTY age and marks a failed start DISCONNECTED with i
   const fs0 = idx.slice(idx.indexOf('failedStart: (a, ageMs) =>'));
   const body = fs0.slice(0, fs0.indexOf('}, spawnedAt'));
   assert.match(body, /hive\.markDisconnected\(\[a\]\)/);
-  assert.match(body, /hive\.markDegraded\(\{ agentId: a, name, reason: 'failed-start', message: mainT\('mainUi\.failedStart'/);
+  // t-2016: the card composes the base text with the death details (exit code +
+  // last output lines) instead of one mainT call — the composition is pinned in
+  // t2016-failed-start-output.test.cjs; here we only pin that the base text and
+  // the failed-start markDegraded both survived.
+  assert.match(body, /const base = mainT\('mainUi\.failedStart', \{ name, seconds: Math\.round\(ageMs \/ 1000\) \}\)/);
+  assert.match(body, /hive\.markDegraded\(\{ agentId: a, name, reason: 'failed-start', message: parts\.join\('\\n'\) \}\)/);
   assert.doesNotMatch(body, /setArchived/);
 });
 

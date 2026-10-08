@@ -87,7 +87,7 @@ test('on a real hive: disconnected keeps the agent unarchived; alive archives it
 test('main: teardownAndQuit marks closing first; only the natural-exit path asks quitGuard; kills archive at once (pins)', () => {
   const idx = code('src/main/index.ts');
   assert.match(idx, /function teardownAndQuit\(\): void \{\s*allowQuit = true;\s*quitGuard\.markClosing\(\);/);
-  assert.match(idx, /teardownPty\(id, \{ naturalExit: true \}\);[^\n]*\n\}\);\n/, 'the exit handler');
+  assert.match(idx, /teardownPty\(id, \{ naturalExit: true, exitCode, exitOutput: ptyManager\.exitTail\(id\) \?\? '' \}\);[^\n]*\n\}\);\n/, 'the exit handler (t-2016: it also hands the teardown the exit code and the dead PTY\'s tail)');
   assert.equal(idx.split('naturalExit: true').length - 1, 1, 'only the exit handler');
   const at = idx.indexOf('function teardownPty(');
   const fn = idx.slice(at, idx.indexOf('\n}\n', at));
