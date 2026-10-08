@@ -665,7 +665,7 @@ const api = {
   /** t-591b: record a queue delivery event (nudge / deliver / deliver-unsubmitted)
    *  in log.jsonl. Main validates every field; the message text is never sent. */
   hiveDeliveryLog: (ev: {
-    kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up';
+    kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up' | 'deliver-enter-retry';
     agentId: string;
     messageId?: string;
     nudge?: boolean;

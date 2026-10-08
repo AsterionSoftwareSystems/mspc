@@ -494,7 +494,129 @@ export async function awaitDraftConsumed(
   }
 }
 
-export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up';
+/**
+ * t-2021: the recovery a plain 'unsubmitted' outcome never had.
+ *
+ * typeAndSubmit already retries the Enter a couple of times, FAST (ENTER_RETRIES, a few
+ * hundred ms) before giving up with 'unsubmitted' — that retry is about a TUI that read the
+ * text and the Enter as one chunk a moment ago. This is the SLOW, patient half, tried only
+ * once the fast one has already given up: a CLI that absorbed the Enter for some longer-lived
+ * reason (a redraw storm, a background task, an update banner) may still recover on its own
+ * given minutes, not milliseconds.
+ *
+ * The human's own call on what happens if it keeps not working (t-2021, overriding an earlier
+ * bounded-then-alert design): no stuck-agent card, no human intervention — press Enter again,
+ * forever, on an unbounded backoff, until there is evidence of a submit or the prompt is empty.
+ * Oscar/Stanley/Jim sat stuck ~19h on the OLD behaviour (nothing but a hook ever released the
+ * hold, and the CLI in question never fired one again) — this never again waits on a hook that
+ * might not come; it keeps trying.
+ *
+ * Both automated writers (main's nudgeWorker, the renderer's queue drain) call this as a
+ * CONTINUATION after typeAndSubmit already returned 'unsubmitted' — never from inside
+ * typeAndSubmit itself, so its own contract (resolves in at most a couple of seconds) does not
+ * change for anything that already depends on that timing.
+ *
+ * Each round: wait out the backoff, then check the hook (`submitted`) — the strongest evidence,
+ * checked first so it can end the retry even on a round that would otherwise be skipped. Then
+ * check whether the screen shows a dialog/menu right now: an Enter there would ANSWER it, not
+ * submit our draft, so THIS round sends nothing and waits for the next one — never gives up,
+ * just tries again later. ONLY once neither applies does it check whether our own text has left
+ * the screen with no hook ('empty' — not a confirmed submit, since someone or something else
+ * could have cleared it, but there is nothing left here to retry an Enter onto either way): this
+ * check deliberately comes AFTER the dialog check, never before, because a dialog's own text
+ * naturally does not contain our draft either — checking "is it still there" first would read a
+ * dialog covering it as the prompt going empty, and give up on exactly the case the human was
+ * explicit about never giving up on. Otherwise resend the Enter — ONLY the Enter, the text is
+ * never retyped, which is the one thing this exists to never do again — and loop.
+ *
+ * Always RESOLVES, never rejects (angela R1): a write failure (a removed session —
+ * `ptyManager.write` returns `{ok:false}`) ends the retry with `'write-failed'` instead of
+ * throwing, so the caller's completion handler — the one place that lifts the hold — always
+ * runs. An unguarded rejection here would leave the hold stuck exactly the way the bug this
+ * card fixes did, just moved one layer down.
+ */
+export const UNSUBMITTED_RETRY_BACKOFF_MS: readonly number[] = [10_000, 30_000, 60_000, 120_000];
+
+export interface RetryUnsubmittedIO {
+  write(data: string): PtyWriteResult | Promise<PtyWriteResult>;
+  sleep(ms: number): Promise<void>;
+  /** Evidence a submit landed since the retry started (the same hook check typeAndSubmit's
+   *  `submitted` uses). */
+  submitted: () => boolean | Promise<boolean>;
+  /** The screen as plain text, read before every Enter so a dialog is never answered (same
+   *  contract as SubmitIO.screen). */
+  screen?: () => string | Promise<string>;
+  blockers?: readonly SubmitBlocker[];
+  /** Logged once per round (god: "Log each retry… without creating cards") — `skippedReason`
+   *  present only when the round sent nothing because the screen showed a dialog/menu. Never
+   *  let a throw here reach the retry loop. */
+  onRound?: (info: { round: number; enters: number; skippedReason?: string }) => void;
+}
+
+export type RetryUnsubmittedOutcome = 'submitted' | 'empty' | 'write-failed';
+export interface RetryUnsubmittedResult {
+  outcome: RetryUnsubmittedOutcome;
+  /** How many Enter-only resends this call actually sent. */
+  attempts: number;
+  /** 'write-failed': the write's own error (e.g. 'no pty: <id>' for a removed session). */
+  error?: string;
+}
+
+export async function retryUnsubmittedEnter(
+  io: RetryUnsubmittedIO,
+  typedText: string,
+  opts: { backoffMs?: readonly number[] } = {}
+): Promise<RetryUnsubmittedResult> {
+  const schedule = opts.backoffMs ?? UNSUBMITTED_RETRY_BACKOFF_MS;
+  const tail = draftTail(typedText);
+  const must = async (data: string): Promise<void> => {
+    const r = await io.write(data);
+    if (!r?.ok) throw new Error(r?.error ?? 'pty write failed');
+  };
+  const blockedBy = async (): Promise<string | null> => {
+    const list = io.blockers ?? SUBMIT_BLOCKERS;
+    if (!io.screen || list.length === 0) return null;
+    let text: string;
+    try { text = await io.screen(); } catch { return null; }
+    for (const blocker of list) {
+      const reason = blocker(text);
+      if (reason) return reason;
+    }
+    return null;
+  };
+  // Fails open toward "still ours" when the screen cannot be read — the same direction
+  // `blockedBy` already fails in for the same reason (no evidence is not evidence of either).
+  const stillOurs = async (): Promise<boolean> => {
+    if (!io.screen || !tail) return true;
+    try { return !draftConsumedByScreen(await io.screen(), tail); } catch { return true; }
+  };
+  const report = (round: number, enters: number, skippedReason?: string): void => {
+    try { io.onRound?.({ round, enters, ...(skippedReason ? { skippedReason } : {}) }); } catch { /* never breaks the retry */ }
+  };
+  let attempts = 0;
+  for (let round = 1; ; round++) {
+    const delay = schedule[Math.min(round - 1, schedule.length - 1)];
+    await io.sleep(delay);
+    if (await io.submitted()) return { outcome: 'submitted', attempts };
+    // Checked BEFORE stillOurs: a dialog/menu's own text naturally does not contain our
+    // draft either, so checking "is our text still there" first would misread "a dialog is
+    // covering it" as "the prompt is empty" and give up — the one case the human was explicit
+    // about: wait and try again, never give up just because a dialog is up right now.
+    const reason = await blockedBy();
+    if (reason) { report(round, attempts, reason); continue; }
+    if (!(await stillOurs())) return { outcome: 'empty', attempts };
+    try {
+      await must('\r');
+    } catch (e) {
+      return { outcome: 'write-failed', attempts, error: e instanceof Error ? e.message : String(e) };
+    }
+    attempts++;
+    report(round, attempts);
+    if (await io.submitted()) return { outcome: 'submitted', attempts };
+  }
+}
+
+export type DeliveryLogKind = 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up' | 'deliver-enter-retry';
 export type DeliveryPath = 'renderer' | 'watchdog';
 
 /** One log.jsonl delivery event. Never the message text: its length and whether it
@@ -552,7 +674,7 @@ export interface DeliveryLogEvent {
 
 const LATE_VIA: ReadonlySet<string> = new Set(['hook', 'screen', 'consumed', 'released']);
 
-const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'deliver-failed', 'god-boot-draft-stuck', 'delivery-gave-up']);
+const KINDS: ReadonlySet<string> = new Set(['nudge', 'deliver', 'deliver-unsubmitted', 'deliver-blocked', 'deliver-failed', 'god-boot-draft-stuck', 'delivery-gave-up', 'deliver-enter-retry']);
 const OUTCOMES: ReadonlySet<string> = new Set(['submitted', 'unsubmitted', 'unverified', 'blocked']);
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,120}$/;
 
@@ -567,7 +689,10 @@ export function sanitizeDeliveryLog(raw: unknown, path: DeliveryPath): DeliveryL
   const out: DeliveryLogEvent = { kind: r.kind as DeliveryLogKind, path, agentId: r.agentId };
   if (typeof r.nudge === 'boolean') out.nudge = r.nudge;
   if (typeof r.outcome === 'string' && OUTCOMES.has(r.outcome)) out.outcome = r.outcome as SubmitOutcome;
-  if (Number.isInteger(r.enters) && (r.enters as number) >= 0 && (r.enters as number) <= 10) out.enters = r.enters as number;
+  // t-2021: widened from 10 — retryUnsubmittedEnter runs unbounded (every 2 minutes, forever,
+  // until a submit or an empty prompt), so a long-stuck agent's count legitimately exceeds the
+  // few retries typeAndSubmit's own FAST path ever sends. Still well under the 1e6 pinned reject.
+  if (Number.isInteger(r.enters) && (r.enters as number) >= 0 && (r.enters as number) <= 10_000) out.enters = r.enters as number;
   if (Number.isInteger(r.chars) && (r.chars as number) >= 0 && (r.chars as number) <= 1_000_000) out.chars = r.chars as number;
   if (typeof r.messageId === 'string' && SAFE_ID.test(r.messageId)) out.messageId = r.messageId;
   if (Array.isArray(r.ids)) {

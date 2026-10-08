@@ -225,7 +225,9 @@ test('renderer drain: verified submit, no ack + automation draft on unsubmitted,
   assert.doesNotMatch(hive, /deliverWithAcknowledgement\(/, 'the unverified ack is gone from the drain');
   assert.match(hive, /const result = await typeAndSubmit\(/, 'submitToPty goes through the shared module');
   assert.match(hive, /e\.event === 'UserPromptSubmit'\) lastPromptSubmitAt\.set\(e\.agentId/);
-  assert.match(hive, /SUBMIT_EVIDENCE_EVENTS\.has\(e\.event\) && self\.ptyId\) settleAutomationDraft\(self\.ptyId\)/);
+  // t-2021: an UNRELATED hook must not settle the draft while retryUnsubmittedEnter owns it —
+  // see test/t2021-enter-retry.test.cjs for the behavioural coverage of that gate.
+  assert.match(hive, /SUBMIT_EVIDENCE_EVENTS\.has\(e\.event\) && self\.ptyId && !isRetryingUnsubmitted\(self\.ptyId\)\) \{\s*settleAutomationDraft\(self\.ptyId\);/);
   assert.match(hive, /onPtyAutomationDraft\(\(ptyId\) => markAutomationDraft\(ptyId\)\)/);
 });
 

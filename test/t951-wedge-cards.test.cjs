@@ -471,7 +471,9 @@ test('t951 R1-a: the draft settle records WHO settled it, and the drain reads it
   assert.match(hook, /const lateVia = lateSubmittedVia\(target\.ptyId\);\n\s*if \(isLateSubmitted\(takeLateSubmitted\(target\.ptyId\), next\.id\)\)/, 'read before take');
   assert.match(hook, /late: true, \.\.\.\(lateVia \? \{ lateVia \} : \{\}\) \}\);/);
   assert.match(hook, /settleAutomationDraft\(ptyId, consumed \? 'consumed' : 'released'\);/, 'the t-896 hold says which');
-  assert.match(hook, /if \(e\.event && SUBMIT_EVIDENCE_EVENTS\.has\(e\.event\) && self\.ptyId\) settleAutomationDraft\(self\.ptyId\);/, 'the hook path keeps the default: hook');
+  // t-2021: an UNRELATED hook must not settle a draft an Enter-only retry owns — see
+  // test/t2021-enter-retry.test.cjs for the behavioural coverage of that gate.
+  assert.match(hook, /if \(e\.event && SUBMIT_EVIDENCE_EVENTS\.has\(e\.event\) && self\.ptyId && !isRetryingUnsubmitted\(self\.ptyId\)\) \{\s*settleAutomationDraft\(self\.ptyId\);\s*\}/, 'the hook path keeps the default: hook');
 });
 
 test('t951 R1-b: resuming tells the renderer (control:deliveryResumed) — pausing does not', () => {

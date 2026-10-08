@@ -192,7 +192,7 @@ import {
   type AgentProvider
 } from '../shared/agentProvider';
 import { pastePayloadFor } from '../shared/providerAutomation';
-import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, type DeliveryLogKind } from '../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, retryUnsubmittedEnter, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung, InstallOncePerSession } from './cliInstall';
 import { loginCommandFor } from './loginRequired';
 import { lastOutputLines, missingCliCard, planMissingCliMessage } from './enginePreflight';
@@ -9226,10 +9226,52 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
         ...(r.boxVerb ? { verb: r.boxVerb } : {}),
         ...(r.menuFooter ? { menuFooter: r.menuFooter, inputBoxAfter: r.inputBoxAfter } : {}) });
     } else if (r.outcome === 'unsubmitted') {
+      // t-2021 (the human's own call, overriding an earlier bounded-then-alert design): the OLD
+      // behaviour stopped right here — the hold (noteUnsubmitted) then had no release but a
+      // hook, and if the CLI that absorbed our Enter never fires one again (the Oscar/Stanley/
+      // Jim incident: nothing for ~19h), it is held forever. No stuck-agent card, no human
+      // intervention: keep pressing ONLY the Enter, unbounded backoff, forever, until a submit
+      // or an empty prompt. `beginUnsubmittedRetry` closes the race a bare hook-triggered
+      // release would reopen: an UNRELATED hook firing mid-retry must not let a second nudge
+      // type on top of this one.
       workerWake.noteUnsubmitted(agentId!);
+      const retryGeneration = workerWake.beginUnsubmittedRetry(agentId!);
       try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }
-      console.warn(`[worker-wake] ${agentId}: Enter did not submit after ${r.enters} tries; nudge left on the prompt`);
+      console.warn(`[worker-wake] ${agentId}: Enter did not submit after ${r.enters} tries; retrying forever`);
       log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
+      void retryUnsubmittedEnter({
+        write: (data) => ptyManager.write(ptyId, data),
+        sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
+        screen: () => screenText(ptyManager.tail(ptyId)),
+        submitted: () => workerWake.lastPromptSubmit(agentId!) >= since,
+        onRound: (info) => {
+          if (!agentId) return;
+          log('deliver-enter-retry', { outcome: 'unsubmitted', enters: info.enters, ...(info.skippedReason ? { reason: info.skippedReason } : {}) });
+        }
+      }, text).then((rr) => {
+        if (!agentId) return;
+        workerWake.endUnsubmittedRetry(agentId, retryGeneration);
+        workerWake.settleUnverifiedHold(agentId);
+        // angela R1: must() rejects on a dead pty (ptyManager.write {ok:false}) — caught INSIDE
+        // retryUnsubmittedEnter now, never reaching here as a rejection, but still never a
+        // confirmed delivery: logged like a write failure, not like a release.
+        if (rr.outcome === 'write-failed') {
+          log('deliver-failed', { outcome: 'unsubmitted', enters: rr.attempts, reason: rr.error });
+          return;
+        }
+        // 'submitted' (the hook fired) is a CONFIRMED delivery; 'empty' (the text left the
+        // screen with no hook) is t-896's own floor evidence, not confirmation — the same
+        // distinction the 'unverified' branch below draws, which is why only 'submitted' passes
+        // `true` to resolveTerminalWedgeAsk.
+        if (rr.outcome === 'submitted') {
+          resolveTerminalWedgeAsk(agentId, true);
+        } else {
+          workerWake.noteUnverifiedSettled(agentId);
+        }
+        workerWake.noteDelivered(agentId);
+        availability.clear(agentId, 'terminal');
+        log('deliver', { outcome: 'unsubmitted', holdResolution: 'consumed', enters: rr.attempts });
+      });
     } else if (r.outcome === 'unverified') {
       // t-896: no hook, no retry evidence either way (Codex, Kimi, or any provider we do
       // not verify) — the OLD behaviour treated this exactly like 'submitted' (fell into
