@@ -1,0 +1,5 @@
+- **The window fits small screens and resizes.**
+- **Teams retries a busy pairing port by itself.**
+- **A missing or signed-out engine CLI is reported.**
+- **Windows finds CLIs installed while the app runs.**
+- **Lighter packages (no SQLite source).**
