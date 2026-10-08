@@ -78,12 +78,9 @@ test('t937: the additions are there, in the places the report asked for', () => 
 });
 
 test('t937: what the report could not verify is NOT invented', () => {
-  // Haiku 5.5 does not exist (only "in the coming weeks"); gpt-6-sol/luna are not listed by the
-  // installed codex CLI (0.154), so they are not added to any NEW engine; cursor/copilot ids other
-  // than claude-opus-5.5 need their CLIs, which are not installed here.
-  for (const list of Object.values(catalog.providers)) {
-    assert.ok(!list.some((m) => /haiku-5[-.]5/.test(m.id ?? '')), 'no Haiku 5.5');
-  }
+  // gpt-6-sol/luna are not listed by the installed codex CLI (0.154), so they are not added to
+  // any NEW engine; cursor/copilot ids other than claude-opus-5.5 need their CLIs, which are not
+  // installed here. (Haiku 5.5 was unverifiable at t-937's time but has since shipped — see t-2018.)
   for (const p of ['opencode', 'crush', 'pi', 'copilot']) {
     assert.ok(!entries(p).some((m) => /gpt-6-(sol|luna)/.test(m.id ?? '')), `${p}: no unverified gpt-6-sol/luna`);
   }
@@ -107,7 +104,7 @@ test('t937: the rows the report calls old are marked legacy — and the current 
     const marked = entries(p).filter((m) => m.legacy).map((m) => m.id);
     assert.deepEqual(marked, ids, `${p}: legacy set`);
   }
-  for (const id of ['claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5-20251001']) {
+  for (const id of ['claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-haiku-4-5-20251001']) {
     assert.equal(byId('claude', id).legacy, undefined, `${id} is current`);
   }
 });
@@ -170,6 +167,7 @@ test('t937: pricing — the three wrong families corrected, and Fable / Sonnet 5
   assert.deepEqual(p('claude-opus-4-8'), [5, 25, 0.5, 6.25], 'Opus: $5/$25, not Opus 4.1\'s $15/$75');
   assert.deepEqual(p('claude-opus-5'), [5, 25, 0.5, 6.25]);
   assert.deepEqual(p('claude-haiku-4-5-20251001'), [1, 5, 0.1, 1.25], 'Haiku 4.5: $1/$5, not Haiku 3.5\'s');
+  assert.deepEqual(p('claude-haiku-5-5'), [0.1, 0.5, 0.01, 0.125], 'Haiku 5.5 (t-2018): $0.10/$0.50, cache read 10%');
   assert.deepEqual(p('claude-opus-5-5'), [4, 20, 0.2, 5], 'Opus 5.5 cache read is 5% ($0.20)');
   assert.deepEqual(p('claude-fable-5-1'), [10, 50, 0.25, 12.5], 'Fable 5.1 no longer falls to Sonnet');
   assert.deepEqual(p('claude-fable-5'), [10, 50, 1, 12.5], 'Fable 5 cache read $1');
