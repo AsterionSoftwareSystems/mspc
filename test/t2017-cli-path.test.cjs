@@ -186,6 +186,9 @@ test('t-2017 (d) the watch: once per session, across a chunk split, and only wit
   const late = new L.LoginWatch();
   late.feed('x'.repeat(L.LOGIN_WATCH_BYTES));
   assert.equal(late.feed('No model configured'), false, 'past the startup window: an agent quoting it is not flagged');
+  const edge = new L.LoginWatch();
+  edge.feed('x'.repeat(L.LOGIN_WATCH_BYTES - 5));
+  assert.equal(edge.feed('.... No model configured'), false, 'ONE chunk crossing the window: only its first 5 bytes are read');
   assert.equal(L.loginCommandFor('kimi'), '`kimi login`');
 });
 
