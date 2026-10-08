@@ -447,12 +447,12 @@
    "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
   },
   {
-   "pair": "src/shared/agentProvider.ts | powershell -c irm https://claude.ai/install.ps1 ^| iex",
+   "pair": "src/shared/agentProvider.ts | powershell -NoProfile -c $ProgressPreference='SilentlyContinue'; irm https://claude.ai/install.ps1 ^| iex",
    "class": "data",
    "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
   },
   {
-   "pair": "src/shared/agentProvider.ts | powershell -c irm https://code.kimi.com/kimi-code/install.ps1 ^| iex",
+   "pair": "src/shared/agentProvider.ts | powershell -NoProfile -c $ProgressPreference='SilentlyContinue'; irm https://code.kimi.com/kimi-code/install.ps1 ^| iex",
    "class": "data",
    "reason": "Shell install command; shown verbatim in a code block and copied to the clipboard"
   },

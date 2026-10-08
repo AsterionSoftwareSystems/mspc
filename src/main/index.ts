@@ -193,7 +193,8 @@ import {
 } from '../shared/agentProvider';
 import { pastePayloadFor } from '../shared/providerAutomation';
 import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, type DeliveryLogKind } from '../shared/submitVerify';
-import { buildMissingCliScript, chooseInstallRung } from './cliInstall';
+import { buildMissingCliScript, chooseInstallRung, InstallOncePerSession } from './cliInstall';
+import { loginCommandFor } from './loginRequired';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
@@ -417,11 +418,15 @@ async function enableCodexRemoteForSpawn(
 /** Live PTY id → its hive agent id, recorded at spawn. The pty:kill handler only
  *  gets the PTY id, so this lets a closed tab archive the right registry agent. */
 const ptyToAgent = new Map<string, string>();
+/** t-2017: the agent name and engine binary of each hive PTY, for the "not signed in" badge. */
+const ptyEngine = new Map<string, { name?: string; bin: string }>();
 /** PTY id → the spawn it should auto restart-and-continue into once a first-time
  *  CLI install finishes. The missing-CLI short-circuit runs the engine's installer
  *  in this PTY; when it exits cleanly the exit handler re-runs the SAME spawn (with
  *  install disabled) so the freshly-installed CLI launches in the SAME pty/window —
  *  no user click. Cleared the moment it's consumed, so it can never loop installs. */
+/** t-2017 (b): engines whose installer already auto-ran this session (strict: once each). */
+const installsThisSession = new InstallOncePerSession();
 const pendingInstallRelaunch = new Map<string, { opts: AgentSpawnOptions; owner: Electron.WebContents | null; bin: string; rung: string }>();
 const hive = new HiveManager(
   () => readConfig().harnessHome,
@@ -734,6 +739,7 @@ function teardownPty(id: string, opts: { naturalExit?: boolean } = {}): void {
   const agentId = ptyToAgent.get(id);
   const spawnedAt = ptySpawnedAt.get(id);
   ptySpawnedAt.delete(id);
+  ptyEngine.delete(id); // t-2017
   if (agentId) {
     ptyToAgent.delete(id);
     // Drop watchdog state so a dead agent can't get nudged or leak its grace.
@@ -929,6 +935,19 @@ ptyManager.setExitHandler((id, exitCode, oom, signal) => {
 // t-531b: the kernel's OOM killer killed a process under an agent (a build, a
 // test suite) and the agent kept running (OOMPolicy=continue). A toast, not a
 // terminal line: writing into a live TUI would garble its screen.
+// t-2017: an engine CLI that started but is not signed in (Kimi: "No model configured. Run kimi
+// and use /login") just sits there. Badge the agent's card with how to sign in; the badge clears
+// on the agent's first readable hook event, i.e. once it actually works.
+ptyManager.setLoginRequiredHandler((id) => {
+  const agentId = ptyToAgent.get(id);
+  if (!agentId) return;
+  const eng = ptyEngine.get(id);
+  const name = eng?.name ?? agentId;
+  try { hive.appendLog({ kind: 'agent-login-required', agentId, ptyId: id, bin: eng?.bin ?? '' }); } catch { /* best-effort */ }
+  hive.markDegraded({ agentId, name, reason: 'login-required',
+    message: mainT('mainUi.degradedLoginRequired', { name, login: loginCommandFor(eng?.bin ?? '') }) });
+});
+
 ptyManager.setOomChildHandler((id) => {
   console.warn(`[pty] the OOM killer killed a process under ${id}; the agent is still running`);
   try { hive.appendLog({ kind: 'agent-oom-child', ptyId: id }); } catch { /* best-effort */ }
@@ -3297,6 +3316,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // simply drops the ladder to the native/manual rung.
       const nodeInstaller = npmAvailable ? null : await resolveNodeInstaller();
       const rung = chooseInstallRung(installInfoForProvider(provider), npmAvailable, nodeInstaller);
+      // t-2017 (b): a second miss for an engine whose installer already ran this session gets the
+      // manual banner (the command + "restart MSPC") and downloads nothing.
+      const alreadyRan = installsThisSession.hasRun(provider);
       const res = ptyManager.spawn(
         {
           id: opts.id,
@@ -3304,7 +3326,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           command: bin,
           cols: opts.cols,
           rows: opts.rows,
-          shellScript: buildMissingCliScript(bin, provider, npmAvailable, process.platform, nodeInstaller)
+          shellScript: buildMissingCliScript(bin, provider, npmAvailable, process.platform, nodeInstaller, alreadyRan)
         },
         owner
       );
@@ -3317,7 +3339,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // and exits 0, and relaunching there would just respawn the still-missing
       // binary and die with the bare "process exited (code 1)" this whole path exists
       // to replace.
-      if (res.ok && rung.command) {
+      if (res.ok && rung.command && !alreadyRan) {
+        installsThisSession.markRun(provider); // t-2017 (b)
         pendingInstallRelaunch.set(opts.id, { opts, owner, bin, rung: rung.kind });
         // The auto-installer PTY is running; agent_install_finished on its exit says
         // whether it actually produced an agent (rung is non-manual here by construction).
@@ -3594,6 +3617,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // live terminal means active — ensureAgent above already cleared `archived`.
   if (opts.hive?.id) {
     ptyToAgent.set(opts.id, opts.hive.id);
+    ptyEngine.set(opts.id, { name: opts.hive.name, bin: opts.command.trim().split(/\s+/)[0] || '' }); // t-2017
     // Worker inbox-wake watchdog (#151): boot grace starts at spawn so the
     // initial orientation prompt is never mistaken for an idle agent.
     workerWake.noteSpawn(opts.id);

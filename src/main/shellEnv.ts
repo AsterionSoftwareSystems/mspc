@@ -1,5 +1,6 @@
 import { accessSync, constants, existsSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { resolveWinCommand } from './winPath';
 
 // These helpers mirror the resolution logic in pty.ts. They exist separately so
 // headless child processes can launch `claude` with the same PATH the user's
@@ -175,26 +176,13 @@ export function resolveCommand(command: string): string {
   // caller's spawn ENOENTs it, and no shell ever sees it.
   if (!isSafeCommandName(command)) return command;
   if (process.platform === 'win32') {
-    // `where` is the Windows equivalent of `which`. No `shell:true`: the command
-    // is already proven metacharacter-free above, and running `where` directly
-    // (libuv resolves it to where.exe via PATHEXT) keeps cmd.exe out of the loop.
-    try {
-      const res = spawnSync('where', [command], { encoding: 'utf8', timeout: 3000 });
-      const path = (res.stdout ?? '').trim().split(/\r?\n/)[0];
-      if (path && existsSync(path)) return path;
-    } catch { /* fall through */ }
-    const appData = process.env.APPDATA ?? '';
-    const localAppData = process.env.LOCALAPPDATA ?? '';
-    const home = process.env.USERPROFILE ?? process.env.HOME ?? '';
-    const winCandidates = [
-      `${appData}\\npm\\${command}.cmd`,
-      `${appData}\\npm\\${command}`,
-      `${localAppData}\\Programs\\claude\\${command}.exe`,
-      `${home}\\.claude\\local\\${command}.cmd`,
-      `${home}\\.claude\\local\\${command}`
-    ];
-    for (const c of winCandidates) if (existsSync(c)) return c;
-    return command;
+    // t-2017: the same ladder as PtyManager (winPath.ts) — where, a registry PATH refresh on a
+    // miss, then the known install dirs — so the two resolvers can no longer disagree.
+    return resolveWinCommand(command, {
+      run: (file, args) => { const r = spawnSync(file, args, { encoding: 'utf8', timeout: 3000 }); return { status: r.status, stdout: r.stdout ?? '' }; },
+      exists: (path) => existsSync(path),
+      env: process.env
+    }).path;
   }
   const which = captureFromLoginShell(`which ${command}`);
   const whichPath = which ? which.trim().split('\n').map((l) => l.trim()).filter(Boolean).pop() : undefined;

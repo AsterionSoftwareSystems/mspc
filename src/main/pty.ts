@@ -8,10 +8,20 @@ import { AgentScopes, OomEventsWatch, isOomExit, raiseOomScoreAdj } from './oomS
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
 import { mcpEnvNames } from '../shared/mcpCatalog';
+import { resolveWinCommand, type WinResolveDeps } from './winPath';
 import { BLOCKED_NOTICE_SCRIPT, captureFromLoginShell, claudeNpmPackageOf, executableState, firstExecutable, isSafeCommandName, userShellEnvVars, userShellPath } from './shellEnv';
 import { mainT } from './i18n';
 import { SCREEN_TAIL_CHARS } from '../shared/submitVerify';
 import { ConfigErrorRestarter, type RestartEvent } from './configErrorRestart';
+import { LoginWatch } from './loginRequired';
+
+/** t-2017: the real deps of the Windows resolution ladder (winPath.ts). env IS process.env, so
+ *  a PATH refreshed from the registry is also the PATH every later child inherits. */
+const WIN_DEPS: WinResolveDeps = {
+  run: (file, args) => { const r = spawnSync(file, args, { encoding: 'utf8', timeout: 3000 }); return { status: r.status, stdout: r.stdout ?? '' }; },
+  exists: (path) => existsSync(path),
+  env: process.env
+};
 
 /** APPEND the hive's bundled-node dir (`<HIVE_ROOT>/bin/runtime`, which holds a
  *  shim literally named `node`) to a child's PATH.
@@ -70,6 +80,8 @@ interface PtySession {
   /** t-593: starts claude again if it stops at its "Configuration error" screen
    *  (configErrorRestart.ts). Absent for non-claude PTYs. */
   restarter?: ConfigErrorRestarter | null;
+  /** t-2017: reads the start of this session's output for a CLI's "not signed in" message. */
+  loginWatch?: LoginWatch;
 }
 
 export interface SpawnOptions {
@@ -402,6 +414,10 @@ export class PtyManager {
    *  handler can distinguish a clean exit (e.g. a successful first-time CLI
    *  install → auto restart-and-continue) from a crash. */
   private spawnEventLog: ((e: RestartEvent) => void) | null = null;
+  /** t-2017: told (once per session) when a PTY's startup output says its CLI is not signed in. */
+  private loginRequiredHandler: ((id: string) => void) | null = null;
+  setLoginRequiredHandler(fn: ((id: string) => void) | null): void { this.loginRequiredHandler = fn; }
+
   /** t-593: where the config-error restarter's events go (the hive's log.jsonl). */
   setSpawnEventLog(fn: (e: RestartEvent) => void): void { this.spawnEventLog = fn; }
 
@@ -512,43 +528,12 @@ export class PtyManager {
     // caller treat it as missing.
     if (!isSafeCommandName(command)) return { path: command, found: false };
     if (process.platform === 'win32') {
-      // `where` is the Windows equivalent of `which`.
-      // It can return MULTIPLE matches in PATH order; the first is often an
-      // EXTENSIONLESS shim (bare `claude`). Skip extensionless hits and take
-      // the first PATHEXT-eligible one (.CMD/.BAT/.EXE/…). NOTE: even .CMD/.BAT
-      // files are not directly spawnable by node-pty's CreateProcess (error 193);
-      // spawn() either decodes the shim to its real interpreter or, failing that,
-      // routes it through `cmd.exe /c` (see resolveWindowsShimSpawn below).
-      try {
-        // No `shell:true`: `command` is proven metacharacter-free above, and
-        // running `where` directly keeps cmd.exe from re-parsing the argument.
-        const res = spawnSync('where', [command], { encoding: 'utf8', timeout: 3000 });
-        const lines = (res.stdout ?? '').trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        const pathExts = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD')
-          .split(';').map((e) => e.trim().toUpperCase()).filter(Boolean);
-        const isExecutable = (p: string): boolean => {
-          const dot = p.lastIndexOf('.');
-          const sep = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'));
-          if (dot <= sep) return false; // no extension on the basename
-          return pathExts.includes(p.slice(dot).toUpperCase());
-        };
-        const exe = lines.find((p) => isExecutable(p) && existsSync(p));
-        if (exe) return { path: exe, found: true };
-      } catch { /* fall through */ }
-      // Common Windows install locations (npm global = %APPDATA%\npm\<cmd>.cmd).
-      const appData = process.env.APPDATA ?? '';
-      const localAppData = process.env.LOCALAPPDATA ?? '';
-      const home = process.env.USERPROFILE ?? process.env.HOME ?? '';
-      const winCandidates = [
-        `${appData}\\npm\\${command}.cmd`,
-        `${appData}\\npm\\${command}`,
-        `${localAppData}\\Programs\\claude\\${command}.exe`,
-        `${home}\\.claude\\local\\${command}.cmd`,
-        `${home}\\.claude\\local\\${command}`
-      ];
-      for (const c of winCandidates) if (existsSync(c)) return { path: c, found: true };
-      // Last resort — let node-pty try; will fail with ENOENT if missing.
-      return { path: command, found: false };
+      // t-2017: `where` against the CURRENT PATH (re-read from the registry on a miss, so a CLI
+      // installed while MSPC runs is found), then the known install dirs. Only a PATHEXT hit
+      // counts — an extensionless npm shim is not CreateProcess-runnable; spawn() decodes a
+      // .cmd shim or routes it through cmd.exe (see resolveWindowsShimSpawn below).
+      const r = resolveWinCommand(command, WIN_DEPS);
+      return { path: r.path, found: r.found };
     }
     // macOS / Linux — `which` against an interactive shell so we pick up nvm/asdf/brew paths.
     // Fenced capture (shellEnv): rc-file chatter can't poison the which output.
@@ -832,6 +817,11 @@ export class PtyManager {
       // Route to the session's owner window (multi-window owner routing).
       this.safeSend(`pty:data:${opts.id}`, data, session.owner);
       session.restarter?.onData(data); // t-593
+      // t-2017: a CLI that started but is not signed in (Kimi: "No model configured") looks idle
+      // on the floor. Tell main once per session; it badges the agent's card.
+      if ((session.loginWatch ??= new LoginWatch()).feed(data)) {
+        try { this.loginRequiredHandler?.(opts.id); } catch { /* never throw out of onData */ }
+      }
     });
     proc.onExit(({ exitCode, signal }) => {
       // Stale exit from a process whose id was reclaimed (kill()+respawn) — do
