@@ -56,7 +56,7 @@ export const COMMAND_GROUPS: CmdGroup[] = [
       { cmd: '/model', kind: 'slash', desc: 'Switch the model for this session (saved as default); arrows tune effort.', usage: '/model opus' },
       { cmd: '/effort', kind: 'slash', desc: 'Set reasoning effort: low / medium / high / xhigh / max.', usage: '/effort high' },
       { cmd: '/fast', kind: 'slash', desc: 'Toggle fast mode — Opus with faster output, no model downgrade.' },
-      { cmd: 'claude --model claude-sonnet-5-5', kind: 'cli', desc: 'Launch on a specific model. 5.x ids carry the 1M-token window natively; on a 4.x id the [1m] suffix selects it (Dwight).' },
+      { cmd: 'claude --model claude-sonnet-5-5', kind: 'cli', desc: 'Launch on a specific model. Most 5.x ids carry the 1M-token window natively (Haiku 5.5 is priced by prompt length instead, t-2018); on a 4.x id the [1m] suffix selects it (Dwight).' },
       { cmd: 'claude --fallback-model sonnet', kind: 'cli', desc: 'Auto-fall back to another model when the primary is unavailable.' }
     ]
   },
