@@ -42,10 +42,20 @@ if drop:
     print('cut: dropped bullets for %s' % ' '.join(sorted(drop)))
 # ...and every card the section still cites must really be in this tree (a merge or commit names it), so a bullet
 # for work that did not land cannot ship. TODO markers are refused outright.
+# "Names it" = the card id is in the SUBJECT of a commit that changes something outside the cut kit itself (a kit
+# commit that merely lists the cards, like the one adding this file, does not count; that loophole was measured).
 import subprocess
-hist = subprocess.run(['git', 'log', '--format=%s%n%b', 'HEAD'], capture_output=True, text=True, check=True).stdout
+git = lambda *a: subprocess.run(['git'] + list(a), capture_output=True, text=True, check=True).stdout
+KIT = ('tools/cut675/', 'tools/shelf.sh')
+def landed(card):
+    for line in git('log', '--format=%H %s', 'HEAD').splitlines():
+        h, _, subj = line.partition(' ')
+        if not re.search(r'\b%s\b' % re.escape(card), subj): continue
+        files = [f for f in git('show', '--first-parent', '--name-only', '--format=', h).splitlines() if f]
+        if any(not f.startswith(KIT) for f in files): return True
+    return False
 cited = sorted(set(re.findall(r'\(t-(\d{4})', sec)) | set(re.findall(r', t-(\d{4})\)', sec)))
-missing = [c for c in cited if not re.search(r'\bt-%s\b' % c, hist)]
+missing = [c for c in cited if not landed('t-' + c)]
 assert not missing, 'the CHANGELOG cites cards not in HEAD: %s (merge them or DROP them)' % ', '.join('t-' + c for c in missing)
 print('cut: cards cited and present in HEAD: %s' % ', '.join('t-' + c for c in cited))
 for f in (SECTION, NOTES, 'docs/UPDATING.md'):
