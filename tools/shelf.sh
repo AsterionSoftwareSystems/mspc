@@ -19,9 +19,11 @@ test -d "$OLDDIR" || { echo "shelf: no $OLDDIR" >&2; exit 2; }
 for f in "${NEW[@]}" "MSPC-$VER-SHA256SUMS"; do test ! -e "$BUILD/$f" || { echo "shelf: $BUILD/$f already exists" >&2; exit 3; }; done
 mapfile -t OLD < <(cd "$BUILD" && find . -maxdepth 1 -type f -name 'MSPC-*' -printf '%f\n' | sort)
 for f in "${OLD[@]}"; do test ! -e "$OLDDIR/$f" || { echo "shelf: $OLDDIR/$f already exists, not overwriting" >&2; exit 3; }; done
-for f in "${OLD[@]}"; do mv -n "$BUILD/$f" "$OLDDIR/$f"; echo "shelf: moved $f -> viejos/"; done
+# Kelly N1: the new release is copied and VERIFIED first; only then does the old one move to viejos/, so a failed copy
+# never leaves an empty shelf (the checks above already ruled out every name collision).
 for f in "${NEW[@]}"; do cp -p "$DIST/$f" "$BUILD/$f"; done
 (cd "$BUILD" && sha256sum "${NEW[@]}" > "MSPC-$VER-SHA256SUMS" && sha256sum -c "MSPC-$VER-SHA256SUMS")
 (cd "$DIST" && sha256sum -c "$BUILD/MSPC-$VER-SHA256SUMS" >/dev/null)
 echo "shelf: shelf == $DIST"
+for f in "${OLD[@]}"; do mv -n "$BUILD/$f" "$OLDDIR/$f"; echo "shelf: moved $f -> viejos/"; done
 cat "$BUILD/MSPC-$VER-SHA256SUMS"

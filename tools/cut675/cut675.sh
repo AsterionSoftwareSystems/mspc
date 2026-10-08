@@ -47,12 +47,17 @@ if drop:
 import subprocess
 git = lambda *a: subprocess.run(['git'] + list(a), capture_output=True, text=True, check=True).stdout
 KIT = ('tools/cut675/', 'tools/shelf.sh')
+# The NEWEST such commit decides (Kelly, F1): `git revert -m1 <merge>` is the documented way to drop a card, and the
+# revert's subject names the card too. So count the leading `Revert "` prefixes of that newest subject: odd = the card
+# was reverted (not landed), even = landed (a revert of a revert brings it back).
 def landed(card):
     for line in git('log', '--format=%H %s', 'HEAD').splitlines():
         h, _, subj = line.partition(' ')
         if not re.search(r'\b%s\b' % re.escape(card), subj): continue
         files = [f for f in git('show', '--first-parent', '--name-only', '--format=', h).splitlines() if f]
-        if any(not f.startswith(KIT) for f in files): return True
+        if not any(not f.startswith(KIT) for f in files): continue
+        reverts = len(re.match(r'^(?:Revert ")*', subj).group(0)) // len('Revert "')
+        return reverts % 2 == 0
     return False
 cited = sorted(set(re.findall(r'\(t-(\d{4})', sec)) | set(re.findall(r', t-(\d{4})\)', sec)))
 missing = [c for c in cited if not landed('t-' + c)]

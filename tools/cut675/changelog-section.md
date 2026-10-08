@@ -23,8 +23,8 @@ línea de 0.4.668 (0.4.670 y 0.4.671 quedaron congeladas). Cómo actualizar otra
   programas de pantalla completa (alt-screen) el gesto llega como rueda del mouse. Mouse, lápiz y rueda
   no cambian (t-2012, Kevin).
 - Paquetes más livianos: ya no llevan el código fuente de SQLite (`better-sqlite3/deps`, unos 10 MB)
-  en ninguna plataforma (t-2019), y el paquete de Mac ya no lleva los archivos nativos de Linux y Windows
-  (unos 15 MB) (t-2013).
+  en ninguna plataforma (t-2019).
+- El paquete de Mac ya no lleva los archivos nativos de Linux y Windows (unos 15 MB) (t-2013).
 
 **English.** 0.4.674 with fixes for small screens, Teams, missing engines and Windows; still on the
 0.4.668 line (0.4.670 and 0.4.671 are frozen). How to update another installation:
@@ -49,5 +49,5 @@ línea de 0.4.668 (0.4.670 y 0.4.671 quedaron congeladas). Cómo actualizar otra
   (alt-screen) programs the gesture arrives as mouse-wheel input. Mouse, pen and wheel are unchanged
   (t-2012, Kevin).
 - Lighter packages: no platform ships SQLite's source code any more (`better-sqlite3/deps`, about
-  10 MB) (t-2019), and the Mac package no longer carries the Linux and Windows native files (about
-  15 MB) (t-2013).
+  10 MB) (t-2019).
+- The Mac package no longer carries the Linux and Windows native files (about 15 MB) (t-2013).
