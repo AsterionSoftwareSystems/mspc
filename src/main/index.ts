@@ -3295,17 +3295,23 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           + "Set its engine in the Command Center (or the app's default command in Settings) and try again."
       };
     }
-    // The installer commands are `npm install -g …`. Probe for npm the same way
-    // we probe for the engine CLI, so a no-Node machine gets the node-free rung
-    // (or an honest manual hint) instead of watching `npm: not found` scroll by.
+    // The installer commands are `npm install -g …`. Probing npm costs a
+    // synchronous `node --version` on the main thread (5 s cap), so it is computed
+    // LAZILY and memoized (Kelly N1, t-2016 v2): a spawn whose CLI is present — the
+    // common case, and every agent of a team restore — must not pay it. Both
+    // consumers live inside the missing-CLI condition, where the probe is due.
     // An npm whose Node is BELOW the floor counts as unavailable: founder rule
     // (2026-08-07) is "their Node newer than ours → leave it alone; absent or
     // older → install the latest stable for them".
-    // Hoisted above both consumers (the t-2016 preflight below and the installer
-    // ladder): the preflight message needs to know whether the npm path exists.
-    const npmAvailable =
-      ptyManager.isCommandAvailable('npm') &&
-      nodeIsUsable(detectNodeVersion(ptyManager.commandPath('node')));
+    let npmAvailableMemo: boolean | null = null;
+    const npmAvailable = (): boolean => {
+      if (npmAvailableMemo === null) {
+        npmAvailableMemo =
+          ptyManager.isCommandAvailable('npm') &&
+          nodeIsUsable(detectNodeVersion(ptyManager.commandPath('node')));
+      }
+      return npmAvailableMemo;
+    };
     // ── t-2016 PREFLIGHT: say WHAT is missing, in the UI, before anything spawns ──
     // Whatever the auto-install flow below decides, the floor must say up front
     // that the engine CLI is missing — which CLI, how to install it (per OS; claude
@@ -3316,11 +3322,14 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // failed-start, silently). A degraded card covers both; the t-611 blocked-
     // binary case is excluded (that CLI IS installed; spawn shows the chmod fix),
     // and a spawn that gets past the preflight clears the card.
-    if (!ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin)) {
+    // Gated on opts.hive?.id (Kelly N3): the clear runs under the same condition,
+    // and every current caller passes hive — a hive-less spawn would otherwise
+    // leave a never-cleared card keyed by the PTY id.
+    if (opts.hive?.id && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin)) {
       try {
         const agentId = opts.hive?.id ?? opts.id;
         const name = hive.registry().agents[agentId]?.name ?? agentId;
-        const plan = planMissingCliMessage({ bin, provider, platform: process.platform, nodeUsable: npmAvailable });
+        const plan = planMissingCliMessage({ bin, provider, platform: process.platform, nodeUsable: npmAvailable() });
         hive.markDegraded({ agentId, name, reason: 'engine-cli-missing', message: missingCliCard(mainT, plan) });
       } catch (e) { console.error('[hive] markDegraded (engine-cli-missing) failed:', e); }
     }
@@ -3329,8 +3338,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // Only reach the network when we actually need to (npm missing/too old);
       // resolveNodeInstaller is timeout-bounded and returns null offline, which
       // simply drops the ladder to the native/manual rung.
-      const nodeInstaller = npmAvailable ? null : await resolveNodeInstaller();
-      const rung = chooseInstallRung(installInfoForProvider(provider), npmAvailable, nodeInstaller);
+      const nodeInstaller = npmAvailable() ? null : await resolveNodeInstaller();
+      const rung = chooseInstallRung(installInfoForProvider(provider), npmAvailable(), nodeInstaller);
       const res = ptyManager.spawn(
         {
           id: opts.id,
@@ -3338,7 +3347,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
           command: bin,
           cols: opts.cols,
           rows: opts.rows,
-          shellScript: buildMissingCliScript(bin, provider, npmAvailable, process.platform, nodeInstaller)
+          shellScript: buildMissingCliScript(bin, provider, npmAvailable(), process.platform, nodeInstaller)
         },
         owner
       );

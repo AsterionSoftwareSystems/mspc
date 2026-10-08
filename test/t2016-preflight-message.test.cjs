@@ -35,7 +35,9 @@ test('claude with a usable node: npm step carries the npm 11 --allow-scripts fla
   assert.ok(npm.includes(CLAUDE_NPM_NOTE), 'the npm 11 reason rides along');
   assert.ok(npm.startsWith('1.'), 'no Node prerequisite is listed when npm already works');
   assert.ok(plan.steps.some((s) => s.includes('curl -fsSL https://claude.ai/install.sh | bash')), 'posix native installer is offered');
-  assert.equal(plan.login, 'claude /login');
+  // god's N4: the login line is t-2017's own loginCommandFor output — both cards
+  // name the same sign-in command, from one source (loginRequired.ts).
+  assert.equal(plan.login, '`claude` then /login');
   assert.equal(plan.docsUrl, 'https://docs.claude.com/en/docs/claude-code');
 });
 
@@ -57,22 +59,22 @@ test('codex: plain npm step, NO claude-only flag, codex login', () => {
   assert.ok(npm, plan.steps.join(' | '));
   assert.ok(!npm.includes('--allow-scripts'), 'the npm 11 note is claude-specific');
   assert.ok(!plan.steps.some((s) => s.includes(CLAUDE_NPM_NOTE)));
-  assert.equal(plan.login, 'codex login');
+  assert.equal(plan.login, '`codex login`');
 });
 
 test('kimi: native-only provider — no npm step, no Node prerequisite, kimi login', () => {
   const plan = planMissingCliMessage({ bin: 'kimi', provider: 'kimi', platform: 'linux', nodeUsable: false });
   assert.ok(plan.steps.every((s) => !s.includes('Node.js LTS')), 'a node-free installer needs no Node step');
   assert.ok(plan.steps.some((s) => s.includes('code.kimi.com/kimi-code/install.sh')), plan.steps.join(' | '));
-  assert.equal(plan.login, 'kimi login');
+  assert.equal(plan.login, '`kimi login`');
 });
 
-test('custom provider: honest manual-only plan with the generic login instruction', () => {
+test('custom provider: honest manual-only plan, login in t-2017\'s `<bin> login` shape', () => {
   const plan = planMissingCliMessage({ bin: 'myagent', provider: 'custom', platform: 'linux', nodeUsable: true });
   assert.equal(plan.manualOnly, true);
   assert.equal(plan.steps.length, 1);
   assert.ok(plan.steps[0].includes('docs recommend'), plan.steps[0]);
-  assert.equal(plan.login, 'start "myagent" and complete the sign-in it shows');
+  assert.equal(plan.login, '`myagent login`');
   assert.equal(plan.docsUrl, undefined);
 });
 
@@ -84,7 +86,7 @@ test('missingCliCard frames the plan through t() and keeps step lines verbatim',
   const plan = planMissingCliMessage({ bin: 'claude', provider: 'claude', platform: 'linux', nodeUsable: true });
   const card = missingCliCard(t, plan);
   assert.deepEqual(seen[0], ['mainUi.engineCliMissingHeader', { cli: 'claude', label: 'Claude Code' }]);
-  assert.deepEqual(seen[seen.length - 1], ['mainUi.engineCliMissingLogin', { command: 'claude /login' }]);
+  assert.deepEqual(seen[seen.length - 1], ['mainUi.engineCliMissingLogin', { command: '`claude` then /login' }]);
   assert.equal(seen.length, 2, 'only the frame sentences are localized; steps are literal');
   for (const step of plan.steps) assert.ok(card.includes(step), step);
   assert.ok(card.includes('Docs: https://docs.claude.com/en/docs/claude-code'));
@@ -99,12 +101,13 @@ test('missingCliCard omits the Docs line when the preset has none', () => {
 
 // ---- the failed-start detail: last lines of a dead PTY's merged output ----
 
-test('stripAnsi removes CSI colors, OSC hyperlinks, and C0 garbage but keeps newlines and tabs', () => {
-  const raw = '\x1b[31mError: not logged in\x1b[0m\r\n\x1b]8;;https://example.com\x07a link\x1b]8;;\x07\x1b[1;42H\x07\x00after';
-  // \r is a C0 control: it goes away too (the failed-start card must not carry
-  // carriage returns; lastOutputLines normalizes line endings before splitting).
-  assert.equal(stripAnsi(raw), 'Error: not logged in\na linkafter');
-  assert.equal(stripAnsi('plain\n\ttext'), 'plain\n\ttext');
+test('stripAnsi is t-2017\'s own (loginRequired.ts): CSI + OSC gone, C0 kept', () => {
+  // N4: one shared implementation, vendored byte-identical from dwight/675-path —
+  // the semantics below are t-2017's, and the lastOutputLines tests pin how this
+  // preflight handles what it keeps (\r\n is normalized there, not here).
+  const raw = '\x1b[31mError: not logged in\x1b[0m\r\n\x1b]8;;https://example.com\x07a link\x1b]8;;\x07\x1b[1;42Hend';
+  assert.equal(stripAnsi(raw), 'Error: not logged in\r\na linkend');
+  assert.equal(stripAnsi('\x07\x00\x1b[2J'), '\x07\x00', 'BEL/NUL survive — C0 is not this helper\'s job');
 });
 
 test('lastOutputLines keeps the last N non-empty lines, ANSI-stripped, CRLF-tolerant', () => {

@@ -6,6 +6,11 @@
  * electron, so the message plan, the degraded-card text, and the dead-PTY output
  * trimming are all testable without booting an app.
  *
+ * Shared with t-2017 on purpose (god's N4): the login text and the ANSI stripping
+ * come from loginRequired.ts (vendored byte-identical from dwight/675-path
+ * 6453f358, so an add/add merge at integration is byte-trivial), so both cards
+ * emit the SAME strings from a single source.
+ *
  * Boundaries (card): detection and messages only — nothing here installs,
  * respawns, or probes auth state. The preflight detects a MISSING engine CLI
  * before spawnAgentCore commits to a spawn (the installer rung may be 'manual',
@@ -15,6 +20,14 @@
  */
 import type { AgentProvider } from '../shared/agentProvider';
 import { installInfoForProvider } from '../shared/agentProvider';
+import { loginCommandFor, stripAnsi } from './loginRequired';
+
+export { stripAnsi };
+
+/** npm 11 runs package postinstall scripts only with --allow-scripts; without the
+ *  flag it blocks @anthropic-ai/claude-code's, and the binary never lands (Steady
+ *  Monitor BUG 1's "manual fix" note). The flag is spelled out IN the claude step. */
+export const CLAUDE_NPM_NOTE = '(npm 11 needs --allow-scripts or it blocks the claude-code postinstall)';
 
 export interface CliMissingInput {
   /** The bare binary the spawn would run ('claude', 'kimi', …). */
@@ -40,27 +53,14 @@ export interface CliMissingPlan {
   manualOnly: boolean;
 }
 
-/** Login commands we can state with certainty (Steady Monitor's manual-fix list for
- *  claude, the Kimi device-code flow from the same report; `codex login` is the
- *  documented OpenAI Codex CLI command). Anything else gets the honest generic
- *  instruction rather than an invented flag. */
-const KNOWN_LOGIN: Partial<Record<AgentProvider, string>> = {
-  claude: 'claude /login',
-  kimi: 'kimi login',
-  codex: 'codex login'
-};
-
-/** npm 11 runs package postinstall scripts only with --allow-scripts; without the
- *  flag it blocks @anthropic-ai/claude-code's, and the binary never lands (Steady
- *  Monitor BUG 1's "manual fix" note). The flag is spelled out IN the claude step. */
-export const CLAUDE_NPM_NOTE = '(npm 11 needs --allow-scripts or it blocks the claude-code postinstall)';
-
 /** Decide WHAT to tell the user to do when the configured engine CLI is missing.
  *  Pure plan: the caller turns it into card text (missingCliCard) or anything else.
- *  nodeUsable only picks which prerequisites are listed — nothing is executed. */
+ *  nodeUsable only picks which prerequisites are listed — nothing is executed.
+ *  The login line is t-2017's own loginCommandFor so both cards name the same
+ *  sign-in command. */
 export function planMissingCliMessage(input: CliMissingInput): CliMissingPlan {
   const info = installInfoForProvider(input.provider, input.platform);
-  const login = KNOWN_LOGIN[input.provider] ?? `start "${input.bin}" and complete the sign-in it shows`;
+  const login = loginCommandFor(input.bin);
   const steps: string[] = [];
   if (info.command) {
     if (!input.nodeUsable) {
@@ -101,21 +101,10 @@ export function missingCliCard(
   return lines.join('\n');
 }
 
-/** Strip ANSI escape sequences from raw PTY output: CSI (colors, cursor moves,
- *  erase), OSC hyperlinks/titles (BEL- or ST-terminated), and the remaining C0
- *  controls except the whitespace we keep (\n, \t). PTYs merge stderr into the
- *  same stream, so this is the closest thing to "the last stderr lines" there is. */
-export function stripAnsi(text: string): string {
-  return text
-    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(/\x1b[@-_]/g, '')
-    .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
-}
-
 /** The last maxLines non-empty lines of a dead PTY's merged output, ANSI-stripped,
  *  for the failed-start card. Empty/whitespace-only input → '' (the caller then
- *  omits the section rather than printing a dangling header). */
+ *  omits the section rather than printing a dangling header). Line endings are
+ *  normalized here because the shared stripAnsi (t-2017's) keeps C0 controls. */
 export function lastOutputLines(text: string, maxLines: number): string {
   if (maxLines <= 0) return '';
   const lines = stripAnsi(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');

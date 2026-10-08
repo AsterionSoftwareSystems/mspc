@@ -96,10 +96,19 @@ test('(b) the failed-start log entry and card carry the exit code and last lines
 
 test('(b) the preflight marks an engine-cli-missing card before any spawn path (pin)', () => {
   const idx = code('src/main/index.ts');
-  const at = idx.indexOf('planMissingCliMessage({ bin, provider, platform: process.platform, nodeUsable: npmAvailable })');
+  const at = idx.indexOf('planMissingCliMessage({ bin, provider, platform: process.platform, nodeUsable: npmAvailable() })');
   assert.ok(at > 0, 'the preflight plan call exists');
-  const block = idx.slice(Math.max(0, at - 900), at);
-  assert.match(block, /if \(!ptyManager\.isCommandAvailable\(bin\) && !ptyManager\.commandBlockedAt\(bin\)\) \{/);
+  const block = idx.slice(Math.max(0, at - 1200), at);
+  // Kelly N3: gated on opts.hive?.id — the clear runs under the same condition, so a
+  // hive-less spawn must never leave a never-cleared card keyed by the PTY id.
+  assert.match(block, /if \(opts\.hive\?\.id && !ptyManager\.isCommandAvailable\(bin\) && !ptyManager\.commandBlockedAt\(bin\)\) \{/);
+  // Kelly N2: the card is keyed by the hive agent id — a PTY-id keying would land on
+  // no agent card and never clear, with the suite green (her K3 mutant survived v1).
+  assert.match(block, /const agentId = opts\.hive\?\.id \?\? opts\.id;/);
+  // Kelly N1: the npm probe is lazy + memoized, so a spawn whose CLI is present never
+  // pays the synchronous `node --version` it costs.
+  assert.match(block, /let npmAvailableMemo: boolean \| null = null;/);
+  assert.match(block, /nodeIsUsable\(detectNodeVersion\(ptyManager\.commandPath\('node'\)\)\)/);
   assert.match(idx.slice(at, at + 600), /hive\.markDegraded\(\{ agentId, name, reason: 'engine-cli-missing', message: missingCliCard\(mainT, plan\) \}\)/);
   // The preflight sits BEFORE the auto-install short-circuit, so the noAutoInstall
   // relaunch path (spawn → die → failed-start) is covered too.
