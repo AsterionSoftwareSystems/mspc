@@ -5478,6 +5478,10 @@ let teamsStopFailure: string | null = null;
 const teamTeardown = new LayerTeardown();
 /** t-772 R2/H2: why the layer refused to come up, for the operator who turned it on. */
 let teamsStartFailure: string | null = null;
+/** t-2015: the layer itself came up (identity on disk, `teamLink` set), but the pairing TCP
+ *  listener failed asynchronously after that — `teamsStartFailure` is a DIFFERENT, earlier
+ *  failure mode (it is only ever read while `!teamLink`) and would never surface this one. */
+let teamsGatewayFailure: string | null = null;
 
 function stopTeamLink(): TeardownOutcome {
   // Invalidate callbacks/await continuations before closing transports. OFF→ON
@@ -5574,7 +5578,10 @@ function teamsSnapshot(): TeamsSnapshot {
   const pendingRows = teamPairing.listPending();
   return {
     enabled: true,
-    stopFailure: teamsStopFailure ?? undefined,
+    // t-2015: the layer itself is up (teamLink is set), but its pairing listener may have failed
+    // asynchronously after that — previously invisible here, since this branch never consulted
+    // teamsStartFailure (a different, earlier failure) or anything else for it.
+    stopFailure: teamsStopFailure ?? teamsGatewayFailure ?? undefined,
     autoRoute: readConfig().teams?.autoRoute === true,
     self: { team_id: self.team_id, codename: link.currentCodename(), team_name: self.team_name, fingerprint: self.fingerprint, host_name: self.host_name },
     // Narrow views only (src/shared/teamsIpc.ts's own header explains why): a candidate/pending
@@ -6371,6 +6378,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   const pairingSession = sessionForTransportRestart(teamPairing, teams?.enabled === true);
   stopTeamLink(); // idempotent: a config re-save re-derives from scratch, never layers state
   if (!teams?.enabled) {
+    teamsGatewayFailure = null; // t-2015: "layer is off" and "its listener failed" must never both show
     // A subscribed renderer may still hold the last enabled snapshot. Publish
     // the completed stop immediately so every open window removes Teams UI.
     broadcastTeamsChanged();
@@ -6397,6 +6405,7 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
     return;
   }
   teamsStartFailure = null;
+  teamsGatewayFailure = null; // t-2015: a fresh attempt starts clean; the listener below may re-set this
   teamLink = link;
   const statusRoot = hive.root();
   teamStatus = statusRoot ? new TeamStatusStore(statusRoot) : null;
@@ -6762,6 +6771,19 @@ function startTeamLink(teams: TeamsConfig | undefined): void {
   // pairing needs no discovery running at all (D4).
   teamPairingServer = startPairingServer({
     port: teamPort,
+    // t-2015: this used to be console.error only — invisible once the moment passed, since
+    // nothing captures main-process stdout/stderr. A failed listen (EADDRINUSE from another
+    // process still releasing the port on a fast restart, an address-family mismatch, …) left
+    // Teams looking fully enabled (config, identity, discovery, outbound all fine) while inbound
+    // pairing/envelopes were silently dead — exactly the shape god measured on 0.4.674. Now it is
+    // logged (so it survives in log.jsonl, not just a stdout line nobody is watching) and
+    // surfaced on the snapshot every open window already polls.
+    onListenError: (err) => {
+      if (!layerIsCurrent()) return;
+      teamsGatewayFailure = `Teams peer listener failed to start on port ${teamPort}: ${err.message}`;
+      hive.appendLog({ kind: 'team-gateway-listen-error', port: teamPort, error: err.message });
+      broadcastTeamsChanged();
+    },
     buildOwnHandshake: () => ({ team_id: self.team_id, pubkey: self.pubkey, fingerprint: self.fingerprint,
       codename: link.currentCodename(), os, port: teamPort }),
     sign: (canonical) => {

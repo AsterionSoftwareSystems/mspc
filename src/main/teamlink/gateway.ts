@@ -79,6 +79,12 @@ export function verifyHandshake(msg: PairingHandshake): boolean {
 export interface PairingServerDeps {
   port: number;
   bindHost?: string;
+  /** t-2015: `server.listen()` fails asynchronously (EADDRINUSE, an address family mismatch, …)
+   *  and that was previously only `console.error`'d — invisible once the moment passes, since
+   *  main-process stdout/stderr is not captured anywhere. The caller decides what "visible"
+   *  means (hive.appendLog, a status flag the UI reads); this file only reports the fact, same
+   *  as its other deps — it never decides policy about trust OR about logging. */
+  onListenError?: (err: Error) => void;
   buildOwnHandshake: () => UnsignedHandshake;
   sign: (canonical: string) => string;
   /** A verified handshake, surfaced for the operator's both-screens confirmation — NEVER
@@ -270,7 +276,7 @@ export function startPairingServer(deps: PairingServerDeps): { server: Server; c
     });
     socket.on('error', () => { /* a dropped/reset connection mid-handshake is not an app error */ });
   });
-  server.on('error', (e) => console.error('[teamlink] pairing server error:', e));
+  server.on('error', (e) => { console.error('[teamlink] pairing server error:', e); deps.onListenError?.(e); });
   server.listen(deps.port, deps.bindHost);
   // t-772 R2/H1 (Ryan): `closed` used to mean both "stop answering" and "cleanup is done", and the
   // flag was set BEFORE the cleanup that can throw. A close that failed therefore left the listener
