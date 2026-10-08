@@ -39,17 +39,43 @@ test('only done cards age out; todo/doing/blocked are never touched however old'
   assert.deepEqual(plan.keep.map((c) => c.id), ['todo', 'doing', 'blocked']);
 });
 
-test('a done card with an OPEN humanQA is held back; answered and dismissed asks are closed', () => {
+// t-2006 CHANGED THIS EXPECTATION, by god's decision, and the old one is quoted
+// here on purpose. Until 0.4.674 a done card carrying an ask that was never
+// answered or dismissed was held back FOR EVER — 146 of the live ledger's 525
+// done cards — and this test asserted exactly that ('open' and 'mixed' held,
+// openQuestion: 2). The rule is now the one the product already applied in
+// wedgeAsk.ts: reaching `done` closes the card's asks. So all four archive, and
+// nothing is held. The humanQA entries are untouched on every one of them —
+// that is the next test.
+test("a done card's never-answered ask no longer holds it back (t-2006: done closes asks)", () => {
   const tasks = [
     { id: 'open', status: 'done', createdAt: ago(99), humanQA: [{ q: 'which?', askedAt: ago(98) }] },
     { id: 'answered', status: 'done', createdAt: ago(99), humanQA: [{ q: 'which?', a: 'that one' }] },
     { id: 'dismissed', status: 'done', createdAt: ago(99), humanQA: [{ q: 'which?', dismissedAt: ago(98) }] },
-    // One open entry among closed ones still holds the card.
     { id: 'mixed', status: 'done', createdAt: ago(99), humanQA: [{ q: 'a', a: 'x' }, { q: 'b', askedAt: ago(98) }] }
   ];
   const plan = A.planTaskArchive(tasks, { now: NOW, days: 7 });
-  assert.deepEqual(plan.archive.map((c) => c.id), ['answered', 'dismissed']);
-  assert.equal(plan.held.openQuestion, 2);
+  assert.deepEqual(plan.archive.map((c) => c.id), ['open', 'answered', 'dismissed', 'mixed']);
+  assert.equal(plan.held.openQuestion, 0, 'no done card is held by an ask any more');
+});
+
+test('t-2006: archiving a done card leaves its humanQA history byte-identical', () => {
+  // The decision is about how asks are READ, never about rewriting them. The
+  // alternative implementation — stamping dismissedAt on those 146 cards —
+  // would have put words in the human's mouth about asks they never saw.
+  const qa = [{ q: 'which?', askedAt: ago(98) }, { q: 'and then?', askedAt: ago(97) }];
+  const card = { id: 'c', status: 'done', createdAt: ago(99), humanQA: qa };
+  const [out] = A.planTaskArchive([card], { now: NOW, days: 7 }).archive;
+  assert.deepEqual(out.humanQA, qa);
+  assert.equal(JSON.stringify(out.humanQA), JSON.stringify(qa), 'not one byte changed');
+});
+
+test('t-2006: a card NOT done keeps its open ask open — the decision is scoped to done', () => {
+  const A2 = loadTs('src/shared/humanQA.ts');
+  for (const status of ['todo', 'doing', 'blocked']) {
+    assert.equal(A2.hasOpenAsk({ status, humanQA: [{ q: 'which?' }] }), true, status + ' still waits on the human');
+  }
+  assert.equal(A2.hasOpenAsk({ status: 'done', humanQA: [{ q: 'which?' }] }), false, 'done closes it');
 });
 
 test('age is the LATEST of updatedAt and createdAt, so a card finished today survives its old createdAt', () => {
@@ -321,10 +347,13 @@ test('the run is logged with its count, its threshold and why the rest stayed', 
   hive.archiveDoneTasks({ now: NOW, days: 7 });
   const line = fs.readFileSync(path.join(root, 'log.jsonl'), 'utf8')
     .trim().split('\n').map((l) => JSON.parse(l)).find((e) => e.kind === 'tasks-archived');
-  assert.equal(line.count, 1);
+  // t-2006: 'asked' now archives with 'old' (done closes its ask), so the count
+  // is 2 and openQuestion is 0. The other two reasons are unchanged, and they
+  // are what keeps this a real check rather than an always-zero one.
+  assert.equal(line.count, 2);
   assert.equal(line.days, 7);
-  assert.equal(line.remaining, 3);
-  assert.deepEqual(line.held, { openQuestion: 1, noTimestamp: 1, tooRecent: 1 });
+  assert.equal(line.remaining, 2);
+  assert.deepEqual(line.held, { openQuestion: 0, noTimestamp: 1, tooRecent: 1 });
 });
 
 test('if the removal cannot be CONFIRMED after the archive landed, the cards are duplicated, never lost', (t) => {

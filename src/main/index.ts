@@ -100,6 +100,7 @@ import { grantOnPair, grantOnUpgrade } from './teamlink/pairGrant';
 import { resolveLocalRecipient } from './teamlink/localRecipient';
 import { usageTokens } from '../shared/usageTokens';
 import { TASK_ARCHIVE_FILE } from '../shared/taskArchive';
+import { hasOpenAsk } from '../shared/humanQA';
 import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension, unregisterTeamRoutingExtension } from './teamlink/routing';
@@ -9247,7 +9248,13 @@ function adoptableWedgeCard(agentId: string): AdoptableCard | null {
     const at = Number(t.id.slice(t.id.lastIndexOf('-') + 1));
     count++;
     since = Math.min(since, at);
-    const open = t.status === 'blocked' && (t.humanQA ?? []).some((e) => !e.a && !e.dismissedAt);
+    // t-2006: the floor's one open-ask rule (shared/humanQA), instead of a
+    // fourth hand-rolled copy. Two things this fixes here: an entry with no `q`
+    // at all used to count as an open question, and a card that reached `done`
+    // used to keep its ask open for ever (god's decision: done closes them).
+    // The `blocked` filter stays — the wedge pile is only ever about blocked
+    // cards — and it is kept OUTSIDE hasOpenAsk so the two rules stay legible.
+    const open = t.status === 'blocked' && hasOpenAsk(t);
     if (open && (!newest || at > newest.at)) newest = { id: t.id, at };
   }
   return newest ? { cardId: newest.id, count, since } : null;

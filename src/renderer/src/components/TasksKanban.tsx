@@ -10,6 +10,7 @@ import { useRtl } from '@/i18n/useDirection';
 import { useAppSkin } from '@/design/skin';
 import { whenVisible } from '@/hooks/whenVisible';
 import { TasksHeaderRow } from './TasksHeaderRow';
+import { openAskOf } from '@shared/humanQA';
 import { TasksBoardPro, TasksListPro, TasksCardsPro } from './TasksBoardPro';
 import { readTasksView, writeTasksView, browserStorage, type TasksView } from './tasksView';
 
@@ -41,15 +42,16 @@ export interface HiveTask {
   humanQA?: HumanQA[];
 }
 
-/** The card's currently open question for the human, if any. An entry the human
- *  dismissed (dismissedAt) counts as resolved, same as an answered one. */
+/** The card's currently open question for the human, if any.
+ *
+ *  t-2006: one line over `shared/humanQA.openAskOf`, the floor's single rule —
+ *  the same function the ASK ME pile, the offload gate and the archiver use, so
+ *  this view can no longer disagree with them about what "open" means (it had,
+ *  twice). An entry the human dismissed counts as resolved, same as an answered
+ *  one, and a card in `done` has no open question at all (god's decision). Still
+ *  newest-first: the board shows the latest thing the human was asked. */
 export function openQuestion(t: HiveTask): HumanQA | undefined {
-  if (!Array.isArray(t.humanQA)) return undefined;
-  for (let i = t.humanQA.length - 1; i >= 0; i--) {
-    const e = t.humanQA[i];
-    if (e && typeof e.q === 'string' && !e.a && !e.dismissedAt) return e;
-  }
-  return undefined;
+  return openAskOf<HumanQA>(t);
 }
 
 /** Waiting on the human = blocked with an unanswered question on the card. */

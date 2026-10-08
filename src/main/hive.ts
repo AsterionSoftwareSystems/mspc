@@ -55,7 +55,7 @@ import { MCP_CATALOG, mcpLaunchSpec } from '../shared/mcpCatalog';
 import { vendoredSkillAction } from '../shared/vendoredSkills';
 import { selectBroadcastTargets } from '../shared/broadcast';
 import { preferredAgentRole, isDurableRole } from '../shared/agentRole';
-import { mergeTaskLedger, rebaseTaskWrite } from '../shared/taskLedger';
+import { mergeTaskLedger, rebaseTaskWrite, stampDoneAt } from '../shared/taskLedger';
 import {
   TASK_ARCHIVE_FILE, applyArchiveRemovals, archiveList, mergeTaskArchive, planTaskArchive,
   taskArchiveDays, type ArchivedTask, type ArchivePlan
@@ -281,6 +281,13 @@ export interface HiveTask {
   dependsOn: string[];
   priority: number;
   createdAt: string;
+  /** t-2006: when this card REACHED `done`, ISO. Stamped by `stampDoneAt` on the
+   *  transition — every writer funnels through `writeTasks`, so no caller has to
+   *  remember — and removed again if the card leaves done. Absent on every card
+   *  that was already finished before t-2006 shipped, deliberately: stamping
+   *  those would reset the archiver's clock on the whole backlog. Archiving
+   *  prefers it and falls back to max(updatedAt, createdAt). */
+  doneAt?: string;
   /** First-class human feedback: the god appends {q} when a card can only
    *  proceed with the human's input (status goes blocked); the harness UI
    *  fills in {a}. The full history stays on the card forever. */
@@ -3503,6 +3510,11 @@ export class HiveManager {
       this.appendLog({ kind: 'tasks-write-rebased', attempt });
     }
     if (fileStamp(path) !== base.stamp) this.appendLog({ kind: 'tasks-write-rebase-exhausted', attempts: 3 });
+    // t-2006: stamp doneAt on whatever this write moved INTO done, against the
+    // base it was finally merged against (the rebase loop above may have moved
+    // that base, so this runs after the loop, not inside it). One choke point
+    // for every path that can finish a card.
+    merged = stampDoneAt(base.ledger?.tasks, merged, new Date().toISOString());
     this.atomicWriteJson(path, { tasks: merged }, { mode: 0o600 }); // t-529: was writeJson — a crash mid-write truncated the ledger
     invalidateJsonCache(path); // t-514 F2: the next shared read re-parses
     this.appendLog({ kind: 'tasks', count: merged.length });

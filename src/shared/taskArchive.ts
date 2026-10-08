@@ -35,6 +35,8 @@
  *     `mergeTaskLedger` letting id-less entries pass through untouched.
  */
 
+import { hasOpenAsk } from './humanQA';
+
 /** One raw ledger entry as it sits on disk — an object of unknown fields. */
 type RawTask = Record<string, unknown>;
 
@@ -91,35 +93,24 @@ export function taskArchiveDays(value: unknown): number {
 }
 
 /**
- * Does this card have a question the human has neither answered nor dismissed?
+ * Does this card still have an open ask for the human?
  *
- * This is the PRODUCT'S predicate, not a new one. The same three-clause test
- * already decides what the ASK ME board shows and what a paired machine may
- * offload, in `renderer/components/TasksKanban.tsx`, `main/index.ts` (the ASK ME
- * payload) and `main/teamlink/offloadRequest.ts`:
+ * t-2006: this is now one line over `shared/humanQA.hasOpenAsk`, the floor's
+ * single rule, shared with the ASK ME board, the kanban and the offload gate.
+ * Two things changed from t-2004's local copy, both deliberate:
  *
- *     typeof e.q === 'string' && !e.a && !e.dismissedAt
+ *   - god's decision: a card in `done` has NO open asks. t-2004 had to hold back
+ *     146 of the live ledger's 525 done cards for ever because each carried an
+ *     ask never answered or dismissed. Those cards archive now. The asks
+ *     themselves are untouched on the card — only the reading changed.
+ *   - the rule is imported, not restated, so it cannot drift from the board's
+ *     again (it already had, twice; see humanQA.ts).
  *
- * `dismissedAt` closes an ask as firmly as an answer does — the human said "not
- * this one" — which matters here because it is the commonest closure on the live
- * ledger (100 entries, against 16 answered).
- *
- * DECLARED CONSEQUENCE, measured: 146 of the live ledger's 525 done cards carry
- * an ask that was never answered or dismissed, so this guard holds them back
- * permanently, not for a week. That is the instruction for this card and it is
- * the safe direction, but note the product elsewhere disagrees with itself:
- * `main/wedgeAsk.ts` treats `status === 'done'` as making its own ask dismissed.
- * Reconciling the two (a done card's stale ask being swept, or closed on the
- * done-transition) is a separate decision, not something to settle here.
+ * Kept as a named export because it says what the ARCHIVER means by it, and
+ * because the planner below reads better for it.
  */
 export function hasOpenHumanQA(card: unknown): boolean {
-  if (!isRawTask(card)) return false;
-  const qa = card.humanQA;
-  if (!Array.isArray(qa)) return false;
-  return qa.some((entry) => {
-    if (!isRawTask(entry)) return false;
-    return typeof entry.q === 'string' && !entry.a && !entry.dismissedAt;
-  });
+  return hasOpenAsk(card as { status?: unknown; humanQA?: unknown } | null);
 }
 
 /**
@@ -134,12 +125,22 @@ export function hasOpenHumanQA(card: unknown): boolean {
  * finished this morning, and `updatedAt` alone would archive a card that has
  * only ever had a `createdAt` far too eagerly if the key were ever back-filled.
  *
- * A `doneAt` stamped on the done-transition would be the honest signal and would
- * let this drop the fallback. Adding it means writing to cards outside this
- * card's scope ("archiving only"), so it is a recommendation, not a change here.
+ * t-2006 added that `doneAt`, and it is preferred above. The fallback STAYS: a
+ * card already `done` before this shipped never gets a stamp (stamping it would
+ * reset its archiving clock — see stampDoneAt), so for the existing population
+ * `max(updatedAt, createdAt)` is still the only evidence there is.
  */
 export function lastActivityAt(card: unknown): number | null {
   if (!isRawTask(card)) return null;
+  // t-2006: `doneAt` is the real "finished at", stamped by stampDoneAt on the
+  // transition into done. When it is there it is the ONLY honest answer, so it
+  // wins outright rather than joining the max() below — a card finished on
+  // Monday and edited on Friday is seven days from Monday, not from Friday.
+  const done = card.doneAt;
+  if (typeof done === 'string' && done) {
+    const t = Date.parse(done);
+    if (Number.isFinite(t)) return t;
+  }
   let newest: number | null = null;
   for (const key of ['updatedAt', 'createdAt'] as const) {
     const raw = card[key];
