@@ -70,6 +70,13 @@ export interface TerminalAutomationState {
    *  typing after it is exactly the pile-up. A submit hook, the user's own keystroke,
    *  clearing the draft or a respawn releases it. */
   automationDraft?: boolean;
+  /** t-2021: an Enter-only retry (retryUnsubmittedEnter) is in progress for this
+   *  draft. Checked SEPARATELY from `automationDraft`: a hook event unrelated to our stuck
+   *  nudge (the agent doing something else entirely) clears `automationDraft` unconditionally
+   *  the moment it arrives (useHive's SUBMIT_EVIDENCE_EVENTS listener) — which, mid-retry,
+   *  would let automation own the prompt again and type a second message onto text that never
+   *  actually left it. This flag survives that: only the retry's own completion clears it. */
+  retryingUnsubmitted?: boolean;
 }
 
 /** A picker nobody has interacted with for STALE_PICKER_MS is treated as gone. */
@@ -101,6 +108,7 @@ export function terminalAutomationBlock(
 ): TerminalAutomationBlock {
   if (state.exited) return 'exited';
   if (state.pickerOpen && !isStaleTerminalPicker(state, now)) return 'picker';
+  if (state.retryingUnsubmitted) return 'draft';
   if (state.inputDirty && !isStaleTerminalDraft(state, now)) return 'draft';
   if (state.automationDraft) return 'draft';
   if (now < state.settleUntil) return 'settling';

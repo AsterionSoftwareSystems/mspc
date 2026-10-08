@@ -21,7 +21,7 @@ import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
 import { inboxNudgeText, isInboxNudge } from '../../../shared/hiveNudge';
-import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields, awaitDraftConsumed } from '../../../shared/submitVerify';
+import { typeAndSubmit, shouldVerifySubmit, slashVerb, SUBMIT_EVIDENCE_EVENTS, type SubmitResult, withEcho, echoLogFields, awaitDraftConsumed, retryUnsubmittedEnter } from '../../../shared/submitVerify';
 import { BlockedBackoff } from '../../../shared/deliveryBackoff';
 import { resolveGodName } from '../../../shared/godIdentity';
 import {
@@ -30,6 +30,9 @@ import {
   isTerminalAutomationSafe,
   markAutomationDraft,
   settleAutomationDraft,
+  markRetryingUnsubmitted,
+  clearRetryingUnsubmitted,
+  isRetryingUnsubmitted,
   takeLateSubmitted,
   lateSubmittedVia,
   peekTerminalTail,
@@ -174,7 +177,7 @@ const lastPromptSubmitAt = new Map<string, number>();
 /** t-591b: a queue delivery event for log.jsonl. Best-effort: logging never blocks
  *  or breaks a delivery. */
 function logDelivery(ev: {
-  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up';
+  kind: 'nudge' | 'deliver' | 'deliver-unsubmitted' | 'deliver-blocked' | 'deliver-failed' | 'god-boot-draft-stuck' | 'delivery-gave-up' | 'deliver-enter-retry';
   agentId: string;
   messageId?: string;
   nudge?: boolean;
@@ -701,7 +704,14 @@ export function useHive(config: HarnessConfig | null): void {
       // t-591b: the evidence an automated Enter submitted, and the release of an
       // automation draft that got submitted later (by the user's Enter, say).
       if (e.event === 'UserPromptSubmit') lastPromptSubmitAt.set(e.agentId, Date.now());
-      if (e.event && SUBMIT_EVIDENCE_EVENTS.has(e.event) && self.ptyId) settleAutomationDraft(self.ptyId);
+      // t-2021: while an Enter-only retry owns this pty, ONLY its own completion may
+      // settle the draft — an UNRELATED hook (the agent doing something else entirely) would
+      // otherwise settle it here on a false premise (and late-ack a message that may still be
+      // sitting unsent). The retry's own `submitted` check reads this same timestamp (just set
+      // above) on its own schedule, so nothing is lost by skipping the generic settle here.
+      if (e.event && SUBMIT_EVIDENCE_EVENTS.has(e.event) && self.ptyId && !isRetryingUnsubmitted(self.ptyId)) {
+        settleAutomationDraft(self.ptyId);
+      }
       // Breaker precedence (#5C): a constrained/stopped agent stays 'looping'
       // regardless of in-flight tool/prompt/compact events.
       const blevel = breakerLevel.current[e.agentId];
@@ -1151,17 +1161,47 @@ export function useHive(config: HarnessConfig | null): void {
           return { sent: true, message: next, submitted: result?.outcome === 'submitted' };
         }
         if (verdict === 'unsubmitted') {
-          // The text is on the prompt, unsent (its Enter was absorbed, and the
-          // Enter-only retries did not submit it either). Not acknowledged, so it
-          // stays queued; not a write failure, so it is neither dropped nor typed
-          // again. The prompt is marked automation-owned so nothing is typed on top
-          // of it; a submit hook settles it and the item is acknowledged above.
+          // The text is on the prompt, unsent (its Enter was absorbed, and typeAndSubmit's own
+          // FAST Enter-only retries did not submit it either). Not acknowledged, so it stays
+          // queued; not a write failure, so it is neither dropped nor typed again. The prompt is
+          // marked automation-owned so nothing is typed on top of it; a submit hook settles it
+          // and the item is acknowledged above.
           markAutomationDraft(target.ptyId, next.id);
+          // t-2021 (the human's own call, overriding an earlier bounded-then-alert design): the
+          // OLD behaviour stopped right here, held forever by nothing but a hook — if the CLI
+          // that absorbed our Enter never fires one again, this is the Oscar/Stanley/Jim
+          // incident (stuck ~19h). No stuck-agent card, no human intervention: keep pressing
+          // ONLY the Enter, unbounded backoff, forever, until a submit or an empty prompt.
+          // markRetryingUnsubmitted closes the race a bare hook-triggered settleAutomationDraft
+          // would reopen — an UNRELATED hook firing mid-retry must not let a second, different
+          // message get typed onto text that never actually left the prompt.
+          markRetryingUnsubmitted(target.ptyId);
           logDelivery({
             kind: 'deliver-unsubmitted', agentId: target.id, messageId: next.id, nudge,
             outcome: 'unsubmitted', enters: result?.enters, chars: typed.length
           });
-          console.warn(`[queue-drain] ${target.id}: Enter did not submit after ${result?.enters} tries; left on the prompt, not acknowledged`);
+          console.warn(`[queue-drain] ${target.id}: Enter did not submit after ${result?.enters} tries; retrying forever`);
+          const ptyId = target.ptyId!;
+          const since = Date.now();
+          void retryUnsubmittedEnter({
+            write: (data) => window.cth.writePty(ptyId, data),
+            sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+            screen: () => peekTerminalTail(ptyId, 40).join('\n'),
+            submitted: () => (lastPromptSubmitAt.get(target.id) ?? 0) >= since,
+            onRound: (info) => logDelivery({
+              kind: 'deliver-enter-retry', agentId: target.id, messageId: next.id, nudge,
+              outcome: 'unsubmitted', enters: info.enters, ...(info.skippedReason ? { reason: info.skippedReason } : {})
+            })
+          }, typed).then((rr) => {
+            clearRetryingUnsubmitted(ptyId);
+            // 'submitted' (the hook fired) is a confirmed delivery; 'empty' (the text left the
+            // screen with no hook) is t-896's own floor evidence, not confirmation.
+            settleAutomationDraft(ptyId, rr.outcome === 'submitted' ? 'hook' : 'consumed');
+            logDelivery({
+              kind: 'deliver', agentId: target.id, messageId: next.id, nudge,
+              outcome: 'unsubmitted', holdResolution: 'consumed', enters: rr.attempts
+            });
+          });
           return { sent: false };
         }
         if (verdict === 'unverified') {

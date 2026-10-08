@@ -87,6 +87,9 @@ export interface TerminalEntry {
    *  Enter was absorbed). The keystroke model cannot see it (automation writes do
    *  not pass through onData), so the gate is told separately. */
   automationDraft: boolean;
+  /** t-2021: an Enter-only retry owns this draft right now — see
+   *  TerminalAutomationState.retryingUnsubmitted for why it is its own field. */
+  retryingUnsubmitted: boolean;
   /** t-591b: the queue item that automation draft belongs to, if any. */
   automationDraftId?: string;
   /** t-591b: set when that draft was later submitted (a submit hook): the drain
@@ -211,6 +214,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
     inputDirtyAt: 0,
     automationSettleUntil: 0,
     automationDraft: false,
+    retryingUnsubmitted: false,
     lineBuf: '',
     generation: 0
   };
@@ -578,7 +582,13 @@ function automationStateOf(entry: TerminalEntry, now = Date.now()) {
   if (entry.automationPending) {
     const box = promptBlock(entry);
     pending = pendingStillOnPrompt(entry.automationPending, box, now);
-    if (!pending) {
+    // t-2021: while an Enter-only retry owns this draft, its own stillOurs() check (on the
+    // retry's own schedule, not this per-tick one) is the authoritative judge of whether our
+    // text is still there — this per-tick tail match is comparatively trigger-happy (any box
+    // reflow it does not recognize reads as "gone") and settling here would late-ack the
+    // message on that alone, which is exactly the kind of false premise a retry in progress
+    // must not race against.
+    if (!pending && !entry.retryingUnsubmitted) {
       // Our tracked tail has left the box. A READABLE box (box !== null) is
       // positive evidence the text was taken, so settle a stuck automation draft
       // the same way a submit hook does — otherwise a delivery whose
@@ -595,7 +605,8 @@ function automationStateOf(entry: TerminalEntry, now = Date.now()) {
     inputDirty,
     inputDirtyAt: inputDirty ? entry.inputDirtyAt : undefined,
     settleUntil: entry.automationSettleUntil,
-    automationDraft: entry.automationDraft || pending
+    automationDraft: entry.automationDraft || pending,
+    retryingUnsubmitted: entry.retryingUnsubmitted
   };
 }
 
@@ -605,6 +616,30 @@ export function markAutomationDraft(ptyId: string, messageId?: string): void {
   const entry = pool.get(ptyId);
   if (!entry) return;
   markDraft(entry, messageId);
+}
+
+/** t-2021: an Enter-only retry (retryUnsubmittedEnter) has started for this draft. */
+export function markRetryingUnsubmitted(ptyId: string): void {
+  const entry = pool.get(ptyId);
+  if (!entry) return;
+  entry.retryingUnsubmitted = true;
+}
+
+/** t-2021: the retry concluded (submitted, blocked, or gave up) — lift this pty's own hold.
+ *  The caller decides separately what to do with the automation draft itself (settleAutomationDraft). */
+export function clearRetryingUnsubmitted(ptyId: string): void {
+  const entry = pool.get(ptyId);
+  if (!entry) return;
+  entry.retryingUnsubmitted = false;
+}
+
+/** t-2021: is an Enter-only retry currently running for this pty? Used to SKIP the
+ *  generic hook-triggered settle (useHive's SUBMIT_EVIDENCE_EVENTS listener) while one owns
+ *  the episode — an UNRELATED hook (the agent doing something else) would otherwise settle
+ *  (and late-ack) the draft on a false premise; the retry's own `submitted` check already
+ *  reads the same hook timestamp on its own schedule, so nothing is lost by skipping it here. */
+export function isRetryingUnsubmitted(ptyId: string): boolean {
+  return pool.get(ptyId)?.retryingUnsubmitted ?? false;
 }
 
 /** t-591b: a submit hook arrived for this pty's agent. A pending automation draft
@@ -1015,6 +1050,10 @@ export function resetTerminal(
   entry.automationBlocked = false;
   entry.automationBlockedAt = 0;
   entry.automationDraft = false;
+  // t-2021: the flag only — an in-flight retryUnsubmittedEnter call for the OLD process is left
+  // to resolve on its own; its own stillOurs() check sees the new process's screen and stops
+  // before ever sending it a stray Enter, so there is nothing here that needs cancelling.
+  entry.retryingUnsubmitted = false;
   entry.automationDraftId = undefined;
   entry.lateSubmittedId = undefined;
   entry.automationPending = undefined;

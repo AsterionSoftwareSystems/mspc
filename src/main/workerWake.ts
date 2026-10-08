@@ -140,6 +140,13 @@ export class WorkerWakeWatchdog {
    *  across the streak so a repeated wedge-alert call is idempotent (same episode, same
    *  card id) rather than opening a new "stuck" card on every third-plus release. */
   private unverifiedReleaseFirstAt = new Map<string, number>();
+  /** t-2021: agentId → an Enter-only retry (retryUnsubmittedEnter) is IN PROGRESS.
+   *  Its own hold, separate from `unsubmittedAt`: a hook event unrelated to OUR nudge (the
+   *  agent's own turn doing something else entirely) clears `unsubmittedAt` unconditionally
+   *  on ANY SUBMIT_EVIDENCE_EVENTS match — which, mid-retry, would let `screenReady` say yes
+   *  again and a second nudge get typed on top of text that never actually left the prompt.
+   *  This set survives that: it is cleared ONLY by the retry's own completion, never by a hook. */
+  private retrying = new Set<string>();
 
   /** Record a PTY spawn so its boot sequence is left alone. */
   noteSpawn(ptyId: string, at = Date.now()): void {
@@ -184,6 +191,18 @@ export class WorkerWakeWatchdog {
     this.unverifiedReleaseFirstAt.delete(agentId);
   }
 
+  /** t-2021: an Enter-only retry has started for this agent. Until `endUnsubmittedRetry`
+   *  clears it, `screenReady` refuses to nudge regardless of what `unsubmittedAt` says. */
+  beginUnsubmittedRetry(agentId: string): void {
+    this.retrying.add(agentId);
+  }
+
+  /** t-2021: the retry concluded (submitted, blocked, or gave up) — lift this agent's own hold.
+   *  The caller decides separately what to do with `unsubmittedAt` (settleUnverifiedHold). */
+  endUnsubmittedRetry(agentId: string): void {
+    this.retrying.delete(agentId);
+  }
+
   /** t-896: a bounded hold's timeout won with no positive evidence either way. The queue
    *  still moves on (an indefinite hold would make a no-verification provider undeliverable
    *  — god's decision on t-896), but this is never a confirmed success: returns the new
@@ -222,6 +241,7 @@ export class WorkerWakeWatchdog {
     this.unsubmittedAt.delete(agentId);
     this.unverifiedReleaseCount.delete(agentId); // t-896: a new PTY is a new screen here too
     this.unverifiedReleaseFirstAt.delete(agentId);
+    this.retrying.delete(agentId); // t-2021: a new PTY is a new screen here too
     this.blocked.clear(agentId); // a new PTY is a new screen
     if (ptyId) this.spawnedAt.delete(ptyId);
   }
@@ -247,6 +267,9 @@ export class WorkerWakeWatchdog {
     if (lastHuman > 0 && now - lastHuman < WORKER_WAKE_HITL_REARM_MS) return false;
     // t-591b: our last nudge is still on its prompt, unsent: never type on top of it.
     if (this.unsubmittedAt.has(f.agentId)) return false;
+    // t-2021: an Enter-only retry owns this agent right now — independent of
+    // unsubmittedAt above, which an UNRELATED hook could clear mid-retry (see `retrying`'s doc).
+    if (this.retrying.has(f.agentId)) return false;
     // t-653: its screen is refusing delivery — wait out the back-off, and once given up, stop.
     if (!this.blocked.ready(f.agentId, now)) return false;
     return true;
