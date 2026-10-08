@@ -80,6 +80,12 @@ files:
   # release that has no notes. Verified with electron-builder's own matcher,
   # not by reading the docs; the test pins it the same way.
   - CHANGELOG.md
+  # t-2019: better-sqlite3's deps/ is the SQLite SOURCE (amalgamation + gyp files, ~10 MB unpacked).
+  # Nothing loads it at runtime — lib/binding.js requires prebuilds/<platform>-<arch>.node, else
+  # build/{Debug,Release}/better_sqlite3.node — and npmRebuild compiles in the PROJECT's node_modules
+  # before packing, so this filter never hides it from node-gyp. Every platform list repeats this
+  # line right here (the verbatim-prefix rule of t-573/t-605); test/t2019-sqlite-deps.test.cjs pins it.
+  - "!**/node_modules/better-sqlite3/deps{,/**/*}"
 
 # Ship the standalone Slack reply helper as a plain file under the app's
 # resources dir (process.resourcesPath). It runs under `node`, NOT inside the
@@ -216,6 +222,8 @@ win:
     # `files` REPLACES the top-level one for app content, so this copy is what
     # actually decides whether the changelog ships on this platform.
     - CHANGELOG.md
+    # t-2019: the top-level list's deps/ exclusion, verbatim (see there).
+    - "!**/node_modules/better-sqlite3/deps{,/**/*}"
     - "!**/node_modules/better-sqlite3/prebuilds/{darwin-x64,darwin-arm64,linux-x64,linux-arm64,linuxmusl-x64,linuxmusl-arm64,win32-arm64}.node"
     - "!**/node_modules/node-pty/prebuilds/{darwin-x64,darwin-arm64,win32-arm64}{,/**/*}"
     - "!**/node_modules/node-pty/third_party/conpty/*/win10-arm64{,/**/*}"
@@ -260,6 +268,8 @@ linux:
     # `files` REPLACES the top-level one for app content, so this copy is what
     # actually decides whether the changelog ships on this platform.
     - CHANGELOG.md
+    # t-2019: the top-level list's deps/ exclusion, verbatim (see there).
+    - "!**/node_modules/better-sqlite3/deps{,/**/*}"
     - "!**/node_modules/better-sqlite3/prebuilds/{win32,darwin,linuxmusl}-*.node"
     - "!**/node_modules/better-sqlite3/prebuilds/linux-arm64.node"
     - "!**/node_modules/node-pty/prebuilds/{win32,darwin}-*{,/**/*}"
