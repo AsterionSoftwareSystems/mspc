@@ -9235,7 +9235,7 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
       // release would reopen: an UNRELATED hook firing mid-retry must not let a second nudge
       // type on top of this one.
       workerWake.noteUnsubmitted(agentId!);
-      workerWake.beginUnsubmittedRetry(agentId!);
+      const retryGeneration = workerWake.beginUnsubmittedRetry(agentId!);
       try { liveWebContents()?.send('pty:automation-draft', ptyId); } catch { /* window gone */ }
       console.warn(`[worker-wake] ${agentId}: Enter did not submit after ${r.enters} tries; retrying forever`);
       log('deliver-unsubmitted', { outcome: r.outcome, enters: r.enters });
@@ -9250,8 +9250,15 @@ function nudgeWorker(ptyId: string, provider: AgentProvider | undefined, ids: st
         }
       }, text).then((rr) => {
         if (!agentId) return;
-        workerWake.endUnsubmittedRetry(agentId);
+        workerWake.endUnsubmittedRetry(agentId, retryGeneration);
         workerWake.settleUnverifiedHold(agentId);
+        // angela R1: must() rejects on a dead pty (ptyManager.write {ok:false}) — caught INSIDE
+        // retryUnsubmittedEnter now, never reaching here as a rejection, but still never a
+        // confirmed delivery: logged like a write failure, not like a release.
+        if (rr.outcome === 'write-failed') {
+          log('deliver-failed', { outcome: 'unsubmitted', enters: rr.attempts, reason: rr.error });
+          return;
+        }
         // 'submitted' (the hook fired) is a CONFIRMED delivery; 'empty' (the text left the
         // screen with no hook) is t-896's own floor evidence, not confirmation — the same
         // distinction the 'unverified' branch below draws, which is why only 'submitted' passes

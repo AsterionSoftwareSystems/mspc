@@ -144,6 +144,30 @@ test('no screen/blockers given at all: still retries on the hook alone', async (
   assert.equal(r.attempts, 2);
 });
 
+// --------------------------------------------- angela R1: a dead pty must not REJECT the retry
+
+test("a failed write (a removed session) resolves 'write-failed', never rejects", async () => {
+  const t = fakeScreen({ submitAfterRound: 99 }); // never actually submits
+  let round = 0;
+  t.io.write = (data) => {
+    round++;
+    if (round === 2) return { ok: false, error: 'no pty: p1' };
+    t.writes.push(data);
+    return { ok: true };
+  };
+  const r = await SV.retryUnsubmittedEnter(t.io, TEXT, { backoffMs: [1, 1, 1] });
+  assert.deepEqual(r, { outcome: 'write-failed', attempts: 1, error: 'no pty: p1' });
+});
+
+test("a write failure with no .error still resolves 'write-failed' with a usable message", async () => {
+  const t = fakeScreen({ submitAfterRound: 99 });
+  t.io.write = () => ({ ok: false });
+  const r = await SV.retryUnsubmittedEnter(t.io, TEXT, { backoffMs: [1] });
+  assert.equal(r.outcome, 'write-failed');
+  assert.equal(typeof r.error, 'string');
+  assert.ok(r.error.length > 0);
+});
+
 // ------------------------------------------------------------- sanitizeDeliveryLog / kinds
 
 test('deliver-enter-retry is a recognized delivery-log kind', () => {
@@ -173,12 +197,12 @@ test('an Enter-only retry blocks nudging even after an UNRELATED hook clears uns
   const idleOutput = 50_000; // safely idle (> WORKER_WAKE_IDLE_MS) relative to every `now` below
   const now = 300_000;
   w.noteUnsubmitted('alice', now);
-  w.beginUnsubmittedRetry('alice');
+  const gen = w.beginUnsubmittedRetry('alice');
   // An unrelated hook (the agent doing something else entirely) fires mid-retry and clears
   // unsubmittedAt the way noteHook always has — this must NOT reopen the door to a second nudge.
   w.noteHook('alice', 'PostToolUse', 'unrelated', now + 1000);
   assert.deepEqual(w.decide([fact({ lastOutputAt: idleOutput })], now + 2000), [], 'retrying still blocks it');
-  w.endUnsubmittedRetry('alice');
+  w.endUnsubmittedRetry('alice', gen);
   assert.deepEqual(
     w.decide([fact({ lastOutputAt: idleOutput })], now + 3000),
     ['alice'],
@@ -209,6 +233,25 @@ test('beginUnsubmittedRetry/endUnsubmittedRetry do not interfere with an unrelat
   assert.deepEqual(out, ['bob']);
 });
 
+test('angela N1: a STALE retry completion must not clobber a NEWER retry for the same agent', () => {
+  const w = new WorkerWakeWatchdog();
+  w.noteSpawn('pty-alice', 0);
+  const idleOutput = 50_000;
+  const now = 300_000;
+  const staleGen = w.beginUnsubmittedRetry('alice'); // round 1's retry, for the old process
+  // The pty respawned; a NEW retry starts for the same agent before the old one's completion
+  // handler ever runs (its own write/stillOurs check against the new screen is what eventually
+  // stops it, asynchronously — this test is about the race in between).
+  const freshGen = w.beginUnsubmittedRetry('alice');
+  assert.notEqual(staleGen, freshGen, 'each begin issues its own generation');
+  // The OLD retry's belated completion must be a no-op: the NEW one still owns the hold.
+  w.endUnsubmittedRetry('alice', staleGen);
+  assert.deepEqual(w.decide([fact({ lastOutputAt: idleOutput })], now), [], 'the fresh retry still blocks nudging');
+  // Only the CURRENT generation's own completion actually lifts it.
+  w.endUnsubmittedRetry('alice', freshGen);
+  assert.deepEqual(w.decide([fact({ lastOutputAt: idleOutput })], now), ['alice']);
+});
+
 // ----------------------------------------------------- terminalAutomation.ts (renderer, pure)
 
 test('an Enter-only retry blocks automation exactly like a draft, and outranks nothing it should not', () => {
@@ -231,11 +274,13 @@ test('control: without retryingUnsubmitted (and no other hold) automation is cle
 test('main: nudgeWorker\'s unsubmitted branch owns the retry and never raises a card or gives up', () => {
   const main = code('src/main/index.ts');
   const body = main.slice(main.indexOf('function nudgeWorker('), main.indexOf('function runWorkerWakeBeat('));
-  assert.match(body, /workerWake\.noteUnsubmitted\(agentId!\);\s*workerWake\.beginUnsubmittedRetry\(agentId!\);/);
+  assert.match(body, /workerWake\.noteUnsubmitted\(agentId!\);\s*const retryGeneration = workerWake\.beginUnsubmittedRetry\(agentId!\);/);
   assert.match(body, /void retryUnsubmittedEnter\(\{/);
   assert.match(body, /onRound:\s*\(info\)\s*=>\s*\{[\s\S]{0,200}log\('deliver-enter-retry'/);
-  assert.match(body, /workerWake\.endUnsubmittedRetry\(agentId\)/);
+  assert.match(body, /workerWake\.endUnsubmittedRetry\(agentId, retryGeneration\)/, 'angela N1: the generation travels with it');
   assert.match(body, /workerWake\.settleUnverifiedHold\(agentId\)/);
+  // angela R1: a dead-pty write must still release the hold, logged as a failure not a success.
+  assert.match(body, /if \(rr\.outcome === 'write-failed'\) \{\s*log\('deliver-failed'/);
   // The human's explicit call: no card, no give-up, for THIS mechanism.
   const unsubmittedSlice = body.slice(body.indexOf("r.outcome === 'unsubmitted'"), body.indexOf("r.outcome === 'unverified'"));
   assert.doesNotMatch(unsubmittedSlice, /askAboutTerminalWedge/, 'no stuck-agent card for an Enter-only retry');
@@ -250,10 +295,12 @@ test('main: the import brings in retryUnsubmittedEnter from the shared module', 
 
 test('renderer: the drain owns the retry the same way, logs per round, never raises a card', () => {
   const hive = code('src/renderer/src/hooks/useHive.ts');
-  assert.match(hive, /markAutomationDraft\(target\.ptyId, next\.id\);\s*markRetryingUnsubmitted\(target\.ptyId\);/);
+  assert.match(hive, /markAutomationDraft\(target\.ptyId, next\.id\);\s*const retryGeneration = markRetryingUnsubmitted\(target\.ptyId\);/);
   assert.match(hive, /void retryUnsubmittedEnter\(\{/);
   assert.match(hive, /onRound:\s*\(info\)\s*=>\s*logDelivery\(\{\s*kind: 'deliver-enter-retry'/);
-  assert.match(hive, /clearRetryingUnsubmitted\(ptyId\)/);
+  assert.match(hive, /clearRetryingUnsubmitted\(ptyId, retryGeneration\)/, 'angela N1: the generation travels with it');
+  // angela R1: a dead-pty write must still release the hold, logged as a failure not a success.
+  assert.match(hive, /if \(rr\.outcome === 'write-failed'\) \{\s*logDelivery\(\{\s*kind: 'deliver-failed'/);
   assert.doesNotMatch(hive, /askAboutTerminalWedge/, 'the renderer never raises a card for this either (it has none to raise anyway)');
 });
 
@@ -264,11 +311,22 @@ test('renderer: the hook listener skips the generic settle while a retry owns th
 
 test('renderer: terminalPool exports the three retry-hold functions, wired to the entry field', () => {
   const pool = code('src/renderer/src/components/terminalPool.ts');
-  assert.match(pool, /export function markRetryingUnsubmitted\(ptyId: string\): void \{[\s\S]{0,80}entry\.retryingUnsubmitted = true;/);
-  assert.match(pool, /export function clearRetryingUnsubmitted\(ptyId: string\): void \{[\s\S]{0,80}entry\.retryingUnsubmitted = false;/);
+  assert.match(pool, /export function markRetryingUnsubmitted\(ptyId: string\): number \{[\s\S]{0,100}entry\.retryingUnsubmitted = true;\s*return entry\.retryGeneration;/);
+  assert.match(pool, /export function clearRetryingUnsubmitted\(ptyId: string, generation: number\): void \{[\s\S]{0,100}entry\.retryingUnsubmitted = false;/);
   assert.match(pool, /export function isRetryingUnsubmitted\(ptyId: string\): boolean \{\s*return pool\.get\(ptyId\)\?\.retryingUnsubmitted/);
   assert.match(pool, /retryingUnsubmitted: entry\.retryingUnsubmitted/, 'automationStateOf passes the field through');
-  assert.match(pool, /retryingUnsubmitted: false,\s*lineBuf: ''/, 'the entry constructor initializes it');
+  assert.match(pool, /retryingUnsubmitted: false,\s*retryGeneration: 0,\s*lineBuf: ''/, 'the entry constructor initializes both');
+});
+
+test('renderer: angela N1 — the respawn reset bumps a DEDICATED counter, never the shared `generation` field (t-593h)', () => {
+  const pool = code('src/renderer/src/components/terminalPool.ts');
+  assert.match(pool, /entry\.retryingUnsubmitted = false;\s*entry\.retryGeneration\+\+;/, 'resetTerminal bumps it');
+  assert.doesNotMatch(
+    pool.slice(pool.indexOf('export function resetTerminal'), pool.indexOf('export function resetTerminal') + 1500),
+    /\bentry\.generation\+\+/,
+    'must not also bump the field restartedPromptGate (t-593h) is gated on — that would silently activate a dormant, differently-designed wait as a side effect of this card'
+  );
+  assert.match(pool, /clearRetryingUnsubmitted\(ptyId: string, generation: number\): void \{\s*const entry = pool\.get\(ptyId\);\s*if \(!entry \|\| entry\.retryGeneration !== generation\) return;/);
 });
 
 test('renderer: the per-tick automationPending settle (a SEPARATE, faster-triggering tracker than automationDraft) is also gated — real incident evidence (log.jsonl: the SAME queued message id fully retyped ~22s apart for oscar/stanley/jim) is consistent with this path, not just the hook-listener race', () => {

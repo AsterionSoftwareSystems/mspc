@@ -90,6 +90,12 @@ export interface TerminalEntry {
   /** t-2021: an Enter-only retry owns this draft right now — see
    *  TerminalAutomationState.retryingUnsubmitted for why it is its own field. */
   retryingUnsubmitted: boolean;
+  /** t-2021 (angela N1): bumped by `resetTerminal` (a respawn). A retry captures this at
+   *  start and a stale completion (one that outlived a respawn) checks it before clearing
+   *  `retryingUnsubmitted`, so it never clobbers a NEWER retry's hold on the replacement
+   *  process. Deliberately its OWN counter, not the `generation` field below: that one already
+   *  drives `restartedPromptGate` (t-593h), a differently-designed wait this must not affect. */
+  retryGeneration: number;
   /** t-591b: the queue item that automation draft belongs to, if any. */
   automationDraftId?: string;
   /** t-591b: set when that draft was later submitted (a submit hook): the drain
@@ -215,6 +221,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
     automationSettleUntil: 0,
     automationDraft: false,
     retryingUnsubmitted: false,
+    retryGeneration: 0,
     lineBuf: '',
     generation: 0
   };
@@ -618,18 +625,24 @@ export function markAutomationDraft(ptyId: string, messageId?: string): void {
   markDraft(entry, messageId);
 }
 
-/** t-2021: an Enter-only retry (retryUnsubmittedEnter) has started for this draft. */
-export function markRetryingUnsubmitted(ptyId: string): void {
+/** t-2021: an Enter-only retry (retryUnsubmittedEnter) has started for this draft. Returns
+ *  this retry's generation — pass it back to `clearRetryingUnsubmitted` (angela N1: a STALE
+ *  retry that outlived a respawn must not clear a NEWER one's hold). */
+export function markRetryingUnsubmitted(ptyId: string): number {
   const entry = pool.get(ptyId);
-  if (!entry) return;
+  if (!entry) return -1;
   entry.retryingUnsubmitted = true;
+  return entry.retryGeneration;
 }
 
-/** t-2021: the retry concluded (submitted, blocked, or gave up) — lift this pty's own hold.
- *  The caller decides separately what to do with the automation draft itself (settleAutomationDraft). */
-export function clearRetryingUnsubmitted(ptyId: string): void {
+/** t-2021: the retry concluded ('submitted', 'empty', or 'write-failed' — see
+ *  retryUnsubmittedEnter) — lift this pty's own hold, but only if `generation` is still the
+ *  current one (angela N1): a stale completion for a pty that was respawned (and a new retry
+ *  already started) must not clobber the new one's hold. The caller decides separately what to
+ *  do with the automation draft itself (settleAutomationDraft). */
+export function clearRetryingUnsubmitted(ptyId: string, generation: number): void {
   const entry = pool.get(ptyId);
-  if (!entry) return;
+  if (!entry || entry.retryGeneration !== generation) return;
   entry.retryingUnsubmitted = false;
 }
 
@@ -1053,7 +1066,16 @@ export function resetTerminal(
   // t-2021: the flag only — an in-flight retryUnsubmittedEnter call for the OLD process is left
   // to resolve on its own; its own stillOurs() check sees the new process's screen and stops
   // before ever sending it a stray Enter, so there is nothing here that needs cancelling.
+  // angela N1: that OLD retry's eventual completion still runs clearRetryingUnsubmitted though —
+  // bumping retryGeneration here, and having clearRetryingUnsubmitted check it, is what stops
+  // that belated call from clobbering a NEW retry that started for THIS (replacement) process
+  // after the reset, in the window before the old one notices and stops. A DEDICATED counter,
+  // not the existing `generation` field: that field already has a live consumer
+  // (restartedPromptGate, t-593h) gated on `generation > 0`, which nothing currently bumps —
+  // reusing it here would have silently activated that dormant gate's own, differently-designed
+  // wait as an unannounced side effect of this unrelated card.
   entry.retryingUnsubmitted = false;
+  entry.retryGeneration++;
   entry.automationDraftId = undefined;
   entry.lateSubmittedId = undefined;
   entry.automationPending = undefined;

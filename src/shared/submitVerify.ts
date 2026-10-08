@@ -528,6 +528,12 @@ export async function awaitDraftConsumed(
  * dialog covering it as the prompt going empty, and give up on exactly the case the human was
  * explicit about never giving up on. Otherwise resend the Enter — ONLY the Enter, the text is
  * never retyped, which is the one thing this exists to never do again — and loop.
+ *
+ * Always RESOLVES, never rejects (angela R1): a write failure (a removed session —
+ * `ptyManager.write` returns `{ok:false}`) ends the retry with `'write-failed'` instead of
+ * throwing, so the caller's completion handler — the one place that lifts the hold — always
+ * runs. An unguarded rejection here would leave the hold stuck exactly the way the bug this
+ * card fixes did, just moved one layer down.
  */
 export const UNSUBMITTED_RETRY_BACKOFF_MS: readonly number[] = [10_000, 30_000, 60_000, 120_000];
 
@@ -547,11 +553,13 @@ export interface RetryUnsubmittedIO {
   onRound?: (info: { round: number; enters: number; skippedReason?: string }) => void;
 }
 
-export type RetryUnsubmittedOutcome = 'submitted' | 'empty';
+export type RetryUnsubmittedOutcome = 'submitted' | 'empty' | 'write-failed';
 export interface RetryUnsubmittedResult {
   outcome: RetryUnsubmittedOutcome;
   /** How many Enter-only resends this call actually sent. */
   attempts: number;
+  /** 'write-failed': the write's own error (e.g. 'no pty: <id>' for a removed session). */
+  error?: string;
 }
 
 export async function retryUnsubmittedEnter(
@@ -597,7 +605,11 @@ export async function retryUnsubmittedEnter(
     const reason = await blockedBy();
     if (reason) { report(round, attempts, reason); continue; }
     if (!(await stillOurs())) return { outcome: 'empty', attempts };
-    await must('\r');
+    try {
+      await must('\r');
+    } catch (e) {
+      return { outcome: 'write-failed', attempts, error: e instanceof Error ? e.message : String(e) };
+    }
     attempts++;
     report(round, attempts);
     if (await io.submitted()) return { outcome: 'submitted', attempts };

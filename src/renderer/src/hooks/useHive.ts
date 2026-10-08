@@ -1175,7 +1175,7 @@ export function useHive(config: HarnessConfig | null): void {
           // markRetryingUnsubmitted closes the race a bare hook-triggered settleAutomationDraft
           // would reopen — an UNRELATED hook firing mid-retry must not let a second, different
           // message get typed onto text that never actually left the prompt.
-          markRetryingUnsubmitted(target.ptyId);
+          const retryGeneration = markRetryingUnsubmitted(target.ptyId);
           logDelivery({
             kind: 'deliver-unsubmitted', agentId: target.id, messageId: next.id, nudge,
             outcome: 'unsubmitted', enters: result?.enters, chars: typed.length
@@ -1193,7 +1193,18 @@ export function useHive(config: HarnessConfig | null): void {
               outcome: 'unsubmitted', enters: info.enters, ...(info.skippedReason ? { reason: info.skippedReason } : {})
             })
           }, typed).then((rr) => {
-            clearRetryingUnsubmitted(ptyId);
+            // angela N1: only lift THIS retry's own hold — a respawn may already have started a
+            // NEWER one for the same pty, and a stale completion must never clobber it.
+            clearRetryingUnsubmitted(ptyId, retryGeneration);
+            // angela R1: must() rejects on a dead pty — caught INSIDE retryUnsubmittedEnter now,
+            // never reaching here as a rejection, but still never a confirmed delivery.
+            if (rr.outcome === 'write-failed') {
+              logDelivery({
+                kind: 'deliver-failed', agentId: target.id, messageId: next.id, nudge,
+                attempts: rr.attempts, reason: rr.error
+              });
+              return;
+            }
             // 'submitted' (the hook fired) is a confirmed delivery; 'empty' (the text left the
             // screen with no hook) is t-896's own floor evidence, not confirmation.
             settleAutomationDraft(ptyId, rr.outcome === 'submitted' ? 'hook' : 'consumed');
