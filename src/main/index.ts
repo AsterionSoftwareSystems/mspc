@@ -3616,8 +3616,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // Remember which agent owns this PTY so closing the tab can archive it. A
   // live terminal means active — ensureAgent above already cleared `archived`.
   if (opts.hive?.id) {
-    ptyToAgent.set(opts.id, opts.hive.id);
     ptyEngine.set(opts.id, { name: opts.hive.name, bin: opts.command.trim().split(/\s+/)[0] || '' }); // t-2017
+    ptyToAgent.set(opts.id, opts.hive.id);
     // Worker inbox-wake watchdog (#151): boot grace starts at spawn so the
     // initial orientation prompt is never mistaken for an idle agent.
     workerWake.noteSpawn(opts.id);
