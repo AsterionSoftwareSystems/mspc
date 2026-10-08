@@ -29,11 +29,17 @@ const { sanitizeDeliveryLog } = loadTs('src/shared/submitVerify.ts');
 const { WorkerWakeWatchdog, WORKER_WAKE_IDLE_MS } = loadTs('src/main/workerWake.ts');
 const { ControlRegistry, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason } = loadTs('src/main/control.ts');
 const { WedgeAskBook, wedgeCardText, wedgeCardAgent, humanWedgeResponse, WEDGE_CARD_PREFIX } = loadTs('src/main/wedgeAsk.ts');
+const { hasOpenAsk } = loadTs('src/shared/humanQA.ts');
 
 const FNS = ['noteBlockedDelivery', 'askAboutTerminalWedge', 'adoptableWedgeCard', 'resolveTerminalWedgeAsk', 'setDeliveryPause', 'sanitizePauseInfo'];
 const CHANNELS = { 'hive:deliveryLog': 'deliveryLog', 'hive:patchTask': 'patchTaskIpc', 'hive:deleteTask': 'deleteTaskIpc', 'control:autoDelivery': 'autoDeliveryIpc' };
 const DEPS = ['workerWake', 'availability', 'isWedged', 'hive', 'sanitizeDeliveryLog', 'control', 'wedgeAsks', 'wedgeCardText',
-  'wedgeCardAgent', 'humanWedgeResponse', 'WEDGE_CARD_PREFIX', 'readConfig', 'writeConfig', 'DELIVERY_PAUSE_TEXT', 'isDeliveryPauseReason', 'liveWebContents'];
+  'wedgeCardAgent', 'humanWedgeResponse', 'WEDGE_CARD_PREFIX', 'readConfig', 'writeConfig', 'DELIVERY_PAUSE_TEXT', 'isDeliveryPauseReason', 'liveWebContents',
+  // t-2006: adoptableWedgeCard now asks the floor's one open-ask rule instead of
+  // inlining the predicate, so the slice needs it injected. The REAL function, not
+  // a stub — the pile's "is this card still open" behaviour is exactly what these
+  // tests are about, and a stub would quietly answer for it.
+  'hasOpenAsk'];
 
 /** `mutate` edits the extracted source text — the mutants below prove each test can fail. */
 function load(mutate) {
@@ -106,7 +112,8 @@ function world({ mutate, disk = { book: null, config: {} }, seed } = {}) {
   const sent = [];
   const liveWebContents = () => ({ send: (channel, ...args) => sent.push([channel, ...args]) });
   const f = load(mutate)(workerWake, availability, isWedged, hive, sanitizeDeliveryLog, control, wedgeAsks, wedgeCardText,
-    wedgeCardAgent, humanWedgeResponse, WEDGE_CARD_PREFIX, readConfig, writeConfig, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason, liveWebContents);
+    wedgeCardAgent, humanWedgeResponse, WEDGE_CARD_PREFIX, readConfig, writeConfig, DELIVERY_PAUSE_TEXT, isDeliveryPauseReason, liveWebContents,
+    hasOpenAsk);
   const w = {
     disk, hive, control, availability, workerWake, sent, ...f,
     at: () => now,

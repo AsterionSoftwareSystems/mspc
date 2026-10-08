@@ -10,7 +10,7 @@
  *
  * 2) god's decision: reaching `done` CLOSES a card's open asks, for archiving
  *    and for the ASK ME board, following the product's own precedent in
- *    wedgeAsk.ts:148. Before this, 146 of the live ledger's 525 done cards
+ *    `wedgeAsk.humanWedgeResponse`. Before this, 146 of the live ledger's 525 done cards
  *    carried an ask never answered or dismissed and so were held on the board
  *    for ever. One shared predicate now serves every site.
  *
