@@ -45,7 +45,7 @@ import { resolve } from 'node:path';
 import type { BaseVerifyDeps } from './baseVerify';
 import { OID } from './baseVerify';
 import { rootCommitOf } from './projectId';
-import { hasOpenAsk, isOpenAskEntry } from '../../shared/humanQA';
+import { hasOpenAsk, isDoneCard, isOpenAskEntry } from '../../shared/humanQA';
 import { classifyOffload, type ClassifierFacts, type ClassifyResult, type OffloadProposalFields } from './offload';
 import { measurableFrom, type UsageSnapshot } from './remoteTaskResponse';
 import type { WorkSpend } from './workflow';
@@ -244,7 +244,12 @@ export function offloadFactsFor(given: Partial<ClassifierFacts> | null | undefin
     has_human_qa: given?.has_human_qa === true || awaitsHuman,
     requires_local_paths: given?.requires_local_paths === true,
     is_release_cut: given?.is_release_cut === true,
-    result_verifiable: given?.result_verifiable === true
+    result_verifiable: given?.result_verifiable === true,
+    // t-2006 (Kelly's hardening): read from the ledger, OR-ed with the renderer's claim like
+    // `has_human_qa` — so a UI can still refuse a card main thinks is open, but cannot offer up a
+    // finished one. This is what makes the loosening above unable to matter: the state that stops
+    // reading as "awaiting the human" is the same state that now refuses outright.
+    is_done: given?.is_done === true || isDoneCard(card)
   };
 }
 

@@ -186,7 +186,9 @@ test('t-798: every classifier refusal passes through UNDER ITS OWN NAME', () => 
     ['has_credentials', 'credentials'],
     ['has_human_qa', 'human-qa'],
     ['requires_local_paths', 'local-paths'],
-    ['is_release_cut', 'release-cut']
+    ['is_release_cut', 'release-cut'],
+    // t-2006 (Kelly's hardening): the ledger's own fact, so it refuses ahead of the operator's.
+    ['is_done', 'card-done']
   ];
   for (const [fact, reason] of cases) {
     assert.deepEqual(describeOffload(DEPS, REQUEST(repo), FACTS({ [fact]: true }), [repo]),
@@ -253,9 +255,12 @@ test('t-798: an unanswered human ask on the card beats a renderer that says othe
 
   assert.equal(offloadFactsFor({ has_human_qa: false }, null).has_human_qa, false, 'no card, no ask');
   assert.equal(offloadFactsFor({ has_human_qa: true }, null).has_human_qa, true, 'the renderer can still be STRICTER');
-  // Every other fact is the operator's, and defaults to the safe value when absent.
+  // Every other fact is the operator's, and defaults to the safe value when absent. The exception
+  // is t-2006's `is_done`, which is the ledger's like `has_human_qa`: with no card there is no
+  // done card, so it is false here too. Kept as an exact shape on purpose — a fact appearing in
+  // the facts the gate reads is something this test should make someone look at.
   assert.deepEqual(offloadFactsFor(undefined, null),
-    { has_credentials: false, has_human_qa: false, requires_local_paths: false, is_release_cut: false, result_verifiable: false });
+    { has_credentials: false, has_human_qa: false, requires_local_paths: false, is_release_cut: false, result_verifiable: false, is_done: false });
 });
 
 test('t-798: re-proposing the same card to the same peer is a REVISION, so an old approval cannot carry', () => {

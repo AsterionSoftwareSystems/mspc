@@ -7247,16 +7247,17 @@ ipcMain.handle('teams:sendArtifact', async (event, arg: unknown) => {
  * role, emergency stop, budget and the digest binding are all still enforced where they already
  * were — at approval, at `beforeDispatch`, and in the route seam.
  *
- * ONE FACT IS NOT THE RENDERER'S TO ASSERT: `has_human_qa`. A card waiting on the human must never
- * be shipped to another machine, and the floor already KNOWS which cards those are. Taking that
- * bit from the renderer would make an offload's safety depend on a UI that could simply be wrong;
- * it is read from the ledger here and OR-ed in, so a renderer that says `false` cannot win.
+ * TWO FACTS ARE NOT THE RENDERER'S TO ASSERT: `has_human_qa` and `is_done`. A card waiting on the
+ * human must never be shipped to another machine, and a card that is FINISHED has nothing to ship;
+ * the floor already KNOWS which cards those are. Taking either bit from the renderer would make an
+ * offload's safety depend on a UI that could simply be wrong; both are read from the ledger here
+ * and OR-ed in, so a renderer that says `false` cannot win.
  */
 ipcMain.handle('teams:proposeOffload', (_evt, arg: unknown) => {
   if (!teamOffload) return { ok: false, error: 'teams layer is not running' };
   if (!arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
   const value = arg as Partial<OffloadRequest> & { facts?: Partial<ClassifierFacts> };
-  const ledger = hive.tasks() as { tasks?: Array<{ id?: unknown; humanQA?: unknown }> } | null;
+  const ledger = hive.tasks() as { tasks?: Array<{ id?: unknown; status?: unknown; humanQA?: unknown }> } | null;
   const card = ledger?.tasks?.find((t) => t?.id === value.card_id) ?? null;
   const facts = offloadFactsFor(value.facts, card);
   const described = describeOffload({ git: realGit }, value as OffloadRequest, facts, readConfig().registeredRepos ?? []);
