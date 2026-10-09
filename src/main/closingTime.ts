@@ -30,7 +30,7 @@ import type { ControlRegistry } from './control';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { selectBroadcastTargets } from '../shared/broadcast';
-import { ackExcuse, ACK_EXCUSE_TEXT, type AckExcuse, type AckReachability } from './closingAck';
+import { ackExcuse, ACK_EXCUSE_SHORT, ACK_EXCUSE_TEXT, type AckExcuse, type AckReachability } from './closingAck';
 
 export type ClosingTimePhase =
   | 'started' | 'progress' | 'complete' | 'timeout' | 'cancelled';
@@ -294,10 +294,13 @@ export class ClosingTimeController {
     // t-2023: the same question about the ONE agent the protocol cannot do without. A paused or
     // halted god never receives the brief, so the whole floor would wait on a message that can
     // never be written. Refusing here sends the UI to the hard quit it already falls back to,
-    // instead of hanging with nothing on screen explaining why.
+    // instead of hanging with nothing on screen explaining why. `live` is already established by
+    // the early return above, which is why it is passed as true.
+    // The SHORT phrasing, not the ACK one: this agent concludes, it does not ACK, and the sentence
+    // is read by the human deciding what to do about it.
     const godExcuse = ackExcuse(this.reach(this.godId, true, reg.agents[this.godId]));
     if (godExcuse) {
-      return { ok: false, error: `The orchestrator is ${ACK_EXCUSE_TEXT[godExcuse]} — resume it from the floor, then press closing time again.` };
+      return { ok: false, error: `The orchestrator is ${ACK_EXCUSE_SHORT[godExcuse]} — resume it from the floor, then press closing time again.` };
     }
 
     // Only agents with a live terminal are waited on — the registry is just

@@ -87,11 +87,15 @@ test('ackExcuse names the reason an agent cannot answer, and null when it can', 
   // terminal is reported as a dead terminal even if the agent was also paused.
   assert.equal(ACK.ackExcuse({ live: false, autoDeliveryPaused: true }), 'no-terminal');
   assert.equal(ACK.ackExcuse({ live: true, archived: true, halted: true }), 'archived');
-  // Every excuse can be explained to god.
+  // Two phrasings, on purpose: the worker list tells god why an ACK can never arrive, and the
+  // SHORT one is the bare state, for the refusal the human reads about an agent that concludes
+  // rather than ACKs.
   for (const why of ['no-terminal', 'archived', 'paused', 'halted']) {
-    assert.equal(typeof ACK.ACK_EXCUSE_TEXT[why], 'string');
-    assert.ok(ACK.ACK_EXCUSE_TEXT[why].length > 0, why);
+    assert.ok(ACK.ACK_EXCUSE_TEXT[why]?.length > 0, why);
+    assert.ok(ACK.ACK_EXCUSE_SHORT[why]?.length > 0, why);
+    assert.doesNotMatch(ACK.ACK_EXCUSE_SHORT[why], /ACK/, why + ': the short form must not mention ACKing');
   }
+  assert.match(ACK.ACK_EXCUSE_TEXT.paused, /can never ACK/, 'the worker list says why it matters');
 });
 
 // ── THE REGRESSION ──────────────────────────────────────────────────────────
@@ -196,7 +200,8 @@ test('a PAUSED god refuses closing time outright instead of waiting for a brief 
   f.control.pauseAutoDelivery('god', true, { reason: 'human', since: 1 });
   const r = f.ct.start();
   assert.equal(r.ok, false);
-  assert.match(r.error, /orchestrator is PAUSED by the human/);
+  assert.match(r.error, /orchestrator is paused by the human — resume it from the floor/);
+  assert.doesNotMatch(r.error, /ACK/, 'god CONCLUDES, it never ACKs: the refusal must not say it does');
   assert.equal(f.ct.isActive(), false, 'nothing started, so the UI falls back to the hard quit');
   assert.equal(f.brief(), undefined, 'no brief was written to an agent that cannot be reached');
 });
@@ -204,7 +209,7 @@ test('a PAUSED god refuses closing time outright instead of waiting for a brief 
 test('a HALTED god is refused the same way, and a reachable god still starts', (t) => {
   const halted = floor(t);
   halted.control.halt('god');
-  assert.match(halted.ct.start().error, /orchestrator is HALTED by the operator/);
+  assert.match(halted.ct.start().error, /orchestrator is halted by the operator/);
   const ok = floor(t);
   assert.equal(ok.ct.start().ok, true, 'control: an unsilenced god starts normally');
 });

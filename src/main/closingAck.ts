@@ -54,6 +54,21 @@ export function ackExcuse(f: AckReachability): AckExcuse | null {
   return null;
 }
 
+/**
+ * The STATE alone, for a sentence that is not about an ACK.
+ *
+ * `ACK_EXCUSE_TEXT` below explains why a WORKER cannot ACK, which is the right thing to tell god
+ * about the workers it is not waiting for. The god agent itself never ACKs — it CONCLUDES — so
+ * reusing that sentence in the refusal the human reads would describe the wrong mechanism to the
+ * one person who has to decide what to do about it.
+ */
+export const ACK_EXCUSE_SHORT: Record<AckExcuse, string> = {
+  'no-terminal': 'without a live terminal',
+  archived: 'archived',
+  paused: 'paused by the human',
+  halted: 'halted by the operator'
+};
+
 /** How each excuse is explained to god, who has to understand why it is not waiting for someone. */
 export const ACK_EXCUSE_TEXT: Record<AckExcuse, string> = {
   'no-terminal': 'no live terminal',
