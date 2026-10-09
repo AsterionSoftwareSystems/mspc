@@ -109,6 +109,12 @@ export class ClosingTimeController {
    *  cancel() clears a whole steer queue, not only closing-time notes. Clearing by `workers` would
    *  therefore drop notes someone else queued for an agent while it was paused. */
   private steeredWorkers = new Set<string>();
+  /** t-2023 (angela N1): an ACK from an agent this protocol EXCUSED. It is not in `workers`, so the
+   *  branch above cannot count it — and if the human resumes that agent before the next conclusion
+   *  it re-enters the required set and would be asked for an ACK it has already sent. Banked here
+   *  and honoured on re-entry: the agent did the work, and a shutdown with a human waiting should
+   *  not spend a round trip asking twice. */
+  private strayAcks = new Set<string>();
   private timeoutTimer: NodeJS.Timeout | null = null;
   private teardownTimer: NodeJS.Timeout | null = null;
 
@@ -148,6 +154,45 @@ export class ClosingTimeController {
       autoDeliveryPaused: c?.autoDeliveryPaused === true,
       halted: c?.halted === true
     };
+  }
+
+  /**
+   * t-2023 (angela N1): an agent that re-enters the required set mid-protocol gets what start()
+   * gave every other worker, because from here on it is treated exactly like one.
+   *
+   * It missed all three: the CLOSING_STEER_WORKER that carries the instruction to a busy terminal,
+   * the availability mark that makes the roster read NOT ACCEPTING (without it the floor offers work
+   * to an agent in the middle of a shutdown it must now report on), and credit for an ACK it may
+   * already have sent while it was excused. The steer also joins `steeredWorkers`, so cancel()
+   * clears the note this protocol put there — and only that.
+   */
+  /**
+   * Revoke THIS protocol's steer notes and nothing else.
+   *
+   * `clearSteers` is all-or-nothing, so a cancel used to drop an agent's whole queue — including
+   * notes another caller had queued for it. That was tolerable while the steered set was exactly
+   * the workers start() had just steered, and stopped being tolerable once an agent could join
+   * mid-protocol (angela's N1) carrying a queue from before. Both things have to be true: the
+   * closing-time order must not survive a cancel (a busy agent would shut down after the human
+   * changed their mind — the reason t-524 clears steers at all), and a note this protocol never
+   * sent must not be collateral.
+   *
+   * Composed from the registry's existing reads and writes, which keeps the queue's order: the
+   * surviving notes go back in the order they were queued. Main is single-threaded and a hook
+   * boundary cannot run between these calls.
+   */
+  private dropClosingSteers(id: string): void {
+    if (!this.control) return;
+    const keep = this.control.peekSteers(id).filter((note) => !isClosingOrderText(note));
+    this.control.clearSteers(id);
+    for (const note of keep) this.control.steer(id, note);
+  }
+
+  private lateJoin(id: string): void {
+    this.control?.steer(id, CLOSING_STEER_WORKER);
+    this.steeredWorkers.add(id);
+    this.availability?.mark(id, 'closing-time', '');
+    if (this.strayAcks.delete(id)) this.acked.add(id);
   }
 
   /** The excused agents as god reads them: "Name (id) — why". */
@@ -320,6 +365,7 @@ export class ClosingTimeController {
     );
     this.excused = excused;
     this.acked = new Set();
+    this.strayAcks = new Set();
     this.active = true;
     // t-524 fix (Kelly, 44671d5): god's brief orders a BROADCAST, which reaches the whole
     // active registry, live or not. The recipients are that audience, so an agent that
@@ -390,9 +436,9 @@ export class ClosingTimeController {
     // Drop closing-time steers that no hook boundary has consumed yet, so a
     // busy agent doesn't get told to shut down AFTER the human cancelled.
     // Agents that already saw the note get corrected via the god (below).
-    this.control?.clearSteers(this.godId);
+    this.dropClosingSteers(this.godId);
     // t-2023: the agents this protocol actually steered, not whoever is in `workers` by now.
-    for (const id of this.steeredWorkers) this.control?.clearSteers(id);
+    for (const id of this.steeredWorkers) this.dropClosingSteers(id);
     this.emitState('cancelled');
     // t-524: EVERY recipient, not only god. A worker that already took the steer
     // or read god's broadcast was never told otherwise, and its session kept
@@ -425,6 +471,13 @@ export class ClosingTimeController {
       }
       return;
     }
+    // t-2023 (angela N1): the same ACK from an agent we are NOT waiting on. Banked, not counted —
+    // it changes nothing unless the human resumes that agent and it re-enters the required set.
+    // Narrow on purpose: only an agent THIS protocol excused, never any sender.
+    if (ACK_RE.test(msg.subject) && this.excused.has(msg.from) && targets.includes(this.godId)) {
+      this.strayAcks.add(msg.from);
+      return;
+    }
     // The god concluding. COMPLETE is only honored from the god itself — a
     // worker can't (accidentally or otherwise) shut down the whole floor.
     if (COMPLETE_RE.test(msg.subject) && msg.from === this.godId) {
@@ -446,10 +499,17 @@ export class ClosingTimeController {
       // closing-time instruction to whoever is pending, which is exactly what this agent needs.
       for (const id of [...this.excused.keys()]) {
         if (this.workers.has(id)) continue; // excused since start(): the loop below re-asks for it
-        if (!ackExcuse(this.reach(id, liveNow.has(id), reg.agents[id]))) {
-          this.workers.add(id);
-          this.excused.delete(id);
+        const why = ackExcuse(this.reach(id, liveNow.has(id), reg.agents[id]));
+        if (why) {
+          // t-2023 (angela N2): still unreachable, but possibly for a DIFFERENT reason now — the
+          // human closed the tab of an agent that was merely paused. The reason is read by a
+          // person, so it is kept current rather than left at whatever it was at start().
+          this.excused.set(id, why);
+          continue;
         }
+        this.workers.add(id);
+        this.excused.delete(id);
+        this.lateJoin(id);
       }
       const excusedNow = new Map<string, AckExcuse>();
       const pending: string[] = [];

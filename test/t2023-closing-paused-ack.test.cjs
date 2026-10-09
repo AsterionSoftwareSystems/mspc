@@ -377,6 +377,88 @@ test('cancel() clears steers only for the agents closing time actually steered',
   // Now the human cancels. Clearing by `workers` would wipe a note this protocol never sent.
   f.ct.cancel();
   assert.deepEqual(f.control.peekSteers('pam-1'), ['your branch needs a rebase'],
-    "an unrelated steer survives a cancel for an agent closing time never steered");
-  assert.deepEqual(f.control.peekSteers('jim-1'), [], 'while a worker it DID steer is cleared');
+    'the unrelated note survives: a cancel revokes this protocol\'s order, not the whole queue');
+  assert.deepEqual(f.control.peekSteers('jim-1'), [], 'while the closing order itself is gone');
+});
+
+// ── angela's N1 and N2 (first pass, non-blocking; taken anyway) ─────────────
+//
+// The re-entry was MY change, so the asymmetry it left is mine: an agent that rejoins the required
+// set mid-protocol was being asked to ACK while it had had none of what start() gave the others.
+
+test('N1 — a re-entrant gets the steer, the availability mark, and credit for an ACK it already sent', (t) => {
+  const f = floor(t);
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  f.ct.start();
+  assert.deepEqual(f.control.peekSteers('pam-1'), [], 'control: excused, so start() steered nobody');
+  assert.deepEqual(f.availability.marked.sort(), ['closing-time:jim-1', 'closing-time:ryan-1', 'closing-time:toby-1']);
+
+  // It reads the broadcast anyway (still a recipient), parks its work and ACKs — while still
+  // excused, so nothing was waiting for it.
+  f.ack('pam-1');
+  assert.equal(f.events.at(-1).acked, 0, 'not counted: it is not in the required set');
+
+  f.ack('jim-1'); f.ack('ryan-1'); f.ack('toby-1');
+  f.control.pauseAutoDelivery('pam-1', false);   // the human resumes it
+  f.complete();
+
+  assert.equal(f.rejection(), undefined, 'its earlier ACK counts, so nothing is missing');
+  assert.equal(f.ct.isActive(), true, 'the floor closes');
+  assert.ok(f.availability.marked.includes('closing-time:pam-1'), 'the roster says NOT ACCEPTING for it too');
+  assert.deepEqual(f.control.peekSteers('pam-1'), [CT.CLOSING_STEER_WORKER], 'and it carries the instruction');
+});
+
+test('N1 — a re-entrant that has NOT acked is still waited on, and is steered so it can answer', (t) => {
+  const f = floor(t);
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  f.ct.start();
+  f.ack('jim-1'); f.ack('ryan-1'); f.ack('toby-1');
+  f.control.pauseAutoDelivery('pam-1', false);
+  f.complete();
+  assert.match(f.rejection().body, /missing a CLOSING-TIME-ACK from: Pam \(pam-1\)/);
+  assert.deepEqual(f.control.peekSteers('pam-1'), [CT.CLOSING_STEER_WORKER], 'steered, so it can');
+  // And the steer it just received is this protocol's, so a cancel clears exactly that.
+  f.ct.cancel();
+  assert.deepEqual(f.control.peekSteers('pam-1'), []);
+});
+
+test('N1 — a banked ACK is only ever taken from an agent THIS protocol excused', (t) => {
+  const f = floor(t, { agents: { 'outsider-1': { name: 'Outsider' } } });
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  f.ct.start();
+  f.ack('outsider-1');            // never a worker here, never excused here
+  f.ack('pam-1');
+  f.control.pauseAutoDelivery('pam-1', false);
+  f.ack('jim-1'); f.ack('ryan-1'); f.ack('toby-1');
+  f.complete();
+  assert.equal(f.rejection(), undefined, "pam's banked ACK counts");
+  assert.equal(f.ct.isActive(), true);
+  // The outsider's ACK banked nothing: it is not in the excused set, so there is nothing to credit.
+  assert.equal(f.events.at(-1).excused.length, 0);
+});
+
+test('N2 — a start-excused agent that becomes unreachable a DIFFERENT way reports the new reason', (t) => {
+  const f = floor(t);
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  f.ct.start();
+  assert.deepEqual(f.events.at(-1).excused, [{ name: 'Pam', reason: 'paused' }]);
+  // The human closes its tab as well. It is still excused, but no longer for the reason on screen.
+  f.setLive(['god', 'jim-1', 'ryan-1', 'toby-1']);
+  f.ack('jim-1'); f.ack('ryan-1'); f.ack('toby-1');
+  f.complete();
+  assert.deepEqual(f.events.at(-1).excused, [{ name: 'Pam', reason: 'no-terminal' }],
+    'the reason a person reads is kept current, not frozen at start()');
+});
+
+test('a cancel revokes the closing order and leaves every other note, in order', (t) => {
+  const f = floor(t);
+  f.ct.start();
+  assert.deepEqual(f.control.peekSteers('jim-1'), [CT.CLOSING_STEER_WORKER], 'control: steered');
+  f.control.steer('jim-1', 'first unrelated');
+  f.control.steer('jim-1', 'second unrelated');
+  f.ct.cancel();
+  assert.deepEqual(f.control.peekSteers('jim-1'), ['first unrelated', 'second unrelated'],
+    'the closing order is dropped, the rest keep their queue order');
+  // god too: it is steered by start() and must not lose unrelated notes either.
+  assert.deepEqual(f.control.peekSteers('god'), []);
 });
