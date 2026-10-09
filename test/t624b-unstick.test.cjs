@@ -420,7 +420,10 @@ test('docs: PROTOCOL.md and COMMANDS.md tell god how to send UNSTICK', async (t)
 test('t-620a follow-up: the COMPLETE path clears every closing-time mark, not only cancel', async (t) => {
   const { hive } = await floor(t);
   const book = new A.AvailabilityBook();
-  const control = { steer: () => {}, clearSteers: () => {} };
+  // t-2023: the fake stands in for ControlRegistry, and closing time now ASKS it whether an
+  // agent can answer at all (ackExcuse). A fake that omits `snapshot` is a fake that lies about
+  // the interface, so it gains the real method's shape — reachable by default here.
+const control = { steer: () => {}, clearSteers: () => {}, snapshot: () => ({ paused: false, halted: false, autoDeliveryPaused: false, autoDeliveryPause: null, gatedTools: [], pendingSteers: 0 }) };
   const ct = new CT.ClosingTimeController(hive, () => ['god-1', 'jim-1', 'pam-1'], () => null, () => {}, control, book);
   t.after(() => ct.cancel());
   assert.equal(ct.start().ok, true);

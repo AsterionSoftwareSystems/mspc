@@ -30,6 +30,7 @@ import type { ControlRegistry } from './control';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { selectBroadcastTargets } from '../shared/broadcast';
+import { ackExcuse, ACK_EXCUSE_TEXT, type AckExcuse, type AckReachability } from './closingAck';
 
 export type ClosingTimePhase =
   | 'started' | 'progress' | 'complete' | 'timeout' | 'cancelled';
@@ -96,6 +97,9 @@ export class ClosingTimeController {
   /** t-524: everyone the closing-time order can reach (see start()). */
   private recipients: string[] = [];
   private acked = new Set<string>();
+  /** t-2023: who was left out of the required ACK set at start(), and why. Named in the brief and
+   *  in any rejection, so a shutdown that waits for fewer agents always says which ones. */
+  private excused = new Map<string, AckExcuse>();
   private timeoutTimer: NodeJS.Timeout | null = null;
   private teardownTimer: NodeJS.Timeout | null = null;
 
@@ -121,6 +125,25 @@ export class ClosingTimeController {
 
   isActive(): boolean {
     return this.active;
+  }
+
+  /** t-2023: the facts `ackExcuse` decides on. The pause truth is the ControlRegistry's — the same
+   *  record the watchdog reads — and it is restored from config at boot (index.ts), so it is already
+   *  correct the first time the human presses closing time after a restart. */
+  private reach(id: string, live: boolean, agent?: { archived?: boolean }): AckReachability {
+    const c = this.control?.snapshot(id);
+    return {
+      live,
+      archived: agent?.archived === true,
+      paused: c?.paused === true,
+      autoDeliveryPaused: c?.autoDeliveryPaused === true,
+      halted: c?.halted === true
+    };
+  }
+
+  /** The excused agents as god reads them: "Name (id) — why". */
+  private excusedNames(reg: { agents: Record<string, { name?: string } | undefined> }, excused: Map<string, AckExcuse>): string {
+    return [...excused].map(([id, why]) => `${reg.agents[id]?.name ?? id} (${id}) — ${ACK_EXCUSE_TEXT[why]}`).join('; ');
   }
 
   private markerPath(): string | null {
@@ -259,15 +282,31 @@ export class ClosingTimeController {
     if (!reg.agents[this.godId] || !live.has(this.godId)) {
       return { ok: false, error: 'No orchestrator is running — closing time needs the god agent to collect the reports.' };
     }
+    // t-2023: the same question about the ONE agent the protocol cannot do without. A paused or
+    // halted god never receives the brief, so the whole floor would wait on a message that can
+    // never be written. Refusing here sends the UI to the hard quit it already falls back to,
+    // instead of hanging with nothing on screen explaining why.
+    const godExcuse = ackExcuse(this.reach(this.godId, true, reg.agents[this.godId]));
+    if (godExcuse) {
+      return { ok: false, error: `The orchestrator is ${ACK_EXCUSE_TEXT[godExcuse]} — resume it from the floor, then press closing time again.` };
+    }
 
     // Only agents with a live terminal are waited on — the registry is just
     // metadata here (names + god/assistant flags), never the roster source.
+    // t-2023: and only agents that CAN answer. An agent the human silenced is dropped from the
+    // required set here rather than excused later, because the brief below tells god whom to wait
+    // for: leaving it in the list is what made god wait for ever.
+    const excused = new Map<string, AckExcuse>();
     this.workers = new Set(
       [...live].filter((id) => {
         const a = reg.agents[id];
-        return id !== this.godId && !!a && !a.isGod;
+        if (id === this.godId || !a || a.isGod) return false;
+        const why = ackExcuse(this.reach(id, true, a));
+        if (why) { excused.set(id, why); return false; }
+        return true;
       })
     );
+    this.excused = excused;
     this.acked = new Set();
     this.active = true;
     // t-524 fix (Kelly, 44671d5): god's brief orders a BROADCAST, which reaches the whole
@@ -279,6 +318,16 @@ export class ClosingTimeController {
     const names = [...this.workers]
       .map((id) => `${reg.agents[id]?.name ?? id} (${id})`)
       .join(', ') || '(none — the floor is just you)';
+    // t-2023: an exclusion is never silent. It is in the brief (below), in any rejection, and here
+    // in the hive log, so a shutdown that waited for fewer agents can be audited afterwards.
+    if (excused.size) {
+      try {
+        this.hive.appendLog({
+          kind: 'closing-time-ack-excused',
+          agents: [...excused].map(([id, why]) => ({ id, reason: why }))
+        });
+      } catch { /* the log is a breadcrumb, never the gate */ }
+    }
 
     this.hive.send({
       to: 'god',
@@ -288,6 +337,10 @@ export class ClosingTimeController {
         'The human pressed "closing time": the harness will close as soon as you confirm the floor is safe. Run this protocol now, before anything else:',
         '',
         `1. BROADCAST closing time to the team (message with "to":"broadcast"). Current workers: ${names}.`,
+        ...(excused.size
+          ? [`   NOT WAITED ON, and not your problem: ${this.excusedNames(reg, excused)}.`,
+             '   The broadcast still reaches them, so they read it whenever the human lets them run again — but do NOT wait for an ACK from them and do not chase them.']
+          : []),
         '   Tell each worker to immediately: park or commit any work-in-progress safely, append its current state + concrete next steps to its memory.md, and then reply to you with a message whose subject is exactly "CLOSING-TIME-ACK".',
         '2. WAIT and keep draining your inbox until EVERY worker above has sent its CLOSING-TIME-ACK. Nudge stragglers once if needed, as an act "inform" that names closing time (a worker in closing time does not take new requests).',
         '3. Save your own state: update board.md and append your shift summary to your memory.md.',
@@ -368,9 +421,26 @@ export class ClosingTimeController {
       // ACK can never arrive and their session is gone either way.
       const reg = this.hive.registry();
       const liveNow = new Set(this.getLiveAgentIds());
-      const pending = [...this.workers].filter(
-        (id) => !this.acked.has(id) && liveNow.has(id) && !reg.agents[id]?.archived
-      );
+      // t-2023: ONE rule, asked again with the state as it is NOW. The human can pause a worker
+      // (or close its tab) after the protocol started, and the verification is the only thing
+      // standing between that and a floor that never closes. Agents already excused at start()
+      // are not in `workers` at all; these are the ones silenced since.
+      const excusedNow = new Map<string, AckExcuse>();
+      const pending: string[] = [];
+      for (const id of this.workers) {
+        if (this.acked.has(id)) continue;
+        const why = ackExcuse(this.reach(id, liveNow.has(id), reg.agents[id]));
+        if (why) excusedNow.set(id, why); else pending.push(id);
+      }
+      if (excusedNow.size) {
+        for (const [id, why] of excusedNow) this.excused.set(id, why);
+        try {
+          this.hive.appendLog({
+            kind: 'closing-time-ack-excused',
+            agents: [...excusedNow].map(([id, why]) => ({ id, reason: why }))
+          });
+        } catch { /* the log is a breadcrumb, never the gate */ }
+      }
       if (pending.length > 0) {
         const names = pending.map((id) => `${reg.agents[id]?.name ?? id} (${id})`).join(', ');
         this.hive.send({
@@ -379,6 +449,9 @@ export class ClosingTimeController {
           subject: 'CLOSING TIME — conclusion rejected, workers still missing',
           body: [
             `The harness is still missing a CLOSING-TIME-ACK from: ${names}.`,
+            ...(this.excused.size
+              ? [`NOT waited on, so do not chase these: ${this.excusedNames(reg, this.excused)}.`]
+              : []),
             'The app stays open until every worker has confirmed its memory is saved.',
             'Chase the stragglers (re-send the closing-time instruction to each, as an act "inform"), wait for their ACKs, then send CLOSING-TIME-COMPLETE again.'
           ].join('\n')

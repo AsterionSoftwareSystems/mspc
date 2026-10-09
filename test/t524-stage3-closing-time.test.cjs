@@ -37,7 +37,10 @@ function floor(t) {
     registry: () => ({ godId: 'god', agents }),
     send: (m, from) => { sent.push({ ...m, from }); return m; }
   };
-  const control = { steer() {}, clearSteers() {} };
+  // t-2023: the fake stands in for ControlRegistry, and closing time now ASKS it whether an
+  // agent can answer at all (ackExcuse). A fake that omits `snapshot` is a fake that lies about
+  // the interface, so it gains the real method's shape — reachable by default here.
+const control = { steer() {}, clearSteers() {}, snapshot: () => ({ paused: false, halted: false, autoDeliveryPaused: false, autoDeliveryPause: null, gatedTools: [], pendingSteers: 0 }) };
   const run = () => new CT.ClosingTimeController(hive, () => ['god', 'pam', 'jim'], () => null, () => {}, control);
   const marker = () => JSON.parse(fs.readFileSync(path.join(dir, CT.CLOSING_MARKER), 'utf8'));
   const writeMarker = (m) => fs.writeFileSync(path.join(dir, CT.CLOSING_MARKER), JSON.stringify(m));

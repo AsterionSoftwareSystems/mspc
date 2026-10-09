@@ -79,7 +79,10 @@ test('S1: closing time marks every steered worker (not god) and clears on cancel
   const { hive } = await floor(t);
   const book = new A.AvailabilityBook();
   const steered = [];
-  const control = { steer: (id) => steered.push(id), clearSteers: () => {} };
+  // t-2023: the fake stands in for ControlRegistry, and closing time now ASKS it whether an
+  // agent can answer at all (ackExcuse). A fake that omits `snapshot` is a fake that lies about
+  // the interface, so it gains the real method's shape — reachable by default here.
+const control = { steer: (id) => steered.push(id), clearSteers: () => {}, snapshot: () => ({ paused: false, halted: false, autoDeliveryPaused: false, autoDeliveryPause: null, gatedTools: [], pendingSteers: 0 }) };
   const ct = new ClosingTimeController(hive, () => ['god-1', 'jim-1', 'pam-1'], () => null, () => {}, control, book);
   t.after(() => ct.cancel());
   assert.equal(ct.start().ok, true);
