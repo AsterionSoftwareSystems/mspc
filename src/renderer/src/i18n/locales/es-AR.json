@@ -1988,6 +1988,13 @@
       "progress": "{{acked}} / {{total}} TRABAJADORES CONFIRMARON",
       "progressWaiting": "{{acked}} / {{total}} TRABAJADORES CONFIRMARON — ESPERANDO AL ORQUESTADOR",
       "noWorkers": "NO HAY TRABAJADORES EN EL PISO — ESPERANDO AL ORQUESTADOR",
+      "excluded": "NO SE LOS ESPERA ({{count}}): {{names}}",
+      "excuse": {
+        "archived": "archivado",
+        "halted": "detenido",
+        "noTerminal": "sin terminal",
+        "paused": "en pausa"
+      },
       "timeoutHint": "Esto está tardando (puede que un agente esté compactando o metido en una llamada a una herramienta). Seguí esperando, o forzá la salida y aceptá perder datos.",
       "cancel": "cancelar — volver al trabajo",
       "forceQuit": "forzar la salida ya"

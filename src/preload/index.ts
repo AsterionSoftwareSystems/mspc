@@ -556,6 +556,9 @@ export interface ClosingTimeEvent {
   /** Workers that have ACKed so far / total workers being waited on. */
   acked: number;
   total: number;
+  /** t-2023: workers left out of that total because they cannot ACK (paused, halted, archived, no
+   *  terminal), so the dialog can say so instead of just showing a smaller total. */
+  excused: Array<{ name: string; reason: 'no-terminal' | 'archived' | 'paused' | 'halted' }>;
 }
 
 /** Per-agent operator-control state (#7C.1–7C.3). */

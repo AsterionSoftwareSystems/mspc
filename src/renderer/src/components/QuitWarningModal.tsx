@@ -12,8 +12,22 @@ export interface ClosingTimeState {
   phase: 'started' | 'progress' | 'complete' | 'timeout' | 'error';
   acked: number;
   total: number;
+  /** t-2023: the workers that are NOT in `total`, with the reason they cannot ACK. Without this
+   *  line a total that shrank because the human paused three agents reads exactly like a floor
+   *  that only ever had three. */
+  excused?: Array<{ name: string; reason: 'no-terminal' | 'archived' | 'paused' | 'halted' }>;
   error?: string;
 }
+
+/** The excuse code -> its key, written out in full and statically: `quit-warning-i18n` reads the
+ *  keys this file asks for straight out of the source, and a key built by interpolation would read
+ *  to it as copy nothing renders. */
+const EXCUSE_KEY: Record<'no-terminal' | 'archived' | 'paused' | 'halted', string> = {
+  'no-terminal': 'quitWarning.closing.excuse.noTerminal',
+  archived: 'quitWarning.closing.excuse.archived',
+  paused: 'quitWarning.closing.excuse.paused',
+  halted: 'quitWarning.closing.excuse.halted'
+};
 
 export interface QuitWarningModalProps {
   ptyCount: number;
@@ -111,6 +125,16 @@ export function QuitWarningModal({ ptyCount, closing, onCancel, onConfirm, onClo
                     ? t(closing!.acked >= closing!.total ? 'quitWarning.closing.progressWaiting' : 'quitWarning.closing.progress',
                         { acked: closing!.acked, total: closing!.total })
                     : t('quitWarning.closing.noWorkers')}
+                  {!!closing!.excused?.length && (
+                    <div style={{ marginTop: 4 }}>
+                      {t('quitWarning.closing.excluded', {
+                        count: closing!.excused!.length,
+                        names: closing!.excused!
+                          .map((e) => `${e.name} (${t(EXCUSE_KEY[e.reason])})`)
+                          .join(', ')
+                      })}
+                    </div>
+                  )}
                   {closing!.phase === 'timeout' && (
                     <div style={{ marginTop: 6, fontFamily: 'var(--cth-font-body, inherit)' }}>
                       {t('quitWarning.closing.timeoutHint')}

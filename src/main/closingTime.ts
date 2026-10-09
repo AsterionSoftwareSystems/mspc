@@ -40,6 +40,10 @@ export interface ClosingTimeEvent {
   /** Workers that have ACKed so far / total workers being waited on. */
   acked: number;
   total: number;
+  /** t-2023 (god's call): who is NOT in that total, and why. `total` dropping because the human
+   *  silenced three agents looked identical on screen to a floor that only ever had three — the
+   *  shutdown was told to god three ways and to the human not at all. */
+  excused: Array<{ name: string; reason: AckExcuse }>;
 }
 
 /** Subject markers. Deliberately forgiving (case, -/_/space) — agents write
@@ -442,7 +446,12 @@ export class ClosingTimeController {
       for (const id of this.workers) {
         if (this.acked.has(id)) continue;
         const why = ackExcuse(this.reach(id, liveNow.has(id), reg.agents[id]));
-        if (why) excusedNow.set(id, why); else pending.push(id);
+        if (why) { excusedNow.set(id, why); continue; }
+        pending.push(id);
+        // Reachable again: it must not be in both lists at once. Without this, an agent excused at
+        // one conclusion and resumed before the next was shown to the human as "not waited on"
+        // while it was being waited on — my own test caught it.
+        this.excused.delete(id);
       }
       if (excusedNow.size) {
         for (const [id, why] of excusedNow) this.excused.set(id, why);
@@ -498,7 +507,13 @@ export class ClosingTimeController {
   }
 
   private emitState(phase: ClosingTimePhase): void {
-    const ev: ClosingTimeEvent = { phase, acked: this.acked.size, total: this.workers.size };
+    const reg = this.hive.registry();
+    const ev: ClosingTimeEvent = {
+      phase,
+      acked: this.acked.size,
+      total: this.workers.size,
+      excused: [...this.excused].map(([id, reason]) => ({ name: reg.agents[id]?.name ?? id, reason }))
+    };
     try { this.getWebContents()?.send('app:closingTime', ev); } catch { /* window tore down */ }
   }
 }

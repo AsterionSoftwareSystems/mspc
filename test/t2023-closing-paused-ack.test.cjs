@@ -54,15 +54,18 @@ function floor(t, opts = {}) {
   const availability = { marked: [], mark(id, src) { this.marked.push(`${src}:${id}`); }, clearSource() {} };
   let live = opts.live ?? ['god', 'jim-1', 'pam-1', 'ryan-1', 'toby-1'];
   const concluded = [];
+  // The dialog's own feed: emitState pushes ClosingTimeEvent through webContents.send.
+  const events = [];
+  const webContents = { send: (channel, ev) => { if (channel === 'app:closingTime') events.push(ev); } };
   const ct = new CT.ClosingTimeController(
-    hive, () => [...live], () => null, () => concluded.push(Date.now()), control, availability
+    hive, () => [...live], () => webContents, () => concluded.push(Date.now()), control, availability
   );
   // start() arms a 6-minute "taking long" timer and COMPLETE arms the teardown grace; both keep
   // the event loop alive, so a test that leaves one armed makes `node --test` sit for six minutes.
   // cancel() is the module's own cleanup path and clears both.
   t.after(() => { try { ct.cancel(); } catch { /* already closed */ } });
   return {
-    ct, control, sent, logged, availability, agents, concluded,
+    ct, control, sent, logged, availability, agents, concluded, events,
     setLive: (ids) => { live = ids; },
     brief: () => sent.find((m) => m.subject === CT.CLOSING_BRIEF_SUBJECT),
     rejection: () => sent.filter((m) => /conclusion rejected/.test(m.subject)).pop(),
@@ -274,4 +277,81 @@ test('MUTANT — the CONCLUSION stops asking: the shutdown deadlocks exactly as 
   assert.match(f.rejection().body, /missing a CLOSING-TIME-ACK from: Pam \(pam-1\)/,
     'this is the 0.4.675 behaviour, reproduced by removing the rule');
   assert.equal(f.concluded.length, 0);
+});
+
+// ── god's call: the HUMAN is told too, not only the orchestrator ────────────
+//
+// `total` is now the REACHABLE workers, so a floor where the human silenced three agents showed
+// "3 / 3" exactly like a floor that only ever had three. god was told three ways (the brief, any
+// rejection, the log) and the human none. The dialog now names them.
+
+test('the progress event carries WHO is not in the total, and why', (t) => {
+  const f = floor(t);
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  f.control.halt('toby-1');
+  f.ct.start();
+  const ev = f.events.at(-1);
+  assert.equal(ev.phase, 'started');
+  assert.equal(ev.total, 2, 'Jim and Ryan');
+  assert.deepEqual(ev.excused.sort((a, b) => a.name.localeCompare(b.name)),
+    [{ name: 'Pam', reason: 'paused' }, { name: 'Toby', reason: 'halted' }]);
+  // Names, not ids: this one is read by a person.
+  assert.ok(ev.excused.every((e) => !e.name.includes('-1')));
+});
+
+test('an agent excused MID-protocol appears in the next event, and a resumed one leaves it', (t) => {
+  const f = floor(t);
+  f.ct.start();
+  assert.deepEqual(f.events.at(-1).excused, [], 'control: everyone is reachable at start');
+  f.ack('jim-1'); f.ack('ryan-1'); f.ack('toby-1');
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  f.complete();
+  assert.deepEqual(f.events.at(-1).excused, [{ name: 'Pam', reason: 'paused' }]);
+  // Resumed before the next conclusion: back in the total, out of the excused list.
+  f.control.pauseAutoDelivery('pam-1', false);
+  f.complete();
+  assert.deepEqual(f.events.at(-1).excused, [], 'it can save its state again, so it is waited on');
+});
+
+test('with nobody excused the event carries an empty list, so the dialog shows no extra line', (t) => {
+  const f = floor(t);
+  f.ct.start();
+  assert.deepEqual(f.events.at(-1).excused, []);
+});
+
+test('the dialog renders the excluded line from that list, through i18n (source + keys)', () => {
+  // SOURCE CHECK, labelled: QuitWarningModal is JSX and cannot be required here. What executes
+  // above is the DATA the line is built from; what is pinned here is that the component renders it
+  // and asks for keys that exist in all four locales — which locale-parity, quit-warning-i18n,
+  // arabic-ui and zh-cn-ui each enforce from their own side.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/QuitWarningModal.tsx'), 'utf8');
+  assert.match(src, /!!closing!\.excused\?\.length/, 'the line is conditional on there being any');
+  assert.match(src, /t\('quitWarning\.closing\.excluded', \{/);
+  assert.match(src, /count: closing!\.excused!\.length/);
+  assert.match(src, /t\(EXCUSE_KEY\[e\.reason\]\)/, 'the reason word is translated, not printed raw');
+  // The whole chain main -> preload -> App -> modal carries the field; a break anywhere shows the
+  // human a smaller total with no explanation again, which is the bug god asked to close.
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'src/preload/index.ts'), 'utf8');
+  assert.match(preload, /excused: Array<\{ name: string; reason:/);
+  const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/App.tsx'), 'utf8');
+  assert.match(app, /setClosing\(\{ phase: ev\.phase, acked: ev\.acked, total: ev\.total, excused: ev\.excused \}\)/);
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
+  const closing = en.quitWarning.closing;
+  assert.ok(closing.excluded.includes('{{count}}') && closing.excluded.includes('{{names}}'));
+  assert.deepEqual(Object.keys(closing.excuse).sort(), ['archived', 'halted', 'noTerminal', 'paused']);
+});
+
+test('MUTANT — the DIALOG FEED stops naming them: a silently smaller total, which is the bug', (t) => {
+  const f = floor(t);
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  const real = ACK.ackExcuse;
+  // The roster still drops Pam (it asked before this mutant could matter)… no: with the rule gone
+  // she is back in the total, which is the OTHER half of the same bug. Both halves are the same
+  // rule, so removing it must change the human's screen too — that is what this asserts.
+  ACK.ackExcuse = () => null;
+  t.after(() => { ACK.ackExcuse = real; });
+  f.ct.start();
+  const ev = f.events.at(-1);
+  assert.equal(ev.total, 4, 'the silenced agent is counted again');
+  assert.deepEqual(ev.excused, [], 'and nothing on screen would say she can never answer');
 });

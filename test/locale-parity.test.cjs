@@ -544,7 +544,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // missing engine CLI, its per-OS install steps, and its login command (t-2016/t-2017 integration,
   // kevin/675-int: the login COMMAND TEXT itself is the single one t-2017 built — see loginRequired.ts
   // / loginCommandFor — this key only wraps it in the preflight card's own sentence).
-  assert.equal(EN_KEYS.length, 2829, 'the key count is pinned so a silent gain or loss is visible');
+  // 2829 -> 2834 (t-2023, closing time stops waiting for silenced agents): the quit dialog now
+  // names the workers it is NOT waiting for, because `total` quietly shrinking read exactly like a
+  // smaller floor — `quitWarning.closing.excluded` ({{count}}/{{names}}) plus the four reason words
+  // `closing.excuse.paused|halted|archived|noTerminal` — 5 keys x 4 locales.
+  assert.equal(EN_KEYS.length, 2834, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');
