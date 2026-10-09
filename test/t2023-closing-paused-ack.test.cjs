@@ -355,3 +355,23 @@ test('MUTANT — the DIALOG FEED stops naming them: a silently smaller total, wh
   assert.equal(ev.total, 4, 'the silenced agent is counted again');
   assert.deepEqual(ev.excused, [], 'and nothing on screen would say she can never answer');
 });
+
+test('cancel() clears steers only for the agents closing time actually steered', (t) => {
+  const f = floor(t);
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  f.ct.start();
+  assert.deepEqual(f.control.peekSteers('pam-1'), [], 'excused, so never steered');
+  // Someone else queues a note for Pam while she is paused — a steer queue survives a pause,
+  // which is the whole reason it exists.
+  f.control.steer('pam-1', 'your branch needs a rebase');
+  // The human resumes her, so she re-enters the required set at the next conclusion.
+  f.control.pauseAutoDelivery('pam-1', false);
+  f.ack('jim-1'); f.ack('ryan-1'); f.ack('toby-1');
+  f.complete();
+  assert.match(f.rejection().body, /missing a CLOSING-TIME-ACK from: Pam/, 'control: she re-entered');
+  // Now the human cancels. Clearing by `workers` would wipe a note this protocol never sent.
+  f.ct.cancel();
+  assert.deepEqual(f.control.peekSteers('pam-1'), ['your branch needs a rebase'],
+    "an unrelated steer survives a cancel for an agent closing time never steered");
+  assert.deepEqual(f.control.peekSteers('jim-1'), [], 'while a worker it DID steer is cleared');
+});

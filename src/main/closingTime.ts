@@ -104,6 +104,11 @@ export class ClosingTimeController {
   /** t-2023: who was left out of the required ACK set at start(), and why. Named in the brief and
    *  in any rejection, so a shutdown that waits for fewer agents always says which ones. */
   private excused = new Map<string, AckExcuse>();
+  /** t-2023: exactly the agents start() put a CLOSING_STEER_WORKER on. `workers` is no longer that
+   *  set — an agent the human resumes mid-protocol JOINS it without ever having been steered — and
+   *  cancel() clears a whole steer queue, not only closing-time notes. Clearing by `workers` would
+   *  therefore drop notes someone else queued for an agent while it was paused. */
+  private steeredWorkers = new Set<string>();
   private timeoutTimer: NodeJS.Timeout | null = null;
   private teardownTimer: NodeJS.Timeout | null = null;
 
@@ -364,6 +369,7 @@ export class ClosingTimeController {
     // closing time within one tool call. Idle agents are covered by the
     // inbox-wake nudge; busy ones by the steer — both rails, no PTY typing.
     this.control?.steer(this.godId, CLOSING_STEER_GOD);
+    this.steeredWorkers = new Set(this.workers); // t-2023: what cancel() may clear, and no more
     for (const id of this.workers) {
       this.control?.steer(id, CLOSING_STEER_WORKER);
       this.availability?.mark(id, 'closing-time', '');
@@ -382,7 +388,8 @@ export class ClosingTimeController {
     // busy agent doesn't get told to shut down AFTER the human cancelled.
     // Agents that already saw the note get corrected via the god (below).
     this.control?.clearSteers(this.godId);
-    for (const id of this.workers) this.control?.clearSteers(id);
+    // t-2023: the agents this protocol actually steered, not whoever is in `workers` by now.
+    for (const id of this.steeredWorkers) this.control?.clearSteers(id);
     this.emitState('cancelled');
     // t-524: EVERY recipient, not only god. A worker that already took the steer
     // or read god's broadcast was never told otherwise, and its session kept
