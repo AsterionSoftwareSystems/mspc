@@ -425,6 +425,18 @@ export class ClosingTimeController {
       // (or close its tab) after the protocol started, and the verification is the only thing
       // standing between that and a floor that never closes. Agents already excused at start()
       // are not in `workers` at all; these are the ones silenced since.
+      // t-2023: the other direction, and the strictly safer one. An agent excused at start() that
+      // the human has RESUMED since can save its state again, so it goes back into the required set
+      // rather than being quietly shipped past — losing unsaved work is the one outcome this whole
+      // protocol exists to prevent. The rejection below already tells god to re-send the
+      // closing-time instruction to whoever is pending, which is exactly what this agent needs.
+      for (const id of [...this.excused.keys()]) {
+        if (this.workers.has(id)) continue; // excused since start(): the loop below re-asks for it
+        if (!ackExcuse(this.reach(id, liveNow.has(id), reg.agents[id]))) {
+          this.workers.add(id);
+          this.excused.delete(id);
+        }
+      }
       const excusedNow = new Map<string, AckExcuse>();
       const pending: string[] = [];
       for (const id of this.workers) {

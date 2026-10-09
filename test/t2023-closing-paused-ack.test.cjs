@@ -165,6 +165,27 @@ test('a worker that CAN answer is still waited on, and the rejection says whom n
   assert.equal(f.concluded.length, 0, 'the floor is still open: a reachable worker has not reported');
 });
 
+test('an agent the human RESUMES mid-protocol goes BACK into the required set', (t) => {
+  const f = floor(t);
+  f.control.pauseAutoDelivery('pam-1', true, { reason: 'human', since: 1 });
+  f.ct.start();
+  assert.doesNotMatch(f.brief().body, /Current workers:[^\n]*Pam/, 'control: excused at start');
+  f.ack('jim-1'); f.ack('ryan-1'); f.ack('toby-1');
+  // The human lets Pam run again before god concludes. It can save its state now, so shipping the
+  // shutdown past it would lose exactly what closing time exists to protect.
+  f.control.pauseAutoDelivery('pam-1', false);
+  f.complete();
+  const rej = f.rejection();
+  assert.match(rej.body, /missing a CLOSING-TIME-ACK from: Pam \(pam-1\)/, 'back in the required set');
+  assert.doesNotMatch(rej.body, /do not chase these: Pam/, 'and no longer listed as excused');
+  assert.match(rej.body, /re-send the closing-time instruction/, 'which is how it gets the brief it never got');
+  assert.equal(f.concluded.length, 0);
+  // And once it reports, the floor closes.
+  f.ack('pam-1');
+  f.complete();
+  assert.equal(f.sent.filter((m) => /conclusion rejected/.test(m.subject)).length, 1, 'no second rejection');
+});
+
 // ── the god's own reachability ──────────────────────────────────────────────
 
 test('a PAUSED god refuses closing time outright instead of waiting for a brief it cannot read', (t) => {
