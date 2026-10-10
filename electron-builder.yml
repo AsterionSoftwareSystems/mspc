@@ -86,6 +86,12 @@ files:
   # before packing, so this filter never hides it from node-gyp. Every platform list repeats this
   # line right here (the verbatim-prefix rule of t-573/t-605); test/t2019-sqlite-deps.test.cjs pins it.
   - "!**/node_modules/better-sqlite3/deps{,/**/*}"
+  # t-2020: better-sqlite3's src/ is the addon's C++ SOURCE (23 files). Nothing loads it at
+  # runtime — lib/binding.js requires prebuilds/<platform>-<arch>.node, else
+  # build/{Debug,Release}/better_sqlite3.node — and npmRebuild compiles in the PROJECT's
+  # node_modules before packing, so this never hides it from node-gyp. Every platform list repeats
+  # this line right here (the t-573/t-605 verbatim prefix); test/t2020-sqlite-src.test.cjs pins it.
+  - "!**/node_modules/better-sqlite3/src{,/**/*}"
 
 # Ship the standalone Slack reply helper as a plain file under the app's
 # resources dir (process.resourcesPath). It runs under `node`, NOT inside the
@@ -210,6 +216,9 @@ mac:
     # verbatim (see there) — mac's own `files` block predates t-2019 (t-2013 added it on a
     # sibling branch), so the merge couldn't thread this line in on its own.
     - "!**/node_modules/better-sqlite3/deps{,/**/*}"
+    # t-2020: the top-level list's src/ exclusion, verbatim (see there); threaded in by hand at the
+    # 0.4.676 integration for the same reason as the deps/ line above.
+    - "!**/node_modules/better-sqlite3/src{,/**/*}"
     - "!**/node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
     - "!**/node_modules/node-pty/prebuilds/win32-*{,/**/*}"
     - "!**/node_modules/node-pty/build/Release{,/**/*}"
@@ -248,6 +257,8 @@ win:
     - CHANGELOG.md
     # t-2019: the top-level list's deps/ exclusion, verbatim (see there).
     - "!**/node_modules/better-sqlite3/deps{,/**/*}"
+    # t-2020: the top-level list's src/ exclusion, verbatim (see there).
+    - "!**/node_modules/better-sqlite3/src{,/**/*}"
     - "!**/node_modules/better-sqlite3/prebuilds/{darwin-x64,darwin-arm64,linux-x64,linux-arm64,linuxmusl-x64,linuxmusl-arm64,win32-arm64}.node"
     - "!**/node_modules/node-pty/prebuilds/{darwin-x64,darwin-arm64,win32-arm64}{,/**/*}"
     - "!**/node_modules/node-pty/third_party/conpty/*/win10-arm64{,/**/*}"
@@ -294,6 +305,8 @@ linux:
     - CHANGELOG.md
     # t-2019: the top-level list's deps/ exclusion, verbatim (see there).
     - "!**/node_modules/better-sqlite3/deps{,/**/*}"
+    # t-2020: the top-level list's src/ exclusion, verbatim (see there).
+    - "!**/node_modules/better-sqlite3/src{,/**/*}"
     - "!**/node_modules/better-sqlite3/prebuilds/{win32,darwin,linuxmusl}-*.node"
     - "!**/node_modules/better-sqlite3/prebuilds/linux-arm64.node"
     - "!**/node_modules/node-pty/prebuilds/{win32,darwin}-*{,/**/*}"
