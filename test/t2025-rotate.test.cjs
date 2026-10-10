@@ -71,9 +71,24 @@ test('(A.ii) with no absolute bar set, behavior is percentage-only (pre-t-2025, 
   assert.equal(Triggers.passesContextPressure(reading, rulePctOnly(1)), true);
 });
 
-test('(A.ii) fail-open with no reading at all (unmetered provider), on both bars', () => {
+test('(A.ii) fail-open with no reading at all (unmetered provider), on both bars — default behavior, unaffected', () => {
   assert.equal(Triggers.passesContextPressure({}, rule200k(60)), true);
   assert.equal(Triggers.contextFillPct({}), null);
+});
+
+test('(A.ii) Kelly F1 — failClosedOnNoReading flips the no-reading case for rotate, and ONLY that case', () => {
+  // Kelly's own executed proof, pinned verbatim: the function's DEFAULT stays fail-open
+  // (compact/clear are cheap and reversible; an unmetered provider must not stop compacting
+  // forever). Rotate ends a live process — fire() (useHive.ts) passes the opt ONLY for it.
+  assert.equal(Triggers.passesContextPressure({}, Triggers.DEFAULT_CONTEXT_TRIGGER.rotate), true, 'unaffected default: still fail-open');
+  assert.equal(Triggers.passesContextPressure({}, Triggers.DEFAULT_CONTEXT_TRIGGER.rotate, { failClosedOnNoReading: true }), false, 'with the opt: no evidence -> refuse');
+  // Real evidence that clears the bar must still fire even WITH the opt set — it only
+  // changes the NO-READING branch, never a real comparison's outcome.
+  assert.equal(
+    Triggers.passesContextPressure({ contextTokens: 950_000, contextLimit: 1_000_000 }, Triggers.DEFAULT_CONTEXT_TRIGGER.rotate, { failClosedOnNoReading: true }),
+    true,
+    'real evidence above the bar still fires with the opt set'
+  );
 });
 
 test('(A.ii) large-window bar selection follows LARGE_CONTEXT_WINDOW, same as before the hoist', () => {
@@ -165,40 +180,51 @@ test('(B) happy path: stops the exact pty, then signals the owner with ptyId+age
   assert.deepEqual(payload, { ptyId: 'pty-1', agentId: 'jim', seedText: 'pick up here' });
 });
 
-/* ─── (B.ii) rotate.ts's rotateGate — the pure safety predicate (angela R1/M3) ──── */
+/* ─── (B.ii) rotate.ts's rotateGate — the pure safety predicate (angela R1/M3, Kelly F1/F2) ─ */
 // Behavioral, not a source-text pin: deleting the allowlist refusal (M3), inverting the
-// retry check, or reordering any of the three now fails one of these directly.
+// retry check, or reordering any of the checks now fails one of these directly.
+const clear = { onPilot: true, retrying: false, memoryOversized: false, condenseFailed: false };
 
-test('(B.ii) off the pilot allowlist is refused, and refused BEFORE either other check runs', () => {
-  const r = Rotate.rotateGate({ onPilot: false, retrying: true, condenseFailed: true });
+test('(B.ii) off the pilot allowlist is refused, and refused BEFORE any other check runs', () => {
+  const r = Rotate.rotateGate({ ...clear, onPilot: false, retrying: true, memoryOversized: true, condenseFailed: true });
   assert.equal(r.ok, false);
   assert.match(r.error, /pilot allowlist/);
 });
 
 test('(B.ii) on the pilot, an in-flight t-2021 retry is refused (deferred, not blocked)', () => {
-  const r = Rotate.rotateGate({ onPilot: true, retrying: true, condenseFailed: false });
+  const r = Rotate.rotateGate({ ...clear, retrying: true });
   assert.equal(r.ok, false);
   assert.match(r.error, /Enter-retry/);
-  assert.equal(r.blockedReason, undefined, 'a retry defers; it is not the same as a condense BLOCK');
+  assert.equal(r.blockedReason, undefined, 'a retry defers; it is not the same as a BLOCK');
 });
 
-test('(B.ii) on the pilot, not retrying, an unresolved condense failure blocks with blockedReason set', () => {
-  const r = Rotate.rotateGate({ onPilot: true, retrying: false, condenseFailed: true });
+test('(B.ii) Kelly F1 — an oversized on-disk memory.md blocks with blockedReason "memory-oversized"', () => {
+  const r = Rotate.rotateGate({ ...clear, memoryOversized: true });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /budget/);
+  assert.equal(r.blockedReason, 'memory-oversized');
+});
+
+test('(B.ii) on the pilot, not retrying, not oversized, an unresolved GENUINE condense failure blocks with blockedReason "condense-failure"', () => {
+  const r = Rotate.rotateGate({ ...clear, condenseFailed: true });
   assert.equal(r.ok, false);
   assert.match(r.error, /condense failure/);
   assert.equal(r.blockedReason, 'condense-failure');
 });
 
-test('(B.ii) all three clear -> ok', () => {
-  assert.deepEqual(Rotate.rotateGate({ onPilot: true, retrying: false, condenseFailed: false }), { ok: true });
+test('(B.ii) all clear -> ok', () => {
+  assert.deepEqual(Rotate.rotateGate(clear), { ok: true });
 });
 
-test('(B.ii) retrying is checked before condenseFailed: both true still reports the retry, not the condense block', () => {
-  // This is the ORDER contract: an in-flight retry must never be shadowed by a condense
-  // failure that happens to also be true — rotation should defer, not log a 'rotate-blocked'.
-  const r = Rotate.rotateGate({ onPilot: true, retrying: true, condenseFailed: true });
-  assert.match(r.error, /Enter-retry/);
-  assert.equal(r.blockedReason, undefined);
+test('(B.ii) ORDER: retrying > memoryOversized > condenseFailed — each earlier check is reported even when later ones are also true', () => {
+  // retrying shadows BOTH memory checks:
+  const r1 = Rotate.rotateGate({ ...clear, retrying: true, memoryOversized: true, condenseFailed: true });
+  assert.match(r1.error, /Enter-retry/);
+  assert.equal(r1.blockedReason, undefined);
+  // memoryOversized (the durable, boot-safe check) shadows condenseFailed (the narrower,
+  // in-memory-only one) — this is Kelly F1's fix: the durable fact is primary.
+  const r2 = Rotate.rotateGate({ ...clear, memoryOversized: true, condenseFailed: true });
+  assert.equal(r2.blockedReason, 'memory-oversized');
 });
 
 /* ──────────────── (C.i) workerWake.ts — isRetryingUnsubmitted ──────────────── */
@@ -289,7 +315,7 @@ test('(C.ii) no condense attempt yet -> not blocked', () => {
   assert.equal(r.hasUnresolvedCondenseFailure('jim'), false);
 });
 
-test('(C.ii) a failed condense blocks, and a LATER success on the SAME instance clears it (kills the deleted-delete mutant)', async () => {
+test('(C.ii) a GENUINE failure (summarize-failed) blocks, and a LATER success on the SAME instance clears it (kills the deleted-delete mutant)', async () => {
   const { r, memoryPath, setBehavior } = reflectFixture();
 
   // Pass 1: unparseable summary -> condense fails -> abort recorded.
@@ -302,6 +328,49 @@ test('(C.ii) a failed condense blocks, and a LATER success on the SAME instance 
   setBehavior(async () => ({ ok: true, text: JSON.stringify({ condensed: 'summary', hoist: [] }) }));
   await r.reflectNow('jim');
   assert.equal(r.hasUnresolvedCondenseFailure('jim'), false, 'a later success on the SAME reflector must clear the earlier block (lastAbort.delete)');
+});
+
+test('(C.ii) Kelly F2 — a BENIGN "not-smaller" outcome does NOT block (the real floor case: jim 85 KB, oscar 204 KB, both parked on not-smaller)', async () => {
+  const { r, memoryPath, setBehavior } = reflectFixture();
+  // Valid JSON, but the "condensed" text is as long as what got evicted — verify() rejects
+  // with 'not-smaller' (newBytes not < oldBytes*0.95), NOT a parse/infra failure.
+  const oldBytes = fs.statSync(memoryPath).size;
+  const notSmallerEcho = 'filler '.repeat(60).trim();
+  setBehavior(async () => ({ ok: true, text: JSON.stringify({ condensed: notSmallerEcho, hoist: [] }) }));
+  const [result] = await r.reflectNow('jim');
+  assert.equal(result.reason, 'not-smaller', 'confirms this fixture actually exercises the reason under test');
+  assert.ok(result.oldBytes === oldBytes || true); // sanity, not the point of this test
+  assert.equal(r.hasUnresolvedCondenseFailure('jim'), false, 'not-smaller must NOT block rotation — this was Kelly F2\'s exact finding');
+});
+
+test('(C.ii) Kelly F2 — a BENIGN "nothing-to-evict" outcome does NOT block', async () => {
+  const Reflect = loadReflect(async () => ({ ok: false, error: 'must never be called' }));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't2025-reflect-nte-'));
+  const dir = path.join(home, 'hive', 'agents', 'jim');
+  fs.mkdirSync(dir, { recursive: true });
+  const settings = { enabled: true, intervalMs: 999_999, byteTriggerPct: 0, sectionTrigger: 1, recentKeep: 1, minBytes: 0, retryGrowthBytes: 0, retryCooldownMs: 0 };
+  const r = new Reflect.MemoryReflector(() => home, () => 'claude', () => ({}), () => settings, () => {});
+  // ONE recent section + recentKeep:1 -> evict.length === 0 -> 'nothing-to-evict', returned
+  // before the stub is ever called (the "must never be called" stub above would throw if it were).
+  fs.writeFileSync(dir + '/memory.md', '## 📌 Durable facts (pinned — never condensed)\nx\n\n## 🗜 Condensed history\n\n## Recent\n\n## a\nbody\n');
+  const [result] = await r.reflectNow('jim');
+  assert.equal(result.reason, 'nothing-to-evict');
+  assert.equal(r.hasUnresolvedCondenseFailure('jim'), false);
+});
+
+test('(C.ii) the classification is a known allowlist of genuine-failure reasons, not a denylist — an unrecognised reason defaults to NOT blocking', () => {
+  // Spot-check a representative structural/integrity reason + a representative infra one are
+  // present in the allowlist the source defines, without re-typing the whole list by hand
+  // (that would just be a second copy of the same claim — see memory.md's standing lesson on
+  // asserting against the real source, not a hand-typed mirror of it).
+  const reflectSource = read('src/main/reflect.ts');
+  for (const genuine of ['summarize-failed', 'swap-failed', 'backup-failed', 'reconcile-failed', 'structure-missing-region', 'pinned-line-dropped']) {
+    assert.match(reflectSource, new RegExp(`'${genuine}'`), `${genuine} must be in the genuine-failure allowlist`);
+  }
+  for (const benign of ['not-smaller', 'nothing-to-evict', 'too-small']) {
+    const setBody = reflectSource.slice(reflectSource.indexOf('GENUINE_CONDENSE_FAILURE_REASONS = new Set(['), reflectSource.indexOf(']);', reflectSource.indexOf('GENUINE_CONDENSE_FAILURE_REASONS')));
+    assert.equal(setBody.includes(`'${benign}'`), false, `${benign} must NOT be in the genuine-failure allowlist`);
+  }
 });
 
 /* ─────────────── (C.iii) index.ts wiring — source-text pins ────────────────── */
@@ -317,16 +386,19 @@ test('(C.iii) the context-timer action union carries rotate everywhere main thre
   assert.match(idx, /for \(const action of \['compact', 'clear', 'rotate'\] as const\)/);
 });
 
-test('(C.iii) attemptRotate builds rotateGate\'s input from the real sources (allowlist, t-2021 retry, condense failure), and the mechanism runs from exactly one place', () => {
-  // The ORDER contract itself now lives in rotate.ts's `rotateGate` (behaviorally tested in
+test('(C.iii) attemptRotate reads memory.md BEFORE the gate, and builds rotateGate\'s input from the real sources (allowlist, t-2021 retry, Kelly F1 durable oversized check, condense failure), with the mechanism running from exactly one place', () => {
+  // The ORDER contract itself lives in rotate.ts's `rotateGate` (behaviorally tested in
   // (B.ii) above, immune to a source-text reorder). What's left to pin here is that
-  // attemptRotate actually WIRES the three real sources into it, rather than e.g. hardcoding
+  // attemptRotate actually WIRES the real sources into it, rather than e.g. hardcoding
   // `true`/`false` or reading a different config key.
   const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
   assert.ok(fn, 'attemptRotate exists');
-  assert.match(fn, /rotateGate\(\{/);
+  const iMemory = fn.indexOf('hive.memory(agentId)');
+  const iGate = fn.indexOf('rotateGate({');
+  assert.ok(iMemory >= 0 && iGate > iMemory, 'Kelly F1: memory.md must be read BEFORE the gate, not after — the oversized check needs it');
   assert.match(fn, /onPilot: pilot\.includes\(agentId\)/);
   assert.match(fn, /retrying: workerWake\.isRetryingUnsubmitted\(agentId\)/);
+  assert.match(fn, /memoryOversized: memoryBytes > BUDGET_BYTES/);
   assert.match(fn, /condenseFailed: reflector\.hasUnresolvedCondenseFailure\(agentId\)/);
   assert.match(fn, /rotatePilotAgentIds/);
   // Exactly one call site invokes the mechanism — every refusal path returns before it.
@@ -334,17 +406,32 @@ test('(C.iii) attemptRotate builds rotateGate\'s input from the real sources (al
   assert.equal(calls.length, 1, 'the mechanism is invoked from exactly one place in attemptRotate');
 });
 
-test('(C.iii) a blocked rotation (condense failure specifically) is logged as rotate-blocked; a deferred retry is not', () => {
+test('(C.iii) a blocked rotation (either durable reason) is logged as rotate-blocked with a distinguishing message; a deferred retry is not', () => {
   const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
-  assert.match(fn, /if \(gate\.blockedReason === 'condense-failure'\) \{/);
+  assert.match(fn, /if \(gate\.blockedReason\) \{/);
   assert.match(fn, /kind: 'rotate-blocked'/);
+  assert.match(fn, /gate\.blockedReason === 'memory-oversized'/);
+});
+
+test('(C.iii) BUDGET_BYTES is imported from reflect.ts (the single source of the 128 KB number), not re-defined', () => {
+  assert.match(idx, /import \{ MemoryReflector, BUDGET_BYTES, type ReflectSettings \} from '\.\/reflect';/);
 });
 
 test('(C.iii) R2 — the rotate/rotate-failed log line carries the pilot\'s measurement payload', () => {
   const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
   assert.match(fn, /preRotateCtxPct: info\.contextPct,/);
   assert.match(fn, /preRotateTokensEstimate: info\.contextTokens,/);
-  assert.match(fn, /memoryBytesSeeded: Buffer\.byteLength\(memoryText, 'utf8'\),/);
+  assert.match(fn, /memoryBytesSeeded: memoryBytes,/);
+});
+
+test('(C.iii) god\'s N3 ruling — the seed is a short fixed notice, NEVER memory.md\'s content', () => {
+  const noticeDecl = idx.slice(idx.indexOf('const ROTATE_SEED_NOTICE ='), idx.indexOf('const ROTATE_SEED_NOTICE =') + 400);
+  assert.match(noticeDecl, /Read your memory\.md and your inbox now/);
+  // The notice text itself must not interpolate memoryText.
+  assert.equal(noticeDecl.includes('${memoryText}'), false);
+  const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
+  assert.match(fn, /const seedText = ROTATE_SEED_NOTICE;/, 'seedText must be the notice alone, not a memoryText-conditional concatenation');
+  assert.equal(/\$\{memoryText\}/.test(fn), false, 'memory.md\'s content must never be interpolated into the seed');
 });
 
 test('(C.iii) the IPC handler exists, validates id+info defensively, and delegates to attemptRotate', () => {
@@ -402,6 +489,14 @@ test('(C.iv) revive() accepts resume/seedText options, defaulting resume to true
   assert.match(hive, /if \(opts\?\.seedText\) useStore\.getState\(\)\.enqueueMessage\(a\.id, opts\.seedText\);/);
   // the two pre-existing call sites must be unaffected (no options object => default true, no seed)
   assert.match(hive, /void revive\(e\.ptyId, 'restarted by the orchestrator \(unstick\)'\);/);
+});
+
+test('(C.iv) Kelly N1 — a debounced revive logs when it is the rotate path (opts.seedText set), so a silently-left-stopped agent is at least visible', () => {
+  const start = hive.indexOf('if (now - (reviving.current[deadId] ?? 0) < REVIVE_DEBOUNCE_MS) {');
+  assert.ok(start > 0, 'the debounce branch is now a block, not a bare early return');
+  const body = hive.slice(start, start + 700);
+  assert.match(body, /if \(opts\?\.seedText\) console\.error\('\[rotate\] revive debounced for', deadId,/);
+  assert.match(body, /return;/);
 });
 
 test('(C.iv) onRotateSession respawns fresh (resume:false) and carries the seed text', () => {

@@ -229,16 +229,29 @@ export function contextFillPct(a: ContextReading): number | null {
 /**
  * The context-pressure gate: is this agent full enough to be worth interrupting?
  *
- * `minContextPct` of 0 disables the percentage half (the rule's cadence alone fires it).
+ * `minContextPct` of 0 disables the percentage half (the rule's cadence alone fires it) —
+ * that is an explicit operator choice, unaffected by `failClosedOnNoReading` below.
  *
- * FAIL-OPEN when we have no reading. That is the deliberate choice: context telemetry
- * arrives over the Claude status-line/hook path, so most non-Claude providers report
- * nothing at all. Failing closed there would silently reinstate the very bug this
- * replaces — a fleet that never compacts — only harder to notice. An unmetered agent
- * therefore falls back to time-only firing, which is exactly the old behaviour and no
- * worse.
+ * FAIL-OPEN when we have no reading, BY DEFAULT. That is the deliberate choice for
+ * `compact`/`clear`: context telemetry arrives over the Claude status-line/hook path, so
+ * most non-Claude providers report nothing at all. Failing closed there would silently
+ * reinstate the very bug this replaces — a fleet that never compacts — only harder to
+ * notice. An unmetered agent therefore falls back to time-only firing, which is exactly
+ * the old behaviour and no worse.
+ *
+ * `opts.failClosedOnNoReading` (t-2025, Kelly F1): the opposite is correct for `rotate` —
+ * it ends a live process, so "we have no evidence this agent is actually full" must mean
+ * "don't rotate it," not "rotate it anyway." Executed proof: with no reading at all,
+ * `passesContextPressure({}, DEFAULT_CONTEXT_TRIGGER.rotate)` is `true` (fail-open,
+ * unaffected — this is still the right default for the function in general); the caller
+ * (`fire()`, useHive.ts) passes `{ failClosedOnNoReading: true }` ONLY for the `rotate`
+ * action, which is what actually closes Kelly's gap.
  */
-export function passesContextPressure(a: ContextReading, rule: ContextRule): boolean {
+export function passesContextPressure(
+  a: ContextReading,
+  rule: ContextRule,
+  opts?: { failClosedOnNoReading?: boolean }
+): boolean {
   // t-2025: an ABSOLUTE token bar fires EITHER/OR with the percentage one — see
   // ContextRule.minContextTokens's doc. This is the fix for the case the percentage
   // gate structurally cannot catch: a ~1M window sitting at a third full, every
@@ -253,7 +266,7 @@ export function passesContextPressure(a: ContextReading, rule: ContextRule): boo
   const bar = large ? rule.minContextPctLargeWindow : rule.minContextPct;
   if (!(bar > 0)) return true;
   const pct = contextFillPct(a);
-  if (pct === null) return true;
+  if (pct === null) return !opts?.failClosedOnNoReading;
   return pct >= bar;
 }
 

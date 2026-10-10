@@ -27,10 +27,28 @@ import {
 import { join, dirname } from 'node:path';
 import { runHiddenClaude } from './hiddenClaude';
 
-/** Total memory.md budget — mirrors the janitor's CONTEXT_BUDGET_BYTES (128 KB). */
-const BUDGET_BYTES = 131_072;
+/** Total memory.md budget — mirrors the janitor's CONTEXT_BUDGET_BYTES (128 KB). Exported
+ *  (t-2025, Kelly F1/F2): `attemptRotate` (index.ts) checks the CURRENT on-disk memory.md
+ *  size against this same number as a durable, boot-safe rotation gate — reusing the one
+ *  budget number rather than hand-defining a second one that could drift from it. */
+export const BUDGET_BYTES = 131_072;
 /** Cheap tail-summarizer (DECIDED by god). The verify gate covers quality. */
 const CONDENSE_MODEL = 'claude-haiku-4-5';
+
+/** t-2025 (Kelly F2): reasons that mean the condense PIPELINE is broken for this agent, as
+ *  opposed to "this attempt found nothing worth cutting" (not-smaller, nothing-to-evict,
+ *  too-small — explicitly excluded) or "a concurrent edit was detected and deferred to"
+ *  (concurrent-edit — a transient collision, not evidence anything is wrong, and it
+ *  self-resolves on the next attempt once the collision is gone). See
+ *  `hasUnresolvedCondenseFailure`'s doc for the reasoning. Kept as an explicit allowlist,
+ *  not a denylist, so an unrecognised future reason defaults to NOT blocking. */
+const GENUINE_CONDENSE_FAILURE_REASONS = new Set([
+  // infra: the pipeline itself could not complete.
+  'backup-failed', 'summarize-failed', 'reconcile-failed', 'swap-failed',
+  // integrity: the rebuilt text failed verify()'s structural checks.
+  'structure-missing-region', 'empty-condensed', 'pinned-line-dropped',
+  'pinned-merge-mismatch', 'recent-count-mismatch', 'recent-section-altered'
+]);
 /** Hard cap so a wedged headless run can't stall the reflect loop. */
 const DEFAULT_TIMEOUT_MS = 180_000;
 
@@ -148,14 +166,26 @@ export class MemoryReflector {
     this.started = false;
   }
 
-  /** t-2025: does this agent have a condense attempt that FAILED and has not since
-   *  been superseded by a successful one (`lastAbort` is deleted on success — see
-   *  `reflectNow` below)? Rotation (src/main/rotate.ts) refuses to fire while this is
-   *  true — god's decision: "a failed memory condense BLOCKS the rotation... logs it
-   *  and stays on compact" — because a blocked condense means memory.md may be stale
-   *  or oversized, and rotation's whole premise is a trustworthy handoff. */
+  /** t-2025 (Kelly F2): `recordOutcome` puts EVERY non-condensed result into `lastAbort`
+   *  — including `not-smaller`, `nothing-to-evict` and `too-small`, which are benign "there
+   *  was nothing worth cutting" outcomes, not failures. The ORIGINAL version of this method
+   *  treated `lastAbort.has(id)` alone as "blocked", which meant two real floor agents
+   *  (jim-mthgxasm 85 KB, oscar-mtwysxdo 204 KB) parked permanently on `not-smaller` would
+   *  NEVER pass this gate once the reflector had run once — the pilot would only ever
+   *  rotate right after a restart (when `lastAbort` is empty), exactly the unprotected case
+   *  F1 is about. Narrowed to reasons that indicate the condense PIPELINE is actually broken
+   *  for this agent (an infra failure, or a structural/integrity check failing on the
+   *  rebuilt text) — every one of which still leaves the on-disk memory.md UNTOUCHED (every
+   *  abort path returns before the atomic write), so this is forward-looking information
+   *  ("future growth on this agent may not get bounded") rather than a verdict on the
+   *  CURRENT file's trustworthiness — that durable, boot-safe judgment is
+   *  `attemptRotate`'s separate on-disk byte-size check (Kelly's suggested fix, index.ts).
+   *  An UNKNOWN future reason defaults to NOT blocking — the measured failure mode on this
+   *  floor was over-blocking, not under-blocking, so a new reason this set hasn't been
+   *  taught about should not silently starve the pilot. */
   hasUnresolvedCondenseFailure(agentId: string): boolean {
-    return this.lastAbort.has(agentId);
+    const last = this.lastAbort.get(agentId);
+    return !!last && GENUINE_CONDENSE_FAILURE_REASONS.has(last.reason);
   }
 
   // — scan —

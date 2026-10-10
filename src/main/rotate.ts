@@ -37,16 +37,23 @@ export interface RotateGateInput {
   /** Is a t-2021 unbounded Enter-retry currently in flight for this agent
    *  (WorkerWakeWatchdog.isRetryingUnsubmitted)? */
   retrying: boolean;
-  /** Does this agent have an unresolved memory-condense failure
-   *  (MemoryReflector.hasUnresolvedCondenseFailure)? */
+  /** t-2025 (Kelly F1/F2): does the agent's CURRENT on-disk memory.md exceed
+   *  MemoryReflector's own budget (BUDGET_BYTES, 128 KB)? A DURABLE, boot-safe fact —
+   *  unlike `condenseFailed` below, it needs no reflector history to have run, so it
+   *  closes the gap where an in-memory-only check reads as "fine" right after every
+   *  app restart even though the file on disk is already too large to trust. */
+  memoryOversized: boolean;
+  /** Does this agent have an unresolved GENUINE memory-condense failure
+   *  (MemoryReflector.hasUnresolvedCondenseFailure — narrowed, Kelly F2, to reasons
+   *  that mean the condense pipeline is actually broken, not "nothing to cut"). */
   condenseFailed: boolean;
 }
 export type RotateGateResult =
   | { ok: true }
-  | { ok: false; error: string; blockedReason?: 'condense-failure' };
+  | { ok: false; error: string; blockedReason?: 'memory-oversized' | 'condense-failure' };
 
 /**
- * t-2025 (angela R1): the three safety checks BEFORE a rotation stops anything,
+ * t-2025 (angela R1, Kelly F1/F2): the safety checks BEFORE a rotation stops anything,
  * hoisted into a PURE predicate so the ORDER and each individual refusal are
  * behaviorally testable — a source-text pin on `attemptRotate` (src/main/index.ts)
  * can only prove a string like "rotatePilotAgentIds" appears somewhere; it cannot
@@ -56,14 +63,24 @@ export type RotateGateResult =
  *
  * ORDER matters and is part of the contract: the pilot allowlist (fail-closed,
  * deny-by-default — god's decision §7.1) is checked FIRST, so an agent off the
- * pilot never reaches the other two checks at all; the in-flight t-2021 retry is
- * checked before the condense-failure check so rotation never spends time reading
- * MemoryReflector state for an agent it is about to defer on anyway.
+ * pilot never reaches any other check at all; the in-flight t-2021 retry is checked
+ * next so rotation never spends time reading memory state for an agent it is about
+ * to defer on anyway; the durable on-disk oversized check runs before the narrower
+ * in-memory condense-failure check, because it is the one that still holds right
+ * after a restart (Kelly F1) — the in-memory check is a secondary, belt-and-braces
+ * signal on top of it, not the primary defense.
  */
 export function rotateGate(input: RotateGateInput): RotateGateResult {
   if (!input.onPilot) return { ok: false, error: 'not on the rotate pilot allowlist' };
   if (input.retrying) {
     return { ok: false, error: 'an unbounded Enter-retry (t-2021) is in flight for this agent; deferring' };
+  }
+  if (input.memoryOversized) {
+    return {
+      ok: false,
+      error: 'memory.md exceeds the reflector\'s budget; staying on compact',
+      blockedReason: 'memory-oversized'
+    };
   }
   if (input.condenseFailed) {
     return {

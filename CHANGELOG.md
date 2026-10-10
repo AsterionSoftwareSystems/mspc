@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+**Español.** Auto-compactación con un tope absoluto de tokens, y un nuevo escalón "rotate" piloto.
+
+- El disparador de auto-compactación ahora también se activa por un tope ABSOLUTO de tokens
+  (200k por defecto), además del porcentaje de siempre — en una ventana de ~1M, una sesión
+  puede estar al 33% y nunca cruzar ni el piso de ventana-grande (40%), re-leyendo cientos de
+  miles de tokens de caché en cada turno para siempre. **Este tope aplica a toda la flota al
+  actualizar**, no sólo a los agentes piloto de abajo (t-2025, Kevin).
+- Nuevo escalón "rotate" (apagado por defecto, y sólo para los agentes en la lista piloto):
+  en vez de resumir o vaciar el contexto, termina la sesión de Claude Code y arranca una
+  sesión nueva (sin `--resume`), sembrada con un aviso corto que le dice al agente que lea su
+  memory.md y su bandeja — no se le pega el contenido de memory.md como mensaje (t-2025, Kevin).
+
+**English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
+
+- The auto-compact trigger now also fires on an ABSOLUTE token ceiling (200k by default), in
+  addition to the existing percentage — on a ~1M window, a session can sit at 33% and never
+  cross even the large-window floor (40%), re-reading hundreds of thousands of cached tokens
+  every turn forever. **This ceiling applies fleet-wide on upgrade**, not only to the pilot
+  agents below (t-2025, Kevin).
+- New "rotate" rung (off by default, and only for agents on the pilot allowlist): instead of
+  summarizing or clearing context, ends the Claude Code session and starts a fresh one (no
+  `--resume`), seeded with a short notice telling the agent to read its own memory.md and
+  inbox — memory.md's content is not pasted into that message (t-2025, Kevin).
+
 ## [0.4.676] — 2026-10-10
 
 **Español.** 0.4.675 con arreglos para el cierre («closing time»), el archivo de tarjetas y los paquetes;

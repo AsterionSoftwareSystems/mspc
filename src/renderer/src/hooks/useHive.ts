@@ -1516,7 +1516,9 @@ export function useHive(config: HarnessConfig | null): void {
         // same check the drain itself uses immediately before typing, so a
         // command is never queued in a state the drain would refuse to deliver.
         if (!canDeliverToAgent(a.status, ptyQuietMs(a.ptyId, now), QUIESCE_IDLE_MS)) continue;
-        if (!passesContextPressure(a, rule)) continue;
+        // t-2025 (Kelly F1): rotate must fail CLOSED with no context reading — it ends a
+        // live process, unlike compact/clear's deliberate fail-open for unmetered providers.
+        if (!passesContextPressure(a, rule, action === 'rotate' ? { failClosedOnNoReading: true } : undefined)) continue;
         // t-2025: rotate is not a typed command — it ends the process and asks main for a
         // fresh respawn (src/main/rotate.ts). Main owns the real gates (pilot allowlist,
         // t-2021 in-flight retry, memory-condense freshness); fire-and-forget here, same as
@@ -1616,7 +1618,14 @@ export function useHive(config: HarnessConfig | null): void {
     // see `opts` below.
     const revive = async (deadId: string, action = 'revived after sleep', opts?: { resume?: boolean; seedText?: string }): Promise<void> => {
       const now = Date.now();
-      if (now - (reviving.current[deadId] ?? 0) < REVIVE_DEBOUNCE_MS) return;
+      if (now - (reviving.current[deadId] ?? 0) < REVIVE_DEBOUNCE_MS) {
+        // t-2025 (Kelly N1): for rotate specifically (opts.seedText set), main already
+        // force-stopped the process before sending this — a silent debounce here leaves
+        // the agent genuinely stopped, unlike the sleep-revive/UNSTICK callers where a
+        // human or the next wake notices. At least make it visible.
+        if (opts?.seedText) console.error('[rotate] revive debounced for', deadId, '— agent may be left stopped until a later cycle');
+        return;
+      }
       reviving.current[deadId] = now; // claim BEFORE any await so re-entry can't double-spawn
       // Only respawn a PTY we actually own; never touch an unknown/healthy id.
       const a = useStore.getState().agents.find((x) => x.ptyId === deadId);

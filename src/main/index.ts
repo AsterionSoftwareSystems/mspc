@@ -126,7 +126,7 @@ import { CircuitBreaker, type BreakerInput } from './breaker';
 import type { UsageProvider } from './usage';
 import { MemoryManager } from './memory';
 import { KnowledgeManager } from './knowledge';
-import { MemoryReflector, type ReflectSettings } from './reflect';
+import { MemoryReflector, BUDGET_BYTES, type ReflectSettings } from './reflect';
 import { PersistStore } from './db';
 import { readContextTokens, seedSessionTranscript, sessionSearchDirs, resolveSessionCwd, configureUsageIndex, closeUsageIndex } from './transcript';
 import { listIssues, listCIRuns } from './github';
@@ -5228,12 +5228,18 @@ const rotate = makeRotate({
   forceStop: forceStopPty
 });
 
-/** t-2025: the one-line notice typed ahead of the seeded memory.md content, so the agent's
- *  very first turn in the fresh session knows what happened and why. */
+/** t-2025 (god's N3 ruling, overrides the original design doc's §4, 2026-10-10): the
+ *  fresh session's ENTIRE first turn — do NOT paste memory.md as a user-role turn. At
+ *  85-204 KB for the two real pilot agents (≈25-55k tokens) that would itself re-import
+ *  a meaningful slab of cache-read cost on every rotation, defeating much of the point,
+ *  AND memory.md quotes other agents' own messages verbatim — pasting it raises that
+ *  quoted text to user-turn standing, which is a trust boundary this card should not
+ *  cross silently (Kelly N3). The hive protocol already tells every agent to read its
+ *  own memory.md and inbox at the start of a task (see hive.ts's protocol text) — this
+ *  notice just tells it THIS is that moment, nothing more. */
 const ROTATE_SEED_NOTICE =
-  'You were rotated into a fresh session to free up context (t-2025) — your prior ' +
-  'conversation is gone, but your memory.md was not. Below is its current content; ' +
-  'pick up exactly where it left off.';
+  'Your session was rotated to save context. Read your memory.md and your inbox now, ' +
+  'then continue your open card.';
 
 /** t-2025 (angela R2): the measurement payload the pilot exists to collect (design doc
  *  §4.4/§6.2) — main has no context telemetry of its own, so the renderer's `fire()`
@@ -5246,26 +5252,41 @@ interface RotateContextInfo { contextPct: number | null; contextTokens: number |
  *  notice above; carries NOTHING from the dying session's transcript. */
 async function attemptRotate(agentId: string, info: RotateContextInfo): Promise<{ ok: boolean; error?: string }> {
   const pilot = readConfig().rotatePilotAgentIds ?? [];
+  // t-2025 (Kelly F1): read the CURRENT on-disk memory.md BEFORE the gate, not after — the
+  // durable oversized check needs its real size, and that size is the only part of this
+  // that still means something at boot, before the reflector's in-memory state exists.
+  const memoryText = hive.memory(agentId);
+  const memoryBytes = Buffer.byteLength(memoryText, 'utf8');
   const gate = rotateGate({
     onPilot: pilot.includes(agentId),
     retrying: workerWake.isRetryingUnsubmitted(agentId),
+    memoryOversized: memoryBytes > BUDGET_BYTES,
     condenseFailed: reflector.hasUnresolvedCondenseFailure(agentId)
   });
   if (!gate.ok) {
-    if (gate.blockedReason === 'condense-failure') {
-      hive.appendLog({ kind: 'rotate-blocked', agentId, reason: 'unresolved memory condense failure' });
+    if (gate.blockedReason) {
+      hive.appendLog({
+        kind: 'rotate-blocked',
+        agentId,
+        reason: gate.blockedReason === 'memory-oversized'
+          ? `memory.md is ${memoryBytes} bytes, over the ${BUDGET_BYTES}-byte budget`
+          : 'unresolved memory condense failure'
+      });
     }
     return { ok: false, error: gate.error };
   }
-  const memoryText = hive.memory(agentId);
-  const seedText = memoryText.trim() ? `${ROTATE_SEED_NOTICE}\n\n${memoryText}` : ROTATE_SEED_NOTICE;
+  // god's N3: the notice alone, never memory.md's content — see ROTATE_SEED_NOTICE's doc.
+  const seedText = ROTATE_SEED_NOTICE;
   const res = await rotate(agentId, seedText);
   hive.appendLog({
     kind: res.ok ? 'rotate' : 'rotate-failed',
     agentId,
     preRotateCtxPct: info.contextPct,
     preRotateTokensEstimate: info.contextTokens,
-    memoryBytesSeeded: Buffer.byteLength(memoryText, 'utf8'),
+    // Still memory.md's size at rotation time (angela R2 / design doc §4.4), even though
+    // god's N3 means it is no longer literally typed into the seed — this is still real
+    // measurement signal: how much the agent will itself re-read when it opens memory.md.
+    memoryBytesSeeded: memoryBytes,
     ...(res.error ? { reason: res.error } : {})
   });
   return res;
