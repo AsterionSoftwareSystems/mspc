@@ -2451,7 +2451,11 @@
     "failedStartExit": "退出代码 {{exitCode}}。",
     "failedStartOutput": "退出前的最后输出：\n{{lines}}",
     "engineCliMissingHeader": "找不到引擎 CLI：{{cli}}（{{label}}）",
-    "engineCliMissingLogin": "然后登录：{{command}}"
+    "engineCliMissingLogin": "然后登录：{{command}}",
+    "engineCliBrokenHeader": "引擎 CLI 安装损坏：{{cli}}（{{label}}）",
+    "engineCliBrokenDetail": "找到了 `{{path}}`，但旁边没有对应的 `.cmd`/`.exe` 文件——可能是一次未完成的 npm 更新。",
+    "engineCliBrokenDetailConfirmed": "找到了 `{{path}}`，但旁边没有对应的 `.cmd`/`.exe` 文件，并且 npm 留下的临时文件确认更新曾被中断。",
+    "engineCliBrokenFix": "关闭所有正在运行的 {{cli}} 进程，然后重新安装：{{command}}"
   },
   "hivePicker": {
     "title": "选择一个 HARNESS 配置",

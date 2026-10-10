@@ -2451,7 +2451,11 @@
     "failedStartExit": "Código de salida {{exitCode}}.",
     "failedStartOutput": "Última salida antes de cerrarse:\n{{lines}}",
     "engineCliMissingHeader": "No se encontró la CLI del motor: {{cli}} ({{label}})",
-    "engineCliMissingLogin": "Después iniciá sesión: {{command}}"
+    "engineCliMissingLogin": "Después iniciá sesión: {{command}}",
+    "engineCliBrokenHeader": "La instalación de la CLI del motor quedó rota: {{cli}} ({{label}})",
+    "engineCliBrokenDetail": "Se encontró `{{path}}` sin su `.cmd`/`.exe` correspondiente — probablemente un update de npm quedó a medias.",
+    "engineCliBrokenDetailConfirmed": "Se encontró `{{path}}` sin su `.cmd`/`.exe` correspondiente, y quedó un archivo temporal de npm que confirma que un update se interrumpió.",
+    "engineCliBrokenFix": "Cerrá todos los procesos de {{cli}} que estén corriendo y reinstalá: {{command}}"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

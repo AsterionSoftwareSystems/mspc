@@ -1003,6 +1003,15 @@ export class HiveManager {
     return true;
   }
 
+  /** t-2029: the Windows twin of clearEngineCliMissing — a spawn that gets past the
+   *  preflight (the shim was fixed by hand, or a different binary is configured now)
+   *  clears the engine-cli-broken notice. */
+  clearEngineCliBroken(agentId: string): boolean {
+    if (this.degraded.get(agentId)?.reason !== 'engine-cli-broken') return false;
+    this.degraded.delete(agentId);
+    return true;
+  }
+
   /** What a renderer shows on load: every agent still degraded (copies, so a caller cannot edit the state). */
   degradedAgents(): DegradedNotice[] {
     return [...this.degraded.values()].map((n) => ({ ...n }));
@@ -1846,6 +1855,18 @@ export class HiveManager {
       return { args: preArgs, env, ...deg };
     }
 
+    // t-2029: on Windows, every LIVE claude session's own auto-updater fires an
+    // `npm install -g` roughly every 30 minutes — and with several claude agents
+    // running at once, one agent's updater can hit EBUSY against the OTHER agents'
+    // claude.exe still in use, leaving a half-written claude.cmd behind forever
+    // (winPath.ts's broken-shim detection; t-2028). Upgrades are a decision a human
+    // makes with the floor stopped, never something a live agent should trigger on
+    // its own. Windows only, deliberately: this is the platform that actually
+    // broke, and POSIX's own update path doesn't lock its running binary the same
+    // way `claude.exe` does.
+    if (claudeProvider && process.platform === 'win32') {
+      env.DISABLE_AUTOUPDATER = '1';
+    }
     // Stage 7A — first-party Claude Code telemetry → the embedded loopback OTLP
     // collector (telemetry.ts). Pure env, no --settings change. Only injected
     // for Claude Code once the collector is up (otelEndpoint set), so telemetry-

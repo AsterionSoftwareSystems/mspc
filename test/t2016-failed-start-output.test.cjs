@@ -101,7 +101,9 @@ test('(b) the preflight marks an engine-cli-missing card before any spawn path (
   const block = idx.slice(Math.max(0, at - 1200), at);
   // Kelly N3: gated on opts.hive?.id — the clear runs under the same condition, so a
   // hive-less spawn must never leave a never-cleared card keyed by the PTY id.
-  assert.match(block, /if \(opts\.hive\?\.id && !ptyManager\.isCommandAvailable\(bin\) && !ptyManager\.commandBlockedAt\(bin\)\) \{/);
+  // t-2029: also excludes a broken npm shim (brokenShim) — that CLI isn't "missing",
+  // it resolved to something CreateProcess can't run, and gets its own card instead.
+  assert.match(block, /if \(opts\.hive\?\.id && !ptyManager\.isCommandAvailable\(bin\) && !ptyManager\.commandBlockedAt\(bin\) && !brokenShim\) \{/);
   // Kelly N2: the card is keyed by the hive agent id — a PTY-id keying would land on
   // no agent card and never clear, with the suite green (her K3 mutant survived v1).
   assert.match(block, /const agentId = opts\.hive\?\.id \?\? opts\.id;/);

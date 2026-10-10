@@ -2451,7 +2451,11 @@
     "failedStartExit": "رمز الخروج: {{exitCode}}.",
     "failedStartOutput": "آخر مخرجات قبل الخروج:\n{{lines}}",
     "engineCliMissingHeader": "لم يتم العثور على واجهة سطر أوامر المحرك: {{cli}} ({{label}})",
-    "engineCliMissingLogin": "ثم سجّل الدخول: {{command}}"
+    "engineCliMissingLogin": "ثم سجّل الدخول: {{command}}",
+    "engineCliBrokenHeader": "تثبيت واجهة سطر أوامر المحرك معطّل: {{cli}} ({{label}})",
+    "engineCliBrokenDetail": "تم العثور على `{{path}}` بدون ملف `.cmd`/`.exe` مطابق بجانبه — من المحتمل أن تحديث npm لم يكتمل.",
+    "engineCliBrokenDetailConfirmed": "تم العثور على `{{path}}` بدون ملف `.cmd`/`.exe` مطابق بجانبه، وملف npm المؤقت المتبقي يؤكد أن التحديث تمّ مقاطعته.",
+    "engineCliBrokenFix": "أغلق كل عمليات {{cli}} الجارية، ثم أعد التثبيت: {{command}}"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",

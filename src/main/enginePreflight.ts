@@ -109,6 +109,61 @@ export function missingCliCard(
   return lines.join('\n');
 }
 
+/** t-2029: the CLI resolves to something on disk (a POSIX shim), so this is NOT
+ *  missingCliCard's case — the auto-install path must not run (it would just reproduce the
+ *  EBUSY that left the shim half-installed in the first place). */
+export interface CliBrokenShimInput {
+  /** The bare binary the spawn would run ('claude', …). */
+  bin: string;
+  provider: AgentProvider;
+  platform: string;
+  /** The extensionless shim path winPath.ts found (`…\npm\claude`, e.g.). */
+  shimPath: string;
+  /** Whether npm's own leftover temp file confirms an interrupted update. */
+  halfUpdate: boolean;
+}
+
+export interface CliBrokenShimPlan {
+  bin: string;
+  label: string;
+  shimPath: string;
+  halfUpdate: boolean;
+  /** The exact reinstall command to show — the provider's installer, with claude's
+   *  --allow-scripts note folded in the same way planMissingCliMessage does. */
+  reinstallCommand: string;
+}
+
+/** Decide what to tell the user about a broken (half-installed) engine CLI shim. Pure plan,
+ *  same split as planMissingCliMessage: this names WHAT happened and the fix; brokenShimCard
+ *  turns it into card text. */
+export function planBrokenShimMessage(input: CliBrokenShimInput): CliBrokenShimPlan {
+  const info = installInfoForProvider(input.provider, input.platform);
+  const base = info.command ?? `reinstall ${input.bin}`;
+  const reinstallCommand = input.provider === 'claude' ? `${base} --allow-scripts` : base;
+  return {
+    bin: input.bin,
+    label: info.label,
+    shimPath: input.shimPath,
+    halfUpdate: input.halfUpdate,
+    reinstallCommand
+  };
+}
+
+/** Same shape as missingCliCard: localized frame sentences, the fix command stays verbatim
+ *  (never translated, same policy as every other installer line in this file). */
+export function brokenShimCard(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  plan: CliBrokenShimPlan
+): string {
+  const lines = [t('mainUi.engineCliBrokenHeader', { cli: plan.bin, label: plan.label })];
+  lines.push(t(
+    plan.halfUpdate ? 'mainUi.engineCliBrokenDetailConfirmed' : 'mainUi.engineCliBrokenDetail',
+    { path: plan.shimPath }
+  ));
+  lines.push(t('mainUi.engineCliBrokenFix', { cli: plan.bin, command: plan.reinstallCommand }));
+  return lines.join('\n');
+}
+
 /** The last maxLines non-empty lines of a dead PTY's merged output, ANSI-stripped,
  *  for the failed-start card. Empty/whitespace-only input → '' (the caller then
  *  omits the section rather than printing a dangling header). Line endings are

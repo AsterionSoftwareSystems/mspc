@@ -1,6 +1,6 @@
 import * as pty from 'node-pty';
 import type { WebContents } from 'electron';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, win32 } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ensureKilled, hardKillTree } from './procKill';
@@ -20,8 +20,15 @@ import { LoginWatch } from './loginRequired';
 const WIN_DEPS: WinResolveDeps = {
   run: (file, args) => { const r = spawnSync(file, args, { encoding: 'utf8', timeout: 3000 }); return { status: r.status, stdout: r.stdout ?? '' }; },
   exists: (path) => existsSync(path),
+  // t-2029: never throws — an unreadable dir (gone, permissions) just means the half-update
+  // confirmation detail is unavailable, not that broken-shim detection itself should fail.
+  readDir: (dir) => { try { return readdirSync(dir); } catch { return []; } },
   env: process.env
 };
+
+/** resolveCommand's result: `blocked` is t-611's present-but-not-executable path;
+ *  `brokenShim`/`halfUpdateLeftover` are t-2029's Windows-only broken-npm-shim diagnosis. */
+type ResolvedCommand = { path: string; found: boolean; blocked?: string; brokenShim?: string; halfUpdateLeftover?: boolean };
 
 /** APPEND the hive's bundled-node dir (`<HIVE_ROOT>/bin/runtime`, which holds a
  *  shim literally named `node`) to a child's PATH.
@@ -488,14 +495,20 @@ export class PtyManager {
     return this.resolveCommand(command).blocked ?? null;
   }
 
-  /** Session cache of SUCCESSFUL command resolutions. Each miss costs a full
-   *  interactive-shell launch (`$SHELL -ilc which …` sources the user's whole
-   *  zshrc — nvm/asdf init is routinely ~1s) run synchronously on the main
-   *  process, and every agent spawn used to pay it TWICE (pre-check + spawn) —
-   *  a multi-second all-windows freeze per spawn, ×N on a team restore.
-   *  Negatives are deliberately NOT cached: the missing-CLI auto-install path
-   *  must see a just-installed binary on its re-check. */
-  private readonly resolvedCommands = new Map<string, { path: string; found: boolean; blocked?: string }>();
+  /** t-2029 (Windows only): the extensionless POSIX shim this command resolved to a BROKEN
+   *  half of — present, with no `.cmd`/`.exe` sibling CreateProcess could actually run next to
+   *  it — or null. Same exclusion contract as commandBlockedAt: this CLI IS "installed" in the
+   *  sense that something is on disk, so the missing-CLI installer must not run (it would just
+   *  reproduce the original EBUSY); a dedicated card names the fix instead. `halfUpdate` is
+   *  true only when npm's own leftover temp file confirms the break is an interrupted update. */
+  commandBrokenShim(command: string): { path: string; halfUpdate: boolean } | null {
+    const r = this.resolveCommand(command);
+    return r.brokenShim ? { path: r.brokenShim, halfUpdate: r.halfUpdateLeftover === true } : null;
+  }
+
+  /** t-2029: `blocked` is t-611's present-but-not-executable path; `brokenShim`/
+   *  `halfUpdateLeftover` are winCandidates' Windows-only broken-shim diagnosis. */
+  private readonly resolvedCommands = new Map<string, ResolvedCommand>();
 
   /** t-2016: last-N-chars output snapshot per PTY, taken in onExit right before the
    *  session is deleted, consumed read-once by exitTail() on the failed-start path.
@@ -509,7 +522,7 @@ export class PtyManager {
    *  best path AND whether an existing executable was actually located (`found`):
    *  when nothing is found, `path` falls back to the bare command (spawn would
    *  ENOENT) and `found` is false — the signal the missing-CLI path keys on. */
-  private resolveCommand(command: string): { path: string; found: boolean; blocked?: string } {
+  private resolveCommand(command: string): ResolvedCommand {
     const cached = this.resolvedCommands.get(command);
     // Trust a positive hit only while the binary still exists (uninstall/update
     // between spawns must re-probe rather than hand out a dead path).
@@ -520,7 +533,7 @@ export class PtyManager {
     return res;
   }
 
-  private resolveCommandUncached(command: string): { path: string; found: boolean; blocked?: string } {
+  private resolveCommandUncached(command: string): ResolvedCommand {
     // Already an absolute/relative path (Unix `/` or Windows `\`) — pass through;
     // `found` reflects whether that path actually exists on disk.
     if (command.includes('/') || command.includes('\\')) {
@@ -539,7 +552,7 @@ export class PtyManager {
       // counts — an extensionless npm shim is not CreateProcess-runnable; spawn() decodes a
       // .cmd shim or routes it through cmd.exe (see resolveWindowsShimSpawn below).
       const r = resolveWinCommand(command, WIN_DEPS);
-      return { path: r.path, found: r.found };
+      return { path: r.path, found: r.found, brokenShim: r.brokenShim, halfUpdateLeftover: r.halfUpdate };
     }
     // macOS / Linux — `which` against an interactive shell so we pick up nvm/asdf/brew paths.
     // Fenced capture (shellEnv): rc-file chatter can't poison the which output.

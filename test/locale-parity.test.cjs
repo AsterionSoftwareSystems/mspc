@@ -548,7 +548,11 @@ test('English itself is a sane baseline: keys, sections, and no empty strings', 
   // names the workers it is NOT waiting for, because `total` quietly shrinking read exactly like a
   // smaller floor — `quitWarning.closing.excluded` ({{count}}/{{names}}) plus the four reason words
   // `closing.excuse.paused|halted|archived|noTerminal` — 5 keys x 4 locales.
-  assert.equal(EN_KEYS.length, 2834, 'the key count is pinned so a silent gain or loss is visible');
+  // 2834 -> 2838 (t-2029, Windows claude.cmd broken npm shim): `mainUi.engineCliBrokenHeader`
+  // ({{cli}}/{{label}}), `engineCliBrokenDetail`/`engineCliBrokenDetailConfirmed` ({{path}}) and
+  // `engineCliBrokenFix` ({{cli}}/{{command}}) — the frame of the new engine-cli-broken card,
+  // same split as t-2016's engineCliMissing* pair above.
+  assert.equal(EN_KEYS.length, 2838, 'the key count is pinned so a silent gain or loss is visible');
   assert.equal(Object.keys(EN).length, 86, 'top-level sections'); // +2 (t-651): teams, pairingConfirm; +1 (t-737): gitError; +1 (t-773 phase 2): terminalTheme
   const empty = EN_KEYS.filter((k) => k.split('.').reduce((o, p) => o[p], EN) === '');
   assert.deepEqual(empty, [], 'an empty English string would fall back to nothing at all');

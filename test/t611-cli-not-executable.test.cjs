@@ -114,7 +114,9 @@ test('t611: pty.ts — both POSIX branches check executability, a blocked match 
 });
 
 test('t611: index.ts — a present-but-not-executable engine never sends the person to the missing-CLI installer', () => {
-  assert.match(src('src/main/index.ts'), /if \(!opts\.noAutoInstall && !ptyManager\.isCommandAvailable\(bin\) && !ptyManager\.commandBlockedAt\(bin\)\) \{/);
+  // t-2029: also excludes a broken npm shim (brokenShim) — reinstalling over it would
+  // just reproduce the EBUSY that half-wrote it in the first place.
+  assert.match(src('src/main/index.ts'), /if \(!opts\.noAutoInstall && !ptyManager\.isCommandAvailable\(bin\) && !ptyManager\.commandBlockedAt\(bin\) && !brokenShim\) \{/);
 });
 
 test('t611: the pane line is translated in all four locales and carries the path and the chmod fix', () => {

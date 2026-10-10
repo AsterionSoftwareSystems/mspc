@@ -2451,7 +2451,11 @@
     "failedStartExit": "Exit code {{exitCode}}.",
     "failedStartOutput": "Last output before exit:\n{{lines}}",
     "engineCliMissingHeader": "Engine CLI not found: {{cli}} ({{label}})",
-    "engineCliMissingLogin": "Then log in: {{command}}"
+    "engineCliMissingLogin": "Then log in: {{command}}",
+    "engineCliBrokenHeader": "Engine CLI install is broken: {{cli}} ({{label}})",
+    "engineCliBrokenDetail": "Found `{{path}}` with no matching `.cmd`/`.exe` next to it — likely a half-finished npm update.",
+    "engineCliBrokenDetailConfirmed": "Found `{{path}}` with no matching `.cmd`/`.exe` next to it, and npm's own leftover temp file confirms an update was interrupted.",
+    "engineCliBrokenFix": "Close every running {{cli}} process, then reinstall: {{command}}"
   },
   "hivePicker": {
     "title": "SELECT A HARNESS CONFIG",

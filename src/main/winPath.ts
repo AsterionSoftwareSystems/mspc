@@ -19,6 +19,11 @@ export interface WinResolveDeps {
   /** spawnSync-shaped: `where <cmd>` and `reg query …`. Never through a shell. */
   run(file: string, args: string[]): RunResult;
   exists(path: string): boolean;
+  /** t-2029: bare filenames of a directory's entries, or [] when it can't be read (never
+   *  throws). Used only to spot npm's own half-renamed temp file next to a missing `.cmd` —
+   *  optional, so every caller that doesn't need that one extra confirmation detail (or can't
+   *  cheaply provide it) is unaffected; broken-shim detection itself does not depend on it. */
+  readDir?(dir: string): string[];
   /** The process environment. PATH is READ from it and, when the registry adds entries, WRITTEN. */
   env: Record<string, string | undefined>;
 }
@@ -87,27 +92,78 @@ export function refreshWinPath(deps: WinResolveDeps): boolean {
   return true;
 }
 
+function envGet(env: Record<string, string | undefined>, name: string): string {
+  const k = Object.keys(env).find((x) => x.toLowerCase() === name.toLowerCase());
+  return (k && env[k]) || '';
+}
+
 /** Where the engine installers put their binaries, checked directly as a last resort.
  *  %USERPROFILE%\.kimi-code\bin is Kimi's own installer; %APPDATA%\npm is npm -g;
- *  %USERPROFILE%\.local\bin is the uv/pipx convention; the claude dirs are the previous list. */
+ *  %USERPROFILE%\.local\bin is the uv/pipx convention; the claude dirs are the previous list.
+ *
+ *  t-2029: the extensionless rung this used to also check (`''`, right next to `.cmd`) is
+ *  gone. That candidate is npm's POSIX sh SHIM, the SAME FILE Git Bash's `claude` resolves to
+ *  — CreateProcess can never run it, so accepting it as `found` was the bug: a half-finished
+ *  npm update that left the shim behind but never wrote the real `claude.cmd` looked installed
+ *  right up until spawn died with "not recognized as a command" (t-2028). detectBrokenShim
+ *  below is what now answers "is the extensionless file there anyway" — as a DIAGNOSIS, never
+ *  a found candidate. */
 export function winCandidates(command: string, env: Record<string, string | undefined>): string[] {
-  const get = (name: string): string => {
-    const k = Object.keys(env).find((x) => x.toLowerCase() === name.toLowerCase());
-    return (k && env[k]) || '';
-  };
-  const appData = get('APPDATA'); const localAppData = get('LOCALAPPDATA');
-  const home = get('USERPROFILE') || get('HOME');
+  const appData = envGet(env, 'APPDATA'); const localAppData = envGet(env, 'LOCALAPPDATA');
+  const home = envGet(env, 'USERPROFILE') || envGet(env, 'HOME');
   const out: string[] = [];
   const dir = (base: string, ...exts: string[]): void => {
     if (!base) return;
     for (const e of exts) out.push(`${base}\\${command}${e}`);
   };
-  dir(appData && `${appData}\\npm`, '.cmd', '');
+  dir(appData && `${appData}\\npm`, '.cmd');
   dir(localAppData && `${localAppData}\\Programs\\claude`, '.exe');
-  dir(home && `${home}\\.claude\\local`, '.cmd', '');
+  dir(home && `${home}\\.claude\\local`, '.cmd');
   dir(home && `${home}\\.kimi-code\\bin`, '.exe', '.cmd');
   dir(home && `${home}\\.local\\bin`, '.exe', '.cmd');
   return out;
+}
+
+/** The two directories where an installer places an extensionless POSIX shim directly
+ *  beside the real Windows-runnable file (`<command>.cmd`) — npm's global bin and claude's
+ *  own local-install dir. Kimi/`.local\bin` always write a real extension (`.exe`/`.cmd`), so
+ *  they carry no such shim and are not rungs here. */
+function shimRungs(command: string, env: Record<string, string | undefined>): Array<{ dir: string; shim: string; real: string }> {
+  const appData = envGet(env, 'APPDATA');
+  const home = envGet(env, 'USERPROFILE') || envGet(env, 'HOME');
+  const out: Array<{ dir: string; shim: string; real: string }> = [];
+  if (appData) out.push({ dir: `${appData}\\npm`, shim: `${appData}\\npm\\${command}`, real: `${appData}\\npm\\${command}.cmd` });
+  if (home) out.push({ dir: `${home}\\.claude\\local`, shim: `${home}\\.claude\\local\\${command}`, real: `${home}\\.claude\\local\\${command}.cmd` });
+  return out;
+}
+
+/** npm writes its global shims as `.<command>.cmd-<random>` first, then renames that temp
+ *  file onto `<command>.cmd` as the very last step of the install. An install interrupted
+ *  before that rename (t-2028: EBUSY against a live `claude.exe`) leaves the temp file behind
+ *  forever with the real `.cmd` never created — the cheapest, most deterministic signal that
+ *  the broken shim IS a half-finished `npm install -g`, not some other reason the file is
+ *  missing. Never throws: readDir's own contract is to return [] rather than throw, and a
+ *  deps object with no readDir at all just means this detail is unavailable, not broken. */
+function hasHalfUpdateLeftover(dir: string, command: string, deps: Pick<WinResolveDeps, 'readDir'>): boolean {
+  if (!deps.readDir) return false;
+  const prefix = `.${command}.cmd-`;
+  try { return deps.readDir(dir).some((f) => f.startsWith(prefix)); } catch { return false; }
+}
+
+/** Once every rung of resolveWinCommand misses, the one thing worth checking before
+ *  reporting a genuinely missing CLI: a shim sitting where the real `.cmd` should be, with no
+ *  sibling of that extension next to it. Returns null when nothing like that is present. */
+function detectBrokenShim(
+  command: string,
+  env: Record<string, string | undefined>,
+  deps: Pick<WinResolveDeps, 'exists' | 'readDir'>
+): { shimPath: string; halfUpdate: boolean } | null {
+  for (const { dir, shim, real } of shimRungs(command, env)) {
+    if (deps.exists(shim) && !deps.exists(real)) {
+      return { shimPath: shim, halfUpdate: hasHalfUpdateLeftover(dir, command, deps) };
+    }
+  }
+  return null;
 }
 
 /** `where <command>`: the first hit with a PATHEXT extension that exists (an extensionless npm
@@ -128,9 +184,15 @@ function whereHit(command: string, deps: WinResolveDeps): string | null {
 /**
  * The Windows ladder: `where` → (miss) refresh PATH from the registry and `where` again →
  * the known install dirs. `found:false` only when every rung missed, which is the one signal
- * the missing-CLI installer may act on.
+ * the missing-CLI installer may act on — except when a broken shim (t-2029) explains the
+ * miss: `brokenShim` names the extensionless file that IS there, so the missing-CLI installer
+ * (which would just hit the same EBUSY again) can be skipped in favour of a "close every
+ * claude and reinstall" card.
  */
-export function resolveWinCommand(command: string, deps: WinResolveDeps): { path: string; found: boolean; refreshed: boolean } {
+export function resolveWinCommand(
+  command: string,
+  deps: WinResolveDeps
+): { path: string; found: boolean; refreshed: boolean; brokenShim?: string; halfUpdate?: boolean } {
   const first = whereHit(command, deps);
   if (first) return { path: first, found: true, refreshed: false };
   const refreshed = refreshWinPath(deps);
@@ -139,5 +201,7 @@ export function resolveWinCommand(command: string, deps: WinResolveDeps): { path
     if (again) return { path: again, found: true, refreshed };
   }
   for (const c of winCandidates(command, deps.env)) if (deps.exists(c)) return { path: c, found: true, refreshed };
+  const broken = detectBrokenShim(command, deps.env, deps);
+  if (broken) return { path: command, found: false, refreshed, brokenShim: broken.shimPath, halfUpdate: broken.halfUpdate };
   return { path: command, found: false, refreshed };
 }

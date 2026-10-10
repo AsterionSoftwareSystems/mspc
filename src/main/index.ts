@@ -197,7 +197,7 @@ import { pastePayloadFor } from '../shared/providerAutomation';
 import { typeAndSubmit, shouldVerifySubmit, sanitizeDeliveryLog, screenText, awaitDraftConsumed, retryUnsubmittedEnter, type DeliveryLogKind } from '../shared/submitVerify';
 import { buildMissingCliScript, chooseInstallRung, InstallOncePerSession } from './cliInstall';
 import { loginCommandFor } from './loginRequired';
-import { lastOutputLines, missingCliCard, planMissingCliMessage } from './enginePreflight';
+import { lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage } from './enginePreflight';
 import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeInstall';
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { FORK_NAME } from '../shared/fork';
@@ -3333,6 +3333,13 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       }
       return npmAvailableMemo;
     };
+    // t-2029: computed once — a Windows CLI that resolved to a broken npm shim (the
+    // extensionless POSIX file is there, but no matching .cmd/.exe is) is NOT a
+    // missing CLI: something IS installed, just not something CreateProcess can run.
+    // Like t-611's commandBlockedAt, it must exclude BOTH the missing-CLI card below
+    // and the auto-install path — re-running the installer would just reproduce the
+    // EBUSY that left the shim half-written in the first place.
+    const brokenShim = ptyManager.commandBrokenShim(bin);
     // ── t-2016 PREFLIGHT: say WHAT is missing, in the UI, before anything spawns ──
     // Whatever the auto-install flow below decides, the floor must say up front
     // that the engine CLI is missing — which CLI, how to install it (per OS; claude
@@ -3346,7 +3353,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // Gated on opts.hive?.id (Kelly N3): the clear runs under the same condition,
     // and every current caller passes hive — a hive-less spawn would otherwise
     // leave a never-cleared card keyed by the PTY id.
-    if (opts.hive?.id && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin)) {
+    if (opts.hive?.id && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin) && !brokenShim) {
       try {
         const agentId = opts.hive?.id ?? opts.id;
         const name = hive.registry().agents[agentId]?.name ?? agentId;
@@ -3354,8 +3361,18 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         hive.markDegraded({ agentId, name, reason: 'engine-cli-missing', message: missingCliCard(mainT, plan) });
       } catch (e) { console.error('[hive] markDegraded (engine-cli-missing) failed:', e); }
     }
+    // t-2029: the broken-shim case gets its own card — "close every claude, reinstall"
+    // — never the missing-CLI one, and never the auto-install path (see above).
+    if (opts.hive?.id && brokenShim) {
+      try {
+        const agentId = opts.hive?.id ?? opts.id;
+        const name = hive.registry().agents[agentId]?.name ?? agentId;
+        const plan = planBrokenShimMessage({ bin, provider, platform: process.platform, shimPath: brokenShim.path, halfUpdate: brokenShim.halfUpdate });
+        hive.markDegraded({ agentId, name, reason: 'engine-cli-broken', message: brokenShimCard(mainT, plan) });
+      } catch (e) { console.error('[hive] markDegraded (engine-cli-broken) failed:', e); }
+    }
     // t-611: a present-but-NOT-executable engine is installed already; spawn shows the chmod fix.
-    if (!opts.noAutoInstall && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin)) {
+    if (!opts.noAutoInstall && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin) && !brokenShim) {
       // Only reach the network when we actually need to (npm missing/too old);
       // resolveNodeInstaller is timeout-bounded and returns null offline, which
       // simply drops the ladder to the native/manual rung.
@@ -3674,6 +3691,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // t-2016: a spawn that got past the preflight (the CLI is there, or the installer
     // just put it there) clears the missing-CLI card the same way.
     try { if (hive.clearEngineCliMissing(opts.hive.id)) liveWebContents()?.send('hive:degraded', { agentId: opts.hive.id, cleared: true }); } catch { /* best-effort */ }
+    // t-2029: same contract for the broken-shim card (the shim was fixed by hand,
+    // or a different binary is now configured).
+    try { if (hive.clearEngineCliBroken(opts.hive.id)) liveWebContents()?.send('hive:degraded', { agentId: opts.hive.id, cleared: true }); } catch { /* best-effort */ }
   }
   // Pre-accept Claude Code's bypass-mode warning + folder-trust dialog so the
   // agent (spawned with --permission-mode bypassPermissions) doesn't stall on an

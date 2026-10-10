@@ -17,6 +17,13 @@ All notable changes to this project are documented here. The format is based on
   en vez de resumir o vaciar el contexto, termina la sesión de Claude Code y arranca una
   sesión nueva (sin `--resume`), sembrada con un aviso corto que le dice al agente que lea su
   memory.md y su bandeja — no se le pega el contenido de memory.md como mensaje (t-2025, Kevin).
+- Windows: una actualización de npm interrumpida a medias (otro agente claude vivo tenía
+  `claude.exe` abierto) podía dejar el shim sh sin extensión de npm, pero sin su `claude.cmd`
+  — MSPC lo daba por "instalado" y cada arranque fallaba con "no se reconoce como comando".
+  Ahora ese caso se detecta por separado (tarjeta "instalación rota", sin disparar el
+  reinstalador automático) y los agentes claude en Windows arrancan con
+  `DISABLE_AUTOUPDATER=1`, para que el propio auto-updater de una sesión viva no choque con
+  las de las demás (t-2029, Kevin).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -29,6 +36,13 @@ All notable changes to this project are documented here. The format is based on
   summarizing or clearing context, ends the Claude Code session and starts a fresh one (no
   `--resume`), seeded with a short notice telling the agent to read its own memory.md and
   inbox — memory.md's content is not pasted into that message (t-2025, Kevin).
+- Windows: a half-finished npm update (another live claude session had `claude.exe` open)
+  could leave npm's extensionless sh shim behind without its `claude.cmd` sibling — MSPC
+  treated that as "installed" and every spawn then failed with "not recognized as a command".
+  That case is now detected on its own (a "broken install" card, without triggering the
+  auto-installer again) and claude agents on Windows now spawn with `DISABLE_AUTOUPDATER=1`,
+  so one live session's own auto-updater can no longer collide with every other agent's
+  running `claude.exe` (t-2029, Kevin).
 
 ## [0.4.676] — 2026-10-10
 
