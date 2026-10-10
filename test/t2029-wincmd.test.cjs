@@ -296,10 +296,66 @@ test('index.ts: a broken shim gets its OWN markDegraded card, built from the rea
   assert.match(block, /hive\.markDegraded\(\{ agentId, name, reason: 'engine-cli-broken', message: brokenShimCard\(mainT, plan\) \}\)/);
 });
 
+// angela (t-2029 review, F1): without an early return, a broken shim's card was
+// transient — the real spawn attempt still ran, died via cmd.exe, and quitGuard's
+// failedStart markDegraded('failed-start') overwrote it a moment later (hive.ts's
+// degraded notices are ONE SLOT PER AGENT, by design — see the behavioral contract
+// test below). R1 stops the spawn attempt from ever happening for this case.
+
+test('index.ts: R1 — a broken shim returns BEFORE any PTY spawn, never reaching failed-start', () => {
+  const at = idx.indexOf('if (brokenShim) {\n      analytics.track');
+  assert.ok(at > 0, 'the early-return guard exists, right after the card block');
+  const block = idx.slice(at, at + 400);
+  assert.match(block, /analytics\.track\('agent_spawn_failed', \{ provider, reason: 'cli_broken_shim' \}\);/);
+  assert.match(block, /syncKeepAwake\(\);/);
+  assert.match(block, /return \{ ok: false, error: `engine CLI "\$\{bin\}" resolved to a broken shim: \$\{brokenShim\.path\}` \};/);
+  // Not gated on opts.hive?.id (unlike the card above it) — a hive-less spawn attempt
+  // is just as doomed, and must stop here too.
+  assert.ok(!/if \(opts\.hive\?\.id && brokenShim\) \{\s*analytics\.track/.test(idx), 'the return must not be hive-gated');
+  // Must precede the FIRST ptyManager.spawn( call reachable from this branch (the
+  // auto-install block's installer PTY) — the whole point is that spawn never runs.
+  const firstSpawnCall = idx.indexOf('ptyManager.spawn(\n        {\n          id: opts.id,');
+  assert.ok(firstSpawnCall > at, 'the early return sits before the installer spawn, not after');
+});
+
+test('index.ts: R1 — the early return sits between the card block and the (unchanged) auto-install exclusion', () => {
+  const cardAt = idx.indexOf("if (opts.hive?.id && brokenShim) {\n      try {\n        const agentId = opts.hive?.id ?? opts.id;\n        const name = hive.registry().agents[agentId]?.name ?? agentId;\n        const plan = planBrokenShimMessage");
+  const returnAt = idx.indexOf('if (brokenShim) {\n      analytics.track');
+  const autoInstallAt = idx.indexOf("if (!opts.noAutoInstall && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin) && !brokenShim) {");
+  assert.ok(cardAt > 0 && returnAt > cardAt && autoInstallAt > returnAt, 'order: card -> early return -> (dead-but-documented) auto-install exclusion');
+});
+
+test("hive.ts: the ONE-SLOT-PER-AGENT overwrite contract (angela's F1 demo, pinned as a regression guard)", () => {
+  // This is the mechanism R1 works AROUND, not a bug in hive.ts: recordDegraded
+  // genuinely replaces whatever reason was there. Pinning it so a future change to
+  // multi-reason degraded state doesn't silently invalidate R1's whole premise.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't2029overwrite-'));
+  try {
+    const hive = new HiveManager(() => home);
+    hive.recordDegraded({ agentId: 'a1', name: 'A1', reason: 'engine-cli-broken', message: 'close every claude, reinstall' });
+    hive.recordDegraded({ agentId: 'a1', name: 'A1', reason: 'failed-start', message: 'exit code 1' });
+    const after = hive.degradedAgents();
+    assert.equal(after.length, 1);
+    assert.equal(after[0].reason, 'failed-start', 'the later notice silently replaced the earlier one — this is what R1 must prevent from ever happening for a broken shim');
+    assert.equal(hive.clearEngineCliBroken('a1'), false, 'no-op: the card it would have cleared is already gone');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
 test('index.ts: a respawn clears the engine-cli-broken card the same way clearEngineCliMissing does', () => {
   assert.match(idx, /try \{ if \(hive\.clearEngineCliMissing\(opts\.hive\.id\)\)[\s\S]{0,200}catch \{[\s\S]{0,60}\}[\s\S]{0,300}try \{ if \(hive\.clearEngineCliBroken\(opts\.hive\.id\)\)/);
 });
 
 test('index.ts: imports brokenShimCard + planBrokenShimMessage from enginePreflight alongside the missing-CLI pair', () => {
   assert.match(idx, /import \{ lastOutputLines, missingCliCard, planMissingCliMessage, brokenShimCard, planBrokenShimMessage \} from '\.\/enginePreflight';/);
+});
+
+test("index.ts: N1 (angela) — the headless spawn-request door names a broken shim instead of the generic 'not installed'", () => {
+  const at = idx.indexOf('const blockedAt = ptyManager.commandBlockedAt(bin);');
+  assert.ok(at > 0);
+  const block = idx.slice(at, at + 900);
+  assert.match(block, /const brokenShim = ptyManager\.commandBrokenShim\(bin\);/);
+  assert.match(block, /\} else if \(brokenShim\) \{/);
+  assert.match(block, /resolved to a broken install at \$\{brokenShim\.path\}/);
+  // The truly-missing case (neither blocked nor broken) still keeps the old words.
+  assert.match(block, /\} else \{\n\s+fail\(`engine CLI "\$\{bin\}" is not installed`\);/);
 });

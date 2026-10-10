@@ -3371,6 +3371,19 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         hive.markDegraded({ agentId, name, reason: 'engine-cli-broken', message: brokenShimCard(mainT, plan) });
       } catch (e) { console.error('[hive] markDegraded (engine-cli-broken) failed:', e); }
     }
+    // angela (t-2029 review, F1): there is no useful PTY to spawn here — the resolved
+    // shim is a POSIX script CreateProcess can never run, so falling through would just
+    // reproduce t-2028's cmd.exe "not recognized as a command" a moment later. Worse,
+    // that failed-start would then markDegraded('failed-start'), and since degraded
+    // notices are ONE SLOT PER AGENT, it would silently OVERWRITE the engine-cli-broken
+    // card above with the old generic hover-only one. Stop here instead — same shape
+    // as the manual-installer rung below (report, then return, nothing spawned). Not
+    // gated on opts.hive?.id: a hive-less spawn attempt is just as doomed as a hive one.
+    if (brokenShim) {
+      analytics.track('agent_spawn_failed', { provider, reason: 'cli_broken_shim' });
+      syncKeepAwake();
+      return { ok: false, error: `engine CLI "${bin}" resolved to a broken shim: ${brokenShim.path}` };
+    }
     // t-611: a present-but-NOT-executable engine is installed already; spawn shows the chmod fix.
     if (!opts.noAutoInstall && !ptyManager.isCommandAvailable(bin) && !ptyManager.commandBlockedAt(bin) && !brokenShim) {
       // Only reach the network when we actually need to (npm missing/too old);
@@ -8806,10 +8819,16 @@ async function processSpawnRequest(filePath: string): Promise<void> {
     // t-611b (Kelly on c98a739): a present-but-NOT-executable engine IS installed. Say so, with
     // the fix, so god never tries to "install" it (an npm claude-code stub gets the npm fix too).
     const blockedAt = ptyManager.commandBlockedAt(bin);
+    const brokenShim = ptyManager.commandBrokenShim(bin);
     if (blockedAt) {
       const pkg = claudeNpmPackageOf(blockedAt);
       fail(`engine CLI "${bin}" is present but not executable at ${blockedAt}: chmod +x ${blockedAt}`
         + (pkg ? ` (the Claude Code npm install looks incomplete: run \`node ${pkg}/install.cjs\` or reinstall it)` : ''));
+    } else if (brokenShim) {
+      // t-2029 (angela N1): a Windows CLI can resolve to a broken npm shim too — say
+      // so instead of the generic "not installed", same distinction commandBlockedAt
+      // already makes for a present-but-not-executable POSIX binary.
+      fail(`engine CLI "${bin}" resolved to a broken install at ${brokenShim.path} (a half-finished npm update?): close every running ${bin} and reinstall`);
     } else {
       fail(`engine CLI "${bin}" is not installed`);
     }
