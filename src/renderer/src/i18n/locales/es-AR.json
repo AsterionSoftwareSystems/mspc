@@ -2455,7 +2455,7 @@
     "engineCliBrokenHeader": "La instalación de la CLI del motor quedó rota: {{cli}} ({{label}})",
     "engineCliBrokenDetail": "Se encontró `{{path}}` sin su `.cmd`/`.exe` correspondiente — probablemente un update de npm quedó a medias.",
     "engineCliBrokenDetailConfirmed": "Se encontró `{{path}}` sin su `.cmd`/`.exe` correspondiente, y quedó un archivo temporal de npm que confirma que un update se interrumpió.",
-    "engineCliBrokenFix": "Cerrá todos los procesos de {{cli}} que estén corriendo y reinstalá: {{command}}"
+    "engineCliBrokenFixHeader": "Cerrá todos los procesos de {{cli}} que estén corriendo, y después:"
   },
   "hivePicker": {
     "title": "ELEGÍ UNA CONFIGURACIÓN DE HARNESS",

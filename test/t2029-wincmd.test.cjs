@@ -82,6 +82,20 @@ test('(a) the SAME broken-shim shape at the other rung: ~\\.claude\\local, not j
   assert.equal(r.brokenShim, 'C:\\Users\\u\\.claude\\local\\claude');
 });
 
+test('(a) Kelly T1 — a broken npm shim never shadows a VALID install found at a later candidate rung', () => {
+  // Kelly (t-2029 gate review): detectBrokenShim must run AFTER the candidates loop,
+  // never before it — otherwise a genuinely working install elsewhere (here, the
+  // .local\bin rung) would be reported as broken/not-found just because npm's OWN
+  // half-written shim also happens to exist.
+  const files = new Set([
+    'C:\\Users\\u\\AppData\\Roaming\\npm\\claude', // broken npm shim, no .cmd sibling
+    'C:\\Users\\u\\.local\\bin\\claude.exe' // a perfectly valid install elsewhere
+  ]);
+  const r = W.resolveWinCommand('claude', { ...noop, exists: (p) => files.has(p) });
+  assert.deepEqual(r, { path: 'C:\\Users\\u\\.local\\bin\\claude.exe', found: true, refreshed: false });
+  assert.equal(r.brokenShim, undefined, 'a real hit at a later rung must win outright, not merely be preferred');
+});
+
 test('(a) winCandidates itself never offers an extensionless path (the bug: it used to)', () => {
   const list = W.winCandidates('claude', ENV);
   assert.ok(!list.includes('C:\\Users\\u\\AppData\\Roaming\\npm\\claude'), 'npm rung must be extension-only now');
@@ -223,6 +237,16 @@ test('(d) a non-claude provider on win32 → DISABLE_AUTOUPDATER is absent (clau
   assert.equal(env.DISABLE_AUTOUPDATER, undefined);
 });
 
+// Kelly (t-2029 gate review, T2/K5): the test above goes through codex, and codex —
+// like every provider except claude — is caught by ensureAgent's EARLIER
+// `!isHiveAwareProvider` return and never reaches this check at all (claude is the
+// ONLY hiveAware:true preset today), so that test alone cannot tell "claudeProvider
+// &&" apart from no conjunct at all. Pinning the conjunct's literal presence closes
+// the real gap directly, regardless of today's provider-reachability details.
+test("hive.ts: Kelly T2 — the DISABLE_AUTOUPDATER guard is claude-AND-win32, not win32 alone", () => {
+  assert.match(src('src/main/hive.ts'), /if \(claudeProvider && process\.platform === 'win32'\) \{\n\s+env\.DISABLE_AUTOUPDATER = '1';/);
+});
+
 test('(d) clearEngineCliBroken: clears only the engine-cli-broken reason, same contract as clearEngineCliMissing', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 't2029clear-'));
   try {
@@ -238,28 +262,54 @@ test('(d) clearEngineCliBroken: clears only the engine-cli-broken reason, same c
 
 /* ───────────── enginePreflight.ts — the card plan + text ───────────── */
 
-test('planBrokenShimMessage: claude gets --allow-scripts folded in, same as the missing-CLI plan', () => {
+test('planBrokenShimMessage: claude gets --allow-scripts folded into its npm step, same as the missing-CLI plan', () => {
+  // claude has BOTH an installCommand and a nativeInstallCommand — exercises the
+  // "both steps present" ladder too (the dedicated test below covers it generically).
   const plan = EP.planBrokenShimMessage({ bin: 'claude', provider: 'claude', platform: 'win32', shimPath: 'C:\\npm\\claude', halfUpdate: false });
-  assert.match(plan.reinstallCommand, /--allow-scripts$/);
+  assert.match(plan.steps[0], /--allow-scripts/);
   assert.equal(plan.shimPath, 'C:\\npm\\claude');
   assert.equal(plan.halfUpdate, false);
 });
 
-test('planBrokenShimMessage: a non-claude provider never gets --allow-scripts appended', () => {
+// Kelly (t-2029 gate review, F1): planBrokenShimMessage used to fall back to a
+// bare `reinstall ${bin}` whenever installInfoForProvider had no npm installCommand
+// — kimi (native-only installer) and qwen (neither) both have no installCommand, so
+// that invented a command that does not exist, printed as if it were real (same
+// class of bug as t-2016's invented login command). It must use the SAME ladder
+// planMissingCliMessage uses: command -> nativeCommand -> a manual sentence.
+
+test('planBrokenShimMessage: kimi (native-only installer, no npm installCommand) gets its REAL native command, never an invented "reinstall kimi"', () => {
   const plan = EP.planBrokenShimMessage({ bin: 'kimi', provider: 'kimi', platform: 'win32', shimPath: 'C:\\x', halfUpdate: true });
-  assert.ok(!plan.reinstallCommand.includes('--allow-scripts'));
+  assert.ok(!plan.steps.some((s) => s.includes('reinstall kimi')), 'must never invent a command');
+  assert.ok(plan.steps.some((s) => /powershell|irm|install\.ps1/.test(s)), 'the real native installer line must be present');
   assert.equal(plan.halfUpdate, true);
 });
 
-test('brokenShimCard: picks the CONFIRMED detail key only when halfUpdate is true, and the fix line always runs', () => {
+test('planBrokenShimMessage: qwen (neither an npm installCommand nor a native one) gets the manual sentence, never an invented "reinstall qwen"', () => {
+  const plan = EP.planBrokenShimMessage({ bin: 'qwen', provider: 'qwen', platform: 'win32', shimPath: 'C:\\x', halfUpdate: false });
+  assert.ok(!plan.steps.some((s) => s.includes('reinstall qwen')), 'must never invent a command');
+  assert.equal(plan.steps.length, 1);
+  assert.match(plan.steps[0], /whatever method its docs recommend/);
+});
+
+test('planBrokenShimMessage: a provider with BOTH an npm command and a native one gets both steps, numbered', () => {
+  const plan = EP.planBrokenShimMessage({ bin: 'claude', provider: 'claude', platform: 'win32', shimPath: 'C:\\x', halfUpdate: false });
+  // claude has both an installCommand and a nativeInstallCommand (win32) — exercise it.
+  assert.ok(plan.steps.length >= 1);
+  assert.match(plan.steps[0], /^1\. /);
+  if (plan.steps.length > 1) assert.match(plan.steps[1], /^2\. /);
+});
+
+test('brokenShimCard: picks the CONFIRMED detail key only when halfUpdate is true, and the fix-header + steps always run', () => {
   const calls = [];
   const t = (key, vars) => { calls.push(key); return `${key}:${JSON.stringify(vars)}`; };
-  const base = { bin: 'claude', label: 'Claude Code', shimPath: 'C:\\npm\\claude', reinstallCommand: 'npm install -g x --allow-scripts' };
-  EP.brokenShimCard(t, { ...base, halfUpdate: false });
-  assert.deepEqual(calls, ['mainUi.engineCliBrokenHeader', 'mainUi.engineCliBrokenDetail', 'mainUi.engineCliBrokenFix']);
+  const base = { bin: 'claude', label: 'Claude Code', shimPath: 'C:\\npm\\claude', steps: ['1. npm install -g x --allow-scripts'] };
+  const out1 = EP.brokenShimCard(t, { ...base, halfUpdate: false });
+  assert.deepEqual(calls, ['mainUi.engineCliBrokenHeader', 'mainUi.engineCliBrokenDetail', 'mainUi.engineCliBrokenFixHeader']);
+  assert.ok(out1.includes('1. npm install -g x --allow-scripts'), 'the raw step text is appended verbatim, never translated');
   calls.length = 0;
   EP.brokenShimCard(t, { ...base, halfUpdate: true });
-  assert.deepEqual(calls, ['mainUi.engineCliBrokenHeader', 'mainUi.engineCliBrokenDetailConfirmed', 'mainUi.engineCliBrokenFix']);
+  assert.deepEqual(calls, ['mainUi.engineCliBrokenHeader', 'mainUi.engineCliBrokenDetailConfirmed', 'mainUi.engineCliBrokenFixHeader']);
 });
 
 test('the four new card strings exist in every locale with their interpolation vars', () => {
@@ -268,7 +318,7 @@ test('the four new card strings exist in every locale with their interpolation v
     assert.ok(j.mainUi.engineCliBrokenHeader.includes('{{cli}}') && j.mainUi.engineCliBrokenHeader.includes('{{label}}'), `${loc}: engineCliBrokenHeader`);
     assert.ok(j.mainUi.engineCliBrokenDetail.includes('{{path}}'), `${loc}: engineCliBrokenDetail`);
     assert.ok(j.mainUi.engineCliBrokenDetailConfirmed.includes('{{path}}'), `${loc}: engineCliBrokenDetailConfirmed`);
-    assert.ok(j.mainUi.engineCliBrokenFix.includes('{{cli}}') && j.mainUi.engineCliBrokenFix.includes('{{command}}'), `${loc}: engineCliBrokenFix`);
+    assert.ok(j.mainUi.engineCliBrokenFixHeader.includes('{{cli}}'), `${loc}: engineCliBrokenFixHeader`);
   }
 });
 

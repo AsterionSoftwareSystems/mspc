@@ -2455,7 +2455,7 @@
     "engineCliBrokenHeader": "تثبيت واجهة سطر أوامر المحرك معطّل: {{cli}} ({{label}})",
     "engineCliBrokenDetail": "تم العثور على `{{path}}` بدون ملف `.cmd`/`.exe` مطابق بجانبه — من المحتمل أن تحديث npm لم يكتمل.",
     "engineCliBrokenDetailConfirmed": "تم العثور على `{{path}}` بدون ملف `.cmd`/`.exe` مطابق بجانبه، وملف npm المؤقت المتبقي يؤكد أن التحديث تمّ مقاطعته.",
-    "engineCliBrokenFix": "أغلق كل عمليات {{cli}} الجارية، ثم أعد التثبيت: {{command}}"
+    "engineCliBrokenFixHeader": "أغلق كل عمليات {{cli}} الجارية، ثم:"
   },
   "hivePicker": {
     "title": "اختر إعداد بيئة العمل",

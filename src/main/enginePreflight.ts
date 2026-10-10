@@ -128,9 +128,15 @@ export interface CliBrokenShimPlan {
   label: string;
   shimPath: string;
   halfUpdate: boolean;
-  /** The exact reinstall command to show — the provider's installer, with claude's
-   *  --allow-scripts note folded in the same way planMissingCliMessage does. */
-  reinstallCommand: string;
+  /** Ordered, human-readable reinstall steps — command lines verbatim, same policy as
+   *  planMissingCliMessage's `steps` (never translated). Kelly (t-2029 gate review, F1):
+   *  this MUST use the same command -> nativeCommand -> manual-sentence ladder
+   *  planMissingCliMessage uses, not a `reinstall ${bin}` invention — kimi (native-only)
+   *  and qwen (neither) have no npm installCommand at all, so that fallback printed a
+   *  command that does not exist (the same class of bug as t-2016's invented login
+   *  command). */
+  steps: string[];
+  docsUrl?: string;
 }
 
 /** Decide what to tell the user about a broken (half-installed) engine CLI shim. Pure plan,
@@ -138,14 +144,25 @@ export interface CliBrokenShimPlan {
  *  turns it into card text. */
 export function planBrokenShimMessage(input: CliBrokenShimInput): CliBrokenShimPlan {
   const info = installInfoForProvider(input.provider, input.platform);
-  const base = info.command ?? `reinstall ${input.bin}`;
-  const reinstallCommand = input.provider === 'claude' ? `${base} --allow-scripts` : base;
+  const steps: string[] = [];
+  if (info.command) {
+    const command = input.provider === 'claude' ? `${info.command} --allow-scripts` : info.command;
+    const note = input.provider === 'claude' ? ` ${CLAUDE_NPM_NOTE}` : '';
+    steps.push(`${steps.length + 1}. ${command}${note}`);
+  }
+  if (info.nativeCommand) {
+    steps.push(`${steps.length + 1}. Self-contained installer (no Node needed): ${info.nativeCommand}`);
+  }
+  if (!info.command && !info.nativeCommand) {
+    steps.push('1. Reinstall the CLI by whatever method its docs recommend, then respawn the agent.');
+  }
   return {
     bin: input.bin,
     label: info.label,
     shimPath: input.shimPath,
     halfUpdate: input.halfUpdate,
-    reinstallCommand
+    steps,
+    docsUrl: info.docsUrl
   };
 }
 
@@ -160,7 +177,9 @@ export function brokenShimCard(
     plan.halfUpdate ? 'mainUi.engineCliBrokenDetailConfirmed' : 'mainUi.engineCliBrokenDetail',
     { path: plan.shimPath }
   ));
-  lines.push(t('mainUi.engineCliBrokenFix', { cli: plan.bin, command: plan.reinstallCommand }));
+  lines.push(t('mainUi.engineCliBrokenFixHeader', { cli: plan.bin }));
+  lines.push(...plan.steps);
+  if (plan.docsUrl) lines.push(`Docs: ${plan.docsUrl}`);
   return lines.join('\n');
 }
 

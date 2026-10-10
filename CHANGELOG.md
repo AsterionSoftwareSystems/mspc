@@ -23,7 +23,8 @@ All notable changes to this project are documented here. The format is based on
   Ahora ese caso se detecta por separado (tarjeta "instalación rota", sin disparar el
   reinstalador automático) y los agentes claude en Windows arrancan con
   `DISABLE_AUTOUPDATER=1`, para que el propio auto-updater de una sesión viva no choque con
-  las de las demás (t-2029, Kevin).
+  las de las demás — esto también apaga el auto-update nativo de `claude.exe`, no sólo el de
+  npm (t-2029, Kevin).
 
 **English.** Auto-compaction gets an absolute token ceiling, and a new (piloted) "rotate" rung.
 
@@ -42,7 +43,8 @@ All notable changes to this project are documented here. The format is based on
   That case is now detected on its own (a "broken install" card, without triggering the
   auto-installer again) and claude agents on Windows now spawn with `DISABLE_AUTOUPDATER=1`,
   so one live session's own auto-updater can no longer collide with every other agent's
-  running `claude.exe` (t-2029, Kevin).
+  running `claude.exe` — this also disables `claude.exe`'s own native self-update, not just
+  the npm one (t-2029, Kevin).
 
 ## [0.4.676] — 2026-10-10
 

@@ -2455,7 +2455,7 @@
     "engineCliBrokenHeader": "Engine CLI install is broken: {{cli}} ({{label}})",
     "engineCliBrokenDetail": "Found `{{path}}` with no matching `.cmd`/`.exe` next to it — likely a half-finished npm update.",
     "engineCliBrokenDetailConfirmed": "Found `{{path}}` with no matching `.cmd`/`.exe` next to it, and npm's own leftover temp file confirms an update was interrupted.",
-    "engineCliBrokenFix": "Close every running {{cli}} process, then reinstall: {{command}}"
+    "engineCliBrokenFixHeader": "Close every running {{cli}} process, then:"
   },
   "hivePicker": {
     "title": "SELECT A HARNESS CONFIG",
