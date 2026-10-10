@@ -181,7 +181,7 @@ import { ClaudeConfigNotifier, configFloorText, diagnoseConfigPath } from './cla
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
 import { isWedged } from '../shared/deliveryBackoff';
 import { UnstickController, makeRestart } from './unstick';
-import { makeRotate } from './rotate';
+import { makeRotate, rotateGate } from './rotate';
 import {
   argsWithAutoModeFlag,
   stripExcludedAutoMode,
@@ -5235,32 +5235,49 @@ const ROTATE_SEED_NOTICE =
   'conversation is gone, but your memory.md was not. Below is its current content; ' +
   'pick up exactly where it left off.';
 
-/** t-2025: the three safety gates god's design requires BEFORE a rotation stops anything —
- *  the pilot allowlist (empty/unset = nobody), an in-flight t-2021 unbounded retry (wait for
- *  it to resolve rather than race it), and an unresolved memory-condense failure (decision
- *  #3: never rotate without a trustworthy handoff — block and stay on `compact`). Builds the
- *  seed text from the agent's current memory.md (already bounded by MemoryReflector) plus
- *  the notice above; carries NOTHING from the dying session's transcript. */
-async function attemptRotate(agentId: string): Promise<{ ok: boolean; error?: string }> {
+/** t-2025 (angela R2): the measurement payload the pilot exists to collect (design doc
+ *  §4.4/§6.2) — main has no context telemetry of its own, so the renderer's `fire()`
+ *  carries it on the IPC call (it already reads `a.contextTokens`/`contextFillPct`). */
+interface RotateContextInfo { contextPct: number | null; contextTokens: number | null }
+
+/** t-2025 (angela R1): the three safety gates (now `rotateGate`, src/main/rotate.ts — a
+ *  pure, directly-testable predicate) BEFORE a rotation stops anything. Builds the seed
+ *  text from the agent's current memory.md (already bounded by MemoryReflector) plus the
+ *  notice above; carries NOTHING from the dying session's transcript. */
+async function attemptRotate(agentId: string, info: RotateContextInfo): Promise<{ ok: boolean; error?: string }> {
   const pilot = readConfig().rotatePilotAgentIds ?? [];
-  if (!pilot.includes(agentId)) return { ok: false, error: 'not on the rotate pilot allowlist' };
-  if (workerWake.isRetryingUnsubmitted(agentId)) {
-    return { ok: false, error: 'an unbounded Enter-retry (t-2021) is in flight for this agent; deferring' };
-  }
-  if (reflector.hasUnresolvedCondenseFailure(agentId)) {
-    hive.appendLog({ kind: 'rotate-blocked', agentId, reason: 'unresolved memory condense failure' });
-    return { ok: false, error: 'memory.md has an unresolved condense failure; staying on compact' };
+  const gate = rotateGate({
+    onPilot: pilot.includes(agentId),
+    retrying: workerWake.isRetryingUnsubmitted(agentId),
+    condenseFailed: reflector.hasUnresolvedCondenseFailure(agentId)
+  });
+  if (!gate.ok) {
+    if (gate.blockedReason === 'condense-failure') {
+      hive.appendLog({ kind: 'rotate-blocked', agentId, reason: 'unresolved memory condense failure' });
+    }
+    return { ok: false, error: gate.error };
   }
   const memoryText = hive.memory(agentId);
   const seedText = memoryText.trim() ? `${ROTATE_SEED_NOTICE}\n\n${memoryText}` : ROTATE_SEED_NOTICE;
   const res = await rotate(agentId, seedText);
-  hive.appendLog({ kind: res.ok ? 'rotate' : 'rotate-failed', agentId, ...(res.error ? { reason: res.error } : {}) });
+  hive.appendLog({
+    kind: res.ok ? 'rotate' : 'rotate-failed',
+    agentId,
+    preRotateCtxPct: info.contextPct,
+    preRotateTokensEstimate: info.contextTokens,
+    memoryBytesSeeded: Buffer.byteLength(memoryText, 'utf8'),
+    ...(res.error ? { reason: res.error } : {})
+  });
   return res;
 }
 
-ipcMain.handle('agent:rotate', (_evt, id: unknown) => {
+ipcMain.handle('agent:rotate', (_evt, id: unknown, info: unknown) => {
   if (typeof id !== 'string') return { ok: false, error: 'invalid id' };
-  return attemptRotate(id);
+  const i = (info ?? {}) as { contextPct?: unknown; contextTokens?: unknown };
+  return attemptRotate(id, {
+    contextPct: typeof i.contextPct === 'number' ? i.contextPct : null,
+    contextTokens: typeof i.contextTokens === 'number' ? i.contextTokens : null
+  });
 });
 
 hive.setRoutedObserver((msg, targets) => { closingTime.onRouted(msg, targets); unstick.onRouted(msg); });

@@ -1345,8 +1345,13 @@ const api = {
     return () => ipcRenderer.removeListener('agent:rotateSession', listener);
   },
   /** t-2025: ask main to attempt a rotation for this agent (pilot allowlist + t-2021 retry +
-   *  memory-condense gates all live in main; see src/main/index.ts's attemptRotate). */
-  rotateAgent: (id: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('agent:rotate', id),
+   *  memory-condense gates all live in main; see src/main/index.ts's attemptRotate). `info`
+   *  (angela R2) carries the ctx reading main has no telemetry of its own for — the
+   *  pilot's measurement payload on the resulting `rotate`/`rotate-failed` log line. */
+  rotateAgent: (
+    id: string,
+    info?: { contextPct: number | null; contextTokens: number | null }
+  ): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('agent:rotate', id, info),
 
   // ─── Multi-window floors ───────────────────────────────────────────────────
   /** Open a new floor (independent office window). No-op when the multiWindow

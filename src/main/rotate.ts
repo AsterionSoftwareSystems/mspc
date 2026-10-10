@@ -31,6 +31,50 @@ export interface RotatePorts {
 
 export type RotateFn = (agentId: string, seedText: string) => Promise<{ ok: boolean; error?: string }>;
 
+export interface RotateGateInput {
+  /** Is this agent id on HarnessConfig.rotatePilotAgentIds? */
+  onPilot: boolean;
+  /** Is a t-2021 unbounded Enter-retry currently in flight for this agent
+   *  (WorkerWakeWatchdog.isRetryingUnsubmitted)? */
+  retrying: boolean;
+  /** Does this agent have an unresolved memory-condense failure
+   *  (MemoryReflector.hasUnresolvedCondenseFailure)? */
+  condenseFailed: boolean;
+}
+export type RotateGateResult =
+  | { ok: true }
+  | { ok: false; error: string; blockedReason?: 'condense-failure' };
+
+/**
+ * t-2025 (angela R1): the three safety checks BEFORE a rotation stops anything,
+ * hoisted into a PURE predicate so the ORDER and each individual refusal are
+ * behaviorally testable — a source-text pin on `attemptRotate` (src/main/index.ts)
+ * can only prove a string like "rotatePilotAgentIds" appears somewhere; it cannot
+ * prove the fail-closed check that string names still actually runs. Deleting any
+ * one `if` below now fails a real test that calls `rotateGate` directly, not one
+ * that greps attemptRotate's source.
+ *
+ * ORDER matters and is part of the contract: the pilot allowlist (fail-closed,
+ * deny-by-default — god's decision §7.1) is checked FIRST, so an agent off the
+ * pilot never reaches the other two checks at all; the in-flight t-2021 retry is
+ * checked before the condense-failure check so rotation never spends time reading
+ * MemoryReflector state for an agent it is about to defer on anyway.
+ */
+export function rotateGate(input: RotateGateInput): RotateGateResult {
+  if (!input.onPilot) return { ok: false, error: 'not on the rotate pilot allowlist' };
+  if (input.retrying) {
+    return { ok: false, error: 'an unbounded Enter-retry (t-2021) is in flight for this agent; deferring' };
+  }
+  if (input.condenseFailed) {
+    return {
+      ok: false,
+      error: 'memory.md has an unresolved condense failure; staying on compact',
+      blockedReason: 'condense-failure'
+    };
+  }
+  return { ok: true };
+}
+
 /** The mechanism, stop-then-signal. Refuses BEFORE any stop whatever would make the respawn
  *  impossible or the stop harmful — identical checks to `makeRestart`, because a stop is a
  *  stop regardless of what respawns after it. */

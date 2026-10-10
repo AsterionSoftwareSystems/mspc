@@ -188,6 +188,75 @@ export const DEFAULT_CONTEXT_TRIGGER: ContextTriggerConfig = {
   }
 };
 
+/**
+ * t-2025 (angela R1): `passesContextPressure`/`contextFillPct` moved HERE from
+ * useHive.ts — they were already pure, but lived in a React hook file whose import
+ * graph cannot load under node:test, so the only way to check them was a source-text
+ * pin (an `indexOf` on comment wording, blind to the actual comparator). Hoisted so the
+ * comparator direction, the exact `minContextTokens` edge, and the EITHER/OR with the
+ * percentage bars are all behaviorally testable.
+ *
+ * Deliberately typed against `ContextReading`, not the renderer's own `Agent` — this
+ * module is shared by main/preload/renderer and must not import a renderer-only type.
+ */
+export interface ContextReading {
+  contextTokens?: number;
+  contextLimit?: number;
+  model?: string;
+}
+
+/** At/above this window size an agent counts as "large context" and is judged against
+ *  `minContextPctLargeWindow` instead. Sits between the two real-world window sizes the
+ *  app ever sees (200k and 1M) so neither lands ambiguously. */
+export const LARGE_CONTEXT_WINDOW = 500_000;
+
+/**
+ * How full this agent's context window is, 0-100, or null when we have no reading at all.
+ *
+ * Two sources feed the store and only one is exact: the status-line shim pushes real
+ * `contextTokens` + `contextLimit`, while the transcript poll backfills tokens ONLY. So an
+ * agent can legitimately know its token count without knowing its window — infer the
+ * window the same way the transcript-poll path does rather than throwing the reading away.
+ */
+export function contextFillPct(a: ContextReading): number | null {
+  if (a.contextTokens === undefined || !Number.isFinite(a.contextTokens)) return null;
+  const limit = a.contextLimit && a.contextLimit > 0
+    ? a.contextLimit
+    : (/1m/i.test(a.model ?? '') ? 1_000_000 : 200_000);
+  return (a.contextTokens / limit) * 100;
+}
+
+/**
+ * The context-pressure gate: is this agent full enough to be worth interrupting?
+ *
+ * `minContextPct` of 0 disables the percentage half (the rule's cadence alone fires it).
+ *
+ * FAIL-OPEN when we have no reading. That is the deliberate choice: context telemetry
+ * arrives over the Claude status-line/hook path, so most non-Claude providers report
+ * nothing at all. Failing closed there would silently reinstate the very bug this
+ * replaces — a fleet that never compacts — only harder to notice. An unmetered agent
+ * therefore falls back to time-only firing, which is exactly the old behaviour and no
+ * worse.
+ */
+export function passesContextPressure(a: ContextReading, rule: ContextRule): boolean {
+  // t-2025: an ABSOLUTE token bar fires EITHER/OR with the percentage one — see
+  // ContextRule.minContextTokens's doc. This is the fix for the case the percentage
+  // gate structurally cannot catch: a ~1M window sitting at a third full, every
+  // turn, forever (Jim's measured session, t-2024/t-2025 — avg 336k of ~1M, never
+  // crossed the 40% large-window bar). Checked first so it can fire even when the
+  // percentage half of the OR would say no.
+  if (typeof rule.minContextTokens === 'number' && rule.minContextTokens > 0) {
+    const used = a.contextTokens ?? 0;
+    if (used >= rule.minContextTokens) return true;
+  }
+  const large = (a.contextLimit ?? 0) >= LARGE_CONTEXT_WINDOW;
+  const bar = large ? rule.minContextPctLargeWindow : rule.minContextPct;
+  if (!(bar > 0)) return true;
+  const pct = contextFillPct(a);
+  if (pct === null) return true;
+  return pct >= bar;
+}
+
 /* ──────────────────────────── webhook triggers ───────────────────────────── */
 
 /**

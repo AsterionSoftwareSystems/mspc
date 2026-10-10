@@ -41,6 +41,49 @@ test('(A) DEFAULT_CONTEXT_TRIGGER ships the absolute 200k bar on compact, rotate
   assert.equal(d.rotate.minContextPctLargeWindow, 80);
 });
 
+/* ─── (A.ii) passesContextPressure/contextFillPct — hoisted, REAL behavior (angela R1/M5) ─── */
+// These were pure all along but lived in unloadable useHive.ts, so the only prior check was
+// a source-text indexOf — blind to the comparator's actual direction. Hoisted into
+// shared/triggers.ts (t-2025); these exercise the real functions, not their wording.
+
+const rule200k = (pct) => ({ enabled: true, everyMs: 0, minContextPct: pct, minContextPctLargeWindow: pct, minContextTokens: 200_000, message: '' });
+const rulePctOnly = (pct) => ({ enabled: true, everyMs: 0, minContextPct: pct, minContextPctLargeWindow: pct, message: '' });
+
+test('(A.ii) the absolute bar is >= (inclusive), not >, and fires regardless of the % bars', () => {
+  // M5's exact mutant: `>=` flipped to `<`. At exactly 200_000 the rule must fire even
+  // though both percentage bars are set impossibly high (100) — proves the absolute
+  // bar is a real EITHER/OR, not a no-op that happens to agree with %.
+  assert.equal(Triggers.passesContextPressure({ contextTokens: 200_000, contextLimit: 1_000_000 }, rule200k(100)), true, 'exactly 200_000 must fire (>=, not >)');
+  assert.equal(Triggers.passesContextPressure({ contextTokens: 199_999, contextLimit: 1_000_000 }, rule200k(100)), false, 'one token under must NOT fire on the absolute bar alone');
+  assert.equal(Triggers.passesContextPressure({ contextTokens: 300_000, contextLimit: 1_000_000 }, rule200k(100)), true, 'well above the bar still fires');
+});
+
+test('(A.ii) Jim\'s measured shape: 336k of a 1M window never crosses the 40% large-window bar, but DOES cross the 200k absolute bar', () => {
+  const reading = { contextTokens: 336_000, contextLimit: 1_000_000 };
+  assert.equal(Triggers.contextFillPct(reading), 33.6);
+  assert.equal(Triggers.passesContextPressure(reading, rulePctOnly(40)), false, 'the percentage-only rule (pre-t-2025 shape) never fires for this session');
+  assert.equal(Triggers.passesContextPressure(reading, rule200k(40)), true, 'the absolute bar catches exactly what the design doc exists to fix');
+});
+
+test('(A.ii) with no absolute bar set, behavior is percentage-only (pre-t-2025, unaffected)', () => {
+  const reading = { contextTokens: 50_000, contextLimit: 1_000_000 };
+  assert.equal(Triggers.passesContextPressure(reading, rulePctOnly(40)), false);
+  assert.equal(Triggers.passesContextPressure(reading, rulePctOnly(1)), true);
+});
+
+test('(A.ii) fail-open with no reading at all (unmetered provider), on both bars', () => {
+  assert.equal(Triggers.passesContextPressure({}, rule200k(60)), true);
+  assert.equal(Triggers.contextFillPct({}), null);
+});
+
+test('(A.ii) large-window bar selection follows LARGE_CONTEXT_WINDOW, same as before the hoist', () => {
+  const rule = { enabled: true, everyMs: 0, minContextPct: 10, minContextPctLargeWindow: 90, message: '' };
+  // Below LARGE_CONTEXT_WINDOW: judged against minContextPct (10) -> 20% clears it.
+  assert.equal(Triggers.passesContextPressure({ contextTokens: 20_000, contextLimit: 100_000 }, rule), true);
+  // At/above LARGE_CONTEXT_WINDOW: judged against minContextPctLargeWindow (90) -> 20% does not.
+  assert.equal(Triggers.passesContextPressure({ contextTokens: 200_000, contextLimit: Triggers.LARGE_CONTEXT_WINDOW }, rule), false);
+});
+
 /* ───────────────── (B) rotate.ts's makeRotate — the mechanism ──────────────── */
 
 const Rotate = loadTs('src/main/rotate.ts');
@@ -122,6 +165,42 @@ test('(B) happy path: stops the exact pty, then signals the owner with ptyId+age
   assert.deepEqual(payload, { ptyId: 'pty-1', agentId: 'jim', seedText: 'pick up here' });
 });
 
+/* ─── (B.ii) rotate.ts's rotateGate — the pure safety predicate (angela R1/M3) ──── */
+// Behavioral, not a source-text pin: deleting the allowlist refusal (M3), inverting the
+// retry check, or reordering any of the three now fails one of these directly.
+
+test('(B.ii) off the pilot allowlist is refused, and refused BEFORE either other check runs', () => {
+  const r = Rotate.rotateGate({ onPilot: false, retrying: true, condenseFailed: true });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /pilot allowlist/);
+});
+
+test('(B.ii) on the pilot, an in-flight t-2021 retry is refused (deferred, not blocked)', () => {
+  const r = Rotate.rotateGate({ onPilot: true, retrying: true, condenseFailed: false });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Enter-retry/);
+  assert.equal(r.blockedReason, undefined, 'a retry defers; it is not the same as a condense BLOCK');
+});
+
+test('(B.ii) on the pilot, not retrying, an unresolved condense failure blocks with blockedReason set', () => {
+  const r = Rotate.rotateGate({ onPilot: true, retrying: false, condenseFailed: true });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /condense failure/);
+  assert.equal(r.blockedReason, 'condense-failure');
+});
+
+test('(B.ii) all three clear -> ok', () => {
+  assert.deepEqual(Rotate.rotateGate({ onPilot: true, retrying: false, condenseFailed: false }), { ok: true });
+});
+
+test('(B.ii) retrying is checked before condenseFailed: both true still reports the retry, not the condense block', () => {
+  // This is the ORDER contract: an in-flight retry must never be shadowed by a condense
+  // failure that happens to also be true — rotation should defer, not log a 'rotate-blocked'.
+  const r = Rotate.rotateGate({ onPilot: true, retrying: true, condenseFailed: true });
+  assert.match(r.error, /Enter-retry/);
+  assert.equal(r.blockedReason, undefined);
+});
+
 /* ──────────────── (C.i) workerWake.ts — isRetryingUnsubmitted ──────────────── */
 
 const WW = loadTs('src/main/workerWake.ts');
@@ -167,8 +246,14 @@ function loadReflect(runHiddenClaude) {
 
 const os = require('node:os');
 
-function reflectFixture(runHiddenClaude) {
-  const Reflect = loadReflect(runHiddenClaude);
+// angela R1/M1: a mutable stub box so ONE reflector instance can fail, then succeed, on the
+// SAME agent — the only shape that can actually exercise `lastAbort.delete(id)`. The
+// earlier fixture asserted the clear on a FRESH instance whose map was never blocked, which
+// is vacuously true whether or not the delete exists (M1 survived 24/24 against it).
+function reflectFixture() {
+  // runHiddenClaude's real reply shape is { ok, text, error? } — NOT { stdout, ok }.
+  let behavior = async () => ({ ok: false, error: 'no stub set' });
+  const Reflect = loadReflect((...args) => behavior(...args));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 't2025-reflect-'));
   const dir = path.join(home, 'hive', 'agents', 'jim');
   fs.mkdirSync(dir, { recursive: true });
@@ -178,35 +263,45 @@ function reflectFixture(runHiddenClaude) {
   };
   const r = new Reflect.MemoryReflector(() => home, () => 'claude', () => ({}), () => settings, () => {});
   const memoryPath = path.join(dir, 'memory.md');
-  fs.writeFileSync(memoryPath, '## 📌 Durable facts (pinned — never condensed)\nx\n\n## 🗜 Condensed history\n\n## Recent\n\n## a\nbody\n');
-  return { r, memoryPath };
+  // TWO recent sections, not one: with recentKeep:1, condense() keeps the newest and
+  // evicts the rest — a single section means evict.length===0 ("nothing-to-evict", N2),
+  // which returns BEFORE ever calling the stub and would make this fixture silently
+  // untestable regardless of what the stub answers. The EVICTED section's body is
+  // deliberately long (verify()'s 'too-small'/'not-smaller' checks: newBytes must clear
+  // 200 bytes AND be < 95% of oldBytes once reduced to "summary" — a two-line fixture
+  // fails both, which is why the earlier version of this fixture silently always
+  // aborted 'too-small' regardless of the stub, on BOTH passes).
+  // The condensed summary itself is tiny ("summary"), so what keeps `newBytes` above
+  // verify()'s 200-byte floor is the PINNED block and the KEPT section, both of which
+  // pass through untouched — only the evicted section actually shrinks.
+  const longEvictedBody = 'filler '.repeat(60).trim();
+  const pinnedLine = 'a durable fact that must survive every condense pass unchanged';
+  const keptBody = 'a kept section long enough that newBytes clears the 200-byte floor after condensing.';
+  fs.writeFileSync(
+    memoryPath,
+    `## 📌 Durable facts (pinned — never condensed)\n${pinnedLine}\n\n## 🗜 Condensed history\n\n## Recent\n\n## a\n${longEvictedBody}\n\n## b\n${keptBody}\n`
+  );
+  return { r, memoryPath, setBehavior: (b) => { behavior = b; } };
 }
 
 test('(C.ii) no condense attempt yet -> not blocked', () => {
-  const { r } = reflectFixture(async () => ({ stdout: '', ok: false }));
+  const { r } = reflectFixture();
   assert.equal(r.hasUnresolvedCondenseFailure('jim'), false);
 });
 
-test('(C.ii) a failed condense (no parseable summary) blocks until a later success clears it', async () => {
-  // First pass: hiddenClaude returns something unparseable -> condense fails -> abort recorded.
-  const { r, memoryPath } = reflectFixture(async () => ({ stdout: 'not json', ok: true }));
+test('(C.ii) a failed condense blocks, and a LATER success on the SAME instance clears it (kills the deleted-delete mutant)', async () => {
+  const { r, memoryPath, setBehavior } = reflectFixture();
+
+  // Pass 1: unparseable summary -> condense fails -> abort recorded.
+  setBehavior(async () => ({ ok: true, text: 'not json' }));
   await r.reflectNow('jim');
   assert.equal(r.hasUnresolvedCondenseFailure('jim'), true, 'a failed attempt must be visible to the rotate gate');
 
-  // Make the file grow past the retry gate, then succeed this time.
+  // Pass 2, same `r`, same agent: grow past the retry gate and succeed this time.
   fs.appendFileSync(memoryPath, 'more\n');
-  const r2 = loadReflect(async () => ({
-    stdout: JSON.stringify({ condensed: 'summary', hoist: [] }), ok: true
-  }));
-  // Re-point a FRESH reflector at the same settings/home so this pass's hiddenClaude succeeds.
-  const home = path.dirname(path.dirname(path.dirname(memoryPath)));
-  const settings = {
-    enabled: true, intervalMs: 999_999, byteTriggerPct: 0, sectionTrigger: 1,
-    recentKeep: 1, minBytes: 0, retryGrowthBytes: 0, retryCooldownMs: 0
-  };
-  const rSuccess = new r2.MemoryReflector(() => home, () => 'claude', () => ({}), () => settings, () => {});
-  await rSuccess.reflectNow('jim');
-  assert.equal(rSuccess.hasUnresolvedCondenseFailure('jim'), false, 'a later success must clear the block (lastAbort.delete)');
+  setBehavior(async () => ({ ok: true, text: JSON.stringify({ condensed: 'summary', hoist: [] }) }));
+  await r.reflectNow('jim');
+  assert.equal(r.hasUnresolvedCondenseFailure('jim'), false, 'a later success on the SAME reflector must clear the earlier block (lastAbort.delete)');
 });
 
 /* ─────────────── (C.iii) index.ts wiring — source-text pins ────────────────── */
@@ -222,31 +317,41 @@ test('(C.iii) the context-timer action union carries rotate everywhere main thre
   assert.match(idx, /for \(const action of \['compact', 'clear', 'rotate'\] as const\)/);
 });
 
-test('(C.iii) attemptRotate checks the pilot allowlist, THEN the t-2021 retry hold, THEN the condense-failure gate — in that order', () => {
-  const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf('ipcMain.handle(\'agent:rotate\''));
+test('(C.iii) attemptRotate builds rotateGate\'s input from the real sources (allowlist, t-2021 retry, condense failure), and the mechanism runs from exactly one place', () => {
+  // The ORDER contract itself now lives in rotate.ts's `rotateGate` (behaviorally tested in
+  // (B.ii) above, immune to a source-text reorder). What's left to pin here is that
+  // attemptRotate actually WIRES the three real sources into it, rather than e.g. hardcoding
+  // `true`/`false` or reading a different config key.
+  const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
   assert.ok(fn, 'attemptRotate exists');
-  const iAllow = fn.indexOf('rotatePilotAgentIds');
-  const iRetry = fn.indexOf('workerWake.isRetryingUnsubmitted');
-  const iCondense = fn.indexOf('reflector.hasUnresolvedCondenseFailure');
-  const iCall = fn.indexOf('await rotate(agentId, seedText)');
-  assert.ok(iAllow >= 0 && iRetry >= 0 && iCondense >= 0 && iCall >= 0, 'all four checkpoints are present');
-  assert.ok(iAllow < iRetry, 'the pilot allowlist is checked before the retry hold');
-  assert.ok(iRetry < iCondense, 'the retry hold is checked before the condense-failure gate');
-  assert.ok(iCondense < iCall, 'the condense gate runs before the mechanism is ever invoked');
-});
-
-test('(C.iii) a blocked rotation (condense failure) is logged distinctly, and the mechanism is never called for ANY refusal path', () => {
-  const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf('ipcMain.handle(\'agent:rotate\''));
-  assert.match(fn, /kind: 'rotate-blocked'/);
-  // Exactly one call site invokes the mechanism — every early return above it is a refusal.
+  assert.match(fn, /rotateGate\(\{/);
+  assert.match(fn, /onPilot: pilot\.includes\(agentId\)/);
+  assert.match(fn, /retrying: workerWake\.isRetryingUnsubmitted\(agentId\)/);
+  assert.match(fn, /condenseFailed: reflector\.hasUnresolvedCondenseFailure\(agentId\)/);
+  assert.match(fn, /rotatePilotAgentIds/);
+  // Exactly one call site invokes the mechanism — every refusal path returns before it.
   const calls = fn.match(/\brotate\(agentId, seedText\)/g) ?? [];
   assert.equal(calls.length, 1, 'the mechanism is invoked from exactly one place in attemptRotate');
 });
 
-test('(C.iii) the IPC handler exists and delegates to attemptRotate with the renderer-supplied id', () => {
-  assert.match(idx, /ipcMain\.handle\('agent:rotate', \(_evt, id: unknown\) => \{/);
-  const handler = idx.slice(idx.indexOf("ipcMain.handle('agent:rotate'"));
-  assert.match(handler.slice(0, 300), /attemptRotate\(id\)/);
+test('(C.iii) a blocked rotation (condense failure specifically) is logged as rotate-blocked; a deferred retry is not', () => {
+  const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
+  assert.match(fn, /if \(gate\.blockedReason === 'condense-failure'\) \{/);
+  assert.match(fn, /kind: 'rotate-blocked'/);
+});
+
+test('(C.iii) R2 — the rotate/rotate-failed log line carries the pilot\'s measurement payload', () => {
+  const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
+  assert.match(fn, /preRotateCtxPct: info\.contextPct,/);
+  assert.match(fn, /preRotateTokensEstimate: info\.contextTokens,/);
+  assert.match(fn, /memoryBytesSeeded: Buffer\.byteLength\(memoryText, 'utf8'\),/);
+});
+
+test('(C.iii) the IPC handler exists, validates id+info defensively, and delegates to attemptRotate', () => {
+  assert.match(idx, /ipcMain\.handle\('agent:rotate', \(_evt, id: unknown, info: unknown\) => \{/);
+  const handler = idx.slice(idx.indexOf("ipcMain.handle('agent:rotate'"), idx.indexOf("ipcMain.handle('agent:rotate'") + 400);
+  assert.match(handler, /typeof i\.contextPct === 'number' \? i\.contextPct : null/);
+  assert.match(handler, /attemptRotate\(id, \{/);
 });
 
 test('(C.iii) sanitizeContextRule clamps minContextTokens and preserves "unset" vs "zero"; setContext sanitizes rotate too', () => {
@@ -258,24 +363,28 @@ test('(C.iii) sanitizeContextRule clamps minContextTokens and preserves "unset" 
 
 const hive = read('src/renderer/src/hooks/useHive.ts');
 
-test('(C.iv) passesContextPressure checks the absolute token bar BEFORE the percentage bars', () => {
-  const fn = hive.slice(hive.indexOf('function passesContextPressure'), hive.indexOf('function passesContextPressure') + 900);
-  const iAbs = fn.indexOf('rule.minContextTokens');
-  const iPct = fn.indexOf('const large =');
-  assert.ok(iAbs >= 0 && iPct >= 0, 'both checks are present');
-  assert.ok(iAbs < iPct, 'the absolute bar is checked first, so it can fire even when % would say no');
+test('(C.iv) passesContextPressure/contextFillPct are imported from shared/triggers.ts, not redefined locally', () => {
+  // t-2025 angela R1: these moved to src/shared/triggers.ts (tested for real in (A.ii)
+  // above) specifically so they stop being unloadable-source-text-pin-only. Pin the
+  // import, and that the old local definitions are gone (not merely shadowed).
+  assert.match(hive, /import \{ DEFAULT_CONTEXT_TRIGGER, contextFillPct, passesContextPressure, type ContextRule \} from '\.\.\/\.\.\/\.\.\/shared\/triggers';/);
+  assert.equal(/^function passesContextPressure\(/m.test(hive), false, 'the local definition must be gone, not shadowed by the import');
+  assert.equal(/^function contextFillPct\(/m.test(hive), false);
 });
 
-test('(C.iv) fire() handles rotate as its own branch (IPC, not a typed command) and never falls through to building one', () => {
+test('(C.iv) fire() handles rotate as its own branch (IPC, not a typed command), carries the ctx reading (angela R2), and never falls through to building a command', () => {
   const start = hive.indexOf("const fire = (action: 'compact' | 'clear' | 'rotate'");
   assert.ok(start > 0, 'fire() accepts rotate');
-  const body = hive.slice(start, start + 2200);
+  const body = hive.slice(start, start + 2400);
   const iRotateBranch = body.indexOf("if (action === 'rotate')");
   const iRotateCall = body.indexOf('window.cth.rotateAgent');
   const iContinue = body.indexOf('continue;', iRotateCall);
   const iCommandBuild = body.indexOf('compactionCommandForProvider');
   assert.ok(iRotateBranch >= 0 && iRotateCall > iRotateBranch, 'rotate calls the IPC inside its own branch');
   assert.ok(iContinue > iRotateCall && iContinue < iCommandBuild, 'rotate continues BEFORE the command-building code that only applies to compact/clear');
+  const rotateCallSite = body.slice(iRotateCall, iRotateCall + 150);
+  assert.match(rotateCallSite, /contextPct: contextFillPct\(a\),/);
+  assert.match(rotateCallSite, /contextTokens: a\.contextTokens \?\? null/);
 });
 
 test('(C.iv) onContextTrigger passes rotate through instead of collapsing it to compact', () => {
@@ -305,9 +414,10 @@ test('(C.iv) onRotateSession respawns fresh (resume:false) and carries the seed 
 
 /* ───────────────── (C.v) preload + config + api.ts — wiring pins ───────────── */
 
-test('(C.v) preload exposes rotateAgent + onRotateSession, and widens onContextTrigger', () => {
+test('(C.v) preload exposes rotateAgent (carrying the R2 ctx payload) + onRotateSession, and widens onContextTrigger', () => {
   const preload = read('src/preload/index.ts');
-  assert.match(preload, /rotateAgent: \(id: string\): Promise<\{ ok: boolean; error\?: string \}> => ipcRenderer\.invoke\('agent:rotate', id\)/);
+  assert.match(preload, /ipcRenderer\.invoke\('agent:rotate', id, info\)/);
+  assert.match(preload, /info\?: \{ contextPct: number \| null; contextTokens: number \| null \}/);
   assert.match(preload, /ipcRenderer\.on\('agent:rotateSession', listener\);/);
   assert.match(preload, /onContextTrigger: \(cb: \(evt: \{ action: 'compact' \| 'clear' \| 'rotate'; rule: ContextRule \}\) => void\)/);
 });

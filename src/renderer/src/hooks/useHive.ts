@@ -16,7 +16,7 @@ import {
   restartedPromptGate,
   pastePayloadFor
 } from '../../../shared/providerAutomation';
-import { DEFAULT_CONTEXT_TRIGGER, type ContextRule } from '../../../shared/triggers';
+import { DEFAULT_CONTEXT_TRIGGER, contextFillPct, passesContextPressure, type ContextRule } from '../../../shared/triggers';
 import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
@@ -343,59 +343,10 @@ function stationForTool(tool: string): { station: StationKind; carry?: ToolKind 
   return { station: 'desk' };
 }
 
-/** At/above this window size an agent counts as "large context" and is judged
- *  against `minContextPctLargeWindow` instead. Sits between the two real-world
- *  window sizes the app ever sees (200k and 1M) so neither lands ambiguously. */
-const LARGE_CONTEXT_WINDOW = 500_000;
-
-/**
- * How full this agent's context window is, 0-100, or null when we have no
- * reading at all.
- *
- * Two sources feed the store and only one is exact: the status-line shim pushes
- * real `contextTokens` + `contextLimit` (effect 2d), while the transcript poll
- * (2c) backfills tokens ONLY. So an agent can legitimately know its token count
- * without knowing its window — infer the window the same way 2c does rather
- * than throwing the token reading away.
- */
-function contextFillPct(a: Agent): number | null {
-  if (a.contextTokens === undefined || !Number.isFinite(a.contextTokens)) return null;
-  const limit = a.contextLimit && a.contextLimit > 0
-    ? a.contextLimit
-    : (/1m/i.test(a.model ?? '') ? 1_000_000 : 200_000);
-  return (a.contextTokens / limit) * 100;
-}
-
-/**
- * The context-pressure gate: is this agent full enough to be worth interrupting?
- *
- * `minContextPct` of 0 disables the gate (the rule's cadence alone fires it).
- *
- * FAIL-OPEN when we have no reading. That is the deliberate choice: context
- * telemetry arrives over the Claude status-line/hook path, so most non-Claude
- * providers report nothing at all. Failing closed there would silently reinstate
- * the very bug this replaces — a fleet that never compacts — only harder to
- * notice. An unmetered agent therefore falls back to time-only firing, which is
- * exactly the old behaviour and no worse.
- */
-function passesContextPressure(a: Agent, rule: ContextRule): boolean {
-  // t-2025: an ABSOLUTE token bar fires EITHER/OR with the percentage one — see
-  // ContextRule.minContextTokens's doc. This is the fix for the case the percentage
-  // gate structurally cannot catch: a ~1M window sitting at a third full, every
-  // turn, forever (Jim's measured session, t-2024/t-2025 — avg 336k of ~1M, never
-  // crossed the 40% large-window bar). Checked first so it can fire even when the
-  // percentage half of the OR would say no.
-  if (typeof rule.minContextTokens === 'number' && rule.minContextTokens > 0) {
-    const used = a.contextTokens ?? 0;
-    if (used >= rule.minContextTokens) return true;
-  }
-  const large = (a.contextLimit ?? 0) >= LARGE_CONTEXT_WINDOW;
-  const bar = large ? rule.minContextPctLargeWindow : rule.minContextPct;
-  if (!(bar > 0)) return true;
-  const pct = contextFillPct(a);
-  if (pct === null) return true;
-  return pct >= bar;
-}
+// t-2025 (angela R1): contextFillPct/passesContextPressure moved to shared/triggers.ts —
+// they were already pure, but lived here where their import graph cannot load under
+// node:test, leaving only a source-text pin. Imported below, with the other
+// triggers.ts types this file already imports.
 
 /**
  * The renderer-side glue for the hive:
@@ -1571,7 +1522,13 @@ export function useHive(config: HarnessConfig | null): void {
         // t-2021 in-flight retry, memory-condense freshness); fire-and-forget here, same as
         // every other context-trigger action — a refusal just means try again next cadence.
         if (action === 'rotate') {
-          void window.cth.rotateAgent?.(a.id);
+          // t-2025 (angela R2): main has no context telemetry of its own — carry the
+          // ctx% and token count the pilot's measurement (§6 of the design doc) is FOR,
+          // so the 'rotate' log line records preRotateCtxPct/preRotateTokensEstimate.
+          void window.cth.rotateAgent?.(a.id, {
+            contextPct: contextFillPct(a),
+            contextTokens: a.contextTokens ?? null
+          });
           continue;
         }
         const provider = inferAgentProvider(a.command, a.provider);
