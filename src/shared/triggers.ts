@@ -93,6 +93,20 @@ export interface ContextRule {
    */
   minContextPctLargeWindow: number;
   /**
+   * t-2025: an ABSOLUTE token count that fires `compact` regardless of percentage.
+   * On a ~1M-token window a session can sit at a third of the window — well under
+   * even `minContextPctLargeWindow` — and still re-read hundreds of thousands of
+   * tokens from cache on every single turn, forever, because the percentage gate
+   * never trips. Measured case (Jim, t-2024/t-2025): 5,162 turns, avg 336k tokens
+   * (33% of the window), max 964k — `compact` never fired for most of that session.
+   * Unset = behave exactly as before this field existed (percentage only).
+   * Checked as EITHER/OR with the percentage bars, not instead of them, and through
+   * the SAME idle gate (`canDeliverToAgent`) the percentage trigger already uses —
+   * never mid-turn. Only meaningful for `compact` today; `clear`/`rotate` are
+   * reached by escalation from `compact`, not by their own absolute bar.
+   */
+  minContextTokens?: number;
+  /**
    * For `compact`: extra focus text appended to the provider's compaction command,
    * on the providers that read trailing text (codex and opencode ignore it, so it
    * is dropped for them rather than typed as stray input).
@@ -102,6 +116,9 @@ export interface ContextRule {
    * nothing — Crush (palette-only), Copilot (print mode), and custom binaries —
    * where the operator knows their CLI and we don't.
    *
+   * For `rotate`: unused (rotation is a process stop + fresh respawn, not a typed
+   * command) — kept only so `ContextRule`'s shape stays one shape for all three.
+   *
    * Empty string = send the provider's bare command.
    */
   message: string;
@@ -110,6 +127,17 @@ export interface ContextRule {
 export interface ContextTriggerConfig {
   compact: ContextRule;
   clear: ContextRule;
+  /**
+   * t-2025: the last rung of the escalation ladder (compact -> clear -> rotate).
+   * Ends the agent's Claude Code process and starts a FRESH one (no `--resume`),
+   * seeded from its own already-condensed `memory.md` — not reversible in-place
+   * like the other two, so it ships disabled by default and, even once enabled,
+   * only ever fires for an agent id listed in `HarnessConfig.rotatePilotAgentIds`
+   * (unset/empty = nobody, regardless of `rotate.enabled` — see that field's doc,
+   * deliberately the OPPOSITE default-permissiveness of e.g. `agentTokenCaps`,
+   * because this is new and ends a live process).
+   */
+  rotate: ContextRule;
 }
 
 /**
@@ -138,9 +166,20 @@ export const DEFAULT_CONTEXT_TRIGGER: ContextTriggerConfig = {
     everyMs: 7_200_000, // 2h — was 1h
     minContextPct: 60, // was a documented-but-unenforced 30
     minContextPctLargeWindow: 40, // was a documented-but-unenforced 20
+    // t-2025: 200k regardless of window size or percentage — see the field's doc.
+    minContextTokens: 200_000,
     message: DEFAULT_COMPACTION_FOCUS
   },
   clear: {
+    enabled: false,
+    everyMs: 7_200_000,
+    minContextPct: 90,
+    minContextPctLargeWindow: 80,
+    message: ''
+  },
+  // t-2025: ships disabled, AND still gated behind the (empty-by-default) pilot
+  // allowlist even once enabled — see ContextTriggerConfig.rotate's doc.
+  rotate: {
     enabled: false,
     everyMs: 7_200_000,
     minContextPct: 90,

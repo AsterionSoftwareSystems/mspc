@@ -215,6 +215,15 @@ export class WorkerWakeWatchdog {
     if (this.retrying.get(agentId) === generation) this.retrying.delete(agentId);
   }
 
+  /** t-2025: read-only check for a caller that is NOT the retry loop itself — rotation
+   *  (src/main/rotate.ts) must never tear down a PTY out from under an in-flight
+   *  `retryUnsubmittedEnter` (t-2021): it is mechanically safe (a dead-pty write already
+   *  resolves 'write-failed' rather than hang) but wastes the retry's own backoff typing
+   *  into a process that's already gone. Rotation waits for this to go false first. */
+  isRetryingUnsubmitted(agentId: string): boolean {
+    return this.retrying.has(agentId);
+  }
+
   /** t-896: a bounded hold's timeout won with no positive evidence either way. The queue
    *  still moves on (an indefinite hold would make a no-verification provider undeliverable
    *  — god's decision on t-896), but this is never a confirmed success: returns the new

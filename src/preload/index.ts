@@ -550,6 +550,15 @@ export interface UnstickRestartEvent {
   agentId: string;
 }
 
+/** t-2025: main stopped this agent for the `rotate` context trigger (src/main/rotate.ts); the
+ *  renderer respawns `ptyId` WITHOUT resuming its session (a fresh one), then types `seedText`
+ *  (a notice plus the agent's own memory.md) as its first turn. */
+export interface RotateSessionEvent {
+  ptyId: string;
+  agentId: string;
+  seedText: string;
+}
+
 /** Closing-time progress event (mirrors src/main/closingTime.ts). */
 export interface ClosingTimeEvent {
   phase: 'started' | 'progress' | 'complete' | 'timeout' | 'cancelled';
@@ -1328,6 +1337,16 @@ const api = {
     ipcRenderer.on('agent:unstickRestart', listener);
     return () => ipcRenderer.removeListener('agent:unstickRestart', listener);
   },
+  /** t-2025: the `rotate` context trigger stopped this agent; respawn it WITHOUT resuming
+   *  (a fresh session) and type `seedText` as its first turn. */
+  onRotateSession: (cb: (e: RotateSessionEvent) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, payload: RotateSessionEvent) => cb(payload);
+    ipcRenderer.on('agent:rotateSession', listener);
+    return () => ipcRenderer.removeListener('agent:rotateSession', listener);
+  },
+  /** t-2025: ask main to attempt a rotation for this agent (pilot allowlist + t-2021 retry +
+   *  memory-condense gates all live in main; see src/main/index.ts's attemptRotate). */
+  rotateAgent: (id: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('agent:rotate', id),
 
   // ─── Multi-window floors ───────────────────────────────────────────────────
   /** Open a new floor (independent office window). No-op when the multiWindow
@@ -1587,8 +1606,8 @@ const api = {
   /** Fires when a context rule comes due. `rule` rides along because main owns
    *  only the CADENCE — the renderer applies the per-agent pressure gate and
    *  queues the command for each agent that qualifies. */
-  onContextTrigger: (cb: (evt: { action: 'compact' | 'clear'; rule: ContextRule }) => void): (() => void) => {
-    const listener = (_e: IpcRendererEvent, payload: { action: 'compact' | 'clear'; rule: ContextRule }) => cb(payload);
+  onContextTrigger: (cb: (evt: { action: 'compact' | 'clear' | 'rotate'; rule: ContextRule }) => void): (() => void) => {
+    const listener = (_e: IpcRendererEvent, payload: { action: 'compact' | 'clear' | 'rotate'; rule: ContextRule }) => cb(payload);
     ipcRenderer.on('trigger:context', listener);
     return () => ipcRenderer.removeListener('trigger:context', listener);
   },

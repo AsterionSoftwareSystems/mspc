@@ -181,6 +181,7 @@ import { ClaudeConfigNotifier, configFloorText, diagnoseConfigPath } from './cla
 import { stuckSignals, stuckFactsFor } from './stuckAgent';
 import { isWedged } from '../shared/deliveryBackoff';
 import { UnstickController, makeRestart } from './unstick';
+import { makeRotate } from './rotate';
 import {
   argsWithAutoModeFlag,
   stripExcludedAutoMode,
@@ -1135,7 +1136,7 @@ function syncMissions(): void {
 /** Timers for the two halves, keyed by action. Same two-phase shape as
  *  `missionTimers` (a setTimeout for the remaining time, then a steady interval)
  *  so a partially-elapsed cadence survives a re-arm. */
-const contextTimers = new Map<'compact' | 'clear', MissionTimer>();
+const contextTimers = new Map<'compact' | 'clear' | 'rotate', MissionTimer>();
 
 /** `ContextRule` has no `lastFiredAt` (unlike `ScheduledMission`), so the last-run
  *  instants live in the durable kv store instead. Without them every re-arm —
@@ -1157,14 +1158,14 @@ function contextRunMap(): Record<string, number> {
  *  the instant the app boots. It is the same trap `ensureDefaultMissions` avoids
  *  by stamping `lastFiredAt` when it seeds a mission — a first launch should wait
  *  a full cadence, not open with an interruption. */
-function contextLastRunAt(action: 'compact' | 'clear'): number {
+function contextLastRunAt(action: 'compact' | 'clear' | 'rotate'): number {
   const map = contextRunMap();
   const v = map[action];
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   return stampContextRun(action);
 }
 
-function stampContextRun(action: 'compact' | 'clear'): number {
+function stampContextRun(action: 'compact' | 'clear' | 'rotate'): number {
   const map = contextRunMap();
   const at = Date.now();
   map[action] = at;
@@ -1174,7 +1175,7 @@ function stampContextRun(action: 'compact' | 'clear'): number {
 
 /** The live rule for one half, deep-filled. `readConfig` already fills both
  *  halves, so the default is only a belt-and-braces fallback. */
-function contextRule(action: 'compact' | 'clear'): ContextRule {
+function contextRule(action: 'compact' | 'clear' | 'rotate'): ContextRule {
   return readConfig().contextTrigger?.[action] ?? DEFAULT_CONTEXT_TRIGGER[action];
 }
 
@@ -1192,7 +1193,7 @@ function clearContextTimers(): void {
  *  Both callers funnel through here — the legacy per-mission `autoCompact` flag
  *  and the context trigger's own timer — so there is exactly one path from main
  *  to the renderer for each action. */
-function emitContextTrigger(action: 'compact' | 'clear', rule: ContextRule): void {
+function emitContextTrigger(action: 'compact' | 'clear' | 'rotate', rule: ContextRule): void {
   try { liveWebContents()?.send('trigger:context', { action, rule }); } catch { /* window gone */ }
   // TRANSITIONAL ALIAS: the renderer still carries the pre-Triggers
   // `mission:autoCompact` listener as a fallback. Both fire for compact until
@@ -1208,7 +1209,7 @@ function emitContextTrigger(action: 'compact' | 'clear', rule: ContextRule): voi
  *  an overdue rule fires ONCE and then settles into its steady cadence. */
 function syncContextTriggers(): void {
   clearContextTimers();
-  for (const action of ['compact', 'clear'] as const) {
+  for (const action of ['compact', 'clear', 'rotate'] as const) {
     const rule = contextRule(action);
     if (!rule.enabled || !(rule.everyMs > 0)) continue;
     const fire = (): void => {
@@ -5216,6 +5217,52 @@ const unstick = new UnstickController({
   log: (event) => hive.appendLog(event),
   now: Date.now
 });
+// t-2025: the `rotate` rung (src/main/rotate.ts). Same stop mechanism and refusal set as
+// UNSTICK's restart rung above, but asks for a FRESH respawn (no --resume) instead of a
+// resuming one, seeded from the agent's own memory.md.
+const rotate = makeRotate({
+  ptyFor: ptyForAgent,
+  isWorker: (ptyId) => liveWorkers.has(ptyId),
+  hasWorktree: (ptyId) => worktreePaths.has(ptyId),
+  ownerOf: (ptyId) => { const o = ptyManager.ownerOf(ptyId); return o ? (o.isDestroyed() ? null : o) : liveWebContents(); },
+  forceStop: forceStopPty
+});
+
+/** t-2025: the one-line notice typed ahead of the seeded memory.md content, so the agent's
+ *  very first turn in the fresh session knows what happened and why. */
+const ROTATE_SEED_NOTICE =
+  'You were rotated into a fresh session to free up context (t-2025) — your prior ' +
+  'conversation is gone, but your memory.md was not. Below is its current content; ' +
+  'pick up exactly where it left off.';
+
+/** t-2025: the three safety gates god's design requires BEFORE a rotation stops anything —
+ *  the pilot allowlist (empty/unset = nobody), an in-flight t-2021 unbounded retry (wait for
+ *  it to resolve rather than race it), and an unresolved memory-condense failure (decision
+ *  #3: never rotate without a trustworthy handoff — block and stay on `compact`). Builds the
+ *  seed text from the agent's current memory.md (already bounded by MemoryReflector) plus
+ *  the notice above; carries NOTHING from the dying session's transcript. */
+async function attemptRotate(agentId: string): Promise<{ ok: boolean; error?: string }> {
+  const pilot = readConfig().rotatePilotAgentIds ?? [];
+  if (!pilot.includes(agentId)) return { ok: false, error: 'not on the rotate pilot allowlist' };
+  if (workerWake.isRetryingUnsubmitted(agentId)) {
+    return { ok: false, error: 'an unbounded Enter-retry (t-2021) is in flight for this agent; deferring' };
+  }
+  if (reflector.hasUnresolvedCondenseFailure(agentId)) {
+    hive.appendLog({ kind: 'rotate-blocked', agentId, reason: 'unresolved memory condense failure' });
+    return { ok: false, error: 'memory.md has an unresolved condense failure; staying on compact' };
+  }
+  const memoryText = hive.memory(agentId);
+  const seedText = memoryText.trim() ? `${ROTATE_SEED_NOTICE}\n\n${memoryText}` : ROTATE_SEED_NOTICE;
+  const res = await rotate(agentId, seedText);
+  hive.appendLog({ kind: res.ok ? 'rotate' : 'rotate-failed', agentId, ...(res.error ? { reason: res.error } : {}) });
+  return res;
+}
+
+ipcMain.handle('agent:rotate', (_evt, id: unknown) => {
+  if (typeof id !== 'string') return { ok: false, error: 'invalid id' };
+  return attemptRotate(id);
+});
+
 hive.setRoutedObserver((msg, targets) => { closingTime.onRouted(msg, targets); unstick.onRouted(msg); });
 // t-620a: the router bounces a dispatch to an agent that is not accepting work.
 hive.setAvailabilityProvider((id) => resolveAvailability(availability.marksFor(id), !!hive.registry().agents[id]?.onHold));
@@ -8061,7 +8108,8 @@ ipcMain.handle('triggers:setContext', (_evt, arg: unknown) => {
   const p = (arg ?? {}) as Partial<ContextTriggerConfig>;
   const next: ContextTriggerConfig = {
     compact: sanitizeContextRule(p.compact, current.compact),
-    clear: sanitizeContextRule(p.clear, current.clear)
+    clear: sanitizeContextRule(p.clear, current.clear),
+    rotate: sanitizeContextRule(p.rotate, current.rotate)
   };
   // The timers ARE the setting — a cadence saved but not re-armed would keep firing on
   // the old rhythm until the next boot. t-774 (4): that sentence was here and the code
@@ -8088,6 +8136,12 @@ function sanitizeContextRule(patch: Partial<ContextRule> | undefined, current: C
     everyMs: num(p.everyMs, current.everyMs, 60_000, 86_400_000),
     minContextPct: num(p.minContextPct, current.minContextPct, 0, 100),
     minContextPctLargeWindow: num(p.minContextPctLargeWindow, current.minContextPctLargeWindow, 0, 100),
+    // t-2025: optional and unbounded-above-a-sane-ceiling — undefined stays undefined
+    // (no absolute bar) rather than coercing to a number, so "the operator never set
+    // one" and "the operator set zero" stay distinguishable.
+    minContextTokens: typeof p.minContextTokens === 'number' && Number.isFinite(p.minContextTokens)
+      ? Math.min(2_000_000, Math.max(0, p.minContextTokens))
+      : current.minContextTokens,
     message: typeof p.message === 'string' ? p.message : current.message
   };
 }

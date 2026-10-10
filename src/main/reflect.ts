@@ -148,6 +148,16 @@ export class MemoryReflector {
     this.started = false;
   }
 
+  /** t-2025: does this agent have a condense attempt that FAILED and has not since
+   *  been superseded by a successful one (`lastAbort` is deleted on success — see
+   *  `reflectNow` below)? Rotation (src/main/rotate.ts) refuses to fire while this is
+   *  true — god's decision: "a failed memory condense BLOCKS the rotation... logs it
+   *  and stays on compact" — because a blocked condense means memory.md may be stale
+   *  or oversized, and rotation's whole premise is a trustworthy handoff. */
+  hasUnresolvedCondenseFailure(agentId: string): boolean {
+    return this.lastAbort.has(agentId);
+  }
+
   // — scan —
 
   /** Reflect every agent whose memory crossed a threshold (or just `onlyId`),

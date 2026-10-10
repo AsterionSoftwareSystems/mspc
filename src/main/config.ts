@@ -431,6 +431,12 @@ export interface HarnessConfig {
    *  top-level merge below is one level deep and a half-written sub-object would
    *  otherwise reach consumers with `undefined` thresholds. */
   contextTrigger?: ContextTriggerConfig;
+  /** t-2025: the pilot allowlist for `contextTrigger.rotate`. UNSET or EMPTY means
+   *  rotate fires for NOBODY, even when `rotate.enabled` is true — the opposite of
+   *  `agentTokenCaps`' permissive-when-absent convention (breaker.ts), deliberate
+   *  because rotate ends a live Claude Code process. Edited directly in config for
+   *  the pilot; agent ids, not names (hive.registry().agents keys). */
+  rotatePilotAgentIds?: string[];
   /** Inbound HTTP endpoints, one entry per caller. Replaces the legacy single
    *  webhook above; several coexist on one port, told apart by `id` in the path. */
   webhookTriggers?: WebhookTrigger[];
@@ -706,7 +712,8 @@ function withTriggerDefaults(cfg: HarnessConfig): HarnessConfig {
     ...cfg,
     contextTrigger: {
       compact: { ...DEFAULT_CONTEXT_TRIGGER.compact, ...cfg.contextTrigger?.compact },
-      clear: { ...DEFAULT_CONTEXT_TRIGGER.clear, ...cfg.contextTrigger?.clear }
+      clear: { ...DEFAULT_CONTEXT_TRIGGER.clear, ...cfg.contextTrigger?.clear },
+      rotate: { ...DEFAULT_CONTEXT_TRIGGER.rotate, ...cfg.contextTrigger?.rotate }
     },
     orgTrigger: { ...DEFAULT_ORG_TRIGGER, ...cfg.orgTrigger },
     webhookTriggers: Array.isArray(cfg.webhookTriggers)

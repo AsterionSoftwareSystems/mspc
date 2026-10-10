@@ -379,6 +379,16 @@ function contextFillPct(a: Agent): number | null {
  * exactly the old behaviour and no worse.
  */
 function passesContextPressure(a: Agent, rule: ContextRule): boolean {
+  // t-2025: an ABSOLUTE token bar fires EITHER/OR with the percentage one — see
+  // ContextRule.minContextTokens's doc. This is the fix for the case the percentage
+  // gate structurally cannot catch: a ~1M window sitting at a third full, every
+  // turn, forever (Jim's measured session, t-2024/t-2025 — avg 336k of ~1M, never
+  // crossed the 40% large-window bar). Checked first so it can fire even when the
+  // percentage half of the OR would say no.
+  if (typeof rule.minContextTokens === 'number' && rule.minContextTokens > 0) {
+    const used = a.contextTokens ?? 0;
+    if (used >= rule.minContextTokens) return true;
+  }
   const large = (a.contextLimit ?? 0) >= LARGE_CONTEXT_WINDOW;
   const bar = large ? rule.minContextPctLargeWindow : rule.minContextPct;
   if (!(bar > 0)) return true;
@@ -1543,7 +1553,7 @@ export function useHive(config: HarnessConfig | null): void {
   useEffect(() => {
     if (!config?.onboardingComplete) return;
 
-       const fire = (action: 'compact' | 'clear', rule: ContextRule): void => {
+       const fire = (action: 'compact' | 'clear' | 'rotate', rule: ContextRule): void => {
       const { agents, messageQueues, enqueueMessage } = useStore.getState();
       const now = Date.now();
       for (const a of agents) {
@@ -1555,6 +1565,15 @@ export function useHive(config: HarnessConfig | null): void {
         // same check the drain itself uses immediately before typing, so a
         // command is never queued in a state the drain would refuse to deliver.
         if (!canDeliverToAgent(a.status, ptyQuietMs(a.ptyId, now), QUIESCE_IDLE_MS)) continue;
+        if (!passesContextPressure(a, rule)) continue;
+        // t-2025: rotate is not a typed command — it ends the process and asks main for a
+        // fresh respawn (src/main/rotate.ts). Main owns the real gates (pilot allowlist,
+        // t-2021 in-flight retry, memory-condense freshness); fire-and-forget here, same as
+        // every other context-trigger action — a refusal just means try again next cadence.
+        if (action === 'rotate') {
+          void window.cth.rotateAgent?.(a.id);
+          continue;
+        }
         const provider = inferAgentProvider(a.command, a.provider);
         const command = action === 'clear'
           ? clearCommandForProvider(provider, rule.message)
@@ -1562,7 +1581,6 @@ export function useHive(config: HarnessConfig | null): void {
         // No trustworthy command for this CLI (Crush's palette-only TUI, Copilot's
         // print mode, an unknown custom binary) — leave its terminal alone.
         if (!command) continue;
-        if (!passesContextPressure(a, rule)) continue;
         const verb = command.trimStart().split(/\s+/)[0];
         const queued = messageQueues[a.id] ?? [];
         if (queued.some((m) => m.text.trimStart().startsWith(verb))) continue;
@@ -1600,11 +1618,14 @@ export function useHive(config: HarnessConfig | null): void {
     // that emits it; access it defensively so this lands independently of that.
     const off = (window.cth as unknown as {
       onContextTrigger?: (
-        cb: (p: { action: 'compact' | 'clear'; rule: ContextRule }) => void
+        cb: (p: { action: 'compact' | 'clear' | 'rotate'; rule: ContextRule }) => void
       ) => () => void;
     }).onContextTrigger?.((p) => {
       if (!p?.rule) return;
-      fire(p.action === 'clear' ? 'clear' : 'compact', p.rule);
+      // t-2025: pass the real action through (it used to collapse anything that
+      // wasn't 'clear' to 'compact', which was correct while those were the only
+      // two — 'rotate' needs its own branch in `fire`, not the compact one).
+      fire(p.action === 'clear' || p.action === 'rotate' ? p.action : 'compact', p.rule);
     });
 
     // LEGACY fallback: main still emits the old parameterless auto-compact until
@@ -1633,7 +1654,10 @@ export function useHive(config: HarnessConfig | null): void {
     const REVIVE_DEBOUNCE_MS = 8000;
 
     // t-624b: god's UNSTICK restart rung reuses this respawn (main already stopped the tree).
-    const revive = async (deadId: string, action = 'revived after sleep'): Promise<void> => {
+    // t-2025: `rotate` reuses it too, with `resume: false` (a FRESH session, not the dying
+    // one's) and a `seedText` typed as the agent's first turn once the respawn lands —
+    // see `opts` below.
+    const revive = async (deadId: string, action = 'revived after sleep', opts?: { resume?: boolean; seedText?: string }): Promise<void> => {
       const now = Date.now();
       if (now - (reviving.current[deadId] ?? 0) < REVIVE_DEBOUNCE_MS) return;
       reviving.current[deadId] = now; // claim BEFORE any await so re-entry can't double-spawn
@@ -1676,8 +1700,11 @@ export function useHive(config: HarnessConfig | null): void {
           // The worktree (if any) already exists on disk — re-enter it, do NOT
           // re-isolate (that conflicts on the existing path/branch).
           isolate: false,
-          // Reattach the agent's prior session so no context is lost on revive.
-          resume: true,
+          // Reattach the agent's prior session so no context is lost on revive — UNLESS
+          // this is a t-2025 rotation, which exists specifically to NOT carry the old
+          // (huge) context forward. `opts.resume` defaults to true so the two pre-existing
+          // callers (sleep auto-revive, UNSTICK restart) are unaffected.
+          resume: opts?.resume ?? true,
           hive,
           // The agent's own account (t-480); null = explicitly the default.
           account: a.account ?? null
@@ -1689,6 +1716,11 @@ export function useHive(config: HarnessConfig | null): void {
           blockedBackoff.current.clearPrefix(`${a.id}|`);
           reviving.current[deadId] = Date.now(); // re-stamp so the debounce covers the spawn
           useStore.getState().updateAgent(a.id, { status: 'idle', action });
+          // t-2025: the fresh session's first turn — a notice plus the agent's own
+          // memory.md (built in main, carried on the rotate event). Goes through the
+          // ordinary queue/drain, same as any nudge — t-2021's retry-until-submitted
+          // guarantee covers it for free.
+          if (opts?.seedText) useStore.getState().enqueueMessage(a.id, opts.seedText);
         } else {
           delete reviving.current[deadId]; // let a later power:resume retry it
           console.error('[autorevive] respawn failed for', a.id, res.error);
@@ -1707,6 +1739,16 @@ export function useHive(config: HarnessConfig | null): void {
     const offUnstick = window.cth.onUnstickRestart?.((e) => {
       if (typeof e?.ptyId === 'string') void revive(e.ptyId, 'restarted by the orchestrator (unstick)');
     });
-    return () => { offPower?.(); offUnstick?.(); };
+    // t-2025: main stopped this agent for the `rotate` context trigger — respawn fresh
+    // (no --resume) and type the seed text (notice + memory.md) as its first turn.
+    const offRotate = window.cth.onRotateSession?.((e) => {
+      if (typeof e?.ptyId === 'string') {
+        void revive(e.ptyId, 'rotated to a fresh session to free up context', {
+          resume: false,
+          seedText: e.seedText
+        });
+      }
+    });
+    return () => { offPower?.(); offUnstick?.(); offRotate?.(); };
   }, [config?.onboardingComplete]);
 }

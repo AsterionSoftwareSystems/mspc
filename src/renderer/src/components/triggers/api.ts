@@ -36,6 +36,9 @@ function fillRule(partial: Partial<ContextRule> | undefined, fallback: ContextRu
     minContextPctLargeWindow: typeof partial?.minContextPctLargeWindow === 'number'
       ? partial.minContextPctLargeWindow
       : fallback.minContextPctLargeWindow,
+    // t-2025: optional — undefined stays undefined rather than falling back, so "not set"
+    // and "fallback happens to have one" cannot be confused.
+    minContextTokens: typeof partial?.minContextTokens === 'number' ? partial.minContextTokens : fallback.minContextTokens,
     message: typeof partial?.message === 'string' ? partial.message : fallback.message
   };
 }
@@ -55,7 +58,8 @@ export async function reconcileContextTrigger(): Promise<ContextTriggerConfig | 
     if (!cfg) return null;
     return {
       compact: fillRule(cfg.compact, DEFAULT_CONTEXT_TRIGGER.compact),
-      clear: fillRule(cfg.clear, DEFAULT_CONTEXT_TRIGGER.clear)
+      clear: fillRule(cfg.clear, DEFAULT_CONTEXT_TRIGGER.clear),
+      rotate: fillRule(cfg.rotate, DEFAULT_CONTEXT_TRIGGER.rotate)
     };
   } catch {
     return null;
@@ -69,7 +73,8 @@ export async function getContextTrigger(): Promise<ContextTriggerConfig> {
     const cfg: Partial<ContextTriggerConfig> | null = await window.cth.getContextTrigger();
     return {
       compact: fillRule(cfg?.compact, DEFAULT_CONTEXT_TRIGGER.compact),
-      clear: fillRule(cfg?.clear, DEFAULT_CONTEXT_TRIGGER.clear)
+      clear: fillRule(cfg?.clear, DEFAULT_CONTEXT_TRIGGER.clear),
+      rotate: fillRule(cfg?.rotate, DEFAULT_CONTEXT_TRIGGER.rotate)
     };
   } catch {
     return DEFAULT_CONTEXT_TRIGGER;
