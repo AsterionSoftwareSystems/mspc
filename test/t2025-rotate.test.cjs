@@ -406,6 +406,20 @@ test('(C.iii) attemptRotate reads memory.md BEFORE the gate, and builds rotateGa
   assert.equal(calls.length, 1, 'the mechanism is invoked from exactly one place in attemptRotate');
 });
 
+test('(C.iii) Kelly T2 — memoryBytes is the REAL size (Buffer.byteLength of the actual memory.md text), not a stub, before it reaches rotateGate', () => {
+  // The (C.iii) "attemptRotate...real sources" test above pins that `memoryOversized:
+  // memoryBytes > BUDGET_BYTES` is wired into rotateGate's input, but a mutant that
+  // hardcodes `const memoryBytes = 0;` still satisfies that regex and left it green —
+  // this pins where memoryBytes itself comes FROM.
+  const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
+  const iMemoryText = fn.indexOf('const memoryText = hive.memory(agentId);');
+  const iMemoryBytes = fn.indexOf('const memoryBytes = Buffer.byteLength(memoryText, \'utf8\');');
+  const iGate = fn.indexOf('rotateGate({');
+  assert.ok(iMemoryText >= 0, 'memoryText is read from hive.memory(agentId)');
+  assert.ok(iMemoryBytes > iMemoryText, 'memoryBytes must be derived from that same memoryText, not a separate/stubbed value');
+  assert.ok(iGate > iMemoryBytes, 'memoryBytes must be computed before the gate call that consumes it');
+});
+
 test('(C.iii) a blocked rotation (either durable reason) is logged as rotate-blocked with a distinguishing message; a deferred retry is not', () => {
   const fn = idx.slice(idx.indexOf('async function attemptRotate'), idx.indexOf("ipcMain.handle('agent:rotate'"));
   assert.match(fn, /if \(gate\.blockedReason\) \{/);
@@ -472,6 +486,19 @@ test('(C.iv) fire() handles rotate as its own branch (IPC, not a typed command),
   const rotateCallSite = body.slice(iRotateCall, iRotateCall + 150);
   assert.match(rotateCallSite, /contextPct: contextFillPct\(a\),/);
   assert.match(rotateCallSite, /contextTokens: a\.contextTokens \?\? null/);
+});
+
+test('(C.iv) Kelly T1 — the pressure check itself passes failClosedOnNoReading ONLY for rotate, not compact/clear', () => {
+  // (A.ii)'s "Kelly F1" test proves passesContextPressure HONORS the opt when given it;
+  // this proves the fire() call site actually PASSES it, and only on the rotate branch —
+  // removing this ternary left (A.ii) green (the flag is never exercised by anything else).
+  const start = hive.indexOf("const fire = (action: 'compact' | 'clear' | 'rotate'");
+  const body = hive.slice(start, start + 2400);
+  const iPressure = body.indexOf('passesContextPressure(a, rule,');
+  assert.ok(iPressure >= 0, 'the pressure check call site is present');
+  const call = body.slice(iPressure, body.indexOf(');', iPressure) + 1);
+  assert.match(call, /action === 'rotate' \? \{ failClosedOnNoReading: true \} : undefined/,
+    'fire() must wire the opt in only for the rotate action, undefined (fail-open, unchanged) for compact/clear');
 });
 
 test('(C.iv) onContextTrigger passes rotate through instead of collapsing it to compact', () => {
