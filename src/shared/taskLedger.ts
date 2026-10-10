@@ -196,3 +196,59 @@ export function patchTaskInLedger(
   const list = Array.isArray(rawTasks) ? rawTasks : [];
   return list.map((entry) => (idOf(entry) === id ? { ...(entry as RawTask), ...patch } : entry));
 }
+
+/**
+ * t-2006: stamp `doneAt` on the cards this write moves INTO `done`, and clear it
+ * from any card that is not done.
+ *
+ * WHY HERE. "Every app path that moves a card to done" is a long list —
+ * `addTask`, `patchTask`, the kanban's drag, the voice action, the Slack and
+ * webhook done-observers, the wedge re-arm, a team task's response — and a rule
+ * implemented at each of them is a rule that the next path forgets. Every one of
+ * those paths ends in `writeTasks`, so the transform lives on that single choke
+ * point and is applied to the MERGED result. Ban the mechanism, not the callers.
+ *
+ * WHY A TRANSITION AND NOT "any done card missing doneAt". The tempting version
+ * — stamp every done card that lacks the field — is self-healing and wrong: it
+ * would set `doneAt = now` on the hundreds of cards finished weeks ago, and
+ * since archiving ages a card from `doneAt` first, every one of them would have
+ * its seven-day clock RESET by this change. t-2004 archives 144 cards today;
+ * that version would archive none of them. So a card already in `done` on disk
+ * is left alone, and keeps being aged by the `max(updatedAt, createdAt)`
+ * fallback it has always used. The field fills in going forward, as cards finish.
+ *
+ * `prior` is the ledger this write was merged against, read by id. A card with
+ * NO prior is a card this write is creating: if it arrives already `done` that
+ * is a transition into done, so it gets stamped.
+ *
+ * An incoming `doneAt` is never overwritten — "if absent" — so a caller (or the
+ * god, by hand) can record the real completion time and this will not clobber it.
+ *
+ * CLEARING IS ABSOLUTE, not transitional: ANY non-done card carrying `doneAt`
+ * loses it, whether or not it was done a moment ago. A `doneAt` on a card that
+ * is not finished is stale by definition, it is the one state that would make
+ * archiving age a card by a lie, and absolute clearing is idempotent — a
+ * re-opened card cannot keep a stale stamp just because the write that re-opened
+ * it went through some other path first.
+ */
+export function stampDoneAt(prior: unknown, merged: unknown[], nowIso: string): unknown[] {
+  const priorStatus = new Map<string, unknown>();
+  for (const entry of Array.isArray(prior) ? prior : []) {
+    const id = idOf(entry);
+    if (id && !priorStatus.has(id)) priorStatus.set(id, (entry as RawTask).status);
+  }
+  return merged.map((entry) => {
+    if (!isRawTask(entry)) return entry;
+    const done = entry.status === 'done';
+    if (!done) {
+      if (!('doneAt' in entry)) return entry;
+      const { doneAt: _drop, ...rest } = entry;
+      return rest;
+    }
+    if (entry.doneAt !== undefined) return entry;        // already recorded: never clobber
+    const id = idOf(entry);
+    // Already done on disk => not a transition => leave it to the age fallback.
+    if (id !== null && priorStatus.get(id) === 'done') return entry;
+    return { ...entry, doneAt: nowIso };
+  });
+}

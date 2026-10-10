@@ -71,8 +71,19 @@ export interface ClassifierFacts {
   requires_local_paths: boolean;
   is_release_cut: boolean;
   result_verifiable: boolean;
+  /**
+   * t-2006 (Kelly's hardening): the card is finished. Unlike the four facts above it is NOT the
+   * operator's to assert — it is read from the ledger in `offloadFactsFor`, the same way
+   * `has_human_qa` is, because the board's own record of a card's status is not a UI opinion.
+   *
+   * It exists because t-2006 made `done` the human's "stop asking", which stopped `has_human_qa`
+   * from refusing a done card that still carried an open ask. That was argued as harmless on the
+   * grounds that "done is not an offload target anyway" — and Kelly's review found that claim was
+   * nowhere in the code: nothing between here and dispatch read `status`. This is the claim.
+   */
+  is_done: boolean;
 }
-export type ClassifyResult = { ok: true } | { ok: false; reason: 'not-self-contained' | 'credentials' | 'human-qa' | 'local-paths' | 'release-cut' | 'unverifiable-result' };
+export type ClassifyResult = { ok: true } | { ok: false; reason: 'not-self-contained' | 'credentials' | 'human-qa' | 'local-paths' | 'release-cut' | 'unverifiable-result' | 'card-done' };
 export interface AutoRouteFacts {
   auto_route: boolean;
   emergency_stop: boolean;
@@ -108,6 +119,10 @@ export function proposalDigest(fields: OffloadProposalFields, revision: number):
 export function classifyOffload(fields: OffloadProposalFields, facts: ClassifierFacts): ClassifyResult {
   if (!nonempty(fields.card.objective) || !nonempty(fields.card.output) || fields.card.tools.length === 0
     || fields.card.boundaries.length === 0 || !nonempty(fields.project_id) || !/^[0-9a-f]{7,64}$/i.test(fields.base_commit)) return { ok: false, reason: 'not-self-contained' };
+  // First among the fact gates, and deliberately so: the others ask whether the WORK can be
+  // described and shipped, while this one says there is no work left to ship. It is also the only
+  // one of them the operator cannot talk their way past.
+  if (facts.is_done) return { ok: false, reason: 'card-done' };
   if (facts.has_credentials) return { ok: false, reason: 'credentials' };
   if (facts.has_human_qa) return { ok: false, reason: 'human-qa' };
   if (facts.requires_local_paths) return { ok: false, reason: 'local-paths' };

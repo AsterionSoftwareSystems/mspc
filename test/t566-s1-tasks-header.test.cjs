@@ -27,7 +27,15 @@ function load(file, stubs) {
   });
   const mod = { exports: {} };
   new Function('module', 'exports', 'require', 'setInterval', 'clearInterval', out.outputText)(
-    mod, mod.exports, (r) => stubs[r] ?? require(r), () => 0, () => {});
+  // t-2006: resolve the '@shared/' alias to the REAL module, the way
+  // art-credit-invariant.test.cjs and schedules-title-prop.test.cjs already do. The
+  // fallback below is plain require(), which knows nothing about the app's path aliases,
+  // so the first @shared import inside the component under test broke this whole file
+  // at load. Generic on purpose: the next one costs nothing, and it loads the real
+  // module rather than a stub, so the test keeps exercising real code.
+    mod, mod.exports, (r) => (stubs[r] ?? (r.startsWith('@shared/')
+      ? require('./load-ts.cjs')(`src/shared/${r.slice('@shared/'.length)}.ts`)
+      : require(r))), () => 0, () => {});
   return mod.exports;
 }
 const T = { useTranslation: () => ({ t: (k, o) => (o ? `${k}${JSON.stringify(o)}` : k) }) };

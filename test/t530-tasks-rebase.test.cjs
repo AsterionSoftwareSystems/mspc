@@ -102,7 +102,15 @@ test('writeTasks neither brings back a card another writer deleted nor undoes a 
   const { hive, p } = hiveWith(t, [{ id: 'a', status: 'todo' }, { id: 'b', status: 'todo' }]);
   otherWriterLandsMidWrite(t, p, (tasks) => tasks.filter((x) => x.id !== 'b').map((x) => ({ ...x, assignee: 'kelly' })));
   hive.writeTasks([{ id: 'a', status: 'done' }, { id: 'b', status: 'todo' }]);
-  assert.deepEqual(ledger(p), [{ id: 'a', status: 'done', assignee: 'kelly' }]);
+  // t-2006: this write moves `a` INTO done, so writeTasks now stamps doneAt on it
+  // (stampDoneAt, applied at that single choke point). The rebase properties this
+  // test is actually about are unchanged — b stays deleted, kelly's assignee
+  // survives — so the stamp is asserted separately and then dropped, rather than
+  // weakening the deepEqual that is the point of the test.
+  const [card] = ledger(p);
+  assert.match(card.doneAt, /^\d{4}-\d\d-\d\dT/, 'a card moved to done is stamped');
+  const { doneAt: _stamp, ...rest } = card;
+  assert.deepEqual([rest], [{ id: 'a', status: 'done', assignee: 'kelly' }]);
 });
 
 test('without another writer, writeTasks writes exactly the plain merge and logs no rebase', (t) => {

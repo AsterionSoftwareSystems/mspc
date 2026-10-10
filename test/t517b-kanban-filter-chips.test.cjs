@@ -163,6 +163,36 @@ const replaceOnce = makeReplaceOnce('t-517b reconstructPreT517b()');
 function reconstructPreT517b(source) {
   let s = source;
 
+  // R-1 (t-2006), NEWEST FIRST as the guard's own message demands: this file now
+  // imports the floor's one open-ask rule and `openQuestion` delegates to it,
+  // instead of restating the three-clause predicate inline. Both edits are
+  // outside every t-517b region, so they are undone here to get back to the
+  // historical bytes — exactly the way R7 below already undoes t-566's later
+  // additions. The pin itself is NOT moved: it still means "pre-t-517b HEAD".
+  s = replaceOnce(s, "import { openAskOf } from '@shared/humanQA';\n", '');
+  s = replaceOnce(s,
+    `/** The card's currently open question for the human, if any.
+ *
+ *  t-2006: one line over \`shared/humanQA.openAskOf\`, the floor's single rule —
+ *  the same function the ASK ME pile, the offload gate and the archiver use, so
+ *  this view can no longer disagree with them about what "open" means (it had,
+ *  twice). An entry the human dismissed counts as resolved, same as an answered
+ *  one, and a card in \`done\` has no open question at all (god's decision). Still
+ *  newest-first: the board shows the latest thing the human was asked. */
+export function openQuestion(t: HiveTask): HumanQA | undefined {
+  return openAskOf<HumanQA>(t);
+}`,
+    `/** The card's currently open question for the human, if any. An entry the human
+ *  dismissed (dismissedAt) counts as resolved, same as an answered one. */
+export function openQuestion(t: HiveTask): HumanQA | undefined {
+  if (!Array.isArray(t.humanQA)) return undefined;
+  for (let i = t.humanQA.length - 1; i >= 0; i--) {
+    const e = t.humanQA[i];
+    if (e && typeof e.q === 'string' && !e.a && !e.dismissedAt) return e;
+  }
+  return undefined;
+}`);
+
   // R0 (t-517c): filterTasksByAgent, a pure contiguous addition right after
   // the pre-existing taskCounts, before the pre-existing COLUMNS comment.
   // Added when t-517c pulled t-517b's own inline ternary out into this

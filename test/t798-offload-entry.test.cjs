@@ -186,7 +186,9 @@ test('t-798: every classifier refusal passes through UNDER ITS OWN NAME', () => 
     ['has_credentials', 'credentials'],
     ['has_human_qa', 'human-qa'],
     ['requires_local_paths', 'local-paths'],
-    ['is_release_cut', 'release-cut']
+    ['is_release_cut', 'release-cut'],
+    // t-2006 (Kelly's hardening): the ledger's own fact, so it refuses ahead of the operator's.
+    ['is_done', 'card-done']
   ];
   for (const [fact, reason] of cases) {
     assert.deepEqual(describeOffload(DEPS, REQUEST(repo), FACTS({ [fact]: true }), [repo]),
@@ -226,13 +228,20 @@ test('t-798: "waiting on the human" is the floor\'s predicate, including the two
     'and an answered ask must not — or the fact would be stuck on for every card that ever asked');
   for (const junk of [null, undefined, 'string', 42, []]) assert.equal(isOpenAsk(junk), false, String(junk));
 
-  // The twin lives in a .tsx that cannot be required from here (JSX), so this pins the SOURCE of
-  // the floor's predicate. Honest limit: it proves the expression is still spelled that way, not
-  // that it behaves that way — but it is exactly what goes red if the floor changes its mind, and
-  // a drift that this misses is one the behavioural table above would have to miss too.
+  // t-2006: this used to pin the floor's predicate by a SOURCE REGEX, with its own honest limit
+  // noted ("it proves the expression is still spelled that way, not that it behaves that way").
+  // Both sides now import shared/humanQA, so the check becomes an IDENTITY — strictly stronger
+  // than the regex it replaces: not "spelled the same" but "is the same function", which no
+  // re-spelling can fake and no drift can survive.
+  const H = loadTs('src/shared/humanQA.ts');
+  assert.equal(isOpenAsk, H.isOpenAskEntry, 'the offload gate IS the floor rule, not a copy of it');
+  // The renderer twin still lives in a .tsx that cannot be required here (JSX), so it is pinned by
+  // source — but now on the DELEGATION, which is one line and cannot silently diverge in behaviour
+  // the way an inlined three-clause expression could.
   const floor = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/TasksKanban.tsx'), 'utf8');
-  assert.match(floor, /export function openQuestion[\s\S]*?typeof e\.q === 'string' && !e\.a && !e\.dismissedAt/,
-    'the floor still uses this predicate — if it changed, isOpenAsk must be re-synced with it');
+  assert.match(floor, /import \{ openAskOf \} from '@shared\/humanQA'/, 'the board imports the shared rule');
+  assert.match(floor, /export function openQuestion[\s\S]*?return openAskOf<HumanQA>\(t\);/,
+    'and delegates to it rather than restating the predicate');
 });
 
 test('t-798: an unanswered human ask on the card beats a renderer that says otherwise', () => {
@@ -246,9 +255,12 @@ test('t-798: an unanswered human ask on the card beats a renderer that says othe
 
   assert.equal(offloadFactsFor({ has_human_qa: false }, null).has_human_qa, false, 'no card, no ask');
   assert.equal(offloadFactsFor({ has_human_qa: true }, null).has_human_qa, true, 'the renderer can still be STRICTER');
-  // Every other fact is the operator's, and defaults to the safe value when absent.
+  // Every other fact is the operator's, and defaults to the safe value when absent. The exception
+  // is t-2006's `is_done`, which is the ledger's like `has_human_qa`: with no card there is no
+  // done card, so it is false here too. Kept as an exact shape on purpose — a fact appearing in
+  // the facts the gate reads is something this test should make someone look at.
   assert.deepEqual(offloadFactsFor(undefined, null),
-    { has_credentials: false, has_human_qa: false, requires_local_paths: false, is_release_cut: false, result_verifiable: false });
+    { has_credentials: false, has_human_qa: false, requires_local_paths: false, is_release_cut: false, result_verifiable: false, is_done: false });
 });
 
 test('t-798: re-proposing the same card to the same peer is a REVISION, so an old approval cannot carry', () => {

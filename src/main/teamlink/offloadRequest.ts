@@ -45,6 +45,7 @@ import { resolve } from 'node:path';
 import type { BaseVerifyDeps } from './baseVerify';
 import { OID } from './baseVerify';
 import { rootCommitOf } from './projectId';
+import { hasOpenAsk, isDoneCard, isOpenAskEntry } from '../../shared/humanQA';
 import { classifyOffload, type ClassifierFacts, type ClassifyResult, type OffloadProposalFields } from './offload';
 import { measurableFrom, type UsageSnapshot } from './remoteTaskResponse';
 import type { WorkSpend } from './workflow';
@@ -211,16 +212,14 @@ export function liveMachineMeasurable(
  * an entry with `a: ''` read as ANSWERED here and as OPEN on the ASK ME board, so a card the floor
  * was still showing as waiting on the human could have been shipped to another machine.
  *
- * It is duplicated rather than imported for the process-boundary reason `teamsFormat.ts` and
- * `PEER_OFFLINE_AFTER_MS` are duplicated — main cannot import a renderer module. The test pins the
- * two against each other over a table of entries, so a future change to either side that makes
- * them disagree is loud rather than silent.
+ * t-2006: it is no longer duplicated. The old note here said the copy existed "for the
+ * process-boundary reason ... main cannot import a renderer module" — true of a renderer module,
+ * and the reason evaporates once the rule lives in `src/shared`. `shared/humanQA` is now the one
+ * definition, imported by this gate, the kanban, the ASK ME pile and the archiver, so the drift
+ * this header documents cannot happen again. Re-exported under the old name because the
+ * cross-checking test and `offloadFactsFor` below both call it that.
  */
-export function isOpenAsk(entry: unknown): boolean {
-  if (!entry || typeof entry !== 'object') return false;
-  const e = entry as { q?: unknown; a?: unknown; dismissedAt?: unknown };
-  return typeof e.q === 'string' && !e.a && !e.dismissedAt;
-}
+export const isOpenAsk = isOpenAskEntry;
 
 /**
  * The classifier facts, with the ONE bit the renderer does not get to assert.
@@ -233,15 +232,24 @@ export function isOpenAsk(entry: unknown): boolean {
  * whether the work needs credentials or a local path.
  */
 export function offloadFactsFor(given: Partial<ClassifierFacts> | null | undefined,
-  card: { humanQA?: unknown } | null | undefined): ClassifierFacts {
-  const asks = Array.isArray(card?.humanQA) ? card.humanQA as Array<unknown> : [];
-  const awaitsHuman = asks.some(isOpenAsk);
+  card: { status?: unknown; humanQA?: unknown } | null | undefined): ClassifierFacts {
+  // t-2006: the CARD-level rule, so a card in `done` no longer reads as awaiting
+  // the human (god's decision; see shared/humanQA). `status` was added to the
+  // parameter for exactly this. The stricter-only property is intact: this is
+  // still OR-ed with the renderer's claim below, so the UI can only ever add a
+  // reason to refuse, never remove one.
+  const awaitsHuman = hasOpenAsk(card);
   return {
     has_credentials: given?.has_credentials === true,
     has_human_qa: given?.has_human_qa === true || awaitsHuman,
     requires_local_paths: given?.requires_local_paths === true,
     is_release_cut: given?.is_release_cut === true,
-    result_verifiable: given?.result_verifiable === true
+    result_verifiable: given?.result_verifiable === true,
+    // t-2006 (Kelly's hardening): read from the ledger, OR-ed with the renderer's claim like
+    // `has_human_qa` — so a UI can still refuse a card main thinks is open, but cannot offer up a
+    // finished one. This is what makes the loosening above unable to matter: the state that stops
+    // reading as "awaiting the human" is the same state that now refuses outright.
+    is_done: given?.is_done === true || isDoneCard(card)
   };
 }
 

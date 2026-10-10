@@ -100,6 +100,7 @@ import { grantOnPair, grantOnUpgrade } from './teamlink/pairGrant';
 import { resolveLocalRecipient } from './teamlink/localRecipient';
 import { usageTokens } from '../shared/usageTokens';
 import { TASK_ARCHIVE_FILE } from '../shared/taskArchive';
+import { hasOpenAsk } from '../shared/humanQA';
 import { redactConfig, redactWebhookTriggers, redactOrgTrigger, type OrgTriggerView, type RedactedHarnessConfig } from '../shared/redactConfig';
 import { createTaskRouteExtension, inboundTaskAllowed, inboundTaskBudgetAllowed, outboundTaskAllowed, receiveTaskEnvelope } from './teamlink/taskWire';
 import { registerTeamRoutingExtension, unregisterTeamRoutingExtension } from './teamlink/routing';
@@ -7351,16 +7352,17 @@ ipcMain.handle('teams:sendArtifact', async (event, arg: unknown) => {
  * role, emergency stop, budget and the digest binding are all still enforced where they already
  * were — at approval, at `beforeDispatch`, and in the route seam.
  *
- * ONE FACT IS NOT THE RENDERER'S TO ASSERT: `has_human_qa`. A card waiting on the human must never
- * be shipped to another machine, and the floor already KNOWS which cards those are. Taking that
- * bit from the renderer would make an offload's safety depend on a UI that could simply be wrong;
- * it is read from the ledger here and OR-ed in, so a renderer that says `false` cannot win.
+ * TWO FACTS ARE NOT THE RENDERER'S TO ASSERT: `has_human_qa` and `is_done`. A card waiting on the
+ * human must never be shipped to another machine, and a card that is FINISHED has nothing to ship;
+ * the floor already KNOWS which cards those are. Taking either bit from the renderer would make an
+ * offload's safety depend on a UI that could simply be wrong; both are read from the ledger here
+ * and OR-ed in, so a renderer that says `false` cannot win.
  */
 ipcMain.handle('teams:proposeOffload', (_evt, arg: unknown) => {
   if (!teamOffload) return { ok: false, error: 'teams layer is not running' };
   if (!arg || typeof arg !== 'object') return { ok: false, error: 'invalid request' };
   const value = arg as Partial<OffloadRequest> & { facts?: Partial<ClassifierFacts> };
-  const ledger = hive.tasks() as { tasks?: Array<{ id?: unknown; humanQA?: unknown }> } | null;
+  const ledger = hive.tasks() as { tasks?: Array<{ id?: unknown; status?: unknown; humanQA?: unknown }> } | null;
   const card = ledger?.tasks?.find((t) => t?.id === value.card_id) ?? null;
   const facts = offloadFactsFor(value.facts, card);
   const described = describeOffload({ git: realGit }, value as OffloadRequest, facts, readConfig().registeredRepos ?? []);
@@ -9394,7 +9396,13 @@ function adoptableWedgeCard(agentId: string): AdoptableCard | null {
     const at = Number(t.id.slice(t.id.lastIndexOf('-') + 1));
     count++;
     since = Math.min(since, at);
-    const open = t.status === 'blocked' && (t.humanQA ?? []).some((e) => !e.a && !e.dismissedAt);
+    // t-2006: the floor's one open-ask rule (shared/humanQA), instead of a
+    // fourth hand-rolled copy. Two things this fixes here: an entry with no `q`
+    // at all used to count as an open question, and a card that reached `done`
+    // used to keep its ask open for ever (god's decision: done closes them).
+    // The `blocked` filter stays — the wedge pile is only ever about blocked
+    // cards — and it is kept OUTSIDE hasOpenAsk so the two rules stay legible.
+    const open = t.status === 'blocked' && hasOpenAsk(t);
     if (open && (!newest || at > newest.at)) newest = { id: t.id, at };
   }
   return newest ? { cardId: newest.id, count, since } : null;
