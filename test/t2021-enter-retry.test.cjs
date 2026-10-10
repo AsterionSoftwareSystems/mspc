@@ -291,6 +291,19 @@ test('main: the import brings in retryUnsubmittedEnter from the shared module', 
   assert.match(code('src/main/index.ts'), /import \{[^}]*retryUnsubmittedEnter[^}]*\} from '\.\.\/shared\/submitVerify'/);
 });
 
+test("main: Kelly T1 — the hold is lifted BEFORE the 'write-failed' branch, not after", () => {
+  // The existing regexes (above) each prove BOTH lines exist independently — neither catches a
+  // reordering, which is exactly the call-site-level version of angela's R1 bug: an early
+  // return on 'write-failed' placed ABOVE endUnsubmittedRetry would skip it again, silently,
+  // with the rest of the suite green (Kelly's X3/X4 mutants: this swap survived until this pin).
+  const main = code('src/main/index.ts');
+  const body = main.slice(main.indexOf('function nudgeWorker('), main.indexOf('function runWorkerWakeBeat('));
+  const iEnd = body.indexOf('workerWake.endUnsubmittedRetry(agentId, retryGeneration);');
+  const iWriteFailed = body.indexOf("if (rr.outcome === 'write-failed')");
+  assert.ok(iEnd >= 0 && iWriteFailed >= 0, 'both lines must be present');
+  assert.ok(iEnd < iWriteFailed, 'endUnsubmittedRetry must run before the write-failed check, not after');
+});
+
 // --------------------------------------------------------------------- the wiring (renderer)
 
 test('renderer: the drain owns the retry the same way, logs per round, never raises a card', () => {
@@ -302,6 +315,15 @@ test('renderer: the drain owns the retry the same way, logs per round, never rai
   // angela R1: a dead-pty write must still release the hold, logged as a failure not a success.
   assert.match(hive, /if \(rr\.outcome === 'write-failed'\) \{\s*logDelivery\(\{\s*kind: 'deliver-failed'/);
   assert.doesNotMatch(hive, /askAboutTerminalWedge/, 'the renderer never raises a card for this either (it has none to raise anyway)');
+});
+
+test("renderer: Kelly T1 — the hold is lifted BEFORE the 'write-failed' branch, not after", () => {
+  // Same call-site-level version of angela's R1 bug, on the renderer's own side.
+  const hive = code('src/renderer/src/hooks/useHive.ts');
+  const iClear = hive.indexOf('clearRetryingUnsubmitted(ptyId, retryGeneration);');
+  const iWriteFailed = hive.indexOf("if (rr.outcome === 'write-failed')");
+  assert.ok(iClear >= 0 && iWriteFailed >= 0, 'both lines must be present');
+  assert.ok(iClear < iWriteFailed, 'clearRetryingUnsubmitted must run before the write-failed check, not after');
 });
 
 test('renderer: the hook listener skips the generic settle while a retry owns the pty', () => {
